@@ -1,18 +1,18 @@
 # Agent Harness
 
-Bagaimana fitur Duck Bot di Fase 1 dan 2 memetakan lima komponen harness: **Tools, Channels (Surface), Memory, Proactivity, Permissions**.
+This document maps Duck Bot features across Phases 1, 2, and 3+ onto the five Agent Harness components: **Tools, Surface (Channels), Memory, Proactivity, and Permissions**.
 
-Satu giliran kerja Bot selalu melewati satu jalur yang sama, apa pun pemicunya:
+Every Bot work turn passes through one unified pipeline, regardless of what triggered it:
 
 ```mermaid
 flowchart LR
-  subgraph Pemicu
-    U[Pesan User<br/>dari Surface]
+  subgraph Triggers
+    U[User Message<br/>from Surface]
     R[Routine]
     T[Trigger]
     H[Heartbeat]
   end
-  U & R & T & H --> DO[Bot DO<br/>giliran kerja]
+  U & R & T & H --> DO[BotAgent DO<br/>work turn]
   DO --> M[Memory<br/>Profile + recall]
   DO --> B{Brain}
   B -->|Model| LLM[TanStack AI chat&#40;&#41;<br/>BYOK via AI Gateway]
@@ -20,166 +20,175 @@ flowchart LR
   LLM --> P{Policy}
   P -->|Allow| TOOLS[Tools: Apps, Skills,<br/>terminal, Coding Agent]
   P -->|Ask| AP[Approval → Desk]
-  P -->|Deny| X[Ditolak]
+  P -->|Deny| X[Denied]
   TOOLS --> LOG[Activity Log]
-  LOG --> DR[Dreaming malam hari]
+  LOG --> DR[Nightly Dreaming]
   DR --> M
 ```
 
-## Ringkasan pemetaan
+## Component Matrix
 
-| Komponen | Fase 1 | Fase 2 | Fase 3+ |
+| Component | Phase 1 | Phase 2 | Phase 3+ |
 |---|---|---|---|
-| **Tools** | Apps (Composio BYOK), Skills, Coding Agent di Desktop/Computer, terminal di Computer | Tool antar-Bot (delegasi, posting ke Channel, klaim Task), kirim email | Browser automation terkelola |
-| **Surface** | Web, Desktop (macOS) | Android (Expo), Email, Windows/Linux | Telegram, WhatsApp, iOS |
-| **Memory** | Profile, Activity Log, Long-term Memory, Dreaming, Memory Changelog | Memory bersama antar-Bot (milik User), Memory per Channel | — |
-| **Proactivity** | Routine, Trigger (Composio), Heartbeat, Task (list), Desk | Kanban, Task multi-Bot dengan lease, Trigger dari email masuk | — |
-| **Permissions** | Action Class + Policy, Approval, Vault (built-in + Infisical), isolasi eksekusi | Policy per Bot di Group/Channel, batas delegasi antar-Bot | Policy per anggota (multi-user) |
+| **Tools** | Apps (Composio BYOK), custom MCP, Skills, Coding Agents on Desktop/Computer, terminal on Computer | Inter-Bot tools (delegation, Channel posting, Task claiming), send email | Managed browser automation |
+| **Surface** | Web, Desktop (macOS) | Android (Expo), Email, Desktop (Windows/Linux) | Telegram, WhatsApp, iMessage, iOS |
+| **Memory** | Profile, Activity Log, Long-term Memory, Dreaming, Memory Changelog | Shared User Memory across Bots, per-Channel Memory | — |
+| **Proactivity** | Routine, Trigger (Composio), Heartbeat, Task (list), Desk | Kanban, multi-Bot Task leases, inbound email Triggers | — |
+| **Permissions** | Action Class, Policy, Approval, Vault (built-in + Infisical), execution isolation | Per-Bot Policy in Group/Channel, inter-Bot delegation limits | Per-member Policy (multi-user) |
 
 ---
 
 ## 1. Tools
 
-Prinsipnya **API over Browser**: Bot memilih jalur paling terstruktur yang tersedia.
+Duck Bot follows **API over Browser**. A Bot always selects the most structured path available.
 
-| Prioritas | Jalur | Contoh | Di mana berjalan |
+| Priority | Path | Example | Execution Location |
 |---|---|---|---|
-| 1 | **App** (Composio, BYOK) | Gmail, Calendar, Notion, GitHub | Worker → API Composio |
-| 2 | **MCP** HTTPS kustom | MCP server milik User | Worker |
-| 3 | **Skill** | `$weekly-review`, `$deploy` | Instruksi di DO; script hanya di Computer/Desktop |
+| 1 | **App** (Composio BYOK) | Gmail, Calendar, Notion, GitHub | Worker to Composio API |
+| 2 | **Custom HTTPS MCP** | User-owned MCP server | Worker |
+| 3 | **Skill** | `$weekly-review`, `$deploy` | Instructions in DO; scripts on Computer or Desktop only |
 | 4 | **Terminal** | `git`, `pnpm test` | Computer (Instabox) |
-| 5 | **Coding Agent** | `@claude-code`, `@codex`, `@agy` | Desktop atau Computer |
-| 6 | Browser | Situs tanpa API | Ditunda ke Fase 3+ |
+| 5 | **Coding Agent** | `@claude-code`, `@codex`, `@agy` | Desktop or Computer |
+| 6 | Browser | Sites without APIs | Deferred to Phase 3+ |
 
-**Apps.** Composio menyediakan *session* per User dengan pola *search → execute*. Bot tidak memuat ratusan definisi tool; ia memakai dua meta-tool, `find_app_tools` dan `use_app_tool`, seperti di twibbot. Token OAuth disimpan Composio, sedangkan BYOK Key Composio milik User disimpan di Vault.
+**Apps:** Composio Tool Router v3.1 (Hobby plan includes 100,000 tool calls and 50,000 trigger events per month free, which fits BYOK) creates one session per User using a *search then execute* pattern (`COMPOSIO_SEARCH_TOOLS` and `COMPOSIO_MULTI_EXECUTE_TOOL`). The harness exposes these as `find_app_tools` and `use_app_tool` so hundreds of tool schemas never fill the context window. Deterministic blocking of destructive tools uses server-side per-session `tools` and `tags` policies combined with Duck Bot's Policy allowlist. Do not rely on Composio Firewall, Approvals, or Hooks as primary controls because those features are experimental or paid-gated. Composio holds narrow-scope OAuth tokens; Vault holds the User's Composio BYOK Key.
 
-**Skills.** Format standar Agent Skills (`SKILL.md` + file pendukung):
-- Di-install dari GitHub atau [skills.sh](https://skills.sh), di-pin ke commit SHA, dan disimpan di R2.
-- Sebelum install, User melihat review berisi daftar file, script, dan Action Class yang diminta.
-- Instruksi dimuat ke konteks saat dipanggil dengan `$` atau saat dipilih otomatis oleh Bot.
-- Script **tidak pernah** berjalan di Worker. Script dijalankan di Computer/Desktop dan selalu berkelas `execute`.
+**Skills:** Duck Bot uses the standard Agent Skills format (`SKILL.md` plus optional files):
 
-**Coding Agent** dapat dipakai dengan dua cara:
-- Sebagai *tool*: Bot mendelegasikan satu tugas coding.
-- Sebagai **Brain**: satu giliran kerja diarahkan ke Coding Agent dengan `@claude-code`.
+- Users install Skills from GitHub or [skills.sh](https://skills.sh). Duck Bot pins each Skill to a commit SHA and stores its files in R2.
+- Before install, the UI shows every file, script, and requested Action Class for review.
+- The harness loads Skill instructions when the User invokes `$` or when the Bot selects the Skill.
+- Skill scripts **never** run on a Worker. They run only on a Computer or Desktop under Action Class `execute`.
 
-Detail pemanggilan ada di [bridge.md](./bridge.md).
+**Coding Agents** operate in two modes:
 
-**Pagar loop** (pola twibbot):
-- Panggilan tool identik ke-6 berturut-turut ditolak.
-- Giliran kerja diberi peringatan di menit ke-1, diminta menyelesaikan di menit ke-3, dan kehilangan akses tool di menit ke-5.
-- Pekerjaan panjang dijalankan asinkron di Computer/Desktop, bukan di dalam alarm DO yang dibatasi 15 menit.
+- As a **tool**: a Bot delegates a single coding task.
+- As a **Brain**: the User routes a full work turn to a Coding Agent with `@claude-code`.
 
-## 2. Channels → Surface
+See [bridge.md](./bridge.md) for invocation rules.
 
-Duck Bot menyebut komponen ini **Surface** agar tidak bertabrakan dengan fitur **Channel** di Fase 2.
+**Loop guards** (carried over from `twibbot/app`):
 
-- Semua Surface terhubung ke **Bot DO yang sama** lewat WebSocket. Percakapan, status giliran kerja, dan Approval tersinkron real time di web, desktop, dan mobile.
-- Surface teks non-app (email di Fase 2, messaging app di Fase 3+) masuk lewat adaptor yang mengubah pesan masuk menjadi giliran kerja biasa. Balasannya dirender ulang sesuai kemampuan Surface tersebut.
+- The harness blocks the 6th consecutive identical tool call.
+- A work turn receives a warning at minute 1, a wrap-up prompt at minute 3, and loses tool access at minute 5.
+- Long-running work runs asynchronously on Computer or Desktop to stay clear of the 15-minute Durable Object alarm limit.
 
-**Rich Chat Composer** dipakai di semua Surface app:
+## 2. Channels to Surface
 
-| Fitur | Perilaku |
+Duck Bot calls this harness component **Surface** to prevent naming collisions with the Phase 2 **Channel** feature.
+
+- Every app Surface connects to the **same `BotAgent` DO** over WebSocket. Conversations, active turn status, and Approvals stay synchronized across web, desktop, and mobile.
+- Text Surfaces outside the app (email in Phase 2, messaging apps in Phase 3+) enter through adapters that convert inbound messages into standard Bot work turns and format replies for that Surface.
+
+**Rich Chat Composer** runs on all app Surfaces:
+
+| Feature | Behavior |
 |---|---|
-| `@` | Fase 1: Apps (`@gmail`), Coding Agent (`@claude-code`), file, Memory. Fase 2: + Bot lain |
-| `$` | Memanggil Skill |
-| Auto-markdown | `- ` jadi bullet, `1. ` jadi numbered list, ```` ``` ```` jadi blok kode, `> ` jadi quote, `**`/`_`/`` ` `` untuk inline |
-| Shortcut | `⌘B/⌘I/⌘E`, `⌘↵` kirim, `↑` edit pesan terakhir, paste URL jadi link, paste gambar jadi lampiran |
+| `@` | Phase 1: Apps (`@gmail`), Coding Agents (`@claude-code`), files, and Memory. Phase 2: other Bots |
+| `$` | Invoke a Skill |
+| Auto-markdown | `- ` creates a bullet list, `1. ` creates a numbered list, ```` ``` ```` creates a code block, `> ` creates a quote, and `**`, `_`, `` ` `` format inline text |
+| Shortcuts | `⌘B`, `⌘I`, `⌘E`, `⌘↵` to send, `↑` to edit the last message, paste URL to create a link, and paste image to attach |
 
-Composer dibangun dengan Tiptap (ProseMirror) dan diserialisasi ke Markdown. Di mobile, komponen editor yang sama dipakai lewat Expo DOM component.
+The Composer uses Tiptap (ProseMirror, `@tiptap/react` 3.x) and serializes to Markdown. On mobile (Phase 2), the same editor runs inside an Expo DOM component with a `ResizeObserver` height bridge (Tiptap's mobile guide is experimental and inline auto-grow is not built in) plus a **native fallback Composer** (`TextInput`, `@`/`$`, markdown preview) that activates automatically if WebView fails to load within 8 seconds. Test Tiptap on a real Android device with Google WebView and IME before shipping mobile.
 
 ## 3. Memory
 
-| Lapisan | Isi | Kapan dipakai | Penyimpanan |
+| Layer | Contents | When Loaded | Storage |
 |---|---|---|---|
-| **Profile** | Preferensi dan fakta stabil (nama, timezone, gaya komunikasi, aturan kerja) | Selalu ada di system prompt | SQLite di Bot DO |
-| **Activity Log** | Kronologi hari itu: pesan, Run, hasil tool, Approval | Hari berjalan dimuat ringkas; hari lalu dicari bila perlu | SQLite di Bot DO, diarsip ke R2 |
-| **Long-term Memory** | Fakta dan insight tahan lama | Recall semantik per giliran kerja | SQLite di Bot DO + Vectorize |
+| **Profile** | Stable preferences and facts (name, timezone, communication style, work rules) | Always in the system prompt | SQLite in `BotAgent` DO |
+| **Activity Log** | Chronological record of the day: messages, Runs, tool outputs, Approvals | Today loaded in summary; older days searched on demand | SQLite in `BotAgent` DO, archived to R2 |
+| **Long-term Memory** | Durable facts and insights | Semantic recall per work turn | SQLite in `BotAgent` DO plus Vectorize |
 
-Bot menulis Long-term Memory dengan dua cara:
-- **Langsung**, lewat tool `remember` saat User berkata "ingat ya…".
-- **Lewat Dreaming.**
+A Bot writes to Long-term Memory in two ways:
+
+- **Directly**, via the `remember` tool when the User asks the Bot to remember a fact.
+- **Through Dreaming.**
 
 ### Dreaming
 
-Dreaming adalah Routine sistem milik setiap Bot. Defaultnya berjalan pukul **03:00 waktu lokal User**, dan User bisa mengubah jamnya.
+Dreaming is a system Routine owned by each Bot. By default, Dreaming runs at **03:00 in the local timezone of the User**. The User can change this time.
 
 ```mermaid
 sequenceDiagram
-  participant DO as Bot DO (alarm 03:00 lokal)
-  participant AL as Activity Log (hari ini)
+  participant DO as BotAgent DO (03:00 local alarm)
+  participant AL as Activity Log (today)
   participant LTM as Long-term Memory
   participant CL as Memory Changelog
-  DO->>AL: baca aktivitas 24 jam terakhir
-  DO->>LTM: recall memori terkait
-  DO->>DO: Model menilai: fakta baru? kontradiksi? usang?
-  DO->>LTM: tambah / revisi / hapus
-  DO->>CL: catat setiap perubahan + alasannya
-  DO->>DO: tulis ringkasan harian ke Desk (opsional)
+  DO->>AL: read last 24 hours of activity
+  DO->>LTM: recall related memories
+  DO->>DO: Model evaluates new, conflicting, or stale facts
+  DO->>LTM: add, update, or delete entries
+  DO->>CL: record every change and reason
+  DO->>DO: post optional daily summary to Desk
 ```
 
-Aturan Dreaming:
-- **Tanpa approval di depan.** Semua perubahan tercatat di Memory Changelog dan bisa dibatalkan User.
-- **Profile tidak diubah diam-diam.** Perubahan Profile diusulkan lewat Desk, karena Profile memengaruhi setiap giliran kerja.
-- **Dibatasi biaya**: maksimal satu Dreaming per hari per Bot. Dreaming memakai Model termurah yang dipilih User sebagai *background model*.
-- **Melewati hari kosong**: jika Activity Log hari itu kosong, Dreaming dilewati.
-- Activity Log yang sudah diproses diarsip ke R2 dan tetap bisa dicari.
+Dreaming rules:
 
-Ini fitur baru dibanding twibbot, yang hanya punya `memory_revisions` append-only tanpa konsolidasi.
+- **No upfront Approval.** Every change appears in Memory Changelog and supports one-click undo.
+- **Never edit Profile silently.** Profile changes affect every work turn, so Dreaming proposes them in Desk for User confirmation.
+- **Cost cap:** Maximum one Dreaming Run per day per Bot, using the cheapest *background Model* selected by the User.
+- **Skip empty days:** If today's Activity Log is empty, skip Dreaming.
+- Archive processed Activity Logs to R2 while keeping them searchable.
+
+This is a new capability compared to `twibbot/app`, which only kept append-only `memory_revisions` without consolidation.
 
 ## 4. Proactivity
 
-| Pemicu | Definisi | Batas default |
+| Trigger Type | Definition | Default Limits |
 |---|---|---|
-| **Routine** | Jadwal cron + timezone IANA (default timezone User, bisa di-override per Routine) | Cadence minimal per jam, 20 Routine per Bot |
-| **Trigger** | Kejadian dari App (Composio Triggers), Fase 2: email masuk | Debounce per sumber |
-| **Heartbeat** | Bot meninjau konteks (kalender, inbox, Task, Desk) lalu memutuskan sendiri apakah perlu bertindak | Setiap 4 jam, tidak aktif di jam tenang 22:00–07:00 |
-| **Dreaming** | Lihat Memory | 1× per hari |
+| **Routine** | Cron schedule plus IANA timezone (defaults to User timezone; overridable per Routine) | Minimum hourly cadence, maximum 20 Routines per Bot |
+| **Trigger** | External App event (Composio Triggers); inbound email in Phase 2 | Debounce per source |
+| **Heartbeat** | Periodic Bot review of calendar, inbox, Tasks, and Desk to decide if action is needed | Every 4 hours; paused during quiet hours (22:00–07:00) |
+| **Dreaming** | Daily Memory review | Once per day |
 
-Semua pemicu menghasilkan **Run** dengan anggaran harian per Bot, karena biayanya ditanggung BYOK Key milik User. Heartbeat yang tidak menemukan apa pun selesai diam-diam tanpa notifikasi.
+Every trigger produces a **Run** counted against a daily per-Bot budget because the User pays BYOK Model costs. A Heartbeat with nothing to report ends silently with no notification.
 
-**Timezone yang benar.** Routine twibbot hanya berjalan dalam UTC. Di Duck Bot:
-- Routine menyimpan `cron` + `timezone`.
-- Waktu Run berikutnya dihitung dalam timezone itu, lalu dijadwalkan sebagai timestamp absolut di DO. Penjadwalan tidak memakai cron UTC.
-- Setelah setiap Run, jadwal berikutnya dihitung ulang. Karena itu, perubahan DST dan perubahan timezone User langsung berlaku.
+**Correct timezone handling:** `twibbot/app` ran Routines in UTC only. In Duck Bot:
 
-**Desk** adalah satu-satunya feed proaktif. Isinya hasil Routine/Heartbeat, Approval yang menunggu, Missed Run, usulan perubahan Profile, dan ringkasan Dreaming. Item Desk yang penting dikirim sebagai push notification.
+1. Each Routine stores `{cron, timezone, catchUp}`.
+2. The harness computes the next Run time in that IANA timezone and schedules it as an absolute timestamp in `BotAgent` DO.
+3. After each Run, or whenever the User changes timezone, Duck Bot recomputes the next timestamp. DST transitions work automatically.
 
-**Task** adalah unit kerja dengan status `todo → in_progress → blocked → done`, satu Bot penanggung jawab, asal, dan dependency.
-- **Fase 1:** Chief of Staff membuat dan menutup Task, ditampilkan sebagai list.
-- **Fase 2:** Kanban dan lease antar-Bot.
+**Desk** is the single proactive feed. Desk collects Routine and Heartbeat results, pending Approvals, Missed Runs, proposed Profile edits, and Dreaming summaries. Important Desk items trigger push notifications.
+
+**Task** is a work unit with status `todo -> in_progress -> blocked -> done`, one assigned Bot, an origin, and optional dependencies.
+
+- **Phase 1:** The Chief of Staff manages Tasks in a list view.
+- **Phase 2:** Tasks gain a Kanban view and time-limited multi-Bot leases.
 
 ## 5. Permissions
 
-### Action Class dan Policy
+### Action Classes and Policy
 
-| Action Class | Contoh | Default | Bisa Allow permanen? |
+| Action Class | Examples | Default | Permanent `Allow` Permitted? |
 |---|---|---|---|
-| `read` | Baca email, cari file | Allow | Ya |
-| `write` | Buat draft, edit dokumen | Ask | Ya |
-| `send` | Kirim email/pesan atas nama User | Ask | Ya |
-| `execute` | Script Skill, terminal, Coding Agent | Ask | Ya, per direktori/Routine |
-| `spend` | Pembelian, top-up | Ask | **Tidak** |
-| `destructive` | Hapus, force-push, batalkan langganan | Ask | **Tidak** |
+| `read` | Read email, search files | `Allow` | Yes |
+| `write` | Create draft, edit document | `Ask` | Yes |
+| `send` | Send email or message on behalf of the User | `Ask` | Yes |
+| `execute` | Skill script, terminal, Coding Agent | `Ask` | Yes, scoped per directory or Routine |
+| `spend` | Purchase, billing top-up | `Ask` | **No** |
+| `destructive` | Delete data, force-push, cancel subscription | `Ask` | **No** |
 
-- Setiap tool wajib terdaftar dengan Action Class-nya. Tool yang tidak terdaftar otomatis ditolak (pola allowlist twibbot).
-- Ada tiga preset Policy: *Ask for changes* (default), *Act freely*, dan *Ask everything*. Setiap Bot bisa punya override per Action Class.
+- Every tool must register an Action Class. Unregistered tools fail closed by default (the `twibbot/app` allowlist rule).
+- Policy offers three presets: *Ask for changes* (default), *Act freely*, and *Ask everything*, plus per-Bot overrides per Action Class.
 
 ### Approval
 
-- **Saat User hadir:** Approval muncul sebagai kartu di percakapan. Jawaban User membuka *tepat satu* panggilan dengan input yang persis sama.
-- **Saat Run di background:** Approval masuk ke Desk dan dikirim sebagai push. Bot lanjut mengerjakan bagian lain, dan Run berstatus `waiting` sampai dijawab. Ini berbeda dengan twibbot, yang langsung menolak.
-- Approval kedaluwarsa setelah 24 jam.
+- **Server source of truth (mandatory):** Risky Approval cards must render deterministically from `ApprovalStore` on the server via TanStack AI 1.x `interrupts` and `resolveInterrupt` — **never** from model-generated OpenUI Lang output. Events from model-generated cards (choices and forms in Phase 2) count as ordinary User input and must pass server Zod validation.
+- **When the User is online:** Approval appears as an inline chat card. Approving authorizes exactly one call with the exact same inputs.
+- **During a background Run:** Approval enters Desk and sends a push notification. The Bot can continue other work while the Run stays in `waiting` state until resolved. This improves on `twibbot/app`, which rejected background `Ask` actions immediately.
+- Unresolved Approvals expire after 24 hours.
 
-### Isolasi eksekusi
+### Execution Isolation
 
-- Script dan Coding Agent hanya berjalan di Computer/Desktop, di direktori kerja per Bot, dengan env yang tidak diwarisi.
-- Coding Agent memakai mode sandbox native-nya. Hasilnya berupa branch/PR, tidak pernah push ke default branch.
-- Desktop selalu bisa menghentikan semua eksekusi (kill switch lokal).
+- Skill scripts and Coding Agents run only on a Computer or Desktop inside a per-Bot working directory with clean environment variables.
+- Coding Agents run in native sandbox mode. Output is always a branch or pull request, never a push to the default branch.
+- The Desktop tray always provides a local kill switch to stop all running processes.
 
 ### Vault
 
-Rinciannya di [ADR 0008](../adr/0008-vault-secrets-never-in-context.md).
-- Bot hanya mengenal nama Secret. Nilainya diinjeksikan ke aksi saat eksekusi dan disensor dari output.
-- Ada dua backend: built-in (terenkripsi, untuk BYOK Key) dan Infisical milik User.
-- Saat Bot butuh Secret yang belum ada, ia mengirim kartu `request_secret`. User mengisinya langsung ke Vault, tidak lewat chat.
+See [ADR 0008](../adr/0008-vault-secrets-never-in-context.md) for full details.
+
+- A Bot sees only Secret names. The system injects Secret values at execution time (Worker REST calls or Infisical Agent Vault proxy on Computer or Desktop) and redacts all Secret values from tool outputs.
+- Vault supports two backends: built-in (`UserHub` DO encrypted with a master key in Cloudflare Secrets Store, default for BYOK Keys) and User-owned Infisical (REST v4 plus Agent Vault proxy with per-Run session tokens; keep HTTP session logs enabled because they record metadata only, and never route Database or SSH through Agent Vault).
+- If a Bot needs a missing Secret, it sends a `request_secret` card. The User writes the Secret directly into Vault without sending it through chat.

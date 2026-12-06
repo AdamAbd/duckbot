@@ -1,13 +1,17 @@
-# Satu Durable Object per Bot; eksekusi di Computer atau Desktop
+# ADR 0001: One Durable Object per Bot; Execute on Computer or Desktop
 
-Setiap Bot hidup sebagai satu Durable Object yang memegang state, percakapan, Memory, dan jadwal (Routine, Heartbeat, Dreaming lewat alarm/`schedule()`), serta menjadi pusat koneksi semua Surface. Pekerjaan yang butuh terminal, script Skill, atau Coding Agent tidak pernah berjalan di Worker: DO mendelegasikannya ke Computer (Instabox) atau Desktop. Kami memilih ini agar Bot tetap *always-on* meski laptop User tidur, sementara eksekusi berat dan berisiko terisolasi di mesin milik User.
+Each Bot runs inside one Cloudflare Durable Object (`BotAgent`). The Durable Object holds state, chat history, Memory, and schedules (Routine, Heartbeat, and Dreaming via `schedule()`). It also serves as the WebSocket hub for all Surfaces.
+
+Tasks that require a terminal, a Skill script, or a Coding Agent must never run on a Worker. The Durable Object delegates those tasks to a Computer (Instabox) or a Desktop.
+
+This split keeps every Bot always-on even when the laptop of the User sleeps. At the same time, heavy and risky execution stays isolated on a machine owned by the User.
 
 ## Consequences
 
-- Computer bersifat opsional. Tanpa Computer, Bot tetap bisa chat, memakai Memory, Apps, Routine, dan Dreaming; hanya terminal, script Skill, dan Coding Agent yang membutuhkan Desktop atau Computer.
-- Duck Bot tidak menyediakan shell bawaan (Dynamic Worker/Sandbox) atas biaya operator, sesuai prinsip BYOK.
+- A Computer is optional. Without a Computer, a Bot can still chat, use Memory, call Apps, run Routines, and run Dreaming. Only terminal commands, Skill scripts, and Coding Agents require a Desktop or Computer.
+- Duck Bot does not operate a default shell (Dynamic Workers or Cloudflare Sandbox) at operator cost. This matches the BYOK principle ([ADR 0007](./0007-byok-everything.md)).
 
 ## Considered Options
 
-- **Loop Bot berjalan di Desktop (Tauri)**: ditolak, karena Bot mati saat laptop sleep/offline.
-- **Loop Bot berjalan di Computer**: ditolak, karena setiap Bot jadi wajib punya Computer (biaya dan latensi bangun dari auto-pause).
+- **Run the Bot loop on Desktop (Tauri):** Rejected. The Bot stops whenever the laptop sleeps or goes offline.
+- **Run the Bot loop on Computer:** Rejected. Every Bot would require a running Computer, which adds cost and wake latency after auto-pause.

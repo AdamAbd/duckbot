@@ -1,76 +1,76 @@
 # Web-to-Desktop Bridge
 
-Saat User memasang aplikasi Desktop, Coding Agent di laptopnya bisa dipakai dari Surface mana pun: web, desktop, dan nanti mobile. Bridge memakai **relay cloud lewat Durable Object**, bukan localhost ([ADR 0003](../adr/0003-desktop-bridge-via-cloud-relay.md)).
+When the User installs the Desktop application, local Coding Agents become accessible from every Surface (web, desktop, and mobile in Phase 2). The Bridge uses a **cloud Durable Object relay** instead of localhost HTTP ([ADR 0003](../adr/0003-desktop-bridge-via-cloud-relay.md)).
 
-## Kenapa bukan localhost
+## Why Not Localhost
 
-| Opsi | Masalah |
+| Option | Problem |
 |---|---|
-| Web memanggil `127.0.0.1:port` | Sejak Chrome 142 memicu prompt Local Network Access, terbentur CORS, dan tidak bisa dari HP |
-| Deep link `duckbot://` saja | Hanya membuka aplikasi. Tidak ada kanal dua arah untuk streaming |
-| **Relay DO (dipilih)** | Desktop membuka WebSocket *keluar*, sehingga tembus NAT/firewall dan bekerja dari perangkat mana pun |
+| Web calls `http://127.0.0.1:port` | Chrome 142+ triggers a Local Network Access permission prompt for public HTTPS fetches to loopback (Chrome 145 splits local-network and loopback permissions), CORS still applies, and on mobile `127.0.0.1` points to the phone itself |
+| Deep link `duckbot://` only | Launches the app but provides no bidirectional streaming channel |
+| **Cloud DO Relay (Selected)** | The Desktop opens an outbound WebSocket, traverses NAT and firewalls, and works from any device |
 
-Deep link tetap dipakai, tapi hanya untuk alur Pairing ("Buka di Duck Bot Desktop").
+Deep links (`duckbot://`) still support "Open in Duck Bot Desktop" and Pairing handoff, never data streaming.
 
-## Komponen
+## Components
 
 ```mermaid
 flowchart LR
-  WEB[Web / Mobile] -->|perintah + WS| BOT[(BotAgent DO)]
-  BOT -->|kirim perintah| REL[(DesktopRelay DO)]
-  REL <-->|WebSocket keluar<br/>ditandatangani kunci perangkat| DMN[Daemon Rust<br/>di Tauri]
-  DMN -->|spawn binary resmi| CA[Claude Code / Codex / agy]
-  CA -->|stream event| DMN
+  WEB[Web / Mobile] -->|Command + WS| BOT[(BotAgent DO)]
+  BOT -->|Dispatch command| REL[(DesktopRelay DO)]
+  REL <-->|Outbound WS<br/>signed by device key| DMN[Rust Daemon<br/>in Tauri]
+  DMN -->|Spawn official binary| CA[Claude Code / Codex / agy]
+  CA -->|Stream events| DMN
 ```
 
-- **Daemon** adalah bagian Rust dari aplikasi Tauri. Ia menyala di tray dan saat login, tetap hidup ketika jendela ditutup, dan menjalankan Coding Agent.
-- **`DesktopRelay` DO** dibuat satu per Desktop. Ia menyimpan antrean perintah dan meneruskan stream event ke Bot DO.
-- **Bot DO** menjadi satu-satunya pihak yang memberi perintah ke Desktop. Surface tidak pernah bicara langsung ke Desktop. Dengan begitu, Policy dan Approval selalu berlaku.
+- **Rust Daemon:** Lives inside `apps/desktop/src-tauri/`. It runs in the system tray, starts at login, stays active when the window closes, and spawns Coding Agent binaries.
+- **`DesktopRelay` DO:** One DO per paired Desktop. It queues commands and streams events back to `BotAgent` DO.
+- **`BotAgent` DO:** The only component allowed to send commands to a Desktop. Surfaces never talk directly to a Desktop, so Policy and Approval always apply.
 
-## Pairing
+## Pairing Flow
 
-1. User login di aplikasi Desktop. Daemon membuat **pasangan kunci Ed25519** dan menyimpan kunci privat di Keychain macOS.
-2. Daemon meminta **kode Pairing 8 karakter** sekali pakai (berlaku singkat, dengan rate limit per User).
-3. User memasukkan atau mengonfirmasi kode di web. Server mengikat `desktopId` + kunci publik ke User. D1 hanya menyimpan hash.
-4. Setiap koneksi WebSocket berikutnya diautentikasi dengan tantangan yang ditandatangani kunci perangkat.
-5. User bisa mencabut Desktop dari web. `DesktopRelay` langsung memutus koneksi dan menolak koneksi ulang.
+1. The User signs in on the Desktop app. The Rust daemon generates an **Ed25519 key pair** and stores the private key in the macOS Keychain via the Rust `keyring` crate (Tauri 2 has no official Keychain plugin; `plugin-stronghold` is an encrypted-file alternative).
+2. The daemon requests a short-lived, single-use **8-character Pairing code** (rate-limited per User).
+3. The User confirms the code on web. The server binds `desktopId` and the public key to the User and stores only hashes in D1.
+4. Every subsequent WebSocket connection authenticates by signing a server challenge nonce with the device private key.
+5. If the User revokes a Desktop on web, `DesktopRelay` drops the connection immediately and rejects reconnects.
 
-Karena login Desktop sudah membuktikan identitas User, langkah 2–3 bisa otomatis untuk "komputer ini". Kode manual tetap tersedia sebagai cadangan.
+Because signing in on Desktop already proves User identity, steps 2 and 3 can complete automatically for "this computer", with the manual 8-character code kept as fallback.
 
-## Protokol perintah
+## Closed Command Protocol
 
-Perintah dari DO ke daemon dibatasi ke **daftar tertutup**. Tidak ada "jalankan shell bebas":
+Commands from `DesktopRelay` to the daemon come from a **closed allowlist**. No arbitrary shell execution exists.
 
-| Perintah | Isi |
+| Command | Payload and Behavior |
 |---|---|
-| `agents.detect` | Coding Agent apa yang terpasang, versinya, dan status loginnya (tanpa membaca token) |
-| `session.start` | `{agent, projectDir, prompt, mode, runId, budget}` → membuat worktree dan menjalankan binary |
-| `session.input` | Pesan lanjutan / jawaban izin ke sesi berjalan |
-| `session.cancel` | Menghentikan sesi (kill switch) |
-| `projects.list` | Direktori yang sudah di-allowlist User |
+| `agents.detect` | Report installed Coding Agents, versions, and login status (never read vendor tokens) |
+| `session.start` | `{agent, projectDir, prompt, mode, runId, budget}`: create a git worktree and spawn the official binary |
+| `session.input` | Send follow-up input or an Approval decision to an active session |
+| `session.cancel` | Stop an active session immediately (kill switch) |
+| `projects.list` | Return directories in the local User allowlist |
 
-- `projectDir` wajib berada di allowlist lokal yang diatur User **di aplikasi Desktop**, bukan dari cloud. Akun cloud yang dibobol pun tidak bisa menyuruh Desktop menyentuh direktori lain.
-- Event dari daemon ke DO berupa `session.event` (teks, tool call, diff), `session.permission` (diteruskan menjadi Approval), dan `session.done` (branch/PR, ringkasan, biaya).
+- `projectDir` must exist in the local allowlist configured by the User **inside the Desktop app**, never from the cloud. Even a compromised cloud account cannot instruct the Desktop to access unlisted directories.
+- Events sent from the daemon back to `BotAgent` DO: `session.event` (text, tool calls, diffs), `session.permission` (converted into a Duck Bot Approval), and `session.done` (branch or pull request, summary, cost).
 
-## Memanggil Coding Agent
+## Invoking Coding Agents
 
-Selalu memakai **binary resmi tanpa modifikasi** dengan login milik User sendiri. Duck Bot tidak pernah membaca, menyalin, atau mengirim token login.
+Duck Bot always runs **official, unmodified vendor binaries** using the User's own authentication. Duck Bot never reads, copies, or transmits Coding Agent login tokens.
 
-| Coding Agent | Cara memanggil | Catatan |
+| Coding Agent | Invocation | Notes |
 |---|---|---|
-| **Claude Code** | `claude -p --output-format stream-json` + `--permission-mode` dan allowlist tool | **Bukan** Claude Agent SDK. ToS Anthropic mewajibkan API key untuk produk pihak ketiga yang memakai Agent SDK |
-| **Codex** | `codex app-server` (interaktif) / `codex exec` (Run) + `--sandbox workspace-write` | API key disarankan untuk otomasi. Login ChatGPT diizinkan untuk "trusted schedulers" |
-| **agy** (Antigravity CLI) | ACP, atau `agy -p` headless | ToS mengizinkan wrapping harness tanpa modifikasi lewat interface resmi |
+| **Claude Code** | `claude -p --output-format stream-json` plus `--permission-mode` and tool allowlist | Never use Claude Agent SDK with a subscription login. Interactive: User login. Scheduled: default BYOK `ANTHROPIC_API_KEY` |
+| **Codex** | `codex app-server` (interactive) or `codex exec` (Run) plus `--sandbox workspace-write` | Interactive: Codex-managed ChatGPT sign-in or API key. Scheduled: default `OPENAI_API_KEY` or `CODEX_API_KEY` (Business/Enterprise: Codex personal access token) |
+| **agy** (Antigravity CLI) | ACP or headless `agy -p` | Terms §6 and FAQ permit unmodified harness wrapping (interactive and scheduled on Desktop). Raw Model proxying is prohibited |
 
-ACP dipakai bila vendor mendukungnya. Selain itu, dipakai mode headless resmi masing-masing vendor. Izin vendor untuk Run terjadwal disimpan sebagai data, lihat [analisis](../analysis/scheduled-coding-agents.md).
+Use ACP where supported; otherwise use the vendor's documented headless interface. Scheduled vendor eligibility lives in Cloudflare KV ([analysis](../analysis/scheduled-coding-agents.md)).
 
-## Keamanan
+## Security Controls
 
-- **Isolasi per Run:**
-  - Setiap Run memakai git worktree terpisah.
-  - Coding Agent berjalan dengan mode sandbox native-nya.
-  - Env proses tidak diwarisi dari shell User; Secret diinjeksi per Run dari Vault.
-- **Hasil:** berupa branch/PR. Daemon menolak push ke default branch.
-- **Kill switch:** tersedia di web (`session.cancel`) dan lokal (menu tray "Hentikan semua"). Target: berhenti dalam ≤ 5 detik.
-- **Kesadaran User:** indikator tray selalu menunjukkan sesi yang sedang berjalan. Notifikasi native muncul saat Run dimulai dari jarak jauh.
-- **Capability Tauri** dibatasi ke perintah yang eksplisit. Shell plugin hanya mengizinkan binary Coding Agent dan `git` dengan validator argumen.
+- **Per-Run isolation:**
+  - Every Run executes in its own git worktree.
+  - Every Coding Agent runs with its native sandbox mode enabled.
+  - Child processes never inherit the User shell environment; Secrets inject per Run from Vault.
+- **Output rules:** Output is always a branch or pull request. The daemon blocks pushes to the default branch.
+- **Kill switch:** Available on web (`session.cancel`) and locally in the tray menu ("Stop all"). Target stop time: 5 seconds or less.
+- **User awareness:** The tray icon shows active sessions. Native desktop notifications announce every remote-started Run.
+- **Tauri capabilities:** Restricted in `src-tauri/capabilities/*.json` to explicit commands only. Shell permissions allow only approved Coding Agent binaries and `git` with strict argument validation.

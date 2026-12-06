@@ -1,12 +1,12 @@
-# Cloudflare
+# Cloudflare Architecture
 
-Duck Bot memakai ekosistem Cloudflare sepenuhnya untuk backend. Bot selalu hidup di Durable Object, sedangkan eksekusi berat terjadi di mesin milik User ([ADR 0001](../adr/0001-bot-durable-object-schedules-computer-executes.md)).
+Duck Bot runs its entire cloud backend on Cloudflare. Every Bot stays always-on inside a Durable Object, while heavy or local execution runs on a machine owned by the User ([ADR 0001](../adr/0001-bot-durable-object-schedules-computer-executes.md)).
 
-## Topologi
+## Topology
 
 ```mermaid
 flowchart LR
-  subgraph Klien
+  subgraph Clients
     W[Web]
     D[Desktop Tauri]
     M[Mobile Expo]
@@ -16,79 +16,88 @@ flowchart LR
     BOT[(BotAgent DO<br/>1 per Bot)]
     HUB[(UserHub DO<br/>1 per User)]
     REL[(DesktopRelay DO<br/>1 per Desktop)]
-    GRP[(GroupDO / ChannelDO<br/>Fase 2)]
+    GRP[(GroupDO / ChannelDO<br/>Phase 2)]
   end
   W & M -->|HTTP + WS| API
   D -->|HTTP + WS| API
-  D -->|WS keluar| REL
+  D -->|Outbound WS| REL
   API --> BOT & HUB
   BOT --> REL
-  BOT --> GW[AI Gateway] --> P[Provider Model<br/>BYOK]
+  BOT --> GW[AI Gateway] --> P[Model Provider<br/>BYOK]
   BOT --> CMP[Composio API]
   BOT --> IB[Instabox API<br/>Computer]
   BOT --> VEC[(Vectorize)]
   API & BOT & HUB --> D1[(D1)]
+  API & BOT --> KV[(KV Policy Flags)]
   BOT --> R2[(R2)]
   HUB --> SS[Secrets Store]
-  HUB --> INF[Infisical milik User]
+  HUB --> INF[User Infisical]
 ```
 
-## Pemakaian per layanan
+## Service Usage
 
-| Layanan | Dipakai untuk | Fase |
+| Service | Purpose | Phase |
 |---|---|---|
-| **Workers** | TanStack Start (SSR + API), satu Worker di M1 | 1 |
-| **Durable Objects (SQLite)** | `BotAgent`, `UserHub`, `DesktopRelay`; Fase 2: `GroupDO`, `ChannelDO` | 1, 2 |
-| **Agents SDK** | Class `Agent` sebagai host DO: `schedule()`, `queue()`, WebSocket, hibernasi | 1 |
-| **D1** + Drizzle | Data direktori lintas entitas (lihat pembagian data) | 1 |
-| **R2** | File Skill (di-pin SHA), lampiran, arsip Activity Log | 1 |
-| **Vectorize** | Recall Long-term Memory | 1 |
-| **AI Gateway** | Rute BYOK Key ke provider; logging, caching, rate limit | 1 |
-| **Secrets Store** | Kunci enkripsi untuk Vault built-in | 1 |
-| **Workers Logs & Observability** | Log dan trace | 1 |
-| **Email Routing / Email Workers** | Email masuk ke Bot | 2 |
-| **Email Service** | Email keluar dari domain Duck Bot (dengan cap) | 2 |
+| **Workers** | TanStack Start (SSR and HTTP/WebSocket API); one Worker in M1 | 1 |
+| **Durable Objects (SQLite)** | `BotAgent`, `UserHub`, `DesktopRelay`; Phase 2 adds `GroupDO` and `ChannelDO` | 1, 2 |
+| **Agents SDK (`agents` 0.35.x)** | Base `Agent` class as DO host: `schedule()`, `queue()`, SQLite, and WebSocket Hibernation (not experimental `@cloudflare/think`) | 1 |
+| **D1** + Drizzle ORM | Cross-entity directory and auth tables (see Data Placement) | 1 |
+| **R2** | Skill files (commit-SHA pinned), attachments, and Activity Log archives | 1 |
+| **KV** | Coding Agent vendor policy and feature flags for zero-deploy kill switches ([ADR 0005](../adr/0005-scheduled-coding-agents-cloud-scheduler.md)) | 1 |
+| **Vectorize** | Semantic recall for Long-term Memory (up to 1,536 dimensions, 20M vectors per index) | 1 |
+| **AI Gateway** | Route per-request BYOK Keys to providers; caching, rate limiting, and logging (stored in Workers Logs for gateways created after Sep 24, 2026) | 1 |
+| **Secrets Store** | Store the master encryption key for built-in Vault only (never per-User keys, to stay under the 100-secret account limit) | 1 |
+| **Workers Logs and Observability** | Worker and DO logs and traces (forwarded to Better Stack via Logpush or Tail Worker) | 1 |
+| **Email Routing / Email Workers** | Inbound email to Bots (unlimited inbound) | 2 |
+| **Email Service (Sending)** | Outbound email from the Duck Bot domain (Beta, strict daily cap; fallback BYOK Resend) | 2 |
+| **Workflows and Queues** | Evaluate in Phase 2 for multi-step jobs beyond 15 minutes (cross-Bot Dreaming) and push/email fan-out | 2 |
 
-**Sengaja tidak dipakai:**
-- **Cron Triggers.** Semua jadwal dimiliki Bot DO agar timezone per User benar.
-- **Sandbox/Containers dan Dynamic Workers** sebagai shell bawaan. Prinsip BYOK: eksekusi terjadi di Computer/Desktop milik User.
-- **Workflows/Queues** di Fase 1. `queue()` milik Agents SDK sudah cukup, dan keduanya dievaluasi ulang jika fan-out multi-Bot di Fase 2 membutuhkannya.
+**Intentionally unused in Phase 1:**
 
-## Durable Object
+- **Cron Triggers:** `BotAgent` DO owns all schedules so per-User IANA timezones stay accurate.
+- **Dynamic Workers (`env.LOADER`) and Sandbox Containers:** Paid-only operator compute conflicts with BYOK. Execution runs on the User's Computer or Desktop.
+- **Browser Rendering:** Deferred to Phase 3+ (API over Browser).
+- **Workflows and Queues:** `Agent.queue()` covers Phase 1 workloads.
 
-| DO | Kunci | Memegang |
+## Durable Objects
+
+| DO | Key | State Owned |
 |---|---|---|
-| `BotAgent` | `userId:botId` | Percakapan, Profile, Activity Log, Long-term Memory, Memory Changelog, Routine & Run, Approval, Task, Skills terpasang, jadwal (alarm) |
-| `UserHub` | `userId` | Desk, push subscription, BYOK Key (terenkripsi), konfigurasi Infisical, session Composio, Policy preset akun |
-| `DesktopRelay` | `desktopId` | Koneksi WebSocket keluar dari Desktop, antrean perintah, status Coding Agent lokal |
-| `GroupDO` / `ChannelDO` (Fase 2) | `groupId` / `channelId` | Pesan, Thread, giliran antar-Bot, Approval di ruang itu |
+| `BotAgent` | `userId:botId` | Conversations, Profile, Activity Log, Long-term Memory, Memory Changelog, Routines and Runs, Approvals, Tasks, installed Skills, and alarm schedules |
+| `UserHub` | `userId` | Desk, push subscriptions, encrypted BYOK Keys, Infisical configuration, Composio session metadata, and account Policy presets |
+| `DesktopRelay` | `desktopId` | Outbound Desktop WebSocket connection, command queue, and local Coding Agent status |
+| `GroupDO` / `ChannelDO` (Phase 2) | `groupId` / `channelId` | Messages, Threads, inter-Bot turn coordination, and space Approvals |
 
-Aturan:
-- **Nama DO selalu diturunkan dari sesi yang terautentikasi**, tidak pernah dari URL (pola twibbot).
-- **Nama callback scheduler** (`fireRoutine`, `heartbeat`, `dream`, …) tidak boleh diganti, karena jadwal yang sudah tersimpan akan rusak.
-- **Alarm DO dibatasi 15 menit wall time.** Pekerjaan panjang dikirim ke Computer/Desktop secara asinkron, lalu hasilnya kembali sebagai pesan.
+Mandatory DO rules:
 
-## Pembagian data
+- **Derive every DO name from the authenticated session**, never from URL parameters (`twibbot/app` security rule).
+- **Never rename scheduler callback methods** (`fireRoutine`, `heartbeat`, `dream`) because existing stored alarms depend on exact method names.
+- **WebSocket Hibernation is always active (~10s idle) and DOs evict after ~70–140s idle.** Never keep durable state in JavaScript memory. Persist state to SQLite or `connection.state`, and wrap long operations in `keepAliveWhile()`.
+- **DO alarms have a 15-minute wall-time limit.** Dispatch long tasks asynchronously to Computer or Desktop and receive results as messages.
 
-| Disimpan di | Data | Alasan |
+## Data Placement
+
+| Store | Data | Reason |
 |---|---|---|
-| **D1** | Tabel Better Auth, `bots` (direktori), `desktops` + `pairings` (hanya hash), `computers`, katalog Skill terpasang (metadata), Fase 2: `groups`, `channels`, `channel_members` | Perlu di-query lintas Bot/User dan dari halaman daftar |
-| **DO SQLite** | Semua state per Bot/User/ruang (lihat tabel DO) | Konsisten secara transaksional dengan giliran kerja, tanpa latensi D1 |
-| **R2** | Isi file Skill, lampiran, arsip Activity Log | Objek besar dan jarang dibaca |
-| **Vectorize** | Embedding Long-term Memory | Pencarian semantik |
+| **D1** | Better Auth tables, `bots` directory, `desktops` and `pairings` (hashes only), `computers`, installed Skill metadata; Phase 2: `groups`, `channels`, `channel_members` | Requires cross-Bot queries and list views |
+| **DO SQLite** | All per-Bot, per-User, and per-space state (up to 10 GB per DO) | Transactional consistency with active turns and zero D1 latency |
+| **KV** | Coding Agent vendor policy and feature flags | Fast global reads and instant updates without deploys |
+| **R2** | Skill file contents, attachments, Activity Log archives | Large objects read infrequently |
+| **Vectorize** | Long-term Memory embeddings | Semantic similarity search |
 
-## Routine & timezone di DO
+## Routines and Timezones in `BotAgent` DO
 
-1. Routine disimpan sebagai `{cron, timezone, catchUp}`, dengan timezone IANA (default timezone User).
-2. Waktu Run berikutnya dihitung dalam timezone tersebut, lalu dijadwalkan sebagai **timestamp absolut** dengan `schedule(date, "fireRoutine", {routineId})`.
-3. Setelah Run, atau saat User mengganti timezone, jadwal dihitung ulang. DST tertangani otomatis.
-4. Anggaran Run harian dihitung per hari **lokal** User.
+1. Cron scheduling in the base `Agent.schedule()` API runs in UTC only (timezone DSL exists only in `@cloudflare/think`). Therefore, Duck Bot stores every Routine as `{cron, timezone, catchUp}` with an IANA timezone.
+2. Pure logic in `packages/domain` calculates the next Run timestamp in that timezone and schedules an absolute `Date` via `schedule(date, "fireRoutine", {routineId})`.
+3. After each Run, or when the User updates timezone, Duck Bot recalculates the next schedule. DST changes adjust automatically.
+4. Daily Run budgets count against the local calendar day of the User.
 
-## Batas yang perlu diingat
+## Platform Limits (Verified December 2026)
 
-| Batas | Nilai | Dampak |
+| Limit | Value | Impact |
 |---|---|---|
-| Alarm/handler DO | 15 menit wall time | Pekerjaan panjang selalu asinkron |
-| D1 | 10 GB per DB, 2 MB per baris, 30 detik per query | Data per Bot di DO SQLite, bukan D1 |
-| Secrets Store | Masih open beta, 100 secret per akun | Hanya menyimpan **kunci enkripsi**; Secret User terenkripsi di DO |
-| Email Service | Public beta | Fase 2. Siapkan fallback BYOK Resend |
+| DO alarm and handler | 15-minute wall time; 30s CPU default (5 minutes max); 70–140s idle eviction | Run heavy work asynchronously; use `keepAliveWhile()` during active operations |
+| D1 | 10 GB per DB, 2 MB per row, 30s per query (single-threaded per DB) | Keep per-Bot state in DO SQLite (10 GB per DO), not D1 |
+| Secrets Store | Open beta; 100 production secrets per account (1 store, 64 KiB each) | Store only the **master encryption key**; keep encrypted User BYOK Keys in `UserHub` DO and pass per request through AI Gateway |
+| Workers Logs | December 1, 2026 pricing: Free caps at 0.5 GB/day (ingestion stops at cap); Paid includes 50 GB | Keep log volume tight, forward selectively to Better Stack, and scrub chat data |
+| Email Service (Sending) | Beta: Free sends to verified addresses only; Paid includes 3,000/month with a conservative new-account daily cap | Treat as outbound risk in Phase 2 and provide BYOK Resend from launch |

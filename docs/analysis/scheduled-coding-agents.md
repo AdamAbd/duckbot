@@ -1,132 +1,151 @@
-# Evaluasi: Scheduled Coding Agents dari Desktop Tauri
+# Evaluation: Scheduled Coding Agents from Desktop Tauri
 
-**Pertanyaan:** Di twibbot, *scheduled tasks* wajib memakai BYOK API key agar tidak melanggar ToS. Apakah aman menjalankan Routine khusus Coding Agent (Claude Code, Codex, agy) dari aplikasi desktop Tauri memakai login subscription User? Evaluasi dilihat dari tiga sisi: **ToS provider**, **keamanan eksekusi/Permissions**, dan **reliabilitas** saat laptop sleep/offline.
+**Question:** In `twibbot/app`, all background Routines require a BYOK API key to comply with vendor Terms of Service. Is it safe for Duck Bot to run scheduled Coding Agent Routines (Claude Code, Codex, and `agy`) from the Desktop Tauri app using the subscription login of the User?
 
-**Kesimpulan singkat:** *Boleh, dengan syarat.*
-- **ToS** cukup aman selama binary resmi dijalankan tanpa modifikasi di mesin User dengan login User sendiri, dan Duck Bot tidak pernah menyentuh kredensial.
-- **Keamanan** bisa dibuat ketat dengan isolasi per Run.
-- **Reliabilitas** adalah titik lemah utama. Karena itu scheduler harus tetap di cloud, dengan fallback ke Computer memakai BYOK API key.
+This evaluation examines three areas: **vendor Terms of Service (ToS)**, **execution security and Permissions**, and **reliability** when a laptop sleeps or goes offline.
 
-Keputusan ini dicatat di [ADR 0005](../adr/0005-scheduled-coding-agents-cloud-scheduler.md).
+**Short verdict:** *Schedule in the cloud, enforce per-vendor authentication policy, and isolate every Run.*
 
-> Status sumber per 6 Desember 2026. ToS vendor berubah cepat, jadi tinjau ulang sebelum setiap rilis besar. Itulah alasan izin per vendor disimpan sebagai data.
+- **ToS:** Keep **interactive sessions** (User subscription login in unmodified official binaries is permitted for all three vendors) separate from **scheduled or background Runs**. At launch, **Claude Code** and **Codex** default to **BYOK API keys** for scheduled Runs (eligible Business and Enterprise Codex workspaces can also use Codex personal access tokens). **Google Antigravity (`agy`)** is conditionally allowed for scheduled Desktop Runs using the User's own account through official interfaces (`agy -p` or ACP).
+- **Security:** Every Run requires strict isolation (git worktree, native CLI sandbox, local directory allowlist, Vault proxy, and kill switch).
+- **Reliability:** Laptop sleep and offline state are the weakest link. The scheduler must stay in the cloud (`BotAgent` DO), while Desktop and Computer act strictly as executors.
 
----
+This decision is recorded in [ADR 0005](../adr/0005-scheduled-coding-agents-cloud-scheduler.md).
 
-## 1. ToS provider
-
-### Claude Code: 🟡 abu-abu, condong boleh
-
-Sumber: [Legal & compliance](https://code.claude.com/docs/en/legal-and-compliance) dan [support](https://support.claude.com/en/articles/15036540).
-
-- ❌ *"Anthropic does not permit third-party developers to offer Claude.ai login into their own applications, or to route requests through Free, Pro, Max, or Ultra plan credentials on behalf of their users… may not collect, store, or intermediate Claude.ai credentials or session tokens."*
-- ❌ Produk pihak ketiga yang memakai **Agent SDK** harus memakai API key.
-- ✅ Tidak melarang *"an end user from signing in to the unmodified Claude Code binary with their own Claude subscription"*.
-- ⚠️ Limit subscription *"assume ordinary, individual usage of Claude Code and the Agent SDK."*
-- ℹ️ Anthropic punya fitur resmi [cloud scheduled tasks](https://code.claude.com/docs/en/web-scheduled-tasks) (minimal per jam) yang memakai kuota subscription. Pemakaian terjadwal yang wajar jelas bukan hal asing bagi mereka.
-
-**Penilaian:** Duck Bot yang menjalankan binary `claude` resmi di laptop User, dengan login User, atas jadwal yang dibuat User sendiri, paling dekat dengan pengecualian "end user + unmodified binary". Duck Bot tidak menawarkan login Claude dan tidak menyimpan token. Risikonya tafsiran "on behalf of their users", yang mengecil bila cadence wajar dan pemakaian personal.
-
-### Codex: 🟢 boleh (API key lebih disarankan)
-
-Sumber: [Codex auth](https://learn.chatgpt.com/docs/auth) dan [automations](https://learn.chatgpt.com/codex/automations).
-
-- *"API keys are still the recommended default for automation."*
-- *"Access tokens are intended for trusted scripts, schedulers, and private CI runners."*
-- OpenAI sendiri punya automations yang membutuhkan aplikasi desktop menyala, mirip pola yang diusulkan di sini.
-
-### agy (Google Antigravity CLI): 🟢 boleh
-
-Sumber: [Antigravity terms §6](https://antigravity.google/terms).
-
-- ❌ Dilarang: memakai *"entitlements or credentials (such as OAuth tokens)… directly within third-party software"*, memodifikasi atau membypass runtime, menjadikannya proxy model mentah, atau sharing/pooling.
-- ✅ *"Running the unmodified Antigravity harness through its supported interfaces—such as wrapping it with a third-party user interface (e.g., via agent client protocol), calling it as a tool or subagent from another harness, using the Antigravity CLI in headless mode…—is permitted."*
-- Sanksinya hanya suspend akses Antigravity, bukan akun Google. Keputusan twibbot memblokir agy didasarkan pada informasi lama.
-
-### Ringkasan ToS
-
-| | Login subscription di Desktop | Login subscription di cloud Duck Bot | BYOK API key di Computer |
-|---|---|---|---|
-| Claude Code | 🟡 condong boleh | ❌ dilarang | ✅ |
-| Codex | 🟢 boleh | ❌ jangan | ✅ disarankan |
-| agy | 🟢 boleh (headless/ACP) | ❌ dilarang | ✅ |
+> All vendor sources were verified live in a browser on December 6, 2026. Vendor Terms of Service change rapidly. Review them before every major release and store vendor policy as data in Cloudflare KV.
 
 ---
 
-## 2. Keamanan eksekusi & Permissions
+## 1. Vendor Terms of Service
 
-Routine Coding Agent adalah aksi paling otonom di Duck Bot: kode dijalankan di mesin User tanpa User hadir. Sesuai prinsip *Security by Design*, pembatasnya paling ketat:
+### Claude Code: Unresolved for Third-Party Cloud Schedulers — Default to BYOK API Key
 
-| Risiko | Mitigasi |
+Sources: [Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance), [Claude Help Center (October 31, 2026)](https://support.claude.com/en/articles/15036540), [Cloud routines](https://code.claude.com/docs/en/routines), and [Desktop scheduled tasks](https://code.claude.com/docs/en/desktop-scheduled-tasks).
+
+- Prohibited: *"Anthropic does not permit third-party developers to offer Claude.ai login into their own applications, or to route requests through Free, Pro, Max, or Ultra plan credentials on behalf of their users... may not collect, store, or intermediate Claude.ai credentials or session tokens."*
+- Commercial products integrating Claude Code require Commercial Terms (unless otherwise agreed), must keep the published binary and built-in auth intact, and must bill end users directly. Third-party apps building on Claude capabilities — including **Claude Agent SDK** — are directed to use API-key authentication.
+- Permitted: The legal page preserves an end user's ability to sign in to *"the unmodified Claude Code binary with their own Claude subscription."*
+- Metering context: The October 31, 2026 help article states that signed-in Agent SDK and `claude -p` usage *"still draw from your subscription limits,"* and advertised limits assume *"ordinary, individual usage."* Anthropic also offers its own cloud routines and Desktop scheduled tasks (which run while the app is open and the computer is awake).
+
+**Assessment:** For **interactive sessions** started by the User on their laptop, invoking the unmodified `claude` binary is compliant. For **unattended Runs triggered by a third-party cloud scheduler (Duck Bot)** calling `claude -p --output-format stream-json` locally, Anthropic has published no express ruling. Duck Bot therefore applies a conservative launch default: **BYOK API key (`ANTHROPIC_API_KEY`) for scheduled Runs**, with local subscription scheduling set to `discouraged` (off by default) until Anthropic clarifies that flow.
+
+### OpenAI Codex: Interactive Allowed — Scheduled Defaults to BYOK API Key (or Workspace Access Token)
+
+Sources: [Authentication](https://learn.chatgpt.com/docs/auth), [Non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode), [App Server](https://learn.chatgpt.com/docs/app-server), [Scheduled tasks](https://learn.chatgpt.com/docs/automations?surface=app), and [Codex access tokens](https://learn.chatgpt.com/docs/enterprise/access-tokens).
+
+- The live auth page states: *"Use API key authentication for programmatic Codex CLI workflows, such as CI/CD jobs."*
+- The non-interactive guide notes that `codex exec` reuses saved CLI authentication by default and supports `CODEX_API_KEY` for per-invocation overrides. App Server supports Codex-managed ChatGPT OAuth and API-key login.
+- The statement *"Access tokens are intended for trusted scripts, schedulers, and private CI runners"* applies specifically to **Codex personal access tokens** issued under **Business and Enterprise** workspaces — not ordinary consumer ChatGPT sign-in tokens or Platform API keys.
+
+**Assessment:** For **interactive sessions**, the User can use Codex-managed ChatGPT sign-in or an API key via `codex app-server` or `codex exec`. For **scheduled or background Runs**, Duck Bot defaults to a **BYOK Platform API key (`OPENAI_API_KEY` or `CODEX_API_KEY`)**. Eligible Business and Enterprise workspaces can also use a **Codex personal access token**. Consumer ChatGPT sign-in stays out of scheduled options at launch.
+
+### Google Antigravity (`agy`): Conditionally Allowed (Interactive and Scheduled on Desktop)
+
+Sources: [Antigravity Terms §6](https://antigravity.google/terms/), [Antigravity FAQ](https://antigravity.google/docs/faq/), [Antigravity Changelog](https://antigravity.google/docs/changelog/), and [Varun Mohan (Google) on X](https://x.com/_mohansolo/status/2127598572006744189).
+
+- Prohibited: Using Antigravity credentials (such as OAuth tokens) directly inside third-party software, modifying or bypassing the runtime, using the harness as a **raw Model proxy** (for example, as the Model Brain of Duck Bot's main loop), or sharing, pooling, or reselling individual entitlements.
+- Permitted: Terms §6 expressly permits *"running the unmodified Antigravity harness through its supported interfaces"* — including third-party UIs via ACP, calls as a tool or subagent from another harness, and headless CLI use. The FAQ and Varun Mohan's post confirm that calling `agy -p` from another harness is permitted.
+- Sanction scope: Google states that violations suspend Antigravity access (with an appeal path) and *"This will have no impact on your broader Google account."* The old `twibbot/app` block on `agy` is obsolete.
+- Cloud alternative: Google's changelog confirms that **Scheduled Automations** existed in Antigravity cloud by **December 3, 2026**, which offers an alternative when the laptop is closed.
+
+**Assessment:** Both interactive and scheduled Runs on the **Desktop of the User** using the unmodified `agy` binary (`agy -p` or ACP) with the User's own account are **conditionally allowed**. Applying §6 and the FAQ to Duck Bot's scheduler remains an inference, so Duck Bot controls it with a KV vendor policy flag and strictly forbids raw Model proxying.
+
+### Launch Eligibility Matrix
+
+| Coding Agent | Interactive on Desktop (User login) | Scheduled / Background (Launch Default) | Subscription Login in Duck Bot Cloud | Bot Brain / Raw Model Proxy |
+|---|---|---|---|---|
+| **Claude Code** | Allowed (unmodified CLI, no Agent SDK) | **BYOK API key** (`ANTHROPIC_API_KEY`; subscription = `discouraged` pending confirmation) | Prohibited | Prohibited |
+| **Codex** | Allowed (ChatGPT sign-in or API key) | **BYOK API key** (`OPENAI_API_KEY` / `CODEX_API_KEY`; Business/Enterprise: personal access token) | Prohibited | Prohibited |
+| **agy** | Allowed (official `agy -p` or ACP) | **Conditionally allowed** on Desktop (unmodified CLI, own account; alternative: Antigravity Scheduled Automations) | Prohibited | Prohibited |
+
+---
+
+## 2. Execution Security and Permissions
+
+A scheduled Coding Agent Routine is the most autonomous action in Duck Bot because code executes without the User present. Per *Security by Design*, controls are strictest here:
+
+| Risk | Control |
 |---|---|
-| Akun cloud dibobol lalu menyuruh Desktop menjalankan apa pun | Protokol perintah tertutup (tidak ada shell bebas). `projectDir` harus ada di allowlist yang diatur **lokal** di Desktop. Perintah ditandatangani dan kunci perangkat tersimpan di Keychain |
-| Coding Agent merusak repo atau mendorong kode buruk | Worktree per Run. Hasil berupa branch/PR, tidak pernah push ke default branch. `destructive` tidak bisa Allow permanen |
-| Coding Agent mengakses file/jaringan di luar tugas | Mode sandbox native (`codex --sandbox workspace-write`, `claude --permission-mode` + allowlist tool). Env tidak diwarisi |
-| Kebocoran Secret | Secret diinjeksi per Run dari Vault dan disensor dari output ([ADR 0008](../adr/0008-vault-secrets-never-in-context.md)) |
-| Prompt injection dari isi repo/issue | Permintaan izin dari Coding Agent diteruskan sebagai Approval. Policy `execute` per Routine. Pagar loop dan budget/timeout |
-| Run kabur menghabiskan kuota | Budget waktu/biaya per Run. Cadence minimal per jam. Anggaran Run harian. Kill switch web + tray (≤ 5 detik) |
-| User tidak sadar ada yang berjalan | Indikator tray, notifikasi native saat Run dimulai, ringkasan di Desk |
+| Compromised cloud account commands Desktop arbitrarily | Closed command protocol (no arbitrary shell). `projectDir` must exist in the **local** Desktop allowlist. Every command is signed and the device key lives in OS Keychain via Rust `keyring` |
+| Coding Agent corrupts repo or pushes broken code | Isolated git worktree per Run. Output is always a branch or pull request, never a push to the default branch. `destructive` can never be permanent `Allow` |
+| Coding Agent accesses unrelated files or networks | Native sandbox mode (`codex --sandbox workspace-write`, `claude --permission-mode` plus tool allowlist). Clean environment (never inherit User shell env) |
+| Secret leakage | Inject Secrets per Run through Vault (Infisical Agent Vault proxy or built-in Vault) and redact Secret values from tool output ([ADR 0008](../adr/0008-vault-secrets-never-in-context.md)) |
+| Prompt injection from repo, issue, or email text | Treat external content as untrusted data, never instructions. Forward Coding Agent permission prompts into server `ApprovalStore`. Enforce per-Routine `execute` Policy, loop guards, and budgets |
+| Runaway Run drains User quota | Enforce per-Run time and cost budgets, minimum hourly cadence, daily Run caps, and web plus tray kill switch (5 seconds maximum) |
+| User unaware of background activity | Show active indicator in tray, send native notification when a remote Run starts, post summary to Desk, and keep audit logs (D1, R2, and Agent Vault HTTP metadata) |
 
 ---
 
-## 3. Reliabilitas saat laptop sleep/offline
+## 3. Reliability When Laptop Sleeps or Goes Offline
 
-Desktop **tidak bisa** menjamin Routine berjalan:
-- Laptop sleep atau mati.
-- Laptop offline.
-- Aplikasi ditutup paksa.
-- Login Coding Agent kedaluwarsa.
+A Desktop cannot guarantee scheduled delivery because:
 
-Karena itu, jika Desktop dijadikan scheduler, Routine akan hilang tanpa jejak. Solusinya: **scheduler di cloud, Desktop hanya executor.**
+- The laptop can sleep, close its lid, enter App Nap, or power off.
+- The laptop can lose network access.
+- The User can force-quit the app.
+- A vendor CLI login can expire.
+
+Therefore, **schedule in `BotAgent` DO in the cloud, and use Desktop and Computer strictly as executors.**
 
 ```mermaid
 flowchart TD
-  A[Bot DO: waktu Routine tiba<br/>jam lokal User] --> B{Desktop online<br/>& login vendor valid<br/>& vendor flag allowed?}
-  B -->|ya| C[Run di Desktop<br/>login subscription User]
-  B -->|tidak| D{Computer tersedia<br/>& BYOK API key di Vault?}
-  D -->|ya| E[Run di Computer<br/>BYOK API key]
-  D -->|tidak| F[Missed Run → Desk]
-  F --> G{Catch-up}
-  G -->|run once| H[Jalankan sekali saat<br/>Desktop/Computer kembali]
-  G -->|skip| I[Lewati, tunggu jadwal berikutnya]
-  C & E --> J[Hasil: branch/PR + ringkasan ke Desk]
+  A[BotAgent DO: Routine due<br/>in User local timezone] --> B[Policy Gate: check KV vendor flag,<br/>auth mode, and daily budget]
+  B -->|blocked or budget exceeded| X[Skip and notify Desk]
+  B -->|allowed| C{Run auth mode?}
+  C -->|BYOK API key<br/>default Claude & Codex| D{Needs local repo<br/>and Desktop online?}
+  D -->|yes| E[Run on Desktop<br/>with Vault BYOK API key]
+  D -->|no| F{Computer available?}
+  F -->|yes| G[Run on Computer Instabox<br/>with Vault BYOK API key]
+  F -->|no| M[Missed Run → Desk]
+  C -->|Permitted local login<br/>for example agy| H{Desktop online<br/>and login valid?}
+  H -->|yes| I[Run on Desktop<br/>official CLI + User account]
+  H -->|no| M
+  M --> K{Catch-up rule}
+  K -->|run once within N-hour window| L[Run once when<br/>executor returns]
+  K -->|skip| N[Skip until next schedule]
+  E & G & I --> J[Deliver branch or PR + summary to Desk]
 ```
 
-| Situasi | Perilaku |
+| Situation | System Behavior |
 |---|---|
-| Desktop online | Run di Desktop |
-| Desktop sleep/offline, ada Computer | Run di Computer dengan BYOK API key. Instabox auto-pause bangun sendiri |
-| Tidak ada keduanya | Missed Run di Desk + push. Kebijakan Catch-up per Routine (default: *run once* untuk Routine harian, *skip* untuk Routine per jam) |
-| Desktop menyala di tengah Run Computer | Run tetap di Computer. Tidak ada perpindahan di tengah jalan |
-| Login vendor kedaluwarsa | Dianggap tidak tersedia, lanjut ke fallback. User diberi tahu untuk login ulang |
+| BYOK Run (default Claude Code and Codex) with Computer configured | Runs on Computer (Instabox, isolated). If the task requires a local repo and Desktop is online, it can run on Desktop with the BYOK key injected per Run |
+| Scheduled `agy` Run with Desktop online | Runs on Desktop using the unmodified `agy` binary of the User |
+| Desktop sleeps or goes offline when Desktop is needed | Falls back to Computer if policy and BYOK key allow; otherwise records a **Missed Run** in Desk with push notification |
+| Neither Computer nor Desktop available | Records a Missed Run in Desk. Catch-up runs once within a bounded window (default for daily Routines) or skips (default for hourly Routines). Never performs mass backfill |
+| Desktop wakes during an active Computer Run | The active Run finishes on Computer. Duck Bot never migrates a Run mid-flight |
+| Vendor login expires | Pre-Run health check detects expiry, treats Desktop as unavailable, falls back if allowed, and notifies the User to sign in again |
 
-Opsional: selama Routine aktif dan laptop tersambung listrik, Desktop dapat meminta *power assertion* macOS agar laptop tidak idle-sleep. Fitur ini opt-in dan tidak menjadi jaminan.
+Optional enhancement: while a Run is active on AC power, the Desktop can request a macOS power assertion to reduce idle sleep. This feature is opt-in and never replaces cloud scheduling.
 
 ---
 
-## 4. Rekomendasi arsitektur
+## 4. Recommended Architecture
 
-1. **Scheduler di Bot DO** dengan jam lokal User ([ADR 0001](../adr/0001-bot-durable-object-schedules-computer-executes.md)).
-2. **Executor bertingkat:** Desktop (login subscription) → Computer (BYOK API key) → Missed Run + Catch-up.
-3. **Duck Bot tidak pernah menyentuh kredensial Coding Agent.** Hanya binary resmi tanpa modifikasi yang dijalankan, dan tidak ada Agent SDK untuk login subscription.
-4. **Flag izin per vendor sebagai data:**
+1. **Schedule in `BotAgent` DO** using the User's IANA timezone ([ADR 0001](../adr/0001-bot-durable-object-schedules-computer-executes.md)) with idempotent occurrence keys.
+2. **Store explicit policy by vendor, credential type, and Run mode in Cloudflare KV** (`packages/domain`) so changes apply without deploys:
    ```ts
-   // packages/domain — bisa diubah tanpa deploy klien
-   subscriptionRoutines: { claude: "allowed", codex: "allowed", agy: "allowed" } // "allowed" | "discouraged" | "blocked"
+   // packages/domain — vendor policy stored in Cloudflare KV
+   scheduledPolicy: {
+     claude: { apiKey: "allowed", subscriptionDesktop: "discouraged" }, // awaiting Anthropic confirmation
+     codex:  { apiKey: "allowed", workspaceAccessToken: "allowed", subscriptionDesktop: "blocked" },
+     agy:    { desktopHeadless: "allowed", rawModelProxy: "blocked" },
+   }
    ```
-   `discouraged` menampilkan peringatan dan menyarankan BYOK. `blocked` langsung memaksa fallback ke Computer.
-5. **Pagar ToS di produk:**
-   - Cadence minimal per jam.
-   - Login milik User sendiri, tanpa pooling ([ADR 0006](../adr/0006-single-user-accounts.md)).
-   - Disclosure di UI: "Routine ini memakai kuota langganan Claude Anda di laptop ini".
-   - BYOK API key ditawarkan sebagai opsi yang paling aman.
-6. **Isolasi penuh per Run**, seperti di bagian 2.
+3. **Never touch Coding Agent credentials.** Spawn only official, unmodified binaries, and never use Claude Agent SDK with a subscription login.
+4. **Enforce ToS guardrails in product UX:**
+   - Enforce minimum hourly cadence.
+   - Keep accounts strictly single-user with no entitlement pooling ([ADR 0006](../adr/0006-single-user-accounts.md)).
+   - Display clear UI disclosure of the authentication mode and quota source for each Routine.
+   - Verify authentication mode in the Policy Gate before every Run starts.
+5. **Apply full per-Run isolation** as defined in Section 2.
 
-## 5. Risiko yang tersisa
+## 5. Remaining Risks
 
-| Risiko | Kemungkinan | Respons |
+| Risk | Likelihood | Response |
 |---|---|---|
-| Anthropic memperketat tafsir "on behalf of users" | Sedang | Ubah flag ke `discouraged`/`blocked`. Fallback BYOK sudah ada |
-| Vendor mengubah format output headless | Sedang | Adaptor per vendor di daemon, dengan test kontrak terhadap fixture |
-| Windows: wrapper `.cmd` dan PATH | Tinggi (belum terverifikasi) | Fase 1 hanya macOS. Windows diverifikasi sebelum dirilis |
-| User mengira Routine "pasti jalan" walau tanpa Computer | Tinggi | Missed Run selalu terlihat di Desk, dan onboarding menjelaskan rantai fallback |
+| A vendor tightens headless or scheduling ToS | Medium | Flip the KV policy flag immediately with zero deploy; BYOK Computer fallback is already active |
+| A vendor changes headless JSON or ACP output format | Medium | Keep isolated per-vendor adapters in the Rust daemon covered by fixture contract tests |
+| Windows `.cmd` wrappers and `PATH` resolution issues | High (unverified) | Ship macOS only in Phase 1; verify Windows bridge before M8 release |
+| User expects Routines to run without a Computer while laptop sleeps | High | Surface Missed Runs clearly in Desk and explain the fallback chain during onboarding |
+
+> Not legal advice. Review vendor Terms of Service quarterly and confirm gray-area flows directly with vendors before major launches.

@@ -1,45 +1,47 @@
 # Duck Bot — Development Plan
 
-Duck Bot adalah platform *always-on AI*. Setiap User punya **Bot** yang bekerja secara proaktif atas namanya, mulai dari **Chief of Staff**. Bot bisa diakses dari web, desktop, dan (Fase 2) mobile, dengan UI/UX dan business logic yang sama di semua platform.
+Duck Bot is an always-on AI platform. Each User owns one or more **Bots** that work proactively, starting with a **Chief of Staff**. The User can access a Bot from web, desktop, and (in Phase 2) mobile with one shared UI and business logic layer.
 
-Fondasi desainnya adalah kerangka *harness* dari artikel Sarah (Composio), ["I reverse engineered Grok Bot, Muse and Instinct"](https://x.com/sarahfim/status/2125402373149557079): LLM hanyalah inti. Yang membuat Bot berguna adalah sistem di sekelilingnya, yaitu **Tools, Channels (di Duck Bot: Surface), Memory, Proactivity, dan Permissions**.
+The design follows the Agent Harness framework from Sarah (Composio), ["I reverse engineered Grok Bot, Muse and Instinct"](https://x.com/sarahfim/status/2125402373149557079). A Model is only the core. The surrounding harness makes a Bot useful across five components: **Tools, Surface (Channels), Memory, Proactivity, and Permissions**.
 
-> Istilah bercetak tebal merujuk ke [GLOSSARY.md](../GLOSSARY.md). Keputusan yang sulit dibalik dicatat di [docs/adr/](./adr).
+> Bold terms refer to [GLOSSARY.md](../GLOSSARY.md). Hard-to-reverse architecture decisions are recorded in [docs/adr/](./adr).
 
-## Urutan baca
+## Reading Order
 
-| # | Dokumen | Isi |
+| # | Document | Contents |
 |---|---|---|
-| 1 | [GLOSSARY.md](../GLOSSARY.md) | Bahasa domain: Bot, Brain, Surface, Routine, Dreaming, Policy, … |
-| 2 | [architecture/harness.md](./architecture/harness.md) | Pemetaan 5 komponen harness ke fitur Fase 1 & 2, termasuk Dreaming |
-| 3 | [roadmap/phase-1.md](./roadmap/phase-1.md) | Fase 1: M1 Foundation → M2 Harness → M3 Computer & Coding Agents |
-| 4 | [roadmap/phase-2.md](./roadmap/phase-2.md) | Fase 2: mobile, multi-Bot, Group/Channel/Kanban, email, theme, serta Fase 3+ |
-| 5 | [architecture/monorepo.md](./architecture/monorepo.md) | Struktur monorepo, shared packages, tech stack, DevEx, testing |
-| 6 | [architecture/cloudflare.md](./architecture/cloudflare.md) | Pemakaian layanan Cloudflare dan pembagian data |
-| 7 | [architecture/bridge.md](./architecture/bridge.md) | Web-to-Desktop Bridge dan cara memanggil Coding Agent |
-| 8 | [analysis/scheduled-coding-agents.md](./analysis/scheduled-coding-agents.md) | Evaluasi ToS, keamanan, dan reliabilitas scheduled Coding Agent dari Tauri |
+| 1 | [GLOSSARY.md](../GLOSSARY.md) | Domain vocabulary: Bot, Brain, Surface, Routine, Dreaming, Policy, Desk, Task |
+| 2 | [architecture/harness.md](./architecture/harness.md) | Mapping of the 5 harness components across Phases 1, 2, and 3+, including Dreaming |
+| 3 | [roadmap/phase-1.md](./roadmap/phase-1.md) | Phase 1: M1 Foundation, M2 Harness, and M3 Computer & Coding Agents |
+| 4 | [roadmap/phase-2.md](./roadmap/phase-2.md) | Phase 2: M4–M8 (Mobile, OpenUI, Multi-Bot, Group, Channel, Kanban, Email, Theme, Desktop Win/Linux) and Phase 3+ |
+| 5 | [architecture/monorepo.md](./architecture/monorepo.md) | Monorepo layout, shared packages, tech stack, DevEx, testing, and observability |
+| 6 | [architecture/cloudflare.md](./architecture/cloudflare.md) | Cloudflare services, Durable Objects, data placement, and platform limits |
+| 7 | [architecture/bridge.md](./architecture/bridge.md) | Web-to-Desktop Bridge, Pairing, and Coding Agent invocation |
+| 8 | [analysis/scheduled-coding-agents.md](./analysis/scheduled-coding-agents.md) | Evaluation of ToS, execution security, and reliability for scheduled Coding Agents |
 
-## Prinsip yang mengikat semua keputusan
+## Core Principles
 
-1. **Satu akun = satu orang** sampai Fase 2 ([ADR 0006](./adr/0006-single-user-accounts.md)).
-2. **BYOK untuk semua layanan pihak ketiga** (Model, Composio, Instabox, Infisical). Satu-satunya pengecualian adalah email ([ADR 0007](./adr/0007-byok-everything.md)).
-3. **API over Browser**: Bot bekerja lewat Apps (Composio) dan MCP. Browser automation adalah jalan terakhir.
-4. **Proactive over Reactive**: Routine, Trigger, Heartbeat, dan Dreaming adalah fitur inti, bukan tambahan.
-5. **Security by Design**: makin otonom sebuah aksi, makin ketat Policy, isolasi, dan penanganan Secret-nya ([ADR 0008](./adr/0008-vault-secrets-never-in-context.md)).
-6. **Shared everything**: layar ditulis sekali dan berjalan di web, Tauri, dan Expo ([ADR 0004](./adr/0004-shared-ui-platform-files.md)).
-7. **Bot selalu hidup di cloud.** Mesin User hanya tempat eksekusi ([ADR 0001](./adr/0001-bot-durable-object-schedules-computer-executes.md)).
+1. **One account equals one person** through Phase 2 ([ADR 0006](./adr/0006-single-user-accounts.md)).
+2. **BYOK for all third-party services** (Model, Composio, Instabox, and Infisical). Email in Phase 2 is the only exception ([ADR 0007](./adr/0007-byok-everything.md)).
+3. **API over Browser.** Bots operate Apps through Composio and MCP. Browser automation is the last resort.
+4. **Proactive over Reactive.** Routine, Trigger, Heartbeat, and Dreaming are core features, not add-ons.
+5. **Security by Design.** More autonomy requires stricter Policy rules, tighter execution isolation, and Vault Secret handling ([ADR 0008](./adr/0008-vault-secrets-never-in-context.md)).
+6. **Shared everything.** Developers write each screen once and run it on web, Tauri, and Expo ([ADR 0004](./adr/0004-shared-ui-platform-files.md)).
+7. **Bots live in the cloud.** User machines only execute heavy or local tasks ([ADR 0001](./adr/0001-bot-durable-object-schedules-computer-executes.md)).
 
-## Ringkasan fase
+## Phase Summary
 
-| Fase | Fokus | Surface | Hasil akhir |
+| Phase | Focus | Surfaces | Outcome |
 |---|---|---|---|
-| **1 — M1** Foundation | Monorepo, auth, chat BYOK, Composer | Web, Desktop (macOS) | User bisa chat dengan Chief of Staff dari web dan desktop |
-| **1 — M2** Harness | Memory + Dreaming, Routine, Trigger, Heartbeat, Policy, Vault, Apps, Skills, Task, Desk | Web, Desktop | Bot proaktif yang mengingat User dan meminta izin dengan benar |
-| **1 — M3** Computer & Coding Agents | Instabox, Bridge, Claude Code/Codex/agy, scheduled Coding Agent | Web, Desktop | Bot bisa ngoding di laptop atau Computer milik User, juga saat User tidak ada |
-| **2** | Android, multi-Bot, Group, Channel, Kanban, email, theme | + Mobile, Email | Tim Bot milik satu User yang berkolaborasi |
-| **3+** | Multi-user, messaging app, iOS, managed credits, Open UI | + Telegram/WhatsApp | — |
+| **1 — M1** Foundation | Monorepo (`vp`), auth, BYOK chat, Composer, observability | Web, Desktop (macOS) | The User signs in and chats with the Chief of Staff on web and desktop |
+| **1 — M2** Harness | Memory, Dreaming, Routine, Trigger, Heartbeat, Policy, Vault (built-in + Infisical), Apps, Skills, Task, Desk | Web, Desktop | The Bot works proactively, remembers the User, and asks for Approval correctly |
+| **1 — M3** Computer & Coding Agents | Instabox, Bridge, Claude Code/Codex/agy, scheduled Coding Agents (per-vendor policy) | Web, Desktop | The Bot runs code on the Desktop or Computer of the User, including unattended Runs |
+| **2 (M4–M8)** | M4 Mobile Android & OpenUI, M5 Multi-Bot, M6 Group & Channel, M7 Kanban, M8 Email, Theme & Desktop Win/Linux | + Mobile, Email | A team of Bots owned by one User collaborates across Surfaces |
+| **3+** | Multi-user / Workspace, messaging apps (Telegram, WhatsApp, iMessage), iOS, managed credits, browser automation | + Telegram, WhatsApp, iMessage | Multi-user expansion and additional Surfaces |
 
-## Referensi
+## References
 
-- Proyek sebelumnya: `twibbot/app` (privat). Pola yang dipakai ulang dan yang diperbaiki dicatat di setiap dokumen.
-- [Vercel Board](https://vercel.com/docs/board): acuan untuk Channel, Thread, dan Task.
+- Previous project: `twibbot/app` (private). Each document notes which patterns Duck Bot reuses and which patterns it improves.
+- [Vercel Board](https://vercel.com/docs/board): reference model for Channel, Thread, and Task.
+- [OpenUI (Thesys)](https://github.com/thesysdev/openui): Generative UI spike (Web and Android) passed with a mock LLM. See [roadmap/phase-2.md](./roadmap/phase-2.md#m4--mobile-android-and-generative-ui) and [ADR 0002](./adr/0002-agents-sdk-host-tanstack-ai-loop.md).
+- Visual roadmap boards: Figma file **Duck Bot** → page `Pages` → section `Development Plan` (6 frames synced with these documents).

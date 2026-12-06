@@ -1,31 +1,31 @@
-# Monorepo & Shared Cross-Platform Architecture
+# Monorepo and Shared Cross-Platform Architecture
 
-Satu monorepo `vp` + pnpm workspace. Layar ditulis sekali dan berjalan di web, Tauri, dan Expo ([ADR 0004](../adr/0004-shared-ui-platform-files.md)). Polanya diambil dari twibbot dan sudah terbukti di sana.
+Duck Bot uses one `vp` and pnpm workspace monorepo. Developers write each screen once and run it on web, Tauri desktop, and Expo mobile ([ADR 0004](../adr/0004-shared-ui-platform-files.md)). This layout comes from `twibbot/app`, where it already works in production.
 
-## Struktur
+## Directory Structure
 
 ```
 duckbot/
 ├── apps/
-│   ├── web/            TanStack Start di Cloudflare Workers
-│   │                   (UI SSR + API HTTP + export class Durable Object)
-│   ├── desktop/        Tauri 2: membundel SPA build dari apps/web
-│   │   └── src-tauri/  daemon bridge (Rust), tray, launch at login, runner Coding Agent
-│   └── mobile/         Expo + Expo Router (Fase 2)
+│   ├── web/            TanStack Start on Cloudflare Workers
+│   │                   (SSR UI, HTTP/WebSocket API, Durable Object exports)
+│   ├── desktop/        Tauri 2 bundling the SPA build of apps/web (macOS first)
+│   │   └── src-tauri/  Embedded Rust daemon (tray, autostart, keyring, Coding Agent runner)
+│   └── mobile/         Expo and Expo Router (Phase 2, Android first)
 ├── packages/
-│   ├── features/       layar & alur, platform-neutral (chat, desk, routines, settings…)
-│   ├── ui/             satu kontrak props; name.web.tsx (shadcn) + name.native.tsx (RNR + Uniwind)
-│   ├── tokens/         theme.css: satu-satunya tempat warna, radius, dan font
-│   ├── data/           kontrak API + TanStack Query hooks + klien WebSocket ke Bot DO
-│   ├── domain/         skema Zod & aturan murni (Action Class, cron+timezone, vendor flags)
-│   ├── harness/        isi Bot DO, dipecah per komponen harness (lihat di bawah)
-│   └── db/             skema Drizzle D1 + migrasi
-├── docs/               dokumen ini
-├── GLOSSARY.md
-└── AGENTS.md           ringkas; tiap app punya AGENTS.md sendiri
+│   ├── features/       Platform-neutral screens and flows (chat, desk, routines, settings)
+│   ├── ui/             One prop contract: name.web.tsx (shadcn) and name.native.tsx (RNR + Uniwind)
+│   ├── tokens/         theme.css: single source of colors, radii, and fonts
+│   ├── data/           API contracts, TanStack Query hooks, and WebSocket client to BotAgent DO
+│   ├── domain/         Zod schemas and pure rules (Action Class, cron + IANA timezone, vendor policy)
+│   ├── harness/        BotAgent DO internals split by harness component (see below)
+│   └── db/             Drizzle D1 schema and migrations
+├── docs/               Architecture, roadmap, ADRs, and analysis documents
+├── GLOSSARY.md         Canonical domain vocabulary (ASD-STE100 Technical Names)
+└── AGENTS.md           Concise root guide; each app has its own AGENTS.md
 ```
 
-### Aturan dependensi (hanya ke bawah)
+### Dependency Rules (Downward Only)
 
 ```mermaid
 flowchart TD
@@ -37,78 +37,81 @@ flowchart TD
   harness --> domain & db
 ```
 
-- `features` **tidak boleh** memanggil server function TanStack Start. Desktop dan mobile tidak punya server same-origin, jadi semua akses lewat `packages/data` (HTTP + WebSocket).
-- `harness` hanya dipakai oleh Worker. UI tidak pernah mengimpornya.
-- `domain` tidak bergantung pada apa pun yang spesifik platform.
+- `packages/features` must **never** call TanStack Start server functions directly. Desktop and mobile have no same-origin server, so all data access goes through `packages/data` (HTTP and WebSocket).
+- Only the Cloudflare Worker imports `packages/harness`. UI packages never import it.
+- `packages/domain` has zero platform-specific dependencies.
 
-### `packages/harness`
+### `packages/harness` Layout
 
-Dipecah sejak awal agar tidak mengulang `bot-agent.ts` di twibbot yang mencapai 4.700 baris:
+Split by harness component from day one to avoid repeating the 4,700-line `bot-agent.ts` file from `twibbot/app`:
 
 ```
 harness/
-├── bot/            class BotAgent (tipis: wiring + lifecycle)
-├── turn/           giliran kerja: konteks, loop TanStack AI chat(), pagar loop
-├── tools/          registry + Action Class; apps/ (Composio), skills/, terminal/, coding-agent/
-├── memory/         profile, activity-log, long-term (Vectorize), dreaming, changelog
-├── proactivity/    routine (cron+tz), trigger, heartbeat, run, missed-run, task, desk
-├── permissions/    policy, approval, vault (built-in, infisical)
-└── surfaces/       websocket hub; email (Fase 2)
+├── bot/            Thin BotAgent class (wiring and lifecycle)
+├── turn/           Work turn orchestration: context, TanStack AI chat() loop, loop guards
+├── tools/          Tool registry and Action Classes; apps/ (Composio), skills/, terminal/, coding-agent/
+├── memory/         Profile, Activity Log, Long-term Memory (Vectorize), Dreaming, Memory Changelog
+├── proactivity/    Routine (cron + timezone), Trigger, Heartbeat, Run, Missed Run, Task, Desk
+├── permissions/    Policy, Approval (ApprovalStore), Vault (built-in and Infisical)
+└── surfaces/       WebSocket hub; email adapter (Phase 2)
 ```
 
-## Bagaimana setiap platform berbagi
+## Platform Sharing Matrix
 
-| Lapisan | Web | Desktop (Tauri) | Mobile (Expo) |
+| Layer | Web | Desktop (Tauri) | Mobile (Expo) |
 |---|---|---|---|
-| Layar (`features`) | ✅ sama | ✅ sama (SPA) | ✅ sama |
-| Komponen (`ui`) | `.web.tsx` (shadcn) | `.web.tsx` | `.native.tsx` (RNR + Uniwind) |
-| Token (`tokens`) | Tailwind v4 | Tailwind v4 | Uniwind |
-| Data (`data`) | Query + WS | Query + WS | Query + WS (`expo/fetch`) |
-| Auth | Cookie | Bearer | Expo plugin + SecureStore |
-| Composer | Tiptap | Tiptap | Tiptap via Expo DOM component |
-| Kemampuan native | — | Bridge, tray, notifikasi | Push FCM |
+| Screens (`features`) | Shared | Shared (SPA bundle) | Shared |
+| Components (`ui`) | `.web.tsx` (shadcn) | `.web.tsx` | `.native.tsx` (RNR + Uniwind) |
+| Tokens (`tokens`) | Tailwind CSS v4 | Tailwind CSS v4 | Uniwind |
+| Data (`data`) | Query + WebSocket | Query + WebSocket | Query + WebSocket (`xhrHttpStream` / `expo/fetch`) |
+| Auth | Cookie | Bearer (`keyring` Keychain) | `@better-auth/expo` + SecureStore |
+| Composer | Tiptap | Tiptap | Tiptap via Expo DOM + native fallback |
+| Avatar (`duckvatar`) | React SVG | React SVG | `react-native-svg` or Expo DOM (no RN export yet) |
+| Native features | — | Bridge daemon, tray, notifications | FCM push notifications |
 
-Tauri membundel SPA, bukan memuat URL remote, agar konten remote tidak pernah mendapat akses IPC native. Capability Tauri dibatasi ke daftar perintah yang eksplisit.
+Tauri bundles the static SPA instead of loading a remote URL so remote web content never gains native IPC access. Tauri capabilities allow only an explicit list of commands.
 
-## Tech stack
+## Tech Stack (Verified December 2026)
 
-| Area | Pilihan |
+| Area | Choice |
 |---|---|
-| Toolchain | Vite+ (`vp`): dev, build, check (Oxlint + Oxfmt + tsc), test (Vitest), task runner |
-| Web framework | TanStack Start, Router, Query, Form |
-| AI | TanStack AI (`chat()` di DO, `useChat` di klien), host Agents SDK ([ADR 0002](../adr/0002-agents-sdk-host-tanstack-ai-loop.md)) |
-| Markdown | TanStack Markdown untuk render pesan; Tiptap untuk input |
-| Styling | Tailwind CSS v4, shadcn (radix-nova, radix-rhea untuk chat), `cn` |
-| Desktop | Tauri 2 |
-| Mobile | Expo, Expo Router, React Native Reusables, Uniwind |
-| Backend | Cloudflare Workers + Durable Objects ([cloudflare.md](./cloudflare.md)) |
-| Database | D1 + Drizzle ORM |
-| Auth | Better Auth (email + password, GitHub; bearer; Expo) |
-| Integrasi | Composio (BYOK), Instabox (BYOK), Infisical (milik User) |
+| Toolchain | Vite+ (`vite-plus` 1.9.x, CLI `vp`): `vp dev`, `vp build`, `vp check` (Oxfmt, Oxlint, tsgolint), `vp test` (Vitest), `vp run` |
+| Web framework | TanStack Start, Router, Query, and Form |
+| AI | `@tanstack/ai` 1.11.x (`chat()`, `toWebSocketResponse`, `useChat`, `interrupts`/`resolveInterrupt`, AG-UI), hosted on `agents` 0.35.x ([ADR 0002](../adr/0002-agents-sdk-host-tanstack-ai-loop.md)) |
+| Markdown and typography | `@tanstack/markdown` 1.2.x (`/react`, `/extensions/streaming`) plus `shadcn/typeset` (`typeset-chat`); Tiptap 3.x for chat input |
+| Styling | Tailwind CSS v4, shadcn 4.x (select Radix explicitly because Base UI is now default: `radix-nova` and `radix-rhea`), `cn` |
+| Generative UI (Phase 2) | OpenUI (`@openuidev/react-lang` 1.2.x, `@openuidev/react-ui` 0.20.x on web, approximately 20 custom native components in `packages/ui`); Approval cards remain server-rendered from `ApprovalStore` |
+| Desktop | Tauri 2 (`@tauri-apps/cli` 2.13.x), embedded Rust daemon in `src-tauri/`, `TrayIconBuilder`, `plugin-autostart`, Rust `keyring` crate for OS Keychain (or `plugin-stronghold`) |
+| Mobile (Phase 2) | Expo (SDK 54+), Expo Router, React Native Reusables (`@react-native-reusables/cli --styling-library uniwind`), `uniwind` 1.14.x (no `tailwind.config`) |
+| Backend | Cloudflare Workers and Durable Objects ([cloudflare.md](./cloudflare.md)) |
+| Database | Cloudflare D1 and Drizzle ORM |
+| Auth | `better-auth` 1.7.x (email and password, GitHub OAuth; `bearer()` plugin; `@better-auth/expo` + SecureStore) |
+| Integrations | Composio (Tool Router v3.1, BYOK), Instabox (BYOK), Infisical (REST v4 + hosted Agent Vault proxy, User-owned) |
 
-## DevEx & kualitas
+## DevEx and Code Quality
 
-| Alat | Kegunaan |
+| Tool | Purpose |
 |---|---|
-| **Vite DevTools + TanStack Devtools** | Dipakai berdampingan: modul/HMR/bundle di Vite DevTools; Router/Query/Form/AI di panel TanStack Devtools |
-| **`shadcn lint`** | Menjaga komponen tetap sesuai registry dan token |
-| **React Doctor** | Lint React, aksesibilitas, bundle, dan arsitektur sebelum merge |
-| **`vp check` / `vp test`** | Format, lint, typecheck, unit test di CI |
+| **Vite DevTools + TanStack Devtools** | `@vitejs/devtools` (0.9.x, experimental) alongside `@tanstack/react-devtools` (0.10.x) and `@tanstack/react-ai-devtools` (1.0.x). Place `devtools()` first in the Vite plugins array. Pin pre-1.0 versions and verify side-by-side operation in M1 |
+| **React Doctor** | `react-doctor` (0.9.x, pinned) and `oxlint-plugin-react-doctor` inside `vp` Oxlint for React, accessibility, and architecture checks |
+| **`vp check` and `vp test`** | Formatting (Oxfmt), linting (Oxlint), type-checking (tsgolint), and unit tests (Vitest) in CI |
+
+> Note: The `shadcn` CLI has no `shadcn lint` command. Token and component rules run through Oxlint (`vp check`) and `react-doctor`.
 
 ## Testing
 
-- **Provider Model:** [`emulate`](https://github.com/vercel-labs/emulate) layanan `ai` memberi balasan deterministik (OpenAI/Anthropic/Gemini, streaming, tool loop, error) di CI tanpa key.
-- **E2E harness:** echo model dengan probe (`/tool`, `/memory`, `/slowstep`) untuk menguji Policy, Approval, dan Memory.
-- **Layanan pihak ketiga** (Composio, Instabox, Infisical, Coding Agent) hanya diuji terhadap fake di CI. Layanan nyata diverifikasi manual sebagai bagian dari exit criteria milestone.
-- **Waktu:** semua logika Routine/Heartbeat/Dreaming menerima jam yang bisa dipalsukan (test DST dan timezone).
-- **Budget testing Cloudflare:** maksimal US$1 per layanan per sesi uji ke resource nyata.
+- **Model providers:** [`emulate`](https://github.com/vercel-labs/emulate) 0.15.x (`@emulators/ai`) supplies deterministic OpenAI and Anthropic responses (streaming, tool loops, 429 `retry-after`, stalls, and disconnects) in CI without live API keys.
+- **Harness E2E:** An echo Model with probes (`/tool`, `/memory`, `/slowstep`) tests Policy, Approval, and Memory end to end.
+- **Third-party services:** CI tests Composio, Instabox, Infisical, and Coding Agents against fakes only. Live services receive manual verification as part of milestone exit criteria.
+- **Time:** All Routine, Heartbeat, and Dreaming logic accepts an injectable fake clock to verify timezone and DST behavior.
+- **Cloudflare live test budget:** Maximum US$1 per service per live verification session.
 
 ## Observability
 
-| Sumber | Tujuan |
+| Source | Purpose |
 |---|---|
-| Cloudflare Workers Logs & Observability | Log, trace, dan error Worker/DO |
-| Cloudflare AI Gateway | Log panggilan Model, biaya, latensi, rate limit |
-| Better Stack | Agregasi log dari web, desktop, dan mobile; uptime monitor; alert/on-call |
+| Cloudflare Workers Logs and Observability | Worker and Durable Object logs, traces, and errors |
+| Cloudflare AI Gateway | Model call logs, latency, cost tracking, and rate limits |
+| Better Stack | Log aggregation from Cloudflare Workers (Logpush or Tail Worker), web, desktop, and mobile; uptime monitors and alerts (provisioned when Phase 1 completes) |
 
-Aturan wajib: isi percakapan, Memory, dan nilai Secret **tidak pernah** dikirim ke log mana pun. Yang dicatat hanya ID, durasi, status, dan ukuran. Scrubbing diuji otomatis.
+**Mandatory privacy rule:** Chat contents, Memory contents, and Secret values must **never** enter any log stream. Log only IDs, durations, statuses, and byte sizes. Enforce scrubbing with automated tests.

@@ -1,7 +1,13 @@
-# Satu akun untuk satu orang sampai Fase 2
+# ADR 0006: Single-User Accounts Through Phase 2
 
-Duck Bot tidak mengenal Workspace, Team, atau undangan anggota di Fase 1 dan 2; setiap data dimiliki langsung oleh satu User, dan Group/Channel berisi satu User dengan banyak Bot. Alasannya dua: ToS vendor (Anthropic, OpenAI, Antigravity) melarang berbagi atau *pooling* entitlement, sehingga login Coding Agent dan BYOK Key harus jelas milik satu orang; dan model tenancy tunggal jauh lebih sederhana untuk Permissions, Vault, dan billing.
+Duck Bot does not support Workspaces, Teams, or member invitations in Phase 1 or Phase 2. One User owns every record directly. Every Group and Channel contains one User and multiple Bots.
+
+Two reasons drive this decision:
+
+1. Vendor Terms of Service (Anthropic, OpenAI, and Antigravity) prohibit sharing or pooling individual entitlements. Every Coding Agent login and BYOK Key must belong clearly to one person.
+2. Single-user tenancy simplifies Permissions, Vault access, and billing.
 
 ## Consequences
 
-- Multi-user (Workspace dengan banyak manusia) dijadwalkan setelah Fase 2 dan akan membutuhkan migrasi kepemilikan data dari User ke Workspace; biaya ini diterima secara sadar.
+- Multi-user Workspaces (multiple humans in one Group or Channel) move to Phase 3+.
+- Multi-user support will require migrating data ownership from User to Workspace and enforcing entitlement guards across humans. Duck Bot accepts this future migration cost intentionally.
