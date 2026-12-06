@@ -77,8 +77,8 @@ Tauri bundles the static SPA instead of loading a remote URL so remote web conte
 |---|---|
 | Toolchain | Vite+ (`vite-plus` 1.9.x, CLI `vp`): `vp dev`, `vp build`, `vp check` (Oxfmt, Oxlint, tsgolint), `vp test` (Vitest), `vp run` |
 | Web framework | TanStack Start, Router, Query, and Form |
-| AI | `@tanstack/ai` 1.11.x (`chat()`, `toWebSocketResponse`, `useChat`, `interrupts`/`resolveInterrupt`, AG-UI), hosted on `agents` 0.35.x ([ADR 0002](../adr/0002-agents-sdk-host-tanstack-ai-loop.md)) |
-| Markdown and typography | `@tanstack/markdown` 1.2.x (`/react`, `/extensions/streaming`) plus `shadcn/typeset` (`typeset-chat`); Tiptap 3.x for chat input |
+| AI | `@tanstack/ai` 1.11.x (`chat()`, `decodeWsFrame`/`encodeWsFrame`, `useChat` with `threadId` + `interrupts`/`resolveInterrupts`, AG-UI), hosted on base `Agent` (`agents` 0.35.x) ([ADR 0002](../adr/0002-agents-sdk-host-tanstack-ai-loop.md)) |
+| Markdown and typography | `@tanstack/markdown/react` (`Markdown`, 1.2.x, plus `./extensions/streaming`) and `shadcn/typeset` (`typeset-chat`); Tiptap 3.x for chat input |
 | Styling | Tailwind CSS v4, shadcn 4.x (select Radix explicitly because Base UI is now default: `radix-nova` and `radix-rhea`), `cn` |
 | Generative UI (Phase 2) | OpenUI (`@openuidev/react-lang` 1.2.x, `@openuidev/react-ui` 0.20.x on web, approximately 20 custom native components in `packages/ui`); Approval cards remain server-rendered from `ApprovalStore` |
 | Desktop | Tauri 2 (`@tauri-apps/cli` 2.13.x), embedded Rust daemon in `src-tauri/`, `TrayIconBuilder`, `plugin-autostart`, Rust `keyring` crate for OS Keychain (or `plugin-stronghold`) |
@@ -92,15 +92,15 @@ Tauri bundles the static SPA instead of loading a remote URL so remote web conte
 
 | Tool | Purpose |
 |---|---|
-| **Vite DevTools + TanStack Devtools** | `@vitejs/devtools` (0.9.x, experimental) alongside `@tanstack/react-devtools` (0.10.x) and `@tanstack/react-ai-devtools` (1.0.x). Place `devtools()` first in the Vite plugins array. Pin pre-1.0 versions and verify side-by-side operation in M1 |
-| **React Doctor** | `react-doctor` (0.9.x, pinned) and `oxlint-plugin-react-doctor` inside `vp` Oxlint for React, accessibility, and architecture checks |
-| **`vp check` and `vp test`** | Formatting (Oxfmt), linting (Oxlint), type-checking (tsgolint), and unit tests (Vitest) in CI |
+| **Vite DevTools + TanStack Devtools** | Pin `@vitejs/devtools@0.8.3` (matches `vite-plus@1.9.0` peer range) alongside `@tanstack/react-devtools@0.10.15`, `@tanstack/devtools-vite@0.8.7`, and `@tanstack/react-ai-devtools@1.0.1`. Place `devtools()` first in `lazyPlugins` (verified side by side in dev and build) |
+| **React Doctor** | Pin `react-doctor@0.9.23` and add `oxlint-plugin-react-doctor` to `lint.jsPlugins` in `vite.config.ts`. Always pass `--no-telemetry --no-supply-chain` if running the CLI in CI |
+| **`vp check` and `vp test`** | Formatting (Oxfmt), linting (Oxlint), type-checking (tsgolint), and unit tests (Vitest) in CI. Configure `allowBuilds` for `esbuild` and `workerd` under pnpm 12 |
 
 > Note: The `shadcn` CLI has no `shadcn lint` command. Token and component rules run through Oxlint (`vp check`) and `react-doctor`.
 
 ## Testing
 
-- **Model providers:** [`emulate`](https://github.com/vercel-labs/emulate) 0.15.x (`@emulators/ai`) supplies deterministic OpenAI and Anthropic responses (streaming, tool loops, 429 `retry-after`, stalls, and disconnects) in CI without live API keys.
+- **Model providers:** Use `fakeText()` (`@tanstack/ai/testing`) for unit tests and [`emulate`](https://github.com/vercel-labs/emulate) 0.15.x (`@emulators/ai`) via adapter `baseURL` for E2E tests (streaming, tool loops, 429 `retry-after`, stalls, and disconnects) with zero live API keys.
 - **Harness E2E:** An echo Model with probes (`/tool`, `/memory`, `/slowstep`) tests Policy, Approval, and Memory end to end.
 - **Third-party services:** CI tests Composio, Instabox, Infisical, and Coding Agents against fakes only. Live services receive manual verification as part of milestone exit criteria.
 - **Time:** All Routine, Heartbeat, and Dreaming logic accepts an injectable fake clock to verify timezone and DST behavior.

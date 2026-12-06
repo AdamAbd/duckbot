@@ -1,6 +1,6 @@
-# Agent Harness
+# Bot Harness
 
-This document maps Duck Bot features across Phases 1, 2, and 3+ onto the five Agent Harness components: **Tools, Surface (Channels), Memory, Proactivity, and Permissions**.
+This document maps Duck Bot features across Phases 1, 2, and 3+ onto the five harness components: **Tools, Surface, Memory, Proactivity, and Permissions**.
 
 Every Bot work turn passes through one unified pipeline, regardless of what triggered it:
 
@@ -73,9 +73,9 @@ See [bridge.md](./bridge.md) for invocation rules.
 - A work turn receives a warning at minute 1, a wrap-up prompt at minute 3, and loses tool access at minute 5.
 - Long-running work runs asynchronously on Computer or Desktop to stay clear of the 15-minute Durable Object alarm limit.
 
-## 2. Channels to Surface
+## 2. Surface
 
-Duck Bot calls this harness component **Surface** to prevent naming collisions with the Phase 2 **Channel** feature.
+Duck Bot names the interaction component **Surface** to prevent naming collisions with the Phase 2 **Channel** feature.
 
 - Every app Surface connects to the **same `BotAgent` DO** over WebSocket. Conversations, active turn status, and Approvals stay synchronized across web, desktop, and mobile.
 - Text Surfaces outside the app (email in Phase 2, messaging apps in Phase 3+) enter through adapters that convert inbound messages into standard Bot work turns and format replies for that Surface.
@@ -89,7 +89,7 @@ Duck Bot calls this harness component **Surface** to prevent naming collisions w
 | Auto-markdown | `- ` creates a bullet list, `1. ` creates a numbered list, ```` ``` ```` creates a code block, `> ` creates a quote, and `**`, `_`, `` ` `` format inline text |
 | Shortcuts | `⌘B`, `⌘I`, `⌘E`, `⌘↵` to send, `↑` to edit the last message, paste URL to create a link, and paste image to attach |
 
-The Composer uses Tiptap (ProseMirror, `@tiptap/react` 3.x) and serializes to Markdown. On mobile (Phase 2), the same editor runs inside an Expo DOM component with a `ResizeObserver` height bridge (Tiptap's mobile guide is experimental and inline auto-grow is not built in) plus a **native fallback Composer** (`TextInput`, `@`/`$`, markdown preview) that activates automatically if WebView fails to load within 8 seconds. Test Tiptap on a real Android device with Google WebView and IME before shipping mobile.
+The Composer uses Tiptap (ProseMirror, `@tiptap/react` 3.x) and serializes to Markdown or JSON. On mobile (Phase 2), the same editor runs inside an Expo DOM component with `width: 100%` on the DOM root, a `ResizeObserver` height bridge (40–220 px), a floating `@`/`$` popover above the composer, an explicit exit code-block control, autocapitalize disabled on `pre`/`code`, and an 8-second native fallback. Real-device testing on Android 16 (Google WebView 158, Gboard 18.6) passed with 1.3s warm load and 88–165 ms Tiptap startup.
 
 ## 3. Memory
 
@@ -174,7 +174,7 @@ Every trigger produces a **Run** counted against a daily per-Bot budget because 
 
 ### Approval
 
-- **Server source of truth (mandatory):** Risky Approval cards must render deterministically from `ApprovalStore` on the server via TanStack AI 1.x `interrupts` and `resolveInterrupt` — **never** from model-generated OpenUI Lang output. Events from model-generated cards (choices and forms in Phase 2) count as ordinary User input and must pass server Zod validation.
+- **Server source of truth (mandatory):** Risky Approval cards must render deterministically from `ApprovalStore` on the server via TanStack AI 1.x `useChat` (`interrupts` and `resolveInterrupts`, narrowed on `kind: 'server-tool-approval'` to call per-item `resolveInterrupt`) — **never** from model-generated OpenUI Lang output. Events from model-generated cards (choices and forms in Phase 2) count as ordinary User input and must pass server Zod validation.
 - **When the User is online:** Approval appears as an inline chat card. Approving authorizes exactly one call with the exact same inputs.
 - **During a background Run:** Approval enters Desk and sends a push notification. The Bot can continue other work while the Run stays in `waiting` state until resolved. This improves on `twibbot/app`, which rejected background `Ask` actions immediately.
 - Unresolved Approvals expire after 24 hours.

@@ -7,7 +7,7 @@ This repository holds the Duck Bot always-on AI platform. Every agent working in
 - Write all documentation in English using **ASD-STE100 (Simplified Technical English)**.
 - Keep sentences short (maximum 20 words for instructions, maximum 25 words for descriptions). Use active voice and simple present tense.
 - Use `must` for mandatory rules and `can` for capabilities. Avoid Latin abbreviations (`e.g.`, `i.e.`, `etc.`).
-- Use exact Technical Names from [GLOSSARY.md](./GLOSSARY.md). Never use terms listed under *Do not use* (for example, write `Bot` instead of `Agent`, `Surface` instead of `Channel` for interaction surfaces, `Computer` instead of `Sandbox`, `Desktop` instead of `Host`, and `Secret` instead of `Credential`).
+- Use exact Technical Names from [GLOSSARY.md](./GLOSSARY.md). Never use forbidden terms listed under *Do not use* (write `Bot`, `Surface`, `Computer`, `Desktop`, and `Secret`).
 - Keep [GLOSSARY.md](./GLOSSARY.md), [docs/](./docs/README.md), and the Figma **Duck Bot** (`Pages` -> `Development Plan`) boards synchronized whenever architecture decisions change.
 
 ## 2. Architecture Boundaries
@@ -24,14 +24,14 @@ Read [docs/README.md](./docs/README.md) and [docs/adr/](./docs/adr/) before modi
   - `packages/harness` -> `packages/domain`, `packages/db`
 - `packages/features` must **never** call TanStack Start server functions directly. Desktop and mobile have no same-origin server, so all data calls go through `packages/data` (HTTP and WebSocket).
 - Only `apps/web` (Cloudflare Worker) imports `packages/harness`. UI packages never import it.
-- Keep `packages/harness` split by harness component (`bot/`, `turn/`, `tools/`, `memory/`, `proactivity/`, `permissions/`, `surfaces/`). Do not build a monolithic agent file.
+- Keep `packages/harness` split by harness component (`bot/`, `turn/`, `tools/`, `memory/`, `proactivity/`, `permissions/`, `surfaces/`). Never build a monolithic Bot file.
 - Create one concise `AGENTS.md` inside each app (`apps/web`, `apps/desktop`, `apps/mobile`) as each app is scaffolded.
 
 ## 3. Runtime and Security Rules
 
-- **Bot Runtime ([ADR 0002](./docs/adr/0002-agents-sdk-host-tanstack-ai-loop.md)):** Use the base `Agent` class (`agents` SDK) as the Durable Object host and `@tanstack/ai` `chat()` for the Model loop. Do not adopt experimental `@cloudflare/think` or Vercel AI SDK.
+- **Bot Runtime ([ADR 0002](./docs/adr/0002-agents-sdk-host-tanstack-ai-loop.md)):** Use the base `Agent` class (`agents` SDK) as the Durable Object host and `@tanstack/ai` `chat()` for the Model loop. Use the hibernatable WebSocket of `Agent` (`onMessage`, `decodeWsFrame`, `encodeWsFrame`, `keepAliveWhile`, and `shouldSendProtocolMessages() => false`) instead of `toWebSocketResponse`. Do not adopt experimental `@cloudflare/think` or Vercel AI SDK.
 - **DO Safety:** Derive every Durable Object ID from the authenticated session, never from URL parameters. Never rename scheduled callback methods (`fireRoutine`, `heartbeat`, `dream`). Persist state to SQLite or `connection.state`, and wrap long operations in `keepAliveWhile()`.
-- **Approvals:** Render risky Approval cards deterministically from server `ApprovalStore` using TanStack AI `interrupts` and `resolveInterrupt`. Never render risky Approval cards from model-generated Generative UI output.
+- **Approvals:** Render risky Approval cards deterministically from server `ApprovalStore`. Use `useChat` (`threadId` required) with `interrupts` and `resolveInterrupts`, narrow on `kind` (`server-tool-approval`), and call per-item `resolveInterrupt`. Never render risky Approval cards from model-generated Generative UI output.
 - **Secrets ([ADR 0008](./docs/adr/0008-vault-secrets-never-in-context.md)):** Secret values must never enter prompts, chat messages, Memory, or logs. Redact tool outputs inside the harness. Never route Database or SSH services through Infisical Agent Vault.
 - **Coding Agents ([ADR 0005](./docs/adr/0005-scheduled-coding-agents-cloud-scheduler.md)):** Spawn official, unmodified vendor binaries only. Never read, store, or intermediate vendor login tokens. Never use Claude Agent SDK with a User subscription login. Check Cloudflare KV vendor policy before every scheduled Run.
 - **Privacy in Logs:** Never log chat contents, Memory, or Secret values to Cloudflare Workers Logs or Better Stack. Enforce scrubbing with automated tests.
@@ -40,10 +40,11 @@ Read [docs/README.md](./docs/README.md) and [docs/adr/](./docs/adr/) before modi
 
 - Use `vp` (`vite-plus`) with pnpm workspaces:
   - Run `vp check` (Oxfmt, Oxlint, tsgolint) and `vp test` (Vitest) before finishing any code change.
-  - Run `react-doctor` (`oxlint-plugin-react-doctor`) on React changes.
+  - Enable `oxlint-plugin-react-doctor` in `vite.config.ts` `lint.jsPlugins`. If running the `react-doctor` CLI in CI, pass `--no-telemetry --no-supply-chain`.
+  - Allow build scripts for `esbuild` and `workerd` in pnpm 12 (`allowBuilds`).
   - Do not run `shadcn lint` (that CLI command does not exist).
-- Pin pre-1.0 DevEx packages (`react-doctor`, `@vitejs/devtools`, `@tanstack/react-devtools`, `@tanstack/devtools-vite`).
+- Pin pre-1.0 DevEx packages (`react-doctor@0.9.23`, `@vitejs/devtools@0.8.3` to match `vite-plus@1.9.0`, `@tanstack/react-devtools@0.10.15`, `@tanstack/devtools-vite@0.8.7`).
 - Select the Radix preset explicitly when initializing shadcn 4.x (`radix-nova`, `radix-rhea`) because Base UI is now default.
-- Use `emulate` (`@emulators/ai`) and fakes for CI tests. Never call paid live third-party APIs in CI.
+- Use `fakeText()` (`@tanstack/ai/testing`) for unit tests and `emulate` (`@emulators/ai` via adapter `baseURL`) for E2E tests. Never call paid live third-party APIs in CI.
 - Limit live Cloudflare test sessions to a maximum budget of US$1 per service.
 - Inject fake clocks in all Routine, Heartbeat, and Dreaming tests to verify IANA timezone and DST behavior.

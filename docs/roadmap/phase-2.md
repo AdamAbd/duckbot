@@ -13,13 +13,13 @@ Phase 2 consists of five milestones (**M4–M8**), matching the Figma roadmap bo
 | App | Build Expo (SDK 54+) and Expo Router in `apps/mobile` using the shared `packages/features`, `data`, `domain`, and `tokens` packages |
 | UI | Implement `name.native.tsx` (React Native Reusables installed with `--styling-library uniwind` plus `uniwind` 1.14.x) for every screen component ([ADR 0004](../adr/0004-shared-ui-platform-files.md)) |
 | AI Streaming | Connect via WebSocket to `BotAgent` DO and/or the official TanStack AI React Native transport (`xhrHttpStream()` with server `toHttpResponse`) |
-| Composer | Embed Tiptap inside an Expo DOM component with a `ResizeObserver` height bridge, plus a **native fallback Composer** (`TextInput`, `@`/`$`, markdown preview) if WebView fails to load within 8 seconds. Test on a real Android device with Google WebView and Gboard IME |
-| Generative UI (OpenUI) | Roll out `@openuidev/react-lang` 1.2.x (`@openuidev/react-ui` on web and approximately 20 custom native components in `packages/ui`) for choice cards and forms. Mock-LLM spikes already passed on web and Android. Release gate: pass real BYOK Model tests (OpenUI Lang syntax accuracy and token cost) and add thin stream glue to TanStack AI. **Mandatory security rule:** Approval cards must still render from server `ApprovalStore`, never from model-generated OpenUI Lang, and `formState` must pass server Zod validation |
+| Composer | Embed Tiptap 3.x inside an Expo DOM component (`width: 100%` on root, `ResizeObserver` 40–220 px height bridge, 1-line placeholder, explicit exit code-block button, disable autocapitalize on `pre`/`code`, idempotent `onReady`, Markdown/JSON payload, floating `@`/`$` popover above composer) plus an 8s native fallback. Verified on real Android 16 + Google WebView 158 + Gboard (1.3s warm, 88–165 ms Tiptap init) |
+| Generative UI (OpenUI) | Roll out `@openuidev/react-lang` 1.2.x (`@openuidev/react-ui` on web and native components in `packages/ui`: Card, Stack, Text, Button, Buttons, ChoiceList, Form, Input, Select, Checkbox, FollowUps) for choice cards and forms. Verified on real Android with live BYOK Model (`gpt-6-luna`: 7/7 valid syntax, 0 parse errors, 1.7–3.4s TTFT, ~$0.00085 for 7 runs, `formState` fields wrapped as `{ value }`). **Mandatory security rule:** Approval cards must still render from server `ApprovalStore`, never from model-generated OpenUI Lang, and `formState` must pass server Zod validation |
 | Auth | Integrate `@better-auth/expo` with SecureStore |
 | Push | Add FCM notifications for Desk and Approval with inline Approve and Deny actions |
 | Bridge | Send commands from mobile to Desktop through `DesktopRelay` with no protocol changes |
 
-**Exit criteria:** Every Phase 1 screen works identically on Android, Tiptap passes real-device Android and IME tests, OpenUI passes real BYOK Model tests, and the User can resolve Approvals directly from push notifications.
+**Exit criteria:** Every Phase 1 screen works identically on Android, Tiptap passes real-device Android and IME rules, OpenUI renders streamed BYOK Model output with Zod-validated `formState`, and the User can resolve Approvals directly from push notifications.
 
 ## M5 — Multi-Bot
 

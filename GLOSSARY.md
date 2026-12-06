@@ -21,7 +21,7 @@ The first and default Bot for each User. The Chief of Staff manages work proacti
 *Do not use*: main bot, default agent
 
 **Brain**
-The engine that a Bot uses to think during one work turn. A Brain is either a Model or a Coding Agent.
+The reasoning component that a Bot uses during one work turn. A Brain is either a Model or a Coding Agent.
 *Do not use*: Engine, LLM
 
 **Model**
@@ -115,15 +115,15 @@ The complete record of every change to Long-term Memory. The User can inspect an
 ## Proactivity
 
 **Routine**
-A scheduled job owned by a Bot. A Routine runs according to the local clock of the User.
+A scheduled work item owned by a Bot. A Routine runs according to the local clock of the User.
 *Do not use*: Cron, scheduled task, job
 
 **Trigger**
-An external event (for example, an event in an App) that wakes a Bot to act.
+An external signal (for example, an update in an App) that wakes a Bot to act.
 *Do not use*: Event, hook, webhook
 
 **Heartbeat**
-A periodic review by a Bot of the context of the User. During a Heartbeat, the Bot decides whether action is necessary.
+A periodic review by a Bot of the current state of the User. During a Heartbeat, the Bot decides whether action is necessary.
 *Do not use*: Check-in, polling, watch
 
 **Run**
@@ -157,5 +157,5 @@ The storage system for Secrets owned by the User. Vault supports a built-in encr
 *Do not use*: Keychain, secrets manager, credentials store
 
 **Secret**
-A confidential value (key, token, or password) injected into an action at runtime without entering Bot chat context.
+A confidential value (key, token, or password) injected into an action at runtime without entering Bot chat prompts.
 *Do not use*: Credential, env var

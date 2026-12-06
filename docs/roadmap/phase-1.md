@@ -22,22 +22,22 @@ flowchart LR
 | Monorepo | Set up `vp` (1.9.x) with pnpm workspaces, `apps/*` and `packages/*` ([monorepo.md](../architecture/monorepo.md)), and CI checks (`vp check`, `vp test`) |
 | Design system | Build `packages/tokens` from the Duck Bot Figma library and `packages/ui` with `.web`/`.native` files, shadcn 4.x (explicit Radix preset: `radix-nova` and `radix-rhea`), and `cn` |
 | Web | Run TanStack Start on Cloudflare Workers with TanStack Router, Query, Form, Vite DevTools (experimental, pinned), and TanStack Devtools |
-| Desktop | Bundle the same SPA inside Tauri 2 with bearer auth stored via the Rust `keyring` crate and an unsigned (ad-hoc signed) macOS build for personal use; paid Apple signing, notarization, and auto-update deferred |
-| Auth | Configure Better Auth with email and password plus GitHub OAuth (already provisioned). Use cookies on web and bearer tokens on desktop |
-| Data | Configure D1 with Drizzle ORM (`packages/db`) and Cloudflare KV (vendor policy flags) on the Paid Cloudflare account. Add initial migrations for User and Bot |
-| Bot runtime | Build `BotAgent` DO on the base `Agent` class (`agents` SDK) with the `@tanstack/ai` `chat()` loop, `useChat`, and `interrupts`/`resolveInterrupt` ([ADR 0002](../adr/0002-agents-sdk-host-tanstack-ai-loop.md)) |
-| Model | Route BYOK Keys (Anthropic, OpenAI, Google, OpenRouter) through Cloudflare AI Gateway and store them in built-in Vault |
-| Composer | Build Tiptap 3.x with auto-markdown, shortcuts, and `@`/`$` triggers (full item catalogs follow in M2 and M3). Render messages with `@tanstack/markdown` and `shadcn/typeset` (`typeset-chat`) |
-| Quality | Add `react-doctor` (`oxlint-plugin-react-doctor`), `emulate` (`@emulators/ai`) for CI Model simulation, and an echo Model for E2E tests |
-| Observability | Enable Cloudflare Workers Logs and Observability plus AI Gateway logs during M1; provision Better Stack (logs, uptime, and alerts) once Phase 1 finishes |
+| Desktop | Bundle the web SPA in Tauri 2. Store bearer tokens via Rust `keyring`. Ship ad-hoc signed macOS builds; defer paid Apple signing |
+| Auth | Configure Better Auth with email, password, and GitHub OAuth (provisioned). Use cookies on web and bearer tokens on desktop |
+| Data | Configure D1 with Drizzle ORM (`packages/db`) and Cloudflare KV on the Paid Cloudflare account. Add User and Bot migrations |
+| Bot runtime | Build `BotAgent` DO on base `Agent` (`agents` 0.35.x) with `@tanstack/ai` `chat()`, hibernatable WebSocket (`decodeWsFrame`/`encodeWsFrame`), and `useChat` ([ADR 0002](../adr/0002-agents-sdk-host-tanstack-ai-loop.md)) |
+| Model & Vault v1 | Implement built-in Vault (`UserHub` DO + Secrets Store master key) for BYOK Keys. Route Model calls through Cloudflare AI Gateway |
+| Composer | Build Tiptap 3.x with auto-markdown, shortcuts, and `@`/`$` triggers. Render messages with `@tanstack/markdown/react` and `shadcn/typeset` |
+| Quality | Enable `oxlint-plugin-react-doctor` (CLI uses `--no-telemetry --no-supply-chain`), `fakeText()` for unit tests, and `emulate` (`@emulators/ai`) for E2E |
+| Observability | Enable Cloudflare Workers Logs and AI Gateway logs in M1. Provision Better Stack when Phase 1 finishes |
 
 ### Exit Criteria
 
-- [ ] A new User signs up, enters a BYOK Key, and receives streamed replies from the Chief of Staff on web and on a local ad-hoc signed macOS Desktop build.
+- [ ] A new User signs up, saves a BYOK Key in built-in Vault, and streams replies on web and ad-hoc macOS Desktop.
 - [ ] The same conversation stays synchronized in real time between web and Desktop.
-- [ ] The Composer passes the auto-markdown and shortcut checklist in [harness.md](../architecture/harness.md#2-channels-to-surface).
+- [ ] The Composer passes the auto-markdown and shortcut checklist in [harness.md](../architecture/harness.md#2-surface).
 - [ ] CI passes: `vp check`, `vp test`, E2E tests with `emulate`, and `react-doctor`.
-- [ ] Automated scrubbing tests confirm that no chat text reaches Cloudflare Workers Logs or Better Stack (wired at Phase 1 completion).
+- [ ] Scrubbing tests confirm that no chat text enters Cloudflare Workers Logs or Better Stack (wired at Phase 1 end).
 
 ---
 
@@ -50,13 +50,13 @@ flowchart LR
 | Component | Work |
 |---|---|
 | **Memory** | Implement Profile, Activity Log, Long-term Memory (Vectorize), the `remember` tool, **Dreaming** (03:00 local time), and Memory Changelog with undo |
-| **Proactivity** | Implement Routine (cron plus IANA timezone, DST-safe), Trigger (Composio Triggers), Heartbeat (every 4 hours, quiet hours 22:00–07:00), and daily Run budgets |
+| **Proactivity** | Implement Routine (schedule expression plus IANA timezone, DST-safe), Trigger (Composio Triggers), Heartbeat (every 4 hours, quiet hours 22:00–07:00), and daily Run budgets |
 | | Build **Desk** and push notifications (Web Push and native Desktop notifications) |
 | | Build **Task** list: the Chief of Staff creates, updates, and closes Tasks |
-| **Tools** | Connect Apps through Composio BYOK (Tool Router v3.1, per-User session, `find_app_tools` and `use_app_tool`, destructive blocking via `tools`/`tags`) and custom HTTPS MCP servers |
-| | Build Skills: install from GitHub or `skills.sh`, show a review screen before install, pin commit SHA, store in R2, and invoke with `$` (Skill scripts activate in M3) |
-| **Permissions** | Enforce Action Class tool allowlist, Policy (3 presets plus overrides), server-rendered Approval from `ApprovalStore` (`interrupts`/`resolveInterrupt`; chat cards when online, Desk queue for background Runs, 24-hour expiry), and loop guards |
-| **Vault** | Implement built-in Vault (`UserHub` DO plus Secrets Store master key) and User-owned Infisical (REST v4 plus Agent Vault proxy with HTTP session logs enabled, no Database or SSH services, and output redaction), plus `request_secret` cards |
+| **Tools** | Connect Apps via Composio BYOK (Tool Router v3.1, `find_app_tools`, `use_app_tool`, destructive blocking via `tools`/`tags`) and custom HTTPS MCP |
+| | Build Skills: install from GitHub or `skills.sh`, review files before install, pin commit SHA in R2, and invoke with `$` |
+| **Permissions** | Enforce Action Class allowlist, Policy presets, loop guards, and server `ApprovalStore` (`useChat` `interrupts`/`resolveInterrupts`, narrowed on `kind`; 24h Desk queue) |
+| **Vault v2** | Add User-owned Infisical backend (REST v4 plus Agent Vault proxy, HTTP metadata logs enabled, no DB/SSH, output redaction) and `request_secret` cards |
 | Composer | Enable `@` suggestions for Apps, files, and Memory, and `$` suggestions for Skills |
 
 ### Exit Criteria
@@ -91,11 +91,11 @@ flowchart LR
 ### Exit Criteria
 
 - [ ] From a mobile web browser, the User starts a Claude Code session on a paired laptop and views live streamed output.
-- [ ] A scheduled Coding Agent Routine (BYOK default for Claude Code and Codex, or local `agy` when the laptop is awake) runs in isolation and opens a branch or pull request.
-- [ ] When the Desktop sleeps or goes offline, the Routine falls back to Computer (when BYOK is configured) or records a Missed Run in Desk and follows Catch-up.
+- [ ] A new Routine runs in isolation and opens a branch or pull request (BYOK default for Claude Code and Codex; local `agy` when awake).
+- [ ] If the Desktop sleeps or goes offline, the Routine falls back to Computer or records a Missed Run with Catch-up.
 - [ ] Security audit confirms that Duck Bot never reads or stores Coding Agent login tokens.
 - [ ] The kill switch stops an active Run within 5 seconds.
-- [ ] Setting a vendor policy flag in KV to `blocked` stops new Runs immediately without a deploy.
+- [ ] Setting a KV vendor flag to `blocked` stops new Runs immediately without a deploy.
 
 ---
 
