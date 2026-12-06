@@ -1,0 +1,3 @@
+# Shared UI lewat satu kontrak props dengan file `.web`/`.native`
+
+Komponen di `packages/ui` punya satu kontrak props, diimplementasikan sebagai `name.web.tsx` (shadcn + Tailwind) dan `name.native.tsx` (React Native Reusables + Uniwind); bundler memilih file yang tepat. Layar ditulis sekali di `packages/features`, data lewat `packages/data` (TanStack Query di atas HTTP, bukan server functions), aturan di `packages/domain`, warna hanya di `packages/tokens`. Kami menolak "satu komponen DOM untuk semua" karena shadcn tidak berjalan di React Native; pengecualiannya Rich Chat Composer di mobile yang memakai Expo DOM component agar editor web dipakai ulang.

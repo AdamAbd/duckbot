@@ -1,0 +1,3 @@
+# Vault: Secret tidak pernah masuk konteks LLM; backend built-in dan Infisical
+
+Bot hanya mengenal nama dan referensi Secret; nilainya diinjeksikan langsung ke aksi (header HTTP, env proses di Computer/Desktop) pada saat eksekusi, lalu disensor dari output sebelum kembali ke Bot. Vault punya dua backend: built-in (terenkripsi di Durable Object milik User dengan kunci dari Cloudflare Secrets Store, default untuk BYOK Key) dan Infisical milik User lewat Machine Identity, yang nilainya di-resolve per aksi tanpa disalin ke Duck Bot. Kami memilih Infisical dibanding 1Password karena open source, bisa di-self-host, dan punya API mesin yang cocok untuk resolusi per aksi. Token OAuth App tetap dikelola Composio.
