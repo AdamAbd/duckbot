@@ -1,6 +1,6 @@
 # Cloudflare Architecture
 
-Duck Bot runs its entire cloud backend on Cloudflare. Every Bot stays always-on inside a Durable Object, while heavy or local execution runs on a machine owned by the User ([ADR 0001](../adr/0001-bot-durable-object-schedules-computer-executes.md)).
+Duck Bot runs its entire cloud backend on Cloudflare. Every Bot stays always-on inside a Durable Object, while heavy or local work runs on a machine owned by the User ([ADR 0001](../adr/0001-bot-durable-object-schedules-computer-executes.md)).
 
 ## Topology
 
@@ -23,7 +23,7 @@ flowchart LR
   D -->|Outbound WS| REL
   API --> BOT & HUB
   BOT --> REL
-  BOT --> GW[AI Gateway] --> P[Model Provider<br/>BYOK]
+  BOT --> GW[AI Gateway] --> P[Model Vendor<br/>BYOK]
   BOT --> CMP[Composio API]
   BOT --> IB[Instabox API<br/>Computer]
   BOT --> VEC[(Vectorize)]
@@ -44,18 +44,18 @@ flowchart LR
 | **D1** + Drizzle ORM | Cross-entity directory and auth tables (see Data Placement) | 1 |
 | **R2** | Skill files (commit-SHA pinned), attachments, and Activity Log archives | 1 |
 | **KV** | Coding Agent vendor policy and feature flags for zero-deploy kill switches ([ADR 0005](../adr/0005-scheduled-coding-agents-cloud-scheduler.md)) | 1 |
-| **Vectorize** | Semantic recall for Long-term Memory (up to 1,536 dimensions, 20M vectors per index) | 1 |
-| **AI Gateway** | Route per-request BYOK Keys to providers; caching, rate limiting, and logging (stored in Workers Logs for gateways created after Sep 24, 2026) | 1 |
+| **Vectorize** | Vector recall for Long-term Memory (up to 1,536 dimensions, 20M vectors per index) | 1 |
+| **AI Gateway** | Route per-request BYOK Keys to vendors; caching, rate limiting, and logging (stored in Workers Logs when the account creates its first gateway on or after September 24, 2026; older accounts use Legacy Logs) | 1 |
 | **Secrets Store** | Store the master encryption key for built-in Vault only (never per-User keys, to stay under the 100-secret account limit) | 1 |
 | **Workers Logs and Observability** | Worker and DO logs and traces (forwarded to Better Stack via Logpush or Tail Worker) | 1 |
 | **Email Routing / Email Workers** | Inbound email to Bots (unlimited inbound) | 2 |
 | **Email Service (Sending)** | Outbound email from the Duck Bot domain (Beta, strict daily cap; fallback BYOK Resend) | 2 |
-| **Workflows and Queues** | Evaluate in Phase 2 for multi-step jobs beyond 15 minutes (cross-Bot Dreaming) and push/email fan-out | 2 |
+| **Workflows and Queues** | Evaluate in Phase 2 for multi-step work beyond 15 minutes (cross-Bot Dreaming) and push, email, or Trigger fan-out | 2 |
 
 **Intentionally unused in Phase 1:**
 
-- **Cron Triggers:** `BotAgent` DO owns all schedules so per-User IANA timezones stay accurate.
-- **Dynamic Workers (`env.LOADER`) and Sandbox Containers:** Paid-only operator compute conflicts with BYOK. Execution runs on the User's Computer or Desktop.
+- **Workers Scheduled Triggers:** `BotAgent` DO owns all Routine schedules so per-User IANA timezones stay accurate.
+- **Dynamic Workers (`env.LOADER`) and Sandbox Containers:** Paid-only operator compute conflicts with BYOK. Work runs on the User's Computer or Desktop.
 - **Browser Rendering:** Deferred to Phase 3+ (API over Browser).
 - **Workflows and Queues:** `Agent.queue()` covers Phase 1 workloads.
 
@@ -64,15 +64,16 @@ flowchart LR
 | DO | Key | State Owned |
 |---|---|---|
 | `BotAgent` | `userId:botId` | Conversations, Profile, Activity Log, Long-term Memory, Memory Changelog, Routines and Runs, Approvals, Tasks, installed Skills, and alarm schedules |
-| `UserHub` | `userId` | Desk, push subscriptions, encrypted BYOK Keys, Infisical configuration, Composio session metadata, and account Policy presets |
+| `UserHub` | `userId` | Desk, push subscriptions, encrypted BYOK Keys, Infisical configuration, Composio session metadata, and default Policy presets |
 | `DesktopRelay` | `desktopId` | Outbound Desktop WebSocket connection, command queue, and local Coding Agent status |
-| `GroupDO` / `ChannelDO` (Phase 2) | `groupId` / `channelId` | Messages, Threads, inter-Bot turn coordination, and space Approvals |
+| `GroupDO` / `ChannelDO` (Phase 2) | `groupId` / `channelId` | Messages, Threads, inter-Bot turn coordination, and Group or Channel Approvals |
 
 Mandatory DO rules:
 
 - **Derive every DO name from the authenticated session**, never from URL parameters (`twibbot/app` security rule).
-- **Never rename scheduler callback methods** (`fireRoutine`, `heartbeat`, `dream`) because existing stored alarms depend on exact method names.
+- **Never rename scheduler callback methods** (`fireRoutine`, `heartbeat`, `dream`) because stored alarms depend on exact method names.
 - **WebSocket Hibernation is always active (~10s idle) and DOs evict after ~70–140s idle.** Never keep durable state in JavaScript memory. Persist state to SQLite or `connection.state`, and wrap long operations in `keepAliveWhile()`.
+- **Accept only HTTPS and WSS.** Reject plain HTTP and WS connections.
 - **DO alarms have a 15-minute wall-time limit.** Dispatch long tasks asynchronously to Computer or Desktop and receive results as messages.
 
 ## Data Placement
@@ -80,14 +81,14 @@ Mandatory DO rules:
 | Store | Data | Reason |
 |---|---|---|
 | **D1** | Better Auth tables, `bots` directory, `desktops` and `pairings` (hashes only), `computers`, installed Skill metadata; Phase 2: `groups`, `channels`, `channel_members` | Requires cross-Bot queries and list views |
-| **DO SQLite** | All per-Bot, per-User, and per-space state (up to 10 GB per DO) | Transactional consistency with active turns and zero D1 latency |
+| **DO SQLite** | All per-Bot, per-User, and per-Group or Channel state (up to 10 GB per DO) | Transactional consistency with active turns and zero D1 latency |
 | **KV** | Coding Agent vendor policy and feature flags | Fast global reads and instant updates without deploys |
 | **R2** | Skill file contents, attachments, Activity Log archives | Large objects read infrequently |
-| **Vectorize** | Long-term Memory embeddings | Semantic similarity search |
+| **Vectorize** | Long-term Memory embeddings | Vector similarity search |
 
 ## Routines and Timezones in `BotAgent` DO
 
-1. Cron scheduling in the base `Agent.schedule()` API runs in UTC only (timezone DSL exists only in `@cloudflare/think`). Therefore, Duck Bot stores every Routine as `{cron, timezone, catchUp}` with an IANA timezone.
+1. Schedule expressions in base `Agent.schedule()` run in UTC only (timezone DSL exists only in `@cloudflare/think`). Duck Bot stores every Routine as `{schedule, timezone, catchUp}` with an IANA timezone.
 2. Pure logic in `packages/domain` calculates the next Run timestamp in that timezone and schedules an absolute `Date` via `schedule(date, "fireRoutine", {routineId})`.
 3. After each Run, or when the User updates timezone, Duck Bot recalculates the next schedule. DST changes adjust automatically.
 4. Daily Run budgets count against the local calendar day of the User.
@@ -99,5 +100,5 @@ Mandatory DO rules:
 | DO alarm and handler | 15-minute wall time; 30s CPU default (5 minutes max); 70–140s idle eviction | Run heavy work asynchronously; use `keepAliveWhile()` during active operations |
 | D1 | 10 GB per DB, 2 MB per row, 30s per query (single-threaded per DB) | Keep per-Bot state in DO SQLite (10 GB per DO), not D1 |
 | Secrets Store | Open beta; 100 production secrets per account (1 store, 64 KiB each) | Store only the **master encryption key**; keep encrypted User BYOK Keys in `UserHub` DO and pass per request through AI Gateway |
-| Workers Logs | December 1, 2026 pricing: Free caps at 0.5 GB/day (ingestion stops at cap); Paid includes 50 GB | Keep log volume tight, forward selectively to Better Stack, and scrub chat data |
-| Email Service (Sending) | Beta: Free sends to verified addresses only; Paid includes 3,000/month with a conservative new-account daily cap | Treat as outbound risk in Phase 2 and provide BYOK Resend from launch |
+| Workers Logs | December 1, 2026 pricing: Free caps at 0.5 GB/day (ingestion stops at cap); Paid includes 50 GB per billing cycle | Keep log volume tight, forward selectively to Better Stack, and scrub chat data |
+| Email Service (Sending) | Beta: Free sends to verified addresses only; Paid includes 3,000/month with a new-account daily cap | Treat as outbound risk in Phase 2 and provide BYOK Resend from launch |

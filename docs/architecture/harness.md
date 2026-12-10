@@ -14,10 +14,8 @@ flowchart LR
   end
   U & R & T & H --> DO[BotAgent DO<br/>work turn]
   DO --> M[Memory<br/>Profile + recall]
-  DO --> B{Brain}
-  B -->|Model| LLM[TanStack AI chat&#40;&#41;<br/>BYOK via AI Gateway]
-  B -->|Coding Agent| EX[Desktop / Computer]
-  LLM --> P{Policy}
+  DO --> MODEL[Brain: TanStack AI chat&#40;&#41;<br/>BYOK Model via AI Gateway]
+  MODEL --> P{Policy Gate}
   P -->|Allow| TOOLS[Tools: Apps, Skills,<br/>terminal, Coding Agent]
   P -->|Ask| AP[Approval → Desk]
   P -->|Deny| X[Denied]
@@ -30,11 +28,11 @@ flowchart LR
 
 | Component | Phase 1 | Phase 2 | Phase 3+ |
 |---|---|---|---|
-| **Tools** | Apps (Composio BYOK), custom MCP, Skills, Coding Agents on Desktop/Computer, terminal on Computer | Inter-Bot tools (delegation, Channel posting, Task claiming), send email | Managed browser automation |
-| **Surface** | Web, Desktop (macOS) | Android (Expo), Email, Desktop (Windows/Linux) | Telegram, WhatsApp, iMessage, iOS |
-| **Memory** | Profile, Activity Log, Long-term Memory, Dreaming, Memory Changelog | Shared User Memory across Bots, per-Channel Memory | — |
-| **Proactivity** | Routine, Trigger (Composio), Heartbeat, Task (list), Desk | Kanban, multi-Bot Task leases, inbound email Triggers | — |
-| **Permissions** | Action Class, Policy, Approval, Vault (built-in + Infisical), execution isolation | Per-Bot Policy in Group/Channel, inter-Bot delegation limits | Per-member Policy (multi-user) |
+| **Tools** | Apps (Composio BYOK), custom MCP, Skills (`/`), Coding Agents on Desktop/Computer, terminal on Computer | Inter-Bot tools (Handoff Cards, Channel posting, Task claiming), MCP Control Plane, send email | Managed browser automation |
+| **Surface** | Web, Desktop (macOS), Rail + Contacts Panel, Quiet-pill Top Bar & Composer, Settings Modal, Bot Panel, Usage | Android (Expo), Email, Desktop (Windows/Linux), Groups (Responder Modes), Channels & Thread Panel | Telegram, WhatsApp, iMessage, iOS |
+| **Memory** | Profile, Profile Proposals, Activity Log, Long-term Memory, Dreaming, Memory Changelog | Shared User Memory across Bots, per-Channel Memory, Cross-Bot Dreaming digest | — |
+| **Proactivity** | Routine (chat-only creation + week-strip agenda), Trigger (Composio), Heartbeat, Task (list), Desk | Kanban, multi-Bot Task Leases, inbound email & Channel Triggers | — |
+| **Permissions** | Action Class, Policy, Policy Gate, Approval, Vault (built-in + Infisical), execution isolation | Per-Bot Policy in Group/Channel, inter-Bot delegation limits | Per-member Policy (multi-user) |
 
 ---
 
@@ -46,63 +44,119 @@ Duck Bot follows **API over Browser**. A Bot always selects the most structured 
 |---|---|---|---|
 | 1 | **App** (Composio BYOK) | Gmail, Calendar, Notion, GitHub | Worker to Composio API |
 | 2 | **Custom HTTPS MCP** | User-owned MCP server | Worker |
-| 3 | **Skill** | `$weekly-review`, `$deploy` | Instructions in DO; scripts on Computer or Desktop only |
+| 3 | **Skill** | `/weekly-review`, `/deploy` | Instructions in DO; scripts on Computer or Desktop only |
 | 4 | **Terminal** | `git`, `pnpm test` | Computer (Instabox) |
-| 5 | **Coding Agent** | `@claude-code`, `@codex`, `@agy` | Desktop or Computer |
+| 5 | **Coding Agent** | Claude Code, Codex, Antigravity (`agy`) via Bot delegation | Desktop or Computer |
 | 6 | Browser | Sites without APIs | Deferred to Phase 3+ |
 
-**Apps:** Composio Tool Router v3.1 (Hobby plan includes 100,000 tool calls and 50,000 trigger events per month free, which fits BYOK) creates one session per User using a *search then execute* pattern (`COMPOSIO_SEARCH_TOOLS` and `COMPOSIO_MULTI_EXECUTE_TOOL`). The harness exposes these as `find_app_tools` and `use_app_tool` so hundreds of tool schemas never fill the context window. Deterministic blocking of destructive tools uses server-side per-session `tools` and `tags` policies combined with Duck Bot's Policy allowlist. Do not rely on Composio Firewall, Approvals, or Hooks as primary controls because those features are experimental or paid-gated. Composio holds narrow-scope OAuth tokens; Vault holds the User's Composio BYOK Key.
+**Apps:** Composio Tool Router v3.1 creates one session per User using a *search then execute* pattern (`COMPOSIO_SEARCH_TOOLS` and `COMPOSIO_MULTI_EXECUTE_TOOL`). The Hobby plan ($0) includes 100,000 tool calls and 50,000 trigger events per month (20,000 tool calls and 10,000 trigger events for Composio-managed apps). The harness exposes these as `find_app_tools` and `use_app_tool` so hundreds of tool schemas never fill the context window. Deterministic blocking of destructive tools uses server-side per-session `tools` and `tags` policies combined with Duck Bot's Policy allowlist. Do not rely on Composio Firewall, Approvals, or Hooks as primary controls. Hobby does not include Firewall. Firewall needs a paid Pro add-on or an Enterprise plan. Composio holds narrow-scope OAuth tokens; Vault holds the User's Composio BYOK Key. After saving the Composio BYOK Key, an App sign-in link expires in 10 minutes (Composio docs).
+
+**Custom HTTPS MCP:** The User adds a custom MCP server in Settings `Apps` -> `Add custom MCP`. OAuth sign-in opens in a browser window. MCP tool annotations are untrusted hints (MCP spec 2026-07-28; `destructiveHint` defaults to `true`). The User confirms each tool's Action Class before Bots use it.
 
 **Skills:** Duck Bot uses the standard Agent Skills format (`SKILL.md` plus optional files):
 
 - Users install Skills from GitHub or [skills.sh](https://skills.sh). Duck Bot pins each Skill to a commit SHA and stores its files in R2.
-- Before install, the UI shows every file, script, and requested Action Class for review.
-- The harness loads Skill instructions when the User invokes `$` or when the Bot selects the Skill.
+- Before install or update, the UI shows every file, script, and requested Action Class for review.
+- The harness loads Skill instructions when the User invokes `/` or when the Bot selects the Skill.
 - Skill scripts **never** run on a Worker. They run only on a Computer or Desktop under Action Class `execute`.
 
-**Coding Agents** operate in two modes:
+**Coding Agents** operate strictly as **tools**, never as a Bot Brain ([ADR 0010](../adr/0010-coding-agent-is-tool-never-brain.md)). A Bot (such as Code Bot) delegates a coding task to Claude Code, Codex, or Antigravity (`agy`) on a paired Desktop or Computer. See [bridge.md](./bridge.md) for invocation rules.
 
-- As a **tool**: a Bot delegates a single coding task.
-- As a **Brain**: the User routes a full work turn to a Coding Agent with `@claude-code`.
-
-See [bridge.md](./bridge.md) for invocation rules.
-
-**Loop guards** (carried over from `twibbot/app`):
+**Loop and reliability guards:**
 
 - The harness blocks the 6th consecutive identical tool call.
-- A work turn receives a warning at minute 1, a wrap-up prompt at minute 3, and loses tool access at minute 5.
-- Long-running work runs asynchronously on Computer or Desktop to stay clear of the 15-minute Durable Object alarm limit.
+- A work turn warns at minute 1, prompts wrap-up at minute 3, and removes tool access at minute 5.
+- Never start a new work turn inside an active turn.
+- Cap tool output size and redact Secrets and PII before storage.
+- Mark a BYOK Key rejected only after repeated `401` or `403` responses.
+- Run long work asynchronously on Computer or Desktop to avoid the 15-minute Durable Object alarm limit.
 
 ## 2. Surface
 
 Duck Bot names the interaction component **Surface** to prevent naming collisions with the Phase 2 **Channel** feature.
 
 - Every app Surface connects to the **same `BotAgent` DO** over WebSocket. Conversations, active turn status, and Approvals stay synchronized across web, desktop, and mobile.
-- Text Surfaces outside the app (email in Phase 2, messaging apps in Phase 3+) enter through adapters that convert inbound messages into standard Bot work turns and format replies for that Surface.
+- See [routes.md](./routes.md) for the canonical route table shared across web, Desktop, and mobile.
+- Text Surfaces outside the app (email in Phase 2, messaging apps in Phase 3+) use adapters. Each adapter converts inbound messages into standard Bot work turns.
 
-**Rich Chat Composer** runs on all app Surfaces:
+### Shell and Calm UI Layout
+
+Desktop and web Surfaces use one calm shell:
+
+- **Rail:** Vertical icon rail with `Chats`, `Desk`, `Tasks`, `Routines`, the **Usage Ring**, **Settings**, and the User avatar (**User Menu**).
+- **Contacts Panel:** Lists `Pinned`, `Bots`, `Groups`, `Channels`, and a `Connect apps` pill. Phase 1 accounts have one Chief of Staff (no Groups or Channels).
+- **Quiet-pill Top Bar:** Centred Bot Identity pill with `History` and `More` actions on chat pages only.
+- **Quiet-pill Composer:** Single 48 px line (`+`, placeholder, mic, send; swaps in Stop while running).
+- **Worked Trace:** Collapsed summary row showing elapsed time, expandable step diagnostics on demand, and a deterministic error badge if any tool fails. Never display money amounts in the UI.
+- **Settings Modal:** Global modal with seven tabs: `Account`, `Models`, `Apps`, `Skills`, `Vault`, `Computers` (grouped into `Desktops` and `Computers`), and `Usage`.
+- **Bot Panel:** Right-side panel for one Bot with `Profile`, `Policy` (`Simple` / `Advanced`), and `Memory` tabs plus drill-ins (`Brain`, `Apps`, `Skills`, `Computer`, `Runs`, `Activity log`).
+- **Model Slots and Effort:** Global defaults for `Main Model`, `Background Model`, and `Backup Model`, each with an `Effort` level (`Low`, `Medium`, `High`, `Max`). Each Bot can override these in `Brain`. Vendor adapters in `packages/domain` map Effort to vendor-supported values (Claude Code: `low/medium/high/xhigh/max`; Codex: `minimal/low/medium/high/xhigh`).
+- **Auth Layout:** Split layout with a Brand Panel (brand-blue `#0B4EB6` and yellow duckvatar) and Google, GitHub, and email sign-in. Mobile uses a bottom drawer for email.
+
+**Approved layout exceptions:**
+
+1. **One 400 px right panel:** Either the **Thread Panel** or the **Bot Panel** can open on desktop, never both at once.
+2. **640 px Composer pickers:** Mention (`@`) and Skill (`/`) popovers (`B4`, `B5`) intentionally use 640 px to match the Composer width. Small menus such as Desk filters and the User Menu use 288 px.
+3. **Suggestion Chips:** Up to three small action buttons can appear outside a card.
+
+### Usage
+
+The **Usage** Settings tab and Rail **Usage Ring** strictly separate two data sources ([ADR 0009](../adr/0009-usage-official-interfaces-only.md)):
+
+1. **Bots:** Duck Bot data showing per-vendor BYOK Model usage and Runs per Bot. Routines and Heartbeats appear only here.
+2. **Coding agents on `<Desktop name>`:** Vendor session limits from interactive Desktop sessions.
+
+Four mandatory safety rules apply to the Coding Agent usage section:
+
+1. Read vendor limits only through official interfaces (for Claude Code, statusline JSON `rate_limits.five_hour` and `rate_limits.seven_day` during an active interactive subscription session). Never read OS Keychain or local token files, and never call vendor endpoints directly.
+2. Routines and Heartbeats must never appear under Coding Agent vendor limits. Heartbeats use a BYOK Model ([ADR 0001](../adr/0001-bot-durable-object-schedules-computer-executes.md), [ADR 0007](../adr/0007-byok-everything.md)); scheduled Coding Agent Runs follow [ADR 0005](../adr/0005-scheduled-coding-agents-cloud-scheduler.md).
+3. Always show when vendor data was captured (for example, `checked 10:12`).
+4. Send only numeric usage percentages and reset times to the cloud, never login tokens. Show no money amounts.
+
+An optional **Usage warning** toggle (`Warn me at 80%`) posts a `usage-warning` card to Desk (`Needs you`) as a percent of a limit. The card shows capture time (`checked hh:mm`) and never shows money.
+
+### Composer
+
+**Composer** (`Rich Chat Composer`) runs on all app Surfaces:
 
 | Feature | Behavior |
 |---|---|
-| `@` | Phase 1: Apps (`@gmail`), Coding Agents (`@claude-code`), files, and Memory. Phase 2: other Bots |
-| `$` | Invoke a Skill |
-| Auto-markdown | `- ` creates a bullet list, `1. ` creates a numbered list, ```` ``` ```` creates a code block, `> ` creates a quote, and `**`, `_`, `` ` `` format inline text |
-| Shortcuts | `⌘B`, `⌘I`, `⌘E`, `⌘↵` to send, `↑` to edit the last message, paste URL to create a link, and paste image to attach |
+| `@` | Mention Bots (Phase 2) and Apps (`@gmail`). Coding Agents are reached through Bot delegation, not direct `@` mentions |
+| `/` | Invoke a Skill |
+| Auto-markdown | `- ` bullet list, `1. ` numbered list, ```` ``` ```` code block, `> ` quote, and `**`, `_`, `` ` `` inline formatting |
+| Shortcuts | `⌘B`, `⌘I`, `⌘E`, `⌘↵` send, `↑` edit last message, paste URL to link, paste image to attach |
 
-The Composer uses Tiptap (ProseMirror, `@tiptap/react` 3.x) and serializes to Markdown or JSON. On mobile (Phase 2), the same editor runs inside an Expo DOM component with `width: 100%` on the DOM root, a `ResizeObserver` height bridge (40–220 px), a floating `@`/`$` popover above the composer, an explicit exit code-block control, autocapitalize disabled on `pre`/`code`, and an 8-second native fallback. Real-device testing on Android 16 (Google WebView 158, Gboard 18.6) passed with 1.3s warm load and 88–165 ms Tiptap startup.
+Mention (`@`) and Skill (`/`) chips in the Composer use neutral colors only, with no amber or blue.
+
+The Composer uses Tiptap (ProseMirror, `@tiptap/react` 3.x) and serializes to Markdown or JSON. On mobile (Phase 2), it runs inside an Expo DOM component (`width: 100%` on root, `ResizeObserver` 40–220 px height bridge). It adds a floating `@`/`/` popover, an exit code-block control, autocapitalize off on `pre`/`code`, and an 8-second native fallback. Real-device testing on Android 16 (Google WebView 158, Gboard 18.6) passed with 1.3s warm load and 88–165 ms Tiptap startup.
 
 ## 3. Memory
 
 | Layer | Contents | When Loaded | Storage |
 |---|---|---|---|
-| **Profile** | Stable preferences and facts (name, timezone, communication style, work rules) | Always in the system prompt | SQLite in `BotAgent` DO |
+| **Profile** | Stable preferences and facts (name, timezone, communication style, work preferences) | Always in the system prompt | SQLite in `BotAgent` DO |
 | **Activity Log** | Chronological record of the day: messages, Runs, tool outputs, Approvals | Today loaded in summary; older days searched on demand | SQLite in `BotAgent` DO, archived to R2 |
-| **Long-term Memory** | Durable facts and insights | Semantic recall per work turn | SQLite in `BotAgent` DO plus Vectorize |
+| **Long-term Memory** | Durable facts and insights | Vector recall per work turn | SQLite in `BotAgent` DO plus Vectorize |
+
+The User reads the Activity Log in Bot Panel `Memory` -> `Activity log`, one day at a time, with search across archived days.
 
 A Bot writes to Long-term Memory in two ways:
 
 - **Directly**, via the `remember` tool when the User asks the Bot to remember a fact.
 - **Through Dreaming.**
+
+### Reference Mapping to Cognitive-Science Memory Types
+
+These four cognitive-science terms serve as a reference mapping only. They are not Duck Bot product terms and must never appear in the UI.
+
+| Cognitive-Science Type | Duck Bot Term | Scope |
+|---|---|---|
+| `Working` | Work turn state (not a Memory layer) | Current chat messages and loaded state during one work turn |
+| `Episodic` | **Activity Log** | Chronological record of daily messages, Runs, tool outputs, and Approvals |
+| `Semantic` | **Profile** and **Long-term Memory** | Profile always loads; Long-term Memory loads by recall in each work turn |
+| `Procedural` | **Skills** | Installed instruction packages (`SKILL.md`) invoked with `/` or selected by a Bot |
+
+Skills and work turn state are not Memory layers. Memory has three layers: Profile, Activity Log, and Long-term Memory.
 
 ### Dreaming
 
@@ -124,37 +178,62 @@ sequenceDiagram
 
 Dreaming rules:
 
-- **No upfront Approval.** Every change appears in Memory Changelog and supports one-click undo.
-- **Never edit Profile silently.** Profile changes affect every work turn, so Dreaming proposes them in Desk for User confirmation.
-- **Cost cap:** Maximum one Dreaming Run per day per Bot, using the cheapest *background Model* selected by the User.
+- **No upfront Approval:** Every change appears in Memory Changelog with one-click undo. The User can inspect, edit, or export all Memory layers as JSON or Markdown.
+- **Never edit Profile silently:** Dreaming queues a **Profile Proposal** card in Desk via `ApprovalStore` for User confirmation. Approving a Profile Proposal writes Profile and adds a Memory Changelog entry with undo. Denying it blocks the same proposal for 30 days.
+- **Cost cap:** Maximum one Dreaming Run per day per Bot, using the User's selected **Background Model**.
 - **Skip empty days:** If today's Activity Log is empty, skip Dreaming.
-- Archive processed Activity Logs to R2 while keeping them searchable.
+- **Archive:** Archive processed Activity Logs to R2 while keeping them searchable.
+- **Phase 2 expansion:** Cross-Bot Dreaming can produce a weekly team digest and propose recurring patterns as new Skills or Routines.
 
-This is a new capability compared to `twibbot/app`, which only kept append-only `memory_revisions` without consolidation.
+This improves on `twibbot/app`, which only kept append-only `memory_revisions` without Dreaming.
 
 ## 4. Proactivity
 
 | Trigger Type | Definition | Default Limits |
 |---|---|---|
-| **Routine** | Cron schedule plus IANA timezone (defaults to User timezone; overridable per Routine) | Minimum hourly cadence, maximum 20 Routines per Bot |
-| **Trigger** | External App event (Composio Triggers); inbound email in Phase 2 | Debounce per source |
-| **Heartbeat** | Periodic Bot review of calendar, inbox, Tasks, and Desk to decide if action is needed | Every 4 hours; paused during quiet hours (22:00–07:00) |
+| **Routine** | Schedule expression plus IANA timezone (defaults to User timezone; overridable per Routine) | Minimum hourly cadence, maximum 20 Routines per Bot |
+| **Trigger** | External App update (signed Composio Triggers); Phase 2 adds inbound email and internal Channel Triggers (`new Thread`, `label change`, `Task ready`) | Debounce per source |
+| **Heartbeat** | Periodic Bot review of calendar, email, Tasks, and Desk to decide if action is needed | Every 4 hours; paused during quiet hours (22:00–07:00). The User can change quiet hours in Bot Panel `Policy` -> `Runs`. The 4-hour interval is fixed. |
 | **Dreaming** | Daily Memory review | Once per day |
 
-Every trigger produces a **Run** counted against a daily per-Bot budget because the User pays BYOK Model costs. A Heartbeat with nothing to report ends silently with no notification.
+Every trigger produces a **Run** counted against a daily per-Bot budget because the User pays BYOK Model usage. Each Bot has a daily Run limit (default 50) and a Coding Agent time limit (default 30 minutes). Limits use counts and time, never money. The User changes both in Bot Panel `Policy` -> `Runs`. A Heartbeat with nothing to report ends silently with no notification.
+
+**Chat-only Routines and Week Agenda:** Users create, edit, and pause Routines in chat only (no "New routine" form button). Phase 1 includes a read-only week-strip Routine agenda (`/routines`) with date range and Bot filter.
+
+**Chat-only Triggers:** Users create, edit, and pause Triggers in chat only. Creating a Trigger is a `write` action and asks for Approval because it changes the User's App account. `/routines` lists Triggers in a `Triggers` section. Polled Composio Triggers (such as Gmail) can arrive minutes late (Composio docs).
 
 **Correct timezone handling:** `twibbot/app` ran Routines in UTC only. In Duck Bot:
 
-1. Each Routine stores `{cron, timezone, catchUp}`.
-2. The harness computes the next Run time in that IANA timezone and schedules it as an absolute timestamp in `BotAgent` DO.
-3. After each Run, or whenever the User changes timezone, Duck Bot recomputes the next timestamp. DST transitions work automatically.
+1. Each Routine stores `{schedule, timezone, catchUp}`.
+2. The harness computes the next Run time in that IANA timezone and schedules an absolute timestamp in `BotAgent` DO.
+3. After each Run, or whenever the User changes timezone, Duck Bot recomputes the next timestamp. DST transitions adjust automatically.
 
-**Desk** is the single proactive feed. Desk collects Routine and Heartbeat results, pending Approvals, Missed Runs, proposed Profile edits, and Dreaming summaries. Important Desk items trigger push notifications.
+**Watch-before-wake and anti-spam:** A Routine can run a lightweight deterministic check (such as a URL or App state hash) before waking the Model. The harness tracks `mark_reported` items so Bots never repeat reported findings. Activity Milestone Timelines log notable outcomes only.
+
+**Desk** is the single proactive view on desktop and mobile (`/desk`). Desk shows two sections in one list with Bot and Type filters and no tabs. **Needs you** holds pending Approvals, `request_secret` cards, Missed Runs, Profile Proposals, and Usage warnings. **Done while you were away** holds expired Approvals, Routine results, Channel replies, and Dreaming summaries. Important `Needs you` items trigger notifications.
+
+### Notifications
+
+Duck Bot sends four notification kinds: **Approval needed**, **Secret needed**, **Missed Run**, and **Run started**.
+
+Notifications deliver through four Surfaces: **Mobile push** (Phase 2 FCM), **Web Push**, **Desktop native notification**, and **in-app toast**. Ask for browser notification permission only when the first `Needs you` item arrives, never at sign-up.
+
+Phase 1 Desktop native notifications have no action buttons. A click opens the Desktop app, and the tray menu keeps the kill switch. Phase 2 adds Desktop notification action buttons in Rust on macOS because the Tauri notification plugin supports actions on mobile only.
+
+Users manage notification preferences in Settings `Account` -> `Notifications` (not a separate Settings tab):
+
+- **Device switch:** The first row is a switch named `This browser`, `This Desktop`, or `This phone`. It turns notifications on or off for that device.
+- **Off state:** When the device switch is off, the three switches below it are disabled. Turning it on opens the browser or OS permission prompt.
+- **Blocked state:** When the browser or OS blocks notifications, the device switch is off and disabled. One help line tells the User to allow notifications in the site or system settings.
+- **Mobile:** The Settings list has its own `Notifications` row. It opens the same switches on one screen.
+- **`Needs you` (default on):** Covers Approvals, Secret requests, and Missed Runs.
+- **`Done while you were away` (default off):** Covers results from Routines and Channels.
+- **`Run started on a Desktop` (always on):** The User cannot turn this switch off because every remote-started Run must announce itself on that Desktop.
 
 **Task** is a work unit with status `todo -> in_progress -> blocked -> done`, one assigned Bot, an origin, and optional dependencies.
 
-- **Phase 1:** The Chief of Staff manages Tasks in a list view.
-- **Phase 2:** Tasks gain a Kanban view and time-limited multi-Bot leases.
+- **Phase 1:** The Chief of Staff manages Tasks in a List view (`/tasks`).
+- **Phase 2:** Tasks gain a Kanban board view (`/tasks?view=board`) and time-limited multi-Bot Leases.
 
 ## 5. Permissions
 
@@ -170,25 +249,29 @@ Every trigger produces a **Run** counted against a daily per-Bot budget because 
 | `destructive` | Delete data, force-push, cancel subscription | `Ask` | **No** |
 
 - Every tool must register an Action Class. Unregistered tools fail closed by default (the `twibbot/app` allowlist rule).
-- Policy offers three presets: *Ask for changes* (default), *Act freely*, and *Ask everything*, plus per-Bot overrides per Action Class.
+- Policy (UI tab label `Policy`) offers three presets: *Ask for changes* (default), *Act freely* (with optional Background Model Auto-Review), and *Ask everything*. Each Bot can also override individual Action Classes. Every new Bot starts in read-only first look until the User connects an App or elevates Policy.
+- When any tool fails during a work turn, the harness adds a deterministic error badge to the `Worked` trace row. The badge shows the number of failed steps, for example `1 failed`. Bot prose never masks tool failures, and the Bot reply must name the failure.
 
 ### Approval
 
-- **Server source of truth (mandatory):** Risky Approval cards must render deterministically from `ApprovalStore` on the server via TanStack AI 1.x `useChat` (`interrupts` and `resolveInterrupts`, narrowed on `kind: 'server-tool-approval'` to call per-item `resolveInterrupt`) — **never** from model-generated OpenUI Lang output. Events from model-generated cards (choices and forms in Phase 2) count as ordinary User input and must pass server Zod validation.
-- **When the User is online:** Approval appears as an inline chat card. Approving authorizes exactly one call with the exact same inputs.
-- **During a background Run:** Approval enters Desk and sends a push notification. The Bot can continue other work while the Run stays in `waiting` state until resolved. This improves on `twibbot/app`, which rejected background `Ask` actions immediately.
-- Unresolved Approvals expire after 24 hours.
+- **Server source of truth (mandatory):** Risky Approval cards and Profile Proposal cards must render deterministically from server `ApprovalStore`, never from model-generated OpenUI Lang output.
+- **TanStack AI interrupt narrowing:** Use `useChat` (`threadId` required) with `interrupts` and `resolveInterrupts`, and call per-item `resolveInterrupt(approved, { editedArgs? })`. Server-only tools without `approvalSchema` emit `kind: 'server-tool-approval'`. Server tools with `approvalSchema` emit `kind: 'generic'`. Client-registered tools emit `kind: 'tool-approval'`. Model-generated Generative UI events count as ordinary User input and must pass server Zod validation.
+- **When the User is online:** Approval appears as an inline chat card. Approving authorizes exactly one call with the exact same inputs. When the inline Approval card is out of view, a docked Approval card shows above the Composer.
+- **During a background Run:** Approval enters Desk (`Needs you`) and sends a push notification. The Bot can continue other work while the Run stays in `waiting` state until resolved.
+- Unresolved Approvals expire after 24 hours. An expired Approval counts as Deny, and Desk moves it to `Done while you were away` (Cloudflare Agents HITL docs).
+- **One-call Coding Agent Approvals:** Duck Bot never offers Coding Agent "approve for session" choices. `Approve` always authorizes one call.
 
 ### Execution Isolation
 
 - Skill scripts and Coding Agents run only on a Computer or Desktop inside a per-Bot working directory with clean environment variables.
 - Coding Agents run in native sandbox mode. Output is always a branch or pull request, never a push to the default branch.
-- The Desktop tray always provides a local kill switch to stop all running processes.
+- The Desktop tray always provides a local kill switch to stop all running processes within 5 seconds.
 
 ### Vault
 
 See [ADR 0008](../adr/0008-vault-secrets-never-in-context.md) for full details.
 
-- A Bot sees only Secret names. The system injects Secret values at execution time (Worker REST calls or Infisical Agent Vault proxy on Computer or Desktop) and redacts all Secret values from tool outputs.
-- Vault supports two backends: built-in (`UserHub` DO encrypted with a master key in Cloudflare Secrets Store, default for BYOK Keys) and User-owned Infisical (REST v4 plus Agent Vault proxy with per-Run session tokens; keep HTTP session logs enabled because they record metadata only, and never route Database or SSH through Agent Vault).
-- If a Bot needs a missing Secret, it sends a `request_secret` card. The User writes the Secret directly into Vault without sending it through chat.
+- A Bot sees only Secret names. The system injects Secret values at runtime (Worker REST calls or Infisical Agent Vault proxy) and redacts all Secret values from tool outputs.
+- Vault supports two backends. Built-in Vault encrypts BYOK Keys in `UserHub` DO with a master key in Cloudflare Secrets Store. User-owned Infisical uses REST v4 plus Agent Vault proxy with per-Run session tokens. Keep HTTP session logs enabled because they record metadata only. Never route Database or SSH through Agent Vault.
+- If a Bot needs a missing Secret, it sends a host-plus-header bound masked `request_secret` card. The User writes the Secret directly into Vault without sending it through chat.
+- M1 builds the masked `request_secret` card for the Model BYOK Key on `A3` only. In the flowchart, the "Connect email & calendar" Suggestion Chip on `A4` appears from M2 (hidden in M1). It opens an inline masked `request_secret` card in chat (`A5`) for the Composio BYOK Key. The value goes directly to Vault and never enters chat messages. After the key is saved, `A6` asks the User to sign in to Google. The App sign-in link expires in 10 minutes (Composio docs). Settings `Apps` manages Apps later.

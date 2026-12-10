@@ -6,16 +6,18 @@ This repository holds the Duck Bot always-on AI platform. Every agent working in
 
 - Write all documentation in English using **ASD-STE100 (Simplified Technical English)**.
 - Keep sentences short (maximum 20 words for instructions, maximum 25 words for descriptions). Use active voice and simple present tense.
-- Use `must` for mandatory rules and `can` for capabilities. Avoid Latin abbreviations (`e.g.`, `i.e.`, `etc.`).
+- Use `must` for mandatory rules and `can` for capabilities. Never use Latin abbreviations.
 - Use exact Technical Names from [GLOSSARY.md](./GLOSSARY.md). Never use forbidden terms listed under *Do not use* (write `Bot`, `Surface`, `Computer`, `Desktop`, and `Secret`).
-- Keep [GLOSSARY.md](./GLOSSARY.md), [docs/](./docs/README.md), and the Figma **Duck Bot** (`Pages` -> `Development Plan`) boards synchronized whenever architecture decisions change.
+- Keep [GLOSSARY.md](./GLOSSARY.md), [docs/](./docs/README.md), and Figma **Duck Bot** synchronized when architecture decisions change. This covers `Duck Bot Page` (`Development Plan` boards 01–07 and `Duck Bot Flowchart`) and `Duck Bot Components`.
 
 ## 2. Architecture Boundaries
 
 Read [docs/README.md](./docs/README.md) and [docs/adr/](./docs/adr/) before modifying architecture.
 
 - **Single-user through Phase 2 ([ADR 0006](./docs/adr/0006-single-user-accounts.md)):** Never add Workspace, Team, or multi-human tables or Better Auth organization plugins in Phase 1 or Phase 2.
-- **Full BYOK except Phase 2 Email ([ADR 0007](./docs/adr/0007-byok-everything.md)):** Model providers, Composio, Instabox, and Infisical always use User-owned BYOK Keys.
+- **Full BYOK except Phase 2 Email ([ADR 0007](./docs/adr/0007-byok-everything.md)):** Model vendors, Composio, Instabox, and Infisical always use User-owned BYOK Keys.
+- **Coding Agents are tools, never Brains ([ADR 0010](./docs/adr/0010-coding-agent-is-tool-never-brain.md)):** Every Bot Brain requires a Model BYOK Key. Never build a Coding Agent Brain fallback.
+- **Official Usage interfaces only ([ADR 0009](./docs/adr/0009-usage-official-interfaces-only.md)):** Keep Duck Bot BYOK Usage separate from Coding Agent vendor session limits. Never read local vendor token files or poll vendor endpoints directly.
 - **Downward-only package dependencies ([ADR 0004](./docs/adr/0004-shared-ui-platform-files.md)):**
   - `apps/*` -> `packages/features` (and `apps/web` -> `packages/harness`)
   - `packages/features` -> `packages/ui`, `packages/data`
@@ -29,9 +31,9 @@ Read [docs/README.md](./docs/README.md) and [docs/adr/](./docs/adr/) before modi
 
 ## 3. Runtime and Security Rules
 
-- **Bot Runtime ([ADR 0002](./docs/adr/0002-agents-sdk-host-tanstack-ai-loop.md)):** Use the base `Agent` class (`agents` SDK) as the Durable Object host and `@tanstack/ai` `chat()` for the Model loop. Use the hibernatable WebSocket of `Agent` (`onMessage`, `decodeWsFrame`, `encodeWsFrame`, `keepAliveWhile`, and `shouldSendProtocolMessages() => false`) instead of `toWebSocketResponse`. Do not adopt experimental `@cloudflare/think` or Vercel AI SDK.
+- **Bot Runtime ([ADR 0002](./docs/adr/0002-agents-sdk-host-tanstack-ai-loop.md)):** Use the base `Agent` class (`agents` SDK) as the Durable Object host and `@tanstack/ai` `chat()` for the Model loop. Use the hibernatable WebSocket of `Agent` (`onMessage`, `decodeWsFrame`, `encodeWsFrame`, `keepAliveWhile`, and `shouldSendProtocolMessages() => false`) instead of `toWebSocketResponse`. Never adopt experimental `@cloudflare/think` or Vercel AI SDK.
 - **DO Safety:** Derive every Durable Object ID from the authenticated session, never from URL parameters. Never rename scheduled callback methods (`fireRoutine`, `heartbeat`, `dream`). Persist state to SQLite or `connection.state`, and wrap long operations in `keepAliveWhile()`.
-- **Approvals:** Render risky Approval cards deterministically from server `ApprovalStore`. Use `useChat` (`threadId` required) with `interrupts` and `resolveInterrupts`, narrow on `kind` (`server-tool-approval`), and call per-item `resolveInterrupt`. Never render risky Approval cards from model-generated Generative UI output.
+- **Approvals:** Render risky Approval cards and Profile Proposal cards deterministically from server `ApprovalStore`. Use `useChat` (`threadId` required) with `interrupts` and `resolveInterrupts`, narrow on `kind`, and call per-item `resolveInterrupt`. Server tools without `approvalSchema` emit `server-tool-approval`, server tools with `approvalSchema` emit `generic`, and client tools emit `tool-approval`. Never render risky Approval cards from model-generated Generative UI output.
 - **Secrets ([ADR 0008](./docs/adr/0008-vault-secrets-never-in-context.md)):** Secret values must never enter prompts, chat messages, Memory, or logs. Redact tool outputs inside the harness. Never route Database or SSH services through Infisical Agent Vault.
 - **Coding Agents ([ADR 0005](./docs/adr/0005-scheduled-coding-agents-cloud-scheduler.md)):** Spawn official, unmodified vendor binaries only. Never read, store, or intermediate vendor login tokens. Never use Claude Agent SDK with a User subscription login. Check Cloudflare KV vendor policy before every scheduled Run.
 - **Privacy in Logs:** Never log chat contents, Memory, or Secret values to Cloudflare Workers Logs or Better Stack. Enforce scrubbing with automated tests.
@@ -40,11 +42,11 @@ Read [docs/README.md](./docs/README.md) and [docs/adr/](./docs/adr/) before modi
 
 - Use `vp` (`vite-plus`) with pnpm workspaces:
   - Run `vp check` (Oxfmt, Oxlint, tsgolint) and `vp test` (Vitest) before finishing any code change.
-  - Enable `oxlint-plugin-react-doctor` in `vite.config.ts` `lint.jsPlugins`. If running the `react-doctor` CLI in CI, pass `--no-telemetry --no-supply-chain`.
+  - Enable `oxlint-plugin-react-doctor` in `vite.config.ts` `lint.jsPlugins`. Pass `--no-telemetry --no-supply-chain` if running the `react-doctor` binary in CI.
   - Allow build scripts for `esbuild` and `workerd` in pnpm 12 (`allowBuilds`).
-  - Do not run `shadcn lint` (that CLI command does not exist).
-- Pin pre-1.0 DevEx packages (`react-doctor@0.9.23`, `@vitejs/devtools@0.8.3` to match `vite-plus@1.9.0`, `@tanstack/react-devtools@0.10.15`, `@tanstack/devtools-vite@0.8.7`).
-- Select the Radix preset explicitly when initializing shadcn 4.x (`radix-nova`, `radix-rhea`) because Base UI is now default.
+  - Never run `shadcn lint` (that command does not exist).
+- Pin pre-1.0 DevEx packages (`react-doctor@0.9.23`, `@vitejs/devtools@0.8.3` for `vite-plus@1.9.0`, `@tanstack/react-devtools@0.10.15`, `@tanstack/devtools-vite@0.8.7`, `@tanstack/react-ai-devtools@1.0.1`).
+- Select Radix presets explicitly in shadcn 4.x because Base UI is default: use `radix-nova` for UI components and `radix-rhea` for chat components. Override shadcn text-size defaults in `packages/ui` to enforce the 14 / 12 / 24 scale (`Button sm`, `DialogTitle`, `DrawerTitle`, `SelectLabel`, `SidebarGroupLabel`, and Sonner).
 - Use `fakeText()` (`@tanstack/ai/testing`) for unit tests and `emulate` (`@emulators/ai` via adapter `baseURL`) for E2E tests. Never call paid live third-party APIs in CI.
 - Limit live Cloudflare test sessions to a maximum budget of US$1 per service.
 - Inject fake clocks in all Routine, Heartbeat, and Dreaming tests to verify IANA timezone and DST behavior.

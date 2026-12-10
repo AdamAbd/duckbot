@@ -1,5 +1,8 @@
 # ADR 0006: Single-User Accounts Through Phase 2
 
+- **Status:** Accepted
+- **Date:** 2026-12-06
+
 Duck Bot does not support Workspaces, Teams, or member invitations in Phase 1 or Phase 2. One User owns every record directly. Every Group and Channel contains one User and multiple Bots.
 
 Two reasons drive this decision:
@@ -10,4 +13,4 @@ Two reasons drive this decision:
 ## Consequences
 
 - Multi-user Workspaces (multiple humans in one Group or Channel) move to Phase 3+.
-- Multi-user support will require migrating data ownership from User to Workspace and enforcing entitlement guards across humans. Duck Bot accepts this future migration cost intentionally.
+- Multi-user support requires migrating data ownership from User to Workspace and enforcing entitlement guards across humans. Duck Bot accepts this future migration cost intentionally.

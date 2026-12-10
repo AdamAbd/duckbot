@@ -1,47 +1,82 @@
 # Duck Bot — Development Plan
 
-Duck Bot is an always-on AI platform. Each User owns one or more **Bots** that work proactively, starting with a **Chief of Staff**. The User can access a Bot from web, desktop, and (in Phase 2) mobile with one shared UI and business logic layer.
+Duck Bot is an always-on AI platform. Each User owns one or more **Bots** that work proactively, starting with a **Chief of Staff**. The User can access a Bot from web, Desktop, and (in Phase 2) mobile with one shared UI and logic layer.
 
-The design follows the Agent Harness framework from Sarah (Composio), ["I reverse engineered Grok Bot, Muse and Instinct"](https://x.com/sarahfim/status/2125402373149557079). A Model is only the core. The surrounding harness makes a Bot useful across five components: **Tools, Surface (Channels), Memory, Proactivity, and Permissions**.
+The design follows the Agent Harness framework from Sarah (Composio), ["I reverse engineered Grok Bot, Muse and Instinct"](https://x.com/sarahfim/status/2125402373149557079). A Model is only the core. The surrounding harness makes a Bot useful across five components: **Tools, Surface, Memory, Proactivity, and Permissions**.
 
-> Bold terms refer to [GLOSSARY.md](../GLOSSARY.md). Hard-to-reverse architecture decisions are recorded in [docs/adr/](./adr).
+> Bold terms refer to [GLOSSARY.md](../GLOSSARY.md). Hard-to-reverse architecture decisions live in [docs/adr/](./adr).
 
 ## Reading Order
 
 | # | Document | Contents |
 |---|---|---|
 | 1 | [GLOSSARY.md](../GLOSSARY.md) | Domain vocabulary: Bot, Brain, Surface, Routine, Dreaming, Policy, Desk, Task |
-| 2 | [architecture/harness.md](./architecture/harness.md) | Mapping of the 5 harness components across Phases 1, 2, and 3+, including Dreaming |
-| 3 | [roadmap/phase-1.md](./roadmap/phase-1.md) | Phase 1: M1 Foundation, M2 Harness, and M3 Computer & Coding Agents |
-| 4 | [roadmap/phase-2.md](./roadmap/phase-2.md) | Phase 2: M4–M8 (Mobile, OpenUI, Multi-Bot, Group, Channel, Kanban, Email, Theme, Desktop Win/Linux) and Phase 3+ |
-| 5 | [architecture/monorepo.md](./architecture/monorepo.md) | Monorepo layout, shared packages, tech stack, DevEx, testing, and observability |
-| 6 | [architecture/cloudflare.md](./architecture/cloudflare.md) | Cloudflare services, Durable Objects, data placement, and platform limits |
-| 7 | [architecture/bridge.md](./architecture/bridge.md) | Web-to-Desktop Bridge, Pairing, and Coding Agent invocation |
-| 8 | [analysis/scheduled-coding-agents.md](./analysis/scheduled-coding-agents.md) | Evaluation of ToS, execution security, and reliability for scheduled Coding Agents |
+| 2 | [architecture/harness.md](./architecture/harness.md) | Mapping of the 5 harness components across Phases 1, 2, and 3+, including Dreaming and Usage |
+| 3 | [architecture/routes.md](./architecture/routes.md) | Canonical route table across web, Desktop, and mobile |
+| 4 | [roadmap/phase-1.md](./roadmap/phase-1.md) | Phase 1: M1 Foundation, M2 Harness, and M3 Computer & Coding Agents |
+| 5 | [roadmap/phase-2.md](./roadmap/phase-2.md) | Phase 2: M4–M8 (Mobile, OpenUI, Multi-Bot, Group, Channel, Kanban, MCP Control Plane, Email, Theme, Desktop Win/Linux) and Phase 3+ |
+| 6 | [architecture/monorepo.md](./architecture/monorepo.md) | Monorepo layout, shared packages, tech stack, DevEx, testing, and observability |
+| 7 | [architecture/cloudflare.md](./architecture/cloudflare.md) | Cloudflare services, Durable Objects, data placement, and platform limits |
+| 8 | [architecture/bridge.md](./architecture/bridge.md) | Web-to-Desktop Bridge, Pairing, and Coding Agent invocation |
+| 9 | [analysis/scheduled-coding-agents.md](./analysis/scheduled-coding-agents.md) | Evaluation of ToS, execution security, and reliability for scheduled Coding Agents |
 
 ## Core Principles
 
-1. **One account equals one person** through Phase 2 ([ADR 0006](./adr/0006-single-user-accounts.md)).
+1. **One login equals one person** through Phase 2 ([ADR 0006](./adr/0006-single-user-accounts.md)).
 2. **BYOK for all third-party services** (Model, Composio, Instabox, and Infisical). Email in Phase 2 is the only exception ([ADR 0007](./adr/0007-byok-everything.md)).
-3. **API over Browser.** Bots operate Apps through Composio and MCP. Browser automation is the last resort.
-4. **Proactive over Reactive.** Routine, Trigger, Heartbeat, and Dreaming are core features, not add-ons.
-5. **Security by Design.** More autonomy requires stricter Policy rules, tighter execution isolation, and Vault Secret handling ([ADR 0008](./adr/0008-vault-secrets-never-in-context.md)).
-6. **Shared everything.** Developers write each screen once and run it on web, Tauri, and Expo ([ADR 0004](./adr/0004-shared-ui-platform-files.md)).
-7. **Bots live in the cloud.** User machines only execute heavy or local tasks ([ADR 0001](./adr/0001-bot-durable-object-schedules-computer-executes.md)).
+3. **Coding Agents are tools, never Bot Brains.** Every Bot Brain requires a Model BYOK Key ([ADR 0010](./adr/0010-coding-agent-is-tool-never-brain.md)).
+4. **Official interfaces only for Usage.** Vendor session limits never come from local tokens or undocumented endpoints ([ADR 0009](./adr/0009-usage-official-interfaces-only.md)).
+5. **API over Browser.** Bots operate Apps through Composio and MCP. Browser automation is the last resort.
+6. **Proactive over Reactive.** Routine, Trigger, Heartbeat, and Dreaming are core features, not add-ons.
+7. **Security by Design.** More autonomy requires stricter Policies, tighter execution isolation, and Vault Secret handling ([ADR 0008](./adr/0008-vault-secrets-never-in-context.md)).
+8. **Shared everything.** Developers write each screen once and run it on web, Tauri, and Expo ([ADR 0004](./adr/0004-shared-ui-platform-files.md)).
+9. **Bots live in the cloud.** User machines only run heavy or local tasks ([ADR 0001](./adr/0001-bot-durable-object-schedules-computer-executes.md)).
 
 ## Phase Summary
 
 | Phase | Focus | Surfaces | Outcome |
 |---|---|---|---|
-| **1 — M1** Foundation | Monorepo (`vp`), auth, BYOK chat, Composer, observability | Web, Desktop (macOS) | The User signs in and chats with the Chief of Staff on web and desktop |
-| **1 — M2** Harness | Memory, Dreaming, Routine, Trigger, Heartbeat, Policy, Vault (built-in + Infisical), Apps, Skills, Task, Desk | Web, Desktop | The Bot works proactively, remembers the User, and asks for Approval correctly |
-| **1 — M3** Computer & Coding Agents | Instabox, Bridge, Claude Code/Codex/agy, scheduled Coding Agents (per-vendor policy) | Web, Desktop | The Bot runs code on the Desktop or Computer of the User, including unattended Runs |
-| **2 (M4–M8)** | M4 Mobile Android & OpenUI, M5 Multi-Bot, M6 Group & Channel, M7 Kanban, M8 Email, Theme & Desktop Win/Linux | + Mobile, Email | A team of Bots owned by one User collaborates across Surfaces |
+| **1 — M1** Foundation | Monorepo (`vp`), auth (Google/GitHub/email), BYOK chat, Composer, Usage, observability | Web, Desktop (macOS) | The User signs in, saves a Model BYOK Key, and chats with the Chief of Staff |
+| **1 — M2** Harness | Memory, Dreaming, Routine (chat-only + week agenda), Trigger, Heartbeat, Policy, Vault (built-in + Infisical), Apps, Skills (`/`), Task List, Desk | Web, Desktop | The Bot works proactively, remembers the User, and asks for Approval correctly |
+| **1 — M3** Computer & Coding Agents | Instabox, Bridge, Claude Code/Codex/Antigravity (`agy`), scheduled Coding Agents (per-vendor policy) | Web, Desktop | The Bot runs code on Desktop or Computer, including unattended Runs |
+| **2 (M4–M8)** | M4 Mobile Android & OpenUI, M5 Multi-Bot, M6 Group & Channel, M7 Kanban & MCP Control Plane, M8 Email, Theme & Desktop Win/Linux | + Mobile, Email | A team of Bots owned by one User collaborates across Surfaces |
 | **3+** | Multi-user / Workspace, messaging apps (Telegram, WhatsApp, iMessage), iOS, managed credits, browser automation | + Telegram, WhatsApp, iMessage | Multi-user expansion and additional Surfaces |
+
+## Rejected Research Takeaways
+
+Duck Bot explicitly rejects these patterns from competitor research:
+
+- **Per-Bot spend or money amounts in the UI:** Conflicts with the calm UI rule (no costs shown on Kanban cards, Worked Trace, or Usage).
+- **Slack "Also send to Channel" and separate Threads view:** Creates duplicate noise; replies appear in Desk (`Done while you were away`).
+- **Per-Bot themes or identity colors:** Conflicts with the unified calm design system ([phase-2.md](./roadmap/phase-2.md#theme-and-avatars)).
+- **Model selector pill in the chat header:** Replaced by the Quiet-pill Top Bar; Models live in Settings and Bot Panel.
+- **Free fallback Model or Coding Agent as Bot Brain:** Conflicts with [ADR 0007](./adr/0007-byok-everything.md) and [ADR 0010](./adr/0010-coding-agent-is-tool-never-brain.md).
+- **Indonesian-first UI copy:** Duck Bot UI copy is English only.
+- **Dynamic Workers / operator-paid sandbox:** Conflicts with [ADR 0001](./adr/0001-bot-durable-object-schedules-computer-executes.md) and [ADR 0007](./adr/0007-byok-everything.md).
+- **Drag-to-schedule Routine calendar:** Routines are created, edited, and paused in chat only; `/routines` is a read-only week agenda.
+- **OpenMausBot parallel lists (`X5`):** Duck Bot uses the Rail and Contacts Panel so navigation stays separate from active Bots, Groups, and Channels.
 
 ## References
 
 - Previous project: `twibbot/app` (private). Each document notes which patterns Duck Bot reuses and which patterns it improves.
 - [Vercel Board](https://vercel.com/docs/board): reference model for Channel, Thread, and Task.
-- [OpenUI (Thesys)](https://github.com/thesysdev/openui): Generative UI spike (Web and Android) passed with a mock LLM. See [roadmap/phase-2.md](./roadmap/phase-2.md#m4--mobile-android-and-generative-ui) and [ADR 0002](./adr/0002-agents-sdk-host-tanstack-ai-loop.md).
-- Visual roadmap boards: Figma file **Duck Bot** → page `Pages` → section `Development Plan` (6 frames synced with these documents).
+- [OpenUI (Thesys)](https://github.com/thesysdev/openui): Generative UI spike (Web and Android) passed with a live BYOK Model (`gpt-6-luna`, 7/7 runs, 0 parse errors). See [roadmap/phase-2.md](./roadmap/phase-2.md#m4--mobile-android-and-generative-ui) and [ADR 0002](./adr/0002-agents-sdk-host-tanstack-ai-loop.md).
+- Visual roadmap, flowchart, components, and research: Figma file **Duck Bot**:
+  - `Duck Bot Page`: `Development Plan` (boards `01 Overview` through `07 Research-Backed Maturation`) and `Duck Bot Flowchart` (14 lanes, `A`–`N`). Phase 1 flowchart lanes show the Phase 2 sidebar and multi-Bot sample data as an end-product preview. First-run screens `A2–A6` hide other Bots, Groups, and Channels.
+    - Lanes `A–C`: `A` First run, `B` Chat, `C` Approvals & secrets. Lanes `D–F`: `D` Desk & memory, `E` Routines, `F` Computer & coding agents.
+    - Desktop lanes `G–J`: `G` Settings (with User Menu and Notifications), `H` Settings drill-ins, `I` Bots, groups, channels & tasks, `J` Bot settings.
+    - Auth and mobile lanes `K–N`: `K` Sign in & mobile auth, `L` Mobile, `M` Mobile settings, `N` Mobile bot settings.
+  - `Duck Bot Components`: `Cover`, `Flow Components`, `Global Components`, `Feature Components`, and `Page Shell`.
+  - `Competitor`: 5 comparison boards.
+  - `Research` pages: `Research · OpenBot`, `Research · OpenMausBot`, `Research · ChatGPT Dots`, `Research · Coworkers`, and `Research · Slack`.
+
+## Design Backlog
+
+These documented flows still need dedicated Figma screens:
+
+- **Approvals and Policy:** *Act freely* Auto-Review toggle.
+- **Memory:** Shared User Memory controls.
+- **Computer and Coding Agents:** Instabox setup, Desktop tray `"Stop all"` kill switch, Run metadata (auth source, branch), PR result, scheduled Runs, and KV-blocked state.
+- **Settings and Skills:** Skill update diff review (`G4`), App accounts detail, Coding Agent detail, and Add Secret.
+- **Collaboration (Phase 2):** Bot, Group, and Channel creation, Group Responder Mode selector (`I3`), Handoff Card `Pause`/`Reassign` (`I2`), R2 report link, and Task dependencies/Lease (`I7`).
+- **Phase 2 Surfaces:** MCP Control Plane OAuth 2.1 and mobile-to-Desktop command flow.

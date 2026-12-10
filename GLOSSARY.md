@@ -2,74 +2,158 @@
 
 Duck Bot is an always-on AI platform. Each User owns one or more Bots that work proactively on web, desktop, and mobile.
 
-All documentation in this repository follows **ASD-STE100 (Simplified Technical English)**. Use the exact **Technical Names** defined below. Do not use the terms listed under *Do not use*.
+All documentation in this repository follows **ASD-STE100 (Simplified Technical English)**. Use the exact **Technical Names** defined below. Never use the terms listed under *Do not use*.
 
 ## User
 
 **User**
-One person with one Duck Bot account. Accounts are never shared. All Bots, BYOK Keys, and Coding Agent logins inside an account belong to that person.
-*Do not use*: Account, Member, Workspace, Team
+One person with one Duck Bot login. Logins are never shared. All Bots, BYOK Keys, and Coding Agent logins belong to that person.
+*Do not use*: Member, Workspace (in Phase 1–2), Team
 
 ## Bot and Brain
 
 **Bot**
-An AI assistant owned by a User. Each Bot has its own persona, Memory, Skills, Routines, and Policy.
-*Do not use*: Agent, assistant
+An always-on AI worker owned by a User. Each Bot has its own identity, Memory, Skills, Routines, and Policy.
+*Do not use*: Agent (standalone), assistant
 
 **Chief of Staff**
 The first and default Bot for each User. The Chief of Staff manages work proactively for the User.
 *Do not use*: main bot, default agent
 
 **Brain**
-The reasoning component that a Bot uses during one work turn. A Brain is either a Model or a Coding Agent.
+The reasoning component that a Bot uses during one work turn. A Brain is always a Model accessed with a User-owned BYOK Key. A Coding Agent is never a Bot Brain.
 *Do not use*: Engine, LLM
 
 **Model**
-A language model from an AI provider that Duck Bot accesses with a BYOK Key owned by the User.
-*Do not use*: LLM, provider
+A language model from an AI vendor that Duck Bot accesses with a BYOK Key owned by the User.
+*Do not use*: LLM
+
+**Model Slots**
+Three named Model assignments with global defaults and per-Bot overrides. **Main Model** handles primary turns, **Background Model** handles titles, summaries, Heartbeats, and Dreaming, and **Backup Model** handles failover.
+*Do not use*: Primary model, Background tasks
+
+**Effort**
+The reasoning depth selected for a Model slot or Coding Agent (`Low`, `Medium`, `High`, or `Max`). Each vendor adapter maps Effort to supported vendor values.
+*Do not use*: Thinking level, reasoning budget
 
 **Coding Agent**
-An official coding agent program from a vendor (Claude Code, Codex, or agy). Duck Bot runs the unmodified binary with the login or BYOK Key of the User on a Desktop or Computer.
-*Do not use*: Engine, agent, CLI
+An official vendor coding tool: Claude Code, Codex, or Antigravity (`agy`). A Bot invokes the unmodified binary as a tool on a Desktop or Computer.
+*Do not use*: Engine, agent (standalone)
 
 **BYOK Key**
-An API key owned by the User for a third-party service (Model provider, Composio, Instabox, or Infisical).
+An API key owned by the User for a third-party service (Model vendor, Composio, Instabox, or Infisical).
 *Do not use*: API token, credential
 
-## Interaction
+## Interaction and Shell
 
 **Surface**
 A place where the User interacts with a Bot: web, desktop, mobile, messaging app, or email.
-*Do not use*: Channel (for this concept), touchpoint, inbox, interface
+*Do not use*: Channel (for this concept), touchpoint, inbox
+
+**Rail**
+The vertical navigation bar on desktop with `Chats`, `Desk`, `Tasks`, `Routines`, the Usage Ring, Settings, and the User avatar.
+*Do not use*: Nav bar, left strip
+
+**User Menu**
+The small menu opened from the User avatar at the bottom of the Rail. It shows the User name, email, `Account`, `Notifications`, and `Log out`.
+*Do not use*: Profile menu, Account popover
+
+**Contacts Panel**
+The sidebar column next to the Rail listing `Pinned`, `Bots`, `Groups`, `Channels`, and a `Connect apps` pill.
+*Do not use*: Contact list, chat sidebar
+
+**Quiet-pill Top Bar**
+The minimal top bar displaying the centred Bot identity pill, with `History` and `More` actions on chat pages only.
+*Do not use*: Chat header bar, model selector pill
+
+**Brand Panel**
+The brand-blue (`#0B4EB6`) panel with the yellow `duckvatar` shown beside sign-up and sign-in forms on desktop.
+*Do not use*: Hero panel, auth banner
+
+**Composer**
+The single-line quiet pill input bar (`Rich Chat Composer`). Use `+` to attach files, `@` to mention Bots or Apps, and `/` to invoke Skills.
+*Do not use*: Input box, prompt box
+
+**Suggestion Chips**
+Up to three small action buttons shown outside a card to guide the next step.
+*Do not use*: Quick replies, prompt pills
+
+**Settings Modal**
+The global settings dialog with seven tabs: `Account`, `Models`, `Apps`, `Skills`, `Vault`, `Computers`, and `Usage`.
+*Do not use*: Preferences dialog, global drawer
+
+**Bot Panel**
+The 400 px right-side panel for one Bot with `Profile`, `Policy`, and `Memory` tabs plus drill-ins (`Brain`, `Apps`, `Skills`, `Computer`, `Runs`, `Activity log`).
+*Do not use*: Bot drawer, Customize popover, Context Drawer
 
 **Group**
-A synchronous conversation between one User and multiple Bots, led by one lead Bot.
+A synchronous conversation between one User and multiple Bots, controlled by one of four **Responder Modes** (`Lead`, `Auto`, `All`, or `Mention`) and a **Round Limit**.
 *Do not use*: Group chat, room, party
 
+**Responder Modes**
+The four reply-routing modes in a Group: `Lead` (lead Bot picks speakers), `Auto` (Background Model routes), `All` (each Bot replies once), and `Mention` (`@Bot` only).
+*Do not use*: Group modes, routing rules
+
+**Round Limit**
+The maximum number of consecutive Bot replies in a Group before the User must respond.
+*Do not use*: Hop cap, turn cap
+
 **Channel**
-An asynchronous Slack-style topic space where Bots post work results as Threads for the User to follow.
+An asynchronous Slack-style topic area where Bots post work results as Threads for the User to follow.
 *Do not use*: Room, space, board
 
 **Thread**
-One topic inside a Channel. A Thread contains an opening post and its replies.
-*Do not use*: Conversation, topic, post
+One discussion inside a Channel. A Thread contains an opening message and its replies.
+*Do not use*: Conversation, topic, post (noun)
+
+**Thread Panel**
+The 400 px right-side panel that displays a Channel Thread on desktop. Never opens at the same time as the Bot Panel.
+*Do not use*: Thread drawer, side thread
+
+**Reply Summary**
+The compact line under an opening message in a Channel showing repliers, reply count, and last reply time.
+*Do not use*: Thread preview, reply footer
 
 **Desk**
-The single feed that collects proactive Bot work results, pending Approvals, and Missed Runs for the User.
-*Do not use*: Inbox, feed, notifications
+The single proactive view with **Needs you** and **Done while you were away** sections plus Bot and Type filters. Desk collects pending and expired Approvals, `request_secret` cards, Missed Runs, Profile Proposals, Usage warnings, Routine results, Channel replies, and Dreaming summaries.
+*Do not use*: Inbox, feed, notifications (for Desk), Updates
+
+**Generative UI**
+Model-rendered choice cards and forms built with OpenUI (`@openuidev/react-lang`) in Phase 2. Risky Approval cards never use Generative UI.
+*Do not use*: Dynamic UI, AI cards
+
+**Handoff Card**
+An inline card shown when one Bot delegates work to another Bot, with `Pause` and `Reassign` actions.
+*Do not use*: Delegation banner, transfer card
+
+**Simple Mode and Advanced Mode**
+Two disclosure levels in the UI. Simple Mode is the default; Advanced Mode exposes per-Action-Class Policy controls and expanded `Worked` trace diagnostics.
+*Do not use*: Basic mode, expert mode
+
+**Worked Trace**
+The collapsed summary row on a Bot turn showing elapsed work time, expandable step details, and a deterministic error badge if any tool fails.
+*Do not use*: Thinking log, tool trace
+
+**Usage**
+The Settings tab and Rail **Usage Ring** split into two parts. `Bots` shows Duck Bot BYOK data and Runs; `Coding agents on <Desktop name>` shows official vendor session limits.
+*Do not use*: Billing, spend meter
 
 ## Execution Locations
 
 **Desktop**
-The Duck Bot application on the computer of the User. After Pairing, the Desktop can run local Coding Agents on command from any Surface.
+The Duck Bot application on the personal machine of the User (for example, `MacBook Pro`). After Pairing, the Desktop runs local Coding Agents on command from any Surface.
 *Do not use*: Host, local agent, connector
 
 **Computer**
 A cloud machine owned by the User (initially Instabox). Bots run terminal commands, Skill scripts, and Coding Agents on a Computer.
-*Do not use*: Sandbox, box, VM
+*Do not use*: Sandbox (for Computer), box, VM
+
+**Bridge**
+The cloud Durable Object relay (`DesktopRelay`) and embedded Rust daemon in Tauri that connect cloud Bots to a paired Desktop over an outbound WebSocket.
+*Do not use*: Localhost proxy, tunnel
 
 **Pairing**
-The binding of one Desktop to one User so that the platform trusts the Desktop to accept commands.
+The binding of one Desktop to one User with an Ed25519 key pair so that the platform trusts the Desktop to accept commands.
 *Do not use*: Linking, connect
 
 ## Capabilities
@@ -79,26 +163,42 @@ A third-party application connected through Composio. A Bot operates an App thro
 *Do not use*: Integration, connector, toolkit
 
 **Skill**
-An instruction package (with optional supporting files) installed from GitHub or `skills.sh`. The User can invoke a Skill with `$`.
+An instruction package (with optional supporting files) installed from GitHub or `skills.sh`. The User invokes a Skill with `/`.
 *Do not use*: Plugin, command, prompt template
 
 **Task**
-A work unit with a status, one assigned Bot, an origin (User, Routine, or another Bot), and optional dependencies.
+A work unit with a status (`todo`, `in_progress`, `blocked`, `done`), one assigned Bot, an origin (User, Routine, or another Bot), and optional dependencies.
 *Do not use*: Todo, ticket, job, open item
+
+**Kanban**
+The Phase 2 board view (`/tasks?view=board`) over all Tasks owned by the User, extending the Phase 1 Task list (`/tasks`).
+*Do not use*: Task board (standalone), sprint board
+
+**Lease**
+A time-limited lock held by a Bot when claiming a Task in Phase 2 so two Bots never work on the same Task.
+*Do not use*: Claim lock, reservation
+
+**MCP Control Plane**
+The Phase 2 authenticated Worker MCP server (OAuth 2.1). External Coding Agents can query Tasks, post to Channels, and message Bots without accessing Approvals, Policy, or Vault.
+*Do not use*: External API, control server
 
 ## Memory
 
 **Memory**
 All information that a Bot remembers about the User. Memory consists of Profile, Activity Log, and Long-term Memory.
-*Do not use*: Context, knowledge
+*Do not use*: Context (for Memory), knowledge, Working, Episodic, Semantic, Procedural (as Memory type names)
 
 **Profile**
 Stable preferences and facts about the User that the Bot always loads.
 *Do not use*: Persona, user settings
 
+**Profile Proposal**
+A proposed edit to Profile generated by Dreaming and queued in Desk via `ApprovalStore` for User confirmation.
+*Do not use*: Profile suggestion, auto-edit
+
 **Activity Log**
 A chronological record of what a Bot did and observed during one day.
-*Do not use*: Daily notes, history, transcript
+*Do not use*: Daily notes, history (for Activity Log), transcript
 
 **Long-term Memory**
 Durable facts and insights that a Bot recalls when they are relevant.
@@ -115,28 +215,40 @@ The complete record of every change to Long-term Memory. The User can inspect an
 ## Proactivity
 
 **Routine**
-A scheduled work item owned by a Bot. A Routine runs according to the local clock of the User.
+A scheduled work item owned by a Bot. A Routine runs according to the local clock of the User and is created, edited, or paused in chat.
 *Do not use*: Cron, scheduled task, job
 
+**Watch-before-wake**
+An optional lightweight deterministic check (such as a URL or App state hash) that a Routine runs before waking the Model.
+*Do not use*: Pre-check, hash gate
+
 **Trigger**
-An external signal (for example, an update in an App) that wakes a Bot to act.
-*Do not use*: Event, hook, webhook
+An external signal (such as an App update or inbound email) that wakes a Bot to act.
+*Do not use*: Event (for Trigger), hook, webhook
 
 **Heartbeat**
-A periodic review by a Bot of the current state of the User. During a Heartbeat, the Bot decides whether action is necessary.
+A periodic review by a Bot of the current state of the User every 4 hours. During a Heartbeat, the Bot decides whether action is necessary.
 *Do not use*: Check-in, polling, watch
 
 **Run**
-One execution of a Routine, Trigger, or Heartbeat.
-*Do not use*: Execution, job, invocation
+One instance of a Routine, Trigger, or Heartbeat.
+*Do not use*: Execution (for a Run), job, invocation
+
+**Run Limit**
+A per-Bot cap on daily Runs (default 50) and per-Run Coding Agent duration (default 30 minutes), measured in counts and time, never money.
+*Do not use*: Budget cap, spend limit
 
 **Missed Run**
-A Routine Run that did not start because neither a Desktop nor a Computer was available.
+A Routine Run that did not start because neither a Desktop nor a Computer was available when local or cloud execution was required.
 *Do not use*: Failed run, skipped run
 
 **Catch-up**
-A per-Routine rule that controls what happens to a Missed Run. The system either runs the Routine once when an executor returns, or skips it.
+A per-Routine setting that controls what happens to a Missed Run. The system either runs the Routine once when an executor returns, or skips it.
 *Do not use*: Retry, backfill
+
+**Activity Milestone Timeline**
+A chronological list of notable outcomes produced by a Routine or Task, suppressing noisy intermediate steps.
+*Do not use*: Event log, run history
 
 ## Permissions
 
@@ -145,17 +257,37 @@ The risk category of a Bot action: `read`, `write`, `send`, `spend`, `destructiv
 *Do not use*: Scope, permission level
 
 **Policy**
-An `Allow`, `Ask`, or `Deny` rule for each Action Class on one Bot.
-*Do not use*: Rule, setting, preset
+An `Allow`, `Ask`, or `Deny` level for each Action Class on one Bot. Policy offers three presets: *Ask for changes* (default), *Act freely*, and *Ask everything*.
+*Do not use*: Rule, Rules
+
+**Auto-Review**
+An optional Background Model check available under the *Act freely* Policy preset before a Bot executes risky tool calls.
+*Do not use*: AI guardrail, auto-approval
+
+**Policy Gate**
+The server-side check inside `BotAgent` DO that verifies vendor KV flags, auth mode, Policy, and daily Run budgets before any action or scheduled Run starts.
+*Do not use*: Guardrail check, auth gate
 
 **Approval**
-A permission request from a Bot to the User for one specific action whose Policy is `Ask`.
+A request from a Bot to the User to authorize one specific action whose Policy is `Ask`. Rendered deterministically from server `ApprovalStore`.
 *Do not use*: Confirmation, prompt, permission request
 
 **Vault**
 The storage system for Secrets owned by the User. Vault supports a built-in encrypted backend and Infisical (including Agent Vault proxy). A Bot never sees Secret values.
 *Do not use*: Keychain, secrets manager, credentials store
 
+**Agent Vault**
+The hosted Infisical HTTP/MCP forward proxy that injects Secrets at the network boundary using short-lived, revocable session tokens.
+*Do not use*: Secret proxy, vault gateway
+
+**Org Secrets**
+Instabox machine-level Secrets injected by placeholder proxy as a complementary layer on a Computer.
+*Do not use*: Machine env, box secrets
+
 **Secret**
 A confidential value (key, token, or password) injected into an action at runtime without entering Bot chat prompts.
 *Do not use*: Credential, env var
+
+**Request Secret Card**
+A host-plus-header bound masked card (`request_secret`) that lets the User save a missing Secret directly into Vault without sending it through chat.
+*Do not use*: Password prompt, key form
