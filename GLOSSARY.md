@@ -59,7 +59,7 @@ The small menu opened from the User avatar at the bottom of the Rail. It shows t
 *Do not use*: Profile menu, Account popover
 
 **Contacts Panel**
-The sidebar column next to the Rail listing `Pinned`, `Bots`, `Groups`, `Channels`, and a `Connect apps` pill.
+The sidebar column next to the Rail listing `Pinned`, `Bots`, `Groups`, `Channels`, and a `Connect apps` pill. Rows show a numeric unread badge and a plain-words status line, never status dots.
 *Do not use*: Contact list, chat sidebar
 
 **Quiet-pill Top Bar**
@@ -71,7 +71,7 @@ The brand-blue (`#0B4EB6`) panel with the yellow `duckvatar` shown beside sign-u
 *Do not use*: Hero panel, auth banner
 
 **Composer**
-The single-line quiet pill input bar (`Rich Chat Composer`). Use `+` to attach files, `@` to mention Bots or Apps, and `/` to invoke Skills.
+The single-line quiet pill input bar (`Rich Chat Composer`). Use `+` to attach files, `@` to mention Bots or Apps, and `/` to invoke Skills. While the Bot works, a round Stop icon button replaces Send, and a new message steers the current turn.
 *Do not use*: Input box, prompt box
 
 **Suggestion Chips**
@@ -131,8 +131,8 @@ Two disclosure levels in the UI. Simple Mode is the default; Advanced Mode expos
 *Do not use*: Basic mode, expert mode
 
 **Worked Trace**
-The collapsed summary row on a Bot turn showing elapsed work time, expandable step details, and a deterministic error badge if any tool fails.
-*Do not use*: Thinking log, tool trace
+The one row on each Bot work turn. While the Bot works, it shows the current step name and elapsed time, never thinking text. When the turn ends, it folds to `Worked for <time>`, opens to show steps as plain sentences (Advanced Mode adds step input, step output, and thinking text), and keeps a deterministic error badge if any tool fails. Failures, Approvals, and questions never fold ([chat.md](./docs/architecture/chat.md#worked-trace)).
+*Do not use*: Thinking log, tool trace, work row, streaming status
 
 **Usage**
 The Settings tab and Rail **Usage Ring** split into two parts. `Bots` shows Duck Bot BYOK data and Runs; `Coding agents on <Desktop name>` shows official vendor session limits.

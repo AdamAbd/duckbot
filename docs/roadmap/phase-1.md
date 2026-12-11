@@ -30,6 +30,7 @@ flowchart LR
 | Bot runtime | Build `BotAgent` DO on base `Agent` (`agents` 0.35.x) with `@tanstack/ai` 1.12.x `chat()`, hibernatable WebSocket (`decodeWsFrame`/`encodeWsFrame`), and `useChat` ([ADR 0002](../adr/0002-agents-sdk-host-tanstack-ai-loop.md)) |
 | Model, Usage & Vault v1 | Implement built-in Vault (`UserHub` DO + Secrets Store master key) for BYOK Keys. Route Model calls through Cloudflare AI Gateway with `Main Model`, `Background Model`, and `Backup Model` slots plus `Effort` (global defaults and per-Bot overrides). Build the host-plus-header bound masked `request_secret` card and use it for the Model BYOK Key on `A3`. Add vendor management and the two-part Usage view ([ADR 0009](../adr/0009-usage-official-interfaces-only.md)) |
 | Composer | Build Tiptap 3.x inside the Quiet-pill Composer with auto-markdown, shortcuts, and trigger UI only (`+`, `@`, `/`). Render messages with `@tanstack/markdown/react` and `shadcn/typeset` |
+| Chat | Build chat components from shadcn AI Elements with a TanStack AI mapping layer ([ADR 0011](../adr/0011-chat-components-shadcn-ai-elements.md)). Apply the chat UX in [chat.md](../architecture/chat.md): grey Bot bubbles, one Worked Trace per turn, steer while working, round Stop button, `Copy` and `Retry` on Bot replies, and edit on the last User message |
 | Quality | Enable `oxlint-plugin-react-doctor` (`--no-telemetry --no-supply-chain` in CI), `fakeText()` for unit tests, and `emulate` (`@emulators/ai`) for E2E. Ship zero third-party analytics SDKs |
 | Observability | Enable Cloudflare Workers Logs and AI Gateway logs in M1. Provision Better Stack when Phase 1 finishes |
 
@@ -38,6 +39,7 @@ flowchart LR
 - [ ] A new User signs up, saves a Model BYOK Key in built-in Vault, and streams replies on web and ad-hoc macOS Desktop.
 - [ ] The same conversation stays synchronized in real time between web and Desktop.
 - [ ] The Composer passes the auto-markdown and shortcut checklist in [harness.md](../architecture/harness.md#composer).
+- [ ] An Approval card shows "Approved" only after server `ApprovalStore` confirms the decision ([ADR 0011](../adr/0011-chat-components-shadcn-ai-elements.md)).
 - [ ] CI passes: `vp check`, `vp test`, E2E tests with `emulate`, and `react-doctor`.
 - [ ] Scrubbing tests confirm that no chat text enters Cloudflare Workers Logs or Better Stack.
 

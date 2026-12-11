@@ -86,8 +86,8 @@ Desktop and web Surfaces use one calm shell:
 - **Rail:** Vertical icon rail with `Chats`, `Desk`, `Tasks`, `Routines`, the **Usage Ring**, **Settings**, and the User avatar (**User Menu**).
 - **Contacts Panel:** Lists `Pinned`, `Bots`, `Groups`, `Channels`, and a `Connect apps` pill. Phase 1 accounts have one Chief of Staff (no Groups or Channels).
 - **Quiet-pill Top Bar:** Centred Bot Identity pill with `History` and `More` actions on chat pages only.
-- **Quiet-pill Composer:** Single 48 px line (`+`, placeholder, mic, send; swaps in Stop while running).
-- **Worked Trace:** Collapsed summary row showing elapsed time, expandable step diagnostics on demand, and a deterministic error badge if any tool fails. Never display money amounts in the UI.
+- **Quiet-pill Composer:** Single 48 px line (`+`, placeholder, mic, send). While the Bot works, a round, neutral Stop icon button replaces send. A message sent while the Bot works steers the current turn (no queue).
+- **Worked Trace:** One row per Bot work turn. It shows the current step and elapsed time while the Bot works, then folds to `Worked for <time>` with expandable steps and a deterministic error badge if any tool fails. Never display money amounts in the UI. See [chat.md](./chat.md) for all chat UX rules.
 - **Settings Modal:** Global modal with seven tabs: `Account`, `Models`, `Apps`, `Skills`, `Vault`, `Computers` (grouped into `Desktops` and `Computers`), and `Usage`.
 - **Bot Panel:** Right-side panel for one Bot with `Profile`, `Policy` (`Simple` / `Advanced`), and `Memory` tabs plus drill-ins (`Brain`, `Apps`, `Skills`, `Computer`, `Runs`, `Activity log`).
 - **Model Slots and Effort:** Global defaults for `Main Model`, `Background Model`, and `Backup Model`, each with an `Effort` level (`Low`, `Medium`, `High`, `Max`). Each Bot can override these in `Brain`. Vendor adapters in `packages/domain` map Effort to vendor-supported values (Claude Code: `low/medium/high/xhigh/max`; Codex: `minimal/low/medium/high/xhigh`).

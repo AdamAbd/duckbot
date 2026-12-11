@@ -13,12 +13,13 @@ The design follows the Agent Harness framework from Sarah (Composio), ["I revers
 | 1 | [GLOSSARY.md](../GLOSSARY.md) | Domain vocabulary: Bot, Brain, Surface, Routine, Dreaming, Policy, Desk, Task |
 | 2 | [architecture/harness.md](./architecture/harness.md) | Mapping of the 5 harness components across Phases 1, 2, and 3+, including Dreaming and Usage |
 | 3 | [architecture/routes.md](./architecture/routes.md) | Canonical route table across web, Desktop, and mobile |
-| 4 | [roadmap/phase-1.md](./roadmap/phase-1.md) | Phase 1: M1 Foundation, M2 Harness, and M3 Computer & Coding Agents |
-| 5 | [roadmap/phase-2.md](./roadmap/phase-2.md) | Phase 2: M4–M8 (Mobile, OpenUI, Multi-Bot, Group, Channel, Kanban, MCP Control Plane, Email, Theme, Desktop Win/Linux) and Phase 3+ |
-| 6 | [architecture/monorepo.md](./architecture/monorepo.md) | Monorepo layout, shared packages, tech stack, DevEx, testing, and observability |
-| 7 | [architecture/cloudflare.md](./architecture/cloudflare.md) | Cloudflare services, Durable Objects, data placement, and platform limits |
-| 8 | [architecture/bridge.md](./architecture/bridge.md) | Web-to-Desktop Bridge, Pairing, and Coding Agent invocation |
-| 9 | [analysis/scheduled-coding-agents.md](./analysis/scheduled-coding-agents.md) | Evaluation of ToS, execution security, and reliability for scheduled Coding Agents |
+| 4 | [architecture/chat.md](./architecture/chat.md) | Chat UX (bubbles, Worked Trace, steer, Stop, message actions) and chat component mapping |
+| 5 | [roadmap/phase-1.md](./roadmap/phase-1.md) | Phase 1: M1 Foundation, M2 Harness, and M3 Computer & Coding Agents |
+| 6 | [roadmap/phase-2.md](./roadmap/phase-2.md) | Phase 2: M4–M8 (Mobile, OpenUI, Multi-Bot, Group, Channel, Kanban, MCP Control Plane, Email, Theme, Desktop Win/Linux) and Phase 3+ |
+| 7 | [architecture/monorepo.md](./architecture/monorepo.md) | Monorepo layout, shared packages, tech stack, DevEx, testing, and observability |
+| 8 | [architecture/cloudflare.md](./architecture/cloudflare.md) | Cloudflare services, Durable Objects, data placement, and platform limits |
+| 9 | [architecture/bridge.md](./architecture/bridge.md) | Web-to-Desktop Bridge, Pairing, and Coding Agent invocation |
+| 10 | [analysis/scheduled-coding-agents.md](./analysis/scheduled-coding-agents.md) | Evaluation of ToS, execution security, and reliability for scheduled Coding Agents |
 
 ## Core Principles
 
@@ -55,6 +56,13 @@ Duck Bot explicitly rejects these patterns from competitor research:
 - **Dynamic Workers / operator-paid sandbox:** Conflicts with [ADR 0001](./adr/0001-bot-durable-object-schedules-computer-executes.md) and [ADR 0007](./adr/0007-byok-everything.md).
 - **Drag-to-schedule Routine calendar:** Routines are created, edited, and paused in chat only; `/routines` is a read-only week agenda.
 - **OpenMausBot parallel lists (`X5`):** Duck Bot uses the Rail and Contacts Panel so navigation stays separate from active Bots, Groups, and Channels.
+- **Document-style or activity-first Bot turns (chat directions B and C):** Bot replies stay grey bubbles in every chat ([chat.md](./architecture/chat.md)).
+- **Queue or steer setting for messages sent while a Bot works:** A new message always steers the current turn.
+- **Status dots in the Contacts Panel:** Rows use the unread badge and a plain-words status line.
+- **Empty chat layout (centred Composer, a prompt line, and buttons below the Composer):** A new chat is a normal thread that starts with an introduction from the Bot ([chat.md](./architecture/chat.md#new-chat)).
+- **Live thinking text:** The working Worked Trace shows the step name and elapsed time only. Thinking text shows only in Advanced Mode, in the open Worked Trace.
+- **Retry that keeps the earlier reply:** `Retry` replaces the earlier reply.
+- **Old AI SDK Elements registry (`elements.ai-sdk.dev`):** Replaced by shadcn AI Elements ([ADR 0011](./adr/0011-chat-components-shadcn-ai-elements.md)).
 
 ## References
 
