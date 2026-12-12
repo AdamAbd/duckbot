@@ -219,18 +219,19 @@ Payload:
 | Field | Rule |
 |---|---|
 | `projectDir` | Must canonicalize (resolve symlinks, no `..` escape) to a path inside an allowed folder. Else `folder_not_allowed` |
-| `mode` | `interactive` (a User started it from chat) or `scheduled` (a Routine started it) |
-| `auth` | `api_key` (default for `claude-code` and `codex`) or `local_login` (allowed for `agy`; allowed for the others only when `mode` is `interactive`) |
+| `mode` | `interactive` (a User started it from chat) only. Desktop rejects legacy scheduled sessions |
+| `auth` | `api_key` (default for `claude-code` and `codex`) or `local_login` (only for Codex and Antigravity) |
 | `secretEnv` | Environment values for this Run only. It holds the BYOK key and per-Run Secrets. Never log it, never store it, never put it in an event, never inherit it into other Runs. Values can also be Infisical Agent Vault proxy settings (`HTTPS_PROXY` and a session token) |
 | `budget.maxSeconds` | Hard wall-clock limit. At the limit, stop the process and send `session.done` with `timed_out` |
 | `budget.maxTurns` | Optional. Pass to the vendor flag if it has one |
-| `branch` | The daemon makes a new git worktree for this Run on this branch, from `baseRef`. Output is only this branch, or a pull request from it. Block pushes to the default branch |
+| `branch` | Desktop creates a worktree for edits. A task branch can continue from its last commit. |
 | `model` | Optional vendor model id |
+| `effort` | Optional Claude Code Effort of low, medium or high |
 
 Spawn rules for the daemon:
 
 - Official, unmodified binaries only. Child processes get a clean environment (`PATH`, `HOME`, `LANG`, `TMPDIR`, plus `secretEnv`). They do not inherit the User shell environment.
-- Vendor sandbox on: Claude Code `claude -p --output-format stream-json --verbose --permission-mode default` (prompts go to `session.permission`); Codex `codex exec --json --sandbox workspace-write` for `scheduled`, `codex app-server` for `interactive`; Antigravity through ACP, or `agy -p` headless.
+- Vendor sandbox on: Claude Code `claude -p --bare --output-format stream-json --verbose --permission-mode default` (prompts go to `session.permission`); Codex uses `codex app-server`. Antigravity uses `agy acp --sandbox`.
 - One active Run for each worktree. Maximum 3 active Runs for each Desktop; more gives `session_busy`.
 
 Result payload:
@@ -445,3 +446,23 @@ Run output reaches every Surface (web, Desktop SPA, mobile) through the Thread W
   10. Section 6.5 and 7.6: `updatedAt` is `0` until the folder list changes for the first time. Unpair in the Desktop app also clears the folder list. The app calls `DELETE /api/desktops/:id` only when it has a session token.
   11. Section 6.1: `DetectedAgent.version` is omitted when the agent is not installed. Its maximum length is 100 characters.
   12. Section 4.2: the server sets the length of `pairingId` (the server uses `pair_` and 20 characters; the daemon test relay uses 16). Daemons must treat it as an opaque string.
+
+
+## 2026-12-12 — Interactive Desktop sessions
+
+This update replaces the earlier invocation and project rules in section 6.2.
+The Worker creates an internal `@bot/<sha256>` reference from the authenticated Bot identity for private chat.
+Desktop resolves this reference under `~/.duckbot/bots`. Desktop rejects links outside this path.
+External paths must pass both allowlists. Desktop stops affected Runs after folder removal.
+Codex can use `readOnly` for direct project inspection. Desktop declines permission requests in this mode.
+A private or read-only Run returns empty branch and worktree strings.
+Project edits use an isolated worktree. Each saved project can reuse its task branch across Runs.
+Desktop keeps dirty worktrees for recovery.
+
+Claude Code accepts `local_login` for direct Desktop chat only. The `secretEnv` object must be empty for this mode.
+Desktop checks `claude auth status` and starts the official CLI without `--bare`.
+The API key path keeps `--bare`. Both paths use the same permission channel.
+
+Codex uses `account/read`, `thread/start` and `turn/start`. Antigravity uses ACP version 1.
+The Desktop translates permission requests into relay events. A decision applies to one request.
+See [ADR 0012](../adr/0012-interactive-agent-brain.md) for authentication and fallback.

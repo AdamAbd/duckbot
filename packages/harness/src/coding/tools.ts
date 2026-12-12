@@ -1,4 +1,11 @@
-import { CODING_AGENT_LABELS, CodingAgent, CodingExecutor, type CodingRun } from "@duckbot/domain";
+import {
+  CODING_AGENT_LABELS,
+  CodingAgent,
+  CodingExecutor,
+  type ClaudeOptions,
+  type CodexOptions,
+  type CodingRun,
+} from "@duckbot/domain";
 import { z } from "zod";
 import type { HarnessTool, ToolRuntime } from "../tools/types";
 import { ExecutorError } from "./executors";
@@ -6,12 +13,14 @@ import type { CodingRunManager, StartInput } from "./manager";
 
 /**
  * Computer and Coding Agent tools (harness.md §1 priorities 4 and 5). All use Action Class
- * `execute` (never `read`), and run only on a Desktop or Computer. A Coding Agent is a tool the
- * Bot delegates to, never a Brain (ADR 0010): the Bot writes the task, the agent works in its
+ * `execute` (never `read`), and run only on a Desktop or Computer. A Coding Agent works in its
  * own git worktree, and the Bot gets back the branch, commit, and summary.
  */
 
 const CodingAgentInput = z.object({
+  desktopId: z.string().optional(),
+  readOnly: z.boolean().optional(),
+  projectTask: z.string().optional(),
   agent: CodingAgent.describe("claude-code, codex, or agy"),
   task: z.string().min(1).max(20_000).describe("The full task for the Coding Agent, in plain words"),
   folder: z.string().max(1024).optional().describe("Project folder (Desktop: an allowed folder)"),
@@ -31,6 +40,12 @@ const SkillScriptInput = z.object({
 /** Per-turn context the Bot gives these tools (scheduled Routine execution target). */
 export interface CodingToolContext {
   manager: () => CodingRunManager;
+  chatAgent?: CodingAgent;
+  claude?: ClaudeOptions;
+  codex?: CodexOptions;
+  desktopId?: string;
+  target?: CodingExecutor;
+  budgetSeconds?: number;
   /** Execution target of a background Run (Routine), by turn run id. */
   runExecution: (turnRunId: string) => { executor?: "desktop" | "computer"; routineId?: string } | null;
   /** Skill script file from R2 (null when the Skill or file does not exist or is not a script). */
@@ -61,7 +76,16 @@ async function runAndWait(ctx: CodingToolContext, input: StartInput, runtime: To
       .map((o) => o.text ?? "")
       .join("\n")
       .slice(-4000);
-    return runResult(run, input.kind === "coding-agent" ? "" : tail);
+    const reply =
+      input.agent && input.agent === ctx.chatAgent && input.mode === "interactive"
+        ? manager
+            .outputOf(run.id)
+            .filter((o) => o.type === "text")
+            .map((o) => o.text)
+            .join("")
+            .slice(-10000)
+        : "";
+    return runResult(run, input.kind === "coding-agent" ? reply : tail);
   } catch (error) {
     if (error instanceof ExecutorError) return { error: error.message, code: error.code };
     throw error;
@@ -93,21 +117,38 @@ export function codingTools(ctx: CodingToolContext): HarnessTool[] {
         `${CODING_AGENT_LABELS[i.agent] ?? "Coding Agent"}: ${i.task.split("\n")[0]!.slice(0, 160)}`,
       execute: async (i: z.infer<typeof CodingAgentInput>, runtime: ToolRuntime) => {
         const b = base(runtime);
+        const where = b.executor ?? ctx.target ?? i.where;
+        if (runtime.background || ctx.chatAgent !== i.agent)
+          return { error: "Choose this Coding Agent as the Main model for direct chat.", code: "auth_not_allowed" };
+        if (i.desktopId && (where !== "desktop" || i.desktopId !== ctx.desktopId))
+          return { error: "The selected Computer changed. Choose the project again." };
+        const local = where === "desktop" && (i.agent !== "claude-code" || ctx.claude?.desktopAuth === "local_login");
         return runAndWait(
           ctx,
           {
             kind: "coding-agent",
+            privateChat: true,
+            readOnly: i.readOnly,
+            projectTask: i.projectTask,
+            pinnedFolder: !!i.desktopId,
             agent: i.agent,
+            desktopId: ctx.desktopId,
+            ...(i.agent === "codex" ? ctx.codex : {}),
+            ...(i.agent === "claude-code" && ctx.claude
+              ? { model: ctx.claude.model, effort: ctx.claude.model === "haiku" ? undefined : ctx.claude.effort }
+              : {}),
             prompt: i.task,
             mode: b.mode,
             turnRunId: b.turnRunId,
             threadId: b.threadId,
             toolCallId: b.toolCallId,
             routineId: b.routineId,
-            ...((i.where ?? b.executor) ? { executor: (i.where ?? b.executor)! } : {}),
+            ...(where ? { executor: where } : {}),
+            ...(local ? { auth: "local_login" as const } : {}),
+            ...(ctx.budgetSeconds ? { budgetSeconds: ctx.budgetSeconds } : {}),
             ...(i.folder ? { projectDir: i.folder } : {}),
-            // Scheduled Runs fall back to the Computer when the Desktop is away.
-            allowFallback: b.mode === "scheduled",
+            // Keep the selected Computer for this chat.
+            allowFallback: false,
           },
           runtime,
         );

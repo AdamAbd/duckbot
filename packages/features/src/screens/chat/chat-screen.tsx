@@ -1,11 +1,14 @@
 import {
   useApplyOnboarding,
   useBotSettings,
+  useModelSlots,
   useNotificationPrompt,
   useOnboarding,
   usePlatform,
   useSuggestions,
 } from "@duckbot/data";
+import { interactiveBrain } from "@duckbot/domain";
+import { ProjectPicker } from "../computer/project-picker";
 import { useIsMutating } from "@tanstack/react-query";
 import {
   ChatDivider,
@@ -148,10 +151,6 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
     const i = firstNewIndex(items, lastSeen);
     setDividerId(i > 0 ? items[i]!.id : null);
   }, [dividerId, chat.loading, items, lastSeen]);
-  // Coming back: open at the divider, not at the end, so the first new reply is in view.
-  useEffect(() => {
-    if (dividerId) listRef.current?.scrollToItem("new-since");
-  }, [dividerId]);
   useEffect(() => {
     if (view.atEnd && items.length > 0) storage.set(seenKey, String(Date.now()));
   }, [view.atEnd, items.length, storage, seenKey]);
@@ -180,6 +179,11 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
     [applyOnboarding, step],
   );
 
+  const [draft, setDraft] = useState<string | null>(null);
+  const [projectPrompt, setProjectPrompt] = useState<string | null>(null);
+  const slots = useModelSlots();
+  const agent =
+    settings.data && slots.data ? interactiveBrain(slots.data, settings.data.brain).agent : settings.data?.brain?.agent;
   const sendText = (text: string) => {
     const trimmed = text.trim();
     if (!trimmed) return;
@@ -197,7 +201,20 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
       setEditing(null);
       return;
     }
-    sendText(composerText(message.markdown));
+    setDraft(null);
+    const text = composerText(message.markdown);
+    if (
+      !working &&
+      agent &&
+      settings.data?.execution === "desktop" &&
+      (/^\/project\s+./i.test(text) ||
+        (!settings.data.workingFolder &&
+          /\b(repo(sitory)?|codebase|pull request|project|proyek|fix (the )?bug|perbaiki bug)\b/i.test(text)))
+    ) {
+      setProjectPrompt(text.replace(/^\/project\s+/i, ""));
+      return;
+    }
+    sendText(text);
   };
 
   const submitGenUiForm = useGenUiFormSubmit(sendText);
@@ -249,8 +266,6 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         );
       case "secret":
         return <SecretRequestBlock key={key} requestId={segment.requestId} />;
-      case "coding-run":
-        return <CodingRunCard key={key} bot={bot} runId={segment.runId} store={chat.store} />;
     }
   };
 
@@ -263,7 +278,19 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
     return (
       <ChatTurn className={dim ? "opacity-50" : undefined}>
         {item.before.map((s, i) => renderSegment(s, `b${i}`))}
-        {item.trace ? <WorkedTrace {...item.trace} mode={mode} /> : null}
+        {item.agentTrace ? (
+          <CodingRunCard
+            key={item.agentTrace.run.id}
+            bot={bot}
+            runId={item.agentTrace.run.id}
+            initialRun={item.agentTrace.run}
+            steps={item.agentTrace.steps}
+            mode={mode}
+            store={chat.store}
+          />
+        ) : item.trace ? (
+          <WorkedTrace {...item.trace} mode={mode} />
+        ) : null}
         {item.after.map((s, i) => renderSegment(s, `a${i}`))}
         {item.problem?.kind === "model-key" ? (
           <ModelError onRetry={chat.retry} onUpdateKey={() => setSearch({ settings: "models" })} />
@@ -350,7 +377,6 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
       out.push({
         id: item.id,
         node: renderItem(item, i),
-        scrollAnchor: item.kind === "user" && i === items.length - 1,
       });
       return out;
     }),
@@ -374,6 +400,20 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
       onShow={() => listRef.current?.scrollToItem(docked.itemId)}
       onApprove={() => approvals.answer(docked.approval.id, true)}
       onDeny={() => approvals.answer(docked.approval.id, false)}
+    />
+  ) : projectPrompt && settings.data && agent ? (
+    <ProjectPicker
+      bot={bot}
+      desktopId={settings.data.desktopId}
+      codex={agent === "codex"}
+      onCancel={() => {
+        setDraft(projectPrompt);
+        setProjectPrompt(null);
+      }}
+      onSend={(project) => {
+        leaveOnboarding(() => chat.send(projectPrompt, project));
+        setProjectPrompt(null);
+      }}
     />
   ) : handoffs.length > 0 ? (
     <HandoffDock bot={bot} />
@@ -446,12 +486,12 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
       }
       composer={
         <Composer
-          key={editing ? `edit-${editing.id}` : "compose"}
+          key={editing ? `edit-${editing.id}` : draft !== null ? "restored" : "compose"}
           placeholder={placeholder}
           state={working ? "running" : "idle"}
           onSubmit={onSubmit}
           onStop={chat.stop}
-          defaultValue={editing?.text}
+          defaultValue={editing?.text ?? draft ?? undefined}
           autoFocus={Boolean(editing)}
           mentionItems={mentionItems}
           skillItems={skillItems}

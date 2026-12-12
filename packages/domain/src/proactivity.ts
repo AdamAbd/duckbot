@@ -284,8 +284,7 @@ export const CreateRoutineInput = z.object({
   watchUrl: z.url().optional(),
   /** Where the Run executes (M3). Default `cloud`. */
   execution: ExecutionTarget.optional(),
-  /** Scheduled Coding Agent (M3). */
-  codingAgent: CodingAgent.optional(),
+
   /** M6: post each result to this Channel (slug, without `#`) as a new Thread. */
   channel: z
     .string()
@@ -304,7 +303,7 @@ export const UpdateRoutineInput = z.object({
   status: z.enum(["active", "paused"]).optional(),
   watchUrl: z.url().nullable().optional(),
   execution: ExecutionTarget.optional(),
-  codingAgent: CodingAgent.nullable().optional(),
+
   /** M6: Channel slug for results; null stops posting to a Channel. */
   channel: z
     .string()

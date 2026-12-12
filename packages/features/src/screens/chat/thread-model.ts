@@ -1,4 +1,4 @@
-import type { Approval, ChatMessage, TurnState, WorkStep as DomainStep } from "@duckbot/domain";
+import type { CodingRun, Approval, ChatMessage, TurnState, WorkStep as DomainStep } from "@duckbot/domain";
 import {
   mapAssistantMessage,
   type ChatMessageData,
@@ -59,14 +59,8 @@ export interface ThreadInput {
   /** Error codes from RUN_ERROR chunks by run id (this session only). */
   runErrors: Readonly<Record<string, string>>;
   /** Coding Agent Runs delegated from this thread (M3): shown under the turn that started them. */
-  codingRuns?: readonly ThreadCodingRun[];
+  codingRuns?: readonly CodingRun[];
   now: number;
-}
-
-/** The fields of a Coding Agent Run the thread needs. */
-export interface ThreadCodingRun {
-  id: string;
-  turnRunId: string | null;
 }
 
 export interface UserItem {
@@ -82,8 +76,7 @@ export interface UserItem {
 export type BotSegment =
   | { kind: "text"; message: ChatMessageData }
   | { kind: "approval"; approval: ApprovalView & { status: Approval["status"] } }
-  | { kind: "secret"; requestId: string }
-  | { kind: "coding-run"; runId: string };
+  | { kind: "secret"; requestId: string };
 
 export type TurnProblem =
   | { kind: "model-key" }
@@ -98,6 +91,7 @@ export interface BotItem {
   runIds: string[];
   /** Segments of earlier turns (before the trace). */
   before: BotSegment[];
+  agentTrace?: { run: CodingRun; steps: WorkStep[] };
   trace: (WorkedTraceData & { label?: string }) | null;
   /** Segments of the last turn (after the trace). */
   after: BotSegment[];
@@ -280,10 +274,16 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
   for (const a of sortedApprovals) {
     if (a.runId && !codingRunIds.has(a.runId)) placeApproval(a, a.runId);
   }
+  const agentsByItem = new Map<BotItem, CodingRun[]>();
   for (const r of input.codingRuns ?? []) {
     const turnRunId = r.turnRunId ? placedTurn(r.turnRunId) : undefined;
     if (!turnRunId) continue;
-    pushSegments(lineageOf.get(turnRunId)!, turnRunId, [{ kind: "coding-run", runId: r.id }]);
+    if (r.agent) {
+      const item = lineageOf.get(turnRunId)!;
+      const group = agentsByItem.get(item) ?? [];
+      group.push(r);
+      agentsByItem.set(item, group);
+    }
     for (const a of sortedApprovals) if (a.runId === r.id) placeApproval(a, turnRunId);
   }
   for (const [requestId, runId] of Object.entries(input.liveSecrets)) {
@@ -328,7 +328,9 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
               }
             : { kind: "failed" };
     }
+    const agents = agentsByItem.get(item);
     const uiSteps: WorkStep[] = steps
+      .filter((s) => !agents || s.toolName !== "coding_agent")
       .filter((s) => s.kind !== "failover" && s.kind !== "notice")
       .map((s) => ({
         id: s.id,
@@ -356,6 +358,26 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
           ? "failed"
           : "done";
     // Hidden while the lineage waits on an Approval (C1), and when there was no work at all.
+    // A resumed Approval and its original turn share a single disclosure.
+    if (agents) {
+      agents.sort((a, b) => time(a.startedAt) - time(b.startedAt));
+      const run = agents.pop()!;
+      for (const previous of agents)
+        uiSteps.push({
+          id: previous.id,
+          label: previous.title,
+          status:
+            previous.status === "succeeded"
+              ? "done"
+              : previous.status === "cancelled"
+                ? "stopped"
+                : previous.status === "failed" || previous.status === "timed_out"
+                  ? "error"
+                  : "running",
+        });
+      item.agentTrace = { run, steps: uiSteps };
+      continue;
+    }
     if (waiting || (uiSteps.length === 0 && !anyWorking && state !== "stopped")) continue;
     const stopping = runs.some((r) => input.stopping.has(r)) && anyWorking;
     item.trace = {

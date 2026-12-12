@@ -16,7 +16,7 @@ Read [docs/README.md](./docs/README.md) and [docs/adr/](./docs/adr/) before modi
 
 - **Single-user through Phase 2 ([ADR 0006](./docs/adr/0006-single-user-accounts.md)):** Never add Workspace, Team, or multi-human tables or Better Auth organization plugins in Phase 1 or Phase 2.
 - **Full BYOK except Phase 2 Email ([ADR 0007](./docs/adr/0007-byok-everything.md)):** Model vendors, Composio, Instabox, and Infisical always use User-owned BYOK Keys.
-- **Coding Agents are tools, never Brains ([ADR 0010](./docs/adr/0010-coding-agent-is-tool-never-brain.md)):** Every Bot Brain requires a Model BYOK Key. Never build a Coding Agent Brain fallback.
+- **Interactive Brain ([ADR 0012](./docs/adr/0012-interactive-agent-brain.md))** — A User can select a Coding Agent for direct chat. Keep BYOK Models for background work and failover. Preserve Policy and Approval checks.
 - **Official Usage interfaces only ([ADR 0009](./docs/adr/0009-usage-official-interfaces-only.md)):** Keep Duck Bot BYOK Usage separate from Coding Agent vendor session limits. Never read local vendor token files or poll vendor endpoints directly.
 - **Downward-only package dependencies ([ADR 0004](./docs/adr/0004-shared-ui-platform-files.md)):**
   - `apps/*` -> `packages/features` (and `apps/web` -> `packages/harness`)

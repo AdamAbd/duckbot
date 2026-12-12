@@ -273,6 +273,10 @@ describe("tools", () => {
   });
 
   it("reviews, installs, suggests, and removes a Skill pinned to a commit", async () => {
+    await expect(api.reviewSkill({ source: "github", repo: "acme/skills", path: "" })).rejects.toMatchObject({
+      status: 400,
+      message: "This repository has multiple Skills. Paste the GitHub folder link for one Skill.",
+    });
     const review = await api.reviewSkill({ source: "github", repo: "acme/skills", path: "skills/weekly-review" });
     expect(review.files.find((f) => f.path === "scripts/collect.sh")?.isScript).toBe(true);
     expect(review.actionClasses).toContain("execute");
@@ -286,6 +290,51 @@ describe("tools", () => {
 });
 
 describe("Desktop auth", () => {
+  it("lists only real Desktop sign-in providers without a session", async () => {
+    const response = await fetch(`${servers.webUrl}/api/auth/desktop/providers`, {
+      headers: { origin: "tauri://localhost" },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("access-control-allow-origin")).toBe("*");
+    const providers = await response.json();
+    expect(Array.isArray(providers)).toBe(true);
+    expect(providers).toEqual(["google", "github"].filter((name) => (providers as string[]).includes(name)));
+  });
+
+  it("opens the same account and Bots after Desktop signs in with a web account", async () => {
+    const credentials = { email: `web-${crypto.randomUUID()}@example.test`, password: "password-e2e-1" };
+    const web = await fetch(`${servers.webUrl}/api/auth/sign-up/email`, {
+      method: "POST",
+      headers: { origin: servers.webUrl, "content-type": "application/json" },
+      body: JSON.stringify({ ...credentials, name: "Web" }),
+    });
+    expect(web.status).toBe(200);
+    const cookie = web.headers
+      .getSetCookie()
+      .map((value) => value.split(";")[0])
+      .join("; ");
+    const browser = createApiClient({
+      baseUrl: servers.webUrl,
+      auth: { kind: "cookie" },
+      fetch: (input, init) => fetch(input, { ...init, headers: { cookie } }),
+    });
+    let token: string | null = null;
+    const desktop = createApiClient({
+      baseUrl: servers.webUrl,
+      auth: { kind: "bearer", getToken: () => token, onToken: (value) => void (token = value) },
+      fetch: (input, init) => {
+        const headers = new Headers(init?.headers);
+        headers.set("origin", "tauri://localhost");
+        return fetch(input, { ...init, headers });
+      },
+    });
+    await desktop.signInEmail(credentials);
+    expect((await desktop.me()).user.id).toBe((await browser.me()).user.id);
+    const bots = await browser.listBots();
+    expect(bots).toHaveLength(1);
+    expect((await desktop.listBots()).map((bot) => bot.id)).toEqual(bots.map((bot) => bot.id));
+  });
+
   it("trusts the Tauri origin for sign-up and bearer calls", async () => {
     const origin = "tauri://localhost";
     const preflight = await fetch(`${servers.webUrl}/api/me`, {
@@ -323,7 +372,7 @@ describe("Desktop auth", () => {
     const cookie = () => [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
     const state = "0123456789abcdef0123456789abcdef";
 
-    const start = await fetch(`${servers.webUrl}/api/auth/desktop/start?provider=fake&state=${state}`, {
+    const start = await fetch(`${servers.webUrl}/api/auth/desktop/start?provider=fake&surface=desktop&state=${state}`, {
       redirect: "manual",
     });
     expect(start.status).toBe(302);
@@ -363,7 +412,12 @@ describe("Desktop auth", () => {
     const finishUrl = new URL(callback.headers.get("location")!, servers.webUrl);
     expect(finishUrl.pathname).toBe("/api/auth/desktop/finish");
     const finish = await fetch(finishUrl, { redirect: "manual", headers: { cookie: cookie() } });
-    const deepLink = new URL(finish.headers.get("location")!);
+    const success = new URL(finish.headers.get("location")!, servers.webUrl);
+    expect(success.pathname).toBe("/desktop/signed-in");
+    expect(success.search).toBe("");
+    expect(finish.headers.get("cache-control")).toBe("no-store");
+    expect((await fetch(success)).status).toBe(200);
+    const deepLink = new URL("duckbot://auth/callback?" + success.hash.slice(1));
     expect(deepLink.protocol).toBe("duckbot:");
     expect(deepLink.searchParams.get("state")).toBe(state);
     const code = deepLink.searchParams.get("code")!;

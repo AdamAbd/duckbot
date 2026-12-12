@@ -1,4 +1,6 @@
 import {
+  ApiError,
+  useMe,
   answerNotificationAction,
   notificationActionMessage,
   queryKeys,
@@ -6,10 +8,12 @@ import {
   usePlatform,
   type BridgePauseAllResult,
 } from "@duckbot/data";
-import { useNavigation } from "@duckbot/features";
+import { ErrorScreen, useNavigation } from "@duckbot/features";
 import { toast } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { KeychainError } from "./platform/bearer-auth";
+import { Recovery, type RecoveryState } from "./recovery";
 import { parseAuthCallback } from "./auth/desktop-oauth";
 import { useDesktopContext } from "./desktop-context";
 
@@ -31,12 +35,15 @@ export function pauseAllMessage(result: Partial<BridgePauseAllResult> | undefine
  * - M8 notification buttons (`Approve` / `Deny`): the answer goes to the server ApprovalStore;
  *   a second answer gets `This was already answered.`
  */
-export function DesktopEffects() {
+export function DesktopEffects({ children }: { children: ReactNode }) {
   const platform = usePlatform();
   const api = useApiClient();
   const qc = useQueryClient();
   const nav = useNavigation();
-  const { oauthStates } = useDesktopContext();
+  const { oauthStates, hasSession } = useDesktopContext();
+  const me = useMe();
+  const [failure, setFailure] = useState<RecoveryState>();
+  const [dismissed, setDismissed] = useState(false);
   const navRef = useRef(nav);
   navRef.current = nav;
 
@@ -46,22 +53,31 @@ export function DesktopEffects() {
     void platform
       .onDeepLink((link) => {
         const callback = parseAuthCallback(link);
-        if (!callback) return;
+        if (!callback || qc.getQueryData(queryKeys.me)) return;
         if (!oauthStates.consume(callback.state)) {
-          toast("This sign-in link is not from this app. Sign in again.");
+          setFailure("expired");
           return;
         }
         if (callback.kind === "error") {
-          toast("Sign-in did not finish. Try again.");
+          setFailure("cancelled");
           return;
         }
         void api
           .desktopExchange(callback.code)
           .then(async () => {
+            setFailure(undefined);
+            // The shared guest guard restores the requested route after the session refresh.
             await qc.resetQueries({ queryKey: queryKeys.me });
-            navRef.current.navigate("/", { replace: true });
           })
-          .catch(() => toast("This sign-in code is not valid. Sign in again."));
+          .catch((error: unknown) =>
+            setFailure(
+              error instanceof KeychainError
+                ? "keychain"
+                : error instanceof ApiError && [400, 401, 403].includes(error.status)
+                  ? "expired"
+                  : "cancelled",
+            ),
+          );
       })
       .then((u) => (alive ? (off = u) : u()));
     return () => {
@@ -110,5 +126,23 @@ export function DesktopEffects() {
     };
   }, [platform, api, qc]);
 
-  return null;
+  if (failure && !me.data) return <Recovery state={failure} retry={() => setFailure(undefined)} />;
+  if (me.error instanceof ApiError && me.error.status === 401) {
+    if (!dismissed && hasSession())
+      return (
+        <Recovery
+          state="session"
+          retry={() => {
+            qc.clear();
+            setDismissed(true);
+          }}
+        />
+      );
+  } else if (!me.data && (me.error || me.fetchStatus === "paused")) {
+    if (me.error instanceof ApiError && me.error.status >= 500)
+      return <ErrorScreen onRetry={() => void me.refetch()} />;
+    const state = me.error instanceof KeychainError ? "keychain" : navigator.onLine ? "server" : "offline";
+    return <Recovery state={state} retry={() => void me.refetch()} />;
+  }
+  return children;
 }

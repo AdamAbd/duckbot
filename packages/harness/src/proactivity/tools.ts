@@ -1,11 +1,4 @@
-import {
-  CodingAgent,
-  describeSchedule,
-  ExecutionTarget,
-  ScheduleExpression,
-  TaskStatus,
-  type LeaseHolder,
-} from "@duckbot/domain";
+import { describeSchedule, ExecutionTarget, ScheduleExpression, TaskStatus, type LeaseHolder } from "@duckbot/domain";
 import { z } from "zod";
 import type { TaskBoard } from "../tasks/task-board";
 import type { TaskStore } from "../tasks/task-store";
@@ -28,7 +21,6 @@ const CreateRoutine = z.object({
   timezone: z.string().optional().describe("IANA timezone. Leave empty for the User's timezone."),
   watchUrl: z.url().optional().describe("Only wake when this page changes (Watch-before-wake)"),
   execution: ExecutionTarget.optional().describe("Where it runs: cloud (default), desktop, or computer"),
-  codingAgent: CodingAgent.optional().describe("Scheduled Coding Agent: claude-code, codex, or agy"),
 });
 
 const RoutineId = z.object({ routineId: z.string().min(1) });

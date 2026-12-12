@@ -51,6 +51,13 @@ import { looksLikeLink, parseSkillLink } from "../skill-link";
 /** A review lives in the query cache between `Add a skill` and the review page (1 hour). */
 export const skillReviewKey = (slug: string) => ["skills", "review", slug] as const;
 
+function reviewError(error: unknown) {
+  const message = errorMessage(error);
+  return /^Something went wrong/i.test(message)
+    ? "Could not review this Skill. Paste a GitHub folder link that contains one SKILL.md and try again."
+    : message;
+}
+
 function useStartReview(onReady: (slug: string) => void) {
   const qc = useQueryClient();
   const review = useReviewSkill();
@@ -60,6 +67,10 @@ function useStartReview(onReady: (slug: string) => void) {
     onReady(r.slug);
   };
   return {
+    reset: () => {
+      review.reset();
+      update.reset();
+    },
     fromLink: (link: string) => {
       const input = parseSkillLink(link);
       if (!input) return false;
@@ -115,7 +126,14 @@ export function SkillsPage({ onAdd, onReview }: { onAdd: (link?: string) => void
   return (
     <Box className="flex flex-col gap-4">
       <Box className="flex flex-row items-center gap-2">
-        <SearchField value={q} onChange={setQ} placeholder="Search skills, or paste a GitHub link" />
+        <SearchField
+          value={q}
+          onChange={(value) => {
+            start.reset();
+            setQ(value);
+          }}
+          placeholder="Search skills, or paste a GitHub link"
+        />
         <Button variant="outline" size="sm" onClick={() => onAdd()}>
           <Icon as={Plus} />
           Add skill
@@ -138,7 +156,7 @@ export function SkillsPage({ onAdd, onReview }: { onAdd: (link?: string) => void
           ]}
         />
       ) : null}
-      {start.error ? <Text className="text-sm text-destructive">{errorMessage(start.error)}</Text> : null}
+      {start.error ? <Text className="text-sm text-destructive">{reviewError(start.error)}</Text> : null}
       <Box className="flex flex-col gap-2">
         <Legend count={skills.data.length}>Installed</Legend>
         {shown.length === 0 ? (
@@ -212,7 +230,10 @@ export function AddSkillPage({ onReview }: { onReview: (slug: string) => void })
                   aria-label="GitHub link"
                   placeholder="github.com/owner/skill"
                   value={field.state.value}
-                  onChange={(e: { target: { value: string } }) => field.handleChange(e.target.value)}
+                  onChange={(e: { target: { value: string } }) => {
+                    start.reset();
+                    field.handleChange(e.target.value);
+                  }}
                   {...submitOnEnter(() => void form.handleSubmit())}
                   onBlur={field.handleBlur}
                 />
@@ -243,7 +264,7 @@ export function AddSkillPage({ onReview }: { onReview: (slug: string) => void })
             </Button>
           ))}
         </Box>
-        {start.error ? <Text className="text-sm text-destructive">{errorMessage(start.error)}</Text> : null}
+        {start.error ? <Text className="text-sm text-destructive">{reviewError(start.error)}</Text> : null}
         <Text className="text-sm text-muted-foreground">
           Nothing installs until you check its files on the next page.
         </Text>

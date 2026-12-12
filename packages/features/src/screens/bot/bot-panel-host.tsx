@@ -1,6 +1,6 @@
 import { useBotSettings, useBots, useMe } from "@duckbot/data";
-import { BotPanel, Box, PLATFORM, Text, type BotPanelView, type DuckCharacter } from "@duckbot/ui";
-import { useCallback, useEffect, useRef, type ReactNode } from "react";
+import { BotPanel, Box, PLATFORM, Text, Sheet, SheetContent, SheetTitle, type BotPanelView } from "@duckbot/ui";
+import { useCallback, useRef, type ReactNode } from "react";
 import { useOverlayNavigation } from "../settings/navigation";
 import { settingsParams } from "../settings/settings-route";
 import { BotComputer } from "../computer/bot-computer";
@@ -15,12 +15,6 @@ import {
 } from "./bot-route";
 import { BotAppsView, BotSkillsView, BrainView, MemoryTab, PolicyTab, ProfileTab, RunsView } from "./pages";
 import { policySummary } from "./policy-model";
-
-const CHARACTERS: readonly DuckCharacter[] = ["chief-of-staff", "code-bot", "research-bot"];
-
-export function characterFor(slug: string): DuckCharacter {
-  return (CHARACTERS as readonly string[]).includes(slug) ? (slug as DuckCharacter) : "chief-of-staff";
-}
 
 const DRILL_TITLES = { brain: "Brain", apps: "Apps", skills: "Skills", computer: "Computer", runs: "Runs" } as const;
 const MEMORY_TITLES: Record<MemoryDrill, string> = {
@@ -43,7 +37,7 @@ export interface BotPanelHostProps {
 
 /**
  * The 400 px Bot Panel (lane J), addressed by `?panel=` on `/chat/<bot>` (routes.md). Mount it in
- * the chat layout next to the thread, never together with the Thread Panel (the shell must not open
+ * a sheet over the chat, never together with the Thread Panel (the shell must not open
  * `?thread=` and `?panel=` at once). Esc closes it and focus returns to where it was.
  */
 export function BotPanelHost({ bot: botProp, renderMemory }: BotPanelHostProps) {
@@ -62,17 +56,7 @@ function OpenPanel({ slug, renderMemory }: { slug: string; renderMemory?: BotPan
   const me = useMe();
   const settings = useBotSettings(slug);
   const bot = bots.data?.find((b) => b.slug === slug);
-  const ref = useRef<HTMLDivElement>(null);
-
-  // Web: focus moves into the panel on open and back to the opener on close.
-  useEffect(() => {
-    if ((PLATFORM as string) !== "web" || typeof document === "undefined") return;
-    const opener = document.activeElement as HTMLElement | null;
-    ref.current?.focus();
-    return () => {
-      if (opener?.isConnected) opener.focus();
-    };
-  }, []);
+  const opener = useRef<HTMLElement | null>(null);
 
   const set = useCallback((update: Record<string, string | null>) => nav.setParams(update), [nav]);
   const close = useCallback(() => nav.setParams(closedBotPanelParams()), [nav]);
@@ -93,7 +77,7 @@ function OpenPanel({ slug, renderMemory }: { slug: string; renderMemory?: BotPan
   } else if (state.tab === "profile") {
     switch (state.drill) {
       case "brain":
-        body = <BrainView bot={bot} />;
+        body = <BrainView bot={bot} onComputer={() => set(botPanelParams("profile", { view: "computer" }))} />;
         break;
       case "apps":
         body = <BotAppsView bot={bot} onMore={() => set(settingsParams({ page: "apps", q: "" }))} />;
@@ -151,30 +135,53 @@ function OpenPanel({ slug, renderMemory }: { slug: string; renderMemory?: BotPan
     );
   }
 
+  const panel = (
+    <BotPanel
+      bot={bot?.name ?? ""}
+      character={bot?.character ?? "chief-of-staff"}
+      status={settings.data ? policySummary(settings.data.policy) : undefined}
+      view={state.tab as BotPanelView}
+      onViewChange={(view) => set(botPanelParams(view))}
+      drillIn={drillTitle ? { title: drillTitle, onBack: back } : undefined}
+      onClose={close}
+      className={PLATFORM === "web" ? "w-full! max-w-full border-l-0" : undefined}
+    >
+      {body}
+    </BotPanel>
+  );
+  if ((PLATFORM as string) !== "web") return <Box className="flex h-full flex-row">{panel}</Box>;
   return (
-    <Box
-      ref={ref}
-      tabIndex={-1}
-      className="flex h-full flex-row outline-none"
-      data-testid="bot-panel"
-      onKeyDown={(e) => {
-        if (e.key !== "Escape" || e.defaultPrevented) return;
-        e.preventDefault();
-        if (drillTitle) back();
-        else close();
+    <Sheet
+      open
+      onOpenChange={(open) => {
+        if (!open) close();
       }}
     >
-      <BotPanel
-        bot={bot?.name ?? ""}
-        character={characterFor(slug)}
-        status={settings.data ? policySummary(settings.data.policy) : undefined}
-        view={state.tab as BotPanelView}
-        onViewChange={(view) => set(botPanelParams(view))}
-        drillIn={drillTitle ? { title: drillTitle, onBack: back } : undefined}
-        onClose={close}
+      <SheetContent
+        data-testid="bot-panel"
+        transparentOverlay
+        aria-describedby={undefined}
+        showCloseButton={false}
+        className="w-panel! max-w-full! gap-0 p-0"
+        onOpenAutoFocus={() => {
+          opener.current = document.activeElement as HTMLElement | null;
+        }}
+        onCloseAutoFocus={(event) => {
+          if (opener.current?.isConnected) {
+            event.preventDefault();
+            opener.current.focus();
+          }
+        }}
+        onEscapeKeyDown={(event) => {
+          if (drillTitle) {
+            event.preventDefault();
+            back();
+          }
+        }}
       >
-        {body}
-      </BotPanel>
-    </Box>
+        <SheetTitle className="sr-only">{drillTitle ?? bot?.name ?? "Bot settings"}</SheetTitle>
+        {panel}
+      </SheetContent>
+    </Sheet>
   );
 }

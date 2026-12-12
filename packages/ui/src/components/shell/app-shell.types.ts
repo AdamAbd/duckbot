@@ -11,10 +11,13 @@ export interface AppShellProps {
   composer?: ReactNode;
   /** The one 400 px right panel: Bot Panel or Thread Panel, never both. */
   rightPanel?: ReactNode;
+  blurMain?: boolean;
   className?: string;
 }
 
 export interface AppSidebarProps {
+  desktop?: "macos" | "standard";
+  onToggle?: () => void;
   rail: ReactNode;
   /** Contacts Panel. Leave empty to show the rail only (panel collapsed). */
   panel?: ReactNode;

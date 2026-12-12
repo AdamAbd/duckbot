@@ -1,6 +1,6 @@
 # ADR 0010: Coding Agent Is a Tool, Never a Bot Brain
 
-- **Status:** Accepted
+- **Status** — [ADR 0012](./0012-interactive-agent-brain.md) supersedes the direct chat restriction. The original decision follows.
 - **Date:** 2026-12-08
 
 A Bot Brain is always a **Model** accessed through a User-owned BYOK Key ([ADR 0007](./0007-byok-everything.md)). A Coding Agent (Claude Code, Codex, or Antigravity `agy`) is strictly a **tool** delegated by a Bot. It is never a Bot Brain.

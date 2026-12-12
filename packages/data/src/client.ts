@@ -129,9 +129,10 @@ export function createApiClient(options: ApiClientOptions) {
     return (def.response as z.ZodType).parse(await res.json()) as RouteResponse<N>;
   }
 
-  async function storeToken(res: Response) {
+  async function storeToken(res: Response, required: boolean) {
     if (options.auth.kind !== "bearer") return;
     const token = res.headers.get(AUTH_TOKEN_HEADER);
+    if (required && !token) throw new Error("Missing session token");
     if (token) await options.auth.onToken?.(token);
   }
 
@@ -145,7 +146,7 @@ export function createApiClient(options: ApiClientOptions) {
         data?.message ?? "Auth failed",
       );
     }
-    await storeToken(res);
+    await storeToken(res, path === AUTH_PATHS.signInEmail || path === AUTH_PATHS.signUpEmail);
     return res.json().catch(() => null);
   }
 
@@ -355,8 +356,8 @@ export function createApiClient(options: ApiClientOptions) {
     getComputers: (refresh = false) => call("getComputers", { query: { refresh: refresh ? "1" : undefined } }),
     computerAction: (
       action:
-        | Exclude<RouteBody<"computerAction">["action"], "attach">
-        | Extract<RouteBody<"computerAction">, { action: "attach" }>,
+        | Exclude<RouteBody<"computerAction">["action"], "attach" | "folder" | "desktop-folder">
+        | RouteBody<"computerAction">,
     ) => call("computerAction", { body: typeof action === "string" ? { action } : action }),
     listDesktops: () => call("listDesktops"),
     getDesktop: (desktopId: string) => call("getDesktop", { params: { desktopId } }),
@@ -464,10 +465,18 @@ export function createApiClient(options: ApiClientOptions) {
     },
 
     // ---- Desktop / mobile OAuth (system browser, single-use code) ----
+    async desktopAuthProviders() {
+      // Discovery precedes sign-in. Do not read the Keychain or send a session.
+      const route = API.desktopAuthProviders;
+      const res = await doFetch(base + route.path, { method: route.method, credentials: "omit" });
+      if (!res.ok) throw await parseError(res);
+      return route.response.parse(await res.json());
+    },
     /** URL to open in the system browser. It ends at `duckbot://auth/callback?code&state`. */
-    desktopSignInUrl(provider: "google" | "github", state: string): string {
+    desktopSignInUrl(provider: "google" | "github", state: string, surface?: "desktop"): string {
       const origin = base || (typeof location !== "undefined" ? location.origin : "");
       const url = new URL(AUTH_PATHS.desktopStart, origin);
+      if (surface) url.searchParams.set("surface", surface);
       url.searchParams.set("provider", provider);
       url.searchParams.set("state", state);
       return url.toString();
@@ -476,7 +485,7 @@ export function createApiClient(options: ApiClientOptions) {
     async desktopExchange(code: string) {
       const res = await raw(API.desktopExchange.path, { method: "POST", body: JSON.stringify({ code }) });
       if (!res.ok) throw await parseError(res);
-      await storeToken(res);
+      await storeToken(res, true);
       return API.desktopExchange.response.parse(await res.json());
     },
 

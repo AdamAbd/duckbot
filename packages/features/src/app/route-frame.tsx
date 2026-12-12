@@ -1,4 +1,5 @@
-import { Button, Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle, Spinner } from "@duckbot/ui";
+import { StatusPage } from "./status-page";
+import { Empty, Spinner } from "@duckbot/ui";
 import {
   Component,
   createContext,
@@ -53,39 +54,15 @@ function Redirect({ to }: { to: string }) {
 }
 
 export function ErrorScreen({ onRetry }: { onRetry?: () => void }) {
-  return (
-    <Empty className="h-full min-h-svh">
-      <EmptyHeader>
-        <EmptyTitle>Something went wrong</EmptyTitle>
-        <EmptyDescription>Try again in a moment.</EmptyDescription>
-      </EmptyHeader>
-      {onRetry ? (
-        <EmptyContent>
-          <Button variant="outline" onClick={onRetry}>
-            Try again
-          </Button>
-        </EmptyContent>
-      ) : null}
-    </Empty>
-  );
+  const nav = useNavigation();
+  useDocumentTitle("500 · Something went wrong");
+  return <StatusPage status={500} onRetry={onRetry} onHome={() => nav.navigate("/", { replace: true })} />;
 }
 
 export function NotFoundScreen() {
   const nav = useNavigation();
-  useDocumentTitle("Not found");
-  return (
-    <Empty className="h-full min-h-svh">
-      <EmptyHeader>
-        <EmptyTitle>Page not found</EmptyTitle>
-        <EmptyDescription>This page doesn't exist.</EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent>
-        <Button variant="outline" onClick={() => nav.navigate("/")}>
-          Go home
-        </Button>
-      </EmptyContent>
-    </Empty>
-  );
+  useDocumentTitle("404 · Page not found");
+  return <StatusPage status={404} onHome={() => nav.navigate("/", { replace: true })} />;
 }
 
 class ErrorBoundary extends Component<{ children: ReactNode; resetKey: string }, { error: unknown }> {

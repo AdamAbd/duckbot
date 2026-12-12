@@ -60,11 +60,12 @@ Duck Bot always runs **official, unmodified vendor binaries** as tools ([ADR 001
 
 | Coding Agent | Invocation | Notes |
 |---|---|---|
-| **Claude Code** | `claude -p --output-format stream-json` plus `--permission-mode` and tool allowlist | Never use Claude Agent SDK with a subscription login. Interactive: User login. Scheduled: default BYOK `ANTHROPIC_API_KEY` |
-| **Codex** | `codex app-server` (interactive) or `codex exec` (Run) plus `--sandbox workspace-write` | Interactive: Codex-managed ChatGPT sign-in or API key. Scheduled: default `OPENAI_API_KEY` or `CODEX_API_KEY` (Business/Enterprise: Codex personal access token) |
-| **Antigravity (`agy`)** | ACP or headless `agy -p` | Terms §6 and FAQ permit unmodified harness wrapping (interactive and scheduled on Desktop). Raw Model proxying is prohibited |
+| **Claude Code** | `claude -p --bare` | Anthropic API key only |
+| **Codex** | `codex exec` | The CLI manages Desktop sign-in |
+| **Antigravity** | `agy -p` | Official Desktop CLI only |
 
-Use ACP where supported; otherwise use the vendor's documented headless interface. Scheduled vendor eligibility lives in Cloudflare KV ([analysis](../analysis/scheduled-coding-agents.md)).
+Only direct chat can use a Coding Agent as the Main model. Routines use BYOK Models. See [ADR 0012](../adr/0012-interactive-agent-brain.md).
+
 
 ## Security Controls
 

@@ -1,6 +1,6 @@
 # ADR 0005: Scheduled Coding Agents — Cloud Scheduler and Per-Vendor Auth Policy
 
-- **Status:** Accepted
+- **Status:** Historical. [ADR 0012](./0012-interactive-agent-brain.md) replaces the authentication and scheduling rules below.
 - **Date:** 2026-12-06
 
 The `BotAgent` Durable Object schedules every Coding Agent Routine in the cloud using the IANA timezone of the User. The Desktop and Computer act only as executors. Duck Bot never collects, stores, or intermediates Coding Agent login tokens. Duck Bot always runs official, unmodified vendor binaries.

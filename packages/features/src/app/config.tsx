@@ -8,9 +8,11 @@ import { createContext, useContext, useEffect, useMemo, type ReactNode } from "r
  * so Desktop and Expo can mount `FeaturesRoot` with no config at all.
  */
 export interface FeaturesConfig {
+  desktopSidebar?: "macos" | "standard";
   /** OAuth providers the server enables (web: `VITE_DUCKBOT_AUTH_PROVIDERS`). Default: none. */
   socialProviders?: ReadonlyArray<"google" | "github">;
   /** Web: leave the SPA for an OAuth URL in the same tab. Others use `platform.openExternal`. */
+  openWebAccount?: () => Promise<void>;
   openInPlace?: (url: string) => void;
   /**
    * Mobile: run Google/GitHub sign-in to the end (system browser auth session, deep link, code

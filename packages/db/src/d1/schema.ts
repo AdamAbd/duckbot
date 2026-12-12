@@ -72,13 +72,15 @@ export const computers = sqliteTable(
     id: text("id").primaryKey(),
     userId: userId(),
     provider: text("provider", { enum: ["instabox"] }).notNull(),
+    account: text("account").default("PRIMARY").notNull(),
+    folder: text("folder").default("work").notNull(),
     externalId: text("external_id").notNull(),
     name: text("name").notNull(),
     status: text("status", { enum: ["running", "paused", "creating", "error"] }).notNull(),
     autoPauseMinutes: integer("auto_pause_minutes").default(30).notNull(),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).default(now).notNull(),
   },
-  (t) => [index("computers_user_idx").on(t.userId)],
+  (t) => [index("computers_user_idx").on(t.userId), uniqueIndex("computers_account_idx").on(t.userId, t.account)],
 );
 
 export const skills = sqliteTable(

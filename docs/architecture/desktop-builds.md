@@ -19,6 +19,20 @@ Tauri merges `tauri.windows.conf.json` and `tauri.linux.conf.json` into `tauri.c
 - Windows: NSIS (per-user install, no admin) and MSI, SHA-256 digest, timestamp server, WebView2 download bootstrapper.
 - Linux: deb and rpm (WebKitGTK 4.1, GTK 3, AppIndicator), AppImage.
 
+## Local macOS signing
+
+Use the same code signing identity for each local build. This lets Keychain recognize Duck Bot after an update.
+
+1. Keep the certificate and its private key in the login Keychain.
+2. Put the certificate SHA-1 fingerprint in `apps/desktop/signing-identity.local`. Use 40 hexadecimal characters without spaces.
+3. Run `vp run desktop#app:build` or `vp run desktop#app:build:debug`.
+4. Check the signature with `codesign -d -r- "apps/desktop/src-tauri/target/release/bundle/macos/Duck Bot.app"`.
+
+Git ignores the local file. Never store the private key in the repository.
+The first launch can request Keychain access for each existing item.
+CI and builds with `APPLE_SIGNING_IDENTITY` skip the local file. Without the file, Tauri uses its configured signing settings.
+The local certificate does not provide Apple notarization. This setting does not apply to `tauri dev`.
+
 ## Per-OS Behaviour
 
 | Area | macOS | Windows | Linux |

@@ -191,8 +191,42 @@ describe("buildThread", () => {
       input({
         messages: [msg("u1", "user", "fix the tests", "r1", 1), msg("a1", "assistant", "Started.", "r1", 3)],
         // The Run starts in a continuation turn (after an Approval) that has no message of its own.
-        turns: [turn("r1", "done", 1), turn("r2", "failed", 2, { parentRunId: "r1" })],
-        codingRuns: [{ id: "run_c1", turnRunId: "r2" }],
+        turns: [
+          turn("r1", "done", 1, { steps: [step("a", "r1", "Check files"), step("b", "r1", "Check tests")] }),
+          turn("r2", "failed", 2, {
+            parentRunId: "r1",
+            steps: [{ ...step("c", "r2", "Running Claude Code", "error"), toolName: "coding_agent" }],
+          }),
+        ],
+        codingRuns: [
+          {
+            id: "run_c1",
+            turnRunId: "r2",
+            agent: "claude-code",
+            kind: "coding-agent",
+            status: "failed",
+            startedAt: T(2),
+            endedAt: T(5),
+            title: "Fix tests",
+            threadId: "main",
+            botId: "bot",
+            executor: "desktop",
+            desktopId: "desktop",
+            computerId: null,
+            authSource: "api_key",
+            mode: "interactive",
+            routineId: null,
+            projectDir: null,
+            worktree: null,
+            branch: null,
+            commit: null,
+            pullRequestUrl: null,
+            summary: null,
+            exitCode: 1,
+            errorCode: null,
+            budgetSeconds: 60,
+          },
+        ],
         approvals: [
           {
             id: "ap1",
@@ -223,9 +257,11 @@ describe("buildThread", () => {
     const bot = items[1]!;
     if (bot.kind !== "bot") throw new Error();
     const segs = [...bot.before, ...bot.after];
-    expect(segs.map((s) => s.kind)).toEqual(["text", "approval", "coding-run", "approval"]);
-    expect(segs[2]).toEqual({ kind: "coding-run", runId: "run_c1" });
-    expect(segs[3]).toMatchObject({ approval: { id: "ap2" } });
+    expect(bot.trace).toBeNull();
+    expect(bot.agentTrace?.run.id).toBe("run_c1");
+    expect(bot.agentTrace?.steps.map((s) => s.label)).toEqual(["Check files", "Check tests"]);
+    expect(segs.map((s) => s.kind)).toEqual(["text", "approval", "approval"]);
+    expect(segs[2]).toMatchObject({ approval: { id: "ap2" } });
   });
 
   it("starts a new Bot item for a steer follow-up after the steer message", () => {

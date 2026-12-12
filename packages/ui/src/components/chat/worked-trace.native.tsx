@@ -93,6 +93,7 @@ export function WorkedTrace({
   steps,
   elapsedMs,
   thinkingAfter,
+  children,
   actor,
   mode = "simple",
   label,
@@ -109,7 +110,7 @@ export function WorkedTrace({
   };
   const text = label ?? workedTraceLabel({ state, steps, elapsedMs });
 
-  if (state === "working") {
+  if (state === "working" && actor?.kind !== "agent") {
     return (
       <View role="status" className={cn("flex-row items-center gap-2", className)}>
         <Spinner className="size-4" />
@@ -130,6 +131,7 @@ export function WorkedTrace({
         onPress={() => setOpen(!isOpen)}
         className="flex-row items-center gap-1 self-start rounded-control"
       >
+        {state === "working" ? <Spinner className="size-4" /> : null}
         {actor ? <Actor actor={actor} /> : null}
         <Text className="text-muted-foreground">{text}</Text>
         <Icon as={isOpen ? ChevronDown : ChevronRight} className="text-muted-foreground" />
@@ -143,6 +145,7 @@ export function WorkedTrace({
             </View>
           ))}
           {advanced && thinkingAfter ? <Thinking text={thinkingAfter} /> : null}
+          {children}
         </View>
       ) : failedSteps.length > 0 ? (
         <View className="flex-col gap-2">

@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ComputerAction } from "@duckbot/domain";
 import { InstaboxError } from "@duckbot/harness";
-import { computerService, computersView } from "#/server/desktops";
+import { computerService, computersView, relayStub } from "#/server/desktops";
 import { apiError, json, parseBody, preflight, withUser } from "#/server/http";
 
 /** Settings > Computers: Desktops and the Computer (Instabox, BYOK). */
@@ -18,9 +18,16 @@ export const Route = createFileRoute("/api/computers")({
         withUser(request, "/api/computers", async (s) => {
           const input = await parseBody(request, ComputerAction);
           if (input instanceof Response) return input;
-          const service = computerService(s.userId);
+          if (input.action === "desktop-folder") {
+            if (!(await relayStub(s.userId).setDefaultFolder(input.desktopId, input.folder)))
+              return apiError("forbidden", "Allow this folder in Desktop first.");
+            return json(await computerService(s.userId).view(false));
+          }
+          const service = computerService(s.userId, input.account);
           try {
             switch (input.action) {
+              case "folder":
+                return json(await service.setFolder(input.folder));
               case "attach":
                 return json(await service.attach(input.machine));
               case "create":

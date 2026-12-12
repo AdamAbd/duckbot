@@ -11,5 +11,5 @@ Email in Phase 2 is the only exception. Receiving email requires an operator-own
 
 ## Consequences
 
-- Without a Model BYOK Key, a Bot cannot run. Duck Bot provides no free fallback Model, and a Coding Agent is never a Bot Brain ([ADR 0010](./0010-coding-agent-is-tool-never-brain.md)). First-run onboarding must guide the User in chat to save a Model BYOK Key.
+- Onboarding requires a Model BYOK Key. A User can then select a Coding Agent for direct chat under [ADR 0012](./0012-interactive-agent-brain.md).
 - Managed Model credits wait until Phase 3+ when Duck Bot introduces a billing model.

@@ -452,6 +452,7 @@ impl Bridge {
     pub fn folder_removed(&self, id: &str) -> Result<bool, FolderError> {
         let removed = self.folders.remove(id)?;
         if removed {
+            self.runner().stop_revoked();
             self.send_event(events::FOLDERS_CHANGED, self.projects_payload());
             self.emit_status();
         }

@@ -9,7 +9,7 @@ import { computerStatusOf, InstaboxClient, InstaboxError } from "./instabox";
 import { detectScript, parseDetect } from "../coding/vendors";
 
 /**
- * One Computer (Instabox machine) per User, BYOK. The `computers` row in D1 holds the machine id
+ * One Instabox machine per User and account, BYOK. The `computers` row in D1 holds the machine id
  * and last status; the User's Instabox API key stays in Vault (`INSTABOX_API_KEY`, bound to the
  * Instabox API host). Default idle auto-pause: 30 minutes. Org Secrets are selected on the
  * machine (`secrets: "all"`), so Coding Agents see placeholders, never values.
@@ -19,6 +19,7 @@ export interface ComputerServiceDeps {
   db: D1Database;
   kv: KVNamespace;
   userId: string;
+  account?: string;
   /** The Instabox key from Vault, or null when not saved. Never logged. */
   apiKey: () => Promise<string | null>;
   baseUrl: string;
@@ -27,6 +28,7 @@ export interface ComputerServiceDeps {
 }
 
 interface ComputerRow {
+  folder: string;
   id: string;
   external_id: string;
   name: string;
@@ -47,8 +49,8 @@ export class ComputerService {
   private async row(): Promise<ComputerRow | null> {
     return (
       (await this.d.db
-        .prepare("SELECT * FROM computers WHERE user_id = ?1 ORDER BY created_at LIMIT 1")
-        .bind(this.d.userId)
+        .prepare("SELECT * FROM computers WHERE user_id = ?1 AND account = ?2 LIMIT 1")
+        .bind(this.d.userId, this.d.account ?? "PRIMARY")
         .first<ComputerRow>()) ?? null
     );
   }
@@ -64,7 +66,7 @@ export class ComputerService {
   }
 
   private agentsKey(): string {
-    return `computer-agents:${this.d.userId}`;
+    return `computer-agents:${this.d.userId}${this.d.account && this.d.account !== "PRIMARY" ? ":" + this.d.account : ""}`;
   }
 
   async view(refresh = true): Promise<ComputerView> {
@@ -85,6 +87,8 @@ export class ComputerService {
       .get<{ agents: DetectedAgent[]; checkedAt: string }>(this.agentsKey(), "json")
       .catch(() => null);
     return {
+      account: this.d.account ?? "PRIMARY",
+      folder: row?.folder ?? "work",
       hasKey: client !== null,
       status,
       computer: row
@@ -160,13 +164,31 @@ export class ComputerService {
   private async record(machineId: string, name: string, status: ComputerStatus, minutes: number) {
     const result = await this.d.db
       .prepare(
-        "INSERT INTO computers (id,user_id,provider,external_id,name,status,auto_pause_minutes,created_at) SELECT ?1,?2,'instabox',?3,?4,?5,?6,?7 WHERE NOT EXISTS (SELECT 1 FROM computers WHERE user_id = ?2)",
+        "INSERT INTO computers (id,user_id,provider,external_id,name,status,auto_pause_minutes,created_at,account) SELECT ?1,?2,'instabox',?3,?4,?5,?6,?7,?8 WHERE NOT EXISTS (SELECT 1 FROM computers WHERE user_id = ?2 AND account = ?8)",
       )
-      .bind(`cmp_${crypto.randomUUID()}`, this.d.userId, machineId, name, status, minutes, this.now())
+      .bind(
+        `cmp_${crypto.randomUUID()}`,
+        this.d.userId,
+        machineId,
+        name,
+        status,
+        minutes,
+        this.now(),
+        this.d.account ?? "PRIMARY",
+      )
       .run();
     if (result.meta.changes === 0) throw new Error("[conflict] You already have a Computer");
   }
 
+  async setFolder(folder: string) {
+    const row = await this.row();
+    if (!row) throw new Error("[conflict] Link a Sandbox first");
+    await this.d.db
+      .prepare("UPDATE computers SET folder=?1 WHERE user_id=?2 AND id=?3")
+      .bind(folder, this.d.userId, row.id)
+      .run();
+    return this.view(false);
+  }
   async wake(): Promise<ComputerView> {
     if (!(await this.ensureRunning())) throw new Error("[conflict] The Computer is not ready. Check its status.");
     return this.view(false);
@@ -197,7 +219,12 @@ export class ComputerService {
   }
 
   /** Machine ready for a Run: wakes it when paused. Null when no Computer or no key. */
-  async ensureRunning(): Promise<{ client: InstaboxClient; machineId: string; computerId: string } | null> {
+  async ensureRunning(): Promise<{
+    client: InstaboxClient;
+    machineId: string;
+    computerId: string;
+    folder: string;
+  } | null> {
     const client = await this.client();
     const row = await this.row();
     if (!client || !row) return null;
@@ -210,7 +237,7 @@ export class ComputerService {
     }
     if (status !== row.status) await this.setStatus(row.id, status);
     if (status !== "running") return null;
-    return { client, machineId: row.external_id, computerId: row.id };
+    return { client, machineId: row.external_id, computerId: row.id, folder: row.folder ?? "work" };
   }
 
   /** A Computer exists and the key is saved (no network call, no wake). */

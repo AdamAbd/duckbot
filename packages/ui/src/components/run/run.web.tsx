@@ -14,6 +14,7 @@ const LINE_VARIANT = { context: "default", added: "added", removed: "removed" } 
 
 export function CodingAgentRun({
   agent,
+  mode,
   state,
   steps,
   elapsedMs,
@@ -30,34 +31,36 @@ export function CodingAgentRun({
         steps={steps}
         elapsedMs={elapsedMs}
         actor={{ kind: "agent", name: agent.name, logo: agent.logo }}
-      />
-      {diff && diff.length > 0 ? (
-        <CodeBlock>
-          {file ? (
-            <CodeBlockHeader>
-              <CodeBlockTitle>
-                <FileCode className="size-4" aria-hidden />
-                {file}
-              </CodeBlockTitle>
-            </CodeBlockHeader>
-          ) : null}
-          <CodeBlockContent>
-            {diff.map((line, i) => (
-              <CodeBlockLine key={i} variant={LINE_VARIANT[line.kind]}>
-                {line.text}
-              </CodeBlockLine>
-            ))}
-          </CodeBlockContent>
-        </CodeBlock>
-      ) : output && output.length > 0 ? (
-        <CodeBlock aria-label={`${agent.name} output`}>
-          <CodeBlockContent>
-            {output.map((line, i) => (
-              <CodeBlockLine key={i}>{line}</CodeBlockLine>
-            ))}
-          </CodeBlockContent>
-        </CodeBlock>
-      ) : null}
+        mode={mode}
+      >
+        {diff && diff.length > 0 ? (
+          <CodeBlock>
+            {file ? (
+              <CodeBlockHeader>
+                <CodeBlockTitle>
+                  <FileCode className="size-4" aria-hidden />
+                  {file}
+                </CodeBlockTitle>
+              </CodeBlockHeader>
+            ) : null}
+            <CodeBlockContent>
+              {diff.map((line, i) => (
+                <CodeBlockLine key={i} variant={LINE_VARIANT[line.kind]}>
+                  {line.text}
+                </CodeBlockLine>
+              ))}
+            </CodeBlockContent>
+          </CodeBlock>
+        ) : output && output.length > 0 ? (
+          <CodeBlock aria-label={`${agent.name} output`}>
+            <CodeBlockContent>
+              {output.map((line, i) => (
+                <CodeBlockLine key={i}>{line}</CodeBlockLine>
+              ))}
+            </CodeBlockContent>
+          </CodeBlock>
+        ) : null}
+      </WorkedTrace>
       {onOpenRun ? (
         <div>
           <Button variant="outline" onClick={onOpenRun}>

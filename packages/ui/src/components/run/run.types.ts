@@ -14,6 +14,7 @@ export interface DiffLine {
  */
 export interface CodingAgentRunProps {
   agent: { name: string; logo: AppLogoName };
+  mode?: "simple" | "advanced";
   state: WorkedTraceState;
   steps: readonly WorkStep[];
   elapsedMs: number;

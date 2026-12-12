@@ -36,6 +36,13 @@
       "when": 1797042139999,
       "tag": "0004_email_theme",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797079224649,
+      "tag": "0005_sandbox_accounts",
+      "breakpoints": true
     }
   ]
 }

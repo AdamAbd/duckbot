@@ -92,6 +92,7 @@ export class FakeDaemon {
   /** Every frame sent. */
   readonly sent: Array<Record<string, unknown>> = [];
   /** Env var NAMES of every spawned session (never values). */
+  readonly sessionOptions: { model: unknown; effort: unknown }[] = [];
   readonly sessionEnvNames: string[][] = [];
   readonly closes: Array<{ code: number; reason: string }> = [];
   private helloOk: (() => void) | null = null;
@@ -411,6 +412,7 @@ export class FakeDaemon {
       ...(this.o.childEnv ?? {}),
       ...secretEnv,
     };
+    this.sessionOptions.push({ model: p.model, effort: p.effort });
     this.sessionEnvNames.push(
       Object.keys(env).filter((k) => /KEY|TOKEN|SECRET/.test(k) && !k.startsWith("GIT_CONFIG")),
     );

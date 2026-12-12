@@ -2,6 +2,8 @@ import {
   DesktopView,
   generatePairingCode,
   INSTABOX_DEFAULT_API,
+  instaboxSecret,
+  SandboxAccount,
   INSTABOX_KEY_SECRET,
   isPairingCode,
   normalizePairingCode,
@@ -175,16 +177,17 @@ export async function revokeDesktop(userId: string, desktopId: string): Promise<
   return true;
 }
 
-export function computerService(userId: string): ComputerService {
+export function computerService(userId: string, account = "PRIMARY"): ComputerService {
   const baseUrl = (env.INSTABOX_API_URL || INSTABOX_DEFAULT_API).replace(/\/$/, "");
   return new ComputerService({
+    account,
     db: env.DB,
     kv: env.KV,
     userId,
     baseUrl,
     apiKey: async () => {
       const hub = await hubStub(userId);
-      return hub.resolveSecretValue(INSTABOX_KEY_SECRET, `${baseUrl}/v1/machines`).catch(() => null);
+      return hub.resolveSecretValue(instaboxSecret(account), `${baseUrl}/v1/machines`).catch(() => null);
     },
   });
 }
@@ -194,5 +197,11 @@ export async function computersView(userId: string, refresh = false): Promise<Co
     relayStub(userId).listDesktops(),
     computerService(userId).view(refresh),
   ]);
-  return { desktops: desktops.map((d) => DesktopView.parse(d)), computer };
+  const keys = await (await hubStub(userId)).listSecrets();
+  const accounts = keys
+    .filter((k) => k.kind === "instabox-key" && k.name.startsWith(INSTABOX_KEY_SECRET + "_"))
+    .map((k) => k.name.slice(INSTABOX_KEY_SECRET.length + 1))
+    .filter((a) => a !== "PRIMARY" && SandboxAccount.safeParse(a).success);
+  const extras = await Promise.all(accounts.map((a) => computerService(userId, a).view(refresh)));
+  return { desktops: desktops.map((d) => DesktopView.parse(d)), computer, sandboxes: [computer, ...extras] };
 }

@@ -28,3 +28,19 @@ it.each([
   expect(review.commitSha).toBe(sha);
   expect(review.files).toHaveLength(1);
 });
+
+it("keeps network errors actionable and hides upstream details", async () => {
+  await expect(
+    buildSkillReview(
+      { source: "github", repo: "owner/repo", path: "" },
+      {
+        fetch: async () => {
+          throw new TypeError("private network details");
+        },
+      },
+    ),
+  ).rejects.toMatchObject({
+    name: "SkillSourceError",
+    message: "Could not read this Skill from GitHub. Check the folder link and try again.",
+  });
+});

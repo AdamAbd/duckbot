@@ -150,6 +150,7 @@ describe("Vault", () => {
 describe("Vendor policy", () => {
   it("applies launch defaults and the kill switch", () => {
     const cc = DEFAULT_VENDOR_POLICIES["claude-code"];
+    expect(checkVendorPolicy(cc, "interactive", "local-login")).toEqual({ ok: true });
     expect(checkVendorPolicy(cc, "scheduled", "byok-api-key")).toEqual({ ok: true });
     expect(checkVendorPolicy(cc, "scheduled", "local-login")).toEqual({ ok: false, reason: "auth-mode-discouraged" });
     expect(checkVendorPolicy({ ...cc, blocked: true }, "scheduled", "byok-api-key")).toEqual({

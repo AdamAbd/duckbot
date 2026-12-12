@@ -18,7 +18,7 @@ describe("Tauri command allowlist", () => {
     expect(sorted(listed)).toEqual(names);
   });
 
-  it("the capability allows exactly these commands plus event listen/unlisten", () => {
+  it("the capability allows exactly these commands plus events and window dragging", () => {
     const allowed = capability.permissions
       .filter((p) => p.startsWith("allow-"))
       .map((p) => p.slice(6).replaceAll("-", "_"));
@@ -26,6 +26,7 @@ describe("Tauri command allowlist", () => {
     expect(sorted(capability.permissions.filter((p) => !p.startsWith("allow-")))).toEqual([
       "core:event:allow-listen",
       "core:event:allow-unlisten",
+      "core:window:allow-start-dragging",
     ]);
   });
 

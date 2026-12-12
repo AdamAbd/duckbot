@@ -15,6 +15,7 @@ const LINE_VARIANT = { context: "default", added: "added", removed: "removed" } 
 
 export function CodingAgentRun({
   agent,
+  mode,
   state,
   steps,
   elapsedMs,
@@ -31,32 +32,34 @@ export function CodingAgentRun({
         steps={steps}
         elapsedMs={elapsedMs}
         actor={{ kind: "agent", name: agent.name, logo: agent.logo }}
-      />
-      {diff && diff.length > 0 ? (
-        <CodeBlock>
-          {file ? (
-            <CodeBlockHeader>
-              <Icon as={FileCode} className="text-muted-foreground" />
-              <CodeBlockTitle>{file}</CodeBlockTitle>
-            </CodeBlockHeader>
-          ) : null}
-          <CodeBlockContent>
-            {diff.map((line, i) => (
-              <CodeBlockLine key={i} variant={LINE_VARIANT[line.kind]}>
-                {line.text}
-              </CodeBlockLine>
-            ))}
-          </CodeBlockContent>
-        </CodeBlock>
-      ) : output && output.length > 0 ? (
-        <CodeBlock accessibilityLabel={`${agent.name} output`}>
-          <CodeBlockContent>
-            {output.map((line, i) => (
-              <CodeBlockLine key={i}>{line}</CodeBlockLine>
-            ))}
-          </CodeBlockContent>
-        </CodeBlock>
-      ) : null}
+        mode={mode}
+      >
+        {diff && diff.length > 0 ? (
+          <CodeBlock>
+            {file ? (
+              <CodeBlockHeader>
+                <Icon as={FileCode} className="text-muted-foreground" />
+                <CodeBlockTitle>{file}</CodeBlockTitle>
+              </CodeBlockHeader>
+            ) : null}
+            <CodeBlockContent>
+              {diff.map((line, i) => (
+                <CodeBlockLine key={i} variant={LINE_VARIANT[line.kind]}>
+                  {line.text}
+                </CodeBlockLine>
+              ))}
+            </CodeBlockContent>
+          </CodeBlock>
+        ) : output && output.length > 0 ? (
+          <CodeBlock accessibilityLabel={`${agent.name} output`}>
+            <CodeBlockContent>
+              {output.map((line, i) => (
+                <CodeBlockLine key={i}>{line}</CodeBlockLine>
+              ))}
+            </CodeBlockContent>
+          </CodeBlock>
+        ) : null}
+      </WorkedTrace>
       {onOpenRun ? (
         <View className="flex-row">
           <Button variant="outline" onPress={onOpenRun}>

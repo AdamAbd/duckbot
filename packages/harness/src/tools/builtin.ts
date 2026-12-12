@@ -5,6 +5,7 @@ import {
   type ActionClass,
   type ModelSlot,
   type ModelVendor,
+  type CodingAgent,
   type SecretRequest,
 } from "@duckbot/domain";
 import { z } from "zod";
@@ -19,7 +20,7 @@ import type { HarnessTool } from "./types";
 
 /** Read only the active assignment. A failover can change it during a turn. */
 export function currentModelTool(
-  read: () => { provider: ModelVendor | "echo"; model: string | null; slot: ModelSlot | null },
+  read: () => { provider: ModelVendor | CodingAgent | "echo"; model: string | null; slot: ModelSlot | null },
 ): HarnessTool {
   return {
     name: "get_current_model",

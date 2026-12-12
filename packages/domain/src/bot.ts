@@ -1,3 +1,4 @@
+import { SandboxAccount, SandboxFolder } from "./coding";
 import { z } from "zod";
 import { BrainOverrides } from "./brain";
 import { Id, Slug, Timestamp } from "./ids";
@@ -40,6 +41,11 @@ export const BotSettings = z.object({
   mode: UiMode.default("simple"),
   execution: ExecutionTarget.default("cloud"),
   /** Read-only list of Desktop folders allowed in the Desktop app. */
+  desktopId: z.string().nullable().optional(),
+  sandboxAccount: SandboxAccount.optional(),
+  sandboxFolders: z.record(SandboxAccount, SandboxFolder).optional(),
+  projectTask: z.string().optional(),
+  projectFolders: z.record(z.string(), z.string()).optional(),
   workingFolder: z.string().nullable().default(null),
   /** Bot Panel `Apps` / `Skills` toggles: everything is on unless listed here. */
   disabledApps: z.array(z.string()).default([]),
@@ -60,6 +66,9 @@ export const UpdateBotSettingsInput = z.object({
   dreaming: DreamingSettings.optional(),
   execution: ExecutionTarget.optional(),
   /** M3: Desktop working folder (must be in the Desktop allowlist; checked again at Run start). */
+  desktopId: z.string().nullable().optional(),
+  sandboxAccount: SandboxAccount.optional(),
+  sandboxFolder: SandboxFolder.nullable().optional(),
   workingFolder: z.string().min(1).max(1024).nullable().optional(),
   disabledApps: z.array(z.string()).max(200).optional(),
   disabledSkills: z.array(z.string()).max(200).optional(),

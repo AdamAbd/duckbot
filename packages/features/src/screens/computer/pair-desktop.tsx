@@ -1,8 +1,9 @@
-import { ApiError, useConfirmPairing } from "@duckbot/data";
+import { ApiError, queryKeys, useApiClient, useConfirmPairing } from "@duckbot/data";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatPairingCode, isPairingCode, normalizePairingCode } from "@duckbot/domain";
 import { Box, Button, Field, FieldError, FieldLabel, Input, Spinner, Text } from "@duckbot/ui";
 import { useEffect, useId, useState } from "react";
-import { submitOnEnter } from "../settings/parts";
+import { ConfirmDialog, ErrorState, LoadingRows, submitOnEnter } from "../settings/parts";
 import { useBridge } from "./bridge";
 
 export interface PairDesktopProps {
@@ -89,10 +90,58 @@ function PairThisDesktop({
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const api = useApiClient();
+  const qc = useQueryClient();
+  const id = status?.desktopId;
+  const devices = useQuery({
+    queryKey: ["desktop-pairing", id],
+    queryFn: () => api.listDesktops(),
+    enabled: Boolean(id),
+    retry: false,
+    staleTime: 0,
+  });
+  const registered = devices.data?.desktops.some((device) => device.id === id);
   const online = status?.paired && status.connection.state === "online";
   useEffect(() => {
-    if (online && pending) onDone();
-  }, [online, pending, onDone]);
+    if (online && pending && registered && !devices.isFetching && !devices.error) {
+      void qc.invalidateQueries({ queryKey: queryKeys.computers });
+      onDone();
+    }
+  }, [online, pending, registered, devices.isFetching, devices.error, qc, onDone]);
+
+  if (id && devices.error) return <ErrorState error={devices.error} onRetry={() => void devices.refetch()} />;
+  if (id && (devices.isPending || devices.isFetching)) return <LoadingRows />;
+  if (id && !registered) {
+    return (
+      <Box className="flex flex-col gap-4">
+        <Text>This Desktop has a saved Pairing that does not belong to this account.</Text>
+        <Button variant="outline" onClick={() => setConfirm(true)}>
+          Disconnect saved Pairing
+        </Button>
+        <ConfirmDialog
+          open={confirm}
+          onOpenChange={setConfirm}
+          title="Disconnect this Desktop?"
+          description="This stops local Runs and removes the device key and folder permissions. Your files stay on this Desktop."
+          confirmLabel="Disconnect"
+          pending={removing}
+          error={error}
+          onConfirm={() => {
+            setRemoving(true);
+            setPending(false);
+            setError(null);
+            void bridge
+              .unpair()
+              .then(() => setConfirm(false))
+              .catch(() => setError("Could not disconnect. Try again."))
+              .finally(() => setRemoving(false));
+          }}
+        />
+      </Box>
+    );
+  }
   const start = (method?: "code") => {
     setPending(true);
     setError(null);

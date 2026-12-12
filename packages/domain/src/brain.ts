@@ -1,9 +1,6 @@
 import { z } from "zod";
 
-/**
- * Brain = the Model a Bot uses in one work turn. Always a Model with a User-owned BYOK Key
- * (ADR 0007, ADR 0010): a Coding Agent is never a Brain, so there is no Coding Agent variant here.
- */
+import { CodingAgent } from "./vendor-policy";
 
 export const ModelSlot = z.enum(["main", "background", "backup"]);
 export type ModelSlot = z.infer<typeof ModelSlot>;
@@ -62,7 +59,24 @@ export const SlotAssignment = z.object({
 export type SlotAssignment = z.infer<typeof SlotAssignment>;
 
 /** Global defaults. `main` is mandatory once a Model BYOK Key exists; others fall back to `main`. */
+export const ClaudeOptions = z.object({
+  /** Applies only to direct chat on a paired Desktop. Existing choices keep BYOK. */
+  desktopAuth: z.enum(["local_login", "api_key"]).optional(),
+  model: z.enum(["sonnet", "opus", "haiku"]),
+  effort: z.enum(["low", "medium", "high"]).optional(),
+});
+export type ClaudeOptions = z.infer<typeof ClaudeOptions>;
+export const CodexOptions = z.object({
+  model: z
+    .string()
+    .regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/)
+    .optional(),
+  effort: z.enum(["low", "medium", "high"]).optional(),
+});
+export type CodexOptions = z.infer<typeof CodexOptions>;
+const interactive = { codex: CodexOptions.optional(), agent: CodingAgent.optional(), claude: ClaudeOptions.optional() };
 export const ModelSlots = z.object({
+  ...interactive,
   main: SlotAssignment.nullable(),
   background: SlotAssignment.nullable(),
   backup: SlotAssignment.nullable(),
@@ -71,12 +85,22 @@ export type ModelSlots = z.infer<typeof ModelSlots>;
 
 /** Per-Bot overrides (`/chat/<bot>?panel=profile&view=brain`). `undefined` = use the global default. */
 export const BrainOverrides = z.object({
+  /** Interactive chat only. Keep the BYOK slots for unattended work and failover. */
+  ...interactive,
   main: SlotAssignment.optional(),
   background: SlotAssignment.optional(),
   backup: SlotAssignment.optional(),
 });
 export type BrainOverrides = z.infer<typeof BrainOverrides>;
 
+export function interactiveBrain(global: ModelSlots, bot: BrainOverrides) {
+  const source = bot.agent || bot.main ? bot : global;
+  return {
+    codex: source.agent === "codex" ? source.codex : undefined,
+    agent: source.agent,
+    claude: source.agent === "claude-code" ? source.claude : undefined,
+  };
+}
 export const EMPTY_MODEL_SLOTS: ModelSlots = { main: null, background: null, backup: null };
 
 export interface ResolvedBrain {

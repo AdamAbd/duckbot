@@ -1,4 +1,4 @@
-export { BotPanelHost, characterFor, type BotPanelHostProps } from "./bot-panel-host";
+export { BotPanelHost, type BotPanelHostProps } from "./bot-panel-host";
 export {
   resolveBotPanel,
   botPanelParams,

@@ -149,6 +149,11 @@ describe("M3 Desktop Pairing and relay", () => {
       return d?.presence === "online" && d.folders.length === 1 ? v : undefined;
     });
     expect(view.desktops[0]!.folders[0]!.path).toBe(repo);
+    await expect(
+      api.computerAction({ action: "desktop-folder", desktopId, folder: "/unapproved" }),
+    ).rejects.toMatchObject({ status: 403 });
+    await api.computerAction({ action: "desktop-folder", desktopId, folder: repo });
+    expect((await api.getComputers()).desktops[0]?.defaultFolder).toBe(repo);
     expect(view.computer).toMatchObject({ hasKey: false, status: "none" });
 
     const detected = await api.detectDesktopAgents(desktopId);
@@ -164,9 +169,72 @@ describe("M3 Desktop Pairing and relay", () => {
 });
 
 describe("M3 Coding Agents on a paired Desktop", () => {
-  it("runs Claude Code as a tool with live output on the Thread WS and outputs a branch", async () => {
+  it("keeps each project scoped to its Bot and Computer", async () => {
+    const desktopId = (await api.getComputers()).desktops[0]!.id;
+    const on = { execution: "desktop" as const, desktopId };
+    expect((await api.updateBotSettings(BOT, on)).workingFolder).toBeNull();
+    await api.updateBotSettings(BOT, { ...on, workingFolder: repo });
+    await api.updateBotSettings(BOT, { execution: "cloud", desktopId: null });
+    expect((await api.updateBotSettings(BOT, on)).workingFolder).toBe(repo);
+    await api.updateBotSettings(BOT, { workingFolder: null });
+    await api.updateBotSettings(BOT, { execution: "cloud", desktopId: null });
+    expect((await api.updateBotSettings(BOT, on)).workingFolder).toBeNull();
+    await api.updateBotSettings(BOT, { execution: "cloud", desktopId: null });
+  });
+
+  it("uses Codex for direct chat with Desktop login", async () => {
+    await api.updateBotSettings(BOT, { execution: "desktop", workingFolder: repo });
+    await api.setBotBrain(BOT, { agent: "codex" });
+    try {
+      expect((await api.getBotSettings(BOT)).brain.agent).toBe("codex");
+      const id = send("Check the project");
+      await until(async () => (await api.listTurns(BOT)).find((t) => t.runId === id && t.status === "done"));
+      const run = (await api.listCodingRuns(BOT)).runs.find((r) => r.turnRunId === id);
+      expect(run).toMatchObject({
+        agent: "codex",
+        authSource: "local_login",
+        executor: "desktop",
+        status: "succeeded",
+      });
+      expect(daemon.sessionEnvNames.at(-1)).not.toContain("OPENAI_API_KEY");
+      expect((await api.listMessages(BOT)).find((m) => m.runId === id && m.role === "assistant")?.parts).toContainEqual(
+        expect.objectContaining({ type: "text", content: "Planning the change" }),
+      );
+    } finally {
+      await api.setBotBrain(BOT, {});
+      await api.updateBotSettings(BOT, { execution: "cloud", workingFolder: null });
+    }
+  });
+  it("uses the explicit Desktop Claude login without sending a Vault key", async () => {
+    await api.updateBotSettings(BOT, { execution: "desktop", workingFolder: repo });
+    await api.setBotBrain(BOT, {
+      agent: "claude-code",
+      claude: { model: "sonnet", effort: "medium", desktopAuth: "local_login" },
+    });
+    try {
+      const id = send("Check the change");
+      await until(async () => (await api.listTurns(BOT)).find((t) => t.runId === id && t.status === "done"));
+      const run = (await api.listCodingRuns(BOT)).runs.find((r) => r.turnRunId === id);
+      expect(run).toMatchObject({
+        agent: "claude-code",
+        executor: "desktop",
+        authSource: "local_login",
+        status: "succeeded",
+      });
+      expect(daemon.sessionEnvNames.at(-1)).not.toContain("ANTHROPIC_API_KEY");
+      expect(daemon.sessionOptions.at(-1)).toEqual({ model: "sonnet", effort: "medium" });
+    } finally {
+      await api.setBotBrain(BOT, {});
+      await api.updateBotSettings(BOT, { execution: "cloud", workingFolder: null });
+    }
+  });
+
+  it("inherits global Claude Code for chat with live output on the Thread WS and outputs a branch", async () => {
     const before = frames.length;
-    send(`/tool coding_agent {"agent":"claude-code","task":"Add a fake file [leak]"}`);
+    const previous = await api.getModelSlots();
+    await api.setModelSlots({ ...previous, agent: "claude-code", claude: { model: "opus", effort: "high" } });
+    await api.updateBotSettings(BOT, { execution: "desktop", workingFolder: repo });
+    const turn = send("Add a fake file [leak]");
     const runFrame = await until(async () =>
       frames
         .slice(before)
@@ -180,7 +248,7 @@ describe("M3 Coding Agents on a paired Desktop", () => {
       executor: "desktop",
       authSource: "api_key",
       agent: "claude-code",
-      branch: `duckbot/${run.id}`,
+      branch: expect.stringMatching(/^duckbot\/task_/),
     });
     expect(run.commit).toMatch(/^[0-9a-f]{6,}$/);
     expect(run.worktree).toContain(run.id);
@@ -190,6 +258,10 @@ describe("M3 Coding Agents on a paired Desktop", () => {
     expect(output.length).toBeGreaterThan(2);
     // The key reached the Coding Agent only as per-Run env on the Desktop. Never on a Surface.
     expect(daemon.sessionEnvNames.at(-1)).toContain("ANTHROPIC_API_KEY");
+    expect(daemon.sessionOptions.at(-1)).toEqual({ model: "opus", effort: "high" });
+    await until(async () => (await api.listTurns(BOT)).find((t) => t.runId === turn && t.status === "done"));
+    await api.setModelSlots(previous);
+    await api.updateBotSettings(BOT, { execution: "cloud", workingFolder: null });
     expect(JSON.stringify(frames)).not.toContain(ANTHROPIC_KEY);
     expect(JSON.stringify(await api.getCodingRun(BOT, run.id))).not.toContain(ANTHROPIC_KEY);
     expect(JSON.stringify(await api.listMessages(BOT))).not.toContain(ANTHROPIC_KEY);
@@ -197,7 +269,7 @@ describe("M3 Coding Agents on a paired Desktop", () => {
   });
 
   it("Stop ends a Run within 5 seconds", async () => {
-    const run = await api.startCodingRun(BOT, { agent: "codex", prompt: "Long job [slow]" });
+    const run = await api.startCodingRun(BOT, { projectDir: repo, agent: "codex", prompt: "Long job [slow]" });
     expect(run.executor).toBe("desktop");
     await until(async () => ((await api.getCodingRun(BOT, run.id)).output.length > 1 ? true : undefined));
     const started = Date.now();
@@ -207,8 +279,8 @@ describe("M3 Coding Agents on a paired Desktop", () => {
   });
 
   it("the kill switch (Pause all) stops every active Run within 5 seconds", async () => {
-    const a = await api.startCodingRun(BOT, { agent: "claude-code", prompt: "A [slow]" });
-    const b = await api.startCodingRun(BOT, { agent: "codex", prompt: "B [slow]" });
+    const a = await api.startCodingRun(BOT, { projectDir: repo, agent: "claude-code", prompt: "A [slow]" });
+    const b = await api.startCodingRun(BOT, { projectDir: repo, agent: "codex", prompt: "B [slow]" });
     await until(async () => ((await api.getCodingRun(BOT, b.id)).output.length > 1 ? true : undefined));
     const started = Date.now();
     const { stopped } = await api.pauseAll();
@@ -230,9 +302,11 @@ describe("M3 Coding Agents on a paired Desktop", () => {
         body: JSON.stringify({ blocked }),
       });
     expect((await put(true)).status).toBe(200);
-    await expect(api.startCodingRun(BOT, { agent: "claude-code", prompt: "x" })).rejects.toMatchObject({ status: 409 });
+    await expect(
+      api.startCodingRun(BOT, { projectDir: repo, agent: "claude-code", prompt: "x" }),
+    ).rejects.toMatchObject({ status: 409 });
     expect((await put(false)).status).toBe(200);
-    const run = await api.startCodingRun(BOT, { agent: "claude-code", prompt: "Allowed again" });
+    const run = await api.startCodingRun(BOT, { projectDir: repo, agent: "claude-code", prompt: "Allowed again" });
     expect((await ended(run.id)).status).toBe("succeeded");
   });
 });
@@ -251,6 +325,21 @@ describe("M3 Computer (Instabox, BYOK) fallback", () => {
     expect(created).toMatchObject({ hasKey: true, status: "running" });
     expect(servers.instabox.state.creates.at(-1)).toMatchObject({ autoSuspendAfterSeconds: 1800 });
 
+    await api.saveSecret({
+      name: "INSTABOX_API_KEY_SECOND",
+      kind: "instabox-key",
+      vendor: null,
+      binding: { host: new URL(servers.instaboxUrl).host, header: "x-api-key", scheme: "" },
+      value: INSTABOX_KEY,
+    });
+    await api.computerAction({ action: "create", account: "SECOND" });
+    await api.computerAction({ action: "folder", account: "SECOND", folder: "projects/sample" });
+    const boxes = (await api.getComputers()).sandboxes!;
+    expect(boxes.map((b) => [b.account, b.folder])).toEqual([
+      ["PRIMARY", "work"],
+      ["SECOND", "projects/sample"],
+    ]);
+    expect(boxes[0]!.computer!.id).not.toBe(boxes[1]!.computer!.id);
     const paused = await api.computerAction("pause");
     expect(paused.status).toBe("paused");
 
@@ -260,6 +349,21 @@ describe("M3 Computer (Instabox, BYOK) fallback", () => {
       return v.desktops.every((d) => d.presence !== "online") ? true : undefined;
     });
 
+    await api.updateBotSettings(BOT, { execution: "desktop", workingFolder: repo });
+    await api.setBotBrain(BOT, {
+      agent: "codex",
+      backup: { model: { vendor: "openai", model: "duckbot-echo" }, effort: "medium" },
+    });
+    try {
+      const fallback = send("/identity");
+      await until(async () => (await api.listTurns(BOT)).find((t) => t.runId === fallback && t.status === "done"));
+      const messages = JSON.stringify((await api.listMessages(BOT)).filter((m) => m.runId === fallback));
+      expect(messages).toContain("backup");
+      expect((await api.listCodingRuns(BOT)).runs.some((r) => r.turnRunId === fallback)).toBe(false);
+    } finally {
+      await api.setBotBrain(BOT, {});
+      await api.updateBotSettings(BOT, { execution: "cloud", workingFolder: null });
+    }
     const run = await api.startCodingRun(BOT, { agent: "claude-code", prompt: "Nightly cleanup" });
     expect(run).toMatchObject({ executor: "computer", authSource: "instabox_secret" });
     const done = await ended(run.id, 30_000);

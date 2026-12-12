@@ -10,7 +10,8 @@ import {
 } from "@duckbot/data";
 import {
   INSTABOX_DEFAULT_API,
-  INSTABOX_KEY_SECRET,
+  instaboxSecret,
+  SandboxAccount,
   InfisicalConfigInput,
   SecretBinding,
   SecretName,
@@ -164,16 +165,21 @@ function MaskedField({
   );
 }
 
-export function InstaboxKeyDialog({ onClose }: { onClose: () => void }) {
+export function InstaboxKeyDialog({ onClose, account = "PRIMARY" }: { onClose: () => void; account?: string }) {
+  const [label, setLabel] = useState(account);
+  const keys = useSecrets();
+  const invalid =
+    !SandboxAccount.safeParse(label).success ||
+    (!account && (label === "PRIMARY" || !keys.data || keys.data.some((k) => k.name === instaboxSecret(label))));
   const save = useSaveSecret();
   const masked = useMaskedValue();
   function submit() {
-    if (save.isPending) return;
+    if (save.isPending || invalid) return;
     const value = masked.take();
     if (!value) return;
     save.mutate(
       {
-        name: INSTABOX_KEY_SECRET,
+        name: instaboxSecret(label),
         kind: "instabox-key",
         vendor: null,
         binding: { host: new URL(INSTABOX_DEFAULT_API).host, header: "x-api-key", scheme: "" },
@@ -195,13 +201,28 @@ export function InstaboxKeyDialog({ onClose }: { onClose: () => void }) {
           <DialogDescription>Duck Bot saves your key in Vault and sends it only to api.instabox.sh.</DialogDescription>
         </DialogHeader>
         <KeyGuide service="instabox" />
+        {!account ? (
+          <>
+            <Input
+              aria-label="Account name"
+              placeholder="Account name"
+              value={label}
+              onChange={(e) => setLabel(e.target.value.toUpperCase())}
+            />
+            <Text className="text-sm text-muted-foreground">
+              {label && invalid
+                ? "Choose a unique account name. Use up to 32 letters, numbers or underscores."
+                : "Use a separate key for each account."}
+            </Text>
+          </>
+        ) : null}
         <MaskedField id="instabox-key" label="Instabox API key" masked={masked} onEnter={submit} />
         {save.error ? <Text className="text-sm text-destructive">{errorMessage(save.error)}</Text> : null}
         <Box className="flex flex-row justify-end gap-2">
           <Button variant="outline" disabled={save.isPending} onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={!masked.ready || save.isPending} onClick={submit}>
+          <Button disabled={invalid || !masked.ready || save.isPending} onClick={submit}>
             Save key
           </Button>
         </Box>

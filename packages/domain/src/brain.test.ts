@@ -1,0 +1,24 @@
+import { expect, it } from "vite-plus/test";
+import { interactiveBrain, ModelSlots, resolveBrain } from "./brain";
+import { ComputerAction } from "./coding";
+const main = { model: { vendor: "openai", model: "demo" }, effort: "medium" } as const;
+const slots = ModelSlots.parse({
+  main,
+  background: null,
+  backup: null,
+  agent: "claude-code",
+  claude: { model: "opus", effort: "high" },
+});
+it("inherits the interactive default until a Bot selects its own Main model", () => {
+  expect(interactiveBrain(slots, {}).claude).toEqual(slots.claude);
+  expect(interactiveBrain(slots, { main }).agent).toBeUndefined();
+  expect(interactiveBrain(slots, { agent: "codex" })).toEqual({ agent: "codex", claude: undefined });
+  expect(resolveBrain(slots).background).toEqual(main);
+  expect(ModelSlots.safeParse({ ...slots, background: { agent: "codex" } }).success).toBe(false);
+});
+it.each(["/Users", "../bad", "app/../bad", "runs/temp", "x;ls", "a//b"])(
+  "refuses unsafe Sandbox folder %s",
+  (folder) => {
+    expect(ComputerAction.safeParse({ action: "folder", folder, account: "SECOND" }).success).toBe(false);
+  },
+);

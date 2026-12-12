@@ -48,7 +48,7 @@ Run from the repository root. Keep heavy Rust builds one at a time (8 GB machine
 | SPA dev server in a browser (memory token store, port 1420) | `vp run desktop#dev` |
 | Desktop app in dev (WebView on port 1420, API `http://localhost:3000`) | `vp run desktop#app:dev` |
 | SPA build only | `vp run desktop#build` |
-| Release `.app`, ad-hoc signed | `vp run desktop#app:build` |
+| Release `.app` with local signing when configured | `vp run desktop#app:build` |
 | Windows installers (on Windows only) | `vp run desktop#app:build:windows` |
 | Linux packages (on Linux only) | `vp run desktop#app:build:linux` |
 | Rust check and tests | `vp run desktop#rust:check`, `vp run desktop#rust:test` |

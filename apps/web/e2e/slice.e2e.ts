@@ -144,6 +144,30 @@ describe("vertical slice", () => {
     await expect(chat(api.chatSocketUrl("chief-of-staff"), {}, "x")).rejects.toThrow(/401/);
   });
 
+  it("returns complete 404 and 500 documents without a client script", async () => {
+    for (const [path, status, title] of [
+      ["/missing/page", 404, "Page not found"],
+      ["/500", 500, "Something went wrong"],
+    ] as const) {
+      const response = await fetch(servers.webUrl + path);
+      expect(response.status).toBe(status);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      const html = await response.text();
+      expect(html).toContain(`<title>${status} · ${title} · Duck Bot</title>`);
+      expect(html).toContain('href="/"');
+      expect(html.includes("Try again")).toBe(status === 500);
+      expect(html).not.toContain("<script");
+      const css = html.match(/rel="stylesheet" href="([^"]+)"/)?.[1];
+      expect(css).toBeTruthy();
+      const styles = await fetch(new URL(css!, servers.webUrl), { headers: { accept: "text/css" } });
+      expect(styles.status).toBe(200);
+      expect(styles.headers.get("content-type")).toContain("text/css");
+    }
+    for (const path of ["/", "/sign-in", "/chat/chief-of-staff", "/desktop/signed-in"]) {
+      expect((await fetch(servers.webUrl + path)).status, path).toBe(200);
+    }
+  });
+
   it("sends security headers and answers unknown API paths with JSON 404 (D8, D9)", async () => {
     const page = await fetch(`${servers.webUrl}/sign-in`);
     expect(page.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");

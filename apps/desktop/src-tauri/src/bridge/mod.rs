@@ -13,6 +13,7 @@
 //! `invoke_handler` in `lib.rs`, and `src/platform/commands.ts`.
 
 pub mod agents;
+mod rpc;
 #[cfg(any(test, feature = "fake-relay"))]
 pub mod fake_relay;
 pub mod folders;

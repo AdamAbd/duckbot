@@ -48,7 +48,10 @@ export function DesktopFolders() {
         </Text>
       </Box>
       {folders.length === 0 ? (
-        <EmptyState title="No access" description="Bots cannot open any folder on this Desktop." />
+        <EmptyState
+          title="No access"
+          description="Bots can chat in private folders. Allow a project to work on its files."
+        />
       ) : (
         <ListSection
           legend={status?.deviceName}

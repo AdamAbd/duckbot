@@ -87,7 +87,13 @@ export interface StartInput {
   prompt: string;
   executor?: ExecutorKind;
   desktopId?: string;
+  pinnedFolder?: boolean;
+  projectTask?: string;
+  privateChat?: boolean;
+  readOnly?: boolean;
   projectDir?: string;
+  model?: string;
+  effort?: string;
   auth?: "api_key" | "local_login";
   mode: "interactive" | "scheduled";
   turnRunId?: string | null;
@@ -235,9 +241,12 @@ export class CodingRunManager implements ExecutorSink {
             runId: req.runId,
             agent: req.agent,
             projectDir: req.projectDir,
+            readOnly: req.readOnly,
             prompt: req.prompt,
             mode: req.mode,
             auth: req.auth,
+            model: req.model,
+            effort: req.effort,
             secretEnv: req.secretEnv,
             budget: { maxSeconds: req.budgetSeconds },
             branch: req.branch,
@@ -280,6 +289,8 @@ export class CodingRunManager implements ExecutorSink {
   async start(input: StartInput): Promise<CodingRun> {
     const runId = `run_${crypto.randomUUID().replace(/-/g, "")}`;
     const budgetSeconds = Math.min(input.budgetSeconds ?? DEFAULT_CODING_RUN_SECONDS, 4 * 3600);
+    if (input.kind === "coding-agent" && input.mode === "scheduled")
+      throw new ExecutorError("auth_not_allowed", "Scheduled Runs use BYOK Models only.");
     const { executor, desktop } = await this.place(input);
     const agent = input.kind === "coding-agent" ? input.agent : null;
     if (input.kind === "coding-agent" && !agent) throw new ExecutorError("invalid_payload", "Choose a Coding Agent");
@@ -326,16 +337,33 @@ export class CodingRunManager implements ExecutorSink {
     let projectDir: string | null = input.projectDir ?? null;
     if (executor === "desktop") {
       const folders = desktop?.folders ?? [];
-      if (folders.length === 0)
-        throw new ExecutorError("folder_not_allowed", "This Desktop has No access. Allow a folder in the Desktop app.");
-      projectDir = projectDir ?? this.d.workingFolder() ?? folders[0]!.path;
-      if (!insideAllowedFolder(projectDir, folders)) {
+      if (!input.pinnedFolder) projectDir ??= this.d.workingFolder();
+      if (!projectDir && input.privateChat && input.mode === "interactive" && agent) {
+        const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(this.d.botName));
+        projectDir = "@bot/" + Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+      } else if (!projectDir || !insideAllowedFolder(projectDir, folders)) {
         throw new ExecutorError("folder_not_allowed", "This folder is not allowed on the Desktop");
       }
     }
 
     const title = (input.prompt.split("\n")[0] ?? "").slice(0, 120) || "Run";
-    const branch = agent ? codingRunBranch(runId) : null;
+    let branch = agent ? codingRunBranch(runId) : null;
+    if (
+      agent &&
+      executor === "desktop" &&
+      input.projectTask &&
+      projectDir &&
+      !projectDir.startsWith("@bot/") &&
+      !input.readOnly
+    ) {
+      const digest = await crypto.subtle.digest(
+        "SHA-256",
+        new TextEncoder().encode(JSON.stringify([this.d.botName, projectDir, input.projectTask])),
+      );
+      branch =
+        "duckbot/task_" +
+        Array.from(new Uint8Array(digest).slice(0, 12), (b) => b.toString(16).padStart(2, "0")).join("");
+    }
     this.d.db
       .insert(schema.codingRuns)
       .values({
@@ -352,9 +380,9 @@ export class CodingRunManager implements ExecutorSink {
         routineId: input.routineId ?? null,
         toolCallId: input.toolCallId ?? null,
         title,
-        projectDir,
+        projectDir: projectDir?.startsWith("@bot/") ? null : projectDir,
         worktree: null,
-        branch,
+        branch: projectDir?.startsWith("@bot/") || input.readOnly ? null : branch,
         commitSha: null,
         pullRequestUrl: null,
         summary: null,
@@ -381,10 +409,14 @@ export class CodingRunManager implements ExecutorSink {
         this.update(runId, { computerId: c.computerId });
       }
       const started = await exec.start({
+        privateChat: input.privateChat,
+        readOnly: input.readOnly,
         runId,
         kind: input.kind,
         agent,
         prompt: input.prompt,
+        model: input.model,
+        effort: input.effort,
         mode: input.mode,
         projectDir,
         branch,
@@ -396,7 +428,7 @@ export class CodingRunManager implements ExecutorSink {
       });
       const current = this.row(runId);
       if (current && current.status === "starting") {
-        this.update(runId, { status: "running", worktree: started.worktree, branch: started.branch ?? branch });
+        this.update(runId, { status: "running", worktree: started.worktree, branch: started.branch || null });
       } else {
         this.update(runId, { worktree: started.worktree });
       }

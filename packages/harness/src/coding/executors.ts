@@ -19,9 +19,13 @@ export interface ExecutorStart {
   /** Coding Agent task text, or the shell command of a `terminal` / `skill-script` Run. */
   prompt: string;
   mode: "interactive" | "scheduled";
+  privateChat?: boolean;
+  readOnly?: boolean;
   projectDir: string | null;
   branch: string | null;
   budgetSeconds: number;
+  model?: string;
+  effort?: string;
   auth: "api_key" | "local_login";
   /** Desktop only: per-Run values (BYOK key). Never stored, never logged. */
   secretEnv: Record<string, string>;

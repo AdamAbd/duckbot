@@ -351,6 +351,8 @@ pub struct SessionStart {
     pub run_id: String,
     pub agent: Agent,
     pub project_dir: String,
+    #[serde(default)]
+    pub read_only: bool,
     pub prompt: String,
     pub mode: RunMode,
     pub auth: AuthKind,
@@ -362,6 +364,8 @@ pub struct SessionStart {
     pub base_ref: String,
     #[serde(default)]
     pub model: Option<String>,
+    #[serde(default)]
+    pub effort: Option<String>,
 }
 
 fn default_base_ref() -> String {
@@ -408,6 +412,9 @@ impl SessionStart {
         if !is_safe_ref(&s.base_ref) {
             return Err(invalid("baseRef"));
         }
+        if s.effort.as_deref().is_some_and(|v| !matches!(v, "low" | "medium" | "high")) {
+            return Err(invalid("effort"));
+        }
         if s.model.as_ref().is_some_and(|m| m.len() > 100 || m.starts_with('-') || m.chars().any(char::is_whitespace)) {
             return Err(invalid("model"));
         }
@@ -421,13 +428,15 @@ impl SessionStart {
         Ok(s)
     }
 
-    /// §6.2: `local_login` is allowed for `agy`; for the others only in `interactive` mode.
+    /// Only direct chat can start a CLI. A local Claude login never accepts injected credentials.
     pub fn auth_allowed(&self) -> bool {
         match (self.auth, self.agent, self.mode) {
+            (_, _, RunMode::Scheduled) => false,
             (AuthKind::ApiKey, _, _) => true,
+            (AuthKind::LocalLogin, Agent::ClaudeCode, _) => self.secret_env.0.is_empty(),
             (AuthKind::LocalLogin, Agent::Agy, _) => true,
             (AuthKind::LocalLogin, _, RunMode::Interactive) => true,
-            (AuthKind::LocalLogin, _, RunMode::Scheduled) => false,
+
         }
     }
 }
@@ -603,11 +612,16 @@ mod tests {
         let s = |agent: &str, mode: &str, auth: &str| {
             SessionStart::parse(start(json!({"agent": agent, "mode": mode, "auth": auth}))).unwrap().auth_allowed()
         };
-        assert!(s("claude-code", "scheduled", "api_key"));
+        assert!(!s("claude-code", "scheduled", "api_key"));
         assert!(!s("claude-code", "scheduled", "local_login"));
-        assert!(s("claude-code", "interactive", "local_login"));
+        assert!(!s("claude-code", "interactive", "local_login")); // Injected credential.
+        let local=SessionStart::parse(start(json!({"agent":"claude-code","mode":"interactive","auth":"local_login","secretEnv":{}}))).unwrap();
+        assert!(local.auth_allowed());
+        let inv=crate::bridge::vendors::invocation(Agent::ClaudeCode,&local);
+        assert!(!inv.args.iter().any(|a|a=="--bare"));
+        assert!(inv.args.iter().any(|a|a=="--permission-prompt-tool"));
         assert!(!s("codex", "scheduled", "local_login"));
-        assert!(s("agy", "scheduled", "local_login"));
+        assert!(!s("agy", "scheduled", "local_login"));
     }
 
     #[test]

@@ -148,7 +148,7 @@ export function useOnboardingItems(
   if (state.step === "a3-enter-key") {
     return [
       intro,
-      { id: "onb-a3-user", node: <ChatMessage sender="user" text={vendor} />, scrollAnchor: true },
+      { id: "onb-a3-user", node: <ChatMessage sender="user" text={vendor} /> },
       botLine("onb-a3-bot", `Great. Paste your ${vendor} key below. It goes to your Vault, and I never see it.`),
       ...(state.secretRequestId
         ? [
@@ -201,7 +201,6 @@ export function useOnboardingItems(
   const connect: MessageListItem = {
     id: "onb-connect",
     node: <ChatMessage sender="user" text={A4_CHIP_LABELS.connect} />,
-    scrollAnchor: true,
   };
   if (state.step === "a5-composio-key") {
     return [

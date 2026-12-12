@@ -11,3 +11,15 @@ body,
   overflow: hidden;
   overscroll-behavior: none;
 }
+
+/* Keep the macOS window draggable on pages without a Sidebar. */
+body:not(:has([data-slot="desktop-titlebar"])) #window-drag {
+  position: fixed;
+  inset: 0 0 auto;
+  height: 52px;
+  z-index: 1;
+}
+
+[data-status] > div:first-child {
+  top: 52px;
+}

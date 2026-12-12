@@ -1,6 +1,6 @@
 import { useLiveCodingRun, type LiveStore } from "@duckbot/data";
 import type { CodingOutputChunk, CodingRun } from "@duckbot/domain";
-import { CodingAgentRun, type DiffLine, type WorkStep, type WorkedTraceState } from "@duckbot/ui";
+import { Box, Button, Text, CodingAgentRun, type DiffLine, type WorkStep, type WorkedTraceState } from "@duckbot/ui";
 import { useEffect, useState } from "react";
 import { AGENT_LOGOS, AGENT_NAMES } from "./bridge";
 
@@ -8,6 +8,9 @@ export interface CodingRunCardProps {
   /** Bot slug. */
   bot: string;
   runId: string;
+  initialRun?: CodingRun;
+  steps?: WorkStep[];
+  mode?: "simple" | "advanced";
   /** Thread live store: `duckbot.coding-output` / `duckbot.coding-run` arrive here. */
   store: LiveStore | null;
   onOpenRun?: () => void;
@@ -45,6 +48,8 @@ export function codingSteps(run: Pick<CodingRun, "status">, output: CodingOutput
     steps[steps.length - 1] = { ...steps[steps.length - 1]!, status: "stopped" };
   else if ((run.status === "failed" || run.status === "timed_out") && steps.length > 0)
     steps[steps.length - 1] = { ...steps[steps.length - 1]!, status: "error" };
+  if (!steps.length && (run.status === "failed" || run.status === "timed_out"))
+    steps.push({ id: "start", label: "Start the agent", status: "error" });
   return steps;
 }
 
@@ -78,6 +83,7 @@ export function outputTail(output: CodingOutputChunk[], max = OUTPUT_TAIL_LINES)
     if (c.type !== "text" && c.type !== "stderr") continue;
     for (const raw of (c.text ?? "").split("\n")) {
       const line = raw.trimEnd();
+      if (/responses_websocket|401 unauthorized|missing bearer/i.test(line)) continue;
       if (line.trim()) lines.push(line.length > 200 ? `${line.slice(0, 200)}…` : line);
     }
   }
@@ -101,8 +107,10 @@ function useNow(active: boolean): number {
  * Stop lives in the Composer (`useStopCodingRun`); the Approval card is the normal
  * Approval in the thread. Output comes from HTTP, then live from the Thread WS.
  */
-export function CodingRunCard({ bot, runId, store, onOpenRun }: CodingRunCardProps) {
-  const { run, output } = useLiveCodingRun(bot, runId, store);
+export function CodingRunCard({ bot, runId, store, onOpenRun, initialRun, steps = [], mode }: CodingRunCardProps) {
+  const { run: detail, output } = useLiveCodingRun(bot, runId, store);
+  const run = detail ?? initialRun;
+  const [review, setReview] = useState(false);
   const state = run ? codingTraceState(run) : "working";
   const now = useNow(state === "working");
   if (!run || !run.agent) return null;
@@ -110,16 +118,37 @@ export function CodingRunCard({ bot, runId, store, onOpenRun }: CodingRunCardPro
   const ended = run.endedAt ? Date.parse(run.endedAt) : now;
   const diff = lastDiff(output);
   return (
-    <CodingAgentRun
-      agent={{ name: AGENT_NAMES[run.agent], logo: AGENT_LOGOS[run.agent] }}
-      state={state}
-      steps={codingSteps(run, output)}
-      elapsedMs={Math.max(0, ended - started)}
-      file={diff?.file}
-      diff={diff?.lines}
-      output={outputTail(output)}
-      onOpenRun={onOpenRun}
-    />
+    <>
+      <CodingAgentRun
+        agent={{ name: AGENT_NAMES[run.agent], logo: AGENT_LOGOS[run.agent] }}
+        mode={mode}
+        state={state === "done" && steps.some((s) => s.status === "error") ? "failed" : state}
+        steps={[...steps, ...codingSteps(run, output)]}
+        elapsedMs={Math.max(0, ended - started)}
+        file={diff?.file}
+        diff={diff?.lines}
+        output={state === "done" ? [] : outputTail(output)}
+        onOpenRun={onOpenRun}
+      />
+      {run.status === "succeeded" &&
+      run.commit &&
+      run.branch &&
+      /^duckbot\/(task|run)_[a-zA-Z0-9_-]+$/.test(run.branch) ? (
+        <Box className="flex flex-col items-start gap-2">
+          <Button size="sm" variant="outline" onClick={() => setReview(!review)} aria-expanded={review}>
+            Review changes
+          </Button>
+          {review ? (
+            <Box className="flex flex-col gap-1 rounded-xl border p-3">
+              <Text className="text-sm">In your project, review the changes before you apply them.</Text>
+              <Text className="font-mono text-xs">{`git diff HEAD...${run.branch}`}</Text>
+              <Text className="text-sm">To apply them to your current branch, use</Text>
+              <Text className="font-mono text-xs">{`git merge --ff-only ${run.branch}`}</Text>
+            </Box>
+          ) : null}
+        </Box>
+      ) : null}
+    </>
   );
 }
 

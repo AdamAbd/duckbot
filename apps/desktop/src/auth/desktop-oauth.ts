@@ -53,7 +53,10 @@ export class OAuthStates {
     }
     if (url.origin !== new URL(this.apiBaseUrl).origin || url.pathname !== DESKTOP_AUTH_START_PATH) return;
     const state = url.searchParams.get("state");
-    if (state) this.states.set(state, this.now() + OAUTH_STATE_TTL_MS);
+    if (state) {
+      this.states.clear();
+      this.states.set(state, this.now() + OAUTH_STATE_TTL_MS);
+    }
   }
 
   /** True once for a state that this app opened and that has not expired. */

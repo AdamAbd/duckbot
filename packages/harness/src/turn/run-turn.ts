@@ -4,6 +4,7 @@ import {
   type ChatMessage,
   type MessagePart,
   type ModelVendor,
+  type CodingAgent,
   type ModelSlot,
   type Policy,
   type WorkStep,
@@ -48,7 +49,7 @@ export interface TurnContext {
 /** One Model the turn can call. `reasoning` is the vendor Effort value (omitted when unsupported). */
 export interface TurnModel {
   adapter: AnyTextAdapter;
-  vendor: ModelVendor | "echo";
+  vendor: ModelVendor | CodingAgent | "echo";
   modelId?: string;
   slot?: ModelSlot;
   reasoning?: string;

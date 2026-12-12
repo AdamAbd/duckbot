@@ -2,11 +2,20 @@
 
 Duck Bot uses one canonical route map across web, Desktop (Tauri), and mobile (Expo). Mobile uses the exact same routes as desktop. Parameter syntax always uses `<name>`.
 
+## Error pages
+
+Web and Desktop share the [404 and 500 screens](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2238-235796).
+An unknown page keeps its address and shows `404`. Select `Go home` to open the default chat or sign in.
+A server failure shows `500`. Select `Try again` to reload the page.
+The web Worker returns HTML for page errors. Unknown API routes return JSON.
+Use `/404` and `/500` to check the pages.
+
 ## Top-Level Routes
 
 | Route | Surface / View | Phase |
 |---|---|---|
 | `/` | Welcome entry screen (mobile auth) | 2 (M4) |
+| `/desktop/signed-in` | The browser opens Desktop after social sign-in. The User can select `Open Duck Bot` to retry. | 1 (M1) |
 | `/sign-up` | Sign up with Google, GitHub, or email | 1 (M1) |
 | `/sign-in` | Sign in with Google, GitHub, or email | 1 (M1) |
 | `/chat` | Chat list view (mobile) | 2 (M4) |
@@ -88,7 +97,12 @@ Clicking the User avatar at the bottom of the Rail opens the **User Menu** popov
 
 ### Bot Panel
 
-Open the 400 px Bot Panel (full-screen on mobile) on `/chat/<bot>` using `?panel=<tab>`:
+Open Brain and select a Coding Agent under Main model for direct chat.
+Use Computer to select a paired Desktop or Instabox.
+[ADR 0012](../adr/0012-interactive-agent-brain.md) defines failover and Approval requirements.
+
+The 400 px Bot Panel opens over the chat on web and Desktop. Only the chat blurs. The Sidebar stays clear. Mobile uses the full screen.
+Use `?panel=<tab>` on `/chat/<bot>` to open the panel.
 
 - `/chat/<bot>?panel=profile` — Bot identity, description, and summary links
 - `/chat/<bot>?panel=policy` — Policy (`Simple` presets, `Runs` link for Heartbeat and limits, Pause this Bot)

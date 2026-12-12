@@ -23,6 +23,7 @@ const POLL_CHUNK = 49_152;
 export interface ComputerExecutorOptions {
   client: InstaboxClient;
   machineId: string;
+  folder?: string;
   botId: string;
   sink: ExecutorSink;
   /** Poll interval (ms). Tests use a short one. */
@@ -71,12 +72,15 @@ export class ComputerExecutor implements CodingExecutor {
   async start(req: ExecutorStart): Promise<{ worktree: string | null; branch: string | null }> {
     const B = this.base();
     const run = req.runId.replace(/[^\w-]/g, "");
-    const project = safeComputerDir(req.projectDir);
+    const project = safeComputerDir([this.o.folder, req.projectDir].filter(Boolean).join("/"));
     const P = project ? `${B}/${project}` : `${B}/work`;
     const git = "git -c user.name='Duck Bot' -c user.email=bot@duckbot.local";
     const isAgent = req.kind === "coding-agent" && req.agent;
-    const branch = isAgent ? (req.branch ?? codingRunBranch(req.runId)) : null;
-    const command = isAgent ? vendorCommand(req.agent!, req.prompt, { maxTurns: undefined }) : req.prompt;
+    const isolate = isAgent && (!req.privateChat || (project && project !== "work"));
+    const branch = isolate ? (req.branch ?? codingRunBranch(req.runId)) : null;
+    const command = isAgent
+      ? vendorCommand(req.agent!, req.prompt, { model: req.model, effort: req.effort })
+      : req.prompt;
     const lines = [
       "set -e",
       // Exported: the background `sh -c` below reads $B.
@@ -89,7 +93,7 @@ export class ComputerExecutor implements CodingExecutor {
     if (req.file) {
       lines.push(`mkdir -p "$B/scripts"`, `printf '%s' ${shQuote(req.file.content)} > "$B/scripts/${run}.sh"`);
     }
-    if (isAgent) {
+    if (isolate) {
       lines.push(
         `[ -d .git ] || git init -q`,
         `git rev-parse --verify HEAD >/dev/null 2>&1 || ${git} commit -q --allow-empty -m init`,
@@ -118,7 +122,7 @@ export class ComputerExecutor implements CodingExecutor {
       logEvent("warn", "computer.start_failed", { runId: req.runId, code: String(res.exitCode) });
       throw new ExecutorError(isAgent ? "not_a_git_repo" : "internal", "The Computer could not start this Run");
     }
-    const worktree = res.stdout.trim().split("\n").pop() ?? null;
+    const worktree = isAgent && !isolate ? null : (res.stdout.trim().split("\n").pop() ?? null);
     logEvent("info", "computer.started", { runId: req.runId, durationMs: Date.now() - startedAt });
     this.active.set(req.runId, {
       startedAt,
@@ -174,6 +178,11 @@ export class ComputerExecutor implements CodingExecutor {
     const out: Promise<void>[] = [];
     if (!a.agent) {
       if (line) out.push(this.o.sink.output(runId, { type: "text", text: line.slice(0, 16_000) }));
+      return out;
+    }
+    if (line.includes("responses_websocket")) return out;
+    if (/401 unauthorized|missing bearer/i.test(line)) {
+      a.result = { ok: false, summary: "Check the API key in this Sandbox, then try again." };
       return out;
     }
     for (const ev of parseVendorLine(a.agent, line)) {
@@ -263,7 +272,7 @@ export class ComputerExecutor implements CodingExecutor {
     await this.o.sink.done(runId, {
       status,
       exitCode,
-      ...(a.agent ? { branch: codingRunBranch(runId) } : {}),
+      ...(a.agent && a.worktree ? { branch: codingRunBranch(runId) } : {}),
       ...(commit ? { commit } : {}),
       ...(a.result?.summary ? { summary: a.result.summary } : {}),
     });

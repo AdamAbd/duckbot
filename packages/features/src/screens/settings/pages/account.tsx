@@ -392,6 +392,11 @@ function SignInMethods({ userId, email }: { userId: string; email: string }) {
     setBusy(true);
     setError("");
     try {
+      if (config.openWebAccount) {
+        await config.openWebAccount();
+        setBusy(false);
+        return;
+      }
       const result = await api.linkSocial(provider, nav.pathname + "?settings=account");
       if (!result.url || !config.openInPlace) throw new Error();
       config.openInPlace(result.url);
@@ -431,7 +436,9 @@ function SignInMethods({ userId, email }: { userId: string; email: string }) {
                 ? editing
                   ? "Cancel"
                   : "Set password"
-                : "Link";
+                : config.openWebAccount
+                  ? "Link on web"
+                  : "Link";
           return {
             id,
             title,
