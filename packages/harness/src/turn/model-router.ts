@@ -20,6 +20,8 @@ const VENDOR_BASE_URLS: Record<ModelVendor, string | null> = {
   openai: "https://api.openai.com/v1",
   anthropic: "https://api.anthropic.com/v1",
   google: "https://generativelanguage.googleapis.com/v1beta/openai",
+  "workers-ai": null,
+  "vercel-ai-gateway": "https://ai-gateway.vercel.sh/v1",
   openrouter: "https://openrouter.ai/api/v1",
   // Needs MODEL_BASE_URL or a gateway; there is no default host.
   "openai-compatible": null,
@@ -30,6 +32,8 @@ const GATEWAY_PROVIDER: Record<ModelVendor, string> = {
   anthropic: "anthropic",
   google: "google-ai-studio",
   openrouter: "openrouter",
+  "workers-ai": "workers-ai",
+  "vercel-ai-gateway": "vercel-ai-gateway",
   "openai-compatible": "openai",
 };
 
@@ -40,6 +44,11 @@ export interface RouterConfig {
 
 export class ModelRoutingError extends Error {}
 
+export function workersBase(url?: string | null): string {
+  if (!url || !/^https:\/\/api\.cloudflare\.com\/client\/v4\/accounts\/[a-f0-9]{32}\/ai\/v1$/.test(url))
+    throw new ModelRoutingError("Enter a valid Cloudflare account ID.");
+  return url;
+}
 export function resolveModelEndpoint(
   config: RouterConfig,
   ref: ModelRef,
@@ -49,12 +58,16 @@ export function resolveModelEndpoint(
     const baseURL = config.MODEL_BASE_URL.replace(/\/$/, "");
     return { baseURL, model: ref.model, host: new URL(baseURL).host, viaGateway: true };
   }
+  if (ref.vendor === "workers-ai") {
+    const baseURL = workersBase(vendorBaseUrl);
+    return { baseURL, model: ref.model, host: new URL(baseURL).host, viaGateway: false };
+  }
   // A User-added OpenAI-compatible vendor has its own HTTPS base URL (Settings `Models`).
   if (ref.vendor === "openai-compatible" && vendorBaseUrl) {
     const baseURL = vendorBaseUrl.replace(/\/$/, "");
     return { baseURL, model: ref.model, host: new URL(baseURL).host, viaGateway: false };
   }
-  if (config.AI_GATEWAY_URL) {
+  if (config.AI_GATEWAY_URL && ref.vendor !== "vercel-ai-gateway") {
     const baseURL = `${config.AI_GATEWAY_URL.replace(/\/$/, "")}/compat`;
     return {
       baseURL,

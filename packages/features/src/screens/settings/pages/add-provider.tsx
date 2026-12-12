@@ -1,6 +1,6 @@
 import { useAddVendor, useVendors } from "@duckbot/data";
-import type { ModelVendor } from "@duckbot/domain";
-import { Box, Button, ListSection, Text } from "@duckbot/ui";
+import { CloudflareAccountId, workersAIBaseURL, type ModelVendor } from "@duckbot/domain";
+import { Box, Button, Input, ListSection, Text } from "@duckbot/ui";
 import { useState } from "react";
 import { ADDABLE_VENDORS, VENDOR_BLURBS, VENDOR_LOGOS, VENDOR_STARTER_MODELS, vendorLabel } from "../catalog";
 import { ErrorState, LoadingRows, Logo, SecretInput, errorMessage } from "../parts";
@@ -9,21 +9,39 @@ import { useSaveModelKey } from "./provider";
 function KeyForm({ vendor, exists, onDone }: { vendor: ModelVendor; exists: boolean; onDone: () => void }) {
   const add = useAddVendor();
   const key = useSaveModelKey(vendor);
+  const [account, setAccount] = useState("");
+  const cloudflare = vendor === "workers-ai" && !exists;
+  const valid = CloudflareAccountId.safeParse(account).success;
   return (
-    <SecretInput
-      label={`${vendorLabel(vendor)} key`}
-      autoFocus
-      pending={add.isPending || key.pending}
-      error={add.error ? errorMessage(add.error) : key.error}
-      onSubmit={(value) => {
-        // The vendor row first (if new), then the key straight into Vault.
-        void (async () => {
-          if (!exists) await add.mutateAsync({ vendor, models: VENDOR_STARTER_MODELS[vendor] });
-          await key.saveAsync(value);
-          onDone();
-        })().catch(() => undefined);
-      }}
-    />
+    <>
+      {cloudflare ? (
+        <Input
+          aria-label="Cloudflare account ID"
+          placeholder="Cloudflare account ID (32 characters)"
+          value={account}
+          onChange={(e: { target: { value: string } }) => setAccount(e.target.value.trim().toLowerCase())}
+        />
+      ) : null}
+      <SecretInput
+        label={`${vendorLabel(vendor)} key`}
+        autoFocus={!cloudflare}
+        pending={(cloudflare && !valid) || add.isPending || key.pending}
+        error={add.error ? errorMessage(add.error) : key.error}
+        onSubmit={(value) => {
+          // The vendor row first (if new), then the key straight into Vault.
+          void (async () => {
+            if (!exists)
+              await add.mutateAsync({
+                vendor,
+                ...(cloudflare ? { baseUrl: workersAIBaseURL(account) } : {}),
+                models: VENDOR_STARTER_MODELS[vendor],
+              });
+            await key.saveAsync(value);
+            onDone();
+          })().catch(() => undefined);
+        }}
+      />
+    </>
   );
 }
 

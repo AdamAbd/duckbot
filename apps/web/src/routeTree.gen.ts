@@ -51,6 +51,7 @@ import { Route as ApiReportsIdRouteImport } from './routes/api/reports.$id'
 import { Route as ApiRunsPauseAllRouteImport } from './routes/api/runs.pause-all'
 import { Route as ApiSettingsModelsRouteImport } from './routes/api/settings.models'
 import { Route as ApiSettingsNotificationsRouteImport } from './routes/api/settings.notifications'
+import { Route as ApiSettingsPasswordRouteImport } from './routes/api/settings.password'
 import { Route as ApiSettingsVendorsRouteImport } from './routes/api/settings.vendors'
 import { Route as ApiSkillsSlugRouteImport } from './routes/api/skills.$slug'
 import { Route as ApiSkillsReviewRouteImport } from './routes/api/skills.review'
@@ -340,6 +341,11 @@ const ApiSettingsNotificationsRoute =
     path: '/api/settings/notifications',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiSettingsPasswordRoute = ApiSettingsPasswordRouteImport.update({
+  id: '/api/settings/password',
+  path: '/api/settings/password',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiSettingsVendorsRoute = ApiSettingsVendorsRouteImport.update({
   id: '/api/settings/vendors',
   path: '/api/settings/vendors',
@@ -783,6 +789,7 @@ export interface FileRoutesByFullPath {
   '/api/runs/pause-all': typeof ApiRunsPauseAllRoute
   '/api/settings/models': typeof ApiSettingsModelsRoute
   '/api/settings/notifications': typeof ApiSettingsNotificationsRoute
+  '/api/settings/password': typeof ApiSettingsPasswordRoute
   '/api/settings/vendors': typeof ApiSettingsVendorsRouteWithChildren
   '/api/skills/$slug': typeof ApiSkillsSlugRouteWithChildren
   '/api/skills/review': typeof ApiSkillsReviewRoute
@@ -902,6 +909,7 @@ export interface FileRoutesByTo {
   '/api/runs/pause-all': typeof ApiRunsPauseAllRoute
   '/api/settings/models': typeof ApiSettingsModelsRoute
   '/api/settings/notifications': typeof ApiSettingsNotificationsRoute
+  '/api/settings/password': typeof ApiSettingsPasswordRoute
   '/api/settings/vendors': typeof ApiSettingsVendorsRouteWithChildren
   '/api/skills/$slug': typeof ApiSkillsSlugRouteWithChildren
   '/api/skills/review': typeof ApiSkillsReviewRoute
@@ -1022,6 +1030,7 @@ export interface FileRoutesById {
   '/api/runs/pause-all': typeof ApiRunsPauseAllRoute
   '/api/settings/models': typeof ApiSettingsModelsRoute
   '/api/settings/notifications': typeof ApiSettingsNotificationsRoute
+  '/api/settings/password': typeof ApiSettingsPasswordRoute
   '/api/settings/vendors': typeof ApiSettingsVendorsRouteWithChildren
   '/api/skills/$slug': typeof ApiSkillsSlugRouteWithChildren
   '/api/skills/review': typeof ApiSkillsReviewRoute
@@ -1143,6 +1152,7 @@ export interface FileRouteTypes {
     | '/api/runs/pause-all'
     | '/api/settings/models'
     | '/api/settings/notifications'
+    | '/api/settings/password'
     | '/api/settings/vendors'
     | '/api/skills/$slug'
     | '/api/skills/review'
@@ -1262,6 +1272,7 @@ export interface FileRouteTypes {
     | '/api/runs/pause-all'
     | '/api/settings/models'
     | '/api/settings/notifications'
+    | '/api/settings/password'
     | '/api/settings/vendors'
     | '/api/skills/$slug'
     | '/api/skills/review'
@@ -1381,6 +1392,7 @@ export interface FileRouteTypes {
     | '/api/runs/pause-all'
     | '/api/settings/models'
     | '/api/settings/notifications'
+    | '/api/settings/password'
     | '/api/settings/vendors'
     | '/api/skills/$slug'
     | '/api/skills/review'
@@ -1490,6 +1502,7 @@ export interface RootRouteChildren {
   ApiRunsPauseAllRoute: typeof ApiRunsPauseAllRoute
   ApiSettingsModelsRoute: typeof ApiSettingsModelsRoute
   ApiSettingsNotificationsRoute: typeof ApiSettingsNotificationsRoute
+  ApiSettingsPasswordRoute: typeof ApiSettingsPasswordRoute
   ApiSettingsVendorsRoute: typeof ApiSettingsVendorsRouteWithChildren
   ApiVaultDefaultRoute: typeof ApiVaultDefaultRoute
   ApiVaultInfisicalRoute: typeof ApiVaultInfisicalRoute
@@ -1797,6 +1810,13 @@ declare module '@tanstack/react-router' {
       path: '/api/settings/notifications'
       fullPath: '/api/settings/notifications'
       preLoaderRoute: typeof ApiSettingsNotificationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/settings/password': {
+      id: '/api/settings/password'
+      path: '/api/settings/password'
+      fullPath: '/api/settings/password'
+      preLoaderRoute: typeof ApiSettingsPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/settings/vendors': {
@@ -2884,6 +2904,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiRunsPauseAllRoute: ApiRunsPauseAllRoute,
   ApiSettingsModelsRoute: ApiSettingsModelsRoute,
   ApiSettingsNotificationsRoute: ApiSettingsNotificationsRoute,
+  ApiSettingsPasswordRoute: ApiSettingsPasswordRoute,
   ApiSettingsVendorsRoute: ApiSettingsVendorsRouteWithChildren,
   ApiVaultDefaultRoute: ApiVaultDefaultRoute,
   ApiVaultInfisicalRoute: ApiVaultInfisicalRoute,

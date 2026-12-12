@@ -64,7 +64,10 @@ export function ChatMessage({
           className={viewport === "mobile" ? "max-w-[318px]" : "max-w-[478px]"}
         >
           {/* Long unbroken text (ids, JSON) wraps inside the bubble instead of being cut off. */}
-          <BubbleContent className="min-w-0 rounded-bubble px-3 py-2.5 text-sm leading-[22.75px] [overflow-wrap:anywhere]">
+          <BubbleContent
+            style={{ borderRadius: "var(--radius-bubble, 24px)" }}
+            className="min-w-0 rounded-bubble px-3 py-2.5 text-sm leading-[22.75px] [overflow-wrap:anywhere]"
+          >
             {children ??
               (bot ? (
                 <BotMarkdown streaming={streaming}>{text ?? ""}</BotMarkdown>

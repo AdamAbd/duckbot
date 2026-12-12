@@ -83,6 +83,19 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
   const logo = <Logo app={MODEL_LOGOS[entry.vendor] ?? null} name={entry.label} />;
   return (
     <Box className="flex flex-col gap-4">
+      {entry.hasKey && entry.vendor !== "openai-compatible" ? (
+        <Box className="flex flex-row items-center justify-between gap-2">
+          <Text className="text-sm text-muted-foreground">New models start off. Access depends on your provider.</Text>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={update.isPending}
+            onClick={() => update.mutate({ vendor: entry.vendor, refresh: true })}
+          >
+            Refresh models
+          </Button>
+        </Box>
+      ) : null}
       <SearchField
         value={q}
         onChange={setQ}
@@ -102,7 +115,7 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
                 <Switch
                   aria-label={modelLabel(m.id)}
                   checked={m.enabled || isMain}
-                  disabled={isMain}
+                  disabled={isMain || update.isPending}
                   onCheckedChange={(on: boolean) =>
                     setModels(entry.models.map((x) => (x.id === m.id ? { ...x, enabled: on } : x)))
                   }

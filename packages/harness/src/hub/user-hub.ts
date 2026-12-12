@@ -26,6 +26,7 @@ import {
   ModelSlots,
   OnboardingAction,
   onboardingChips,
+  workersAIBaseURL,
   onboardingStep,
   OnboardingTransitionError,
   PutDeskItemInput,
@@ -76,8 +77,8 @@ import { McpClient, type McpTool } from "../mcp/client";
 import { errorFields, logEvent, redactSecrets } from "../observability/log";
 import type { SkillReviewPayload } from "../skills/github";
 import { openSecret, resolveMasterKey, sealSecret, secretAad } from "../permissions/vault-crypto";
-import { withSlotModels } from "./vendor-models";
-import { gatewayHosts } from "../turn/model-router";
+import { discoverModels, withSlotModels } from "./vendor-models";
+import { gatewayHosts, workersBase } from "../turn/model-router";
 import { InfisicalClient } from "../vault/infisical";
 import { resolveVapidKeys, sendWebPush } from "../notifications/web-push";
 import type { BotAgent } from "../bot/bot-agent";
@@ -717,6 +718,7 @@ export class UserHub extends Agent<HarnessEnv> {
 
   private async addVendorImpl(raw: unknown): Promise<VendorEntry[]> {
     const input = AddVendorInput.parse(raw);
+    if (input.vendor === "workers-ai") workersBase(input.baseUrl);
     if (input.vendor === "openai-compatible" && !input.baseUrl) {
       throw new HubConflictError("An OpenAI-compatible vendor needs a base URL");
     }
@@ -737,6 +739,26 @@ export class UserHub extends Agent<HarnessEnv> {
     const input = UpdateVendorInput.parse(raw);
     const existing = this.db.select().from(schema.vendors).where(eq(schema.vendors.vendor, vendor)).get();
     if (!existing) throw new HubConflictError("Vendor not found");
+    if (vendor === "workers-ai") workersBase(input.baseUrl ?? existing.baseUrl);
+    if (input.refresh) {
+      if (input.models || input.baseUrl || vendor === "openai-compatible")
+        throw new HubConflictError("Refresh a supported provider separately.");
+      try {
+        const ids = await discoverModels(vendor, existing.baseUrl, (url) => this.resolveModelKey(vendor, url));
+        const current = this.db.select().from(schema.vendors).where(eq(schema.vendors.vendor, vendor)).get();
+        if (!current || current.updatedAt !== existing.updatedAt) throw new Error();
+        const models = existing.models as VendorEntry["models"];
+        const known = new Set(models.map((m) => m.id));
+        input.models = [...models, ...ids.filter((id) => !known.has(id)).map((id) => ({ id, enabled: false }))].slice(
+          0,
+          1000,
+        );
+      } catch {
+        throw new HubConflictError(
+          "Could not refresh models. Check your key and permissions, or add a model ID manually.",
+        );
+      }
+    }
     this.db
       .update(schema.vendors)
       .set({
@@ -849,7 +871,10 @@ export class UserHub extends Agent<HarnessEnv> {
     switch (action.action) {
       case "choose-model": {
         const model: ModelRef = { vendor: action.vendor, model: action.model };
-        this.ensureVendor(action.vendor, null, [action.model]);
+        if (action.vendor === "workers-ai" && !action.accountId)
+          throw new HubConflictError("Enter your Cloudflare account ID.");
+        const baseUrl = action.vendor === "workers-ai" && action.accountId ? workersAIBaseURL(action.accountId) : null;
+        this.ensureVendor(action.vendor, baseUrl, [action.model]);
         if (this.modelKeyRow(action.vendor)) {
           // The key already exists: set Main Model now (A3 is skipped).
           const slots = await this.getModelSlots();

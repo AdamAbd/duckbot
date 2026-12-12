@@ -230,6 +230,19 @@ export function AddSkillPage({ onReview }: { onReview: (slug: string) => void })
             </Field>
           )}
         </form.Field>
+        <Box className="flex flex-row gap-2">
+          {["ponytail", "grill-me"].map((name) => (
+            <Button
+              key={name}
+              variant="outline"
+              size="sm"
+              disabled={start.pending}
+              onClick={() => start.fromLink(name)}
+            >
+              Review {name}
+            </Button>
+          ))}
+        </Box>
         {start.error ? <Text className="text-sm text-destructive">{errorMessage(start.error)}</Text> : null}
         <Text className="text-sm text-muted-foreground">
           Nothing installs until you check its files on the next page.

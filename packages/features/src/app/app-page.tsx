@@ -8,7 +8,8 @@ import {
   UserMenu,
   type RailDestination,
 } from "@duckbot/ui";
-import type { ReactNode } from "react";
+import { useFeaturesConfig } from "./config";
+import { useState, type ReactNode } from "react";
 import { useNavigation, useSearchUpdater } from "../navigation";
 import { botFromPath, isBotPanelOpen } from "../screens/bot/bot-route";
 import { BotPanelOverlay, OverlayBridge, SettingsOverlay } from "./hosts";
@@ -71,6 +72,12 @@ function UserSlot() {
 function Sidebar({ active, activeBot }: { active?: RailDestination; activeBot?: string }) {
   const nav = useNavigation();
   const session = useSession();
+  const { storage } = useFeaturesConfig();
+  const [collapsed, setCollapsed] = useState(() => storage.get("sidebar.collapsed") === "1");
+  function collapse(value: boolean) {
+    setCollapsed(value);
+    storage.set("sidebar.collapsed", value ? "1" : "0");
+  }
   const bots = useBots();
   const setSearch = useSearchUpdater();
   const list = bots.data ?? session.me?.bots ?? [];
@@ -90,6 +97,7 @@ function Sidebar({ active, activeBot }: { active?: RailDestination; activeBot?: 
       rail={
         <Rail
           active={active}
+          onExpand={collapsed ? () => collapse(false) : undefined}
           onNavigate={go}
           usage={<UsageSlot />}
           onOpenSettings={() => setSearch({ settings: "account" })}
@@ -97,13 +105,16 @@ function Sidebar({ active, activeBot }: { active?: RailDestination; activeBot?: 
         />
       }
       panel={
-        <ContactsPanel
-          title="Chats"
-          pinned={pinned}
-          sections={sections}
-          onConnectApps={() => setSearch({ settings: "apps" })}
-          onNew={() => setSearch({ new: "bot" })}
-        />
+        collapsed ? null : (
+          <ContactsPanel
+            onCollapse={() => collapse(true)}
+            title="Chats"
+            pinned={pinned}
+            sections={sections}
+            onConnectApps={() => setSearch({ settings: "apps" })}
+            onNew={() => setSearch({ new: "bot" })}
+          />
+        )
       }
     />
   );

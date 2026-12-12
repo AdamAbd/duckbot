@@ -130,7 +130,7 @@ export function ModelsPage({
               {
                 id: "none",
                 title: "No providers yet",
-                description: "Add Anthropic, OpenAI, Google or OpenRouter with your own key.",
+                description: "Add a model provider with your own key.",
                 actions: (
                   <Button variant="outline" size="sm" onClick={onAddProvider}>
                     Add provider

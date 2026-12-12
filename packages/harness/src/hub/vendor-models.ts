@@ -1,4 +1,51 @@
 import type { ModelSlots, ModelVendor, VendorEntry } from "@duckbot/domain";
+import { resolveModelEndpoint } from "../turn/model-router";
+
+interface CatalogModel {
+  id?: string;
+  name?: string;
+  type?: string;
+  task?: { name?: string };
+  architecture?: { output_modalities?: string[] };
+}
+
+export async function discoverModels(
+  vendor: Exclude<ModelVendor, "openai-compatible">,
+  base: string | null,
+  resolve: (url: string) => Promise<string>,
+  request: typeof fetch = fetch,
+) {
+  const { baseURL } = resolveModelEndpoint({}, { vendor, model: "catalog" }, base);
+  const url =
+    vendor === "workers-ai"
+      ? baseURL.replace(/\/v1$/, "/models/search?task=Text%20Generation&per_page=100")
+      : baseURL + "/models";
+  const headers = new Headers({ accept: "application/json" });
+  if (vendor !== "vercel-ai-gateway" && vendor !== "openrouter") {
+    const key = await resolve(url);
+    if (vendor === "anthropic") {
+      headers.set("x-api-key", key);
+      headers.set("anthropic-version", "2023-06-01");
+    } else headers.set("authorization", "Bearer " + key);
+  }
+  const res = await request(url, { headers, redirect: "error", signal: AbortSignal.timeout(10000) });
+  if (!res.ok) throw new Error("Model catalog unavailable");
+  const body = (await res.json()) as { data?: CatalogModel[]; result?: CatalogModel[] };
+  const ids = new Set<string>();
+  for (const m of (vendor === "workers-ai" ? body.result : body.data) ?? []) {
+    const id = vendor === "workers-ai" ? m.name : m.id?.replace(/^models\//, "");
+    if (!id || id.length > 200 || /\s/.test(id)) continue;
+    if (vendor === "workers-ai" && m.task?.name && m.task.name !== "Text Generation") continue;
+    if (vendor === "vercel-ai-gateway" && m.type !== "language") continue;
+    if (m.architecture?.output_modalities && !m.architecture.output_modalities.includes("text")) continue;
+    if (vendor === "openai" && !/^(gpt-|o\d|chatgpt-)/.test(id)) continue;
+    if (vendor === "google" && !/^gem(ini|ma)/.test(id)) continue;
+    if (/embedding|realtime|transcrib|tts|image-|audio-|moderation|deep-research/i.test(id)) continue;
+    ids.add(id);
+  }
+  if (!ids.size) throw new Error("No chat models found");
+  return [...ids];
+}
 
 /**
  * A vendor's models plus every Model a Model Slot uses from it (on, at the end). A vendor added by

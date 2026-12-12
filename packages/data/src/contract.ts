@@ -813,6 +813,13 @@ export const API = {
     response: ModelSlots,
     summary: "Replace global Model Slots. Main needs a saved Model BYOK Key for its vendor.",
   }),
+  setPassword: route({
+    method: "POST",
+    path: "/api/settings/password",
+    body: z.object({ newPassword: z.string().min(8).max(128) }),
+    response: z.object({ ok: z.boolean() }),
+    summary: "Add a password to a verified account.",
+  }),
   listVendors: route({
     method: "GET",
     path: "/api/settings/vendors",
@@ -1320,6 +1327,8 @@ export const REPORT_PAGE_PATH = "/api/r/:token";
 
 /** Better Auth endpoints the clients call (mounted at `/api/auth/*`). */
 export const AUTH_PATHS = {
+  listAccounts: "/api/auth/list-accounts",
+  linkSocial: "/api/auth/link-social",
   signUpEmail: "/api/auth/sign-up/email",
   signInEmail: "/api/auth/sign-in/email",
   signInSocial: "/api/auth/sign-in/social",

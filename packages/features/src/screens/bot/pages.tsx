@@ -68,7 +68,7 @@ import {
   User,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { appLogo } from "../settings/catalog";
+import { appLogo, modelLabel } from "../settings/catalog";
 import { DEFAULT_VALUE, EffortSelect, ModelPicker } from "../settings/model-picker";
 import { Drill, ErrorState, Legend, LoadingRows, Logo, errorMessage, isConflict } from "../settings/parts";
 import {
@@ -582,7 +582,7 @@ export function BrainView({ bot }: { bot: Bot }) {
                   id: row.slot,
                   media: row.icon,
                   title: row.title,
-                  description: own ? undefined : "Default",
+                  description: own ? undefined : global ? modelLabel(global.model.model) : "Default",
                   actions: (
                     <Text as="span" className="flex items-center gap-2">
                       <ModelPicker

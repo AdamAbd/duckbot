@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { Calendar, Inbox, ListChecks, MessageSquare, Settings } from "lucide-react";
+import { PanelLeftOpen, Calendar, Inbox, ListChecks, MessageSquare, Settings } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import type { RailDestination, RailItemProps, RailProps } from "./rail.types";
 
@@ -36,7 +36,7 @@ const ITEMS: { id: RailDestination; label: string; icon: React.ReactNode }[] = [
 ];
 
 /** Icon rail of the app sidebar (52 px): Chats, Desk, Tasks, Routines, then Usage Ring, Settings, User. */
-export function Rail({ active, onNavigate, usage, onOpenSettings, user, className }: RailProps) {
+export function Rail({ active, onExpand, onNavigate, usage, onOpenSettings, user, className }: RailProps) {
   return (
     <nav
       data-slot="rail"
@@ -46,6 +46,7 @@ export function Rail({ active, onNavigate, usage, onOpenSettings, user, classNam
         className,
       )}
     >
+      {onExpand ? <RailItem label="Show sidebar" icon={<PanelLeftOpen />} onSelect={onExpand} /> : null}
       {ITEMS.map((item) => (
         <RailItem
           key={item.id}

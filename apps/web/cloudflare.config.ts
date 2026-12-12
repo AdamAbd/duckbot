@@ -55,7 +55,7 @@ export default defineConfig(({ mode }) => {
       compatibilityFlags: ["nodejs_compat"],
       // Custom entry so the Worker can export its Durable Object classes.
       entrypoint: "./src/server.ts",
-      observability: { enabled: true },
+      observability: { enabled: true, issues: { enabled: true } },
       // M8: one catch-all Email Routing rule (Email Routing allows only 200 rules per domain).
       ...(isProduction && EMAIL_DOMAIN ? { triggers: [triggers.email({ addresses: [`*@${EMAIL_DOMAIN}`] })] } : {}),
       exports: {

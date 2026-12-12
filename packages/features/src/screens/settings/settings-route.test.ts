@@ -44,6 +44,16 @@ describe("Settings Modal address (routes.md)", () => {
 });
 
 describe("parseSkillLink", () => {
+  it("resolves the featured Skills and strips browser query parameters", () => {
+    expect(parseSkillLink("ponytail")).toMatchObject({ repo: "dietrichgebert/ponytail", path: "skills/ponytail" });
+    expect(parseSkillLink("grill-me")).toMatchObject({
+      repo: "mattpocock/skills",
+      path: "skills/productivity/grill-me",
+    });
+    expect(parseSkillLink("https://skills.sh/mattpocock/skills/grill-me?ref=example")).toMatchObject({
+      path: "grill-me",
+    });
+  });
   it("reads GitHub and skills.sh links", () => {
     expect(parseSkillLink("github.com/acme/skills")).toEqual({ source: "github", repo: "acme/skills", path: "" });
     expect(parseSkillLink("https://github.com/acme/skills/tree/main/skills/weekly-review")).toEqual({

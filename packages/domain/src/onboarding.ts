@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ModelRef, ModelVendor } from "./brain";
+import { CloudflareAccountId, ModelRef, ModelVendor } from "./brain";
 import { Id } from "./ids";
 
 /**
@@ -47,7 +47,12 @@ export type OnboardingState = z.infer<typeof OnboardingState>;
 
 export const OnboardingAction = z.discriminatedUnion("action", [
   /** A2: choose how the Bot thinks. Creates the A3 `request_secret` card for this vendor. */
-  z.object({ action: z.literal("choose-model"), vendor: ModelVendor, model: z.string().min(1).max(200) }),
+  z.object({
+    action: z.literal("choose-model"),
+    vendor: ModelVendor,
+    model: z.string().min(1).max(200),
+    accountId: CloudflareAccountId.optional(),
+  }),
   /** A4 chip: opens the A5 `request_secret` card for the Composio BYOK Key. */
   z.object({ action: z.literal("connect-email-calendar") }),
   /** A6: get the Google sign-in link (Gmail + Calendar through Composio). */
