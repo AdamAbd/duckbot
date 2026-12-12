@@ -68,6 +68,8 @@ export function SecretInput({
   error,
   autoFocus,
   minLength = 8,
+  onCancel,
+  blocked = false,
   onSubmit,
 }: {
   label: string;
@@ -77,6 +79,8 @@ export function SecretInput({
   error?: string | null;
   autoFocus?: boolean;
   minLength?: number;
+  onCancel?: () => void;
+  blocked?: boolean;
   onSubmit: (value: string) => void;
 }) {
   // The value lives in a ref (never React state) until submit, then the field remounts empty.
@@ -85,7 +89,7 @@ export function SecretInput({
   const [ready, setReady] = useState(false);
   const errorId = useId();
   const submit = () => {
-    if (pending || value.current.length < minLength) return;
+    if (blocked || pending || value.current.length < minLength) return;
     const secret = value.current;
     value.current = "";
     setReady(false);
@@ -93,7 +97,7 @@ export function SecretInput({
     onSubmit(secret);
   };
   return (
-    <Box className="flex w-full flex-row items-start gap-2">
+    <Box className={onCancel ? "flex w-full flex-col gap-4" : "flex w-full flex-row items-start gap-2"}>
       <Box className="flex min-w-0 flex-1 flex-col gap-1.5">
         <InputGroup>
           <InputGroupInput
@@ -122,10 +126,17 @@ export function SecretInput({
           </Text>
         ) : null}
       </Box>
-      <Button disabled={!ready || pending} onClick={submit}>
-        {pending ? <Spinner data-icon="inline-start" aria-hidden /> : null}
-        {submitLabel}
-      </Button>
+      <Box className="flex flex-row justify-end gap-2">
+        {onCancel ? (
+          <Button variant="outline" disabled={pending} onClick={onCancel}>
+            Cancel
+          </Button>
+        ) : null}
+        <Button disabled={!ready || pending || blocked} onClick={submit}>
+          {pending ? <Spinner data-icon="inline-start" aria-hidden /> : null}
+          {submitLabel}
+        </Button>
+      </Box>
     </Box>
   );
 }

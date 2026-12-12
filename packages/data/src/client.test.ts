@@ -20,6 +20,22 @@ function mockFetch(handler: (url: string, init: RequestInit) => Response) {
 }
 
 describe("createApiClient", () => {
+  it("shows only the matching linked profile and prefers a GitHub login", async () => {
+    const fetch = mockFetch((url) => {
+      if (url.endsWith("=expired")) return new Response(null, { status: 401 });
+      const google = url.endsWith("=google%2Frow");
+      return Response.json({
+        account: { id: google ? "google/row" : "github-row", providerId: google ? "google" : "github" },
+        user: { email: "linked@example.com" },
+        data: { login: "octo" },
+      });
+    });
+    const api = createApiClient({ baseUrl: "", auth: { kind: "cookie" }, fetch });
+    expect(await api.accountLabel("google/row", "google")).toBe("linked@example.com");
+    expect(await api.accountLabel("github-row", "github")).toBe("@octo");
+    expect(await api.accountLabel("other", "github")).toBeNull();
+    expect(await api.accountLabel("expired", "google")).toBeNull();
+  });
   it("sends bearer tokens and validates responses", async () => {
     const fetch = mockFetch((url, init) => {
       expect(url).toBe("https://api.test/api/bots");

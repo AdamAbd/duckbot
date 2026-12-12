@@ -46,7 +46,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
-            librsvg2-dev libssl-dev libdbus-1-dev patchelf xdg-utils rpm
+            librsvg2-dev libssl-dev libdbus-1-dev patchelf xdg-utils rpm file libfuse2
 
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
@@ -80,13 +80,26 @@ jobs:
       - name: Build bundles
         shell: bash
         env:
-          # Linux AppImage GPG signing (optional).
-          SIGN: ${{ secrets.APPIMAGE_SIGN_KEY != '' && '1' || '' }}
-          SIGN_KEY: ${{ secrets.APPIMAGE_SIGN_KEY }}
-          APPIMAGETOOL_SIGN_PASSPHRASE: ${{ secrets.APPIMAGE_SIGN_PASSPHRASE }}
+          # Linux AppImage GPG signing (optional). Only export SIGN variables when a key is set;
+          # empty SIGN="" causes linuxdeploy-plugin-appimage to attempt GPG signing and fail.
+          APPIMAGE_SIGN_KEY: ${{ secrets.APPIMAGE_SIGN_KEY }}
+          APPIMAGE_SIGN_PASSPHRASE: ${{ secrets.APPIMAGE_SIGN_PASSPHRASE }}
         run: |
+          if [ "${RUNNER_OS:-}" = "Linux" ]; then
+            export APPIMAGE_EXTRACT_AND_RUN=1
+            export NO_STRIP=true
+            if [ -n "${APPIMAGE_SIGN_KEY:-}" ]; then
+              export SIGN=1
+              export SIGN_KEY="$APPIMAGE_SIGN_KEY"
+              export APPIMAGETOOL_SIGN_PASSPHRASE="${APPIMAGE_SIGN_PASSPHRASE:-}"
+            else
+              unset SIGN SIGN_KEY APPIMAGETOOL_SIGN_PASSPHRASE
+            fi
+          fi
           if [ -n "${TAURI_SIGN_CONFIG:-}" ]; then
             vp run desktop#${{ matrix.script }} --config "$TAURI_SIGN_CONFIG"
+          elif [ "${RUNNER_OS:-}" = "Linux" ]; then
+            vp run desktop#${{ matrix.script }} --verbose
           else
             vp run desktop#${{ matrix.script }}
           fi

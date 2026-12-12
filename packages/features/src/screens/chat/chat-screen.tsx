@@ -267,6 +267,13 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         {item.after.map((s, i) => renderSegment(s, `a${i}`))}
         {item.problem?.kind === "model-key" ? (
           <ModelError onRetry={chat.retry} onUpdateKey={() => setSearch({ settings: "models" })} />
+        ) : item.problem?.kind === "model" ? (
+          <ErrorCard
+            title="Couldn't finish"
+            description={item.problem.description}
+            retryLabel="Model settings"
+            onRetry={() => setSearch({ settings: "models" })}
+          />
         ) : item.problem?.kind === "failed" ? (
           <ErrorCard
             title="Couldn't finish"

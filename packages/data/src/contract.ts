@@ -1327,6 +1327,8 @@ export const REPORT_PAGE_PATH = "/api/r/:token";
 
 /** Better Auth endpoints the clients call (mounted at `/api/auth/*`). */
 export const AUTH_PATHS = {
+  unlinkAccount: "/api/auth/unlink-account",
+  accountInfo: "/api/auth/account-info",
   listAccounts: "/api/auth/list-accounts",
   linkSocial: "/api/auth/link-social",
   signUpEmail: "/api/auth/sign-up/email",

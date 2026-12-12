@@ -4,6 +4,7 @@ import {
   type ChatMessage,
   type MessagePart,
   type ModelVendor,
+  type ModelSlot,
   type Policy,
   type WorkStep,
 } from "@duckbot/domain";
@@ -19,6 +20,7 @@ import {
 import { errorFields, logEvent } from "../observability/log";
 import { buildGatedTools, type GateErrorCode } from "../permissions/policy-gate";
 import { SecretLedger, toolOutputText } from "../permissions/redaction";
+import { currentModelTool } from "../tools/builtin";
 import type { HarnessTool, ToolRuntime } from "../tools/types";
 import { PartsBuilder, toModelMessages, toolResultPart } from "./messages";
 
@@ -47,6 +49,8 @@ export interface TurnContext {
 export interface TurnModel {
   adapter: AnyTextAdapter;
   vendor: ModelVendor | "echo";
+  modelId?: string;
+  slot?: ModelSlot;
   reasoning?: string;
 }
 
@@ -66,7 +70,7 @@ export interface ResumeItem {
 }
 
 export interface TurnDeps {
-  /** Main Model, then the Backup Model (used once, on a failover-class error before any output). */
+  /** The Main Model or Background Model runs first. The Backup Model can take over before output starts. */
   models: [TurnModel, ...TurnModel[]];
   /** Persisted history, oldest first, including the new user message. */
   history: ReadonlyArray<Pick<ChatMessage, "role" | "parts">>;
@@ -129,7 +133,14 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
   const builder = new PartsBuilder();
   const steps = new Map<string, WorkStep>();
   const stepByCall = new Map<string, string>();
-  const toolsByName = new Map((deps.tools ?? []).map((t) => [t.name, t]));
+  let current = deps.models[0];
+  const identity = currentModelTool(() => ({
+    provider: current.vendor,
+    model: current.modelId ?? null,
+    slot: current.slot ?? null,
+  }));
+  const tools = [identity, ...(deps.tools ?? []).filter((t) => t.name !== identity.name)];
+  const toolsByName = new Map(tools.map((t) => [t.name, t]));
   const interrupts: TurnInterrupt[] = [];
   let failed = false;
   let usedBackup = false;
@@ -182,7 +193,7 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
       autoReview: false,
       executeScopes: [],
     },
-    tools: deps.tools ?? [],
+    tools,
     runtime: {
       userId: ctx.userId,
       botId: ctx.botId,
@@ -364,8 +375,9 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
 
   for (let attempt = 0; attempt < deps.models.length; attempt += 1) {
     const model = deps.models[attempt]!;
+    current = model;
     let errorMessage: string | null = null;
-    let errorChunk: StreamChunk | null = null;
+
     try {
       const stream = chat({
         adapter: model.adapter,
@@ -386,7 +398,7 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
         if (deps.abortController.signal.aborted) break;
         if (chunk.type === EventType.RUN_ERROR) {
           errorMessage = (chunk as { message?: string }).message ?? "Model error";
-          errorChunk = chunk;
+
           continue;
         }
         await handleChunk(chunk, model);
@@ -400,6 +412,16 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
     }
     if (errorMessage === null || deps.abortController.signal.aborted) break;
 
+    const code = /\b401\b|invalid_api_key/i.test(errorMessage)
+      ? "model_key_missing"
+      : /\b(403|404)\b|model_not_found|permission denied/i.test(errorMessage)
+        ? "model_access"
+        : /\b429\b|rate limit/i.test(errorMessage)
+          ? "model_rate_limit"
+          : /\b400\b|unsupported|invalid.request/i.test(errorMessage)
+            ? "model_request"
+            : "model_error";
+    logEvent("warn", "model.call_failed", { runId: ctx.runId, vendor: model.vendor, code, attempt });
     const canFailover = attempt + 1 < deps.models.length && !builder.hasContent && isFailoverError(errorMessage);
     if (canFailover) {
       usedBackup = true;
@@ -413,16 +435,14 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
       continue;
     }
     failed = true;
-    deps.emit(
-      errorChunk ?? {
-        type: EventType.RUN_ERROR,
-        runId: ctx.runId,
-        threadId: ctx.threadId,
-        message: "The Model call failed.",
-        code: "model_error",
-        timestamp: now(),
-      },
-    );
+    deps.emit({
+      type: EventType.RUN_ERROR,
+      runId: ctx.runId,
+      threadId: ctx.threadId,
+      message: "The Model call failed.",
+      code,
+      timestamp: now(),
+    });
     break;
   }
 
@@ -474,6 +494,8 @@ export function chiefOfStaffSystemPrompt(botName: string): string {
     `You are ${botName}, an always-on Bot in Duck Bot that works for one User.`,
     "Write short, calm, plain-English replies. Never show money amounts.",
     "Never ask the User to paste a key, token, or password into chat. Call request_secret: Duck Bot shows a secure card.",
+    "When asked which model you use, call get_current_model for this turn. Report its provider, model ID and slot in the User's language.",
+    "Never guess your model from past turns or search the web for your own identity.",
     "When a tool fails, say so plainly. Never hide a failed step.",
   ].join("\n");
 }

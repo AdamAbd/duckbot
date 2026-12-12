@@ -259,6 +259,33 @@ describe("buildThread", () => {
     expect(items[3]).toMatchObject({ continuation: true, trace: null, after: [{ kind: "text" }] });
   });
 
+  it("streams only the last bubble after a tool call", () => {
+    const items = buildThread(
+      input({
+        messages: [msg("u1", "user", "hi", "r1", 1)],
+        turns: [turn("r1", "working", 1)],
+        overlay: [
+          {
+            id: "live",
+            role: "assistant",
+            runId: "r1",
+            parts: [
+              { type: "text", content: "Gue cek dulu." },
+              { type: "tool-call", name: "get_current_model", id: "t1", arguments: "{}", state: "complete" },
+              { type: "text", content: "Beres." },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(items[1]).toMatchObject({
+      kind: "bot",
+      after: [
+        { message: { text: "Gue cek dulu.", streaming: false } },
+        { message: { text: "Beres.", streaming: true } },
+      ],
+    });
+  });
   it("streams the live overlay, ignores retried replies, and shows optimistic messages", () => {
     const items = buildThread(
       input({
@@ -282,6 +309,16 @@ describe("buildThread", () => {
     expect(lastUserMessage(items)).toBeNull();
   });
 
+  it.each(["model_access", "model_request"])("offers provider settings for %s", (code) => {
+    const items = buildThread(
+      input({
+        messages: [msg("u1", "user", "hi", "r1", 1)],
+        turns: [turn("r1", "failed", 1)],
+        runErrors: { r1: code },
+      }),
+    );
+    expect(items[1]).toMatchObject({ kind: "bot", problem: { kind: "model" } });
+  });
   it("marks a failed turn without a reply as a model-key problem when the run said so", () => {
     const items = buildThread(
       input({

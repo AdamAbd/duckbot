@@ -19,5 +19,17 @@ jobs:
           cache: true
       - run: vp check
       - run: vp test
-      # Headless slice: real workerd + local `emulate` Model. No paid API calls, no Cloudflare login.
-      - run: vp run web#e2e
+      - name: Install agent-browser and Chromium
+        run: |
+          npm install -g agent-browser@0.41.0
+          BIN_DIR="$(npm prefix -g)/bin"
+          echo "$BIN_DIR" >> "$GITHUB_PATH"
+          export PATH="$BIN_DIR:$PATH"
+          agent-browser --version
+          agent-browser install --with-deps
+      # Headless E2E: real workerd + local `emulate` Model + headless Chromium (`agent-browser`).
+      # No paid API calls, no Cloudflare login.
+      - name: Run web E2E
+        env:
+          AGENT_BROWSER_ARGS: --no-sandbox,--disable-dev-shm-usage
+        run: vp run web#e2e

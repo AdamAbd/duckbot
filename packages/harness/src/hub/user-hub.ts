@@ -1,5 +1,6 @@
 import {
   AddMcpServerInput,
+  canonicalModelId,
   AddVendorInput,
   APP_LINK_TTL_MS,
   COMPOSIO_KEY_NAME,
@@ -77,7 +78,7 @@ import { McpClient, type McpTool } from "../mcp/client";
 import { errorFields, logEvent, redactSecrets } from "../observability/log";
 import type { SkillReviewPayload } from "../skills/github";
 import { openSecret, resolveMasterKey, sealSecret, secretAad } from "../permissions/vault-crypto";
-import { discoverModels, withSlotModels } from "./vendor-models";
+import { CatalogError, discoverModels, withSlotModels } from "./vendor-models";
 import { gatewayHosts, workersBase } from "../turn/model-router";
 import { InfisicalClient } from "../vault/infisical";
 import { resolveVapidKeys, sendWebPush } from "../notifications/web-push";
@@ -748,14 +749,20 @@ export class UserHub extends Agent<HarnessEnv> {
         const current = this.db.select().from(schema.vendors).where(eq(schema.vendors.vendor, vendor)).get();
         if (!current || current.updatedAt !== existing.updatedAt) throw new Error();
         const models = existing.models as VendorEntry["models"];
-        const known = new Set(models.map((m) => m.id));
-        input.models = [...models, ...ids.filter((id) => !known.has(id)).map((id) => ({ id, enabled: false }))].slice(
-          0,
-          1000,
-        );
-      } catch {
+        const known = new Set(models.map((m) => canonicalModelId(vendor, m.id)));
+        input.models = [
+          ...models,
+          ...ids.filter((id) => !known.has(canonicalModelId(vendor, id))).map((id) => ({ id, enabled: false })),
+        ].slice(0, 1000);
+      } catch (error) {
+        const status = error instanceof CatalogError ? error.status : 0;
+        logEvent("warn", "models.refresh_failed", { vendor, httpStatus: status, ...errorFields(error) });
         throw new HubConflictError(
-          "Could not refresh models. Check your key and permissions, or add a model ID manually.",
+          status === 401 || status === 403
+            ? "Check the key and its model list permissions."
+            : status === 429
+              ? "The provider limited requests. Try again later."
+              : "The provider model list is unavailable. Try again later.",
         );
       }
     }

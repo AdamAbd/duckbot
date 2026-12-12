@@ -1,3 +1,4 @@
+import { KeyDialog } from "../key-guide";
 import { useAddVendor, useVendors } from "@duckbot/data";
 import { CloudflareAccountId, workersAIBaseURL, type ModelVendor } from "@duckbot/domain";
 import { Box, Button, Input, ListSection, Text } from "@duckbot/ui";
@@ -25,8 +26,17 @@ function KeyForm({ vendor, exists, onDone }: { vendor: ModelVendor; exists: bool
       <SecretInput
         label={`${vendorLabel(vendor)} key`}
         autoFocus={!cloudflare}
-        pending={(cloudflare && !valid) || add.isPending || key.pending}
-        error={add.error ? errorMessage(add.error) : key.error}
+        onCancel={onDone}
+        blocked={cloudflare && !valid}
+        pending={add.isPending || key.pending}
+        placeholder={cloudflare ? "Paste API token" : "Paste API key"}
+        error={
+          cloudflare && account && !valid
+            ? "Enter the 32-character hexadecimal account ID."
+            : add.error
+              ? errorMessage(add.error)
+              : key.error
+        }
         onSubmit={(value) => {
           // The vendor row first (if new), then the key straight into Vault.
           void (async () => {
@@ -92,17 +102,14 @@ export function AddProviderPage() {
         })}
       />
       {open ? (
-        <Box className="flex flex-col gap-2">
-          <Text className="text-sm text-muted-foreground">
-            Paste your {vendorLabel(open)} key. It goes straight to the Vault.
-          </Text>
+        <KeyDialog service={open} onClose={() => setOpen(null)}>
           <KeyForm
             key={open}
             vendor={open}
             exists={vendors.data.some((v) => v.vendor === open)}
             onDone={() => setOpen(null)}
           />
-        </Box>
+        </KeyDialog>
       ) : null}
     </Box>
   );

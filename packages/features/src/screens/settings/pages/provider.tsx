@@ -1,5 +1,12 @@
+import { KeyDialog } from "../key-guide";
 import { queryKeys, useModelSlots, useRemoveVendor, useSaveSecret, useUpdateVendor, useVendors } from "@duckbot/data";
-import { MODEL_KEY_BINDINGS, MODEL_KEY_NAMES, type ModelVendor, type VendorEntry } from "@duckbot/domain";
+import {
+  canonicalModelId,
+  MODEL_KEY_BINDINGS,
+  MODEL_KEY_NAMES,
+  type ModelVendor,
+  type VendorEntry,
+} from "@duckbot/domain";
 import {
   Box,
   Button,
@@ -15,7 +22,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { Ellipsis, KeyRound } from "lucide-react";
 import { useState } from "react";
-import { MODEL_LOGOS, modelLabel, modelNote } from "../catalog";
+import { SUGGESTED_MODELS, MODEL_LOGOS, modelLabel, modelNote } from "../catalog";
 import {
   ConfirmDialog,
   EmptyState,
@@ -42,7 +49,6 @@ export function useSaveModelKey(vendor: ModelVendor) {
     await qc.invalidateQueries({ queryKey: queryKeys.vendors });
   };
   return {
-    save: (value: string) => void saveAsync(value).catch(() => undefined),
     saveAsync,
     pending: save.isPending,
     error: save.error ? errorMessage(save.error) : null,
@@ -56,6 +62,7 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
   const update = useUpdateVendor();
   const remove = useRemoveVendor();
   const qc = useQueryClient();
+  const [fallback, setFallback] = useState(false);
   const [q, setQ] = useState("");
   const [replacing, setReplacing] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -68,8 +75,28 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
 
   const mainModel = slots.data?.main?.model.vendor === entry.vendor ? slots.data.main.model.model : null;
   const query = q.trim().toLowerCase();
-  const shown = entry.models.filter((m) => !query || `${m.id} ${modelLabel(m.id)}`.toLowerCase().includes(query));
-  const canAdd = query.length > 1 && !entry.models.some((m) => m.id.toLowerCase() === query);
+  const candidate = canonicalModelId(entry.vendor, q);
+  const known = new Set(entry.models.map((m) => canonicalModelId(entry.vendor, m.id).toLowerCase()));
+  const suggestions = fallback
+    ? (SUGGESTED_MODELS[entry.vendor] ?? [])
+        .filter((id) => !known.has(id.toLowerCase()))
+        .map((id) => ({ id, enabled: false }))
+    : [];
+  const catalog = [...entry.models, ...suggestions];
+  const shown = catalog.filter(
+    (m) =>
+      !query ||
+      canonicalModelId(entry.vendor, m.id).toLowerCase() === candidate.toLowerCase() ||
+      `${m.id} ${modelLabel(m.id)}`.toLowerCase().includes(query),
+  );
+  const valid =
+    candidate.length <= 200 &&
+    !/\s/.test(candidate) &&
+    (entry.vendor !== "workers-ai" || /^@[\w.-]+\/[\w.-]+\/[\w.-]+$/.test(candidate));
+  const canAdd =
+    query.length > 1 &&
+    valid &&
+    !catalog.some((m) => canonicalModelId(entry.vendor, m.id).toLowerCase() === candidate.toLowerCase());
 
   // Harmless toggle: optimistic, rolled back on error.
   const setModels = (models: VendorEntry["models"]) => {
@@ -85,14 +112,23 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
     <Box className="flex flex-col gap-4">
       {entry.hasKey && entry.vendor !== "openai-compatible" ? (
         <Box className="flex flex-row items-center justify-between gap-2">
-          <Text className="text-sm text-muted-foreground">New models start off. Access depends on your provider.</Text>
+          <Text className="text-sm text-muted-foreground">
+            {fallback
+              ? "Live list unavailable. Suggested models still require provider access."
+              : "New models start off. Access depends on your provider."}
+          </Text>
           <Button
             size="sm"
             variant="outline"
             disabled={update.isPending}
-            onClick={() => update.mutate({ vendor: entry.vendor, refresh: true })}
+            onClick={() =>
+              update.mutate(
+                { vendor: entry.vendor, refresh: true },
+                { onSuccess: () => setFallback(false), onError: () => setFallback(!!SUGGESTED_MODELS[entry.vendor]) },
+              )
+            }
           >
-            Refresh models
+            {update.isPending && update.variables?.refresh ? "Refreshing…" : "Refresh models"}
           </Button>
         </Box>
       ) : null}
@@ -100,7 +136,11 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
         value={q}
         onChange={setQ}
         placeholder="Search models"
-        count={query ? `${shown.length} ${shown.length === 1 ? "result" : "results"}` : `${entry.models.length} models`}
+        count={
+          query
+            ? `${shown.length} ${shown.length === 1 ? "result" : "results"}`
+            : `${catalog.length} ${catalog.length === 1 ? "model" : "models"}`
+        }
       />
       {shown.length > 0 ? (
         <ListSection
@@ -110,14 +150,18 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
               id: m.id,
               media: logo,
               title: modelLabel(m.id),
-              description: isMain ? "Main model · Always on" : modelNote(m.id),
+              description: isMain ? "Main model · Always on" : suggestions.includes(m) ? m.id : modelNote(m.id),
               actions: (
                 <Switch
                   aria-label={modelLabel(m.id)}
                   checked={m.enabled || isMain}
                   disabled={isMain || update.isPending}
                   onCheckedChange={(on: boolean) =>
-                    setModels(entry.models.map((x) => (x.id === m.id ? { ...x, enabled: on } : x)))
+                    setModels(
+                      suggestions.includes(m)
+                        ? [...entry.models, { ...m, enabled: on }]
+                        : entry.models.map((x) => (x.id === m.id ? { ...x, enabled: on } : x)),
+                    )
                   }
                 />
               ),
@@ -125,19 +169,29 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
           })}
         />
       ) : null}
+      {query && !valid && !shown.length ? (
+        <Text className="text-sm text-muted-foreground">
+          {entry.vendor === "workers-ai"
+            ? canonicalModelId("openai", q) === "gpt-6-luna"
+              ? "Choose OpenAI for GPT-6 Luna. Workers AI requires a Cloudflare catalog ID."
+              : "Enter a Cloudflare model ID such as @cf/deepseek-ai/deepseek-v4.1-flash-1017."
+            : "Enter a model ID without spaces."}
+        </Text>
+      ) : null}
       {canAdd ? (
         <ListSection
           items={[
             {
               id: "add",
-              title: q.trim(),
-              description: "Add this model id",
+              title: candidate,
+              description: entry.vendor === "workers-ai" ? "Cloudflare model ID" : "Add this model ID",
               actions: (
                 <Button
                   variant="outline"
                   size="sm"
+                  disabled={update.isPending}
                   onClick={() => {
-                    setModels([...entry.models, { id: q.trim(), enabled: true }]);
+                    setModels([...entry.models, { id: candidate, enabled: true }]);
                     setQ("");
                   }}
                 >
@@ -158,40 +212,52 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
             title: `${entry.label} key`,
             description: entry.hasKey
               ? key.saved
-                ? "Saved in Vault · Works"
+                ? "Saved in Vault"
                 : `Saved in Vault · ends in ${entry.keyHint?.replace(/•/g, "") ?? ""}`
               : "No key yet. Bots can't use these models.",
             actions: (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon-sm" aria-label={`${entry.label} key options`}>
-                    <Icon as={Ellipsis} />
+              <Box className="flex flex-row items-center gap-2">
+                {!entry.hasKey ? (
+                  <Button size="sm" variant="outline" onClick={() => setReplacing(true)}>
+                    Add key
                   </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem onSelect={() => setReplacing(true)}>
-                    {entry.hasKey ? "Replace key" : "Add key"}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem variant="destructive" onSelect={() => setConfirmRemove(true)}>
-                    Remove provider
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+                ) : null}
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon-sm" aria-label={`${entry.label} key options`}>
+                      <Icon as={Ellipsis} />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onSelect={() => setReplacing(true)}>
+                      {entry.hasKey ? "Replace key" : "Add key"}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem variant="destructive" onSelect={() => setConfirmRemove(true)}>
+                      Remove provider
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </Box>
             ),
           },
         ]}
       />
-      {replacing || !entry.hasKey ? (
-        <SecretInput
-          label={`${entry.label} key`}
-          autoFocus={replacing}
-          pending={key.pending}
-          error={key.error}
-          onSubmit={(value) => {
-            key.save(value);
-            setReplacing(false);
-          }}
-        />
+      {replacing ? (
+        <KeyDialog service={entry.vendor} onClose={() => setReplacing(false)}>
+          <SecretInput
+            label={`${entry.label} key`}
+            autoFocus={replacing}
+            onCancel={() => setReplacing(false)}
+            pending={key.pending}
+            error={key.error}
+            onSubmit={(value) => {
+              void key
+                .saveAsync(value)
+                .then(() => setReplacing(false))
+                .catch(() => undefined);
+            }}
+          />
+        </KeyDialog>
       ) : null}
       <ConfirmDialog
         open={confirmRemove}

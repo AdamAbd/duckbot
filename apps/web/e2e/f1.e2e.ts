@@ -116,6 +116,22 @@ describe("F1 web app", () => {
     shot(a, "B4-work-done");
   });
 
+  it("shows model progress and the active assignment in separate bubbles before and after reload", () => {
+    send(a, "/identity");
+    const check = () => {
+      a.waitText("duckbot-echo", 30000);
+      const bubbles = a.js<string[]>(
+        `[...document.querySelectorAll('[data-slot="bubble-content"]')].map(e=>e.textContent.trim()).slice(-2)`,
+      );
+      expect(bubbles[0]).toBe("Checking my model.");
+      expect(bubbles[1]).toContain("duckbot-echo");
+      expect(bubbles[1]).toContain("main");
+    };
+    check();
+    a.open(`${servers.webUrl}/chat/chief-of-staff`);
+    check();
+  });
+
   it("steers while working (Waiting…)", () => {
     send(a, "/slowstep 4");
     a.waitFor(`!!document.querySelector('[aria-label="Add to this while it works"]')`);
