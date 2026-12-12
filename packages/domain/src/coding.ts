@@ -190,7 +190,18 @@ export type StartCodingRunInput = z.infer<typeof StartCodingRunInput>;
 
 export const CodingRunsQuery = z.object({ limit: z.coerce.number().int().min(1).max(200).optional() });
 
-export const ComputerAction = z.object({ action: z.enum(["create", "wake", "pause", "detect"]) });
+export const ComputerAction = z.discriminatedUnion("action", [
+  z.object({ action: z.enum(["create", "wake", "pause", "detect"]) }),
+  z.object({
+    action: z.literal("attach"),
+    machine: z
+      .string()
+      .trim()
+      .min(1)
+      .max(128)
+      .regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/),
+  }),
+]);
 export type ComputerAction = z.infer<typeof ComputerAction>;
 
 /** Vendor detection state for a Coding Agent row (F screens). */

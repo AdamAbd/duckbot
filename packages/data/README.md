@@ -121,7 +121,7 @@ M3 (Desktops, Computer, Coding Agents). Wire protocol of the Desktop daemon: `do
 | Client method | Route | Purpose |
 |---|---|---|
 | `getComputers` | `GET /api/computers` | Desktops (presence, detected Coding Agents, read-only folders) and the Computer (`?refresh=1` asks Instabox now). |
-| `computerAction` | `POST /api/computers` | `{ action: "create" \| "wake" \| "pause" \| "detect" }`. One Computer per User (Instabox, BYOK key `INSTABOX_API_KEY` in Vault), 30-minute auto-pause. |
+| `computerAction` | `POST /api/computers` | Use `create`, `wake`, `pause`, or `detect` in `action`. Use `{ action: "attach", machine: "<name-or-id>" }` to link an existing Computer. |
 | `listDesktops` / `getDesktop` | `GET /api/desktops`, `GET /api/desktops/:desktopId` | Paired Desktops. |
 | `autoPairDesktop` | `POST /api/desktops` | Automatic Pairing from a signed-in Desktop (bearer). `201`, or `200` for a key that is already paired. |
 | `startDesktopPairing` / `pollDesktopPairing` | `POST /api/desktops/pairing`, `GET /api/desktops/pairing/:pairingId` | Daemon side, no auth: show a code, poll for `pending` / `paired` / `expired`. |
@@ -211,6 +211,10 @@ Better Auth endpoints live under `/api/auth/*` (`AUTH_PATHS`). `GET /api/auth/de
 M2: `useDeskItem`, `useDismissDeskItem`, `useResolveDeskApproval`, `useResolveMissedRun`, `useMemorySummary`, `useProfile`, `useSetProfileEntry`, `useProfileProposals`, `useResolveProposal`, `useLongTermMemory`, `useAddLongTerm`, `useUpdateLongTerm`, `useDeleteLongTerm`, `useMemoryChangelog`, `useUndoMemoryChange`, `useActivityLog`, `useExportMemory`, `useDreamNow`, `useRoutines`, `useRoutine`, `useRunRoutineNow`, `useRuns`, `useTasks`, `useNotificationSettings`, `useUpdateNotificationSettings`, `usePushDevice` (this browser: `permission`, `enable`, `disable`), `useNotificationPrompt(needsYouCount)` (D7: ask only when the first `Needs you` item arrives, never at sign-up), `useLiveNotifications(store, onNotify)` (toast on web, `usePlatform().notify` on Desktop).
 
 Platform: `Platform.push?` (web only) subscribes this browser to Web Push with the service worker `PUSH_SERVICE_WORKER_PATH` (`/push-sw.js`). The worker shows `Needs you` notifications and answers Approve/Deny on approval pushes by calling `POST /api/bots/:bot/approvals/:id` with the session cookie.
+
+Each User can link one Computer. The User must save the Instabox BYOK Key in Vault as `INSTABOX_API_KEY`.
+New Computers pause after 30 minutes of inactivity. Duck Bot keeps the current settings when you link an existing Computer.
+Linking does not start the Computer. A Run can start it later.
 
 M3: `useComputers` (polls presence every 15 s), `useComputerAction`, `useConfirmPairing`, `useRevokeDesktop`, `useDetectDesktopAgents`, `useCodingRuns`, `useCodingRun`, `useStartCodingRun`, `useStopCodingRun`, `useLiveCodingRun(bot, runId, store)` (stored output plus live `duckbot.coding-output` chunks, in `seq` order).
 

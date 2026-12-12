@@ -22,6 +22,7 @@ import {
 import { useMemo, useState } from "react";
 import { AppPage } from "../../app/app-page";
 import { useDocumentTitle } from "../../app/route-frame";
+import { LoadFailure } from "../desk/load-failure";
 import { useNavigation, useSearchUpdater } from "../../navigation";
 import { characterOf, hm, useBotIndex, useTimezone } from "../desk/shared";
 import { errorMessage } from "../settings/parts";
@@ -154,6 +155,8 @@ export function TasksScreen() {
           <Empty>
             <Spinner />
           </Empty>
+        ) : (all.isError || all.isPaused) && everything.length === 0 ? (
+          <LoadFailure subject="tasks" onRetry={() => void all.refetch()} />
         ) : everything.length === 0 ? (
           <Empty className="border border-border">
             <EmptyHeader>

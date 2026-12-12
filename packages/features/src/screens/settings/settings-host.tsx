@@ -160,7 +160,6 @@ function SettingsBody({
           pair={view.pair}
           onPair={() => go({ page: "computers", pair: true })}
           onPaired={() => go({ page: "computers", pair: false }, true)}
-          onOpenVault={() => go({ page: "vault" })}
         />
       );
     case "usage":

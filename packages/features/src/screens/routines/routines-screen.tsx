@@ -1,4 +1,4 @@
-import { useRoutine, useRoutines, useRunRoutineNow } from "@duckbot/data";
+import { ApiError, useRoutine, useRoutines, useRunRoutineNow } from "@duckbot/data";
 import type { AgendaItem, Bot, TriggerView } from "@duckbot/domain";
 import {
   AgendaRow,
@@ -38,6 +38,7 @@ import { CalendarDays } from "lucide-react";
 import { Fragment, useMemo } from "react";
 import { AppPage } from "../../app/app-page";
 import { useDocumentTitle } from "../../app/route-frame";
+import { LoadFailure } from "../desk/load-failure";
 import { useNavigation, useSearchUpdater } from "../../navigation";
 import {
   addDays,
@@ -125,6 +126,8 @@ export function RoutinesScreen() {
           <Empty>
             <Spinner />
           </Empty>
+        ) : (data.isError || data.isPaused) && empty ? (
+          <LoadFailure subject="routines" onRetry={() => void data.refetch()} />
         ) : empty ? (
           <Empty className="border border-border">
             <EmptyHeader>
@@ -277,17 +280,24 @@ function RoutineDetailBody({ id, bot }: { id: string; bot: string }) {
   const detail = useRoutine(bot, id);
   const runNow = useRunRoutineNow(bot);
   const close = () => setSearch({ routine: undefined, rbot: undefined });
-  const r = detail.data?.routine;
+  const missing = detail.error instanceof ApiError && detail.error.status === 404;
+  const r = missing ? undefined : detail.data?.routine;
   const runs = detail.data?.runs ?? [];
   return (
     <Dialog open onOpenChange={(open) => (!open ? close() : undefined)}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{r?.title ?? "Routine"}</DialogTitle>
-          <DialogDescription>To change this Routine, ask its Bot in chat.</DialogDescription>
+          <DialogDescription>
+            {r ? "To change this Routine, ask its Bot in chat." : "Routine details"}
+          </DialogDescription>
         </DialogHeader>
-        {detail.isLoading || !r ? (
+        {detail.isLoading ? (
           <Spinner />
+        ) : missing ? (
+          <Text className="text-sm text-muted-foreground">This Routine is no longer available.</Text>
+        ) : !r ? (
+          <LoadFailure subject="this Routine" onRetry={() => void detail.refetch()} />
         ) : (
           <ListSection
             items={[
@@ -317,12 +327,20 @@ function RoutineDetailBody({ id, bot }: { id: string; bot: string }) {
           />
         )}
         <DialogFooter>
-          <Button variant="outline" onClick={() => nav.navigate(`/chat/${bot}`)}>
-            Open chat
-          </Button>
-          <Button disabled={runNow.isPending || !r} onClick={() => runNow.mutate(id, { onSuccess: close })}>
-            Run now
-          </Button>
+          {r ? (
+            <>
+              <Button variant="outline" onClick={() => nav.navigate(`/chat/${bot}`)}>
+                Open chat
+              </Button>
+              <Button disabled={runNow.isPending} onClick={() => runNow.mutate(id, { onSuccess: close })}>
+                Run now
+              </Button>
+            </>
+          ) : (
+            <Button variant="outline" onClick={close}>
+              Close
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

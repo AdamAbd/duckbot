@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { PlatformProvider, createBrowserPlatform, type BridgeStatus, type DesktopBridge } from "@duckbot/data";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { Providers, fakeClient, stubDom } from "../test-utils";
 import { ComputersPage } from "./computers";
@@ -45,6 +45,59 @@ function bridge(): DesktopBridge {
 const noop = () => undefined;
 
 describe("Settings > Computers page (G6, F2, F3)", () => {
+  it("saves a masked Instabox key with its fixed binding and refreshes without creating a Computer", async () => {
+    const saveSecret = vi.fn(async () => ({}));
+    const getComputers = vi.fn(async () => ({
+      ...EMPTY,
+      computer: { ...EMPTY.computer, hasKey: saveSecret.mock.calls.length > 0 },
+    }));
+    const computerAction = vi.fn();
+    const client = fakeClient({ getComputers, saveSecret, computerAction });
+    render(
+      <Providers client={client}>
+        <ComputersPage pair={false} onPair={noop} onPaired={noop} />
+      </Providers>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Connect" }));
+    const field = screen.getByLabelText("Instabox API key");
+    expect(field.getAttribute("type")).toBe("password");
+    fireEvent.change(field, { target: { value: "test-only-key" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save key" }));
+    await waitFor(() =>
+      expect(saveSecret).toHaveBeenCalledWith({
+        name: "INSTABOX_API_KEY",
+        kind: "instabox-key",
+        vendor: null,
+        binding: { host: "api.instabox.sh", header: "x-api-key", scheme: "" },
+        value: "test-only-key",
+      }),
+    );
+    expect(await screen.findByRole("button", { name: "Create Computer" })).toBeTruthy();
+    expect(getComputers).toHaveBeenLastCalledWith(true);
+    expect(computerAction).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Instabox name or ID"), { target: { value: "  coba " } });
+    fireEvent.click(screen.getByRole("button", { name: "Link Computer" }));
+    await waitFor(() => expect(computerAction).toHaveBeenCalledWith({ action: "attach", machine: "coba" }));
+  });
+
+  it("refreshes a disconnected Computer without trying to create another", async () => {
+    const computerAction = vi.fn();
+    const getComputers = vi.fn(async () => ({
+      ...EMPTY,
+      computer: { ...EMPTY.computer, hasKey: true, status: "error" },
+    }));
+    render(
+      <Providers client={fakeClient({ getComputers, computerAction })}>
+        <ComputersPage pair={false} onPair={noop} onPaired={noop} />
+      </Providers>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(getComputers).toHaveBeenCalledTimes(2));
+    expect(computerAction).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Update Instabox key" }));
+    expect(screen.getByLabelText("Instabox API key")).toBeTruthy();
+  });
+
   it("web: Desktops and Instabox, no Folders; pair shows the code field", async () => {
     const client = fakeClient({ getComputers: async () => EMPTY });
     const { rerender } = render(

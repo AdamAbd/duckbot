@@ -1,48 +1,10 @@
-import { NotificationPreferences } from "@duckbot/domain";
-import { usePlatform } from "@duckbot/data";
-import { useCallback, useEffect, useState } from "react";
-
-/**
- * Notification settings (G9–G11). The delivery mechanics and their API belong to another agent.
- * Until `@duckbot/data` has preference hooks, the kind switches live on this device only
- * (local storage on web and Desktop). The device switch uses the platform permission.
- *
- * TODO(notifications): replace `readLocal`/`writeLocal` with `useNotificationPreferences()` and
- * `useUpdateNotificationPreferences()` when the API exists.
- */
-export type DevicePermission = "granted" | "default" | "denied" | "unsupported";
-
-const KEY = "duckbot.notifications";
-
-function readLocal(): NotificationPreferences {
-  const fallback: NotificationPreferences = {
-    deviceEnabled: true,
-    needsYou: true,
-    doneWhileAway: false,
-    runStartedOnDesktop: true,
-  };
-  try {
-    const raw = globalThis.localStorage?.getItem(KEY);
-    if (!raw) return fallback;
-    const parsed = NotificationPreferences.safeParse(JSON.parse(raw));
-    return parsed.success ? parsed.data : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function writeLocal(prefs: NotificationPreferences): void {
-  try {
-    globalThis.localStorage?.setItem(KEY, JSON.stringify(prefs));
-  } catch {
-    // Private mode: keep the in-memory value.
-  }
-}
-
-function readPermission(): DevicePermission {
-  const N = (globalThis as { Notification?: { permission: NotificationPermission } }).Notification;
-  return N ? N.permission : "unsupported";
-}
+import {
+  useNotificationSettings as usePreferences,
+  usePlatform,
+  usePushDevice,
+  useUpdateNotificationSettings,
+} from "@duckbot/data";
+import { useState, useEffect } from "react";
 
 export function deviceLabel(kind: "web" | "desktop" | "mobile"): { title: string; description: string } {
   if (kind === "desktop") return { title: "This Desktop", description: "Show notifications on this Desktop." };
@@ -52,38 +14,81 @@ export function deviceLabel(kind: "web" | "desktop" | "mobile"): { title: string
 
 export function useNotificationSettings() {
   const platform = usePlatform();
-  const [prefs, setPrefs] = useState<NotificationPreferences>(readLocal);
-  const [permission, setPermission] = useState<DevicePermission>(readPermission);
+  const preferences = usePreferences();
+  const save = useUpdateNotificationSettings();
+  const push = usePushDevice();
+  const web = platform.kind === "web";
+  const [deviceOn, setDeviceOn] = useState(() => {
+    if (web) return false;
+    try {
+      return globalThis.localStorage?.getItem("duckbot.deviceEnabled") !== "off";
+    } catch {
+      return true;
+    }
+  });
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [permission, setPermission] = useState(push.permission);
 
   useEffect(() => {
-    const onFocus = () => setPermission(readPermission());
-    globalThis.addEventListener?.("focus", onFocus);
-    return () => globalThis.removeEventListener?.("focus", onFocus);
-  }, []);
+    if (!web || pending) return;
+    let current = true;
+    const refresh = () => {
+      setPermission(platform.push?.permission() ?? "unsupported");
+      void platform.push
+        ?.isSubscribed?.()
+        .then((on) => {
+          if (current) setDeviceOn(on);
+        })
+        .catch(() => {
+          if (current) setFailed(true);
+        });
+    };
+    refresh();
+    globalThis.addEventListener?.("focus", refresh);
+    return () => {
+      current = false;
+      globalThis.removeEventListener?.("focus", refresh);
+    };
+  }, [platform, web, pending]);
 
-  const update = useCallback((next: Partial<NotificationPreferences>) => {
-    setPrefs((current) => {
-      const merged = { ...current, ...next, runStartedOnDesktop: true as const };
-      writeLocal(merged);
-      return merged;
-    });
-  }, []);
-
-  const setDeviceEnabled = useCallback(
-    async (enabled: boolean) => {
-      if (enabled && permission === "default") {
-        const N = (globalThis as { Notification?: { requestPermission(): Promise<NotificationPermission> } })
-          .Notification;
-        const result = N ? await N.requestPermission() : "granted";
-        setPermission(result);
-        if (result !== "granted") return;
+  async function setDeviceEnabled(on: boolean) {
+    if (!web) {
+      setDeviceOn(on);
+      try {
+        globalThis.localStorage?.setItem("duckbot.deviceEnabled", on ? "on" : "off");
+      } catch {
+        /* Use the current session. */
       }
-      update({ deviceEnabled: enabled });
-    },
-    [permission, update],
-  );
-
-  const blocked = permission === "denied";
-  const deviceOn = !blocked && prefs.deviceEnabled && (permission === "granted" || permission === "unsupported");
-  return { prefs, deviceOn, blocked, device: deviceLabel(platform.kind), update, setDeviceEnabled };
+      return;
+    }
+    setPending(true);
+    setFailed(false);
+    try {
+      if (on) {
+        if (!(await push.enable())) {
+          setFailed(true);
+          return;
+        }
+      } else await push.disable();
+      setDeviceOn(on);
+    } catch {
+      setFailed(true);
+    } finally {
+      setPending(false);
+    }
+  }
+  const blocked = web && permission === "denied";
+  const unsupported = web && permission === "unsupported";
+  return {
+    preferences,
+    deviceOn: deviceOn && !blocked && !unsupported,
+    blocked,
+    unsupported,
+    pending,
+    failed,
+    device: deviceLabel(platform.kind),
+    save,
+    setDeviceEnabled,
+  };
 }

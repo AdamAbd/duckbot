@@ -76,8 +76,9 @@ export class ComputerService {
         const m = await client.getMachine(row.external_id);
         status = computerStatusOf(m.state);
         if (status !== row.status) await this.setStatus(row.id, status);
-      } catch (error) {
-        if (error instanceof InstaboxError && error.status === 404) status = "error";
+      } catch {
+        // Keep the last known state in D1 so a transient failure does not disable future Runs.
+        status = "error";
       }
     }
     const cached = await this.d.kv
@@ -97,6 +98,24 @@ export class ComputerService {
       agents: cached?.agents ?? [],
       checkedAt: cached?.checkedAt ?? null,
     };
+  }
+
+  /** Verify access with the User's key. Linking does not wake or change the machine. */
+  async attach(machine: string): Promise<ComputerView> {
+    const client = await this.client();
+    if (!client) throw new Error("[conflict] Add your Instabox API key first");
+    if (await this.row()) throw new Error("[conflict] You already have a Computer");
+    const m = await client.getMachine(machine);
+    if (!m.id || !m.name || !m.state) throw new Error("[conflict] Check the Computer name or ID");
+    await this.record(
+      m.id,
+      m.name,
+      computerStatusOf(m.state),
+      m.autoSuspendAfterSeconds === undefined
+        ? DEFAULT_COMPUTER_AUTO_PAUSE_MINUTES
+        : Math.round(m.autoSuspendAfterSeconds / 60),
+    );
+    return this.view(false);
   }
 
   /** Create the one Computer of this User (or return the existing one). */
@@ -124,41 +143,44 @@ export class ComputerService {
         break;
       } catch (error) {
         // The free plan creates only some templates (`403 template_not_allowed`).
-        if (error instanceof InstaboxError && error.status === 403 && templateId !== TEMPLATES.at(-1)) continue;
+        if (error instanceof InstaboxError) {
+          if (error.status === 403 && error.code === "template_not_allowed" && templateId !== TEMPLATES.at(-1))
+            continue;
+          throw error;
+        }
         throw new Error("[conflict] Instabox did not create the Computer");
       }
     }
-    if (!op) throw new Error("[conflict] Instabox did not create the Computer");
-    const id = `cmp_${crypto.randomUUID()}`;
-    await this.d.db
-      .prepare(
-        "INSERT INTO computers (id, user_id, provider, external_id, name, status, auto_pause_minutes, created_at) VALUES (?1, ?2, 'instabox', ?3, ?4, 'creating', ?5, ?6)",
-      )
-      .bind(id, this.d.userId, op.machineId, name, DEFAULT_COMPUTER_AUTO_PAUSE_MINUTES, this.now())
-      .run();
+    if (!op?.machineId || op.state === "failed") throw new Error("[conflict] Instabox did not create the Computer");
+    await this.record(op.machineId, name, "creating", DEFAULT_COMPUTER_AUTO_PAUSE_MINUTES);
     logEvent("info", "computer.created", { userId: this.d.userId });
     return this.view();
   }
 
+  private async record(machineId: string, name: string, status: ComputerStatus, minutes: number) {
+    const result = await this.d.db
+      .prepare(
+        "INSERT INTO computers (id,user_id,provider,external_id,name,status,auto_pause_minutes,created_at) SELECT ?1,?2,'instabox',?3,?4,?5,?6,?7 WHERE NOT EXISTS (SELECT 1 FROM computers WHERE user_id = ?2)",
+      )
+      .bind(`cmp_${crypto.randomUUID()}`, this.d.userId, machineId, name, status, minutes, this.now())
+      .run();
+    if (result.meta.changes === 0) throw new Error("[conflict] You already have a Computer");
+  }
+
   async wake(): Promise<ComputerView> {
-    const client = await this.client();
-    const row = await this.row();
-    if (!client || !row) throw new Error("[conflict] Set up a Computer first");
-    const m = await client.getMachine(row.external_id);
-    if (computerStatusOf(m.state) !== "running") {
-      const op = await client.resume(row.external_id);
-      await client.operation(op.id, 25).catch(() => undefined);
-    }
-    return this.view();
+    if (!(await this.ensureRunning())) throw new Error("[conflict] The Computer is not ready. Check its status.");
+    return this.view(false);
   }
 
   async pause(): Promise<ComputerView> {
     const client = await this.client();
     const row = await this.row();
     if (!client || !row) throw new Error("[conflict] Set up a Computer first");
-    const op = await client.suspend(row.external_id);
-    await client.operation(op.id, 25).catch(() => undefined);
-    return this.view();
+    const current = await client.getMachine(row.external_id);
+    if (current.state === "running") await client.waitForSuccess(await client.suspend(row.external_id));
+    const updated = await this.view();
+    if (updated.status !== "paused") throw new Error("[conflict] The Computer did not pause. Check its status.");
+    return updated;
   }
 
   /** Install and login detection (versions and status commands only, never token files). */
@@ -166,6 +188,9 @@ export class ComputerService {
     const running = await this.ensureRunning();
     if (!running) throw new Error("[conflict] Set up a Computer first");
     const res = await running.client.exec(running.machineId, { cmd: detectScript(), timeoutSeconds: 60 });
+    if (res.exitCode !== 0 || res.timedOut || res.truncated) {
+      throw new Error("[conflict] The Computer could not check Coding Agents. Try again.");
+    }
     const agents = parseDetect(res.stdout) as DetectedAgent[];
     await this.d.kv.put(this.agentsKey(), JSON.stringify({ agents, checkedAt: new Date(this.now()).toISOString() }));
     return this.view();
@@ -178,13 +203,13 @@ export class ComputerService {
     if (!client || !row) return null;
     const m = await client.getMachine(row.external_id);
     let status = computerStatusOf(m.state);
-    if (status === "paused") {
-      const op = await client.resume(row.external_id);
-      await client.operation(op.id, 25).catch(() => undefined);
-      status = "running";
+    if (status === "paused" && m.state !== "suspending") {
+      const op = m.state === "stopped" ? await client.start(row.external_id) : await client.resume(row.external_id);
+      await client.waitForSuccess(op);
+      status = computerStatusOf((await client.getMachine(row.external_id)).state);
     }
     if (status !== row.status) await this.setStatus(row.id, status);
-    if (status === "error") return null;
+    if (status !== "running") return null;
     return { client, machineId: row.external_id, computerId: row.id };
   }
 

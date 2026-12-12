@@ -108,7 +108,7 @@ describe("ComputersSettings (G6, F1)", () => {
     );
     expect(await screen.findByText("No Desktop yet")).toBeTruthy();
     expect(screen.getByText("Install the Duck Bot Desktop app, then pair it here.")).toBeTruthy();
-    expect(screen.getByText("Runs commands and coding agents in the cloud")).toBeTruthy();
+    expect(screen.getByText("Add your Instabox API key to Vault")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Connect" }));
     expect(onAddKey).toHaveBeenCalled();
   });

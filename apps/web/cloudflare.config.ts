@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { authProviders, devVar } from "./auth-providers.ts";
 import { bindings, defineConfig, exports, triggers } from "cf/config";
 
 /**
@@ -29,9 +29,6 @@ const PUBLIC_URL = process.env.DUCKBOT_PUBLIC_URL ?? "";
 const EMAIL_DOMAIN = (process.env.DUCKBOT_EMAIL_DOMAIN ?? "").trim().toLowerCase();
 /** `cloudflare` (default) or `resend` (BYOK key in Vault as RESEND_API_KEY). */
 const EMAIL_PROVIDER = process.env.DUCKBOT_EMAIL_PROVIDER ?? "cloudflare";
-/** Social sign-in providers to declare secrets for, comma separated: `google,github`. */
-const AUTH_PROVIDERS = (process.env.DUCKBOT_AUTH_PROVIDERS ?? "").split(",").map((p) => p.trim());
-
 /** Desktop (Tauri) webview origin and the Desktop/mobile OAuth callback scheme: trusted in every mode. */
 const NATIVE_ORIGINS = ["tauri://localhost", "duckbot://"];
 const DEV_ORIGINS = [
@@ -41,26 +38,11 @@ const DEV_ORIGINS = [
   "http://localhost:1420",
 ];
 
-/** One value from `.dev.vars` (local only). Text bindings ignore `.dev.vars`, so dev reads it here. */
-function devVar(name: string): string | undefined {
-  try {
-    const line = readFileSync(new URL("./.dev.vars", import.meta.url), "utf8")
-      .split(/\r?\n/)
-      .find((l) => l.startsWith(`${name}=`));
-    const value = line
-      ?.slice(name.length + 1)
-      .trim()
-      .replace(/^"(.*)"$/, "$1");
-    return value || undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 /** Non-production text value: process env, then `.dev.vars`, then the fallback. */
 const local = (name: string, fallback = "") => process.env[name] ?? devVar(name) ?? fallback;
 
 export default defineConfig(({ mode }) => {
+  const providers = authProviders(mode ?? "development");
   const isProduction = mode === "production";
   // Dev and E2E never call a paid Model: every Model call goes to the local `emulate` server
   // unless MODEL_BASE_URL points elsewhere. Production uses AI Gateway or the vendor.
@@ -155,11 +137,11 @@ export default defineConfig(({ mode }) => {
               VAPID_SUBJECT: bindings.secret(),
             }
           : {}),
-        // Optional: social sign-in, declared only for providers listed in DUCKBOT_AUTH_PROVIDERS.
-        ...(AUTH_PROVIDERS.includes("google")
+        // Optional: social sign-in, declare only the enabled providers.
+        ...(providers.includes("google")
           ? { GOOGLE_CLIENT_ID: bindings.secret(), GOOGLE_CLIENT_SECRET: bindings.secret() }
           : {}),
-        ...(AUTH_PROVIDERS.includes("github")
+        ...(providers.includes("github")
           ? { GITHUB_CLIENT_ID: bindings.secret(), GITHUB_CLIENT_SECRET: bindings.secret() }
           : {}),
       },

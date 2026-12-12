@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import { createServer as createNetServer } from "node:net";
@@ -40,9 +43,11 @@ async function waitForStable(webUrl: string, timeoutMs: number): Promise<void> {
   let ok = 0;
   while (Date.now() < until) {
     try {
-      const health = await fetch(`${webUrl}/api/health`);
+      // Browser commands block the event loop. Close probe sockets before the first test.
+      const probe = { headers: { connection: "close" } };
+      const health = await fetch(`${webUrl}/api/health`, probe);
       // An unauthenticated API route loads the route modules (and their dependencies) once.
-      const me = await fetch(`${webUrl}/api/me`);
+      const me = await fetch(`${webUrl}/api/me`, probe);
       ok = health.ok && me.status < 500 ? ok + 1 : 0;
       if (ok >= 2) return;
     } catch {
@@ -112,12 +117,15 @@ function killGroup(pid: number, signal: NodeJS.Signals): void {
     // already gone
   }
 }
+const testStates = new Set<string>();
 export function stopAllProcessGroups(): void {
   for (const pid of liveGroups) {
     killGroup(pid, "SIGTERM");
     setTimeout(() => killGroup(pid, "SIGKILL"), 3_000).unref();
   }
   liveGroups.clear();
+  for (const state of testStates) rmSync(state, { recursive: true, force: true, maxRetries: 3 });
+  testStates.clear();
 }
 function trackGroup(pid: number): void {
   liveGroups.add(pid);
@@ -205,7 +213,13 @@ export async function startServers({
   env = {},
   extraServers = [],
 }: StartServersOptions = {}): Promise<Servers> {
-  const migrate = spawnSync(process.execPath, ["scripts/db-migrate.ts"], { cwd: webDir, encoding: "utf8" });
+  const state = mkdtempSync(join(tmpdir(), "duckbot-e2e-"));
+  testStates.add(state);
+  const migrate = spawnSync(process.execPath, ["scripts/db-migrate.ts"], {
+    cwd: webDir,
+    encoding: "utf8",
+    env: { ...process.env, DUCKBOT_E2E_STATE: state },
+  });
   if (migrate.status !== 0) throw new Error(`D1 migrate failed: ${migrate.stderr}`);
 
   await Promise.all([webPort, emulatePort, fakePort, ...extraServers.map((x) => x.port)].map((p) => portFree(p)));
@@ -227,6 +241,7 @@ export async function startServers({
     group.run("npx", ["emulate", "start", "--service", "ai", "--port", String(emulatePort)]);
     group.run("npx", dev.args, {
       ...dev.env,
+      DUCKBOT_E2E_STATE: state,
       MODEL_BASE_URL: `${emulateUrl}/v1`,
       TRUSTED_ORIGINS: webUrl,
       ECHO_MODEL: "on",

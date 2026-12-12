@@ -3,7 +3,7 @@
  * Vault, sent as `X-API-Key` only to the Instabox API host. Never logged.
  *
  * Endpoints used: `POST /v1/machines` (create), `GET /v1/machines/{id}`, `PATCH /v1/machines/{id}`
- * (`autoSuspendAfterSeconds`), `POST /v1/machines/{id}/suspend|resume` (lifecycle operations,
+ * (`autoSuspendAfterSeconds`), `POST /v1/machines/{id}/suspend|resume|start` (lifecycle operations,
  * `Idempotency-Key` required), `GET /v1/operations/{id}?wait=`, `POST /v1/machines/{id}/exec`
  * (`{cmd, cwd?, envs?, stdin?, timeoutSeconds?}` -> `{stdout, stderr, exitCode, timedOut,
  * truncated}`; at most 600 s and not streamed, so long Runs start in the background and the
@@ -21,7 +21,7 @@ export class InstaboxError extends Error {
   }
 }
 
-export type MachineState = "creating" | "starting" | "running" | "suspended" | "paused" | "stopped" | "error" | string;
+export type MachineState = string;
 
 export interface Machine {
   id: string;
@@ -35,7 +35,7 @@ export interface Operation {
   id: string;
   machineId: string;
   type: string;
-  state: "queued" | "running" | "succeeded" | "failed" | string;
+  state: "queued" | "running" | "succeeded" | "failed";
   error: unknown;
 }
 
@@ -69,6 +69,7 @@ export class InstaboxClient {
     if (idempotent) headers["idempotency-key"] = crypto.randomUUID();
     const res = await this.doFetch(`${this.base}${path}`, {
       method,
+      redirect: "manual",
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -108,6 +109,10 @@ export class InstaboxClient {
     return this.request("POST", `/v1/machines/${encodeURIComponent(id)}/suspend`, undefined, true);
   }
 
+  start(id: string): Promise<Operation> {
+    return this.request("POST", `/v1/machines/${encodeURIComponent(id)}/start`, undefined, true);
+  }
+
   resume(id: string): Promise<Operation> {
     return this.request("POST", `/v1/machines/${encodeURIComponent(id)}/resume`, undefined, true);
   }
@@ -115,6 +120,15 @@ export class InstaboxClient {
   operation(id: string, waitSeconds = 0): Promise<Operation> {
     const wait = waitSeconds > 0 ? `?wait=${waitSeconds}s` : "";
     return this.request("GET", `/v1/operations/${encodeURIComponent(id)}${wait}`);
+  }
+
+  /** A long poll can return early when the operation changes phase. */
+  async waitForSuccess(initial: Operation): Promise<void> {
+    let op = initial;
+    for (let attempt = 0; attempt < 3 && (op.state === "queued" || op.state === "running"); attempt++) {
+      op = await this.operation(initial.id, 10);
+    }
+    if (op.state !== "succeeded") throw new InstaboxError("Instabox did not complete the operation", 409);
   }
 
   exec(
@@ -128,7 +142,14 @@ export class InstaboxClient {
 /** Instabox machine state to the Computer status the screens show. */
 export function computerStatusOf(state: MachineState): "creating" | "running" | "paused" | "error" {
   if (state === "running") return "running";
-  if (state === "creating" || state === "starting" || state === "queued") return "creating";
+  if (
+    state === "creating" ||
+    state === "starting" ||
+    state === "queued" ||
+    state === "resuming" ||
+    state === "provisioning"
+  )
+    return "creating";
   if (state === "suspended" || state === "paused" || state === "stopped" || state === "suspending") return "paused";
   return "error";
 }

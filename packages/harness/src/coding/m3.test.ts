@@ -158,6 +158,7 @@ function setup(options: { computer?: boolean } = {}) {
   const approvals = new ApprovalStore(db as never, "bot_1");
   let instabox: FakeInstabox | null = null;
   let machineId: string | null = null;
+  let computerChecks = 0;
   let computerOn = options.computer ?? false;
   const approvalsSeen: string[] = [];
 
@@ -172,6 +173,7 @@ function setup(options: { computer?: boolean } = {}) {
     computer: {
       available: async () => computerOn,
       executor: async () => {
+        computerChecks++;
         if (!computerOn) return null;
         instabox ??= createFakeInstabox({ apiKey: "ibk_test", extraEnv: { FAKE_CLI_DELAY_MS: "10" } });
         const client = new InstaboxClient({
@@ -216,6 +218,7 @@ function setup(options: { computer?: boolean } = {}) {
     sockets,
     setComputer: (on: boolean) => (computerOn = on),
     instabox: () => instabox,
+    computerChecks: () => computerChecks,
   };
 }
 
@@ -585,6 +588,7 @@ describe("M3 vendor policy (KV) and scheduling", () => {
       file: { path: "scripts/collect.sh", content: "#!/bin/sh\necho collect-ok\n" },
     });
     expect((await t.manager.waitFor(script.id)).status).toBe("succeeded");
+    expect(t.computerChecks()).toBe(2);
     expect(t.manager.outputOf(script.id).map((o) => o.text)).toContain("collect-ok");
     t.setComputer(false);
     await expect(

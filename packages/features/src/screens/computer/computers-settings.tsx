@@ -1,6 +1,6 @@
 import { useComputerAction, useComputers, useDetectDesktopAgents, useRevokeDesktop } from "@duckbot/data";
 import type { CodingAgent, ComputerView, DesktopView, DetectedAgent } from "@duckbot/domain";
-import { Box, Button, Icon, ListSection, Spinner, Text, type ListSectionItem } from "@duckbot/ui";
+import { Box, Button, Icon, Input, ListSection, Spinner, Text, type ListSectionItem } from "@duckbot/ui";
 import { Clock, Ellipsis, Laptop, Monitor } from "lucide-react";
 import { useState } from "react";
 import { ConfirmDialog, EmptyState, ErrorState, LoadingRows, Logo, errorMessage } from "../settings/parts";
@@ -85,7 +85,11 @@ export function ComputersSettings({ onPair, missedRuns = 0, onOpenDesk, onAddIns
       ) : (
         desktops.map((d) => <DesktopSection key={d.id} desktop={d} />)
       )}
-      <InstaboxSection view={computers.data!.computer} onAddKey={onAddInstaboxKey} />
+      <InstaboxSection
+        retry={() => void computers.refetch()}
+        view={computers.data!.computer}
+        onAddKey={onAddInstaboxKey}
+      />
     </Box>
   );
 }
@@ -209,13 +213,14 @@ const COMPUTER_STATUS: Record<ComputerView["status"], string> = {
   error: "Could not reach Instabox",
 };
 
-function InstaboxSection({ view, onAddKey }: { view: ComputerView; onAddKey?: () => void }) {
+function InstaboxSection({ view, onAddKey, retry }: { retry: () => void; view: ComputerView; onAddKey?: () => void }) {
   const action = useComputerAction();
+  const [machine, setMachine] = useState("");
   const run = (a: "create" | "wake" | "pause") => action.mutate(a);
   let button: { label: string; onClick?: () => void } | null = null;
   if (!view.hasKey) button = { label: "Connect", onClick: onAddKey };
-  else if (view.status === "none" || view.status === "error")
-    button = { label: "Connect", onClick: () => run("create") };
+  else if (view.status === "error") button = { label: "Retry", onClick: retry };
+  else if (view.status === "none") button = { label: "Create Computer", onClick: () => run("create") };
   else if (view.status === "paused") button = { label: "Wake", onClick: () => run("wake") };
   else if (view.status === "running") button = { label: "Pause", onClick: () => run("pause") };
   return (
@@ -226,8 +231,8 @@ function InstaboxSection({ view, onAddKey }: { view: ComputerView; onAddKey?: ()
           {
             id: "instabox",
             media: <Icon as={Monitor} className="size-4" />,
-            title: "Instabox",
-            description: COMPUTER_STATUS[view.status],
+            title: view.computer ? `Instabox · ${view.computer.name}` : "Instabox",
+            description: !view.hasKey ? "Add your Instabox API key to Vault" : COMPUTER_STATUS[view.status],
             actions: button ? (
               <Button
                 variant="outline"
@@ -242,7 +247,70 @@ function InstaboxSection({ view, onAddKey }: { view: ComputerView; onAddKey?: ()
           },
         ]}
       />
+      {view.hasKey && view.status === "none" ? (
+        <Box className="flex flex-col gap-2 py-2">
+          <Text className="text-sm font-medium">Link an existing Computer</Text>
+          <Text className="text-sm text-muted-foreground">
+            Bots can run commands and access files on this Computer.
+          </Text>
+          <Box className="flex flex-row items-center gap-2">
+            <Input
+              aria-label="Instabox name or ID"
+              placeholder="Instabox name or ID"
+              value={machine}
+              onChange={(e: { target: { value: string } }) => setMachine(e.target.value)}
+            />
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={action.isPending || !machine.trim()}
+              onClick={() => action.mutate({ action: "attach", machine: machine.trim() })}
+            >
+              Link Computer
+            </Button>
+          </Box>
+        </Box>
+      ) : null}
+      {view.hasKey && view.status === "running" ? (
+        <ListSection
+          legend="Coding Agents"
+          items={[
+            {
+              id: "detect",
+              title: "Check installed Coding Agents",
+              actions: (
+                <Button variant="outline" size="sm" disabled={action.isPending} onClick={() => action.mutate("detect")}>
+                  Check now
+                </Button>
+              ),
+            },
+            ...view.agents.map((item) => ({
+              id: item.agent,
+              title: AGENT_NAMES[item.agent],
+              description: !item.installed
+                ? "Not installed"
+                : item.login === "signed_in"
+                  ? "Signed in"
+                  : item.login === "signed_out"
+                    ? "Not signed in"
+                    : "Installed",
+            })),
+          ]}
+        />
+      ) : null}
       {action.error ? <Text className="text-sm text-destructive">{errorMessage(action.error)}</Text> : null}
+      {view.hasKey && onAddKey && (view.status === "error" || action.isError) ? (
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            action.reset();
+            onAddKey();
+          }}
+        >
+          Update Instabox key
+        </Button>
+      ) : null}
     </Box>
   );
 }

@@ -30,6 +30,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { AppPage } from "../../app/app-page";
 import { useDocumentTitle } from "../../app/route-frame";
+import { LoadFailure } from "./load-failure";
 import { useNavigation, useSearchUpdater } from "../../navigation";
 import { characterOf, dayKey, hm, shortDay, useBotIndex, useTimezone } from "./shared";
 
@@ -89,6 +90,8 @@ export function DeskScreen() {
           <Empty>
             <Spinner />
           </Empty>
+        ) : (desk.isError || desk.isPaused) && needsYou.length === 0 && done.length === 0 ? (
+          <LoadFailure subject="Desk" onRetry={() => void desk.refetch()} />
         ) : needsYou.length === 0 && done.length === 0 ? (
           <Empty className="border border-border">
             <EmptyHeader>

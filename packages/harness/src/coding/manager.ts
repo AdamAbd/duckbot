@@ -122,7 +122,8 @@ export class CodingRunManager implements ExecutorSink {
   private readonly waiters = new Map<string, Array<(run: CodingRun) => void>>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly cancelling = new Map<string, "user" | "pause_all" | "budget" | "revoked">();
-  private computerExecutor: { executor: CodingExecutor; computerId: string } | null = null;
+  // Keep Stop bound to its Run. A new Run must check the current key and machine state.
+  private readonly computerExecutors = new Map<string, CodingExecutor>();
 
   constructor(private readonly d: CodingDeps) {}
 
@@ -255,10 +256,8 @@ export class CodingRunManager implements ExecutorSink {
   }
 
   private async computer(): Promise<{ executor: CodingExecutor; computerId: string }> {
-    if (this.computerExecutor) return this.computerExecutor;
     const c = await this.d.computer.executor();
     if (!c) throw new ExecutorError("no_executor", "Set up a Computer or pair a Desktop first");
-    this.computerExecutor = c;
     return c;
   }
 
@@ -378,6 +377,7 @@ export class CodingRunManager implements ExecutorSink {
       else {
         const c = await this.computer();
         exec = c.executor;
+        this.computerExecutors.set(runId, exec);
         this.update(runId, { computerId: c.computerId });
       }
       const started = await exec.start({
@@ -419,7 +419,8 @@ export class CodingRunManager implements ExecutorSink {
 
   private executorFor(run: CodingRun): Promise<CodingExecutor> {
     if (run.executor === "desktop") return this.desktopExecutor(run.desktopId!);
-    return this.computer().then((c) => c.executor);
+    const active = this.computerExecutors.get(run.id);
+    return active ? Promise.resolve(active) : this.computer().then((c) => c.executor);
   }
 
   // ---------------------------------------------------------------- events (ExecutorSink)
@@ -566,6 +567,7 @@ export class CodingRunManager implements ExecutorSink {
     for (const id of store.denyPendingForRun(runId))
       this.d.broadcast("duckbot.approval-updated", { approvalId: id, status: "denied", runId });
     this.ledgers.delete(runId);
+    this.computerExecutors.delete(runId);
     const run = this.get(runId)!;
     this.d.broadcast(CODING_EVENTS.run, { run });
     logEvent("info", "coding.run_ended", { botId: this.d.botId, runId, status: done.status });

@@ -51,6 +51,7 @@ export type PushPermission = "default" | "granted" | "denied" | "unsupported";
 /** Web Push on this device (web only; Desktop uses native notifications, mobile uses FCM later). */
 export interface PushCapability {
   permission(): PushPermission;
+  isSubscribed?(): Promise<boolean>;
   /** Ask the browser (only after the first `Needs you` item, never at sign-up) and subscribe. */
   subscribe(vapidPublicKey: string): Promise<{ endpoint: string; keys: { p256dh: string; auth: string } } | null>;
   /** Unsubscribe this browser. Returns the old endpoint to remove on the server. */
@@ -290,6 +291,11 @@ function browserPush(): PushCapability {
     typeof Notification !== "undefined";
   return {
     permission: () => (supported() ? Notification.permission : "unsupported"),
+    async isSubscribed() {
+      if (!supported() || Notification.permission !== "granted") return false;
+      const registration = await navigator.serviceWorker.getRegistration(PUSH_SERVICE_WORKER_PATH);
+      return Boolean(await registration?.pushManager.getSubscription());
+    },
     async subscribe(vapidPublicKey) {
       if (!supported()) return null;
       const permission =

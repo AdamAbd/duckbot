@@ -1,4 +1,5 @@
 import {
+  ApiError,
   useChannels,
   useLinkTaskThread,
   useMoveTask,
@@ -13,6 +14,7 @@ import { isLeaseActive, type TaskStatus } from "@duckbot/domain";
 import { Badge, Box, Button, FilterSelect, Input, Spinner, TaskDetailRow, TaskPanel, Text, toast } from "@duckbot/ui";
 import { useState } from "react";
 import { useNavigation } from "../../navigation";
+import { LoadFailure } from "../desk/load-failure";
 import { hm, useBotIndex, useTimezone } from "../desk/shared";
 import { errorMessage } from "../settings/parts";
 import { botNameOf, cardLease, linkLabel, originLine, STATUS_LABELS, STATUSES } from "./task-lines";
@@ -27,13 +29,16 @@ export function TaskPanelHost({ taskId, onClose }: { taskId: string; onClose: ()
   const all = useTasks({});
   const bots = useBotIndex();
   const timeZone = useTimezone();
-  const t = detail.data;
+  const missing = detail.error instanceof ApiError && detail.error.status === 404;
+  const t = missing ? undefined : detail.data;
   const bot = t ? bots.byId.get(t.assignedBotId) : undefined;
   return (
     <TaskPanel title={t?.title ?? "Task"} {...(bot ? { description: bot.name } : {})} onClose={onClose}>
       {!t ? (
         detail.isLoading ? (
           <Spinner />
+        ) : !missing && (detail.isError || detail.isPending) ? (
+          <LoadFailure subject="this task" onRetry={() => void detail.refetch()} />
         ) : (
           <Text className="text-sm text-muted-foreground">This task is gone.</Text>
         )

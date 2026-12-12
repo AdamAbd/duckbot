@@ -131,9 +131,11 @@ export function useSaveSecret() {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
+    gcTime: 0,
     mutationFn: (body: RouteBody<"saveSecret">) => api.saveSecret(body),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: queryKeys.secrets });
+      await qc.invalidateQueries({ queryKey: queryKeys.computers });
       await qc.invalidateQueries({ queryKey: queryKeys.me });
     },
   });
@@ -144,7 +146,12 @@ export function useDeleteSecret() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.deleteSecret(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.secrets }),
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: queryKeys.secrets }),
+        qc.invalidateQueries({ queryKey: queryKeys.computers }),
+      ]);
+    },
   });
 }
 
@@ -951,7 +958,7 @@ export function useComputers(options: { refreshMs?: number } = {}) {
   const api = useApiClient();
   return useQuery({
     queryKey: queryKeys.computers,
-    queryFn: () => api.getComputers(),
+    queryFn: () => api.getComputers(true),
     refetchInterval: options.refreshMs ?? 15_000,
   });
 }
@@ -960,7 +967,7 @@ export function useComputerAction() {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (action: "create" | "wake" | "pause" | "detect") => api.computerAction(action),
+    mutationFn: (action: Parameters<typeof api.computerAction>[0]) => api.computerAction(action),
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.computers }),
   });
 }

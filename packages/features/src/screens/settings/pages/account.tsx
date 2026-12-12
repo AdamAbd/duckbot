@@ -145,8 +145,10 @@ function NotificationsSection({ focus }: { focus: boolean }) {
   useEffect(() => {
     // Web: bring the section into view (native lists start at the top).
     if (focus && (PLATFORM as string) === "web") ref.current?.scrollIntoView?.({ block: "start" });
-  }, [focus]);
-  const dim = n.deviceOn ? undefined : "text-muted-foreground";
+  }, [focus, n.preferences.isLoading]);
+  if (n.preferences.isLoading) return <LoadingRows />;
+  if (!n.preferences.data)
+    return <ErrorState error={n.preferences.error} onRetry={() => void n.preferences.refetch()} />;
   return (
     <Box ref={ref} id="notifications" className="flex scroll-mt-4 flex-col gap-3">
       <ListSection
@@ -157,51 +159,51 @@ function NotificationsSection({ focus }: { focus: boolean }) {
             title: n.device.title,
             description: n.blocked
               ? "Blocked in your browser. Allow notifications for this site in the browser site settings."
-              : n.device.description,
+              : n.unsupported
+                ? "This browser does not support notifications."
+                : n.device.description,
             actions: (
               <Switch
                 aria-label={n.device.title}
                 checked={n.deviceOn}
-                disabled={n.blocked}
+                disabled={n.blocked || n.unsupported || n.pending}
                 onCheckedChange={(on: boolean) => void n.setDeviceEnabled(on)}
               />
             ),
           },
         ]}
       />
+      {n.failed && !n.blocked ? (
+        <Text className="text-sm text-destructive">Could not update this device. Try again.</Text>
+      ) : null}
+      {n.save.error ? (
+        <Text className="text-sm text-destructive">Could not save your notification settings. Try again.</Text>
+      ) : null}
       <ListSection
         items={[
           {
             id: "needs-you",
-            title: (
-              <Text as="span" className={dim}>
-                Needs you
-              </Text>
-            ),
+            title: <Text as="span">Needs you</Text>,
             description: "Approvals, Secret requests, and Missed Runs.",
             actions: (
               <Switch
                 aria-label="Needs you"
-                checked={n.prefs.needsYou}
-                disabled={!n.deviceOn}
-                onCheckedChange={(on: boolean) => n.update({ needsYou: on })}
+                checked={n.preferences.data.needsYou}
+                disabled={n.save.isPending}
+                onCheckedChange={(on: boolean) => n.save.mutate({ needsYou: on })}
               />
             ),
           },
           {
             id: "done",
-            title: (
-              <Text as="span" className={dim}>
-                Done while you were away
-              </Text>
-            ),
+            title: <Text as="span">Done while you were away</Text>,
             description: "Results from Routines and Channels.",
             actions: (
               <Switch
                 aria-label="Done while you were away"
-                checked={n.prefs.doneWhileAway}
-                disabled={!n.deviceOn}
-                onCheckedChange={(on: boolean) => n.update({ doneWhileAway: on })}
+                checked={n.preferences.data.doneWhileAway}
+                disabled={n.save.isPending}
+                onCheckedChange={(on: boolean) => n.save.mutate({ doneWhileAway: on })}
               />
             ),
           },

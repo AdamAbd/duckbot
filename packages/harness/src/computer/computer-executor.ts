@@ -128,9 +128,16 @@ export class ComputerExecutor implements CodingExecutor {
       stopped: false,
     });
     const loop = () =>
-      this.poll(req.runId).catch((error: unknown) =>
-        logEvent("warn", "computer.poll_failed", { runId: req.runId, ...errorFields(error) }),
-      );
+      this.poll(req.runId).catch(async (error: unknown) => {
+        logEvent("warn", "computer.poll_failed", { runId: req.runId, ...errorFields(error) });
+        if (!this.active.delete(req.runId)) return;
+        // The process can still be running after the connection fails.
+        await this.cancel(req.runId, "user").catch(() => undefined);
+        await this.o.sink.done(req.runId, {
+          status: "failed",
+          summary: "Duck Bot lost contact with the Computer. Check the Run before you try again.",
+        });
+      });
     if (this.o.keepAlive) this.o.keepAlive(loop);
     else void loop();
     return { worktree, branch };
@@ -183,13 +190,25 @@ export class ComputerExecutor implements CodingExecutor {
   private async poll(runId: string): Promise<void> {
     const B = this.base();
     const run = runId.replace(/[^\w-]/g, "");
+    let failures = 0;
     for (;;) {
       const a = this.active.get(runId);
       if (!a || a.stopped) return;
-      const res = await this.o.client.exec(this.o.machineId, {
-        cmd: `B=${B}; printf 'X:%s\\n' "$(cat "$B/runs/${run}.exit" 2>/dev/null || echo -)"; tail -c +${a.offset + 1} "$B/runs/${run}.log" 2>/dev/null | head -c ${POLL_CHUNK} | base64 | tr -d '\\n'`,
-        timeoutSeconds: 30,
-      });
+      let res;
+      try {
+        res = await this.o.client.exec(this.o.machineId, {
+          cmd: `B=${B}; printf 'X:%s\\n' "$(cat "$B/runs/${run}.exit" 2>/dev/null || echo -)"; tail -c +${a.offset + 1} "$B/runs/${run}.log" 2>/dev/null | head -c ${POLL_CHUNK} | base64 | tr -d '\\n'`,
+          timeoutSeconds: 30,
+        });
+        if (res.exitCode !== 0 || res.timedOut || res.truncated || !res.stdout.startsWith("X:")) {
+          throw new Error("The Computer did not return the Run status");
+        }
+        failures = 0;
+      } catch (error) {
+        if (++failures >= 3) throw error;
+        await this.sleep(this.o.pollMs ?? 1000);
+        continue;
+      }
       const [first = "", b64 = ""] = res.stdout.split("\n");
       const exit = first.startsWith("X:") ? first.slice(2).trim() : "-";
       const bytes = b64 ? Uint8Array.from(atob(b64.trim()), (c) => c.charCodeAt(0)) : new Uint8Array();

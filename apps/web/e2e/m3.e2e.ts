@@ -272,6 +272,44 @@ describe("M3 Computer (Instabox, BYOK) fallback", () => {
     expect(servers.logs()).not.toContain(INSTABOX_KEY);
   });
 
+  it("links a paused Computer by name without creating or waking a machine", async () => {
+    const existing = [...servers.instabox.state.machines.values()][0]!;
+    servers.instabox.setState(existing.id, "suspended");
+    const count = servers.instabox.state.creates.length;
+    let token: string | null = null;
+    const other = createApiClient({
+      baseUrl: servers.webUrl,
+      auth: { kind: "bearer", getToken: () => token, onToken: (t) => void (token = t) },
+      fetch: (input, init) => {
+        const headers = new Headers(init?.headers);
+        headers.set("origin", servers.webUrl);
+        return fetch(input, { ...init, headers });
+      },
+    });
+    await other.signUpEmail({
+      name: "Link",
+      email: `link-${crypto.randomUUID()}@example.test`,
+      password: "password-e2e-1",
+    });
+    await other.saveSecret({
+      name: "INSTABOX_API_KEY",
+      kind: "instabox-key",
+      vendor: null,
+      binding: { host: new URL(servers.instaboxUrl).host, header: "x-api-key", scheme: "" },
+      value: INSTABOX_KEY,
+    });
+    await expect(other.computerAction({ action: "attach", machine: "missing" })).rejects.toMatchObject({ status: 409 });
+    expect(await other.computerAction({ action: "attach", machine: existing.name })).toMatchObject({
+      status: "paused",
+      computer: { name: existing.name },
+    });
+    expect((await other.getComputers(true)).computer.status).toBe("paused");
+    expect(servers.instabox.state.creates).toHaveLength(count);
+    await expect(other.computerAction({ action: "attach", machine: existing.id })).rejects.toMatchObject({
+      status: 409,
+    });
+  });
+
   it("unpair closes the relay socket and refuses a reconnect", async () => {
     const desktops = (await api.listDesktops()).desktops;
     const id = desktops[0]!.id;

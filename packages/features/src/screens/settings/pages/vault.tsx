@@ -7,7 +7,14 @@ import {
   useSetVaultDefault,
   useVaultStatus,
 } from "@duckbot/data";
-import { InfisicalConfigInput, SecretBinding, SecretName, type SecretMetadata } from "@duckbot/domain";
+import {
+  INSTABOX_DEFAULT_API,
+  INSTABOX_KEY_SECRET,
+  InfisicalConfigInput,
+  SecretBinding,
+  SecretName,
+  type SecretMetadata,
+} from "@duckbot/domain";
 import {
   Box,
   Button,
@@ -153,6 +160,51 @@ function MaskedField({
         />
       </InputGroup>
     </Field>
+  );
+}
+
+export function InstaboxKeyDialog({ onClose }: { onClose: () => void }) {
+  const save = useSaveSecret();
+  const masked = useMaskedValue();
+  function submit() {
+    if (save.isPending) return;
+    const value = masked.take();
+    if (!value) return;
+    save.mutate(
+      {
+        name: INSTABOX_KEY_SECRET,
+        kind: "instabox-key",
+        vendor: null,
+        binding: { host: new URL(INSTABOX_DEFAULT_API).host, header: "x-api-key", scheme: "" },
+        value,
+      },
+      { onSuccess: onClose },
+    );
+  }
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !save.isPending) onClose();
+      }}
+    >
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Connect Instabox</DialogTitle>
+          <DialogDescription>Duck Bot saves your key in Vault and sends it only to api.instabox.sh.</DialogDescription>
+        </DialogHeader>
+        <MaskedField id="instabox-key" label="Instabox API key" masked={masked} onEnter={submit} />
+        {save.error ? <Text className="text-sm text-destructive">{errorMessage(save.error)}</Text> : null}
+        <Box className="flex flex-row justify-end gap-2">
+          <Button variant="outline" disabled={save.isPending} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button disabled={!masked.ready || save.isPending} onClick={submit}>
+            Save key
+          </Button>
+        </Box>
+      </DialogContent>
+    </Dialog>
   );
 }
 

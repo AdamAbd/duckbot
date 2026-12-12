@@ -315,7 +315,11 @@ export function createApiClient(options: ApiClientOptions) {
 
     // ---- M3: Desktops, Computer, Coding Agent Runs ----
     getComputers: (refresh = false) => call("getComputers", { query: { refresh: refresh ? "1" : undefined } }),
-    computerAction: (action: RouteBody<"computerAction">["action"]) => call("computerAction", { body: { action } }),
+    computerAction: (
+      action:
+        | Exclude<RouteBody<"computerAction">["action"], "attach">
+        | Extract<RouteBody<"computerAction">, { action: "attach" }>,
+    ) => call("computerAction", { body: typeof action === "string" ? { action } : action }),
     listDesktops: () => call("listDesktops"),
     getDesktop: (desktopId: string) => call("getDesktop", { params: { desktopId } }),
     detectDesktopAgents: (desktopId: string) => call("detectDesktopAgents", { params: { desktopId } }),

@@ -174,6 +174,20 @@ describe("Settings (lanes G, H)", () => {
     expect(snapshot()).toMatch(/heading "Connected 1"/);
   });
 
+  it("saves notification categories for the User without changing browser permission", async () => {
+    open(`/chat/${BOT}?settings=notifications`);
+    waitText("Needs you");
+    const read = () => api("GET", "/api/settings/notifications").json as { doneWhileAway: boolean };
+    expect(read().doneWhileAway).toBe(false);
+    click("switch", "Done while you were away");
+    await until(() => read().doneWhileAway);
+    open(`/chat/${BOT}?settings=notifications`);
+    waitText("Needs you");
+    expect(
+      evalJs(`document.querySelector('[aria-label="Done while you were away"]')?.getAttribute("aria-checked")`),
+    ).toBe("true");
+  });
+
   it("adds a custom MCP server and confirms its Action Classes", async () => {
     // The MCP server's bearer token lives in Vault, bound to the fake's host.
     open(`/chat/${BOT}?settings=vault`);
@@ -294,7 +308,7 @@ describe.skipIf(!process.env["F2_SCREENS"])("Proof screenshots (F2_SCREENS)", ()
       ["J5-brain", "?panel=profile&view=brain", "Main model"],
       ["J6-apps", "?panel=profile&view=apps", "GitHub"],
       ["J7-skills", "?panel=profile&view=skills", "Weekly Review"],
-      ["J8-computer", "?panel=profile&view=computer", "Cloud"],
+      ["J8-computer", "?panel=profile&view=computer", "Duck Bot cloud"],
       ["J9-policy-runs", "?panel=policy&view=runs", "Runs per day"],
     ];
     for (const [id, path, ready] of screens) {

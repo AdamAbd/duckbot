@@ -21,7 +21,9 @@ const result = spawnSync(
     databaseId,
     "--dir",
     D1_MIGRATIONS_DIR,
-    ...(remote ? ["--mode", "production"] : ["--local", "--persist-to", ".cloudflare/state"]),
+    ...(remote
+      ? ["--mode", "production"]
+      : ["--local", "--persist-to", process.env.DUCKBOT_E2E_STATE ?? ".cloudflare/state"]),
   ],
   { stdio: "inherit", cwd: fileURLToPath(new URL("..", import.meta.url)) },
 );

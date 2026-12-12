@@ -41,7 +41,7 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
   if (computers.error) return <ErrorState error={computers.error} onRetry={() => void computers.refetch()} />;
   const desktop = computers.data?.desktops[0] ?? null;
   const computer = computers.data?.computer;
-  const hasComputer = Boolean(computer && computer.status !== "none" && computer.status !== "error");
+  const hasComputer = Boolean(computer?.hasKey && (computer.status === "running" || computer.status === "paused"));
   const execution = settings.data!.execution;
   const folders = desktop?.folders ?? [];
   const options = [

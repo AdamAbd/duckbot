@@ -21,6 +21,8 @@ export const Route = createFileRoute("/api/computers")({
           const service = computerService(s.userId);
           try {
             switch (input.action) {
+              case "attach":
+                return json(await service.attach(input.machine));
               case "create":
                 return json(await service.create());
               case "wake":
@@ -32,6 +34,12 @@ export const Route = createFileRoute("/api/computers")({
             }
           } catch (error) {
             if (error instanceof InstaboxError) {
+              if (error.code === "quota_exceeded")
+                return apiError(
+                  "conflict",
+                  "Computer limit reached. Link an existing Computer or check your Instabox plan.",
+                );
+              if (error.status === 404) return apiError("conflict", "Computer not found. Check the name or ID.");
               if (error.status === 401 || error.status === 403)
                 return apiError("forbidden", "Instabox did not accept your API key");
               if (error.status === 429) return apiError("rate_limited", "Instabox is busy. Try again soon.");
