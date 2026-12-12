@@ -139,6 +139,8 @@ export const MODEL_KEY_BINDINGS: Record<z.infer<typeof ModelVendor>, SecretBindi
   openai: { host: "api.openai.com", header: "authorization", scheme: "Bearer " },
   anthropic: { host: "api.anthropic.com", header: "x-api-key", scheme: "" },
   google: { host: "generativelanguage.googleapis.com", header: "x-goog-api-key", scheme: "" },
+  "workers-ai": { host: "api.cloudflare.com", header: "authorization", scheme: "Bearer " },
+  "vercel-ai-gateway": { host: "ai-gateway.vercel.sh", header: "authorization", scheme: "Bearer " },
   openrouter: { host: "openrouter.ai", header: "authorization", scheme: "Bearer " },
   "openai-compatible": { host: "localhost", header: "authorization", scheme: "Bearer " },
 };
@@ -148,6 +150,8 @@ export const MODEL_KEY_NAMES: Record<z.infer<typeof ModelVendor>, SecretName> = 
   anthropic: "ANTHROPIC_API_KEY",
   google: "GOOGLE_API_KEY",
   openrouter: "OPENROUTER_API_KEY",
+  "workers-ai": "WORKERS_AI_TOKEN",
+  "vercel-ai-gateway": "VERCEL_AI_GATEWAY_KEY",
   "openai-compatible": "MODEL_API_KEY",
 };
 

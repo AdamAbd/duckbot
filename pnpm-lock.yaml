@@ -847,6 +847,9 @@ importers:
       drizzle-orm:
         specifier: 'catalog:'
         version: 0.45.4(@cloudflare/workers-types@5.20261209.1)(@opentelemetry/api@1.10.0)(kysely@0.29.9)
+      fflate:
+        specifier: 0.8.4
+        version: 0.8.4
       postal-mime:
         specifier: 2.7.6
         version: 2.7.6

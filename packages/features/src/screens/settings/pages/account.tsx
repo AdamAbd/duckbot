@@ -1,6 +1,11 @@
-import { useMe, usePlatform, useSignOut, useUpdateMe } from "@duckbot/data";
+import { useQuery } from "@tanstack/react-query";
+import { useFeaturesConfig } from "../../../app/config";
+import { useNavigation } from "../../../navigation";
+import { useApiClient, useMe, usePlatform, useSignOut, useUpdateMe } from "@duckbot/data";
 import { ThemeChoice, UpdateAccountInput } from "@duckbot/domain";
+import { Mail } from "lucide-react";
 import {
+  AppLogo,
   Box,
   Button,
   Dialog,
@@ -12,6 +17,7 @@ import {
   Field,
   FieldError,
   FieldLabel,
+  Icon,
   Input,
   ListSection,
   Select,
@@ -29,7 +35,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { allTimeZones, timeZoneLabel } from "../catalog";
 import { useNotificationSettings } from "../notifications";
 import { EmailSection } from "./email";
-import { ConfirmDialog, Drill, ErrorState, LoadingRows, errorMessage, submitOnEnter } from "../parts";
+import { SecretInput, ConfirmDialog, Drill, ErrorState, LoadingRows, errorMessage, submitOnEnter } from "../parts";
 
 const NameSchema = UpdateAccountInput.required({ name: true }).pick({ name: true });
 
@@ -255,6 +261,7 @@ export function AccountPage({ section, onSignedOut }: { section?: "notifications
           },
         ]}
       />
+      {PLATFORM === "web" ? <SignInMethods userId={user.id} /> : null}
       <ListSection
         legend="Preferences"
         items={[
@@ -314,6 +321,102 @@ export function AccountPage({ section, onSignedOut }: { section?: "notifications
         pending
         onConfirm={() => undefined}
       />
+    </Box>
+  );
+}
+
+function SignInMethods({ userId }: { userId: string }) {
+  const api = useApiClient();
+  const config = useFeaturesConfig();
+  const nav = useNavigation();
+  const accounts = useQuery({ queryKey: ["sign-in-methods", userId], queryFn: () => api.listAccounts() });
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(
+    nav.search.linkFailed ? "Could not link this account. Check that the email matches." : "",
+  );
+  if (accounts.isPending) return <LoadingRows rows={3} />;
+  if (accounts.isError) return <ErrorState error={accounts.error} onRetry={() => void accounts.refetch()} />;
+  async function link(provider: "google" | "github") {
+    setBusy(true);
+    setError("");
+    try {
+      const result = await api.linkSocial(provider, nav.pathname + "?settings=account");
+      if (!result.url || !config.openInPlace) throw new Error();
+      config.openInPlace(result.url);
+    } catch {
+      setError("Could not link this account. Sign in again and retry.");
+      setBusy(false);
+    }
+  }
+  async function save(value: string) {
+    setBusy(true);
+    setError("");
+    try {
+      await api.setPassword(value);
+      setEditing(false);
+      await accounts.refetch();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Box className="flex flex-col gap-2">
+      <ListSection
+        legend="Sign-in methods"
+        items={(
+          [
+            { id: "credential", title: "Email and password" },
+            { id: "google", title: "Google" },
+            { id: "github", title: "GitHub" },
+          ] as const
+        ).map(({ id, title }) => {
+          const linked = accounts.data.includes(id);
+          const available = id === "credential" || config.socialProviders.includes(id);
+          const label = linked
+            ? "Linked"
+            : !available
+              ? "Unavailable"
+              : id === "credential"
+                ? editing
+                  ? "Cancel"
+                  : "Set password"
+                : "Link";
+          return {
+            id,
+            title,
+            media: id === "credential" ? <Icon as={Mail} className="size-4" /> : <AppLogo app={id} />,
+            actions: (
+              <Button
+                size="sm"
+                variant="outline"
+                aria-label={label + " · " + title}
+                disabled={busy || linked || !available}
+                onClick={() => {
+                  if (id === "credential") {
+                    setError("");
+                    setEditing(!editing);
+                  } else void link(id);
+                }}
+              >
+                {label}
+              </Button>
+            ),
+          };
+        })}
+      />
+      {editing ? (
+        <SecretInput
+          label="New password"
+          placeholder="New password (8–128 characters)"
+          pending={busy}
+          autoFocus
+          onSubmit={(value) => void save(value)}
+        />
+      ) : null}
+      {error ? <Text className="text-sm text-destructive">{error}</Text> : null}
     </Box>
   );
 }

@@ -6,7 +6,12 @@ import type { SkillReviewInput } from "@duckbot/domain";
  * a Skill address.
  */
 export function parseSkillLink(input: string): SkillReviewInput | null {
+  const alias = input.trim().toLowerCase();
+  if (alias === "ponytail") return { source: "github", repo: "dietrichgebert/ponytail", path: "skills/ponytail" };
+  if (alias === "grill-me")
+    return { source: "github", repo: "mattpocock/skills", path: "skills/productivity/grill-me" };
   const raw = input
+    .replace(/[?#].*$/, "")
     .trim()
     .replace(/^https?:\/\//, "")
     .replace(/\/+$/, "");
@@ -34,5 +39,8 @@ export function parseSkillLink(input: string): SkillReviewInput | null {
 }
 
 export function looksLikeLink(input: string): boolean {
-  return /github\.com\/|skills\.sh\/|^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+/.test(input.trim());
+  return (
+    /^(ponytail|grill-me)$/i.test(input.trim()) ||
+    /github\.com\/|skills\.sh\/|^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+/.test(input.trim())
+  );
 }

@@ -271,7 +271,7 @@ export const VendorModel = z.object({ id: z.string().min(1).max(200), enabled: z
 export const VendorEntry = z.object({
   vendor: ModelVendor,
   label: z.string(),
-  /** Only for `openai-compatible`: the HTTPS base URL. */
+  /** For Workers AI and OpenAI-compatible providers: the HTTPS base URL. */
   baseUrl: z.string().nullable(),
   models: z.array(VendorModel),
   hasKey: z.boolean(),
@@ -290,8 +290,9 @@ export const AddVendorInput = z.object({
 export type AddVendorInput = z.infer<typeof AddVendorInput>;
 
 export const UpdateVendorInput = z.object({
+  refresh: z.boolean().optional(),
   baseUrl: z.url().optional(),
-  models: z.array(VendorModel).max(100).optional(),
+  models: z.array(VendorModel).max(1000).optional(),
 });
 export type UpdateVendorInput = z.infer<typeof UpdateVendorInput>;
 
@@ -300,6 +301,8 @@ export const VENDOR_LABELS: Record<z.infer<typeof ModelVendor>, string> = {
   anthropic: "Anthropic",
   google: "Google",
   openrouter: "OpenRouter",
+  "workers-ai": "Workers AI",
+  "vercel-ai-gateway": "Vercel AI Gateway",
   "openai-compatible": "OpenAI-compatible",
 };
 

@@ -1,3 +1,4 @@
+import { unzipSync } from "fflate";
 import {
   ActionClass,
   isSkillScript,
@@ -56,6 +57,54 @@ export function slugify(text: string): string {
   );
 }
 
+interface TreeEntry {
+  path: string;
+  type: string;
+  size?: number;
+}
+class RateLimit extends SkillSourceError {}
+
+// GitHub stores the commit SHA in the archive comment. Read only the directory and fetch pinned files separately.
+async function archiveIndex(response: Response) {
+  const failed = new SkillSourceError("GitHub limited requests. Try again later.", 502);
+  if (!response.ok || !response.body) throw failed;
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    length += value.length;
+    if (length > 16 * 1024 * 1024) {
+      await reader.cancel();
+      throw failed;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.length;
+  }
+  const sha = new TextDecoder().decode(bytes.slice(-40));
+  if (!/^[0-9a-f]{40}$/.test(sha) || bytes.at(-42) !== 40 || bytes.at(-41) !== 0) throw failed;
+  const entries: TreeEntry[] = [];
+  try {
+    unzipSync(bytes, {
+      filter(file) {
+        if (entries.length >= 10000) throw failed;
+        if (!file.name.endsWith("/"))
+          entries.push({ path: file.name.slice(file.name.indexOf("/") + 1), size: file.originalSize, type: "blob" });
+        return false;
+      },
+    });
+  } catch {
+    throw failed;
+  }
+  return { sha, entries };
+}
+
 export async function buildSkillReview(
   input: SkillReviewInput,
   options: SkillSourceOptions & { updatesCommitSha?: string | null; now?: () => number } = {},
@@ -69,34 +118,67 @@ export async function buildSkillReview(
     ...(options.token ? { authorization: `Bearer ${options.token}` } : {}),
   };
   const [owner, repo] = input.repo.split("/") as [string, string];
+  if ([owner, repo, input.ref].some((part) => part === "." || part === ".."))
+    throw new SkillSourceError("Invalid GitHub link", 400);
   const get = async (url: string) => {
-    const res = await f(url, { headers });
+    const res = await f(url, { headers, signal: AbortSignal.timeout(15000) });
+    if (res.status === 403 || res.status === 429) throw new RateLimit("GitHub limited requests. Try again later.", 502);
     if (res.status === 404) throw new SkillSourceError("Skill repository or path not found", 404);
     if (!res.ok) throw new SkillSourceError(`GitHub request failed (${res.status})`, 502);
     return res;
   };
 
-  const commit = (await (
-    await get(`${api}/repos/${owner}/${repo}/commits/${encodeURIComponent(input.ref ?? "HEAD")}`)
-  ).json()) as { sha?: string };
-  const sha = commit.sha;
-  if (!sha || !/^[0-9a-f]{40}$/.test(sha)) throw new SkillSourceError("GitHub returned no commit SHA", 502);
-
-  const tree = (await (await get(`${api}/repos/${owner}/${repo}/git/trees/${sha}?recursive=1`)).json()) as {
-    tree?: Array<{ path: string; type: string; size?: number }>;
-  };
-  const prefix = input.path ? `${input.path.replace(/^\/+|\/+$/g, "")}/` : "";
-  const blobs = (tree.tree ?? []).filter((e) => e.type === "blob" && e.path.startsWith(prefix));
+  const ref = encodeURIComponent(input.ref ?? "HEAD");
+  let sha: string;
+  let entries: TreeEntry[];
+  try {
+    const commit = (await (await get(`${api}/repos/${owner}/${repo}/commits/${ref}`)).json()) as { sha: string };
+    sha = commit.sha;
+    if (!/^[0-9a-f]{40}$/.test(sha)) throw new SkillSourceError("GitHub returned no commit SHA", 502);
+    const tree = (await (await get(`${api}/repos/${owner}/${repo}/git/trees/${sha}?recursive=1`)).json()) as {
+      tree?: TreeEntry[];
+    };
+    entries = tree.tree ?? [];
+  } catch (error) {
+    if (!(error instanceof RateLimit) || options.token || options.apiUrl) throw error;
+    ({ sha, entries } = await archiveIndex(
+      await f(`https://codeload.github.com/${owner}/${repo}/zip/${ref}`, {
+        redirect: "error",
+        signal: AbortSignal.timeout(20000),
+      }),
+    ));
+  }
+  const path = input.path.replace(/^\/+|\/+$/g, "");
+  let prefix = path ? path + "/" : "";
+  const manifests = entries
+    .filter((e) => e.type === "blob" && e.path.endsWith("/SKILL.md"))
+    .map((e) => e.path.slice(0, -8));
+  if (!entries.some((e) => e.path === prefix + "SKILL.md") && (!path || !path.includes("/"))) {
+    const name = (path || repo).toLowerCase();
+    const matches = manifests.filter((p) => p.toLowerCase().endsWith("/" + name + "/"));
+    const standard = matches.find((p) => p.toLowerCase() === "skills/" + name + "/");
+    if (standard) prefix = standard;
+    else if (matches.length === 1) prefix = matches[0]!;
+    else if (!path && manifests.length === 1) prefix = manifests[0]!;
+    else if (manifests.length > 1)
+      throw new SkillSourceError(
+        "This repository has multiple Skills. Paste the GitHub folder link for one Skill.",
+        400,
+      );
+  }
+  const blobs = entries.filter((e) => e.type === "blob" && e.path.startsWith(prefix));
   if (!blobs.some((b) => b.path === `${prefix}SKILL.md`)) {
     throw new SkillSourceError("No SKILL.md in this folder", 400);
   }
   if (blobs.length > SKILL_LIMITS.maxFiles) throw new SkillSourceError("This Skill has too many files", 400);
 
-  const files: Record<string, string> = {};
+  const files = new Map<string, string>();
   const reviewFiles: SkillReview["files"] = [];
   let total = 0;
   let skillMd = "";
   for (const blob of blobs) {
+    if (blob.path.includes("\\") || blob.path.split("/").some((part) => !part || part === ".." || part === "."))
+      throw new SkillSourceError("Invalid Skill path", 400);
     if ((blob.size ?? 0) > SKILL_LIMITS.maxFileBytes) throw new SkillSourceError(`File too large: ${blob.path}`, 400);
     const res = await get(`${raw}/${owner}/${repo}/${sha}/${blob.path.split("/").map(encodeURIComponent).join("/")}`);
     const bytes = new Uint8Array(await res.arrayBuffer());
@@ -111,7 +193,7 @@ export async function buildSkillReview(
       text = null;
     }
     if (rel === "SKILL.md") skillMd = text ?? "";
-    files[rel] = toBase64(bytes);
+    files.set(rel, toBase64(bytes));
     reviewFiles.push({ path: rel, size: bytes.byteLength, isScript: isSkillScript(rel), content: text });
   }
 
@@ -120,7 +202,7 @@ export async function buildSkillReview(
     .split(",")
     .map((s) => s.trim())
     .filter((s): s is ActionClass => ActionClass.safeParse(s).success);
-  const name = (meta.name ?? input.path.split("/").pop() ?? repo).slice(0, 120) || repo;
+  const name = (meta.name ?? prefix.slice(0, -1).split("/").pop() ?? repo).slice(0, 120) || repo;
   const now = options.now ?? Date.now;
   return {
     review: {
@@ -130,14 +212,14 @@ export async function buildSkillReview(
       description: (meta.description ?? "").slice(0, 500),
       source: input.source,
       repo: input.repo,
-      path: input.path,
+      path: prefix.slice(0, -1),
       commitSha: sha,
       files: reviewFiles,
       actionClasses: skillActionClasses(reviewFiles, declared.length > 0 ? declared : ["read"]),
       updatesCommitSha: options.updatesCommitSha ?? null,
       expiresAt: new Date(now() + SKILL_REVIEW_TTL_MS).toISOString(),
     },
-    files,
+    files: Object.fromEntries(files),
   };
 }
 

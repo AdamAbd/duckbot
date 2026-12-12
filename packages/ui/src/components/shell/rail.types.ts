@@ -16,6 +16,7 @@ export interface RailProps {
   onNavigate?: (destination: RailDestination) => void;
   /** Usage Ring slot (see `UsageRingButton`). */
   usage?: ReactNode;
+  onExpand?: () => void;
   onOpenSettings?: () => void;
   /** User avatar slot (see `UserMenu`). */
   user?: ReactNode;

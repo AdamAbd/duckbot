@@ -13,6 +13,8 @@ export const VENDOR_STARTER_MODELS: Record<ModelVendor, string[]> = {
   openai: ["gpt-5.5", "gpt-5.5-mini"],
   google: ["gemini-3-pro", "gemini-3-flash"],
   openrouter: ["meta-llama/llama-4-maverick", "meta-llama/llama-4-scout", "meta-llama/llama-3.3-70b-instruct"],
+  "workers-ai": ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/openai/gpt-oss-120b"],
+  "vercel-ai-gateway": ["openai/gpt-5-mini", "anthropic/claude-sonnet-4.5"],
   "openai-compatible": [],
 };
 
@@ -59,13 +61,22 @@ export const MODEL_LOGOS: Partial<Record<ModelVendor, AppLogoName>> = {
 };
 
 /** Vendors offered by `Add provider` (H4), in Figma order. */
-export const ADDABLE_VENDORS: ModelVendor[] = ["anthropic", "openai", "google", "openrouter"];
+export const ADDABLE_VENDORS: ModelVendor[] = [
+  "anthropic",
+  "openai",
+  "google",
+  "openrouter",
+  "workers-ai",
+  "vercel-ai-gateway",
+];
 
 export const VENDOR_BLURBS: Record<ModelVendor, string> = {
   anthropic: "Anthropic models",
   openai: "GPT models",
   google: "Gemini models",
   openrouter: "Many labs with one key",
+  "workers-ai": "Cloudflare account ID and API token",
+  "vercel-ai-gateway": "Multiple providers with one gateway key",
   "openai-compatible": "Your own endpoint",
 };
 

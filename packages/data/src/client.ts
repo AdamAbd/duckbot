@@ -171,6 +171,19 @@ export function createApiClient(options: ApiClientOptions) {
         redirect?: boolean;
       } | null>,
     /** Google and GitHub; the server enables each provider only when its env vars exist. */
+    listAccounts: async () => {
+      const res = await raw(AUTH_PATHS.listAccounts, { method: "GET" });
+      if (!res.ok) throw new Error("Could not load sign-in methods.");
+      return ((await res.json()) as { providerId: string }[]).map((a) => a.providerId);
+    },
+    setPassword: (newPassword: string) => call("setPassword", { body: { newPassword } }),
+    linkSocial: (provider: "google" | "github", callbackURL: string) =>
+      authPost(AUTH_PATHS.linkSocial, {
+        provider,
+        callbackURL,
+        errorCallbackURL: callbackURL + "&linkFailed=1",
+        disableRedirect: true,
+      }) as Promise<{ url?: string }>,
     signInSocial: (provider: "google" | "github", callbackURL: string) =>
       authPost(AUTH_PATHS.signInSocial, { provider, callbackURL }) as Promise<{ url?: string; redirect?: boolean }>,
     async signOut() {

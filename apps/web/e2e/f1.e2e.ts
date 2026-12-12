@@ -73,6 +73,10 @@ describe("F1 web app", () => {
     a.waitText("Which model key do you have?");
     expect(a.js<string>("document.title")).toBe("Chief of Staff · Duck Bot");
     shot(a, "A2-how-should-i-think");
+    a.waitText("Vercel AI Gateway");
+    a.click('[role="radio"][aria-label="Workers AI"]');
+    a.waitFor(`!!document.querySelector('input[aria-label="Cloudflare account ID"]')`);
+    a.fill('input[aria-label="Cloudflare account ID"]', "a".repeat(32));
 
     a.js(
       `[...document.querySelectorAll('[role=radio]')].find((r) => r.getAttribute("aria-label") === "OpenAI")?.click() ?? true`,
@@ -102,6 +106,13 @@ describe("F1 web app", () => {
     send(a, "Hello there");
     a.waitText("Echo: Hello there");
     a.waitFor(`!!document.querySelector('button[aria-label="Retry"]')`);
+    a.waitFor(
+      `document.querySelectorAll('[data-slot="bubble-content"]').length >= 2 && [...document.querySelectorAll('[data-slot="bubble-content"]')].every(el=>getComputedStyle(el).borderRadius==="24px")`,
+    );
+    a.click('button[aria-label="Hide sidebar"]');
+    a.waitFor(`document.querySelector('[data-slot="app-sidebar"]').clientWidth < 60`);
+    a.click('button[aria-label="Show sidebar"]');
+    a.waitFor(`document.querySelector('[data-slot="app-sidebar"]').clientWidth > 300`);
     shot(a, "B4-work-done");
   });
 

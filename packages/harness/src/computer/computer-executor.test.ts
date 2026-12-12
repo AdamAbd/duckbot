@@ -1,3 +1,5 @@
+import { rmSync } from "node:fs";
+import { createFakeInstabox } from "../testing/m3/fake-instabox";
 import { expect, it, vi } from "vite-plus/test";
 import { ComputerExecutor } from "./computer-executor";
 import { InstaboxClient } from "./instabox";
@@ -43,4 +45,44 @@ it.each([1, 3])("handles %i Computer polling failures without leaving a Run acti
     expect.objectContaining({ status: failures === 1 ? "succeeded" : "failed" }),
   );
   expect(calls).toBe(failures + 2);
+});
+
+it.each([
+  ["cat <<'PY'\nready\nPY", "succeeded"],
+  ["exit 7", "failed"],
+])("collects terminal status after %s", async (prompt, status) => {
+  const fake = createFakeInstabox();
+  const client = new InstaboxClient({ apiKey: "fake", fetch: fake.fetch });
+  const { machineId } = await client.createMachine({ name: "test" });
+  const done = vi.fn(async () => {});
+  let loop: Promise<void> | undefined;
+  const executor = new ComputerExecutor({
+    client,
+    machineId,
+    botId: "bot_1",
+    pollMs: 10,
+    sink: { done, output: async () => {}, permission: async () => {} },
+    keepAlive: (fn) => {
+      loop = fn();
+    },
+  });
+  try {
+    await executor.start({
+      runId: "terminal_test",
+      kind: "terminal",
+      agent: null,
+      prompt,
+      mode: "interactive",
+      projectDir: null,
+      branch: null,
+      budgetSeconds: 30,
+      auth: "api_key",
+      secretEnv: {},
+      env: {},
+    });
+    await loop;
+    expect(done).toHaveBeenCalledExactlyOnceWith("terminal_test", expect.objectContaining({ status }));
+  } finally {
+    rmSync(fake.state.machines.get(machineId)!.home, { recursive: true, force: true });
+  }
 });

@@ -25,8 +25,21 @@ export const EFFORT_LABELS: Record<Effort, string> = {
 };
 
 /** Model vendors. `openai-compatible` covers any vendor reached through an OpenAI-shaped base URL. */
-export const ModelVendor = z.enum(["openai", "anthropic", "google", "openrouter", "openai-compatible"]);
+export const ModelVendor = z.enum([
+  "openai",
+  "anthropic",
+  "google",
+  "openrouter",
+  "workers-ai",
+  "vercel-ai-gateway",
+  "openai-compatible",
+]);
 export type ModelVendor = z.infer<typeof ModelVendor>;
+
+export const CloudflareAccountId = z.string().regex(/^[a-f0-9]{32}$/);
+export function workersAIBaseURL(accountId: string) {
+  return `https://api.cloudflare.com/client/v4/accounts/${CloudflareAccountId.parse(accountId)}/ai/v1`;
+}
 
 export const ModelRef = z.object({
   vendor: ModelVendor,

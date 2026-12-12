@@ -1,6 +1,8 @@
 import { queryKeys, useApplyOnboarding, usePlatform } from "@duckbot/data";
-import type { ModelVendor, OnboardingState } from "@duckbot/domain";
+import { CloudflareAccountId, type ModelVendor, type OnboardingState } from "@duckbot/domain";
 import {
+  Box,
+  Input,
   ChatMessage,
   ChatTurn,
   ChoiceListCard,
@@ -12,6 +14,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "@duckbot/ui";
+import { VENDOR_STARTER_MODELS, vendorLabel as providerName, VENDOR_BLURBS } from "../settings/catalog";
 import { SavedRow, SecretRequestBlock } from "./secret-card";
 
 /**
@@ -23,6 +26,12 @@ const VENDORS: ReadonlyArray<{ id: ModelVendor; label: string; description: stri
   { id: "anthropic", label: "Anthropic", description: "Opus, Sonnet and Haiku", model: "claude-sonnet-5-5" },
   { id: "openai", label: "OpenAI", description: "GPT models", model: "gpt-5.5" },
   { id: "google", label: "Google", description: "Gemini models", model: "gemini-3-pro" },
+  ...(["workers-ai", "vercel-ai-gateway"] as const).map((id) => ({
+    id,
+    label: providerName(id),
+    description: VENDOR_BLURBS[id],
+    model: VENDOR_STARTER_MODELS[id][0]!,
+  })),
 ];
 
 /** A4 chips as drawn in Figma. The server sends only which apps chip is allowed. */
@@ -43,25 +52,37 @@ function botLine(id: string, text: string): MessageListItem {
 function ChooseModel({ onChosen }: { onChosen: () => void }) {
   const apply = useApplyOnboarding();
   const [value, setValue] = useState<string>("anthropic");
+  const [accountId, setAccountId] = useState("");
+  const workers = value === "workers-ai";
   return (
-    <ChoiceListCard
-      title="Which model key do you have?"
-      choices={VENDORS.map((v) => ({ id: v.id, label: v.label, description: v.description }))}
-      value={value}
-      onValueChange={setValue}
-      primaryAction={{
-        label: "Continue",
-        disabled: !value || apply.isPending,
-        onAction: () => {
-          const vendor = VENDORS.find((v) => v.id === value);
-          if (!vendor) return;
-          apply.mutate(
-            { action: "choose-model", vendor: vendor.id, model: vendor.model },
-            { onSuccess: onChosen, onError: () => toast.error("Couldn't save that. Try again.") },
-          );
-        },
-      }}
-    />
+    <Box className="flex flex-col gap-2">
+      {workers ? (
+        <Input
+          aria-label="Cloudflare account ID"
+          placeholder="Cloudflare account ID (32 characters)"
+          value={accountId}
+          onChange={(e: { target: { value: string } }) => setAccountId(e.target.value.trim().toLowerCase())}
+        />
+      ) : null}
+      <ChoiceListCard
+        title="Which model key do you have?"
+        choices={VENDORS.map((v) => ({ id: v.id, label: v.label, description: v.description }))}
+        value={value}
+        onValueChange={setValue}
+        primaryAction={{
+          label: "Continue",
+          disabled: !value || apply.isPending || (workers && !CloudflareAccountId.safeParse(accountId).success),
+          onAction: () => {
+            const vendor = VENDORS.find((v) => v.id === value);
+            if (!vendor) return;
+            apply.mutate(
+              { action: "choose-model", vendor: vendor.id, model: vendor.model, ...(workers ? { accountId } : {}) },
+              { onSuccess: onChosen, onError: () => toast.error("Couldn't save that. Try again.") },
+            );
+          },
+        }}
+      />
+    </Box>
   );
 }
 

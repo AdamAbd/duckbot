@@ -106,9 +106,43 @@ afterAll(() => {
 });
 
 describe("Settings (lanes G, H)", () => {
+  it("shows the current sign-in method and prevents password replacement", () => {
+    open(`/chat/${BOT}?settings=account`);
+    waitText("Sign-in methods");
+    expect(snapshot()).toContain("Linked · Email and password");
+    expect(
+      evalJs(`(() => {
+      const section = document.querySelector('[aria-label="Linked · Email and password"]').closest('[data-slot="list-section"]');
+      const [google, github] = section.querySelectorAll('img[data-slot="app-logo"]');
+      const root = document.documentElement;
+      const dark = root.classList.contains("dark");
+      try {
+        root.classList.remove("dark");
+        const lightFilter = getComputedStyle(github).filter;
+        root.classList.add("dark");
+        return [!!section.querySelector("svg.lucide-mail"), google.naturalWidth > 0, github.naturalWidth > 0,
+          lightFilter, getComputedStyle(google).filter, getComputedStyle(github).filter];
+      } finally {
+        root.classList.toggle("dark", dark);
+      }
+    })()`),
+    ).toEqual([true, true, true, "none", "none", "invert(1)"]);
+    expect(api("POST", "/api/settings/password", { newPassword: "another-e2e-password" }).status).toBe(403);
+  });
   it("adds a provider with a key, then sets the model slots", async () => {
     open(`/chat/${BOT}?settings=models&add=provider`);
     waitText("Your key is saved to the Vault");
+    waitText("Workers AI");
+    waitText("Vercel AI Gateway");
+    click("button", "Add Workers AI");
+    fill("Cloudflare account ID", "a".repeat(32));
+    fill("Workers AI key", "fake-workers-test-token");
+    click("button", "Save");
+    waitText("Cloudflare account ID and API token · added");
+    click("button", "Add Vercel AI Gateway");
+    fill("Vercel AI Gateway key", "fake-vercel-test-token");
+    click("button", "Save");
+    waitText("Multiple providers with one gateway key · added");
     click("button", "Add Anthropic");
     fill("Anthropic key", "sk-ant-e2e-fake-key-0001");
     click("button", "Save");

@@ -35,6 +35,7 @@ export interface ComputerExecutorOptions {
 interface Active {
   agent: CodingAgent | null;
   kind: ExecutorStart["kind"];
+  startedAt: number;
   offset: number;
   lines: LineBuffer;
   worktree: string | null;
@@ -99,11 +100,12 @@ export class ComputerExecutor implements CodingExecutor {
     } else {
       lines.push(`W="$P"`);
     }
+    const startedAt = Date.now();
     const inner = req.file ? `sh "$B/scripts/${run}.sh"` : command;
     lines.push(
       // `setsid` (Linux) gives the Run its own process group so Stop kills every child.
       `if command -v setsid >/dev/null 2>&1; then S=setsid; else S=; fi`,
-      `$S nohup sh -c ${shQuote(`${inner}; echo $? > "$B/runs/${run}.exit"`)} > "$B/runs/${run}.log" 2>&1 < /dev/null &`,
+      `$S nohup sh -c ${shQuote(`sh -c ${shQuote(inner)}; echo $? > "$B/runs/${run}.exit"`)} > "$B/runs/${run}.log" 2>&1 < /dev/null &`,
       `echo $! > "$B/runs/${run}.pid"`,
       `echo "$W"`,
     );
@@ -117,7 +119,9 @@ export class ComputerExecutor implements CodingExecutor {
       throw new ExecutorError(isAgent ? "not_a_git_repo" : "internal", "The Computer could not start this Run");
     }
     const worktree = res.stdout.trim().split("\n").pop() ?? null;
+    logEvent("info", "computer.started", { runId: req.runId, durationMs: Date.now() - startedAt });
     this.active.set(req.runId, {
+      startedAt,
       agent: isAgent ? req.agent : null,
       kind: req.kind,
       offset: 0,
@@ -191,6 +195,7 @@ export class ComputerExecutor implements CodingExecutor {
     const B = this.base();
     const run = runId.replace(/[^\w-]/g, "");
     let failures = 0;
+    let progressAt = 30000;
     for (;;) {
       const a = this.active.get(runId);
       if (!a || a.stopped) return;
@@ -213,6 +218,16 @@ export class ComputerExecutor implements CodingExecutor {
       const exit = first.startsWith("X:") ? first.slice(2).trim() : "-";
       const bytes = b64 ? Uint8Array.from(atob(b64.trim()), (c) => c.charCodeAt(0)) : new Uint8Array();
       a.offset += bytes.length;
+      const durationMs = Date.now() - a.startedAt;
+      if (durationMs >= progressAt || exit !== "-") {
+        logEvent("info", "computer.progress", {
+          runId,
+          durationMs,
+          bytes: a.offset,
+          phase: exit === "-" ? "running" : "completed",
+        });
+        progressAt = durationMs + 30000;
+      }
       for (const line of a.lines.push(bytes)) await Promise.all(this.emitLine(runId, a, line));
       if (exit !== "-" && bytes.length < POLL_CHUNK) {
         for (const line of a.lines.flush()) await Promise.all(this.emitLine(runId, a, line));
