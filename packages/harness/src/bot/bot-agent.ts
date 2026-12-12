@@ -34,6 +34,7 @@ import {
   type MessagePart,
   type ModelVendor,
   type RunOrigin,
+  canonicalModelId,
   type SlotAssignment,
   type TriggerEventInput,
   type TurnState,
@@ -86,7 +87,7 @@ import { ComputerExecutor } from "../computer/computer-executor";
 import { ComputerService } from "../computer/computer-service";
 import type { DesktopRelay } from "../relay/desktop-relay";
 import type { RelayRunEvent } from "../relay/relay-core";
-import { resolveModelEndpoint } from "../turn/model-router";
+import { modelOptions, resolveModelEndpoint } from "../turn/model-router";
 import { chiefOfStaffSystemPrompt, runTurn, type ResumeItem, type TurnModel, type TurnResult } from "../turn/run-turn";
 import type { ChannelDO } from "../channels/channel-do";
 import type { GroupDO } from "../groups/group-do";
@@ -438,7 +439,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     return ((row?.parts as MessagePart[] | undefined) ?? [])
       .filter((p) => p.type === "text")
       .map((p) => (p as { content: string }).content)
-      .join("");
+      .join("\n\n");
   }
 
   private async logActivity(kind: "message" | "approval" | "tool", summary: string, detail = ""): Promise<void> {
@@ -656,7 +657,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     }
     let models: TurnModel[];
     try {
-      models = await this.createModels(settings, active.ledger);
+      models = await this.createModels(settings, active.ledger, input.origin);
     } catch (error) {
       logEvent("warn", "turn.no_model", { botId, runId: active.runId, ...errorFields(error) });
       this.emit(active, {
@@ -1234,14 +1235,16 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   // ------------------------------------------------------------ Brain
 
-  /** Main then Backup Model for a turn. Overridden in tests. */
-  protected async createModels(settings: BotSettings, ledger: SecretLedger): Promise<TurnModel[]> {
+  /** Select the primary slot by Run origin. Only a failed attempt uses the Backup Model. */
+  protected async createModels(settings: BotSettings, ledger: SecretLedger, origin: RunOrigin): Promise<TurnModel[]> {
     const hub = await this.hub();
     const brain = resolveBrain(await hub.getModelSlots(), settings.brain);
-    const models = [await this.modelFor(brain.main, ledger)];
-    if (brain.backup && canonicalJson(brain.backup.model) !== canonicalJson(brain.main.model)) {
+    const slot = origin === "heartbeat" || origin === "dreaming" ? "background" : "main";
+    const primary = brain[slot];
+    const models: TurnModel[] = [{ ...(await this.modelFor(primary, ledger)), slot }];
+    if (brain.backup && canonicalJson(brain.backup.model) !== canonicalJson(primary.model)) {
       try {
-        models.push(await this.modelFor(brain.backup, ledger));
+        models.push({ ...(await this.modelFor(brain.backup, ledger)), slot: "backup" });
       } catch (error) {
         logEvent("warn", "brain.backup_unavailable", { botId: this.ids.botId, ...errorFields(error) });
       }
@@ -1251,7 +1254,7 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   protected async modelFor(assignment: SlotAssignment, ledger: SecretLedger): Promise<TurnModel> {
     if (echoModelEnabled(this.env) && assignment.model.model === ECHO_MODEL_ID) {
-      return { adapter: echoModel(), vendor: "echo" };
+      return { adapter: echoModel(), vendor: "echo", modelId: ECHO_MODEL_ID };
     }
     const hub = await this.hub();
     const vendor = assignment.model.vendor;
@@ -1263,9 +1266,10 @@ export class BotAgent extends Agent<HarnessEnv> {
       adapter: openaiCompatibleText(endpoint.model, {
         baseURL: endpoint.baseURL,
         apiKey,
-        api: "chat-completions",
+        ...modelOptions(assignment.model, endpoint.viaGateway),
       }) as unknown as TurnModel["adapter"],
       vendor,
+      modelId: canonicalModelId(vendor, assignment.model.model),
       ...(target && !this.env.MODEL_BASE_URL ? { reasoning: mapEffort(target, assignment.effort) } : {}),
     };
   }

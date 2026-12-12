@@ -51,6 +51,35 @@ const openSelect = (name: string) => retry(() => ab("find", "role", "combobox", 
 const url = () => ab("get", "url");
 const snapshot = () => ab("snapshot", "-i");
 
+/** Check the rendered Vercel mark and its transparent background in both themes. */
+function checkVercelLogo(scope: string) {
+  const pixels = evalJs(`(async () => {
+    const logo = document.querySelector(${JSON.stringify(scope + ' img[data-slot="app-logo"][alt="Vercel AI Gateway"]')});
+    if (!logo) return null;
+    await logo.decode();
+    const root = document.documentElement;
+    const dark = root.classList.contains("dark");
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 16;
+    const ctx = canvas.getContext("2d");
+    try {
+      return [false, true].map(enabled => {
+        root.classList.toggle("dark", enabled);
+        ctx.clearRect(0, 0, 16, 16);
+        ctx.filter = getComputedStyle(logo).filter;
+        ctx.drawImage(logo, 0, 0, 16, 16);
+        return [...ctx.getImageData(8, 8, 1, 1).data, ctx.getImageData(0, 0, 1, 1).data[3]];
+      });
+    } finally {
+      root.classList.toggle("dark", dark);
+    }
+  })()`);
+  expect(pixels).toEqual([
+    [0, 0, 0, 255, 0],
+    [255, 255, 255, 255, 0],
+  ]);
+}
+
 /** Replace a pre-filled input's value (select all, then insert). */
 function replaceValue(id: string, value: string): void {
   ab("eval", `const e = document.getElementById(${JSON.stringify(id)}); e.focus(); e.select(); true`);
@@ -113,6 +142,7 @@ describe("Settings (lanes G, H)", () => {
     expect(
       evalJs(`(() => {
       const section = document.querySelector('[aria-label="Linked · Email and password"]').closest('[data-slot="list-section"]');
+      const identity = section.querySelector('[data-slot="item-description"]')?.textContent;
       const [google, github] = section.querySelectorAll('img[data-slot="app-logo"]');
       const root = document.documentElement;
       const dark = root.classList.contains("dark");
@@ -120,13 +150,13 @@ describe("Settings (lanes G, H)", () => {
         root.classList.remove("dark");
         const lightFilter = getComputedStyle(github).filter;
         root.classList.add("dark");
-        return [!!section.querySelector("svg.lucide-mail"), google.naturalWidth > 0, github.naturalWidth > 0,
+        return [identity, !!section.querySelector("svg.lucide-mail"), google.naturalWidth > 0, github.naturalWidth > 0,
           lightFilter, getComputedStyle(google).filter, getComputedStyle(github).filter];
       } finally {
         root.classList.toggle("dark", dark);
       }
     })()`),
-    ).toEqual([true, true, true, "none", "none", "invert(1)"]);
+    ).toEqual([expect.stringMatching(/^f2-.*@example\.test$/), true, true, true, "none", "none", "invert(1)"]);
     expect(api("POST", "/api/settings/password", { newPassword: "another-e2e-password" }).status).toBe(403);
   });
   it("adds a provider with a key, then sets the model slots", async () => {
@@ -134,11 +164,28 @@ describe("Settings (lanes G, H)", () => {
     waitText("Your key is saved to the Vault");
     waitText("Workers AI");
     waitText("Vercel AI Gateway");
+    checkVercelLogo('[data-slot="list-section"]');
     click("button", "Add Workers AI");
+    waitText("Open Cloudflare");
     fill("Cloudflare account ID", "a".repeat(32));
     fill("Workers AI key", "fake-workers-test-token");
     click("button", "Save");
     waitText("Cloudflare account ID and API token · added");
+    open(`/chat/${BOT}?settings=models&provider=workers-ai`);
+    const deepseek = "deepseek-ai/deepseek-v4.1-flash-1017";
+    fill("Search models", deepseek);
+    waitText("@cf/" + deepseek);
+    click("button", "Add");
+    await until(() => {
+      const vendors = api("GET", "/api/settings/vendors").json as {
+        vendor: string;
+        models: { id: string; enabled: boolean }[];
+      }[];
+      return vendors.some(
+        (v) => v.vendor === "workers-ai" && v.models.some((m) => m.id === "@cf/" + deepseek && m.enabled),
+      );
+    });
+    open(`/chat/${BOT}?settings=models&add=provider`);
     click("button", "Add Vercel AI Gateway");
     fill("Vercel AI Gateway key", "fake-vercel-test-token");
     click("button", "Save");
@@ -153,6 +200,7 @@ describe("Settings (lanes G, H)", () => {
     click("button", "Back");
     waitText("Main model");
     openSelect("Main model");
+    checkVercelLogo('[role="option"]');
     click("option", "Anthropic Sonnet 5.5");
     await until(() => /combobox "Main model effort"/.test(snapshot()));
     openSelect("Background model");
@@ -185,6 +233,7 @@ describe("Settings (lanes G, H)", () => {
   it("saves the Composio key and connects an App", async () => {
     open(`/chat/${BOT}?settings=apps`);
     waitText("Composio");
+    click("button", "Connect Composio");
     fill("Composio key", "ck-e2e-fake-composio-0001");
     click("button", "Save");
     // The key card goes away once the key is in Vault.

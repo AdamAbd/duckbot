@@ -1,3 +1,4 @@
+import { KeyHelp } from "../settings/key-guide";
 import { ApiError, queryKeys, useSaveSecret, useSecretRequest } from "@duckbot/data";
 import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle, RequestSecretCard, Skeleton } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
@@ -53,31 +54,35 @@ export function SecretRequestBlock({
     );
   }
   if (req.status === "cancelled") return <SavedRow title={req.name} description="Not added" />;
+  const service = req.kind === "composio-key" ? "composio" : req.kind === "instabox-key" ? "instabox" : req.vendor;
   return (
-    <RequestSecretCard
-      title={title ?? `Add ${req.name}`}
-      {...(description ? { description } : {})}
-      status={save.isPending ? "saving" : save.isError ? "error" : "idle"}
-      {...(save.isError
-        ? {
-            message:
-              save.error instanceof ApiError && save.error.status < 500
-                ? save.error.message
-                : "Couldn't save. Try again.",
-          }
-        : {})}
-      onSave={(value) =>
-        save.mutate(
-          { name: req.name, kind: req.kind, vendor: req.vendor, binding: req.binding, value, requestId: req.id },
-          {
-            onSuccess: async () => {
-              await qc.invalidateQueries({ queryKey: queryKeys.secretRequest(req.id) });
-              if (!savedTitle) toast("Saved to your Vault");
-              onSaved?.();
+    <>
+      {service ? <KeyHelp service={service} /> : null}
+      <RequestSecretCard
+        title={title ?? `Add ${req.name}`}
+        {...(description ? { description } : {})}
+        status={save.isPending ? "saving" : save.isError ? "error" : "idle"}
+        {...(save.isError
+          ? {
+              message:
+                save.error instanceof ApiError && save.error.status < 500
+                  ? save.error.message
+                  : "Couldn't save. Try again.",
+            }
+          : {})}
+        onSave={(value) =>
+          save.mutate(
+            { name: req.name, kind: req.kind, vendor: req.vendor, binding: req.binding, value, requestId: req.id },
+            {
+              onSuccess: async () => {
+                await qc.invalidateQueries({ queryKey: queryKeys.secretRequest(req.id) });
+                if (!savedTitle) toast("Saved to your Vault");
+                onSaved?.();
+              },
             },
-          },
-        )
-      }
-    />
+          )
+        }
+      />
+    </>
   );
 }

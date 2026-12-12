@@ -13,6 +13,8 @@ export type AppLogoName =
   | "antigravity"
   | "claude"
   | "claude-code"
+  | "cloudflare"
+  | "vercel"
   | "codex"
   | "gemini"
   | "github"

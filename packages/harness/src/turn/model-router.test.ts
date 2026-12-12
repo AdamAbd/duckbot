@@ -1,10 +1,25 @@
 import { bindingAllows, MODEL_KEY_BINDINGS } from "@duckbot/domain";
 import { describe, expect, it } from "vite-plus/test";
-import { gatewayHosts, ModelRoutingError, resolveModelEndpoint } from "./model-router";
+import { modelProtocol, gatewayHosts, ModelRoutingError, resolveModelEndpoint } from "./model-router";
 
 const ref = { vendor: "openai", model: "gpt-5-mini" } as const;
 
 describe("resolveModelEndpoint", () => {
+  it("normalizes saved IDs and selects Responses for direct Luna requests", () => {
+    const luna = { ...ref, model: "GPT 6 Luna" };
+    expect(resolveModelEndpoint({}, luna).model).toBe("gpt-6-luna");
+    expect(modelProtocol(luna, false)).toBe("responses");
+    expect(modelProtocol(ref, false)).toBe("chat-completions");
+    const id = "deepseek-ai/deepseek-v4.1-flash-1017";
+    for (const model of [id, "@cf/" + id])
+      expect(
+        resolveModelEndpoint(
+          {},
+          { vendor: "workers-ai", model },
+          "https://api.cloudflare.com/client/v4/accounts/" + "a".repeat(32) + "/ai/v1",
+        ).model,
+      ).toBe("@cf/" + id);
+  });
   it("uses MODEL_BASE_URL first (emulate)", () => {
     const e = resolveModelEndpoint({ MODEL_BASE_URL: "http://localhost:4014/v1/" }, ref);
     expect(e).toEqual({

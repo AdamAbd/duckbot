@@ -7,6 +7,7 @@ Decided on 2026-12-10. Figma reference: section `Duck Bot Flowchart` on `Duck Bo
 ## Messages
 
 - Bot replies are grey bubbles. User messages are dark bubbles.
+- A tool call separates the progress update and the result into two Bot bubbles. Both share one Worked Trace.
 - Groups and Channels add a small header (Bot avatar, name, and time) above a Bot bubble. The bubble style does not change.
 - Bot text renders with `@tanstack/markdown/react` and `shadcn/typeset` inside `BubbleContent`.
 

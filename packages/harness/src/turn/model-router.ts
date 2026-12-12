@@ -1,9 +1,8 @@
-import type { ModelRef, ModelVendor } from "@duckbot/domain";
+import { canonicalModelId, type ModelRef, type ModelVendor } from "@duckbot/domain";
 
 /**
- * Where a Model call goes. Every vendor is reached through an OpenAI-compatible Chat Completions
- * endpoint in M1, so one adapter (`openaiCompatibleText`) covers all of them:
- * - `MODEL_BASE_URL` set (dev, CI, `emulate`): that URL, model id unchanged.
+ * The compatible adapter uses Responses for direct GPT-6 calls with tools. Other calls use Chat Completions.
+ * - `MODEL_BASE_URL` set (dev, CI, `emulate`): that URL, canonical model ID.
  * - `AI_GATEWAY_URL` set (production): AI Gateway unified `/compat` endpoint, model id
  *   `<vendor>/<model>`, BYOK Key passed per request.
  * - Neither: the vendor's own OpenAI-compatible endpoint.
@@ -49,11 +48,32 @@ export function workersBase(url?: string | null): string {
     throw new ModelRoutingError("Enter a valid Cloudflare account ID.");
   return url;
 }
+export function modelProtocol(ref: ModelRef, viaGateway: boolean) {
+  return !viaGateway &&
+    ref.vendor === "openai" &&
+    /^gpt-(?:6|5\.6-luna)(?:[.-]|$)/i.test(canonicalModelId(ref.vendor, ref.model))
+    ? "responses"
+    : "chat-completions";
+}
+
+export function modelOptions(ref: ModelRef, viaGateway: boolean) {
+  const protocol = modelProtocol(ref, viaGateway);
+  return {
+    api: protocol,
+    ...(protocol === "responses"
+      ? {
+          defaultModelOptions: { store: false },
+          reasoning: { levels: { low: "low", medium: "medium", high: "high" }, budget: false as const },
+        }
+      : {}),
+  } as const;
+}
 export function resolveModelEndpoint(
   config: RouterConfig,
   ref: ModelRef,
   vendorBaseUrl?: string | null,
 ): ModelEndpoint {
+  ref = { ...ref, model: canonicalModelId(ref.vendor, ref.model) };
   if (config.MODEL_BASE_URL) {
     const baseURL = config.MODEL_BASE_URL.replace(/\/$/, "");
     return { baseURL, model: ref.model, host: new URL(baseURL).host, viaGateway: true };

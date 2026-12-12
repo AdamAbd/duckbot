@@ -124,11 +124,24 @@ export function mapAssistantMessage(message: SourceMessage, options: MapOptions 
   }
 
   const steps: WorkStep[] = [];
-  const textChunks: string[] = [];
+  const messages: ChatMessageData[] = [];
+  let text = "";
+  const flush = (streaming = false) => {
+    if (text.trim())
+      messages.push({
+        id: messages.length ? `${message.id}:text:${messages.length}` : `${message.id}:text`,
+        sender: "bot",
+        text,
+        streaming,
+      });
+    text = "";
+  };
   let pendingThinking: string[] = [];
   let thinkingAfter: string | undefined;
 
   for (const part of message.parts) {
+    // A tool separates the progress update from the answer. Token chunks stay together.
+    if (part.type === "tool-call" || part.type === "tool-result") flush();
     if (part.type === "thinking") {
       pendingThinking.push((part as { content: string }).content);
     } else if (part.type === "tool-call") {
@@ -146,7 +159,7 @@ export function mapAssistantMessage(message: SourceMessage, options: MapOptions 
       });
       pendingThinking = [];
     } else if (part.type === "text") {
-      textChunks.push((part as { content: string }).content);
+      text += (part as { content: string }).content;
     }
   }
   if (pendingThinking.length > 0) thinkingAfter = pendingThinking.join("\n\n");
@@ -155,10 +168,7 @@ export function mapAssistantMessage(message: SourceMessage, options: MapOptions 
   const failed = steps.some((s) => s.status === "error");
   const state: WorkedTraceState = options.stopped ? "stopped" : running ? "working" : failed ? "failed" : "done";
 
-  const text = textChunks.join("");
-  const messages: ChatMessageData[] = text
-    ? [{ id: `${message.id}:text`, sender: "bot", text, streaming: running && !options.stopped }]
-    : [];
+  flush(running && !options.stopped);
 
   const hasWork = steps.length > 0 || Boolean(thinkingAfter);
   const trace: WorkedTraceData | undefined =

@@ -148,6 +148,74 @@ describe("SettingsHost", () => {
     expect(await screen.findByRole("dialog", { name: /secret/i })).toBeTruthy();
   });
 
+  it("keeps saved models and offers disabled suggestions after a failed refresh", async () => {
+    const updateVendor = vi.fn(async () => {
+      throw new Error("Catalog unavailable");
+    });
+    const client = fakeClient({
+      updateVendor,
+      listVendors: async () => [
+        { vendor: "openai", label: "OpenAI", hasKey: true, models: [{ id: "gpt-5.5", enabled: true }] },
+      ],
+      getModelSlots: async () => ({ main: null, background: null, backup: null }),
+      listMcpServers: async () => [],
+    });
+    render(
+      <Providers client={client}>
+        <MemoryNavigation initial="/?settings=models&provider=openai">
+          <SettingsHost />
+        </MemoryNavigation>
+      </Providers>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Refresh models" }));
+    expect(await screen.findByText(/Live list unavailable/)).toBeTruthy();
+    expect(screen.getByRole("switch", { name: "GPT-5.5" }).getAttribute("aria-checked")).toBe("true");
+    const luna = screen.getByRole("switch", { name: "GPT-6 Luna" });
+    expect(luna.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(luna);
+    await waitFor(() =>
+      expect(updateVendor).toHaveBeenCalledWith("openai", {
+        models: [
+          { id: "gpt-5.5", enabled: true },
+          { id: "gpt-6-luna", enabled: true },
+        ],
+      }),
+    );
+  });
+  it("confirms unlink and keeps the last sign-in method", async () => {
+    let linked = [
+      { id: "password-row", providerId: "credential" },
+      { id: "github-row", providerId: "github" },
+      { id: "google-row", providerId: "google", accountId: "123456" },
+    ];
+    const unlinkAccount = vi.fn(async (id: string) => {
+      linked = linked.filter((a) => a.id !== id);
+    });
+    const client = fakeClient({
+      accountLabel: async (id: string) => (id === "github-row" ? "@alexdev" : null),
+      unlinkAccount,
+      listAccounts: async () => linked,
+      me: async () => ({ user: USER, bots: [BOT], hasModelKey: true }),
+    });
+    render(
+      <Providers client={client}>
+        <MemoryNavigation initial="/?settings=account">
+          <SettingsHost />
+        </MemoryNavigation>
+      </Providers>,
+    );
+    expect(await screen.findByText("@alexdev")).toBeTruthy();
+    expect(await screen.findByText("Account ID 123456")).toBeTruthy();
+    expect(screen.getAllByText(USER.email)).toHaveLength(2);
+    fireEvent.click(await screen.findByRole("button", { name: "Unlink · GitHub" }));
+    expect(unlinkAccount).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "Unlink" }));
+    await waitFor(() => expect(unlinkAccount).toHaveBeenCalledWith("github-row"));
+    await waitFor(() => expect(screen.queryByText("@alexdev")).toBeNull());
+    expect(
+      ((await screen.findByRole("button", { name: "Linked · Email and password" })) as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
   it("saves a Model key straight to Vault and never shows it", async () => {
     const saveSecret = vi.fn(async (body: { value: string }) => ({
       id: "sec_1",
@@ -185,6 +253,8 @@ describe("SettingsHost", () => {
         </MemoryNavigation>
       </Providers>,
     );
+    fireEvent.click(await screen.findByRole("button", { name: "Add key" }));
+    expect(await screen.findByRole("button", { name: "Open Anthropic" })).toBeTruthy();
     const input = (await screen.findByLabelText("Anthropic key")) as HTMLInputElement;
     fireEvent.change(input, { target: { value: "sk-ant-api-key-9876" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));

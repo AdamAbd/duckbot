@@ -10,6 +10,7 @@ import { FakeTextAdapter, type FakeResponse } from "@tanstack/ai/testing";
  * | Probe                     | Model output                                                     |
  * | ------------------------- | ---------------------------------------------------------------- |
  * | `/tool <name> [json]`     | One call of tool `<name>` with the JSON input (default `{}`).    |
+ * | `/identity`               | Progress text, then a call to `get_current_model`.                |
  * | `/read [q]`               | `echo_read` (read).                                              |
  * | `/send <to> [text]`       | `echo_send` (send: asks under "Ask for changes").                |
  * | `/delete <id>`            | `echo_delete` (destructive: always asks).                        |
@@ -103,6 +104,8 @@ export function echoResponse(messages: ReadonlyArray<ModelMessage>, callIndex: n
     toolCalls: [{ name, input, id: `echo_${callIndex}_${crypto.randomUUID().slice(0, 8)}` }],
   });
   switch (cmd) {
+    case "/identity":
+      return { text: "Checking my model.", ...call("get_current_model", {}) };
     case "/tool": {
       const [name = "echo_read", ...json] = rest;
       return call(name, parseJson(json.join(" ")));

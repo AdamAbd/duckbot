@@ -1,3 +1,4 @@
+import { KeyDialog } from "../key-guide";
 import {
   queryKeys,
   useApps,
@@ -93,6 +94,7 @@ function useAppConnect() {
 }
 
 function ComposioKey() {
+  const [open, setOpen] = useState(false);
   const save = useSaveSecret();
   const qc = useQueryClient();
   return (
@@ -101,17 +103,31 @@ function ComposioKey() {
         <Text className="text-sm text-muted-foreground">
           Apps connect through your own Composio key. It goes straight to the Vault.
         </Text>
-        <SecretInput
-          label="Composio key"
-          pending={save.isPending}
-          error={save.error ? errorMessage(save.error) : null}
-          onSubmit={(value) =>
-            save.mutate(
-              { name: COMPOSIO_KEY_NAME, kind: "composio-key", vendor: null, binding: COMPOSIO_BINDING, value },
-              { onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.apps }) },
-            )
-          }
-        />
+        <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+          Connect Composio
+        </Button>
+        {open ? (
+          <KeyDialog service="composio" onClose={() => setOpen(false)}>
+            <SecretInput
+              autoFocus
+              label="Composio key"
+              onCancel={() => setOpen(false)}
+              pending={save.isPending}
+              error={save.error ? errorMessage(save.error) : null}
+              onSubmit={(value) =>
+                save.mutate(
+                  { name: COMPOSIO_KEY_NAME, kind: "composio-key", vendor: null, binding: COMPOSIO_BINDING, value },
+                  {
+                    onSuccess: () => {
+                      setOpen(false);
+                      void qc.invalidateQueries({ queryKey: queryKeys.apps });
+                    },
+                  },
+                )
+              }
+            />
+          </KeyDialog>
+        ) : null}
       </Box>
     </ListSection>
   );

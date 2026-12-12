@@ -3,6 +3,8 @@ import {
   DEFAULT_APP_CATALOG,
   SecretName,
   type ActionClass,
+  type ModelSlot,
+  type ModelVendor,
   type SecretRequest,
 } from "@duckbot/domain";
 import { z } from "zod";
@@ -14,6 +16,22 @@ import type { HarnessTool } from "./types";
  * MCP tools, and the development echo tools. Each tool talks to Vault and Apps through
  * `HubPort` (the User's `UserHub` DO), so Composio and MCP keys never enter the Bot.
  */
+
+/** Read only the active assignment. A failover can change it during a turn. */
+export function currentModelTool(
+  read: () => { provider: ModelVendor | "echo"; model: string | null; slot: ModelSlot | null },
+): HarnessTool {
+  return {
+    name: "get_current_model",
+    source: "builtin",
+    description:
+      "Read the active model provider, configured model ID and slot (main, background or backup) for this request. A gateway may use a different underlying model.",
+    inputSchema: z.object({}),
+    actionClass: "read",
+    label: () => "Checking the active model",
+    execute: async () => read(),
+  };
+}
 
 /** The `UserHub` RPC methods the tools use (a fake in unit tests). */
 export interface HubPort {

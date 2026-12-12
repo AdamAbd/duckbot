@@ -90,6 +90,7 @@ Desktop and web Surfaces use one calm shell:
 - **Worked Trace:** One row per Bot work turn. It shows the current step and elapsed time while the Bot works, then folds to `Worked for <time>` with expandable steps and a deterministic error badge if any tool fails. Never display money amounts in the UI. See [chat.md](./chat.md) for all chat UX rules.
 - **Settings Modal:** Global modal with seven tabs: `Account`, `Models`, `Apps`, `Skills`, `Vault`, `Computers` (grouped into `Desktops` and `Computers`), and `Usage`.
 - **Bot Panel:** Right-side panel for one Bot with `Profile`, `Policy` (`Simple` / `Advanced`), and `Memory` tabs plus drill-ins (`Brain`, `Apps`, `Skills`, `Computer`, `Runs`, `Activity log`).
+- The read tool `get_current_model` returns the active provider, configured Model ID, and Model Slot. It follows failover.
 - **Model Slots and Effort:** Global defaults for `Main Model`, `Background Model`, and `Backup Model`, each with an `Effort` level (`Low`, `Medium`, `High`, `Max`). Each Bot can override these in `Brain`. Vendor adapters in `packages/domain` map Effort to vendor-supported values (Claude Code: `low/medium/high/xhigh/max`; Codex: `minimal/low/medium/high/xhigh`).
 - **Auth Layout:** Split layout with a Brand Panel (brand-blue `#0B4EB6` and yellow duckvatar) and Google, GitHub, and email sign-in. Mobile uses a bottom drawer for email.
 

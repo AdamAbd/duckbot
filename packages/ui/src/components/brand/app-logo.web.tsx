@@ -13,7 +13,11 @@ export function AppLogo({ app, size = 16, label, className }: AppLogoProps) {
       alt={label ?? ""}
       aria-hidden={label ? undefined : true}
       draggable={false}
-      className={cn("shrink-0 select-none", app === "github" && "dark:invert", className)}
+      className={cn(
+        "shrink-0 select-none",
+        ["github", "openai", "anthropic", "vercel"].includes(app) && "dark:invert",
+        className,
+      )}
       style={{ width: size, height: size }}
     />
   );

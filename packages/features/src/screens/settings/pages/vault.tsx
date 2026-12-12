@@ -1,3 +1,4 @@
+import { KeyGuide } from "../key-guide";
 import {
   useConnectInfisical,
   useDeleteSecret,
@@ -188,11 +189,12 @@ export function InstaboxKeyDialog({ onClose }: { onClose: () => void }) {
         if (!open && !save.isPending) onClose();
       }}
     >
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Connect Instabox</DialogTitle>
           <DialogDescription>Duck Bot saves your key in Vault and sends it only to api.instabox.sh.</DialogDescription>
         </DialogHeader>
+        <KeyGuide service="instabox" />
         <MaskedField id="instabox-key" label="Instabox API key" masked={masked} onEnter={submit} />
         {save.error ? <Text className="text-sm text-destructive">{errorMessage(save.error)}</Text> : null}
         <Box className="flex flex-row justify-end gap-2">
@@ -230,7 +232,7 @@ function AddSecretDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
   });
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Add secret</DialogTitle>
           <DialogDescription>Bots use it by name. It is sent only to the site you name.</DialogDescription>
@@ -316,13 +318,14 @@ function InfisicalDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
   ];
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Connect Infisical</DialogTitle>
           <DialogDescription>
             Use a Machine Identity with Universal Auth. Duck Bot never shows the secret again.
           </DialogDescription>
         </DialogHeader>
+        <KeyGuide service="infisical" />
         <Box className="flex flex-col gap-4">
           {fields.map((def) => (
             <form.Field key={def.name} name={def.name}>

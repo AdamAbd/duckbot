@@ -85,7 +85,11 @@ export type BotSegment =
   | { kind: "secret"; requestId: string }
   | { kind: "coding-run"; runId: string };
 
-export type TurnProblem = { kind: "model-key" } | { kind: "failed" } | { kind: "failover"; label: string };
+export type TurnProblem =
+  | { kind: "model-key" }
+  | { kind: "model"; description: string }
+  | { kind: "failed" }
+  | { kind: "failover"; label: string };
 
 export interface BotItem {
   kind: "bot";
@@ -185,7 +189,7 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
     for (const step of turn.trace?.steps ?? []) {
       if (step.thinkingBefore) thinkingByTool.set(step.id, step.thinkingBefore);
     }
-    return turn.messages.map((m) => ({ kind: "text" as const, message: { ...m, streaming } }));
+    return turn.messages.map((m) => ({ kind: "text" as const, message: m }));
   };
 
   for (const m of input.messages) {
@@ -310,7 +314,19 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
     if (failover) item.problem = { kind: "failover", label: failover.label };
     const hasText = [...item.before, ...item.after].some((s) => s.kind === "text");
     if (last.status === "failed" && !hasText && steps.every((s) => s.status !== "error")) {
-      item.problem = input.runErrors[last.runId] === "model_key_missing" ? { kind: "model-key" } : { kind: "failed" };
+      const code = input.runErrors[last.runId];
+      item.problem =
+        code === "model_key_missing"
+          ? { kind: "model-key" }
+          : code === "model_request" || code === "model_access"
+            ? {
+                kind: "model",
+                description:
+                  code === "model_access"
+                    ? "Check the model ID and your provider access in Settings."
+                    : "The provider rejected this request. Check the model and its tool support.",
+              }
+            : { kind: "failed" };
     }
     const uiSteps: WorkStep[] = steps
       .filter((s) => s.kind !== "failover" && s.kind !== "notice")

@@ -18,11 +18,18 @@ export const VENDOR_STARTER_MODELS: Record<ModelVendor, string[]> = {
   "openai-compatible": [],
 };
 
+export const SUGGESTED_MODELS: Partial<Record<ModelVendor, string[]>> = {
+  openai: ["gpt-6-luna", "gpt-5.5", "gpt-5.4", "gpt-5-mini", "gpt-5-nano", "gpt-4.1", "gpt-4.1-mini"],
+  "workers-ai": ["@cf/deepseek-ai/deepseek-v4.1-flash-1017", ...VENDOR_STARTER_MODELS["workers-ai"]],
+};
 const MODEL_LABELS: Record<string, { label: string; note?: string }> = {
   "claude-opus-5-5": { label: "Opus 5.5", note: "Best for hard work" },
   "claude-sonnet-5-5": { label: "Sonnet 5.5", note: "Good for most tasks" },
   "claude-haiku-5-5": { label: "Haiku 5.5", note: "Fastest. Used for background work" },
   "claude-fable-5-2": { label: "Fable 5.2", note: "Long writing tasks" },
+  "gpt-6-luna": { label: "GPT-6 Luna" },
+  "gpt-5-mini": { label: "GPT-5 mini" },
+  "@cf/deepseek-ai/deepseek-v4.1-flash-1017": { label: "DeepSeek V4.1 Flash 1017" },
   "gpt-5.5": { label: "GPT-5.5" },
   "gpt-5.5-mini": { label: "GPT-5.5 mini" },
   "gemini-3-pro": { label: "Gemini 3 Pro" },
@@ -50,6 +57,8 @@ export const VENDOR_LOGOS: Partial<Record<ModelVendor, AppLogoName>> = {
   openai: "openai",
   google: "gemini",
   openrouter: "openrouter",
+  "workers-ai": "cloudflare",
+  "vercel-ai-gateway": "vercel",
 };
 
 /** Model-family marks for model rows and pickers (Figma: Claude starburst, not the Anthropic mark). */
@@ -58,6 +67,8 @@ export const MODEL_LOGOS: Partial<Record<ModelVendor, AppLogoName>> = {
   openai: "openai",
   google: "gemini",
   openrouter: "openrouter",
+  "workers-ai": "cloudflare",
+  "vercel-ai-gateway": "vercel",
 };
 
 /** Vendors offered by `Add provider` (H4), in Figma order. */

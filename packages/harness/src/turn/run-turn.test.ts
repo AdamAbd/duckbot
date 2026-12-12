@@ -1,5 +1,7 @@
 import { presetPolicy, type MessagePart, type Policy, type WorkStep } from "@duckbot/domain";
 import { EventType, type ModelMessage, type StreamChunk } from "@tanstack/ai";
+import { openaiCompatibleText } from "@tanstack/ai-openai/compatible";
+import { modelOptions, resolveModelEndpoint } from "./model-router";
 import { fakeText } from "@tanstack/ai/testing";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -82,6 +84,38 @@ function base(history: History, overrides: Partial<TurnDeps> = {}) {
 const user = (text: string): History[number] => ({ role: "user", parts: [{ type: "text", content: text }] });
 
 describe("runTurn: text", () => {
+  it.each([
+    { vendor: "openai", model: "gpt-6-luna" },
+    { vendor: "workers-ai", model: "deepseek-ai/deepseek-v4.1-flash-1017" },
+  ] as const)("sends the correct request for $model", async (ref) => {
+    spyConsole();
+    const endpoint = resolveModelEndpoint(
+      {},
+      ref,
+      "https://api.cloudflare.com/client/v4/accounts/" + "a".repeat(32) + "/ai/v1",
+    );
+    const requests: Request[] = [];
+    const adapter = openaiCompatibleText(endpoint.model, {
+      baseURL: endpoint.baseURL,
+      apiKey: "fake",
+      ...modelOptions(ref, false),
+      fetch: async (url, init) => {
+        requests.push(new Request(url, init));
+        return Response.json({ error: { message: "model_not_found", code: "model_not_found" } }, { status: 404 });
+      },
+    });
+    const luna = ref.vendor === "openai";
+    const { deps, chunks } = base([user("test")], {
+      models: [{ adapter, vendor: ref.vendor, ...(luna ? { reasoning: "medium" } : {}) }],
+    });
+    await runTurn(ctx("test_wire"), deps);
+    expect(requests[0]?.url).toBe(endpoint.baseURL + (luna ? "/responses" : "/chat/completions"));
+    expect(await requests[0]!.json()).toMatchObject(
+      luna ? { model: ref.model, store: false, reasoning: { effort: "medium" } } : { model: "@cf/" + ref.model },
+    );
+    expect(chunks.find((c) => c.type === EventType.RUN_ERROR)).toMatchObject({ code: "model_access" });
+  });
+
   it("streams the fake reply, persists it, and never logs chat text", async () => {
     const lines = spyConsole();
     const adapter = fakeText();
@@ -105,15 +139,45 @@ describe("runTurn: text", () => {
   it("emits a RUN_ERROR without the error message when the Model fails", async () => {
     const lines = spyConsole();
     const adapter = fakeText();
-    adapter.setResponses([{ error: `upstream rejected: ${USER_TEXT}` }]);
+    adapter.setResponses([{ error: `404 model_not_found: ${USER_TEXT}` }]);
     const { deps, chunks } = base([user(USER_TEXT)], { models: [{ adapter, vendor: "openai" }] });
     const result = await runTurn(ctx("run_2"), deps);
     expect(result.status).toBe("failed");
-    expect(chunks.some((c) => c.type === EventType.RUN_ERROR)).toBe(true);
+    expect(chunks.find((c) => c.type === EventType.RUN_ERROR)).toMatchObject({ code: "model_access" });
+    expect(JSON.stringify(chunks)).not.toContain(USER_TEXT);
     expect(lines.join("\n")).not.toContain("Elm");
   });
 });
 
+describe("get_current_model", () => {
+  it.each(["main", "background", "backup"] as const)(
+    "reports the active %s assignment without adapter details",
+    async (slot) => {
+      spyConsole();
+      const first = fakeText();
+      first.setResponses([{ error: "429 rate limit" }]);
+      const active = fakeText();
+      active.setResponses([{ toolCalls: [{ name: "get_current_model", input: {} }] }, { text: "done" }]);
+      const model = { adapter: active, modelId: "gpt-6-luna", vendor: "openai" as const, slot };
+      const { deps, steps } = base([user("Lu model apa?")], {
+        models:
+          slot === "backup"
+            ? [{ adapter: first, vendor: "anthropic", modelId: "primary", slot: "main" }, model]
+            : [model],
+        policy: presetPolicy("ask-for-changes"),
+      });
+      const result = await runTurn(ctx("who"), deps);
+      expect(result.status).toBe("done");
+      const part = result.parts.find((p) => p.type === "tool-result");
+      if (part?.type !== "tool-result") throw new Error("No model identity");
+      expect(JSON.parse(part.content)).toEqual({ provider: "openai", model: "gpt-6-luna", slot });
+      expect([...steps.values()].find((step) => step.toolName === "get_current_model")).toMatchObject({
+        actionClass: "read",
+        status: "done",
+      });
+    },
+  );
+});
 describe("Backup Model failover", () => {
   it("switches to the Backup Model on a 429 before any output", async () => {
     spyConsole();

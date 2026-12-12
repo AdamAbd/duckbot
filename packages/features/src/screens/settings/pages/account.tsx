@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useFeaturesConfig } from "../../../app/config";
-import { useNavigation } from "../../../navigation";
+import { useOverlayNavigation } from "../navigation";
 import { useApiClient, useMe, usePlatform, useSignOut, useUpdateMe } from "@duckbot/data";
 import { ThemeChoice, UpdateAccountInput } from "@duckbot/domain";
 import { Mail } from "lucide-react";
@@ -261,7 +261,7 @@ export function AccountPage({ section, onSignedOut }: { section?: "notifications
           },
         ]}
       />
-      {PLATFORM === "web" ? <SignInMethods userId={user.id} /> : null}
+      {PLATFORM === "web" ? <SignInMethods userId={user.id} email={user.email} /> : null}
       <ListSection
         legend="Preferences"
         items={[
@@ -325,18 +325,69 @@ export function AccountPage({ section, onSignedOut }: { section?: "notifications
   );
 }
 
-function SignInMethods({ userId }: { userId: string }) {
+function LinkedIdentity({
+  account,
+  provider,
+}: {
+  account: { id: string; accountId: string };
+  provider: "google" | "github";
+}) {
+  const api = useApiClient();
+  const profile = useQuery({
+    queryKey: ["sign-in-identity", provider, account.id],
+    queryFn: () => api.accountLabel(account.id, provider),
+    staleTime: 300_000,
+    retry: false,
+  });
+  const label =
+    profile.data ??
+    (profile.isPending
+      ? "Loading account…"
+      : account.accountId
+        ? "Account ID " + account.accountId
+        : "Account details unavailable");
+  return (
+    <Text as="span" className="break-all">
+      {label}
+    </Text>
+  );
+}
+
+function SignInMethods({ userId, email }: { userId: string; email: string }) {
   const api = useApiClient();
   const config = useFeaturesConfig();
-  const nav = useNavigation();
+  const nav = useOverlayNavigation();
   const accounts = useQuery({ queryKey: ["sign-in-methods", userId], queryFn: () => api.listAccounts() });
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(
-    nav.search.linkFailed ? "Could not link this account. Check that the email matches." : "",
+    nav.search.get("linkFailed") ? "Could not link this account. Check that the email matches." : "",
   );
+  const [selected, select] = useState<{ id: string; title: string; remaining: string[] } | null>(null);
+  const [unlinkError, setUnlinkError] = useState("");
   if (accounts.isPending) return <LoadingRows rows={3} />;
   if (accounts.isError) return <ErrorState error={accounts.error} onRetry={() => void accounts.refetch()} />;
+  const methods = [
+    { id: "credential", title: "Email and password" },
+    { id: "google", title: "Google" },
+    { id: "github", title: "GitHub" },
+  ] as const;
+  const enabled = (id: (typeof methods)[number]["id"]) => id === "credential" || config.socialProviders.includes(id);
+  const usable = methods.filter((m) => enabled(m.id) && accounts.data.some((a) => a.providerId === m.id));
+  async function unlink() {
+    if (!selected || busy) return;
+    setBusy(true);
+    setUnlinkError("");
+    try {
+      await api.unlinkAccount(selected.id);
+      select(null);
+      await accounts.refetch();
+    } catch {
+      setUnlinkError("Could not unlink this method. Sign in again and retry.");
+    } finally {
+      setBusy(false);
+    }
+  }
   async function link(provider: "google" | "github") {
     setBusy(true);
     setError("");
@@ -366,17 +417,14 @@ function SignInMethods({ userId }: { userId: string }) {
     <Box className="flex flex-col gap-2">
       <ListSection
         legend="Sign-in methods"
-        items={(
-          [
-            { id: "credential", title: "Email and password" },
-            { id: "google", title: "Google" },
-            { id: "github", title: "GitHub" },
-          ] as const
-        ).map(({ id, title }) => {
-          const linked = accounts.data.includes(id);
-          const available = id === "credential" || config.socialProviders.includes(id);
+        items={methods.map(({ id, title }) => {
+          const linked = accounts.data.find((a) => a.providerId === id);
+          const available = enabled(id);
+          const remaining = usable.filter((m) => m.id !== id).map((m) => m.title);
           const label = linked
-            ? "Linked"
+            ? remaining.length
+              ? "Unlink"
+              : "Linked"
             : !available
               ? "Unavailable"
               : id === "credential"
@@ -387,14 +435,30 @@ function SignInMethods({ userId }: { userId: string }) {
           return {
             id,
             title,
+            description: linked ? (
+              id === "credential" ? (
+                <Text as="span" className="break-all">
+                  {email}
+                </Text>
+              ) : (
+                <LinkedIdentity account={linked} provider={id} />
+              )
+            ) : undefined,
             media: id === "credential" ? <Icon as={Mail} className="size-4" /> : <AppLogo app={id} />,
             actions: (
               <Button
                 size="sm"
                 variant="outline"
                 aria-label={label + " · " + title}
-                disabled={busy || linked || !available}
+                disabled={busy || (linked ? !remaining.length : !available)}
                 onClick={() => {
+                  if (linked) {
+                    setEditing(false);
+                    setError("");
+                    setUnlinkError("");
+                    select({ id: linked.id, title, remaining });
+                    return;
+                  }
                   if (id === "credential") {
                     setError("");
                     setEditing(!editing);
@@ -407,6 +471,20 @@ function SignInMethods({ userId }: { userId: string }) {
           };
         })}
       />
+      {selected ? (
+        <ConfirmDialog
+          open
+          onOpenChange={(o) => {
+            if (!o && !busy) select(null);
+          }}
+          title={`Unlink ${selected.title}?`}
+          description={`You can still sign in with ${selected.remaining.join(" or ")}.`}
+          confirmLabel="Unlink"
+          pending={busy}
+          error={unlinkError || null}
+          onConfirm={() => void unlink()}
+        />
+      ) : null}
       {editing ? (
         <SecretInput
           label="New password"

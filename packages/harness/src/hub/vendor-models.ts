@@ -1,6 +1,11 @@
 import type { ModelSlots, ModelVendor, VendorEntry } from "@duckbot/domain";
 import { resolveModelEndpoint } from "../turn/model-router";
 
+export class CatalogError extends Error {
+  constructor(readonly status: number) {
+    super("Model catalog unavailable");
+  }
+}
 interface CatalogModel {
   id?: string;
   name?: string;
@@ -13,7 +18,7 @@ export async function discoverModels(
   vendor: Exclude<ModelVendor, "openai-compatible">,
   base: string | null,
   resolve: (url: string) => Promise<string>,
-  request: typeof fetch = fetch,
+  request: typeof fetch = (url, init) => fetch(url, init),
 ) {
   const { baseURL } = resolveModelEndpoint({}, { vendor, model: "catalog" }, base);
   const url =
@@ -28,8 +33,8 @@ export async function discoverModels(
       headers.set("anthropic-version", "2023-06-01");
     } else headers.set("authorization", "Bearer " + key);
   }
-  const res = await request(url, { headers, redirect: "error", signal: AbortSignal.timeout(10000) });
-  if (!res.ok) throw new Error("Model catalog unavailable");
+  const res = await request(url, { headers, redirect: "manual", signal: AbortSignal.timeout(10000) });
+  if (!res.ok) throw new CatalogError(res.status);
   const body = (await res.json()) as { data?: CatalogModel[]; result?: CatalogModel[] };
   const ids = new Set<string>();
   for (const m of (vendor === "workers-ai" ? body.result : body.data) ?? []) {

@@ -1,4 +1,5 @@
 import { queryKeys, useApplyOnboarding, usePlatform } from "@duckbot/data";
+import { KeyHelp } from "../settings/key-guide";
 import { CloudflareAccountId, type ModelVendor, type OnboardingState } from "@duckbot/domain";
 import {
   Box,
@@ -57,12 +58,16 @@ function ChooseModel({ onChosen }: { onChosen: () => void }) {
   return (
     <Box className="flex flex-col gap-2">
       {workers ? (
-        <Input
-          aria-label="Cloudflare account ID"
-          placeholder="Cloudflare account ID (32 characters)"
-          value={accountId}
-          onChange={(e: { target: { value: string } }) => setAccountId(e.target.value.trim().toLowerCase())}
-        />
+        <>
+          {" "}
+          <KeyHelp service="workers-ai" />
+          <Input
+            aria-label="Cloudflare account ID"
+            placeholder="Cloudflare account ID (32 characters)"
+            value={accountId}
+            onChange={(e: { target: { value: string } }) => setAccountId(e.target.value.trim().toLowerCase())}
+          />
+        </>
       ) : null}
       <ChoiceListCard
         title="Which model key do you have?"

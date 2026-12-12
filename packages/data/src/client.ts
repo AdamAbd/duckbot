@@ -174,8 +174,33 @@ export function createApiClient(options: ApiClientOptions) {
     listAccounts: async () => {
       const res = await raw(AUTH_PATHS.listAccounts, { method: "GET" });
       if (!res.ok) throw new Error("Could not load sign-in methods.");
-      return ((await res.json()) as { providerId: string }[]).map((a) => a.providerId);
+      return ((await res.json()) as { id: string; providerId: string; accountId: string }[]).map(
+        ({ id, providerId, accountId }) => ({
+          accountId,
+          id,
+          providerId,
+        }),
+      );
     },
+    // Only the display label enters the query cache. The provider profile stays local.
+    accountLabel: async (id: string, provider: "google" | "github") => {
+      const res = await raw(AUTH_PATHS.accountInfo + "?accountId=" + encodeURIComponent(id), {
+        method: "GET",
+        cache: "no-store",
+      });
+      if (!res.ok) return null;
+      const profile = (await res.json()) as {
+        account?: { id: string; providerId: string };
+        user?: { email?: string | null };
+        data?: { login?: string };
+      };
+      if (profile.account?.id !== id || profile.account.providerId !== provider) return null;
+      const login = profile.data?.login;
+      if (provider === "github" && typeof login === "string" && login.trim()) return "@" + login.trim();
+      const email = profile.user?.email;
+      return typeof email === "string" && email.trim() ? email.trim() : null;
+    },
+    unlinkAccount: (accountId: string) => authPost(AUTH_PATHS.unlinkAccount, { accountId }),
     setPassword: (newPassword: string) => call("setPassword", { body: { newPassword } }),
     linkSocial: (provider: "google" | "github", callbackURL: string) =>
       authPost(AUTH_PATHS.linkSocial, {

@@ -55,6 +55,27 @@ describe("mapAssistantMessage", () => {
     expect(turn.messages[0]?.text).toBe("You have 3 unread threads.");
   });
 
+  it("splits progress from the result without splitting streamed tokens or adding empty bubbles", () => {
+    const parts = [
+      { type: "text", content: "Gue cek " },
+      { type: "text", content: "dulu." },
+      ...message.parts.slice(0, 3),
+      { type: "text", content: "  " },
+      ...message.parts.slice(1, 3),
+      { type: "text", content: "Beres. " },
+      { type: "text", content: "Semua lulus." },
+    ];
+    for (const running of [true, false]) {
+      const turn = mapAssistantMessage({ ...message, parts }, { running });
+      expect(turn.messages).toEqual([
+        { id: "m1:text", sender: "bot", text: "Gue cek dulu.", streaming: false },
+        { id: "m1:text:1", sender: "bot", text: "Beres. Semua lulus.", streaming: running },
+      ]);
+    }
+    expect(
+      mapAssistantMessage({ ...message, parts: parts.slice(0, 5) }, { running: true }).messages[0]?.streaming,
+    ).toBe(false);
+  });
   it("marks a stopped turn as stopped", () => {
     expect(mapAssistantMessage(message, { stopped: true }).trace?.state).toBe("stopped");
   });

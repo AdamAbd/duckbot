@@ -41,6 +41,14 @@ export function workersAIBaseURL(accountId: string) {
   return `https://api.cloudflare.com/client/v4/accounts/${CloudflareAccountId.parse(accountId)}/ai/v1`;
 }
 
+/** Accept display names and Workers AI catalog paths from existing settings. */
+export function canonicalModelId(vendor: ModelVendor, value: string) {
+  const id = value.trim();
+  if (vendor === "openai" && /^gpt[ -]?6[ -]?luna$/i.test(id)) return "gpt-6-luna";
+  if (vendor === "workers-ai" && /^[\w.-]+\/[\w.-]+$/.test(id)) return "@cf/" + id;
+  return id;
+}
+
 export const ModelRef = z.object({
   vendor: ModelVendor,
   model: z.string().min(1).max(200),

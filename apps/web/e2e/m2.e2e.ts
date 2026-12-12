@@ -344,15 +344,22 @@ describe("Desktop auth", () => {
     expect((await setPassword()).status).toBe(200);
     expect((await setPassword()).status).toBe(400);
     const accounts = await fetch(servers.webUrl + "/api/auth/list-accounts", { headers });
-    expect(((await accounts.json()) as { providerId: string }[]).map((a) => a.providerId)).toEqual(
-      expect.arrayContaining(["fake", "credential"]),
-    );
+    const linked = (await accounts.json()) as { id: string; providerId: string }[];
+    expect(linked.map((a) => a.providerId)).toEqual(expect.arrayContaining(["fake", "credential"]));
     const signIn = await fetch(servers.webUrl + "/api/auth/sign-in/email", {
       method: "POST",
       headers: { "content-type": "application/json", origin: servers.webUrl },
       body: JSON.stringify({ email: "desktop.user@example.com", password: "new-e2e-password" }),
     });
     expect(signIn.status).toBe(200);
+    const unlink = (provider: string) =>
+      fetch(servers.webUrl + "/api/auth/unlink-account", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ accountId: linked.find((a) => a.providerId === provider)!.id }),
+      });
+    expect((await unlink("credential")).status).toBe(200);
+    expect((await unlink("fake")).status).toBe(400);
     const finishUrl = new URL(callback.headers.get("location")!, servers.webUrl);
     expect(finishUrl.pathname).toBe("/api/auth/desktop/finish");
     const finish = await fetch(finishUrl, { redirect: "manual", headers: { cookie: cookie() } });
