@@ -21,7 +21,7 @@ The first and default Bot for each User. The Chief of Staff manages work proacti
 *Do not use*: main bot, default agent
 
 **Brain**
-The reasoning component that a Bot uses during one work turn. A Brain is always a Model accessed with a User-owned BYOK Key. A Coding Agent is never a Bot Brain.
+The reasoning component for one Bot turn. Direct chat can use a Coding Agent or BYOK Model. Scheduled Runs and background work use BYOK Models.
 *Do not use*: Engine, LLM
 
 **Model**
@@ -35,6 +35,14 @@ Three named Model assignments with global defaults and per-Bot overrides. **Main
 **Effort**
 The reasoning depth selected for a Model slot or Coding Agent (`Low`, `Medium`, `High`, or `Max`). Each vendor adapter maps Effort to supported vendor values.
 *Do not use*: Thinking level, reasoning budget
+
+**Bot folder**
+
+The private directory for one Bot on a Computer. A Bot can use this directory without a project.
+
+**Working folder**
+
+The project directory the User selects for a Bot on one Computer. Desktop checks access before each Run.
 
 **Coding Agent**
 An official vendor coding tool: Claude Code, Codex, or Antigravity (`agy`). A Bot invokes the unmodified binary as a tool on a Desktop or Computer.
@@ -145,7 +153,7 @@ The Duck Bot application on the personal machine of the User (for example, `MacB
 *Do not use*: Host, local agent, connector
 
 **Computer**
-A cloud machine owned by the User (initially Instabox). Bots run terminal commands, Skill scripts, and Coding Agents on a Computer.
+A cloud machine owned by the User. Settings lists each Instabox account under Sandboxs. Each account has a separate working folder. Bots run terminal commands, Skill scripts, and Coding Agents on a Computer.
 *Do not use*: Sandbox (for Computer), box, VM
 
 **Bridge**

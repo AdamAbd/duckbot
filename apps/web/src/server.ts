@@ -1,3 +1,4 @@
+import { servePage } from "./server/status-page";
 import handler from "@tanstack/react-start/server-entry";
 import { CONTROL_PLANE_PATTERN, handleControlPlane } from "./server/control-plane";
 import { handleRelaySocket, RELAY_SOCKET_PATTERN } from "./server/desktops";
@@ -24,7 +25,7 @@ export default {
     if (relay?.[1]) return handleRelaySocket(request, relay[1]);
     // M7 MCP Control Plane (`/mcp`) and its OAuth discovery documents (`/.well-known/oauth-*`).
     if (CONTROL_PLANE_PATTERN.test(pathname)) return handleControlPlane(request);
-    return Promise.resolve(handler.fetch(request)).then((response) =>
+    return servePage(request, () => handler.fetch(request)).then((response) =>
       withSecurityHeaders(request, apiNotFound(request, response)),
     );
   },

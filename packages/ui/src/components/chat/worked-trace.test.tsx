@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import type { WorkStep } from "./model";
+import { CodingAgentRun } from "../run/run.web";
 import { WorkedTrace } from "./worked-trace";
 
 afterEach(cleanup);
@@ -19,6 +20,36 @@ const steps: WorkStep[] = [
 ];
 
 describe("WorkedTrace", () => {
+  it("keeps the agent steps and output under one toggle from start to failure", () => {
+    const props = {
+      agent: { name: "Codex", logo: "codex" as const },
+      elapsedMs: 3000,
+      output: ["Checking dependencies"],
+    };
+    const { rerender } = render(
+      <CodingAgentRun
+        {...props}
+        state="working"
+        steps={[...steps, { id: "3", label: "Running tests", status: "running" }]}
+      />,
+    );
+    const toggle = screen.getByRole("button", { name: /Running tests/ });
+    expect(screen.queryByText("Checking dependencies")).toBeNull();
+    fireEvent.click(toggle);
+    expect(screen.getByText("Checking dependencies")).toBeTruthy();
+    expect(screen.getByText("Checked Gmail")).toBeTruthy();
+    rerender(
+      <CodingAgentRun
+        {...props}
+        state="failed"
+        steps={[...steps, { id: "3", label: "Running tests", status: "error" }]}
+      />,
+    );
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: /1 step failed/ }));
+    expect(screen.queryByText("Checking dependencies")).toBeNull();
+    expect(screen.getByText("Running tests")).toBeTruthy();
+  });
   it("Working shows only the step and time, never thinking text", () => {
     render(
       <WorkedTrace

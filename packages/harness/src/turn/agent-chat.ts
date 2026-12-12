@@ -1,0 +1,123 @@
+import { BaseTextAdapter } from "@tanstack/ai/adapters";
+import { EventType, type AdapterYieldChunk, type TextOptions } from "@tanstack/ai";
+import type { CodingAgent, CodingExecutor, DesktopView } from "@duckbot/domain";
+import type { SecretLedger } from "../permissions/redaction";
+
+export function canChatOnDesktop(
+  desktop: DesktopView | null,
+  agent: CodingAgent,
+  folder: string | null,
+  localLogin = agent !== "claude-code",
+) {
+  return (
+    desktop?.presence === "online" &&
+    (!folder || desktop.folders.some((f) => f.path === folder)) &&
+    desktop.agents.some(
+      (a) =>
+        a.agent === agent &&
+        a.installed &&
+        (!localLogin
+          ? a.authMethods.includes("api_key")
+          : a.login === "signed_in" && a.authMethods.includes("local_login")),
+    )
+  );
+}
+
+function answer(content: unknown) {
+  try {
+    const result = typeof content === "string" ? JSON.parse(content) : content;
+    if (
+      /401 unauthorized|missing bearer|not signed in|sign in with codex/i.test(String(result?.error ?? result?.summary))
+    )
+      return "Check the agent sign-in or API key on the selected Computer, then try again.";
+    if (typeof result?.error === "string") return result.error;
+    if (result?.status === "succeeded")
+      return result.output || result.summary || "The Coding Agent finished. See the Run for details.";
+    if (result?.status === "cancelled") return "The Coding Agent stopped.";
+    if (result?.status === "failed" || result?.status === "timed_out")
+      return result.summary || "The Coding Agent could not finish. Check the Run for details.";
+  } catch {
+    /* A denied Approval can return plain text. */
+  }
+  return "The Coding Agent did not run. Check the Approval and Computer settings.";
+}
+
+/** Use the normal execute gate and Approval continuation for the selected CLI. Never parse its reply as a tool call. */
+export class AgentChat extends BaseTextAdapter<
+  CodingAgent,
+  Record<string, unknown>,
+  readonly ["text"],
+  Record<"text" | "image" | "audio" | "video" | "document", unknown>
+> {
+  readonly name = "duckbot-agent";
+  private dispatched = false;
+  constructor(
+    agent: CodingAgent,
+    private readonly where: CodingExecutor,
+    private readonly instructions: string,
+    private readonly ledger: SecretLedger,
+    private readonly project?: { desktopId: string; folder?: string; readOnly: boolean; projectTask?: string },
+  ) {
+    super({}, agent);
+  }
+  async structuredOutput(): Promise<never> {
+    throw new Error("Coding Agents only support interactive text.");
+  }
+  async *chatStream(options: TextOptions): AsyncIterable<AdapterYieldChunk> {
+    const model = this.model;
+    const runId = options.runId ?? crypto.randomUUID();
+    const threadId = options.threadId;
+    const messages = options.messages;
+    const last = messages.at(-1);
+    yield { type: EventType.RUN_STARTED, model, runId, threadId, timestamp: Date.now() };
+    if (last?.role === "tool" || this.dispatched || options.parentRunId) {
+      const messageId = crypto.randomUUID();
+      const delta = answer(last?.role === "tool" ? last.content : null);
+      yield { type: EventType.TEXT_MESSAGE_START, model, messageId, role: "assistant", timestamp: Date.now() };
+      yield { type: EventType.TEXT_MESSAGE_CONTENT, model, messageId, delta, timestamp: Date.now() };
+      yield { type: EventType.TEXT_MESSAGE_END, model, messageId, timestamp: Date.now() };
+      yield { type: EventType.RUN_FINISHED, model, runId, threadId, finishReason: "stop", timestamp: Date.now() };
+      return;
+    }
+    // Only visible conversation text. Exclude tool results, hidden prompts, Memory and Vault data.
+    const history = messages
+      .filter((m) => m.role === "user" || m.role === "assistant")
+      .slice(-10)
+      .map((m) => {
+        const text =
+          typeof m.content === "string"
+            ? m.content
+            : m.content?.map((p) => (p.type === "text" ? p.content : "")).join("");
+        return text ? m.role + ": " + text : "";
+      })
+      .filter(Boolean);
+    const latest = history.pop() ?? "";
+    const prompt = [latest, this.instructions && "Bot instructions: " + this.instructions].filter(Boolean).join("\n\n");
+    const remaining = 20000 - prompt.length - 40;
+    const context = remaining > 0 ? history.join("\n").slice(-remaining) : "";
+    const task = this.ledger.redact(context ? prompt + "\n\nPrevious conversation for context:\n" + context : prompt);
+    if (!task || task.length > 20000) {
+      yield { type: EventType.RUN_ERROR, model, message: "Agent context unavailable", timestamp: Date.now() };
+      return;
+    }
+    this.dispatched = true;
+    const toolCallId = "agent_" + crypto.randomUUID();
+    yield {
+      type: EventType.TOOL_CALL_START,
+      model,
+      toolCallId,
+      toolCallName: "coding_agent",
+      index: 0,
+      timestamp: Date.now(),
+    };
+    yield {
+      type: EventType.TOOL_CALL_ARGS,
+      model,
+      toolCallId,
+      delta: JSON.stringify({ agent: model, where: this.where, task, ...this.project }),
+      timestamp: Date.now(),
+    };
+    yield { type: EventType.TOOL_CALL_END, model, toolCallId, timestamp: Date.now() };
+    yield { type: EventType.RUN_FINISHED, model, runId, threadId, finishReason: "tool_calls", timestamp: Date.now() };
+  }
+}

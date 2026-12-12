@@ -40,7 +40,9 @@ export async function desktopStart(request: Request): Promise<Response> {
   if (!STATE.test(state)) return apiError("bad_request", "Invalid state");
   if (!desktopProviders.has(provider)) return apiError("bad_request", "This sign-in provider is not set up");
 
-  const callbackURL = `/api/auth/desktop/finish?state=${encodeURIComponent(state)}`;
+  const finish = new URLSearchParams({ state });
+  if (url.searchParams.get("surface") === "desktop") finish.set("surface", "desktop");
+  const callbackURL = `/api/auth/desktop/finish?${finish.toString()}`;
   const res = await auth.handler(
     new Request(new URL("/api/auth/sign-in/social", url.origin), {
       method: "POST",
@@ -61,7 +63,7 @@ export async function desktopFinish(request: Request): Promise<Response> {
   const state = new URL(request.url).searchParams.get("state") ?? "";
   if (!STATE.test(state)) return apiError("bad_request", "Invalid state");
   const session = await auth.api.getSession({ headers: request.headers });
-  if (!session) {
+  if (!session || new URL(request.url).searchParams.has("error")) {
     const target = new URL(DESKTOP_CALLBACK_URL);
     target.searchParams.set("error", "sign_in_failed");
     target.searchParams.set("state", state);
@@ -75,6 +77,10 @@ export async function desktopFinish(request: Request): Promise<Response> {
   target.searchParams.set("code", code);
   target.searchParams.set("state", state);
   logEvent("info", "auth.desktop_code_issued", { userId: session.user.id });
+  // The browser keeps the fragment out of HTTP requests. Mobile uses the direct callback.
+  if (new URL(request.url).searchParams.get("surface") === "desktop") {
+    return redirect("/desktop/signed-in#" + target.searchParams.toString());
+  }
   return redirect(target.toString());
 }
 

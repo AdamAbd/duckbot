@@ -47,7 +47,8 @@ pub fn build<R: Runtime>(app: &App<R>) -> tauri::Result<()> {
     let menu = MenuBuilder::new(app).items(&[&open, &pause]).separator().items(&[&quit]).build()?;
     app.manage(TrayItems { pause: Some(pause.clone()) });
 
-    let mut tray = TrayIconBuilder::with_id("main")
+    let tray = TrayIconBuilder::with_id("main")
+        .icon(tauri::include_image!("icons/tray.png"))
         .tooltip("Duck Bot")
         .menu(&menu)
         .show_menu_on_left_click(true)
@@ -68,9 +69,6 @@ pub fn build<R: Runtime>(app: &App<R>) -> tauri::Result<()> {
                 show_main_window(tray.app_handle());
             }
         });
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
-    }
     tray.build(app)?;
     Ok(())
 }

@@ -65,7 +65,10 @@ impl<'a> Git<'a> {
 
     /// Canonical top-level folder of the repository that contains `dir`.
     pub async fn repo_root(&self, dir: &Path) -> Result<PathBuf, GitError> {
-        let top = self.run(dir, &["rev-parse", "--show-toplevel"]).await.map_err(|_| GitError::NotARepo)?;
+        let top = self
+            .run(dir, &["rev-parse", "--show-toplevel"])
+            .await
+            .map_err(|_| GitError::NotARepo)?;
         std::fs::canonicalize(top).map_err(|_| GitError::NotARepo)
     }
 
@@ -73,7 +76,10 @@ impl<'a> Git<'a> {
     /// out in the main worktree, and `main`/`master`.
     pub async fn protected_branches(&self, root: &Path) -> Vec<String> {
         let mut out = vec!["main".to_string(), "master".to_string()];
-        if let Ok(r) = self.run(root, &["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]).await {
+        if let Ok(r) = self
+            .run(root, &["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"])
+            .await
+        {
             out.push(r.trim_start_matches("origin/").to_string());
         }
         if let Ok(b) = self.run(root, &["symbolic-ref", "--quiet", "--short", "HEAD"]).await {
@@ -91,7 +97,11 @@ impl<'a> Git<'a> {
             return Err(GitError::Failed("branch is the default branch"));
         }
         let common = self.run(root, &["rev-parse", "--git-common-dir"]).await?;
-        let common = if Path::new(&common).is_absolute() { PathBuf::from(common) } else { root.join(common) };
+        let common = if Path::new(&common).is_absolute() {
+            PathBuf::from(common)
+        } else {
+            root.join(common)
+        };
         ensure_excluded(&common.join("info").join("exclude")).map_err(|_| GitError::Failed("cannot update info/exclude"))?;
 
         let base = root.join(".duckbot");
@@ -101,11 +111,26 @@ impl<'a> Git<'a> {
         write_pre_push_hook(&hooks_dir, &protected).map_err(|_| GitError::Failed("cannot write hook"))?;
         // `--` keeps every value positional; branch and baseRef were validated by the protocol layer.
         let path_s = path.to_string_lossy().into_owned();
-        self.run(root, &["worktree", "add", "--quiet", "-b", branch, "--", &path_s, base_ref])
-            .await
-            .map_err(|_| GitError::Failed("git worktree add failed (branch exists or bad baseRef)"))?;
+        if branch.starts_with("duckbot/task_")
+            && self
+                .run(root, &["show-ref", "--verify", &format!("refs/heads/{branch}")])
+                .await
+                .is_ok()
+        {
+            self.run(root, &["worktree", "add", "--quiet", "--", &path_s, branch]).await
+        } else {
+            self.run(root, &["worktree", "add", "--quiet", "-b", branch, "--", &path_s, base_ref])
+                .await
+        }
+        .map_err(|_| GitError::Failed("git worktree add failed (branch exists or bad baseRef)"))?;
         let path = std::fs::canonicalize(&path).map_err(|_| GitError::Failed("worktree missing"))?;
-        Ok(Worktree { repo_root: root.to_path_buf(), path, branch: branch.to_string(), hooks_dir, protected })
+        Ok(Worktree {
+            repo_root: root.to_path_buf(),
+            path,
+            branch: branch.to_string(),
+            hooks_dir,
+            protected,
+        })
     }
 
     pub async fn head_commit(&self, wt: &Path) -> Option<String> {
@@ -269,6 +294,23 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn resumes_task_after_clean_removal() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().canonicalize().unwrap();
+        init_repo(&repo);
+        let loc = locator();
+        let git = Git::new(&loc).unwrap();
+        let branch = "duckbot/task_abcd";
+        let a = git.create(&repo, "run_first", branch, "HEAD").await.unwrap();
+        std::fs::write(a.path.join("note"), "draft").unwrap();
+        assert!(git.commit_all(&a.path, "test").await);
+        assert!(git.remove_if_clean(&a).await);
+        let b = git.create(&repo, "run_next", branch, "HEAD").await.unwrap();
+        assert_eq!(std::fs::read_to_string(b.path.join("note")).unwrap(), "draft");
+        assert!(!repo.join("note").exists());
+    }
+
+    #[tokio::test]
     async fn not_a_repo() {
         let dir = tempfile::tempdir().unwrap();
         let loc = locator();
@@ -282,7 +324,11 @@ pub(crate) mod tests {
         let repo = std::fs::canonicalize(dir.path()).unwrap();
         init_repo(&repo);
         let remote = tempfile::tempdir().unwrap();
-        std::process::Command::new("git").args(["init", "-q", "--bare"]).current_dir(remote.path()).status().unwrap();
+        std::process::Command::new("git")
+            .args(["init", "-q", "--bare"])
+            .current_dir(remote.path())
+            .status()
+            .unwrap();
         std::process::Command::new("git")
             .args(["remote", "add", "origin", remote.path().to_str().unwrap()])
             .current_dir(&repo)

@@ -68,6 +68,24 @@ describe("createApiClient", () => {
     await expect(api.getBot("x")).rejects.toMatchObject(new ApiError(404, "not_found", "No Bot"));
   });
 
+  it("discovers Desktop sign-in providers without a session and rejects unknown names", async () => {
+    const getToken = vi.fn(() => "unused");
+    let providers = ["google", "github"];
+    const fetch = mockFetch((url, init) => {
+      expect(url).toBe("https://api.test/api/auth/desktop/providers");
+      expect(init.credentials).toBe("omit");
+      expect(new Headers(init.headers).has("authorization")).toBe(false);
+      return Response.json(providers);
+    });
+    const api = createApiClient({ baseUrl: "https://api.test", auth: { kind: "bearer", getToken }, fetch });
+    expect(await api.desktopAuthProviders()).toEqual(providers);
+    providers = [];
+    expect(await api.desktopAuthProviders()).toEqual([]);
+    providers = ["fake"];
+    await expect(api.desktopAuthProviders()).rejects.toThrow();
+    expect(getToken).not.toHaveBeenCalled();
+  });
+
   it("stores the bearer token returned by sign-in", async () => {
     const onToken = vi.fn();
     const fetch = mockFetch(
@@ -80,6 +98,16 @@ describe("createApiClient", () => {
     });
     await api.signInEmail({ email: "a@b.c", password: "password123" });
     expect(onToken).toHaveBeenCalledWith("new-token");
+  });
+
+  it("rejects sign-in and Desktop exchange when the session header is missing", async () => {
+    const api = createApiClient({
+      baseUrl: "https://api.test",
+      auth: { kind: "bearer", getToken: () => null },
+      fetch: mockFetch(() => Response.json({ ok: true })),
+    });
+    await expect(api.signInEmail({ email: "a@b.c", password: "test" })).rejects.toThrow("Missing session token");
+    await expect(api.desktopExchange("test")).rejects.toThrow("Missing session token");
   });
 
   it("builds wss chat socket URLs with tickets", () => {

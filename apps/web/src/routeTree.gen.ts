@@ -28,6 +28,7 @@ import { Route as ApiRoutinesRouteImport } from './routes/api/routines'
 import { Route as ApiSkillsRouteImport } from './routes/api/skills'
 import { Route as ApiTasksRouteImport } from './routes/api/tasks'
 import { Route as ApiUsageRouteImport } from './routes/api/usage'
+import { Route as DesktopSignedInRouteImport } from './routes/desktop.signed-in'
 import { Route as ApiAppsToolkitRouteImport } from './routes/api/apps.$toolkit'
 import { Route as ApiAppsRefreshRouteImport } from './routes/api/apps.refresh'
 import { Route as ApiAppsWebhookRouteImport } from './routes/api/apps.webhook'
@@ -64,6 +65,7 @@ import { Route as ApiVaultStatusRouteImport } from './routes/api/vault.status'
 import { Route as ApiAppsToolkitConnectRouteImport } from './routes/api/apps.$toolkit.connect'
 import { Route as ApiAuthDesktopExchangeRouteImport } from './routes/api/auth/desktop.exchange'
 import { Route as ApiAuthDesktopFinishRouteImport } from './routes/api/auth/desktop.finish'
+import { Route as ApiAuthDesktopProvidersRouteImport } from './routes/api/auth/desktop.providers'
 import { Route as ApiAuthDesktopStartRouteImport } from './routes/api/auth/desktop.start'
 import { Route as ApiBotsBotApprovalsRouteImport } from './routes/api/bots.$bot.approvals'
 import { Route as ApiBotsBotBrainRouteImport } from './routes/api/bots.$bot.brain'
@@ -221,6 +223,11 @@ const ApiTasksRoute = ApiTasksRouteImport.update({
 const ApiUsageRoute = ApiUsageRouteImport.update({
   id: '/api/usage',
   path: '/api/usage',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DesktopSignedInRoute = DesktopSignedInRouteImport.update({
+  id: '/desktop/signed-in',
+  path: '/desktop/signed-in',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiAppsToolkitRoute = ApiAppsToolkitRouteImport.update({
@@ -404,6 +411,11 @@ const ApiAuthDesktopExchangeRoute = ApiAuthDesktopExchangeRouteImport.update({
 const ApiAuthDesktopFinishRoute = ApiAuthDesktopFinishRouteImport.update({
   id: '/api/auth/desktop/finish',
   path: '/api/auth/desktop/finish',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAuthDesktopProvidersRoute = ApiAuthDesktopProvidersRouteImport.update({
+  id: '/api/auth/desktop/providers',
+  path: '/api/auth/desktop/providers',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiAuthDesktopStartRoute = ApiAuthDesktopStartRouteImport.update({
@@ -766,6 +778,7 @@ export interface FileRoutesByFullPath {
   '/api/skills': typeof ApiSkillsRouteWithChildren
   '/api/tasks': typeof ApiTasksRouteWithChildren
   '/api/usage': typeof ApiUsageRoute
+  '/desktop/signed-in': typeof DesktopSignedInRoute
   '/api/apps/$toolkit': typeof ApiAppsToolkitRouteWithChildren
   '/api/apps/refresh': typeof ApiAppsRefreshRoute
   '/api/apps/webhook': typeof ApiAppsWebhookRoute
@@ -802,6 +815,7 @@ export interface FileRoutesByFullPath {
   '/api/apps/$toolkit/connect': typeof ApiAppsToolkitConnectRoute
   '/api/auth/desktop/exchange': typeof ApiAuthDesktopExchangeRoute
   '/api/auth/desktop/finish': typeof ApiAuthDesktopFinishRoute
+  '/api/auth/desktop/providers': typeof ApiAuthDesktopProvidersRoute
   '/api/auth/desktop/start': typeof ApiAuthDesktopStartRoute
   '/api/bots/$bot/approvals': typeof ApiBotsBotApprovalsRouteWithChildren
   '/api/bots/$bot/brain': typeof ApiBotsBotBrainRoute
@@ -886,6 +900,7 @@ export interface FileRoutesByTo {
   '/api/skills': typeof ApiSkillsRouteWithChildren
   '/api/tasks': typeof ApiTasksRouteWithChildren
   '/api/usage': typeof ApiUsageRoute
+  '/desktop/signed-in': typeof DesktopSignedInRoute
   '/api/apps/$toolkit': typeof ApiAppsToolkitRouteWithChildren
   '/api/apps/refresh': typeof ApiAppsRefreshRoute
   '/api/apps/webhook': typeof ApiAppsWebhookRoute
@@ -922,6 +937,7 @@ export interface FileRoutesByTo {
   '/api/apps/$toolkit/connect': typeof ApiAppsToolkitConnectRoute
   '/api/auth/desktop/exchange': typeof ApiAuthDesktopExchangeRoute
   '/api/auth/desktop/finish': typeof ApiAuthDesktopFinishRoute
+  '/api/auth/desktop/providers': typeof ApiAuthDesktopProvidersRoute
   '/api/auth/desktop/start': typeof ApiAuthDesktopStartRoute
   '/api/bots/$bot/approvals': typeof ApiBotsBotApprovalsRouteWithChildren
   '/api/bots/$bot/brain': typeof ApiBotsBotBrainRoute
@@ -1007,6 +1023,7 @@ export interface FileRoutesById {
   '/api/skills': typeof ApiSkillsRouteWithChildren
   '/api/tasks': typeof ApiTasksRouteWithChildren
   '/api/usage': typeof ApiUsageRoute
+  '/desktop/signed-in': typeof DesktopSignedInRoute
   '/api/apps/$toolkit': typeof ApiAppsToolkitRouteWithChildren
   '/api/apps/refresh': typeof ApiAppsRefreshRoute
   '/api/apps/webhook': typeof ApiAppsWebhookRoute
@@ -1043,6 +1060,7 @@ export interface FileRoutesById {
   '/api/apps/$toolkit/connect': typeof ApiAppsToolkitConnectRoute
   '/api/auth/desktop/exchange': typeof ApiAuthDesktopExchangeRoute
   '/api/auth/desktop/finish': typeof ApiAuthDesktopFinishRoute
+  '/api/auth/desktop/providers': typeof ApiAuthDesktopProvidersRoute
   '/api/auth/desktop/start': typeof ApiAuthDesktopStartRoute
   '/api/bots/$bot/approvals': typeof ApiBotsBotApprovalsRouteWithChildren
   '/api/bots/$bot/brain': typeof ApiBotsBotBrainRoute
@@ -1129,6 +1147,7 @@ export interface FileRouteTypes {
     | '/api/skills'
     | '/api/tasks'
     | '/api/usage'
+    | '/desktop/signed-in'
     | '/api/apps/$toolkit'
     | '/api/apps/refresh'
     | '/api/apps/webhook'
@@ -1165,6 +1184,7 @@ export interface FileRouteTypes {
     | '/api/apps/$toolkit/connect'
     | '/api/auth/desktop/exchange'
     | '/api/auth/desktop/finish'
+    | '/api/auth/desktop/providers'
     | '/api/auth/desktop/start'
     | '/api/bots/$bot/approvals'
     | '/api/bots/$bot/brain'
@@ -1249,6 +1269,7 @@ export interface FileRouteTypes {
     | '/api/skills'
     | '/api/tasks'
     | '/api/usage'
+    | '/desktop/signed-in'
     | '/api/apps/$toolkit'
     | '/api/apps/refresh'
     | '/api/apps/webhook'
@@ -1285,6 +1306,7 @@ export interface FileRouteTypes {
     | '/api/apps/$toolkit/connect'
     | '/api/auth/desktop/exchange'
     | '/api/auth/desktop/finish'
+    | '/api/auth/desktop/providers'
     | '/api/auth/desktop/start'
     | '/api/bots/$bot/approvals'
     | '/api/bots/$bot/brain'
@@ -1369,6 +1391,7 @@ export interface FileRouteTypes {
     | '/api/skills'
     | '/api/tasks'
     | '/api/usage'
+    | '/desktop/signed-in'
     | '/api/apps/$toolkit'
     | '/api/apps/refresh'
     | '/api/apps/webhook'
@@ -1405,6 +1428,7 @@ export interface FileRouteTypes {
     | '/api/apps/$toolkit/connect'
     | '/api/auth/desktop/exchange'
     | '/api/auth/desktop/finish'
+    | '/api/auth/desktop/providers'
     | '/api/auth/desktop/start'
     | '/api/bots/$bot/approvals'
     | '/api/bots/$bot/brain'
@@ -1490,6 +1514,7 @@ export interface RootRouteChildren {
   ApiSkillsRoute: typeof ApiSkillsRouteWithChildren
   ApiTasksRoute: typeof ApiTasksRouteWithChildren
   ApiUsageRoute: typeof ApiUsageRoute
+  DesktopSignedInRoute: typeof DesktopSignedInRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiControlPlaneAgentsRoute: typeof ApiControlPlaneAgentsRouteWithChildren
   ApiControlPlaneConsentRoute: typeof ApiControlPlaneConsentRoute
@@ -1511,6 +1536,7 @@ export interface RootRouteChildren {
   ApiVaultStatusRoute: typeof ApiVaultStatusRoute
   ApiAuthDesktopExchangeRoute: typeof ApiAuthDesktopExchangeRoute
   ApiAuthDesktopFinishRoute: typeof ApiAuthDesktopFinishRoute
+  ApiAuthDesktopProvidersRoute: typeof ApiAuthDesktopProvidersRoute
   ApiAuthDesktopStartRoute: typeof ApiAuthDesktopStartRoute
   ApiDevVendorPolicyAgentRoute: typeof ApiDevVendorPolicyAgentRoute
   ApiWebhooksComposioHookIdRoute: typeof ApiWebhooksComposioHookIdRoute
@@ -1649,6 +1675,13 @@ declare module '@tanstack/react-router' {
       path: '/api/usage'
       fullPath: '/api/usage'
       preLoaderRoute: typeof ApiUsageRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/desktop/signed-in': {
+      id: '/desktop/signed-in'
+      path: '/desktop/signed-in'
+      fullPath: '/desktop/signed-in'
+      preLoaderRoute: typeof DesktopSignedInRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/apps/$toolkit': {
@@ -1901,6 +1934,13 @@ declare module '@tanstack/react-router' {
       path: '/api/auth/desktop/finish'
       fullPath: '/api/auth/desktop/finish'
       preLoaderRoute: typeof ApiAuthDesktopFinishRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/auth/desktop/providers': {
+      id: '/api/auth/desktop/providers'
+      path: '/api/auth/desktop/providers'
+      fullPath: '/api/auth/desktop/providers'
+      preLoaderRoute: typeof ApiAuthDesktopProvidersRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/auth/desktop/start': {
@@ -2892,6 +2932,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiSkillsRoute: ApiSkillsRouteWithChildren,
   ApiTasksRoute: ApiTasksRouteWithChildren,
   ApiUsageRoute: ApiUsageRoute,
+  DesktopSignedInRoute: DesktopSignedInRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiControlPlaneAgentsRoute: ApiControlPlaneAgentsRouteWithChildren,
   ApiControlPlaneConsentRoute: ApiControlPlaneConsentRoute,
@@ -2913,6 +2954,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiVaultStatusRoute: ApiVaultStatusRoute,
   ApiAuthDesktopExchangeRoute: ApiAuthDesktopExchangeRoute,
   ApiAuthDesktopFinishRoute: ApiAuthDesktopFinishRoute,
+  ApiAuthDesktopProvidersRoute: ApiAuthDesktopProvidersRoute,
   ApiAuthDesktopStartRoute: ApiAuthDesktopStartRoute,
   ApiDevVendorPolicyAgentRoute: ApiDevVendorPolicyAgentRoute,
   ApiWebhooksComposioHookIdRoute: ApiWebhooksComposioHookIdRoute,

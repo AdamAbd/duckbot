@@ -1,3 +1,4 @@
+import { StatusPage } from "@duckbot/features";
 import { HeadContent, Outlet, Scripts, createRootRoute } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { AppProviders } from "#/providers";
@@ -15,6 +16,7 @@ export const Route = createRootRoute({
       { rel: "stylesheet", href: appCss },
     ],
   }),
+  errorComponent: ({ reset }) => <StatusPage status={500} onRetry={reset} />,
   shellComponent: RootDocument,
   component: RootComponent,
 });

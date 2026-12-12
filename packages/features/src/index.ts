@@ -35,3 +35,5 @@ export * from "./screens/memory";
 
 // Wave 4-S (M3): Computers and Coding Agent screens. F1/F2 mount them (see screens/computer/index.ts).
 export * from "./screens/computer";
+export { DesktopSuccess } from "./screens/auth/desktop-success";
+export { StatusPage } from "./app/status-page";

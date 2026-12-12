@@ -25,8 +25,8 @@ use tokio::sync::{oneshot, watch};
 use super::agents::{self, AgentLocator, Login};
 use super::folders::{is_within, FolderAllowlist, FolderError};
 use super::protocol::{
-    chunk_text, events, now_ms, truncate, Agent, AuthKind, BridgeError, CancelReason, Decision, ErrorCode, RunMode,
-    SessionInput, SessionStart, MAX_ACTIVE_RUNS, MAX_EVENT_TEXT,
+    chunk_text, events, now_ms, truncate, Agent, AuthKind, BridgeError, CancelReason, Decision, ErrorCode, RunMode, SessionInput,
+    SessionStart, MAX_ACTIVE_RUNS, MAX_EVENT_TEXT,
 };
 use super::vendors::{self, Parsed};
 use super::worktree::{git_env, Git, Worktree};
@@ -85,6 +85,7 @@ struct Pending {
 }
 
 struct Session {
+    project: String,
     info: Mutex<SessionInfo>,
     agent: Agent,
     stdin: tokio::sync::Mutex<Option<ChildStdin>>,
@@ -124,7 +125,10 @@ fn emit_event(sink: &Sink, run_id: &str, seq: &AtomicU64, kind: &str, text: Opti
         if let Some(d) = &data {
             payload["data"] = d.clone();
         }
-        sink(RunnerOut::Relay { name: events::SESSION_EVENT, payload });
+        sink(RunnerOut::Relay {
+            name: events::SESSION_EVENT,
+            payload,
+        });
     }
 }
 
@@ -154,7 +158,13 @@ async fn read_capped_line<R: AsyncRead + Unpin>(reader: &mut BufReader<R>, buf: 
 
 impl Runner {
     pub fn new(locator: AgentLocator, folders: Arc<FolderAllowlist>, sink: Sink) -> Arc<Self> {
-        Arc::new(Self { locator, folders, sink, sessions: Mutex::new(HashMap::new()), reserved: Mutex::new(HashSet::new()) })
+        Arc::new(Self {
+            locator,
+            folders,
+            sink,
+            sessions: Mutex::new(HashMap::new()),
+            reserved: Mutex::new(HashSet::new()),
+        })
     }
 
     pub fn locator(&self) -> &AgentLocator {
@@ -162,8 +172,13 @@ impl Runner {
     }
 
     pub fn list(&self) -> Vec<SessionInfo> {
-        let mut out: Vec<SessionInfo> =
-            self.sessions.lock().unwrap().values().map(|s| s.info.lock().unwrap().clone()).collect();
+        let mut out: Vec<SessionInfo> = self
+            .sessions
+            .lock()
+            .unwrap()
+            .values()
+            .map(|s| s.info.lock().unwrap().clone())
+            .collect();
         out.sort_by_key(|s| s.started_at);
         out
     }
@@ -192,7 +207,10 @@ impl Runner {
     /// `session.start`. Returns when the process has started (§6.2).
     pub async fn start(self: &Arc<Self>, start: SessionStart) -> Result<Value, BridgeError> {
         if !start.auth_allowed() {
-            return Err(BridgeError::new(ErrorCode::AuthNotAllowed, "this auth is not allowed for this agent and mode"));
+            return Err(BridgeError::new(
+                ErrorCode::AuthNotAllowed,
+                "this auth is not allowed for this agent and mode",
+            ));
         }
         self.reserve(&start.run_id)?;
         let result = self.start_reserved(start.clone()).await;
@@ -202,50 +220,82 @@ impl Runner {
 
     async fn start_reserved(self: &Arc<Self>, start: SessionStart) -> Result<Value, BridgeError> {
         let not_allowed = || BridgeError::new(ErrorCode::FolderNotAllowed, "projectDir is not inside an allowed folder");
-        let project = self.folders.resolve(&start.project_dir).map_err(|e| match e {
-            FolderError::Invalid(_) => BridgeError::new(ErrorCode::InvalidPayload, "projectDir"),
-            _ => not_allowed(),
-        })?;
-        if !project.is_dir() {
-            return Err(not_allowed());
-        }
-        let git = Git::new(&self.locator).ok_or_else(|| BridgeError::new(ErrorCode::Internal, "git is not installed"))?;
-        let root = git.repo_root(&project).await.map_err(|_| BridgeError::new(ErrorCode::NotAGitRepo, "projectDir is not in a git repository"))?;
-        // The worktree checks out the whole repository, so the repository root must be allowed too.
-        let root_allowed = self.folders.resolve(&root.to_string_lossy()).is_ok();
-        if !root_allowed {
-            return Err(BridgeError::new(ErrorCode::FolderNotAllowed, "the repository root is not inside an allowed folder"));
-        }
         let bin = self
             .locator
             .find(start.agent.binary())
             .ok_or_else(|| BridgeError::new(ErrorCode::AgentNotInstalled, "the Coding Agent is not installed on this Desktop"))?;
         if start.auth == AuthKind::LocalLogin {
             let detected = agents::detect_one(&self.locator, start.agent).await;
-            if detected.login == Login::SignedOut {
-                return Err(BridgeError::new(ErrorCode::AgentNotSignedIn, "the Coding Agent is signed out on this Desktop"));
+            if detected.login == Login::SignedOut || (start.agent == Agent::ClaudeCode && detected.login != Login::SignedIn) {
+                return Err(BridgeError::new(
+                    ErrorCode::AgentNotSignedIn,
+                    "the Coding Agent is signed out on this Desktop",
+                ));
             }
         }
-        let wt = git.create(&root, &start.run_id, &start.branch, &start.base_ref).await.map_err(|e| match e {
-            super::worktree::GitError::Failed("branch is the default branch") => {
-                BridgeError::new(ErrorCode::PushBlocked, "the Run branch cannot be the default branch")
-            }
-            _ => BridgeError::new(ErrorCode::Internal, "could not create the git worktree"),
-        })?;
-        // Same relative folder inside the worktree as `projectDir` inside the repository.
-        let cwd = match project.strip_prefix(&root) {
-            Ok(rel) if !rel.as_os_str().is_empty() => wt.path.join(rel),
-            _ => wt.path.clone(),
-        };
-        if !is_within(&cwd, &wt.path) {
+        let private = start.project_dir.strip_prefix("@bot/");
+        if start.read_only && start.agent != Agent::Codex {
             return Err(not_allowed());
         }
+        let project = if let Some(id) = private {
+            if id.len() != 64 || !id.bytes().all(|c| c.is_ascii_hexdigit()) {
+                return Err(not_allowed());
+            }
+            let home = self.locator.home.canonicalize().map_err(|_| not_allowed())?;
+            let mut path = home;
+            for name in [".duckbot", "bots", id] {
+                path.push(name);
+                if !path.exists() {
+                    std::fs::create_dir(&path).map_err(|_| not_allowed())?;
+                }
+                if path.canonicalize().ok().as_ref() != Some(&path) || !path.is_dir() {
+                    return Err(not_allowed());
+                }
+            }
+            path
+        } else {
+            self.folders.resolve(&start.project_dir).map_err(|e| match e {
+                FolderError::Invalid(_) => BridgeError::new(ErrorCode::InvalidPayload, "projectDir"),
+                _ => not_allowed(),
+            })?
+        };
+        let (cwd, wt) = if private.is_some() || start.read_only {
+            (project.clone(), None)
+        } else {
+            let git = Git::new(&self.locator).ok_or_else(|| BridgeError::new(ErrorCode::Internal, "Git is not installed"))?;
+            let root = git
+                .repo_root(&project)
+                .await
+                .map_err(|_| BridgeError::new(ErrorCode::NotAGitRepo, "Choose a Git repository to edit code."))?;
+            self.folders.resolve(&root.to_string_lossy()).map_err(|_| not_allowed())?;
+            let wt = git
+                .create(&root, &start.run_id, &start.branch, &start.base_ref)
+                .await
+                .map_err(|e| match e {
+                    super::worktree::GitError::Failed("branch is the default branch") => {
+                        BridgeError::new(ErrorCode::PushBlocked, "the Run branch cannot be the default branch")
+                    }
+                    _ => BridgeError::new(ErrorCode::Internal, "could not create the git worktree"),
+                })?;
+            // Same relative folder inside the worktree as `projectDir` inside the repository.
+            let cwd = match project.strip_prefix(&root) {
+                Ok(rel) if !rel.as_os_str().is_empty() => wt.path.join(rel),
+                _ => wt.path.clone(),
+            };
+            if !is_within(&cwd, &wt.path) {
+                return Err(not_allowed());
+            }
 
+            (cwd, Some(wt))
+        };
+        if private.is_none() {
+            self.folders.resolve(&start.project_dir).map_err(|_| not_allowed())?;
+        }
         let inv = vendors::invocation(start.agent, &start);
         let mut cmd = self.locator.command(&bin);
         cmd.args(&inv.args)
             .current_dir(&cwd)
-            .envs(git_env(&wt))
+            .envs(wt.as_ref().map(git_env).unwrap_or_default())
             .envs(start.secret_env.0.iter())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -254,7 +304,9 @@ impl Runner {
         let mut child = match cmd.spawn() {
             Ok(c) => c,
             Err(_) => {
-                git.remove_if_clean(&wt).await;
+                if let (Some(git), Some(tree)) = (Git::new(&self.locator), &wt) {
+                    git.remove_if_clean(tree).await;
+                }
                 return Err(BridgeError::new(ErrorCode::Internal, "the Coding Agent did not start"));
             }
         };
@@ -279,13 +331,18 @@ impl Runner {
             agent: start.agent,
             mode: start.mode,
             auth: start.auth,
-            branch: wt.branch.clone(),
-            worktree: wt.path.to_string_lossy().into_owned(),
+            branch: wt.as_ref().map(|w| w.branch.clone()).unwrap_or_default(),
+            worktree: if wt.is_some() {
+                cwd.to_string_lossy().into_owned()
+            } else {
+                String::new()
+            },
             started_at: now_ms(),
             state: SessionState::Running,
             pid,
         };
         let session = Arc::new(Session {
+            project: start.project_dir.clone(),
             info: Mutex::new(info.clone()),
             agent: start.agent,
             stdin: tokio::sync::Mutex::new(stdin),
@@ -296,7 +353,7 @@ impl Runner {
             stop_tx: Mutex::new(Some(stop_tx)),
             done_rx,
             summary: Mutex::new(None),
-            turn_error: Mutex::new(false),
+            turn_error: Mutex::new(start.agent != Agent::ClaudeCode),
             pr_url: Mutex::new(None),
         });
         self.sessions.lock().unwrap().insert(start.run_id.clone(), session.clone());
@@ -309,7 +366,7 @@ impl Runner {
             "status",
             Some("started".into()),
             None,
-            Some(json!({ "agent": start.agent, "auth": start.auth, "mode": start.mode, "branch": wt.branch, "worktree": info.worktree })),
+            Some(json!({ "agent": start.agent, "auth": start.auth, "mode": start.mode, "branch": info.branch, "worktree": info.worktree })),
         );
 
         // stdout -> events
@@ -327,6 +384,34 @@ impl Runner {
                         break;
                     }
                     let line = String::from_utf8_lossy(&buf).into_owned();
+                    if s.agent != Agent::ClaudeCode {
+                        use super::rpc::Action;
+                        for action in super::rpc::receive(
+                            s.agent,
+                            &line,
+                            &cwd.to_string_lossy(),
+                            &start.prompt,
+                            start.model.as_deref(),
+                            start.effort.as_deref(),
+                            start.read_only,
+                        ) {
+                            match action {
+                                Action::Write(v) => {
+                                    if Self::write_line(&s, &v.to_string()).await.is_err() {
+                                        return;
+                                    }
+                                }
+                                Action::Event(event) => me.handle_parsed(&run_id, &s, event).await,
+                                Action::End(message) => {
+                                    *s.turn_error.lock().unwrap() = message.is_some();
+                                    *s.summary.lock().unwrap() = message.map(String::from);
+                                    *s.stdin.lock().await = None;
+                                    return;
+                                }
+                            }
+                        }
+                        continue;
+                    }
                     for parsed in vendors::parse_line(s.agent, &line) {
                         me.handle_parsed(&run_id, &s, parsed).await;
                     }
@@ -350,7 +435,10 @@ impl Runner {
                     }
                     if sent < MAX_STDERR_EVENTS {
                         let line = String::from_utf8_lossy(&buf).trim_end().to_string();
-                        if !line.is_empty() {
+                        if !line.is_empty() && !line.contains("responses_websocket") && !line.contains("401 Unauthorized") {
+                            if line.contains("responses_websocket") || line.contains("401 Unauthorized") {
+                                continue;
+                            }
                             emit_event(&sink, &run_id, &seq, "stderr", Some(truncate(&line, 4000)), None, None);
                             sent += 1;
                         }
@@ -404,7 +492,13 @@ impl Runner {
                 }
                 emit_event(&self.sink, run_id, &s.seq, kind, text, tool, data);
             }
-            Parsed::Permission { vendor_id, tool, summary, detail, input } => {
+            Parsed::Permission {
+                vendor_id,
+                tool,
+                summary,
+                detail,
+                input,
+            } => {
                 let request_id = format!("perm_{}", s.perm_counter.fetch_add(1, Ordering::SeqCst) + 1);
                 s.pending.lock().unwrap().insert(request_id.clone(), Pending { vendor_id, input });
                 s.info.lock().unwrap().state = SessionState::Waiting;
@@ -415,7 +509,10 @@ impl Runner {
                 if let Some(d) = detail {
                     payload["detail"] = json!(d);
                 }
-                (self.sink)(RunnerOut::Relay { name: events::SESSION_PERMISSION, payload });
+                (self.sink)(RunnerOut::Relay {
+                    name: events::SESSION_PERMISSION,
+                    payload,
+                });
                 (self.sink)(RunnerOut::SessionsChanged);
             }
             Parsed::TurnDone { summary, error } => {
@@ -434,7 +531,15 @@ impl Runner {
         }
     }
 
-    async fn finish(&self, run_id: &str, s: &Arc<Session>, wt: Worktree, cause: EndCause, exit_code: Option<i32>, elapsed: Duration) {
+    async fn finish(
+        &self,
+        run_id: &str,
+        s: &Arc<Session>,
+        wt: Option<Worktree>,
+        cause: EndCause,
+        exit_code: Option<i32>,
+        elapsed: Duration,
+    ) {
         let status = match cause {
             EndCause::Stopped(_) => "cancelled",
             EndCause::TimedOut => "timed_out",
@@ -444,10 +549,11 @@ impl Runner {
         let mut payload = json!({
             "runId": run_id,
             "status": status,
-            "branch": wt.branch,
+
             "durationMs": elapsed.as_millis() as u64,
         });
-        if let Some(git) = Git::new(&self.locator) {
+        if let (Some(git), Some(wt)) = (Git::new(&self.locator), wt) {
+            payload["branch"] = json!(wt.branch);
             if status == "succeeded" {
                 git.commit_all(&wt.path, &format!("Duck Bot Run {run_id}")).await;
             }
@@ -467,17 +573,32 @@ impl Runner {
         }
         payload["seq"] = json!(s.seq.fetch_add(1, Ordering::SeqCst) + 1);
         self.sessions.lock().unwrap().remove(run_id);
-        (self.sink)(RunnerOut::Relay { name: events::SESSION_DONE, payload });
+        (self.sink)(RunnerOut::Relay {
+            name: events::SESSION_DONE,
+            payload,
+        });
         (self.sink)(RunnerOut::SessionsChanged);
     }
 
+    pub fn stop_revoked(&self) {
+        for info in self.list() {
+            if let Some(s) = self.get(&info.run_id) {
+                if !s.project.starts_with("@bot/") && self.folders.resolve(&s.project).is_err() {
+                    *s.summary.lock().unwrap() = Some("Folder access removed.".into());
+                    self.signal_stop(&info.run_id, CancelReason::Revoked);
+                }
+            }
+        }
+    }
     fn get(&self, run_id: &str) -> Option<Arc<Session>> {
         self.sessions.lock().unwrap().get(run_id).cloned()
     }
 
     async fn write_line(s: &Session, line: &str) -> Result<(), BridgeError> {
         let mut guard = s.stdin.lock().await;
-        let stdin = guard.as_mut().ok_or_else(|| BridgeError::new(ErrorCode::SessionNotFound, "the Run no longer takes input"))?;
+        let stdin = guard
+            .as_mut()
+            .ok_or_else(|| BridgeError::new(ErrorCode::SessionNotFound, "the Run no longer takes input"))?;
         let ok = stdin.write_all(line.as_bytes()).await.is_ok() && stdin.write_all(b"\n").await.is_ok() && stdin.flush().await.is_ok();
         if ok {
             Ok(())
@@ -488,7 +609,9 @@ impl Runner {
 
     /// `session.input`.
     pub async fn input(&self, input: SessionInput) -> Result<Value, BridgeError> {
-        let s = self.get(input.run_id()).ok_or_else(|| BridgeError::new(ErrorCode::SessionNotFound, "no active Run with this runId"))?;
+        let s = self
+            .get(input.run_id())
+            .ok_or_else(|| BridgeError::new(ErrorCode::SessionNotFound, "no active Run with this runId"))?;
         match input {
             SessionInput::Message { text, .. } => {
                 let line = vendors::user_message(s.agent, &text).ok_or_else(|| {
@@ -586,7 +709,7 @@ case "$1" in
   --version) echo "codex-cli 0.0.1"; exit 0;;
   login) exit 0;;
 esac
-echo '{"type":"thread.started","thread_id":"t"}'
+echo '{"method":"item/started","params":{"item":{"type":"commandExecution"}}}'
 sleep 600 &
 trap '' TERM
 while true; do sleep 1; done
@@ -610,7 +733,13 @@ while true; do sleep 1; done
         let locator = AgentLocator::new(vec![bin_dir.path().to_path_buf(), "/usr/bin".into(), "/bin".into()], repo.clone());
         let folders = Arc::new(FolderAllowlist::in_memory());
         folders.add(&repo).unwrap();
-        Fixture { bin: bin_dir.path().to_path_buf(), repo, folders, locator, _dirs: vec![bin_dir, repo_dir] }
+        Fixture {
+            bin: bin_dir.path().to_path_buf(),
+            repo,
+            folders,
+            locator,
+            _dirs: vec![bin_dir, repo_dir],
+        }
     }
 
     pub fn collect() -> (Sink, Arc<Mutex<Vec<(String, Value)>>>) {
@@ -660,12 +789,20 @@ while true; do sleep 1; done
         assert_eq!(runner.list()[0].state, SessionState::Waiting);
         // Unknown request id.
         let err = runner
-            .input(SessionInput::Permission { run_id: "run_s1".into(), request_id: "perm_9".into(), decision: Decision::Allow })
+            .input(SessionInput::Permission {
+                run_id: "run_s1".into(),
+                request_id: "perm_9".into(),
+                decision: Decision::Allow,
+            })
             .await
             .unwrap_err();
         assert_eq!(err.code, ErrorCode::RequestNotFound);
         runner
-            .input(SessionInput::Permission { run_id: "run_s1".into(), request_id: "perm_1".into(), decision: Decision::Allow })
+            .input(SessionInput::Permission {
+                run_id: "run_s1".into(),
+                request_id: "perm_1".into(),
+                decision: Decision::Allow,
+            })
             .await
             .unwrap();
 
@@ -689,13 +826,53 @@ while true; do sleep 1; done
     }
 
     #[tokio::test]
+    async fn private_chat_uses_native_account_without_project_or_git() {
+        let fx = fixture();
+        write_script(
+            &fx.bin,
+            "codex",
+            r#"
+case "$1" in
+--version) echo 'codex-cli 1'; exit 0;;
+login) exit 0;;
+app-server) ;;
+*) exit 1;;
+esac
+read -r init
+echo '{"id":1,"result":{}}'
+read -r initialized
+read -r account
+echo '{"id":2,"result":{"account":{"type":"chatgpt"}}}'
+read -r thread
+echo '{"id":3,"result":{"thread":{"id":"t"}}}'
+read -r turn
+echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"hello"}}}'
+echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}'
+cat >/dev/null
+"#,
+        );
+        let (sink, seen) = collect();
+        let runner = Runner::new(fx.locator.clone(), Arc::new(FolderAllowlist::in_memory()), sink);
+        let mut req = start_payload("run_private", "codex", &fx.repo);
+        req.project_dir = format!("@bot/{}", "a".repeat(64));
+        req.auth = AuthKind::LocalLogin;
+        req.secret_env.0.clear();
+        let result = runner.start(req).await.unwrap();
+        assert_eq!(result["worktree"], "");
+        let done = wait_for(&seen, |(n, _)| n == "session.done").await;
+        assert_eq!(done["status"], "succeeded");
+        assert!(seen.lock().unwrap().iter().any(|(_, p)| p["text"] == "hello"));
+        assert!(fx.repo.join(".duckbot/bots").join("a".repeat(64)).is_dir());
+    }
+
+    #[tokio::test]
     async fn cancel_stops_a_hanging_agent_within_five_seconds() {
         let fx = fixture();
         let (sink, seen) = collect();
         let runner = Runner::new(fx.locator.clone(), fx.folders.clone(), sink);
         runner.start(start_payload("run_h1", "codex", &fx.repo)).await.unwrap();
         let pid = runner.list()[0].pid as i32;
-        wait_for(&seen, |(n, p)| n == "session.event" && p["data"]["type"] == "thread.started").await;
+        wait_for(&seen, |(n, p)| n == "session.event" && p["type"] == "tool_call").await;
         let t0 = Instant::now();
         let stopped = runner.stop_all(CancelReason::PauseAll).await;
         assert_eq!(stopped, vec!["run_h1".to_string()]);
@@ -726,12 +903,18 @@ while true; do sleep 1; done
         let (sink, _seen) = collect();
         let runner = Runner::new(fx.locator.clone(), fx.folders.clone(), sink);
         let outside = tempfile::tempdir().unwrap();
-        let err = runner.start(start_payload("run_e1", "claude-code", outside.path())).await.unwrap_err();
+        let err = runner
+            .start(start_payload("run_e1", "claude-code", outside.path()))
+            .await
+            .unwrap_err();
         assert_eq!(err.code, ErrorCode::FolderNotAllowed);
         // Allowed folder that is not a git repository.
         let plain = tempfile::tempdir().unwrap();
         fx.folders.add(plain.path()).unwrap();
-        let err = runner.start(start_payload("run_e2", "claude-code", plain.path())).await.unwrap_err();
+        let err = runner
+            .start(start_payload("run_e2", "claude-code", plain.path()))
+            .await
+            .unwrap_err();
         assert_eq!(err.code, ErrorCode::NotAGitRepo);
         let err = runner.start(start_payload("run_e3", "agy", &fx.repo)).await.unwrap_err();
         assert_eq!(err.code, ErrorCode::AgentNotInstalled);
@@ -740,7 +923,10 @@ while true; do sleep 1; done
         sched.auth = AuthKind::LocalLogin;
         assert_eq!(runner.start(sched).await.unwrap_err().code, ErrorCode::AuthNotAllowed);
         let err = runner
-            .input(SessionInput::Message { run_id: "run_none".into(), text: "x".into() })
+            .input(SessionInput::Message {
+                run_id: "run_none".into(),
+                text: "x".into(),
+            })
             .await
             .unwrap_err();
         assert_eq!(err.code, ErrorCode::SessionNotFound);

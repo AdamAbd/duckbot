@@ -1,3 +1,4 @@
+import { AgentChat } from "./agent-chat";
 import { presetPolicy, type MessagePart, type Policy, type WorkStep } from "@duckbot/domain";
 import { EventType, type ModelMessage, type StreamChunk } from "@tanstack/ai";
 import { openaiCompatibleText } from "@tanstack/ai-openai/compatible";
@@ -471,4 +472,50 @@ describe("Echo Model", () => {
     });
     expect(echoResponse([msg("/secret STRIPE_KEY api.stripe.com")], 0).toolCalls?.[0]?.name).toBe("request_secret");
   });
+});
+
+it("uses the selected Coding Agent once after Approval and returns the actual reply", async () => {
+  spyConsole();
+  const execute = vi.fn(async () => ({ status: "succeeded", output: "The tests passed." }));
+  const tool: HarnessTool = {
+    name: "coding_agent",
+    source: "builtin",
+    description: "Run",
+    actionClass: "execute",
+    inputSchema: z.object({ agent: z.string(), task: z.string(), where: z.string() }),
+    execute,
+    label: () => "Running Codex",
+    summary: () => "Run Codex",
+  };
+  const approvals = fakeApprovals();
+  const setup = () => ({
+    models: [
+      { adapter: new AgentChat("codex", "desktop", "Be concise", new SecretLedger()), vendor: "codex" },
+    ] as TurnDeps["models"],
+    tools: [tool],
+    policy: presetPolicy("ask-for-changes"),
+    consumeApproval: approvals.consume,
+  });
+  const request = user("Check this project");
+  const a = await runTurn(ctx("a"), base([request], setup()).deps);
+  expect(a.status).toBe("waiting");
+  expect(execute).not.toHaveBeenCalled();
+  const interrupt = a.interrupts[0]!;
+  expect(interrupt.input).toMatchObject({
+    agent: "codex",
+    where: "desktop",
+    task: expect.stringContaining("Check this project"),
+  });
+  await approvals.open(interrupt.toolCallId, interrupt.input);
+  await approvals.resolve(interrupt.toolCallId, true);
+  const resumed = base([request, { role: "assistant", parts: a.parts }], {
+    ...setup(),
+    resume: {
+      items: [{ interruptId: interrupt.interruptId, status: "resolved", payload: { approved: true } }],
+      pendingToolCallIds: new Set([interrupt.toolCallId]),
+    },
+  });
+  const b = await runTurn(ctx("b", "a"), resumed.deps);
+  expect(execute).toHaveBeenCalledTimes(1);
+  expect(b.parts).toContainEqual(expect.objectContaining({ type: "text", content: "The tests passed." }));
 });

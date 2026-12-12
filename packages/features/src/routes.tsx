@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { HomeRedirect, NotFoundScreen, RouteFrame, type FeatureRoute } from "./app/route-frame";
+import { ErrorScreen, HomeRedirect, NotFoundScreen, RouteFrame, type FeatureRoute } from "./app/route-frame";
 import { matchPattern, useNavigation } from "./navigation";
 import { SignInScreen, SignUpScreen } from "./screens/auth/auth-screen";
 import { ChatScreen } from "./screens/chat/chat-screen";
@@ -22,6 +22,7 @@ import { routes as tasksRoutes } from "./screens/tasks";
  */
 export const featureRoutes: ReadonlyArray<FeatureRoute> = [
   { path: "/", access: "public", component: HomeRedirect },
+  { path: "/500", access: "public", component: ErrorScreen },
   { path: "/sign-in", access: "guest", title: "Sign in", component: SignInScreen },
   { path: "/sign-up", access: "guest", title: "Sign up", component: SignUpScreen },
   { path: "/chat/$bot", access: "user", component: ChatScreen },
@@ -57,8 +58,7 @@ export function matchRoute(pathname: string): { path: string; component: Compone
 export function RegistryOutlet() {
   const nav = useNavigation();
   const route = matchRoute(nav.pathname);
-  if (!route)
-    return <RouteFrame route={{ path: "*", access: "public", title: "Not found", component: NotFoundScreen }} />;
+  if (!route) return <RouteFrame route={{ path: "*", access: "public", component: NotFoundScreen }} />;
   const Screen = route.component;
   return <Screen />;
 }

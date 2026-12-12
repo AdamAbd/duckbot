@@ -14,6 +14,9 @@ Decided on 2026-12-10. Figma reference: section `Duck Bot Flowchart` on `Duck Bo
 ## Worked Trace
 
 Each Bot work turn has exactly one **Worked Trace** row ([GLOSSARY.md](../../GLOSSARY.md)).
+For a Coding Agent, this row shows the agent name and elapsed time.
+Open it to see Bot steps, agent steps, and the latest output or file changes.
+Approvals stay outside the row.
 
 | Turn state | What the row shows |
 |---|---|
@@ -61,6 +64,7 @@ These states have Figma screens. Each one uses the components in [ADR 0011](../a
 
 - **Approval in the middle of a turn:** A card with two buttons. On mobile, the card docks above the Composer. On desktop, it docks above the Composer when the inline card is out of view ([harness.md](./harness.md#approval)).
 - **Question from the Bot:** The question attaches to the Composer, and the User answers there.
+- **Scroll position:** Chat opens at the latest message. New text stays above the Composer until the User scrolls up.
 - **Jump button:** When the User scrolls up, a button shows `New reply` or `Needs you`.
 - **Error in the thread:** One error card with one button.
 - **Connection lost:** A notice shows after a short delay, not on the first dropped frame.

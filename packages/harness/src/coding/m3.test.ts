@@ -197,7 +197,7 @@ function setup(options: { computer?: boolean } = {}) {
       return SECRET;
     },
     computerEnv: async () => ({ env: {}, authSource: "instabox_secret" }),
-    workingFolder: () => null,
+    workingFolder: () => relay.listDesktops()[0]?.folders[0]?.path ?? null,
     broadcast: (event, value) => events.push({ event, value: value as Record<string, unknown> }),
     onApproval: async (a) => void approvalsSeen.push(a.id),
   });
@@ -419,7 +419,7 @@ describe("M3 Coding Agents on a paired Desktop", () => {
       prompt: "A [slow]",
       mode: "interactive",
     });
-    const b = await t.manager.start({ kind: "coding-agent", agent: "codex", prompt: "B [slow]", mode: "scheduled" });
+    const b = await t.manager.start({ kind: "coding-agent", agent: "codex", prompt: "B [slow]", mode: "interactive" });
     d.cancelDelayMs = 7000; // The Desktop never answers in time: the server still closes the Runs.
     const started = Date.now();
     expect(await t.manager.cancelAll("pause_all")).toBe(2);
@@ -523,14 +523,20 @@ describe("M3 vendor policy (KV) and scheduling", () => {
     expect((await t.manager.waitFor(again.id)).status).toBe("succeeded");
   });
 
-  it("scheduled Runs follow the launch defaults (agy BYOK blocked on a Computer)", async () => {
+  it("blocks scheduled Coding Agents even with a configured Computer", async () => {
     const t = setup({ computer: true });
     await expect(
-      t.manager.start({ kind: "coding-agent", agent: "agy", prompt: "x", mode: "scheduled", executor: "computer" }),
+      t.manager.start({
+        kind: "coding-agent",
+        agent: "claude-code",
+        prompt: "x",
+        mode: "scheduled",
+        executor: "computer",
+      }),
     ).rejects.toMatchObject({ code: "auth_not_allowed" });
   });
 
-  it("Desktop offline: a scheduled Run falls back to the Computer and outputs a branch in its own worktree", async () => {
+  it("Desktop offline: an explicit fallback Run switches to the Computer and outputs a branch in its own worktree", async () => {
     const t = setup({ computer: true });
     const d = newDaemon(repo());
     await t.pair(d); // paired, never connected = offline
@@ -538,7 +544,7 @@ describe("M3 vendor policy (KV) and scheduling", () => {
       kind: "coding-agent",
       agent: "claude-code",
       prompt: "Nightly cleanup",
-      mode: "scheduled",
+      mode: "interactive",
       executor: "desktop",
       allowFallback: true,
       routineId: "rtn_1",
@@ -557,7 +563,7 @@ describe("M3 vendor policy (KV) and scheduling", () => {
       kind: "coding-agent",
       agent: "claude-code",
       prompt: "Slow [slow]",
-      mode: "scheduled",
+      mode: "interactive",
       executor: "computer",
     });
     await until(() => t.manager.outputOf(slow.id).length > 2);
@@ -624,16 +630,15 @@ describe("M3 vendor policy (KV) and scheduling", () => {
       memory: new MemoryStore({ db, botId: "bot_1", index: new SqliteMemoryIndex(db), clock }),
       dreamPlanner: async () => async () => ({ ops: [], summary: "" }) as never,
       resolveExecution: async (target) => (target === "desktop" && t.relay.pickDesktop() ? "desktop" : null),
-      vendorAllowed: async (agent) => !JSON.parse(t.kvStore.get(vendorPolicyKvKey(agent)) ?? "{}").blocked,
     });
     const routine = await engine.createRoutine({
       title: "Nightly tests",
       prompt: "Run the tests and fix one failure",
       schedule: "0 7 * * *",
       timezone: "UTC",
-      codingAgent: "claude-code",
+      execution: "desktop",
     });
-    expect(routine).toMatchObject({ execution: "desktop", codingAgent: "claude-code" });
+    expect(routine).toMatchObject({ execution: "desktop", codingAgent: null });
     clock.set("2026-12-11T07:00:00Z");
     expect(await engine.fireRoutine({ routineId: routine.id, scheduledFor: "2026-12-11T07:00:00Z" })).toBe("missed");
     expect(engine.missedRuns()).toHaveLength(1);
@@ -647,17 +652,7 @@ describe("M3 vendor policy (KV) and scheduling", () => {
     expect(caught.caughtUp).toHaveLength(1);
     expect(turns).toHaveLength(1);
     expect(turns[0]!.execution).toBe("desktop");
-    expect(turns[0]!.prompt).toContain('coding_agent tool with agent "claude-code"');
-
-    // KV `blocked`: the next scheduled Run is a Missed Run with reason vendor-blocked.
-    t.kvStore.set(
-      vendorPolicyKvKey("claude-code"),
-      JSON.stringify({ ...DEFAULT_VENDOR_POLICIES["claude-code"], blocked: true }),
-    );
-    clock.set("2026-12-12T07:00:00Z");
-    expect(await engine.fireRoutine({ routineId: routine.id, scheduledFor: "2026-12-12T07:00:00Z" })).toBe("missed");
-    expect(engine.missedRuns().find((m) => m.reason === "vendor-blocked")).toBeTruthy();
-    expect(turns).toHaveLength(1);
+    expect(turns[0]!.prompt).toBe(routine.prompt);
   });
 });
 

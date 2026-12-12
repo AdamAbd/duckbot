@@ -19,7 +19,6 @@ import {
   type AgendaItem,
   type BotSettings,
   type Clock,
-  type CodingAgent,
   type ExecutionTarget,
   type MissedRun,
   type PutDeskItemInput,
@@ -86,8 +85,7 @@ export interface ProactivityPorts {
    * the global `executorAvailable` probe decides and there is no fallback.
    */
   resolveExecution?: (target: "desktop" | "computer") => Promise<"desktop" | "computer" | null>;
-  /** M3: vendor policy (KV) check before every scheduled Coding Agent Run. False = blocked. */
-  vendorAllowed?: (agent: CodingAgent) => Promise<boolean>;
+
   /** M6: Channel slug of this User to Channel id (D1), for Routine output targets. */
   resolveChannel?: (slug: string) => Promise<string | null>;
   /** M6: post a Routine result to a Channel as a new Thread by this Bot. */
@@ -102,12 +100,6 @@ const STATE = {
   dream: "proactivity.dream",
   usageWarned: "proactivity.usageWarnedDay",
 } as const;
-
-/** Task text of a Routine Run. A scheduled Coding Agent Routine tells the Bot to delegate. */
-export function routinePrompt(prompt: string, agent: CodingAgent | null, execution: ExecutionTarget): string {
-  if (!agent) return prompt;
-  return `${prompt}\n\nDelegate this to the coding_agent tool with agent "${agent}" on the ${execution}. Output a branch or a pull request only.`;
-}
 
 export class ProactivityLimitError extends Error {
   constructor(message: string) {
@@ -332,7 +324,7 @@ export class Proactivity {
       timezone: r.timezone,
       catchUp: r.catchUp,
       execution: r.execution,
-      codingAgent: r.codingAgent ?? null,
+      codingAgent: null,
       status: r.status,
       watch: (r.watch as WatchBeforeWake | null) ?? null,
       targetChannelId: r.targetChannelId ?? null,
@@ -380,8 +372,8 @@ export class Proactivity {
         schedule: input.schedule,
         timezone: input.timezone ?? (await this.p.timezone()),
         catchUp: input.catchUp ?? "run-once",
-        execution: input.execution ?? (input.codingAgent ? "desktop" : "cloud"),
-        codingAgent: input.codingAgent ?? null,
+        execution: input.execution ?? "cloud",
+        codingAgent: null,
         status: "active",
         watch: input.watchUrl ? { kind: "url-hash", target: input.watchUrl, lastHash: null } : null,
         targetChannelId,
@@ -423,7 +415,7 @@ export class Proactivity {
         ...(input.catchUp !== undefined ? { catchUp: input.catchUp } : {}),
         ...(input.status !== undefined ? { status: input.status } : {}),
         ...(input.execution !== undefined ? { execution: input.execution } : {}),
-        ...(input.codingAgent !== undefined ? { codingAgent: input.codingAgent } : {}),
+        codingAgent: null,
         watch,
       })
       .where(eq(schema.routines.id, id))
@@ -491,10 +483,6 @@ export class Proactivity {
       .where(eq(schema.routines.id, row.id))
       .run();
 
-    if (row.codingAgent && this.p.vendorAllowed && !(await this.p.vendorAllowed(row.codingAgent))) {
-      await this.recordMissed(row.id, scheduledFor, "vendor-blocked");
-      return "missed";
-    }
     let execution: ExecutionTarget = row.execution;
     {
       const resolved =
@@ -530,10 +518,9 @@ export class Proactivity {
     }
     const result = await this.startRun({
       origin: "routine",
-      prompt: routinePrompt(row.prompt, row.codingAgent ?? null, execution),
+      prompt: row.prompt,
       routineId: row.id,
       execution,
-      ...(row.codingAgent ? { codingAgent: row.codingAgent } : {}),
     });
     if (result.status === "run-limit") {
       await this.recordMissed(row.id, scheduledFor, "run-limit");
@@ -546,9 +533,6 @@ export class Proactivity {
   async runRoutineNow(id: string): Promise<BackgroundRunResult> {
     const row = this.routineRow(id);
     if (!row) throw new Error("[not_found] Routine not found");
-    if (row.codingAgent && this.p.vendorAllowed && !(await this.p.vendorAllowed(row.codingAgent))) {
-      throw new Error("[conflict] This Coding Agent is paused by Duck Bot right now");
-    }
     let execution: ExecutionTarget = row.execution;
     if (execution !== "cloud" && this.p.resolveExecution) {
       const resolved = await this.p.resolveExecution(execution);
@@ -557,10 +541,9 @@ export class Proactivity {
     }
     return this.startRun({
       origin: "routine",
-      prompt: routinePrompt(row.prompt, row.codingAgent ?? null, execution),
+      prompt: row.prompt,
       routineId: row.id,
       execution,
-      ...(row.codingAgent ? { codingAgent: row.codingAgent } : {}),
     });
   }
 

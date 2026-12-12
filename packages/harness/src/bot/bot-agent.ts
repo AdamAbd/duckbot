@@ -20,7 +20,8 @@ import {
   presetPolicy,
   resolveBrain,
   INSTABOX_DEFAULT_API,
-  INSTABOX_KEY_SECRET,
+  instaboxSecret,
+  interactiveBrain,
   StartCodingRunInput,
   UpdateBotSettingsInput,
   UpdatePolicyInput,
@@ -82,7 +83,8 @@ import { TaskBoard, type TaskOwner } from "../tasks/task-board";
 import { TaskStore, type TaskChange } from "../tasks/task-store";
 import { CodingRunManager, type RelayPort } from "../coding/manager";
 import { codingTools } from "../coding/tools";
-import { vendorBlocked } from "../coding/vendor-gate";
+import { AgentChat, canChatOnDesktop } from "../turn/agent-chat";
+import { vendorGate } from "../coding/vendor-gate";
 import { ComputerExecutor } from "../computer/computer-executor";
 import { ComputerService } from "../computer/computer-service";
 import type { DesktopRelay } from "../relay/desktop-relay";
@@ -246,7 +248,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       timezone: async () => (await this.hub()).getTimezone().catch(() => "UTC"),
       settings: () => this.settings(),
       resolveExecution: (target) => this.resolveExecution(target),
-      vendorAllowed: async (agent) => !(await vendorBlocked(this.env.KV, agent)),
+
       startTurn: (runId, request) => {
         if (request.execution === "desktop" || request.execution === "computer") {
           this.runExecution.set(runId, {
@@ -321,13 +323,15 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   protected computerService(): ComputerService {
     const baseUrl = this.env.INSTABOX_API_URL || INSTABOX_DEFAULT_API;
+    const account = this.settings().sandboxAccount ?? "PRIMARY";
     return new ComputerService({
+      account,
       db: this.env.DB,
       kv: this.env.KV,
       userId: this.ids.userId,
       baseUrl,
       apiKey: async () =>
-        (await this.hub()).resolveSecretValue(INSTABOX_KEY_SECRET, `${baseUrl}/v1/machines`).catch(() => null),
+        (await this.hub()).resolveSecretValue(instaboxSecret(account), `${baseUrl}/v1/machines`).catch(() => null),
     });
   }
 
@@ -335,7 +339,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   protected coding(): CodingRunManager {
     if (this.codingManager) return this.codingManager;
     const { userId, botId } = this.ids;
-    const service = this.computerService();
+
     this.codingManager = new CodingRunManager({
       db: this.db,
       botId,
@@ -345,15 +349,17 @@ export class BotAgent extends Agent<HarnessEnv> {
       approvals: () => this.approvals(),
       relay: async () => this.relayStub(),
       computer: {
-        available: () => service.available(),
+        available: () => this.computerService().available(),
         executor: async () => {
-          const running = await service.ensureRunning();
+          const config = this.settings();
+          const running = await this.computerService().ensureRunning();
           if (!running) return null;
           return {
             computerId: running.computerId,
             executor: new ComputerExecutor({
               client: running.client,
               machineId: running.machineId,
+              folder: config.sandboxFolders?.[config.sandboxAccount ?? "PRIMARY"] ?? running.folder,
               botId,
               sink: this.coding(),
               keepAlive: (fn) => void this.keepAliveWhile(fn),
@@ -361,7 +367,12 @@ export class BotAgent extends Agent<HarnessEnv> {
           };
         },
       },
-      secretValue: async (name, url) => (await this.hub()).resolveSecretValue(name, url),
+      secretValue: async (name, url) => {
+        const hub = await this.hub();
+        return name === "ANTHROPIC_API_KEY" && (await hub.hasModelKey("anthropic"))
+          ? hub.resolveModelKey("anthropic", url)
+          : hub.resolveSecretValue(name, url);
+      },
       computerEnv: async () => ({ env: {}, authSource: "instabox_secret" }),
       workingFolder: () => this.settings().workingFolder,
       broadcast: (event, value) => this.broadcast(encodeSyncEvent(event, value as Record<string, unknown>)),
@@ -500,6 +511,10 @@ export class BotAgent extends Agent<HarnessEnv> {
       await this.answerInterrupts(frame.resume, connection.id);
       return;
     }
+    if (frame.action?.action === "project") {
+      this.handleUserMessage(connection.id, threadId, frame.runId, frame.text, frame.action);
+      return;
+    }
     if (frame.action) {
       const ok =
         frame.action.action === "retry"
@@ -522,7 +537,13 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   /** A new User message: steer the working turn, or start a turn. */
-  private handleUserMessage(connectionId: string | null, threadId: string, runId: string, text: string): void {
+  private handleUserMessage(
+    connectionId: string | null,
+    threadId: string,
+    runId: string,
+    text: string,
+    project?: { desktopId: string; folder: string; readOnly: boolean },
+  ): void {
     const working = this.db
       .select()
       .from(schema.turns)
@@ -553,7 +574,7 @@ export class BotAgent extends Agent<HarnessEnv> {
 
     const msg = this.appendMessage(threadId, "user", [{ type: "text", content: text }], runId);
     this.broadcast(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId, messageId: msg.id }));
-    this.startTurn({ threadId, runId, origin: "user", originConnectionId: connectionId });
+    this.startTurn({ threadId, runId, project, origin: "user", originConnectionId: connectionId });
   }
 
   private replay(connection: Connection, runId: string, afterSeq: number): void {
@@ -581,6 +602,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     originConnectionId: string | null;
     parentRunId?: string;
     resume?: { items: ResumeItem[]; pendingToolCallIds: ReadonlySet<string> };
+    project?: { desktopId: string; folder: string; readOnly: boolean };
     backgroundPrompt?: string;
   }): void {
     const now = Date.now();
@@ -657,7 +679,14 @@ export class BotAgent extends Agent<HarnessEnv> {
     }
     let models: TurnModel[];
     try {
-      models = await this.createModels(settings, active.ledger, input.origin);
+      if (input.project) {
+        if (settings.execution !== "desktop" || (settings.desktopId && settings.desktopId !== input.project.desktopId))
+          throw new Error("Computer changed");
+        if (input.project.folder !== settings.workingFolder) settings.projectTask = active.runId;
+        settings.desktopId = input.project.desktopId;
+        settings.workingFolder = input.project.folder || null;
+      }
+      models = await this.createModels(settings, active.ledger, input.origin, input.project?.readOnly);
     } catch (error) {
       logEvent("warn", "turn.no_model", { botId, runId: active.runId, ...errorFields(error) });
       this.emit(active, {
@@ -674,7 +703,9 @@ export class BotAgent extends Agent<HarnessEnv> {
 
     const hub = await this.hub();
     await this.refreshVaultRedaction();
-    const tools = await this.buildTools(settings, background, active.ledger);
+    const tools = (await this.buildTools(settings, background, active.ledger)).filter(
+      (t) => t.name !== "coding_agent" || (!background && models[0]?.adapter instanceof AgentChat),
+    );
     // Messages sent while the previous turn ended are read now (follow-up turn).
     if (!background) this.takeSteer(active);
     const history = this.history(active.threadId);
@@ -1236,19 +1267,95 @@ export class BotAgent extends Agent<HarnessEnv> {
   // ------------------------------------------------------------ Brain
 
   /** Select the primary slot by Run origin. Only a failed attempt uses the Backup Model. */
-  protected async createModels(settings: BotSettings, ledger: SecretLedger, origin: RunOrigin): Promise<TurnModel[]> {
+  protected async createModels(
+    settings: BotSettings,
+    ledger: SecretLedger,
+    origin: RunOrigin,
+    readOnly = false,
+  ): Promise<TurnModel[]> {
     const hub = await this.hub();
-    const brain = resolveBrain(await hub.getModelSlots(), settings.brain);
-    const slot = origin === "heartbeat" || origin === "dreaming" ? "background" : "main";
-    const primary = brain[slot];
-    const models: TurnModel[] = [{ ...(await this.modelFor(primary, ledger)), slot }];
-    if (brain.backup && canonicalJson(brain.backup.model) !== canonicalJson(primary.model)) {
+    const slots = await hub.getModelSlots();
+    const brain = resolveBrain(slots, settings.brain);
+    const { agent, claude, codex } = interactiveBrain(slots, settings.brain);
+    if (agent && origin === "user" && settings.execution !== "cloud" && settings.policy.levels.execute !== "deny") {
       try {
-        models.push({ ...(await this.modelFor(brain.backup, ledger)), slot: "backup" });
+        const local = settings.execution === "desktop";
+        const localLogin = local && (agent !== "claude-code" || claude?.desktopAuth === "local_login");
+        const gate = await vendorGate(this.env.KV, agent, "interactive", localLogin ? "local-login" : "byok-api-key");
+        if (gate.ok) {
+          let ready = false;
+          if (local) {
+            const relay = this.relayStub();
+            const id = settings.desktopId ?? (await relay.pickDesktop());
+            if (id) settings.desktopId = id;
+            ready =
+              (localLogin ||
+                (await hub.hasModelKey("anthropic")) ||
+                (await hub.listSecrets()).some((k) => k.name === "ANTHROPIC_API_KEY")) &&
+              canChatOnDesktop(id ? await relay.getDesktop(id) : null, agent, settings.workingFolder, localLogin);
+          } else if (agent !== "agy") {
+            const view = await this.computerService().view(false);
+            ready =
+              view.hasKey &&
+              (view.status === "running" || view.status === "paused") &&
+              view.agents.some(
+                (a) => a.agent === agent && a.installed && (agent !== "codex" || a.login === "signed_in"),
+              );
+          }
+          if (ready) {
+            settings.brain = {
+              ...settings.brain,
+              agent,
+              codex,
+              claude: agent === "claude-code" ? (claude ?? { model: "sonnet", effort: "medium" }) : undefined,
+            };
+            return [
+              {
+                adapter: new AgentChat(
+                  agent,
+                  settings.execution,
+                  settings.instructions,
+                  ledger,
+                  local && settings.desktopId
+                    ? {
+                        desktopId: settings.desktopId,
+                        folder: settings.workingFolder ?? undefined,
+                        readOnly,
+                        projectTask: settings.projectTask,
+                      }
+                    : undefined,
+                ),
+                vendor: agent,
+                modelId: agent,
+                slot: "main",
+              },
+            ];
+          }
+        }
       } catch (error) {
-        logEvent("warn", "brain.backup_unavailable", { botId: this.ids.botId, ...errorFields(error) });
+        logEvent("warn", "brain.agent_unavailable", { botId: this.ids.botId, ...errorFields(error) });
       }
     }
+    const order = agent
+      ? origin === "user"
+        ? (["backup", "background", "main"] as const)
+        : (["background", "backup", "main"] as const)
+      : origin === "heartbeat" || origin === "dreaming"
+        ? (["background", "backup"] as const)
+        : (["main", "backup"] as const);
+    const models: TurnModel[] = [];
+    const seen = new Set<string>();
+    for (const slot of order) {
+      const assignment = brain[slot];
+      if (!assignment || seen.has(canonicalJson(assignment.model))) continue;
+      seen.add(canonicalJson(assignment.model));
+      try {
+        models.push({ ...(await this.modelFor(assignment, ledger)), slot });
+      } catch (error) {
+        logEvent("warn", "brain.model_unavailable", { botId: this.ids.botId, ...errorFields(error) });
+      }
+    }
+    if (!models.length) throw new Error("No Model key available");
     return models;
   }
 
@@ -1342,6 +1449,16 @@ export class BotAgent extends Agent<HarnessEnv> {
     tools.push(
       ...codingTools({
         manager: () => this.coding(),
+        ...(!background && settings.brain.agent
+          ? {
+              chatAgent: settings.brain.agent,
+              claude: settings.brain.claude,
+              codex: settings.brain.codex,
+              desktopId: settings.desktopId ?? undefined,
+            }
+          : {}),
+        ...(!background && settings.execution !== "cloud" ? { target: settings.execution } : {}),
+        budgetSeconds: settings.runLimit.codingAgentMinutes * 60,
         runExecution: (turnRunId) => this.runExecution.get(this.rootRunId(turnRunId)) ?? null,
         skillScript: (slug, path) => this.skillScript(slug, path),
       }),
@@ -1653,9 +1770,38 @@ export class BotAgent extends Agent<HarnessEnv> {
   private async updateSettingsImpl(raw: unknown): Promise<BotSettings> {
     const input = UpdateBotSettingsInput.parse(raw);
     const current = this.settings();
+    const sandboxFolders = { ...current.sandboxFolders };
+    const account = input.sandboxAccount ?? current.sandboxAccount ?? "PRIMARY";
+    if (input.sandboxFolder === null) delete sandboxFolders[account];
+    else if (input.sandboxFolder) sandboxFolders[account] = input.sandboxFolder;
+    const projectFolders = { ...current.projectFolders };
+    if (current.desktopId && current.workingFolder) projectFolders[current.desktopId] = current.workingFolder;
+    const desktopId = input.desktopId === undefined ? current.desktopId : input.desktopId;
+    const workingFolder =
+      input.workingFolder !== undefined
+        ? input.workingFolder
+        : desktopId === current.desktopId
+          ? current.workingFolder
+          : desktopId && Object.hasOwn(projectFolders, desktopId)
+            ? projectFolders[desktopId]
+            : null;
+    if (desktopId && input.workingFolder !== undefined) {
+      if (input.workingFolder) {
+        const device = await this.relayStub().getDesktop(desktopId);
+        if (!device?.folders.some((f) => f.path === input.workingFolder)) throw new Error("Folder access removed");
+        projectFolders[desktopId] = input.workingFolder;
+      } else delete projectFolders[desktopId];
+    }
     const saved = this.saveSettings({
       ...current,
       ...Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)),
+      projectFolders,
+      sandboxFolders,
+      workingFolder: workingFolder ?? null,
+      projectTask:
+        input.workingFolder !== undefined || desktopId !== current.desktopId
+          ? crypto.randomUUID()
+          : current.projectTask,
     });
     if (input.heartbeat !== undefined || input.dreaming !== undefined) await this.proactivity().onSettingsChanged();
     return saved;

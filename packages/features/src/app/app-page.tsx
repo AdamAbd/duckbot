@@ -72,7 +72,7 @@ function UserSlot() {
 function Sidebar({ active, activeBot }: { active?: RailDestination; activeBot?: string }) {
   const nav = useNavigation();
   const session = useSession();
-  const { storage } = useFeaturesConfig();
+  const { storage, desktopSidebar } = useFeaturesConfig();
   const [collapsed, setCollapsed] = useState(() => storage.get("sidebar.collapsed") === "1");
   function collapse(value: boolean) {
     setCollapsed(value);
@@ -94,10 +94,12 @@ function Sidebar({ active, activeBot }: { active?: RailDestination; activeBot?: 
   const go = (to: RailDestination) => nav.navigate(to === "chats" ? homePath(session.me) : `/${to}`);
   return (
     <AppSidebar
+      desktop={desktopSidebar}
+      onToggle={() => collapse(!collapsed)}
       rail={
         <Rail
           active={active}
-          onExpand={collapsed ? () => collapse(false) : undefined}
+          onExpand={!desktopSidebar && collapsed ? () => collapse(false) : undefined}
           onNavigate={go}
           usage={<UsageSlot />}
           onOpenSettings={() => setSearch({ settings: "account" })}
@@ -107,7 +109,7 @@ function Sidebar({ active, activeBot }: { active?: RailDestination; activeBot?: 
       panel={
         collapsed ? null : (
           <ContactsPanel
-            onCollapse={() => collapse(true)}
+            onCollapse={desktopSidebar ? undefined : () => collapse(true)}
             title="Chats"
             pinned={pinned}
             sections={sections}
@@ -135,6 +137,7 @@ export function AppPage({ active, activeBot, topBar, composer, rightPanel, child
         sidebar={<Sidebar active={active} activeBot={activeBot} />}
         topBar={topBar}
         composer={composer}
+        blurMain={botPanelOpen && rightPanel == null}
         rightPanel={rightPanel ?? (botPanelOpen ? <BotPanelOverlay /> : null)}
       >
         {children}

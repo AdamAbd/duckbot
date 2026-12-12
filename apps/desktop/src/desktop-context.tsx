@@ -6,6 +6,7 @@ export type SocialProvider = "google" | "github";
 /** Desktop-only app settings (not a Platform capability, not data). */
 export interface DesktopContext {
   apiBaseUrl: string;
+  hasSession: () => boolean;
   socialProviders: SocialProvider[];
   oauthStates: OAuthStates;
 }

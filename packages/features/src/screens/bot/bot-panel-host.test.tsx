@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { AppShell, duckAvatarSrc } from "@duckbot/ui";
 import { ApiError } from "@duckbot/data";
 import { presetPolicy, type BotSettings } from "@duckbot/domain";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -45,6 +46,36 @@ function mount(initial: string, methods: Parameters<typeof fakeClient>[0]) {
 }
 
 describe("BotPanelHost · Policy", () => {
+  it("overlays the chat and uses the saved character for a custom slug", async () => {
+    mount("/chat/t3-sahur?panel=policy", {
+      listBots: async () => [{ ...BOT, slug: "t3-sahur", name: "T3 Sahur", character: "research-bot" }],
+      getBotSettings: async () => settings(),
+    });
+    const dialog = await screen.findByRole("dialog", { name: "T3 Sahur" });
+    expect(dialog.getAttribute("data-side")).toBe("right");
+    expect(dialog.querySelector('[data-slot="duck-avatar"]')?.getAttribute("src")).toBe(
+      duckAvatarSrc("research-bot", 48),
+    );
+    const overlay = document.querySelector('[data-slot="sheet-overlay"]');
+    expect(overlay).toBeTruthy();
+    expect(overlay?.className).not.toMatch(/bg-black|backdrop-blur/);
+  });
+
+  it("keeps the backdrop inside the chat when the sidebar changes width", () => {
+    const shell = (width: number, open: boolean) => (
+      <AppShell sidebar={<aside style={{ width }} />} blurMain={open}>
+        Chat
+      </AppShell>
+    );
+    const { container, rerender } = render(shell(320, true));
+    const backdrop = () => container.querySelector('[data-slot="main-backdrop"]');
+    expect(backdrop()?.parentElement?.tagName).toBe("MAIN");
+    rerender(shell(52, true));
+    expect(backdrop()?.parentElement?.tagName).toBe("MAIN");
+    rerender(shell(52, false));
+    expect(backdrop()).toBeNull();
+  });
+
   it("labels the tab Policy, never Rules", async () => {
     mount("/chat/chief-of-staff?panel=policy", { getBotSettings: async () => settings() });
     expect(await screen.findByRole("tab", { name: "Policy" })).toBeTruthy();
@@ -126,8 +157,30 @@ describe("BotPanelHost · Computer", () => {
       }),
     });
     expect(await screen.findByText("Test Mac")).toBeTruthy();
-    expect(screen.getByText("Only folders allowed in the Desktop app. Change them there.")).toBeTruthy();
+    expect(screen.getByText("Private to this Bot. Choose a project only when needed.")).toBeTruthy();
     expect(screen.getByRole("combobox", { name: "Working folder" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Add folder" })).toBeNull();
   });
+});
+
+it("offers Coding Agents only in Main model and links to Computer setup", async () => {
+  const save = vi.fn(async () => settings({ brain: { agent: "codex" } }));
+  mount("/chat/chief-of-staff?panel=profile&view=brain", {
+    getBotSettings: async () => settings(),
+    getModelSlots: async () => ({ main: null, backup: null, background: null }),
+    getComputers: async () => ({
+      desktops: [],
+      computer: { hasKey: false, status: "none", computer: null, agents: [], checkedAt: null },
+    }),
+    listVendors: async () => [],
+    setBotBrain: save,
+  });
+  const trigger = await screen.findByRole("combobox", { name: "Main model" });
+  fireEvent.keyDown(trigger, { key: "ArrowDown" });
+  fireEvent.click(await screen.findByRole("option", { name: "Codex" }));
+  await waitFor(() => expect(save).toHaveBeenCalledWith("chief-of-staff", { agent: "codex" }));
+  expect(await screen.findByText(/Choose a Desktop or Instabox/)).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole("combobox", { name: "Background model" }), { key: "ArrowDown" });
+  await screen.findByRole("listbox");
+  expect(screen.queryByRole("option", { name: "Codex" })).toBeNull();
 });

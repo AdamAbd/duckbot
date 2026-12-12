@@ -55,7 +55,11 @@ export function MessageList({
         <MessageScrollerViewport aria-label={label}>
           <MessageScrollerContent className="mx-auto w-full max-w-chat-column gap-6 px-0 py-4">
             {items.map((item) => (
-              <MessageScrollerItem key={item.id} messageId={item.id} scrollAnchor={item.scrollAnchor}>
+              <MessageScrollerItem
+                key={item.id}
+                messageId={item.id}
+                className={startAt === "end" ? "first:mt-auto" : undefined}
+              >
                 {item.node}
               </MessageScrollerItem>
             ))}

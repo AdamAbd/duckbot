@@ -1,6 +1,7 @@
 import "./styles.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { Recovery } from "./recovery";
 import { App } from "./app";
 import { enabledSocialProviders, resolveApiUrl } from "./config";
 import { createMemoryPlatform, createTauriPlatform, isTauri } from "./platform";
@@ -24,4 +25,7 @@ async function main() {
   );
 }
 
-void main();
+void main().catch(() => {
+  const root = document.getElementById("root");
+  if (root) createRoot(root).render(<Recovery state="startup" retry={() => window.location.reload()} />);
+});

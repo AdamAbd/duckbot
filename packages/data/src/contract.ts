@@ -960,6 +960,13 @@ export const API = {
     response: Ok,
     summary: "Remove a Skill and its files.",
   }),
+  desktopAuthProviders: route({
+    method: "GET",
+    path: "/api/auth/desktop/providers",
+    body: undefined,
+    response: z.array(z.enum(["google", "github"])),
+    summary: "List the sign-in providers that Desktop can use.",
+  }),
   desktopExchange: route({
     method: "POST",
     path: "/api/auth/desktop/exchange",

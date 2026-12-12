@@ -1,3 +1,6 @@
+import { useApiClient, usePlatform } from "@duckbot/data";
+import { useQuery } from "@tanstack/react-query";
+import { PRODUCTION_API_URL } from "./config";
 import * as features from "@duckbot/features";
 import { FeaturesRoot, type FeaturesConfig } from "@duckbot/features";
 import { TanstackNavigation } from "@duckbot/features/tanstack";
@@ -55,17 +58,38 @@ const storage: NonNullable<FeaturesConfig["storage"]> = {
 };
 
 /** Router root: shared navigation, `FeaturesRoot` (config + toasts), Desktop effects. */
+const productionProviders = ["google", "github"] as const;
+
 function DesktopRoot() {
-  const { socialProviders } = useDesktopContext();
+  const { socialProviders: configured, apiBaseUrl } = useDesktopContext();
+  const api = useApiClient();
+  const platform = usePlatform();
+  const discovery = useQuery({
+    queryKey: ["desktop-auth-providers", apiBaseUrl],
+    queryFn: () => api.desktopAuthProviders(),
+    enabled: configured.length === 0,
+    retry: false,
+    staleTime: Infinity,
+  });
+  const socialProviders = configured.length
+    ? configured
+    : (discovery.data ?? (apiBaseUrl === PRODUCTION_API_URL ? productionProviders : configured));
   const config = useMemo<FeaturesConfig>(
-    () => ({ socialProviders, storage, setTitle: (title) => void (document.title = title) }),
-    [socialProviders],
+    () => ({
+      desktopSidebar: navigator.userAgent.includes("Macintosh") ? "macos" : "standard",
+      socialProviders,
+      storage,
+      openWebAccount: () => platform.openExternal(apiBaseUrl + "/?settings=account"),
+      setTitle: (title) => void (document.title = title),
+    }),
+    [socialProviders, platform, apiBaseUrl],
   );
   return (
     <TanstackNavigation>
       <FeaturesRoot config={config}>
-        <DesktopEffects />
-        <Outlet />
+        <DesktopEffects>
+          <Outlet />
+        </DesktopEffects>
       </FeaturesRoot>
     </TanstackNavigation>
   );
@@ -77,7 +101,13 @@ function NotFound() {
 }
 
 export function buildRouteTree(routes: readonly FeatureRoute[]) {
-  const rootRoute = createRootRoute({ component: DesktopRoot, notFoundComponent: NotFound });
+  const rootRoute = createRootRoute({
+    component: DesktopRoot,
+    notFoundComponent: NotFound,
+    errorComponent: ({ reset }) => (
+      <features.StatusPage status={500} onRetry={reset} onHome={() => window.location.replace("#/")} />
+    ),
+  });
   const children: AnyRoute[] = routes.map((r) =>
     createRoute({ getParentRoute: () => rootRoute, path: r.path, component: r.component }),
   );

@@ -153,6 +153,7 @@ export type RunBudget = z.infer<typeof RunBudget>;
 export const SessionStartPayload = z.object({
   runId: BridgeRunId,
   agent: CodingAgent,
+  readOnly: z.boolean().optional(),
   projectDir: z.string().min(1).max(1024),
   prompt: z.string().min(1).max(100_000),
   mode: BridgeRunMode,
@@ -163,6 +164,7 @@ export const SessionStartPayload = z.object({
   branch: z.string().min(1).max(200),
   baseRef: z.string().min(1).max(200).default("HEAD"),
   model: z.string().max(100).optional(),
+  effort: z.enum(["low", "medium", "high"]).optional(),
 });
 export type SessionStartPayload = z.infer<typeof SessionStartPayload>;
 export const SessionStartResult = z.object({

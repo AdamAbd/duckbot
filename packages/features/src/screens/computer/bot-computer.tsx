@@ -1,7 +1,8 @@
 import { useBotSettings, useComputers, useUpdateBotSettings } from "@duckbot/data";
-import type { ExecutionTarget } from "@duckbot/domain";
+import { SandboxFolder, type ExecutionTarget } from "@duckbot/domain";
 import {
   Box,
+  Input,
   Button,
   ChoiceSection,
   Icon,
@@ -15,7 +16,8 @@ import {
 } from "@duckbot/ui";
 import { Folder } from "lucide-react";
 import { ErrorState, LoadingRows, errorMessage } from "../settings/parts";
-import { displayPath } from "./bridge";
+import { useState } from "react";
+import { displayPath, useBridge } from "./bridge";
 
 export interface BotComputerProps {
   /** Bot slug. */
@@ -36,19 +38,44 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
   const settings = useBotSettings(bot);
   const computers = useComputers();
   const update = useUpdateBotSettings(bot);
+  const local = useBridge();
+  const [draft, setDraft] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   if (settings.isLoading || computers.isLoading) return <LoadingRows />;
   if (settings.error) return <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />;
   if (computers.error) return <ErrorState error={computers.error} onRetry={() => void computers.refetch()} />;
-  const desktop = computers.data?.desktops[0] ?? null;
-  const computer = computers.data?.computer;
-  const hasComputer = Boolean(computer?.hasKey && (computer.status === "running" || computer.status === "paused"));
-  const execution = settings.data!.execution;
+  const desktops = computers.data!.desktops;
+  const chosen = settings.data!;
+  const desktop = chosen.desktopId
+    ? desktops.find((d) => d.id === chosen.desktopId)
+    : (desktops.find((d) => d.presence === "online") ?? desktops[0]);
+  const boxes = (computers.data!.sandboxes ?? [computers.data!.computer]).filter((v) => v.hasKey && v.computer);
+  const hasComputer = boxes.length > 0;
+  const execution = chosen.execution;
   const folders = desktop?.folders ?? [];
+  const account = chosen.sandboxAccount ?? "PRIMARY";
+  const currentFolder = chosen.sandboxFolders?.[account] ?? "";
+  const sandboxFolder = draft ?? currentFolder;
+  const here = local && desktop && local.status?.desktopId === desktop.id ? local.bridge : null;
+  async function chooseFolder() {
+    if (!here || !desktop) return;
+    setFailed(false);
+    try {
+      const folder = await here.addFolder();
+      if (!folder) return;
+      await computers.refetch();
+      await update.mutateAsync({ desktopId: desktop.id, workingFolder: folder.path });
+    } catch {
+      setFailed(true);
+    }
+  }
   const options = [
-    ...(desktop ? [{ value: "desktop", title: desktop.name, description: PRESENCE[desktop.presence] }] : []),
-    ...(hasComputer
-      ? [{ value: "computer", title: "Instabox", description: "Runs commands and coding agents in the cloud" }]
-      : []),
+    ...desktops.map((d) => ({ value: "desktop:" + d.id, title: d.name, description: PRESENCE[d.presence] })),
+    ...boxes.map((b) => ({
+      value: "computer:" + (b.account ?? "PRIMARY"),
+      title: "Instabox · " + b.computer!.name,
+      description: [b.account, b.status, b.folder ?? "work"].filter(Boolean).join(" · "),
+    })),
     { value: "cloud", title: "Duck Bot cloud", description: "No commands or coding agents" },
   ];
   return (
@@ -57,8 +84,22 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
       <ChoiceSection
         legend="Runs on"
         options={options}
-        value={execution}
-        onValueChange={(v) => update.mutate({ execution: v as ExecutionTarget })}
+        value={
+          execution === "cloud"
+            ? execution
+            : execution === "desktop"
+              ? "desktop:" + desktop?.id
+              : "computer:" + (chosen.sandboxAccount ?? "PRIMARY")
+        }
+        onValueChange={(v) => {
+          setDraft(null);
+          const [target, id] = v.split(":");
+          update.mutate({
+            execution: target as ExecutionTarget,
+            desktopId: target === "desktop" ? id : null,
+            ...(target === "computer" ? { sandboxAccount: id } : {}),
+          });
+        }}
       />
       {!hasComputer ? (
         <ListSection
@@ -76,7 +117,7 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
           ]}
         />
       ) : null}
-      {desktop ? (
+      {desktop && execution === "desktop" ? (
         <ListSection
           legend="Files"
           items={[
@@ -84,36 +125,85 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
               id: "working-folder",
               media: <Icon as={Folder} className="size-4" />,
               title: "Working folder",
-              description: "Only folders allowed in the Desktop app. Change them there.",
-              actions:
-                folders.length === 0 ? (
-                  <Text as="span" className="text-sm text-muted-foreground">
-                    No access
-                  </Text>
-                ) : (
-                  <Select
-                    value={settings.data!.workingFolder ?? ""}
-                    onValueChange={(v: string) => update.mutate({ workingFolder: v })}
+              description: chosen.workingFolder
+                ? folders.some((f) => f.path === chosen.workingFolder)
+                  ? "Only this Bot uses this selection."
+                  : "Folder access removed. Choose another folder."
+                : "Private to this Bot. Choose a project only when needed.",
+              actions: (
+                <Select
+                  value={chosen.workingFolder ?? "@private"}
+                  onValueChange={(v: string) =>
+                    v === "@choose"
+                      ? void chooseFolder()
+                      : update.mutate({ desktopId: desktop.id, workingFolder: v === "@private" ? null : v })
+                  }
+                >
+                  <SelectTrigger
+                    size="sm"
+                    aria-label="Working folder"
+                    className="rounded-control max-w-48 *:data-[slot=select-value]:block *:data-[slot=select-value]:truncate"
                   >
-                    <SelectTrigger
-                      size="sm"
-                      aria-label="Working folder"
-                      className="rounded-control max-w-48 *:data-[slot=select-value]:block *:data-[slot=select-value]:truncate"
-                    >
-                      <SelectValue placeholder="Choose" />
-                    </SelectTrigger>
-                    <SelectContent position="popper" align="end">
-                      {folders.map((f) => (
-                        <SelectItem key={f.path} value={f.path}>
-                          {displayPath(f.path)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                ),
+                    <SelectValue placeholder="Choose" />
+                  </SelectTrigger>
+                  <SelectContent position="popper" align="end">
+                    <SelectItem value="@private">Bot folder (Default)</SelectItem>
+                    {folders.map((f) => (
+                      <SelectItem key={f.path} value={f.path}>
+                        {displayPath(f.path)}
+                      </SelectItem>
+                    ))}
+                    {here ? <SelectItem value="@choose">Choose another folder</SelectItem> : null}
+                  </SelectContent>
+                </Select>
+              ),
             },
           ]}
         />
+      ) : null}
+      {failed ? <Text className="text-sm text-destructive">Check folder access and try again.</Text> : null}
+      {execution === "desktop" &&
+      chosen.workingFolder &&
+      desktop &&
+      folders.some((f) => f.path === chosen.workingFolder) ? (
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={update.isPending}
+          onClick={() => update.mutate({ desktopId: desktop.id, workingFolder: chosen.workingFolder })}
+        >
+          Start a new coding task
+        </Button>
+      ) : null}
+      {execution === "computer" ? (
+        <Box className="flex flex-col gap-2">
+          <Text className="text-sm font-medium">Working folder</Text>
+          <Input
+            aria-label="Sandbox working folder"
+            value={sandboxFolder}
+            placeholder={boxes.find((b) => (b.account ?? "PRIMARY") === account)?.folder ?? "work"}
+            onChange={(e) => setDraft(e.target.value)}
+          />
+          <Text className="text-sm text-muted-foreground">
+            Use a relative path for this Bot. Leave it empty to use the Sandbox default.
+          </Text>
+          <Button
+            size="sm"
+            disabled={
+              update.isPending ||
+              sandboxFolder === currentFolder ||
+              (!!sandboxFolder && !SandboxFolder.safeParse(sandboxFolder).success)
+            }
+            onClick={() =>
+              update.mutate(
+                { sandboxAccount: account, sandboxFolder: sandboxFolder || null },
+                { onSuccess: () => setDraft(null) },
+              )
+            }
+          >
+            Save folder
+          </Button>
+        </Box>
       ) : null}
       {update.error ? <Text className="text-sm text-destructive">{errorMessage(update.error)}</Text> : null}
     </Box>

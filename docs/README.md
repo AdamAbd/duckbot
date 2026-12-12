@@ -25,7 +25,7 @@ The design follows the Agent Harness framework from Sarah (Composio), ["I revers
 
 1. **One login equals one person** through Phase 2 ([ADR 0006](./adr/0006-single-user-accounts.md)).
 2. **BYOK for all third-party services** (Model, Composio, Instabox, and Infisical). Email in Phase 2 is the only exception ([ADR 0007](./adr/0007-byok-everything.md)).
-3. **Coding Agents are tools, never Bot Brains.** Every Bot Brain requires a Model BYOK Key ([ADR 0010](./adr/0010-coding-agent-is-tool-never-brain.md)).
+3. **Interactive Brain.** A User can select a Coding Agent for direct chat. Background work uses BYOK Models ([ADR 0012](./adr/0012-interactive-agent-brain.md)).
 4. **Official interfaces only for Usage.** Vendor session limits never come from local tokens or undocumented endpoints ([ADR 0009](./adr/0009-usage-official-interfaces-only.md)).
 5. **API over Browser.** Bots operate Apps through Composio and MCP. Browser automation is the last resort.
 6. **Proactive over Reactive.** Routine, Trigger, Heartbeat, and Dreaming are core features, not add-ons.
@@ -51,7 +51,7 @@ Duck Bot explicitly rejects these patterns from competitor research:
 - **Slack "Also send to Channel" and separate Threads view:** Creates duplicate noise; replies appear in Desk (`Done while you were away`).
 - **Per-Bot themes or identity colors:** Conflicts with the unified calm design system ([phase-2.md](./roadmap/phase-2.md#theme-and-avatars)).
 - **Model selector pill in the chat header:** Replaced by the Quiet-pill Top Bar; Models live in Settings and Bot Panel.
-- **Free fallback Model or Coding Agent as Bot Brain:** Conflicts with [ADR 0007](./adr/0007-byok-everything.md) and [ADR 0010](./adr/0010-coding-agent-is-tool-never-brain.md).
+- **Free fallback Model.** The User must supply a BYOK Model for background work and failover.
 - **Indonesian-first UI copy:** Duck Bot UI copy is English only.
 - **Dynamic Workers / operator-paid sandbox:** Conflicts with [ADR 0001](./adr/0001-bot-durable-object-schedules-computer-executes.md) and [ADR 0007](./adr/0007-byok-everything.md).
 - **Drag-to-schedule Routine calendar:** Routines are created, edited, and paused in chat only; `/routines` is a read-only week agenda.
@@ -74,6 +74,10 @@ Duck Bot explicitly rejects these patterns from competitor research:
     - Lanes `A–C`: `A` First run, `B` Chat, `C` Approvals & secrets. Lanes `D–F`: `D` Desk & memory, `E` Routines, `F` Computer & coding agents.
     - Desktop lanes `G–J`: `G` Settings (with User Menu and Notifications), `H` Settings drill-ins, `I` Bots, groups, channels & tasks, `J` Bot settings.
     - Auth and mobile lanes `K–N`: `K` Sign in & mobile auth, `L` Mobile, `M` Mobile settings, `N` Mobile bot settings.
+  - [Desktop edge cases](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2235-170323) use the [Desktop recovery components](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2235-170088) and the existing Page Shell components.
+    - D1–D6 show startup, Keychain access, network errors, and sign-in recovery.
+    - D7–D8 show Pairing errors on the web. D9–D10 show partial results for `Pause all Runs`.
+    - [D11 and D12](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2237-233423) show the browser after sign-in and the Bot Panel over the chat.
   - `Duck Bot Components`: `Cover`, `Flow Components`, `Global Components`, `Feature Components`, and `Page Shell`.
   - `Competitor`: 5 comparison boards.
   - `Research` pages: `Research · OpenBot`, `Research · OpenMausBot`, `Research · ChatGPT Dots`, `Research · Coworkers`, and `Research · Slack`.

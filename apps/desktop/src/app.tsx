@@ -49,7 +49,8 @@ export function App({ platform, apiBaseUrl, socialProviders }: AppProps) {
         await platform.openExternal(target);
       },
     };
-    const api = createApiClient({ baseUrl: apiBaseUrl, auth: createBearerAuth(platform.tokens) });
+    const auth = createBearerAuth(platform.tokens);
+    const api = createApiClient({ baseUrl: apiBaseUrl, auth });
     const queryClient = new QueryClient({
       defaultOptions: { queries: { staleTime: 5_000, refetchOnWindowFocus: false } },
     });
@@ -58,7 +59,7 @@ export function App({ platform, apiBaseUrl, socialProviders }: AppProps) {
       platform: desktopPlatform,
       queryClient,
       router: createDesktopRouter(),
-      context: { apiBaseUrl, socialProviders, oauthStates },
+      context: { apiBaseUrl, socialProviders, oauthStates, hasSession: auth.hasSession },
     };
   });
 

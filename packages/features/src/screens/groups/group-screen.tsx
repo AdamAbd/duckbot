@@ -117,7 +117,6 @@ function GroupThread({ id, state }: { id: string; state: GroupState }) {
   const items: MessageListItem[] = state.messages.map((m) => ({
     id: m.id,
     node: <ChatTurn>{renderMessage(m)}</ChatTurn>,
-    ...(m.author.kind === "user" ? { scrollAnchor: true } : {}),
   }));
   if (state.roundLimitReached)
     items.push({

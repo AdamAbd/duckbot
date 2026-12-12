@@ -125,7 +125,7 @@ describe("ComputersSettings (G6, F1)", () => {
     expect(screen.getByText("Online now")).toBeTruthy();
     expect(screen.getByText("2 Missed Runs this week")).toBeTruthy();
     expect(screen.getByText("Your Desktop was offline")).toBeTruthy();
-    expect(screen.getByText("Signed in")).toBeTruthy();
+    expect(screen.getByText(/CLI signed in/)).toBeTruthy();
     expect(screen.getByText("Ready")).toBeTruthy();
     expect(screen.getByText("Not signed in")).toBeTruthy();
     expect(screen.getByText("Not installed")).toBeTruthy(); // Codex
@@ -200,6 +200,45 @@ describe("PairDesktop (F2)", () => {
     fireEvent.click(pair);
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(screen.getByText("Your Desktop opens only the folders you allow in the Desktop app.")).toBeTruthy();
+  });
+
+  it("checks an online device against the signed-in account before allowing a new Pairing", async () => {
+    const bridge = fakeBridge({ paired: true, desktopId: DESKTOP.id, connection: { state: "online" } });
+    const onDone = vi.fn();
+    const unpair = vi.spyOn(bridge, "unpair");
+    const pairStart = vi.spyOn(bridge, "pairStart");
+    render(
+      <Providers client={fakeClient({ listDesktops: async () => ({ desktops: [] }) })}>
+        <Desktop bridge={bridge}>
+          <PairDesktop onDone={onDone} />
+        </Desktop>
+      </Providers>,
+    );
+    fireEvent.click(await screen.findByText("Disconnect saved Pairing"));
+    expect(unpair).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Cancel"));
+    expect(unpair).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Disconnect saved Pairing"));
+    fireEvent.click(screen.getByText("Disconnect"));
+    await waitFor(() => expect(unpair).toHaveBeenCalledOnce());
+    expect(pairStart).not.toHaveBeenCalled();
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it("finishes only after the server lists the local Desktop", async () => {
+    const bridge = fakeBridge();
+    const onDone = vi.fn();
+    render(
+      <Providers client={fakeClient({ listDesktops: async () => ({ desktops: [DESKTOP] }) })}>
+        <Desktop bridge={bridge}>
+          <PairDesktop onDone={onDone} />
+        </Desktop>
+      </Providers>,
+    );
+    fireEvent.click(screen.getByText("Pair"));
+    const status = await bridge.status();
+    act(() => bridge.emit({ ...status, paired: true, desktopId: DESKTOP.id, connection: { state: "online" } }));
+    await waitFor(() => expect(onDone).toHaveBeenCalledOnce());
   });
 
   it("Desktop app: Pair calls pairStart and shows the code and pairing errors", async () => {
@@ -299,7 +338,7 @@ describe("BotComputer (J8)", () => {
     expect(screen.getByText("Runs on")).toBeTruthy();
     expect(screen.getByText("Online")).toBeTruthy();
     expect(screen.getByText("Working folder")).toBeTruthy();
-    expect(screen.getByText("Only folders allowed in the Desktop app. Change them there.")).toBeTruthy();
+    expect(screen.getByText("Only this Bot uses this selection.")).toBeTruthy();
     expect(screen.getAllByText("~/Code/duckbot").length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Connect" })).toBeTruthy();
   });
@@ -327,6 +366,16 @@ describe("Coding Agent Run card helpers (F4, F5, F7)", () => {
     ]);
     expect(codingSteps({ status: "waiting" }, out).at(-1)).toMatchObject({ label: "Waiting for your approval" });
     expect(codingSteps({ status: "cancelled" }, out).at(-1)).toMatchObject({ status: "stopped" });
+  });
+
+  it("shows one failed start and hides transport retries", () => {
+    expect(codingSteps({ status: "failed" }, [])).toEqual([{ id: "start", label: "Start the agent", status: "error" }]);
+    expect(
+      outputTail([
+        chunk(1, "stderr", "codex_api::responses_websocket"),
+        chunk(2, "text", "401 Unauthorized: Missing bearer"),
+      ]),
+    ).toEqual([]);
   });
 
   it("keeps the newest output lines for the card (D3)", () => {
@@ -388,6 +437,9 @@ describe("Coding Agent Run card helpers (F4, F5, F7)", () => {
         <CodingRunCard bot="chief-of-staff" runId="run_1" store={store} />
       </Providers>,
     );
+    const toggle = await screen.findByRole("button", { name: /Started/ });
+    expect(screen.queryByText("Reading the project")).toBeNull();
+    fireEvent.click(toggle);
     expect(await screen.findByText("Reading the project")).toBeTruthy();
     act(() => {
       store.dispatch(DUCKBOT_EVENTS.codingOutput, {

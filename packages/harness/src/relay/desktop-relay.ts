@@ -128,11 +128,21 @@ export class DesktopRelay extends DurableObject<HarnessEnv> {
   }
 
   async listDesktops() {
-    return this.core.listDesktops();
+    return Promise.all(this.core.listDesktops().map((d) => this.withDefaultFolder(d)));
   }
 
   async getDesktop(desktopId: string) {
-    return this.core.getDesktop(desktopId);
+    const desktop = this.core.getDesktop(desktopId);
+    return desktop ? this.withDefaultFolder(desktop) : null;
+  }
+  private async withDefaultFolder(d: import("@duckbot/domain").DesktopView) {
+    const folder = await this.ctx.storage.get<string>("folder:" + d.id);
+    return { ...d, defaultFolder: d.folders.find((f) => f.path === folder)?.path };
+  }
+  async setDefaultFolder(id: string, folder: string) {
+    if (!this.core.getDesktop(id)?.folders.some((f) => f.path === folder)) return false;
+    await this.ctx.storage.put("folder:" + id, folder);
+    return true;
   }
 
   async revoke(desktopId: string): Promise<boolean> {

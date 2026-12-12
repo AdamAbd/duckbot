@@ -14,7 +14,7 @@ import {
   useStopRun,
   useTurns,
 } from "@duckbot/data";
-import type { TurnState } from "@duckbot/domain";
+import type { CodingRun, TurnState } from "@duckbot/domain";
 import { useChat } from "@tanstack/ai-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -164,8 +164,12 @@ export function useBotChat(bot: string, threadId = "main") {
   }, [mergedTurns, stopping]);
 
   const send = useCallback(
-    (text: string) => {
-      const runId = socket.sendText({ text, threadId });
+    (text: string, project?: { desktopId: string; folder: string; readOnly: boolean }) => {
+      const runId = socket.sendText({
+        text,
+        threadId,
+        forwardedProps: project ? { duckbot: { action: "project", ...project } } : undefined,
+      });
       setPending((list) => [...list, { runId, text, createdAt: Date.now() }]);
       return runId;
     },
@@ -192,10 +196,10 @@ export function useBotChat(bot: string, threadId = "main") {
   // Stored Runs plus the newest live state from this socket, only those of this thread.
   const liveCodingRuns = live.codingRuns;
   const codingRuns = useMemo(() => {
-    const byId = new Map<string, { id: string; turnRunId: string | null; threadId: string | null }>();
+    const byId = new Map<string, CodingRun>();
     for (const r of codingRunsQuery.data ?? []) byId.set(r.id, r);
     for (const r of Object.values(liveCodingRuns ?? {})) byId.set(r.id, r);
-    return [...byId.values()].filter((r) => r.threadId === threadId).map((r) => ({ id: r.id, turnRunId: r.turnRunId }));
+    return [...byId.values()].filter((r) => r.threadId === threadId);
   }, [codingRunsQuery.data, liveCodingRuns, threadId]);
 
   const refetchAll = useCallback(() => {

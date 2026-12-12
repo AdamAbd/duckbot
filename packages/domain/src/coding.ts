@@ -5,9 +5,8 @@ import { Id, Timestamp } from "./ids";
 import { CodingAgent, type AuthMode } from "./vendor-policy";
 
 /**
- * Computer and Coding Agents (Phase 1 M3, ADR 0010). A Coding Agent is a tool the Bot delegates
- * to, never a Brain. Every Coding Agent Run records the agent, the auth source, where it ran,
- * and its git worktree and branch.
+ * A Coding Agent handles direct chat or a delegated task (ADR 0012).
+ * Each Run records the agent, auth source, execution target, worktree and branch.
  */
 
 export const CodingExecutor = z.enum(["desktop", "computer"]);
@@ -133,6 +132,7 @@ export const DesktopView = z.object({
   lastSeenAt: Timestamp.nullable(),
   /** Read-only on web. Empty list = `No access`. */
   folders: z.array(AllowedFolder),
+  defaultFolder: z.string().optional(),
   foldersUpdatedAt: Timestamp.nullable(),
   agents: z.array(DetectedAgent),
   agentsCheckedAt: Timestamp.nullable(),
@@ -143,7 +143,18 @@ export type DesktopView = z.infer<typeof DesktopView>;
 export const ComputerStatus = z.enum(["none", "creating", "running", "paused", "error"]);
 export type ComputerStatus = z.infer<typeof ComputerStatus>;
 
+export const SandboxAccount = z.string().regex(/^[A-Z0-9_]{1,32}$/);
+export const SandboxFolder = z
+  .string()
+  .max(200)
+  .regex(/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*(?:\/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)*$/)
+  .refine((v) => v.split("/")[0] !== "runs");
+export function instaboxSecret(account = "PRIMARY") {
+  return account === "PRIMARY" ? "INSTABOX_API_KEY" : "INSTABOX_API_KEY_" + SandboxAccount.parse(account);
+}
 export const ComputerView = z.object({
+  account: SandboxAccount.optional(),
+  folder: SandboxFolder.optional(),
   /** True when the Instabox API key is in Vault. */
   hasKey: z.boolean(),
   status: ComputerStatus,
@@ -161,7 +172,11 @@ export const ComputerView = z.object({
 });
 export type ComputerView = z.infer<typeof ComputerView>;
 
-export const ComputersView = z.object({ desktops: z.array(DesktopView), computer: ComputerView });
+export const ComputersView = z.object({
+  desktops: z.array(DesktopView),
+  computer: ComputerView,
+  sandboxes: z.array(ComputerView).optional(),
+});
 export type ComputersView = z.infer<typeof ComputersView>;
 
 export const INSTABOX_KEY_SECRET = "INSTABOX_API_KEY";
@@ -191,8 +206,11 @@ export type StartCodingRunInput = z.infer<typeof StartCodingRunInput>;
 export const CodingRunsQuery = z.object({ limit: z.coerce.number().int().min(1).max(200).optional() });
 
 export const ComputerAction = z.discriminatedUnion("action", [
-  z.object({ action: z.enum(["create", "wake", "pause", "detect"]) }),
+  z.object({ action: z.literal("desktop-folder"), desktopId: Id, folder: z.string().min(1).max(1024) }),
+  z.object({ action: z.literal("folder"), account: SandboxAccount, folder: SandboxFolder }),
+  z.object({ account: SandboxAccount.optional(), action: z.enum(["create", "wake", "pause", "detect"]) }),
   z.object({
+    account: SandboxAccount.optional(),
     action: z.literal("attach"),
     machine: z
       .string()

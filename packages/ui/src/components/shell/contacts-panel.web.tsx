@@ -135,9 +135,11 @@ export function ContactsPanel({
         <Button variant="ghost" size="icon-sm" aria-label="Search" onClick={onSearch}>
           <Search />
         </Button>
-        <Button variant="ghost" size="icon-sm" aria-label="Hide sidebar" onClick={onCollapse}>
-          <PanelLeft />
-        </Button>
+        {onCollapse ? (
+          <Button variant="ghost" size="icon-sm" aria-label="Hide sidebar" onClick={onCollapse}>
+            <PanelLeft />
+          </Button>
+        ) : null}
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-2">
         {pinned.length > 0 ? (

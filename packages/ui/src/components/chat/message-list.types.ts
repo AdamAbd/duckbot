@@ -5,8 +5,6 @@ export interface MessageListItem {
   id: string;
   /** A `ChatTurn`, card, divider or notice. */
   node: ReactNode;
-  /** Keep this item at the top when it arrives (the newest User message). */
-  scrollAnchor?: boolean;
 }
 
 /** What the reader sees now. Screens use it for the Docked Approval and the Jump Button. */

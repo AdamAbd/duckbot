@@ -1,18 +1,55 @@
 import { cn } from "cn";
-import { ChevronLeft, X } from "lucide-react";
+import { ChevronLeft, PanelLeft, X } from "lucide-react";
 import { Button } from "../ui/button";
 import { TooltipProvider } from "../ui/tooltip";
 import type { AppShellProps, AppSidebarProps, ColumnProps, RightPanelProps } from "./app-shell.types";
 
 /** Sidebar = Rail (52) + Contacts Panel (268), `sidebar` fill, right border. */
-export function AppSidebar({ rail, panel, className }: AppSidebarProps) {
+export function AppSidebar({ rail, panel, className, desktop, onToggle }: AppSidebarProps) {
   return (
     <aside
       data-slot="app-sidebar"
-      className={cn("flex h-full shrink-0 border-r border-sidebar-border bg-sidebar", className)}
+      data-desktop={desktop}
+      data-collapsed={desktop && !panel ? "true" : undefined}
+      className={cn(
+        "peer flex h-full shrink-0 border-r border-sidebar-border bg-sidebar",
+        desktop && "flex-col",
+        className,
+      )}
     >
-      {rail}
-      {panel}
+      {desktop ? (
+        <>
+          <div
+            data-slot="desktop-titlebar"
+            data-tauri-drag-region=""
+            className={cn(
+              "flex h-13 shrink-0 select-none items-center gap-4 bg-sidebar text-sm font-semibold",
+              desktop === "macos" ? "pl-[88px]" : "pl-4",
+              !panel && "absolute inset-x-0 top-0 z-10",
+            )}
+          >
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={panel ? "Hide sidebar" : "Show sidebar"}
+              aria-expanded={!!panel}
+              onClick={onToggle}
+            >
+              <PanelLeft />
+            </Button>
+            <span data-tauri-drag-region="">Duck Bot</span>
+          </div>
+          <div className={cn("flex min-h-0 flex-1", !panel && "mt-13")}>
+            {rail}
+            {panel}
+          </div>
+        </>
+      ) : (
+        <>
+          {rail}
+          {panel}
+        </>
+      )}
     </aside>
   );
 }
@@ -21,7 +58,7 @@ export function AppSidebar({ rail, panel, className }: AppSidebarProps) {
  * Desktop app shell (Figma `Page Shell / App`): sidebar, main (Top Bar, content, Composer area)
  * and at most one 400 px right panel.
  */
-export function AppShell({ sidebar, topBar, children, composer, rightPanel, className }: AppShellProps) {
+export function AppShell({ sidebar, topBar, children, composer, rightPanel, blurMain, className }: AppShellProps) {
   return (
     <TooltipProvider delayDuration={400}>
       <div
@@ -29,10 +66,17 @@ export function AppShell({ sidebar, topBar, children, composer, rightPanel, clas
         className={cn("flex h-dvh w-full overflow-hidden bg-background text-foreground", className)}
       >
         {sidebar}
-        <main className="flex min-w-0 flex-1 flex-col">
+        <main className="relative flex min-w-0 flex-1 flex-col peer-data-[collapsed=true]:pt-13">
           {topBar}
           <div className="flex min-h-0 flex-1 flex-col">{children}</div>
           {composer ? <div className="flex shrink-0 justify-center px-10 pt-2 pb-4">{composer}</div> : null}
+          {blurMain ? (
+            <div
+              aria-hidden="true"
+              data-slot="main-backdrop"
+              className="pointer-events-none absolute inset-0 z-40 bg-black/10 supports-backdrop-filter:backdrop-blur-xs"
+            />
+          ) : null}
         </main>
         {rightPanel}
       </div>

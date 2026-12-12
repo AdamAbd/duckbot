@@ -109,6 +109,21 @@ export async function buildSkillReview(
   input: SkillReviewInput,
   options: SkillSourceOptions & { updatesCommitSha?: string | null; now?: () => number } = {},
 ): Promise<SkillReviewPayload> {
+  try {
+    return await fetchSkillReview(input, options);
+  } catch (error) {
+    if (error instanceof SkillSourceError) throw error;
+    if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
+      throw new SkillSourceError("GitHub took too long to respond. Try the Skill folder link again.", 502);
+    }
+    throw new SkillSourceError("Could not read this Skill from GitHub. Check the folder link and try again.", 502);
+  }
+}
+
+async function fetchSkillReview(
+  input: SkillReviewInput,
+  options: SkillSourceOptions & { updatesCommitSha?: string | null; now?: () => number },
+): Promise<SkillReviewPayload> {
   const api = (options.apiUrl ?? "https://api.github.com").replace(/\/$/, "");
   const raw = (options.rawUrl ?? "https://raw.githubusercontent.com").replace(/\/$/, "");
   const f = options.fetch ?? ((i, init) => fetch(i, init));
@@ -137,8 +152,11 @@ export async function buildSkillReview(
     if (!/^[0-9a-f]{40}$/.test(sha)) throw new SkillSourceError("GitHub returned no commit SHA", 502);
     const tree = (await (await get(`${api}/repos/${owner}/${repo}/git/trees/${sha}?recursive=1`)).json()) as {
       tree?: TreeEntry[];
+      truncated?: boolean;
     };
-    entries = tree.tree ?? [];
+    if (!Array.isArray(tree.tree) || tree.truncated)
+      throw new SkillSourceError("GitHub returned an incomplete file list. Try a smaller Skill repository.", 502);
+    entries = tree.tree;
   } catch (error) {
     if (!(error instanceof RateLimit) || options.token || options.apiUrl) throw error;
     ({ sha, entries } = await archiveIndex(
@@ -160,7 +178,7 @@ export async function buildSkillReview(
     if (standard) prefix = standard;
     else if (matches.length === 1) prefix = matches[0]!;
     else if (!path && manifests.length === 1) prefix = manifests[0]!;
-    else if (manifests.length > 1)
+    else if ((!path && manifests.length > 1) || matches.length > 1)
       throw new SkillSourceError(
         "This repository has multiple Skills. Paste the GitHub folder link for one Skill.",
         400,

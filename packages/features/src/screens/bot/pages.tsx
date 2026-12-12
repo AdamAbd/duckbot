@@ -2,6 +2,7 @@ import {
   queryKeys,
   useApps,
   useBotSettings,
+  useComputers,
   useMcpServers,
   useModelSlots,
   useSetBotBrain,
@@ -15,6 +16,7 @@ import type {
   Bot,
   BotSettings,
   BrainOverrides,
+  ComputersView,
   ModelSlot,
   PolicyLevel,
   SlotAssignment,
@@ -69,7 +71,8 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { appLogo, modelLabel } from "../settings/catalog";
-import { DEFAULT_VALUE, EffortSelect, ModelPicker } from "../settings/model-picker";
+import { interactiveBrain } from "@duckbot/domain";
+import { CodexControls, ClaudeControls, DEFAULT_VALUE, EffortSelect, ModelPicker } from "../settings/model-picker";
 import { Drill, ErrorState, Legend, LoadingRows, Logo, errorMessage, isConflict } from "../settings/parts";
 import {
   ACTION_CLASS_LABELS,
@@ -551,7 +554,44 @@ const BRAIN_ROWS: { slot: ModelSlot; title: string; icon: ReactNode }[] = [
   { slot: "backup", title: "Backup model", icon: <Icon as={RotateCcw} className="size-4" /> },
 ];
 
-export function BrainView({ bot }: { bot: Bot }) {
+function agentHint(settings: BotSettings, computers?: ComputersView) {
+  const { agent } = settings.brain;
+  if (settings.policy.levels.execute === "deny") return "Allow code execution in Policy to use this agent.";
+  if (settings.execution === "cloud") return "Choose a Desktop or Instabox in Computer.";
+  if (!computers) return "Check availability in Settings → Computers.";
+  if (settings.execution === "computer") {
+    if (agent === "agy") return "Antigravity needs a Desktop.";
+    const box = settings.sandboxAccount
+      ? (computers.sandboxes ?? [computers.computer]).find((v) => (v.account ?? "PRIMARY") === settings.sandboxAccount)
+      : computers.computer;
+    if (!box?.hasKey || !["running", "paused"].includes(box.status)) return "Connect Instabox in Settings → Computers.";
+    return box.agents.some((a) => a.agent === agent && a.installed && (agent !== "codex" || a.login === "signed_in"))
+      ? "Instabox uses its own credentials."
+      : "Check installed agents in Settings → Computers → Instabox.";
+  }
+  const desktop = computers.desktops.find(
+    (d) => d.presence === "online" && (!settings.desktopId || settings.desktopId === d.id),
+  );
+  if (!desktop) return "Bring your paired Desktop online.";
+  if (settings.workingFolder && !desktop.folders.some((f) => f.path === settings.workingFolder))
+    return "Choose an allowed working folder in Computer.";
+  const detected = desktop.agents.find((a) => a.agent === agent);
+  if (agent === "claude-code" && detected?.installed) {
+    if (settings.brain.claude?.desktopAuth !== "local_login")
+      return "Uses your Anthropic API key from Models or Vault.";
+    return detected.login === "signed_in" && detected.authMethods.includes("local_login")
+      ? "Uses your Claude Code login on this Desktop."
+      : "Run claude auth login on this Computer, then check again.";
+  }
+  if (!detected?.installed || detected.login !== "signed_in" || !detected.authMethods.includes("local_login"))
+    return "Install the agent and sign in on your Desktop.";
+  return settings.workingFolder
+    ? "Uses your Desktop sign-in and selected project."
+    : "Uses your Desktop sign-in and a private Bot folder.";
+}
+
+export function BrainView({ bot, onComputer }: { bot: Bot; onComputer?: () => void }) {
+  const computers = useComputers();
   const settings = useSettings(bot.slug);
   const vendors = useVendors();
   const slots = useModelSlots();
@@ -560,20 +600,43 @@ export function BrainView({ bot }: { bot: Bot }) {
   if (settings.isError) return <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />;
   if (vendors.isError) return <ErrorState error={vendors.error} onRetry={() => void vendors.refetch()} />;
   const brain = settings.data.brain;
+  const active = slots.data ? interactiveBrain(slots.data, brain) : brain;
   const change = (slot: ModelSlot, value: SlotAssignment | undefined) => {
     const next: BrainOverrides = { ...brain };
+    if (slot === "main") {
+      delete next.agent;
+      delete next.claude;
+    }
     if (value) next[slot] = value;
     else delete next[slot];
     setBrain.mutate(next);
   };
   return (
     <Box className="flex flex-col gap-5">
-      <Lead>How {bot.name} thinks.</Lead>
+      <Lead>{active.agent ? "Agent mode · Direct chat" : "Model mode · Duck Bot tools"}</Lead>
+      {active.agent ? (
+        <Box className="flex flex-col items-start gap-2">
+          <Text className="text-sm">
+            {agentHint({ ...settings.data, brain: { ...brain, ...active } }, computers.data)}
+          </Text>
+          <Text className="text-sm text-muted-foreground">
+            The agent receives recent chat text. If unavailable before it starts, Duck Bot tries Backup, then
+            Background.
+          </Text>
+          {onComputer ? (
+            <Button size="sm" variant="outline" onClick={onComputer}>
+              Open Computer
+            </Button>
+          ) : null}
+        </Box>
+      ) : null}
       <Box className="flex flex-col gap-2">
         <Legend>Models</Legend>
         {BRAIN_ROWS.map((row) => {
+          const selected = row.slot === "main" ? active.agent : undefined;
           const own = brain[row.slot];
-          const global = slots.data?.[row.slot] ?? null;
+          const global =
+            slots.data?.[row.slot] ?? (row.slot === "background" ? (brain.main ?? slots.data?.main) : null);
           return (
             <ListSection
               key={row.slot}
@@ -582,12 +645,31 @@ export function BrainView({ bot }: { bot: Bot }) {
                   id: row.slot,
                   media: row.icon,
                   title: row.title,
-                  description: own ? undefined : global ? modelLabel(global.model.model) : "Default",
+                  description: selected
+                    ? brain.agent
+                      ? "Coding Agent"
+                      : "Global Coding Agent"
+                    : own
+                      ? undefined
+                      : global
+                        ? modelLabel(global.model.model)
+                        : "Default",
                   actions: (
                     <Text as="span" className="flex items-center gap-2">
                       <ModelPicker
                         label={row.title}
                         value={own?.model ?? null}
+                        agent={selected}
+                        onAgent={
+                          row.slot === "main"
+                            ? (agent) =>
+                                setBrain.mutate({
+                                  ...brain,
+                                  agent,
+                                  claude: agent === "claude-code" ? { model: "sonnet", effort: "medium" } : undefined,
+                                })
+                            : undefined
+                        }
                         vendors={vendors.data}
                         disabled={setBrain.isPending}
                         emptyOption={{ value: DEFAULT_VALUE, label: global ? "Default" : "Default (none)" }}
@@ -598,7 +680,7 @@ export function BrainView({ bot }: { bot: Bot }) {
                           )
                         }
                       />
-                      {own ? (
+                      {own && !selected ? (
                         <EffortSelect
                           label={`${row.title} effort`}
                           value={own.effort}
@@ -613,6 +695,20 @@ export function BrainView({ bot }: { bot: Bot }) {
             />
           );
         })}
+        {active.agent === "codex" ? (
+          <CodexControls
+            value={active.codex}
+            disabled={setBrain.isPending}
+            onChange={(codex) => setBrain.mutate({ ...brain, agent: "codex", codex })}
+          />
+        ) : null}
+        {active.agent === "claude-code" ? (
+          <ClaudeControls
+            value={active.claude}
+            disabled={setBrain.isPending}
+            onChange={(claude) => setBrain.mutate({ ...brain, agent: "claude-code", claude })}
+          />
+        ) : null}
         {setBrain.error ? <Text className="text-sm text-destructive">{errorMessage(setBrain.error)}</Text> : null}
       </Box>
     </Box>

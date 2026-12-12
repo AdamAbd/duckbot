@@ -60,7 +60,7 @@ Duck Bot follows **API over Browser**. A Bot always selects the most structured 
 - The harness loads Skill instructions when the User invokes `/` or when the Bot selects the Skill.
 - Skill scripts **never** run on a Worker. They run only on a Computer or Desktop under Action Class `execute`.
 
-**Coding Agents** operate strictly as **tools**, never as a Bot Brain ([ADR 0010](../adr/0010-coding-agent-is-tool-never-brain.md)). A Bot (such as Code Bot) delegates a coding task to Claude Code, Codex, or Antigravity (`agy`) on a paired Desktop or Computer. See [bridge.md](./bridge.md) for invocation rules.
+**Coding Agents** can handle direct chat or delegated coding tasks. The same Policy gate checks both paths. See [ADR 0012](../adr/0012-interactive-agent-brain.md).
 
 **Loop and reliability guards:**
 

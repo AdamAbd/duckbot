@@ -89,6 +89,7 @@ export function WorkedTrace({
   steps,
   elapsedMs,
   thinkingAfter,
+  children,
   actor,
   mode = "simple",
   label,
@@ -105,7 +106,7 @@ export function WorkedTrace({
   };
   const text = label ?? workedTraceLabel({ state, steps, elapsedMs });
 
-  if (state === "working") {
+  if (state === "working" && actor?.kind !== "agent") {
     return (
       <div
         data-slot="worked-trace"
@@ -131,6 +132,7 @@ export function WorkedTrace({
       className={cn("flex flex-col gap-2", className)}
     >
       <CollapsibleTrigger className="flex w-fit items-center gap-1 rounded-control text-left text-sm text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50">
+        {state === "working" ? <Spinner className="size-4" /> : null}
         {actor ? <Actor actor={actor} /> : null}
         <span>{text}</span>
         {isOpen ? <ChevronDown className="size-4" aria-hidden /> : <ChevronRight className="size-4" aria-hidden />}
@@ -143,6 +145,7 @@ export function WorkedTrace({
           </div>
         ))}
         {advanced && thinkingAfter ? <Thinking text={thinkingAfter} /> : null}
+        {children}
       </CollapsibleContent>
       {!isOpen && failedSteps.length > 0 ? (
         <div className="flex flex-col gap-2">

@@ -1,9 +1,9 @@
-import { useModelSlots, useSetModelSlots, useVendors } from "@duckbot/data";
-import type { ModelSlot, ModelSlots, SlotAssignment, VendorEntry } from "@duckbot/domain";
+import { useComputers, useModelSlots, useSetModelSlots, useVendors } from "@duckbot/data";
+import type { CodingAgent, ModelSlot, ModelSlots, SlotAssignment, VendorEntry } from "@duckbot/domain";
 import { Box, Button, Icon, ListSection, Text } from "@duckbot/ui";
 import { Plus } from "lucide-react";
 import { VENDOR_LOGOS } from "../catalog";
-import { EffortSelect, ModelPicker, NONE_VALUE } from "../model-picker";
+import { CodexControls, ClaudeControls, EffortSelect, ModelPicker, NONE_VALUE } from "../model-picker";
 import { Drill, ErrorState, Legend, LoadingRows, Logo, errorMessage } from "../parts";
 
 const SLOT_ROWS: { slot: ModelSlot; title: string; description: string; empty?: string }[] = [
@@ -29,11 +29,13 @@ function SlotControls({
   slots,
   vendors,
   onChange,
+  onAgent,
   pending,
 }: {
   row: (typeof SLOT_ROWS)[number];
   slots: ModelSlots;
   vendors: VendorEntry[];
+  onAgent: (agent: CodingAgent) => void;
   onChange: (slot: ModelSlot, value: SlotAssignment | null) => void;
   pending: boolean;
 }) {
@@ -42,13 +44,15 @@ function SlotControls({
     <Text as="span" className="flex items-center gap-2">
       <ModelPicker
         label={row.title}
+        agent={row.slot === "main" ? slots.agent : undefined}
+        onAgent={row.slot === "main" ? onAgent : undefined}
         value={value?.model ?? null}
         vendors={vendors}
         disabled={pending}
         emptyOption={row.empty ? { value: NONE_VALUE, label: row.empty } : undefined}
         onChange={(model) => onChange(row.slot, model ? { model, effort: value?.effort ?? "medium" } : null)}
       />
-      {value ? (
+      {value && !(row.slot === "main" && slots.agent) ? (
         <EffortSelect
           label={`${row.title} effort`}
           value={value.effort}
@@ -69,6 +73,7 @@ export function ModelsPage({
   onAddProvider: () => void;
   onOpenComputers: () => void;
 }) {
+  const computers = useComputers();
   const slotsQuery = useModelSlots();
   const vendorsQuery = useVendors();
   const setSlots = useSetModelSlots();
@@ -80,7 +85,14 @@ export function ModelsPage({
   const slots = slotsQuery.data;
   const vendors = vendorsQuery.data;
 
-  const change = (slot: ModelSlot, value: SlotAssignment | null) => setSlots.mutate({ ...slots, [slot]: value });
+  const change = (slot: ModelSlot, value: SlotAssignment | null) =>
+    setSlots.mutate({ ...slots, ...(slot === "main" ? { agent: undefined, claude: undefined } : {}), [slot]: value });
+  const targets = [
+    ...(computers.data?.desktops ?? []).map((d) => d.name + " · " + d.presence),
+    ...(computers.data?.sandboxes ?? (computers.data ? [computers.data.computer] : [])).flatMap((b) =>
+      b.computer ? ["Instabox · " + b.computer.name + " · " + b.status] : [],
+    ),
+  ];
 
   return (
     <Box className="flex flex-col gap-6">
@@ -89,12 +101,46 @@ export function ModelsPage({
           items={SLOT_ROWS.map((row) => ({
             id: row.slot,
             title: row.title,
-            description: row.description,
+            description:
+              slots.agent && row.slot === "main"
+                ? "Direct chat only. Each Bot needs a Computer and permission to run code."
+                : row.description,
             actions: (
-              <SlotControls row={row} slots={slots} vendors={vendors} onChange={change} pending={setSlots.isPending} />
+              <SlotControls
+                onAgent={(agent) =>
+                  setSlots.mutate({
+                    ...slots,
+                    agent,
+                    claude: agent === "claude-code" ? { model: "sonnet", effort: "medium" } : undefined,
+                  })
+                }
+                row={
+                  row.slot === "background" && slots.agent
+                    ? { ...row, empty: slots.main?.model.model ?? "Choose BYOK" }
+                    : row
+                }
+                slots={slots}
+                vendors={vendors}
+                onChange={change}
+                pending={setSlots.isPending}
+              />
             ),
           }))}
         />
+        {slots.agent === "codex" ? (
+          <CodexControls
+            value={slots.codex}
+            disabled={setSlots.isPending}
+            onChange={(codex) => setSlots.mutate({ ...slots, codex })}
+          />
+        ) : null}
+        {slots.agent === "claude-code" ? (
+          <ClaudeControls
+            value={slots.claude}
+            disabled={setSlots.isPending}
+            onChange={(claude) => setSlots.mutate({ ...slots, claude })}
+          />
+        ) : null}
         {setSlots.error ? <Text className="text-sm text-destructive">{errorMessage(setSlots.error)}</Text> : null}
         {vendors.length === 0 ? (
           <Text className="text-sm text-muted-foreground">Add a provider and its key first.</Text>
@@ -146,8 +192,14 @@ export function ModelsPage({
         items={[
           {
             id: "pair",
-            title: "No Desktop yet",
-            description: "Pair a Desktop to use Claude Code and Codex.",
+            title: computers.isPending
+              ? "Checking Computers…"
+              : computers.error
+                ? "Cannot load Computers"
+                : targets.length
+                  ? "Computers and Sandboxs"
+                  : "No Computer yet",
+            description: targets.length ? targets.join(" • ") : "Pair a Computer or connect Instabox.",
             actions: (
               <Button variant="outline" size="sm" onClick={onOpenComputers}>
                 Open Computers

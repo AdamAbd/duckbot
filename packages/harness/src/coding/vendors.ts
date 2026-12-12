@@ -21,14 +21,19 @@ export function shQuote(value: string): string {
 export const VENDOR_BINARIES: Record<CodingAgent, string> = { "claude-code": "claude", codex: "codex", agy: "agy" };
 
 /** Command line that runs one Coding Agent task headless in the current directory. */
-export function vendorCommand(agent: CodingAgent, prompt: string, options: { maxTurns?: number; model?: string } = {}) {
+export function vendorCommand(
+  agent: CodingAgent,
+  prompt: string,
+  options: { effort?: string; maxTurns?: number; model?: string } = {},
+) {
   const p = shQuote(prompt);
   switch (agent) {
     case "claude-code":
       return [
-        "claude -p",
+        "claude --bare -p",
         p,
         "--output-format stream-json --verbose --permission-mode acceptEdits",
+        options.effort ? `--effort ${shQuote(options.effort)}` : "",
         options.maxTurns ? `--max-turns ${options.maxTurns}` : "",
         options.model ? `--model ${shQuote(options.model)}` : "",
       ]
@@ -36,8 +41,9 @@ export function vendorCommand(agent: CodingAgent, prompt: string, options: { max
         .join(" ");
     case "codex":
       return [
-        "codex exec --json --sandbox workspace-write --skip-git-repo-check",
+        'test -n "$CODEX_API_KEY" || test -n "$OPENAI_API_KEY" || { echo "Missing bearer"; exit 1; }; CODEX_API_KEY="${CODEX_API_KEY:-$OPENAI_API_KEY}" codex exec --json --sandbox workspace-write --skip-git-repo-check',
         options.model ? `--model ${shQuote(options.model)}` : "",
+        options.effort ? `-c ${shQuote("model_reasoning_effort=" + JSON.stringify(options.effort))}` : "",
         p,
       ]
         .filter(Boolean)
@@ -58,7 +64,7 @@ export function detectScript(): string {
     `else echo "${agent} 0 - unknown"; fi`;
   return [
     line("claude-code", "claude", "claude auth status"),
-    line("codex", "codex", "codex login status"),
+    line("codex", "codex", '(test -n "$CODEX_API_KEY" || test -n "$OPENAI_API_KEY")'),
     line("agy", "agy", "agy auth status"),
   ].join("; ");
 }

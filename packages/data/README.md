@@ -91,6 +91,7 @@ All paths are relative to the API origin. `:bot` is a Bot slug. The server resol
 | `installSkill` | `POST /api/skills` | Install exactly the reviewed files at the pinned SHA. A review works once. |
 | `reviewSkillUpdate` | `POST /api/skills/:slug/review-update` | Review the newest commit before an update. |
 | `removeSkill` | `DELETE /api/skills/:slug` | Remove a Skill and its files. |
+| `desktopAuthProviders` | `GET /api/auth/desktop/providers` | List the sign-in providers that Desktop can use without a session. |
 | `desktopExchange` | `POST /api/auth/desktop/exchange` | Exchange a single-use OAuth code for a session (`set-auth-token`). |
 | `getDeskItem` | `GET /api/desk/:id` | One Desk item (deep link from a notification). |
 | `dismissDeskItem` | `POST /api/desk/:id/dismiss` | `Got it`: hide a `Done while you were away` item or a usage warning. |

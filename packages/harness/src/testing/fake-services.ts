@@ -35,6 +35,7 @@ const SKILL_FILES: Record<string, string> = {
   "skills/weekly-review/SKILL.md":
     "---\nname: Weekly Review\ndescription: Review the week and plan the next one.\naction-classes: read\n---\n\n# Weekly Review\n\nList what happened this week, then three priorities.\n",
   "skills/weekly-review/scripts/collect.sh": "#!/bin/sh\necho collect\n",
+  "skills/other/SKILL.md": "# Other",
   "README.md": "repo readme",
 };
 

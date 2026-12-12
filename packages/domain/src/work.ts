@@ -87,6 +87,7 @@ export function errorBadgeLabel(failedSteps: number): string | null {
  * (packages/data/src/ws.ts). No action = a new User message.
  */
 export const ChatAction = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("project"), desktopId: Id, folder: z.string().max(1024), readOnly: z.boolean() }),
   /** Retry the last Bot reply. The new reply replaces the earlier one (chat.md "Message Actions"). */
   z.object({ action: z.literal("retry") }),
   /** Edit the last User message, then answer it again. Only the last User message can change. */
