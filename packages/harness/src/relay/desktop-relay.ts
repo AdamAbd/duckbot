@@ -1,0 +1,179 @@
+import { BRIDGE_PING_FRAME, BRIDGE_PONG_FRAME, userHubName, type BridgeCommandName } from "@duckbot/domain";
+import { getAgentByName } from "agents";
+import { DurableObject } from "cloudflare:workers";
+import type { BotAgent } from "../bot/bot-agent";
+import type { HarnessEnv } from "../env";
+import type { UserHub } from "../hub/user-hub";
+import { errorFields, logEvent } from "../observability/log";
+import {
+  randomNonce,
+  RelayCore,
+  verifyEd25519,
+  type RelayResult,
+  type RelaySocket,
+  type RelaySocketAttachment,
+} from "./relay-core";
+
+/**
+ * `DesktopRelay` DO: one per User (`idFromName(userId)`), the Bridge between `BotAgent` and the
+ * Desktop daemons of that User (docs/architecture/bridge-protocol.md). Daemon sockets use the
+ * hibernation API; heartbeat pings are answered by the runtime auto-response without waking
+ * the DO. Only `BotAgent` and the Worker (Pairing, list, unpair) call its RPC methods.
+ */
+export class DesktopRelay extends DurableObject<HarnessEnv> {
+  private readonly core: RelayCore;
+
+  constructor(ctx: DurableObjectState, env: HarnessEnv) {
+    super(ctx, env);
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(BRIDGE_PING_FRAME, BRIDGE_PONG_FRAME));
+    this.core = new RelayCore({
+      sql: ctx.storage.sql,
+      sockets: () => ctx.getWebSockets().map((ws) => this.wrap(ws)),
+      lastPing: (socket) => {
+        const ws = (socket as RelaySocket & { ws?: WebSocket }).ws;
+        const at = ws ? ctx.getWebSocketAutoResponseTimestamp(ws) : null;
+        return at ? at.getTime() : null;
+      },
+      now: () => Date.now(),
+      deliverToBot: async (botName, event) => {
+        const stub = await getAgentByName(env.BotAgent as unknown as DurableObjectNamespace<BotAgent>, botName);
+        await stub.codingRunEvent(event);
+      },
+      recordUsage: async (snapshot) => {
+        const userId = await this.userId();
+        if (!userId) return;
+        const hub = await getAgentByName(
+          env.UserHub as unknown as DurableObjectNamespace<UserHub>,
+          userHubName(userId),
+        );
+        await hub.recordCodingAgentSnapshot(snapshot);
+      },
+      onDesktopOnline: async (botNames) => {
+        for (const botName of botNames) {
+          const stub = await getAgentByName(env.BotAgent as unknown as DurableObjectNamespace<BotAgent>, botName);
+          await stub
+            .onExecutorOnline()
+            .catch((error: unknown) => logEvent("warn", "relay.notify_failed", errorFields(error)));
+        }
+      },
+      verify: verifyEd25519,
+      randomNonce,
+    });
+  }
+
+  private wrap(ws: WebSocket): RelaySocket & { ws: WebSocket } {
+    return {
+      ws,
+      send: (text) => ws.send(text),
+      close: (code, reason) => ws.close(code, reason),
+      attachment: () => (ws.deserializeAttachment() as RelaySocketAttachment | null) ?? null,
+      setAttachment: (value) => ws.serializeAttachment(value),
+    };
+  }
+
+  private async userId(): Promise<string | null> {
+    return (await this.ctx.storage.get<string>("userId")) ?? null;
+  }
+
+  private async setUser(userId: string): Promise<void> {
+    if ((await this.userId()) !== userId) await this.ctx.storage.put("userId", userId);
+  }
+
+  /** WebSocket upgrade from the Worker (`/api/desktops/:id/relay`). The Worker checked the Desktop row. */
+  override async fetch(request: Request): Promise<Response> {
+    if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
+      return new Response("Expected a WebSocket upgrade", { status: 426 });
+    }
+    const desktopId = request.headers.get("x-duckbot-desktop") ?? "";
+    const userId = request.headers.get("x-duckbot-user") ?? "";
+    if (!desktopId || !userId) return new Response("Bad request", { status: 400 });
+    await this.setUser(userId);
+    const revoked = this.core.isRevoked(desktopId);
+    if (revoked === null) return new Response("Not found", { status: 404 });
+    if (revoked) return new Response("Revoked", { status: 403 });
+    const pair = new WebSocketPair();
+    const [client, server] = [pair[0], pair[1]];
+    this.ctx.acceptWebSocket(server, [desktopId]);
+    this.core.onOpen(this.wrap(server), desktopId);
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    await this.core.onMessage(this.wrap(ws), message);
+  }
+
+  override async webSocketClose(ws: WebSocket): Promise<void> {
+    await this.core.onClose(this.wrap(ws));
+  }
+
+  override async webSocketError(ws: WebSocket): Promise<void> {
+    await this.core.onClose(this.wrap(ws));
+  }
+
+  // ---------------------------------------------------------------- RPC (Worker)
+
+  async registerDevice(input: {
+    userId: string;
+    desktopId: string;
+    publicKey: string;
+    name: string;
+    platform: string;
+    appVersion: string;
+  }): Promise<{ desktopId: string }> {
+    await this.setUser(input.userId);
+    const existing = this.core.deviceByKey(input.publicKey);
+    if (existing) return { desktopId: existing };
+    this.core.registerDevice(input);
+    return { desktopId: input.desktopId };
+  }
+
+  async listDesktops() {
+    return this.core.listDesktops();
+  }
+
+  async getDesktop(desktopId: string) {
+    return this.core.getDesktop(desktopId);
+  }
+
+  async revoke(desktopId: string): Promise<boolean> {
+    return this.core.revoke(desktopId);
+  }
+
+  async detect(desktopId: string): Promise<RelayResult> {
+    return this.core.detect(desktopId);
+  }
+
+  // ---------------------------------------------------------------- RPC (BotAgent)
+
+  async pickDesktop(): Promise<string | null> {
+    return this.core.pickDesktop();
+  }
+
+  async presence(desktopId: string) {
+    return this.core.presenceOf(desktopId);
+  }
+
+  async remember(botName: string): Promise<void> {
+    this.core.rememberBot(botName);
+  }
+
+  async startSession(botName: string, desktopId: string, payload: { runId: string } & Record<string, unknown>) {
+    return this.core.startSession(botName, desktopId, payload);
+  }
+
+  async sessionInput(desktopId: string, payload: Record<string, unknown>) {
+    return this.core.sessionInput(desktopId, payload);
+  }
+
+  async cancelRun(runId: string, reason: string) {
+    return this.core.cancelRun(runId, reason);
+  }
+
+  async cancelAll(botName: string | null, reason: string) {
+    return this.core.cancelAll(botName, reason);
+  }
+
+  async command(desktopId: string, name: BridgeCommandName, payload: unknown) {
+    return this.core.command(desktopId, name, payload);
+  }
+}

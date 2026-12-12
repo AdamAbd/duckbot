@@ -1,0 +1,467 @@
+import {
+  isNothingToReport,
+  parseMentions,
+  type GroupMessage,
+  type GroupState,
+  type GroupView,
+  type MemberBot,
+  type SurfaceCard,
+} from "@duckbot/domain";
+import * as schema from "@duckbot/db/group";
+import { asc, eq, sql } from "drizzle-orm";
+import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
+import { errorFields, logEvent } from "../observability/log";
+import {
+  firstLine,
+  transcript,
+  type StartSurfaceRunInput,
+  type StartSurfaceRunResult,
+  type SurfaceRunEvent,
+} from "../team/surface";
+
+/**
+ * Group conversation logic (M6, harness.md "Surface"): one User and several Bots, four
+ * Responder Modes, and a Round Limit. Bots reply one at a time, so each reply sees the replies
+ * before it. Every Bot reply is a Surface Run on that Bot (own Policy, own Run budget).
+ *
+ * Responder Modes:
+ * - `lead` (default): the lead Bot replies (or the `@mentioned` Bots). Bots may wake other Bots
+ *   by `@mention` in their replies.
+ * - `auto`: the Background Model picks the Bots (or the `@mentioned` ones). Mentions chain.
+ * - `all`: every Bot replies once, lead first. Replies never wake other Bots.
+ * - `mention`: only `@mentioned` Bots reply. Mentions in Bot replies chain.
+ *
+ * Round Limit (Glossary): the maximum number of consecutive Bot replies before the User must
+ * respond. When it is reached, the Group posts the Round Limit card and stops every Bot. The
+ * User can `Continue 3 rounds` or `Request summary` (one lead reply, no chaining).
+ */
+
+export interface GroupConfig {
+  group: GroupView;
+  /** First name of the User, for the lead introduction. */
+  userFirstName: string;
+}
+
+export interface GroupPorts {
+  startRun(botId: string, input: StartSurfaceRunInput): Promise<StartSurfaceRunResult>;
+  /** `auto` mode: Background Model routing (Bot slugs). Null = could not decide. */
+  route(text: string, members: ReadonlyArray<MemberBot>): Promise<string[] | null>;
+  /** Tell connected Surfaces to refetch (`duckbot.group-updated`). */
+  changed(): void;
+  now(): number;
+}
+
+type Db = DrizzleSqliteDODatabase<typeof schema>;
+
+const STATE = {
+  config: "config",
+  count: "roundCount",
+  extra: "extraRounds",
+  reached: "roundLimitReached",
+} as const;
+
+export const SUMMARY_PROMPT = "Summarize the discussion so far in a few short lines for the User.";
+
+export class GroupEngine {
+  constructor(
+    private readonly db: Db,
+    private readonly ports: GroupPorts,
+  ) {}
+
+  // ------------------------------------------------------------------ state
+
+  private get<T>(key: string, fallback: T): T {
+    const row = this.db.select().from(schema.state).where(eq(schema.state.key, key)).get();
+    return row ? (row.value as T) : fallback;
+  }
+
+  private set(key: string, value: unknown): void {
+    const now = this.ports.now();
+    this.db
+      .insert(schema.state)
+      .values({ key, value, updatedAt: now })
+      .onConflictDoUpdate({ target: schema.state.key, set: { value, updatedAt: now } })
+      .run();
+  }
+
+  config(): GroupConfig | null {
+    return this.get<GroupConfig | null>(STATE.config, null);
+  }
+
+  private requireConfig(): GroupConfig {
+    const config = this.config();
+    if (!config) throw new Error("[not_found] Group not found");
+    return config;
+  }
+
+  private limit(config: GroupConfig): number {
+    return config.group.roundLimit + this.get<number>(STATE.extra, 0);
+  }
+
+  /** Store the directory data (Worker writes it after each change). Intros once, on create. */
+  configure(config: GroupConfig, options: { introduce?: boolean } = {}): void {
+    const isNew = this.config() === null;
+    this.set(STATE.config, config);
+    if (isNew && options.introduce) this.introduce(config);
+    this.ports.changed();
+  }
+
+  /** I10: each Bot says one line; up to three Suggestion Chips under the last one (no Model call). */
+  private introduce(config: GroupConfig): void {
+    const { group } = config;
+    const lead = group.members.find((m) => m.id === group.leadBotId) ?? group.members[0];
+    const ordered = lead ? [lead, ...group.members.filter((m) => m.id !== lead.id)] : group.members;
+    const topic =
+      group.name
+        .replace(/\s+team$/i, "")
+        .trim()
+        .toLowerCase() || "work";
+    ordered.forEach((bot, i) => {
+      const text =
+        bot.id === lead?.id
+          ? `Hi${config.userFirstName ? ` ${config.userFirstName}` : ""}, I lead this Group and keep the ${topic} on track.`
+          : `I'm ${bot.name}. ${bot.description || "I help with this Group."}`;
+      const chips =
+        i === ordered.length - 1 ? [`Plan the ${topic} post`, "Find three examples", "Draft a timeline"] : [];
+      this.append({ author: { kind: "bot", botId: bot.id }, text, kind: "intro", chips });
+    });
+  }
+
+  // --------------------------------------------------------------- messages
+
+  private append(input: {
+    author: GroupMessage["author"];
+    text: string;
+    kind: GroupMessage["kind"];
+    cards?: SurfaceCard[];
+    chips?: string[];
+    runId?: string | null;
+  }): string {
+    const id = `gmsg_${crypto.randomUUID()}`;
+    const seq =
+      (this.db
+        .select({ max: sql<number>`coalesce(max(${schema.messages.seq}), 0)` })
+        .from(schema.messages)
+        .get()?.max ?? 0) + 1;
+    this.db
+      .insert(schema.messages)
+      .values({
+        id,
+        seq,
+        authorKind: input.author.kind,
+        botId: input.author.kind === "bot" ? input.author.botId : null,
+        text: input.text,
+        kind: input.kind,
+        cards: input.cards ?? [],
+        chips: input.chips ?? [],
+        runId: input.runId ?? null,
+        createdAt: this.ports.now(),
+      })
+      .run();
+    return id;
+  }
+
+  messages(): GroupMessage[] {
+    const config = this.config();
+    return this.db
+      .select()
+      .from(schema.messages)
+      .orderBy(asc(schema.messages.seq))
+      .all()
+      .map((r) => ({
+        id: r.id,
+        groupId: config?.group.id ?? "",
+        author:
+          r.authorKind === "bot"
+            ? { kind: "bot" as const, botId: r.botId ?? "" }
+            : r.authorKind === "user"
+              ? { kind: "user" as const }
+              : { kind: "system" as const },
+        text: r.text,
+        kind: r.kind,
+        cards: (r.cards as SurfaceCard[]) ?? [],
+        chips: (r.chips as string[]) ?? [],
+        createdAt: new Date(r.createdAt).toISOString(),
+      }));
+  }
+
+  state(): GroupState {
+    const config = this.requireConfig();
+    return {
+      group: config.group,
+      messages: this.messages(),
+      round: { count: this.get<number>(STATE.count, 0), limit: this.limit(config) },
+      roundLimitReached: this.get<boolean>(STATE.reached, false),
+      working: this.db
+        .select()
+        .from(schema.work)
+        .all()
+        .map((w) => ({
+          botId: w.botId,
+          runId: w.runId,
+          status: w.status,
+          step: w.step,
+          startedAt: new Date(w.startedAt).toISOString(),
+        })),
+    };
+  }
+
+  // ------------------------------------------------------------ User input
+
+  async userMessage(text: string): Promise<void> {
+    const config = this.requireConfig();
+    if (config.group.archived) throw new Error("[conflict] This Group is archived");
+    this.append({ author: { kind: "user" }, text, kind: "normal" });
+    this.set(STATE.count, 0);
+    this.set(STATE.extra, 0);
+    this.set(STATE.reached, false);
+    this.db.delete(schema.queue).run();
+
+    const { group } = config;
+    const members = group.members;
+    const mentioned = parseMentions(text, members);
+    const lead = group.leadBotId ?? members[0]?.id ?? null;
+    let responders: string[] = [];
+    let chain = true;
+    switch (group.responderMode) {
+      case "mention":
+        responders = mentioned;
+        break;
+      case "all":
+        responders = lead ? [lead, ...members.map((m) => m.id).filter((id) => id !== lead)] : members.map((m) => m.id);
+        chain = false;
+        break;
+      case "lead":
+        responders = mentioned.length > 0 ? mentioned : lead ? [lead] : [];
+        break;
+      case "auto": {
+        if (mentioned.length > 0) responders = mentioned;
+        else {
+          const slugs = await this.ports.route(text, members).catch(() => null);
+          const picked = (slugs ?? []).map((s) => members.find((m) => m.slug === s)?.id).filter(Boolean) as string[];
+          responders = picked.length > 0 ? picked : lead ? [lead] : [];
+        }
+        break;
+      }
+    }
+    for (const botId of responders) this.enqueue(botId, "reply", chain);
+    this.ports.changed();
+    await this.pump();
+  }
+
+  /** Round Limit card: `Continue 3 rounds`. Bots go on from the last reply (mentions, else the lead). */
+  async continueRounds(rounds: number): Promise<void> {
+    const config = this.requireConfig();
+    this.set(STATE.extra, this.get<number>(STATE.extra, 0) + rounds);
+    this.set(STATE.reached, false);
+    const last = [...this.messages()].reverse().find((m) => m.author.kind === "bot" && m.kind === "normal");
+    const author = last?.author.kind === "bot" ? last.author.botId : null;
+    const next = last ? parseMentions(last.text, config.group.members).filter((id) => id !== author) : [];
+    const targets = next.length > 0 ? next : config.group.leadBotId ? [config.group.leadBotId] : [];
+    for (const botId of targets) this.enqueue(botId, "reply", config.group.responderMode !== "all");
+    this.ports.changed();
+    await this.pump();
+  }
+
+  /** Round Limit card: `Request summary`. One lead reply beyond the limit, no chaining. */
+  async requestSummary(): Promise<void> {
+    const config = this.requireConfig();
+    this.set(STATE.reached, false);
+    const lead = config.group.leadBotId ?? config.group.members[0]?.id;
+    if (lead) this.enqueue(lead, "summary", false);
+    this.ports.changed();
+    await this.pump();
+  }
+
+  private enqueue(botId: string, purpose: "reply" | "summary", chain: boolean): void {
+    const queued = this.db.select().from(schema.queue).all();
+    if (queued.some((q) => q.botId === botId && q.purpose === purpose)) return;
+    this.db.insert(schema.queue).values({ botId, purpose, chain }).run();
+  }
+
+  // ------------------------------------------------------------ the queue
+
+  /** Start the next Bot reply, one at a time. Waiting (Approval) replies do not block others. */
+  async pump(): Promise<void> {
+    const config = this.config();
+    if (!config) return;
+    for (let guard = 0; guard < 50; guard += 1) {
+      if (
+        this.db
+          .select()
+          .from(schema.work)
+          .all()
+          .some((w) => w.status === "working")
+      )
+        return;
+      const next = this.db.select().from(schema.queue).orderBy(asc(schema.queue.seq)).limit(1).get();
+      if (!next) return;
+      this.db.delete(schema.queue).where(eq(schema.queue.seq, next.seq)).run();
+      const bot = config.group.members.find((m) => m.id === next.botId);
+      if (!bot) continue;
+      const count = this.get<number>(STATE.count, 0);
+      if (next.purpose === "reply" && count >= this.limit(config)) {
+        this.reachLimit();
+        return;
+      }
+      // The work row exists before the Run starts, so a fast reply always finds it.
+      const runId = `run_${crypto.randomUUID()}`;
+      this.db
+        .insert(schema.work)
+        .values({
+          runId,
+          botId: bot.id,
+          status: "working",
+          step: null,
+          purpose: next.purpose,
+          chain: next.chain,
+          messageId: null,
+          startedAt: this.ports.now(),
+        })
+        .run();
+      const result = await this.ports
+        .startRun(bot.id, { ...this.runInput(config, bot, next.purpose), runId })
+        .catch((error: unknown): StartSurfaceRunResult => {
+          logEvent("warn", "group.start_failed", { groupId: config.group.id, botId: bot.id, ...errorFields(error) });
+          return { status: "run-limit", runId };
+        });
+      if (result.status !== "started") {
+        this.db.delete(schema.work).where(eq(schema.work.runId, runId)).run();
+        this.append({
+          author: { kind: "system" },
+          text: result.status === "paused" ? `${bot.name} is paused.` : `${bot.name} reached its daily Run limit.`,
+          kind: "notice",
+        });
+        this.ports.changed();
+        continue;
+      }
+      this.ports.changed();
+      return;
+    }
+  }
+
+  private reachLimit(): void {
+    this.db.delete(schema.queue).run();
+    if (this.get<boolean>(STATE.reached, false)) return;
+    this.set(STATE.reached, true);
+    this.append({
+      author: { kind: "system" },
+      text: "Round limit reached",
+      kind: "notice",
+      cards: [{ type: "round-limit" }],
+    });
+    logEvent("info", "group.round_limit", { groupId: this.config()?.group.id ?? "" });
+    this.ports.changed();
+  }
+
+  private runInput(config: GroupConfig, bot: MemberBot, purpose: "reply" | "summary"): StartSurfaceRunInput {
+    const { group } = config;
+    const all = this.messages().filter((m) => m.kind !== "notice");
+    // Everything since this Bot's last message (at most the last 30 lines).
+    let from = 0;
+    all.forEach((m, i) => {
+      if (m.author.kind === "bot" && m.author.botId === bot.id) from = i + 1;
+    });
+    const name = (m: GroupMessage) =>
+      m.author.kind === "user"
+        ? "User"
+        : m.author.kind === "bot"
+          ? (group.members.find((b) => b.id === (m.author as { botId: string }).botId)?.name ?? "Bot")
+          : "Group";
+    const lines = all.slice(Math.max(from, all.length - 30)).map((m) => ({ speaker: name(m), text: m.text }));
+    const others = group.members.filter((m) => m.id !== bot.id);
+    const system = [
+      `You are ${bot.name} in the Group "${group.name}" with the User and ${others.map((o) => `${o.name} (@${o.slug})`).join(", ")}.`,
+      group.leadBotId === bot.id ? "You lead this Group: you choose who speaks next." : "",
+      "Reply with one short message. Mention another Bot with @slug only when you need it to answer.",
+      `The Group stops after ${this.limit(config)} Bot replies in a row until the User answers.`,
+    ]
+      .filter(Boolean)
+      .join(" ");
+    const body = transcript(lines);
+    return {
+      kind: "group",
+      targetId: group.id,
+      threadId: `group:${group.id}`,
+      prompt: purpose === "summary" ? `${body}\n\n${SUMMARY_PROMPT}` : body || "The User opened the Group.",
+      systemPrompt: system,
+      meta: { purpose },
+    };
+  }
+
+  // ------------------------------------------------------------ Bot events
+
+  async botEvent(event: SurfaceRunEvent): Promise<void> {
+    const config = this.config();
+    if (!config) return;
+    const work = this.db.select().from(schema.work).where(eq(schema.work.runId, event.runId)).get();
+    if (!work) return;
+    switch (event.type) {
+      case "step":
+        this.db.update(schema.work).set({ step: event.step }).where(eq(schema.work.runId, event.runId)).run();
+        this.ports.changed();
+        return;
+      case "approval":
+        this.ports.changed();
+        return;
+      case "waiting": {
+        const cards: SurfaceCard[] = event.approvalIds.map((approvalId) => ({
+          type: "approval",
+          approvalId,
+          bot: event.botSlug,
+        }));
+        const messageId = this.append({
+          author: { kind: "bot", botId: event.botId },
+          text: event.text,
+          kind: "normal",
+          cards,
+          runId: event.runId,
+        });
+        this.db
+          .update(schema.work)
+          .set({ status: "waiting", step: "Waiting for your approval", messageId })
+          .where(eq(schema.work.runId, event.runId))
+          .run();
+        this.ports.changed();
+        await this.pump();
+        return;
+      }
+      case "ended": {
+        this.db.delete(schema.work).where(eq(schema.work.runId, event.runId)).run();
+        const bot = config.group.members.find((m) => m.id === event.botId);
+        const silent = !event.text.trim() || isNothingToReport(event.text);
+        if (event.status === "done" && !silent) {
+          this.append({
+            author: { kind: "bot", botId: event.botId },
+            text: event.text,
+            kind: "normal",
+            runId: event.runId,
+          });
+        } else if (event.status === "failed") {
+          this.append({ author: { kind: "system" }, text: `${bot?.name ?? "A Bot"} couldn't finish.`, kind: "notice" });
+        }
+        if (work.purpose === "reply") {
+          const count = this.get<number>(STATE.count, 0) + 1;
+          this.set(STATE.count, count);
+          if (work.chain && event.status === "done" && !silent) {
+            for (const id of parseMentions(event.text, config.group.members)) {
+              if (id !== event.botId) this.enqueue(id, "reply", true);
+            }
+          }
+          const queued = this.db.select().from(schema.queue).all().length > 0;
+          if (count >= this.limit(config) && queued) this.reachLimit();
+        }
+        logEvent("info", "group.reply", {
+          groupId: config.group.id,
+          botId: event.botId,
+          status: event.status,
+          failedSteps: event.failedSteps,
+          length: firstLine(event.text).length,
+        });
+        this.ports.changed();
+        await this.pump();
+        return;
+      }
+    }
+  }
+}

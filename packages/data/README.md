@@ -1,0 +1,277 @@
+# @duckbot/data
+
+Typed API contract and platform-neutral client for every Surface (web, Desktop, mobile). The Worker in `apps/web` implements the contract. Screens in `@duckbot/features` use only this package for data.
+
+## Exports
+
+| Module | Contents |
+| --- | --- |
+| `contract.ts` | `API` route map (method, path, body schema, response schema), `ApiErrorBody`, request and response schemas (`MeResponse`, `AppsResponse`, `CreateSecretRequestBody`, ...), `AUTH_PATHS`, `CHAT_SOCKET_PATH`, `DESKTOP_CALLBACK_URL`, `buildPath`, `RouteName`, `RouteBody`, `RouteResponse` |
+| `client.ts` | `createApiClient({ baseUrl, auth, fetch?, WebSocketImpl? })` with one method per route, `desktopSignInUrl`, `desktopExchange`, `ApiError`, `AuthStrategy` |
+| `queries.tsx` | `ApiClientProvider`, `useApiClient`, `queryKeys`, TanStack Query hooks (see [Hooks](#hooks)) |
+| `ws.ts` | WebSocket frames: `RunFrame`, `AbortFrame`, `SyncFrame`, `syncFrame`, `retryForwardedProps`, `editForwardedProps`, `DUCKBOT_EVENTS`, value schemas, `DuckbotEvent`, `parseDuckbotEvent`, `customFrame`, `classifyClientFrame` |
+| `live.ts` | Live turn state from WS events: `LiveState`, `reduceLive`, `activeTurn`, `createLiveStore` |
+| `platform.tsx` | Platform seam: `Platform`, `PlatformProvider`, `usePlatform`, `createBearerAuth`, `createBrowserPlatform` (`kind: "web"`, `tokens: null`, Web Notifications, `window.open`), `createDocumentTheme`, `NotificationAction` |
+| `notification-actions.ts` | M8: `answerNotificationAction(api, action)`, `notificationActionMessage` (Desktop native Approve/Deny through the server `ApprovalStore`) |
+
+## Authentication
+
+- **Web:** `auth: { kind: "cookie" }`. The Better Auth session cookie is sent with each request and with the WebSocket upgrade.
+- **Desktop and mobile:** `auth: { kind: "bearer", getToken, onToken }` (`createBearerAuth(platform)` builds it from the platform token store). Sign-in stores the `set-auth-token` response header through `onToken`. Requests send `Authorization: Bearer <token>`.
+- Better Auth requires an `Origin` header on auth calls. Browsers, the Tauri WebView (`tauri://localhost`), and `@better-auth/expo` send it. A Node client must add it (see `apps/web/e2e/slice.e2e.ts`).
+- Trusted origins: `TRUSTED_ORIGINS` (comma separated) plus `tauri://localhost` and `duckbot://` in every mode, and `http://localhost:1420` in development.
+
+### Desktop and mobile OAuth
+
+The token never travels in the deep link (another app can register the same URL scheme).
+
+1. Open `client.desktopSignInUrl(provider, state)` (`GET /api/auth/desktop/start?provider=google|github&state=`) in the system browser. The server runs Better Auth social sign-in.
+2. After sign-in the browser goes to `duckbot://auth/callback?code=<single use, 60 s>&state=<same>`. On failure: `?error=sign_in_failed&state=`.
+3. Check `state`, then call `client.desktopExchange(code)` (`POST /api/auth/desktop/exchange`). The session token arrives in `set-auth-token` and goes to `onToken`. A code works once.
+
+Only providers with configured client secrets work (`google`, `github`). Development and E2E also have a fake provider `fake` (`DESKTOP_FAKE_OAUTH_URL`).
+
+## HTTP Routes
+
+All paths are relative to the API origin. `:bot` is a Bot slug. The server resolves it only inside the session User's own Bots. Errors use `{ error: { code, message } }` with `code` in `bad_request`, `unauthorized`, `forbidden`, `not_found`, `conflict`, `model_key_missing`, `rate_limited`, `internal`.
+
+| Name | Method and path | Purpose |
+| --- | --- | --- |
+| `health` | `GET /api/health` | Liveness. No auth. |
+| `me` | `GET /api/me` | User, Bots, `hasModelKey`. |
+| `updateMe` | `PATCH /api/me` | Name, IANA timezone, or Theme (`light`, `dark`, `system`). `GET /api/me` returns `user.theme` (default `system`). |
+| `listBots` | `GET /api/bots` | Bots of the User (Phase 1: one Chief of Staff). |
+| `getBot` | `GET /api/bots/:bot` | One Bot. |
+| `listMessages` | `GET /api/bots/:bot/messages?thread=` | Persisted chat messages with `delivery` (`sent` or `waiting`). |
+| `listTurns` | `GET /api/bots/:bot/turns?thread=` | Worked Traces: one per turn, with steps. |
+| `wsTicket` | `POST /api/bots/:bot/ws-ticket` | Single-use WebSocket ticket (60 seconds) for bearer clients. |
+| `submitGenUiForm` | `POST /api/genui/forms` | Checks a submitted OpenUI form (`{ formName, fields: { name: { value } } }`, Zod `GenUiFormSubmission`) and returns the values plus one message line the Surface sends as the User message. Never approves anything. |
+| `stopRun` | `POST /api/bots/:bot/runs/:runId/stop` | Stop one working or waiting turn. |
+| `pauseAll` | `POST /api/runs/pause-all` | Kill switch: stop every active turn and Run of every Bot. |
+| `listApprovals` | `GET /api/bots/:bot/approvals?status=` | Approvals from the server ApprovalStore. |
+| `resolveApproval` | `POST /api/bots/:bot/approvals/:id` | Approve, deny, or approve with `editedArgs`. Returns the confirmed server state. A second answer is `409`. |
+| `getBotSettings` | `GET /api/bots/:bot/settings` | Brain overrides, Policy, Mode, Heartbeat, Run budget, toggles. |
+| `updateBotSettings` | `PATCH /api/bots/:bot/settings` | Mode (Simple or Advanced), Heartbeat, Run budget, App, Skill, and MCP toggles. |
+| `updatePolicy` | `PATCH /api/bots/:bot/policy` | Preset or Action Class levels. `spend` and `destructive` can never be Allow (`409`). |
+| `setBotBrain` | `PUT /api/bots/:bot/brain` | Per-Bot Main, Background, Backup Model and Effort. |
+| `suggestions` | `GET /api/bots/:bot/suggestions?trigger=@\|/&q=` | Composer suggestions: `@` Apps, `/` Skills. |
+| `listDesk` | `GET /api/desk?bot=&type=` | Desk: `Needs you` and `Done while you were away`. |
+| `getUsage` | `GET /api/usage?days=` | Usage (ADR 0009). Part 1: BYOK tokens and Runs per Bot. Part 2: Coding Agent limits (`unavailable` until M3). |
+| `getOnboarding` | `GET /api/onboarding` | Onboarding step (A2 to A6, or done), chips, open card. |
+| `applyOnboarding` | `POST /api/onboarding` | `choose-model`, `connect-email-calendar`, `google-sign-in`, `skip`. |
+| `listSecrets` | `GET /api/vault/secrets` | Secret metadata only. Never values. |
+| `saveSecret` | `POST /api/vault/secrets` | Write a Secret (or answer a card with `requestId`). The value is write-only. |
+| `deleteSecret` | `DELETE /api/vault/secrets/:id` | Delete a Secret. |
+| `createSecretRequest` | `POST /api/vault/requests` | Open a host-plus-header bound `request_secret` card. |
+| `getSecretRequest` | `GET /api/vault/requests/:id` | Masked `request_secret` card. |
+| `cancelSecretRequest` | `POST /api/vault/requests/:id/cancel` | Dismiss a card. |
+| `getVaultStatus` | `GET /api/vault/status` | Default backend and the Infisical connection. |
+| `connectInfisical` | `PUT /api/vault/infisical` | Connect Infisical (Universal Auth). The client secret is write-only. |
+| `disconnectInfisical` | `DELETE /api/vault/infisical` | Disconnect (`409` while Secrets live there). |
+| `setVaultDefault` | `PUT /api/vault/default` | `built-in` or `infisical` for new Secrets. |
+| `getModelSlots` | `GET /api/settings/models` | Main, Background, and Backup Model Slots. |
+| `setModelSlots` | `PUT /api/settings/models` | Replace Model Slots. Each vendor needs a saved Model BYOK Key. |
+| `listVendors` | `GET /api/settings/vendors` | Model vendors, key hints, and the slots that use them. |
+| `addVendor` | `POST /api/settings/vendors` | Add a vendor. Its key goes through a `request_secret` card. |
+| `updateVendor` | `PATCH /api/settings/vendors/:vendor` | Change models or base URL. |
+| `removeVendor` | `DELETE /api/settings/vendors/:vendor` | Remove a vendor and its key (`409` while a slot uses it). |
+| `listApps` | `GET /api/apps` | Composio BYOK: `configured`, catalog, connections. |
+| `refreshApps` | `POST /api/apps/refresh` | Sync connections (call after the sign-in tab closes). The first App moves Bots out of read-only. |
+| `connectApp` | `POST /api/apps/:toolkit/connect` | Sign-in link (10 minutes). Open it in the system browser. |
+| `disconnectApp` | `DELETE /api/apps/:toolkit` | Disconnect one App. |
+| `getAppsWebhook` | `GET /api/apps/webhook` | Trigger webhook URL. The signing secret goes in Vault as `COMPOSIO_WEBHOOK_SECRET`. |
+| `composioWebhook` | `POST /api/webhooks/composio/:hookId` | Server to server (Standard Webhooks signature). Not for Surfaces. |
+| `listMcpServers` | `GET /api/mcp` | Custom HTTPS MCP servers and tools. |
+| `addMcpServer` | `POST /api/mcp` | Add a server and discover tools. Tools stay off until their class is confirmed. |
+| `confirmMcpTools` | `PUT /api/mcp/:id/tools` | Confirm or clear the Action Class of each tool. |
+| `refreshMcpServer` | `POST /api/mcp/:id/refresh` | Discover tools again. |
+| `removeMcpServer` | `DELETE /api/mcp/:id` | Remove a server. |
+| `listSkills` | `GET /api/skills` | Installed Skills (pinned commit SHA). |
+| `reviewSkill` | `POST /api/skills/review` | Fetch from GitHub or skills.sh. Returns every file for review (1 hour). |
+| `installSkill` | `POST /api/skills` | Install exactly the reviewed files at the pinned SHA. A review works once. |
+| `reviewSkillUpdate` | `POST /api/skills/:slug/review-update` | Review the newest commit before an update. |
+| `removeSkill` | `DELETE /api/skills/:slug` | Remove a Skill and its files. |
+| `desktopExchange` | `POST /api/auth/desktop/exchange` | Exchange a single-use OAuth code for a session (`set-auth-token`). |
+| `getDeskItem` | `GET /api/desk/:id` | One Desk item (deep link from a notification). |
+| `dismissDeskItem` | `POST /api/desk/:id/dismiss` | `Got it`: hide a `Done while you were away` item or a usage warning. |
+| `memorySummary` | `GET /api/bots/:bot/memory` | Counts for the Memory tab, Dreaming setting, last Dreaming time. |
+| `getProfile` / `setProfileEntry` | `GET` / `PUT /api/bots/:bot/memory/profile` | Profile facts. `value: null` removes one. |
+| `listProposals` | `GET /api/bots/:bot/memory/proposals` | Profile Proposals from Dreaming (`?status=`). |
+| `resolveProposal` | `POST /api/bots/:bot/memory/proposals/:id` | Approve or deny. Deny blocks the same proposal for 30 days. |
+| `listLongTerm` / `addLongTerm` | `GET` / `POST /api/bots/:bot/memory/long-term` | Long-term Memory (`?q=`). |
+| `updateLongTerm` / `deleteLongTerm` | `PATCH` / `DELETE /api/bots/:bot/memory/long-term/:id` | Edit or forget one memory. |
+| `memoryChangelog` | `GET /api/bots/:bot/memory/changelog` | Every Memory change, newest first (`?run=&limit=`). |
+| `undoMemoryChange` | `POST /api/bots/:bot/memory/changelog/:id/undo` | One-click undo (newest open change of a memory first; else 409). |
+| `activityLog` | `GET /api/bots/:bot/memory/activity` | Activity Log of one local day (`?day=`) or a search (`?q=`). |
+| `exportMemory` | `GET /api/bots/:bot/memory/export` | `{ filename, mimeType, content }` (`?format=markdown|json`). |
+| `dreamNow` | `POST /api/bots/:bot/memory/dream` | Development and E2E only (403 in production). |
+| `listRoutines` | `GET /api/routines` | Routines, Triggers, and the agenda of all Bots (`?bot=&from=&to=`). Read-only: changes go through chat. |
+| `getRoutine` | `GET /api/bots/:bot/routines/:id` | One Routine with recent Runs and Missed Runs. |
+| `runRoutineNow` | `POST /api/bots/:bot/routines/:id/run` | Start a Routine now (counts against the daily Run budget). |
+| `resolveMissedRun` | `POST /api/bots/:bot/missed-runs/:id` | Missed Run card: `{ action: "run" | "skip" }`. |
+| `listRuns` | `GET /api/bots/:bot/runs` | Run records (`?routine=&limit=`). |
+| `listTasks` | `GET /api/tasks` | Tasks of all Bots (`?bot=&status=&label=`). M7: the Kanban board reads this list. |
+| `getNotificationSettings` / `updateNotificationSettings` | `GET` / `PUT /api/settings/notifications` | Settings Account → Notifications. |
+| `vapidKey` | `GET /api/notifications/vapid-key` | Web Push public key (`null` when push is off). |
+| `savePushSubscription` / `removePushSubscription` | `POST` / `DELETE /api/notifications/subscriptions` | This browser's Web Push subscription. |
+| `registerDevice` / `removeDevice` | `POST` / `DELETE /api/notifications/devices` | Mobile FCM token (stored now; delivery ships with the FCM wave). |
+
+M3 (Desktops, Computer, Coding Agents). Wire protocol of the Desktop daemon: `docs/architecture/bridge-protocol.md`.
+
+| Client method | Route | Purpose |
+|---|---|---|
+| `getComputers` | `GET /api/computers` | Desktops (presence, detected Coding Agents, read-only folders) and the Computer (`?refresh=1` asks Instabox now). |
+| `computerAction` | `POST /api/computers` | `{ action: "create" \| "wake" \| "pause" \| "detect" }`. One Computer per User (Instabox, BYOK key `INSTABOX_API_KEY` in Vault), 30-minute auto-pause. |
+| `listDesktops` / `getDesktop` | `GET /api/desktops`, `GET /api/desktops/:desktopId` | Paired Desktops. |
+| `autoPairDesktop` | `POST /api/desktops` | Automatic Pairing from a signed-in Desktop (bearer). `201`, or `200` for a key that is already paired. |
+| `startDesktopPairing` / `pollDesktopPairing` | `POST /api/desktops/pairing`, `GET /api/desktops/pairing/:pairingId` | Daemon side, no auth: show a code, poll for `pending` / `paired` / `expired`. |
+| `confirmDesktopPairing` | `POST /api/desktops/pairing/confirm` | Web confirms the code. Errors `invalid_code` (400), `expired_code` (410), `rate_limited` (429, 5 wrong codes in 10 minutes). |
+| `detectDesktopAgents` | `POST /api/desktops/:desktopId/detect` | Install and sign-in state of Claude Code, Codex, `agy`. Login tokens are never read. |
+| `revokeDesktop` | `DELETE /api/desktops/:desktopId` | Unpair. The relay closes the socket (4403) and refuses reconnects. |
+| `listCodingRuns` / `startCodingRun` | `GET` / `POST /api/bots/:bot/coding-runs` | Coding Agent Runs. Every Run records agent, auth source, Desktop or Computer, worktree, branch. |
+| `getCodingRun` | `GET /api/bots/:bot/coding-runs/:id` | One Run with stored (redacted) output. |
+| `stopCodingRun` | `POST /api/bots/:bot/coding-runs/:id/stop` | Stop one Run (within 5 seconds). `POST /api/runs/pause-all` stops every Run. |
+| `sendCodingInput` | `POST /api/bots/:bot/coding-runs/:id/input` | Follow-up message to an interactive Desktop Run. |
+
+M5 (Multi-Bot) and M6 (Group and Channel). Group and Channel ids come from the session: the server finds the Group or Channel in D1 for the signed-in User before it calls the Durable Object (`GroupDO` / `ChannelDO`, name `${userId}:${id}`).
+
+| Client method | Route | Purpose |
+|---|---|---|
+| `createBot` | `POST /api/bots` | New specialist Bot (`name`, `description`, `instructions`, `character`). It starts read-only. `201`. At most 20 Bots. |
+| `updateBot` | `PATCH /api/bots/:bot` | Name, description, instructions, character. |
+| `deleteBot` | `DELETE /api/bots/:bot` | Stop its Runs and delete its Durable Object and row. The Chief of Staff cannot be deleted (`409`). |
+| `pauseBot` | `POST /api/bots/:bot/pause` | `{ paused }`. A paused Bot starts no turn, Routine, Heartbeat, or Handoff. |
+| `listDelegations` | `GET /api/bots/:bot/delegations` | Handoffs that this Bot started (`delegate_task`, `message_bot`), newest first. |
+| `delegationAction` | `POST /api/bots/:bot/delegations/:id` | Handoff `{ action: "pause" }` or `{ action: "reassign", bot }`. |
+| `shareLongTerm` | `PATCH /api/bots/:bot/memory/long-term/:id` | `{ shared: true }` copies one Long-term Memory to every Bot. Profile is always shared. |
+| `listGroups` / `createGroup` | `GET` / `POST /api/groups` | Groups. A Group has two or more Bots, a lead, a Responder Mode, and a Round Limit. |
+| `getGroup` / `updateGroup` / `deleteGroup` | `GET` / `PATCH` / `DELETE /api/groups/:group` | Rename, members, lead, Responder Mode (`lead`, `auto`, `all`, `mention`), Round Limit, archive. |
+| `groupState` | `GET /api/groups/:group/state` | Messages, round count, `roundLimitReached`, working Bots. |
+| `postGroupMessage` | `POST /api/groups/:group/messages` | A User message. `409` when the Group is archived. |
+| `continueGroup` / `summarizeGroup` | `POST /api/groups/:group/continue`, `POST /api/groups/:group/summary` | Round Limit card: `Continue` (3 more rounds) and `Request summary` (the lead answers). |
+| `groupWsTicket` | `POST /api/groups/:group/ws-ticket` | Ticket for bearer clients. |
+| `listChannels` / `createChannel` | `GET` / `POST /api/channels` | Channels (`#slug`). The Chief of Staff posts the welcome Thread. |
+| `getChannel` / `updateChannel` / `deleteChannel` | `GET` / `PATCH` / `DELETE /api/channels/:channel` | Rename, description, members, archive. |
+| `channelState` | `GET /api/channels/:channel/state` | Opening messages with Reply Summary and labels, working Bots. |
+| `postThread` / `getThread` | `POST /api/channels/:channel/threads`, `GET /api/channels/:channel/threads/:thread` | New Thread (Markdown, `key=value` labels, attachments). One Thread with its replies. |
+| `postReply` | `POST /api/channels/:channel/threads/:thread/replies` | A User reply. |
+| `setThreadLabels` | `PUT /api/channels/:channel/threads/:thread/labels` | Labels. A change fires the `label-change` Channel Trigger. |
+| `continueThread` | `POST /api/channels/:channel/threads/:thread/continue` | Round Limit notice in a Thread. |
+| `setChannelSubscriptions` | `PUT /api/channels/:channel/members/:member/subscriptions` | Channel Triggers a Bot wakes on: `new-thread`, `label-change`, `task-ready`. |
+| `channelWsTicket` | `POST /api/channels/:channel/ws-ticket` | Ticket for bearer clients. |
+| `listReports` / `revokeReport` | `GET /api/reports`, `DELETE /api/reports/:id` | Static read-only reports on R2. Revoke turns the link off. |
+
+M7 (Kanban and MCP Control Plane). Tasks stay in the Durable Object of their Bot. The server finds a Task by its id across the Bots of the User. The Bot that owns the Task applies the Lease rules, so one claim wins and the others get `409`.
+
+| Client method | Route | Purpose |
+|---|---|---|
+| `createTask` | `POST /api/tasks` | `{ bot, title, notes?, status?, detail?, labels?, dependsOn?, link? }`. `201`. Origin is the User. |
+| `getTask` / `updateTask` | `GET` / `PATCH /api/tasks/:task` | Task detail. `PATCH` changes title, notes, detail, link, labels, and dependencies (`dependsOn` can name Tasks of other Bots). |
+| `moveTask` | `POST /api/tasks/:task/move` | Kanban drag `{ status }`. The User can always move a Task. `todo` and `done` end the Lease. A wrong move (for example `done` to `in_progress`) is `409`. |
+| `releaseTask` | `POST /api/tasks/:task/release` | End the Lease. The Task goes back to `todo`. |
+| `linkTaskThread` / `unlinkTaskThread` | `PUT` / `DELETE /api/tasks/:task/thread` | `{ channel, threadId? }`. Without `threadId`, the server starts a Thread with a Task card. Linking wakes no Bot. |
+| `listAgents` / `revokeAgent` | `GET /api/control-plane/agents`, `DELETE /api/control-plane/agents/:clientId` | Coding Agents with access. Remove deletes the consent and tokens; `/mcp` refuses the agent at once. |
+| `consentInfo` / `decideConsent` | `GET` / `POST /api/control-plane/consent` | Consent screen (`/oauth/consent`): agent name, one line per scope, and the `never` line. `POST { accept, oauthQuery, scope? }` returns `{ url }` (the agent's redirect with a code or `error=access_denied`). `scope` narrows the grant. |
+
+Lease rules (`packages/domain/src/task.ts`):
+
+- A Bot or an agent that claims a Task holds a Lease for 1 to 240 minutes (default 30). The holder can claim again to renew. Another holder gets `409` ("Task is leased by …").
+- A Bot or an agent cannot claim a Task while its dependencies are not `done` (`409`).
+- When a Lease expires, the Task goes back to `todo`. The owning Bot sets an alarm at the expiry time.
+- When a Task goes back to `todo`, or its last dependency becomes `done`, the linked Channel Thread gets a `Task ready` post and fires the `task-ready` Channel Trigger.
+
+MCP Control Plane (`POST /mcp`, MCP Streamable HTTP; stateless 2025 clients also work):
+
+- OAuth 2.1 with Better Auth `@better-auth/mcp`: Dynamic Client Registration, authorization code with PKCE, a consent screen, and JWT access tokens bound to the resource `<origin>/mcp` (1 hour). Discovery: `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-authorization-server/api/auth`. A request without a token gets `401` with `WWW-Authenticate: Bearer resource_metadata=…`.
+- Scopes and tools: `tasks:read` (`list_tasks`, `get_task`), `tasks:write` (`claim_task`, `update_task`, `release_task`), `channels:post` (`list_channels`, `post_to_channel`), `bots:message` (`list_bots`, `message_bot`), and `offline_access`. An agent sees and can call only the tools of its granted scopes.
+- Never: no tool resolves Approvals, reads Secrets, changes Policy, or deletes Bots or Memory. `assertControlPlaneTool` refuses such a tool name.
+- An agent post in a Channel is a User post that starts with `From <agent>:`. `message_bot` starts a Bot run in the background; the answer appears in Duck Bot, not in the tool result.
+- Logs keep the tool name and the outcome only.
+
+`GET /api/r/:token` serves a report page without auth (strict CSP, `noindex`). A revoked or unknown token is `404`. Only a SHA-256 hash of the token is stored.
+
+`GET /api/bots/:bot/suggestions?trigger=@` lists the other Bots first (`kind: "bot"`, with `character`), then Apps.
+
+`GET /api/desktops/:desktopId/relay` is the daemon WebSocket (device key handshake, no cookies). `PUT /api/dev/vendor-policy/:agent` `{ blocked }` exists in development and E2E only (404 in production); production changes the KV key `vendor-policy:<agent>` with `cf`.
+
+M8 Email Surface:
+
+- `getEmailSettings` (`GET /api/email`) returns `EmailSettingsView`: `configured`, `domain`, `handle`, one `addresses[]` row per Bot (`<bot>.<handle>@<domain>`), `allowedSenders` (the account email first, always allowed), `accountEmail`, `dailyLimitReached`, `provider`. The first call creates the handle from the account email.
+- `updateEmailSettings` (`PATCH /api/email`) takes `{ handle?, allowedSenders? }`. A taken handle is `409`.
+- Inbound mail goes to the Worker `email()` handler (one Email Routing catch-all rule). Mail from a sender that is not allowed, or that fails DMARC (or SPF and DKIM), is rejected. An allowed email starts an `email` Surface Run in a new Bot thread (or the same thread for a reply, by `In-Reply-To`/`References`). The Run reports on Desk.
+- The Bot answers with the `send_email` tool (Action Class `send`, always the send-preview card: `Send`, `Edit` (sends `editedArgs`), `Deny`). From an Email Run thread, an email to the same sender is a reply on that email thread. On `E_DAILY_LIMIT_EXCEEDED` nothing is sent, `dailyLimitReached` is `true` until UTC midnight, and the card shows `Daily email limit reached` with Send disabled.
+- `GET`/`POST /api/dev/email` (development and E2E only, `403` in production): `GET` returns `{ outbox, dailyLimit }` of the fake sender (`EMAIL_PROVIDER=fake`). `POST { dailyLimit?, reset? }` simulates a full daily quota or empties the outbox.
+
+Better Auth endpoints live under `/api/auth/*` (`AUTH_PATHS`). `GET /api/auth/desktop/start` and `GET /api/auth/desktop/finish` are browser redirects, not JSON routes.
+
+## Hooks
+
+`useMe`, `useUpdateMe`, `useBots`, `useMessages`, `useTurns`, `useStopRun`, `usePauseAll`, `useApprovals`, `useResolveApproval`, `useBotSettings`, `useUpdateBotSettings`, `useUpdatePolicy`, `useSetBotBrain`, `useSuggestions`, `useDesk`, `useUsage`, `useOnboarding`, `useApplyOnboarding`, `useSecrets`, `useSaveSecret`, `useDeleteSecret`, `useSecretRequest`, `useCreateSecretRequest`, `useCancelSecretRequest`, `useVaultStatus`, `useConnectInfisical`, `useDisconnectInfisical`, `useSetVaultDefault`, `useModelSlots`, `useSetModelSlots`, `useVendors`, `useAddVendor`, `useUpdateVendor`, `useRemoveVendor`, `useApps`, `useConnectApp`, `useRefreshApps`, `useDisconnectApp`, `useAppsWebhook`, `useMcpServers`, `useAddMcpServer`, `useConfirmMcpTools`, `useRefreshMcpServer`, `useRemoveMcpServer`, `useSkills`, `useReviewSkill`, `useReviewSkillUpdate`, `useInstallSkill`, `useRemoveSkill`, `useSignUp`, `useSignIn`, `useSignOut`.
+
+M2: `useDeskItem`, `useDismissDeskItem`, `useResolveDeskApproval`, `useResolveMissedRun`, `useMemorySummary`, `useProfile`, `useSetProfileEntry`, `useProfileProposals`, `useResolveProposal`, `useLongTermMemory`, `useAddLongTerm`, `useUpdateLongTerm`, `useDeleteLongTerm`, `useMemoryChangelog`, `useUndoMemoryChange`, `useActivityLog`, `useExportMemory`, `useDreamNow`, `useRoutines`, `useRoutine`, `useRunRoutineNow`, `useRuns`, `useTasks`, `useNotificationSettings`, `useUpdateNotificationSettings`, `usePushDevice` (this browser: `permission`, `enable`, `disable`), `useNotificationPrompt(needsYouCount)` (D7: ask only when the first `Needs you` item arrives, never at sign-up), `useLiveNotifications(store, onNotify)` (toast on web, `usePlatform().notify` on Desktop).
+
+Platform: `Platform.push?` (web only) subscribes this browser to Web Push with the service worker `PUSH_SERVICE_WORKER_PATH` (`/push-sw.js`). The worker shows `Needs you` notifications and answers Approve/Deny on approval pushes by calling `POST /api/bots/:bot/approvals/:id` with the session cookie.
+
+M3: `useComputers` (polls presence every 15 s), `useComputerAction`, `useConfirmPairing`, `useRevokeDesktop`, `useDetectDesktopAgents`, `useCodingRuns`, `useCodingRun`, `useStartCodingRun`, `useStopCodingRun`, `useLiveCodingRun(bot, runId, store)` (stored output plus live `duckbot.coding-output` chunks, in `seq` order).
+
+M5/M6: `useCreateBot`, `useUpdateBot`, `useDeleteBot`, `usePauseBot`, `useDelegations(bot, { refetchInterval? })`, `useDelegationAction`, `useShareLongTerm`, `useGroups`, `useGroupState`, `useCreateGroup`, `useUpdateGroup`, `useDeleteGroup`, `usePostGroupMessage`, `useGroupRoundActions` (`continueRounds`, `requestSummary`), `useChannels`, `useChannelState`, `useThread(channel, thread | null)`, `useCreateChannel`, `useUpdateChannel`, `useDeleteChannel`, `usePostThread`, `usePostReply`, `useSetThreadLabels`, `useContinueThread`, `useSetChannelSubscriptions`, `useReports`, `useRevokeReport`, `useSurfaceLive(kind, key)` (opens the Group or Channel socket, refetches on each event, reconnects after 2 s).
+
+M7: `useTasks(query, { refetchInterval? })` (`label` filter), `useTask(task | null)`, `useCreateTask`, `useMoveTask` (moves the card at once and rolls back when the server refuses), `useUpdateTask`, `useReleaseTask`, `useLinkTaskThread`, `useUnlinkTaskThread`, `useAgents`, `useRevokeAgent`, `useConsentInfo`, `useDecideConsent`. Helper: `signedOAuthQuery(search)` (the signed query of a sign-in or consent page; the client `signInEmail` with `oauthQuery` continues an agent's authorization and returns `{ url }`).
+
+M8: `useEmailSettings({ enabled? })`, `useUpdateEmailSettings`. Theme: `useUpdateMe` with `{ theme }`. `FeaturesRoot` applies the stored Theme through `Platform.applyTheme?(choice)` (web and Desktop: `createDocumentTheme()` toggles `.dark`, `color-scheme`, and `data-theme`, and follows `prefers-color-scheme` under `system`; Desktop also sets the native window theme; mobile: `Uniwind.setTheme`). The last choice is cached in storage key `duckbot.theme` so the first paint is right.
+
+Platform (M8 Desktop): `NotificationInput.approval?: { deskItemId, bot }` asks for a native notification with Approve and Deny (macOS). `Platform.onNotificationAction?(handler)` delivers `{ deskItemId, bot, action: "approve" | "deny" | "open" }`. The app calls `answerNotificationAction`, which resolves through `POST /api/bots/:bot/approvals/:id`; a second answer is `already-answered`.
+
+Live state: `useLiveState(store)`, `useActiveTurn(store, threadId)`, and `useLiveInvalidation` (refetches messages, turns, approvals, and Desk on `duckbot.*` events). Feed the store from `useChat({ onCustomEvent })`.
+
+## Chat WebSocket
+
+`GET /api/bots/:bot/ws` upgrades to a socket on the Bot's `BotAgent` Durable Object. Web uses the cookie. Bearer clients append `?ticket=` from `wsTicket`. A ticket works once.
+
+Frames use the `@tanstack/ai` WebSocket encoding, so `webSocket()` from `@tanstack/ai-client` works unchanged (`client.chatConnection(bot)`). The full protocol is in the header of `ws.ts`.
+
+- **Client to server:**
+  - `RunFrame`: an AG-UI `RunAgentInput`. The server uses only the newest user message. History comes from DO SQLite.
+    - A message sent while a turn works is a steer: it is stored as `waiting` (the UI shows `Waiting…`) and the Bot reads it before its next step (`duckbot.steer-read`). There is no queue.
+    - `resume` answers Approvals (useChat `resolveInterrupts`). The ApprovalStore confirms first; the run then continues once.
+    - `forwardedProps: retryForwardedProps()` replaces the last Bot reply. `editForwardedProps(messageId)` changes the last User message. Both are refused (`duckbot.error`) while a turn works.
+    - A new message while a turn waits on Approvals denies those Approvals and stops that turn.
+  - `AbortFrame`: `{ "type": "abort", "runId" }` stops the turn.
+  - `SyncFrame`: `{ "type": "duckbot.sync", "runId", "afterSeq" }` replays the buffered chunks of an active turn (after reconnect or on a second Surface).
+- **Server to client:**
+  - AG-UI chunks (`RUN_STARTED`, `TEXT_MESSAGE_CONTENT`, `TOOL_CALL_*`, `RUN_FINISHED` with `outcome.interrupts`, `RUN_ERROR`, ...) go to the socket that started the run. Secret values are redacted before a chunk leaves the DO.
+  - `CUSTOM` chunks named `duckbot.*` (`DUCKBOT_EVENTS`) go to every socket of the Bot:
+
+| Event | Value |
+| --- | --- |
+| `duckbot.hello` | `{ activeTurns }`, once on connect. Send a `SyncFrame` for each. |
+| `duckbot.thread-updated` | `{ threadId, messageId }`. Refetch `listMessages`. |
+| `duckbot.turn-status` | `{ runId, threadId, status, step, failedSteps, origin, ... }`. `status`: `working`, `waiting`, `done`, `stopped`, `failed`. |
+| `duckbot.work-step` | `{ threadId, step }`. One Worked Trace step (labels only, never thinking text). |
+| `duckbot.approval-updated` | `{ approvalId, status, runId }`. Show "Approved" only after this event. |
+| `duckbot.secret-requested` | `{ requestId, runId }`. Show the masked card. |
+| `duckbot.run-chunk` | `{ runId, seq, chunk }`. A run of another socket, or a replay. |
+| `duckbot.steer` | `{ threadId, runId, messageId, delivery: "waiting" }`. |
+| `duckbot.steer-read` | `{ threadId, runId, messageIds }`. Drop `Waiting…`. |
+| `duckbot.error` | `{ runId, code, message }`. A refused frame. |
+| `duckbot.desk-updated` | `{ deskItemId }`. A Desk item was added or changed; refetch Desk. |
+| `duckbot.notification` | `{ kind, title, body, deskItemId, botId }`. Show a toast (web) or a native notification (Desktop). Fixed sentences only: never chat text, Memory, or Secret values. |
+| `duckbot.coding-output` | `{ runId, threadId, seq, type, text, tool, at }`. Live Coding Agent Run output, redacted of Secret values (M3). |
+| `duckbot.coding-run` | `{ run: CodingRun }`. A Coding Agent, terminal, or Skill script Run was created or changed (M3). |
+
+| `duckbot.turn-status` (M5) | Also carries `actor` (`{ botId, slug, name, character, delegationId }`) on a Handoff Worked Trace (run id `dlg_…`). |
+
+### Group and Channel sockets
+
+`GET /api/groups/:group/ws` and `GET /api/channels/:channel/ws` upgrade to the `GroupDO` or `ChannelDO`. Web uses the cookie; bearer clients append `?ticket=` from `groupWsTicket` or `channelWsTicket` (a ticket works for that one Group or Channel). The server sends only `CUSTOM` frames:
+
+| Event | Value |
+| --- | --- |
+| `duckbot.group-updated` | `{ groupId }`. Refetch `groupState`. |
+| `duckbot.channel-updated` | `{ channelId, threadId }`. Refetch `channelState` and the open Thread. |
+
+`RUN_ERROR` with `code: "model_key_missing"` means the User has no Main Model or Model BYOK Key.
+
+## Echo Model (development and E2E)
+
+With `ECHO_MODEL=on` (never in production), a Model Slot with model id `duckbot-echo` (any vendor, no key needed) uses a deterministic Model. Probes: `/tool <name> [json]`, `/read`, `/send <to> [text]` (send), `/delete <id>` (destructive), `/fail` (error badge), `/slowstep [s]` (steer and Stop), `/secret <NAME> [host]` (request_secret card), `/canary <NAME> [host]` (redaction), `/app <query>`, `/useapp <SLUG> [json]`, `/memory <text>` (`remember`), `/think <text>`, `/loop` (loop guard). Any other text answers `Echo: <text>`. Dreaming prompts (`Dreaming review …`) get a deterministic plan: each User message that says remember, prefer, always, never, or "I like" becomes one Long-term Memory, and "my name is X" becomes a Profile Proposal. Chat tools for M2: `/tool create_routine {"title":…,"prompt":…,"schedule":"0 7 * * 1-5"}`, `/tool create_task {"title":…}`, `/tool create_trigger {…}`. M3: `/tool coding_agent {"agent":"claude-code","task":…}`, `/tool terminal {"command":…}`. M5: `/tool delegate_task {"bot":"research-bot","task":…}`, `/tool message_bot {…}`, `/tool list_bots {}`, `/tool post_to_channel {"channel":…,"markdown":…}`, `/tool publish_report {"title":…,"markdown":…}`. M8: an Email Run body (`Email from …`) uses its first `/probe` line, for example `/tool send_email {"to":…,"subject":…,"body":…}`. A prompt that starts with `Group routing` (M6 `auto` mode) answers with the Bots named in the message, else the first Bot. See `packages/harness/src/turn/echo-model.ts`.

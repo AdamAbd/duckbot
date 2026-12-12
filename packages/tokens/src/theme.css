@@ -1,0 +1,255 @@
+/*
+ * @duckbot/tokens: the Tailwind CSS v4 theme of Duck Bot.
+ * Values come from Figma "Duck Bot" (Theme, Theme · Dark, Dimensions; extracted 2026-12-11).
+ * Do not edit values by hand: regenerate from Figma, then run `vp run tokens#generate`
+ * to refresh `src/tokens.gen.ts` (the typed copy for React Native / Uniwind).
+ *
+ * Import order for an app: `@import "@duckbot/ui/styles.css";` (it imports this file).
+ */
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  /* Theme · Light */
+  --accent: #ebebeb;
+  --accent-foreground: #000000;
+  --alpha-background-20: #ffffff33;
+  --alpha-black-10: #0000001a;
+  --alpha-border-50: #e4e4e480;
+  --alpha-destructive-10: #e54b4f1a;
+  --alpha-destructive-15: #e54b4f26;
+  --alpha-destructive-20: #e54b4f33;
+  --alpha-destructive-30: #e54b4f4d;
+  --alpha-foreground-10: #0000001a;
+  --alpha-foreground-5: #0000000d;
+  --alpha-mark-40: #f4ce2366;
+  --alpha-muted-50: #f5f5f580;
+  --alpha-primary-30: #0000004d;
+  --alpha-primary-40: #00000066;
+  --alpha-primary-5: #0000000d;
+  --alpha-ring-50: #00000080;
+  --background: #ffffff;
+  --border: #e4e4e4;
+  --brand-duck-blue: #0b4eb6;
+  --card: #ffffff;
+  --card-foreground: #000000;
+  --chart-1: #ffae04;
+  --chart-2: #2d62ef;
+  --chart-3: #a4a4a4;
+  --chart-4: #e4e4e4;
+  --chart-5: #747474;
+  --destructive: #e54b4f;
+  --destructive-foreground: #ffffff;
+  --flow-column-research: #ede9fe;
+  --foreground: #000000;
+  --input: #ebebeb;
+  --mix-primary-tint: #e8e8e8;
+  --muted: #f5f5f5;
+  --muted-foreground: #525252;
+  --popover: #ffffff;
+  --popover-foreground: #000000;
+  --primary: #000000;
+  --primary-foreground: #ffffff;
+  --ring: #000000;
+  --secondary: #ebebeb;
+  --secondary-foreground: #000000;
+  --sidebar: #f7f7f7;
+  --sidebar-accent: #ebebeb;
+  --sidebar-accent-foreground: #000000;
+  --sidebar-border: #ebebeb;
+  --sidebar-foreground: #000000;
+  --sidebar-primary: #000000;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-ring: #000000;
+}
+
+/* Dark (M8 Theme): `createDocumentTheme` (web, Desktop) adds `.dark` on <html>; mobile uses `Uniwind.setTheme`. */
+.dark {
+  /* Theme · Dark (Figma collection "Theme · Dark"; M8 only) */
+  --accent: #262626;
+  --accent-foreground: #fafafa;
+  --alpha-background-20: #0a0a0a33;
+  --alpha-black-10: #00000080;
+  --alpha-border-50: #ffffff0d;
+  --alpha-destructive-10: #ff64671a;
+  --alpha-destructive-15: #ff646726;
+  --alpha-destructive-20: #ff646733;
+  --alpha-destructive-30: #ff64674d;
+  --alpha-foreground-10: #fafafa1a;
+  --alpha-foreground-5: #fafafa0d;
+  --alpha-mark-40: #f4ce2366;
+  --alpha-muted-50: #26262680;
+  --alpha-primary-30: #e5e5e54d;
+  --alpha-primary-40: #e5e5e566;
+  --alpha-primary-5: #e5e5e50d;
+  --alpha-ring-50: #73737380;
+  --background: #0a0a0a;
+  --border: #ffffff1a;
+  --brand-duck-blue: #0b4eb6;
+  --card: #171717;
+  --card-foreground: #fafafa;
+  --chart-1: #ffae04;
+  --chart-2: #2d62ef;
+  --chart-3: #a4a4a4;
+  --chart-4: #e4e4e4;
+  --chart-5: #747474;
+  --destructive: #ff6467;
+  --destructive-foreground: #fafafa;
+  --flow-column-research: #ede9fe;
+  --foreground: #fafafa;
+  --input: #ffffff26;
+  --mix-primary-tint: #262626;
+  --muted: #262626;
+  --muted-foreground: #a1a1a1;
+  --popover: #171717;
+  --popover-foreground: #fafafa;
+  --primary: #e5e5e5;
+  --primary-foreground: #171717;
+  --ring: #737373;
+  --secondary: #262626;
+  --secondary-foreground: #fafafa;
+  --sidebar: #171717;
+  --sidebar-accent: #262626;
+  --sidebar-accent-foreground: #fafafa;
+  --sidebar-border: #ffffff1a;
+  --sidebar-foreground: #fafafa;
+  --sidebar-primary: #e5e5e5;
+  --sidebar-primary-foreground: #171717;
+  --sidebar-ring: #737373;
+}
+
+@theme inline {
+  --radius: 12px; /* shadcn base radius = radius/surface */
+  /* Colours (shadcn semantic aliases + Duck Bot extras) */
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-alpha-background-20: var(--alpha-background-20);
+  --color-alpha-black-10: var(--alpha-black-10);
+  --color-alpha-border-50: var(--alpha-border-50);
+  --color-alpha-destructive-10: var(--alpha-destructive-10);
+  --color-alpha-destructive-15: var(--alpha-destructive-15);
+  --color-alpha-destructive-20: var(--alpha-destructive-20);
+  --color-alpha-destructive-30: var(--alpha-destructive-30);
+  --color-alpha-foreground-10: var(--alpha-foreground-10);
+  --color-alpha-foreground-5: var(--alpha-foreground-5);
+  --color-alpha-mark-40: var(--alpha-mark-40);
+  --color-alpha-muted-50: var(--alpha-muted-50);
+  --color-alpha-primary-30: var(--alpha-primary-30);
+  --color-alpha-primary-40: var(--alpha-primary-40);
+  --color-alpha-primary-5: var(--alpha-primary-5);
+  --color-alpha-ring-50: var(--alpha-ring-50);
+  --color-background: var(--background);
+  --color-border: var(--border);
+  --color-brand-duck-blue: var(--brand-duck-blue);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-flow-column-research: var(--flow-column-research);
+  --color-foreground: var(--foreground);
+  --color-input: var(--input);
+  --color-mix-primary-tint: var(--mix-primary-tint);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-ring: var(--ring);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* Fonts (Dimensions › font/family) */
+  --font-sans: "Geist Variable", "Geist", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Georgia", ui-serif, serif;
+  --font-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, monospace;
+  --font-heading: var(--font-sans);
+
+  /* Font sizes (Dimensions › font/size) with line heights from the ui/* and typography/* text styles */
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 28px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 36px;
+  --text-4xl: 36px;
+  --text-4xl--line-height: 40px;
+  --tracking-normal: 0px;
+  --tracking-tight: -0.025em; /* typography/h1–h4 letter-spacing -2.5% */
+
+  /* Font weights used by text styles */
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-extrabold: 800;
+
+  /* Spacing: Figma spacing/N = N × 4px, identical to the Tailwind default scale */
+  --spacing: 4px;
+
+  /* Radius (Dimensions › radius). control = pill for components ≤48px tall; surface = 12px for taller ones; bubble = 24px */
+  --radius-2xl: 16px;
+  --radius-3xl: 20px;
+  --radius-4xl: 24px;
+  --radius-bubble: 24px; /* = radius/4xl */
+  --radius-control: 9999px; /* = radius/full */
+  --radius-full: 9999px;
+  --radius-lg: 8px;
+  --radius-md: 6px;
+  --radius-sm: 4px;
+  --radius-surface: 12px; /* = radius/xl */
+  --radius-xl: 12px;
+
+  /* Layout sizes (Dimensions › size) → utilities like w-chat-column, w-panel, w-popover, max-w-mobile-content */
+  --spacing-chat-column: 640px; /* Width of the chat and page column (desktop and tablet). */
+  --spacing-header: 64px; /*  */
+  --spacing-mobile-content: 358px; /* Content width on a 390 mobile screen (16 gutters). */
+  --spacing-panel: 400px; /* Width of right side panels (Thread Panel, Bot Panel) and auth panels. */
+  --spacing-popover: 288px; /* Width of popovers and menus. */
+  --spacing-rail: 52px; /* Icon rail of the app sidebar (Chats, Desk, Routines, usage, settings). */
+  --spacing-sidebar: 256px; /*  */
+  --spacing-sidebar-panel: 268px; /* Contact panel next to the rail: pinned tiles, Bots, Groups, Connect apps. */
+
+  /* Shadows (effect styles shadow/*) */
+  --shadow-2xs: 0px 1px 2px 0px rgb(0 0 0 / 0.09);
+  --shadow-xs: 0px 1px 2px 0px rgb(0 0 0 / 0.09);
+  --shadow-sm: 0px 1px 2px 0px rgb(0 0 0 / 0.18), 0px 1px 2px -1px rgb(0 0 0 / 0.18);
+  --shadow: 0px 1px 2px 0px rgb(0 0 0 / 0.18), 0px 1px 2px -1px rgb(0 0 0 / 0.18);
+  --shadow-md: 0px 1px 2px 0px rgb(0 0 0 / 0.18), 0px 2px 4px -1px rgb(0 0 0 / 0.18);
+  --shadow-lg: 0px 1px 2px 0px rgb(0 0 0 / 0.18), 0px 4px 6px -1px rgb(0 0 0 / 0.18);
+  --shadow-xl: 0px 1px 2px 0px rgb(0 0 0 / 0.18), 0px 8px 10px -1px rgb(0 0 0 / 0.18);
+  --shadow-2xl: 0px 1px 2px 0px rgb(0 0 0 / 0.45);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background font-sans text-sm text-foreground antialiased;
+  }
+}

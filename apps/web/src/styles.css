@@ -1,0 +1,4 @@
+/* Duck Bot web: the shared theme plus the shared screens (Tailwind scans both packages). */
+@import "@duckbot/ui/styles.css";
+
+@source "../../../packages/features/src";

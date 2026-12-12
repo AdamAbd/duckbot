@@ -1,0 +1,28 @@
+import { describe, expect, it } from "vite-plus/test";
+import { DEV_API_URL, enabledSocialProviders, normalizeApiUrl, PRODUCTION_API_URL, resolveApiUrl } from "./config";
+
+describe("API base URL", () => {
+  it("accepts https anywhere and http only on loopback", () => {
+    expect(normalizeApiUrl("https://api.example.dev/x/")).toBe("https://api.example.dev");
+    expect(normalizeApiUrl("http://localhost:3000")).toBe("http://localhost:3000");
+    expect(normalizeApiUrl("http://127.0.0.1:3001/")).toBe("http://127.0.0.1:3001");
+    expect(normalizeApiUrl("http://evil.example")).toBeNull();
+    expect(normalizeApiUrl("https://u:p@example.com")).toBeNull();
+    expect(normalizeApiUrl("javascript:alert(1)")).toBeNull();
+    expect(normalizeApiUrl("")).toBeNull();
+  });
+
+  it("prefers runtime, then build, then the mode default", () => {
+    expect(resolveApiUrl({ runtime: "http://localhost:4000", build: "https://b.dev", dev: false })).toBe(
+      "http://localhost:4000",
+    );
+    expect(resolveApiUrl({ runtime: "http://bad.example", build: "https://b.dev", dev: false })).toBe("https://b.dev");
+    expect(resolveApiUrl({ dev: false })).toBe(PRODUCTION_API_URL);
+    expect(resolveApiUrl({ dev: true })).toBe(DEV_API_URL);
+  });
+
+  it("parses the social provider gate", () => {
+    expect(enabledSocialProviders(undefined)).toEqual([]);
+    expect(enabledSocialProviders("google, github,apple")).toEqual(["google", "github"]);
+  });
+});

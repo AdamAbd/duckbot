@@ -1,0 +1,272 @@
+import { Check, ChevronDown, X } from "lucide-react-native";
+import * as React from "react";
+import { Pressable, ScrollView, TextInput, View } from "react-native";
+import { AnchorContent, AnchorRoot, useAnchor, type AnchorContentProps } from "../../lib/rn-popover";
+import { COLOR, Text, call, cn, createBox, textChildren, type BoxProps } from "../../lib/rn";
+
+interface ComboState {
+  items: readonly unknown[];
+  filtered: readonly unknown[];
+  query: string;
+  setQuery: (q: string) => void;
+  multiple: boolean;
+  selected: unknown[];
+  toggle: (item: unknown) => void;
+  label: (item: unknown) => string;
+}
+const ComboContext = React.createContext<ComboState | null>(null);
+const useCombo = () => {
+  const ctx = React.useContext(ComboContext);
+  if (!ctx) throw new Error("Combobox parts need <Combobox>");
+  return ctx;
+};
+
+/** Base UI-like API: `items`, `value` / `onValueChange`, `multiple`, `itemToStringLabel`. */
+function Combobox({
+  children,
+  items = [],
+  value,
+  defaultValue,
+  onValueChange,
+  multiple = false,
+  itemToStringLabel,
+  open,
+  onOpenChange,
+}: BoxProps & {
+  items?: readonly unknown[];
+  value?: unknown;
+  defaultValue?: unknown;
+  onValueChange?: unknown;
+  multiple?: boolean;
+  itemToStringLabel?: (item: unknown) => string;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}) {
+  const label = React.useCallback(
+    (item: unknown) =>
+      itemToStringLabel
+        ? itemToStringLabel(item)
+        : typeof item === "object" && item && "label" in item
+          ? String((item as { label: unknown }).label)
+          : typeof item === "string" || typeof item === "number"
+            ? String(item)
+            : "",
+    [itemToStringLabel],
+  );
+  const toList = (v: unknown) => (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]);
+  const [inner, setInner] = React.useState<unknown[]>(toList(defaultValue));
+  const [query, setQuery] = React.useState("");
+  const selected = value === undefined ? inner : toList(value);
+  const filtered = items.filter((i) => label(i).toLowerCase().includes(query.toLowerCase()));
+  const state: ComboState = {
+    items,
+    filtered,
+    query,
+    setQuery,
+    multiple,
+    selected,
+    label,
+    toggle: (item) => {
+      const next = multiple
+        ? selected.includes(item)
+          ? selected.filter((s) => s !== item)
+          : [...selected, item]
+        : [item];
+      setInner(next);
+      call(onValueChange, multiple ? next : item);
+      if (!multiple) setQuery("");
+    },
+  };
+  return (
+    <ComboContext.Provider value={state}>
+      <AnchorRoot open={open} onOpenChange={onOpenChange}>
+        {children}
+      </AnchorRoot>
+    </ComboContext.Provider>
+  );
+}
+
+function ComboboxInput({
+  className,
+  placeholder,
+  disabled,
+  showTrigger = true,
+  children,
+}: BoxProps & { placeholder?: string; disabled?: boolean; showTrigger?: boolean; showClear?: boolean }) {
+  const ctx = useCombo();
+  const anchor = useAnchor();
+  const current = !ctx.multiple && ctx.selected[0] !== undefined ? ctx.label(ctx.selected[0]) : "";
+  return (
+    <View
+      ref={anchor.triggerRef}
+      collapsable={false}
+      className={cn("h-8 flex-row items-center rounded-control border border-input pl-2.5 pr-1", className)}
+    >
+      <TextInput
+        editable={!disabled}
+        value={anchor.open ? ctx.query : current || ctx.query}
+        placeholder={placeholder}
+        placeholderTextColor={COLOR.mutedForeground}
+        onFocus={() => anchor.setOpen(true)}
+        onChangeText={(q) => {
+          ctx.setQuery(q);
+          if (!anchor.open) anchor.setOpen(true);
+        }}
+        className="h-full flex-1 py-0 font-sans text-[14px] text-foreground"
+      />
+      {showTrigger ? (
+        <Pressable onPress={() => anchor.setOpen(!anchor.open)} className="size-6 items-center justify-center">
+          <ChevronDown size={16} color={COLOR.mutedForeground} />
+        </Pressable>
+      ) : null}
+      {children}
+    </View>
+  );
+}
+
+function ComboboxTrigger({ className, children }: BoxProps) {
+  const anchor = useAnchor();
+  return (
+    <Pressable
+      ref={anchor.triggerRef}
+      onPress={() => anchor.setOpen(!anchor.open)}
+      className={cn("flex-row items-center gap-1", className)}
+    >
+      {children ?? <ChevronDown size={16} color={COLOR.mutedForeground} />}
+    </Pressable>
+  );
+}
+
+function ComboboxValue({ children, placeholder }: BoxProps & { placeholder?: string }) {
+  const ctx = useCombo();
+  if (typeof children === "function")
+    return (children as (v: unknown) => React.ReactNode)(ctx.multiple ? ctx.selected : ctx.selected[0]);
+  const text = ctx.selected.map(ctx.label).join(", ");
+  return <Text className={text ? undefined : "text-muted-foreground"}>{text || placeholder || ""}</Text>;
+}
+
+function ComboboxContent({ className, children, ...props }: AnchorContentProps) {
+  return (
+    <AnchorContent align="start" matchWidth {...props} className={cn("max-h-72 p-1", className)}>
+      {children}
+    </AnchorContent>
+  );
+}
+
+/** Render prop children get each filtered item, like Base UI. */
+function ComboboxList({ className, children }: BoxProps) {
+  const ctx = useCombo();
+  const content =
+    typeof children === "function"
+      ? ctx.filtered.map((item, i) => (children as (item: unknown, i: number) => React.ReactNode)(item, i))
+      : children;
+  return (
+    <ScrollView keyboardShouldPersistTaps="handled" className={className}>
+      {content}
+    </ScrollView>
+  );
+}
+
+function ComboboxCollection({ children }: BoxProps) {
+  const ctx = useCombo();
+  return (
+    <>
+      {typeof children === "function"
+        ? ctx.filtered.map((item, i) => (children as (item: unknown, i: number) => React.ReactNode)(item, i))
+        : children}
+    </>
+  );
+}
+
+function ComboboxItem({ className, children, value, disabled }: BoxProps & { value: unknown; disabled?: boolean }) {
+  const ctx = useCombo();
+  const anchor = useAnchor();
+  const on = ctx.selected.includes(value);
+  return (
+    <Pressable
+      disabled={Boolean(disabled)}
+      onPress={() => {
+        ctx.toggle(value);
+        if (!ctx.multiple) anchor.setOpen(false);
+      }}
+      className={cn(
+        "min-h-9 w-full flex-row items-center gap-2 rounded-control py-1 pl-1.5 pr-8 active:bg-accent",
+        className,
+      )}
+    >
+      {textChildren(children ?? ctx.label(value))}
+      <View className="absolute right-2">{on ? <Check size={16} color={COLOR.foreground} /> : null}</View>
+    </Pressable>
+  );
+}
+
+const ComboboxGroup = createBox("");
+function ComboboxLabel({ className, children }: BoxProps) {
+  return <Text className={cn("px-2 py-1.5 text-xs text-muted-foreground", className)}>{children}</Text>;
+}
+function ComboboxEmpty({ className, children }: BoxProps) {
+  const ctx = useCombo();
+  if (ctx.filtered.length > 0) return null;
+  return (
+    <View className={cn("py-2", className)}>{textChildren(children, "text-center text-sm text-muted-foreground")}</View>
+  );
+}
+const ComboboxSeparator = createBox("-mx-1 my-1 h-px bg-border");
+const ComboboxChips = createBox(
+  "min-h-8 flex-row flex-wrap items-center gap-1 rounded-control border border-input px-1 py-1",
+);
+function ComboboxChip({
+  className,
+  children,
+  showRemove = true,
+  value,
+}: BoxProps & { showRemove?: boolean; value?: unknown }) {
+  const ctx = React.useContext(ComboContext);
+  return (
+    <View className={cn("h-[21px] flex-row items-center gap-1 rounded-control bg-muted px-1.5", className)}>
+      {textChildren(children, "text-xs font-medium")}
+      {showRemove && ctx && value !== undefined ? (
+        <Pressable accessibilityLabel="Remove" onPress={() => ctx.toggle(value)}>
+          <X size={12} color={COLOR.foreground} />
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+function ComboboxChipsInput({ className, placeholder }: BoxProps & { placeholder?: string }) {
+  const ctx = useCombo();
+  const anchor = useAnchor();
+  return (
+    <TextInput
+      ref={anchor.triggerRef as never}
+      value={ctx.query}
+      placeholder={placeholder}
+      placeholderTextColor={COLOR.mutedForeground}
+      onFocus={() => anchor.setOpen(true)}
+      onChangeText={ctx.setQuery}
+      className={cn("min-w-16 flex-1 py-0 font-sans text-[14px] text-foreground", className)}
+    />
+  );
+}
+function useComboboxAnchor() {
+  return React.useRef<React.ComponentRef<typeof View>>(null);
+}
+
+export {
+  Combobox,
+  ComboboxInput,
+  ComboboxContent,
+  ComboboxList,
+  ComboboxItem,
+  ComboboxGroup,
+  ComboboxLabel,
+  ComboboxCollection,
+  ComboboxEmpty,
+  ComboboxSeparator,
+  ComboboxChips,
+  ComboboxChip,
+  ComboboxChipsInput,
+  ComboboxTrigger,
+  ComboboxValue,
+  useComboboxAnchor,
+};

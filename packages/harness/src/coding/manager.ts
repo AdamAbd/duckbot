@@ -1,0 +1,687 @@
+import {
+  CODING_AGENT_KEYS,
+  CODING_AGENT_LABELS,
+  authModeFor,
+  codingRunBranch,
+  DEFAULT_CODING_RUN_SECONDS,
+  defaultCodingAuth,
+  isCodingRunActive,
+  KILL_SWITCH_TARGET_MS,
+  type AllowedFolder,
+  type Approval,
+  type CodingAgent,
+  type CodingAuthSource,
+  type CodingExecutor as ExecutorKind,
+  type CodingOutputChunk,
+  type CodingRun,
+  type CodingRunDetail,
+  type CodingRunKind,
+  type DesktopView,
+  type PermissionDecision,
+} from "@duckbot/domain";
+import * as schema from "@duckbot/db/bot-agent";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
+import { errorFields, logEvent } from "../observability/log";
+import type { ApprovalStore } from "../permissions/approval-store";
+import { SecretLedger } from "../permissions/redaction";
+import type { RelayResult } from "../relay/relay-core";
+import {
+  ExecutorError,
+  type CodingExecutor,
+  type ExecutorDone,
+  type ExecutorOutput,
+  type ExecutorSink,
+} from "./executors";
+import { vendorGate } from "./vendor-gate";
+
+type Db = DrizzleSqliteDODatabase<typeof schema>;
+
+/** The part of `DesktopRelay` the manager uses (RPC stub or an in-process fake in tests). */
+export interface RelayPort {
+  pickDesktop(): Promise<string | null>;
+  getDesktop(desktopId: string): Promise<DesktopView | null>;
+  startSession(
+    botName: string,
+    desktopId: string,
+    payload: { runId: string } & Record<string, unknown>,
+  ): Promise<RelayResult>;
+  sessionInput(desktopId: string, payload: Record<string, unknown>): Promise<RelayResult>;
+  cancelRun(runId: string, reason: string): Promise<RelayResult>;
+  cancelAll(botName: string | null, reason: string): Promise<{ stopped: string[] }>;
+}
+
+export interface ComputerPort {
+  /** The Computer executor (Instabox machine running), or null when no Computer is set up. */
+  executor(): Promise<{ executor: CodingExecutor; computerId: string } | null>;
+  /** True when a Computer exists and the key is in Vault (no wake). */
+  available(): Promise<boolean>;
+}
+
+export interface CodingDeps {
+  db: Db;
+  botId: string;
+  /** `BotAgent` name (`userId:botId`), for relay routing. */
+  botName: string;
+  kv: KVNamespace;
+  now: () => number;
+  approvals: () => ApprovalStore;
+  relay: () => Promise<RelayPort>;
+  computer: ComputerPort;
+  /** BYOK value for a Desktop Run (Vault, host-bound). Throws when missing. */
+  secretValue: (name: string, url: string) => Promise<string>;
+  /** Computer env for a Coding Agent: Agent Vault proxy settings or nothing (Instabox Secret placeholders). */
+  computerEnv: (agent: CodingAgent) => Promise<{ env: Record<string, string>; authSource: CodingAuthSource }>;
+  /** Bot setting `workingFolder` (read-only Desktop folder chosen in the Bot Panel). */
+  workingFolder: () => string | null;
+  broadcast: (event: string, value: unknown) => void;
+  onApproval: (approval: Approval, background: boolean) => Promise<void>;
+  /** Run finished (Activity Log, Desk). */
+  onEnded?: (run: CodingRun) => Promise<void>;
+}
+
+export interface StartInput {
+  kind: CodingRunKind;
+  agent: CodingAgent | null;
+  /** Task text (Coding Agent) or shell command (terminal, skill script). */
+  prompt: string;
+  executor?: ExecutorKind;
+  desktopId?: string;
+  projectDir?: string;
+  auth?: "api_key" | "local_login";
+  mode: "interactive" | "scheduled";
+  turnRunId?: string | null;
+  threadId?: string | null;
+  routineId?: string | null;
+  toolCallId?: string | null;
+  budgetSeconds?: number;
+  /** Desktop missing: use the Computer (scheduled fallback). */
+  allowFallback?: boolean;
+  file?: { path: string; content: string };
+}
+
+export const CODING_EVENTS = {
+  output: "duckbot.coding-output",
+  run: "duckbot.coding-run",
+} as const;
+
+const MAX_OUTPUT_ROWS = 2000;
+
+/** Is `path` inside one of the allowed folders? (Server-side check; the daemon checks again.) */
+export function insideAllowedFolder(path: string, folders: ReadonlyArray<AllowedFolder>): boolean {
+  if (!path.startsWith("/") || path.split("/").some((p) => p === "..")) return false;
+  const norm = path.replace(/\/+$/, "");
+  return folders.some((f) => {
+    const base = f.path.replace(/\/+$/, "");
+    return norm === base || norm.startsWith(`${base}/`);
+  });
+}
+
+export class CodingRunManager implements ExecutorSink {
+  private readonly ledgers = new Map<string, SecretLedger>();
+  private readonly waiters = new Map<string, Array<(run: CodingRun) => void>>();
+  private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly cancelling = new Map<string, "user" | "pause_all" | "budget" | "revoked">();
+  private computerExecutor: { executor: CodingExecutor; computerId: string } | null = null;
+
+  constructor(private readonly d: CodingDeps) {}
+
+  // ---------------------------------------------------------------- records
+
+  private row(runId: string) {
+    return this.d.db.select().from(schema.codingRuns).where(eq(schema.codingRuns.id, runId)).get();
+  }
+
+  private toRun(r: typeof schema.codingRuns.$inferSelect): CodingRun {
+    return {
+      id: r.id,
+      botId: this.d.botId,
+      kind: r.kind,
+      agent: r.agent,
+      executor: r.executor,
+      desktopId: r.desktopId,
+      computerId: r.computerId,
+      authSource: r.authSource,
+      mode: r.mode,
+      turnRunId: r.turnRunId,
+      threadId: r.threadId,
+      routineId: r.routineId,
+      title: r.title,
+      projectDir: r.projectDir,
+      worktree: r.worktree,
+      branch: r.branch,
+      commit: r.commitSha,
+      pullRequestUrl: r.pullRequestUrl,
+      summary: r.summary,
+      status: r.status,
+      exitCode: r.exitCode,
+      errorCode: r.errorCode,
+      budgetSeconds: r.budgetSeconds,
+      startedAt: new Date(r.startedAt).toISOString(),
+      endedAt: r.endedAt === null ? null : new Date(r.endedAt).toISOString(),
+    };
+  }
+
+  get(runId: string): CodingRun | null {
+    const r = this.row(runId);
+    return r ? this.toRun(r) : null;
+  }
+
+  list(limit = 50): CodingRun[] {
+    return this.d.db
+      .select()
+      .from(schema.codingRuns)
+      .orderBy(desc(schema.codingRuns.startedAt))
+      .limit(Math.min(limit, 200))
+      .all()
+      .map((r) => this.toRun(r));
+  }
+
+  active(): CodingRun[] {
+    return this.d.db
+      .select()
+      .from(schema.codingRuns)
+      .where(inArray(schema.codingRuns.status, ["starting", "running", "waiting"]))
+      .all()
+      .map((r) => this.toRun(r));
+  }
+
+  outputOf(runId: string, afterSeq = 0): CodingOutputChunk[] {
+    return this.d.db
+      .select()
+      .from(schema.codingRunOutput)
+      .where(eq(schema.codingRunOutput.runId, runId))
+      .all()
+      .filter((o) => o.seq > afterSeq)
+      .sort((a, b) => a.seq - b.seq)
+      .map((o) => ({
+        runId: o.runId,
+        seq: o.seq,
+        type: o.type,
+        text: o.text,
+        tool: o.tool,
+        at: new Date(o.at).toISOString(),
+      }));
+  }
+
+  detail(runId: string): CodingRunDetail | null {
+    const run = this.get(runId);
+    return run ? { run, output: this.outputOf(runId) } : null;
+  }
+
+  private broadcastRun(runId: string): void {
+    const run = this.get(runId);
+    if (run) this.d.broadcast(CODING_EVENTS.run, { run });
+  }
+
+  private update(runId: string, patch: Partial<typeof schema.codingRuns.$inferInsert>): void {
+    this.d.db.update(schema.codingRuns).set(patch).where(eq(schema.codingRuns.id, runId)).run();
+  }
+
+  // ---------------------------------------------------------------- start
+
+  private async desktopExecutor(desktopId: string): Promise<CodingExecutor> {
+    const relay = await this.d.relay();
+    const unwrap = (r: RelayResult) => {
+      if (!r.ok) throw new ExecutorError(r.error.code, r.error.message);
+      return r.payload;
+    };
+    return {
+      kind: "desktop",
+      start: async (req) => {
+        const payload = unwrap(
+          await relay.startSession(this.d.botName, desktopId, {
+            runId: req.runId,
+            agent: req.agent,
+            projectDir: req.projectDir,
+            prompt: req.prompt,
+            mode: req.mode,
+            auth: req.auth,
+            secretEnv: req.secretEnv,
+            budget: { maxSeconds: req.budgetSeconds },
+            branch: req.branch,
+            baseRef: "HEAD",
+          }),
+        ) as { worktree: string; branch: string };
+        return { worktree: payload.worktree, branch: payload.branch };
+      },
+      input: async (runId, input) => {
+        unwrap(await relay.sessionInput(desktopId, { runId, ...input }));
+      },
+      cancel: async (runId, reason) => {
+        unwrap(await relay.cancelRun(runId, reason));
+      },
+    };
+  }
+
+  private async computer(): Promise<{ executor: CodingExecutor; computerId: string }> {
+    if (this.computerExecutor) return this.computerExecutor;
+    const c = await this.d.computer.executor();
+    if (!c) throw new ExecutorError("no_executor", "Set up a Computer or pair a Desktop first");
+    this.computerExecutor = c;
+    return c;
+  }
+
+  /** Choose where a Run executes: an online Desktop, else the Computer (when allowed). */
+  private async place(input: StartInput): Promise<{ executor: ExecutorKind; desktop: DesktopView | null }> {
+    const wantsDesktop = input.executor !== "computer" && input.kind === "coding-agent";
+    if (wantsDesktop) {
+      const relay = await this.d.relay();
+      const desktopId = input.desktopId ?? (await relay.pickDesktop());
+      const desktop = desktopId ? await relay.getDesktop(desktopId) : null;
+      if (desktop?.presence === "online") return { executor: "desktop", desktop };
+      if (input.executor === "desktop" && !input.allowFallback) {
+        throw new ExecutorError("offline", desktop ? `${desktop.name} is ${desktop.presence}` : "No Desktop is paired");
+      }
+    }
+    if (await this.d.computer.available()) return { executor: "computer", desktop: null };
+    throw new ExecutorError("no_executor", "No Desktop is online and no Computer is set up");
+  }
+
+  async start(input: StartInput): Promise<CodingRun> {
+    const runId = `run_${crypto.randomUUID().replace(/-/g, "")}`;
+    const budgetSeconds = Math.min(input.budgetSeconds ?? DEFAULT_CODING_RUN_SECONDS, 4 * 3600);
+    const { executor, desktop } = await this.place(input);
+    const agent = input.kind === "coding-agent" ? input.agent : null;
+    if (input.kind === "coding-agent" && !agent) throw new ExecutorError("invalid_payload", "Choose a Coding Agent");
+
+    // Auth and vendor policy (KV, checked before every Run: `blocked` stops new Runs at once).
+    let auth: "api_key" | "local_login" = agent ? (input.auth ?? defaultCodingAuth(agent)) : "api_key";
+    let authSource: CodingAuthSource | null = null;
+    const secretEnv: Record<string, string> = {};
+    let env: Record<string, string> = {};
+    const ledger = new SecretLedger();
+    if (agent) {
+      if (executor === "computer") {
+        if (agent === "agy") throw new ExecutorError("auth_not_allowed", "Antigravity runs only on a Desktop");
+        auth = "api_key";
+        const computerEnv = await this.d.computerEnv(agent);
+        env = computerEnv.env;
+        authSource = computerEnv.authSource;
+      } else {
+        authSource = auth;
+      }
+      const gate = await vendorGate(this.d.kv, agent, input.mode, authModeFor(authSource ?? auth));
+      if (!gate.ok) {
+        throw new ExecutorError(
+          "vendor_blocked",
+          gate.reason === "vendor-blocked"
+            ? `${CODING_AGENT_LABELS[agent]} is paused by Duck Bot right now`
+            : `${CODING_AGENT_LABELS[agent]} cannot run this way`,
+        );
+      }
+      if (executor === "desktop" && auth === "api_key") {
+        const key = CODING_AGENT_KEYS[agent];
+        if (!key) throw new ExecutorError("auth_not_allowed", "Use the local sign-in for this Coding Agent");
+        try {
+          const value = await this.d.secretValue(key.secretName, `https://${key.host}/`);
+          secretEnv[key.env] = value;
+          ledger.add(value);
+        } catch {
+          throw new ExecutorError("auth_not_allowed", `Add your ${key.secretName} to Vault first`);
+        }
+      }
+    }
+
+    // Folder: Desktop allowlist (checked here and again on the Desktop), or the Bot directory on a Computer.
+    let projectDir: string | null = input.projectDir ?? null;
+    if (executor === "desktop") {
+      const folders = desktop?.folders ?? [];
+      if (folders.length === 0)
+        throw new ExecutorError("folder_not_allowed", "This Desktop has No access. Allow a folder in the Desktop app.");
+      projectDir = projectDir ?? this.d.workingFolder() ?? folders[0]!.path;
+      if (!insideAllowedFolder(projectDir, folders)) {
+        throw new ExecutorError("folder_not_allowed", "This folder is not allowed on the Desktop");
+      }
+    }
+
+    const title = (input.prompt.split("\n")[0] ?? "").slice(0, 120) || "Run";
+    const branch = agent ? codingRunBranch(runId) : null;
+    this.d.db
+      .insert(schema.codingRuns)
+      .values({
+        id: runId,
+        kind: input.kind,
+        agent,
+        executor,
+        desktopId: desktop?.id ?? null,
+        computerId: null,
+        authSource,
+        mode: input.mode,
+        turnRunId: input.turnRunId ?? null,
+        threadId: input.threadId ?? null,
+        routineId: input.routineId ?? null,
+        toolCallId: input.toolCallId ?? null,
+        title,
+        projectDir,
+        worktree: null,
+        branch,
+        commitSha: null,
+        pullRequestUrl: null,
+        summary: null,
+        status: "starting",
+        exitCode: null,
+        errorCode: null,
+        budgetSeconds,
+        lastSeq: 0,
+        startedAt: this.d.now(),
+        endedAt: null,
+      })
+      .run();
+    this.ledgers.set(runId, ledger);
+    this.broadcastRun(runId);
+    logEvent("info", "coding.run_started", { botId: this.d.botId, runId, kind: input.kind, backend: executor });
+
+    try {
+      let exec: CodingExecutor;
+      if (executor === "desktop") exec = await this.desktopExecutor(desktop!.id);
+      else {
+        const c = await this.computer();
+        exec = c.executor;
+        this.update(runId, { computerId: c.computerId });
+      }
+      const started = await exec.start({
+        runId,
+        kind: input.kind,
+        agent,
+        prompt: input.prompt,
+        mode: input.mode,
+        projectDir,
+        branch,
+        budgetSeconds,
+        auth,
+        secretEnv,
+        env,
+        ...(input.file ? { file: input.file } : {}),
+      });
+      const current = this.row(runId);
+      if (current && current.status === "starting") {
+        this.update(runId, { status: "running", worktree: started.worktree, branch: started.branch ?? branch });
+      } else {
+        this.update(runId, { worktree: started.worktree });
+      }
+    } catch (error) {
+      const code = error instanceof ExecutorError ? error.code : "internal";
+      this.finalize(
+        runId,
+        { status: "failed", summary: error instanceof ExecutorError ? error.message : "The Run did not start" },
+        code,
+      );
+      throw error;
+    }
+    this.broadcastRun(runId);
+    this.timers.set(
+      runId,
+      setTimeout(() => void this.cancel(runId, "budget").catch(() => undefined), budgetSeconds * 1000),
+    );
+    return this.get(runId)!;
+  }
+
+  private executorFor(run: CodingRun): Promise<CodingExecutor> {
+    if (run.executor === "desktop") return this.desktopExecutor(run.desktopId!);
+    return this.computer().then((c) => c.executor);
+  }
+
+  // ---------------------------------------------------------------- events (ExecutorSink)
+
+  /** Next output seq; drops a duplicate daemon seq. */
+  private claimSeq(runId: string, seq: number | undefined): number | null {
+    const r = this.row(runId);
+    if (!r || !isCodingRunActive(r.status)) return null;
+    const next = seq ?? r.lastSeq + 1;
+    if (next <= r.lastSeq) return null;
+    this.update(runId, { lastSeq: next });
+    return next;
+  }
+
+  private redact(runId: string, text: string | undefined): string | null {
+    if (text === undefined) return null;
+    const ledger = this.ledgers.get(runId);
+    return ledger ? ledger.redact(text) : text;
+  }
+
+  async output(runId: string, event: ExecutorOutput): Promise<void> {
+    const seq = this.claimSeq(runId, event.seq);
+    if (seq === null) return;
+    const text = this.redact(runId, event.text)?.slice(0, 16_384) ?? null;
+    const at = this.d.now();
+    this.d.db
+      .insert(schema.codingRunOutput)
+      .values({ runId, seq, type: event.type, text, tool: event.tool ?? null, at })
+      .onConflictDoNothing()
+      .run();
+    if (seq > MAX_OUTPUT_ROWS) {
+      this.d.db
+        .delete(schema.codingRunOutput)
+        .where(and(eq(schema.codingRunOutput.runId, runId), eq(schema.codingRunOutput.seq, seq - MAX_OUTPUT_ROWS)))
+        .run();
+    }
+    const r = this.row(runId);
+    this.d.broadcast(CODING_EVENTS.output, {
+      runId,
+      threadId: r?.threadId ?? null,
+      seq,
+      type: event.type,
+      text,
+      tool: event.tool ?? null,
+      at: new Date(at).toISOString(),
+    });
+  }
+
+  async permission(
+    runId: string,
+    req: { seq?: number; requestId: string; tool: string; summary: string; detail?: string },
+  ): Promise<void> {
+    const seq = this.claimSeq(runId, req.seq);
+    if (seq === null) return;
+    const run = this.get(runId)!;
+    const label = run.agent ? CODING_AGENT_LABELS[run.agent] : "Run";
+    const background = run.mode === "scheduled";
+    const approval = await this.d.approvals().create({
+      botId: this.d.botId,
+      threadId: run.threadId,
+      // Its own id (not the turn's): answering it feeds the Coding Agent, it never resumes a turn.
+      runId,
+      toolName: "coding_agent",
+      actionClass: "execute",
+      summary: `${label}: ${this.redact(runId, req.summary)?.slice(0, 300) ?? ""}`,
+      input: {
+        runId,
+        requestId: req.requestId,
+        tool: req.tool,
+        ...(req.detail ? { detail: this.redact(runId, req.detail)?.slice(0, 2000) } : {}),
+      },
+      kind: "generic",
+      background,
+    });
+    this.d.db
+      .insert(schema.codingPermissions)
+      .values({ approvalId: approval.id, runId, requestId: req.requestId, answeredAt: null })
+      .run();
+    this.update(runId, { status: "waiting" });
+    this.broadcastRun(runId);
+    await this.d.onApproval(approval, background);
+  }
+
+  /** An Approval was answered (any Surface). True when it belonged to a Coding Agent prompt. */
+  async onApprovalResolved(approvalId: string, status: Approval["status"]): Promise<boolean> {
+    const perm = this.d.db
+      .select()
+      .from(schema.codingPermissions)
+      .where(and(eq(schema.codingPermissions.approvalId, approvalId), isNull(schema.codingPermissions.answeredAt)))
+      .get();
+    if (!perm) return false;
+    this.d.db
+      .update(schema.codingPermissions)
+      .set({ answeredAt: this.d.now() })
+      .where(eq(schema.codingPermissions.approvalId, approvalId))
+      .run();
+    const run = this.get(perm.runId);
+    if (!run || !isCodingRunActive(run.status)) return true;
+    // One call only: Allow never means "allow for session".
+    const decision: PermissionDecision = status === "approved" ? "allow" : "deny";
+    try {
+      const exec = await this.executorFor(run);
+      await exec.input(run.id, { type: "permission", requestId: perm.requestId, decision });
+    } catch (error) {
+      logEvent("warn", "coding.permission_forward_failed", { runId: run.id, ...errorFields(error) });
+    }
+    const open = this.d.db
+      .select()
+      .from(schema.codingPermissions)
+      .where(and(eq(schema.codingPermissions.runId, run.id), isNull(schema.codingPermissions.answeredAt)))
+      .all();
+    if (open.length === 0) this.update(run.id, { status: "running" });
+    this.broadcastRun(run.id);
+    return true;
+  }
+
+  async done(runId: string, done: ExecutorDone): Promise<void> {
+    const r = this.row(runId);
+    if (!r || !isCodingRunActive(r.status)) return;
+    const requested = this.cancelling.get(runId);
+    const status =
+      requested && done.status !== "succeeded" ? (requested === "budget" ? "timed_out" : "cancelled") : done.status;
+    this.finalize(runId, { ...done, status });
+  }
+
+  private finalize(runId: string, done: ExecutorDone, errorCode: string | null = null): void {
+    const timer = this.timers.get(runId);
+    if (timer) clearTimeout(timer);
+    this.timers.delete(runId);
+    this.cancelling.delete(runId);
+    const summary = done.summary ? this.redact(runId, done.summary)!.slice(0, 2000) : null;
+    this.update(runId, {
+      status: done.status,
+      exitCode: done.exitCode ?? null,
+      ...(done.branch ? { branch: done.branch } : {}),
+      commitSha: done.commit ?? null,
+      pullRequestUrl: done.pullRequestUrl ?? null,
+      summary,
+      errorCode: errorCode ?? (done.status === "failed" ? "failed" : null),
+      endedAt: this.d.now(),
+    });
+    // Open Coding Agent prompts of this Run close (= Deny).
+    const store = this.d.approvals();
+    for (const id of store.denyPendingForRun(runId))
+      this.d.broadcast("duckbot.approval-updated", { approvalId: id, status: "denied", runId });
+    this.ledgers.delete(runId);
+    const run = this.get(runId)!;
+    this.d.broadcast(CODING_EVENTS.run, { run });
+    logEvent("info", "coding.run_ended", { botId: this.d.botId, runId, status: done.status });
+    for (const resolve of this.waiters.get(runId) ?? []) resolve(run);
+    this.waiters.delete(runId);
+    void this.d.onEnded?.(run).catch(() => undefined);
+  }
+
+  /** Relay event from the Desktop (via `DesktopRelay` -> `BotAgent.codingRunEvent`). */
+  async onRelayEvent(event: { name: string; desktopId: string; payload: unknown; synthetic?: boolean }): Promise<void> {
+    const p = event.payload as Record<string, unknown>;
+    const runId = String(p.runId ?? "");
+    const r = this.row(runId);
+    if (!r || r.desktopId !== event.desktopId) return;
+    if (event.name === "session.event") {
+      // Run metadata (`status` with `data` only: agent, auth, mode, branch, worktree) is already
+      // on the Run record. Keep the seq, show nothing.
+      if (typeof p.text !== "string" && typeof p.tool !== "string") {
+        this.claimSeq(runId, Number(p.seq));
+        return;
+      }
+      await this.output(runId, {
+        seq: Number(p.seq),
+        type: p.type as ExecutorOutput["type"],
+        ...(typeof p.text === "string" ? { text: p.text } : {}),
+        ...(typeof p.tool === "string" ? { tool: p.tool } : {}),
+      });
+    } else if (event.name === "session.permission") {
+      await this.permission(runId, {
+        seq: Number(p.seq),
+        requestId: String(p.requestId),
+        tool: String(p.tool ?? "tool"),
+        summary: String(p.summary ?? ""),
+        ...(typeof p.detail === "string" ? { detail: p.detail } : {}),
+      });
+    } else if (event.name === "session.done") {
+      if (!event.synthetic) this.claimSeq(runId, Number(p.seq));
+      await this.done(runId, {
+        status: p.status as ExecutorDone["status"],
+        ...(typeof p.exitCode === "number" ? { exitCode: p.exitCode } : {}),
+        ...(typeof p.branch === "string" ? { branch: p.branch } : {}),
+        ...(typeof p.commit === "string" ? { commit: p.commit } : {}),
+        ...(typeof p.pullRequestUrl === "string" ? { pullRequestUrl: p.pullRequestUrl } : {}),
+        ...(typeof p.summary === "string" ? { summary: p.summary } : {}),
+      });
+    }
+  }
+
+  // ---------------------------------------------------------------- wait, input, stop
+
+  /** Resolve when the Run ends. Aborting the signal stops the Run (turn Stop). */
+  waitFor(runId: string, signal?: AbortSignal): Promise<CodingRun> {
+    const run = this.get(runId);
+    if (!run || !isCodingRunActive(run.status)) return Promise.resolve(run!);
+    return new Promise((resolve) => {
+      this.waiters.set(runId, [...(this.waiters.get(runId) ?? []), resolve]);
+      signal?.addEventListener("abort", () => void this.cancel(runId, "user").catch(() => undefined), { once: true });
+    });
+  }
+
+  async sendMessage(runId: string, text: string): Promise<void> {
+    const run = this.get(runId);
+    if (!run || !isCodingRunActive(run.status)) throw new ExecutorError("session_not_found", "This Run is not active");
+    await (await this.executorFor(run)).input(runId, { type: "message", text });
+  }
+
+  /**
+   * Stop one Run (Run card Stop, turn Stop, budget, kill switch). The executor gets the cancel at
+   * once; if no `done` arrives within the 5-second target (Desktop offline, Computer slow), the
+   * Run is closed here as `cancelled` so every Surface shows it stopped.
+   */
+  async cancel(runId: string, reason: "user" | "pause_all" | "budget" | "revoked"): Promise<boolean> {
+    const run = this.get(runId);
+    if (!run || !isCodingRunActive(run.status)) return false;
+    this.cancelling.set(runId, reason);
+    const stopNow = () => {
+      const still = this.row(runId);
+      if (still && isCodingRunActive(still.status)) {
+        this.finalize(runId, { status: reason === "budget" ? "timed_out" : "cancelled", summary: "Stopped" });
+      }
+    };
+    // The kill switch never waits on a slow executor: the Run is closed on the server side in
+    // time even if the Desktop or the Computer does not answer.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<"late">((resolve) => {
+      timer = setTimeout(() => resolve("late"), KILL_SWITCH_TARGET_MS - 1000);
+    });
+    const attempt = (async () => {
+      try {
+        await (await this.executorFor(run)).cancel(runId, reason);
+        return "ok" as const;
+      } catch (error) {
+        logEvent("warn", "coding.cancel_failed", { runId, ...errorFields(error) });
+        return "failed" as const;
+      }
+    })();
+    const outcome = await Promise.race([attempt, deadline]);
+    clearTimeout(timer);
+    if (outcome !== "ok") stopNow();
+    else {
+      // The executor accepted the cancel: its `done` normally arrives at once. Close it anyway
+      // if it does not.
+      setTimeout(stopNow, 1000);
+    }
+    return true;
+  }
+
+  /** Kill switch for every active Run of this Bot, in parallel. */
+  async cancelAll(reason: "pause_all" | "revoked" = "pause_all"): Promise<number> {
+    const runs = this.active();
+    await Promise.all(runs.map((r) => this.cancel(r.id, reason)));
+    return runs.length;
+  }
+
+  /** Runs whose turn was stopped. */
+  async cancelForTurn(turnRunId: string): Promise<void> {
+    for (const r of this.active()) if (r.turnRunId === turnRunId) await this.cancel(r.id, "user");
+  }
+}

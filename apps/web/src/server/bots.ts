@@ -1,0 +1,79 @@
+import { botAgentName, userHubName, type Bot } from "@duckbot/domain";
+import type { BotAgent, UserHub } from "@duckbot/harness";
+import { getAgentByName } from "agents";
+import { and, asc, eq } from "drizzle-orm";
+import { db, schema } from "./db";
+import { env } from "./env";
+
+/**
+ * DO access. Every DO name is built from IDs resolved from the authenticated session
+ * (AGENTS.md "DO Safety"): `userId` from the session, `botId` from a D1 lookup scoped to
+ * that User. URL params are only ever used as a lookup key inside the User's own rows.
+ */
+
+export class NotFoundError extends Error {}
+
+type BotRow = typeof schema.bots.$inferSelect;
+
+export function toBot(row: BotRow): Bot {
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    role: row.role,
+    description: row.description,
+    status: row.status,
+    character: row.character,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export async function listBots(userId: string): Promise<Bot[]> {
+  const rows = await db
+    .select()
+    .from(schema.bots)
+    .where(eq(schema.bots.userId, userId))
+    .orderBy(asc(schema.bots.createdAt));
+  return rows.map(toBot);
+}
+
+export async function findBot(userId: string, slug: string): Promise<Bot> {
+  const row = await db
+    .select()
+    .from(schema.bots)
+    .where(and(eq(schema.bots.userId, userId), eq(schema.bots.slug, slug)))
+    .get();
+  if (!row) throw new NotFoundError("Bot not found");
+  return toBot(row);
+}
+
+export function botStub(userId: string, botId: string) {
+  return getAgentByName(env.BotAgent as unknown as DurableObjectNamespace<BotAgent>, botAgentName(userId, botId));
+}
+
+export function hubStub(userId: string) {
+  return getAgentByName(env.UserHub as unknown as DurableObjectNamespace<UserHub>, userHubName(userId));
+}
+
+/** Bot by slug inside the session User's own Bots, with its DO stub. */
+export async function botBySlug(userId: string, slug: string) {
+  const bot = await findBot(userId, slug);
+  return { bot, stub: await botStub(userId, bot.id) };
+}
+
+/** The User's Chief of Staff (onboarding, Trigger events, Apps). */
+export async function chiefOfStaff(userId: string): Promise<Bot> {
+  const bots = await listBots(userId);
+  const bot = bots.find((b) => b.role === "chief-of-staff") ?? bots[0];
+  if (!bot) throw new NotFoundError("Bot not found");
+  return bot;
+}
+
+/** Run one RPC on every Bot of the User (for example Pause all, leaving read-only). */
+export async function forEachBot<T>(
+  userId: string,
+  fn: (stub: Awaited<ReturnType<typeof botStub>>, bot: Bot) => Promise<T>,
+) {
+  const bots = await listBots(userId);
+  return Promise.all(bots.map(async (bot) => fn(await botStub(userId, bot.id), bot)));
+}

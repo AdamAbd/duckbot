@@ -1,0 +1,152 @@
+import { ApiError, useApiClient, usePlatform, useSignIn, useSignUp } from "@duckbot/data";
+import { AuthCard, AuthLayout, PLATFORM, type AuthFormValues } from "@duckbot/ui";
+import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { useFeaturesConfig } from "../../app/config";
+import { safeRedirect } from "../../app/session";
+import { useNavigation } from "../../navigation";
+import { pageOAuthQuery } from "../control-plane/raw-search";
+import { WelcomeScreen } from "./welcome-screen";
+
+type Mode = "sign-in" | "sign-up";
+type Provider = "google" | "github";
+
+/** One short line from the server answer. Never echoes the password. */
+export function authErrorText(
+  mode: Mode,
+  error: unknown,
+): { error?: string; fieldErrors?: Partial<Record<keyof AuthFormValues, string>> } {
+  const message = error instanceof ApiError ? error.message.toLowerCase() : "";
+  if (mode === "sign-up") {
+    if (message.includes("exist")) return { fieldErrors: { email: "That email already has an account." } };
+    if (message.includes("password") && (message.includes("short") || message.includes("least")))
+      return { fieldErrors: { password: "Use at least 8 characters." } };
+    if (message.includes("email")) return { fieldErrors: { email: "Enter a valid email." } };
+    return { error: "Couldn't create your account. Try again." };
+  }
+  if (error instanceof ApiError && (error.status === 401 || error.status === 400 || error.status === 403))
+    return { error: "Wrong email or password." };
+  return { error: "Couldn't sign in. Try again." };
+}
+
+/** Sign-in and sign-up logic shared by the web card (K1/A1) and the mobile Welcome (K2–K4). */
+export function useAuthController(mode: Mode) {
+  const nav = useNavigation();
+  const qc = useQueryClient();
+  const api = useApiClient();
+  const platform = usePlatform();
+  const config = useFeaturesConfig();
+  const signIn = useSignIn();
+  const signUp = useSignUp();
+  const mutation = mode === "sign-in" ? signIn : signUp;
+  const [pendingProvider, setPendingProvider] = useState<Provider>();
+  const [socialError, setSocialError] = useState<string>();
+  const [oauth, setOauth] = useState<{ pending: boolean; error?: unknown }>({ pending: false });
+  const redirect = safeRedirect(nav.search["redirect"]);
+
+  const submit = (values: AuthFormValues) => {
+    setSocialError(undefined);
+    const done = { onSuccess: () => nav.navigate(redirect ?? "/", { replace: true }) };
+    // M7: an MCP Control Plane sign-in continues the agent's authorization (consent, or the agent).
+    // It calls the client directly: the sign-in hook refreshes the session first, and the guest
+    // guard would then send the User home before the authorization could continue.
+    const oauthQuery = mode === "sign-in" ? pageOAuthQuery(nav.search) : undefined;
+    if (oauthQuery) {
+      setOauth({ pending: true });
+      api
+        .signInEmail({ email: values.email.trim(), password: values.password, oauthQuery })
+        .then((res) => {
+          const url = res?.url ?? "/";
+          const inPlace = config.openInPlace;
+          if (inPlace) inPlace(url.startsWith("/") ? new URL(url, globalThis.location?.href).toString() : url);
+          else if (url.startsWith("/")) nav.navigate(url, { replace: true });
+          else void platform.openExternal(url);
+        })
+        .catch((error: unknown) => setOauth({ pending: false, error }));
+      return;
+    }
+    if (mode === "sign-in") signIn.mutate({ email: values.email.trim(), password: values.password }, done);
+    else
+      signUp.mutate({ name: (values.name ?? "").trim(), email: values.email.trim(), password: values.password }, done);
+  };
+
+  const social = (provider: Provider) => async () => {
+    setPendingProvider(provider);
+    setSocialError(undefined);
+    try {
+      if (config.signInWithProvider) {
+        // Mobile: the auth session returns here with the token already stored.
+        const ok = await config.signInWithProvider(provider);
+        setPendingProvider(undefined);
+        if (ok) {
+          await qc.invalidateQueries();
+          nav.navigate(redirect ?? "/", { replace: true });
+        }
+      } else if (platform.kind === "web") {
+        const res = await api.signInSocial(provider, redirect ?? "/");
+        if (!res.url) throw new Error("no url");
+        (config.openInPlace ?? ((url: string) => void platform.openExternal(url)))(res.url);
+      } else {
+        // Desktop and mobile finish through the `duckbot://auth/callback` deep link (app-level).
+        await platform.openExternal(
+          api.desktopSignInUrl(provider, `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`),
+        );
+        setPendingProvider(undefined);
+      }
+    } catch {
+      setPendingProvider(undefined);
+      setSocialError(`Couldn't open ${provider === "google" ? "Google" : "GitHub"}. Try again.`);
+    }
+  };
+
+  const enabled = config.socialProviders;
+  const failed = mutation.error ?? oauth.error;
+  const errors = failed ? authErrorText(mode, failed) : {};
+  const switchTo = mode === "sign-in" ? "/sign-up" : "/sign-in";
+  return {
+    mode,
+    status: mutation.isPending || oauth.pending ? ("submitting" as const) : ("idle" as const),
+    error: socialError ?? errors.error,
+    fieldErrors: errors.fieldErrors,
+    submit,
+    /** `search` keeps extra query keys (mobile keeps its email drawer open with `?email=1`). */
+    switchMode: (search: Record<string, string> = {}) =>
+      nav.navigate({ pathname: switchTo, search: { ...(redirect ? { redirect } : {}), ...search } }),
+    onGoogle: enabled.includes("google") ? social("google") : undefined,
+    onGitHub: enabled.includes("github") ? social("github") : undefined,
+    pendingProvider,
+  };
+}
+
+function AuthScreen({ mode }: { mode: Mode }) {
+  const auth = useAuthController(mode);
+  // Mobile draws a different composition (K2–K4): Welcome actions with the email form in a drawer.
+  if ((PLATFORM as string) === "native") return <WelcomeScreen auth={auth} />;
+  return (
+    <AuthLayout>
+      <AuthCard
+        mode={mode}
+        status={auth.status}
+        error={auth.error}
+        fieldErrors={auth.fieldErrors}
+        onSubmit={auth.submit}
+        onSwitch={() => auth.switchMode()}
+        onGoogle={auth.onGoogle}
+        onGitHub={auth.onGitHub}
+        pendingProvider={auth.pendingProvider}
+      />
+    </AuthLayout>
+  );
+}
+
+export type AuthController = ReturnType<typeof useAuthController>;
+
+/** K1 · Sign in (`/sign-in`). */
+export function SignInScreen() {
+  return <AuthScreen mode="sign-in" />;
+}
+
+/** A1 · Sign up (`/sign-up`). */
+export function SignUpScreen() {
+  return <AuthScreen mode="sign-up" />;
+}

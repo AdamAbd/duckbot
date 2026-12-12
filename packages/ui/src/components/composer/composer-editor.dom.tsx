@@ -1,0 +1,306 @@
+"use dom";
+
+/**
+ * Mobile Composer editor: Tiptap 3 inside an Expo DOM component (the one DOM exception, ADR 0004).
+ * The native `Composer` (composer.native.tsx) draws the pill, buttons and the `@`/`/` picker; this
+ * file is only the text area. Bridge (docs/roadmap/phase-2.md M4):
+ * - `width: 100%` root; a `ResizeObserver` reports the height, clamped to 40–220 px (`onHeight`).
+ * - `onReady` fires once per mount (idempotent) after Tiptap starts; native falls back to a
+ *   `TextInput` when it never arrives within 8 s.
+ * - Payload is Markdown + mentions + the Tiptap JSON (`onSubmitPayload`).
+ * - `pre`/`code` turn autocapitalize and autocorrect off; native shows an exit-code-block button.
+ * Only a default export and types are allowed in a "use dom" file.
+ */
+import { Extension, type Editor, type JSONContent } from "@tiptap/core";
+import Mention from "@tiptap/extension-mention";
+import Placeholder from "@tiptap/extension-placeholder";
+import { Markdown } from "@tiptap/markdown";
+import { EditorContent, useEditor } from "@tiptap/react";
+import StarterKit from "@tiptap/starter-kit";
+import type { SuggestionProps } from "@tiptap/suggestion";
+import { useDOMImperativeHandle, type DOMImperativeFactory, type DOMProps } from "expo/dom";
+import { useEffect, useRef, type Ref } from "react";
+import { mentionMarkdown } from "./filter";
+
+export type EditorTrigger = "@" | "/";
+
+export interface EditorMention {
+  trigger: EditorTrigger;
+  id: string;
+  label: string;
+}
+
+export interface EditorPayload {
+  markdown: string;
+  mentions: EditorMention[];
+  json: JSONContent;
+}
+
+export interface EditorStatus {
+  empty: boolean;
+  multiline: boolean;
+  inCode: boolean;
+}
+
+export interface EditorTheme {
+  foreground: string;
+  muted: string;
+  mutedForeground: string;
+  secondary: string;
+  secondaryForeground: string;
+  border: string;
+}
+
+/** Native → editor commands. Arguments cross the bridge as JSON. */
+export interface ComposerEditorRef {
+  submit(): void;
+  pick(id: string, label: string): void;
+  exitCodeBlock(): void;
+  focus(): void;
+  blur(): void;
+}
+
+export interface ComposerEditorProps {
+  ref?: Ref<ComposerEditorRef>;
+  dom?: DOMProps;
+  placeholder: string;
+  defaultValue?: string;
+  disabled?: boolean;
+  autoFocus?: boolean;
+  /** `@` and `/` open the picker only when the matching list has rows. */
+  hasMentions: boolean;
+  hasSkills: boolean;
+  theme: EditorTheme;
+  onReady: () => Promise<void>;
+  onHeight: (height: number) => Promise<void>;
+  onStatus: (status: EditorStatus) => Promise<void>;
+  /** `null` closes the picker. */
+  onSuggest: (suggestion: { trigger: EditorTrigger; query: string } | null) => Promise<void>;
+  onSubmitPayload: (payload: EditorPayload) => Promise<void>;
+  onEditLast: () => Promise<void>;
+}
+
+const MIN_HEIGHT = 40;
+const MAX_HEIGHT = 220;
+
+function collectMentions(editor: Editor): EditorMention[] {
+  const out: EditorMention[] = [];
+  editor.state.doc.descendants((node) => {
+    if (node.type.name === "mention") {
+      out.push({
+        trigger: node.attrs.mentionSuggestionChar === "/" ? "/" : "@",
+        id: String(node.attrs.id),
+        label: String(node.attrs.label ?? node.attrs.id),
+      });
+    }
+  });
+  return out;
+}
+
+function css(t: EditorTheme): string {
+  return `
+html, body { margin: 0; padding: 0; background: transparent; width: 100%; overflow: hidden;
+  -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+* { box-sizing: border-box; }
+#db-root { width: 100%; min-height: ${MIN_HEIGHT}px; display: flex; align-items: center; }
+#db-root > div { width: 100%; }
+.tiptap { position: relative; outline: none; max-height: ${MAX_HEIGHT}px; overflow-y: auto; padding: 10px 4px;
+  font: 400 14px/20px Geist, system-ui, sans-serif; color: ${t.foreground}; word-break: break-word; caret-color: ${t.foreground}; }
+.tiptap p { margin: 0; }
+/* One-line placeholder. Absolute (not float + height 0): with overflow hidden for the ellipsis, a 0 px
+   float clips the text away (seen on device). */
+.tiptap p.is-editor-empty:first-child::before { content: attr(data-placeholder); position: absolute; left: 4px; right: 4px;
+  pointer-events: none; color: ${t.mutedForeground}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tiptap code { font-family: GeistMono, ui-monospace, monospace; font-size: 0.875em; border-radius: 4px; background: ${t.muted}; padding: 0 0.25em; }
+.tiptap pre { font-family: GeistMono, ui-monospace, monospace; border-radius: 12px; background: ${t.muted}; padding: 8px 12px; margin: 4px 0; white-space: pre-wrap; }
+.tiptap pre code { background: none; padding: 0; }
+.tiptap blockquote { border-left: 2px solid ${t.border}; padding-left: 12px; margin: 4px 0; color: ${t.mutedForeground}; }
+.tiptap ul { list-style: disc; padding-left: 20px; margin: 4px 0; }
+.tiptap ol { list-style: decimal; padding-left: 20px; margin: 4px 0; }
+.tiptap .db-mention { border-radius: 9999px; background: ${t.secondary}; color: ${t.secondaryForeground}; padding: 1px 6px; font-weight: 500; }
+`;
+}
+
+export default function ComposerEditor({
+  ref,
+  placeholder,
+  defaultValue,
+  disabled = false,
+  autoFocus = false,
+  hasMentions,
+  hasSkills,
+  theme,
+  onReady,
+  onHeight,
+  onStatus,
+  onSuggest,
+  onSubmitPayload,
+  onEditLast,
+}: ComposerEditorProps) {
+  const root = useRef<HTMLDivElement>(null);
+  const ready = useRef(false);
+  const live = useRef({
+    placeholder,
+    has: { "@": hasMentions, "/": hasSkills } as Record<EditorTrigger, boolean>,
+    command: null as ((item: { id: string; label: string }) => void) | null,
+    suggesting: false,
+  });
+  live.current.placeholder = placeholder;
+  live.current.has = { "@": hasMentions, "/": hasSkills };
+
+  const suggestion = (trigger: EditorTrigger) => ({
+    char: trigger,
+    allow: () => live.current.has[trigger],
+    // Native filters and draws the picker; the editor only reports the query.
+    items: () => [],
+    render: () => ({
+      onStart: (props: SuggestionProps<unknown>) => {
+        live.current.command = props.command as (item: { id: string; label: string }) => void;
+        live.current.suggesting = true;
+        void onSuggest({ trigger, query: props.query });
+      },
+      onUpdate: (props: SuggestionProps<unknown>) => {
+        live.current.command = props.command as (item: { id: string; label: string }) => void;
+        void onSuggest({ trigger, query: props.query });
+      },
+      onExit: () => {
+        live.current.command = null;
+        live.current.suggesting = false;
+        void onSuggest(null);
+      },
+    }),
+  });
+
+  const editor = useEditor({
+    immediatelyRender: true,
+    editable: !disabled,
+    autofocus: autoFocus ? "end" : false,
+    content: defaultValue ?? "",
+    contentType: "markdown",
+    extensions: [
+      StarterKit.configure({
+        heading: false,
+        horizontalRule: false,
+        link: { openOnClick: false, autolink: true, linkOnPaste: true },
+      }),
+      Markdown,
+      Placeholder.configure({ placeholder: () => live.current.placeholder }),
+      Mention.extend({
+        renderMarkdown: (node: { attrs?: { mentionSuggestionChar?: string; label?: string; id?: string } }) =>
+          mentionMarkdown(node.attrs),
+      }).configure({
+        HTMLAttributes: { class: "db-mention" },
+        deleteTriggerWithBackspace: true,
+        suggestions: [suggestion("@"), suggestion("/")],
+      }),
+      Extension.create({
+        name: "composerKeys",
+        addKeyboardShortcuts() {
+          return {
+            // Phone keyboards: Enter is a new line, Send is the button. A hardware keyboard sends with Mod-Enter.
+            "Mod-Enter": () => {
+              submit();
+              return true;
+            },
+            ArrowUp: ({ editor: e }) => {
+              if (live.current.suggesting || !e.isEmpty) return false;
+              void onEditLast();
+              return true;
+            },
+          };
+        },
+      }),
+    ],
+    editorProps: {
+      attributes: {
+        "aria-label": placeholder,
+        "aria-multiline": "true",
+        role: "textbox",
+        autocapitalize: "sentences",
+        spellcheck: "true",
+      },
+    },
+    onCreate: () => {
+      if (ready.current) return;
+      ready.current = true;
+      void onReady();
+    },
+    onTransaction: ({ editor: e }) => {
+      const inCode = e.isActive("codeBlock") || e.isActive("code");
+      const dom = e.view.dom as HTMLElement;
+      const was = dom.getAttribute("autocapitalize") === "off";
+      dom.setAttribute("autocapitalize", inCode ? "off" : "sentences");
+      dom.setAttribute("autocorrect", inCode ? "off" : "on");
+      dom.setAttribute("spellcheck", inCode ? "false" : "true");
+      // Android keyboards (Gboard) read these hints only when an input starts; Chromium does not
+      // restart input on an attribute change (on device Gboard kept capitalising inside code).
+      // Blur, then focus on a later task (in the same frame Chromium coalesces it and nothing
+      // restarts); ProseMirror keeps the selection and the keyboard stays up.
+      if (was !== inCode && e.isFocused) {
+        dom.blur();
+        setTimeout(() => e.view.focus(), 50);
+      }
+      void onStatus({ empty: e.isEmpty, multiline: dom.scrollHeight > 44, inCode });
+    },
+  });
+
+  function submit() {
+    if (!editor) return;
+    const markdown = editor.getMarkdown().trim();
+    const mentions = collectMentions(editor);
+    const json = editor.getJSON();
+    if (markdown === "") return;
+    void onSubmitPayload({ markdown, mentions, json });
+    editor.commands.clearContent(true);
+  }
+
+  const commands: ComposerEditorRef = {
+    submit,
+    pick: (id, label) => {
+      live.current.command?.({ id, label });
+    },
+    exitCodeBlock: () => {
+      if (!editor) return;
+      if (!editor.chain().focus().exitCode().run()) editor.chain().focus().toggleCodeBlock().run();
+    },
+    focus: () => {
+      editor?.commands.focus("end");
+    },
+    blur: () => {
+      editor?.commands.blur();
+    },
+  };
+  // The bridge types every command as `(...args: JSONValue[]) => void`; ours take strings only.
+  useDOMImperativeHandle(
+    ref as unknown as Ref<DOMImperativeFactory>,
+    () => commands as unknown as DOMImperativeFactory,
+    [editor],
+  );
+
+  useEffect(() => {
+    editor?.setEditable(!disabled);
+  }, [editor, disabled]);
+
+  // Height bridge: the native view follows the content, 40–220 px.
+  useEffect(() => {
+    const el = root.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let last = 0;
+    const observer = new ResizeObserver(() => {
+      const height = Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, Math.ceil(el.getBoundingClientRect().height)));
+      if (height !== last) {
+        last = height;
+        void onHeight(height);
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [onHeight]);
+
+  return (
+    <div id="db-root" ref={root} style={{ width: "100%" }} onClick={() => editor?.commands.focus()}>
+      <style>{css(theme)}</style>
+      <EditorContent editor={editor} style={{ width: "100%" }} />
+    </div>
+  );
+}

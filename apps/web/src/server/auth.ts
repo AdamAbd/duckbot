@@ -1,0 +1,161 @@
+import { CHIEF_OF_STAFF_NAME, CHIEF_OF_STAFF_SLUG, DEFAULT_TIMEZONE } from "@duckbot/domain";
+import { logEvent } from "@duckbot/harness";
+import { betterAuth } from "better-auth";
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { mcp } from "@better-auth/mcp";
+import { CONTROL_PLANE_OAUTH_SCOPES, CONTROL_PLANE_SCOPES, OFFLINE_ACCESS_SCOPE } from "@duckbot/domain";
+import { bearer, jwt } from "better-auth/plugins";
+import { genericOAuth } from "better-auth/plugins/generic-oauth";
+import { botStub } from "./bots";
+import { db, schema } from "./db";
+import { controlPlaneIssuer, controlPlaneResource } from "./control-plane-config";
+import { env, isDevelopment } from "./env";
+
+/** DEV ONLY. Production must set BETTER_AUTH_SECRET (Secrets Store). */
+const DEV_AUTH_SECRET = "dev-only-duckbot-better-auth-secret-0000";
+
+function authSecret(): string {
+  if (env.BETTER_AUTH_SECRET) return env.BETTER_AUTH_SECRET;
+  if (isDevelopment()) return DEV_AUTH_SECRET;
+  throw new Error("BETTER_AUTH_SECRET is not set");
+}
+
+// Social sign-in appears only when both values of a provider are configured.
+const socialProviders = {
+  ...(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
+    ? { google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET } }
+    : {}),
+  ...(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET
+    ? { github: { clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET } }
+    : {}),
+};
+
+/** Dev/E2E only: a fake OAuth provider (`fake`) so the Desktop sign-in flow runs without Google. */
+const fakeOAuthUrl = isDevelopment() ? (env.DESKTOP_FAKE_OAUTH_URL ?? "").replace(/\/$/, "") : "";
+
+/** Providers that `GET /api/auth/desktop/start?provider=` accepts. */
+export const desktopProviders = new Set<string>([...Object.keys(socialProviders), ...(fakeOAuthUrl ? ["fake"] : [])]);
+
+// Desktop (Tauri) origin and the Desktop/mobile callback scheme are always trusted
+// (cloudflare.config.ts also lists them; this keeps them when TRUSTED_ORIGINS is overridden).
+export const NATIVE_ORIGINS = ["tauri://localhost", "duckbot://"];
+const trustedOrigins = [
+  ...new Set(
+    [
+      ...(env.TRUSTED_ORIGINS ?? "").split(","),
+      ...NATIVE_ORIGINS,
+      ...(isDevelopment() ? ["http://localhost:1420"] : []),
+    ]
+      .map((o) => o.trim())
+      .filter(Boolean),
+  ),
+];
+
+/**
+ * Mobile (React Native fetch) sends no `Origin`; the app sends `expo-origin: duckbot://` instead
+ * (the Better Auth Expo convention). Use it as the origin only when it is a trusted native
+ * scheme and the request has no browser origin of its own.
+ */
+export function withNativeOrigin(request: Request): Request {
+  const expoOrigin = request.headers.get("expo-origin");
+  if (!expoOrigin || request.headers.get("origin") || !NATIVE_ORIGINS.includes(expoOrigin)) return request;
+  const headers = new Headers(request.headers);
+  headers.set("origin", expoOrigin);
+  return new Request(request, { headers });
+}
+
+/** Every new User gets one Chief of Staff Bot (Phase 1 has exactly one Bot). */
+async function createChiefOfStaff(userId: string): Promise<void> {
+  const id = `bot_${crypto.randomUUID()}`;
+  await db
+    .insert(schema.bots)
+    .values({ id, userId, slug: CHIEF_OF_STAFF_SLUG, name: CHIEF_OF_STAFF_NAME, role: "chief-of-staff" })
+    .onConflictDoNothing()
+    .run();
+  const bot = await botStub(userId, id);
+  await bot.configure({ name: CHIEF_OF_STAFF_NAME });
+  logEvent("info", "bot.created", { userId, botId: id });
+}
+
+export const auth = betterAuth({
+  secret: authSecret(),
+  ...(env.BETTER_AUTH_URL ? { baseURL: env.BETTER_AUTH_URL } : {}),
+  // Dev is plain http on localhost.
+  ...(isDevelopment() ? { advanced: { useSecureCookies: false } } : {}),
+  database: drizzleAdapter(db, { provider: "sqlite", schema }),
+  emailAndPassword: { enabled: true, minPasswordLength: 8 },
+  socialProviders,
+  user: {
+    additionalFields: {
+      timezone: { type: "string", required: false, defaultValue: DEFAULT_TIMEZONE, input: true },
+      // M8 Theme (`light`, `dark`, `system`). Changed only through `PATCH /api/me` (Zod-checked).
+      theme: { type: "string", required: false, defaultValue: "system", input: false },
+    },
+  },
+  databaseHooks: {
+    user: { create: { after: async (user) => createChiefOfStaff(user.id) } },
+  },
+  trustedOrigins,
+  // Desktop and mobile are cross-origin: they authenticate with `Authorization: Bearer`.
+  plugins: [
+    bearer(),
+    // M7 MCP Control Plane: OAuth 2.1 authorization server (PKCE, Dynamic Client Registration for
+    // public Coding Agent clients, consent page) whose access tokens are JWTs bound to `/mcp`.
+    jwt({ jwt: { issuer: controlPlaneIssuer() } }),
+    mcp({
+      loginPage: "/sign-in",
+      consentPage: "/oauth/consent",
+      resource: controlPlaneResource(),
+      scopes: CONTROL_PLANE_OAUTH_SCOPES,
+      allowDynamicClientRegistration: true,
+      allowUnauthenticatedClientRegistration: true,
+      clientRegistrationDefaultScopes: [...CONTROL_PLANE_SCOPES, OFFLINE_ACCESS_SCOPE],
+      clientRegistrationAllowedScopes: CONTROL_PLANE_OAUTH_SCOPES,
+      accessTokenExpiresIn: 3600,
+    }),
+    ...(fakeOAuthUrl
+      ? [
+          genericOAuth({
+            config: [
+              {
+                providerId: "fake",
+                clientId: "duckbot-dev",
+                clientSecret: "duckbot-dev",
+                authorizationUrl: `${fakeOAuthUrl}/oauth/authorize`,
+                tokenUrl: `${fakeOAuthUrl}/oauth/token`,
+                userInfoUrl: `${fakeOAuthUrl}/oauth/userinfo`,
+                pkce: false,
+                // Plain fetch keeps the fake simple (no ID token, no discovery).
+                getUserInfo: async (tokens) => {
+                  const res = await fetch(`${fakeOAuthUrl}/oauth/userinfo`, {
+                    headers: { authorization: `Bearer ${tokens.accessToken ?? ""}` },
+                  });
+                  if (!res.ok) return null;
+                  const p = (await res.json()) as { sub: string; email: string; name: string };
+                  return { id: p.sub, sub: p.sub, email: p.email, name: p.name, emailVerified: true };
+                },
+              },
+            ],
+          }),
+        ]
+      : []),
+  ],
+});
+
+export interface SessionInfo {
+  userId: string;
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    timezone?: string | null;
+    theme?: string | null;
+    createdAt: Date;
+  };
+}
+
+export async function getSession(headers: Headers): Promise<SessionInfo | null> {
+  const session = await auth.api.getSession({ headers });
+  if (!session) return null;
+  return { userId: session.user.id, user: session.user as SessionInfo["user"] };
+}

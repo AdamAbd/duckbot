@@ -1,0 +1,131 @@
+/*
+ * @duckbot/ui stylesheet. Apps import only this file:
+ *   @import "@duckbot/ui/styles.css";
+ * It loads the Duck Bot theme (tokens, fonts, Tailwind CSS v4), shadcn/typeset, and tells
+ * Tailwind to scan the component sources of this package.
+ */
+@import "@duckbot/tokens/theme.css";
+@import "./shadcn.css";
+@import "./typeset.css";
+
+@source "./";
+
+/* Chat preset (Figma text styles typeset/chat/*): 14 px at every width, leading 1.6, flow 1em. */
+.typeset-chat {
+  --typeset-size: 14px;
+  --typeset-leading: 1.6;
+  --typeset-flow: 1em;
+}
+.typeset.typeset-chat {
+  font-size: 14px;
+}
+.typeset.typeset-chat > :first-child {
+  margin-block-start: 0;
+}
+
+/* Tiptap Composer: placeholder, neutral mention/skill chips, inline marks. */
+.db-composer .db-mention {
+  border-radius: var(--radius-control);
+  background: var(--color-secondary);
+  color: var(--color-secondary-foreground);
+  padding: 1px 6px;
+  font-weight: 500;
+}
+.db-composer .tiptap {
+  outline: none;
+}
+.db-composer .tiptap p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+  color: var(--color-muted-foreground);
+}
+.db-composer .tiptap code {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  border-radius: var(--radius-sm);
+  background: var(--color-muted);
+  padding: 0 0.25em;
+}
+.db-composer .tiptap pre {
+  font-family: var(--font-mono);
+  border-radius: var(--radius-surface);
+  background: var(--color-muted);
+  padding: 8px 12px;
+  autocapitalize: off;
+}
+.db-composer .tiptap blockquote {
+  border-inline-start: 2px solid var(--color-border);
+  padding-inline-start: 12px;
+  color: var(--color-muted-foreground);
+}
+.db-composer .tiptap ul {
+  list-style: disc;
+  padding-inline-start: 20px;
+}
+.db-composer .tiptap ol {
+  list-style: decimal;
+  padding-inline-start: 20px;
+}
+
+/* M8 animated duckvatar (duck-avatar.types.ts DUCK_MOTION). Transform and opacity only. */
+@keyframes duck-tilt {
+  0%,
+  100% {
+    transform: rotate(-4deg);
+  }
+  50% {
+    transform: rotate(4deg);
+  }
+}
+@keyframes duck-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-8%);
+  }
+}
+@keyframes duck-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.05);
+  }
+}
+@keyframes duck-pop {
+  0% {
+    transform: scale(0.85);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.duck-tilt {
+  animation: duck-tilt 2400ms ease-in-out infinite;
+  transform-origin: 50% 90%;
+}
+.duck-bob {
+  animation: duck-bob 1000ms ease-in-out infinite;
+}
+.duck-breathe {
+  animation: duck-breathe 2400ms ease-in-out infinite;
+}
+.duck-pop {
+  animation: duck-pop 320ms cubic-bezier(0.2, 0.9, 0.3, 1.2) 1;
+}
+.duck-dim {
+  opacity: 0.55;
+}
+@media (prefers-reduced-motion: reduce) {
+  .duck-tilt,
+  .duck-bob,
+  .duck-breathe,
+  .duck-pop {
+    animation: none;
+  }
+}

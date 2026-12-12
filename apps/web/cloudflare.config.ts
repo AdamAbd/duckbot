@@ -1,0 +1,168 @@
+import { readFileSync } from "node:fs";
+import { bindings, defineConfig, exports, triggers } from "cf/config";
+
+/**
+ * Worker configuration, read by the Cloudflare Vite plugin (dev/build) and the `cf` CLI
+ * (D1 migrations, deploy). Local dev simulates every binding: no Cloudflare login needed.
+ *
+ * Modes: `development` (`vp dev`), `e2e` (`vp dev --mode e2e`, smoke test), `production`
+ * (`vp build`, `cf deploy`). Production resources: D1 `duckbot` (id below), KV, R2 are
+ * provisioned by `cf deploy` from these declarations; secrets are set with
+ * `cf workers secrets update` (see apps/web/AGENTS.md "Deploy").
+ */
+export const WORKER_NAME = "duckbot-web";
+export const D1_NAME = "duckbot";
+/** Id of the simulated local database (any UUID; local only). */
+export const LOCAL_D1_ID = "00000000-0000-4000-8000-000000000001";
+/**
+ * Production D1 id. Unset on the first deploy: `cf deploy` then provisions `duckbot` by name.
+ * Afterwards set DUCKBOT_D1_ID so deploys and `db:migrate:remote` target that database.
+ */
+export const REMOTE_D1_ID = process.env.DUCKBOT_D1_ID;
+export const D1_MIGRATIONS_DIR = "../../packages/db/migrations/d1";
+/** Public origin of the deployed app, for Better Auth callbacks. Example: https://duckbot.example.com */
+const PUBLIC_URL = process.env.DUCKBOT_PUBLIC_URL ?? "";
+/**
+ * M8 Email Surface domain (Email Routing + Email Service). Empty = Email is off in production.
+ * Bot addresses are `<bot>.<handle>@<domain>`. Dev and E2E use `duckbot.test` and a fake outbox.
+ */
+const EMAIL_DOMAIN = (process.env.DUCKBOT_EMAIL_DOMAIN ?? "").trim().toLowerCase();
+/** `cloudflare` (default) or `resend` (BYOK key in Vault as RESEND_API_KEY). */
+const EMAIL_PROVIDER = process.env.DUCKBOT_EMAIL_PROVIDER ?? "cloudflare";
+/** Social sign-in providers to declare secrets for, comma separated: `google,github`. */
+const AUTH_PROVIDERS = (process.env.DUCKBOT_AUTH_PROVIDERS ?? "").split(",").map((p) => p.trim());
+
+/** Desktop (Tauri) webview origin and the Desktop/mobile OAuth callback scheme: trusted in every mode. */
+const NATIVE_ORIGINS = ["tauri://localhost", "duckbot://"];
+const DEV_ORIGINS = [
+  "http://localhost:3000",
+  "http://127.0.0.1:3000",
+  "http://localhost:3100",
+  "http://localhost:1420",
+];
+
+/** One value from `.dev.vars` (local only). Text bindings ignore `.dev.vars`, so dev reads it here. */
+function devVar(name: string): string | undefined {
+  try {
+    const line = readFileSync(new URL("./.dev.vars", import.meta.url), "utf8")
+      .split(/\r?\n/)
+      .find((l) => l.startsWith(`${name}=`));
+    const value = line
+      ?.slice(name.length + 1)
+      .trim()
+      .replace(/^"(.*)"$/, "$1");
+    return value || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Non-production text value: process env, then `.dev.vars`, then the fallback. */
+const local = (name: string, fallback = "") => process.env[name] ?? devVar(name) ?? fallback;
+
+export default defineConfig(({ mode }) => {
+  const isProduction = mode === "production";
+  // Dev and E2E never call a paid Model: every Model call goes to the local `emulate` server
+  // unless MODEL_BASE_URL points elsewhere. Production uses AI Gateway or the vendor.
+  const modelBaseUrl = isProduction ? "" : (process.env.MODEL_BASE_URL ?? "http://localhost:4014/v1");
+
+  return {
+    worker: {
+      name: WORKER_NAME,
+      compatibilityDate: "2026-12-01",
+      compatibilityFlags: ["nodejs_compat"],
+      // Custom entry so the Worker can export its Durable Object classes.
+      entrypoint: "./src/server.ts",
+      observability: { enabled: true },
+      // M8: one catch-all Email Routing rule (Email Routing allows only 200 rules per domain).
+      ...(isProduction && EMAIL_DOMAIN ? { triggers: [triggers.email({ addresses: [`*@${EMAIL_DOMAIN}`] })] } : {}),
+      exports: {
+        // One per Bot (`userId:botId`): chat socket, turn loop, per-Bot SQLite.
+        BotAgent: exports.durableObject({ storage: "sqlite" }),
+        // One per User: Vault v1, Model Slots, Desk, push subscriptions.
+        UserHub: exports.durableObject({ storage: "sqlite" }),
+        // Stubs (501) so the class list is stable: Bridge relay (M3), Groups and Channels (Phase 2).
+        DesktopRelay: exports.durableObject({ storage: "sqlite" }),
+        GroupDO: exports.durableObject({ storage: "sqlite" }),
+        ChannelDO: exports.durableObject({ storage: "sqlite" }),
+      },
+      env: {
+        DB: bindings.d1(
+          isProduction
+            ? { name: D1_NAME, ...(REMOTE_D1_ID ? { id: REMOTE_D1_ID } : {}) }
+            : { name: D1_NAME, id: LOCAL_D1_ID },
+        ),
+        KV: bindings.kv(),
+        R2: bindings.r2(),
+        BotAgent: bindings.durableObject({ worker: WORKER_NAME, exportName: "BotAgent" }),
+        UserHub: bindings.durableObject({ worker: WORKER_NAME, exportName: "UserHub" }),
+        DesktopRelay: bindings.durableObject({ worker: WORKER_NAME, exportName: "DesktopRelay" }),
+        GroupDO: bindings.durableObject({ worker: WORKER_NAME, exportName: "GroupDO" }),
+        ChannelDO: bindings.durableObject({ worker: WORKER_NAME, exportName: "ChannelDO" }),
+        // Long-term Memory index (M2). Production only: Vectorize has no local simulator, so dev
+        // and E2E use the deterministic SQLite index inside each BotAgent. Create the index once
+        // before deploy: `cf vectorize create duckbot-memory --dimensions 384 --metric cosine`.
+        ...(isProduction ? { VECTORIZE: bindings.vectorize({ name: "duckbot-memory" }) } : {}),
+
+        ENVIRONMENT: bindings.text(isProduction ? "production" : "development"),
+        MODEL_BASE_URL: bindings.text(modelBaseUrl),
+        // `https://gateway.ai.cloudflare.com/v1/<account>/<gateway>`; empty = not used.
+        AI_GATEWAY_URL: bindings.text(process.env.AI_GATEWAY_URL ?? ""),
+        BETTER_AUTH_URL: bindings.text(isProduction ? PUBLIC_URL : ""),
+        // Comma separated. Dev: override with TRUSTED_ORIGINS in the shell or `.dev.vars`.
+        TRUSTED_ORIGINS: bindings.text(
+          [
+            ...(isProduction ? [PUBLIC_URL] : local("TRUSTED_ORIGINS", DEV_ORIGINS.join(",")).split(",")),
+            ...NATIVE_ORIGINS,
+          ]
+            .map((o) => o.trim())
+            .filter(Boolean)
+            .join(","),
+        ),
+        // Public origin for links (Composio webhook URL). Empty = the request origin.
+        PUBLIC_URL: bindings.text(isProduction ? PUBLIC_URL : local("PUBLIC_URL")),
+        // Dev/E2E only: the echo Model (`duckbot-echo`, probes) and http://localhost for MCP,
+        // Infisical, and the local fakes. Always off in production.
+        ECHO_MODEL: bindings.text(isProduction ? "" : local("ECHO_MODEL", "on")),
+        ALLOW_INSECURE_LOCALHOST: bindings.text(isProduction ? "" : local("ALLOW_INSECURE_LOCALHOST", "on")),
+        // External API bases. Empty = the real service. Dev/E2E point them at local fakes.
+        COMPOSIO_API_URL: bindings.text(isProduction ? "" : local("COMPOSIO_API_URL")),
+        GITHUB_API_URL: bindings.text(isProduction ? "" : local("GITHUB_API_URL")),
+        GITHUB_RAW_URL: bindings.text(isProduction ? "" : local("GITHUB_RAW_URL")),
+        // Dev/E2E only: a fake OAuth provider (`fake`) for the Desktop sign-in test.
+        DESKTOP_FAKE_OAUTH_URL: bindings.text(isProduction ? "" : local("DESKTOP_FAKE_OAUTH_URL")),
+        // Computer (Instabox, BYOK). Empty = https://api.instabox.sh. Dev/E2E point it at the fake.
+        INSTABOX_API_URL: bindings.text(isProduction ? "" : local("INSTABOX_API_URL")),
+
+        // M8 Email Surface. Dev/E2E: domain `duckbot.test`, fake KV outbox, no real mail.
+        EMAIL_DOMAIN: bindings.text(isProduction ? EMAIL_DOMAIN : local("EMAIL_DOMAIN", "duckbot.test")),
+        EMAIL_PROVIDER: bindings.text(isProduction ? EMAIL_PROVIDER : local("EMAIL_PROVIDER", "fake")),
+        EMAIL_REQUIRE_AUTH: bindings.text(isProduction ? "on" : local("EMAIL_REQUIRE_AUTH")),
+        RESEND_API_URL: bindings.text(isProduction ? "" : local("RESEND_API_URL")),
+        // Cloudflare Email Service send binding (production only, when Email is on).
+        ...(isProduction && EMAIL_DOMAIN && EMAIL_PROVIDER === "cloudflare" ? { EMAIL: bindings.sendEmail() } : {}),
+
+        // Secrets: `.dev.vars` locally (see `.dev.vars.example`), Secrets Store in production.
+        // Required in production (dev falls back to dev-only keys).
+        BETTER_AUTH_SECRET: bindings.secret(),
+        VAULT_MASTER_KEY: bindings.secret(),
+        // Web Push (M2). Production only: without them Web Push is off (dev uses fixed dev-only keys).
+        // VAPID_SUBJECT is a `mailto:` or `https:` contact for push services.
+        ...(isProduction
+          ? {
+              VAPID_PUBLIC_KEY: bindings.secret(),
+              VAPID_PRIVATE_KEY: bindings.secret(),
+              VAPID_SUBJECT: bindings.secret(),
+            }
+          : {}),
+        // Optional: social sign-in, declared only for providers listed in DUCKBOT_AUTH_PROVIDERS.
+        ...(AUTH_PROVIDERS.includes("google")
+          ? { GOOGLE_CLIENT_ID: bindings.secret(), GOOGLE_CLIENT_SECRET: bindings.secret() }
+          : {}),
+        ...(AUTH_PROVIDERS.includes("github")
+          ? { GITHUB_CLIENT_ID: bindings.secret(), GITHUB_CLIENT_SECRET: bindings.secret() }
+          : {}),
+      },
+    },
+  };
+});

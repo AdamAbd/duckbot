@@ -1,0 +1,405 @@
+import {
+  BotSettings,
+  DAY_MS,
+  fakeClock,
+  HOUR_MS,
+  isInQuietHours,
+  NEW_BOT_POLICY,
+  parseDreamPlan,
+  type PutDeskItemInput,
+} from "@duckbot/domain";
+import * as schema from "@duckbot/db/bot-agent";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { dreamPrompt } from "../memory/dreaming";
+import { MemoryStore } from "../memory/memory-store";
+import { memoryTools } from "../memory/tools";
+import { SqliteMemoryIndex } from "../memory/vector-index";
+import { SecretLedger } from "../permissions/redaction";
+import { registerExecutorProbe, type BackgroundRunRequest } from "../seams";
+import { testDoDb } from "../testing/do-sqlite";
+import { echoDreamPlan } from "../turn/echo-model";
+import { Proactivity, type ScheduledCallback } from "./engine";
+
+/**
+ * M2 exit criteria with fake clocks (AGENTS.md §4): Routines at 07:00 User time across DST,
+ * Heartbeat cadence and quiet hours, Dreaming at 03:00 local, Missed Run + Catch-up, Run budgets.
+ */
+
+function localHm(at: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(
+    at,
+  );
+}
+
+function setup(options: { tz: string; start: string; settings?: Record<string, unknown> }) {
+  const clock = fakeClock(options.start);
+  const db = testDoDb(schema, schema.migrations);
+  const alarms = new Map<string, { at: Date; callback: ScheduledCallback; payload: Record<string, unknown> }>();
+  const fired: Array<{ callback: ScheduledCallback; at: Date }> = [];
+  const turns: Array<{ runId: string; request: BackgroundRunRequest }> = [];
+  const desk = new Map<string, PutDeskItemInput>();
+  let settings = BotSettings.parse({ policy: NEW_BOT_POLICY, heartbeat: {}, runLimit: {}, ...options.settings });
+  let seq = 0;
+  const memory = new MemoryStore({ db, botId: "bot_1", index: new SqliteMemoryIndex(db), clock });
+  const engine = new Proactivity({
+    db,
+    botId: "bot_1",
+    botName: () => "Chief of Staff",
+    clock,
+    scheduler: {
+      schedule: async (at, callback, payload) => {
+        const id = `sch_${(seq += 1)}`;
+        alarms.set(id, { at, callback, payload });
+        return id;
+      },
+      cancel: async (id) => {
+        alarms.delete(id);
+      },
+      exists: async (id) => alarms.has(id),
+    },
+    timezone: async () => options.tz,
+    settings: () => settings,
+    startTurn: (runId, request) => turns.push({ runId, request }),
+    putDesk: async (input) => {
+      desk.set(`${input.type}:${input.refId}`, input);
+    },
+    setDeskState: async (type, refId, state) => {
+      const item = desk.get(`${type}:${refId}`);
+      if (item) desk.set(`${type}:${refId}`, { ...item, state });
+    },
+    memory,
+    dreamPlanner: async () => async (input) => parseDreamPlan(echoDreamPlan(dreamPrompt(input))),
+  });
+
+  /** Fire every due alarm in time order, moving the fake clock to each alarm. */
+  async function advanceTo(target: string | Date) {
+    const end = new Date(target).getTime();
+    for (;;) {
+      const next = [...alarms.entries()]
+        .filter(([, a]) => a.at.getTime() <= end)
+        .sort((a, b) => a[1].at.getTime() - b[1].at.getTime())[0];
+      if (!next) break;
+      const [id, alarm] = next;
+      alarms.delete(id);
+      clock.set(alarm.at);
+      fired.push({ callback: alarm.callback, at: alarm.at });
+      if (alarm.callback === "fireRoutine") {
+        await engine.fireRoutine(alarm.payload as { routineId: string; scheduledFor?: string });
+      } else if (alarm.callback === "heartbeat") {
+        await engine.heartbeat();
+      } else {
+        await engine.dream();
+      }
+    }
+    clock.set(end);
+  }
+
+  return {
+    clock,
+    db,
+    engine,
+    memory,
+    alarms,
+    fired,
+    turns,
+    desk,
+    advanceTo,
+    setSettings: (patch: Record<string, unknown>) => {
+      settings = BotSettings.parse({ ...settings, ...patch });
+    },
+  };
+}
+
+afterEach(() => {
+  registerExecutorProbe(async (target) => target === "cloud");
+  vi.restoreAllMocks();
+});
+
+describe("Routine at 07:00 User time across DST", () => {
+  const cases: Array<{ tz: string; from: string; days: number; label: string }> = [
+    { tz: "America/New_York", from: "2026-03-06T15:00:00Z", days: 4, label: "spring forward (8 Mar)" },
+    { tz: "America/New_York", from: "2026-10-30T15:00:00Z", days: 4, label: "fall back (1 Nov)" },
+    { tz: "Europe/Berlin", from: "2026-03-27T12:00:00Z", days: 4, label: "spring forward (29 Mar)" },
+    { tz: "Europe/Berlin", from: "2026-10-23T12:00:00Z", days: 4, label: "fall back (25 Oct)" },
+    { tz: "Australia/Sydney", from: "2026-04-03T03:00:00Z", days: 4, label: "fall back (5 Apr)" },
+    { tz: "Australia/Sydney", from: "2026-10-02T03:00:00Z", days: 4, label: "spring forward (4 Oct)" },
+    { tz: "Asia/Jakarta", from: "2026-12-07T05:00:00Z", days: 4, label: "no DST" },
+  ];
+
+  for (const c of cases) {
+    it(`${c.tz} ${c.label}: fires exactly at 07:00 local each day`, async () => {
+      const t = setup({ tz: c.tz, start: c.from });
+      const routine = await t.engine.createRoutine({
+        title: "Morning brief",
+        prompt: "Write my morning brief",
+        schedule: "0 7 * * *",
+      });
+      expect(routine.timezone).toBe(c.tz);
+      await t.advanceTo(new Date(new Date(c.from).getTime() + c.days * DAY_MS));
+      const fires = t.fired.filter((f) => f.callback === "fireRoutine");
+      expect(fires).toHaveLength(c.days);
+      for (const f of fires) expect(localHm(f.at, c.tz)).toBe("07:00");
+      // One Run (and one work turn) per fire, all on distinct local days.
+      expect(t.turns).toHaveLength(c.days);
+      expect(t.turns.every((x) => x.request.origin === "routine")).toBe(true);
+      const days = new Set(t.engine.runs().map((r) => r.localDay));
+      expect(days.size).toBe(c.days);
+    });
+  }
+
+  it("a Routine in the User's zone moves with a timezone change and keeps 07:00 local", async () => {
+    const t = setup({ tz: "Asia/Jakarta", start: "2026-12-07T05:00:00Z" });
+    await t.engine.createRoutine({ title: "Brief", prompt: "Brief", schedule: "0 7 * * *" });
+    await t.engine.onTimezoneChanged("Asia/Jakarta", "Europe/Berlin");
+    await t.advanceTo("2026-12-09T05:00:00Z");
+    const fires = t.fired.filter((x) => x.callback === "fireRoutine");
+    expect(fires.length).toBeGreaterThan(0);
+    for (const f of fires) expect(localHm(f.at, "Europe/Berlin")).toBe("07:00");
+  });
+
+  it("paused Routines do not fire", async () => {
+    const t = setup({ tz: "Asia/Jakarta", start: "2026-12-07T05:00:00Z" });
+    const r = await t.engine.createRoutine({ title: "Brief", prompt: "Brief", schedule: "0 7 * * *" });
+    await t.engine.updateRoutine(r.id, { status: "paused" });
+    await t.advanceTo("2026-12-10T05:00:00Z");
+    expect(t.turns).toHaveLength(0);
+  });
+});
+
+describe("Heartbeat", () => {
+  it("runs every 4 hours and never inside quiet hours 22:00–07:00", async () => {
+    const tz = "Asia/Jakarta";
+    const t = setup({ tz, start: "2026-12-10T01:00:00Z" }); // 08:00 local
+    await t.engine.ensureSchedules();
+    await t.advanceTo("2026-12-12T01:00:00Z");
+    const beats = t.fired.filter((f) => f.callback === "heartbeat").map((f) => f.at);
+    expect(localHm(beats[0]!, tz)).toBe("12:00");
+    expect(beats.map((b) => localHm(b, tz))).toEqual([
+      "12:00",
+      "16:00",
+      "20:00",
+      "07:00",
+      "11:00",
+      "15:00",
+      "19:00",
+      "07:00",
+    ]);
+    for (const b of beats) {
+      expect(isInQuietHours(b, tz, { start: "22:00", end: "07:00" })).toBe(false);
+    }
+    for (let i = 1; i < beats.length; i += 1) {
+      expect(beats[i]!.getTime() - beats[i - 1]!.getTime()).toBeGreaterThanOrEqual(4 * HOUR_MS);
+    }
+    expect(t.turns.filter((x) => x.request.origin === "heartbeat")).toHaveLength(beats.length);
+  });
+
+  it("is silent when there is nothing to report, and posts to Desk otherwise", async () => {
+    const t = setup({ tz: "UTC", start: "2026-12-10T08:00:00Z" });
+    const quiet = await t.engine.startRun({ origin: "heartbeat", prompt: "Heartbeat" });
+    await t.engine.onRunEnded({ runId: quiet.runId, status: "done", reply: "NOTHING_TO_REPORT", threadId: "main" });
+    expect([...t.desk.values()].filter((d) => d.type === "routine")).toHaveLength(0);
+    const loud = await t.engine.startRun({ origin: "heartbeat", prompt: "Heartbeat" });
+    await t.engine.onRunEnded({
+      runId: loud.runId,
+      status: "done",
+      reply: "Dana Lee replied\nShe moved the call to 15:00.",
+      threadId: "main",
+    });
+    const item = t.desk.get(`routine:${loud.runId}`)!;
+    expect(item.title).toBe("Dana Lee replied");
+    expect(item.body).toBe("She moved the call to 15:00.");
+    expect(item.state).toBe("resolved");
+    const activity = t.memory.activitySince(0).map((a) => a.detail);
+    expect(activity).toContain("Nothing to report");
+  });
+
+  it("turned off: no alarm, no Run", async () => {
+    const t = setup({ tz: "UTC", start: "2026-12-10T08:00:00Z", settings: { heartbeat: { enabled: false } } });
+    await t.engine.ensureSchedules();
+    await t.advanceTo("2026-12-11T08:00:00Z");
+    expect(t.fired.filter((f) => f.callback === "heartbeat")).toHaveLength(0);
+  });
+});
+
+describe("Dreaming", () => {
+  it("runs at 03:00 local, updates Long-term Memory from the day, and every change is undoable", async () => {
+    const tz = "Europe/Berlin";
+    const t = setup({ tz, start: "2026-12-10T12:00:00Z", settings: { heartbeat: { enabled: false } } });
+    await t.engine.ensureSchedules();
+    t.memory.logActivity({
+      kind: "message",
+      summary: "You sent a message",
+      detail: "I prefer short replies",
+      timezone: tz,
+    });
+    t.memory.logActivity({
+      kind: "message",
+      summary: "You sent a message",
+      detail: "My name is Dana Lee",
+      timezone: tz,
+    });
+    await t.advanceTo("2026-12-11T06:00:00Z");
+    const dreams = t.fired.filter((f) => f.callback === "dream");
+    expect(dreams).toHaveLength(1);
+    expect(localHm(dreams[0]!.at, tz)).toBe("03:00");
+
+    const memories = await t.memory.longTerm();
+    expect(memories.map((m) => m.content)).toEqual(["I prefer short replies"]);
+    const changes = t.memory.changelog();
+    const run = t.engine.runs().find((r) => r.origin === "dreaming")!;
+    expect(run.status).toBe("done");
+    expect(changes.filter((c) => c.runId === run.id)).toHaveLength(1);
+    // Profile changes are proposals, never silent edits.
+    expect(t.memory.profile()).toHaveLength(0);
+    expect(t.memory.proposals("pending").map((p) => p.key)).toEqual(["Name"]);
+    const deskDream = t.desk.get(`dreaming:${run.id}`)!;
+    expect(deskDream.title).toBe("Memory updated overnight");
+    expect(deskDream.body).toBe("1 change");
+
+    await t.memory.undo(changes[0]!.id);
+    expect(await t.memory.longTerm()).toHaveLength(0);
+    expect(t.memory.changelog()[0]!.undoneAt).not.toBeNull();
+  });
+
+  it("skips empty days and runs at most once per local day; next run is 03:00 again", async () => {
+    const tz = "America/New_York";
+    const t = setup({ tz, start: "2026-10-30T12:00:00Z", settings: { heartbeat: { enabled: false } } });
+    await t.engine.ensureSchedules();
+    await t.advanceTo("2026-11-03T12:00:00Z"); // crosses the 1 Nov fall back
+    const dreams = t.fired.filter((f) => f.callback === "dream");
+    expect(dreams).toHaveLength(4);
+    for (const d of dreams) expect(localHm(d.at, tz)).toBe("03:00");
+    expect(t.engine.runs().filter((r) => r.origin === "dreaming")).toHaveLength(0);
+    t.memory.logActivity({ kind: "message", summary: "You sent a message", detail: "Always cc Sam", timezone: tz });
+    expect(await t.engine.dream({ reschedule: false })).toBe("done");
+    expect(await t.engine.dream({ reschedule: false })).toBe("already");
+  });
+});
+
+describe("Missed Run and Catch-up", () => {
+  it("records a Missed Run when the executor is offline, then catches up once inside 12 hours", async () => {
+    const tz = "Asia/Jakarta";
+    const t = setup({ tz, start: "2026-12-10T20:00:00Z" });
+    const r = await t.engine.createRoutine({ title: "Nightly test check", prompt: "Run tests", schedule: "0 7 * * *" });
+    registerExecutorProbe(async () => false);
+    await t.advanceTo("2026-12-11T01:00:00Z"); // 08:00 local, alarm at 07:00
+    const missed = t.engine.missedRuns(r.id);
+    expect(missed).toHaveLength(1);
+    expect(missed[0]!.resolution).toBe("pending");
+    const item = t.desk.get(`missed-run:${missed[0]!.id}`)!;
+    expect(item.title).toBe("Nightly test check didn’t run");
+    expect(item.state).toBe("open");
+    expect(t.turns).toHaveLength(0);
+
+    registerExecutorProbe(async () => true);
+    const result = await t.engine.catchUp();
+    expect(result.caughtUp).toEqual([missed[0]!.id]);
+    expect(t.turns).toHaveLength(1);
+    expect(t.desk.get(`missed-run:${missed[0]!.id}`)!.state).toBe("resolved");
+    expect(t.engine.missedRuns(r.id)[0]!.resolution).toBe("caught-up");
+  });
+
+  it("skips Missed Runs older than 12 hours (no mass backfill)", async () => {
+    const t = setup({ tz: "UTC", start: "2026-12-10T06:00:00Z" });
+    const r = await t.engine.createRoutine({ title: "Brief", prompt: "Brief", schedule: "0 7 * * *" });
+    registerExecutorProbe(async () => false);
+    await t.advanceTo("2026-12-12T08:00:00Z");
+    expect(t.engine.missedRuns(r.id)).toHaveLength(3);
+    registerExecutorProbe(async () => true);
+    t.clock.set("2026-12-12T22:00:00Z"); // newest missed is 15 hours old
+    const result = await t.engine.catchUp();
+    expect(result.caughtUp).toEqual([]);
+    expect(result.skipped).toHaveLength(3);
+    expect(t.turns).toHaveLength(0);
+  });
+
+  it("Skip and Run now resolve exactly one Missed Run", async () => {
+    const t = setup({ tz: "UTC", start: "2026-12-10T06:00:00Z" });
+    const r = await t.engine.createRoutine({ title: "Brief", prompt: "Brief", schedule: "0 7 * * *" });
+    registerExecutorProbe(async () => false);
+    await t.advanceTo("2026-12-11T08:00:00Z");
+    registerExecutorProbe(async () => true);
+    const [newest, older] = t.engine.missedRuns(r.id);
+    await t.engine.resolveMissed(newest!.id, "run");
+    await t.engine.resolveMissed(older!.id, "skip");
+    expect(t.turns).toHaveLength(1);
+    expect(
+      t.engine
+        .missedRuns(r.id)
+        .map((m) => m.resolution)
+        .sort(),
+    ).toEqual(["caught-up", "skipped"]);
+  });
+});
+
+describe("Run budget", () => {
+  it("blocks Run N+1 of the local day and warns once at 80%", async () => {
+    const t = setup({ tz: "UTC", start: "2026-12-10T08:00:00Z", settings: { runLimit: { runsPerDay: 3 } } });
+    for (let i = 0; i < 3; i += 1) {
+      expect((await t.engine.startRun({ origin: "trigger", prompt: "x" })).status).toBe("started");
+    }
+    expect((await t.engine.startRun({ origin: "trigger", prompt: "x" })).status).toBe("run-limit");
+    expect(t.turns).toHaveLength(3);
+    const warnings = [...t.desk.values()].filter((d) => d.type === "usage-warning");
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]!.title).toBe("Chief of Staff used 3 of 3 Runs today");
+    // A Routine that hits the budget becomes a Missed Run (reason run-limit).
+    const r = await t.engine.createRoutine({ title: "Brief", prompt: "Brief", schedule: "0 9 * * *" });
+    await t.advanceTo("2026-12-10T09:30:00Z");
+    expect(t.engine.missedRuns(r.id)[0]!.reason).toBe("run-limit");
+    // The budget starts again at local midnight.
+    t.clock.set("2026-12-11T00:01:00Z");
+    expect((await t.engine.startRun({ origin: "trigger", prompt: "x" })).status).toBe("started");
+  });
+});
+
+describe("Triggers and mark_reported", () => {
+  it("matches app events, debounces, and remembers reported items", async () => {
+    const t = setup({ tz: "UTC", start: "2026-12-10T08:00:00Z" });
+    t.engine.createTrigger({
+      app: "gmail",
+      event: "new_email",
+      title: "New email from Dana Lee",
+      prompt: "Triage it",
+      debounceMs: 60_000,
+    });
+    const event = { eventId: "e1", app: "gmail", event: "new_email", data: { subject: "Hi" } };
+    expect(await t.engine.onTriggerEvent(event as never)).toHaveLength(1);
+    expect(await t.engine.onTriggerEvent({ ...event, eventId: "e2" } as never)).toHaveLength(0);
+    t.clock.advance(61_000);
+    expect(await t.engine.onTriggerEvent({ ...event, eventId: "e3" } as never)).toHaveLength(1);
+    expect(t.engine.markReported(["email:42"])).toBe(1);
+    expect(t.engine.reported(["email:42", "email:43"])).toEqual(["email:42"]);
+  });
+});
+
+describe("Canary Secret with Memory", () => {
+  it("never stores a Secret in Memory or logs it", async () => {
+    const canary = "duckbot-canary-7f3a9c1e5b";
+    const t = setup({ tz: "UTC", start: "2026-12-10T08:00:00Z" });
+    const lines: string[] = [];
+    for (const level of ["info", "warn", "error"] as const) {
+      vi.spyOn(console, level).mockImplementation((line: string) => lines.push(line));
+    }
+    const ledger = new SecretLedger();
+    ledger.add(canary);
+    const [remember] = memoryTools(t.memory);
+    await remember!.execute({ content: `The deploy key is ${canary}` }, {
+      ledger,
+    } as never);
+    const billingFixture = `sk_test_${"0".repeat(24)}`;
+    await remember!.execute({ content: `Token ${billingFixture} is for billing` }, { ledger } as never);
+    t.memory
+      .withRedaction((x) => ledger.redact(x))
+      .logActivity({ kind: "message", summary: "You sent a message", detail: `use ${canary}`, timezone: "UTC" });
+    const dump = JSON.stringify({
+      memories: await t.memory.longTerm(),
+      activity: t.memory.activitySince(0),
+      changes: t.memory.changelog(),
+      export: await t.memory.exportAll("Chief of Staff"),
+    });
+    expect(dump).not.toContain(canary);
+    expect(dump).not.toContain(billingFixture);
+    expect(lines.join("\n")).not.toContain(canary);
+  });
+});

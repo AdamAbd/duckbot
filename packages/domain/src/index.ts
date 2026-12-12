@@ -1,0 +1,32 @@
+/**
+ * @duckbot/domain — Zod schemas and pure rules. Zero platform dependencies (no DOM, no
+ * Workers, no React Native). Every layer may import it.
+ */
+export * from "./approval";
+export * from "./bot";
+export * from "./brain";
+export * from "./bridge";
+export * from "./capabilities";
+export * from "./chat";
+export * from "./clock";
+export * from "./coding";
+export * from "./control-plane";
+export * from "./collaboration";
+export * from "./desk";
+export * from "./email";
+export * from "./ids";
+export * from "./memory";
+export * from "./notifications";
+export * from "./onboarding";
+export * from "./policy";
+export * from "./proactivity";
+export * from "./schedule";
+export * from "./task";
+export * from "./team";
+export * from "./time";
+export * from "./tools";
+export * from "./usage";
+export * from "./user";
+export * from "./vault";
+export * from "./vendor-policy";
+export * from "./work";

@@ -1,0 +1,351 @@
+import {
+  useDesk,
+  useDismissDeskItem,
+  useMemoryChangelog,
+  useNotificationPrompt,
+  useResolveDeskApproval,
+  useResolveMissedRun,
+  useResolveProposal,
+  useUndoMemoryChange,
+} from "@duckbot/data";
+import type { Bot, DeskItem, DeskItemType, MemoryChangelogEntry } from "@duckbot/domain";
+import {
+  Box,
+  DeskCard,
+  DreamingDiffCard,
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+  FilterBar,
+  FilterSelect,
+  GroupHeader,
+  PageContent,
+  PageHeader,
+  Spinner,
+  TopBar,
+  type DeskCardProps,
+  type DreamingChange,
+} from "@duckbot/ui";
+import { useEffect, useRef, useState } from "react";
+import { AppPage } from "../../app/app-page";
+import { useDocumentTitle } from "../../app/route-frame";
+import { useNavigation, useSearchUpdater } from "../../navigation";
+import { characterOf, dayKey, hm, shortDay, useBotIndex, useTimezone } from "./shared";
+
+/**
+ * `/desk` (lane D): `Needs you` and `Done while you were away`, Bot and Type filters
+ * (`?bot=&type=`). Every card comes from the server Desk store; approve/deny here runs exactly the
+ * one action of that Approval (the server ApprovalStore decides).
+ */
+
+const TYPE_OPTIONS: ReadonlyArray<{ value: DeskItemType | "all"; label: string }> = [
+  { value: "all", label: "All types" },
+  { value: "approval", label: "Approvals" },
+  { value: "secret-request", label: "Keys" },
+  { value: "missed-run", label: "Missed runs" },
+  { value: "profile-proposal", label: "Profile" },
+  { value: "usage-warning", label: "Usage" },
+  { value: "routine", label: "Routines" },
+  { value: "dreaming", label: "Dreaming" },
+];
+
+export function DeskScreen() {
+  useDocumentTitle("Desk");
+  const nav = useNavigation();
+  const setSearch = useSearchUpdater();
+  const bots = useBotIndex();
+  const botSlug = nav.search.bot;
+  const type = TYPE_OPTIONS.some((t) => t.value === nav.search.type) ? (nav.search.type as DeskItemType) : undefined;
+  const desk = useDesk({ ...(botSlug ? { bot: botSlug } : {}), ...(type ? { type } : {}) });
+  const needsYou = desk.data?.needsYou ?? [];
+  const done = desk.data?.doneWhileAway ?? [];
+  useAskNotificationsOnce(needsYou.length);
+
+  const botOptions = [
+    { value: "all", label: "All bots" },
+    ...bots.list.map((b) => ({ value: b.slug, label: b.name, character: characterOf(b) })),
+  ];
+
+  return (
+    <AppPage active="desk" topBar={<TopBar />}>
+      <PageContent>
+        <PageHeader title="Desk" description="What your Bots finished and what needs you." />
+        <FilterBar>
+          <FilterSelect
+            label="Bot"
+            options={botOptions}
+            value={botSlug ?? "all"}
+            onValueChange={(v) => setSearch({ bot: v === "all" ? undefined : v })}
+          />
+          <FilterSelect
+            label="Type"
+            options={TYPE_OPTIONS.map((t) => ({ value: t.value, label: t.label }))}
+            value={type ?? "all"}
+            onValueChange={(v) => setSearch({ type: v === "all" ? undefined : v })}
+          />
+        </FilterBar>
+        {desk.isLoading ? (
+          <Empty>
+            <Spinner />
+          </Empty>
+        ) : needsYou.length === 0 && done.length === 0 ? (
+          <Empty className="border border-border">
+            <EmptyHeader>
+              <EmptyTitle>All caught up</EmptyTitle>
+              <EmptyDescription>Your Bots post here when they finish something or need you.</EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        ) : type === "dreaming" ? (
+          <DreamingFeed items={done} bots={bots.byId} />
+        ) : (
+          <Box className="flex flex-col gap-6">
+            {needsYou.length > 0 ? (
+              <Box className="flex flex-col gap-3">
+                <GroupHeader label="Needs you" meta={String(needsYou.length)} />
+                {needsYou.map((item) => (
+                  <DeskItemCard key={item.id} item={item} bot={bots.byId.get(item.botId)} />
+                ))}
+              </Box>
+            ) : null}
+            {done.length > 0 ? (
+              <Box className="flex flex-col gap-3">
+                <GroupHeader label="Done while you were away" meta={String(done.length)} />
+                {done.map((item) => (
+                  <DeskItemCard key={item.id} item={item} bot={bots.byId.get(item.botId)} />
+                ))}
+              </Box>
+            ) : null}
+          </Box>
+        )}
+      </PageContent>
+    </AppPage>
+  );
+}
+
+/**
+ * D7: ask for browser notification permission once, the first time a Bot needs the User (never at
+ * sign-up). The browser draws its own prompt. Desktop and mobile skip this (native notifications).
+ */
+function useAskNotificationsOnce(needsYouCount: number) {
+  const prompt = useNotificationPrompt(needsYouCount);
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!prompt.shouldAsk || asked.current) return;
+    asked.current = true;
+    void prompt.allow();
+  }, [prompt]);
+}
+
+function DeskItemCard({ item, bot }: { item: DeskItem; bot: Bot | undefined }) {
+  const nav = useNavigation();
+  const tz = useTimezone();
+  const dismiss = useDismissDeskItem();
+  const approval = useResolveDeskApproval();
+  const missed = useResolveMissedRun();
+  const proposal = useResolveProposal(bot?.slug ?? "");
+  const slug = bot?.slug ?? "";
+  const open = item.state === "open";
+  const at = hm(item.updatedAt, tz);
+  const busy = dismiss.isPending || approval.isPending || missed.isPending || proposal.isPending;
+  const common = {
+    bot: bot?.name ?? "Your Bot",
+    character: characterOf(bot),
+    title: item.title,
+    ...(item.body ? { body: item.body } : {}),
+  };
+  const openChat = { label: "Open chat", onAction: () => nav.navigate(`/chat/${slug}`), disabled: !slug };
+  const gotIt = { label: "Got it", onAction: () => dismiss.mutate(item.id), disabled: busy };
+  let props: DeskCardProps;
+
+  switch (item.type) {
+    case "approval":
+      props = open
+        ? {
+            ...common,
+            kind: "needs-you",
+            source: `${item.meta.source ?? "Inbox"} · Waiting since ${hm(item.meta.waitingSince ?? item.createdAt, tz)}`,
+            secondaryAction: {
+              label: "Deny",
+              disabled: busy,
+              onAction: () => approval.mutate({ bot: slug, id: item.refId, approved: false }),
+            },
+            primaryAction: {
+              label: "Approve",
+              disabled: busy,
+              onAction: () => approval.mutate({ bot: slug, id: item.refId, approved: true }),
+            },
+          }
+        : {
+            ...common,
+            kind: item.state === "expired" ? "expired" : "done",
+            source: `${item.meta.source ?? "Inbox"} · ${at}`,
+            secondaryAction: gotIt,
+            primaryAction: openChat,
+          };
+      break;
+    case "secret-request":
+      props = {
+        ...common,
+        kind: open ? "needs-you" : "done",
+        source: `Key · ${at}`,
+        secondaryAction: gotIt,
+        primaryAction: openChat,
+      };
+      break;
+    case "missed-run":
+      props = open
+        ? {
+            ...common,
+            kind: "needs-you",
+            source: `${item.meta.source ?? "Routine"} · Missed`,
+            secondaryAction: {
+              label: "Skip",
+              disabled: busy,
+              onAction: () => missed.mutate({ bot: slug, id: item.refId, action: "skip" }),
+            },
+            primaryAction: {
+              label: "Run now",
+              disabled: busy,
+              onAction: () => missed.mutate({ bot: slug, id: item.refId, action: "run" }),
+            },
+          }
+        : {
+            ...common,
+            kind: "done",
+            source: `${item.meta.source ?? "Routine"} · ${at}`,
+            secondaryAction: gotIt,
+            primaryAction: openChat,
+          };
+      break;
+    case "profile-proposal":
+      props = open
+        ? {
+            ...common,
+            kind: "proposal",
+            source: `${item.meta.source ?? "Dreaming"} · ${hm(item.createdAt, tz)}`,
+            ...(item.meta.field ? { field: item.meta.field } : {}),
+            change: { from: item.meta.from || "None", to: item.meta.to || "None" },
+            secondaryAction: {
+              label: "Deny",
+              disabled: busy,
+              onAction: () => proposal.mutate({ id: item.refId, approved: false }),
+            },
+            primaryAction: {
+              label: "Approve",
+              disabled: busy,
+              onAction: () => proposal.mutate({ id: item.refId, approved: true }),
+            },
+          }
+        : {
+            ...common,
+            kind: "done",
+            source: `${item.meta.source ?? "Dreaming"} · ${at}`,
+            secondaryAction: gotIt,
+            primaryAction: openChat,
+          };
+      break;
+    case "usage-warning":
+      props = {
+        ...common,
+        kind: "usage",
+        source: `Usage · Checked ${hm(item.meta.checkedAt ?? item.updatedAt, tz)}`,
+        secondaryAction: gotIt,
+        primaryAction: {
+          label: "Change limit",
+          disabled: !slug,
+          onAction: () => nav.navigate({ pathname: `/chat/${slug}`, search: { panel: "policy", view: "runs" } }),
+        },
+      };
+      break;
+    case "dreaming":
+      props = {
+        ...common,
+        kind: "done",
+        source: `${item.meta.source ?? "Dreaming"} · ${at}`,
+        secondaryAction: gotIt,
+        primaryAction: {
+          label: "See changes",
+          onAction: () => nav.navigate({ pathname: "/desk", search: { type: "dreaming" } }),
+        },
+      };
+      break;
+    case "channel-reply":
+      // M6 (I6): new Bot replies in a Channel Thread. `Open chat` opens the Thread Panel.
+      props = {
+        ...common,
+        kind: "done",
+        source: `${item.meta.source ?? "Channel"} · ${at}`,
+        secondaryAction: gotIt,
+        primaryAction: {
+          label: "Open chat",
+          disabled: !item.meta.channel,
+          onAction: () =>
+            nav.navigate({
+              pathname: `/channels/${item.meta.channel}`,
+              search: item.meta.threadId ? { thread: item.meta.threadId } : {},
+            }),
+        },
+      };
+      break;
+    default:
+      props = {
+        ...common,
+        kind: "done",
+        source: `${item.meta.source ?? "Routine"} · ${at}`,
+        secondaryAction: gotIt,
+        primaryAction: openChat,
+      };
+  }
+  return <DeskCard {...props} />;
+}
+
+// ----------------------------------------------------------- D4 Dreaming
+
+function toChange(c: MemoryChangelogEntry): DreamingChange {
+  return {
+    id: c.id,
+    kind: c.op === "add" ? "added" : c.op === "update" ? "updated" : "removed",
+    text: c.after ?? c.before ?? "",
+  };
+}
+
+function DreamingFeed({ items, bots }: { items: DeskItem[]; bots: Map<string, Bot> }) {
+  const tz = useTimezone();
+  const today = dayKey(new Date(), tz);
+  return (
+    <Box className="flex flex-col gap-6">
+      {items.map((item) => {
+        const day = dayKey(item.createdAt, tz);
+        const label = day === today ? "Last night" : shortDay(day);
+        return (
+          <Box key={item.id} className="flex flex-col gap-3">
+            <GroupHeader label={label} meta="Dreaming" />
+            <DreamingRun bot={bots.get(item.botId)} runId={item.meta.runId ?? item.refId} />
+          </Box>
+        );
+      })}
+    </Box>
+  );
+}
+
+function DreamingRun({ bot, runId }: { bot: Bot | undefined; runId: string }) {
+  const slug = bot?.slug ?? "";
+  const changes = useMemoryChangelog(slug, runId);
+  const undo = useUndoMemoryChange(slug);
+  const [pending, setPending] = useState<string[]>([]);
+  const open = (changes.data ?? []).filter((c) => c.undoneAt === null);
+  const n = open.length;
+  return (
+    <DreamingDiffCard
+      title="Memory updated overnight"
+      description={n === 1 ? "1 change" : `${n} changes`}
+      changes={open.map(toChange)}
+      pendingIds={pending}
+      onUndo={(id) => {
+        setPending((p) => [...p, id]);
+        undo.mutate(id, { onSettled: () => setPending((p) => p.filter((x) => x !== id)) });
+      }}
+    />
+  );
+}

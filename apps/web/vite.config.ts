@@ -1,0 +1,24 @@
+import { cloudflare } from "@cloudflare/vite-plugin";
+import tailwindcss from "@tailwindcss/vite";
+import { tanstackStart } from "@tanstack/react-start/plugin/vite";
+import viteReact from "@vitejs/plugin-react";
+import { defineConfig } from "vite-plus";
+
+// Dev server CORS: Vite's default loopback list plus the Desktop (Tauri) webview origin.
+const DEV_CORS_ORIGINS = [/^https?:\/\/(?:(?:[^:]+\.)?localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/, "tauri://localhost"];
+
+export default defineConfig({
+  // E2E servers each get their own dependency cache (see e2e/servers.ts).
+  ...(process.env["DUCKBOT_VITE_CACHE_DIR"] ? { cacheDir: process.env["DUCKBOT_VITE_CACHE_DIR"] } : {}),
+  server: { strictPort: true, cors: { origin: DEV_CORS_ORIGINS, exposedHeaders: ["set-auth-token"] } },
+  environments: {
+    // workerd imports the SSR entry at startup to discover its exports; do not wait for the crawl.
+    ssr: { optimizeDeps: { holdUntilCrawlEnd: false } },
+  },
+  resolve: {
+    tsconfigPaths: true,
+    // Platform files: `name.web.tsx` wins over `name.tsx` on web (`name.native.tsx` is for Expo).
+    extensions: [".web.tsx", ".web.ts", ".mjs", ".js", ".mts", ".ts", ".jsx", ".tsx", ".json"],
+  },
+  plugins: [cloudflare({ viteEnvironment: { name: "ssr" } }), tailwindcss(), tanstackStart(), viteReact()],
+});

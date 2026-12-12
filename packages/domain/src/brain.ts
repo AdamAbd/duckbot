@@ -1,0 +1,133 @@
+import { z } from "zod";
+
+/**
+ * Brain = the Model a Bot uses in one work turn. Always a Model with a User-owned BYOK Key
+ * (ADR 0007, ADR 0010): a Coding Agent is never a Brain, so there is no Coding Agent variant here.
+ */
+
+export const ModelSlot = z.enum(["main", "background", "backup"]);
+export type ModelSlot = z.infer<typeof ModelSlot>;
+
+export const MODEL_SLOT_LABELS: Record<ModelSlot, string> = {
+  main: "Main Model",
+  background: "Background Model",
+  backup: "Backup Model",
+};
+
+export const Effort = z.enum(["low", "medium", "high", "max"]);
+export type Effort = z.infer<typeof Effort>;
+
+export const EFFORT_LABELS: Record<Effort, string> = {
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  max: "Max",
+};
+
+/** Model vendors. `openai-compatible` covers any vendor reached through an OpenAI-shaped base URL. */
+export const ModelVendor = z.enum(["openai", "anthropic", "google", "openrouter", "openai-compatible"]);
+export type ModelVendor = z.infer<typeof ModelVendor>;
+
+export const ModelRef = z.object({
+  vendor: ModelVendor,
+  model: z.string().min(1).max(200),
+});
+export type ModelRef = z.infer<typeof ModelRef>;
+
+export const SlotAssignment = z.object({
+  model: ModelRef,
+  effort: Effort.default("medium"),
+});
+export type SlotAssignment = z.infer<typeof SlotAssignment>;
+
+/** Global defaults. `main` is mandatory once a Model BYOK Key exists; others fall back to `main`. */
+export const ModelSlots = z.object({
+  main: SlotAssignment.nullable(),
+  background: SlotAssignment.nullable(),
+  backup: SlotAssignment.nullable(),
+});
+export type ModelSlots = z.infer<typeof ModelSlots>;
+
+/** Per-Bot overrides (`/chat/<bot>?panel=profile&view=brain`). `undefined` = use the global default. */
+export const BrainOverrides = z.object({
+  main: SlotAssignment.optional(),
+  background: SlotAssignment.optional(),
+  backup: SlotAssignment.optional(),
+});
+export type BrainOverrides = z.infer<typeof BrainOverrides>;
+
+export const EMPTY_MODEL_SLOTS: ModelSlots = { main: null, background: null, backup: null };
+
+export interface ResolvedBrain {
+  main: SlotAssignment;
+  background: SlotAssignment;
+  backup: SlotAssignment | null;
+}
+
+export class MissingModelKeyError extends Error {
+  constructor() {
+    super("This Bot has no Main Model. Save a Model BYOK Key first.");
+    this.name = "MissingModelKeyError";
+  }
+}
+
+/**
+ * Merge global Model Slots with per-Bot overrides. `background` falls back to `main`.
+ * Throws `MissingModelKeyError` when no Main Model exists: there is no free fallback (ADR 0007).
+ */
+export function resolveBrain(global: ModelSlots, overrides: BrainOverrides = {}): ResolvedBrain {
+  const main = overrides.main ?? global.main;
+  if (!main) throw new MissingModelKeyError();
+  return {
+    main,
+    background: overrides.background ?? global.background ?? main,
+    backup: overrides.backup ?? global.backup ?? null,
+  };
+}
+
+/** Select the slot assignment a work turn uses. Background work (titles, Heartbeat, Dreaming) uses `background`. */
+export function slotFor(brain: ResolvedBrain, slot: ModelSlot): SlotAssignment {
+  if (slot === "backup") return brain.backup ?? brain.main;
+  return brain[slot];
+}
+
+// ---------------------------------------------------------------------------------------------
+// Effort mapping per vendor (monorepo.md, harness.md "Model Slots and Effort")
+// ---------------------------------------------------------------------------------------------
+
+/** Vendor-supported effort values. Order is lowest to highest. */
+export const VENDOR_EFFORT_VALUES = {
+  "claude-code": ["low", "medium", "high", "xhigh", "max"],
+  codex: ["minimal", "low", "medium", "high", "xhigh"],
+  openai: ["minimal", "low", "medium", "high"],
+  anthropic: ["low", "medium", "high", "max"],
+} as const;
+
+export type EffortTarget = keyof typeof VENDOR_EFFORT_VALUES;
+export type VendorEffort<T extends EffortTarget> = (typeof VENDOR_EFFORT_VALUES)[T][number];
+
+const EFFORT_MAP: { [T in EffortTarget]: Record<Effort, VendorEffort<T>> } = {
+  // Claude Code: `xhigh` is not reachable from the 4 Duck Bot levels; Max maps to `max`.
+  "claude-code": { low: "low", medium: "medium", high: "high", max: "max" },
+  // Codex: `minimal` is never chosen automatically; Max maps to `xhigh`.
+  codex: { low: "low", medium: "medium", high: "high", max: "xhigh" },
+  // OpenAI reasoning models top out at `high`.
+  openai: { low: "low", medium: "medium", high: "high", max: "high" },
+  anthropic: { low: "low", medium: "medium", high: "high", max: "max" },
+};
+
+export function mapEffort<T extends EffortTarget>(target: T, effort: Effort): VendorEffort<T> {
+  return EFFORT_MAP[target][effort];
+}
+
+/** The Effort target for a Model vendor, or `null` when the vendor has no effort control. */
+export function effortTargetForVendor(vendor: ModelVendor): EffortTarget | null {
+  switch (vendor) {
+    case "openai":
+      return "openai";
+    case "anthropic":
+      return "anthropic";
+    default:
+      return null;
+  }
+}

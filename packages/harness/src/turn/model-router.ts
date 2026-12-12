@@ -1,0 +1,78 @@
+import type { ModelRef, ModelVendor } from "@duckbot/domain";
+
+/**
+ * Where a Model call goes. Every vendor is reached through an OpenAI-compatible Chat Completions
+ * endpoint in M1, so one adapter (`openaiCompatibleText`) covers all of them:
+ * - `MODEL_BASE_URL` set (dev, CI, `emulate`): that URL, model id unchanged.
+ * - `AI_GATEWAY_URL` set (production): AI Gateway unified `/compat` endpoint, model id
+ *   `<vendor>/<model>`, BYOK Key passed per request.
+ * - Neither: the vendor's own OpenAI-compatible endpoint.
+ */
+export interface ModelEndpoint {
+  baseURL: string;
+  model: string;
+  /** Host that receives the BYOK Key; checked against the Secret binding. */
+  host: string;
+  viaGateway: boolean;
+}
+
+const VENDOR_BASE_URLS: Record<ModelVendor, string | null> = {
+  openai: "https://api.openai.com/v1",
+  anthropic: "https://api.anthropic.com/v1",
+  google: "https://generativelanguage.googleapis.com/v1beta/openai",
+  openrouter: "https://openrouter.ai/api/v1",
+  // Needs MODEL_BASE_URL or a gateway; there is no default host.
+  "openai-compatible": null,
+};
+
+const GATEWAY_PROVIDER: Record<ModelVendor, string> = {
+  openai: "openai",
+  anthropic: "anthropic",
+  google: "google-ai-studio",
+  openrouter: "openrouter",
+  "openai-compatible": "openai",
+};
+
+export interface RouterConfig {
+  MODEL_BASE_URL?: string;
+  AI_GATEWAY_URL?: string;
+}
+
+export class ModelRoutingError extends Error {}
+
+export function resolveModelEndpoint(
+  config: RouterConfig,
+  ref: ModelRef,
+  vendorBaseUrl?: string | null,
+): ModelEndpoint {
+  if (config.MODEL_BASE_URL) {
+    const baseURL = config.MODEL_BASE_URL.replace(/\/$/, "");
+    return { baseURL, model: ref.model, host: new URL(baseURL).host, viaGateway: true };
+  }
+  // A User-added OpenAI-compatible vendor has its own HTTPS base URL (Settings `Models`).
+  if (ref.vendor === "openai-compatible" && vendorBaseUrl) {
+    const baseURL = vendorBaseUrl.replace(/\/$/, "");
+    return { baseURL, model: ref.model, host: new URL(baseURL).host, viaGateway: false };
+  }
+  if (config.AI_GATEWAY_URL) {
+    const baseURL = `${config.AI_GATEWAY_URL.replace(/\/$/, "")}/compat`;
+    return {
+      baseURL,
+      model: `${GATEWAY_PROVIDER[ref.vendor]}/${ref.model}`,
+      host: new URL(baseURL).host,
+      viaGateway: true,
+    };
+  }
+  const base = VENDOR_BASE_URLS[ref.vendor];
+  if (!base) throw new ModelRoutingError(`No endpoint for vendor ${ref.vendor}. Set MODEL_BASE_URL or AI_GATEWAY_URL.`);
+  return { baseURL: base, model: ref.model, host: new URL(base).host, viaGateway: false };
+}
+
+/** Hosts allowed to receive a BYOK Key besides the vendor host (gateway or dev emulator). */
+export function gatewayHosts(config: RouterConfig): string[] {
+  const hosts: string[] = [];
+  for (const url of [config.MODEL_BASE_URL, config.AI_GATEWAY_URL]) {
+    if (url) hosts.push(new URL(url).host);
+  }
+  return hosts;
+}

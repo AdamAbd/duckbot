@@ -1,0 +1,1344 @@
+import {
+  AutoPairResponse,
+  CodingRun,
+  CodingRunDetail,
+  ComputerAction,
+  ComputersView,
+  ComputerView,
+  ConfirmPairingInput,
+  DesktopView,
+  PairingPollResponse,
+  PairingStartRequest,
+  PairingStartResponse,
+  StartCodingRunInput,
+  AddMcpServerInput,
+  AddVendorInput,
+  AppCatalogItem,
+  AppConnection,
+  AppConnectLink,
+  Approval,
+  ApprovalStatus,
+  Bot,
+  BotSettings,
+  BrainOverrides,
+  ChatMessage,
+  ComposerSuggestion,
+  ConfirmMcpToolsInput,
+  CreateSecretRequestInput,
+  ActivityDayView,
+  ActivityQuery,
+  DeskItem,
+  DeskItemType,
+  DeskView,
+  LongTermMemoryEntry,
+  MemoryChangelogEntry,
+  MemoryContentInput,
+  MemoryExportFile,
+  MemoryExportFormat,
+  MemorySummary,
+  MissedRun,
+  MissedRunAction,
+  NotificationSettings,
+  ProfileEntry,
+  ProfileProposal,
+  PushSubscriptionInput,
+  RegisterDeviceInput,
+  RemoveDeviceInput,
+  RemovePushSubscriptionInput,
+  ResolveProposalInput,
+  RoutineDetail,
+  RoutinesView,
+  RunRecord,
+  SetProfileEntryInput,
+  TaskStatus,
+  TaskView,
+  UpdateNotificationSettingsInput,
+  VapidKeyResponse,
+  InfisicalConfigInput,
+  InstallSkillInput,
+  McpServerInfo,
+  ModelSlots,
+  OnboardingAction,
+  OnboardingState,
+  ResolveApprovalInput,
+  SaveSecretInput,
+  SecretMetadata,
+  SecretRequest,
+  Skill,
+  SkillReview,
+  SkillReviewInput,
+  SuggestionTrigger,
+  TurnState,
+  UpdateAccountInput,
+  EmailSettingsView,
+  UpdateEmailSettingsInput,
+  UpdateBotSettingsInput,
+  UpdatePolicyInput,
+  UpdateVendorInput,
+  UsageView,
+  User,
+  VaultBackend,
+  VaultStatus,
+  VendorEntry,
+  ChannelState,
+  ChannelView,
+  ContinueRoundsInput,
+  CreateChannelInput,
+  CreateGroupInput,
+  Delegation,
+  DelegationAction,
+  GroupState,
+  GroupView,
+  NewBotInput,
+  PauseBotInput,
+  PostGroupMessageInput,
+  PostReplyInput,
+  PostThreadInput,
+  Report,
+  SetLabelsInput,
+  SetSubscriptionsInput,
+  ThreadDetail,
+  UpdateBotInput,
+  UpdateChannelInput,
+  UpdateGroupInput,
+  UpdateLongTermInput,
+  ConsentDecision,
+  ConsentInfo,
+  ConsentResult,
+  ControlPlaneClient,
+  LinkTaskThreadInput,
+  MoveTaskInput,
+  NewTaskInput,
+  UpdateTaskInput,
+} from "@duckbot/domain";
+import { z } from "zod";
+import { GenUiFormResult, GenUiFormSubmission } from "./genui";
+
+/**
+ * The typed HTTP contract between every Surface (web, Desktop, mobile) and the Worker
+ * (`apps/web`). The Worker validates requests and responses against these schemas; clients
+ * use them through `createApiClient`. See packages/data/README.md for the full protocol.
+ *
+ * All paths are relative to the API origin. Path parameters use `:name`. `:bot` is a Bot slug
+ * that the server resolves inside the session User's own Bots only.
+ */
+
+export const ApiErrorBody = z.object({
+  error: z.object({
+    code: z.enum([
+      "bad_request",
+      "unauthorized",
+      "forbidden",
+      "not_found",
+      "conflict",
+      "model_key_missing",
+      "rate_limited",
+      "internal",
+      // M3 Desktop Pairing (docs/architecture/bridge-protocol.md section 3.3).
+      "invalid_code",
+      "expired_code",
+    ]),
+    message: z.string(),
+  }),
+});
+export type ApiErrorBody = z.infer<typeof ApiErrorBody>;
+export type ApiErrorCode = ApiErrorBody["error"]["code"];
+
+export const Ok = z.object({ ok: z.literal(true) });
+
+export const MeResponse = z.object({
+  user: User,
+  bots: z.array(Bot),
+  /** True once a Model BYOK Key exists in Vault and the Main Model slot is set. */
+  hasModelKey: z.boolean(),
+});
+export type MeResponse = z.infer<typeof MeResponse>;
+
+export const MessagesQuery = z.object({ thread: z.string().min(1).max(128).optional() });
+
+export const WsTicketResponse = z.object({
+  /** Single-use ticket, valid for 60 seconds. Append as `?ticket=` to the WebSocket URL. */
+  ticket: z.string(),
+  expiresAt: z.string(),
+});
+export type WsTicketResponse = z.infer<typeof WsTicketResponse>;
+
+export const ApprovalsQuery = z.object({ status: ApprovalStatus.optional() });
+
+export const TurnsQuery = z.object({ thread: z.string().min(1).max(128).optional() });
+export const DeskQuery = z.object({ bot: z.string().optional(), type: DeskItemType.optional() });
+/** M2 query shapes. */
+export const ChangelogQuery = z.object({
+  run: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(500).optional(),
+});
+export const LongTermQuery = z.object({ q: z.string().max(200).optional() });
+export const ExportQuery = z.object({ format: MemoryExportFormat.default("markdown") });
+export const RoutinesQuery = z.object({
+  bot: z.string().optional(),
+  /** ISO start of the agenda window (default: start of today, User time). */
+  from: z.string().optional(),
+  /** ISO end of the agenda window (default: `from` + 7 days). */
+  to: z.string().optional(),
+});
+export const RunsQuery = z.object({
+  routine: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(500).optional(),
+});
+export const TasksListQuery = z.object({
+  bot: z.string().optional(),
+  status: TaskStatus.optional(),
+  /** M7 board filter. */
+  label: z.string().max(40).optional(),
+});
+/** M7 consent screen query (`client_id` and `scope` of the signed OAuth query). */
+export const ConsentInfoQuery = z.object({
+  client_id: z.string().min(1).max(200),
+  scope: z.string().max(1000).optional(),
+});
+export { ActivityQuery };
+export const DreamNowResponse = z.object({ outcome: z.enum(["done", "skipped-empty", "off", "already", "run-limit"]) });
+export const RunRoutineResponse = z.object({ runId: z.string(), status: z.enum(["started", "run-limit"]) });
+export const UsageQuery = z.object({ days: z.coerce.number().int().min(1).max(31).optional() });
+export const SuggestionsQuery = z.object({ trigger: SuggestionTrigger, q: z.string().max(64).optional() });
+
+/** `request_secret` from a Surface (for example the Settings `Apps` or `MCP` screens). */
+export const CreateSecretRequestBody = CreateSecretRequestInput.extend({
+  /** Bot slug the card belongs to. */
+  bot: z.string().min(1).max(64),
+});
+
+export const AppsResponse = z.object({
+  /** False until a Composio BYOK Key is in Vault (`COMPOSIO_API_KEY`). */
+  configured: z.boolean(),
+  catalog: z.array(AppCatalogItem),
+  connections: z.array(AppConnection),
+});
+export type AppsResponse = z.infer<typeof AppsResponse>;
+
+export const AppsWebhookResponse = z.object({
+  /** Paste into Composio as the Trigger webhook URL. Signing secret goes in Vault as `COMPOSIO_WEBHOOK_SECRET`. */
+  url: z.string(),
+});
+
+export const StopRunResponse = z.object({ stopped: z.boolean() });
+export const PauseAllResponse = z.object({ stopped: z.number().int().min(0) });
+export const SetDefaultBackendInput = z.object({ backend: VaultBackend });
+export const DesktopExchangeInput = z.object({ code: z.string().regex(/^[A-Za-z0-9_-]{16,256}$/) });
+export const DesktopExchangeResponse = z.object({ ok: z.literal(true), userId: z.string() });
+
+/** M5: result of `delegate_task` / Reassign. */
+export const DelegateResult = z.object({
+  status: z.enum(["started", "refused"]),
+  message: z.string(),
+  delegationId: z.string().optional(),
+});
+export const DelegationActionResponse = z.object({
+  delegation: Delegation.nullable(),
+  /** Reassign: the new handoff (started or refused). */
+  result: DelegateResult.nullable(),
+});
+export const PostThreadResponse = z.object({ threadId: z.string() });
+
+interface RouteDef<
+  M extends "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
+  P extends string,
+  B extends z.ZodType | undefined,
+  R extends z.ZodType,
+> {
+  method: M;
+  path: P;
+  body: B;
+  response: R;
+  /** Short purpose, mirrored in README. */
+  summary: string;
+}
+
+function route<
+  M extends "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
+  P extends string,
+  B extends z.ZodType | undefined,
+  R extends z.ZodType,
+>(def: RouteDef<M, P, B, R>): RouteDef<M, P, B, R> {
+  return def;
+}
+
+/** Every HTTP route the Worker implements in this wave. */
+export const API = {
+  // Generative UI (M4): a submitted OpenUI form passes server Zod before the chat uses it.
+  submitGenUiForm: route({
+    method: "POST",
+    path: "/api/genui/forms",
+    body: GenUiFormSubmission,
+    response: GenUiFormResult,
+    summary:
+      "Validate an OpenUI form (`{ formName, fields: { name: { value } } }`). Returns values and the message line.",
+  }),
+  health: route({
+    method: "GET",
+    path: "/api/health",
+    body: undefined,
+    response: z.object({ ok: z.literal(true), version: z.string() }),
+    summary: "Liveness check. No auth.",
+  }),
+  me: route({
+    method: "GET",
+    path: "/api/me",
+    body: undefined,
+    response: MeResponse,
+    summary: "Session User, their Bots, and whether a Model BYOK Key exists.",
+  }),
+  updateMe: route({
+    method: "PATCH",
+    path: "/api/me",
+    body: UpdateAccountInput,
+    response: User,
+    summary: "Update name, IANA timezone, or Theme (`light`, `dark`, `system`) (Settings Account).",
+  }),
+  listBots: route({
+    method: "GET",
+    path: "/api/bots",
+    body: undefined,
+    response: z.array(Bot),
+    summary: "Bots owned by the session User. Phase 1: one Chief of Staff.",
+  }),
+  getBot: route({
+    method: "GET",
+    path: "/api/bots/:bot",
+    body: undefined,
+    response: Bot,
+    summary: "One Bot by slug.",
+  }),
+  listMessages: route({
+    method: "GET",
+    path: "/api/bots/:bot/messages",
+    body: undefined,
+    response: z.array(ChatMessage),
+    summary: "Persisted messages of a chat thread (`?thread=`, default `main`).",
+  }),
+  wsTicket: route({
+    method: "POST",
+    path: "/api/bots/:bot/ws-ticket",
+    body: undefined,
+    response: WsTicketResponse,
+    summary: "Single-use WebSocket ticket for bearer clients (Desktop, mobile).",
+  }),
+  listApprovals: route({
+    method: "GET",
+    path: "/api/bots/:bot/approvals",
+    body: undefined,
+    response: z.array(Approval),
+    summary: "Approvals from the server ApprovalStore (`?status=`).",
+  }),
+  resolveApproval: route({
+    method: "POST",
+    path: "/api/bots/:bot/approvals/:id",
+    body: ResolveApprovalInput,
+    response: Approval,
+    summary:
+      "Approve, deny, or approve with `editedArgs`. The response is the confirmed server state; the run continues when every Approval of it is answered.",
+  }),
+  listTurns: route({
+    method: "GET",
+    path: "/api/bots/:bot/turns",
+    body: undefined,
+    response: z.array(TurnState),
+    summary: "Worked Traces (one per turn, with steps) of a chat thread (`?thread=`, default `main`).",
+  }),
+  stopRun: route({
+    method: "POST",
+    path: "/api/bots/:bot/runs/:runId/stop",
+    body: undefined,
+    response: StopRunResponse,
+    summary: "Stop one working or waiting turn (round Stop button from any Surface).",
+  }),
+  pauseAll: route({
+    method: "POST",
+    path: "/api/runs/pause-all",
+    body: undefined,
+    response: PauseAllResponse,
+    summary: "Kill switch: stop every active turn and Run of every Bot of the User now.",
+  }),
+  getBotSettings: route({
+    method: "GET",
+    path: "/api/bots/:bot/settings",
+    body: undefined,
+    response: BotSettings,
+    summary: "Bot Panel settings: Brain overrides, Policy, Heartbeat, Run budget, Mode, toggles.",
+  }),
+  updateBotSettings: route({
+    method: "PATCH",
+    path: "/api/bots/:bot/settings",
+    body: UpdateBotSettingsInput,
+    response: BotSettings,
+    summary: "Change Mode (Simple/Advanced), Heartbeat, Run budget, execution, or App/Skill/MCP toggles.",
+  }),
+  updatePolicy: route({
+    method: "PATCH",
+    path: "/api/bots/:bot/policy",
+    body: UpdatePolicyInput,
+    response: BotSettings,
+    summary: "Policy preset or single Action Class levels. `spend`/`destructive` can never be Allow (409).",
+  }),
+  setBotBrain: route({
+    method: "PUT",
+    path: "/api/bots/:bot/brain",
+    body: BrainOverrides,
+    response: BotSettings,
+    summary: "Per-Bot Main/Background/Backup Model and Effort overrides (empty = global defaults).",
+  }),
+  suggestions: route({
+    method: "GET",
+    path: "/api/bots/:bot/suggestions",
+    body: undefined,
+    response: z.array(ComposerSuggestion),
+    summary: "Composer suggestions: `?trigger=@` Apps, `?trigger=/` Skills, filtered by `q`.",
+  }),
+  listDesk: route({
+    method: "GET",
+    path: "/api/desk",
+    body: undefined,
+    response: DeskView,
+    summary: "Desk: `Needs you` and `Done while you were away` (`?bot=&type=`).",
+  }),
+  dismissDeskItem: route({
+    method: "POST",
+    path: "/api/desk/:id/dismiss",
+    body: undefined,
+    response: Ok,
+    summary: "`Got it`: hide one `Done while you were away` item (or a usage warning).",
+  }),
+  getDeskItem: route({
+    method: "GET",
+    path: "/api/desk/:id",
+    body: undefined,
+    response: DeskItem,
+    summary: "One Desk item (deep link from a notification).",
+  }),
+
+  // ---- Memory (M2) ----
+  memorySummary: route({
+    method: "GET",
+    path: "/api/bots/:bot/memory",
+    body: undefined,
+    response: MemorySummary,
+    summary: "Bot Panel `What it knows`: counts, Dreaming setting, last Dreaming time.",
+  }),
+  getProfile: route({
+    method: "GET",
+    path: "/api/bots/:bot/memory/profile",
+    body: undefined,
+    response: z.array(ProfileEntry),
+    summary: "Profile: facts the Bot always knows.",
+  }),
+  setProfileEntry: route({
+    method: "PUT",
+    path: "/api/bots/:bot/memory/profile",
+    body: SetProfileEntryInput,
+    response: z.array(ProfileEntry),
+    summary: "Set or remove (`value: null`) one Profile fact. Logged in the Changelog.",
+  }),
+  listProposals: route({
+    method: "GET",
+    path: "/api/bots/:bot/memory/proposals",
+    body: undefined,
+    response: z.array(ProfileProposal),
+    summary: "Profile Proposals from Dreaming (`?status=pending`).",
+  }),
+  resolveProposal: route({
+    method: "POST",
+    path: "/api/bots/:bot/memory/proposals/:id",
+    body: ResolveProposalInput,
+    response: ProfileProposal,
+    summary: "Approve or deny a Profile Proposal. Deny blocks the same proposal for 30 days.",
+  }),
+  listLongTerm: route({
+    method: "GET",
+    path: "/api/bots/:bot/memory/long-term",
+    body: undefined,
+    response: z.array(LongTermMemoryEntry),
+    summary: "Long-term Memory, newest first (`?q=` filters by text).",
+  }),
+  addLongTerm: route({
+    method: "POST",
+    path: "/api/bots/:bot/memory/long-term",
+    body: MemoryContentInput,
+    response: LongTermMemoryEntry,
+    summary: "Add one memory by hand.",
+  }),
+  updateLongTerm: route({
+    method: "PATCH",
+    path: "/api/bots/:bot/memory/long-term/:id",
+    body: UpdateLongTermInput,
+    response: LongTermMemoryEntry,
+    summary: "Edit one memory (`content`) and/or share it with every Bot (`shared`, M5).",
+  }),
+  deleteLongTerm: route({
+    method: "DELETE",
+    path: "/api/bots/:bot/memory/long-term/:id",
+    body: undefined,
+    response: Ok,
+    summary: "Forget one memory (undoable in the Changelog).",
+  }),
+  memoryChangelog: route({
+    method: "GET",
+    path: "/api/bots/:bot/memory/changelog",
+    body: undefined,
+    response: z.array(MemoryChangelogEntry),
+    summary: "Memory Changelog, newest first (`?run=` one Dreaming Run, `?limit=`).",
+  }),
+  undoMemoryChange: route({
+    method: "POST",
+    path: "/api/bots/:bot/memory/changelog/:id/undo",
+    body: undefined,
+    response: MemoryChangelogEntry,
+    summary: "One-click undo. Only the newest open change of a memory can be undone.",
+  }),
+  activityLog: route({
+    method: "GET",
+    path: "/api/bots/:bot/memory/activity",
+    body: undefined,
+    response: ActivityDayView,
+    summary: "Activity Log of one local day (`?day=YYYY-MM-DD`) or a search (`?q=`).",
+  }),
+  exportMemory: route({
+    method: "GET",
+    path: "/api/bots/:bot/memory/export",
+    body: undefined,
+    response: MemoryExportFile,
+    summary: "Export Profile, Activity Log, Long-term Memory, Changelog (`?format=markdown|json`).",
+  }),
+  dreamNow: route({
+    method: "POST",
+    path: "/api/bots/:bot/memory/dream",
+    body: undefined,
+    response: DreamNowResponse,
+    summary: "Run Dreaming now (development and E2E only).",
+  }),
+
+  // ---- Routines, Runs, Missed Runs, Tasks (M2) ----
+  listRoutines: route({
+    method: "GET",
+    path: "/api/routines",
+    body: undefined,
+    response: RoutinesView,
+    summary:
+      "Routines, Triggers, and the week agenda of all Bots (`?bot=&from=&to=`). Read-only: changes go through chat.",
+  }),
+  getRoutine: route({
+    method: "GET",
+    path: "/api/bots/:bot/routines/:id",
+    body: undefined,
+    response: RoutineDetail,
+    summary: "One Routine with its recent Runs and Missed Runs.",
+  }),
+  runRoutineNow: route({
+    method: "POST",
+    path: "/api/bots/:bot/routines/:id/run",
+    body: undefined,
+    response: RunRoutineResponse,
+    summary: "Start a Routine now (counts against the daily Run budget).",
+  }),
+  resolveMissedRun: route({
+    method: "POST",
+    path: "/api/bots/:bot/missed-runs/:id",
+    body: MissedRunAction,
+    response: MissedRun,
+    summary: "Missed Run card: `run` (Run now) or `skip`.",
+  }),
+  listRuns: route({
+    method: "GET",
+    path: "/api/bots/:bot/runs",
+    body: undefined,
+    response: z.array(RunRecord),
+    summary: "Run records, newest first (`?routine=&limit=`).",
+  }),
+  listTasks: route({
+    method: "GET",
+    path: "/api/tasks",
+    body: undefined,
+    response: z.array(TaskView),
+    summary: "Task List and Kanban of all Bots (`?bot=&status=&label=`).",
+  }),
+
+  // ---- Kanban, Task detail, Leases (M7) ----
+  createTask: route({
+    method: "POST",
+    path: "/api/tasks",
+    body: NewTaskInput,
+    response: TaskView,
+    summary: "The User adds a Task for one Bot (`bot` slug). `201`.",
+  }),
+  getTask: route({
+    method: "GET",
+    path: "/api/tasks/:task",
+    body: undefined,
+    response: TaskView,
+    summary: "One Task (Task detail).",
+  }),
+  updateTask: route({
+    method: "PATCH",
+    path: "/api/tasks/:task",
+    body: UpdateTaskInput,
+    response: TaskView,
+    summary: "Title, notes, detail, link, labels, dependencies (and status, like `moveTask`).",
+  }),
+  moveTask: route({
+    method: "POST",
+    path: "/api/tasks/:task/move",
+    body: MoveTaskInput,
+    response: TaskView,
+    summary: "Kanban drag. Moving to `todo` or `done` ends a Lease. `409` for a move the rules refuse.",
+  }),
+  releaseTask: route({
+    method: "POST",
+    path: "/api/tasks/:task/release",
+    body: undefined,
+    response: TaskView,
+    summary: "End the Lease (the User takes the Task back). It returns to `todo`.",
+  }),
+  linkTaskThread: route({
+    method: "PUT",
+    path: "/api/tasks/:task/thread",
+    body: LinkTaskThreadInput,
+    response: TaskView,
+    summary: "Link a Channel Thread (`threadId`), or open a new Thread about the Task (no `threadId`).",
+  }),
+  unlinkTaskThread: route({
+    method: "DELETE",
+    path: "/api/tasks/:task/thread",
+    body: undefined,
+    response: TaskView,
+    summary: "Remove the Thread link.",
+  }),
+
+  // ---- MCP Control Plane (M7) ----
+  listAgents: route({
+    method: "GET",
+    path: "/api/control-plane/agents",
+    body: undefined,
+    response: z.array(ControlPlaneClient),
+    summary: "Coding Agents that have access through the MCP Control Plane (OAuth consent).",
+  }),
+  revokeAgent: route({
+    method: "DELETE",
+    path: "/api/control-plane/agents/:clientId",
+    body: undefined,
+    response: Ok,
+    summary: "Remove an agent: its consent and tokens are deleted. Its Leases end when they expire.",
+  }),
+  consentInfo: route({
+    method: "GET",
+    path: "/api/control-plane/consent",
+    body: undefined,
+    response: ConsentInfo,
+    summary: "Consent screen data (`?client_id=&scope=`): agent name and plain scope lines.",
+  }),
+  decideConsent: route({
+    method: "POST",
+    path: "/api/control-plane/consent",
+    body: ConsentDecision,
+    response: ConsentResult,
+    summary: "Allow or deny. Returns the URL to open next (the agent's redirect with a code or an error).",
+  }),
+
+  // ---- Email Surface (M8) ----
+  getEmailSettings: route({
+    method: "GET",
+    path: "/api/email",
+    body: undefined,
+    response: EmailSettingsView,
+    summary: "Settings > Email: Bot addresses, allowed senders, handle, daily send limit.",
+  }),
+  updateEmailSettings: route({
+    method: "PATCH",
+    path: "/api/email",
+    body: UpdateEmailSettingsInput,
+    response: EmailSettingsView,
+    summary: "Change the address handle or the extra allowed senders (the account email is always allowed).",
+  }),
+
+  // ---- Notifications (M2) ----
+  getNotificationSettings: route({
+    method: "GET",
+    path: "/api/settings/notifications",
+    body: undefined,
+    response: NotificationSettings,
+    summary: "Settings Account -> Notifications.",
+  }),
+  updateNotificationSettings: route({
+    method: "PUT",
+    path: "/api/settings/notifications",
+    body: UpdateNotificationSettingsInput,
+    response: NotificationSettings,
+    summary: "Change which notifications the User gets.",
+  }),
+  vapidKey: route({
+    method: "GET",
+    path: "/api/notifications/vapid-key",
+    body: undefined,
+    response: VapidKeyResponse,
+    summary: "Web Push VAPID public key (`null` when push is not configured).",
+  }),
+  savePushSubscription: route({
+    method: "POST",
+    path: "/api/notifications/subscriptions",
+    body: PushSubscriptionInput,
+    response: Ok,
+    summary: "Store this browser's Web Push subscription.",
+  }),
+  removePushSubscription: route({
+    method: "DELETE",
+    path: "/api/notifications/subscriptions",
+    body: RemovePushSubscriptionInput,
+    response: Ok,
+    summary: "Forget this browser's Web Push subscription.",
+  }),
+  registerDevice: route({
+    method: "POST",
+    path: "/api/notifications/devices",
+    body: RegisterDeviceInput,
+    response: Ok,
+    summary: "Mobile: store the FCM device token. Delivery ships with the FCM wave.",
+  }),
+  removeDevice: route({
+    method: "DELETE",
+    path: "/api/notifications/devices",
+    body: RemoveDeviceInput,
+    response: Ok,
+    summary: "Mobile: forget the FCM device token (sign-out).",
+  }),
+  getUsage: route({
+    method: "GET",
+    path: "/api/usage",
+    body: undefined,
+    response: UsageView,
+    summary: "Usage (ADR 0009): Part 1 BYOK tokens/Runs per Bot, Part 2 Coding Agent limits (separate).",
+  }),
+  getOnboarding: route({
+    method: "GET",
+    path: "/api/onboarding",
+    body: undefined,
+    response: OnboardingState,
+    summary: "Onboarding step (A2-A6 or done), chips, and the open request_secret card id.",
+  }),
+  applyOnboarding: route({
+    method: "POST",
+    path: "/api/onboarding",
+    body: OnboardingAction,
+    response: OnboardingState,
+    summary: "Onboarding action: choose-model, connect-email-calendar, google-sign-in, skip.",
+  }),
+  listSecrets: route({
+    method: "GET",
+    path: "/api/vault/secrets",
+    body: undefined,
+    response: z.array(SecretMetadata),
+    summary: "Vault Secret metadata (names and hints only, never values).",
+  }),
+  saveSecret: route({
+    method: "POST",
+    path: "/api/vault/secrets",
+    body: SaveSecretInput,
+    response: SecretMetadata,
+    summary: "Write a Secret into built-in Vault (request_secret card). Value is write-only.",
+  }),
+  deleteSecret: route({
+    method: "DELETE",
+    path: "/api/vault/secrets/:id",
+    body: undefined,
+    response: Ok,
+    summary: "Delete one Secret.",
+  }),
+  getSecretRequest: route({
+    method: "GET",
+    path: "/api/vault/requests/:id",
+    body: undefined,
+    response: SecretRequest,
+    summary: "One masked request_secret card (no value).",
+  }),
+  createSecretRequest: route({
+    method: "POST",
+    path: "/api/vault/requests",
+    body: CreateSecretRequestBody,
+    response: SecretRequest,
+    summary: "Open a host-plus-header bound request_secret card (Apps, MCP, tool Secrets).",
+  }),
+  cancelSecretRequest: route({
+    method: "POST",
+    path: "/api/vault/requests/:id/cancel",
+    body: undefined,
+    response: SecretRequest,
+    summary: "Dismiss a request_secret card.",
+  }),
+  getVaultStatus: route({
+    method: "GET",
+    path: "/api/vault/status",
+    body: undefined,
+    response: VaultStatus,
+    summary: "Default Vault backend and the Infisical connection (no secrets).",
+  }),
+  connectInfisical: route({
+    method: "PUT",
+    path: "/api/vault/infisical",
+    body: InfisicalConfigInput,
+    response: VaultStatus,
+    summary: "Connect the User's Infisical (Universal Auth). The client secret is write-only.",
+  }),
+  disconnectInfisical: route({
+    method: "DELETE",
+    path: "/api/vault/infisical",
+    body: undefined,
+    response: VaultStatus,
+    summary: "Disconnect Infisical (409 while Secrets still live there).",
+  }),
+  setVaultDefault: route({
+    method: "PUT",
+    path: "/api/vault/default",
+    body: SetDefaultBackendInput,
+    response: VaultStatus,
+    summary: "Backend for new Secrets: `built-in` or `infisical`.",
+  }),
+  getModelSlots: route({
+    method: "GET",
+    path: "/api/settings/models",
+    body: undefined,
+    response: ModelSlots,
+    summary: "Global Model Slots (Main, Background, Backup) with Effort.",
+  }),
+  setModelSlots: route({
+    method: "PUT",
+    path: "/api/settings/models",
+    body: ModelSlots,
+    response: ModelSlots,
+    summary: "Replace global Model Slots. Main needs a saved Model BYOK Key for its vendor.",
+  }),
+  listVendors: route({
+    method: "GET",
+    path: "/api/settings/vendors",
+    body: undefined,
+    response: z.array(VendorEntry),
+    summary: "Model vendors with key state (hint only) and the slots that use them.",
+  }),
+  addVendor: route({
+    method: "POST",
+    path: "/api/settings/vendors",
+    body: AddVendorInput,
+    response: z.array(VendorEntry),
+    summary: "Add a Model vendor. Its BYOK Key goes through a request_secret card.",
+  }),
+  updateVendor: route({
+    method: "PATCH",
+    path: "/api/settings/vendors/:vendor",
+    body: UpdateVendorInput,
+    response: z.array(VendorEntry),
+    summary: "Change a vendor's models or base URL.",
+  }),
+  removeVendor: route({
+    method: "DELETE",
+    path: "/api/settings/vendors/:vendor",
+    body: undefined,
+    response: z.array(VendorEntry),
+    summary: "Remove a vendor and its BYOK Key (409 while a Model Slot uses it).",
+  }),
+  listApps: route({
+    method: "GET",
+    path: "/api/apps",
+    body: undefined,
+    response: AppsResponse,
+    summary: "Apps (Composio BYOK): catalog and connections.",
+  }),
+  refreshApps: route({
+    method: "POST",
+    path: "/api/apps/refresh",
+    body: undefined,
+    response: AppsResponse,
+    summary: "Sync connections from Composio (call after the sign-in tab closes).",
+  }),
+  connectApp: route({
+    method: "POST",
+    path: "/api/apps/:toolkit/connect",
+    body: undefined,
+    response: AppConnectLink,
+    summary: "Composio sign-in link for one App (expires in 10 minutes). Open it in the system browser.",
+  }),
+  disconnectApp: route({
+    method: "DELETE",
+    path: "/api/apps/:toolkit",
+    body: undefined,
+    response: AppsResponse,
+    summary: "Disconnect one App.",
+  }),
+  getAppsWebhook: route({
+    method: "GET",
+    path: "/api/apps/webhook",
+    body: undefined,
+    response: AppsWebhookResponse,
+    summary: "Composio Trigger webhook URL of this User.",
+  }),
+  composioWebhook: route({
+    method: "POST",
+    path: "/api/webhooks/composio/:hookId",
+    body: undefined,
+    response: Ok,
+    summary: "Composio Trigger webhook (server to server, signed). Not for Surfaces.",
+  }),
+  listMcpServers: route({
+    method: "GET",
+    path: "/api/mcp",
+    body: undefined,
+    response: z.array(McpServerInfo),
+    summary: "Custom HTTPS MCP servers and their tools (with confirmed Action Classes).",
+  }),
+  addMcpServer: route({
+    method: "POST",
+    path: "/api/mcp",
+    body: AddMcpServerInput,
+    response: McpServerInfo,
+    summary: "Add a server and discover tools. Tools stay unusable until their class is confirmed.",
+  }),
+  confirmMcpTools: route({
+    method: "PUT",
+    path: "/api/mcp/:id/tools",
+    body: ConfirmMcpToolsInput,
+    response: McpServerInfo,
+    summary: "Confirm (or clear) the Action Class of each tool.",
+  }),
+  refreshMcpServer: route({
+    method: "POST",
+    path: "/api/mcp/:id/refresh",
+    body: undefined,
+    response: McpServerInfo,
+    summary: "Discover tools again (keeps confirmed classes).",
+  }),
+  removeMcpServer: route({
+    method: "DELETE",
+    path: "/api/mcp/:id",
+    body: undefined,
+    response: Ok,
+    summary: "Remove a custom MCP server.",
+  }),
+  listSkills: route({
+    method: "GET",
+    path: "/api/skills",
+    body: undefined,
+    response: z.array(Skill),
+    summary: "Installed Skills (pinned commit SHA).",
+  }),
+  reviewSkill: route({
+    method: "POST",
+    path: "/api/skills/review",
+    body: SkillReviewInput,
+    response: SkillReview,
+    summary: "Fetch a Skill from GitHub or skills.sh and return every file for review (1 hour).",
+  }),
+  installSkill: route({
+    method: "POST",
+    path: "/api/skills",
+    body: InstallSkillInput,
+    response: Skill,
+    summary: "Install exactly the reviewed files (R2) at the pinned SHA. Scripts stay inert until M3.",
+  }),
+  reviewSkillUpdate: route({
+    method: "POST",
+    path: "/api/skills/:slug/review-update",
+    body: undefined,
+    response: SkillReview,
+    summary: "Review the newest commit of an installed Skill before updating it.",
+  }),
+  removeSkill: route({
+    method: "DELETE",
+    path: "/api/skills/:slug",
+    body: undefined,
+    response: Ok,
+    summary: "Remove a Skill and its files.",
+  }),
+  desktopExchange: route({
+    method: "POST",
+    path: "/api/auth/desktop/exchange",
+    body: DesktopExchangeInput,
+    response: DesktopExchangeResponse,
+    summary: "Desktop/mobile OAuth: exchange the single-use code for a session (`set-auth-token`).",
+  }),
+
+  // ---- M3: Desktop Pairing, relay, Computer, Coding Agent Runs (bridge-protocol.md section 9)
+  listDesktops: route({
+    method: "GET",
+    path: "/api/desktops",
+    body: undefined,
+    response: z.object({ desktops: z.array(DesktopView) }),
+    summary: "Paired Desktops with presence, detected Coding Agents, and read-only allowed folders.",
+  }),
+  autoPairDesktop: route({
+    method: "POST",
+    path: "/api/desktops",
+    body: PairingStartRequest,
+    response: AutoPairResponse,
+    summary: "Automatic Pairing from a signed-in Desktop (bearer). Same key = same desktopId.",
+  }),
+  startDesktopPairing: route({
+    method: "POST",
+    path: "/api/desktops/pairing",
+    body: PairingStartRequest,
+    response: PairingStartResponse,
+    summary: "Daemon starts code Pairing (no auth). The code expires after 10 minutes.",
+  }),
+  pollDesktopPairing: route({
+    method: "GET",
+    path: "/api/desktops/pairing/:pairingId",
+    body: undefined,
+    response: PairingPollResponse,
+    summary: "Daemon polls code Pairing (no auth): pending, paired, or expired.",
+  }),
+  confirmDesktopPairing: route({
+    method: "POST",
+    path: "/api/desktops/pairing/confirm",
+    body: ConfirmPairingInput,
+    response: z.object({ desktop: DesktopView }),
+    summary: "Web confirms the code the Desktop shows. Errors: invalid_code, expired_code, rate_limited.",
+  }),
+  getDesktop: route({
+    method: "GET",
+    path: "/api/desktops/:desktopId",
+    body: undefined,
+    response: DesktopView,
+    summary: "One paired Desktop.",
+  }),
+  detectDesktopAgents: route({
+    method: "POST",
+    path: "/api/desktops/:desktopId/detect",
+    body: undefined,
+    response: DesktopView,
+    summary: "Run `agents.detect` on the Desktop now (install and sign-in state only, never tokens).",
+  }),
+  revokeDesktop: route({
+    method: "DELETE",
+    path: "/api/desktops/:desktopId",
+    body: undefined,
+    response: Ok,
+    summary: "Unpair. The relay sends `revoked` and closes with 4403; active Runs end.",
+  }),
+  getComputers: route({
+    method: "GET",
+    path: "/api/computers",
+    body: undefined,
+    response: ComputersView,
+    summary: "Desktops and the Computer (Instabox, BYOK) in one view (Settings > Computers).",
+  }),
+  computerAction: route({
+    method: "POST",
+    path: "/api/computers",
+    body: ComputerAction,
+    response: ComputerView,
+    summary: "Create, wake, pause, or detect Coding Agents on the Computer.",
+  }),
+  listCodingRuns: route({
+    method: "GET",
+    path: "/api/bots/:bot/coding-runs",
+    body: undefined,
+    response: z.object({ runs: z.array(CodingRun) }),
+    summary: "Coding Agent, terminal, and Skill script Runs of a Bot, newest first.",
+  }),
+  startCodingRun: route({
+    method: "POST",
+    path: "/api/bots/:bot/coding-runs",
+    body: StartCodingRunInput,
+    response: CodingRun,
+    summary: "Start a Coding Agent Run on a Desktop or the Computer (isolated worktree, own branch).",
+  }),
+  getCodingRun: route({
+    method: "GET",
+    path: "/api/bots/:bot/coding-runs/:id",
+    body: undefined,
+    response: CodingRunDetail,
+    summary: "One Run with its stored (redacted) output.",
+  }),
+  stopCodingRun: route({
+    method: "POST",
+    path: "/api/bots/:bot/coding-runs/:id/stop",
+    body: undefined,
+    response: z.object({ stopped: z.boolean() }),
+    summary: "Stop one Run (within 5 seconds).",
+  }),
+  sendCodingInput: route({
+    method: "POST",
+    path: "/api/bots/:bot/coding-runs/:id/input",
+    body: z.object({ text: z.string().min(1).max(20_000) }),
+    response: Ok,
+    summary: "Send a follow-up message to an interactive Desktop Run.",
+  }),
+
+  // ---- M5 Multi-Bot ----
+  createBot: route({
+    method: "POST",
+    path: "/api/bots",
+    body: NewBotInput,
+    response: Bot,
+    summary: "New specialist Bot (own Brain, Policy, Skills, Routines, Memory). Starts read-only.",
+  }),
+  updateBot: route({
+    method: "PATCH",
+    path: "/api/bots/:bot",
+    body: UpdateBotInput,
+    response: Bot,
+    summary: "Bot Panel Profile: name, description, instructions, duckvatar character.",
+  }),
+  deleteBot: route({
+    method: "DELETE",
+    path: "/api/bots/:bot",
+    body: undefined,
+    response: Ok,
+    summary: "Delete a specialist Bot and its data. The Chief of Staff cannot be deleted (409).",
+  }),
+  pauseBot: route({
+    method: "POST",
+    path: "/api/bots/:bot/pause",
+    body: PauseBotInput,
+    response: Bot,
+    summary: "`Pause this Bot` (`paused: true`) or resume it. Running work stops now.",
+  }),
+  listDelegations: route({
+    method: "GET",
+    path: "/api/bots/:bot/delegations",
+    body: undefined,
+    response: z.array(Delegation),
+    summary: "Handoffs this Bot started (`delegate_task`, `message_bot`), newest first.",
+  }),
+  delegationAction: route({
+    method: "POST",
+    path: "/api/bots/:bot/delegations/:id",
+    body: DelegationAction,
+    response: DelegationActionResponse,
+    summary: "Handoff `Pause` or `Reassign` (to another Bot slug).",
+  }),
+
+  // ---- M6 Groups ----
+  listGroups: route({
+    method: "GET",
+    path: "/api/groups",
+    body: undefined,
+    response: z.array(GroupView),
+    summary: "Groups of the session User (archived included, `archived: true`).",
+  }),
+  createGroup: route({
+    method: "POST",
+    path: "/api/groups",
+    body: CreateGroupInput,
+    response: GroupView,
+    summary: "New Group: the User and two or more Bots. Each Bot introduces itself (I10).",
+  }),
+  getGroup: route({
+    method: "GET",
+    path: "/api/groups/:group",
+    body: undefined,
+    response: GroupView,
+    summary: "One Group by id.",
+  }),
+  updateGroup: route({
+    method: "PATCH",
+    path: "/api/groups/:group",
+    body: UpdateGroupInput,
+    response: GroupView,
+    summary: "Rename, members, lead, Responder Mode, Round Limit, archive.",
+  }),
+  deleteGroup: route({
+    method: "DELETE",
+    path: "/api/groups/:group",
+    body: undefined,
+    response: Ok,
+    summary: "Delete a Group and its messages.",
+  }),
+  groupState: route({
+    method: "GET",
+    path: "/api/groups/:group/state",
+    body: undefined,
+    response: GroupState,
+    summary: "Messages, Round count, Round Limit card state, and Bots working now.",
+  }),
+  postGroupMessage: route({
+    method: "POST",
+    path: "/api/groups/:group/messages",
+    body: PostGroupMessageInput,
+    response: Ok,
+    summary: "User message. The Responder Mode picks who replies; replies arrive over the socket.",
+  }),
+  continueGroup: route({
+    method: "POST",
+    path: "/api/groups/:group/continue",
+    body: ContinueRoundsInput,
+    response: Ok,
+    summary: "Round Limit card `Continue 3 rounds`.",
+  }),
+  summarizeGroup: route({
+    method: "POST",
+    path: "/api/groups/:group/summary",
+    body: undefined,
+    response: Ok,
+    summary: "Round Limit card `Request summary` (one lead reply).",
+  }),
+  groupWsTicket: route({
+    method: "POST",
+    path: "/api/groups/:group/ws-ticket",
+    body: undefined,
+    response: WsTicketResponse,
+    summary: "Single-use ticket for the Group socket (bearer clients).",
+  }),
+
+  // ---- M6 Channels ----
+  listChannels: route({
+    method: "GET",
+    path: "/api/channels",
+    body: undefined,
+    response: z.array(ChannelView),
+    summary: "Channels of the session User (archived included).",
+  }),
+  createChannel: route({
+    method: "POST",
+    path: "/api/channels",
+    body: CreateChannelInput,
+    response: ChannelView,
+    summary: "New Channel (`#slug` from the name) with a welcome Thread (I11).",
+  }),
+  getChannel: route({
+    method: "GET",
+    path: "/api/channels/:channel",
+    body: undefined,
+    response: ChannelView,
+    summary: "One Channel by slug.",
+  }),
+  updateChannel: route({
+    method: "PATCH",
+    path: "/api/channels/:channel",
+    body: UpdateChannelInput,
+    response: ChannelView,
+    summary: "Rename, description, members, archive. The slug does not change.",
+  }),
+  deleteChannel: route({
+    method: "DELETE",
+    path: "/api/channels/:channel",
+    body: undefined,
+    response: Ok,
+    summary: "Delete a Channel and its Threads.",
+  }),
+  channelState: route({
+    method: "GET",
+    path: "/api/channels/:channel/state",
+    body: undefined,
+    response: ChannelState,
+    summary: "Channel view: each Thread's opening message and Reply Summary, Bots working now.",
+  }),
+  postThread: route({
+    method: "POST",
+    path: "/api/channels/:channel/threads",
+    body: PostThreadInput,
+    response: PostThreadResponse,
+    summary: "New Thread (Markdown, `key=value` labels, attachments). Fires the `new-thread` Channel Trigger.",
+  }),
+  getThread: route({
+    method: "GET",
+    path: "/api/channels/:channel/threads/:thread",
+    body: undefined,
+    response: ThreadDetail,
+    summary: "One Thread with its replies (Thread Panel).",
+  }),
+  postReply: route({
+    method: "POST",
+    path: "/api/channels/:channel/threads/:thread/replies",
+    body: PostReplyInput,
+    response: Ok,
+    summary: "User reply in a Thread (Thread Panel `Reply`).",
+  }),
+  setThreadLabels: route({
+    method: "PUT",
+    path: "/api/channels/:channel/threads/:thread/labels",
+    body: SetLabelsInput,
+    response: Ok,
+    summary: "Replace the Thread labels. Fires the `label-change` Channel Trigger.",
+  }),
+  continueThread: route({
+    method: "POST",
+    path: "/api/channels/:channel/threads/:thread/continue",
+    body: ContinueRoundsInput,
+    response: Ok,
+    summary: "Thread Round Limit: let the Bots continue.",
+  }),
+  setChannelSubscriptions: route({
+    method: "PUT",
+    path: "/api/channels/:channel/members/:member/subscriptions",
+    body: SetSubscriptionsInput,
+    response: ChannelView,
+    summary: "Channel Triggers that wake one member Bot (`new-thread`, `label-change`, `task-ready`).",
+  }),
+  channelWsTicket: route({
+    method: "POST",
+    path: "/api/channels/:channel/ws-ticket",
+    body: undefined,
+    response: WsTicketResponse,
+    summary: "Single-use ticket for the Channel socket (bearer clients).",
+  }),
+
+  // ---- M6 Reports ----
+  listReports: route({
+    method: "GET",
+    path: "/api/reports",
+    body: undefined,
+    response: z.array(Report),
+    summary: "Read-only reports the Bots published (`url` is null once revoked).",
+  }),
+  revokeReport: route({
+    method: "DELETE",
+    path: "/api/reports/:id",
+    body: undefined,
+    response: Report,
+    summary: "Revoke a report link: the R2 page is deleted and the link answers 404.",
+  }),
+} as const;
+
+export type ApiRoutes = typeof API;
+export type RouteName = keyof ApiRoutes;
+export type RouteResponse<N extends RouteName> = z.infer<ApiRoutes[N]["response"]>;
+export type RouteBody<N extends RouteName> = ApiRoutes[N]["body"] extends z.ZodType
+  ? z.input<ApiRoutes[N]["body"]>
+  : undefined;
+
+/** Fill `:params` in a path template. Values are URI-encoded. */
+export function buildPath(template: string, params: Record<string, string> = {}): string {
+  return template.replace(/:([a-zA-Z]+)/g, (_, key: string) => {
+    const value = params[key];
+    if (value === undefined) throw new Error(`Missing path parameter :${key}`);
+    return encodeURIComponent(value);
+  });
+}
+
+/** WebSocket path of a Bot's chat (see ./ws.ts for frames). */
+export const CHAT_SOCKET_PATH = "/api/bots/:bot/ws";
+/** M6 sockets: server-to-client `duckbot.group-updated` / `duckbot.channel-updated` only. */
+export const GROUP_SOCKET_PATH = "/api/groups/:group/ws";
+export const CHANNEL_SOCKET_PATH = "/api/channels/:channel/ws";
+/** M6 public read-only report page (no auth; revocable). */
+export const REPORT_PAGE_PATH = "/api/r/:token";
+
+/** Better Auth endpoints the clients call (mounted at `/api/auth/*`). */
+export const AUTH_PATHS = {
+  signUpEmail: "/api/auth/sign-up/email",
+  signInEmail: "/api/auth/sign-in/email",
+  signInSocial: "/api/auth/sign-in/social",
+  signOut: "/api/auth/sign-out",
+  getSession: "/api/auth/get-session",
+  /** Desktop/mobile OAuth in the system browser: `?provider=google|github&state=`. Ends at `duckbot://auth/callback?code&state`. */
+  desktopStart: "/api/auth/desktop/start",
+} as const;
+
+/**
+ * MCP Control Plane (M7). The MCP server endpoint (Streamable HTTP, OAuth 2.1 bearer) and the
+ * consent page the authorization server opens. Discovery: `/.well-known/oauth-protected-resource/mcp`
+ * and `/.well-known/oauth-authorization-server/api/auth`.
+ */
+export const CONTROL_PLANE_PATH = "/mcp";
+export const CONSENT_PAGE_PATH = "/oauth/consent";
+
+/** Deep link that receives the single-use desktop sign-in code (never a token). */
+export const DESKTOP_CALLBACK_URL = "duckbot://auth/callback";
+
+/** Header that Better Auth's `bearer()` plugin uses to return the session token. */
+export const AUTH_TOKEN_HEADER = "set-auth-token";

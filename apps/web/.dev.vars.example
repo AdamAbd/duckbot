@@ -1,0 +1,28 @@
+# Copy to .dev.vars for local overrides. Never commit .dev.vars.
+# All values are optional in development: auth and Vault fall back to dev-only keys.
+
+# 32+ random characters. `openssl rand -base64 32`
+BETTER_AUTH_SECRET=
+# base64 of exactly 32 random bytes. `openssl rand -base64 32`
+VAULT_MASTER_KEY=
+
+# Social sign-in appears only when both values of a provider are set.
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+GITHUB_CLIENT_ID=
+GITHUB_CLIENT_SECRET=
+
+# Optional overrides (development only; production ignores them).
+# Comma separated. Default: http://localhost:3000,http://127.0.0.1:3000,http://localhost:3100,http://localhost:1420
+# tauri://localhost and duckbot:// are always trusted.
+TRUSTED_ORIGINS=
+# Public origin for links such as the Composio webhook URL. Default: the request origin.
+PUBLIC_URL=
+# Echo Model (`duckbot-echo`) and http://localhost services (MCP, Infisical, fakes). Default: on.
+ECHO_MODEL=
+ALLOW_INSECURE_LOCALHOST=
+# Point external services at local fakes. Empty = the real service.
+COMPOSIO_API_URL=
+GITHUB_API_URL=
+GITHUB_RAW_URL=
+DESKTOP_FAKE_OAUTH_URL=

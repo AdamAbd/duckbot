@@ -1,0 +1,365 @@
+import { createApiClient, type ApiClient } from "@duckbot/data";
+import type { TurnState } from "@duckbot/domain";
+import WebSocket from "ws";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import { startServers, type Servers } from "./servers";
+
+/**
+ * Turn loop, Permissions, Vault v2, Tools, and Desktop auth, headless. The Echo Model
+ * (`duckbot-echo`) drives tools from probes (`/send`, `/fail`, ...); every external service is
+ * a local fake (`@duckbot/harness/testing`). No live paid API is called.
+ */
+
+const BOT = "chief-of-staff";
+let servers: Servers;
+let api: ApiClient;
+let socket: WebSocket;
+const frames: Array<{ type: string; name?: string; value?: unknown; delta?: string }> = [];
+
+beforeAll(async () => {
+  servers = await startServers({ webPort: 3101, emulatePort: 4115, fakePort: 4199 });
+  let token: string | null = null;
+  api = createApiClient({
+    baseUrl: servers.webUrl,
+    auth: { kind: "bearer", getToken: () => token, onToken: (t) => void (token = t) },
+    fetch: (input, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set("origin", servers.webUrl);
+      return fetch(input, { ...init, headers });
+    },
+  });
+  await api.signUpEmail({ name: "E2E", email: `m2-${crypto.randomUUID()}@example.test`, password: "password-e2e-1" });
+  // Echo Model: no BYOK Key, no network.
+  await api.setModelSlots({
+    main: { model: { vendor: "openai", model: "duckbot-echo" }, effort: "medium" },
+    background: null,
+    backup: null,
+  });
+  // New Bots start read-only (first look). Leave it for "Ask for changes".
+  await api.updatePolicy(BOT, { preset: "ask-for-changes" });
+
+  const { ticket } = await api.wsTicket(BOT);
+  socket = new WebSocket(api.chatSocketUrl(BOT, ticket));
+  socket.on("message", (data) => frames.push(JSON.parse((data as Buffer).toString("utf8")) as (typeof frames)[number]));
+  await new Promise<void>((resolve, reject) => {
+    socket.on("open", () => resolve());
+    socket.on("error", reject);
+  });
+});
+
+afterAll(() => {
+  socket?.close();
+  servers?.stop();
+});
+
+function send(text: string, runId = `run_${crypto.randomUUID()}`): string {
+  const id = crypto.randomUUID();
+  socket.send(
+    JSON.stringify({
+      threadId: "main",
+      runId,
+      messages: [{ id: `msg_${id}`, role: "user", content: text, parts: [{ type: "text", content: text }] }],
+      tools: [],
+      context: [],
+      state: {},
+      forwardedProps: {},
+    }),
+  );
+  return runId;
+}
+
+async function until<T>(fn: () => Promise<T | undefined>, timeoutMs = 20_000): Promise<T> {
+  const end = Date.now() + timeoutMs;
+  for (;;) {
+    const v = await fn();
+    if (v !== undefined) return v;
+    if (Date.now() > end) throw new Error("timed out");
+    await new Promise((r) => setTimeout(r, 200));
+  }
+}
+
+const FINAL = new Set(["done", "failed", "stopped"]);
+
+async function turn(runId: string, statuses: ReadonlySet<string> = FINAL): Promise<TurnState> {
+  try {
+    return await until(async () => (await api.listTurns(BOT)).find((t) => t.runId === runId && statuses.has(t.status)));
+  } catch {
+    const turns = (await api.listTurns(BOT)).slice(-3).map((t) => ({
+      runId: t.runId,
+      status: t.status,
+      startedAt: t.startedAt,
+      endedAt: t.endedAt,
+      steps: t.steps.map((x) => [x.toolName, x.status, x.startedAt, x.endedAt]),
+    }));
+    const messages = (await api.listMessages(BOT))
+      .slice(-3)
+      .map((m) => ({ role: m.role, runId: m.runId, delivery: m.delivery }));
+    const logs = servers
+      .logs()
+      .split("\n")
+      .filter((l) => l.includes(runId) || /error|crash/i.test(l))
+      .slice(-15);
+    throw new Error(`turn ${runId} not ${[...statuses].join("/")}: ${JSON.stringify({ turns, messages, logs })}`);
+  }
+}
+
+async function lastAssistantText(): Promise<string> {
+  const messages = await api.listMessages(BOT);
+  const last = [...messages].reverse().find((m) => m.role === "assistant");
+  return (last?.parts ?? []).map((p) => (p.type === "text" ? p.content : "")).join("");
+}
+
+describe("turn loop and permissions", () => {
+  it("answers with the Echo Model", async () => {
+    const runId = send("hello echo");
+    expect((await turn(runId)).status).toBe("done");
+    expect(await lastAssistantText()).toContain("Echo: hello echo");
+  });
+
+  it("asks before a send, runs it exactly once after Approve, and refuses a second answer", async () => {
+    const runId = send("/send sam@example.com lunch?");
+    expect((await turn(runId, new Set(["waiting"]))).status).toBe("waiting");
+    const [approval] = await api.listApprovals(BOT, "pending");
+    expect(approval?.actionClass).toBe("send");
+
+    const approved = await api.resolveApproval(BOT, approval!.id, { approved: true });
+    expect(approved.status).toBe("approved");
+    await expect(api.resolveApproval(BOT, approval!.id, { approved: true })).rejects.toMatchObject({ status: 409 });
+
+    await until(async () => ((await lastAssistantText()).includes("Done:") ? true : undefined));
+    const turns = await api.listTurns(BOT);
+    const sendSteps = turns.flatMap((t) => t.steps).filter((s) => s.toolName === "echo_send" && s.status === "done");
+    expect(sendSteps).toHaveLength(1);
+  });
+
+  it("never allows destructive actions permanently (server rule)", async () => {
+    await expect(api.updatePolicy(BOT, { levels: { destructive: "allow" } })).rejects.toMatchObject({ status: 409 });
+    await expect(api.updatePolicy(BOT, { levels: { spend: "allow" } })).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("shows a failed step as an error badge", async () => {
+    const runId = send("/fail");
+    const t = await turn(runId);
+    expect(t.failedSteps).toBeGreaterThanOrEqual(1);
+  });
+
+  it("reads a steer message before the next step", async () => {
+    const runId = send("/slowstep 2");
+    await turn(runId, new Set(["working"]));
+    send("also check Friday");
+    await turn(runId);
+    await until(async () => ((await lastAssistantText()).includes("also check Friday") ? true : undefined));
+  });
+
+  it("stops a turn", async () => {
+    const runId = send("/slowstep 20");
+    await turn(runId, new Set(["working"]));
+    expect((await api.stopRun(BOT, runId)).stopped).toBe(true);
+    expect((await turn(runId)).status).toBe("stopped");
+  });
+
+  it("pauses all active turns (kill switch)", async () => {
+    const runId = send("/slowstep 20");
+    await turn(runId, new Set(["working"]));
+    expect((await api.pauseAll()).stopped).toBeGreaterThanOrEqual(1);
+    expect((await turn(runId)).status).toBe("stopped");
+  });
+
+  it("redacts a Secret from tool output, messages, and logs (canary)", async () => {
+    const canary = `canary-${crypto.randomUUID()}`;
+    await api.saveSecret({
+      name: "E2E_CANARY",
+      kind: "tool",
+      vendor: null,
+      binding: { host: "canary.example.com", header: "x-canary", scheme: "" },
+      value: canary,
+    });
+    const runId = send("/canary E2E_CANARY canary.example.com");
+    await turn(runId);
+    const messages = JSON.stringify(await api.listMessages(BOT));
+    expect(messages).not.toContain(canary);
+    expect(JSON.stringify(await api.listTurns(BOT))).not.toContain(canary);
+    expect(JSON.stringify(frames)).not.toContain(canary);
+    expect(servers.logs()).not.toContain(canary);
+  });
+
+  it("reports usage with Coding Agent limits unavailable (M3)", async () => {
+    const usage = await api.getUsage(7);
+    expect(usage.codingAgents.status).toBe("unavailable");
+    expect(usage.bots.days).toHaveLength(7);
+  });
+});
+
+describe("tools", () => {
+  it("connects an App through Composio and calls it without leaking the key", async () => {
+    const key = `ck-e2e-${crypto.randomUUID()}`;
+    await api.saveSecret({
+      name: "COMPOSIO_API_KEY",
+      kind: "composio-key",
+      vendor: null,
+      binding: { host: new URL(servers.fakeUrl).host, header: "x-api-key", scheme: "" },
+      value: key,
+    });
+    expect((await api.listApps()).configured).toBe(true);
+    const link = await api.connectApp("gmail");
+    expect(link.redirectUrl).toContain("gmail");
+    await fetch(`${servers.fakeUrl}/__fake/composio/connect`, {
+      method: "POST",
+      body: JSON.stringify({ toolkit: "gmail" }),
+    });
+    const apps = await api.refreshApps();
+    expect(apps.connections.find((c) => c.toolkit === "gmail")?.status).toBe("connected");
+    const suggestions = await api.suggestions(BOT, "@", "gm");
+    expect(suggestions.find((s) => s.id === "gmail")?.available).toBe(true);
+
+    const runId = send("/useapp GMAIL_FETCH_EMAILS {}");
+    await turn(runId);
+    const text = await lastAssistantText();
+    expect(text).toContain("Lunch on Friday?");
+    expect(text).not.toContain(key);
+    expect(servers.logs()).not.toContain(key);
+
+    const webhook = await api.getAppsWebhook();
+    expect(webhook.url).toMatch(/\/api\/webhooks\/composio\/[a-f0-9]{64}$/);
+    const unsigned = await fetch(webhook.url, { method: "POST", body: "{}" });
+    expect(unsigned.status).toBe(401);
+  });
+
+  it("adds a custom MCP server, confirms classes, and calls a tool through the gate", async () => {
+    await api.saveSecret({
+      name: "FAKE_MCP_TOKEN",
+      kind: "tool",
+      vendor: null,
+      binding: { host: new URL(servers.fakeUrl).host, header: "authorization", scheme: "Bearer " },
+      value: "mcp-e2e-token-0001",
+    });
+    const server = await api.addMcpServer({
+      name: "Fake",
+      url: `${servers.fakeUrl}/mcp`,
+      authSecretName: "FAKE_MCP_TOKEN",
+    });
+    expect(server.tools.map((t) => t.name).sort()).toEqual(["delete_record", "lookup"]);
+    await api.confirmMcpTools(server.id, {
+      tools: [
+        { name: "lookup", actionClass: "read" },
+        { name: "delete_record", actionClass: "destructive" },
+      ],
+    });
+    const runId = send('/tool mcp_fake_lookup {"id":"42"}');
+    await turn(runId);
+    const text = await lastAssistantText();
+    expect(text).toContain("record ok");
+    expect(text).not.toContain("mcp-e2e-token-0001");
+
+    await api.removeMcpServer(server.id);
+    expect(await api.listMcpServers()).toHaveLength(0);
+  });
+
+  it("connects Infisical (fake) and keeps the client secret write-only", async () => {
+    const status = await api.connectInfisical({
+      siteUrl: servers.fakeUrl,
+      clientId: "fake-client-id",
+      clientSecret: "fake-client-secret-123",
+      projectId: "proj_1",
+      environment: "prod",
+      secretPath: "/duckbot",
+      agentVaultProjectId: null,
+    });
+    expect(status.infisical?.clientId).toBe("fake-client-id");
+    expect(JSON.stringify(status)).not.toContain("fake-client-secret-123");
+    expect((await api.setVaultDefault({ backend: "infisical" })).defaultBackend).toBe("infisical");
+    await api.setVaultDefault({ backend: "built-in" });
+    expect((await api.disconnectInfisical()).infisical).toBeNull();
+  });
+
+  it("reviews, installs, suggests, and removes a Skill pinned to a commit", async () => {
+    const review = await api.reviewSkill({ source: "github", repo: "acme/skills", path: "skills/weekly-review" });
+    expect(review.files.find((f) => f.path === "scripts/collect.sh")?.isScript).toBe(true);
+    expect(review.actionClasses).toContain("execute");
+    const skill = await api.installSkill({ reviewId: review.reviewId });
+    expect(skill.commitSha).toBe(review.commitSha);
+    await expect(api.installSkill({ reviewId: review.reviewId })).rejects.toMatchObject({ status: 404 });
+    expect((await api.suggestions(BOT, "/")).map((s) => s.id)).toContain(skill.slug);
+    await api.removeSkill(skill.slug);
+    expect(await api.listSkills()).toHaveLength(0);
+  });
+});
+
+describe("Desktop auth", () => {
+  it("trusts the Tauri origin for sign-up and bearer calls", async () => {
+    const origin = "tauri://localhost";
+    const preflight = await fetch(`${servers.webUrl}/api/me`, {
+      method: "OPTIONS",
+      headers: { origin, "access-control-request-method": "GET", "access-control-request-headers": "authorization" },
+    });
+    expect(preflight.status).toBeLessThan(300);
+    expect(preflight.headers.get("access-control-allow-origin")).toMatch(/tauri:\/\/localhost|\*/);
+
+    const signUp = await fetch(`${servers.webUrl}/api/auth/sign-up/email`, {
+      method: "POST",
+      headers: { origin, "content-type": "application/json" },
+      body: JSON.stringify({
+        name: "Tauri",
+        email: `tauri-${crypto.randomUUID()}@example.test`,
+        password: "password-e2e-1",
+      }),
+    });
+    expect(signUp.status).toBe(200);
+    const token = signUp.headers.get("set-auth-token");
+    expect(token).toBeTruthy();
+    const me = await fetch(`${servers.webUrl}/api/me`, { headers: { origin, authorization: `Bearer ${token}` } });
+    expect(me.status).toBe(200);
+  });
+
+  it("signs in through the system browser and exchanges a single-use code (fake provider)", async () => {
+    const jar = new Map<string, string>();
+    const keep = (res: Response) => {
+      for (const c of res.headers.getSetCookie()) {
+        const [pair] = c.split(";");
+        const [name, ...rest] = (pair ?? "").split("=");
+        if (name) jar.set(name.trim(), rest.join("="));
+      }
+    };
+    const cookie = () => [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
+    const state = "0123456789abcdef0123456789abcdef";
+
+    const start = await fetch(`${servers.webUrl}/api/auth/desktop/start?provider=fake&state=${state}`, {
+      redirect: "manual",
+    });
+    expect(start.status).toBe(302);
+    keep(start);
+    const authorize = await fetch(start.headers.get("location")!, { redirect: "manual" });
+    const callback = await fetch(authorize.headers.get("location")!, {
+      redirect: "manual",
+      headers: { cookie: cookie() },
+    });
+    keep(callback);
+    const finishUrl = new URL(callback.headers.get("location")!, servers.webUrl);
+    expect(finishUrl.pathname).toBe("/api/auth/desktop/finish");
+    const finish = await fetch(finishUrl, { redirect: "manual", headers: { cookie: cookie() } });
+    const deepLink = new URL(finish.headers.get("location")!);
+    expect(deepLink.protocol).toBe("duckbot:");
+    expect(deepLink.searchParams.get("state")).toBe(state);
+    const code = deepLink.searchParams.get("code")!;
+    expect(code).toMatch(/^[A-Za-z0-9_-]{16,256}$/);
+    expect(deepLink.toString()).not.toContain(jar.get("better-auth.session_token") ?? "no-token");
+
+    const exchange = await fetch(`${servers.webUrl}/api/auth/desktop/exchange`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "tauri://localhost" },
+      body: JSON.stringify({ code }),
+    });
+    expect(exchange.status).toBe(200);
+    const token = exchange.headers.get("set-auth-token");
+    expect(token).toBeTruthy();
+    const me = await fetch(`${servers.webUrl}/api/me`, { headers: { authorization: `Bearer ${token}` } });
+    expect(((await me.json()) as { user: { email: string } }).user.email).toBe("desktop.user@example.com");
+
+    const again = await fetch(`${servers.webUrl}/api/auth/desktop/exchange`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code }),
+    });
+    expect(again.status).toBe(401);
+  });
+});

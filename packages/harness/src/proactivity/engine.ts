@@ -1,0 +1,1014 @@
+import {
+  buildAgenda,
+  canStartRun,
+  CreateRoutineInput,
+  CreateTriggerInput,
+  describeSchedule,
+  isInQuietHours,
+  isNothingToReport,
+  localDayKey,
+  MAX_ROUTINES_PER_BOT,
+  nextDreamingRun,
+  nextHeartbeat,
+  nextRoutineRun,
+  planCatchUp,
+  reportedKey,
+  shouldFireTrigger,
+  UpdateRoutineInput,
+  usageWarningDue,
+  type AgendaItem,
+  type BotSettings,
+  type Clock,
+  type CodingAgent,
+  type ExecutionTarget,
+  type MissedRun,
+  type PutDeskItemInput,
+  type RoutineDetail,
+  type RoutineView,
+  type RunOrigin,
+  type RunRecord,
+  type TriggerEventInput,
+  type TriggerView,
+  type WatchBeforeWake,
+} from "@duckbot/domain";
+import * as schema from "@duckbot/db/bot-agent";
+import { and, desc, eq, gte, inArray, lt } from "drizzle-orm";
+import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
+import { runDreaming, type DreamPlanner } from "../memory/dreaming";
+import type { MemoryStore } from "../memory/memory-store";
+import { errorFields, logEvent } from "../observability/log";
+import type { BackgroundRunRequest, BackgroundRunResult } from "../seams";
+import { executorAvailable } from "../seams";
+
+/**
+ * Proactivity component (harness.md §4): Routines (IANA timezone, DST-safe absolute alarms,
+ * Watch-before-wake, chat-only changes), Triggers, Heartbeat (4 hours, quiet hours), Dreaming
+ * schedule, daily Run budgets, Run records, Missed Runs + Catch-up, `mark_reported`, and the
+ * Desk items these produce. Pure rules live in `@duckbot/domain`; this class owns state.
+ *
+ * Every time comes from the injected `Clock`, and alarms go through `SchedulerPort`, so tests
+ * drive the whole component with a fake clock (AGENTS.md §4).
+ */
+
+type Db = DrizzleSqliteDODatabase<typeof schema>;
+export type ScheduledCallback = "fireRoutine" | "heartbeat" | "dream";
+
+export interface SchedulerPort {
+  /** Schedule one absolute alarm. Returns its id. */
+  schedule(at: Date, callback: ScheduledCallback, payload: Record<string, unknown>): Promise<string>;
+  cancel(id: string): Promise<void>;
+  exists(id: string): Promise<boolean>;
+}
+
+export interface ProactivityPorts {
+  db: Db;
+  botId: string;
+  botName: () => string;
+  clock: Clock;
+  scheduler: SchedulerPort;
+  timezone: () => Promise<string>;
+  settings: () => BotSettings;
+  /** Start the work turn of a Run that the engine already recorded. */
+  startTurn: (runId: string, request: BackgroundRunRequest) => void;
+  /** UserHub Desk write. */
+  putDesk: (input: PutDeskItemInput) => Promise<void>;
+  setDeskState?: (type: PutDeskItemInput["type"], refId: string, state: "resolved" | "expired") => Promise<void>;
+  memory: MemoryStore;
+  dreamPlanner: () => Promise<DreamPlanner>;
+  /** Profile Proposal card (ApprovalStore row + Desk). */
+  queueProposal?: Parameters<typeof runDreaming>[0]["onProposal"];
+  /** Archive old Activity Log days (R2). */
+  archive?: (days: Record<string, unknown[]>) => Promise<void>;
+  fetch?: typeof fetch;
+  /**
+   * M3: pick the executor for a Desktop or Computer Routine. Returns the target to use (a
+   * Desktop Routine may fall back to the Computer) or null (record a Missed Run). Without it,
+   * the global `executorAvailable` probe decides and there is no fallback.
+   */
+  resolveExecution?: (target: "desktop" | "computer") => Promise<"desktop" | "computer" | null>;
+  /** M3: vendor policy (KV) check before every scheduled Coding Agent Run. False = blocked. */
+  vendorAllowed?: (agent: CodingAgent) => Promise<boolean>;
+  /** M6: Channel slug of this User to Channel id (D1), for Routine output targets. */
+  resolveChannel?: (slug: string) => Promise<string | null>;
+  /** M6: post a Routine result to a Channel as a new Thread by this Bot. */
+  postToChannel?: (channelId: string, markdown: string) => Promise<void>;
+}
+
+const HEARTBEAT_PROMPT =
+  "Heartbeat. Review the User's calendar, email, open Tasks, and Desk. Act only when something needs it. If nothing needs action, answer exactly NOTHING_TO_REPORT.";
+
+const STATE = {
+  heartbeat: "proactivity.heartbeat",
+  dream: "proactivity.dream",
+  usageWarned: "proactivity.usageWarnedDay",
+} as const;
+
+/** Task text of a Routine Run. A scheduled Coding Agent Routine tells the Bot to delegate. */
+export function routinePrompt(prompt: string, agent: CodingAgent | null, execution: ExecutionTarget): string {
+  if (!agent) return prompt;
+  return `${prompt}\n\nDelegate this to the coding_agent tool with agent "${agent}" on the ${execution}. Output a branch or a pull request only.`;
+}
+
+export class ProactivityLimitError extends Error {
+  constructor(message: string) {
+    super(`[conflict] ${message}`);
+    this.name = "ProactivityLimitError";
+  }
+}
+
+export class Proactivity {
+  constructor(private readonly p: ProactivityPorts) {}
+
+  private get db(): Db {
+    return this.p.db;
+  }
+
+  private now(): Date {
+    return this.p.clock.now();
+  }
+
+  private getState<T>(key: string): T | null {
+    const row = this.db.select().from(schema.settings).where(eq(schema.settings.key, key)).get();
+    return row ? (row.value as T) : null;
+  }
+
+  private setState(key: string, value: unknown): void {
+    const updatedAt = this.now().getTime();
+    this.db
+      .insert(schema.settings)
+      .values({ key, value, updatedAt })
+      .onConflictDoUpdate({ target: schema.settings.key, set: { value, updatedAt } })
+      .run();
+  }
+
+  private iso(ms: number | null): string | null {
+    return ms === null ? null : new Date(ms).toISOString();
+  }
+
+  // ------------------------------------------------------------------ Runs
+
+  private toRun(r: typeof schema.runs.$inferSelect): RunRecord {
+    return {
+      id: r.id,
+      botId: this.p.botId,
+      origin: r.origin,
+      routineId: r.routineId,
+      triggerId: r.triggerId,
+      status: r.status,
+      execution: r.execution,
+      localDay: r.localDay,
+      failedSteps: r.failedSteps,
+      startedAt: new Date(r.startedAt).toISOString(),
+      endedAt: this.iso(r.endedAt),
+    };
+  }
+
+  runs(filter: { limit?: number; routineId?: string; sinceMs?: number } = {}): RunRecord[] {
+    const where = and(
+      filter.routineId ? eq(schema.runs.routineId, filter.routineId) : undefined,
+      filter.sinceMs !== undefined ? gte(schema.runs.startedAt, filter.sinceMs) : undefined,
+    );
+    return this.db
+      .select()
+      .from(schema.runs)
+      .where(where)
+      .orderBy(desc(schema.runs.startedAt))
+      .limit(Math.min(filter.limit ?? 100, 1000))
+      .all()
+      .map((r) => this.toRun(r));
+  }
+
+  runsToday(timezone: string): number {
+    const today = localDayKey(this.now(), timezone);
+    return this.db.select({ id: schema.runs.id }).from(schema.runs).where(eq(schema.runs.localDay, today)).all().length;
+  }
+
+  /**
+   * Record and start one background Run if the daily Run budget allows it (counts, never money).
+   * The work turn runs through `startTurn` (Dreaming runs inside the engine instead).
+   */
+  async startRun(request: BackgroundRunRequest & { execution?: ExecutionTarget }): Promise<BackgroundRunResult> {
+    const runId = request.runId ?? `run_${crypto.randomUUID()}`;
+    const settings = this.p.settings();
+    const timezone = await this.p.timezone();
+    const today = localDayKey(this.now(), timezone);
+    const count = this.runsToday(timezone);
+    if (!canStartRun(count, settings.runLimit)) {
+      logEvent("warn", "run.budget_exceeded", { botId: this.p.botId, origin: request.origin });
+      return { runId, status: "run-limit" };
+    }
+    this.db
+      .insert(schema.runs)
+      .values({
+        id: runId,
+        origin: request.origin,
+        routineId: request.routineId ?? null,
+        triggerId: request.triggerId ?? null,
+        status: "running",
+        execution: request.execution ?? "cloud",
+        localDay: today,
+        failedSteps: 0,
+        startedAt: this.now().getTime(),
+        endedAt: null,
+      })
+      .run();
+    logEvent("info", "run.started", { botId: this.p.botId, runId, origin: request.origin });
+    await this.maybeWarnUsage(count + 1, settings, today);
+    if (request.origin !== "dreaming") this.p.startTurn(runId, request);
+    return { runId, status: "started" };
+  }
+
+  private async maybeWarnUsage(used: number, settings: BotSettings, day: string): Promise<void> {
+    if (!usageWarningDue(used, settings.runLimit) || this.getState<string>(STATE.usageWarned) === day) return;
+    this.setState(STATE.usageWarned, day);
+    const name = this.p.botName();
+    await this.p
+      .putDesk({
+        type: "usage-warning",
+        botId: this.p.botId,
+        refId: `usage_${day}`,
+        title: `${name} used ${used} of ${settings.runLimit.runsPerDay} Runs today`,
+        body: `It stops at ${settings.runLimit.runsPerDay} Runs and starts again at midnight.`,
+        state: "open",
+        meta: { source: "Usage", checkedAt: this.now().toISOString() },
+      })
+      .catch((error: unknown) => logEvent("warn", "desk.put_failed", { botId: this.p.botId, ...errorFields(error) }));
+  }
+
+  /** Mark a Run row finished (the root Run of a turn chain). */
+  finishRun(runId: string, status: "done" | "failed" | "stopped", failedSteps = 0): RunRecord | null {
+    const row = this.db.select().from(schema.runs).where(eq(schema.runs.id, runId)).get();
+    if (!row) return null;
+    this.db
+      .update(schema.runs)
+      .set({ status, endedAt: this.now().getTime(), failedSteps })
+      .where(eq(schema.runs.id, runId))
+      .run();
+    return this.toRun(this.db.select().from(schema.runs).where(eq(schema.runs.id, runId)).get()!);
+  }
+
+  setRunWaiting(runId: string): void {
+    this.db.update(schema.runs).set({ status: "waiting" }).where(eq(schema.runs.id, runId)).run();
+  }
+
+  /**
+   * A background Run ended: write `Done while you were away` (Routine, Trigger, Heartbeat with
+   * something to report) and one Activity Milestone. Nothing-to-report Heartbeats stay silent.
+   */
+  async onRunEnded(input: {
+    runId: string;
+    status: "done" | "failed" | "stopped";
+    failedSteps?: number;
+    reply: string;
+    threadId: string;
+  }): Promise<void> {
+    const run = this.finishRun(input.runId, input.status, input.failedSteps ?? 0);
+    if (!run) return;
+    // Surface Runs (delegation, Group, Channel) report to their Surface, not to Desk.
+    if (run.origin === "delegation" || run.origin === "group" || run.origin === "channel") return;
+    const timezone = await this.p.timezone();
+    const silent = run.origin === "heartbeat" && input.status === "done" && isNothingToReport(input.reply);
+    const routine = run.routineId ? this.routineRow(run.routineId) : undefined;
+    const trigger = run.triggerId
+      ? this.db.select().from(schema.triggers).where(eq(schema.triggers.id, run.triggerId)).get()
+      : undefined;
+    // M8: an inbound email Run reports like a Trigger (source `Email`).
+    const isEmail = run.origin === "email";
+    const source =
+      run.origin === "routine"
+        ? (routine?.title ?? "Routine")
+        : run.origin === "trigger"
+          ? trigger?.title || trigger?.app || "Trigger"
+          : isEmail
+            ? "Email"
+            : "Heartbeat";
+    const kindWord =
+      run.origin === "trigger" ? "Trigger" : run.origin === "heartbeat" ? "Heartbeat" : isEmail ? "Email" : "Routine";
+    const detail =
+      input.status !== "done"
+        ? `${kindWord} Run · didn't finish`
+        : silent
+          ? "Nothing to report"
+          : `${kindWord} Run · sent to Desk`;
+    this.p.memory.logActivity({
+      kind: run.origin === "trigger" || isEmail ? "trigger" : run.origin === "heartbeat" ? "heartbeat" : "routine",
+      summary: source,
+      detail,
+      timezone,
+    });
+    if (silent || run.origin === "dreaming") return;
+    const done = input.status === "done";
+    if (done && routine?.targetChannelId && this.p.postToChannel && input.reply.trim()) {
+      await this.p
+        .postToChannel(routine.targetChannelId, input.reply)
+        .catch((error: unknown) =>
+          logEvent("warn", "routine.channel_post_failed", { botId: this.p.botId, ...errorFields(error) }),
+        );
+    }
+    await this.p.putDesk({
+      type: "routine",
+      botId: this.p.botId,
+      refId: run.id,
+      title: (done ? firstLine(input.reply) : "") || source,
+      body: done ? restLines(input.reply).slice(0, 600) : "The Run stopped before it finished.",
+      state: "resolved",
+      meta: { source, threadId: input.threadId },
+    });
+  }
+
+  // -------------------------------------------------------------- Routines
+
+  private routineRow(id: string) {
+    return this.db.select().from(schema.routines).where(eq(schema.routines.id, id)).get();
+  }
+
+  private toRoutine(r: typeof schema.routines.$inferSelect): RoutineView {
+    return {
+      id: r.id,
+      botId: this.p.botId,
+      title: r.title,
+      prompt: r.prompt,
+      schedule: r.schedule,
+      timezone: r.timezone,
+      catchUp: r.catchUp,
+      execution: r.execution,
+      codingAgent: r.codingAgent ?? null,
+      status: r.status,
+      watch: (r.watch as WatchBeforeWake | null) ?? null,
+      targetChannelId: r.targetChannelId ?? null,
+      nextRunAt: this.iso(r.nextRunAt),
+      lastRunAt: this.iso(r.lastRunAt),
+      createdAt: new Date(r.createdAt).toISOString(),
+      cadence: describeSchedule(r.schedule),
+    };
+  }
+
+  listRoutines(): RoutineView[] {
+    return this.db
+      .select()
+      .from(schema.routines)
+      .all()
+      .map((r) => this.toRoutine(r))
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  getRoutine(id: string): RoutineView | null {
+    const r = this.routineRow(id);
+    return r ? this.toRoutine(r) : null;
+  }
+
+  routineDetail(id: string): RoutineDetail | null {
+    const routine = this.getRoutine(id);
+    if (!routine) return null;
+    return { routine, runs: this.runs({ routineId: id, limit: 20 }), missed: this.missedRuns(id) };
+  }
+
+  /** Chat-only creation (the Bot calls this through `create_routine`). */
+  async createRoutine(raw: unknown): Promise<RoutineView> {
+    const input = CreateRoutineInput.parse(raw);
+    if (this.db.select({ id: schema.routines.id }).from(schema.routines).all().length >= MAX_ROUTINES_PER_BOT) {
+      throw new ProactivityLimitError(`A Bot can have at most ${MAX_ROUTINES_PER_BOT} routines`);
+    }
+    const id = `rtn_${crypto.randomUUID()}`;
+    const targetChannelId = input.channel ? await this.channelId(input.channel) : null;
+    this.db
+      .insert(schema.routines)
+      .values({
+        id,
+        title: input.title,
+        prompt: input.prompt,
+        schedule: input.schedule,
+        timezone: input.timezone ?? (await this.p.timezone()),
+        catchUp: input.catchUp ?? "run-once",
+        execution: input.execution ?? (input.codingAgent ? "desktop" : "cloud"),
+        codingAgent: input.codingAgent ?? null,
+        status: "active",
+        watch: input.watchUrl ? { kind: "url-hash", target: input.watchUrl, lastHash: null } : null,
+        targetChannelId,
+        scheduleId: null,
+        nextRunAt: null,
+        lastRunAt: null,
+        createdAt: this.now().getTime(),
+      })
+      .run();
+    await this.scheduleRoutine(id);
+    logEvent("info", "routine.created", { botId: this.p.botId, routineId: id });
+    return this.getRoutine(id)!;
+  }
+
+  async updateRoutine(id: string, raw: unknown): Promise<RoutineView> {
+    const input = UpdateRoutineInput.parse(raw);
+    const row = this.routineRow(id);
+    if (!row) throw new Error("[not_found] Routine not found");
+    const watch =
+      input.watchUrl === undefined
+        ? row.watch
+        : input.watchUrl === null
+          ? null
+          : { kind: "url-hash", target: input.watchUrl, lastHash: null };
+    const targetChannelId =
+      input.channel === undefined
+        ? row.targetChannelId
+        : input.channel === null
+          ? null
+          : await this.channelId(input.channel);
+    this.db
+      .update(schema.routines)
+      .set({
+        targetChannelId,
+        ...(input.title !== undefined ? { title: input.title } : {}),
+        ...(input.prompt !== undefined ? { prompt: input.prompt } : {}),
+        ...(input.schedule !== undefined ? { schedule: input.schedule } : {}),
+        ...(input.timezone !== undefined ? { timezone: input.timezone } : {}),
+        ...(input.catchUp !== undefined ? { catchUp: input.catchUp } : {}),
+        ...(input.status !== undefined ? { status: input.status } : {}),
+        ...(input.execution !== undefined ? { execution: input.execution } : {}),
+        ...(input.codingAgent !== undefined ? { codingAgent: input.codingAgent } : {}),
+        watch,
+      })
+      .where(eq(schema.routines.id, id))
+      .run();
+    await this.scheduleRoutine(id);
+    return this.getRoutine(id)!;
+  }
+
+  private async channelId(slug: string): Promise<string> {
+    const id = this.p.resolveChannel ? await this.p.resolveChannel(slug.replace(/^#/, "")) : null;
+    if (!id) throw new Error("[not_found] Channel not found");
+    return id;
+  }
+
+  async deleteRoutine(id: string): Promise<boolean> {
+    const row = this.routineRow(id);
+    if (!row) return false;
+    if (row.scheduleId) await this.p.scheduler.cancel(row.scheduleId).catch(() => undefined);
+    this.db.delete(schema.routines).where(eq(schema.routines.id, id)).run();
+    return true;
+  }
+
+  /** Compute the next absolute Run time in the Routine's timezone and (re)place its alarm. */
+  async scheduleRoutine(id: string, after: Date = this.now()): Promise<Date | null> {
+    const row = this.routineRow(id);
+    if (!row) return null;
+    if (row.scheduleId) await this.p.scheduler.cancel(row.scheduleId).catch(() => undefined);
+    const next = nextRoutineRun(row, after);
+    const scheduleId = next
+      ? await this.p.scheduler.schedule(next, "fireRoutine", { routineId: id, scheduledFor: next.toISOString() })
+      : null;
+    this.db
+      .update(schema.routines)
+      .set({ scheduleId, nextRunAt: next ? next.getTime() : null })
+      .where(eq(schema.routines.id, id))
+      .run();
+    return next;
+  }
+
+  /** The User changed timezone: Routines that followed the old one move, then every alarm is recomputed. */
+  async onTimezoneChanged(previous: string, next: string): Promise<void> {
+    if (previous !== next) {
+      this.db.update(schema.routines).set({ timezone: next }).where(eq(schema.routines.timezone, previous)).run();
+    }
+    for (const r of this.db.select().from(schema.routines).all()) await this.scheduleRoutine(r.id);
+    await this.scheduleHeartbeat();
+    await this.scheduleDream();
+  }
+
+  /** `fireRoutine` alarm. Reschedules first, so one failure never stops the Routine. */
+  async fireRoutine(payload: {
+    routineId: string;
+    scheduledFor?: string;
+  }): Promise<"started" | "skipped" | "missed" | "unchanged"> {
+    const row = this.routineRow(payload.routineId);
+    if (!row || row.status === "paused") return "skipped";
+    const scheduledFor = payload.scheduledFor ? new Date(payload.scheduledFor) : this.now();
+    const after = new Date(Math.max(this.now().getTime(), scheduledFor.getTime()));
+    await this.scheduleRoutine(row.id, after);
+    // M5 `Pause this Bot`: scheduled work waits (no Missed Run card), the next alarm stays.
+    if (this.p.settings().paused) return "skipped";
+    this.db
+      .update(schema.routines)
+      .set({ lastRunAt: this.now().getTime() })
+      .where(eq(schema.routines.id, row.id))
+      .run();
+
+    if (row.codingAgent && this.p.vendorAllowed && !(await this.p.vendorAllowed(row.codingAgent))) {
+      await this.recordMissed(row.id, scheduledFor, "vendor-blocked");
+      return "missed";
+    }
+    let execution: ExecutionTarget = row.execution;
+    {
+      const resolved =
+        execution !== "cloud" && this.p.resolveExecution
+          ? await this.p.resolveExecution(execution)
+          : (await executorAvailable(execution, { botId: this.p.botId }))
+            ? execution
+            : null;
+      if (!resolved) {
+        await this.recordMissed(
+          row.id,
+          scheduledFor,
+          row.execution === "desktop"
+            ? "desktop-offline"
+            : row.execution === "computer"
+              ? "computer-unavailable"
+              : "no-executor",
+        );
+        return "missed";
+      }
+      if (resolved !== execution)
+        logEvent("info", "routine.fallback", { botId: this.p.botId, routineId: row.id, kind: resolved });
+      execution = resolved;
+    }
+    if (row.watch && !(await this.watchChanged(row.id, row.watch as WatchBeforeWake))) {
+      this.p.memory.logActivity({
+        kind: "routine",
+        summary: row.title,
+        detail: "No changes",
+        timezone: await this.p.timezone(),
+      });
+      return "unchanged";
+    }
+    const result = await this.startRun({
+      origin: "routine",
+      prompt: routinePrompt(row.prompt, row.codingAgent ?? null, execution),
+      routineId: row.id,
+      execution,
+      ...(row.codingAgent ? { codingAgent: row.codingAgent } : {}),
+    });
+    if (result.status === "run-limit") {
+      await this.recordMissed(row.id, scheduledFor, "run-limit");
+      return "missed";
+    }
+    return "started";
+  }
+
+  /** Start a Routine now (Missed Run `Run now`, or the API). Does not move its schedule. */
+  async runRoutineNow(id: string): Promise<BackgroundRunResult> {
+    const row = this.routineRow(id);
+    if (!row) throw new Error("[not_found] Routine not found");
+    if (row.codingAgent && this.p.vendorAllowed && !(await this.p.vendorAllowed(row.codingAgent))) {
+      throw new Error("[conflict] This Coding Agent is paused by Duck Bot right now");
+    }
+    let execution: ExecutionTarget = row.execution;
+    if (execution !== "cloud" && this.p.resolveExecution) {
+      const resolved = await this.p.resolveExecution(execution);
+      if (!resolved) throw new Error("[conflict] No Desktop or Computer is available");
+      execution = resolved;
+    }
+    return this.startRun({
+      origin: "routine",
+      prompt: routinePrompt(row.prompt, row.codingAgent ?? null, execution),
+      routineId: row.id,
+      execution,
+      ...(row.codingAgent ? { codingAgent: row.codingAgent } : {}),
+    });
+  }
+
+  /** Watch-before-wake: a deterministic URL hash decides if the Model wakes up. */
+  private async watchChanged(routineId: string, watch: WatchBeforeWake): Promise<boolean> {
+    if (watch.kind !== "url-hash") return true;
+    try {
+      const res = await (this.p.fetch ?? fetch)(watch.target, { redirect: "follow" });
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      const digest = await crypto.subtle.digest("SHA-256", bytes);
+      const hash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+      if (watch.lastHash === hash) return false;
+      this.db
+        .update(schema.routines)
+        .set({ watch: { ...watch, lastHash: hash } })
+        .where(eq(schema.routines.id, routineId))
+        .run();
+      return true;
+    } catch (error) {
+      logEvent("warn", "routine.watch_failed", { botId: this.p.botId, routineId, ...errorFields(error) });
+      return true;
+    }
+  }
+
+  // ------------------------------------------------------- Missed Runs
+
+  private toMissed(r: typeof schema.missedRuns.$inferSelect): MissedRun {
+    return {
+      id: r.id,
+      botId: this.p.botId,
+      routineId: r.routineId,
+      scheduledFor: new Date(r.scheduledFor).toISOString(),
+      reason: r.reason,
+      resolution: r.resolution,
+      createdAt: new Date(r.createdAt).toISOString(),
+    };
+  }
+
+  missedRuns(routineId?: string): MissedRun[] {
+    return this.db
+      .select()
+      .from(schema.missedRuns)
+      .where(routineId ? eq(schema.missedRuns.routineId, routineId) : undefined)
+      .orderBy(desc(schema.missedRuns.scheduledFor))
+      .all()
+      .map((r) => this.toMissed(r));
+  }
+
+  async recordMissed(routineId: string, scheduledFor: Date, reason: MissedRun["reason"]): Promise<MissedRun> {
+    const row = {
+      id: `miss_${crypto.randomUUID()}`,
+      routineId,
+      scheduledFor: scheduledFor.getTime(),
+      reason,
+      resolution: "pending" as const,
+      createdAt: this.now().getTime(),
+    };
+    this.db.insert(schema.missedRuns).values(row).run();
+    const routine = this.routineRow(routineId);
+    const title = routine?.title ?? "A routine";
+    const name = this.p.botName();
+    const why =
+      reason === "desktop-offline"
+        ? "Your Desktop was offline."
+        : reason === "computer-unavailable"
+          ? "Your Computer was not available."
+          : reason === "run-limit"
+            ? "It reached today's Run limit."
+            : "Nothing could run it.";
+    await this.p.putDesk({
+      type: "missed-run",
+      botId: this.p.botId,
+      refId: row.id,
+      title: `${title} didn’t run`,
+      body: `${name} could not run ${title.toLowerCase()}. ${why}`,
+      state: "open",
+      meta: { source: title, routineId },
+    });
+    this.p.memory.logActivity({ kind: "routine", summary: title, detail: "Missed", timezone: await this.p.timezone() });
+    return this.toMissed(row);
+  }
+
+  /** Missed Run card: `Run now` (Catch-up) or `Skip`. */
+  async resolveMissed(id: string, action: "run" | "skip"): Promise<MissedRun> {
+    const row = this.db.select().from(schema.missedRuns).where(eq(schema.missedRuns.id, id)).get();
+    if (!row) throw new Error("[not_found] Missed Run not found");
+    if (row.resolution !== "pending") throw new Error("[conflict] This Missed Run is already handled");
+    if (action === "run") {
+      const result = await this.runRoutineNow(row.routineId);
+      if (result.status === "run-limit") throw new Error("[conflict] Today's Run limit is reached");
+    }
+    this.db
+      .update(schema.missedRuns)
+      .set({ resolution: action === "run" ? "caught-up" : "skipped" })
+      .where(eq(schema.missedRuns.id, id))
+      .run();
+    await this.p.setDeskState?.("missed-run", id, "resolved");
+    return this.toMissed(this.db.select().from(schema.missedRuns).where(eq(schema.missedRuns.id, id)).get()!);
+  }
+
+  /**
+   * An executor came back (M3 seam): run at most one Catch-up per Routine (the newest Missed Run
+   * inside the 12-hour window, when `catchUp` is `run-once`) and skip the rest.
+   */
+  async catchUp(): Promise<{ caughtUp: string[]; skipped: string[] }> {
+    const pending = this.db.select().from(schema.missedRuns).where(eq(schema.missedRuns.resolution, "pending")).all();
+    const byRoutine = new Map<string, typeof pending>();
+    for (const m of pending) byRoutine.set(m.routineId, [...(byRoutine.get(m.routineId) ?? []), m]);
+    const caughtUp: string[] = [];
+    const skipped: string[] = [];
+    for (const [routineId, rows] of byRoutine) {
+      const routine = this.routineRow(routineId);
+      const plan = planCatchUp(
+        routine?.catchUp ?? "skip",
+        rows.map((r) => this.toMissed(r)),
+        this.now(),
+      );
+      if (plan.runId) {
+        const result = routine ? await this.runRoutineNow(routineId) : null;
+        if (result?.status === "started") {
+          this.db
+            .update(schema.missedRuns)
+            .set({ resolution: "caught-up" })
+            .where(eq(schema.missedRuns.id, plan.runId))
+            .run();
+          await this.p.setDeskState?.("missed-run", plan.runId, "resolved");
+          caughtUp.push(plan.runId);
+        }
+      }
+      if (plan.skipIds.length > 0) {
+        this.db
+          .update(schema.missedRuns)
+          .set({ resolution: "skipped" })
+          .where(inArray(schema.missedRuns.id, plan.skipIds))
+          .run();
+        for (const id of plan.skipIds) await this.p.setDeskState?.("missed-run", id, "resolved");
+        skipped.push(...plan.skipIds);
+      }
+    }
+    return { caughtUp, skipped };
+  }
+
+  // -------------------------------------------------------------- Heartbeat
+
+  /** Place the next Heartbeat alarm (4 hours, moved out of quiet hours). */
+  async scheduleHeartbeat(last: Date | null = null): Promise<Date | null> {
+    const state = this.getState<{ id: string | null; at: number | null }>(STATE.heartbeat);
+    if (state?.id) await this.p.scheduler.cancel(state.id).catch(() => undefined);
+    const next = nextHeartbeat(this.p.settings().heartbeat, await this.p.timezone(), this.p.clock, last);
+    const id = next ? await this.p.scheduler.schedule(next, "heartbeat", {}) : null;
+    this.setState(STATE.heartbeat, { id, at: next ? next.getTime() : null });
+    return next;
+  }
+
+  /** `heartbeat` alarm. */
+  async heartbeat(): Promise<"started" | "quiet" | "off" | "run-limit"> {
+    const settings = this.p.settings();
+    const timezone = await this.p.timezone();
+    await this.scheduleHeartbeat(this.now());
+    if (!settings.heartbeat.enabled || settings.paused) return "off";
+    if (isInQuietHours(this.now(), timezone, settings.heartbeat.quietHours)) return "quiet";
+    const result = await this.startRun({ origin: "heartbeat", prompt: HEARTBEAT_PROMPT });
+    return result.status === "started" ? "started" : "run-limit";
+  }
+
+  // --------------------------------------------------------------- Dreaming
+
+  async scheduleDream(): Promise<Date> {
+    const state = this.getState<{ id: string | null; at: number | null; lastDay?: string }>(STATE.dream);
+    if (state?.id) await this.p.scheduler.cancel(state.id).catch(() => undefined);
+    const next = nextDreamingRun(await this.p.timezone(), this.now(), this.p.settings().dreaming.time);
+    const id = await this.p.scheduler.schedule(next, "dream", {});
+    this.setState(STATE.dream, { ...state, id, at: next.getTime() });
+    return next;
+  }
+
+  lastDreamAt(): string | null {
+    const state = this.getState<{ lastAt?: number }>(STATE.dream);
+    return state?.lastAt ? new Date(state.lastAt).toISOString() : null;
+  }
+
+  /**
+   * `dream` alarm (and `Run now` in development): at most one Dreaming Run per local day, skipped
+   * on empty days, counted against the Run budget. Posts a `dreaming` Desk summary.
+   */
+  async dream(
+    options: { reschedule?: boolean } = {},
+  ): Promise<"done" | "skipped-empty" | "off" | "already" | "run-limit"> {
+    if (options.reschedule !== false) await this.scheduleDream();
+    const settings = this.p.settings();
+    if (!settings.dreaming.enabled) return "off";
+    const timezone = await this.p.timezone();
+    const today = localDayKey(this.now(), timezone);
+    const state = this.getState<Record<string, unknown>>(STATE.dream) ?? {};
+    if (state.lastDay === today) return "already";
+    const empty = this.p.memory.activitySince(this.now().getTime() - 86_400_000).every((a) => a.kind === "dreaming");
+    if (empty) return "skipped-empty";
+    const started = await this.startRun({ origin: "dreaming", prompt: "Dreaming" });
+    if (started.status === "run-limit") return "run-limit";
+    this.setState(STATE.dream, {
+      ...this.getState<Record<string, unknown>>(STATE.dream),
+      lastDay: today,
+      lastAt: this.now().getTime(),
+    });
+    try {
+      const result = await runDreaming({
+        store: this.p.memory,
+        clock: this.p.clock,
+        botName: this.p.botName(),
+        runId: started.runId,
+        plan: await this.p.dreamPlanner(),
+        ...(this.p.queueProposal ? { onProposal: this.p.queueProposal } : {}),
+      });
+      this.finishRun(started.runId, "done");
+      const n = result.changes.length;
+      const detail = n === 1 ? "1 change to long-term memory" : `${n} changes to long-term memory`;
+      this.p.memory.logActivity({ kind: "dreaming", summary: "Dreaming", detail, timezone });
+      if (n > 0) {
+        await this.p.putDesk({
+          type: "dreaming",
+          botId: this.p.botId,
+          refId: started.runId,
+          title: "Memory updated overnight",
+          body: n === 1 ? "1 change" : `${n} changes`,
+          state: "resolved",
+          meta: { source: "Dreaming", runId: started.runId },
+        });
+      }
+      await this.archiveOldActivity(timezone);
+      logEvent("info", "dream.done", {
+        botId: this.p.botId,
+        runId: started.runId,
+        changes: n,
+        proposals: result.proposals.length,
+      });
+      return "done";
+    } catch (error) {
+      this.finishRun(started.runId, "failed");
+      logEvent("warn", "dream.failed", { botId: this.p.botId, ...errorFields(error) });
+      return "done";
+    }
+  }
+
+  /** Copy Activity Log days older than 7 days to R2 (still searchable in SQLite). */
+  private async archiveOldActivity(timezone: string): Promise<void> {
+    if (!this.p.archive) return;
+    const cutoff = localDayKey(this.now().getTime() - 7 * 86_400_000, timezone);
+    const rows = this.p.memory.unarchivedBefore(cutoff);
+    if (rows.length === 0) return;
+    const byDay: Record<string, unknown[]> = {};
+    for (const r of rows) (byDay[r.day] ??= []).push(r);
+    try {
+      await this.p.archive(byDay);
+      this.p.memory.markArchived(rows.map((r) => r.id));
+    } catch (error) {
+      logEvent("warn", "activity.archive_failed", { botId: this.p.botId, ...errorFields(error) });
+    }
+  }
+
+  /** Place Heartbeat and Dreaming alarms when they are missing (each DO start, idempotent). */
+  async ensureSchedules(): Promise<void> {
+    const hb = this.getState<{ id: string | null; at: number | null }>(STATE.heartbeat);
+    const hbOk = hb?.id ? await this.p.scheduler.exists(hb.id) : false;
+    if (!hbOk) await this.scheduleHeartbeat();
+    const dr = this.getState<{ id: string | null }>(STATE.dream);
+    if (!(dr?.id && (await this.p.scheduler.exists(dr.id)))) await this.scheduleDream();
+  }
+
+  /** Bot Panel changed Heartbeat or Dreaming settings. */
+  async onSettingsChanged(): Promise<void> {
+    await this.scheduleHeartbeat();
+    await this.scheduleDream();
+  }
+
+  // --------------------------------------------------------------- Triggers
+
+  private toTrigger(r: typeof schema.triggers.$inferSelect): TriggerView {
+    return {
+      id: r.id,
+      botId: this.p.botId,
+      source: r.source,
+      app: r.app,
+      event: r.event,
+      prompt: r.prompt,
+      status: r.status,
+      debounceMs: r.debounceMs,
+      title: r.title,
+      createdAt: new Date(r.createdAt).toISOString(),
+      lastFiredAt: this.iso(r.lastFiredAt),
+    };
+  }
+
+  listTriggers(): TriggerView[] {
+    return this.db
+      .select()
+      .from(schema.triggers)
+      .all()
+      .map((r) => this.toTrigger(r));
+  }
+
+  /** Chat-only (`create_trigger`, Action Class `write`: it asks for Approval first). */
+  createTrigger(raw: unknown): TriggerView {
+    const input = CreateTriggerInput.parse(raw);
+    const row = {
+      id: `trg_${crypto.randomUUID()}`,
+      source: "composio" as const,
+      app: input.app.toLowerCase(),
+      event: input.event,
+      prompt: input.prompt,
+      status: "active" as const,
+      debounceMs: input.debounceMs ?? 60_000,
+      lastFiredAt: null,
+      title: input.title,
+      createdAt: this.now().getTime(),
+    };
+    this.db.insert(schema.triggers).values(row).run();
+    return this.toTrigger(row);
+  }
+
+  setTriggerStatus(id: string, status: "active" | "paused"): TriggerView {
+    const row = this.db.select().from(schema.triggers).where(eq(schema.triggers.id, id)).get();
+    if (!row) throw new Error("[not_found] Trigger not found");
+    this.db.update(schema.triggers).set({ status }).where(eq(schema.triggers.id, id)).run();
+    return this.toTrigger({ ...row, status });
+  }
+
+  deleteTrigger(id: string): boolean {
+    const row = this.db.select().from(schema.triggers).where(eq(schema.triggers.id, id)).get();
+    if (!row) return false;
+    this.db.delete(schema.triggers).where(eq(schema.triggers.id, id)).run();
+    return true;
+  }
+
+  /** A verified Composio event: start one Run per matching active Trigger (debounced per source). */
+  async onTriggerEvent(event: TriggerEventInput): Promise<string[]> {
+    const app = event.app.toLowerCase();
+    const matches = this.db
+      .select()
+      .from(schema.triggers)
+      .where(and(eq(schema.triggers.status, "active"), eq(schema.triggers.app, app)))
+      .all()
+      .filter((t) => t.event === event.event || t.event === "*");
+    const started: string[] = [];
+    for (const t of matches) {
+      const last = t.lastFiredAt === null ? null : new Date(t.lastFiredAt);
+      if (!shouldFireTrigger(last, this.now(), t.debounceMs)) continue;
+      this.db
+        .update(schema.triggers)
+        .set({ lastFiredAt: this.now().getTime() })
+        .where(eq(schema.triggers.id, t.id))
+        .run();
+      const data = JSON.stringify(event.data).slice(0, 4000);
+      const result = await this.startRun({
+        origin: "trigger",
+        triggerId: t.id,
+        prompt: `${t.prompt}\n\nEvent: ${event.event} from ${event.app}.\nData: ${data}`,
+      });
+      if (result.status === "started") started.push(result.runId);
+    }
+    return started;
+  }
+
+  // --------------------------------------------------------- mark_reported
+
+  markReported(items: string[]): number {
+    const now = this.now().getTime();
+    for (const item of items) {
+      this.db
+        .insert(schema.reportedItems)
+        .values({ key: reportedKey(item), reportedAt: now })
+        .onConflictDoNothing()
+        .run();
+    }
+    return items.length;
+  }
+
+  /** Which of `items` were already reported (so the Bot never repeats a finding). */
+  reported(items: string[]): string[] {
+    const keys = items.map(reportedKey);
+    if (keys.length === 0) return [];
+    const found = new Set(
+      this.db
+        .select()
+        .from(schema.reportedItems)
+        .where(inArray(schema.reportedItems.key, keys))
+        .all()
+        .map((r) => r.key),
+    );
+    return items.filter((i) => found.has(reportedKey(i)));
+  }
+
+  /** Drop reported keys older than 90 days. */
+  pruneReported(): void {
+    this.db
+      .delete(schema.reportedItems)
+      .where(lt(schema.reportedItems.reportedAt, this.now().getTime() - 90 * 86_400_000))
+      .run();
+  }
+
+  // ------------------------------------------------------------------ Agenda
+
+  agenda(from: Date, to: Date): AgendaItem[] {
+    const runs = this.db
+      .select()
+      .from(schema.runs)
+      .where(
+        and(
+          gte(schema.runs.startedAt, from.getTime() - 3_600_000),
+          lt(schema.runs.startedAt, to.getTime() + 3_600_000),
+        ),
+      )
+      .all()
+      .map((r) => this.toRun(r));
+    return buildAgenda({
+      botId: this.p.botId,
+      routines: this.listRoutines(),
+      triggers: this.listTriggers(),
+      runs,
+      missed: this.missedRuns(),
+      from,
+      to,
+    });
+  }
+
+  /** The Routine a Run belongs to (Task origin for `create_task` inside a Routine Run). */
+  routineOfRun(runId: string): { id: string; title: string } | null {
+    const run = this.db.select().from(schema.runs).where(eq(schema.runs.id, runId)).get();
+    const routine = run?.routineId ? this.routineRow(run.routineId) : undefined;
+    return routine ? { id: routine.id, title: routine.title } : null;
+  }
+
+  /** Origin of a background Run for the system prompt. */
+  originOf(runId: string): RunOrigin | null {
+    return this.db.select().from(schema.runs).where(eq(schema.runs.id, runId)).get()?.origin ?? null;
+  }
+}
+
+function firstLine(text: string): string {
+  return (
+    text
+      .trim()
+      .split(/\n+/)[0]
+      ?.replace(/^#+\s*/, "")
+      .slice(0, 200) ?? ""
+  );
+}
+
+function restLines(text: string): string {
+  const lines = text.trim().split(/\n+/);
+  return lines.length > 1 ? lines.slice(1).join("\n").trim() : "";
+}

@@ -1,0 +1,500 @@
+/** Gallery sections for the shadcn primitives (packages/ui/src/components/ui). */
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+  Alert,
+  AlertDescription,
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+  AlertTitle,
+  Avatar,
+  AvatarFallback,
+  Badge,
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+  Button,
+  ButtonGroup,
+  Calendar,
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+  Checkbox,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerHeader,
+  DrawerTitle,
+  DrawerTrigger,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+  Field,
+  FieldDescription,
+  FieldLabel,
+  Input,
+  InputOTP,
+  InputOTPGroup,
+  InputOTPSlot,
+  Item,
+  ItemContent,
+  ItemDescription,
+  ItemTitle,
+  Kbd,
+  Label,
+  Pagination,
+  PaginationContent,
+  PaginationItem,
+  PaginationLink,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  Progress,
+  RadioGroup,
+  RadioGroupItem,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Separator,
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+  Skeleton,
+  Slider,
+  Spinner,
+  Switch,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  Textarea,
+  Toggle,
+  ToggleGroup,
+  ToggleGroupItem,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@duckbot/ui";
+import { toast } from "../../../../packages/ui/src/lib/rn-toast";
+import { Bold, Italic, Plus } from "lucide-react-native";
+import { useState } from "react";
+import { Text, View } from "react-native";
+import { Block, type GallerySection } from "./frame";
+
+function Controls() {
+  const [on, setOn] = useState(true);
+  const [checked, setChecked] = useState(true);
+  const [radio, setRadio] = useState("a");
+  const [slider, setSlider] = useState([40]);
+  return (
+    <>
+      <Block label="Switch, Checkbox, Radio">
+        <View className="flex-row items-center gap-6">
+          <Switch checked={on} onCheckedChange={setOn} />
+          <Checkbox checked={checked} onCheckedChange={(v: boolean) => setChecked(v)} />
+          <RadioGroup value={radio} onValueChange={setRadio} className="flex-row gap-4">
+            <RadioGroupItem value="a" />
+            <RadioGroupItem value="b" />
+          </RadioGroup>
+        </View>
+      </Block>
+      <Block label="Slider, Progress">
+        <Slider value={slider} onValueChange={setSlider} max={100} />
+        <Progress value={slider[0]} />
+      </Block>
+    </>
+  );
+}
+
+export const primitiveSections: GallerySection[] = [
+  {
+    id: "buttons",
+    title: "Button, Badge, Kbd, Toggle",
+    render: () => (
+      <>
+        <Block label="Button variants">
+          <View className="flex-row flex-wrap gap-2">
+            <Button>Approve</Button>
+            <Button variant="outline">Deny</Button>
+            <Button variant="secondary">Secondary</Button>
+            <Button variant="ghost">Ghost</Button>
+            <Button variant="destructive">Delete</Button>
+            <Button variant="link">Link</Button>
+          </View>
+        </Block>
+        <Block label="Sizes and icons">
+          <View className="flex-row flex-wrap items-center gap-2">
+            <Button size="xs">Extra small</Button>
+            <Button size="sm">Small</Button>
+            <Button size="lg">Large</Button>
+            <Button size="icon" variant="outline" aria-label="Add">
+              <Plus />
+            </Button>
+            <Button disabled>Disabled</Button>
+          </View>
+        </Block>
+        <Block label="Button Group">
+          <ButtonGroup>
+            <Button variant="outline">Day</Button>
+            <Button variant="outline">Week</Button>
+            <Button variant="outline">Month</Button>
+          </ButtonGroup>
+        </Block>
+        <Block label="Badge, Kbd">
+          <View className="flex-row flex-wrap items-center gap-2">
+            <Badge>Default</Badge>
+            <Badge variant="secondary">2</Badge>
+            <Badge variant="outline">Expired</Badge>
+            <Badge variant="destructive">Failed</Badge>
+            <Kbd>⌘K</Kbd>
+          </View>
+        </Block>
+        <Block label="Toggle, Toggle Group">
+          <View className="flex-row items-center gap-3">
+            <Toggle aria-label="Bold">
+              <Bold />
+            </Toggle>
+            <ToggleGroup type="single" defaultValue="i">
+              <ToggleGroupItem value="b" aria-label="Bold">
+                <Bold />
+              </ToggleGroupItem>
+              <ToggleGroupItem value="i" aria-label="Italic">
+                <Italic />
+              </ToggleGroupItem>
+            </ToggleGroup>
+          </View>
+        </Block>
+      </>
+    ),
+  },
+  {
+    id: "forms",
+    title: "Input, Field, Select, OTP, controls",
+    render: () => (
+      <>
+        <Block label="Field + Input">
+          <Field>
+            <FieldLabel>Name</FieldLabel>
+            <Input placeholder="Alex Adams" />
+            <FieldDescription>Shown to your Bots.</FieldDescription>
+          </Field>
+          <Field data-invalid>
+            <FieldLabel>Email</FieldLabel>
+            <Input defaultValue="alex@" aria-invalid />
+          </Field>
+          <Label>Notes</Label>
+          <Textarea placeholder="Anything your Bots should know" />
+        </Block>
+        <Block label="Select">
+          <Select defaultValue="jkt">
+            <SelectTrigger>
+              <SelectValue placeholder="Time zone" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="jkt">Jakarta (GMT+7)</SelectItem>
+              <SelectItem value="sgp">Singapore (GMT+8)</SelectItem>
+              <SelectItem value="lon">London (GMT+0)</SelectItem>
+            </SelectContent>
+          </Select>
+        </Block>
+        <Block label="Input OTP">
+          <InputOTP maxLength={4}>
+            <InputOTPGroup>
+              <InputOTPSlot index={0} />
+              <InputOTPSlot index={1} />
+              <InputOTPSlot index={2} />
+              <InputOTPSlot index={3} />
+            </InputOTPGroup>
+          </InputOTP>
+        </Block>
+        <Controls />
+      </>
+    ),
+  },
+  {
+    id: "display",
+    title: "Card, Alert, Avatar, Item, Empty, Table",
+    render: () => (
+      <>
+        <Card>
+          <CardHeader>
+            <CardTitle>Weekly digest</CardTitle>
+            <CardDescription>Every Monday at 09:00</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Text className="font-sans text-sm text-foreground">Research Bot sends new sources on pricing.</Text>
+          </CardContent>
+          <CardFooter>
+            <Button variant="outline">Edit</Button>
+          </CardFooter>
+        </Card>
+        <Alert>
+          <AlertTitle>Desktop is offline</AlertTitle>
+          <AlertDescription>Runs wait until it wakes.</AlertDescription>
+        </Alert>
+        <Alert variant="destructive">
+          <AlertTitle>Your model key was rejected</AlertTitle>
+          <AlertDescription>Update it in Settings.</AlertDescription>
+        </Alert>
+        <View className="flex-row gap-2">
+          <Avatar>
+            <AvatarFallback>AA</AvatarFallback>
+          </Avatar>
+          <Avatar>
+            <AvatarFallback>DL</AvatarFallback>
+          </Avatar>
+        </View>
+        <Item variant="outline">
+          <ItemContent>
+            <ItemTitle>Gmail</ItemTitle>
+            <ItemDescription>Connected · alex@example.com</ItemDescription>
+          </ItemContent>
+        </Item>
+        <Empty>
+          <EmptyHeader>
+            <EmptyTitle>No Routines yet</EmptyTitle>
+            <EmptyDescription>Ask a Bot in chat to make one.</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Bot</TableHead>
+              <TableHead>Runs</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            <TableRow>
+              <TableCell>Chief of Staff</TableCell>
+              <TableCell>12</TableCell>
+            </TableRow>
+            <TableRow>
+              <TableCell>Code Bot</TableCell>
+              <TableCell>4</TableCell>
+            </TableRow>
+          </TableBody>
+        </Table>
+        <Separator />
+        <View className="gap-2">
+          <Skeleton className="h-4 w-48" />
+          <Skeleton className="h-4 w-32" />
+          <Spinner />
+        </View>
+      </>
+    ),
+  },
+  {
+    id: "overlays",
+    title: "Dialog, Sheet, Drawer, Menu, Popover, Tooltip, Toast",
+    render: () => (
+      <>
+        <Block label="Tap to open">
+          <View className="flex-row flex-wrap gap-2">
+            <Dialog>
+              <DialogTrigger asChild>
+                <Button variant="outline">Dialog</Button>
+              </DialogTrigger>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>Rename chat</DialogTitle>
+                  <DialogDescription>Only you see this name.</DialogDescription>
+                </DialogHeader>
+                <Input defaultValue="Launch plan" />
+                <DialogFooter>
+                  <Button>Save</Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button variant="outline">Alert Dialog</Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Delete account?</AlertDialogTitle>
+                  <AlertDialogDescription>Removes all Bots and data.</AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction>Delete</AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+            <Sheet>
+              <SheetTrigger asChild>
+                <Button variant="outline">Sheet</Button>
+              </SheetTrigger>
+              <SheetContent side="bottom">
+                <SheetHeader>
+                  <SheetTitle>Sheet</SheetTitle>
+                  <SheetDescription>Bottom sheet with a grabber.</SheetDescription>
+                </SheetHeader>
+              </SheetContent>
+            </Sheet>
+            <Drawer>
+              <DrawerTrigger asChild>
+                <Button variant="outline">Drawer</Button>
+              </DrawerTrigger>
+              <DrawerContent>
+                <DrawerHeader>
+                  <DrawerTitle>Sign in with email</DrawerTitle>
+                  <DrawerDescription>Drawer content.</DrawerDescription>
+                </DrawerHeader>
+              </DrawerContent>
+            </Drawer>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline">Menu</Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent>
+                <DropdownMenuItem>Rename</DropdownMenuItem>
+                <DropdownMenuItem>Pin</DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem variant="destructive">Delete</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button variant="outline">Popover</Button>
+              </PopoverTrigger>
+              <PopoverContent>
+                <Text className="font-sans text-sm text-foreground">Popover body, 288 wide.</Text>
+              </PopoverContent>
+            </Popover>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button variant="outline">Tooltip (hold)</Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                <Text className="font-sans text-xs text-primary-foreground">Settings</Text>
+              </TooltipContent>
+            </Tooltip>
+            <Button variant="outline" onPress={() => toast("Saved to your Vault.")}>
+              Toast
+            </Button>
+          </View>
+        </Block>
+      </>
+    ),
+  },
+  {
+    id: "navigation",
+    title: "Tabs, Accordion, Collapsible, Breadcrumb, Pagination, Command, Calendar",
+    render: () => (
+      <>
+        <Tabs defaultValue="profile">
+          <TabsList>
+            <TabsTrigger value="profile">Profile</TabsTrigger>
+            <TabsTrigger value="policy">Policy</TabsTrigger>
+            <TabsTrigger value="memory">Memory</TabsTrigger>
+          </TabsList>
+          <TabsContent value="profile">
+            <Text className="pt-2 font-sans text-sm text-muted-foreground">Profile tab</Text>
+          </TabsContent>
+        </Tabs>
+        <Accordion type="single" collapsible defaultValue="a">
+          <AccordionItem value="a">
+            <AccordionTrigger>What can Bots do?</AccordionTrigger>
+            <AccordionContent>They work while you are away and ask before acting.</AccordionContent>
+          </AccordionItem>
+          <AccordionItem value="b">
+            <AccordionTrigger>Where do keys live?</AccordionTrigger>
+            <AccordionContent>In your Vault.</AccordionContent>
+          </AccordionItem>
+        </Accordion>
+        <Collapsible>
+          <CollapsibleTrigger asChild>
+            <Button variant="ghost">Show more</Button>
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <Text className="font-sans text-sm text-muted-foreground">Hidden content.</Text>
+          </CollapsibleContent>
+        </Collapsible>
+        <Breadcrumb>
+          <BreadcrumbList>
+            <BreadcrumbItem>
+              <BreadcrumbLink>Settings</BreadcrumbLink>
+            </BreadcrumbItem>
+            <BreadcrumbSeparator />
+            <BreadcrumbItem>
+              <BreadcrumbPage>Models</BreadcrumbPage>
+            </BreadcrumbItem>
+          </BreadcrumbList>
+        </Breadcrumb>
+        <Pagination>
+          <PaginationContent>
+            <PaginationItem>
+              <PaginationLink>1</PaginationLink>
+            </PaginationItem>
+            <PaginationItem>
+              <PaginationLink isActive>2</PaginationLink>
+            </PaginationItem>
+            <PaginationItem>
+              <PaginationLink>3</PaginationLink>
+            </PaginationItem>
+          </PaginationContent>
+        </Pagination>
+        <Command className="rounded-surface border border-border">
+          <CommandInput placeholder="Search Bots" />
+          <CommandList>
+            <CommandEmpty>No matches</CommandEmpty>
+            <CommandGroup heading="Bots">
+              <CommandItem>Chief of Staff</CommandItem>
+              <CommandItem>Research Bot</CommandItem>
+              <CommandItem>Code Bot</CommandItem>
+            </CommandGroup>
+          </CommandList>
+        </Command>
+        <Calendar mode="single" selected={new Date(2026, 11, 11)} />
+      </>
+    ),
+  },
+];

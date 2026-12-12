@@ -1,0 +1,648 @@
+import {
+  CHANNEL_ROUND_LIMIT,
+  computeReplySummary,
+  isNothingToReport,
+  parseMentions,
+  type ChannelAttachment,
+  type ChannelPost,
+  type ChannelState,
+  type ChannelTriggerKind,
+  type ChannelView,
+  type PutDeskItemInput,
+  type SurfaceCard,
+  type ThreadDetail,
+  type ThreadLabels,
+  type ThreadSummary,
+} from "@duckbot/domain";
+import * as schema from "@duckbot/db/channel";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
+import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
+import { errorFields, logEvent } from "../observability/log";
+import {
+  firstLine,
+  transcript,
+  type StartSurfaceRunInput,
+  type StartSurfaceRunResult,
+  type SurfaceRunEvent,
+} from "../team/surface";
+
+/**
+ * Channel logic (M6, async `Channel -> Thread -> Message`). The Channel view shows only each
+ * Thread's opening message and a Reply Summary; replies open in the Thread Panel.
+ *
+ * Who replies:
+ * - A new Thread fires the `new-thread` Channel Trigger: every subscribed Bot (not the author)
+ *   wakes, plus the Bots the opening message mentions.
+ * - A User reply wakes the mentioned Bots; else the Bot that opened the Thread; else the last Bot
+ *   that replied; else the `new-thread` subscribers.
+ * - A Bot reply may wake the Bots it mentions (chain). A Round Limit per Thread stops Bot-to-Bot
+ *   loops: after `CHANNEL_ROUND_LIMIT` consecutive Bot replies, the Thread gets a notice and
+ *   no Bot replies until the User replies.
+ * - `label-change` and `task-ready` wake subscribed Bots (harness.md §4 internal Channel Triggers).
+ *
+ * Every Bot reply puts one Desk `channel-reply` item per Thread (`Done while you were away`).
+ */
+
+export interface ChannelConfig {
+  channel: ChannelView;
+}
+
+export interface ChannelPorts {
+  startRun(botId: string, input: StartSurfaceRunInput): Promise<StartSurfaceRunResult>;
+  putDesk(item: PutDeskItemInput): Promise<void>;
+  changed(threadId: string | null): void;
+  now(): number;
+}
+
+type Db = DrizzleSqliteDODatabase<typeof schema>;
+
+export class ChannelEngine {
+  constructor(
+    private readonly db: Db,
+    private readonly ports: ChannelPorts,
+  ) {}
+
+  // ------------------------------------------------------------------ state
+
+  config(): ChannelConfig | null {
+    const row = this.db.select().from(schema.state).where(eq(schema.state.key, "config")).get();
+    return row ? (row.value as ChannelConfig) : null;
+  }
+
+  private requireConfig(): ChannelConfig {
+    const config = this.config();
+    if (!config) throw new Error("[not_found] Channel not found");
+    return config;
+  }
+
+  configure(config: ChannelConfig, options: { welcome?: boolean } = {}): void {
+    const isNew = this.config() === null;
+    const now = this.ports.now();
+    this.db
+      .insert(schema.state)
+      .values({ key: "config", value: config, updatedAt: now })
+      .onConflictDoUpdate({ target: schema.state.key, set: { value: config, updatedAt: now } })
+      .run();
+    if (isNew && options.welcome) this.welcome(config.channel);
+    this.ports.changed(null);
+  }
+
+  /** I11: a welcome Thread. The first Bot opens it; the other Bots reply with one line each. */
+  private welcome(channel: ChannelView): void {
+    const [first, ...rest] = channel.members;
+    if (!first) return;
+    const threadId = this.createThread(
+      { kind: "bot", botId: first.id },
+      `Welcome to #${channel.slug}.${channel.description ? ` ${channel.description}` : ""}`,
+      {},
+      [],
+    );
+    for (const bot of rest) {
+      this.addPost(
+        threadId,
+        { kind: "bot", botId: bot.id },
+        `I'm ${bot.name}. ${bot.description || "I help in this Channel."}`,
+      );
+    }
+  }
+
+  // ------------------------------------------------------------------ posts
+
+  private nextSeq(threadId: string): number {
+    return (
+      (this.db
+        .select({ max: sql<number>`coalesce(max(${schema.posts.seq}), 0)` })
+        .from(schema.posts)
+        .where(eq(schema.posts.threadId, threadId))
+        .get()?.max ?? 0) + 1
+    );
+  }
+
+  private addPost(
+    threadId: string,
+    author: ChannelPost["author"],
+    markdown: string,
+    extra: { attachments?: ChannelAttachment[]; cards?: SurfaceCard[]; runId?: string | null } = {},
+  ): string {
+    const id = `cpost_${crypto.randomUUID()}`;
+    const now = this.ports.now();
+    this.db
+      .insert(schema.posts)
+      .values({
+        id,
+        threadId,
+        seq: this.nextSeq(threadId),
+        authorKind: author.kind,
+        botId: author.kind === "bot" ? author.botId : null,
+        markdown,
+        attachments: extra.attachments ?? [],
+        cards: extra.cards ?? [],
+        runId: extra.runId ?? null,
+        createdAt: now,
+      })
+      .run();
+    this.db.update(schema.threads).set({ updatedAt: now }).where(eq(schema.threads.id, threadId)).run();
+    return id;
+  }
+
+  private createThread(
+    author: ChannelPost["author"],
+    markdown: string,
+    labels: ThreadLabels,
+    attachments: ChannelAttachment[],
+    cards: SurfaceCard[] = [],
+  ): string {
+    const threadId = `cthr_${crypto.randomUUID()}`;
+    const now = this.ports.now();
+    this.db
+      .insert(schema.threads)
+      .values({ id: threadId, openingPostId: "", labels, createdAt: now, updatedAt: now })
+      .run();
+    const postId = this.addPost(threadId, author, markdown, { attachments, cards });
+    this.db.update(schema.threads).set({ openingPostId: postId }).where(eq(schema.threads.id, threadId)).run();
+    return threadId;
+  }
+
+  private toPost(channelId: string, r: typeof schema.posts.$inferSelect): ChannelPost {
+    return {
+      id: r.id,
+      channelId,
+      threadId: r.threadId,
+      author:
+        r.authorKind === "bot"
+          ? { kind: "bot", botId: r.botId ?? "" }
+          : r.authorKind === "user"
+            ? { kind: "user" }
+            : { kind: "system" },
+      markdown: r.markdown,
+      attachments: (r.attachments as ChannelAttachment[]) ?? [],
+      cards: (r.cards as SurfaceCard[]) ?? [],
+      createdAt: new Date(r.createdAt).toISOString(),
+    };
+  }
+
+  private threadPosts(threadId: string): Array<typeof schema.posts.$inferSelect> {
+    return this.db
+      .select()
+      .from(schema.posts)
+      .where(eq(schema.posts.threadId, threadId))
+      .orderBy(asc(schema.posts.seq))
+      .all();
+  }
+
+  private summary(channelId: string, t: typeof schema.threads.$inferSelect): ThreadSummary {
+    const posts = this.threadPosts(t.id).map((p) => this.toPost(channelId, p));
+    const opening = posts.find((p) => p.id === t.openingPostId) ?? posts[0]!;
+    const replies = posts.filter((p) => p.id !== opening.id && p.author.kind !== "system");
+    return {
+      id: t.id,
+      labels: (t.labels as ThreadLabels) ?? {},
+      opening,
+      replies: computeReplySummary(
+        replies.map((r) => ({
+          author: r.author.kind === "bot" ? { kind: "bot" as const, botId: r.author.botId } : { kind: "user" as const },
+          createdAt: r.createdAt,
+        })),
+      ),
+      createdAt: new Date(t.createdAt).toISOString(),
+    };
+  }
+
+  state(): ChannelState {
+    const { channel } = this.requireConfig();
+    const threads = this.db.select().from(schema.threads).orderBy(asc(schema.threads.createdAt)).all();
+    return {
+      channel,
+      threads: threads.filter((t) => t.openingPostId).map((t) => this.summary(channel.id, t)),
+      working: this.db
+        .select()
+        .from(schema.work)
+        .all()
+        .map((w) => ({
+          botId: w.botId,
+          runId: w.runId,
+          threadId: w.threadId,
+          status: w.status,
+          step: w.step,
+          startedAt: new Date(w.startedAt).toISOString(),
+        })),
+    };
+  }
+
+  thread(threadId: string): ThreadDetail {
+    const { channel } = this.requireConfig();
+    const t = this.db.select().from(schema.threads).where(eq(schema.threads.id, threadId)).get();
+    if (!t) throw new Error("[not_found] Thread not found");
+    const summary = this.summary(channel.id, t);
+    return {
+      thread: summary,
+      replies: this.threadPosts(threadId)
+        .filter((p) => p.id !== summary.opening.id)
+        .map((p) => this.toPost(channel.id, p)),
+      roundLimitReached: t.roundLimitReached,
+      working: this.db
+        .select()
+        .from(schema.work)
+        .where(eq(schema.work.threadId, threadId))
+        .all()
+        .map((w) => ({
+          botId: w.botId,
+          runId: w.runId,
+          status: w.status,
+          step: w.step,
+          startedAt: new Date(w.startedAt).toISOString(),
+        })),
+    };
+  }
+
+  // ------------------------------------------------------------- User input
+
+  private assertOpen(config: ChannelConfig): void {
+    if (config.channel.archived) throw new Error("[conflict] This Channel is archived");
+  }
+
+  /** New Thread by the User (or, with `botId`, by a Bot: `post_to_channel`, Routine output). */
+  async postThread(input: {
+    markdown: string;
+    labels?: ThreadLabels;
+    attachments?: ChannelAttachment[];
+    botId?: string;
+    /** False: do not wake other Bots (Routine output that already ran). Default true. */
+    wake?: boolean;
+    /** Called once the Thread row exists (before Bots wake). */
+    onCreated?: (threadId: string) => void;
+  }): Promise<string> {
+    const config = this.requireConfig();
+    this.assertOpen(config);
+    const author: ChannelPost["author"] = input.botId ? { kind: "bot", botId: input.botId } : { kind: "user" };
+    const threadId = this.createThread(author, input.markdown, input.labels ?? {}, input.attachments ?? []);
+    input.onCreated?.(threadId);
+    this.ports.changed(null);
+    if (input.botId) {
+      const t = this.db.select().from(schema.threads).where(eq(schema.threads.id, threadId)).get()!;
+      // A Bot-opened Thread counts as the first Bot round.
+      this.db.update(schema.threads).set({ botStreak: 1 }).where(eq(schema.threads.id, t.id)).run();
+      await this.deskReply(config, threadId, input.botId, input.markdown);
+    }
+    if (input.wake !== false) {
+      const mentioned = parseMentions(input.markdown, config.channel.members);
+      const targets = unique([...this.subscribers(config, "new-thread"), ...mentioned]).filter(
+        (id) => id !== input.botId,
+      );
+      for (const botId of targets)
+        await this.startReply(config, threadId, botId, { trigger: "new-thread", chain: true });
+    }
+    this.ports.changed(threadId);
+    return threadId;
+  }
+
+  async postReply(threadId: string, input: { markdown: string; attachments?: ChannelAttachment[] }): Promise<string> {
+    const config = this.requireConfig();
+    this.assertOpen(config);
+    const t = this.db.select().from(schema.threads).where(eq(schema.threads.id, threadId)).get();
+    if (!t) throw new Error("[not_found] Thread not found");
+    const postId = this.addPost(threadId, { kind: "user" }, input.markdown, { attachments: input.attachments });
+    this.db
+      .update(schema.threads)
+      .set({ botStreak: 0, extraRounds: 0, roundLimitReached: false })
+      .where(eq(schema.threads.id, threadId))
+      .run();
+    const members = config.channel.members;
+    const mentioned = parseMentions(input.markdown, members);
+    let targets = mentioned;
+    if (targets.length === 0) {
+      const posts = this.threadPosts(threadId);
+      const opening = posts.find((p) => p.id === t.openingPostId);
+      const lastBot = [...posts].reverse().find((p) => p.authorKind === "bot" && p.botId);
+      const pick =
+        opening?.authorKind === "bot" && opening.botId && members.some((m) => m.id === opening.botId)
+          ? opening.botId
+          : lastBot?.botId && members.some((m) => m.id === lastBot.botId)
+            ? lastBot.botId
+            : null;
+      targets = pick ? [pick] : this.subscribers(config, "new-thread");
+    }
+    for (const botId of unique(targets)) await this.startReply(config, threadId, botId, { trigger: null, chain: true });
+    this.ports.changed(threadId);
+    return postId;
+  }
+
+  /** A Bot replies in a Thread with the `post_to_channel` tool (counts as a Bot round). */
+  async botReply(threadId: string, botId: string, markdown: string): Promise<void> {
+    const config = this.requireConfig();
+    this.assertOpen(config);
+    const t = this.db.select().from(schema.threads).where(eq(schema.threads.id, threadId)).get();
+    if (!t) throw new Error("[not_found] Thread not found");
+    if (t.roundLimitReached) throw new Error("[conflict] This Thread reached its Round limit");
+    this.addPost(threadId, { kind: "bot", botId }, markdown);
+    this.db
+      .update(schema.threads)
+      .set({ botStreak: t.botStreak + 1 })
+      .where(eq(schema.threads.id, threadId))
+      .run();
+    await this.deskReply(config, threadId, botId, markdown);
+    this.ports.changed(threadId);
+  }
+
+  async setLabels(threadId: string, labels: ThreadLabels): Promise<void> {
+    const config = this.requireConfig();
+    const t = this.db.select().from(schema.threads).where(eq(schema.threads.id, threadId)).get();
+    if (!t) throw new Error("[not_found] Thread not found");
+    const before = JSON.stringify(t.labels ?? {});
+    this.db
+      .update(schema.threads)
+      .set({ labels, updatedAt: this.ports.now() })
+      .where(eq(schema.threads.id, threadId))
+      .run();
+    if (before !== JSON.stringify(labels)) {
+      for (const botId of this.subscribers(config, "label-change")) {
+        await this.startReply(config, threadId, botId, { trigger: "label-change", chain: false });
+      }
+    }
+    this.ports.changed(threadId);
+  }
+
+  /**
+   * `task-ready` Channel Trigger (M7): a Task became ready (every dependency is done and no one
+   * holds it). With `threadId` (the Task's linked Thread) a notice with the Task card goes into
+   * that Thread; else a new Thread opens. Subscribed Bots wake in that Thread.
+   */
+  async taskReady(input: { title: string; taskId: string; threadId?: string; bot?: string }): Promise<string | null> {
+    const config = this.requireConfig();
+    const subscribers = this.subscribers(config, "task-ready");
+    const card: SurfaceCard[] = input.bot
+      ? [{ type: "task", taskId: input.taskId, title: input.title.slice(0, 200), bot: input.bot }]
+      : [];
+    const existing = input.threadId
+      ? this.db.select().from(schema.threads).where(eq(schema.threads.id, input.threadId)).get()
+      : undefined;
+    let threadId: string;
+    if (existing) {
+      threadId = existing.id;
+      this.addPost(threadId, { kind: "system" }, `Task ready: ${input.title}`, { cards: card });
+    } else {
+      if (subscribers.length === 0) return null;
+      threadId = this.createThread(
+        { kind: "system" },
+        `Task ready: ${input.title}`,
+        { task: input.taskId.slice(0, 64) },
+        [],
+        card,
+      );
+    }
+    for (const botId of subscribers)
+      await this.startReply(config, threadId, botId, { trigger: "task-ready", chain: false });
+    this.ports.changed(threadId);
+    return threadId;
+  }
+
+  /**
+   * M7 Task detail `Discuss`: open a Thread about a Task (User author) with the Task card, or add
+   * the card to an existing Thread. Does not wake Bots (the User writes next).
+   */
+  linkTask(input: { title: string; taskId: string; bot: string; threadId?: string }): string {
+    const config = this.requireConfig();
+    this.assertOpen(config);
+    const card: SurfaceCard[] = [
+      { type: "task", taskId: input.taskId, title: input.title.slice(0, 200), bot: input.bot },
+    ];
+    if (input.threadId) {
+      const t = this.db.select().from(schema.threads).where(eq(schema.threads.id, input.threadId)).get();
+      if (!t) throw new Error("[not_found] Thread not found");
+      this.addPost(t.id, { kind: "system" }, `Linked Task: ${input.title}`, { cards: card });
+      this.ports.changed(t.id);
+      return t.id;
+    }
+    // The Task card carries the Task id; no `task=` label, so the Thread stays calm.
+    const threadId = this.createThread({ kind: "user" }, `Task: ${input.title}`, {}, [], card);
+    this.ports.changed(null);
+    return threadId;
+  }
+
+  private subscribers(config: ChannelConfig, kind: ChannelTriggerKind): string[] {
+    return config.channel.members.filter((m) => m.subscriptions.includes(kind)).map((m) => m.id);
+  }
+
+  // ------------------------------------------------------------ Bot replies
+
+  private limitOf(t: typeof schema.threads.$inferSelect): number {
+    return CHANNEL_ROUND_LIMIT + t.extraRounds;
+  }
+
+  private async startReply(
+    config: ChannelConfig,
+    threadId: string,
+    botId: string,
+    opts: { trigger: ChannelTriggerKind | null; chain: boolean },
+  ): Promise<void> {
+    const bot = config.channel.members.find((m) => m.id === botId);
+    if (!bot) return;
+    const t = this.db.select().from(schema.threads).where(eq(schema.threads.id, threadId)).get();
+    if (!t || t.roundLimitReached) return;
+    const busy = this.db
+      .select()
+      .from(schema.work)
+      .where(and(eq(schema.work.threadId, threadId), eq(schema.work.botId, botId)))
+      .get();
+    if (busy) return;
+    // The work row exists before the Run starts, so a fast reply always finds it.
+    const runId = `run_${crypto.randomUUID()}`;
+    this.db
+      .insert(schema.work)
+      .values({
+        runId,
+        botId,
+        threadId,
+        status: "working",
+        step: null,
+        chain: opts.chain,
+        postId: null,
+        startedAt: this.ports.now(),
+      })
+      .run();
+    const result = await this.ports
+      .startRun(botId, { ...this.runInput(config, threadId, bot.id, opts.trigger), runId })
+      .catch((error: unknown): StartSurfaceRunResult => {
+        logEvent("warn", "channel.start_failed", { channelId: config.channel.id, botId, ...errorFields(error) });
+        return { status: "run-limit", runId };
+      });
+    if (result.status !== "started") {
+      this.db.delete(schema.work).where(eq(schema.work.runId, runId)).run();
+      this.addPost(
+        threadId,
+        { kind: "system" },
+        result.status === "paused" ? `${bot.name} is paused.` : `${bot.name} reached its daily Run limit.`,
+      );
+      return;
+    }
+    logEvent("info", "channel.trigger", {
+      channelId: config.channel.id,
+      botId,
+      trigger: opts.trigger ?? "reply",
+    });
+  }
+
+  private runInput(
+    config: ChannelConfig,
+    threadId: string,
+    botId: string,
+    trigger: ChannelTriggerKind | null,
+  ): StartSurfaceRunInput {
+    const { channel } = config;
+    const bot = channel.members.find((m) => m.id === botId)!;
+    const t = this.db.select().from(schema.threads).where(eq(schema.threads.id, threadId)).get()!;
+    const posts = this.threadPosts(threadId).slice(-30);
+    const name = (p: typeof schema.posts.$inferSelect) =>
+      p.authorKind === "user"
+        ? "User"
+        : p.authorKind === "bot"
+          ? (channel.members.find((m) => m.id === p.botId)?.name ?? "Bot")
+          : "Channel";
+    const labels = Object.entries((t.labels as ThreadLabels) ?? {})
+      .map(([k, v]) => `${k}=${v}`)
+      .join(" ");
+    const body = transcript(posts.map((p) => ({ speaker: name(p), text: p.markdown })));
+    const reason =
+      trigger === "new-thread"
+        ? "A new Thread opened in the Channel."
+        : trigger === "label-change"
+          ? `The Thread labels changed to: ${labels || "(none)"}.`
+          : trigger === "task-ready"
+            ? "A Task is ready for you."
+            : "";
+    const others = channel.members.filter((m) => m.id !== botId);
+    return {
+      kind: "channel",
+      targetId: channel.id,
+      threadId: `channel:${channel.id}:${threadId}`,
+      prompt: [reason, labels ? `Labels: ${labels}` : "", body].filter(Boolean).join("\n\n"),
+      systemPrompt: [
+        `You are ${bot.name} in the Channel #${channel.slug}${channel.description ? ` (${channel.description})` : ""}.`,
+        others.length > 0 ? `Other Bots here: ${others.map((o) => `${o.name} (@${o.slug})`).join(", ")}.` : "",
+        "Reply in this Thread with one short Markdown message, or reply NOTHING_TO_REPORT when you have nothing to add.",
+        "Mention another Bot with @slug only when you need it to answer.",
+      ]
+        .filter(Boolean)
+        .join(" "),
+      meta: { threadId, trigger: trigger ?? "reply" },
+    };
+  }
+
+  async botEvent(event: SurfaceRunEvent): Promise<void> {
+    const config = this.config();
+    if (!config) return;
+    const work = this.db.select().from(schema.work).where(eq(schema.work.runId, event.runId)).get();
+    if (!work) return;
+    const threadId = work.threadId;
+    switch (event.type) {
+      case "step":
+        this.db.update(schema.work).set({ step: event.step }).where(eq(schema.work.runId, event.runId)).run();
+        this.ports.changed(threadId);
+        return;
+      case "approval":
+        this.ports.changed(threadId);
+        return;
+      case "waiting": {
+        const postId = this.addPost(threadId, { kind: "bot", botId: event.botId }, event.text, {
+          cards: event.approvalIds.map((approvalId) => ({ type: "approval" as const, approvalId, bot: event.botSlug })),
+          runId: event.runId,
+        });
+        this.db
+          .update(schema.work)
+          .set({ status: "waiting", step: "Waiting for your approval", postId })
+          .where(eq(schema.work.runId, event.runId))
+          .run();
+        this.ports.changed(threadId);
+        return;
+      }
+      case "ended": {
+        this.db.delete(schema.work).where(eq(schema.work.runId, event.runId)).run();
+        const silent = !event.text.trim() || isNothingToReport(event.text);
+        if (event.status !== "done" || silent) {
+          if (event.status === "failed") {
+            const bot = config.channel.members.find((m) => m.id === event.botId);
+            this.addPost(threadId, { kind: "system" }, `${bot?.name ?? "A Bot"} couldn't finish.`);
+          }
+          this.ports.changed(threadId);
+          return;
+        }
+        this.addPost(threadId, { kind: "bot", botId: event.botId }, event.text, { runId: event.runId });
+        const t = this.db.select().from(schema.threads).where(eq(schema.threads.id, threadId)).get()!;
+        const streak = t.botStreak + 1;
+        this.db.update(schema.threads).set({ botStreak: streak }).where(eq(schema.threads.id, threadId)).run();
+        await this.deskReply(config, threadId, event.botId, event.text);
+        if (work.chain) {
+          const next = parseMentions(event.text, config.channel.members).filter((id) => id !== event.botId);
+          if (next.length > 0) {
+            if (streak >= this.limitOf(t)) this.reachLimit(config, threadId);
+            else
+              for (const botId of next) await this.startReply(config, threadId, botId, { trigger: null, chain: true });
+          }
+        }
+        logEvent("info", "channel.reply", {
+          channelId: config.channel.id,
+          botId: event.botId,
+          failedSteps: event.failedSteps,
+          length: firstLine(event.text).length,
+        });
+        this.ports.changed(threadId);
+        return;
+      }
+    }
+  }
+
+  /** Round Limit card in the Thread: `Continue 3 rounds` resumes the last mentions. */
+  async continueRounds(threadId: string, rounds: number): Promise<void> {
+    const config = this.requireConfig();
+    const t = this.db.select().from(schema.threads).where(eq(schema.threads.id, threadId)).get();
+    if (!t) throw new Error("[not_found] Thread not found");
+    this.db
+      .update(schema.threads)
+      .set({ extraRounds: t.extraRounds + rounds, roundLimitReached: false })
+      .where(eq(schema.threads.id, threadId))
+      .run();
+    const last = [...this.threadPosts(threadId)].reverse().find((p) => p.authorKind === "bot");
+    const next = last ? parseMentions(last.markdown, config.channel.members).filter((id) => id !== last.botId) : [];
+    for (const botId of next) await this.startReply(config, threadId, botId, { trigger: null, chain: true });
+    this.ports.changed(threadId);
+  }
+
+  private reachLimit(config: ChannelConfig, threadId: string): void {
+    this.db.update(schema.threads).set({ roundLimitReached: true }).where(eq(schema.threads.id, threadId)).run();
+    this.addPost(threadId, { kind: "system" }, "Round limit reached", { cards: [{ type: "round-limit" }] });
+    logEvent("info", "channel.round_limit", { channelId: config.channel.id });
+  }
+
+  private async deskReply(config: ChannelConfig, threadId: string, botId: string, text: string): Promise<void> {
+    const { channel } = config;
+    const replies = this.threadPosts(threadId).filter((p) => p.authorKind !== "system").length - 1;
+    const count = Math.max(replies, 0);
+    await this.ports
+      .putDesk({
+        type: "channel-reply",
+        botId,
+        refId: threadId,
+        title: `New replies in #${channel.slug}`,
+        body: firstLine(text, 300),
+        state: "resolved",
+        meta: {
+          source: count > 0 ? `#${channel.slug} · ${count} ${count === 1 ? "reply" : "replies"}` : `#${channel.slug}`,
+          channel: channel.slug,
+          channelId: channel.id,
+          threadId,
+        },
+      })
+      .catch((error: unknown) =>
+        logEvent("warn", "channel.desk_failed", { channelId: channel.id, ...errorFields(error) }),
+      );
+  }
+
+  /** Newest Thread ids (for tests and the Routine target). */
+  latestThreadId(): string | null {
+    return this.db.select().from(schema.threads).orderBy(desc(schema.threads.createdAt)).limit(1).get()?.id ?? null;
+  }
+}
+
+function unique<T>(items: ReadonlyArray<T>): T[] {
+  return [...new Set(items)];
+}

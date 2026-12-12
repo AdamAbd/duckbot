@@ -1,0 +1,172 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import * as React from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import type { ComposerEditorProps } from "./composer-editor.dom";
+
+vi.mock("react-native", () => import("../../test/rn-mock.native"));
+vi.mock("uniwind", () => import("../../test/native-mocks").then((m) => m.uniwind));
+vi.mock("lucide-react-native", () => import("../../test/native-mocks").then((m) => m.lucide));
+vi.mock("react-native-svg", () => import("../../test/native-mocks").then((m) => m.svg));
+vi.mock("react-native-safe-area-context", () => import("../../test/native-mocks").then((m) => m.safeArea));
+vi.mock("expo-clipboard", () => import("../../test/native-mocks").then((m) => m.clipboard));
+
+/** Stand-in for the Expo DOM editor: records props, starts only when `ready` is set. */
+const editor = { ready: true, props: null as ComposerEditorProps | null, submit: vi.fn(), pick: vi.fn() };
+vi.mock("./composer-editor.dom", () => ({
+  default: function FakeEditor(props: ComposerEditorProps) {
+    editor.props = props;
+    React.useImperativeHandle(props.ref, () => ({
+      submit: editor.submit,
+      pick: editor.pick,
+      exitCodeBlock: vi.fn(),
+      focus: vi.fn(),
+      blur: vi.fn(),
+    }));
+    React.useEffect(() => {
+      if (editor.ready) void props.onReady();
+    }, []);
+    return <div data-testid="dom-editor" />;
+  },
+}));
+
+const { Composer } = await import("./composer.native");
+
+const mentionItems = [
+  { id: "cos", label: "Chief of Staff", group: "Bots", character: "chief-of-staff" as const },
+  { id: "gmail", label: "Gmail", group: "Apps", logo: "gmail" as const },
+];
+
+beforeEach(() => {
+  editor.ready = true;
+  editor.props = null;
+  editor.submit.mockReset();
+  editor.pick.mockReset();
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+describe("native Composer", () => {
+  it("mounts the Tiptap DOM editor with the bridge props", () => {
+    render(<Composer placeholder="Message Chief of Staff" mentionItems={mentionItems} />);
+    expect(screen.getByTestId("dom-editor")).toBeTruthy();
+    expect(editor.props?.placeholder).toBe("Message Chief of Staff");
+    expect(editor.props?.hasMentions).toBe(true);
+    expect(editor.props?.hasSkills).toBe(false);
+    expect(editor.props?.dom?.style).toMatchObject({ height: 40 });
+  });
+
+  it("follows the 40–220 px height the editor reports", async () => {
+    render(<Composer />);
+    await act(() => editor.props!.onHeight(120));
+    expect(editor.props?.dom?.style).toMatchObject({ height: 120 });
+  });
+
+  it("Send asks the editor to submit; the payload reaches onSubmit", async () => {
+    const onSubmit = vi.fn();
+    render(<Composer onSubmit={onSubmit} />);
+    await act(() => editor.props!.onStatus({ empty: false, multiline: false, inCode: false }));
+    fireEvent.click(screen.getByLabelText("Send"));
+    expect(editor.submit).toHaveBeenCalledOnce();
+    await act(() =>
+      editor.props!.onSubmitPayload({
+        markdown: "**hi** @Chief of Staff",
+        mentions: [{ trigger: "@", id: "cos", label: "Chief of Staff" }],
+        json: { type: "doc" },
+      }),
+    );
+    expect(onSubmit).toHaveBeenCalledWith({
+      markdown: "**hi** @Chief of Staff",
+      mentions: [{ trigger: "@", id: "cos", label: "Chief of Staff" }],
+    });
+  });
+
+  it("shows the floating @ picker natively and inserts the pick", async () => {
+    render(<Composer mentionItems={mentionItems} />);
+    await act(() => editor.props!.onSuggest({ trigger: "@", query: "gm" }));
+    expect(screen.queryByText("Chief of Staff")).toBeNull();
+    fireEvent.click(screen.getByText("Gmail"));
+    expect(editor.pick).toHaveBeenCalledWith("gmail", "Gmail");
+    await act(() => editor.props!.onSuggest(null));
+    expect(screen.queryByText("Gmail")).toBeNull();
+  });
+
+  it("shows the exit-code-block button only inside code", async () => {
+    render(<Composer />);
+    expect(screen.queryByLabelText("Exit code block")).toBeNull();
+    await act(() => editor.props!.onStatus({ empty: false, multiline: false, inCode: true }));
+    expect(screen.getByLabelText("Exit code block")).toBeTruthy();
+  });
+
+  it("falls back to a native TextInput when the editor is not ready in 8 s", () => {
+    vi.useFakeTimers();
+    editor.ready = false;
+    const onSubmit = vi.fn();
+    render(<Composer placeholder="Message" mentionItems={mentionItems} onSubmit={onSubmit} />);
+    act(() => {
+      vi.advanceTimersByTime(7_999);
+    });
+    expect(screen.getByTestId("dom-editor")).toBeTruthy();
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(screen.queryByTestId("dom-editor")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Message"), { target: { value: "Ask @Chief of Staff" } });
+    fireEvent.click(screen.getByLabelText("Send"));
+    expect(onSubmit).toHaveBeenCalledWith({
+      markdown: "Ask @Chief of Staff",
+      mentions: [{ trigger: "@", id: "cos", label: "Chief of Staff" }],
+    });
+  });
+
+  it("the @ picker sits in flow above the pill (Android cannot tap outside a parent's bounds)", async () => {
+    render(<Composer mentionItems={mentionItems} />);
+    await act(() => editor.props!.onSuggest({ trigger: "@", query: "" }));
+    let node: HTMLElement | null = screen.getByText("Gmail");
+    while (node) {
+      expect(node.className ?? "").not.toMatch(/\b(absolute|bottom-full)\b/);
+      node = node.parentElement;
+    }
+  });
+
+  it("the native placeholder shows only until the page paints its own", async () => {
+    editor.ready = false;
+    render(<Composer placeholder="Message Chief of Staff" />);
+    expect(screen.getByText("Message Chief of Staff")).toBeTruthy();
+    await act(() => editor.props!.onHeight(40));
+    expect(screen.queryByText("Message Chief of Staff")).toBeNull();
+  });
+
+  it("onReady counts once per mount even if the page loads again", async () => {
+    vi.useFakeTimers();
+    editor.ready = false;
+    render(<Composer placeholder="Message" />);
+    await act(() => editor.props!.onReady());
+    await act(() => editor.props!.onReady());
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(screen.getByTestId("dom-editor")).toBeTruthy();
+  });
+
+  it("running: Stop replaces Send", () => {
+    const onStop = vi.fn();
+    render(<Composer state="running" onStop={onStop} />);
+    expect(screen.queryByLabelText("Send")).toBeNull();
+    fireEvent.click(screen.getByLabelText("Stop"));
+    expect(onStop).toHaveBeenCalledOnce();
+  });
+
+  it("running with typed text: Send steers (Enter adds a new line on a phone keyboard)", async () => {
+    const onStop = vi.fn();
+    render(<Composer state="running" onStop={onStop} />);
+    await act(() => editor.props!.onStatus({ empty: false, multiline: false, inCode: false }));
+    expect(screen.queryByLabelText("Stop")).toBeNull();
+    fireEvent.click(screen.getByLabelText("Send"));
+    expect(editor.submit).toHaveBeenCalledOnce();
+    await act(() => editor.props!.onStatus({ empty: true, multiline: false, inCode: false }));
+    expect(screen.getByLabelText("Stop")).toBeTruthy();
+  });
+});

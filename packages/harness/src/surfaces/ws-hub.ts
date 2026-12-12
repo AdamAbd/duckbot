@@ -1,0 +1,150 @@
+import { ChatAction } from "@duckbot/domain";
+import { chatParamsFromRequestBody, decodeWsFrame, encodeWsFrame, EventType, type StreamChunk } from "@tanstack/ai";
+
+/**
+ * WebSocket frame handling for the chat socket (protocol: packages/data/src/ws.ts).
+ * Inbound frames use the `@tanstack/ai` WS encoding (AG-UI RunAgentInput or `{type:"abort"}`),
+ * so `@tanstack/ai-client` `webSocket()` works unchanged on every Surface.
+ */
+
+export interface ResumeFrameItem {
+  interruptId: string;
+  status: "resolved" | "cancelled";
+  payload?: { approved?: boolean; editedArgs?: unknown };
+}
+
+export type ParsedFrame =
+  | {
+      kind: "run";
+      threadId: string;
+      runId: string;
+      parentRunId?: string;
+      /** Newest User text. Empty for a resume frame or a retry. */
+      text: string;
+      /** AG-UI `resume`: answers to interrupts (Approvals). */
+      resume?: ResumeFrameItem[];
+      /** `forwardedProps.duckbot`: retry or edit. */
+      action?: ChatAction;
+    }
+  | { kind: "abort"; runId: string }
+  | { kind: "sync"; runId: string; afterSeq: number }
+  | { kind: "invalid"; reason: string };
+
+/** Names of the Duck Bot sync events (mirror of `DUCKBOT_EVENTS` in @duckbot/data). */
+export const SYNC_EVENTS = {
+  threadUpdated: "duckbot.thread-updated",
+  turnStatus: "duckbot.turn-status",
+  approvalUpdated: "duckbot.approval-updated",
+  secretRequested: "duckbot.secret-requested",
+  workStep: "duckbot.work-step",
+  runChunk: "duckbot.run-chunk",
+  hello: "duckbot.hello",
+  steer: "duckbot.steer",
+  steerRead: "duckbot.steer-read",
+  error: "duckbot.error",
+  deskUpdated: "duckbot.desk-updated",
+  notification: "duckbot.notification",
+  codingOutput: "duckbot.coding-output",
+  codingRun: "duckbot.coding-run",
+  /** M6: a Group changed (message, working Bot, Round Limit). Refetch `GET /api/groups/:id/state`. */
+  groupUpdated: "duckbot.group-updated",
+  /** M6: a Channel or one of its Threads changed. Value `{ threadId }` (null: the Channel view). */
+  channelUpdated: "duckbot.channel-updated",
+} as const;
+
+/** Client frame that asks for the buffered chunks of an active turn (reconnect / resume). */
+export const SYNC_FRAME_TYPE = "duckbot.sync";
+
+const MAX_FRAME_BYTES = 256 * 1024;
+const MAX_TEXT = 32_000;
+
+function textOf(message: unknown): string {
+  if (!message || typeof message !== "object") return "";
+  const m = message as { content?: unknown; parts?: unknown };
+  if (typeof m.content === "string") return m.content;
+  const parts = Array.isArray(m.parts) ? m.parts : Array.isArray(m.content) ? m.content : [];
+  return parts
+    .map((p) => {
+      if (!p || typeof p !== "object") return "";
+      const part = p as { type?: string; content?: unknown; text?: unknown };
+      if (part.type !== "text") return "";
+      return typeof part.content === "string" ? part.content : typeof part.text === "string" ? part.text : "";
+    })
+    .join("");
+}
+
+/** Parse one client frame. Only the newest user message is used; history comes from SQLite. */
+export async function parseClientFrame(data: string | ArrayBuffer): Promise<ParsedFrame> {
+  if (typeof data !== "string") return { kind: "invalid", reason: "binary" };
+  if (data.length > MAX_FRAME_BYTES) return { kind: "invalid", reason: "too_large" };
+  let frame;
+  try {
+    const raw = JSON.parse(data) as { type?: unknown; runId?: unknown; afterSeq?: unknown };
+    if (raw && raw.type === SYNC_FRAME_TYPE) {
+      if (typeof raw.runId !== "string" || raw.runId.length > 128) return { kind: "invalid", reason: "schema" };
+      const afterSeq = typeof raw.afterSeq === "number" && Number.isInteger(raw.afterSeq) ? raw.afterSeq : 0;
+      return { kind: "sync", runId: raw.runId, afterSeq };
+    }
+    frame = decodeWsFrame(data);
+  } catch {
+    return { kind: "invalid", reason: "json" };
+  }
+  if (frame.kind === "abort") return { kind: "abort", runId: frame.runId };
+  try {
+    const input = frame.input as { resume?: unknown; forwardedProps?: { duckbot?: unknown } };
+    const params = await chatParamsFromRequestBody(frame.input);
+    const lastUser = [...params.messages].reverse().find((m) => m.role === "user");
+    const text = textOf(lastUser).trim();
+    const resume = parseResume(input.resume);
+    let action: ChatAction | undefined;
+    if (input.forwardedProps?.duckbot !== undefined) {
+      const parsed = ChatAction.safeParse(input.forwardedProps.duckbot);
+      if (!parsed.success) return { kind: "invalid", reason: "action" };
+      action = parsed.data;
+    }
+    if (text.length > MAX_TEXT) return { kind: "invalid", reason: "too_long" };
+    if (!text && !resume && action?.action !== "retry") return { kind: "invalid", reason: "empty" };
+    return {
+      kind: "run",
+      threadId: params.threadId,
+      runId: params.runId,
+      ...(params.parentRunId ? { parentRunId: params.parentRunId } : {}),
+      text,
+      ...(resume ? { resume } : {}),
+      ...(action ? { action } : {}),
+    };
+  } catch {
+    return { kind: "invalid", reason: "schema" };
+  }
+}
+
+function parseResume(value: unknown): ResumeFrameItem[] | undefined {
+  if (!Array.isArray(value) || value.length === 0) return undefined;
+  const out: ResumeFrameItem[] = [];
+  for (const item of value.slice(0, 50)) {
+    const i = item as { interruptId?: unknown; status?: unknown; payload?: unknown };
+    if (typeof i?.interruptId !== "string" || (i.status !== "resolved" && i.status !== "cancelled")) continue;
+    const payload = (i.payload && typeof i.payload === "object" ? i.payload : {}) as {
+      approved?: unknown;
+      editedArgs?: unknown;
+    };
+    out.push({
+      interruptId: i.interruptId.slice(0, 200),
+      status: i.status,
+      payload: {
+        ...(typeof payload.approved === "boolean" ? { approved: payload.approved } : {}),
+        ...(payload.editedArgs !== undefined ? { editedArgs: payload.editedArgs } : {}),
+      },
+    });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+export function encodeChunk(chunk: StreamChunk): string {
+  return encodeWsFrame(chunk, undefined);
+}
+
+/** A Duck Bot sync event as an AG-UI CUSTOM chunk (ignored by stock TanStack clients). */
+export function encodeSyncEvent(name: string, value: Record<string, unknown>): string {
+  return encodeChunk({ type: EventType.CUSTOM, name, value, timestamp: Date.now() } as StreamChunk);
+}

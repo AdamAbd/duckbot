@@ -1,0 +1,324 @@
+import { execFileSync } from "node:child_process";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import { startF2Servers, type F2Servers } from "./f2-servers";
+
+/**
+ * Wave 3-F2 browser E2E: Settings Modal (lanes G, H) and Bot Panel (lane J) in a real headless
+ * Chromium (`agent-browser` CLI), against `vp dev --mode e2e` with every external service faked
+ * (`@duckbot/harness/testing`). No live paid API is called. Run: `vp run web#e2e -- e2e/f2.e2e.ts`.
+ */
+
+const BOT = "chief-of-staff";
+const SESSION = `f2-e2e-${process.pid}`;
+const FAKE_MCP_TOKEN = "mcp-e2e-token-0001";
+let servers: F2Servers;
+
+/** One `agent-browser` command in this test's own browser session. */
+function ab(...args: string[]): string {
+  return execFileSync("agent-browser", ["--session", SESSION, ...args], {
+    encoding: "utf8",
+    timeout: 60_000,
+  }).trim();
+}
+
+function evalJs<T>(script: string): T {
+  const out = execFileSync("agent-browser", ["--session", SESSION, "eval", "--stdin"], {
+    input: script,
+    encoding: "utf8",
+    timeout: 60_000,
+  }).trim();
+  return JSON.parse(out) as T;
+}
+
+/** Retry an action until its element exists (queries load after the page text). */
+function retry(action: () => string, timeoutMs = 15_000): string {
+  const end = Date.now() + timeoutMs;
+  for (;;) {
+    try {
+      return action();
+    } catch (error) {
+      if (Date.now() > end) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+    }
+  }
+}
+
+const open = (path: string) => ab("open", `${servers.webUrl}${path}`);
+const waitText = (text: string) => ab("wait", "--text", text);
+const click = (role: string, name: string) => retry(() => ab("find", "role", role, "click", "--name", name, "--exact"));
+const fill = (label: string, value: string) => retry(() => ab("find", "label", label, "fill", value));
+const openSelect = (name: string) => retry(() => ab("find", "role", "combobox", "click", "--name", name));
+const url = () => ab("get", "url");
+const snapshot = () => ab("snapshot", "-i");
+
+/** Replace a pre-filled input's value (select all, then insert). */
+function replaceValue(id: string, value: string): void {
+  ab("eval", `const e = document.getElementById(${JSON.stringify(id)}); e.focus(); e.select(); true`);
+  ab("keyboard", "inserttext", value);
+}
+
+/** Same-origin API call from the signed-in page (cookie auth). */
+function api(method: string, path: string, body?: unknown): { status: number; json: unknown } {
+  return evalJs(`(async () => {
+    const r = await fetch(${JSON.stringify(path)}, {
+      method: ${JSON.stringify(method)},
+      headers: { "content-type": "application/json" },
+      body: ${body === undefined ? "undefined" : JSON.stringify(JSON.stringify(body))},
+    });
+    const text = await r.text();
+    let json = null;
+    try { json = JSON.parse(text); } catch {}
+    return JSON.stringify({ status: r.status, json });
+  })().then((s) => JSON.parse(s))`);
+}
+
+async function until(fn: () => boolean, timeoutMs = 20_000): Promise<void> {
+  const end = Date.now() + timeoutMs;
+  while (!fn()) {
+    if (Date.now() > end) throw new Error("timed out");
+    await new Promise((r) => setTimeout(r, 300));
+  }
+}
+
+beforeAll(async () => {
+  servers = await startF2Servers({
+    webPort: Number(process.env["F2_WEB_PORT"] ?? 3102),
+    emulatePort: Number(process.env["F2_EMULATE_PORT"] ?? 4116),
+    fakePort: Number(process.env["F2_FAKE_PORT"] ?? 4198),
+  });
+  ab("set", "viewport", "1440", "900");
+  open("/sign-in");
+  const signUp = api("POST", "/api/auth/sign-up/email", {
+    name: "Alex Adams",
+    email: `f2-${crypto.randomUUID()}@example.test`,
+    password: "password-e2e-1",
+  });
+  expect(signUp.status).toBe(200);
+});
+
+afterAll(() => {
+  try {
+    ab("close");
+  } catch {
+    // browser already gone
+  }
+  servers?.stop();
+});
+
+describe("Settings (lanes G, H)", () => {
+  it("adds a provider with a key, then sets the model slots", async () => {
+    open(`/chat/${BOT}?settings=models&add=provider`);
+    waitText("Your key is saved to the Vault");
+    click("button", "Add Anthropic");
+    fill("Anthropic key", "sk-ant-e2e-fake-key-0001");
+    click("button", "Save");
+    await until(() => ab("get", "text", "body").includes("Anthropic models · added"));
+    // The key never comes back to the page.
+    expect(ab("get", "html", "body")).not.toContain("sk-ant-e2e-fake-key-0001");
+
+    click("button", "Back");
+    waitText("Main model");
+    openSelect("Main model");
+    click("option", "Anthropic Sonnet 5.5");
+    await until(() => /combobox "Main model effort"/.test(snapshot()));
+    openSelect("Background model");
+    click("option", "Anthropic Haiku 5.5");
+    await until(() => {
+      const slots = api("GET", "/api/settings/models").json as {
+        main: { model: { model: string } } | null;
+        background: { model: { model: string } } | null;
+      };
+      return slots.main?.model.model === "claude-sonnet-5-5" && slots.background?.model.model === "claude-haiku-5-5";
+    });
+  });
+
+  it("connects Infisical (fake) and makes it the default for new secrets", async () => {
+    open(`/chat/${BOT}?settings=vault`);
+    waitText("Secret manager");
+    click("button", "Connect");
+    waitText("Connect Infisical");
+    replaceValue("infisical-siteUrl", servers.fakeUrl);
+    fill("Client ID", "fake-client-id");
+    fill("Project ID", "proj-e2e");
+    fill("Client secret", "fake-client-secret-123");
+    click("button", "Connect");
+    await until(() => snapshot().includes('button "Disconnect"'));
+    click("radio", "Infisical");
+    await until(() => /radio "Infisical" \[checked=true/.test(snapshot()));
+    expect(ab("get", "html", "body")).not.toContain("fake-client-secret-123");
+  });
+
+  it("saves the Composio key and connects an App", async () => {
+    open(`/chat/${BOT}?settings=apps`);
+    waitText("Composio");
+    fill("Composio key", "ck-e2e-fake-composio-0001");
+    click("button", "Save");
+    // The key card goes away once the key is in Vault.
+    await until(() => !snapshot().includes('textbox "Composio key"'));
+    click("button", "Connect GitHub");
+    // The OAuth hand-off opens the Composio link in a new tab; the fake then marks it connected.
+    await until(() => ab("tab", "list").includes("connect.composio.example/link/github"));
+    // Close the hand-off tab and go back to the app tab (tab ids vary per session).
+    const tabs = ab("tab", "list").split("\n");
+    const idOf = (line: string | undefined) => /\[(t\d+)\]/.exec(line ?? "")?.[1];
+    const handoff = idOf(tabs.find((t) => t.includes("connect.composio.example")));
+    const app = idOf(tabs.find((t) => t.includes(servers.webUrl)));
+    if (handoff) ab("tab", "close", handoff);
+    if (app) ab("tab", app);
+    await fetch(`${servers.fakeUrl}/__fake/composio/connect`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ toolkit: "github" }),
+    });
+    await until(() => snapshot().includes('button "GitHub options"'), 30_000);
+    expect(snapshot()).toMatch(/heading "Connected 1"/);
+  });
+
+  it("adds a custom MCP server and confirms its Action Classes", async () => {
+    // The MCP server's bearer token lives in Vault, bound to the fake's host.
+    open(`/chat/${BOT}?settings=vault`);
+    waitText("Secret manager");
+    click("button", "Add secret");
+    fill("Name", "FAKE_MCP_TOKEN");
+    fill("Site", new URL(servers.fakeUrl).host);
+    fill("Value", FAKE_MCP_TOKEN);
+    click("button", "Save");
+    await until(() => snapshot().includes('button "FAKE_MCP_TOKEN options"'));
+
+    open(`/chat/${BOT}?settings=apps&add=mcp`);
+    waitText("Add custom MCP");
+    fill("Name", "Records");
+    fill("Server URL", `${servers.fakeUrl}/mcp`);
+    openSelect("Header Secret");
+    click("option", "FAKE_MCP_TOKEN");
+    click("button", "Connect");
+    await until(() => url().includes("mcp=mcp_"), 30_000);
+    const review = snapshot();
+    expect(review).toContain('combobox "lookup action class"');
+    expect(review).toMatch(/combobox "delete_record action class".*Destructive/);
+    click("button", "Add");
+    await until(() => /button "Records 2 tools"/.test(snapshot()));
+  });
+
+  it("installs a Skill only through the review page, then offers it in `/`", async () => {
+    open(`/chat/${BOT}?settings=skills&add=skill`);
+    waitText("From a GitHub link");
+    fill("GitHub link", "github.com/acme/skills/tree/main/skills/weekly-review");
+    click("button", "Install");
+    await until(() => url().includes("review=weekly-review"));
+    // Nothing is installed yet: the review shows every file first.
+    expect((api("GET", "/api/skills").json as unknown[]).length).toBe(0);
+    const review = snapshot();
+    expect(review).toContain("SKILL.md");
+    expect(review).toContain("scripts/collect.sh");
+    expect(ab("get", "text", "body")).toContain("pinned to commit");
+    click("button", "Install");
+    await until(() => url().endsWith("settings=skills"));
+    await until(() => snapshot().includes('button "Weekly Review options"'));
+    const suggestions = api("GET", `/api/bots/${BOT}/suggestions?trigger=%2F`).json as Array<{ id: string }>;
+    expect(suggestions.map((s) => s.id)).toContain("weekly-review");
+    // The thread stayed mounted under Settings: `/` in the Composer now offers the new Skill.
+    ab("press", "Escape");
+    ab("eval", `document.querySelector('[contenteditable="true"]').focus(); true`);
+    ab("keyboard", "type", "/");
+    await until(() => /option "weekly[ -]review/i.test(snapshot()));
+    // D2: picking it and sending invokes it. The message carries the slug, the server loads the Skill.
+    ab("keyboard", "type", "week");
+    ab("press", "Enter");
+    ab("keyboard", "type", "plan");
+    ab("press", "Enter");
+    await until(() => JSON.stringify(api("GET", `/api/bots/${BOT}/messages`).json).includes("/weekly-review plan"));
+    await until(() => /"event":"skill\.invoked".*"skill":"weekly-review"/.test(servers.logs()), 30_000);
+  });
+});
+
+describe("Bot Panel (lane J)", () => {
+  it("changes the Policy preset; Spend can never become Allow", async () => {
+    open(`/chat/${BOT}?panel=policy`);
+    waitText("Before it acts");
+    expect(snapshot()).toMatch(/tab "Policy" \[selected/);
+    click("radio", "Act freely");
+    await until(() => snapshot().includes('switch "Double-check risky steps"'));
+    expect((api("GET", `/api/bots/${BOT}/settings`).json as { policy: { preset: string } }).policy.preset).toBe(
+      "act-freely",
+    );
+
+    click("radio", "Advanced");
+    await until(() => url().includes("mode=advanced"));
+    openSelect("Spend level");
+    const options = snapshot();
+    expect(options).toMatch(/option "Ask"/);
+    expect(options).toMatch(/option "Deny"/);
+    expect(options).not.toMatch(/option "Allow"/);
+    ab("press", "Escape");
+    // The server refuses it too.
+    const refused = api("PATCH", `/api/bots/${BOT}/policy`, { levels: { spend: "allow" } });
+    expect(refused.status).toBe(409);
+  });
+});
+
+/**
+ * Proof screenshots of every G/H/J screen at 1440×900, from the data the flows above created.
+ * Only when `F2_SCREENS=<dir>` is set.
+ */
+describe.skipIf(!process.env["F2_SCREENS"])("Proof screenshots (F2_SCREENS)", () => {
+  it("captures lanes G, H and J", async () => {
+    const dir = process.env["F2_SCREENS"]!;
+    const shot = (id: string) => ab("screenshot", `${dir}/${id}.png`);
+    const visit = async (path: string, ready: string) => {
+      open(`/chat/${BOT}${path}`);
+      waitText(ready);
+      await new Promise((r) => setTimeout(r, 800));
+    };
+    const mcp = (api("GET", "/api/mcp").json as Array<{ id: string }>)[0]!;
+
+    const screens: Array<[string, string, string]> = [
+      ["G1-account", "?settings=account", "Time zone"],
+      ["G2-models", "?settings=models", "Main model"],
+      ["G3-apps", "?settings=apps", "Connected"],
+      ["G4-skills", "?settings=skills", "Weekly Review"],
+      ["G5-vault", "?settings=vault", "Secret manager"],
+      ["G6-computers", "?settings=computers", "No Desktop yet"],
+      ["G7-usage", "?settings=usage", "Coding agents"],
+      ["G9-settings-notifications", "?settings=notifications", "Needs you"],
+      ["H1-models-anthropic", "?settings=models&provider=anthropic", "Key"],
+      ["H4-add-provider", "?settings=models&add=provider", "OpenRouter"],
+      ["H5-apps-search", "?settings=apps&q=lin", "Linear"],
+      ["H6-add-skill", "?settings=skills&add=skill", "From a GitHub link"],
+      ["H8-add-custom-mcp", "?settings=apps&add=mcp", "Server URL"],
+      ["H9-review-mcp-tools", `?settings=apps&mcp=${mcp.id}`, "delete_record"],
+      ["J1-profile", "?panel=profile", "Works with"],
+      ["J2-policy-simple", "?panel=policy", "Before it acts"],
+      ["J3-policy-advanced", "?panel=policy&mode=advanced", "Destructive"],
+      ["J4-memory", "?panel=memory", "Long-term memory"],
+      ["J5-brain", "?panel=profile&view=brain", "Main model"],
+      ["J6-apps", "?panel=profile&view=apps", "GitHub"],
+      ["J7-skills", "?panel=profile&view=skills", "Weekly Review"],
+      ["J8-computer", "?panel=profile&view=computer", "Cloud"],
+      ["J9-policy-runs", "?panel=policy&view=runs", "Runs per day"],
+    ];
+    for (const [id, path, ready] of screens) {
+      await visit(path, ready);
+      shot(id);
+    }
+
+    // H2: provider search. H3: the model picker open.
+    await visit("?settings=models&provider=anthropic", "Key");
+    fill("Search models", "son");
+    await new Promise((r) => setTimeout(r, 500));
+    shot("H2-models-provider-search");
+    await visit("?settings=models", "Main model");
+    openSelect("Main model");
+    await new Promise((r) => setTimeout(r, 500));
+    shot("H3-model-picker");
+    ab("press", "Escape");
+
+    // H7: a fresh review of the installed Skill (Check for update).
+    await visit("?settings=skills&add=skill", "From a GitHub link");
+    fill("GitHub link", "github.com/acme/skills/tree/main/skills/weekly-review");
+    click("button", "Install");
+    await until(() => url().includes("review=weekly-review"));
+    waitText("What it can do");
+    shot("H7-skill-review");
+  }, 600_000);
+});

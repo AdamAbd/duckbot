@@ -1,0 +1,252 @@
+import {
+  useChannels,
+  useLinkTaskThread,
+  useMoveTask,
+  usePlatform,
+  useReleaseTask,
+  useTask,
+  useTasks,
+  useUnlinkTaskThread,
+  useUpdateTask,
+} from "@duckbot/data";
+import { isLeaseActive, type TaskStatus } from "@duckbot/domain";
+import { Badge, Box, Button, FilterSelect, Input, Spinner, TaskDetailRow, TaskPanel, Text, toast } from "@duckbot/ui";
+import { useState } from "react";
+import { useNavigation } from "../../navigation";
+import { hm, useBotIndex, useTimezone } from "../desk/shared";
+import { errorMessage } from "../settings/parts";
+import { botNameOf, cardLease, linkLabel, originLine, STATUS_LABELS, STATUSES } from "./task-lines";
+
+/**
+ * Task detail (M7, 400 right panel at `/tasks?task=`): status, Lease, dependencies, labels, link,
+ * and the Channel Thread. Every change goes through `packages/data` hooks; the server applies the
+ * Lease and dependency rules, so a refused change shows the server's sentence.
+ */
+export function TaskPanelHost({ taskId, onClose }: { taskId: string; onClose: () => void }) {
+  const detail = useTask(taskId);
+  const all = useTasks({});
+  const bots = useBotIndex();
+  const timeZone = useTimezone();
+  const t = detail.data;
+  const bot = t ? bots.byId.get(t.assignedBotId) : undefined;
+  return (
+    <TaskPanel title={t?.title ?? "Task"} {...(bot ? { description: bot.name } : {})} onClose={onClose}>
+      {!t ? (
+        detail.isLoading ? (
+          <Spinner />
+        ) : (
+          <Text className="text-sm text-muted-foreground">This task is gone.</Text>
+        )
+      ) : (
+        <TaskBody
+          key={t.id}
+          task={t}
+          others={all.data ?? []}
+          botName={botNameOf(bots.byId)}
+          hm={(d) => hm(d, timeZone)}
+        />
+      )}
+    </TaskPanel>
+  );
+}
+
+type TaskData = NonNullable<ReturnType<typeof useTask>["data"]>;
+
+function TaskBody({
+  task,
+  others,
+  botName,
+  hm,
+}: {
+  task: TaskData;
+  others: readonly TaskData[];
+  botName: (id: string) => string | undefined;
+  hm: (d: Date) => string;
+}) {
+  const nav = useNavigation();
+  const platform = usePlatform();
+  const move = useMoveTask();
+  const release = useReleaseTask();
+  const update = useUpdateTask();
+  const onError = (fallback: string) => (error: unknown) => toast.error(errorMessage(error, fallback));
+  const now = new Date();
+  const lease = cardLease(task, now, hm);
+  const byId = new Map(others.map((o) => [o.id, o]));
+
+  return (
+    <Box className="flex flex-col gap-4">
+      {task.detail ? <Text className="text-sm text-muted-foreground">{task.detail}</Text> : null}
+      <TaskDetailRow label="Status">
+        <FilterSelect
+          label="Status"
+          options={STATUSES.map((s) => ({ value: s, label: STATUS_LABELS[s] }))}
+          value={task.status}
+          onValueChange={(v) =>
+            move.mutate({ task: task.id, status: v as TaskStatus }, { onError: onError("Couldn't move this task.") })
+          }
+        />
+      </TaskDetailRow>
+      <TaskDetailRow label="From">
+        <Text className="text-sm">{originLine(task, botName)}</Text>
+      </TaskDetailRow>
+      {isLeaseActive(task.lease, now) ? (
+        <TaskDetailRow label="Lease">
+          <Text className="text-sm">{lease}</Text>
+          <Box className="flex flex-row">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={release.isPending}
+              onClick={() => release.mutate(task.id, { onError: onError("Couldn't release this task.") })}
+            >
+              Release
+            </Button>
+          </Box>
+        </TaskDetailRow>
+      ) : null}
+      {task.dependsOn.length > 0 ? (
+        <TaskDetailRow label="Waits on">
+          {task.dependsOn.map((id) => {
+            const dep = byId.get(id);
+            return (
+              <Text key={id} className="text-sm">
+                {dep ? `${dep.title} · ${STATUS_LABELS[dep.status]}` : "A deleted task"}
+              </Text>
+            );
+          })}
+        </TaskDetailRow>
+      ) : null}
+      <LabelsRow
+        labels={task.labels}
+        pending={update.isPending}
+        onSave={(labels) =>
+          update.mutate({ task: task.id, body: { labels } }, { onError: onError("Couldn't save the labels.") })
+        }
+      />
+      {task.link ? (
+        <TaskDetailRow label="Link">
+          <Box className="flex flex-row">
+            <Button variant="outline" size="sm" onClick={() => void platform.openExternal(task.link!)}>
+              {linkLabel(task.link)}
+            </Button>
+          </Box>
+        </TaskDetailRow>
+      ) : null}
+      {task.notes ? (
+        <TaskDetailRow label="Notes">
+          <Text className="text-sm whitespace-pre-wrap">{task.notes}</Text>
+        </TaskDetailRow>
+      ) : null}
+      <ThreadRow
+        task={task}
+        onOpen={(slug, thread) => nav.navigate({ pathname: `/channels/${slug}`, search: { thread } })}
+      />
+    </Box>
+  );
+}
+
+function LabelsRow({
+  labels,
+  pending,
+  onSave,
+}: {
+  labels: readonly string[];
+  pending: boolean;
+  onSave: (labels: string[]) => void;
+}) {
+  const [draft, setDraft] = useState(labels.join(", "));
+  const parsed = [
+    ...new Set(
+      draft
+        .split(",")
+        .map((l) => l.trim())
+        .filter(Boolean),
+    ),
+  ].slice(0, 10);
+  const changed = parsed.join(",") !== labels.join(",");
+  return (
+    <TaskDetailRow label="Labels">
+      {labels.length > 0 ? (
+        <Box className="flex flex-row flex-wrap gap-1">
+          {labels.map((l) => (
+            <Badge key={l} variant="secondary" className="text-xs">
+              {l}
+            </Badge>
+          ))}
+        </Box>
+      ) : null}
+      <Box className="flex flex-row gap-2">
+        <Input
+          aria-label="Labels"
+          value={draft}
+          placeholder="bug, launch"
+          onChange={(e: { target: { value: string } }) => setDraft(e.target.value)}
+        />
+        {changed ? (
+          <Button variant="outline" size="sm" disabled={pending} onClick={() => onSave(parsed)}>
+            Save
+          </Button>
+        ) : null}
+      </Box>
+    </TaskDetailRow>
+  );
+}
+
+/** The linked Channel Thread, or `Discuss` in a Channel (a new Thread with the Task card). */
+function ThreadRow({ task, onOpen }: { task: TaskData; onOpen: (slug: string, thread: string) => void }) {
+  const channels = useChannels();
+  const link = useLinkTaskThread();
+  const unlink = useUnlinkTaskThread();
+  const open = (channels.data ?? []).filter((c) => !c.archived);
+  const [channel, setChannel] = useState("");
+  const chosen = channel || open[0]?.slug || "";
+  if (task.thread) {
+    const thread = task.thread;
+    return (
+      <TaskDetailRow label="Thread">
+        <Text className="text-sm">{`#${thread.channelSlug}`}</Text>
+        <Box className="flex flex-row gap-2">
+          <Button variant="outline" size="sm" onClick={() => onOpen(thread.channelSlug, thread.threadId)}>
+            Open thread
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={unlink.isPending}
+            onClick={() =>
+              unlink.mutate(task.id, { onError: (e) => toast.error(errorMessage(e, "Couldn't unlink the thread.")) })
+            }
+          >
+            Unlink
+          </Button>
+        </Box>
+      </TaskDetailRow>
+    );
+  }
+  if (open.length === 0) return null;
+  return (
+    <TaskDetailRow label="Thread">
+      <Box className="flex flex-row gap-2">
+        <FilterSelect
+          label="Channel"
+          options={open.map((c) => ({ value: c.slug, label: `#${c.slug}` }))}
+          value={chosen}
+          onValueChange={setChannel}
+        />
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={!chosen || link.isPending}
+          onClick={() =>
+            link.mutate(
+              { task: task.id, body: { channel: chosen } },
+              { onError: (e) => toast.error(errorMessage(e, "Couldn't start the thread.")) },
+            )
+          }
+        >
+          Discuss
+        </Button>
+      </Box>
+    </TaskDetailRow>
+  );
+}

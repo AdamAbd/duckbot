@@ -1,0 +1,177 @@
+import type { ChatMessage, MessagePart } from "@duckbot/domain";
+import { EventType, type ModelMessage, type StreamChunk } from "@tanstack/ai";
+
+type HistoryMessage = Pick<ChatMessage, "role" | "parts">;
+type ToolCallPart = Extract<MessagePart, { type: "tool-call" }>;
+type ToolResultPart = Extract<MessagePart, { type: "tool-result" }>;
+
+/**
+ * Convert persisted messages to Model messages. Assistant parts split into OpenAI-shaped turns:
+ * an assistant message with `toolCalls`, then one `tool` message per result. A tool call with no
+ * result anywhere is dropped (the Model API rejects it), except the calls in `pendingToolCallIds`:
+ * those are the calls an Approval continuation resumes.
+ */
+export function toModelMessages(
+  history: ReadonlyArray<HistoryMessage>,
+  options: { pendingToolCallIds?: ReadonlySet<string> } = {},
+): ModelMessage[] {
+  const resolved = new Set<string>();
+  for (const m of history) for (const p of m.parts) if (p.type === "tool-result") resolved.add(p.toolCallId);
+  const keep = (id: string) => resolved.has(id) || options.pendingToolCallIds?.has(id) === true;
+
+  const out: ModelMessage[] = [];
+  for (const m of history) {
+    if (m.role === "system") continue;
+    if (m.role === "user") {
+      const text = m.parts
+        .filter((p) => p.type === "text")
+        .map((p) => (p as { content: string }).content)
+        .join("");
+      if (text) out.push({ role: "user", content: text });
+      continue;
+    }
+    let text = "";
+    let calls: ToolCallPart[] = [];
+    let open = false;
+    const flush = () => {
+      if (!open) return;
+      if (text || calls.length > 0) {
+        out.push({
+          role: "assistant",
+          content: text || null,
+          ...(calls.length > 0
+            ? {
+                toolCalls: calls.map((c) => ({
+                  id: c.id,
+                  type: "function" as const,
+                  function: { name: c.name, arguments: c.arguments || "{}" },
+                })),
+              }
+            : {}),
+        });
+      }
+      text = "";
+      calls = [];
+      open = false;
+    };
+    for (const p of m.parts) {
+      if (p.type === "text") {
+        if (calls.length > 0) flush();
+        open = true;
+        text += p.content;
+      } else if (p.type === "tool-call") {
+        if (!keep(p.id)) continue;
+        open = true;
+        calls.push(p);
+      } else if (p.type === "tool-result") {
+        flush();
+        out.push({ role: "tool", content: p.content, toolCallId: p.toolCallId });
+      }
+    }
+    flush();
+  }
+  return out;
+}
+
+/** Builds the ordered parts of one assistant message from the AG-UI stream. */
+export class PartsBuilder {
+  readonly parts: MessagePart[] = [];
+
+  private last(): MessagePart | undefined {
+    return this.parts[this.parts.length - 1];
+  }
+
+  private call(id: string): ToolCallPart | undefined {
+    return this.parts.find((p): p is ToolCallPart => p.type === "tool-call" && p.id === id);
+  }
+
+  get text(): string {
+    return this.parts
+      .filter((p) => p.type === "text")
+      .map((p) => (p as { content: string }).content)
+      .join("");
+  }
+
+  get hasContent(): boolean {
+    return this.parts.some((p) => p.type === "text" || p.type === "tool-call" || p.type === "thinking");
+  }
+
+  add(chunk: StreamChunk): void {
+    switch (chunk.type) {
+      case EventType.TEXT_MESSAGE_CONTENT: {
+        const last = this.last();
+        if (last?.type === "text") last.content += chunk.delta;
+        else this.parts.push({ type: "text", content: chunk.delta });
+        break;
+      }
+      case EventType.REASONING_MESSAGE_CONTENT: {
+        const last = this.last();
+        if (last?.type === "thinking") last.content += chunk.delta;
+        else this.parts.push({ type: "thinking", content: chunk.delta });
+        break;
+      }
+      case EventType.TOOL_CALL_START:
+        if (!this.call(chunk.toolCallId)) {
+          this.parts.push({
+            type: "tool-call",
+            id: chunk.toolCallId,
+            name: chunk.toolCallName,
+            arguments: "",
+            state: "input-streaming",
+          });
+        }
+        break;
+      case EventType.TOOL_CALL_ARGS: {
+        const c = this.call(chunk.toolCallId);
+        if (c) c.arguments += chunk.delta;
+        break;
+      }
+      case EventType.TOOL_CALL_END: {
+        const c = this.call(chunk.toolCallId);
+        if (c) {
+          const input = (chunk as { input?: unknown }).input;
+          if (input !== undefined) c.arguments = JSON.stringify(input);
+          c.state = "input-complete";
+        }
+        break;
+      }
+      case EventType.TOOL_CALL_RESULT: {
+        const result = toolResultPart(chunk);
+        const c = this.call(result.toolCallId);
+        if (c) c.state = result.state === "error" ? "error" : "complete";
+        this.parts.push(result);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  markApprovalRequested(toolCallId: string, approvalId: string): void {
+    const c = this.call(toolCallId);
+    if (c) c.state = "approval-requested";
+    this.parts.push({ type: "approval", approvalId });
+  }
+
+  addSecretRequest(requestId: string): void {
+    if (!this.parts.some((p) => p.type === "secret-request" && p.requestId === requestId)) {
+      this.parts.push({ type: "secret-request", requestId });
+    }
+  }
+}
+
+/** Read a `TOOL_CALL_RESULT` chunk into a part (state and outcome from TanStack metadata). */
+export function toolResultPart(chunk: StreamChunk): ToolResultPart {
+  const c = chunk as {
+    toolCallId: string;
+    content?: unknown;
+    metadata?: { tanstack?: { state?: string; toolResultOutcome?: string }; toolResultOutcome?: string };
+  };
+  const content = typeof c.content === "string" ? c.content : JSON.stringify(c.content ?? null);
+  const meta = c.metadata?.tanstack;
+  const outcomeRaw = meta?.toolResultOutcome ?? c.metadata?.toolResultOutcome;
+  const outcome: ToolResultPart["outcome"] =
+    outcomeRaw === "denied" ? "denied" : outcomeRaw === "cancelled" ? "cancelled" : "ok";
+  const isError = meta?.state === "output-error" || content.startsWith('{"error":');
+  return { type: "tool-result", toolCallId: c.toolCallId, content, state: isError ? "error" : "complete", outcome };
+}

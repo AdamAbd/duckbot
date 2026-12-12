@@ -1,0 +1,20 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    // Type-check the web variant of platform files; Expo resolves `.native` itself.
+    "moduleSuffixes": [".web", ""]
+  },
+  "include": ["src", "gallery"],
+  // Native files are type-checked by apps/mobile (`.native` suffixes, React Native types).
+  "exclude": [
+    "src/**/*.native.tsx",
+    "src/**/*.native.test.tsx",
+    "src/test/native-mocks.ts",
+    "src/**/*.dom.tsx",
+    "src/lib/rn.tsx",
+    "src/lib/rn-*.ts",
+    "src/lib/rn-*.tsx",
+    "src/native-env.d.ts"
+  ]
+}

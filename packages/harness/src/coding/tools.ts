@@ -1,0 +1,176 @@
+import { CODING_AGENT_LABELS, CodingAgent, CodingExecutor, type CodingRun } from "@duckbot/domain";
+import { z } from "zod";
+import type { HarnessTool, ToolRuntime } from "../tools/types";
+import { ExecutorError } from "./executors";
+import type { CodingRunManager, StartInput } from "./manager";
+
+/**
+ * Computer and Coding Agent tools (harness.md §1 priorities 4 and 5). All use Action Class
+ * `execute` (never `read`), and run only on a Desktop or Computer. A Coding Agent is a tool the
+ * Bot delegates to, never a Brain (ADR 0010): the Bot writes the task, the agent works in its
+ * own git worktree, and the Bot gets back the branch, commit, and summary.
+ */
+
+const CodingAgentInput = z.object({
+  agent: CodingAgent.describe("claude-code, codex, or agy"),
+  task: z.string().min(1).max(20_000).describe("The full task for the Coding Agent, in plain words"),
+  folder: z.string().max(1024).optional().describe("Project folder (Desktop: an allowed folder)"),
+  where: CodingExecutor.optional().describe("desktop or computer. Leave empty to choose automatically"),
+});
+
+const TerminalInput = z.object({
+  command: z.string().min(1).max(4000).describe("Shell command to run on the Computer"),
+  folder: z.string().max(200).optional().describe("Folder inside the Bot's working directory"),
+});
+
+const SkillScriptInput = z.object({
+  skill: z.string().min(1).max(64).describe("Skill slug"),
+  script: z.string().min(1).max(300).describe("Script path inside the Skill, for example scripts/collect.sh"),
+});
+
+/** Per-turn context the Bot gives these tools (scheduled Routine execution target). */
+export interface CodingToolContext {
+  manager: () => CodingRunManager;
+  /** Execution target of a background Run (Routine), by turn run id. */
+  runExecution: (turnRunId: string) => { executor?: "desktop" | "computer"; routineId?: string } | null;
+  /** Skill script file from R2 (null when the Skill or file does not exist or is not a script). */
+  skillScript: (slug: string, path: string) => Promise<string | null>;
+}
+
+function runResult(run: CodingRun, output: string) {
+  return {
+    runId: run.id,
+    status: run.status,
+    where: run.executor,
+    ...(run.branch ? { branch: run.branch } : {}),
+    ...(run.commit ? { commit: run.commit } : {}),
+    ...(run.pullRequestUrl ? { pullRequestUrl: run.pullRequestUrl } : {}),
+    ...(run.summary ? { summary: run.summary } : {}),
+    ...(output ? { output } : {}),
+  };
+}
+
+async function runAndWait(ctx: CodingToolContext, input: StartInput, runtime: ToolRuntime) {
+  const manager = ctx.manager();
+  try {
+    const started = await manager.start(input);
+    const run = await manager.waitFor(started.id, runtime.signal);
+    const tail = manager
+      .outputOf(run.id)
+      .filter((o) => o.type === "text" || o.type === "stderr")
+      .map((o) => o.text ?? "")
+      .join("\n")
+      .slice(-4000);
+    return runResult(run, input.kind === "coding-agent" ? "" : tail);
+  } catch (error) {
+    if (error instanceof ExecutorError) return { error: error.message, code: error.code };
+    throw error;
+  }
+}
+
+export function codingTools(ctx: CodingToolContext): HarnessTool[] {
+  const base = (runtime: ToolRuntime) => {
+    const exec = ctx.runExecution(runtime.runId);
+    return {
+      mode: runtime.background ? ("scheduled" as const) : ("interactive" as const),
+      turnRunId: runtime.runId,
+      threadId: runtime.threadId,
+      toolCallId: runtime.toolCallId,
+      routineId: exec?.routineId ?? null,
+      executor: exec?.executor,
+    };
+  };
+  const tools: Array<HarnessTool<any>> = [
+    {
+      name: "coding_agent",
+      description:
+        "Delegate a coding task to a Coding Agent (Claude Code, Codex, or Antigravity) on the User's Desktop or Computer. It works in its own git worktree and returns a branch. Use it for code changes, never for chat.",
+      source: "builtin",
+      inputSchema: CodingAgentInput,
+      actionClass: "execute",
+      label: (i: z.infer<typeof CodingAgentInput>) => `Running ${CODING_AGENT_LABELS[i.agent] ?? "a Coding Agent"}`,
+      summary: (i: z.infer<typeof CodingAgentInput>) =>
+        `${CODING_AGENT_LABELS[i.agent] ?? "Coding Agent"}: ${i.task.split("\n")[0]!.slice(0, 160)}`,
+      execute: async (i: z.infer<typeof CodingAgentInput>, runtime: ToolRuntime) => {
+        const b = base(runtime);
+        return runAndWait(
+          ctx,
+          {
+            kind: "coding-agent",
+            agent: i.agent,
+            prompt: i.task,
+            mode: b.mode,
+            turnRunId: b.turnRunId,
+            threadId: b.threadId,
+            toolCallId: b.toolCallId,
+            routineId: b.routineId,
+            ...((i.where ?? b.executor) ? { executor: (i.where ?? b.executor)! } : {}),
+            ...(i.folder ? { projectDir: i.folder } : {}),
+            // Scheduled Runs fall back to the Computer when the Desktop is away.
+            allowFallback: b.mode === "scheduled",
+          },
+          runtime,
+        );
+      },
+    },
+    {
+      name: "terminal",
+      description: "Run one shell command on the User's Computer (cloud machine) and get its output.",
+      source: "builtin",
+      inputSchema: TerminalInput,
+      actionClass: "execute",
+      label: () => "Running a command",
+      summary: (i: z.infer<typeof TerminalInput>) => `Run: ${i.command.slice(0, 160)}`,
+      execute: async (i: z.infer<typeof TerminalInput>, runtime: ToolRuntime) => {
+        const b = base(runtime);
+        return runAndWait(
+          ctx,
+          {
+            kind: "terminal",
+            agent: null,
+            prompt: i.command,
+            mode: b.mode,
+            turnRunId: b.turnRunId,
+            threadId: b.threadId,
+            toolCallId: b.toolCallId,
+            routineId: b.routineId,
+            executor: "computer",
+            ...(i.folder ? { projectDir: i.folder } : {}),
+          },
+          runtime,
+        );
+      },
+    },
+    {
+      name: "run_skill_script",
+      description: "Run a script from an installed Skill on the User's Computer.",
+      source: "skill",
+      inputSchema: SkillScriptInput,
+      actionClass: "execute",
+      label: (i: z.infer<typeof SkillScriptInput>) => `Running /${i.skill}`,
+      summary: (i: z.infer<typeof SkillScriptInput>) => `Run ${i.script} from /${i.skill}`,
+      execute: async (i: z.infer<typeof SkillScriptInput>, runtime: ToolRuntime) => {
+        const content = await ctx.skillScript(i.skill, i.script);
+        if (content === null) return { error: "This Skill has no such script", code: "not_found" };
+        const b = base(runtime);
+        return runAndWait(
+          ctx,
+          {
+            kind: "skill-script",
+            agent: null,
+            prompt: `/${i.skill} ${i.script}`,
+            mode: b.mode,
+            turnRunId: b.turnRunId,
+            threadId: b.threadId,
+            toolCallId: b.toolCallId,
+            routineId: b.routineId,
+            executor: "computer",
+            file: { path: i.script, content },
+          },
+          runtime,
+        );
+      },
+    },
+  ];
+  return tools;
+}

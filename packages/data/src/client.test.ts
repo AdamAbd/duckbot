@@ -1,0 +1,159 @@
+import { describe, expect, it, vi } from "vite-plus/test";
+import { ApiError, createApiClient } from "./client";
+import { API, buildPath } from "./contract";
+import { classifyClientFrame } from "./ws";
+
+const bot = {
+  id: "b1",
+  slug: "chief-of-staff",
+  name: "Chief of Staff",
+  role: "chief-of-staff",
+  description: "",
+  status: "active",
+  createdAt: "2026-12-11T00:00:00.000Z",
+};
+
+function mockFetch(handler: (url: string, init: RequestInit) => Response) {
+  return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
+    handler(input instanceof Request ? input.url : input.toString(), init ?? {}),
+  );
+}
+
+describe("createApiClient", () => {
+  it("sends bearer tokens and validates responses", async () => {
+    const fetch = mockFetch((url, init) => {
+      expect(url).toBe("https://api.test/api/bots");
+      expect(new Headers(init.headers).get("authorization")).toBe("Bearer tok");
+      expect(init.credentials).toBe("omit");
+      return Response.json([bot]);
+    });
+    const api = createApiClient({
+      baseUrl: "https://api.test/",
+      auth: { kind: "bearer", getToken: () => "tok" },
+      fetch,
+    });
+    // M5: payloads without `character` still parse (default Chief of Staff duck).
+    expect(await api.listBots()).toEqual([{ ...bot, character: "chief-of-staff" }]);
+  });
+
+  it("uses cookies on web and encodes params and query", async () => {
+    const fetch = mockFetch((url, init) => {
+      expect(url).toBe("/api/bots/chief-of-staff/messages?thread=main");
+      expect(init.credentials).toBe("include");
+      return Response.json([]);
+    });
+    const api = createApiClient({ baseUrl: "", auth: { kind: "cookie" }, fetch });
+    expect(await api.listMessages("chief-of-staff", "main")).toEqual([]);
+  });
+
+  it("maps the error envelope to ApiError", async () => {
+    const fetch = mockFetch(() => Response.json({ error: { code: "not_found", message: "No Bot" } }, { status: 404 }));
+    const api = createApiClient({ baseUrl: "", auth: { kind: "cookie" }, fetch });
+    await expect(api.getBot("x")).rejects.toMatchObject(new ApiError(404, "not_found", "No Bot"));
+  });
+
+  it("stores the bearer token returned by sign-in", async () => {
+    const onToken = vi.fn();
+    const fetch = mockFetch(
+      () => new Response(JSON.stringify({ user: {} }), { headers: { "set-auth-token": "new-token" } }),
+    );
+    const api = createApiClient({
+      baseUrl: "https://api.test",
+      auth: { kind: "bearer", getToken: () => null, onToken },
+      fetch,
+    });
+    await api.signInEmail({ email: "a@b.c", password: "password123" });
+    expect(onToken).toHaveBeenCalledWith("new-token");
+  });
+
+  it("builds wss chat socket URLs with tickets", () => {
+    const api = createApiClient({ baseUrl: "https://api.test", auth: { kind: "cookie" } });
+    expect(api.chatSocketUrl("chief-of-staff", "t1")).toBe("wss://api.test/api/bots/chief-of-staff/ws?ticket=t1");
+  });
+});
+
+describe("contract", () => {
+  it("has unique method+path pairs", () => {
+    const keys = Object.values(API).map((r) => `${r.method} ${r.path}`);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+  it("encodes path params", () => {
+    expect(buildPath("/api/bots/:bot", { bot: "a b" })).toBe("/api/bots/a%20b");
+    expect(() => buildPath("/api/bots/:bot")).toThrow();
+  });
+  it("classifies client frames", () => {
+    expect(classifyClientFrame('{"type":"abort","runId":"r1"}')).toEqual({ kind: "abort", runId: "r1" });
+    expect(classifyClientFrame("not json")).toBeNull();
+    expect(classifyClientFrame('{"threadId":"main","runId":"r","messages":[],"tools":[],"context":[]}')?.kind).toBe(
+      "run",
+    );
+  });
+});
+
+describe("live state", () => {
+  it("tracks turns, steps, steer, and confirmed Approvals from CUSTOM events", async () => {
+    const { createLiveStore, activeTurn } = await import("./live");
+    const store = createLiveStore();
+    const turn = {
+      runId: "r1",
+      threadId: "main",
+      status: "working",
+      step: null,
+      failedSteps: 0,
+      origin: "user",
+      parentRunId: null,
+      startedAt: "2026-12-11T00:00:00.000Z",
+      endedAt: null,
+    };
+    expect(store.dispatch("duckbot.turn-status", turn)).not.toBeNull();
+    store.dispatch("duckbot.work-step", {
+      threadId: "main",
+      step: {
+        id: "s1",
+        runId: "r1",
+        kind: "tool",
+        label: "Checking",
+        status: "error",
+        toolCallId: "c1",
+        toolName: "echo_fail",
+        actionClass: "read",
+        input: null,
+        output: null,
+        errorCode: "tool_error",
+        approvalId: null,
+        startedAt: "2026-12-11T00:00:00.000Z",
+        endedAt: null,
+      },
+    });
+    store.dispatch("duckbot.steer", { threadId: "main", runId: "r1", messageId: "m2", delivery: "waiting" });
+    expect(store.getState().waitingMessageIds).toEqual(["m2"]);
+    store.dispatch("duckbot.steer-read", { threadId: "main", runId: "r1", messageIds: ["m2"] });
+    expect(store.getState().waitingMessageIds).toEqual([]);
+    store.dispatch("duckbot.approval-updated", { approvalId: "a1", status: "approved", runId: "r1" });
+    expect(store.getState().approvals).toEqual({ a1: "approved" });
+    expect(activeTurn(store.getState())?.steps).toHaveLength(1);
+    expect(store.dispatch("duckbot.unknown", {})).toBeNull();
+    store.dispatch("duckbot.turn-status", { ...turn, status: "done", failedSteps: 1 });
+    expect(activeTurn(store.getState())).toBeNull();
+  });
+});
+
+describe("platform seam", () => {
+  it("bearer auth saves and clears tokens through the TokenStore", async () => {
+    const { createBearerAuth } = await import("./platform");
+    let saved: string | null = "old";
+    const auth = createBearerAuth({
+      getToken: async () => saved,
+      setToken: async (t) => {
+        saved = t;
+      },
+      clearToken: async () => {
+        saved = null;
+      },
+    });
+    await auth.onToken?.("new");
+    expect(await auth.getToken()).toBe("new");
+    await auth.onToken?.(null);
+    expect(saved).toBeNull();
+  });
+});

@@ -1,0 +1,32 @@
+import type { ActionProps } from "@duckbot/ui";
+import { createContext, useCallback, useContext, useEffect, useRef } from "react";
+
+/** Header action a page puts next to the modal title (`Install`, `Connect`, `Add secret`). */
+export interface PageHeaderAction extends ActionProps {
+  variant?: "outline" | "default";
+}
+
+type SetAction = (action: PageHeaderAction | null) => void;
+
+export const HeaderActionContext = createContext<SetAction>(() => {});
+
+/**
+ * Register the header action of the current page. Pass `null` for none.
+ * `onAction` can be a new function on every render: the hook keeps the latest one in a ref and
+ * registers a stable wrapper, so the host does not re-render in a loop (D13).
+ */
+export function useHeaderAction(action: PageHeaderAction | null): void {
+  const set = useContext(HeaderActionContext);
+  const label = action?.label;
+  const disabled = action?.disabled;
+  const variant = action?.variant;
+  const latest = useRef(action?.onAction);
+  useEffect(() => {
+    latest.current = action?.onAction;
+  });
+  const onAction = useCallback(() => latest.current?.(), []);
+  useEffect(() => {
+    set(label ? { label, disabled, variant, onAction } : null);
+  }, [set, label, disabled, variant, onAction]);
+  useEffect(() => () => set(null), [set]);
+}

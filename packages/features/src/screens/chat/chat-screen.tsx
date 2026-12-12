@@ -1,0 +1,493 @@
+import {
+  useApplyOnboarding,
+  useBotSettings,
+  useNotificationPrompt,
+  useOnboarding,
+  usePlatform,
+  useSuggestions,
+} from "@duckbot/data";
+import { useIsMutating } from "@tanstack/react-query";
+import {
+  ChatDivider,
+  duckStateFor,
+  ChatMessage,
+  ChatMessageFooter,
+  ChatTurn,
+  Composer,
+  ConnectionNotice,
+  DockedApproval,
+  ErrorCard,
+  FieldDescription,
+  PLATFORM,
+  copyText,
+  JumpButton,
+  MessageList,
+  ModelError,
+  SuggestionChips,
+  TopBar,
+  WorkedTrace,
+  toast,
+  type ChatAttachmentData,
+  type ComposerSubmit,
+  type MessageListHandle,
+  type MessageListItem,
+  type MessageListView,
+  type DuckCharacter,
+  type PickerItem,
+} from "@duckbot/ui";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { AppPage } from "../../app/app-page";
+import { BotTextWithGenUi, useGenUiFormSubmit } from "./genui-block";
+import { useFeaturesConfig } from "../../app/config";
+import { NotFoundScreen, useDocumentTitle, useRouteParams } from "../../app/route-frame";
+import { useSession } from "../../app/session";
+import { useSearchUpdater } from "../../navigation";
+import { appLogo } from "../settings/catalog";
+import { CodingRunCard } from "../computer/coding-run-card";
+import { ApprovalBlock, useApprovalActions } from "./approval-block";
+import { A4_CHIP_LABELS, useOnboardingItems } from "./onboarding";
+import { SecretRequestBlock } from "./secret-card";
+import {
+  buildThread,
+  dockedDescription,
+  firstNewIndex,
+  lastUserMessage,
+  type BotItem,
+  type BotSegment,
+  type ThreadItem,
+} from "./thread-model";
+import { composerText } from "./composer-text";
+import { useBotChat } from "./use-bot-chat";
+import { HandoffDock, useOpenHandoffs } from "../bots/handoff";
+
+/** Ticks while something is working (Worked Trace timer, Approval expiry). */
+function useNow(intervalMs: number | null): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (intervalMs === null) return;
+    const id = setInterval(() => setNow(Date.now()), intervalMs);
+    return () => clearInterval(id);
+  }, [intervalMs]);
+  return now;
+}
+
+/** True once `value` stayed true for `ms` (Connection Notice shows only after a short delay). */
+function useDelayed(value: boolean, ms: number): boolean {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    if (!value) {
+      setOn(false);
+      return;
+    }
+    const id = setTimeout(() => setOn(true), ms);
+    return () => clearTimeout(id);
+  }, [value, ms]);
+  return on;
+}
+
+function copyMessage(text: string) {
+  void copyText(text).then((ok) => {
+    if (ok) toast("Copied");
+  });
+}
+
+const B1_CHIPS = ["Triage my inbox", "Plan my week", "Find a time with Sam"] as const;
+
+export function ChatScreen() {
+  const { bot = "" } = useRouteParams();
+  const session = useSession();
+  const row = session.me?.bots.find((b) => b.slug === bot);
+  if (!row) return <NotFoundScreen />;
+  return <ChatThread key={bot} bot={bot} botName={row.name} character={row.character ?? "chief-of-staff"} />;
+}
+
+function ChatThread({ bot, botName, character }: { bot: string; botName: string; character: DuckCharacter }) {
+  useDocumentTitle(botName);
+  const session = useSession();
+  const setSearch = useSearchUpdater();
+  const { storage } = useFeaturesConfig();
+  const chat = useBotChat(bot);
+  const platform = usePlatform();
+  const settings = useBotSettings(bot);
+  const onboarding = useOnboarding();
+  const applyOnboarding = useApplyOnboarding();
+  const approvals = useApprovalActions(bot);
+  const apps = useSuggestions(bot, "@");
+  const skills = useSuggestions(bot, "/");
+  // Skills and Apps change in Settings while this thread stays mounted: refresh both pickers
+  // whenever a mutation settles, so a just-installed Skill shows on the next `/`.
+  const mutating = useIsMutating();
+  const refetchApps = apps.refetch;
+  const refetchSkills = skills.refetch;
+  useEffect(() => {
+    if (mutating > 0) return;
+    void refetchApps();
+    void refetchSkills();
+  }, [mutating, refetchApps, refetchSkills]);
+  const listRef = useRef<MessageListHandle>(null);
+  const [view, setView] = useState<MessageListView>({ visibleIds: [], atEnd: true });
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+  const [attachments, setAttachments] = useState<ChatAttachmentData[]>([]);
+  const [newReply, setNewReply] = useState(false);
+
+  const working = chat.active?.status === "working";
+  const now = useNow(working ? 1000 : 30_000);
+  const mode = settings.data?.mode ?? "simple";
+  const items = useMemo(() => buildThread({ ...chat.input, mode, now }), [chat.input, mode, now]);
+
+  // "New since you left" (B26): Bot replies that arrived since the thread was last seen at the
+  // end. Decided once, on the first load, so replies streaming in now never get the divider.
+  const seenKey = `duckbot.seen.${bot}`;
+  const [lastSeen] = useState(() => {
+    const raw = storage.get(seenKey);
+    return raw ? Number(raw) : null;
+  });
+  const [dividerId, setDividerId] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (dividerId !== undefined || chat.loading) return;
+    const i = firstNewIndex(items, lastSeen);
+    setDividerId(i > 0 ? items[i]!.id : null);
+  }, [dividerId, chat.loading, items, lastSeen]);
+  // Coming back: open at the divider, not at the end, so the first new reply is in view.
+  useEffect(() => {
+    if (dividerId) listRef.current?.scrollToItem("new-since");
+  }, [dividerId]);
+  useEffect(() => {
+    if (view.atEnd && items.length > 0) storage.set(seenKey, String(Date.now()));
+  }, [view.atEnd, items.length, storage, seenKey]);
+
+  // Jump Button: a reply arrived while the User reads older messages (B18).
+  const lastBotId = [...items].reverse().find((i) => i.kind === "bot")?.id;
+  const prevLastBot = useRef(lastBotId);
+  useEffect(() => {
+    if (lastBotId !== prevLastBot.current && !view.atEnd) setNewReply(true);
+    prevLastBot.current = lastBotId;
+  }, [lastBotId, view.atEnd]);
+  useEffect(() => {
+    if (view.atEnd) setNewReply(false);
+  }, [view.atEnd]);
+
+  const lastUser = lastUserMessage(items);
+  const idle = !chat.active;
+  const step = onboarding.data?.step;
+
+  const leaveOnboarding = useCallback(
+    (then?: () => void) => {
+      if (step && step !== "done" && step !== "a2-choose-model" && step !== "a3-enter-key") {
+        applyOnboarding.mutate({ action: "skip" }, { onSettled: then });
+      } else then?.();
+    },
+    [applyOnboarding, step],
+  );
+
+  const sendText = (text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    leaveOnboarding(() => chat.send(trimmed));
+  };
+
+  const onSubmit = (message: ComposerSubmit) => {
+    if (attachments.some((a) => a.state === "error")) {
+      toast.error("Remove the file that couldn't upload first.");
+      return;
+    }
+    if (editing) {
+      const text = composerText(message.markdown);
+      if (text) chat.edit(editing.id, text);
+      setEditing(null);
+      return;
+    }
+    sendText(composerText(message.markdown));
+  };
+
+  const submitGenUiForm = useGenUiFormSubmit(sendText);
+
+  const onboardingItems = useOnboardingItems(onboarding.data, botName, {
+    onChip: (chip) => {
+      if (chip === "connect") {
+        applyOnboarding.mutate(
+          { action: "connect-email-calendar" },
+          { onError: () => toast.error("Couldn't start that. Try again.") },
+        );
+      } else if (chip === "routine") sendText(A4_CHIP_LABELS.routine);
+      else leaveOnboarding();
+    },
+  });
+
+  const pendingApprovals = items.flatMap((item) =>
+    item.kind === "bot"
+      ? [...item.before, ...item.after]
+          .filter((s): s is Extract<BotSegment, { kind: "approval" }> => s.kind === "approval")
+          .filter((s) => s.approval.status === "pending" && Date.parse(s.approval.expiresAt) > now)
+          .map((s) => ({ approval: s.approval, itemId: item.id }))
+      : [],
+  );
+  useAskNotificationsOnce(platform.kind === "web" ? pendingApprovals.length : 0);
+
+  const renderSegment = (segment: BotSegment, key: string): ReactNode => {
+    switch (segment.kind) {
+      case "text":
+        return (
+          <BotTextWithGenUi
+            key={key}
+            text={segment.message.text}
+            streaming={segment.message.streaming}
+            onReply={sendText}
+            onSubmitForm={submitGenUiForm}
+          />
+        );
+      case "approval":
+        return (
+          <ApprovalBlock
+            key={key}
+            approval={segment.approval}
+            botName={botName}
+            busy={approvals.busy[segment.approval.id] ?? null}
+            onAnswer={(approved, editedArgs) => approvals.answer(segment.approval.id, approved, editedArgs)}
+            now={now}
+          />
+        );
+      case "secret":
+        return <SecretRequestBlock key={key} requestId={segment.requestId} />;
+      case "coding-run":
+        return <CodingRunCard key={key} bot={bot} runId={segment.runId} store={chat.store} />;
+    }
+  };
+
+  const renderBot = (item: BotItem, isLast: boolean, dim: boolean) => {
+    const text = [...item.before, ...item.after]
+      .filter((s): s is Extract<BotSegment, { kind: "text" }> => s.kind === "text")
+      .map((s) => s.message.text)
+      .join("\n\n");
+    const streaming = item.after.some((s) => s.kind === "text" && s.message.streaming);
+    return (
+      <ChatTurn className={dim ? "opacity-50" : undefined}>
+        {item.before.map((s, i) => renderSegment(s, `b${i}`))}
+        {item.trace ? <WorkedTrace {...item.trace} mode={mode} /> : null}
+        {item.after.map((s, i) => renderSegment(s, `a${i}`))}
+        {item.problem?.kind === "model-key" ? (
+          <ModelError onRetry={chat.retry} onUpdateKey={() => setSearch({ settings: "models" })} />
+        ) : item.problem?.kind === "failed" ? (
+          <ErrorCard
+            title="Couldn't finish"
+            description="Something went wrong on my side."
+            onRetry={isLast && idle ? chat.retry : undefined}
+          />
+        ) : item.problem?.kind === "failover" ? (
+          <ErrorCard
+            title="Main model hit a rate limit"
+            description="Your backup model is answering instead. Nothing was lost."
+            retryLabel="Model settings"
+            onRetry={() => setSearch({ settings: "models" })}
+          />
+        ) : null}
+        {isLast && idle && !editing && text && !streaming ? (
+          <ChatMessageFooter type="bot-actions" onCopy={() => copyMessage(text)} onRetry={chat.retry} />
+        ) : null}
+      </ChatTurn>
+    );
+  };
+
+  const renderItem = (item: ThreadItem, index: number): ReactNode => {
+    if (item.kind === "bot") return renderBot(item, index === lastBotIndex, Boolean(editing) && index > editIndex);
+    const isLast = lastUser?.id === item.id;
+    // Web shows Edit/Copy on hover or focus (Figma B4 rests without them); touch always shows them.
+    const quiet = (PLATFORM as string) === "web" && editing?.id !== item.id;
+    return (
+      <ChatTurn className={quiet ? "group/turn" : undefined}>
+        <ChatMessage sender="user" text={item.text} />
+        {item.waiting ? (
+          <ChatMessageFooter type="waiting" status="Waiting…" />
+        ) : isLast && idle && !item.pending ? (
+          <ChatMessageFooter
+            type="user-actions"
+            className={
+              quiet ? "opacity-0 transition-opacity group-hover/turn:opacity-100 focus-within:opacity-100" : undefined
+            }
+            onCopy={() => copyMessage(item.text)}
+            onEdit={() => setEditing(editing?.id === item.id ? null : { id: item.id, text: item.text })}
+          />
+        ) : null}
+      </ChatTurn>
+    );
+  };
+  const editIndex = editing ? items.findIndex((i) => i.id === editing.id) : -1;
+  let lastBotIndex = -1;
+  items.forEach((it, i) => {
+    if (it.kind === "bot") lastBotIndex = i;
+  });
+
+  const showIntro = step === "done" && items.length === 0 && !chat.loading;
+  const firstName = session.me?.user.name.split(/\s+/)[0] ?? "";
+  const listItems: MessageListItem[] = [
+    ...onboardingItems,
+    ...(showIntro
+      ? [
+          {
+            id: "intro",
+            node: (
+              <ChatTurn>
+                <ChatMessage
+                  sender="bot"
+                  text={`Hi${firstName ? ` ${firstName}` : ""}, I'm your ${botName}. I keep your inbox, calendar and tasks moving.`}
+                />
+                <SuggestionChips suggestions={B1_CHIPS} onPick={sendText} />
+              </ChatTurn>
+            ),
+          },
+        ]
+      : []),
+    ...items.flatMap((item, i) => {
+      const out: MessageListItem[] = [];
+      if (dividerId && item.id === dividerId) out.push({ id: "new-since", node: <ChatDivider kind="new" /> });
+      out.push({
+        id: item.id,
+        node: renderItem(item, i),
+        scrollAnchor: item.kind === "user" && i === items.length - 1,
+      });
+      return out;
+    }),
+    ...(editing
+      ? [{ id: "edit-note", node: <FieldDescription>Sending will replace this reply.</FieldDescription> }]
+      : []),
+  ];
+
+  const reconnecting = useDelayed(chat.status === "reconnecting", 1500);
+  const docked = pendingApprovals.find((p) => !view.visibleIds.includes(p.itemId));
+  // M5: open Handoffs (Pause / Reassign) dock above the Composer when nothing else needs the User.
+  const handoffs = useOpenHandoffs(bot);
+  const dockedNode = reconnecting ? (
+    <ConnectionNotice />
+  ) : docked ? (
+    <DockedApproval
+      meta={`Waiting for you · ${pendingApprovals.indexOf(docked) + 1} of ${pendingApprovals.length}`}
+      title={docked.approval.summary}
+      description={dockedDescription(docked.approval)}
+      status={approvals.busy[docked.approval.id] ?? "pending"}
+      onShow={() => listRef.current?.scrollToItem(docked.itemId)}
+      onApprove={() => approvals.answer(docked.approval.id, true)}
+      onDeny={() => approvals.answer(docked.approval.id, false)}
+    />
+  ) : handoffs.length > 0 ? (
+    <HandoffDock bot={bot} />
+  ) : undefined;
+
+  // A docked card already says "Waiting for you"; the Jump Button only flags new replies (B18).
+  const jump =
+    !view.atEnd && newReply && !dockedNode ? (
+      <JumpButton kind="new-reply" onJump={() => listRef.current?.scrollToEnd()} className="mx-auto self-center" />
+    ) : undefined;
+
+  const mentionItems: PickerItem[] = (apps.data ?? []).map((s) =>
+    s.kind === "bot"
+      ? {
+          id: s.id,
+          label: s.label,
+          description: s.description,
+          group: "Bots",
+          character: s.character ?? "research-bot",
+        }
+      : {
+          id: s.id,
+          label: s.label,
+          description: s.description || (s.available ? "" : "Not connected"),
+          group: "Apps",
+          ...(appLogo(s.id) ? { logo: appLogo(s.id)! } : {}),
+        },
+  );
+  const skillItems: PickerItem[] = (skills.data ?? []).map((s) => ({
+    id: s.id,
+    label: s.label,
+    description: s.description,
+    group: "Skills",
+  }));
+
+  const attach = (names: string[]) =>
+    // No upload API yet (reported): files show the failed state (B25) and block sending.
+    setAttachments((list) => [
+      ...list,
+      ...names.map((name, i) => ({
+        id: `${Date.now()}-${i}`,
+        kind: "file" as const,
+        name,
+        meta: "Couldn't upload",
+        state: "error" as const,
+      })),
+    ]);
+
+  const placeholder = editing ? "Edit your message" : working ? "Add to this while it works" : `Message ${botName}`;
+
+  return (
+    <AppPage
+      active="chats"
+      activeBot={bot}
+      topBar={
+        <TopBar
+          identity={{
+            name: botName,
+            characters: [character],
+            // M8 animated duckvatar: thinking, working (a step runs), or waiting (Approval).
+            state: duckStateFor({
+              status: chat.active?.status ?? null,
+              step: chat.active && "steps" in chat.active && chat.active.steps.length > 0 ? "step" : null,
+            }),
+            onSelect: () => setSearch({ panel: "profile" }),
+          }}
+          onHistory={() => setSearch({ panel: "memory", view: "activity" })}
+          onMore={() => setSearch({ panel: "profile" })}
+        />
+      }
+      composer={
+        <Composer
+          key={editing ? `edit-${editing.id}` : "compose"}
+          placeholder={placeholder}
+          state={working ? "running" : "idle"}
+          onSubmit={onSubmit}
+          onStop={chat.stop}
+          defaultValue={editing?.text}
+          autoFocus={Boolean(editing)}
+          mentionItems={mentionItems}
+          skillItems={skillItems}
+          attachments={attachments}
+          onAttach={(files) => attach(files.map((f) => f.name))}
+          onAttachPress={() => attach(["Attachment"])}
+          onRemoveAttachment={(id) => setAttachments((list) => list.filter((a) => a.id !== id))}
+          onEditLast={idle && lastUser ? () => setEditing({ id: lastUser.id, text: lastUser.text }) : undefined}
+          docked={dockedNode}
+        />
+      }
+    >
+      {chat.loadError ? (
+        <ErrorCard
+          title="Couldn't load this chat"
+          description="Check your connection."
+          onRetry={chat.refetchAll}
+          className="mx-auto mt-6 max-w-chat-column"
+        />
+      ) : (
+        <MessageList
+          items={listItems}
+          label={botName}
+          footer={jump}
+          hideScrollButton
+          onViewChange={setView}
+          handleRef={listRef}
+        />
+      )}
+    </AppPage>
+  );
+}
+
+/**
+ * Web only: ask for browser notification permission once, when the first Approval needs the User
+ * (never at sign-up). The browser draws its own prompt. Desktop and mobile use native notifications.
+ */
+function useAskNotificationsOnce(needsYouCount: number) {
+  const prompt = useNotificationPrompt(needsYouCount);
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!prompt.shouldAsk || asked.current) return;
+    asked.current = true;
+    void prompt.allow();
+  }, [prompt]);
+}

@@ -1,0 +1,61 @@
+{
+  "name": "web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#/*": "./src/*"
+  },
+  "scripts": {
+    "dev": "node scripts/db-migrate.ts && vp dev --port 3000",
+    "dev:e2e": "vp dev --port 3100 --mode e2e",
+    "build": "vp build",
+    "preview": "vp preview",
+    "db:migrate": "node scripts/db-migrate.ts",
+    "db:migrate:remote": "node scripts/db-migrate.ts --remote",
+    "deploy:check": "cf deploy --dry-run",
+    "deploy": "cf deploy",
+    "emulate": "emulate start --service ai --port 4014",
+    "e2e": "vp test run --config vitest.e2e.config.ts",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@better-auth/mcp": "catalog:",
+    "@better-auth/oauth-provider": "catalog:",
+    "@duckbot/data": "workspace:*",
+    "@duckbot/db": "workspace:*",
+    "@duckbot/domain": "workspace:*",
+    "@duckbot/features": "workspace:*",
+    "@duckbot/harness": "workspace:*",
+    "@duckbot/ui": "workspace:*",
+    "@modelcontextprotocol/server": "catalog:",
+    "@tanstack/react-query": "catalog:",
+    "@tanstack/react-router": "catalog:",
+    "@tanstack/react-start": "catalog:",
+    "agents": "catalog:",
+    "better-auth": "catalog:",
+    "drizzle-orm": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "catalog:",
+    "@cloudflare/workers-types": "catalog:",
+    "@emulators/ai": "0.15.0",
+    "@modelcontextprotocol/client": "catalog:",
+    "@tailwindcss/vite": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@types/ws": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "cf": "catalog:",
+    "emulate": "0.15.0",
+    "tailwindcss": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vite-plus": "catalog:",
+    "ws": "catalog:"
+  }
+}

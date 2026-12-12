@@ -1,0 +1,196 @@
+// SQLite schema of one `UserHub` Durable Object (one per User, name `userId`).
+// Owns: built-in Vault (encrypted BYOK Keys), `request_secret` cards, Desk, push
+// subscriptions, global Model Slots and Policy defaults, notification preferences, and Coding
+// Agent usage snapshots (cloudflare.md "Durable Objects"). Timestamps are epoch milliseconds.
+import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+
+const ms = (name: string) => integer(name, { mode: "number" });
+
+export const settings = sqliteTable("settings", {
+  key: text("key").primaryKey(),
+  value: text("value", { mode: "json" }).notNull(),
+  updatedAt: ms("updated_at").notNull(),
+});
+
+/**
+ * Built-in Vault (ADR 0008): envelope encryption. Each Secret has its own data key (DEK,
+ * AES-256-GCM). The DEK is wrapped with the master key from Cloudflare Secrets Store.
+ * Plaintext never touches this table.
+ */
+export const secrets = sqliteTable(
+  "secrets",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    kind: text("kind", { enum: ["model-key", "composio-key", "instabox-key", "infisical", "app", "tool"] }).notNull(),
+    vendor: text("vendor"),
+    /** JSON `SecretBinding` (host + header + scheme). */
+    binding: text("binding", { mode: "json" }).notNull(),
+    hint: text("hint").notNull(),
+    ciphertext: text("ciphertext").notNull(),
+    iv: text("iv").notNull(),
+    wrappedKey: text("wrapped_key").notNull(),
+    wrapIv: text("wrap_iv").notNull(),
+    /** Master key version used to wrap the DEK (for rotation). */
+    keyVersion: integer("key_version").default(1).notNull(),
+    createdAt: ms("created_at").notNull(),
+    updatedAt: ms("updated_at").notNull(),
+  },
+  (t) => [uniqueIndex("secrets_name_uq").on(t.name)],
+);
+
+export const secretRequests = sqliteTable("secret_requests", {
+  id: text("id").primaryKey(),
+  botId: text("bot_id").notNull(),
+  name: text("name").notNull(),
+  kind: text("kind").notNull(),
+  vendor: text("vendor"),
+  binding: text("binding", { mode: "json" }).notNull(),
+  purpose: text("purpose").notNull(),
+  status: text("status", { enum: ["pending", "saved", "cancelled"] }).notNull(),
+  createdAt: ms("created_at").notNull(),
+  resolvedAt: ms("resolved_at"),
+});
+
+export const deskItems = sqliteTable(
+  "desk_items",
+  {
+    id: text("id").primaryKey(),
+    type: text("type", {
+      enum: [
+        "approval",
+        "secret-request",
+        "missed-run",
+        "profile-proposal",
+        "usage-warning",
+        "routine",
+        "channel-reply",
+        "dreaming",
+      ],
+    }).notNull(),
+    botId: text("bot_id").notNull(),
+    refId: text("ref_id").notNull(),
+    title: text("title").notNull(),
+    body: text("body").default("").notNull(),
+    state: text("state", { enum: ["open", "resolved", "expired"] })
+      .default("open")
+      .notNull(),
+    /** JSON `Record<string, string>`: plain card data (DeskItem.meta). */
+    meta: text("meta", { mode: "json" }).default({}).notNull(),
+    /** `Got it`: hidden from Desk. */
+    dismissedAt: ms("dismissed_at"),
+    /** First time a notification went out for this item (never twice). */
+    notifiedAt: ms("notified_at"),
+    createdAt: ms("created_at").notNull(),
+    updatedAt: ms("updated_at").notNull(),
+  },
+  (t) => [index("desk_state_idx").on(t.state), uniqueIndex("desk_type_ref_uq").on(t.type, t.refId)],
+);
+
+export const pushSubscriptions = sqliteTable(
+  "push_subscriptions",
+  {
+    id: text("id").primaryKey(),
+    surface: text("surface", { enum: ["web", "desktop", "mobile"] }).notNull(),
+    /** Web Push endpoint or FCM token. Not a Secret value, but never logged. */
+    endpoint: text("endpoint").notNull(),
+    keys: text("keys", { mode: "json" }),
+    createdAt: ms("created_at").notNull(),
+  },
+  (t) => [uniqueIndex("push_endpoint_uq").on(t.endpoint)],
+);
+
+export const codingAgentUsage = sqliteTable(
+  "coding_agent_usage",
+  {
+    desktopId: text("desktop_id").notNull(),
+    agent: text("agent", { enum: ["claude-code", "codex", "agy"] }).notNull(),
+    fiveHourPercent: integer("five_hour_percent"),
+    sevenDayPercent: integer("seven_day_percent"),
+    fiveHourResetsAt: ms("five_hour_resets_at"),
+    sevenDayResetsAt: ms("seven_day_resets_at"),
+    checkedAt: ms("checked_at").notNull(),
+  },
+  (t) => [uniqueIndex("coding_agent_usage_uq").on(t.desktopId, t.agent)],
+);
+
+/** Model vendors the User added (Settings `Models`). Keys live in `secrets` (kind `model-key`). */
+export const vendors = sqliteTable("vendors", {
+  vendor: text("vendor").primaryKey(),
+  baseUrl: text("base_url"),
+  /** JSON `{ id, enabled }[]`. */
+  models: text("models", { mode: "json" }).notNull(),
+  createdAt: ms("created_at").notNull(),
+  updatedAt: ms("updated_at").notNull(),
+});
+
+/** Composio App connections (narrow-scope OAuth tokens stay at Composio). */
+export const apps = sqliteTable("apps", {
+  toolkit: text("toolkit").primaryKey(),
+  name: text("name").notNull(),
+  status: text("status", { enum: ["connected", "needs-sign-in", "error"] }).notNull(),
+  connectedAccountId: text("connected_account_id"),
+  accountLabel: text("account_label"),
+  connectedAt: ms("connected_at"),
+  updatedAt: ms("updated_at").notNull(),
+});
+
+/** Custom HTTPS MCP servers with per-tool, User-confirmed Action Classes. */
+export const mcpServers = sqliteTable("mcp_servers", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  url: text("url").notNull(),
+  status: text("status", { enum: ["connected", "needs-sign-in", "error"] }).notNull(),
+  authSecretName: text("auth_secret_name"),
+  /** JSON `McpToolReview[]` plus input schemas. */
+  tools: text("tools", { mode: "json" }).notNull(),
+  createdAt: ms("created_at").notNull(),
+  updatedAt: ms("updated_at").notNull(),
+});
+
+/** Secrets stored in the User's Infisical. Metadata only: the value never touches this DO. */
+export const externalSecrets = sqliteTable(
+  "external_secrets",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    backend: text("backend", { enum: ["infisical"] }).notNull(),
+    kind: text("kind").notNull(),
+    vendor: text("vendor"),
+    binding: text("binding", { mode: "json" }).notNull(),
+    hint: text("hint").notNull(),
+    createdAt: ms("created_at").notNull(),
+    updatedAt: ms("updated_at").notNull(),
+  },
+  (t) => [uniqueIndex("external_secrets_name_uq").on(t.name)],
+);
+
+/** Skill review payloads shown before install or update (expire after 1 hour). */
+export const skillReviews = sqliteTable("skill_reviews", {
+  id: text("id").primaryKey(),
+  /** JSON review plus file contents to install exactly what the User reviewed. */
+  payload: text("payload", { mode: "json" }).notNull(),
+  expiresAt: ms("expires_at").notNull(),
+});
+
+// ---------------------------------------------------------------------------------------------
+// M5 Shared User Memory: one Profile for all Bots, plus Long-term Memories marked shared.
+// ---------------------------------------------------------------------------------------------
+
+/** The shared Profile. Every Bot reads it before a turn; Bots write it through Profile changes. */
+export const sharedProfile = sqliteTable("shared_profile", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+  updatedByBotId: text("updated_by_bot_id").notNull(),
+  updatedAt: integer("updated_at", { mode: "number" }).notNull(),
+});
+
+/** Long-term Memories that the User marked shared (copy; the owning Bot keeps the original). */
+export const sharedMemories = sqliteTable("shared_memories", {
+  /** `<botId>:<memoryId>`. */
+  id: text("id").primaryKey(),
+  botId: text("bot_id").notNull(),
+  memoryId: text("memory_id").notNull(),
+  content: text("content").notNull(),
+  updatedAt: integer("updated_at", { mode: "number" }).notNull(),
+});

@@ -1,0 +1,45 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { ComputerAction } from "@duckbot/domain";
+import { InstaboxError } from "@duckbot/harness";
+import { computerService, computersView } from "#/server/desktops";
+import { apiError, json, parseBody, preflight, withUser } from "#/server/http";
+
+/** Settings > Computers: Desktops and the Computer (Instabox, BYOK). */
+export const Route = createFileRoute("/api/computers")({
+  server: {
+    handlers: {
+      OPTIONS: () => preflight(),
+      GET: ({ request }) =>
+        withUser(request, "/api/computers", async (s) => {
+          const refresh = new URL(request.url).searchParams.get("refresh") === "1";
+          return json(await computersView(s.userId, refresh));
+        }),
+      POST: ({ request }) =>
+        withUser(request, "/api/computers", async (s) => {
+          const input = await parseBody(request, ComputerAction);
+          if (input instanceof Response) return input;
+          const service = computerService(s.userId);
+          try {
+            switch (input.action) {
+              case "create":
+                return json(await service.create());
+              case "wake":
+                return json(await service.wake());
+              case "pause":
+                return json(await service.pause());
+              case "detect":
+                return json(await service.detect());
+            }
+          } catch (error) {
+            if (error instanceof InstaboxError) {
+              if (error.status === 401 || error.status === 403)
+                return apiError("forbidden", "Instabox did not accept your API key");
+              if (error.status === 429) return apiError("rate_limited", "Instabox is busy. Try again soon.");
+              return apiError("conflict", "Instabox could not do this right now");
+            }
+            throw error;
+          }
+        }),
+    },
+  },
+});

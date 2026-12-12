@@ -1,0 +1,1626 @@
+import {
+  AddMcpServerInput,
+  AddVendorInput,
+  APP_LINK_TTL_MS,
+  COMPOSIO_KEY_NAME,
+  COMPOSIO_WEBHOOK_SECRET_NAME,
+  ComposioTriggerEvent,
+  ConfirmMcpToolsInput,
+  CreateSecretRequestInput,
+  DEFAULT_APP_CATALOG,
+  DeskFilter,
+  deskItemNotifies,
+  deskSectionFor,
+  NotificationSettings,
+  notificationKindForDesk,
+  notificationText,
+  PushSubscriptionInput,
+  RegisterDeviceInput,
+  UpdateNotificationSettingsInput,
+  type PushPayload,
+  EMPTY_MODEL_SLOTS,
+  InfisicalConfig,
+  InfisicalConfigInput,
+  MODEL_KEY_BINDINGS,
+  MODEL_KEY_NAMES,
+  ModelSlots,
+  OnboardingAction,
+  onboardingChips,
+  onboardingStep,
+  OnboardingTransitionError,
+  PutDeskItemInput,
+  SaveSecretInput,
+  UpdateVendorInput,
+  VaultBackend,
+  VENDOR_LABELS,
+  bindingAllows,
+  canApplyOnboardingAction,
+  secretHint,
+  suggestMcpActionClass,
+  type AppCatalogItem,
+  type AppConnection,
+  type AppConnectLink,
+  type CodingAgentUsageSnapshot,
+  type DeskItem,
+  type DeskView,
+  type McpServerInfo,
+  type McpToolReview,
+  type ModelRef,
+  type ModelVendor,
+  type OnboardingState,
+  type OnboardingStep,
+  type SecretBinding,
+  type SecretMetadata,
+  type SecretRequest,
+  type TriggerEventInput,
+  type VaultStatus,
+  type VendorEntry,
+  type ProfileEntry,
+} from "@duckbot/domain";
+import { migrateDurableObject } from "@duckbot/db";
+import * as schema from "@duckbot/db/user-hub";
+import { Agent, getAgentByName } from "agents";
+import { and, eq, isNull, lt } from "drizzle-orm";
+import { drizzle, type DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
+import {
+  ComposioClient,
+  DEFAULT_COMPOSIO_API_URL,
+  sessionConfigHash,
+  verifyComposioWebhook,
+  type AppToolMatch,
+  type ComposioSessionConfig,
+} from "../apps/composio";
+import type { HarnessEnv } from "../env";
+import { rpc } from "./errors";
+import { McpClient, type McpTool } from "../mcp/client";
+import { errorFields, logEvent, redactSecrets } from "../observability/log";
+import type { SkillReviewPayload } from "../skills/github";
+import { openSecret, resolveMasterKey, sealSecret, secretAad } from "../permissions/vault-crypto";
+import { withSlotModels } from "./vendor-models";
+import { gatewayHosts } from "../turn/model-router";
+import { InfisicalClient } from "../vault/infisical";
+import { resolveVapidKeys, sendWebPush } from "../notifications/web-push";
+import type { BotAgent } from "../bot/bot-agent";
+
+/**
+ * `UserHub` DO: one per User (name = userId). Holds Vault (built-in v1 and the User's Infisical
+ * v2), `request_secret` cards, Model vendors and global Model Slots, onboarding, Desk, App
+ * connections (Composio BYOK), custom MCP servers, Skill reviews, and Coding Agent usage.
+ *
+ * Callers: the Worker (RPC, after resolving the session) and `BotAgent` DOs of the same User.
+ * Secret values leave this DO only through `resolveSecretValue`, and only to a host the
+ * Secret's binding allows, or through `secretValuesForRedaction` to the same User's BotAgent,
+ * which uses them only to scrub Memory. Composio and MCP calls run here, so their keys never leave.
+ */
+
+export class ModelKeyMissingError extends Error {
+  constructor(vendor: string) {
+    super(`No Model BYOK Key saved for ${vendor}`);
+    this.name = "ModelKeyMissingError";
+  }
+}
+
+/** A rule conflict the Worker maps to HTTP 409 (`conflict`). */
+export class HubConflictError extends Error {
+  constructor(message: string) {
+    super(`[conflict] ${message}`);
+    this.name = "HubConflictError";
+  }
+}
+
+/** Composio is not set up (no Composio BYOK Key in Vault). */
+export class AppsNotConfiguredError extends Error {
+  constructor() {
+    super("[conflict] Add a Composio key to use Apps");
+    this.name = "AppsNotConfiguredError";
+  }
+}
+
+const INFISICAL_SECRET_NAME = "INFISICAL_CLIENT_SECRET";
+const ONBOARDING_KEY = "onboarding";
+
+interface StoredOnboarding {
+  step: OnboardingStep | null;
+  model: ModelRef | null;
+  secretRequestId: string | null;
+  connectLink: string | null;
+  connectLinkExpiresAt: number | null;
+}
+
+const NO_ONBOARDING: StoredOnboarding = {
+  step: null,
+  model: null,
+  secretRequestId: null,
+  connectLink: null,
+  connectLinkExpiresAt: null,
+};
+
+export class UserHub extends Agent<HarnessEnv> {
+  private db!: DrizzleSqliteDODatabase<typeof schema>;
+
+  override onStart(): void {
+    migrateDurableObject(this.ctx.storage, schema.migrations);
+    this.db = drizzle(this.ctx.storage, { schema });
+  }
+
+  override shouldSendProtocolMessages(): boolean {
+    return false;
+  }
+
+  private get userId(): string {
+    return this.name;
+  }
+
+  private get allowInsecureLocalhost(): boolean {
+    return this.env.ALLOW_INSECURE_LOCALHOST === "on" && this.env.ENVIRONMENT !== "production";
+  }
+
+  // ------------------------------------------------------------ settings
+
+  private getSetting<T>(key: string): T | null {
+    const row = this.db.select().from(schema.settings).where(eq(schema.settings.key, key)).get();
+    return row ? (row.value as T) : null;
+  }
+
+  private putSetting(key: string, value: unknown): void {
+    const updatedAt = Date.now();
+    this.db
+      .insert(schema.settings)
+      .values({ key, value, updatedAt })
+      .onConflictDoUpdate({ target: schema.settings.key, set: { value, updatedAt } })
+      .run();
+  }
+
+  private deleteSetting(key: string): void {
+    this.db.delete(schema.settings).where(eq(schema.settings.key, key)).run();
+  }
+
+  async setTimezone(timezone: string): Promise<void> {
+    this.putSetting("timezone", timezone);
+  }
+
+  async getTimezone(): Promise<string> {
+    return this.getSetting<string>("timezone") ?? "UTC";
+  }
+
+  // ------------------------------------------------- M5 Shared User Memory
+
+  /**
+   * Shared Profile: one Profile for every Bot of the User. `seeded` is false until the first Bot
+   * copies its Profile here (Bots that existed before M5 keep their entries).
+   */
+  async sharedProfile(): Promise<{ entries: ProfileEntry[]; seeded: boolean }> {
+    return {
+      entries: this.db
+        .select()
+        .from(schema.sharedProfile)
+        .all()
+        .sort((a, b) => a.key.localeCompare(b.key))
+        .map((r) => ({ key: r.key, value: r.value, updatedAt: new Date(r.updatedAt).toISOString() })),
+      seeded: this.getSetting<boolean>("sharedProfileSeeded") === true,
+    };
+  }
+
+  /** Seed once (first Bot wins) or replace after a Profile change by `botId`. */
+  async replaceSharedProfile(
+    entries: ReadonlyArray<{ key: string; value: string }>,
+    botId: string,
+    mode: "seed" | "replace",
+  ): Promise<ProfileEntry[]> {
+    if (mode === "seed" && this.getSetting<boolean>("sharedProfileSeeded") === true) {
+      return (await this.sharedProfile()).entries;
+    }
+    const now = Date.now();
+    const keep = new Set(entries.map((e) => e.key));
+    for (const row of this.db.select().from(schema.sharedProfile).all()) {
+      if (!keep.has(row.key)) this.db.delete(schema.sharedProfile).where(eq(schema.sharedProfile.key, row.key)).run();
+    }
+    for (const e of entries) {
+      const row = this.db.select().from(schema.sharedProfile).where(eq(schema.sharedProfile.key, e.key)).get();
+      if (row?.value === e.value) continue;
+      this.db
+        .insert(schema.sharedProfile)
+        .values({ key: e.key, value: e.value, updatedByBotId: botId, updatedAt: now })
+        .onConflictDoUpdate({
+          target: schema.sharedProfile.key,
+          set: { value: e.value, updatedByBotId: botId, updatedAt: now },
+        })
+        .run();
+    }
+    this.putSetting("sharedProfileSeeded", true);
+    logEvent("info", "memory.shared_profile", { botId, mode, count: entries.length });
+    return (await this.sharedProfile()).entries;
+  }
+
+  /** A Long-term Memory the User marked shared (null content: no longer shared, or deleted). */
+  async putSharedMemory(botId: string, memoryId: string, content: string | null): Promise<void> {
+    const id = `${botId}:${memoryId}`;
+    if (content === null) {
+      this.db.delete(schema.sharedMemories).where(eq(schema.sharedMemories.id, id)).run();
+      return;
+    }
+    const now = Date.now();
+    this.db
+      .insert(schema.sharedMemories)
+      .values({ id, botId, memoryId, content, updatedAt: now })
+      .onConflictDoUpdate({ target: schema.sharedMemories.id, set: { content, updatedAt: now } })
+      .run();
+  }
+
+  /** Shared Long-term Memories of the other Bots. */
+  async sharedMemories(excludeBotId: string): Promise<Array<{ botId: string; memoryId: string; content: string }>> {
+    return this.db
+      .select()
+      .from(schema.sharedMemories)
+      .all()
+      .filter((r) => r.botId !== excludeBotId)
+      .map((r) => ({ botId: r.botId, memoryId: r.memoryId, content: r.content }));
+  }
+
+  // ---------------------------------------------------------------- Vault
+
+  private toMetadata(row: typeof schema.secrets.$inferSelect): SecretMetadata {
+    return {
+      id: row.id,
+      name: row.name,
+      kind: row.kind,
+      backend: "built-in",
+      vendor: (row.vendor as ModelVendor | null) ?? null,
+      binding: row.binding as SecretBinding,
+      hint: row.hint,
+      createdAt: new Date(row.createdAt).toISOString(),
+      updatedAt: new Date(row.updatedAt).toISOString(),
+    };
+  }
+
+  private toExternalMetadata(row: typeof schema.externalSecrets.$inferSelect): SecretMetadata {
+    return {
+      id: row.id,
+      name: row.name,
+      kind: row.kind as SecretMetadata["kind"],
+      backend: "infisical",
+      vendor: (row.vendor as ModelVendor | null) ?? null,
+      binding: row.binding as SecretBinding,
+      hint: row.hint,
+      createdAt: new Date(row.createdAt).toISOString(),
+      updatedAt: new Date(row.updatedAt).toISOString(),
+    };
+  }
+
+  async listSecrets(): Promise<SecretMetadata[]> {
+    const builtIn = this.db
+      .select()
+      .from(schema.secrets)
+      .all()
+      // The Infisical client secret is plumbing, not a User Secret.
+      .filter((r) => r.name !== INFISICAL_SECRET_NAME)
+      .map((r) => this.toMetadata(r));
+    const external = this.db
+      .select()
+      .from(schema.externalSecrets)
+      .all()
+      .map((r) => this.toExternalMetadata(r));
+    return [...builtIn, ...external].sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  private secretExists(name: string): boolean {
+    return (
+      this.db.select({ id: schema.secrets.id }).from(schema.secrets).where(eq(schema.secrets.name, name)).get() !==
+        undefined ||
+      this.db
+        .select({ id: schema.externalSecrets.id })
+        .from(schema.externalSecrets)
+        .where(eq(schema.externalSecrets.name, name))
+        .get() !== undefined
+    );
+  }
+
+  /**
+   * Upsert by name. The value is stored at once (sealed, or written to Infisical) and never
+   * returned. A `requestId` answers a masked card: the card's name, kind, and binding win.
+   */
+  async saveSecret(raw: unknown): Promise<SecretMetadata> {
+    return rpc(() => this.saveSecretImpl(raw));
+  }
+
+  private async saveSecretImpl(raw: unknown): Promise<SecretMetadata> {
+    let input = SaveSecretInput.parse(raw);
+    let request: SecretRequest | null = null;
+    if (input.requestId) {
+      request = await this.getSecretRequest(input.requestId);
+      if (!request || request.status !== "pending") throw new HubConflictError("This request is no longer open");
+      input = { ...input, name: request.name, kind: request.kind, vendor: request.vendor, binding: request.binding };
+    }
+    const backend: VaultBackend =
+      input.kind === "infisical" ? "built-in" : (input.backend ?? (await this.vaultStatus()).defaultBackend);
+    const nowMs = Date.now();
+    let meta: SecretMetadata;
+    if (backend === "infisical") {
+      const client = await this.infisicalClient();
+      await client.setSecretValue(input.name, input.value);
+      // One name, one backend: drop a built-in copy.
+      this.db.delete(schema.secrets).where(eq(schema.secrets.name, input.name)).run();
+      const existing = this.db
+        .select()
+        .from(schema.externalSecrets)
+        .where(eq(schema.externalSecrets.name, input.name))
+        .get();
+      const row = {
+        id: existing?.id ?? `sec_${crypto.randomUUID()}`,
+        name: input.name,
+        backend: "infisical" as const,
+        kind: input.kind,
+        vendor: input.vendor,
+        binding: input.binding,
+        hint: secretHint(input.value),
+        createdAt: existing?.createdAt ?? nowMs,
+        updatedAt: nowMs,
+      };
+      if (existing) this.db.update(schema.externalSecrets).set(row).where(eq(schema.externalSecrets.id, row.id)).run();
+      else this.db.insert(schema.externalSecrets).values(row).run();
+      meta = this.toExternalMetadata(row);
+    } else {
+      this.db.delete(schema.externalSecrets).where(eq(schema.externalSecrets.name, input.name)).run();
+      const existing = this.db.select().from(schema.secrets).where(eq(schema.secrets.name, input.name)).get();
+      const id = existing?.id ?? `sec_${crypto.randomUUID()}`;
+      const master = await resolveMasterKey(this.env);
+      const sealed = await sealSecret(master, input.value, secretAad(this.userId, id, input.name));
+      const row = {
+        id,
+        name: input.name,
+        kind: input.kind,
+        vendor: input.vendor,
+        binding: input.binding,
+        hint: secretHint(input.value),
+        ...sealed,
+        keyVersion: 1,
+        createdAt: existing?.createdAt ?? nowMs,
+        updatedAt: nowMs,
+      };
+      if (existing) this.db.update(schema.secrets).set(row).where(eq(schema.secrets.id, id)).run();
+      else this.db.insert(schema.secrets).values(row).run();
+      meta = this.toMetadata(row);
+    }
+    if (request) {
+      this.db
+        .update(schema.secretRequests)
+        .set({ status: "saved", resolvedAt: nowMs })
+        .where(eq(schema.secretRequests.id, request.id))
+        .run();
+      this.resolveDeskItemByRef("secret-request", request.id, "resolved");
+      await this.afterSecretRequestSaved(request);
+    }
+    if (input.kind === "model-key" && input.vendor) this.ensureVendor(input.vendor);
+    logEvent("info", "vault.saved", { userId: this.userId, secretId: meta.id, kind: input.kind, backend });
+    return meta;
+  }
+
+  async deleteSecret(id: string): Promise<boolean> {
+    return rpc(() => this.deleteSecretImpl(id));
+  }
+
+  private async deleteSecretImpl(id: string): Promise<boolean> {
+    const builtIn = this.db
+      .select({ id: schema.secrets.id })
+      .from(schema.secrets)
+      .where(eq(schema.secrets.id, id))
+      .get();
+    if (builtIn) {
+      this.db.delete(schema.secrets).where(eq(schema.secrets.id, id)).run();
+      return true;
+    }
+    const ext = this.db.select().from(schema.externalSecrets).where(eq(schema.externalSecrets.id, id)).get();
+    if (!ext) return false;
+    try {
+      await (await this.infisicalClient()).deleteSecret(ext.name);
+    } catch (error) {
+      logEvent("warn", "vault.infisical_delete_failed", { userId: this.userId, ...errorFields(error) });
+    }
+    this.db.delete(schema.externalSecrets).where(eq(schema.externalSecrets.id, id)).run();
+    return true;
+  }
+
+  /**
+   * Plaintext for one outbound request. Only for a URL whose host matches the Secret's binding
+   * (or a configured gateway). Never log or persist the result.
+   */
+  async resolveSecretValue(name: string, url: string): Promise<string> {
+    const row = this.db.select().from(schema.secrets).where(eq(schema.secrets.name, name)).get();
+    if (row) {
+      if (!bindingAllows(row.binding as SecretBinding, url, gatewayHosts(this.env))) {
+        throw new Error("Secret binding does not allow this host");
+      }
+      const master = await resolveMasterKey(this.env);
+      return openSecret(master, row, secretAad(this.userId, row.id, row.name));
+    }
+    const ext = this.db.select().from(schema.externalSecrets).where(eq(schema.externalSecrets.name, name)).get();
+    if (!ext) throw new ModelKeyMissingError(name);
+    if (!bindingAllows(ext.binding as SecretBinding, url, gatewayHosts(this.env))) {
+      throw new Error("Secret binding does not allow this host");
+    }
+    return (await this.infisicalClient()).getSecretValue(name);
+  }
+
+  /**
+   * Every stored Secret value of this User, for redaction only (ADR 0008, D4). The User's own
+   * BotAgent keeps the list in memory and scrubs Memory writes with it. Never log or persist it.
+   * Infisical values are best effort: an unreachable Infisical skips them, pattern redaction still runs.
+   */
+  async secretValuesForRedaction(): Promise<string[]> {
+    const values: string[] = [];
+    const rows = this.db.select().from(schema.secrets).all();
+    if (rows.length > 0) {
+      const master = await resolveMasterKey(this.env);
+      for (const row of rows) {
+        try {
+          values.push(await openSecret(master, row, secretAad(this.userId, row.id, row.name)));
+        } catch {
+          // A row that does not open cannot leak its value.
+        }
+      }
+    }
+    const external = this.db.select().from(schema.externalSecrets).all();
+    if (external.length > 0) {
+      try {
+        const client = await this.infisicalClient();
+        for (const ext of external) {
+          const value = await client.getSecretValue(ext.name).catch(() => null);
+          if (value) values.push(value);
+        }
+      } catch (error) {
+        logEvent("warn", "vault.redaction_values_failed", { userId: this.userId, ...errorFields(error) });
+      }
+    }
+    return values;
+  }
+
+  /** Value for use inside this DO only (Composio, MCP auth). Never returned over RPC. */
+  private async internalSecret(name: string): Promise<string | null> {
+    const row = this.db.select().from(schema.secrets).where(eq(schema.secrets.name, name)).get();
+    if (row) {
+      const master = await resolveMasterKey(this.env);
+      return openSecret(master, row, secretAad(this.userId, row.id, row.name));
+    }
+    const ext = this.db.select().from(schema.externalSecrets).where(eq(schema.externalSecrets.name, name)).get();
+    return ext ? (await this.infisicalClient()).getSecretValue(name) : null;
+  }
+
+  private modelKeyRow(vendor: ModelVendor): { name: string } | null {
+    const builtIn = this.db
+      .select()
+      .from(schema.secrets)
+      .where(eq(schema.secrets.kind, "model-key"))
+      .all()
+      .find((r) => r.vendor === vendor);
+    if (builtIn) return builtIn;
+    const ext = this.db
+      .select()
+      .from(schema.externalSecrets)
+      .where(eq(schema.externalSecrets.kind, "model-key"))
+      .all()
+      .find((r) => r.vendor === vendor);
+    return ext ?? null;
+  }
+
+  async hasModelKey(vendor?: ModelVendor): Promise<boolean> {
+    if (vendor) return this.modelKeyRow(vendor) !== null;
+    const builtIn = this.db.select().from(schema.secrets).where(eq(schema.secrets.kind, "model-key")).all();
+    const ext = this.db.select().from(schema.externalSecrets).where(eq(schema.externalSecrets.kind, "model-key")).all();
+    return builtIn.length + ext.length > 0;
+  }
+
+  /** Model BYOK Key for a vendor, for the given Model endpoint URL. */
+  async resolveModelKey(vendor: ModelVendor, url: string): Promise<string> {
+    const row = this.modelKeyRow(vendor);
+    if (!row) throw new ModelKeyMissingError(vendor);
+    return this.resolveSecretValue(row.name ?? MODEL_KEY_NAMES[vendor], url);
+  }
+
+  // ------------------------------------------------- Infisical (Vault v2)
+
+  async vaultStatus(): Promise<VaultStatus> {
+    const config = this.getSetting<InfisicalConfig>("infisical");
+    return {
+      defaultBackend: config?.defaultBackend ?? "built-in",
+      infisical: config ? InfisicalConfig.parse(config) : null,
+    };
+  }
+
+  private async infisicalClient(): Promise<InfisicalClient> {
+    const config = this.getSetting<InfisicalConfig>("infisical");
+    if (!config) throw new HubConflictError("Infisical is not connected");
+    const clientSecret = await this.internalSecret(INFISICAL_SECRET_NAME);
+    if (!clientSecret) throw new HubConflictError("Infisical is not connected");
+    return new InfisicalClient({ config, clientSecret, allowInsecureLocalhost: this.allowInsecureLocalhost });
+  }
+
+  /** Connect the User's Infisical (Universal Auth). Verifies the login before it saves anything. */
+  async connectInfisical(raw: unknown): Promise<VaultStatus> {
+    return rpc(() => this.connectInfisicalImpl(raw));
+  }
+
+  private async connectInfisicalImpl(raw: unknown): Promise<VaultStatus> {
+    const input = InfisicalConfigInput.parse(raw);
+    const { clientSecret, ...rest } = input;
+    const config: InfisicalConfig = { ...rest, connectedAt: new Date().toISOString() };
+    const client = new InfisicalClient({ config, clientSecret, allowInsecureLocalhost: this.allowInsecureLocalhost });
+    await client.verify();
+    const host = new URL(config.siteUrl).host;
+    // The client secret is sealed in built-in Vault (never in Infisical itself).
+    await this.saveSecret({
+      name: INFISICAL_SECRET_NAME,
+      kind: "infisical",
+      vendor: null,
+      binding: { host, header: "x-infisical-client-secret", scheme: "" },
+      value: clientSecret,
+      backend: "built-in",
+    });
+    this.putSetting("infisical", config);
+    logEvent("info", "vault.infisical_connected", { userId: this.userId });
+    return this.vaultStatus();
+  }
+
+  async setDefaultBackend(backend: VaultBackend): Promise<VaultStatus> {
+    return rpc(() => this.setDefaultBackendImpl(backend));
+  }
+
+  private async setDefaultBackendImpl(backend: VaultBackend): Promise<VaultStatus> {
+    const config = this.getSetting<InfisicalConfig>("infisical");
+    if (backend === "infisical" && !config) throw new HubConflictError("Connect Infisical first");
+    if (config) this.putSetting("infisical", { ...config, defaultBackend: backend });
+    return this.vaultStatus();
+  }
+
+  /** Disconnect Infisical. Refused while Secrets still live there (move or delete them first). */
+  async disconnectInfisical(): Promise<VaultStatus> {
+    return rpc(() => this.disconnectInfisicalImpl());
+  }
+
+  private async disconnectInfisicalImpl(): Promise<VaultStatus> {
+    const count = this.db.select().from(schema.externalSecrets).all().length;
+    if (count > 0) throw new HubConflictError("Delete or move the Secrets stored in Infisical first");
+    this.db.delete(schema.secrets).where(eq(schema.secrets.name, INFISICAL_SECRET_NAME)).run();
+    this.deleteSetting("infisical");
+    return this.vaultStatus();
+  }
+
+  /**
+   * M3 seam: an Infisical Agent Vault proxy session for outbound tool HTTP on a Computer or
+   * Desktop. Only `http` services; Database and SSH never go through Agent Vault.
+   */
+  async createAgentVaultSession(input: {
+    label: string;
+    ttlSeconds: number;
+    services: Array<{ type: string; name: string; hostPattern: string; secretName: string; allowedMethods?: string[] }>;
+  }): Promise<{ sessionToken: string }> {
+    const config = this.getSetting<InfisicalConfig>("infisical");
+    if (!config?.agentVaultProjectId) throw new HubConflictError("Agent Vault is not configured");
+    const client = await this.infisicalClient();
+    return client.createAgentVaultSession({ projectId: config.agentVaultProjectId, ...input });
+  }
+
+  // ------------------------------------------------------ request_secret
+
+  async createSecretRequest(raw: unknown, botId: string): Promise<SecretRequest> {
+    return rpc(() => this.createSecretRequestImpl(raw, botId));
+  }
+
+  private async createSecretRequestImpl(raw: unknown, botId: string): Promise<SecretRequest> {
+    const input = CreateSecretRequestInput.parse(raw);
+    const row = {
+      id: `sreq_${crypto.randomUUID()}`,
+      botId,
+      name: input.name,
+      kind: input.kind,
+      vendor: input.vendor,
+      binding: input.binding,
+      purpose: input.purpose,
+      status: "pending" as const,
+      createdAt: Date.now(),
+      resolvedAt: null,
+    };
+    this.db.insert(schema.secretRequests).values(row).run();
+    logEvent("info", "vault.request_created", { userId: this.userId, botId, kind: input.kind });
+    return this.toRequest(row);
+  }
+
+  async getSecretRequest(id: string): Promise<SecretRequest | null> {
+    const row = this.db.select().from(schema.secretRequests).where(eq(schema.secretRequests.id, id)).get();
+    return row ? this.toRequest(row) : null;
+  }
+
+  async cancelSecretRequest(id: string): Promise<SecretRequest | null> {
+    const row = this.db.select().from(schema.secretRequests).where(eq(schema.secretRequests.id, id)).get();
+    if (!row) return null;
+    if (row.status === "pending") {
+      this.db
+        .update(schema.secretRequests)
+        .set({ status: "cancelled", resolvedAt: Date.now() })
+        .where(eq(schema.secretRequests.id, id))
+        .run();
+      this.resolveDeskItemByRef("secret-request", id, "resolved");
+    }
+    return this.getSecretRequest(id);
+  }
+
+  private toRequest(row: typeof schema.secretRequests.$inferSelect): SecretRequest {
+    return {
+      id: row.id,
+      botId: row.botId,
+      name: row.name,
+      kind: row.kind as SecretRequest["kind"],
+      vendor: (row.vendor as ModelVendor | null) ?? null,
+      binding: row.binding as SecretBinding,
+      purpose: row.purpose,
+      status: row.status,
+      createdAt: new Date(row.createdAt).toISOString(),
+      resolvedAt: row.resolvedAt === null ? null : new Date(row.resolvedAt).toISOString(),
+    };
+  }
+
+  /** Onboarding side effects of a saved card (A3 key -> Main Model set -> A4). */
+  private async afterSecretRequestSaved(request: SecretRequest): Promise<void> {
+    const stored = this.getSetting<StoredOnboarding>(ONBOARDING_KEY) ?? NO_ONBOARDING;
+    if (stored.secretRequestId !== request.id) return;
+    if (request.kind === "model-key" && stored.model) {
+      const slots = await this.getModelSlots();
+      if (!slots.main) {
+        this.writeModelSlots({ ...slots, main: { model: stored.model, effort: "medium" } });
+      }
+      this.putSetting(ONBOARDING_KEY, { ...stored, step: null, secretRequestId: null });
+    } else if (request.kind === "composio-key") {
+      this.putSetting(ONBOARDING_KEY, { ...stored, step: "a6-google-sign-in", secretRequestId: null });
+    }
+  }
+
+  // ------------------------------------------------- vendors and Model Slots
+
+  private ensureVendor(vendor: ModelVendor, baseUrl: string | null = null, models: string[] = []): void {
+    const existing = this.db.select().from(schema.vendors).where(eq(schema.vendors.vendor, vendor)).get();
+    if (existing) return;
+    const nowMs = Date.now();
+    this.db
+      .insert(schema.vendors)
+      .values({
+        vendor,
+        baseUrl,
+        models: models.map((id) => ({ id, enabled: true })),
+        createdAt: nowMs,
+        updatedAt: nowMs,
+      })
+      .run();
+  }
+
+  async listVendors(): Promise<VendorEntry[]> {
+    const slots = await this.getModelSlots();
+    const rows = this.db.select().from(schema.vendors).all();
+    const secrets = await this.listSecrets();
+    return rows.map((r) => {
+      const vendor = r.vendor as ModelVendor;
+      const key = secrets.find((s) => s.kind === "model-key" && s.vendor === vendor);
+      return {
+        vendor,
+        label: VENDOR_LABELS[vendor],
+        baseUrl: r.baseUrl,
+        models: withSlotModels(r.models as VendorEntry["models"], vendor, slots),
+        hasKey: key !== undefined,
+        keyHint: key?.hint ?? null,
+        usedBySlots: (["main", "background", "backup"] as const).filter((s) => slots[s]?.model.vendor === vendor),
+        createdAt: new Date(r.createdAt).toISOString(),
+      };
+    });
+  }
+
+  async addVendor(raw: unknown): Promise<VendorEntry[]> {
+    return rpc(() => this.addVendorImpl(raw));
+  }
+
+  private async addVendorImpl(raw: unknown): Promise<VendorEntry[]> {
+    const input = AddVendorInput.parse(raw);
+    if (input.vendor === "openai-compatible" && !input.baseUrl) {
+      throw new HubConflictError("An OpenAI-compatible vendor needs a base URL");
+    }
+    if (input.baseUrl && !input.baseUrl.startsWith("https://") && !this.allowInsecureLocalhost) {
+      throw new HubConflictError("Use an HTTPS base URL");
+    }
+    const existing = this.db.select().from(schema.vendors).where(eq(schema.vendors.vendor, input.vendor)).get();
+    if (existing) throw new HubConflictError("This vendor is already added");
+    this.ensureVendor(input.vendor, input.baseUrl ?? null, input.models);
+    return this.listVendors();
+  }
+
+  async updateVendor(vendor: ModelVendor, raw: unknown): Promise<VendorEntry[]> {
+    return rpc(() => this.updateVendorImpl(vendor, raw));
+  }
+
+  private async updateVendorImpl(vendor: ModelVendor, raw: unknown): Promise<VendorEntry[]> {
+    const input = UpdateVendorInput.parse(raw);
+    const existing = this.db.select().from(schema.vendors).where(eq(schema.vendors.vendor, vendor)).get();
+    if (!existing) throw new HubConflictError("Vendor not found");
+    this.db
+      .update(schema.vendors)
+      .set({
+        ...(input.baseUrl !== undefined ? { baseUrl: input.baseUrl } : {}),
+        ...(input.models !== undefined ? { models: input.models } : {}),
+        updatedAt: Date.now(),
+      })
+      .where(eq(schema.vendors.vendor, vendor))
+      .run();
+    return this.listVendors();
+  }
+
+  /** Remove a vendor and its Model BYOK Key. Refused while a Model Slot uses it. */
+  async removeVendor(vendor: ModelVendor): Promise<VendorEntry[]> {
+    return rpc(() => this.removeVendorImpl(vendor));
+  }
+
+  private async removeVendorImpl(vendor: ModelVendor): Promise<VendorEntry[]> {
+    const slots = await this.getModelSlots();
+    if ([slots.main, slots.background, slots.backup].some((s) => s?.model.vendor === vendor)) {
+      throw new HubConflictError("A Model Slot uses this vendor. Choose another Model first.");
+    }
+    this.db.delete(schema.vendors).where(eq(schema.vendors.vendor, vendor)).run();
+    const keys = (await this.listSecrets()).filter((s) => s.kind === "model-key" && s.vendor === vendor);
+    for (const key of keys) await this.deleteSecret(key.id);
+    return this.listVendors();
+  }
+
+  async vendorBaseUrl(vendor: ModelVendor): Promise<string | null> {
+    const row = this.db.select().from(schema.vendors).where(eq(schema.vendors.vendor, vendor)).get();
+    return row?.baseUrl ?? null;
+  }
+
+  async getModelSlots(): Promise<ModelSlots> {
+    const value = this.getSetting<unknown>("modelSlots");
+    return value ? ModelSlots.parse(value) : EMPTY_MODEL_SLOTS;
+  }
+
+  private writeModelSlots(slots: ModelSlots): void {
+    this.putSetting("modelSlots", slots);
+  }
+
+  /** Replace global Model Slots. Each slot vendor needs a key (the Echo Model needs none). */
+  async setModelSlots(raw: unknown, options: { echoModelId?: string } = {}): Promise<ModelSlots> {
+    return rpc(() => this.setModelSlotsImpl(raw, options));
+  }
+
+  private async setModelSlotsImpl(raw: unknown, options: { echoModelId?: string } = {}): Promise<ModelSlots> {
+    const slots = ModelSlots.parse(raw);
+    for (const slot of [slots.main, slots.background, slots.backup]) {
+      if (!slot) continue;
+      if (options.echoModelId && slot.model.model === options.echoModelId) continue;
+      if (!(await this.hasModelKey(slot.model.vendor))) throw new ModelKeyMissingError(slot.model.vendor);
+    }
+    this.writeModelSlots(slots);
+    return slots;
+  }
+
+  // ------------------------------------------------------------ onboarding
+
+  private onboardingFacts(stored: StoredOnboarding, slots: ModelSlots) {
+    const google = this.db.select().from(schema.apps).all();
+    const connected = (t: string) => google.some((a) => a.toolkit === t && a.status === "connected");
+    return {
+      hasMainModel: slots.main !== null,
+      hasModelKey: slots.main ? this.modelKeyRow(slots.main.model.vendor) !== null : false,
+      hasComposioKey: this.secretExists(COMPOSIO_KEY_NAME),
+      googleConnected: connected("gmail") && connected("googlecalendar"),
+      stored: stored.step,
+      appsEnabled: true,
+    };
+  }
+
+  /** M1 compatibility: true once a Model BYOK Key exists and Main Model is set. */
+  async onboardingState(): Promise<{ hasModelKey: boolean }> {
+    const slots = await this.getModelSlots();
+    return { hasModelKey: slots.main !== null && this.modelKeyRow(slots.main.model.vendor) !== null };
+  }
+
+  async getOnboarding(): Promise<OnboardingState> {
+    const stored = this.getSetting<StoredOnboarding>(ONBOARDING_KEY) ?? NO_ONBOARDING;
+    const slots = await this.getModelSlots();
+    const step = onboardingStep(this.onboardingFacts(stored, slots));
+    const pending = stored.secretRequestId ? await this.getSecretRequest(stored.secretRequestId) : null;
+    const linkValid = stored.connectLink && stored.connectLinkExpiresAt && stored.connectLinkExpiresAt > Date.now();
+    return {
+      step,
+      model: stored.model ?? slots.main?.model ?? null,
+      secretRequestId:
+        (step === "a3-enter-key" || step === "a5-composio-key") && pending?.status === "pending" ? pending.id : null,
+      chips: onboardingChips(step, true),
+      connectLink: step === "a6-google-sign-in" && linkValid ? stored.connectLink : null,
+      connectLinkExpiresAt:
+        step === "a6-google-sign-in" && linkValid ? new Date(stored.connectLinkExpiresAt!).toISOString() : null,
+    };
+  }
+
+  /** Apply one onboarding action (server state machine; facts never come from the client). */
+  async applyOnboarding(raw: unknown, botId: string): Promise<OnboardingState> {
+    return rpc(() => this.applyOnboardingImpl(raw, botId));
+  }
+
+  private async applyOnboardingImpl(raw: unknown, botId: string): Promise<OnboardingState> {
+    const action = OnboardingAction.parse(raw);
+    const current = await this.getOnboarding();
+    if (!canApplyOnboardingAction(current.step, action.action)) {
+      throw new OnboardingTransitionError(`Cannot ${action.action} at ${current.step}`);
+    }
+    const stored = this.getSetting<StoredOnboarding>(ONBOARDING_KEY) ?? NO_ONBOARDING;
+    switch (action.action) {
+      case "choose-model": {
+        const model: ModelRef = { vendor: action.vendor, model: action.model };
+        this.ensureVendor(action.vendor, null, [action.model]);
+        if (this.modelKeyRow(action.vendor)) {
+          // The key already exists: set Main Model now (A3 is skipped).
+          const slots = await this.getModelSlots();
+          this.writeModelSlots({ ...slots, main: { model, effort: slots.main?.effort ?? "medium" } });
+          this.putSetting(ONBOARDING_KEY, { ...stored, step: null, model, secretRequestId: null });
+          break;
+        }
+        const request = await this.createSecretRequest(
+          {
+            name: MODEL_KEY_NAMES[action.vendor],
+            kind: "model-key",
+            vendor: action.vendor,
+            binding: MODEL_KEY_BINDINGS[action.vendor],
+            purpose: `Your ${VENDOR_LABELS[action.vendor]} key lets your Bot think. It goes straight into Vault.`,
+          },
+          botId,
+        );
+        this.putSetting(ONBOARDING_KEY, { ...stored, step: "a3-enter-key", model, secretRequestId: request.id });
+        break;
+      }
+      case "connect-email-calendar": {
+        if (this.secretExists(COMPOSIO_KEY_NAME)) {
+          this.putSetting(ONBOARDING_KEY, { ...stored, step: "a6-google-sign-in", secretRequestId: null });
+          break;
+        }
+        const host = new URL(this.env.COMPOSIO_API_URL || DEFAULT_COMPOSIO_API_URL).host;
+        const request = await this.createSecretRequest(
+          {
+            name: COMPOSIO_KEY_NAME,
+            kind: "composio-key",
+            vendor: null,
+            binding: { host, header: "x-api-key", scheme: "" },
+            purpose: "Your Composio key connects Apps like Gmail and Google Calendar. It goes straight into Vault.",
+          },
+          botId,
+        );
+        this.putSetting(ONBOARDING_KEY, { ...stored, step: "a5-composio-key", secretRequestId: request.id });
+        break;
+      }
+      case "google-sign-in": {
+        await this.refreshApps().catch(() => undefined);
+        const apps = this.db.select().from(schema.apps).all();
+        const next = ["gmail", "googlecalendar"].find(
+          (t) => !apps.some((a) => a.toolkit === t && a.status === "connected"),
+        );
+        if (next) {
+          const link = await this.connectApp(next);
+          this.putSetting(ONBOARDING_KEY, {
+            ...stored,
+            step: "a6-google-sign-in",
+            connectLink: link.redirectUrl,
+            connectLinkExpiresAt: new Date(link.expiresAt).getTime(),
+          });
+        }
+        break;
+      }
+      case "skip":
+        this.putSetting(ONBOARDING_KEY, { ...stored, step: "done", secretRequestId: null });
+        break;
+    }
+    return this.getOnboarding();
+  }
+
+  // ------------------------------------------------------------------ Desk
+
+  private toDeskItem(row: typeof schema.deskItems.$inferSelect): DeskItem {
+    return {
+      id: row.id,
+      type: row.type,
+      botId: row.botId,
+      refId: row.refId,
+      title: row.title,
+      body: row.body,
+      state: row.state,
+      meta: (row.meta as Record<string, string> | null) ?? {},
+      createdAt: new Date(row.createdAt).toISOString(),
+      updatedAt: new Date(row.updatedAt).toISOString(),
+    };
+  }
+
+  /**
+   * Desk write API (upsert by `(type, refId)`). The harness writes Approval and Secret request
+   * items; the Proactivity component writes Routine, Missed Run, Dreaming, and usage items.
+   * A new `Needs you` item notifies once: Web Push (if the User allows it) and a WS event that
+   * Surfaces turn into a toast or a Desktop native notification.
+   */
+  async putDeskItem(raw: unknown): Promise<DeskItem> {
+    return rpc(() => this.putDeskItemImpl(raw));
+  }
+
+  private async putDeskItemImpl(raw: unknown): Promise<DeskItem> {
+    const input = PutDeskItemInput.parse(raw);
+    const nowMs = Date.now();
+    const existing = this.db
+      .select()
+      .from(schema.deskItems)
+      .where(and(eq(schema.deskItems.type, input.type), eq(schema.deskItems.refId, input.refId)))
+      .get();
+    if (existing) {
+      this.db
+        .update(schema.deskItems)
+        .set({ title: input.title, body: input.body, state: input.state, meta: input.meta, updatedAt: nowMs })
+        .where(eq(schema.deskItems.id, existing.id))
+        .run();
+    } else {
+      this.db
+        .insert(schema.deskItems)
+        .values({ id: `desk_${crypto.randomUUID()}`, ...input, createdAt: nowMs, updatedAt: nowMs })
+        .run();
+    }
+    const row = this.db
+      .select()
+      .from(schema.deskItems)
+      .where(and(eq(schema.deskItems.type, input.type), eq(schema.deskItems.refId, input.refId)))
+      .get()!;
+    const item = this.toDeskItem(row);
+    if (row.notifiedAt === null && (deskItemNotifies(item) || deskSectionFor(item) === "done-while-away")) {
+      this.db.update(schema.deskItems).set({ notifiedAt: nowMs }).where(eq(schema.deskItems.id, row.id)).run();
+      this.ctx.waitUntil(
+        this.notify(item).catch((error: unknown) => logEvent("warn", "notify.failed", errorFields(error))),
+      );
+    }
+    return item;
+  }
+
+  private resolveDeskItemByRef(type: DeskItem["type"], refId: string, state: "resolved" | "expired"): void {
+    this.db
+      .update(schema.deskItems)
+      .set({ state, updatedAt: Date.now() })
+      .where(and(eq(schema.deskItems.type, type), eq(schema.deskItems.refId, refId)))
+      .run();
+  }
+
+  async setDeskItemState(type: DeskItem["type"], refId: string, state: DeskItem["state"]): Promise<void> {
+    if (state === "open") return;
+    this.resolveDeskItemByRef(type, refId, state);
+    const row = this.db
+      .select()
+      .from(schema.deskItems)
+      .where(and(eq(schema.deskItems.type, type), eq(schema.deskItems.refId, refId)))
+      .get();
+    if (row)
+      this.ctx.waitUntil(this.broadcastDesk(row.botId, { deskItemId: row.id, kind: null }).catch(() => undefined));
+  }
+
+  async listDesk(raw: unknown = {}): Promise<DeskView> {
+    return rpc(() => this.listDeskImpl(raw));
+  }
+
+  private async listDeskImpl(raw: unknown = {}): Promise<DeskView> {
+    const filter = DeskFilter.parse(raw);
+    const rows = this.db
+      .select()
+      .from(schema.deskItems)
+      .where(isNull(schema.deskItems.dismissedAt))
+      .all()
+      .map((r) => this.toDeskItem(r))
+      .filter((i) => (!filter.bot || i.botId === filter.bot) && (!filter.type || i.type === filter.type))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    const needsYou = rows.filter((i) => i.state === "open" && deskSectionFor(i) === "needs-you");
+    const doneWhileAway = rows.filter((i) => !needsYou.includes(i)).slice(0, 100);
+    return { needsYou, doneWhileAway };
+  }
+
+  async getDeskItem(id: string): Promise<DeskItem | null> {
+    const row = this.db.select().from(schema.deskItems).where(eq(schema.deskItems.id, id)).get();
+    return row ? this.toDeskItem(row) : null;
+  }
+
+  /** `Got it`: hide one item. `Needs you` items leave only when they are answered. */
+  async dismissDeskItem(id: string): Promise<boolean> {
+    return rpc(async () => {
+      const row = this.db.select().from(schema.deskItems).where(eq(schema.deskItems.id, id)).get();
+      if (!row) throw new Error("[not_found] Not found");
+      const item = this.toDeskItem(row);
+      if (item.state === "open" && deskSectionFor(item) === "needs-you" && item.type !== "usage-warning") {
+        throw new Error("[conflict] Answer this item first");
+      }
+      this.db
+        .update(schema.deskItems)
+        .set({ dismissedAt: Date.now(), state: item.state === "open" ? "resolved" : item.state })
+        .where(eq(schema.deskItems.id, id))
+        .run();
+      return true;
+    });
+  }
+
+  // --------------------------------------------------------- Notifications
+
+  async getNotificationSettings(): Promise<NotificationSettings> {
+    return NotificationSettings.parse(this.getSetting<unknown>("notifications") ?? {});
+  }
+
+  async updateNotificationSettings(raw: unknown): Promise<NotificationSettings> {
+    return rpc(async () => {
+      const input = UpdateNotificationSettingsInput.parse(raw);
+      const next = NotificationSettings.parse({ ...(await this.getNotificationSettings()), ...input });
+      this.putSetting("notifications", next);
+      return next;
+    });
+  }
+
+  async vapidPublicKey(): Promise<string | null> {
+    return resolveVapidKeys(this.env)?.publicKey ?? null;
+  }
+
+  async savePushSubscription(raw: unknown): Promise<{ ok: true }> {
+    return rpc(async () => {
+      const input = PushSubscriptionInput.parse(raw);
+      this.db
+        .insert(schema.pushSubscriptions)
+        .values({
+          id: `push_${crypto.randomUUID()}`,
+          surface: input.surface,
+          endpoint: input.endpoint,
+          keys: input.keys,
+          createdAt: Date.now(),
+        })
+        .onConflictDoUpdate({
+          target: schema.pushSubscriptions.endpoint,
+          set: { keys: input.keys, surface: input.surface },
+        })
+        .run();
+      return { ok: true as const };
+    });
+  }
+
+  async removePushSubscription(endpoint: string): Promise<{ ok: true }> {
+    this.db.delete(schema.pushSubscriptions).where(eq(schema.pushSubscriptions.endpoint, endpoint)).run();
+    return { ok: true };
+  }
+
+  /** Mobile native push token (FCM). Stored now; delivery ships with the FCM wave. */
+  async registerDevice(raw: unknown): Promise<{ ok: true }> {
+    return rpc(async () => {
+      const input = RegisterDeviceInput.parse(raw);
+      const endpoint = `fcm:${input.platform}:${input.token}`;
+      this.db
+        .insert(schema.pushSubscriptions)
+        .values({ id: `push_${crypto.randomUUID()}`, surface: "mobile", endpoint, keys: null, createdAt: Date.now() })
+        .onConflictDoNothing()
+        .run();
+      return { ok: true as const };
+    });
+  }
+
+  async removeDevice(token: string): Promise<{ ok: true }> {
+    for (const platform of ["android", "ios"]) {
+      this.db
+        .delete(schema.pushSubscriptions)
+        .where(eq(schema.pushSubscriptions.endpoint, `fcm:${platform}:${token}`))
+        .run();
+    }
+    return { ok: true };
+  }
+
+  private async botRef(botId: string): Promise<{ name: string; slug: string }> {
+    try {
+      const row = await this.env.DB.prepare("SELECT name, slug FROM bots WHERE id = ?1 AND user_id = ?2")
+        .bind(botId, this.userId)
+        .first<{ name: string; slug: string }>();
+      if (row) return row;
+    } catch {
+      // D1 unavailable: fall back to a neutral name.
+    }
+    return { name: "Your Bot", slug: "chief-of-staff" };
+  }
+
+  /** Tell the Bot's open sockets (toast or Desktop native notification). */
+  private async broadcastDesk(
+    botId: string,
+    value: { deskItemId: string; kind: string | null; title?: string; body?: string },
+  ) {
+    const stub = (await getAgentByName(
+      this.env.BotAgent as unknown as DurableObjectNamespace<Agent<HarnessEnv>>,
+      `${this.userId}:${botId}`,
+    )) as unknown as Pick<BotAgent, "broadcastDeskEvent">;
+    await stub.broadcastDeskEvent(value);
+  }
+
+  private async notify(item: DeskItem): Promise<void> {
+    const settings = await this.getNotificationSettings();
+    const kind = notificationKindForDesk(item.type);
+    const bot = await this.botRef(item.botId);
+    const needsYou = deskItemNotifies(item);
+    const text = kind ? notificationText(kind, bot.name) : { title: bot.name, body: "Finished something." };
+    const wanted = needsYou ? settings.needsYou : settings.doneWhileAway;
+    await this.broadcastDesk(item.botId, {
+      deskItemId: item.id,
+      kind: wanted ? (kind ?? "done") : null,
+      ...(wanted ? text : {}),
+    }).catch(() => undefined);
+    if (!needsYou || !kind || !settings.needsYou) return;
+    const keys = resolveVapidKeys(this.env);
+    if (!keys) return;
+    const payload: PushPayload = {
+      kind,
+      ...text,
+      url: "/desk",
+      deskItemId: item.id,
+      ...(item.type === "approval" ? { approval: { bot: bot.slug, id: item.refId } } : {}),
+    };
+    const subs = this.db
+      .select()
+      .from(schema.pushSubscriptions)
+      .where(eq(schema.pushSubscriptions.surface, "web"))
+      .all();
+    for (const sub of subs) {
+      const keysOf = sub.keys as { p256dh: string; auth: string } | null;
+      if (!keysOf) continue;
+      const outcome = await sendWebPush({ endpoint: sub.endpoint, keys: keysOf }, payload, keys).catch(
+        () => "failed" as const,
+      );
+      if (outcome === "gone")
+        this.db.delete(schema.pushSubscriptions).where(eq(schema.pushSubscriptions.id, sub.id)).run();
+      logEvent("info", "push.sent", { kind, outcome });
+    }
+  }
+
+  // ----------------------------------------------------------------- Usage
+
+  /** Part 2 of Usage (ADR 0009). M3 Desktops write snapshots through `recordCodingAgentSnapshot`. */
+  async codingAgentUsage(): Promise<CodingAgentUsageSnapshot[]> {
+    return this.db
+      .select()
+      .from(schema.codingAgentUsage)
+      .all()
+      .map((r) => ({
+        desktopId: r.desktopId,
+        agent: r.agent,
+        fiveHourPercent: r.fiveHourPercent,
+        sevenDayPercent: r.sevenDayPercent,
+        fiveHourResetsAt: r.fiveHourResetsAt === null ? null : new Date(r.fiveHourResetsAt).toISOString(),
+        sevenDayResetsAt: r.sevenDayResetsAt === null ? null : new Date(r.sevenDayResetsAt).toISOString(),
+        checkedAt: new Date(r.checkedAt).toISOString(),
+      }));
+  }
+
+  /** M3 seam (Bridge): store one official-statusline snapshot. Numbers and reset times only. */
+  async recordCodingAgentSnapshot(snapshot: CodingAgentUsageSnapshot): Promise<void> {
+    const row = {
+      desktopId: snapshot.desktopId,
+      agent: snapshot.agent,
+      fiveHourPercent: snapshot.fiveHourPercent === null ? null : Math.round(snapshot.fiveHourPercent),
+      sevenDayPercent: snapshot.sevenDayPercent === null ? null : Math.round(snapshot.sevenDayPercent),
+      fiveHourResetsAt: snapshot.fiveHourResetsAt ? Date.parse(snapshot.fiveHourResetsAt) : null,
+      sevenDayResetsAt: snapshot.sevenDayResetsAt ? Date.parse(snapshot.sevenDayResetsAt) : null,
+      checkedAt: Date.parse(snapshot.checkedAt),
+    };
+    this.db
+      .insert(schema.codingAgentUsage)
+      .values(row)
+      .onConflictDoUpdate({
+        target: [schema.codingAgentUsage.desktopId, schema.codingAgentUsage.agent],
+        set: row,
+      })
+      .run();
+  }
+
+  // ------------------------------------------------------- Apps (Composio)
+
+  private async composio(): Promise<ComposioClient> {
+    const apiKey = await this.internalSecret(COMPOSIO_KEY_NAME);
+    if (!apiKey) throw new AppsNotConfiguredError();
+    return new ComposioClient({ apiKey, baseUrl: this.env.COMPOSIO_API_URL || DEFAULT_COMPOSIO_API_URL });
+  }
+
+  async appsConfigured(): Promise<boolean> {
+    return this.secretExists(COMPOSIO_KEY_NAME);
+  }
+
+  private async composioSession(client: ComposioClient, config: ComposioSessionConfig, fresh = false): Promise<string> {
+    const key = `composio:session:${await sessionConfigHash(this.userId, config)}`;
+    const cached = fresh ? null : this.getSetting<string>(key);
+    if (cached) return cached;
+    const id = await client.createSession(this.userId, config);
+    this.putSetting(key, id);
+    return id;
+  }
+
+  private async withSession<T>(
+    config: ComposioSessionConfig,
+    fn: (c: ComposioClient, s: string) => Promise<T>,
+  ): Promise<T> {
+    const client = await this.composio();
+    try {
+      return await fn(client, await this.composioSession(client, config));
+    } catch (error) {
+      // An expired session id: create a new one once.
+      if ((error as { status?: number }).status === 404)
+        return fn(client, await this.composioSession(client, config, true));
+      throw error;
+    }
+  }
+
+  private toApp(row: typeof schema.apps.$inferSelect): AppConnection {
+    return {
+      toolkit: row.toolkit,
+      name: row.name,
+      status: row.status,
+      accountLabel: row.accountLabel,
+      connectedAt: row.connectedAt === null ? null : new Date(row.connectedAt).toISOString(),
+      updatedAt: new Date(row.updatedAt).toISOString(),
+    };
+  }
+
+  async listApps(): Promise<AppConnection[]> {
+    return this.db
+      .select()
+      .from(schema.apps)
+      .all()
+      .map((r) => this.toApp(r));
+  }
+
+  async appCatalog(): Promise<AppCatalogItem[]> {
+    const apps = await this.listApps();
+    const known = new Map(DEFAULT_APP_CATALOG.map((c) => [c.toolkit, c]));
+    for (const a of apps)
+      if (!known.has(a.toolkit)) known.set(a.toolkit, { toolkit: a.toolkit, name: a.name, description: "" });
+    return [...known.values()].map((c) => ({
+      ...c,
+      connected: apps.some((a) => a.toolkit === c.toolkit && a.status === "connected"),
+    }));
+  }
+
+  /** Composio sign-in link (expires in 10 minutes). The App shows as `needs-sign-in` until it connects. */
+  async connectApp(toolkit: string): Promise<AppConnectLink> {
+    return rpc(() => this.connectAppImpl(toolkit));
+  }
+
+  private async connectAppImpl(toolkit: string): Promise<AppConnectLink> {
+    const link = await this.withSession({}, (c, s) => c.link(s, toolkit));
+    const nowMs = Date.now();
+    const name = DEFAULT_APP_CATALOG.find((c) => c.toolkit === toolkit)?.name ?? toolkit;
+    const existing = this.db.select().from(schema.apps).where(eq(schema.apps.toolkit, toolkit)).get();
+    if (!existing) {
+      this.db
+        .insert(schema.apps)
+        .values({
+          toolkit,
+          name,
+          status: "needs-sign-in",
+          connectedAccountId: link.connectedAccountId,
+          accountLabel: null,
+          connectedAt: null,
+          updatedAt: nowMs,
+        })
+        .run();
+    } else if (existing.status !== "connected") {
+      this.db
+        .update(schema.apps)
+        .set({ connectedAccountId: link.connectedAccountId, updatedAt: nowMs })
+        .where(eq(schema.apps.toolkit, toolkit))
+        .run();
+    }
+    logEvent("info", "apps.link_created", { userId: this.userId, toolkit });
+    return { toolkit, redirectUrl: link.redirectUrl, expiresAt: new Date(nowMs + APP_LINK_TTL_MS).toISOString() };
+  }
+
+  /** Sync connection state from Composio. Returns toolkits that became connected now. */
+  async refreshApps(): Promise<{ apps: AppConnection[]; newlyConnected: string[] }> {
+    return rpc(() => this.refreshAppsImpl());
+  }
+
+  private async refreshAppsImpl(): Promise<{ apps: AppConnection[]; newlyConnected: string[] }> {
+    const connected = await this.withSession({}, (c, s) => c.connectedToolkits(s));
+    const nowMs = Date.now();
+    const newlyConnected: string[] = [];
+    for (const c of connected) {
+      const existing = this.db.select().from(schema.apps).where(eq(schema.apps.toolkit, c.toolkit)).get();
+      const name = DEFAULT_APP_CATALOG.find((x) => x.toolkit === c.toolkit)?.name ?? c.toolkit;
+      if (!existing) {
+        this.db
+          .insert(schema.apps)
+          .values({
+            toolkit: c.toolkit,
+            name,
+            status: "connected",
+            connectedAccountId: c.connectedAccountId,
+            accountLabel: null,
+            connectedAt: nowMs,
+            updatedAt: nowMs,
+          })
+          .run();
+        newlyConnected.push(c.toolkit);
+      } else if (existing.status !== "connected") {
+        this.db
+          .update(schema.apps)
+          .set({ status: "connected", connectedAccountId: c.connectedAccountId, connectedAt: nowMs, updatedAt: nowMs })
+          .where(eq(schema.apps.toolkit, c.toolkit))
+          .run();
+        newlyConnected.push(c.toolkit);
+      }
+    }
+    return { apps: await this.listApps(), newlyConnected };
+  }
+
+  async disconnectApp(toolkit: string): Promise<AppConnection[]> {
+    return rpc(() => this.disconnectAppImpl(toolkit));
+  }
+
+  private async disconnectAppImpl(toolkit: string): Promise<AppConnection[]> {
+    const row = this.db.select().from(schema.apps).where(eq(schema.apps.toolkit, toolkit)).get();
+    if (row?.connectedAccountId) {
+      const client = await this.composio();
+      await client.deleteConnectedAccount(row.connectedAccountId).catch((error: unknown) => {
+        if ((error as { status?: number }).status !== 404) throw error;
+      });
+    }
+    this.db.delete(schema.apps).where(eq(schema.apps.toolkit, toolkit)).run();
+    return this.listApps();
+  }
+
+  /** `find_app_tools` backend. Classes come from server rules (`classifyAppTool`). */
+  async findAppTools(query: string, config: ComposioSessionConfig): Promise<AppToolMatch[]> {
+    return rpc(() => this.findAppToolsImpl(query, config));
+  }
+
+  private async findAppToolsImpl(query: string, config: ComposioSessionConfig): Promise<AppToolMatch[]> {
+    return this.withSession(config, (c, s) => c.searchTools(s, query));
+  }
+
+  /** `use_app_tool` backend. The Composio key never leaves this DO. */
+  async executeAppTool(slug: string, args: Record<string, unknown>, config: ComposioSessionConfig): Promise<unknown> {
+    return rpc(() => this.executeAppToolImpl(slug, args, config));
+  }
+
+  private async executeAppToolImpl(
+    slug: string,
+    args: Record<string, unknown>,
+    config: ComposioSessionConfig,
+  ): Promise<unknown> {
+    const apiKey = await this.internalSecret(COMPOSIO_KEY_NAME);
+    const result = await this.withSession(config, (c, s) => c.executeTool(s, slug, args));
+    return apiKey ? JSON.parse(redactSecrets(JSON.stringify(result ?? null), [apiKey])) : result;
+  }
+
+  /**
+   * Trigger webhook endpoint id (opaque). The Worker maps it to this User in KV; the signing
+   * secret stays in Vault (`COMPOSIO_WEBHOOK_SECRET`).
+   */
+  async ensureWebhookHook(): Promise<{ hookId: string }> {
+    let hookId = this.getSetting<string>("composio:hookId");
+    if (!hookId) {
+      hookId = `${crypto.randomUUID()}${crypto.randomUUID()}`.replaceAll("-", "");
+      this.putSetting("composio:hookId", hookId);
+    }
+    await this.env.KV.put(`composio-hook:${hookId}`, this.userId);
+    return { hookId };
+  }
+
+  /** Verify a Composio Trigger webhook with the User's signing secret and parse the event. */
+  async verifyTriggerWebhook(headers: Record<string, string>, rawBody: string): Promise<TriggerEventInput> {
+    return rpc(() => this.verifyTriggerWebhookImpl(headers, rawBody));
+  }
+
+  private async verifyTriggerWebhookImpl(headers: Record<string, string>, rawBody: string): Promise<TriggerEventInput> {
+    const secret = await this.internalSecret(COMPOSIO_WEBHOOK_SECRET_NAME);
+    if (!secret) throw new HubConflictError("No webhook secret");
+    await verifyComposioWebhook(secret, new Headers(headers), rawBody);
+    const event = ComposioTriggerEvent.parse(JSON.parse(rawBody));
+    const owner = event.metadata.user_id;
+    if (owner && owner !== this.userId) throw new HubConflictError("Webhook user does not match");
+    return {
+      eventId: event.id,
+      source: "composio",
+      app: event.metadata.toolkit_slug ?? event.metadata.trigger_slug.split("_")[0]?.toLowerCase() ?? "app",
+      event: event.metadata.trigger_slug,
+      receivedAt: new Date().toISOString(),
+      data: event.data,
+    };
+  }
+
+  // ---------------------------------------------------- custom HTTPS MCP
+
+  private async mcpClient(row: {
+    url: string;
+    authSecretName: string | null;
+  }): Promise<{ client: McpClient; secret: string | null }> {
+    let secret: string | null = null;
+    const headers: Record<string, string> = {};
+    if (row.authSecretName) {
+      secret = await this.resolveSecretValue(row.authSecretName, row.url);
+      headers.authorization = `Bearer ${secret}`;
+    }
+    return {
+      client: new McpClient({ url: row.url, headers, allowInsecureLocalhost: this.allowInsecureLocalhost }),
+      secret,
+    };
+  }
+
+  private toMcp(row: typeof schema.mcpServers.$inferSelect): McpServerInfo {
+    const tools = (row.tools as Array<McpToolReview & { inputSchema?: unknown }>).map(
+      ({ inputSchema: _schema, ...t }) => t,
+    );
+    return {
+      id: row.id,
+      name: row.name,
+      url: row.url,
+      status: row.status,
+      authSecretName: row.authSecretName,
+      tools,
+      createdAt: new Date(row.createdAt).toISOString(),
+      updatedAt: new Date(row.updatedAt).toISOString(),
+    };
+  }
+
+  async listCustomMcpServers(): Promise<McpServerInfo[]> {
+    return this.db
+      .select()
+      .from(schema.mcpServers)
+      .all()
+      .map((r) => this.toMcp(r));
+  }
+
+  private reviewTools(tools: McpTool[], previous: Array<McpToolReview & { inputSchema?: unknown }> = []) {
+    return tools.map((t) => {
+      const before = previous.find((p) => p.name === t.name);
+      return {
+        name: t.name,
+        description: t.description,
+        suggestedActionClass: suggestMcpActionClass(t.annotations),
+        // A tool is unusable until the User confirms its class.
+        actionClass: before?.actionClass ?? null,
+        inputSchema: t.inputSchema,
+      };
+    });
+  }
+
+  /** Add a server and discover its tools. Every tool waits for the User to confirm its class. */
+  async addCustomMcpServer(raw: unknown): Promise<McpServerInfo> {
+    return rpc(() => this.addCustomMcpServerImpl(raw));
+  }
+
+  private async addCustomMcpServerImpl(raw: unknown): Promise<McpServerInfo> {
+    const input = AddMcpServerInput.parse(raw);
+    const row = {
+      id: `mcp_${crypto.randomUUID()}`,
+      name: input.name,
+      url: input.url,
+      authSecretName: input.authSecretName ?? null,
+      status: "connected" as const,
+      tools: [] as unknown[],
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    const { client } = await this.mcpClient(row);
+    let status: "connected" | "needs-sign-in" | "error" = "connected";
+    try {
+      row.tools = this.reviewTools(await client.listTools());
+    } catch (error) {
+      status = (error as { status?: number }).status === 401 ? "needs-sign-in" : "error";
+      logEvent("warn", "mcp.discover_failed", { userId: this.userId, ...errorFields(error) });
+    }
+    this.db
+      .insert(schema.mcpServers)
+      .values({ ...row, status })
+      .run();
+    return this.toMcp({ ...row, status });
+  }
+
+  async refreshCustomMcpServer(id: string): Promise<McpServerInfo> {
+    return rpc(() => this.refreshCustomMcpServerImpl(id));
+  }
+
+  private async refreshCustomMcpServerImpl(id: string): Promise<McpServerInfo> {
+    const row = this.db.select().from(schema.mcpServers).where(eq(schema.mcpServers.id, id)).get();
+    if (!row) throw new HubConflictError("MCP server not found");
+    const { client } = await this.mcpClient(row);
+    let status: "connected" | "needs-sign-in" | "error" = "connected";
+    let tools = row.tools as Array<McpToolReview & { inputSchema?: unknown }>;
+    try {
+      tools = this.reviewTools(await client.listTools(), tools);
+    } catch (error) {
+      status = (error as { status?: number }).status === 401 ? "needs-sign-in" : "error";
+    }
+    this.db
+      .update(schema.mcpServers)
+      .set({ tools, status, updatedAt: Date.now() })
+      .where(eq(schema.mcpServers.id, id))
+      .run();
+    return this.toMcp({ ...row, tools, status });
+  }
+
+  /** The User confirms (or clears) the Action Class of each tool. */
+  async confirmCustomMcpTools(id: string, raw: unknown): Promise<McpServerInfo> {
+    return rpc(() => this.confirmCustomMcpToolsImpl(id, raw));
+  }
+
+  private async confirmCustomMcpToolsImpl(id: string, raw: unknown): Promise<McpServerInfo> {
+    const input = ConfirmMcpToolsInput.parse(raw);
+    const row = this.db.select().from(schema.mcpServers).where(eq(schema.mcpServers.id, id)).get();
+    if (!row) throw new HubConflictError("MCP server not found");
+    const tools = (row.tools as Array<McpToolReview & { inputSchema?: unknown }>).map((t) => {
+      const change = input.tools.find((c) => c.name === t.name);
+      return change ? { ...t, actionClass: change.actionClass } : t;
+    });
+    this.db.update(schema.mcpServers).set({ tools, updatedAt: Date.now() }).where(eq(schema.mcpServers.id, id)).run();
+    return this.toMcp({ ...row, tools });
+  }
+
+  async removeCustomMcpServer(id: string): Promise<boolean> {
+    const row = this.db
+      .select({ id: schema.mcpServers.id })
+      .from(schema.mcpServers)
+      .where(eq(schema.mcpServers.id, id))
+      .get();
+    if (!row) return false;
+    this.db.delete(schema.mcpServers).where(eq(schema.mcpServers.id, id)).run();
+    return true;
+  }
+
+  /** Confirmed MCP tools with input schemas (for the BotAgent tool list). */
+  async customMcpToolsForTurn(): Promise<
+    Array<{
+      serverId: string;
+      serverName: string;
+      name: string;
+      description: string;
+      actionClass: McpToolReview["actionClass"];
+      inputSchema: unknown;
+    }>
+  > {
+    const out = [];
+    for (const row of this.db.select().from(schema.mcpServers).all()) {
+      if (row.status !== "connected") continue;
+      for (const t of row.tools as Array<McpToolReview & { inputSchema?: unknown }>) {
+        if (!t.actionClass) continue;
+        out.push({
+          serverId: row.id,
+          serverName: row.name,
+          name: t.name,
+          description: t.description,
+          actionClass: t.actionClass,
+          inputSchema: t.inputSchema ?? { type: "object" },
+        });
+      }
+    }
+    return out;
+  }
+
+  /** Call one MCP tool. The auth Secret stays here and is redacted from the result. */
+  async callCustomMcpTool(serverId: string, name: string, args: Record<string, unknown>): Promise<unknown> {
+    return rpc(() => this.callCustomMcpToolImpl(serverId, name, args));
+  }
+
+  private async callCustomMcpToolImpl(serverId: string, name: string, args: Record<string, unknown>): Promise<unknown> {
+    const row = this.db.select().from(schema.mcpServers).where(eq(schema.mcpServers.id, serverId)).get();
+    if (!row) throw new HubConflictError("MCP server not found");
+    const tool = (row.tools as McpToolReview[]).find((t) => t.name === name);
+    if (!tool?.actionClass) throw new HubConflictError("This MCP tool is not confirmed");
+    const { client, secret } = await this.mcpClient(row);
+    const result = await client.callTool(name, args);
+    return secret ? JSON.parse(redactSecrets(JSON.stringify(result ?? null), [secret])) : result;
+  }
+
+  // ------------------------------------------------------------- Skills
+
+  async saveSkillReview(payload: SkillReviewPayload): Promise<void> {
+    this.db.delete(schema.skillReviews).where(lt(schema.skillReviews.expiresAt, Date.now())).run();
+    this.db
+      .insert(schema.skillReviews)
+      .values({ id: payload.review.reviewId, payload, expiresAt: Date.parse(payload.review.expiresAt) })
+      .run();
+  }
+
+  /** Take (and delete) an unexpired review: install exactly what the User reviewed. */
+  async takeSkillReview(id: string): Promise<SkillReviewPayload | null> {
+    const row = this.db.select().from(schema.skillReviews).where(eq(schema.skillReviews.id, id)).get();
+    if (!row) return null;
+    this.db.delete(schema.skillReviews).where(eq(schema.skillReviews.id, id)).run();
+    return row.expiresAt > Date.now() ? (row.payload as SkillReviewPayload) : null;
+  }
+}

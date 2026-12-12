@@ -1,0 +1,211 @@
+//! End-to-end test of the daemon against the local fake relay: pair -> detect -> start ->
+//! stream -> permission -> cancel -> stop-all -> tray pause -> heartbeat -> reconnect -> revoke.
+
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+
+use super::fake_relay::FakeRelay;
+use super::pairing::DeviceKeyStore;
+use super::relay::ConnState;
+use super::runner::tests::fixture;
+use super::service::{Bridge, BridgeConfig, BridgeStatus, Connection, PairMethod, UiEvent, UiSink};
+use crate::token_store::MemoryTokenStore;
+
+fn ui() -> (UiSink, Arc<Mutex<Vec<BridgeStatus>>>) {
+    let seen: Arc<Mutex<Vec<BridgeStatus>>> = Arc::default();
+    let s2 = seen.clone();
+    (
+        Arc::new(move |e| {
+            if let UiEvent::Status(s) = e {
+                s2.lock().unwrap().push(s);
+            }
+        }),
+        seen,
+    )
+}
+
+fn start_payload(run_id: &str, agent: &str, dir: &std::path::Path) -> Value {
+    json!({
+        "runId": run_id, "agent": agent, "projectDir": dir.to_str().unwrap(), "prompt": "Fix the failing test",
+        "mode": "interactive", "auth": "api_key", "secretEnv": {"ANTHROPIC_API_KEY": "sk-int-secret"},
+        "budget": {"maxSeconds": 120}, "branch": format!("duckbot/{run_id}")
+    })
+}
+
+async fn until(timeout: Duration, mut f: impl FnMut() -> bool) -> bool {
+    let t0 = Instant::now();
+    while t0.elapsed() < timeout {
+        if f() {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    false
+}
+
+const T: Duration = Duration::from_secs(10);
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pair_detect_start_stream_permission_cancel_stop_all() {
+    let relay = FakeRelay::start(0).await.unwrap();
+    relay.set_heartbeat_ms(1000);
+    let fx = fixture();
+    let data = tempfile::tempdir().unwrap();
+    let (ui, statuses) = ui();
+    let cfg = BridgeConfig {
+        data_dir: data.path().to_path_buf(),
+        api_origin: relay.origin.clone(),
+        app_version: "0.1.0".into(),
+        device_name: "Test Mac".into(),
+        locator: fx.locator.clone(),
+    };
+    let bridge = Bridge::new(
+        cfg,
+        DeviceKeyStore::new(Box::new(MemoryTokenStore::default())),
+        Arc::new(|| Some("test-session-token".to_string())),
+        ui,
+    );
+
+    // --- Pairing with the 8-character code (§3.3) ---
+    let status = bridge.pair_start(PairMethod::Code).await.unwrap();
+    assert_eq!(status.connection, Connection::Pairing);
+    let code = status.pairing.clone().unwrap().code;
+    assert_eq!(code.len(), 9, "ABCD-EFGH: {code}");
+    assert!(status.folders.is_empty(), "starts at No access");
+    relay.confirm(&code).unwrap();
+    assert!(relay.wait_connected(T).await, "relay never connected");
+    assert!(until(T, || bridge.status().connection == Connection::Relay(ConnState::Online)).await);
+    assert_eq!(relay.auth_ok(), 1);
+    let hello = relay.last_hello().unwrap();
+    assert_eq!(hello["name"], "Test Mac");
+    assert_eq!(hello["activeRuns"], json!([]));
+    // The relay asks projects.list after hello.ok: empty list = No access.
+    let projects = relay.wait_event(T, |e| e["kind"] == "result:projects.list").await.unwrap();
+    assert_eq!(projects["payload"]["payload"]["folders"], json!([]));
+
+    // --- Folder allowlist edited only in the Desktop app; the relay sees folders.changed ---
+    bridge.folder_added(&fx.repo).unwrap();
+    let changed = relay.wait_event(T, |e| e["name"] == "folders.changed").await.unwrap();
+    assert_eq!(changed["payload"]["folders"][0]["path"], fx.repo.to_str().unwrap());
+
+    // --- agents.detect ---
+    let r = relay.command("agents.detect", json!({}), T).await.unwrap();
+    assert_eq!(r["ok"], true);
+    let agents = r["payload"]["agents"].as_array().unwrap();
+    assert_eq!(agents.len(), 3);
+    assert_eq!(agents[0]["agent"], "claude-code");
+    assert_eq!(agents[0]["login"], "signed_in");
+    assert_eq!(agents[2]["installed"], false);
+
+    // --- closed command list ---
+    let r = relay.command("shell.exec", json!({"cmd": "id"}), T).await.unwrap();
+    assert_eq!((r["ok"].as_bool(), r["error"]["code"].as_str()), (Some(false), Some("unknown_command")));
+    let outside = tempfile::tempdir().unwrap();
+    let r = relay.command("session.start", start_payload("run_out", "claude-code", outside.path()), T).await.unwrap();
+    assert_eq!(r["error"]["code"], "folder_not_allowed");
+    let r = relay.command("session.start", json!({"runId": "run_x"}), T).await.unwrap();
+    assert_eq!(r["error"]["code"], "invalid_payload");
+
+    // --- session.start -> stream -> permission -> allow -> done ---
+    let r = relay.command("session.start", start_payload("run_c1", "claude-code", &fx.repo), T).await.unwrap();
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(r["payload"]["branch"], "duckbot/run_c1");
+    let perm = relay.wait_event(T, |e| e["name"] == "session.permission" && e["payload"]["runId"] == "run_c1").await.unwrap();
+    assert_eq!(perm["payload"]["tool"], "Bash");
+    let request_id = perm["payload"]["requestId"].as_str().unwrap().to_string();
+    let r = relay
+        .command("session.input", json!({"runId": "run_c1", "type": "permission", "requestId": request_id, "decision": "allow"}), T)
+        .await
+        .unwrap();
+    assert_eq!(r["payload"]["accepted"], true);
+    let done = relay.wait_event(T, |e| e["name"] == "session.done" && e["payload"]["runId"] == "run_c1").await.unwrap();
+    assert_eq!(done["payload"]["status"], "succeeded");
+    let streamed: Vec<Value> =
+        relay.events().into_iter().filter(|e| e["name"] == "session.event" && e["payload"]["runId"] == "run_c1").collect();
+    assert!(streamed.iter().any(|e| e["payload"]["text"] == "Working on it"));
+    assert!(streamed.iter().any(|e| e["payload"]["text"] == "allowed"));
+    assert!(!serde_json::to_string(&relay.events()).unwrap().contains("sk-int-secret"), "secretEnv leaked");
+
+    // --- session.cancel one Run (kill switch, ≤ 5 s) ---
+    let r = relay.command("session.start", start_payload("run_h1", "codex", &fx.repo), T).await.unwrap();
+    assert_eq!(r["ok"], true, "{r}");
+    relay.wait_event(T, |e| e["name"] == "session.event" && e["payload"]["runId"] == "run_h1").await.unwrap();
+    let t0 = Instant::now();
+    let r = relay.command("session.cancel", json!({"runId": "run_h1", "reason": "user"}), T).await.unwrap();
+    assert_eq!(r["payload"]["stopped"], json!(["run_h1"]));
+    let done = relay.wait_event(T, |e| e["name"] == "session.done" && e["payload"]["runId"] == "run_h1").await.unwrap();
+    assert_eq!(done["payload"]["status"], "cancelled");
+    assert!(t0.elapsed() < Duration::from_secs(5), "cancel took {:?}", t0.elapsed());
+
+    // --- stop-all from the relay ---
+    for id in ["run_a1", "run_a2"] {
+        assert_eq!(relay.command("session.start", start_payload(id, "codex", &fx.repo), T).await.unwrap()["ok"], true);
+    }
+    let t0 = Instant::now();
+    let r = relay.command("session.cancel", json!({"all": true, "reason": "pause_all"}), T).await.unwrap();
+    assert_eq!(r["payload"]["stopped"].as_array().unwrap().len(), 2);
+    for id in ["run_a1", "run_a2"] {
+        let d = relay.wait_event(T, |e| e["name"] == "session.done" && e["payload"]["runId"] == id).await.unwrap();
+        assert_eq!(d["payload"]["status"], "cancelled");
+    }
+    assert!(t0.elapsed() < Duration::from_secs(5), "stop-all took {:?}", t0.elapsed());
+
+    // --- tray "Pause all Runs": local stop + sessions.stopped + POST /api/runs/pause-all ---
+    assert_eq!(relay.command("session.start", start_payload("run_t1", "codex", &fx.repo), T).await.unwrap()["ok"], true);
+    let t0 = Instant::now();
+    let (stopped, server) = bridge.pause_all_local().await;
+    assert!(t0.elapsed() < Duration::from_secs(5));
+    assert_eq!(stopped, vec!["run_t1".to_string()]);
+    assert_eq!(server, "ok");
+    assert_eq!(relay.pause_all_calls(), 1);
+    let ev = relay.wait_event(T, |e| e["name"] == "sessions.stopped").await.unwrap();
+    assert_eq!(ev["payload"], json!({"runIds": ["run_t1"], "by": "tray"}));
+
+    // --- heartbeat ---
+    assert!(until(Duration::from_secs(4), || relay.pings() >= 1).await, "no ping");
+
+    // --- reconnect after a normal close, with backoff ---
+    relay.close(1000);
+    assert!(until(Duration::from_secs(5), || relay.auth_ok() >= 2).await, "no reconnect");
+    assert!(until(T, || bridge.status().connection == Connection::Relay(ConnState::Online)).await);
+
+    // --- revoke: stop, wipe the key, show Pair again ---
+    relay.revoke();
+    assert!(until(T, || bridge.status().connection == Connection::Relay(ConnState::Revoked)).await);
+    assert!(!bridge.status().paired);
+    assert!(!bridge.has_device_key());
+    assert!(statuses.lock().unwrap().iter().any(|s| s.connection == Connection::Relay(ConnState::Online)));
+    // Every event the daemon sent matches the envelope.
+    for e in relay.events().iter().filter(|e| e["kind"] == "event") {
+        assert_eq!(e["v"], 1);
+        assert!(e["at"].as_u64().is_some());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn automatic_pairing_and_unpair() {
+    let relay = FakeRelay::start(0).await.unwrap();
+    let fx = fixture();
+    let data = tempfile::tempdir().unwrap();
+    let (ui, _) = ui();
+    let cfg = BridgeConfig {
+        data_dir: data.path().to_path_buf(),
+        api_origin: relay.origin.clone(),
+        app_version: "0.1.0".into(),
+        device_name: "Test Mac".into(),
+        locator: fx.locator.clone(),
+    };
+    let bridge = Bridge::new(cfg, DeviceKeyStore::new(Box::new(MemoryTokenStore::default())), Arc::new(|| Some("t".into())), ui);
+    let status = bridge.pair_start(PairMethod::Auto).await.unwrap();
+    assert!(status.paired);
+    assert!(relay.wait_connected(T).await);
+    bridge.folder_added(&fx.repo).unwrap();
+    let status = bridge.unpair().await.unwrap();
+    assert!(!status.paired);
+    assert!(status.folders.is_empty(), "unpair returns to No access");
+    assert!(!bridge.has_device_key());
+    assert!(until(T, || !relay.connected()).await);
+    assert!(until(T, || bridge.status().connection == Connection::Unpaired).await, "{:?}", bridge.status().connection);
+}

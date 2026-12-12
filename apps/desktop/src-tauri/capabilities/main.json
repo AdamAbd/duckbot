@@ -1,0 +1,32 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "The bundled SPA in the main window. Explicit app commands only; no plugin JS APIs, no remote URLs.",
+  "local": true,
+  "windows": ["main"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-auth-get-token",
+    "allow-auth-set-token",
+    "allow-auth-clear-token",
+    "allow-app-info",
+    "allow-notify",
+    "allow-open-external",
+    "allow-deep-link-take-pending",
+    "allow-autostart-is-enabled",
+    "allow-autostart-set-enabled",
+    "allow-runs-pause-all",
+    "allow-notify-approval",
+    "allow-app-set-theme",
+    "allow-bridge-status",
+    "allow-bridge-pair-start",
+    "allow-bridge-pair-cancel",
+    "allow-bridge-unpair",
+    "allow-bridge-folders-list",
+    "allow-bridge-folders-add",
+    "allow-bridge-folders-remove",
+    "allow-bridge-sessions-list",
+    "allow-bridge-sessions-stop-all"
+  ]
+}

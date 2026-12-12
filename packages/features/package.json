@@ -1,0 +1,44 @@
+{
+  "name": "@duckbot/features",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./tanstack": "./src/tanstack.tsx"
+  },
+  "dependencies": {
+    "@duckbot/data": "workspace:*",
+    "@duckbot/domain": "workspace:*",
+    "@duckbot/ui": "workspace:*",
+    "@tanstack/ai-client": "catalog:",
+    "@tanstack/ai-react": "catalog:",
+    "@tanstack/react-form": "catalog:",
+    "lucide-react": "catalog:",
+    "sonner": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@tanstack/react-query": "catalog:",
+    "@tanstack/react-router": "catalog:",
+    "@testing-library/react": "catalog:",
+    "@testing-library/user-event": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "jsdom": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "typescript": "catalog:",
+    "vite-plus": "catalog:"
+  },
+  "peerDependencies": {
+    "@tanstack/react-query": "catalog:",
+    "@tanstack/react-router": "catalog:",
+    "react": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "@tanstack/react-router": {
+      "optional": true
+    }
+  }
+}

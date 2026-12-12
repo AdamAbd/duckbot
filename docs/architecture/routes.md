@@ -16,11 +16,14 @@ Duck Bot uses one canonical route map across web, Desktop (Tauri), and mobile (E
 | `/desk?type=<type>` | Desk filtered by canonical item type (see Desk Type Filters below) | 1 (M2) |
 | `/tasks` | Task List view | 1 (M2) |
 | `/tasks?view=board` | Task Kanban board view | 2 (M7) |
+| `/tasks?view=board&bot=<bot>&status=<status>&label=<label>` | Kanban filtered by Bot, status, and label (each filter is optional; the List view uses the same filters) | 2 (M7) |
+| `/tasks?task=<id>` | Tasks with the 400 px Task detail panel open (works with `view=board` and the filters) | 2 (M7) |
+| `/oauth/consent` | Consent screen for an external Coding Agent (MCP Control Plane, OAuth 2.1). Better Auth adds a signed query | 2 (M7) |
 | `/routines` | Read-only week-strip Routine agenda and Triggers section | 1 (M2) |
 | `/routines?bot=<bot>` | Routine agenda filtered by one Bot | 1 (M2) |
 | `/groups/<id>` | Synchronous Group conversation with multiple Bots | 2 (M6) |
-| `/channels/<id>` | Asynchronous Channel view | 2 (M6) |
-| `/channels/<id>?thread=<id>` | Channel with 400 px Thread Panel open (full-screen on mobile) | 2 (M6) |
+| `/channels/<slug>` | Asynchronous Channel view. The path uses the Channel slug (the name without `#`) | 2 (M6) |
+| `/channels/<slug>?thread=<id>` | Channel with 400 px Thread Panel open (full-screen on mobile) | 2 (M6) |
 
 ### Desk Type Filters
 
@@ -65,6 +68,14 @@ Open the Settings Modal on any route using `?settings=<tab>` (full-screen on mob
 - `?settings=computers` — Two groups: `Desktops` (paired local machines) and `Computers` (cloud Instabox)
 - `?settings=computers&pair=desktop` — Desktop Pairing code entry dialog
 - `?settings=usage` — Two sections: `Bots` (Duck Bot BYOK data) and `Coding agents on <Desktop name>` (official vendor snapshots)
+
+### New Bot, Group, or Channel
+
+The `+` button at the bottom of the Contacts Panel opens a dialog on any route (Phase 2, M5/M6):
+
+- `?new=bot` — New Bot: name, description, and duck. A new Bot starts read-only
+- `?new=group` — New Group: name and two or more Bots
+- `?new=channel` — New Channel: name, description, and one or more Bots
 
 ### User Menu
 

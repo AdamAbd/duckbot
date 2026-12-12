@@ -1,0 +1,737 @@
+import { mkdtempSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  BotSettings,
+  DEFAULT_VENDOR_POLICIES,
+  NEW_BOT_POLICY,
+  fakeClock,
+  vendorPolicyKvKey,
+  type CodingRun,
+  type PutDeskItemInput,
+} from "@duckbot/domain";
+import * as schema from "@duckbot/db/bot-agent";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+
+vi.setConfig({ testTimeout: 30_000 });
+import { ComputerExecutor } from "../computer/computer-executor";
+import { InstaboxClient } from "../computer/instabox";
+import { MemoryStore } from "../memory/memory-store";
+import { SqliteMemoryIndex } from "../memory/vector-index";
+import { ApprovalStore } from "../permissions/approval-store";
+import { Proactivity } from "../proactivity/engine";
+import {
+  RelayCore,
+  verifyEd25519,
+  randomNonce,
+  type RelaySocket,
+  type RelaySocketAttachment,
+} from "../relay/relay-core";
+import { fakeDoStorage, testDoDb } from "../testing/do-sqlite";
+import { createFakeInstabox, FAKE_CLI_DIR, FakeDaemon, makeGitRepo, type FakeInstabox } from "../testing/m3";
+import { CodingRunManager, insideAllowedFolder, type RelayPort } from "./manager";
+import { parseVendorLine } from "./vendors";
+
+/**
+ * M3 exit criteria against fakes (no real Desktop, no real Instabox, no real vendor CLI):
+ * Pairing and device auth, Claude Code as a tool on a paired Desktop with live output, a
+ * permission prompt as a Duck Bot Approval, Stop, the kill switch within 5 s, the KV `blocked`
+ * flag, Desktop offline -> Computer fallback, Missed Run + Catch-up, and the Secret audit.
+ */
+
+const SECRET = "sk-ant-api03-SECRETVALUE-do-not-leak-1234";
+
+function fakeKv() {
+  const store = new Map<string, string>();
+  return {
+    store,
+    kv: {
+      get: async (key: string, type?: string) => {
+        const v = store.get(key);
+        if (v === undefined) return null;
+        return type === "json" ? JSON.parse(v) : v;
+      },
+      put: async (key: string, value: string) => void store.set(key, value),
+      delete: async (key: string) => void store.delete(key),
+    } as unknown as KVNamespace,
+  };
+}
+
+class MemSocket implements RelaySocket {
+  att: RelaySocketAttachment | null = null;
+  open = true;
+  constructor(
+    private readonly toDaemon: (text: string) => Promise<void>,
+    private readonly onClosed: (s: MemSocket, code: number, reason: string) => void,
+  ) {}
+  send(text: string) {
+    if (!this.open) throw new Error("closed");
+    queueMicrotask(() => void this.toDaemon(text));
+  }
+  close(code: number, reason: string) {
+    if (!this.open) return;
+    this.open = false;
+    this.onClosed(this, code, reason);
+  }
+  attachment() {
+    return this.att;
+  }
+  setAttachment(v: RelaySocketAttachment) {
+    this.att = v;
+  }
+}
+
+async function until<T>(fn: () => T | undefined | null | false, timeoutMs = 10_000): Promise<T> {
+  const end = Date.now() + timeoutMs;
+  for (;;) {
+    const v = fn();
+    if (v) return v;
+    if (Date.now() > end) throw new Error("timed out");
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+
+function setup(options: { computer?: boolean } = {}) {
+  const sockets: MemSocket[] = [];
+  const delivered: unknown[] = [];
+  const usage: unknown[] = [];
+  const online: string[][] = [];
+  const events: Array<{ event: string; value: Record<string, unknown> }> = [];
+  const { kv, store } = fakeKv();
+  let manager!: CodingRunManager;
+
+  const relay = new RelayCore({
+    sql: fakeDoStorage().sql,
+    sockets: () => sockets.filter((s) => s.open),
+    lastPing: () => null,
+    now: () => Date.now(),
+    deliverToBot: async (_bot, event) => {
+      delivered.push(event);
+      await manager.onRelayEvent(event);
+    },
+    recordUsage: async (s) => void usage.push(s),
+    onDesktopOnline: async (bots) => void online.push(bots),
+    verify: verifyEd25519,
+    randomNonce,
+  });
+
+  async function connect(daemon: FakeDaemon) {
+    let socket!: MemSocket;
+    const handler = daemon.attach({
+      send: (text) => queueMicrotask(() => void relay.onMessage(socket, text)),
+      close: () => socket.close(1000, "bye"),
+    });
+    socket = new MemSocket(handler, (s, code, reason) => {
+      daemon.closes.push({ code, reason });
+      void relay.onClose(s);
+    });
+    sockets.push(socket);
+    const hello = daemon.waitHello();
+    relay.onOpen(socket, daemon.desktopId!);
+    await hello;
+    return socket;
+  }
+
+  async function pair(daemon: FakeDaemon) {
+    await daemon.generateKey();
+    daemon.desktopId = `dsk_${"a".repeat(20)}${Math.random().toString(36).slice(2, 8).padEnd(6, "x")}`;
+    relay.registerDevice({
+      desktopId: daemon.desktopId,
+      publicKey: daemon.publicKey,
+      name: "MacBook Pro",
+      platform: "macos",
+      appVersion: "0.3.0",
+    });
+    return daemon.desktopId;
+  }
+
+  const relayPort: RelayPort = {
+    pickDesktop: async () => relay.pickDesktop(),
+    getDesktop: async (id) => relay.getDesktop(id),
+    startSession: (bot, id, payload) => relay.startSession(bot, id, payload),
+    sessionInput: (id, payload) => relay.sessionInput(id, payload),
+    cancelRun: (runId, reason) => relay.cancelRun(runId, reason),
+    cancelAll: (bot, reason) => relay.cancelAll(bot, reason),
+  };
+
+  const db = testDoDb(schema, schema.migrations);
+  const approvals = new ApprovalStore(db as never, "bot_1");
+  let instabox: FakeInstabox | null = null;
+  let machineId: string | null = null;
+  let computerOn = options.computer ?? false;
+  const approvalsSeen: string[] = [];
+
+  manager = new CodingRunManager({
+    db,
+    botId: "bot_1",
+    botName: "user_1:bot_1",
+    kv,
+    now: () => Date.now(),
+    approvals: () => approvals,
+    relay: async () => relayPort,
+    computer: {
+      available: async () => computerOn,
+      executor: async () => {
+        if (!computerOn) return null;
+        instabox ??= createFakeInstabox({ apiKey: "ibk_test", extraEnv: { FAKE_CLI_DELAY_MS: "10" } });
+        const client = new InstaboxClient({
+          apiKey: "ibk_test",
+          baseUrl: "http://instabox.test",
+          fetch: instabox.fetch,
+        });
+        if (!machineId)
+          machineId = (await client.createMachine({ name: "duckbot-test", autoSuspendAfterSeconds: 1800 })).machineId;
+        return {
+          computerId: "cmp_1",
+          executor: new ComputerExecutor({ client, machineId, botId: "bot_1", sink: manager, pollMs: 40 }),
+        };
+      },
+    },
+    secretValue: async (name, url) => {
+      expect(
+        (name === "ANTHROPIC_API_KEY" && url === "https://api.anthropic.com/") ||
+          (name === "OPENAI_API_KEY" && url === "https://api.openai.com/"),
+      ).toBe(true);
+      return SECRET;
+    },
+    computerEnv: async () => ({ env: {}, authSource: "instabox_secret" }),
+    workingFolder: () => null,
+    broadcast: (event, value) => events.push({ event, value: value as Record<string, unknown> }),
+    onApproval: async (a) => void approvalsSeen.push(a.id),
+  });
+
+  return {
+    relay,
+    manager,
+    db,
+    approvals,
+    approvalsSeen,
+    events,
+    delivered,
+    usage,
+    online,
+    kvStore: store,
+    connect,
+    pair,
+    sockets,
+    setComputer: (on: boolean) => (computerOn = on),
+    instabox: () => instabox,
+  };
+}
+
+const daemons: FakeDaemon[] = [];
+function newDaemon(folder: string) {
+  const d = new FakeDaemon({
+    folders: [{ path: folder, name: "app" }],
+    childEnv: { FAKE_CLI_DELAY_MS: "10" },
+  });
+  daemons.push(d);
+  return d;
+}
+
+let logs: string[] = [];
+beforeEach(() => {
+  logs = [];
+  for (const level of ["info", "warn", "error", "log"] as const) {
+    vi.spyOn(console, level).mockImplementation((...args: unknown[]) => void logs.push(args.map(String).join(" ")));
+  }
+});
+afterEach(() => {
+  for (const d of daemons.splice(0)) d.close();
+  vi.restoreAllMocks();
+});
+
+function repo(): string {
+  return makeGitRepo(mkdtempSync(join(tmpdir(), "m3-repo-")));
+}
+
+describe("M3 Bridge: Pairing and device auth", () => {
+  it("accepts a correctly signed hello, lists folders read-only, and shows presence", async () => {
+    const t = setup();
+    const folder = repo();
+    const d = newDaemon(folder);
+    const id = await t.pair(d);
+    expect(t.relay.getDesktop(id)?.presence).toBe("offline");
+    await t.connect(d);
+    await until(() => t.relay.getDesktop(id)?.folders.length === 1);
+    const view = t.relay.getDesktop(id)!;
+    expect(view.presence).toBe("online");
+    expect(view.folders[0]!.path).toBe(folder);
+    d.presence("asleep");
+    await until(() => t.relay.getDesktop(id)?.presence === "asleep");
+    d.presence("online");
+    await until(() => t.relay.getDesktop(id)?.presence === "online");
+    // New Desktops start at `No access`.
+    const empty = new FakeDaemon({ folders: [] });
+    daemons.push(empty);
+    const id2 = await t.pair(empty);
+    await t.connect(empty);
+    await until(() => t.relay.getDesktop(id2)?.foldersUpdatedAt !== null);
+    expect(t.relay.getDesktop(id2)!.folders).toEqual([]);
+  });
+
+  it("closes a forged signature with 4401 and a revoked Desktop with 4403", async () => {
+    const t = setup();
+    const d = newDaemon(repo());
+    await t.pair(d);
+    d.forgeSignature = true;
+    const p = t.connect(d).catch(() => "rejected");
+    await until(() => d.closes.length > 0);
+    expect(d.closes[0]!.code).toBe(4401);
+    void p;
+
+    const ok = newDaemon(repo());
+    const id = await t.pair(ok);
+    await t.connect(ok);
+    expect(await t.relay.revoke(id)).toBe(true);
+    await until(() => ok.closes.length > 0);
+    expect(ok.closes[0]!.code).toBe(4403);
+    expect(ok.received.some((f) => f.kind === "revoked")).toBe(true);
+    expect(t.relay.isRevoked(id)).toBe(true);
+    expect(t.relay.listDesktops().find((x) => x.id === id)).toBeUndefined();
+  });
+
+  it("rejects unknown commands on the daemon side and keeps the closed list", async () => {
+    const t = setup();
+    const d = newDaemon(repo());
+    const id = await t.pair(d);
+    await t.connect(d);
+    const r = await t.relay.command(id, "shell.exec" as never, {});
+    expect(r).toMatchObject({ ok: false, error: { code: "unknown_command" } });
+  });
+
+  it("stores usage snapshots from official interfaces (numbers only)", async () => {
+    const t = setup();
+    const d = newDaemon(repo());
+    await t.pair(d);
+    await t.connect(d);
+    d.usage("claude-code", 42, 10);
+    await until(() => t.usage.length > 0);
+    expect(t.usage[0]).toMatchObject({ agent: "claude-code", fiveHourPercent: 42, sevenDayPercent: 10 });
+  });
+});
+
+describe("M3 Coding Agents on a paired Desktop", () => {
+  it("runs Claude Code as a tool with live output, a forwarded permission prompt, and a branch", async () => {
+    const t = setup();
+    const folder = repo();
+    const d = newDaemon(folder);
+    await t.pair(d);
+    await t.connect(d);
+    await until(() => t.relay.listDesktops()[0]?.folders.length);
+
+    const run = await t.manager.start({
+      kind: "coding-agent",
+      agent: "claude-code",
+      prompt: "Add a fake file [ask] [leak]",
+      mode: "interactive",
+      threadId: "main",
+      turnRunId: "run_turn1",
+    });
+    expect(run).toMatchObject({ executor: "desktop", authSource: "api_key", status: "running", projectDir: folder });
+    expect(run.branch).toBe(`duckbot/${run.id}`);
+
+    // Permission prompt -> Duck Bot Approval (Action Class execute, one call).
+    await until(() => t.approvalsSeen.length === 1);
+    const approval = t.approvals.get(t.approvalsSeen[0]!)!;
+    expect(approval).toMatchObject({
+      toolName: "coding_agent",
+      actionClass: "execute",
+      status: "pending",
+      runId: run.id,
+    });
+    expect(t.manager.get(run.id)!.status).toBe("waiting");
+    await t.approvals.resolve(approval.id, true);
+    await t.manager.onApprovalResolved(approval.id, "approved");
+
+    const done = await t.manager.waitFor(run.id);
+    expect(done.status).toBe("succeeded");
+    expect(done.commit).toMatch(/^[0-9a-f]{6,}$/);
+    expect(done.worktree).toContain(run.id);
+    expect(readFileSync(join(done.worktree!, "DUCKBOT_FAKE.md"), "utf8")).toContain("Add a fake file");
+
+    // Live output reached Surfaces in order, redacted.
+    const output = t.events.filter((e) => e.event === "duckbot.coding-output");
+    expect(output.length).toBeGreaterThan(3);
+    const seqs = output.map((e) => Number(e.value.seq));
+    expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
+    expect(output.some((e) => String(e.value.text).includes("Reading the project"))).toBe(true);
+    const leaked = output.find((e) => String(e.value.text).startsWith("key="));
+    expect(leaked?.value.text).toBe("key=[secret]");
+    expect(
+      t.events.some((e) => e.event === "duckbot.coding-run" && (e.value.run as CodingRun).status === "succeeded"),
+    ).toBe(true);
+    // Stored output is redacted too.
+    expect(JSON.stringify(t.manager.outputOf(run.id))).not.toContain(SECRET);
+  });
+
+  it("Deny on a permission prompt ends the Run as failed", async () => {
+    const t = setup();
+    const d = newDaemon(repo());
+    await t.pair(d);
+    await t.connect(d);
+    await until(() => t.relay.listDesktops()[0]?.folders.length);
+    const run = await t.manager.start({
+      kind: "coding-agent",
+      agent: "claude-code",
+      prompt: "Try [ask]",
+      mode: "interactive",
+    });
+    await until(() => t.approvalsSeen.length === 1);
+    await t.approvals.resolve(t.approvalsSeen[0]!, false);
+    await t.manager.onApprovalResolved(t.approvalsSeen[0]!, "denied");
+    expect((await t.manager.waitFor(run.id)).status).toBe("failed");
+  });
+
+  it("Stop ends an active Run within 5 seconds", async () => {
+    const t = setup();
+    const d = newDaemon(repo());
+    await t.pair(d);
+    await t.connect(d);
+    await until(() => t.relay.listDesktops()[0]?.folders.length);
+    const run = await t.manager.start({
+      kind: "coding-agent",
+      agent: "codex",
+      prompt: "Long job [slow]",
+      mode: "interactive",
+    });
+    await until(() => t.manager.outputOf(run.id).length > 2);
+    const started = Date.now();
+    await t.manager.cancel(run.id, "user");
+    const done = await t.manager.waitFor(run.id);
+    expect(done.status).toBe("cancelled");
+    expect(Date.now() - started).toBeLessThan(5000);
+    await until(() => d.activeRuns().length === 0);
+  });
+
+  it("kill switch stops every active Run within 5 seconds, even when the Desktop is slow", async () => {
+    const t = setup();
+    const d = newDaemon(repo());
+    await t.pair(d);
+    await t.connect(d);
+    await until(() => t.relay.listDesktops()[0]?.folders.length);
+    const a = await t.manager.start({
+      kind: "coding-agent",
+      agent: "claude-code",
+      prompt: "A [slow]",
+      mode: "interactive",
+    });
+    const b = await t.manager.start({ kind: "coding-agent", agent: "codex", prompt: "B [slow]", mode: "scheduled" });
+    d.cancelDelayMs = 7000; // The Desktop never answers in time: the server still closes the Runs.
+    const started = Date.now();
+    expect(await t.manager.cancelAll("pause_all")).toBe(2);
+    const [da, db] = await Promise.all([t.manager.waitFor(a.id), t.manager.waitFor(b.id)]);
+    expect(Date.now() - started).toBeLessThan(5000);
+    expect([da.status, db.status]).toEqual(["cancelled", "cancelled"]);
+  });
+
+  it("tray Stop all ends Runs as cancelled", async () => {
+    const t = setup();
+    const d = newDaemon(repo());
+    await t.pair(d);
+    await t.connect(d);
+    await until(() => t.relay.listDesktops()[0]?.folders.length);
+    const run = await t.manager.start({
+      kind: "coding-agent",
+      agent: "claude-code",
+      prompt: "A [slow]",
+      mode: "interactive",
+    });
+    await until(() => t.manager.outputOf(run.id).length > 1);
+    await d.trayStopAll();
+    expect((await t.manager.waitFor(run.id)).status).toBe("cancelled");
+  });
+
+  it("enforces the folder allowlist on the server and on the Desktop", async () => {
+    const t = setup();
+    const folder = repo();
+    const d = newDaemon(folder);
+    await t.pair(d);
+    await t.connect(d);
+    await until(() => t.relay.listDesktops()[0]?.folders.length);
+    await expect(
+      t.manager.start({
+        kind: "coding-agent",
+        agent: "claude-code",
+        prompt: "x",
+        mode: "interactive",
+        projectDir: "/etc",
+      }),
+    ).rejects.toMatchObject({ code: "folder_not_allowed" });
+    await expect(
+      t.manager.start({
+        kind: "coding-agent",
+        agent: "claude-code",
+        prompt: "x",
+        mode: "interactive",
+        projectDir: `${folder}/../x`,
+      }),
+    ).rejects.toMatchObject({ code: "folder_not_allowed" });
+    expect(insideAllowedFolder(`${folder}/sub`, [{ path: folder, name: "a" }])).toBe(true);
+    expect(insideAllowedFolder(`${folder}-evil`, [{ path: folder, name: "a" }])).toBe(false);
+    // The daemon refuses too, even when the relay is asked directly.
+    const r = await t.relay.startSession("user_1:bot_1", d.desktopId!, {
+      runId: "run_direct",
+      agent: "claude-code",
+      projectDir: "/tmp",
+      prompt: "x",
+      mode: "interactive",
+      auth: "local_login",
+      secretEnv: {},
+      budget: { maxSeconds: 60 },
+      branch: "duckbot/run_direct",
+      baseRef: "HEAD",
+    });
+    expect(r).toMatchObject({ ok: false, error: { code: "folder_not_allowed" } });
+  });
+});
+
+describe("M3 vendor policy (KV) and scheduling", () => {
+  it("a KV `blocked` flag stops new Runs at once, without a deploy", async () => {
+    const t = setup();
+    const d = newDaemon(repo());
+    await t.pair(d);
+    await t.connect(d);
+    await until(() => t.relay.listDesktops()[0]?.folders.length);
+    t.kvStore.set(
+      vendorPolicyKvKey("claude-code"),
+      JSON.stringify({ ...DEFAULT_VENDOR_POLICIES["claude-code"], blocked: true }),
+    );
+    await expect(
+      t.manager.start({ kind: "coding-agent", agent: "claude-code", prompt: "x", mode: "interactive" }),
+    ).rejects.toMatchObject({ code: "vendor_blocked" });
+    expect(t.manager.list()).toHaveLength(0);
+    // Codex is not blocked.
+    const run = await t.manager.start({
+      kind: "coding-agent",
+      agent: "codex",
+      prompt: "Make a file",
+      mode: "interactive",
+    });
+    expect((await t.manager.waitFor(run.id)).status).toBe("succeeded");
+    // Unblock: Claude Code works again.
+    t.kvStore.delete(vendorPolicyKvKey("claude-code"));
+    const again = await t.manager.start({
+      kind: "coding-agent",
+      agent: "claude-code",
+      prompt: "Again",
+      mode: "interactive",
+    });
+    expect((await t.manager.waitFor(again.id)).status).toBe("succeeded");
+  });
+
+  it("scheduled Runs follow the launch defaults (agy BYOK blocked on a Computer)", async () => {
+    const t = setup({ computer: true });
+    await expect(
+      t.manager.start({ kind: "coding-agent", agent: "agy", prompt: "x", mode: "scheduled", executor: "computer" }),
+    ).rejects.toMatchObject({ code: "auth_not_allowed" });
+  });
+
+  it("Desktop offline: a scheduled Run falls back to the Computer and outputs a branch in its own worktree", async () => {
+    const t = setup({ computer: true });
+    const d = newDaemon(repo());
+    await t.pair(d); // paired, never connected = offline
+    const run = await t.manager.start({
+      kind: "coding-agent",
+      agent: "claude-code",
+      prompt: "Nightly cleanup",
+      mode: "scheduled",
+      executor: "desktop",
+      allowFallback: true,
+      routineId: "rtn_1",
+    });
+    expect(run).toMatchObject({ executor: "computer", authSource: "instabox_secret", computerId: "cmp_1" });
+    const done = await t.manager.waitFor(run.id);
+    expect(done.status).toBe("succeeded");
+    expect(done.branch).toBe(`duckbot/${run.id}`);
+    expect(done.commit).toMatch(/^[0-9a-f]{6,}$/);
+    expect(done.worktree).toMatch(new RegExp(`duckbot/bot_1/runs/${run.id}$`));
+    expect(t.manager.outputOf(run.id).some((o) => o.text === "Reading the project")).toBe(true);
+    // Placeholders only: no Secret value or key env was sent to the Computer.
+    expect(t.instabox()!.state.execEnvNames).not.toContain("ANTHROPIC_API_KEY");
+    // Kill switch works on the Computer too.
+    const slow = await t.manager.start({
+      kind: "coding-agent",
+      agent: "claude-code",
+      prompt: "Slow [slow]",
+      mode: "scheduled",
+      executor: "computer",
+    });
+    await until(() => t.manager.outputOf(slow.id).length > 2);
+    const started = Date.now();
+    await t.manager.cancelAll("pause_all");
+    expect((await t.manager.waitFor(slow.id)).status).toBe("cancelled");
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
+
+  it("terminal and Skill scripts run only on the Computer", async () => {
+    const t = setup({ computer: true });
+    const run = await t.manager.start({
+      kind: "terminal",
+      agent: null,
+      prompt: "echo hello-terminal",
+      mode: "interactive",
+      executor: "computer",
+    });
+    const done = await t.manager.waitFor(run.id);
+    expect(done.status).toBe("succeeded");
+    expect(t.manager.outputOf(run.id).map((o) => o.text)).toContain("hello-terminal");
+    const script = await t.manager.start({
+      kind: "skill-script",
+      agent: null,
+      prompt: "/weekly-review scripts/collect.sh",
+      mode: "interactive",
+      executor: "computer",
+      file: { path: "scripts/collect.sh", content: "#!/bin/sh\necho collect-ok\n" },
+    });
+    expect((await t.manager.waitFor(script.id)).status).toBe("succeeded");
+    expect(t.manager.outputOf(script.id).map((o) => o.text)).toContain("collect-ok");
+    t.setComputer(false);
+    await expect(
+      t.manager.start({ kind: "terminal", agent: null, prompt: "ls", mode: "interactive", executor: "computer" }),
+    ).rejects.toMatchObject({ code: "no_executor" });
+  });
+
+  it("Desktop offline and no Computer: the Routine is a Missed Run; Catch-up runs once the Desktop is back", async () => {
+    const t = setup();
+    const d = newDaemon(repo());
+    await t.pair(d);
+    const clock = fakeClock("2026-12-11T06:59:00Z");
+    const db = testDoDb(schema, schema.migrations);
+    const desk = new Map<string, PutDeskItemInput>();
+    const turns: Array<{ runId: string; execution?: string; prompt: string }> = [];
+    const settings = BotSettings.parse({ policy: NEW_BOT_POLICY, heartbeat: {}, runLimit: {} });
+    const engine = new Proactivity({
+      db,
+      botId: "bot_1",
+      botName: () => "Chief of Staff",
+      clock,
+      scheduler: { schedule: async () => "sch_1", cancel: async () => undefined, exists: async () => true },
+      timezone: async () => "UTC",
+      settings: () => settings,
+      startTurn: (runId, request) =>
+        void turns.push({
+          runId,
+          prompt: request.prompt,
+          ...(request.execution ? { execution: request.execution } : {}),
+        }),
+      putDesk: async (input) => void desk.set(`${input.type}:${input.refId}`, input),
+      setDeskState: async () => undefined,
+      memory: new MemoryStore({ db, botId: "bot_1", index: new SqliteMemoryIndex(db), clock }),
+      dreamPlanner: async () => async () => ({ ops: [], summary: "" }) as never,
+      resolveExecution: async (target) => (target === "desktop" && t.relay.pickDesktop() ? "desktop" : null),
+      vendorAllowed: async (agent) => !JSON.parse(t.kvStore.get(vendorPolicyKvKey(agent)) ?? "{}").blocked,
+    });
+    const routine = await engine.createRoutine({
+      title: "Nightly tests",
+      prompt: "Run the tests and fix one failure",
+      schedule: "0 7 * * *",
+      timezone: "UTC",
+      codingAgent: "claude-code",
+    });
+    expect(routine).toMatchObject({ execution: "desktop", codingAgent: "claude-code" });
+    clock.set("2026-12-11T07:00:00Z");
+    expect(await engine.fireRoutine({ routineId: routine.id, scheduledFor: "2026-12-11T07:00:00Z" })).toBe("missed");
+    expect(engine.missedRuns()).toHaveLength(1);
+    expect(engine.missedRuns()[0]!.reason).toBe("desktop-offline");
+    expect(turns).toHaveLength(0);
+
+    // The Desktop comes online: the relay tells the Bot, the Bot runs Catch-up once.
+    await t.connect(d);
+    clock.set("2026-12-11T07:30:00Z");
+    const caught = await engine.catchUp();
+    expect(caught.caughtUp).toHaveLength(1);
+    expect(turns).toHaveLength(1);
+    expect(turns[0]!.execution).toBe("desktop");
+    expect(turns[0]!.prompt).toContain('coding_agent tool with agent "claude-code"');
+
+    // KV `blocked`: the next scheduled Run is a Missed Run with reason vendor-blocked.
+    t.kvStore.set(
+      vendorPolicyKvKey("claude-code"),
+      JSON.stringify({ ...DEFAULT_VENDOR_POLICIES["claude-code"], blocked: true }),
+    );
+    clock.set("2026-12-12T07:00:00Z");
+    expect(await engine.fireRoutine({ routineId: routine.id, scheduledFor: "2026-12-12T07:00:00Z" })).toBe("missed");
+    expect(engine.missedRuns().find((m) => m.reason === "vendor-blocked")).toBeTruthy();
+    expect(turns).toHaveLength(1);
+  });
+});
+
+describe("M3 audit: login tokens and Secret values", () => {
+  it("never reads or stores a vendor login token, and no Secret value reaches logs or storage", async () => {
+    const t = setup();
+    const d = newDaemon(repo());
+    await t.pair(d);
+    await t.connect(d);
+    await until(() => t.relay.listDesktops()[0]?.folders.length);
+    const run = await t.manager.start({
+      kind: "coding-agent",
+      agent: "claude-code",
+      prompt: "Print it [leak]",
+      mode: "interactive",
+    });
+    await t.manager.waitFor(run.id);
+    // The BYOK key reached the Coding Agent only as a per-Run env value on the Desktop.
+    expect(d.sessionEnvNames.at(-1)).toContain("ANTHROPIC_API_KEY");
+    // It never reached logs, stored output, Run records, or broadcasts.
+    expect(logs.join("\n")).not.toContain(SECRET);
+    expect(logs.join("\n")).not.toContain("Print it");
+    expect(JSON.stringify(t.manager.list())).not.toContain(SECRET);
+    expect(JSON.stringify(t.manager.outputOf(run.id))).not.toContain(SECRET);
+    expect(JSON.stringify(t.events)).not.toContain(SECRET);
+
+    // Static audit: harness Coding Agent code never names a vendor login token store.
+    const forbidden = [
+      /\.claude\/\.credentials/,
+      /\.codex\/auth\.json/,
+      /CLAUDE_CODE_OAUTH_TOKEN/,
+      /oauth_token/i,
+      /\.gemini\/oauth/,
+    ];
+    const roots = [join(__dirname, "."), join(__dirname, "../computer"), join(__dirname, "../relay")];
+    for (const root of roots) {
+      for (const file of readdirSync(root)) {
+        const path = join(root, file);
+        if (!statSync(path).isFile() || file.endsWith(".test.ts")) continue;
+        const text = readFileSync(path, "utf8");
+        for (const re of forbidden) expect(re.test(text), `${file} mentions ${re}`).toBe(false);
+      }
+    }
+  });
+
+  it("fake Instabox exec always resolves the fake vendor CLIs, never a real one (D6)", async () => {
+    const box = createFakeInstabox({ apiKey: "ibk_path" });
+    const headers = { "x-api-key": "ibk_path", "idempotency-key": "k1", "content-type": "application/json" };
+    await box.handle(
+      new Request("http://fake/v1/machines", { method: "POST", headers, body: JSON.stringify({ name: "m" }) }),
+    );
+    const id = [...box.state.machines.keys()][0]!;
+    const res = await box.handle(
+      new Request(`http://fake/v1/machines/${id}/exec`, {
+        method: "POST",
+        headers,
+        // A PATH that hides the fakes (as `/etc/profile` on Debian does for a login shell).
+        body: JSON.stringify({ cmd: "command -v claude codex agy", envs: { PATH: "/usr/local/bin:/usr/bin:/bin" } }),
+      }),
+    );
+    const { stdout, exitCode } = (await res.json()) as { stdout: string; exitCode: number };
+    expect(exitCode).toBe(0);
+    const found = stdout.trim().split("\n");
+    expect(found).toHaveLength(3);
+    for (const path of found) expect(path.startsWith(FAKE_CLI_DIR)).toBe(true);
+  });
+
+  it("parses vendor stream-json lines into output, permission, and result events", () => {
+    expect(
+      parseVendorLine("claude-code", JSON.stringify({ type: "result", subtype: "success", result: "ok" }))[0]!.result,
+    ).toEqual({
+      ok: true,
+      summary: "ok",
+    });
+    expect(
+      parseVendorLine("codex", JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: "hi" } })),
+    ).toEqual([{ type: "text", text: "hi" }]);
+    expect(parseVendorLine("agy", "plain text")).toEqual([{ type: "text", text: "plain text" }]);
+    expect(parseVendorLine("claude-code", "not json")).toEqual([{ type: "text", text: "not json" }]);
+  });
+});

@@ -1,0 +1,328 @@
+//! Per-vendor invocation and stream parsing. Official binaries only, vendor sandbox on.
+//!
+//! - Claude Code: `claude -p --input-format stream-json --output-format stream-json --verbose
+//!   --permission-mode default --permission-prompt-tool stdio` with the sandbox setting on.
+//!   Permission prompts arrive as `control_request` (`can_use_tool`) lines on stdout and are
+//!   answered with `control_response` lines on stdin (the stream-json host protocol).
+//! - Codex: `codex exec --json --sandbox workspace-write` (prompt on stdin). Exec mode has no
+//!   interactive approvals; the sandbox denies what it does not allow.
+//! - Antigravity: `agy -p <prompt> --output-format stream-json --sandbox`.
+
+use serde_json::{json, Value};
+
+use super::protocol::{truncate, Agent, Decision, RunMode, SessionStart};
+
+/// What one stdout line means.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Parsed {
+    Event { kind: &'static str, text: Option<String>, tool: Option<String>, data: Option<Value> },
+    Permission { vendor_id: String, tool: String, summary: String, detail: Option<String>, input: Value },
+    /// The vendor finished one turn. `summary` is its final text. `error` marks a failed turn.
+    TurnDone { summary: Option<String>, error: bool },
+    Nothing,
+}
+
+fn ev(kind: &'static str, text: Option<String>, tool: Option<String>, data: Option<Value>) -> Parsed {
+    Parsed::Event { kind, text, tool, data }
+}
+
+pub struct Invocation {
+    pub args: Vec<String>,
+    /// Lines written to stdin right after spawn.
+    pub initial_stdin: Vec<String>,
+    /// Close stdin after the initial lines (one-shot modes).
+    pub close_stdin: bool,
+}
+
+pub fn invocation(agent: Agent, start: &SessionStart) -> Invocation {
+    let mut args: Vec<String> = Vec::new();
+    match agent {
+        Agent::ClaudeCode => {
+            args.extend(
+                [
+                    "-p",
+                    "--input-format",
+                    "stream-json",
+                    "--output-format",
+                    "stream-json",
+                    "--verbose",
+                    "--permission-mode",
+                    "default",
+                    "--permission-prompt-tool",
+                    "stdio",
+                    "--no-session-persistence",
+                    "--settings",
+                    r#"{"sandbox":{"enabled":true}}"#,
+                ]
+                .map(String::from),
+            );
+            if let Some(model) = &start.model {
+                args.push("--model".into());
+                args.push(model.clone());
+            }
+            Invocation { args, initial_stdin: vec![claude_user_message(&start.prompt)], close_stdin: false }
+        }
+        Agent::Codex => {
+            args.extend(["exec", "--json", "--sandbox", "workspace-write", "--ephemeral"].map(String::from));
+            if let Some(model) = &start.model {
+                args.push("--model".into());
+                args.push(model.clone());
+            }
+            args.push("-".into()); // prompt from stdin
+            Invocation { args, initial_stdin: vec![start.prompt.clone()], close_stdin: true }
+        }
+        Agent::Agy => {
+            args.extend(["--output-format", "stream-json", "--sandbox"].map(String::from));
+            if start.mode == RunMode::Scheduled {
+                args.push("--disable-slash-commands".into());
+            }
+            if let Some(model) = &start.model {
+                args.push("--model".into());
+                args.push(model.clone());
+            }
+            args.push("-p".into());
+            args.push(start.prompt.clone());
+            Invocation { args, initial_stdin: vec![], close_stdin: true }
+        }
+    }
+}
+
+pub fn claude_user_message(text: &str) -> String {
+    json!({ "type": "user", "message": { "role": "user", "content": [{ "type": "text", "text": text }] } }).to_string()
+}
+
+/// A follow-up message line, if this vendor mode takes one.
+pub fn user_message(agent: Agent, text: &str) -> Option<String> {
+    match agent {
+        Agent::ClaudeCode => Some(claude_user_message(text)),
+        Agent::Codex | Agent::Agy => None,
+    }
+}
+
+/// The stdin line that answers one permission request. `None` if the vendor has no channel.
+pub fn permission_response(agent: Agent, vendor_id: &str, input: &Value, decision: Decision) -> Option<String> {
+    match agent {
+        Agent::ClaudeCode => {
+            let response = match decision {
+                Decision::Allow => json!({ "behavior": "allow", "updatedInput": input }),
+                Decision::Deny => json!({ "behavior": "deny", "message": "The User denied this action in Duck Bot." }),
+                Decision::Cancel => json!({ "behavior": "deny", "message": "The User stopped this Run in Duck Bot.", "interrupt": true }),
+            };
+            Some(
+                json!({ "type": "control_response", "response": { "subtype": "success", "request_id": vendor_id, "response": response } })
+                    .to_string(),
+            )
+        }
+        Agent::Codex | Agent::Agy => None,
+    }
+}
+
+fn short_json(v: &Value, max: usize) -> String {
+    truncate(&v.to_string(), max)
+}
+
+fn str_at<'a>(v: &'a Value, path: &[&str]) -> Option<&'a str> {
+    let mut cur = v;
+    for p in path {
+        cur = cur.get(*p)?;
+    }
+    cur.as_str()
+}
+
+/// Parse one stdout line. Non-JSON lines become plain `text` events.
+pub fn parse_line(agent: Agent, line: &str) -> Vec<Parsed> {
+    let line = line.trim_end();
+    if line.is_empty() {
+        return vec![Parsed::Nothing];
+    }
+    let Ok(v) = serde_json::from_str::<Value>(line) else {
+        return vec![ev("text", Some(line.to_string()), None, None)];
+    };
+    match agent {
+        Agent::ClaudeCode => parse_claude(&v),
+        Agent::Codex => parse_codex(&v),
+        Agent::Agy => parse_generic(&v),
+    }
+}
+
+fn parse_claude(v: &Value) -> Vec<Parsed> {
+    let ty = v.get("type").and_then(Value::as_str).unwrap_or("");
+    match ty {
+        "system" => {
+            let subtype = v.get("subtype").and_then(Value::as_str).unwrap_or("");
+            vec![ev("status", Some(format!("system {subtype}").trim().to_string()), None, Some(json!({ "type": "system", "subtype": subtype })))]
+        }
+        "assistant" => {
+            let mut out = Vec::new();
+            for block in v.pointer("/message/content").and_then(Value::as_array).into_iter().flatten() {
+                match block.get("type").and_then(Value::as_str) {
+                    Some("text") => {
+                        if let Some(t) = block.get("text").and_then(Value::as_str) {
+                            out.push(ev("text", Some(t.to_string()), None, Some(json!({ "type": "assistant" }))));
+                        }
+                    }
+                    Some("tool_use") => {
+                        let tool = block.get("name").and_then(Value::as_str).unwrap_or("tool").to_string();
+                        let input = block.get("input").cloned().unwrap_or(Value::Null);
+                        out.push(ev("tool_call", Some(short_json(&input, 4000)), Some(tool), Some(json!({ "type": "tool_use" }))));
+                    }
+                    _ => {}
+                }
+            }
+            out
+        }
+        "user" => {
+            let mut out = Vec::new();
+            for block in v.pointer("/message/content").and_then(Value::as_array).into_iter().flatten() {
+                if block.get("type").and_then(Value::as_str) == Some("tool_result") {
+                    let text = match block.get("content") {
+                        Some(Value::String(s)) => s.clone(),
+                        Some(other) => short_json(other, 4000),
+                        None => String::new(),
+                    };
+                    out.push(ev("tool_result", Some(truncate(&text, 4000)), None, Some(json!({ "type": "tool_result" }))));
+                }
+            }
+            out
+        }
+        "result" => {
+            let error = v.get("is_error").and_then(Value::as_bool).unwrap_or(false)
+                || v.get("subtype").and_then(Value::as_str).is_some_and(|s| s != "success");
+            vec![Parsed::TurnDone { summary: v.get("result").and_then(Value::as_str).map(|s| truncate(s, 2000)), error }]
+        }
+        "control_request" => {
+            let request = v.get("request").cloned().unwrap_or(Value::Null);
+            let Some(vendor_id) = v.get("request_id").and_then(Value::as_str) else { return vec![Parsed::Nothing] };
+            if request.get("subtype").and_then(Value::as_str) != Some("can_use_tool") {
+                return vec![Parsed::Nothing];
+            }
+            let tool = request.get("tool_name").and_then(Value::as_str).unwrap_or("tool").to_string();
+            let input = request.get("input").cloned().unwrap_or(json!({}));
+            let summary = str_at(&input, &["description"]).map(str::to_string).unwrap_or_else(|| format!("Use {tool}"));
+            let detail = str_at(&input, &["command"])
+                .or_else(|| str_at(&input, &["file_path"]))
+                .or_else(|| str_at(&input, &["url"]))
+                .map(str::to_string)
+                .unwrap_or_else(|| short_json(&input, 4000));
+            vec![Parsed::Permission {
+                vendor_id: vendor_id.to_string(),
+                tool: truncate(&tool, 100),
+                summary: truncate(&summary, 500),
+                detail: Some(truncate(&detail, 4000)),
+                input,
+            }]
+        }
+        _ => vec![Parsed::Nothing],
+    }
+}
+
+fn parse_codex(v: &Value) -> Vec<Parsed> {
+    let ty = v.get("type").and_then(Value::as_str).unwrap_or("");
+    match ty {
+        "thread.started" | "turn.started" => vec![ev("status", Some(ty.to_string()), None, Some(json!({ "type": ty })))],
+        "item.started" | "item.updated" | "item.completed" => {
+            let item = v.get("item").cloned().unwrap_or(Value::Null);
+            let item_type = item.get("type").and_then(Value::as_str).unwrap_or("");
+            let data = Some(json!({ "type": ty, "item": item_type }));
+            match (ty, item_type) {
+                ("item.completed", "agent_message") | ("item.completed", "reasoning") => {
+                    let text = item.get("text").and_then(Value::as_str).unwrap_or("").to_string();
+                    let kind = if item_type == "agent_message" { "text" } else { "status" };
+                    vec![ev(kind, Some(text), None, data)]
+                }
+                ("item.started", "command_execution") => {
+                    vec![ev("tool_call", item.get("command").and_then(Value::as_str).map(str::to_string), Some("shell".into()), data)]
+                }
+                ("item.completed", "command_execution") => vec![ev(
+                    "tool_result",
+                    item.get("aggregated_output").and_then(Value::as_str).map(|s| truncate(s, 4000)),
+                    Some("shell".into()),
+                    data,
+                )],
+                ("item.completed", "file_change") => vec![ev("diff", Some(short_json(&item, 4000)), None, data)],
+                _ => vec![Parsed::Nothing],
+            }
+        }
+        "turn.completed" => vec![Parsed::TurnDone { summary: None, error: false }],
+        "turn.failed" | "error" => {
+            let msg = str_at(v, &["error", "message"]).or_else(|| str_at(v, &["message"])).unwrap_or("error");
+            vec![ev("status", Some(truncate(msg, 2000)), None, Some(json!({ "type": ty }))), Parsed::TurnDone { summary: None, error: true }]
+        }
+        _ => vec![Parsed::Nothing],
+    }
+}
+
+/// Antigravity stream-json (schema not frozen): text-like fields become `text`, `result` ends a turn.
+fn parse_generic(v: &Value) -> Vec<Parsed> {
+    let ty = v.get("type").and_then(Value::as_str).unwrap_or("");
+    if ty == "result" {
+        return vec![Parsed::TurnDone {
+            summary: v.get("result").and_then(Value::as_str).map(|s| truncate(s, 2000)),
+            error: v.get("is_error").and_then(Value::as_bool).unwrap_or(false),
+        }];
+    }
+    let text = ["text", "content", "message", "delta"].iter().find_map(|k| v.get(*k).and_then(Value::as_str));
+    match text {
+        Some(t) => vec![ev("text", Some(t.to_string()), None, Some(json!({ "type": ty })))],
+        None => vec![ev("status", Some(truncate(&v.to_string(), 2000)), None, Some(json!({ "type": ty })))],
+    }
+}
+
+/// First GitHub-style pull request URL in a text.
+pub fn find_pull_request_url(text: &str) -> Option<String> {
+    text.split(|c: char| c.is_whitespace() || c == '(' || c == ')' || c == '"' || c == '<' || c == '>')
+        .find(|t| t.starts_with("https://") && t.contains("/pull/"))
+        .map(|t| t.trim_end_matches(['.', ',', ';']).to_string())
+        .filter(|t| t.len() <= 500)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn claude_stream_lines() {
+        let p = parse_line(Agent::ClaudeCode, r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Hi"},{"type":"tool_use","name":"Bash","input":{"command":"ls"}}]}}"#);
+        assert!(matches!(&p[0], Parsed::Event { kind: "text", text: Some(t), .. } if t == "Hi"));
+        assert!(matches!(&p[1], Parsed::Event { kind: "tool_call", tool: Some(t), .. } if t == "Bash"));
+        let perm = parse_line(
+            Agent::ClaudeCode,
+            r#"{"type":"control_request","request_id":"abc","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"pnpm i","description":"Install"}}}"#,
+        );
+        assert!(matches!(&perm[0], Parsed::Permission { vendor_id, summary, detail: Some(d), .. } if vendor_id == "abc" && summary == "Install" && d == "pnpm i"));
+        let done = parse_line(Agent::ClaudeCode, r#"{"type":"result","subtype":"success","is_error":false,"result":"Done"}"#);
+        assert_eq!(done, vec![Parsed::TurnDone { summary: Some("Done".into()), error: false }]);
+        assert!(matches!(&parse_line(Agent::ClaudeCode, "plain")[0], Parsed::Event { kind: "text", .. }));
+    }
+
+    #[test]
+    fn claude_permission_responses() {
+        let input = json!({"command":"ls"});
+        let allow: Value = serde_json::from_str(&permission_response(Agent::ClaudeCode, "abc", &input, Decision::Allow).unwrap()).unwrap();
+        assert_eq!(allow["type"], "control_response");
+        assert_eq!(allow["response"]["request_id"], "abc");
+        assert_eq!(allow["response"]["response"]["behavior"], "allow");
+        assert_eq!(allow["response"]["response"]["updatedInput"], input);
+        let cancel: Value = serde_json::from_str(&permission_response(Agent::ClaudeCode, "abc", &input, Decision::Cancel).unwrap()).unwrap();
+        assert_eq!(cancel["response"]["response"]["behavior"], "deny");
+        assert_eq!(cancel["response"]["response"]["interrupt"], true);
+        assert!(permission_response(Agent::Codex, "x", &input, Decision::Allow).is_none());
+    }
+
+    #[test]
+    fn codex_stream_lines() {
+        let msg = parse_line(Agent::Codex, r#"{"type":"item.completed","item":{"id":"1","type":"agent_message","text":"Fixed"}}"#);
+        assert!(matches!(&msg[0], Parsed::Event { kind: "text", text: Some(t), .. } if t == "Fixed"));
+        let failed = parse_line(Agent::Codex, r#"{"type":"turn.failed","error":{"message":"boom"}}"#);
+        assert_eq!(failed[1], Parsed::TurnDone { summary: None, error: true });
+    }
+
+    #[test]
+    fn pr_url() {
+        assert_eq!(
+            find_pull_request_url("Opened https://github.com/acme/app/pull/12.").as_deref(),
+            Some("https://github.com/acme/app/pull/12")
+        );
+        assert_eq!(find_pull_request_url("no link"), None);
+    }
+}

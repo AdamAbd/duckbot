@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-bridge-sessions-list"
+description = "Enables the bridge_sessions_list command without any pre-configured scope."
+commands.allow = ["bridge_sessions_list"]
+
+[[permission]]
+identifier = "deny-bridge-sessions-list"
+description = "Denies the bridge_sessions_list command without any pre-configured scope."
+commands.deny = ["bridge_sessions_list"]

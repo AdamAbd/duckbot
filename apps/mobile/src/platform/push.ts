@@ -1,0 +1,145 @@
+import * as Notifications from "expo-notifications";
+import { Platform as RN } from "react-native";
+
+/**
+ * Mobile push (M4). Server pushes (FCM, `Needs you` items) and local notifications share one
+ * channel and one category with inline Approve and Deny. The server ApprovalStore stays the
+ * source of truth: an action only calls `POST /api/bots/:bot/approvals/:id`; the app never shows
+ * "Approved" before the server confirms.
+ *
+ * FCM needs the owner's Firebase project (`google-services.json`, see apps/mobile/AGENTS.md
+ * "Push"). Without it `registerPush()` returns `null` and the app runs with push off.
+ */
+export interface PushRegistration {
+  /** FCM device token sent to `POST /api/notifications/devices`. */
+  token: string;
+  platform: "android" | "ios";
+}
+
+export interface PushAction {
+  /** `approve`, `deny`, or `open` (tap on the notification body). */
+  action: "approve" | "deny" | "open";
+  /** Payload of the push. Never a Secret value. */
+  data: PushData;
+}
+
+/** Push payload (`data`): fixed fields only; never chat text, Memory, or Secret values. */
+export interface PushData {
+  kind?: string;
+  bot?: string;
+  approvalId?: string;
+  deskItemId?: string;
+  /** In-app path to open on tap, for example `/desk?type=approval`. */
+  url?: string;
+}
+
+/** Android channel for `Needs you` items (approvals, secret requests, missed Runs). */
+export const NEEDS_YOU_CHANNEL = "needs_you";
+/** Category with inline Approve / Deny (identifiers must not contain `:` or `-`). */
+export const APPROVAL_CATEGORY = "approval";
+
+let setup: Promise<void> | null = null;
+
+/** Channel, category, and the foreground handler. Safe to call many times. */
+export function ensurePushSetup(): Promise<void> {
+  setup ??= (async () => {
+    Notifications.setNotificationHandler({
+      handleNotification: async () => ({
+        shouldShowBanner: true,
+        shouldShowList: true,
+        shouldPlaySound: false,
+        shouldSetBadge: false,
+      }),
+    });
+    if (RN.OS === "android") {
+      await Notifications.setNotificationChannelAsync(NEEDS_YOU_CHANNEL, {
+        name: "Needs you",
+        description: "Approvals and other items that wait for you.",
+        importance: Notifications.AndroidImportance.HIGH,
+      });
+    }
+    await Notifications.setNotificationCategoryAsync(APPROVAL_CATEGORY, [
+      { identifier: "deny", buttonTitle: "Deny", options: { opensAppToForeground: false, isDestructive: true } },
+      { identifier: "approve", buttonTitle: "Approve", options: { opensAppToForeground: false } },
+    ]);
+  })().catch((error: unknown) => {
+    setup = null;
+    throw error;
+  });
+  return setup;
+}
+
+/** `granted`, `denied`, or `undetermined`. Never shows the system dialog. */
+export async function pushPermission(): Promise<"granted" | "denied" | "undetermined"> {
+  const current = await Notifications.getPermissionsAsync();
+  if (current.granted) return "granted";
+  return current.canAskAgain ? "undetermined" : "denied";
+}
+
+/**
+ * The FCM token when notifications are allowed and Firebase is configured, else `null`.
+ * Never asks for permission itself (D7: ask only when the first `Needs you` item arrives).
+ */
+export async function registerPush(): Promise<PushRegistration | null> {
+  try {
+    await ensurePushSetup();
+    if ((await pushPermission()) !== "granted") return null;
+    const device = await Notifications.getDevicePushTokenAsync();
+    if (typeof device.data !== "string" || device.data.length < 16) return null;
+    return { token: device.data, platform: RN.OS === "ios" ? "ios" : "android" };
+  } catch {
+    // No google-services.json (FirebaseApp not initialized) or no Play services: push stays off.
+    return null;
+  }
+}
+
+function toAction(response: Notifications.NotificationResponse): PushAction | null {
+  const raw = (response.notification.request.content.data ?? {}) as Record<string, unknown>;
+  const data: PushData = {};
+  for (const key of ["kind", "bot", "approvalId", "deskItemId", "url"] as const) {
+    const v = raw[key];
+    if (typeof v === "string" && v.length <= 200) data[key] = v;
+  }
+  const id = response.actionIdentifier;
+  if (id === "approve" || id === "deny") return { action: id, data };
+  if (id === Notifications.DEFAULT_ACTION_IDENTIFIER) return { action: "open", data };
+  return null;
+}
+
+/**
+ * Subscribe to notification taps and inline actions, including the one that cold-started the app.
+ * Each response is delivered once.
+ */
+export function onPushAction(handler: (action: PushAction) => void): () => void {
+  const seen = new Set<string>();
+  const deliver = (response: Notifications.NotificationResponse | null) => {
+    if (!response) return;
+    const key = `${response.notification.request.identifier}:${response.actionIdentifier}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const action = toAction(response);
+    if (action) {
+      handler(action);
+      void Notifications.dismissNotificationAsync(response.notification.request.identifier).catch(() => {});
+    }
+  };
+  void Notifications.getLastNotificationResponseAsync()
+    .then(deliver)
+    .catch(() => {});
+  const sub = Notifications.addNotificationResponseReceivedListener(deliver);
+  return () => sub.remove();
+}
+
+/** Local notification in the same channel and category as a server push (dev probe, tests). */
+export async function presentLocalPush(input: { title: string; body?: string; data: PushData; approval?: boolean }) {
+  await ensurePushSetup();
+  await Notifications.scheduleNotificationAsync({
+    content: {
+      title: input.title,
+      ...(input.body ? { body: input.body } : {}),
+      data: { ...input.data },
+      ...(input.approval ? { categoryIdentifier: APPROVAL_CATEGORY } : {}),
+    },
+    trigger: RN.OS === "android" ? { channelId: NEEDS_YOU_CHANNEL } : null,
+  });
+}

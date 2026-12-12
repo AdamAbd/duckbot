@@ -1,0 +1,89 @@
+import { z } from "zod";
+import { Id } from "./ids";
+import { NotificationKind, NotificationPreferences } from "./user";
+
+/**
+ * Notifications (harness.md "Notifications"). Four kinds, four Surfaces. Payloads carry fixed
+ * plain sentences and ids only: never chat text, Memory, or Secret values.
+ */
+
+/**
+ * Settings `Account` -> `Notifications`, stored per User. The device switch (`deviceEnabled`)
+ * lives on each device (browser permission plus its push subscription), not here.
+ */
+export const NotificationSettings = NotificationPreferences.omit({ deviceEnabled: true });
+export type NotificationSettings = z.infer<typeof NotificationSettings>;
+
+export const UpdateNotificationSettingsInput = z.object({
+  needsYou: z.boolean().optional(),
+  doneWhileAway: z.boolean().optional(),
+});
+export type UpdateNotificationSettingsInput = z.infer<typeof UpdateNotificationSettingsInput>;
+
+export const PushSurface = z.enum(["web", "desktop", "mobile"]);
+
+/** A browser Push API subscription (`PushSubscription.toJSON()`). Phase 2 adds FCM tokens. */
+export const PushSubscriptionInput = z.object({
+  surface: PushSurface.default("web"),
+  endpoint: z.url().max(2048),
+  keys: z.object({ p256dh: z.string().min(16).max(256), auth: z.string().min(8).max(64) }),
+});
+export type PushSubscriptionInput = z.infer<typeof PushSubscriptionInput>;
+
+export const RemovePushSubscriptionInput = z.object({ endpoint: z.url().max(2048) });
+
+export const VapidKeyResponse = z.object({ publicKey: z.string().nullable() });
+
+/** What the service worker receives. `approval` lets the notification Approve or Deny in place. */
+export const PushPayload = z.object({
+  kind: NotificationKind,
+  title: z.string().max(80),
+  body: z.string().max(160),
+  /** Path to open on click, for example `/desk`. */
+  url: z.string().startsWith("/"),
+  deskItemId: Id.optional(),
+  approval: z.object({ bot: z.string(), id: Id }).optional(),
+});
+export type PushPayload = z.infer<typeof PushPayload>;
+
+/** Fixed sentences per kind. The Bot name is the only variable part. */
+export function notificationText(kind: NotificationKind, botName: string): { title: string; body: string } {
+  switch (kind) {
+    case "approval-needed":
+      return { title: botName, body: "Needs your approval." };
+    case "secret-needed":
+      return { title: botName, body: "Needs a key to continue." };
+    case "missed-run":
+      return { title: botName, body: "A routine didn't run." };
+    case "run-started":
+      return { title: botName, body: "Started a Run on this Desktop." };
+  }
+}
+
+export function notificationKindForDesk(type: string): NotificationKind | null {
+  switch (type) {
+    case "approval":
+    case "profile-proposal":
+      return "approval-needed";
+    case "secret-request":
+      return "secret-needed";
+    case "missed-run":
+      return "missed-run";
+    default:
+      return null;
+  }
+}
+
+/**
+ * A mobile device token for native push (FCM on Android, APNs via FCM on iOS). Stored now;
+ * delivery ships with the FCM wave. The token is not a Secret but is never logged.
+ */
+export const RegisterDeviceInput = z.object({
+  platform: z.enum(["android", "ios"]),
+  token: z.string().min(16).max(4096),
+  appVersion: z.string().max(40).optional(),
+});
+export type RegisterDeviceInput = z.infer<typeof RegisterDeviceInput>;
+
+export const RemoveDeviceInput = z.object({ token: z.string().min(16).max(4096) });
+export type RemoveDeviceInput = z.infer<typeof RemoveDeviceInput>;

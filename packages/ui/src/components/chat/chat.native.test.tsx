@@ -1,0 +1,97 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+vi.mock("react-native", () => import("../../test/rn-mock.native"));
+vi.mock("uniwind", () => import("../../test/native-mocks").then((m) => m.uniwind));
+vi.mock("lucide-react-native", () => import("../../test/native-mocks").then((m) => m.lucide));
+vi.mock("react-native-svg", () => import("../../test/native-mocks").then((m) => m.svg));
+vi.mock("react-native-safe-area-context", () => import("../../test/native-mocks").then((m) => m.safeArea));
+vi.mock("expo-clipboard", () => import("../../test/native-mocks").then((m) => m.clipboard));
+
+const { ChatMessage, ChatMessageFooter } = await import("./chat-message.native");
+const { WorkedTrace } = await import("./worked-trace.native");
+const { ApprovalCard } = await import("../trust/approval.native");
+const { DeskCard } = await import("../desk/desk-card.native");
+
+afterEach(cleanup);
+
+describe("native ChatMessage", () => {
+  it("renders Bot Markdown with the same parser as web", () => {
+    render(<ChatMessage sender="bot" text={"## Plan\n\nMove **Thursday**.\n\n- One\n- Two\n\n`pnpm test`"} />);
+    expect(screen.getByRole("heading").textContent).toBe("Plan");
+    expect(screen.getByText("Thursday").className).toContain("font-semibold");
+    expect(screen.getByText("One")).toBeTruthy();
+    expect(screen.getAllByText("•")).toHaveLength(2);
+    expect(screen.getByText("pnpm test", { exact: false }).className).toContain("font-mono");
+  });
+
+  it("draws the User bubble dark and right-aligned, the Bot bubble grey", () => {
+    const { container } = render(
+      <>
+        <ChatMessage sender="user" text="Hello" />
+        <ChatMessage sender="bot" text="Hi" />
+      </>,
+    );
+    const bubbles = container.querySelectorAll(".rounded-bubble");
+    expect(bubbles).toHaveLength(2);
+    expect(bubbles[0]!.className).toContain("bg-primary");
+    expect(bubbles[1]!.className).toContain("bg-secondary");
+    expect(container.querySelector(".flex-row-reverse")).toBeTruthy();
+  });
+
+  it("calls Copy and Retry from the footer", () => {
+    const onCopy = vi.fn();
+    const onRetry = vi.fn();
+    render(<ChatMessageFooter type="bot-actions" onCopy={onCopy} onRetry={onRetry} />);
+    fireEvent.click(screen.getByLabelText("Copy"));
+    fireEvent.click(screen.getByLabelText("Retry"));
+    expect(onCopy).toHaveBeenCalledOnce();
+    expect(onRetry).toHaveBeenCalledOnce();
+  });
+});
+
+describe("native WorkedTrace", () => {
+  const steps = [
+    { id: "a", label: "Checked Gmail", status: "done" as const },
+    { id: "b", label: "Couldn't reach Notion", status: "error" as const },
+  ];
+
+  it("keeps failed steps visible while folded and opens on tap", () => {
+    render(<WorkedTrace state="done" steps={steps} elapsedMs={30_000} />);
+    expect(screen.queryByText("Checked Gmail")).toBeNull();
+    expect(screen.getByText("Couldn't reach Notion").className).toContain("text-destructive");
+    fireEvent.click(screen.getByRole("button", { expanded: false }));
+    expect(screen.getByText("Checked Gmail")).toBeTruthy();
+  });
+});
+
+describe("native trust and desk cards", () => {
+  it("Approval Card: Deny then Approve, busy state hides both", () => {
+    const onApprove = vi.fn();
+    const { rerender } = render(
+      <ApprovalCard title="Send reply" description="From Gmail" status="pending" onApprove={onApprove} />,
+    );
+    const buttons = screen.getAllByRole("button").map((b) => b.textContent);
+    expect(buttons).toEqual(["Deny", "Approve"]);
+    fireEvent.click(screen.getByText("Approve"));
+    expect(onApprove).toHaveBeenCalledOnce();
+    rerender(<ApprovalCard title="Send reply" description="From Gmail" status="approving" />);
+    expect(screen.queryByText("Approve")).toBeNull();
+    expect(screen.getByText("Approving…")).toBeTruthy();
+  });
+
+  it("Desk Card uses the default labels per kind", () => {
+    render(
+      <DeskCard
+        kind="needs-you"
+        bot="Code Bot"
+        character="code-bot"
+        source="Nightly"
+        title="Didn't run"
+        body="Offline"
+      />,
+    );
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Skip", "Run now"]);
+  });
+});

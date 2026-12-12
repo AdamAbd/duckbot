@@ -1,0 +1,330 @@
+import { useRoutine, useRoutines, useRunRoutineNow } from "@duckbot/data";
+import type { AgendaItem, Bot, TriggerView } from "@duckbot/domain";
+import {
+  AgendaRow,
+  Badge,
+  Box,
+  Button,
+  DateRangePopover,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+  FilterSelect,
+  GroupHeader,
+  Icon,
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemTitle,
+  ListSection,
+  NowLine,
+  PageContent,
+  PageHeader,
+  Spinner,
+  Text,
+  TopBar,
+  WeekStrip,
+} from "@duckbot/ui";
+import { CalendarDays } from "lucide-react";
+import { Fragment, useMemo } from "react";
+import { AppPage } from "../../app/app-page";
+import { useDocumentTitle } from "../../app/route-frame";
+import { useNavigation, useSearchUpdater } from "../../navigation";
+import {
+  addDays,
+  characterOf,
+  dayKey,
+  hm,
+  mondayOf,
+  rangeLabel,
+  shortDay,
+  startOfLocalDay,
+  useBotIndex,
+  useTimezone,
+} from "../desk/shared";
+
+/**
+ * `/routines` (lane E): a read-only week agenda (no create button: Routines and Triggers are made
+ * and changed only by asking a Bot in chat), the now line, a date range popover, Triggers, and a
+ * Routine detail (`?routine=<id>&bot=<slug>`). Query: `?bot=&week=YYYY-MM-DD` (Monday).
+ */
+
+const APP_NAMES: Record<string, string> = {
+  gmail: "Gmail",
+  googlecalendar: "Google Calendar",
+  github: "GitHub",
+  slack: "Slack",
+};
+
+function appName(app: string): string {
+  return APP_NAMES[app.toLowerCase()] ?? app.charAt(0).toUpperCase() + app.slice(1);
+}
+
+export function RoutinesScreen() {
+  useDocumentTitle("Routines");
+  const nav = useNavigation();
+  const setSearch = useSearchUpdater();
+  const tz = useTimezone();
+  const bots = useBotIndex();
+  const today = dayKey(new Date(), tz);
+  const week = /^\d{4}-\d{2}-\d{2}$/.test(nav.search.week ?? "") ? mondayOf(nav.search.week!) : mondayOf(today);
+  const selected = /^\d{4}-\d{2}-\d{2}$/.test(nav.search.day ?? "") ? nav.search.day! : undefined;
+  const weekEnd = addDays(week, 6);
+  const from = startOfLocalDay(week, tz).toISOString();
+  const to = startOfLocalDay(addDays(week, 7), tz).toISOString();
+  const botSlug = nav.search.bot;
+  const data = useRoutines({ ...(botSlug ? { bot: botSlug } : {}), from, to });
+  const agenda = data.data?.agenda ?? [];
+  const triggers = data.data?.triggers ?? [];
+  const routines = data.data?.routines ?? [];
+
+  const byDay = useMemo(() => {
+    const map = new Map<string, AgendaItem[]>();
+    for (const item of agenda) {
+      const key = dayKey(item.at, tz);
+      map.set(key, [...(map.get(key) ?? []), item]);
+    }
+    return map;
+  }, [agenda, tz]);
+
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const date = addDays(week, i);
+    const d = new Date(`${date}T12:00:00Z`);
+    return {
+      date,
+      weekday: new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "short" }).format(d),
+      day: String(d.getUTCDate()),
+      today: date === today,
+      hasRoutines: (byDay.get(date)?.length ?? 0) > 0,
+    };
+  });
+  // Agenda starts at the picked day, today in the current week, or the week start.
+  const firstDay = selected ?? (today >= week && today <= weekEnd ? today : week);
+  const shownDays = days.map((d) => d.date).filter((d) => (selected ? d === selected : d >= firstDay));
+
+  const botOptions = [
+    { value: "all", label: "All bots" },
+    ...bots.list.map((b) => ({ value: b.slug, label: b.name, character: characterOf(b) })),
+  ];
+  const empty = !data.isLoading && routines.length === 0 && triggers.length === 0;
+
+  return (
+    <AppPage active="routines" topBar={<TopBar />}>
+      <PageContent>
+        <PageHeader title="Routines" description="Your Bots do these on a schedule." />
+        {data.isLoading ? (
+          <Empty>
+            <Spinner />
+          </Empty>
+        ) : empty ? (
+          <Empty className="border border-border">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Icon as={CalendarDays} />
+              </EmptyMedia>
+              <EmptyTitle>No routines yet</EmptyTitle>
+              <EmptyDescription>Ask any Bot in chat to do something on a schedule.</EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        ) : (
+          <>
+            <WeekStrip
+              days={days}
+              rangeLabel={rangeLabel(week, weekEnd)}
+              {...(selected ? { selectedDate: selected } : {})}
+              onSelectDate={(date) => setSearch({ day: date === selected ? undefined : date })}
+              onPrevious={() => setSearch({ week: addDays(week, -7), day: undefined })}
+              onNext={() => setSearch({ week: addDays(week, 7), day: undefined })}
+              filter={
+                <FilterSelect
+                  label="Bot"
+                  options={botOptions}
+                  value={botSlug ?? "all"}
+                  onValueChange={(v) => setSearch({ bot: v === "all" ? undefined : v })}
+                />
+              }
+              rangePopover={
+                <DateRangePopover
+                  from={new Date(`${week}T12:00:00Z`)}
+                  to={new Date(`${weekEnd}T12:00:00Z`)}
+                  onSelect={(r) => {
+                    if (r.from) setSearch({ week: mondayOf(r.from.toISOString().slice(0, 10)), day: undefined });
+                  }}
+                />
+              }
+            />
+            <Box className="flex flex-col gap-6">
+              {shownDays.map((day) => (
+                <AgendaDay key={day} day={day} today={today} items={byDay.get(day) ?? []} bots={bots.byId} tz={tz} />
+              ))}
+            </Box>
+            {triggers.length > 0 ? <TriggerList triggers={triggers} bots={bots.byId} /> : null}
+          </>
+        )}
+      </PageContent>
+      <RoutineDetailDialog />
+    </AppPage>
+  );
+}
+
+function dayHeader(day: string, today: string): { label: string; meta: string } {
+  const [weekday = "", ...rest] = shortDay(day).split(" ");
+  if (day === today) return { label: "Today", meta: shortDay(day) };
+  if (day === addDays(today, 1)) return { label: "Tomorrow", meta: shortDay(day) };
+  return { label: weekday, meta: rest.join(" ") };
+}
+
+function detailLine(item: AgendaItem, tz: string): string {
+  const parts = [item.kind === "trigger" ? "Trigger" : item.cadence];
+  if (item.state === "done" && item.doneAt) parts.push(`Done ${hm(item.doneAt, tz)}`);
+  else if (item.state === "missed") parts.push("Missed");
+  else if (item.state === "running") parts.push("Running");
+  if (item.watches && item.state === "upcoming") parts.push("Only wakes on changes");
+  return parts.filter(Boolean).join(" · ");
+}
+
+function AgendaDay({
+  day,
+  today,
+  items,
+  bots,
+  tz,
+}: {
+  day: string;
+  today: string;
+  items: AgendaItem[];
+  bots: Map<string, Bot>;
+  tz: string;
+}) {
+  const setSearch = useSearchUpdater();
+  const header = dayHeader(day, today);
+  const now = new Date();
+  const nowIndex = day === today ? items.findIndex((i) => new Date(i.at) > now) : -2;
+  const nowLine = <NowLine label={`Now ${hm(now, tz)}`} />;
+  return (
+    <Box className="flex flex-col gap-2">
+      <GroupHeader label={header.label} meta={header.meta} />
+      {items.length === 0 ? <Text className="text-muted-foreground">Nothing planned</Text> : null}
+      {items.map((item, index) => {
+        const bot = bots.get(item.botId);
+        return (
+          <Fragment key={item.key}>
+            {index === nowIndex ? nowLine : null}
+            <AgendaRow
+              time={hm(item.at, tz)}
+              title={item.title}
+              bot={bot?.name ?? "Your Bot"}
+              character={characterOf(bot)}
+              detail={detailLine(item, tz)}
+              state={item.state === "done" ? "done" : "upcoming"}
+              {...(item.kind === "routine" && bot
+                ? { onSelect: () => setSearch({ routine: item.refId, rbot: bot.slug }) }
+                : {})}
+            />
+          </Fragment>
+        );
+      })}
+      {day === today && items.length > 0 && nowIndex === -1 ? nowLine : null}
+    </Box>
+  );
+}
+
+function TriggerList({ triggers, bots }: { triggers: TriggerView[]; bots: Map<string, Bot> }) {
+  return (
+    <Box className="flex flex-col gap-2">
+      <GroupHeader label="Triggers" meta={String(triggers.length)} />
+      {triggers.map((t) => (
+        <Item key={t.id} variant="outline" size="sm">
+          <ItemContent>
+            <ItemTitle>{t.title || `${appName(t.app)} · ${t.event}`}</ItemTitle>
+            <ItemDescription>{`${bots.get(t.botId)?.name ?? "Your Bot"} · ${appName(t.app)}`}</ItemDescription>
+          </ItemContent>
+          {t.status === "paused" ? (
+            <ItemActions>
+              <Badge variant="secondary">Paused</Badge>
+            </ItemActions>
+          ) : null}
+        </Item>
+      ))}
+      <Text className="text-xs text-muted-foreground">To change a Trigger, ask its Bot in chat.</Text>
+    </Box>
+  );
+}
+
+// ------------------------------------------------------------ Routine detail
+
+function RoutineDetailDialog() {
+  const nav = useNavigation();
+  const id = nav.search.routine;
+  const bot = nav.search.rbot;
+  if (!id || !bot) return null;
+  return <RoutineDetailBody id={id} bot={bot} />;
+}
+
+function RoutineDetailBody({ id, bot }: { id: string; bot: string }) {
+  const nav = useNavigation();
+  const setSearch = useSearchUpdater();
+  const tz = useTimezone();
+  const detail = useRoutine(bot, id);
+  const runNow = useRunRoutineNow(bot);
+  const close = () => setSearch({ routine: undefined, rbot: undefined });
+  const r = detail.data?.routine;
+  const runs = detail.data?.runs ?? [];
+  return (
+    <Dialog open onOpenChange={(open) => (!open ? close() : undefined)}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{r?.title ?? "Routine"}</DialogTitle>
+          <DialogDescription>To change this Routine, ask its Bot in chat.</DialogDescription>
+        </DialogHeader>
+        {detail.isLoading || !r ? (
+          <Spinner />
+        ) : (
+          <ListSection
+            items={[
+              { id: "when", title: "When", description: `${r.cadence} · ${r.timezone}` },
+              {
+                id: "next",
+                title: "Next run",
+                description:
+                  r.status === "paused"
+                    ? "Paused"
+                    : r.nextRunAt
+                      ? `${shortDay(dayKey(r.nextRunAt, tz))} ${hm(r.nextRunAt, tz)}`
+                      : "None",
+              },
+              {
+                id: "last",
+                title: "Recent runs",
+                description:
+                  runs.length === 0
+                    ? "None yet"
+                    : runs
+                        .slice(0, 3)
+                        .map((run) => `${shortDay(dayKey(run.startedAt, tz))} ${hm(run.startedAt, tz)}`)
+                        .join(" · "),
+              },
+            ]}
+          />
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={() => nav.navigate(`/chat/${bot}`)}>
+            Open chat
+          </Button>
+          <Button disabled={runNow.isPending || !r} onClick={() => runNow.mutate(id, { onSuccess: close })}>
+            Run now
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

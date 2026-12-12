@@ -1,0 +1,644 @@
+//! Bridge relay protocol v1 (docs/architecture/bridge-protocol.md). Rust mirror of the frozen
+//! document and of `packages/domain/src/bridge.ts`. The document wins on any disagreement.
+//!
+//! Closed command list: no arbitrary shell execution exists. Unknown commands are answered
+//! with `unknown_command`; unknown frame kinds and fields are ignored.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+pub const PROTOCOL_VERSION: u32 = 1;
+pub const PING_FRAME: &str = r#"{"v":1,"kind":"ping"}"#;
+pub const DEFAULT_HEARTBEAT_MS: u64 = 30_000;
+pub const DEFAULT_MAX_FRAME_BYTES: usize = 262_144;
+pub const HELLO_TIMEOUT_MS: u64 = 10_000;
+pub const PONG_STALE_MS: u64 = 90_000;
+/// `session.event.text` limit (16 KiB).
+pub const MAX_EVENT_TEXT: usize = 16_384;
+pub const MAX_ACTIVE_RUNS: usize = 3;
+
+/// Close codes (§4.3).
+pub mod close {
+    pub const NORMAL: u16 = 1000;
+    pub const BAD_HELLO: u16 = 4400;
+    pub const BAD_SIGNATURE: u16 = 4401;
+    pub const REVOKED: u16 = 4403;
+    pub const REPLACED: u16 = 4409;
+    pub const UNSUPPORTED_PROTOCOL: u16 = 4426;
+}
+
+/// The exact bytes the daemon signs (§4.2).
+pub fn challenge_message(desktop_id: &str, nonce: &str) -> String {
+    format!("duckbot-relay-v1\n{desktop_id}\n{nonce}")
+}
+
+/// Commands the daemon accepts from the relay (§6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RelayCommand {
+    AgentsDetect,
+    SessionStart,
+    SessionInput,
+    SessionCancel,
+    ProjectsList,
+}
+
+impl RelayCommand {
+    pub const ALL: [RelayCommand; 5] = [
+        RelayCommand::AgentsDetect,
+        RelayCommand::SessionStart,
+        RelayCommand::SessionInput,
+        RelayCommand::SessionCancel,
+        RelayCommand::ProjectsList,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            RelayCommand::AgentsDetect => "agents.detect",
+            RelayCommand::SessionStart => "session.start",
+            RelayCommand::SessionInput => "session.input",
+            RelayCommand::SessionCancel => "session.cancel",
+            RelayCommand::ProjectsList => "projects.list",
+        }
+    }
+
+    /// Parse a wire name. Anything outside the allowlist is `None`.
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|c| c.name() == name)
+    }
+}
+
+/// Event names the daemon sends (§7).
+pub mod events {
+    pub const SESSION_EVENT: &str = "session.event";
+    pub const SESSION_PERMISSION: &str = "session.permission";
+    pub const SESSION_DONE: &str = "session.done";
+    pub const USAGE_SNAPSHOT: &str = "usage.snapshot";
+    pub const PRESENCE_UPDATE: &str = "presence.update";
+    pub const FOLDERS_CHANGED: &str = "folders.changed";
+    pub const SESSIONS_STOPPED: &str = "sessions.stopped";
+}
+
+/// Error codes (§10). Messages are short English text with no Secret, token, outside path or output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorCode {
+    UnknownCommand,
+    InvalidPayload,
+    FolderNotAllowed,
+    NotAGitRepo,
+    AgentNotInstalled,
+    AgentNotSignedIn,
+    AuthNotAllowed,
+    SessionBusy,
+    SessionNotFound,
+    RequestNotFound,
+    PushBlocked,
+    Internal,
+}
+
+impl ErrorCode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ErrorCode::UnknownCommand => "unknown_command",
+            ErrorCode::InvalidPayload => "invalid_payload",
+            ErrorCode::FolderNotAllowed => "folder_not_allowed",
+            ErrorCode::NotAGitRepo => "not_a_git_repo",
+            ErrorCode::AgentNotInstalled => "agent_not_installed",
+            ErrorCode::AgentNotSignedIn => "agent_not_signed_in",
+            ErrorCode::AuthNotAllowed => "auth_not_allowed",
+            ErrorCode::SessionBusy => "session_busy",
+            ErrorCode::SessionNotFound => "session_not_found",
+            ErrorCode::RequestNotFound => "request_not_found",
+            ErrorCode::PushBlocked => "push_blocked",
+            ErrorCode::Internal => "internal",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BridgeError {
+    pub code: ErrorCode,
+    pub message: String,
+}
+
+impl BridgeError {
+    pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
+        let message: String = message.into().chars().take(200).collect();
+        Self { code, message }
+    }
+}
+
+impl std::fmt::Display for BridgeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.code.as_str(), self.message)
+    }
+}
+
+/// Frames from the relay that the daemon understands. Anything else is `Ignored`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RelayFrame {
+    Challenge { nonce: String, protocols: Vec<u32> },
+    Ok { desktop_id: String, heartbeat_ms: u64, max_frame_bytes: usize },
+    Command { id: String, name: String, payload: Value, deadline_ms: Option<u64> },
+    Pong,
+    Revoked,
+    Ignored,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FrameError {
+    NotJson,
+    WrongVersion,
+    Malformed(&'static str),
+}
+
+pub fn parse_relay_frame(text: &str) -> Result<RelayFrame, FrameError> {
+    let value: Value = serde_json::from_str(text).map_err(|_| FrameError::NotJson)?;
+    let obj = value.as_object().ok_or(FrameError::Malformed("not an object"))?;
+    if obj.get("v").and_then(Value::as_u64) != Some(PROTOCOL_VERSION as u64) {
+        return Err(FrameError::WrongVersion);
+    }
+    let kind = obj.get("kind").and_then(Value::as_str).ok_or(FrameError::Malformed("kind"))?;
+    let str_field = |k: &'static str| obj.get(k).and_then(Value::as_str).map(str::to_owned).ok_or(FrameError::Malformed(k));
+    Ok(match kind {
+        "hello.challenge" => {
+            let nonce = str_field("nonce")?;
+            if !is_b64url(&nonce, 43) {
+                return Err(FrameError::Malformed("nonce"));
+            }
+            let protocols = obj
+                .get("protocols")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Value::as_u64).map(|n| n as u32).collect())
+                .unwrap_or_default();
+            RelayFrame::Challenge { nonce, protocols }
+        }
+        "hello.ok" => RelayFrame::Ok {
+            desktop_id: str_field("desktopId")?,
+            heartbeat_ms: obj.get("heartbeatMs").and_then(Value::as_u64).filter(|n| *n >= 1000).unwrap_or(DEFAULT_HEARTBEAT_MS),
+            max_frame_bytes: obj
+                .get("maxFrameBytes")
+                .and_then(Value::as_u64)
+                .map(|n| n as usize)
+                .filter(|n| *n >= 4096)
+                .unwrap_or(DEFAULT_MAX_FRAME_BYTES),
+        },
+        "command" => {
+            let id = str_field("id")?;
+            if id.is_empty() || id.len() > 64 {
+                return Err(FrameError::Malformed("id"));
+            }
+            RelayFrame::Command {
+                id,
+                name: str_field("name")?,
+                payload: obj.get("payload").cloned().unwrap_or(Value::Object(Default::default())),
+                deadline_ms: obj.get("deadlineMs").and_then(Value::as_u64),
+            }
+        }
+        "pong" => RelayFrame::Pong,
+        "revoked" => RelayFrame::Revoked,
+        _ => RelayFrame::Ignored,
+    })
+}
+
+pub fn hello_auth(desktop_id: &str, signature: &str, app_version: &str, name: Option<&str>, active_runs: &[String]) -> String {
+    let mut frame = json!({
+        "v": 1,
+        "kind": "hello.auth",
+        "desktopId": desktop_id,
+        "signature": signature,
+        "protocol": PROTOCOL_VERSION,
+        "appVersion": truncate(app_version, 40),
+        "activeRuns": active_runs.iter().take(50).collect::<Vec<_>>(),
+    });
+    if let Some(name) = name.filter(|n| !n.trim().is_empty()) {
+        frame["name"] = json!(truncate(name, 80));
+    }
+    frame.to_string()
+}
+
+pub fn result_ok(id: &str, payload: Value) -> String {
+    json!({ "v": 1, "kind": "result", "id": id, "ok": true, "payload": payload }).to_string()
+}
+
+pub fn result_err(id: &str, err: &BridgeError) -> String {
+    json!({ "v": 1, "kind": "result", "id": id, "ok": false, "error": { "code": err.code.as_str(), "message": err.message } })
+        .to_string()
+}
+
+pub fn event_frame(name: &str, payload: Value, at: u64) -> String {
+    json!({ "v": 1, "kind": "event", "name": name, "payload": payload, "at": at }).to_string()
+}
+
+pub fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+pub fn truncate(s: &str, max_bytes: usize) -> String {
+    if s.len() <= max_bytes {
+        return s.to_string();
+    }
+    let mut end = max_bytes;
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    s[..end].to_string()
+}
+
+/// Split text into chunks of at most `max_bytes`, on char boundaries.
+pub fn chunk_text(s: &str, max_bytes: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = s;
+    while !rest.is_empty() {
+        let mut end = rest.len().min(max_bytes);
+        while !rest.is_char_boundary(end) {
+            end -= 1;
+        }
+        out.push(rest[..end].to_string());
+        rest = &rest[end..];
+    }
+    out
+}
+
+fn is_b64url(s: &str, len: usize) -> bool {
+    s.len() == len && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+pub fn is_desktop_id(s: &str) -> bool {
+    s.len() == 30 && s.starts_with("dsk_") && s[4..].bytes().all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())
+}
+
+pub fn is_run_id(s: &str) -> bool {
+    let Some(rest) = s.strip_prefix("run_") else { return false };
+    (1..=60).contains(&rest.len()) && rest.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+// --- Command payloads -------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Agent {
+    #[serde(rename = "claude-code")]
+    ClaudeCode,
+    #[serde(rename = "codex")]
+    Codex,
+    #[serde(rename = "agy")]
+    Agy,
+}
+
+impl Agent {
+    pub const ALL: [Agent; 3] = [Agent::ClaudeCode, Agent::Codex, Agent::Agy];
+    pub fn wire(self) -> &'static str {
+        match self {
+            Agent::ClaudeCode => "claude-code",
+            Agent::Codex => "codex",
+            Agent::Agy => "agy",
+        }
+    }
+    pub fn binary(self) -> &'static str {
+        match self {
+            Agent::ClaudeCode => "claude",
+            Agent::Codex => "codex",
+            Agent::Agy => "agy",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthKind {
+    ApiKey,
+    LocalLogin,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunMode {
+    Interactive,
+    Scheduled,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Budget {
+    pub max_seconds: u64,
+    #[serde(default)]
+    pub max_turns: Option<u32>,
+}
+
+/// Per-Run environment. `Debug` never prints values.
+#[derive(Clone, Default, Deserialize)]
+#[serde(transparent)]
+pub struct SecretEnv(pub BTreeMap<String, String>);
+
+impl std::fmt::Debug for SecretEnv {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "SecretEnv({:?})", self.0.keys().collect::<Vec<_>>())
+    }
+}
+
+/// Variables a Run may never set through `secretEnv` (they change how binaries and git load).
+const FORBIDDEN_ENV: &[&str] = &[
+    "PATH", "HOME", "TMPDIR", "SHELL", "USER", "LOGNAME", "LANG", "DYLD_INSERT_LIBRARIES", "DYLD_LIBRARY_PATH",
+    "DYLD_FRAMEWORK_PATH", "LD_PRELOAD", "LD_LIBRARY_PATH", "NODE_OPTIONS", "GIT_DIR", "GIT_WORK_TREE",
+    "GIT_CONFIG_COUNT", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_EXEC_PATH",
+];
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionStart {
+    pub run_id: String,
+    pub agent: Agent,
+    pub project_dir: String,
+    pub prompt: String,
+    pub mode: RunMode,
+    pub auth: AuthKind,
+    #[serde(default)]
+    pub secret_env: SecretEnv,
+    pub budget: Budget,
+    pub branch: String,
+    #[serde(default = "default_base_ref")]
+    pub base_ref: String,
+    #[serde(default)]
+    pub model: Option<String>,
+}
+
+fn default_base_ref() -> String {
+    "HEAD".into()
+}
+
+/// A safe git ref name for `branch` and `baseRef` (subset of `git check-ref-format`).
+pub fn is_safe_ref(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 200
+        && !s.starts_with('-')
+        && !s.starts_with('/')
+        && !s.ends_with('/')
+        && !s.ends_with(".lock")
+        && !s.ends_with('.')
+        && !s.contains("..")
+        && !s.contains("//")
+        && !s.contains("@{")
+        && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'_' | b'-' | b'.' | b'~' | b'^'))
+}
+
+impl SessionStart {
+    pub fn parse(payload: Value) -> Result<Self, BridgeError> {
+        let invalid = |m: &str| BridgeError::new(ErrorCode::InvalidPayload, m);
+        let s: SessionStart = serde_json::from_value(payload).map_err(|_| invalid("session.start payload does not match"))?;
+        if !is_run_id(&s.run_id) {
+            return Err(invalid("runId"));
+        }
+        if s.project_dir.is_empty() || s.project_dir.len() > 1024 {
+            return Err(invalid("projectDir"));
+        }
+        if s.prompt.is_empty() || s.prompt.len() > 100_000 {
+            return Err(invalid("prompt"));
+        }
+        if !(10..=6 * 3600).contains(&s.budget.max_seconds) {
+            return Err(invalid("budget.maxSeconds"));
+        }
+        if s.budget.max_turns.is_some_and(|t| !(1..=500).contains(&t)) {
+            return Err(invalid("budget.maxTurns"));
+        }
+        if !is_safe_ref(&s.branch) || s.branch.contains('~') || s.branch.contains('^') {
+            return Err(invalid("branch"));
+        }
+        if !is_safe_ref(&s.base_ref) {
+            return Err(invalid("baseRef"));
+        }
+        if s.model.as_ref().is_some_and(|m| m.len() > 100 || m.starts_with('-') || m.chars().any(char::is_whitespace)) {
+            return Err(invalid("model"));
+        }
+        for key in s.secret_env.0.keys() {
+            let shape = key.bytes().next().is_some_and(|b| b.is_ascii_uppercase() || b == b'_')
+                && key.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_');
+            if !shape || FORBIDDEN_ENV.contains(&key.as_str()) || key.starts_with("DYLD_") || key.starts_with("GIT_CONFIG") {
+                return Err(invalid("secretEnv key"));
+            }
+        }
+        Ok(s)
+    }
+
+    /// §6.2: `local_login` is allowed for `agy`; for the others only in `interactive` mode.
+    pub fn auth_allowed(&self) -> bool {
+        match (self.auth, self.agent, self.mode) {
+            (AuthKind::ApiKey, _, _) => true,
+            (AuthKind::LocalLogin, Agent::Agy, _) => true,
+            (AuthKind::LocalLogin, _, RunMode::Interactive) => true,
+            (AuthKind::LocalLogin, _, RunMode::Scheduled) => false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Decision {
+    Allow,
+    Deny,
+    Cancel,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum SessionInput {
+    #[serde(rename = "message", rename_all = "camelCase")]
+    Message { run_id: String, text: String },
+    #[serde(rename = "permission", rename_all = "camelCase")]
+    Permission { run_id: String, request_id: String, decision: Decision },
+}
+
+impl SessionInput {
+    pub fn parse(payload: Value) -> Result<Self, BridgeError> {
+        let invalid = |m: &str| BridgeError::new(ErrorCode::InvalidPayload, m);
+        let s: SessionInput = serde_json::from_value(payload).map_err(|_| invalid("session.input payload does not match"))?;
+        match &s {
+            SessionInput::Message { run_id, text } => {
+                if !is_run_id(run_id) || text.is_empty() || text.len() > 100_000 {
+                    return Err(invalid("message"));
+                }
+            }
+            SessionInput::Permission { run_id, request_id, .. } => {
+                if !is_run_id(run_id) || request_id.is_empty() || request_id.len() > 128 {
+                    return Err(invalid("permission"));
+                }
+            }
+        }
+        Ok(s)
+    }
+    pub fn run_id(&self) -> &str {
+        match self {
+            SessionInput::Message { run_id, .. } | SessionInput::Permission { run_id, .. } => run_id,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CancelReason {
+    User,
+    PauseAll,
+    Budget,
+    Revoked,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SessionCancel {
+    One { run_id: String, reason: CancelReason },
+    All { reason: CancelReason },
+}
+
+impl SessionCancel {
+    pub fn parse(payload: Value) -> Result<Self, BridgeError> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Raw {
+            run_id: Option<String>,
+            all: Option<bool>,
+            reason: CancelReason,
+        }
+        let invalid = || BridgeError::new(ErrorCode::InvalidPayload, "session.cancel payload does not match");
+        let raw: Raw = serde_json::from_value(payload).map_err(|_| invalid())?;
+        match (raw.run_id, raw.all) {
+            (_, Some(true)) => Ok(SessionCancel::All { reason: raw.reason }),
+            (Some(run_id), None | Some(false)) if is_run_id(&run_id) => Ok(SessionCancel::One { run_id, reason: raw.reason }),
+            _ => Err(invalid()),
+        }
+    }
+}
+
+/// Command payloads for `agents.detect` and `projects.list` must be objects (`{}`).
+pub fn expect_empty_object(payload: &Value) -> Result<(), BridgeError> {
+    if payload.is_object() {
+        Ok(())
+    } else {
+        Err(BridgeError::new(ErrorCode::InvalidPayload, "payload must be an object"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NONCE: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+
+    #[test]
+    fn allowlist_round_trips_and_rejects_unknown() {
+        for c in RelayCommand::ALL {
+            assert_eq!(RelayCommand::parse(c.name()), Some(c));
+        }
+        assert_eq!(RelayCommand::parse("shell.exec"), None);
+        assert_eq!(RelayCommand::parse("SESSION.START"), None);
+    }
+
+    #[test]
+    fn parses_relay_frames() {
+        let c = parse_relay_frame(&format!(r#"{{"v":1,"kind":"hello.challenge","nonce":"{NONCE}","serverTime":1,"protocols":[1]}}"#)).unwrap();
+        assert_eq!(c, RelayFrame::Challenge { nonce: NONCE.into(), protocols: vec![1] });
+        let ok = parse_relay_frame(r#"{"v":1,"kind":"hello.ok","desktopId":"dsk_x","heartbeatMs":30000,"maxFrameBytes":262144,"extra":1}"#).unwrap();
+        assert_eq!(ok, RelayFrame::Ok { desktop_id: "dsk_x".into(), heartbeat_ms: 30000, max_frame_bytes: 262144 });
+        let cmd = parse_relay_frame(r#"{"v":1,"kind":"command","id":"c1","name":"agents.detect","payload":{},"deadlineMs":10000}"#).unwrap();
+        assert!(matches!(cmd, RelayFrame::Command { ref name, deadline_ms: Some(10000), .. } if name == "agents.detect"));
+        assert_eq!(parse_relay_frame(r#"{"v":1,"kind":"pong"}"#).unwrap(), RelayFrame::Pong);
+        assert_eq!(parse_relay_frame(r#"{"v":1,"kind":"revoked"}"#).unwrap(), RelayFrame::Revoked);
+        assert_eq!(parse_relay_frame(r#"{"v":1,"kind":"future.thing"}"#).unwrap(), RelayFrame::Ignored);
+        assert_eq!(parse_relay_frame(r#"{"v":2,"kind":"pong"}"#), Err(FrameError::WrongVersion));
+        assert_eq!(parse_relay_frame("nope"), Err(FrameError::NotJson));
+        assert!(parse_relay_frame(r#"{"v":1,"kind":"hello.challenge","nonce":"short"}"#).is_err());
+        assert!(parse_relay_frame(&format!(r#"{{"v":1,"kind":"command","id":"{}","name":"x"}}"#, "a".repeat(65))).is_err());
+    }
+
+    #[test]
+    fn builds_daemon_frames() {
+        let auth: Value = serde_json::from_str(&hello_auth("dsk_a", "sig", "0.1.0", Some("Mac"), &["run_1".into()])).unwrap();
+        assert_eq!(auth["kind"], "hello.auth");
+        assert_eq!(auth["protocol"], 1);
+        assert_eq!(auth["activeRuns"][0], "run_1");
+        let err: Value = serde_json::from_str(&result_err("c1", &BridgeError::new(ErrorCode::UnknownCommand, "nope"))).unwrap();
+        assert_eq!(err["ok"], false);
+        assert_eq!(err["error"]["code"], "unknown_command");
+        let ev: Value = serde_json::from_str(&event_frame("session.event", json!({"seq":1}), 5)).unwrap();
+        assert_eq!((ev["kind"].as_str(), ev["at"].as_u64()), (Some("event"), Some(5)));
+        assert_eq!(challenge_message("dsk_a", "n"), "duckbot-relay-v1\ndsk_a\nn");
+        assert_eq!(PING_FRAME, r#"{"v":1,"kind":"ping"}"#);
+    }
+
+    fn start(extra: Value) -> Value {
+        let mut base = json!({
+            "runId": "run_abc", "agent": "claude-code", "projectDir": "/tmp/x", "prompt": "hi",
+            "mode": "interactive", "auth": "api_key", "secretEnv": {"ANTHROPIC_API_KEY": "sk-secret"},
+            "budget": {"maxSeconds": 60}, "branch": "duckbot/run_abc"
+        });
+        for (k, v) in extra.as_object().unwrap() {
+            base[k] = v.clone();
+        }
+        base
+    }
+
+    #[test]
+    fn session_start_validation() {
+        let s = SessionStart::parse(start(json!({}))).unwrap();
+        assert_eq!(s.base_ref, "HEAD");
+        assert!(!format!("{s:?}").contains("sk-secret"));
+        for bad in [
+            json!({"runId": "abc"}),
+            json!({"agent": "gemini"}),
+            json!({"budget": {"maxSeconds": 1}}),
+            json!({"branch": "--upload-pack=x"}),
+            json!({"branch": "a..b"}),
+            json!({"baseRef": "-x"}),
+            json!({"secretEnv": {"PATH": "/evil"}}),
+            json!({"secretEnv": {"DYLD_INSERT_LIBRARIES": "x"}}),
+            json!({"secretEnv": {"lower": "x"}}),
+            json!({"model": "--dangerously-skip-permissions"}),
+            json!({"mode": "background"}),
+        ] {
+            assert_eq!(SessionStart::parse(start(bad.clone())).unwrap_err().code, ErrorCode::InvalidPayload, "{bad}");
+        }
+    }
+
+    #[test]
+    fn auth_policy() {
+        let s = |agent: &str, mode: &str, auth: &str| {
+            SessionStart::parse(start(json!({"agent": agent, "mode": mode, "auth": auth}))).unwrap().auth_allowed()
+        };
+        assert!(s("claude-code", "scheduled", "api_key"));
+        assert!(!s("claude-code", "scheduled", "local_login"));
+        assert!(s("claude-code", "interactive", "local_login"));
+        assert!(!s("codex", "scheduled", "local_login"));
+        assert!(s("agy", "scheduled", "local_login"));
+    }
+
+    #[test]
+    fn session_input_and_cancel() {
+        assert_eq!(
+            SessionInput::parse(json!({"runId":"run_a","type":"permission","requestId":"perm_1","decision":"deny"})).unwrap(),
+            SessionInput::Permission { run_id: "run_a".into(), request_id: "perm_1".into(), decision: Decision::Deny }
+        );
+        assert!(SessionInput::parse(json!({"runId":"run_a","type":"permission","requestId":"p","decision":"allow_session"})).is_err());
+        assert!(SessionInput::parse(json!({"runId":"run_a","type":"message","text":""})).is_err());
+        assert_eq!(
+            SessionCancel::parse(json!({"all":true,"reason":"pause_all"})).unwrap(),
+            SessionCancel::All { reason: CancelReason::PauseAll }
+        );
+        assert_eq!(
+            SessionCancel::parse(json!({"runId":"run_a","reason":"user"})).unwrap(),
+            SessionCancel::One { run_id: "run_a".into(), reason: CancelReason::User }
+        );
+        assert!(SessionCancel::parse(json!({"reason":"user"})).is_err());
+    }
+
+    #[test]
+    fn ids_and_chunks() {
+        assert!(is_desktop_id("dsk_0123456789abcdefghijklmnop"));
+        assert!(!is_desktop_id("dsk_0123456789ABCDEFGHIJKLMNOP"));
+        assert!(is_run_id("run_A-b_1"));
+        assert!(!is_run_id("run_"));
+        assert!(!is_run_id("run_a/b"));
+        let chunks = chunk_text(&"é".repeat(10), 5);
+        assert!(chunks.iter().all(|c| c.len() <= 5));
+        assert_eq!(chunks.concat(), "é".repeat(10));
+        assert_eq!(truncate("héllo", 2), "h");
+    }
+}

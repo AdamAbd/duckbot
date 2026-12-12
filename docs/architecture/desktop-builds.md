@@ -1,0 +1,48 @@
+# Desktop Builds (macOS, Windows, Linux)
+
+Status: M8. This page tells how Duck Bot Desktop builds on each OS, what the code does differently per OS, and what the owner must do to ship signed builds.
+
+## Build Matrix
+
+`.github/workflows/desktop.yml` runs on pushes to `main` and on pull requests that touch `apps/desktop/`, `packages/`, or the workflow. It also runs by hand (`workflow_dispatch`).
+
+| Runner | Command | Output (`apps/desktop/src-tauri/target/release/bundle/`) |
+| --- | --- | --- |
+| `macos-latest` | `vp run desktop#app:build` | `macos/Duck Bot.app` (ad-hoc signed) |
+| `windows-latest` | `vp run desktop#app:build:windows` | `nsis/*.exe`, `msi/*.msi` |
+| `ubuntu-22.04` | `vp run desktop#app:build:linux` | `deb/*.deb`, `rpm/*.rpm`, `appimage/*.AppImage` |
+
+Each job runs `cargo test` first. Tests that need Unix shell scripts, symlinks, or process groups are `#[cfg(all(test, unix))]` and do not run on Windows. Bundles are uploaded as workflow artifacts. The workflow never publishes a release.
+
+Tauri merges `tauri.windows.conf.json` and `tauri.linux.conf.json` into `tauri.conf.json` on that OS:
+
+- Windows: NSIS (per-user install, no admin) and MSI, SHA-256 digest, timestamp server, WebView2 download bootstrapper.
+- Linux: deb and rpm (WebKitGTK 4.1, GTK 3, AppIndicator), AppImage.
+
+## Per-OS Behaviour
+
+| Area | macOS | Windows | Linux |
+| --- | --- | --- | --- |
+| Token store (`keyring`) | Keychain | Credential Manager | Secret Service (GNOME Keyring or KWallet over D-Bus) |
+| Deep link `duckbot://` | `Info.plist` (bundle) | Registry, also `register_all()` at start (dev) | `.desktop` file, also `register_all()` at start |
+| Approval notification | Native Approve/Deny buttons (`notify_actions.rs`, `mac-notification-sys`) | Plain notification, no buttons | Plain notification, no buttons |
+| Coding Agent lookup | `PATH`, then user folders (`~/.local/bin`, `~/.claude/local`, `~/.npm-global/bin`, `~/.bun/bin`, `~/.volta/bin`, ...) and `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin` | `PATH` with `PATHEXT`: `.exe` first, then `.cmd` (npm wrappers), then the rest; then `%APPDATA%\npm`, `%LOCALAPPDATA%\Programs`, `%LOCALAPPDATA%\Volta\bin`, `~\.local\bin`, `~\.bun\bin` | Same as macOS |
+| Agent environment | `PATH`, `HOME`, `LANG`, `TMPDIR`, `USER` | Also `SYSTEMROOT`, `SYSTEMDRIVE`, `WINDIR`, `COMSPEC`, `PATHEXT`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `PROGRAMDATA`, `PROGRAMFILES`, `TEMP`, `TMP`, `USERNAME` (no secrets) | Same as macOS |
+| Stop a Run | `killpg` on the Run's own process group | `taskkill /T` (then `/F`) on the process tree; the child starts in a new process group | `killpg` |
+
+The Windows `.cmd` choice and `PATH` order are unit-tested on macOS through `bridge::platform::executable_candidates` (pure function). A real Windows spawn of a `.cmd` wrapper is proven only when the Windows CI job runs the app; it is not proven on this Mac.
+
+## Owner Steps
+
+Do these only when you want signed builds. Without them, CI makes unsigned test builds.
+
+1. Windows code signing: buy an OV or EV code signing certificate. Export it as `.pfx`. In the GitHub repository secrets, add `WINDOWS_CERTIFICATE` (base64 of the `.pfx`) and `WINDOWS_CERTIFICATE_PASSWORD`. The workflow imports it and passes its thumbprint to Tauri. An EV certificate on a hardware token or a cloud HSM needs a custom `signCommand` instead (see the Tauri Windows signing guide).
+2. Linux AppImage signing (optional): add `APPIMAGE_SIGN_KEY` (GPG key id) and `APPIMAGE_SIGN_PASSPHRASE`. deb and rpm stay unsigned; sign them in your package repository if you host one.
+3. macOS notarization is not part of M8. The macOS job makes the same ad-hoc signed `.app` as before.
+4. Test on real machines before you share a build: sign in (deep link back to the app), pair the Bridge, start a Run with a Coding Agent installed through npm (Windows: the `.cmd` wrapper), stop it, and switch Theme in Settings > Account.
+
+## Not Verified Yet
+
+- No Windows or Linux build has run from this repository yet. The configs were checked against the Tauri 2.13 config schema only.
+- Linux Secret Service needs a running keyring daemon. On a desktop without one, sign-in cannot store the token.
+- Notification buttons on Windows (Toast actions) and Linux (`notify-send` actions) are not built.

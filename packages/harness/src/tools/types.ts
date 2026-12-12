@@ -1,0 +1,56 @@
+import type { ActionClass, ToolSource } from "@duckbot/domain";
+import type { z } from "zod";
+import type { SecretLedger } from "../permissions/redaction";
+
+/**
+ * A harness tool. Every tool declares an Action Class (harness.md §5). The Policy Gate reads the
+ * class from here (server data), never from the Model. `classify` lets one tool pick the class
+ * per call from server data (for example `use_app_tool` from the stored App tool class).
+ */
+export interface HarnessTool<I = any> {
+  name: string;
+  description: string;
+  source: ToolSource;
+  /** Zod schema (built-in tools) or JSON Schema (MCP tools, validated by the server). */
+  inputSchema: z.ZodType<I> | Record<string, unknown>;
+  actionClass: ActionClass;
+  /** Per-call class from server data. Must never trust Model text for the class. */
+  classify?: (input: I) => ActionClass | Promise<ActionClass>;
+  /** Plain sentence for the Worked Trace, for example `Checking Gmail`. */
+  label: (input: I) => string;
+  /** Short plain summary for the Approval card. Never Secret values. */
+  summary?: (input: I) => string;
+  /** Force an Approval for every call (for example `use_app_tool_with_approval`). */
+  alwaysAsk?: boolean;
+  execute: (input: I, ctx: ToolRuntime) => Promise<unknown>;
+}
+
+/** What a tool gets at run time. Secret values only reach a tool through `resolveSecret`. */
+export interface ToolRuntime {
+  userId: string;
+  botId: string;
+  threadId: string;
+  runId: string;
+  toolCallId: string;
+  /** Background Run (Routine, Trigger, Heartbeat, Dreaming): Approvals go to Desk. */
+  background: boolean;
+  signal: AbortSignal;
+  ledger: SecretLedger;
+  /**
+   * Plaintext of one Secret for one outbound URL (binding-checked by Vault). The value is added
+   * to the turn ledger, so every later output is redacted. Never return it to the Model.
+   */
+  resolveSecret: (name: string, url: string) => Promise<string>;
+  /** Fetch for outbound tool HTTP (tests inject a fake). */
+  fetch: typeof fetch;
+}
+
+/** Context a tool provider gets when the harness builds the tool list for one turn. */
+export interface ToolProviderContext {
+  userId: string;
+  botId: string;
+  background: boolean;
+}
+
+/** A source of tools (built-ins, Apps, MCP, dev tools, and the Memory component's tools). */
+export type ToolProvider = (ctx: ToolProviderContext) => HarnessTool[] | Promise<HarnessTool[]>;

@@ -1,0 +1,766 @@
+//! Coding Agent runner: one session per Run.
+//!
+//! State machine per Run: `starting` -> `running` <-> `waiting` (permission open) -> done
+//! (`succeeded` | `failed` | `cancelled` | `timed_out`). Exactly one `session.done` per started
+//! Run, always after its last `session.event`.
+//!
+//! - Official binaries only, in a new git worktree, vendor sandbox on, clean environment plus
+//!   the per-Run `secretEnv` (never logged, never stored, never sent back).
+//! - Each child is the leader of its own process group. Stop = SIGTERM to the group, SIGKILL
+//!   after 3 s, so every Run ends within 5 s of a cancel.
+//! - Never reads vendor login tokens (ADR 0009, ADR 0010).
+
+use std::collections::{HashMap, HashSet};
+use std::process::Stdio;
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use serde_json::{json, Value};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::process::ChildStdin;
+use tokio::sync::{oneshot, watch};
+
+use super::agents::{self, AgentLocator, Login};
+use super::folders::{is_within, FolderAllowlist, FolderError};
+use super::protocol::{
+    chunk_text, events, now_ms, truncate, Agent, AuthKind, BridgeError, CancelReason, Decision, ErrorCode, RunMode,
+    SessionInput, SessionStart, MAX_ACTIVE_RUNS, MAX_EVENT_TEXT,
+};
+use super::vendors::{self, Parsed};
+use super::worktree::{git_env, Git, Worktree};
+
+/// SIGTERM, then SIGKILL after this long (§6.4).
+pub const KILL_GRACE: Duration = Duration::from_secs(3);
+/// Upper bound for a cancel to finish (§6.4).
+pub const STOP_DEADLINE: Duration = Duration::from_secs(5);
+const MAX_LINE: u64 = 1024 * 1024;
+const MAX_STDERR_EVENTS: u32 = 200;
+
+/// Output of the runner. The Bridge service forwards `Relay` to the relay socket and the rest
+/// to the Desktop UI (tray, notifications, SPA events).
+#[derive(Debug, Clone)]
+pub enum RunnerOut {
+    Relay { name: &'static str, payload: Value },
+    Started(SessionInfo),
+    SessionsChanged,
+}
+
+pub type Sink = Arc<dyn Fn(RunnerOut) + Send + Sync>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionState {
+    Running,
+    Waiting,
+    Stopping,
+}
+
+/// Run metadata shown in the Desktop UI (`bridge_sessions_list`). No prompt, no Secret.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionInfo {
+    pub run_id: String,
+    pub agent: Agent,
+    pub mode: RunMode,
+    pub auth: AuthKind,
+    pub branch: String,
+    pub worktree: String,
+    pub started_at: u64,
+    pub state: SessionState,
+    pub pid: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EndCause {
+    Exited,
+    Stopped(CancelReason),
+    TimedOut,
+}
+
+struct Pending {
+    vendor_id: String,
+    input: Value,
+}
+
+struct Session {
+    info: Mutex<SessionInfo>,
+    agent: Agent,
+    stdin: tokio::sync::Mutex<Option<ChildStdin>>,
+    pending: Mutex<HashMap<String, Pending>>,
+    perm_counter: AtomicU64,
+    seq: Arc<AtomicU64>,
+    /// User messages sent minus turns finished (Claude keeps stdin open between turns).
+    open_turns: AtomicI64,
+    stop_tx: Mutex<Option<oneshot::Sender<CancelReason>>>,
+    done_rx: watch::Receiver<bool>,
+    summary: Mutex<Option<String>>,
+    turn_error: Mutex<bool>,
+    pr_url: Mutex<Option<String>>,
+}
+
+pub struct Runner {
+    locator: AgentLocator,
+    folders: Arc<FolderAllowlist>,
+    sink: Sink,
+    sessions: Mutex<HashMap<String, Arc<Session>>>,
+    reserved: Mutex<HashSet<String>>,
+}
+
+fn emit_event(sink: &Sink, run_id: &str, seq: &AtomicU64, kind: &str, text: Option<String>, tool: Option<String>, data: Option<Value>) {
+    let chunks = match text {
+        Some(t) if t.len() > MAX_EVENT_TEXT => chunk_text(&t, MAX_EVENT_TEXT).into_iter().map(Some).collect(),
+        other => vec![other],
+    };
+    for chunk in chunks {
+        let mut payload = json!({ "runId": run_id, "seq": seq.fetch_add(1, Ordering::SeqCst) + 1, "type": kind });
+        if let Some(t) = chunk {
+            payload["text"] = json!(t);
+        }
+        if let Some(tool) = &tool {
+            payload["tool"] = json!(truncate(tool, 100));
+        }
+        if let Some(d) = &data {
+            payload["data"] = d.clone();
+        }
+        sink(RunnerOut::Relay { name: events::SESSION_EVENT, payload });
+    }
+}
+
+/// Stop the Run's whole process tree (`platform::kill_tree`: `killpg` on Unix, `taskkill /T` on Windows).
+fn kill_group(pgid: i32, force: bool) {
+    if pgid > 1 {
+        super::platform::kill_tree(pgid as u32, force);
+    }
+}
+
+/// Read lines with a length cap; an over-long line is cut and the rest of it dropped.
+async fn read_capped_line<R: AsyncRead + Unpin>(reader: &mut BufReader<R>, buf: &mut Vec<u8>) -> std::io::Result<usize> {
+    buf.clear();
+    let n = (&mut *reader).take(MAX_LINE).read_until(b'\n', buf).await?;
+    if n as u64 == MAX_LINE && buf.last() != Some(&b'\n') {
+        let mut sink = Vec::new();
+        loop {
+            sink.clear();
+            let m = (&mut *reader).take(MAX_LINE).read_until(b'\n', &mut sink).await?;
+            if m == 0 || sink.last() == Some(&b'\n') {
+                break;
+            }
+        }
+    }
+    Ok(n)
+}
+
+impl Runner {
+    pub fn new(locator: AgentLocator, folders: Arc<FolderAllowlist>, sink: Sink) -> Arc<Self> {
+        Arc::new(Self { locator, folders, sink, sessions: Mutex::new(HashMap::new()), reserved: Mutex::new(HashSet::new()) })
+    }
+
+    pub fn locator(&self) -> &AgentLocator {
+        &self.locator
+    }
+
+    pub fn list(&self) -> Vec<SessionInfo> {
+        let mut out: Vec<SessionInfo> =
+            self.sessions.lock().unwrap().values().map(|s| s.info.lock().unwrap().clone()).collect();
+        out.sort_by_key(|s| s.started_at);
+        out
+    }
+
+    pub fn active_run_ids(&self) -> Vec<String> {
+        self.list().into_iter().map(|s| s.run_id).collect()
+    }
+
+    fn reserve(&self, run_id: &str) -> Result<(), BridgeError> {
+        let sessions = self.sessions.lock().unwrap();
+        let mut reserved = self.reserved.lock().unwrap();
+        if sessions.contains_key(run_id) || reserved.contains(run_id) {
+            return Err(BridgeError::new(ErrorCode::SessionBusy, "this Run is already active"));
+        }
+        if sessions.len() + reserved.len() >= MAX_ACTIVE_RUNS {
+            return Err(BridgeError::new(ErrorCode::SessionBusy, "too many active Runs on this Desktop"));
+        }
+        reserved.insert(run_id.to_string());
+        Ok(())
+    }
+
+    fn unreserve(&self, run_id: &str) {
+        self.reserved.lock().unwrap().remove(run_id);
+    }
+
+    /// `session.start`. Returns when the process has started (§6.2).
+    pub async fn start(self: &Arc<Self>, start: SessionStart) -> Result<Value, BridgeError> {
+        if !start.auth_allowed() {
+            return Err(BridgeError::new(ErrorCode::AuthNotAllowed, "this auth is not allowed for this agent and mode"));
+        }
+        self.reserve(&start.run_id)?;
+        let result = self.start_reserved(start.clone()).await;
+        self.unreserve(&start.run_id);
+        result
+    }
+
+    async fn start_reserved(self: &Arc<Self>, start: SessionStart) -> Result<Value, BridgeError> {
+        let not_allowed = || BridgeError::new(ErrorCode::FolderNotAllowed, "projectDir is not inside an allowed folder");
+        let project = self.folders.resolve(&start.project_dir).map_err(|e| match e {
+            FolderError::Invalid(_) => BridgeError::new(ErrorCode::InvalidPayload, "projectDir"),
+            _ => not_allowed(),
+        })?;
+        if !project.is_dir() {
+            return Err(not_allowed());
+        }
+        let git = Git::new(&self.locator).ok_or_else(|| BridgeError::new(ErrorCode::Internal, "git is not installed"))?;
+        let root = git.repo_root(&project).await.map_err(|_| BridgeError::new(ErrorCode::NotAGitRepo, "projectDir is not in a git repository"))?;
+        // The worktree checks out the whole repository, so the repository root must be allowed too.
+        let root_allowed = self.folders.resolve(&root.to_string_lossy()).is_ok();
+        if !root_allowed {
+            return Err(BridgeError::new(ErrorCode::FolderNotAllowed, "the repository root is not inside an allowed folder"));
+        }
+        let bin = self
+            .locator
+            .find(start.agent.binary())
+            .ok_or_else(|| BridgeError::new(ErrorCode::AgentNotInstalled, "the Coding Agent is not installed on this Desktop"))?;
+        if start.auth == AuthKind::LocalLogin {
+            let detected = agents::detect_one(&self.locator, start.agent).await;
+            if detected.login == Login::SignedOut {
+                return Err(BridgeError::new(ErrorCode::AgentNotSignedIn, "the Coding Agent is signed out on this Desktop"));
+            }
+        }
+        let wt = git.create(&root, &start.run_id, &start.branch, &start.base_ref).await.map_err(|e| match e {
+            super::worktree::GitError::Failed("branch is the default branch") => {
+                BridgeError::new(ErrorCode::PushBlocked, "the Run branch cannot be the default branch")
+            }
+            _ => BridgeError::new(ErrorCode::Internal, "could not create the git worktree"),
+        })?;
+        // Same relative folder inside the worktree as `projectDir` inside the repository.
+        let cwd = match project.strip_prefix(&root) {
+            Ok(rel) if !rel.as_os_str().is_empty() => wt.path.join(rel),
+            _ => wt.path.clone(),
+        };
+        if !is_within(&cwd, &wt.path) {
+            return Err(not_allowed());
+        }
+
+        let inv = vendors::invocation(start.agent, &start);
+        let mut cmd = self.locator.command(&bin);
+        cmd.args(&inv.args)
+            .current_dir(&cwd)
+            .envs(git_env(&wt))
+            .envs(start.secret_env.0.iter())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        super::platform::own_process_group(&mut cmd);
+        let mut child = match cmd.spawn() {
+            Ok(c) => c,
+            Err(_) => {
+                git.remove_if_clean(&wt).await;
+                return Err(BridgeError::new(ErrorCode::Internal, "the Coding Agent did not start"));
+            }
+        };
+        let pid = child.id().unwrap_or(0);
+        let pgid = pid as i32;
+        let mut stdin = child.stdin.take();
+        if let Some(s) = stdin.as_mut() {
+            for line in &inv.initial_stdin {
+                let _ = s.write_all(line.as_bytes()).await;
+                let _ = s.write_all(b"\n").await;
+            }
+            let _ = s.flush().await;
+        }
+        if inv.close_stdin {
+            stdin = None;
+        }
+
+        let (stop_tx, stop_rx) = oneshot::channel();
+        let (done_tx, done_rx) = watch::channel(false);
+        let info = SessionInfo {
+            run_id: start.run_id.clone(),
+            agent: start.agent,
+            mode: start.mode,
+            auth: start.auth,
+            branch: wt.branch.clone(),
+            worktree: wt.path.to_string_lossy().into_owned(),
+            started_at: now_ms(),
+            state: SessionState::Running,
+            pid,
+        };
+        let session = Arc::new(Session {
+            info: Mutex::new(info.clone()),
+            agent: start.agent,
+            stdin: tokio::sync::Mutex::new(stdin),
+            pending: Mutex::new(HashMap::new()),
+            perm_counter: AtomicU64::new(0),
+            seq: Arc::new(AtomicU64::new(0)),
+            open_turns: AtomicI64::new(if start.agent == Agent::ClaudeCode { 1 } else { 0 }),
+            stop_tx: Mutex::new(Some(stop_tx)),
+            done_rx,
+            summary: Mutex::new(None),
+            turn_error: Mutex::new(false),
+            pr_url: Mutex::new(None),
+        });
+        self.sessions.lock().unwrap().insert(start.run_id.clone(), session.clone());
+        (self.sink)(RunnerOut::Started(info.clone()));
+        (self.sink)(RunnerOut::SessionsChanged);
+        emit_event(
+            &self.sink,
+            &start.run_id,
+            &session.seq,
+            "status",
+            Some("started".into()),
+            None,
+            Some(json!({ "agent": start.agent, "auth": start.auth, "mode": start.mode, "branch": wt.branch, "worktree": info.worktree })),
+        );
+
+        // stdout -> events
+        let stdout = child.stdout.take();
+        let out_task = {
+            let me = self.clone();
+            let s = session.clone();
+            let run_id = start.run_id.clone();
+            tokio::spawn(async move {
+                let Some(stdout) = stdout else { return };
+                let mut reader = BufReader::new(stdout);
+                let mut buf = Vec::new();
+                while let Ok(n) = read_capped_line(&mut reader, &mut buf).await {
+                    if n == 0 {
+                        break;
+                    }
+                    let line = String::from_utf8_lossy(&buf).into_owned();
+                    for parsed in vendors::parse_line(s.agent, &line) {
+                        me.handle_parsed(&run_id, &s, parsed).await;
+                    }
+                }
+            })
+        };
+        // stderr -> `stderr` events (bounded)
+        let stderr = child.stderr.take();
+        let err_task = {
+            let sink = self.sink.clone();
+            let seq = session.seq.clone();
+            let run_id = start.run_id.clone();
+            tokio::spawn(async move {
+                let Some(stderr) = stderr else { return };
+                let mut reader = BufReader::new(stderr);
+                let mut buf = Vec::new();
+                let mut sent = 0u32;
+                while let Ok(n) = read_capped_line(&mut reader, &mut buf).await {
+                    if n == 0 {
+                        break;
+                    }
+                    if sent < MAX_STDERR_EVENTS {
+                        let line = String::from_utf8_lossy(&buf).trim_end().to_string();
+                        if !line.is_empty() {
+                            emit_event(&sink, &run_id, &seq, "stderr", Some(truncate(&line, 4000)), None, None);
+                            sent += 1;
+                        }
+                    }
+                }
+            })
+        };
+
+        // Waiter: exit, stop, or timeout -> kill group -> finish -> `session.done`.
+        let max = Duration::from_secs(start.budget.max_seconds);
+        let me = self.clone();
+        let s = session.clone();
+        let run_id = start.run_id.clone();
+        tokio::spawn(async move {
+            let t0 = Instant::now();
+            let mut exit_code = None;
+            let cause = tokio::select! {
+                status = child.wait() => { exit_code = status.ok().and_then(|s| s.code()); EndCause::Exited }
+                reason = stop_rx => EndCause::Stopped(reason.unwrap_or(CancelReason::User)),
+                _ = tokio::time::sleep(max) => EndCause::TimedOut,
+            };
+            if cause != EndCause::Exited {
+                s.info.lock().unwrap().state = SessionState::Stopping;
+                kill_group(pgid, false);
+                match tokio::time::timeout(KILL_GRACE, child.wait()).await {
+                    Ok(status) => exit_code = status.ok().and_then(|s| s.code()),
+                    Err(_) => {
+                        kill_group(pgid, true);
+                        let _ = tokio::time::timeout(Duration::from_millis(500), child.wait()).await;
+                    }
+                }
+            }
+            // Leftover grandchildren (dev servers, watchers) never outlive the Run.
+            kill_group(pgid, true);
+            *s.stdin.lock().await = None;
+            let _ = tokio::time::timeout(Duration::from_millis(300), out_task).await;
+            let _ = tokio::time::timeout(Duration::from_millis(100), err_task).await;
+            me.finish(&run_id, &s, wt, cause, exit_code, t0.elapsed()).await;
+            let _ = done_tx.send(true);
+        });
+
+        Ok(json!({ "runId": start.run_id, "worktree": info.worktree, "branch": info.branch, "agent": start.agent, "auth": start.auth }))
+    }
+
+    async fn handle_parsed(&self, run_id: &str, s: &Arc<Session>, parsed: Parsed) {
+        match parsed {
+            Parsed::Nothing => {}
+            Parsed::Event { kind, text, tool, data } => {
+                if let Some(url) = text.as_deref().and_then(vendors::find_pull_request_url) {
+                    *s.pr_url.lock().unwrap() = Some(url);
+                }
+                emit_event(&self.sink, run_id, &s.seq, kind, text, tool, data);
+            }
+            Parsed::Permission { vendor_id, tool, summary, detail, input } => {
+                let request_id = format!("perm_{}", s.perm_counter.fetch_add(1, Ordering::SeqCst) + 1);
+                s.pending.lock().unwrap().insert(request_id.clone(), Pending { vendor_id, input });
+                s.info.lock().unwrap().state = SessionState::Waiting;
+                let mut payload = json!({
+                    "runId": run_id, "seq": s.seq.fetch_add(1, Ordering::SeqCst) + 1,
+                    "requestId": request_id, "tool": tool, "summary": summary,
+                });
+                if let Some(d) = detail {
+                    payload["detail"] = json!(d);
+                }
+                (self.sink)(RunnerOut::Relay { name: events::SESSION_PERMISSION, payload });
+                (self.sink)(RunnerOut::SessionsChanged);
+            }
+            Parsed::TurnDone { summary, error } => {
+                if let Some(t) = summary {
+                    if let Some(url) = vendors::find_pull_request_url(&t) {
+                        *s.pr_url.lock().unwrap() = Some(url);
+                    }
+                    *s.summary.lock().unwrap() = Some(t);
+                }
+                *s.turn_error.lock().unwrap() = error;
+                // Claude keeps reading stdin: end the session when no follow-up is queued.
+                if s.agent == Agent::ClaudeCode && s.open_turns.fetch_sub(1, Ordering::SeqCst) <= 1 {
+                    *s.stdin.lock().await = None;
+                }
+            }
+        }
+    }
+
+    async fn finish(&self, run_id: &str, s: &Arc<Session>, wt: Worktree, cause: EndCause, exit_code: Option<i32>, elapsed: Duration) {
+        let status = match cause {
+            EndCause::Stopped(_) => "cancelled",
+            EndCause::TimedOut => "timed_out",
+            EndCause::Exited if exit_code == Some(0) && !*s.turn_error.lock().unwrap() => "succeeded",
+            EndCause::Exited => "failed",
+        };
+        let mut payload = json!({
+            "runId": run_id,
+            "status": status,
+            "branch": wt.branch,
+            "durationMs": elapsed.as_millis() as u64,
+        });
+        if let Some(git) = Git::new(&self.locator) {
+            if status == "succeeded" {
+                git.commit_all(&wt.path, &format!("Duck Bot Run {run_id}")).await;
+            }
+            if let Some(commit) = git.head_commit(&wt.path).await {
+                payload["commit"] = json!(commit);
+            }
+            git.remove_if_clean(&wt).await;
+        }
+        if let Some(code) = exit_code {
+            payload["exitCode"] = json!(code);
+        }
+        if let Some(url) = s.pr_url.lock().unwrap().clone() {
+            payload["pullRequestUrl"] = json!(url);
+        }
+        if let Some(summary) = s.summary.lock().unwrap().clone() {
+            payload["summary"] = json!(truncate(&summary, 2000));
+        }
+        payload["seq"] = json!(s.seq.fetch_add(1, Ordering::SeqCst) + 1);
+        self.sessions.lock().unwrap().remove(run_id);
+        (self.sink)(RunnerOut::Relay { name: events::SESSION_DONE, payload });
+        (self.sink)(RunnerOut::SessionsChanged);
+    }
+
+    fn get(&self, run_id: &str) -> Option<Arc<Session>> {
+        self.sessions.lock().unwrap().get(run_id).cloned()
+    }
+
+    async fn write_line(s: &Session, line: &str) -> Result<(), BridgeError> {
+        let mut guard = s.stdin.lock().await;
+        let stdin = guard.as_mut().ok_or_else(|| BridgeError::new(ErrorCode::SessionNotFound, "the Run no longer takes input"))?;
+        let ok = stdin.write_all(line.as_bytes()).await.is_ok() && stdin.write_all(b"\n").await.is_ok() && stdin.flush().await.is_ok();
+        if ok {
+            Ok(())
+        } else {
+            Err(BridgeError::new(ErrorCode::SessionNotFound, "the Run no longer takes input"))
+        }
+    }
+
+    /// `session.input`.
+    pub async fn input(&self, input: SessionInput) -> Result<Value, BridgeError> {
+        let s = self.get(input.run_id()).ok_or_else(|| BridgeError::new(ErrorCode::SessionNotFound, "no active Run with this runId"))?;
+        match input {
+            SessionInput::Message { text, .. } => {
+                let line = vendors::user_message(s.agent, &text).ok_or_else(|| {
+                    BridgeError::new(ErrorCode::InvalidPayload, "this Coding Agent mode does not take follow-up messages")
+                })?;
+                s.open_turns.fetch_add(1, Ordering::SeqCst);
+                if let Err(e) = Self::write_line(&s, &line).await {
+                    s.open_turns.fetch_sub(1, Ordering::SeqCst);
+                    return Err(e);
+                }
+            }
+            SessionInput::Permission { request_id, decision, .. } => {
+                let pending = s
+                    .pending
+                    .lock()
+                    .unwrap()
+                    .remove(&request_id)
+                    .ok_or_else(|| BridgeError::new(ErrorCode::RequestNotFound, "no open permission request with this requestId"))?;
+                let line = vendors::permission_response(s.agent, &pending.vendor_id, &pending.input, decision)
+                    .ok_or_else(|| BridgeError::new(ErrorCode::Internal, "this Coding Agent has no permission channel"))?;
+                Self::write_line(&s, &line).await?;
+                if s.pending.lock().unwrap().is_empty() {
+                    s.info.lock().unwrap().state = SessionState::Running;
+                }
+                (self.sink)(RunnerOut::SessionsChanged);
+                if decision == Decision::Cancel && s.agent != Agent::ClaudeCode {
+                    let run_id = s.info.lock().unwrap().run_id.clone();
+                    self.signal_stop(&run_id, CancelReason::User);
+                }
+            }
+        }
+        Ok(json!({ "accepted": true }))
+    }
+
+    /// Signal a Run to stop without waiting. Returns true if it was active.
+    pub fn signal_stop(&self, run_id: &str, reason: CancelReason) -> bool {
+        let Some(s) = self.get(run_id) else { return false };
+        let sent = s.stop_tx.lock().unwrap().take().map(|tx| tx.send(reason).is_ok()).unwrap_or(false);
+        sent
+    }
+
+    /// Stop one Run. Returns true if it was active. Waits until it ended (at most ~5 s).
+    pub async fn cancel(&self, run_id: &str, reason: CancelReason) -> bool {
+        let Some(s) = self.get(run_id) else { return false };
+        let sent = s.stop_tx.lock().unwrap().take().map(|tx| tx.send(reason).is_ok()).unwrap_or(false);
+        let mut done = s.done_rx.clone();
+        let _ = tokio::time::timeout(STOP_DEADLINE, done.wait_for(|d| *d)).await;
+        sent
+    }
+
+    /// Stop every active Run in parallel (tray "Pause all Runs", relay stop-all).
+    pub async fn stop_all(&self, reason: CancelReason) -> Vec<String> {
+        let ids = self.active_run_ids();
+        let futures = ids.iter().map(|id| self.cancel(id, reason));
+        let results = futures_util::future::join_all(futures).await;
+        ids.into_iter().zip(results).filter(|(_, ok)| *ok).map(|(id, _)| id).collect()
+    }
+}
+
+// Unix-only tests (shell scripts, symlinks, process groups). Windows CI runs the rest.
+#[cfg(all(test, unix))]
+pub(crate) mod tests {
+    use super::*;
+    use crate::bridge::agents::tests::write_script;
+    use crate::bridge::worktree::tests::init_repo;
+    use std::path::{Path, PathBuf};
+
+    /// Fake `claude`: answers `--version`/`auth status`, then speaks stream-json: one text line,
+    /// one permission request, waits for the decision on stdin, reports it, ends the turn and
+    /// exits when stdin closes.
+    pub const FAKE_CLAUDE: &str = r#"
+case "$1" in
+  --version) echo "9.9.9 (Claude Code)"; exit 0;;
+  auth) echo '{"loggedIn":true}'; exit 0;;
+esac
+read first
+echo '{"type":"system","subtype":"init"}'
+echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Working on it"}]}}'
+echo "secret=$ANTHROPIC_API_KEY" > /dev/null
+echo '{"type":"control_request","request_id":"req1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"echo hi","description":"Say hi"}}}'
+read decision
+case "$decision" in
+  *'"behavior":"allow"'*) echo '{"type":"assistant","message":{"content":[{"type":"text","text":"allowed"}]}}';;
+  *) echo '{"type":"assistant","message":{"content":[{"type":"text","text":"denied"}]}}';;
+esac
+echo "line on stderr" >&2
+echo '{"type":"result","subtype":"success","is_error":false,"result":"All done https://github.com/acme/app/pull/7"}'
+while read more; do :; done
+exit 0
+"#;
+
+    /// Fake `codex` that hangs (and starts a grandchild that also hangs) until killed.
+    pub const FAKE_HANG: &str = r#"
+case "$1" in
+  --version) echo "codex-cli 0.0.1"; exit 0;;
+  login) exit 0;;
+esac
+echo '{"type":"thread.started","thread_id":"t"}'
+sleep 600 &
+trap '' TERM
+while true; do sleep 1; done
+"#;
+
+    pub struct Fixture {
+        pub _dirs: Vec<tempfile::TempDir>,
+        pub repo: PathBuf,
+        pub bin: PathBuf,
+        pub folders: Arc<FolderAllowlist>,
+        pub locator: AgentLocator,
+    }
+
+    pub fn fixture() -> Fixture {
+        let bin_dir = tempfile::tempdir().unwrap();
+        let repo_dir = tempfile::tempdir().unwrap();
+        let repo = std::fs::canonicalize(repo_dir.path()).unwrap();
+        init_repo(&repo);
+        write_script(bin_dir.path(), "claude", FAKE_CLAUDE);
+        write_script(bin_dir.path(), "codex", FAKE_HANG);
+        let locator = AgentLocator::new(vec![bin_dir.path().to_path_buf(), "/usr/bin".into(), "/bin".into()], repo.clone());
+        let folders = Arc::new(FolderAllowlist::in_memory());
+        folders.add(&repo).unwrap();
+        Fixture { bin: bin_dir.path().to_path_buf(), repo, folders, locator, _dirs: vec![bin_dir, repo_dir] }
+    }
+
+    pub fn collect() -> (Sink, Arc<Mutex<Vec<(String, Value)>>>) {
+        let seen: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
+        let s2 = seen.clone();
+        let sink: Sink = Arc::new(move |out| {
+            if let RunnerOut::Relay { name, payload } = out {
+                s2.lock().unwrap().push((name.to_string(), payload));
+            }
+        });
+        (sink, seen)
+    }
+
+    pub fn start_payload(run_id: &str, agent: &str, dir: &Path) -> SessionStart {
+        SessionStart::parse(json!({
+            "runId": run_id, "agent": agent, "projectDir": dir.to_str().unwrap(), "prompt": "Fix it",
+            "mode": "interactive", "auth": "api_key", "secretEnv": {"ANTHROPIC_API_KEY": "sk-test-secret"},
+            "budget": {"maxSeconds": 60}, "branch": format!("duckbot/{run_id}")
+        }))
+        .unwrap()
+    }
+
+    async fn wait_for(seen: &Arc<Mutex<Vec<(String, Value)>>>, pred: impl Fn(&(String, Value)) -> bool) -> Value {
+        for _ in 0..200 {
+            if let Some(found) = seen.lock().unwrap().iter().find(|e| pred(e)) {
+                return found.1.clone();
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("event not seen: {:#?}", seen.lock().unwrap());
+    }
+
+    #[tokio::test]
+    async fn streams_permission_and_finishes() {
+        let fx = fixture();
+        let (sink, seen) = collect();
+        let runner = Runner::new(fx.locator.clone(), fx.folders.clone(), sink);
+        let result = runner.start(start_payload("run_s1", "claude-code", &fx.repo)).await.unwrap();
+        assert_eq!(result["branch"], "duckbot/run_s1");
+        assert!(result["worktree"].as_str().unwrap().contains(".duckbot/worktrees/run_s1"));
+        assert_eq!(runner.list().len(), 1);
+
+        let perm = wait_for(&seen, |(n, _)| n == "session.permission").await;
+        assert_eq!(perm["requestId"], "perm_1");
+        assert_eq!(perm["tool"], "Bash");
+        assert_eq!(perm["detail"], "echo hi");
+        assert_eq!(runner.list()[0].state, SessionState::Waiting);
+        // Unknown request id.
+        let err = runner
+            .input(SessionInput::Permission { run_id: "run_s1".into(), request_id: "perm_9".into(), decision: Decision::Allow })
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, ErrorCode::RequestNotFound);
+        runner
+            .input(SessionInput::Permission { run_id: "run_s1".into(), request_id: "perm_1".into(), decision: Decision::Allow })
+            .await
+            .unwrap();
+
+        let done = wait_for(&seen, |(n, _)| n == "session.done").await;
+        assert_eq!(done["status"], "succeeded");
+        assert_eq!(done["branch"], "duckbot/run_s1");
+        assert_eq!(done["pullRequestUrl"], "https://github.com/acme/app/pull/7");
+        assert!(done["commit"].is_string());
+        let events = seen.lock().unwrap().clone();
+        assert!(events.iter().any(|(n, p)| n == "session.event" && p["text"] == "allowed"));
+        assert!(events.iter().any(|(n, p)| n == "session.event" && p["type"] == "stderr"));
+        // seq is 1..=n with no gap, and done is last.
+        let seqs: Vec<u64> = events.iter().map(|(_, p)| p["seq"].as_u64().unwrap()).collect();
+        assert_eq!(seqs, (1..=seqs.len() as u64).collect::<Vec<_>>());
+        assert_eq!(events.last().unwrap().0, "session.done");
+        // The secret never appears in any event.
+        assert!(!serde_json::to_string(&events).unwrap().contains("sk-test-secret"));
+        assert!(runner.list().is_empty());
+        // Clean worktree removed after the Run; the branch stays.
+        assert!(!fx.repo.join(".duckbot/worktrees/run_s1").exists());
+    }
+
+    #[tokio::test]
+    async fn cancel_stops_a_hanging_agent_within_five_seconds() {
+        let fx = fixture();
+        let (sink, seen) = collect();
+        let runner = Runner::new(fx.locator.clone(), fx.folders.clone(), sink);
+        runner.start(start_payload("run_h1", "codex", &fx.repo)).await.unwrap();
+        let pid = runner.list()[0].pid as i32;
+        wait_for(&seen, |(n, p)| n == "session.event" && p["data"]["type"] == "thread.started").await;
+        let t0 = Instant::now();
+        let stopped = runner.stop_all(CancelReason::PauseAll).await;
+        assert_eq!(stopped, vec!["run_h1".to_string()]);
+        assert!(t0.elapsed() < STOP_DEADLINE, "took {:?}", t0.elapsed());
+        let done = wait_for(&seen, |(n, _)| n == "session.done").await;
+        assert_eq!(done["status"], "cancelled");
+        // The whole process group is gone (the grandchild `sleep 600` too).
+        assert_ne!(unsafe { libc::killpg(pid, 0) }, 0, "process group still alive");
+        // Cancel of a finished Run is not an error.
+        assert!(!runner.cancel("run_h1", CancelReason::User).await);
+    }
+
+    #[tokio::test]
+    async fn timeout_ends_with_timed_out() {
+        let fx = fixture();
+        let (sink, seen) = collect();
+        let runner = Runner::new(fx.locator.clone(), fx.folders.clone(), sink);
+        let mut p = start_payload("run_t1", "codex", &fx.repo);
+        p.budget.max_seconds = 1; // below the wire minimum, allowed for the test
+        runner.start(p).await.unwrap();
+        let done = wait_for(&seen, |(n, _)| n == "session.done").await;
+        assert_eq!(done["status"], "timed_out");
+    }
+
+    #[tokio::test]
+    async fn start_errors() {
+        let fx = fixture();
+        let (sink, _seen) = collect();
+        let runner = Runner::new(fx.locator.clone(), fx.folders.clone(), sink);
+        let outside = tempfile::tempdir().unwrap();
+        let err = runner.start(start_payload("run_e1", "claude-code", outside.path())).await.unwrap_err();
+        assert_eq!(err.code, ErrorCode::FolderNotAllowed);
+        // Allowed folder that is not a git repository.
+        let plain = tempfile::tempdir().unwrap();
+        fx.folders.add(plain.path()).unwrap();
+        let err = runner.start(start_payload("run_e2", "claude-code", plain.path())).await.unwrap_err();
+        assert_eq!(err.code, ErrorCode::NotAGitRepo);
+        let err = runner.start(start_payload("run_e3", "agy", &fx.repo)).await.unwrap_err();
+        assert_eq!(err.code, ErrorCode::AgentNotInstalled);
+        let mut sched = start_payload("run_e4", "claude-code", &fx.repo);
+        sched.mode = RunMode::Scheduled;
+        sched.auth = AuthKind::LocalLogin;
+        assert_eq!(runner.start(sched).await.unwrap_err().code, ErrorCode::AuthNotAllowed);
+        let err = runner
+            .input(SessionInput::Message { run_id: "run_none".into(), text: "x".into() })
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, ErrorCode::SessionNotFound);
+    }
+
+    #[tokio::test]
+    async fn at_most_three_active_runs() {
+        let fx = fixture();
+        let (sink, _seen) = collect();
+        let runner = Runner::new(fx.locator.clone(), fx.folders.clone(), sink);
+        for i in 0..3 {
+            runner.start(start_payload(&format!("run_b{i}"), "codex", &fx.repo)).await.unwrap();
+        }
+        let err = runner.start(start_payload("run_b3", "codex", &fx.repo)).await.unwrap_err();
+        assert_eq!(err.code, ErrorCode::SessionBusy);
+        let err = runner.start(start_payload("run_b0", "codex", &fx.repo)).await.unwrap_err();
+        assert_eq!(err.code, ErrorCode::SessionBusy);
+        let t0 = Instant::now();
+        assert_eq!(runner.stop_all(CancelReason::User).await.len(), 3);
+        assert!(t0.elapsed() < STOP_DEADLINE);
+        let _ = &fx.bin;
+    }
+}

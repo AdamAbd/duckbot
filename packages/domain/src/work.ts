@@ -1,0 +1,118 @@
+import { z } from "zod";
+import { Id, Timestamp } from "./ids";
+import { ActionClass } from "./policy";
+import { RunOrigin } from "./proactivity";
+
+/**
+ * Work turn state and the Worked Trace (chat.md "Worked Trace"). One Bot work turn has exactly
+ * one Worked Trace row. The row shows the current step while the Bot works and folds to
+ * `Worked for <time>` when the turn ends. Steps are plain sentences; Advanced Mode can also
+ * show the redacted input and output of a step. Thinking text never appears in a step label.
+ */
+
+/** Turn status. `waiting` = paused on an Approval (or a Secret request) until the User answers. */
+export const TurnStatus = z.enum(["working", "waiting", "done", "stopped", "failed"]);
+export type TurnStatus = z.infer<typeof TurnStatus>;
+
+export const WorkStepStatus = z.enum(["running", "pending", "done", "error", "denied", "stopped"]);
+export type WorkStepStatus = z.infer<typeof WorkStepStatus>;
+
+export const WorkStepKind = z.enum(["model", "tool", "approval", "secret-request", "failover", "notice"]);
+export type WorkStepKind = z.infer<typeof WorkStepKind>;
+
+/** One step of a Worked Trace. Labels are deterministic sentences built by the harness. */
+export const WorkStep = z.object({
+  id: Id,
+  runId: Id,
+  kind: WorkStepKind,
+  /** Plain sentence, for example `Checking Gmail`. Never thinking text, never Secret values. */
+  label: z.string().max(200),
+  status: WorkStepStatus,
+  toolCallId: z.string().nullable().default(null),
+  toolName: z.string().nullable().default(null),
+  actionClass: ActionClass.nullable().default(null),
+  /** Advanced Mode only: redacted, size-capped JSON input. */
+  input: z.string().nullable().default(null),
+  /** Advanced Mode only: redacted, size-capped output or error text. */
+  output: z.string().nullable().default(null),
+  /** Deterministic error code when `status` is `error` (for example `tool_error`, `policy_denied`). */
+  errorCode: z.string().nullable().default(null),
+  approvalId: z.string().nullable().default(null),
+  startedAt: Timestamp,
+  endedAt: Timestamp.nullable().default(null),
+});
+export type WorkStep = z.infer<typeof WorkStep>;
+
+/** One work turn (one Worked Trace row). */
+export const TurnState = z.object({
+  runId: Id,
+  threadId: Id,
+  origin: RunOrigin,
+  status: TurnStatus,
+  /** Label of the current step while working; null otherwise. */
+  step: z.string().nullable().default(null),
+  /** Number of failed steps: the deterministic error badge (`1 failed`). */
+  failedSteps: z.number().int().min(0).default(0),
+  /** The assistant message that holds this turn's output, when one exists. */
+  assistantMessageId: z.string().nullable().default(null),
+  /** The run this turn continues (Approval continuation or steer continuation). */
+  parentRunId: z.string().nullable().default(null),
+  startedAt: Timestamp,
+  endedAt: Timestamp.nullable().default(null),
+  steps: z.array(WorkStep).default([]),
+  /**
+   * M5 Handoff: the Bot that does delegated work shown in this thread (Worked Trace `actor`).
+   * Null for the thread's own Bot.
+   */
+  actor: z
+    .object({
+      botId: Id,
+      slug: z.string(),
+      name: z.string(),
+      character: z.enum(["chief-of-staff", "code-bot", "research-bot"]),
+      delegationId: Id,
+    })
+    .nullable()
+    .optional(),
+});
+export type TurnState = z.infer<typeof TurnState>;
+
+/** `1 failed`, `2 failed`, or null. Bot prose never masks tool failures (harness.md §5). */
+export function errorBadgeLabel(failedSteps: number): string | null {
+  return failedSteps > 0 ? `${failedSteps} failed` : null;
+}
+
+/**
+ * Chat actions a Surface sends in AG-UI `forwardedProps.duckbot` of a `RunFrame`
+ * (packages/data/src/ws.ts). No action = a new User message.
+ */
+export const ChatAction = z.discriminatedUnion("action", [
+  /** Retry the last Bot reply. The new reply replaces the earlier one (chat.md "Message Actions"). */
+  z.object({ action: z.literal("retry") }),
+  /** Edit the last User message, then answer it again. Only the last User message can change. */
+  z.object({ action: z.literal("edit"), messageId: Id }),
+]);
+export type ChatAction = z.infer<typeof ChatAction>;
+
+/** Delivery state of a User message sent while the Bot works (chat.md "Sending While the Bot Works"). */
+export const MessageDelivery = z.enum(["sent", "waiting"]);
+export type MessageDelivery = z.infer<typeof MessageDelivery>;
+
+/** Loop and reliability guards (harness.md §1 "Loop and reliability guards"). */
+export const LOOP_GUARDS = {
+  /** The 6th consecutive identical tool call is blocked. */
+  maxIdenticalCalls: 5,
+  warnAtMs: 60_000,
+  wrapUpAtMs: 3 * 60_000,
+  removeToolsAtMs: 5 * 60_000,
+  /** Tool output stored or shown is capped to this many characters. */
+  maxToolOutputChars: 16_000,
+} as const;
+
+/** Elapsed label used in the working row: `12s`, `1m 05s`. */
+export function elapsedLabel(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return m > 0 ? `${m}m ${String(s).padStart(2, "0")}s` : `${s}s`;
+}

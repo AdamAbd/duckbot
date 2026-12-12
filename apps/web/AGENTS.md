@@ -1,0 +1,61 @@
+# apps/web — Agent Instructions
+
+The web Surface and the only Cloudflare Worker. Follow the root [AGENTS.md](../../AGENTS.md) first.
+
+## What Lives Here
+
+- `cloudflare.config.ts`: Worker, bindings, Durable Object exports, modes. Use the `cf` CLI. Never add Wrangler config files.
+- `src/server.ts`: Worker entry. It exports the Durable Object classes from `@duckbot/harness` and routes the chat WebSocket.
+- `src/server/`: auth (Better Auth), session, D1 access, DO stubs, HTTP helpers, WebSocket upgrade and tickets.
+- `src/routes/api/`: HTTP routes. Each route implements one entry of `API` in `@duckbot/data`.
+- `src/routes/`: pages. `index.tsx` and `$.tsx` mount the shared route registry (`RegistryOutlet` from `@duckbot/features`); add new screens to `packages/features/src/routes.tsx`, not here.
+- `src/providers.tsx`: Query, API client (cookie), browser Platform, `TanstackNavigation`, `FeaturesRoot`. `src/styles.css`: `@duckbot/ui/styles.css` plus a Tailwind `@source` for the features package.
+
+## Rules
+
+- Resolve the User from the session (`withUser`). Build every DO name with `botAgentName()` or `userHubName()` from session IDs and a D1 lookup scoped to that User. Never use URL params as DO names.
+- Add a route to `packages/data/src/contract.ts` first, then implement it here.
+- Log only through `logEvent()` from `@duckbot/harness`. Never log request bodies, chat text, or Secret values.
+- Dev and E2E send every Model call to `emulate` (`MODEL_BASE_URL`). Never call a paid Model API in tests.
+
+## Commands
+
+| Task | Command |
+| --- | --- |
+| Dev server (port 3000, applies local D1 migrations) | `vp run web#dev` |
+| Local Model emulator (port 4014) | `vp run web#emulate` |
+| Headless E2E: API slice, M2, and the F1 browser flows (`agent-browser`; set `F1_SHOTS=<dir>` for screenshots) | `vp run web#e2e` |
+| Local D1 migrations | `vp run web#db:migrate` |
+| Build check without upload | `vp run web#deploy:check` |
+
+## Deploy
+
+Run these steps only when you are told to deploy. `cf` must be logged in.
+
+1. Set secrets: `cf workers secrets update` for `BETTER_AUTH_SECRET` (32+ random characters) and `VAULT_MASTER_KEY` (base64 of 32 random bytes).
+2. Set `DUCKBOT_PUBLIC_URL` to the public origin. Set `DUCKBOT_AUTH_PROVIDERS=google,github` only for providers with secrets.
+3. Deploy: `vp run web#deploy`. The first deploy provisions D1 `duckbot`, KV, and R2 from `cloudflare.config.ts`.
+4. Set `DUCKBOT_D1_ID` to the new D1 id (`cf d1 list`). Apply migrations: `vp run web#db:migrate:remote`.
+5. Keep `DUCKBOT_D1_ID` set for every later deploy.
+
+M7 notes:
+
+- D1 migration `0003_mcp_oauth` adds the OAuth tables of the MCP Control Plane. The `BotAgent` migration `0005_task_thread` runs by itself in each Durable Object.
+- `DUCKBOT_PUBLIC_URL` also sets the MCP Control Plane resource (`<origin>/mcp`) and token issuer (`<origin>/api/auth`). Access tokens are bound to these values. Do not change the origin after agents connect: they must connect again.
+- No new binding and no new secret. The token signing keys are in D1 (`jwks`), encrypted with `BETTER_AUTH_SECRET`.
+
+M8 notes (Email Surface and Theme):
+
+- D1 migration `0004_email_theme` adds `email_settings`, `email_threads`, `email_messages`, and `user.theme` (default `system`). Apply it with `vp run web#db:migrate:remote` before the deploy that uses it.
+- New text bindings: `EMAIL_DOMAIN`, `EMAIL_PROVIDER` (`cloudflare`, `resend`, or `fake`), `EMAIL_REQUIRE_AUTH` (`on` in production), `RESEND_API_URL`. Development uses `duckbot.test` and the fake outbox (`/api/dev/email`). No new Worker secret.
+- With `DUCKBOT_EMAIL_DOMAIN` set, a production build adds the `email` trigger (`*@<domain>`) and, when the provider is `cloudflare`, the `EMAIL` send binding (`bindings.sendEmail()`). Without it, Email stays off and Settings hides the Email section.
+- E2E: `vp run web#e2e -- e2e/p2c.e2e.ts` (ports 3160, 4160, 4161). Inbound mail goes to `POST /cdn-cgi/local/email?from=…&to=…` with a raw RFC 5322 body. Screenshots go to `~/.cache/duckbot/proof/p2c/`.
+
+Email go-live (owner steps; do them in the Cloudflare dashboard or with `cf`, not from an agent):
+
+1. Pick a domain (or subdomain) on a Cloudflare zone, for example `bots.example.com`. Set `DUCKBOT_EMAIL_DOMAIN=bots.example.com` for the deploy.
+2. Turn on Email Routing for that zone. Cloudflare adds the MX and SPF records. Do not change other DNS records.
+3. Add one catch-all rule: action "Send to a Worker", Worker `duckbot`. The Worker accepts only `<bot>.<handle>@<domain>` and rejects all other mail.
+4. Outbound with Cloudflare (default `DUCKBOT_EMAIL_PROVIDER=cloudflare`): onboard the same domain for sending in Email Service, then deploy so the `EMAIL` binding exists. On the Free plan, Cloudflare sends only to verified destination addresses: verify the account email under Email Routing > Destination addresses.
+5. Outbound with Resend (BYOK, optional): set `DUCKBOT_EMAIL_PROVIDER=resend`, verify the domain in Resend, and save the key in Duck Bot Vault as `RESEND_API_KEY` bound to host `api.resend.com`. The key never goes to the Model.
+6. Test: send one email from the account email to `chief-of-staff.<handle>@<domain>` (the address is in Settings > Account > Email). Check that the inbound message carries an `Authentication-Results` header (Email Routing adds it); with `EMAIL_REQUIRE_AUTH=on`, mail without a DKIM or SPF pass is rejected.

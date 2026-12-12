@@ -1,0 +1,114 @@
+{
+  "name": "@duckbot/ui",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./styles.css": "./src/styles.css"
+  },
+  "scripts": {
+    "generate:assets": "node scripts/generate-assets.ts",
+    "generate:contracts": "node scripts/generate-contracts.ts",
+    "dev": "vp dev"
+  },
+  "dependencies": {
+    "@base-ui/react": "catalog:",
+    "@duckbot/tokens": "workspace:*",
+    "@openuidev/react-lang": "catalog:",
+    "@rn-primitives/accordion": "1.5.2",
+    "@rn-primitives/alert-dialog": "1.5.2",
+    "@rn-primitives/aspect-ratio": "1.5.2",
+    "@rn-primitives/avatar": "1.5.2",
+    "@rn-primitives/checkbox": "1.5.2",
+    "@rn-primitives/collapsible": "1.5.2",
+    "@rn-primitives/context-menu": "1.5.2",
+    "@rn-primitives/dialog": "1.5.2",
+    "@rn-primitives/dropdown-menu": "1.5.2",
+    "@rn-primitives/hover-card": "1.5.2",
+    "@rn-primitives/label": "1.5.2",
+    "@rn-primitives/menubar": "1.5.2",
+    "@rn-primitives/popover": "1.5.2",
+    "@rn-primitives/portal": "1.5.3",
+    "@rn-primitives/progress": "1.5.2",
+    "@rn-primitives/radio-group": "1.5.2",
+    "@rn-primitives/select": "1.5.2",
+    "@rn-primitives/separator": "1.5.2",
+    "@rn-primitives/slot": "1.5.2",
+    "@rn-primitives/switch": "1.5.2",
+    "@rn-primitives/tabs": "1.5.2",
+    "@rn-primitives/toggle": "1.5.2",
+    "@rn-primitives/toggle-group": "1.5.2",
+    "@rn-primitives/tooltip": "1.5.2",
+    "@shadcn/react": "catalog:",
+    "@tanstack/markdown": "catalog:",
+    "@tiptap/core": "catalog:",
+    "@tiptap/extension-mention": "catalog:",
+    "@tiptap/extension-placeholder": "catalog:",
+    "@tiptap/markdown": "catalog:",
+    "@tiptap/pm": "catalog:",
+    "@tiptap/react": "catalog:",
+    "@tiptap/starter-kit": "catalog:",
+    "@tiptap/suggestion": "catalog:",
+    "class-variance-authority": "catalog:",
+    "cmdk": "catalog:",
+    "cn": "catalog:",
+    "date-fns": "catalog:",
+    "embla-carousel-react": "catalog:",
+    "expo-clipboard": "~58.0.4",
+    "input-otp": "catalog:",
+    "lucide-react": "catalog:",
+    "lucide-react-native": "1.89.0",
+    "radix-ui": "catalog:",
+    "react-day-picker": "catalog:",
+    "react-resizable-panels": "catalog:",
+    "recharts": "catalog:",
+    "sonner": "catalog:",
+    "tw-animate-css": "catalog:",
+    "uniwind": "1.14.1",
+    "vaul": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "catalog:",
+    "@testing-library/react": "catalog:",
+    "@testing-library/user-event": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "expo": "~58.1.2",
+    "jsdom": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "react-native": "0.88.2",
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-svg": "15.16.0",
+    "react-native-webview": "14.0.1",
+    "tailwindcss": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vite-plus": "catalog:"
+  },
+  "peerDependencies": {
+    "expo": "*",
+    "react": "catalog:",
+    "react-native": "*",
+    "react-native-safe-area-context": "*",
+    "react-native-svg": "*"
+  },
+  "peerDependenciesMeta": {
+    "react-native": {
+      "optional": true
+    },
+    "react-native-svg": {
+      "optional": true
+    },
+    "react-native-safe-area-context": {
+      "optional": true
+    },
+    "expo": {
+      "optional": true
+    }
+  }
+}

@@ -1,0 +1,268 @@
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { createServer, type Server } from "node:http";
+import { createServer as createNetServer } from "node:net";
+import { createFakeServices, type FakeServices } from "@duckbot/harness/testing";
+import { fileURLToPath } from "node:url";
+
+const webDir = fileURLToPath(new URL("..", import.meta.url));
+
+export interface Servers {
+  webUrl: string;
+  emulateUrl: string;
+  /** Local fakes of Composio, Infisical, GitHub, one MCP server, and an OAuth provider. */
+  fakeUrl: string;
+  fake: FakeServices;
+  logs: () => string;
+  stop: () => void;
+}
+
+async function waitFor(url: string, timeoutMs: number): Promise<void> {
+  const until = Date.now() + timeoutMs;
+  while (Date.now() < until) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) return;
+    } catch {
+      // not up yet
+    }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  throw new Error(`Timed out waiting for ${url}`);
+}
+
+/**
+ * Wait until the dev server answers twice in a row, the second time on an API route. The Vite
+ * dependency optimizer can reload the Worker right after the first `/api/health` (D12); the
+ * first real API call of a suite then lost its socket.
+ */
+async function waitForStable(webUrl: string, timeoutMs: number): Promise<void> {
+  const until = Date.now() + timeoutMs;
+  let ok = 0;
+  while (Date.now() < until) {
+    try {
+      const health = await fetch(`${webUrl}/api/health`);
+      // An unauthenticated API route loads the route modules (and their dependencies) once.
+      const me = await fetch(`${webUrl}/api/me`);
+      ok = health.ok && me.status < 500 ? ok + 1 : 0;
+      if (ok >= 2) return;
+    } catch {
+      ok = 0;
+    }
+    await new Promise((r) => setTimeout(r, 1_000));
+  }
+  throw new Error(`Timed out waiting for a stable ${webUrl}`);
+}
+
+/** Serve a fetch-style handler over HTTP (the Worker reaches it like a real service). */
+export async function serveHandler(handle: (request: Request) => Promise<Response>, port: number): Promise<Server> {
+  const server = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (c: Buffer) => chunks.push(c));
+    req.on("end", () => {
+      const body = chunks.length > 0 ? Buffer.concat(chunks) : undefined;
+      const headers = new Headers();
+      for (const [k, v] of Object.entries(req.headers)) if (typeof v === "string") headers.set(k, v);
+      const request = new Request(`http://localhost:${port}${req.url ?? "/"}`, {
+        method: req.method,
+        headers,
+        body: req.method === "GET" || req.method === "HEAD" ? undefined : body,
+      });
+      handle(request)
+        .then(async (response) => {
+          res.writeHead(response.status, Object.fromEntries(response.headers));
+          res.end(Buffer.from(await response.arrayBuffer()));
+        })
+        .catch((error: unknown) => {
+          res.writeHead(500);
+          res.end(String(error));
+        });
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(port, resolve));
+  return server;
+}
+
+/** Resolve once nothing listens on `port` (a previous suite's server is gone). */
+async function portFree(port: number, timeoutMs = 20_000): Promise<void> {
+  const until = Date.now() + timeoutMs;
+  while (Date.now() < until) {
+    const free = await new Promise<boolean>((resolve) => {
+      const probe = createNetServer()
+        .once("error", () => resolve(false))
+        .once("listening", () => probe.close(() => resolve(true)))
+        .listen(port);
+    });
+    if (free) return;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  throw new Error(`Port ${port} is still in use`);
+}
+
+/**
+ * Process groups not stopped yet (D15). `stopAllProcessGroups()` runs after every E2E file
+ * (`e2e/setup.ts`), so a `beforeAll` that timed out before `startServers` returned leaks nothing.
+ * Exit and termination signals of the test process kill what is left.
+ */
+const liveGroups = new Set<number>();
+let exitHook = false;
+function killGroup(pid: number, signal: NodeJS.Signals): void {
+  try {
+    process.kill(-pid, signal);
+  } catch {
+    // already gone
+  }
+}
+export function stopAllProcessGroups(): void {
+  for (const pid of liveGroups) {
+    killGroup(pid, "SIGTERM");
+    setTimeout(() => killGroup(pid, "SIGKILL"), 3_000).unref();
+  }
+  liveGroups.clear();
+}
+function trackGroup(pid: number): void {
+  liveGroups.add(pid);
+  if (exitHook) return;
+  exitHook = true;
+  const killAll = () => {
+    for (const p of liveGroups) killGroup(p, "SIGKILL");
+  };
+  process.once("exit", killAll);
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+    process.once(signal, () => {
+      killAll();
+      // Then the default action of the signal (the process ends).
+      process.kill(process.pid, signal);
+    });
+  }
+}
+
+/**
+ * Child processes in their own process group, so `stop()` also ends what `npx` started (the Vite
+ * dev server, workerd, and `emulate`). Otherwise they outlive the suite and hold the port.
+ */
+export function processGroup(cwd: string) {
+  let output = "";
+  const children: ChildProcess[] = [];
+  return {
+    run(cmd: string, args: string[], env: Record<string, string> = {}) {
+      const child = spawn(cmd, args, {
+        cwd,
+        env: { ...process.env, ...env },
+        stdio: ["ignore", "pipe", "pipe"],
+        detached: true,
+      });
+      child.stdout?.on("data", (d: Buffer) => (output += d.toString()));
+      child.stderr?.on("data", (d: Buffer) => (output += d.toString()));
+      if (child.pid !== undefined) trackGroup(child.pid);
+      children.push(child);
+    },
+    logs: () => output,
+    stop() {
+      for (const child of children.splice(0)) {
+        const pid = child.pid;
+        if (pid === undefined) continue;
+        killGroup(pid, "SIGTERM");
+        setTimeout(() => {
+          killGroup(pid, "SIGKILL");
+          liveGroups.delete(pid);
+        }, 3_000).unref();
+      }
+    },
+  };
+}
+
+/**
+ * `vp dev` args and env for an E2E web server. `--bypass-lock` lets suites run next to other dev
+ * servers of this project; its own Vite cache (per port) keeps one server's dependency optimizer
+ * from deleting files another server is loading.
+ */
+export function e2eDevCommand(webPort: number): { args: string[]; env: Record<string, string> } {
+  return {
+    args: ["vp", "dev", "--mode", "e2e", "--bypass-lock", "--port", String(webPort)],
+    env: { DUCKBOT_VITE_CACHE_DIR: `node_modules/.vite-e2e-${webPort}` },
+  };
+}
+
+export interface StartServersOptions {
+  webPort?: number;
+  emulatePort?: number;
+  fakePort?: number;
+  /** More env for the web dev server (for example `INSTABOX_API_URL`). */
+  env?: Record<string, string>;
+  /** More local fakes to serve, each on its own port. */
+  extraServers?: Array<{ port: number; handle: (request: Request) => Promise<Response> }>;
+}
+
+/**
+ * Start `emulate` (AI), the fake services, and the web dev server in `e2e` mode pointed at
+ * them. The Echo Model (`duckbot-echo`) is on; http://localhost services are allowed.
+ * Waits for the ports to be free first and retries the start once.
+ */
+export async function startServers({
+  webPort = 3100,
+  emulatePort = 4114,
+  fakePort = 4199,
+  env = {},
+  extraServers = [],
+}: StartServersOptions = {}): Promise<Servers> {
+  const migrate = spawnSync(process.execPath, ["scripts/db-migrate.ts"], { cwd: webDir, encoding: "utf8" });
+  if (migrate.status !== 0) throw new Error(`D1 migrate failed: ${migrate.stderr}`);
+
+  await Promise.all([webPort, emulatePort, fakePort, ...extraServers.map((x) => x.port)].map((p) => portFree(p)));
+  const fake = createFakeServices({ mcpToken: "mcp-e2e-token-0001" });
+  const fakeServer = await serveHandler((r) => fake.handle(r), fakePort);
+  const extras = await Promise.all(extraServers.map((x) => serveHandler(x.handle, x.port)));
+  const closeFakes = () => {
+    fakeServer.close();
+    for (const x of extras) x.close();
+  };
+  const fakeUrl = `http://localhost:${fakePort}`;
+  const emulateUrl = `http://localhost:${emulatePort}`;
+  const webUrl = `http://localhost:${webPort}`;
+  const dev = e2eDevCommand(webPort);
+
+  let group = processGroup(webDir);
+  for (let attempt = 1; ; attempt++) {
+    group = processGroup(webDir);
+    group.run("npx", ["emulate", "start", "--service", "ai", "--port", String(emulatePort)]);
+    group.run("npx", dev.args, {
+      ...dev.env,
+      MODEL_BASE_URL: `${emulateUrl}/v1`,
+      TRUSTED_ORIGINS: webUrl,
+      ECHO_MODEL: "on",
+      ALLOW_INSECURE_LOCALHOST: "on",
+      COMPOSIO_API_URL: fakeUrl,
+      GITHUB_API_URL: fakeUrl,
+      GITHUB_RAW_URL: `${fakeUrl}/raw`,
+      DESKTOP_FAKE_OAUTH_URL: fakeUrl,
+      PUBLIC_URL: webUrl,
+      ...env,
+    });
+    try {
+      await waitFor(`${emulateUrl}/_ai/rules`, 60_000);
+      await waitFor(`${webUrl}/api/health`, 120_000);
+      await waitForStable(webUrl, 30_000);
+      break;
+    } catch (error) {
+      const logs = group.logs();
+      group.stop();
+      if (attempt >= 2) {
+        closeFakes();
+        throw new Error(`${(error as Error).message}\n${logs}`);
+      }
+      await Promise.all([portFree(webPort), portFree(emulatePort)]);
+    }
+  }
+  const running = group;
+  return {
+    webUrl,
+    emulateUrl,
+    fakeUrl,
+    fake,
+    logs: running.logs,
+    stop: () => {
+      running.stop();
+      closeFakes();
+    },
+  };
+}

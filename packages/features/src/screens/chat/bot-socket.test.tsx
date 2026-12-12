@@ -1,0 +1,151 @@
+// @vitest-environment jsdom
+import { useChat } from "@tanstack/ai-react";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { BotSocket } from "./bot-socket";
+
+class FakeWebSocket {
+  static instances: FakeWebSocket[] = [];
+  readyState = 0;
+  sent: string[] = [];
+  onopen: (() => void) | null = null;
+  onmessage: ((e: { data: string }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  constructor(readonly url: string) {
+    FakeWebSocket.instances.push(this);
+  }
+  open() {
+    this.readyState = 1;
+    this.onopen?.();
+  }
+  send(data: string) {
+    this.sent.push(data);
+  }
+  close() {
+    this.readyState = 3;
+    this.onclose?.();
+  }
+  push(chunk: unknown) {
+    this.onmessage?.({ data: JSON.stringify(chunk) });
+  }
+}
+
+const api = {
+  chatSocketUrl: (bot: string, ticket?: string) => `ws://test/api/bots/${bot}/ws${ticket ? `?ticket=${ticket}` : ""}`,
+  wsTicket: vi.fn(async () => ({ ticket: "t1", expiresAt: "" })),
+};
+
+function socket(bearer = false) {
+  return new BotSocket({
+    api,
+    bot: "chief-of-staff",
+    bearer,
+    WebSocketImpl: FakeWebSocket as unknown as typeof WebSocket,
+    backoff: [1],
+  });
+}
+
+const run = (runId: string, messageId: string, text: string) => [
+  { type: "RUN_STARTED", runId, threadId: "main" },
+  { type: "TEXT_MESSAGE_START", messageId, role: "assistant" },
+  { type: "TEXT_MESSAGE_CONTENT", messageId, delta: text },
+  { type: "TEXT_MESSAGE_END", messageId },
+  { type: "RUN_FINISHED", runId, threadId: "main" },
+];
+
+afterEach(() => {
+  FakeWebSocket.instances = [];
+});
+
+describe("BotSocket", () => {
+  it("queues frames until open and sends only the newest user message", async () => {
+    const s = socket();
+    s.start();
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    s.sendText({ text: "hello" });
+    const ws = FakeWebSocket.instances[0]!;
+    expect(ws.sent).toHaveLength(0);
+    ws.open();
+    expect(ws.sent).toHaveLength(1);
+    const frame = JSON.parse(ws.sent[0]!) as { messages: Array<{ content: string }>; threadId: string };
+    expect(frame.threadId).toBe("main");
+    expect(frame.messages).toEqual([expect.objectContaining({ role: "user", content: "hello" })]);
+    s.stop();
+  });
+
+  it("uses a single-use ticket for bearer clients", async () => {
+    const s = socket(true);
+    s.start();
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    expect(FakeWebSocket.instances[0]!.url).toContain("?ticket=t1");
+    s.stop();
+  });
+
+  it("unwraps mirrored run chunks, drops replay duplicates, and asks for a replay on hello", async () => {
+    const s = socket();
+    const seen: string[] = [];
+    const iter = s.subscribe()[Symbol.asyncIterator]();
+    s.start();
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    const ws = FakeWebSocket.instances[0]!;
+    ws.open();
+    ws.push({
+      type: "CUSTOM",
+      name: "duckbot.run-chunk",
+      value: { runId: "r1", seq: 1, chunk: { type: "RUN_STARTED", runId: "r1" } },
+    });
+    ws.push({
+      type: "CUSTOM",
+      name: "duckbot.run-chunk",
+      value: { runId: "r1", seq: 1, chunk: { type: "RUN_STARTED", runId: "r1" } },
+    });
+    ws.push({ type: "CUSTOM", name: "duckbot.hello", value: { activeTurns: [{ runId: "r1", status: "working" }] } });
+    for (let i = 0; i < 2; i++) seen.push(((await iter.next()).value as { type: string }).type);
+    expect(seen).toEqual(["RUN_STARTED", "CUSTOM"]);
+    expect(JSON.parse(ws.sent.at(-1)!)).toEqual({ type: "duckbot.sync", runId: "r1", afterSeq: 1 });
+    s.stop();
+  });
+
+  it("reconnects after a drop", async () => {
+    const s = socket();
+    const statuses: string[] = [];
+    s.onStatus((x) => statuses.push(x));
+    s.start();
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    FakeWebSocket.instances[0]!.open();
+    FakeWebSocket.instances[0]!.close();
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2));
+    FakeWebSocket.instances[1]!.open();
+    expect(statuses).toContain("reconnecting");
+    expect(s.status).toBe("open");
+    s.stop();
+  });
+
+  it("feeds useChat with runs started elsewhere (live subscription)", async () => {
+    const s = socket();
+    const connection = s.connection();
+    s.start();
+    const events: string[] = [];
+    const { result, unmount } = renderHook(() =>
+      useChat({ connection, threadId: "main", live: true, onCustomEvent: (name) => events.push(name) }),
+    );
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    const ws = FakeWebSocket.instances[0]!;
+    act(() => ws.open());
+    await act(async () => {
+      for (const [i, c] of run("r9", "m9", "Echo: from the other tab").entries()) {
+        ws.push({ type: "CUSTOM", name: "duckbot.run-chunk", value: { runId: "r9", seq: i + 1, chunk: c } });
+      }
+      ws.push({ type: "CUSTOM", name: "duckbot.thread-updated", value: { threadId: "main", messageId: "m9" } });
+    });
+    await waitFor(() => {
+      const last = result.current.messages.at(-1);
+      expect(last?.id).toBe("m9");
+      expect(JSON.stringify(last?.parts)).toContain("Echo: from the other tab");
+    });
+    await waitFor(() => expect(events).toContain("duckbot.thread-updated"));
+    unmount();
+    s.stop();
+  });
+});

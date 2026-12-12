@@ -1,0 +1,354 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { createApiClient, type ApiClient } from "@duckbot/data";
+import WebSocket from "ws";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import { openBrowser, type Browser } from "./f1-browser";
+import { startServers, type Servers } from "./servers";
+
+/**
+ * Wave 3-F3 E2E (M2 Memory + Proactivity): real workerd (`vp dev --mode e2e`), `emulate`, and the
+ * Echo Model. No paid API. Covers: Routine and Task created by chat, a background `send` that waits
+ * in Desk and runs exactly once after approval, Run budgets, `remember` + Dreaming + one-click undo,
+ * export, notification settings and push subscriptions, and the Desk / Routines / Tasks screens in
+ * headless Chrome (screenshots at 1440×900 when F3_SHOTS is set).
+ *
+ * Ports: F3_WEB_PORT (3500), F3_EMULATE_PORT (4514), F3_FAKE_PORT (4599).
+ */
+
+const BOT = "chief-of-staff";
+const WEB_PORT = Number(process.env["F3_WEB_PORT"] ?? 3500);
+const SHOTS = process.env["F3_SHOTS"];
+const CANARY = `sk-canary-f3-${Date.now()}-DO-NOT-LEAK`;
+const email = `f3-${Date.now()}@example.com`;
+const password = "password-e2e-1234";
+
+let servers: Servers;
+let api: ApiClient;
+let socket: WebSocket;
+let browser: Browser | null = null;
+
+beforeAll(async () => {
+  servers = await startServers({
+    webPort: WEB_PORT,
+    emulatePort: Number(process.env["F3_EMULATE_PORT"] ?? 4514),
+    fakePort: Number(process.env["F3_FAKE_PORT"] ?? 4599),
+  });
+  let token: string | null = null;
+  api = createApiClient({
+    baseUrl: servers.webUrl,
+    auth: { kind: "bearer", getToken: () => token, onToken: (t) => void (token = t) },
+    fetch: (input, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set("origin", servers.webUrl);
+      return fetch(input, { ...init, headers });
+    },
+  });
+  await api.signUpEmail({ name: "Alex Doe", email, password });
+  await api.updateMe({ timezone: "Asia/Jakarta" });
+  await api.setModelSlots({
+    main: { model: { vendor: "openai", model: "duckbot-echo" }, effort: "medium" },
+    background: null,
+    backup: null,
+  });
+  await api.updatePolicy(BOT, { preset: "ask-for-changes" });
+  const { ticket } = await api.wsTicket(BOT);
+  socket = new WebSocket(api.chatSocketUrl(BOT, ticket));
+  await new Promise<void>((resolve, reject) => {
+    socket.on("open", () => resolve());
+    socket.on("error", reject);
+  });
+});
+
+afterAll(() => {
+  socket?.close();
+  browser?.close();
+  servers?.stop();
+});
+
+function send(text: string): string {
+  const runId = `run_${crypto.randomUUID()}`;
+  socket.send(
+    JSON.stringify({
+      threadId: "main",
+      runId,
+      messages: [
+        { id: `msg_${crypto.randomUUID()}`, role: "user", content: text, parts: [{ type: "text", content: text }] },
+      ],
+      tools: [],
+      context: [],
+      state: {},
+      forwardedProps: {},
+    }),
+  );
+  return runId;
+}
+
+async function until<T>(fn: () => Promise<T | undefined>, timeoutMs = 30_000): Promise<T> {
+  const end = Date.now() + timeoutMs;
+  let lastError: unknown;
+  for (;;) {
+    try {
+      const v = await fn();
+      if (v !== undefined) return v;
+    } catch (error) {
+      lastError = error;
+    }
+    if (Date.now() > end) throw new Error(`timed out${lastError instanceof Error ? `: ${lastError.message}` : ""}`);
+    await new Promise((r) => setTimeout(r, 250));
+  }
+}
+
+async function turnDone(runId: string) {
+  return until(async () => {
+    const t = (await api.listTurns(BOT)).find((x) => x.runId === runId);
+    return t && ["done", "failed", "stopped"].includes(t.status) ? t : undefined;
+  });
+}
+
+function shot(name: string) {
+  if (!SHOTS || !browser) return;
+  mkdirSync(SHOTS, { recursive: true });
+  browser.screenshot(join(SHOTS, `${name}.png`));
+}
+
+let routineId = "";
+
+describe("F3 server: Proactivity, Tasks, Memory, Notifications", () => {
+  it("creates a Routine by chat and shows it in the week agenda", async () => {
+    const runId = send(
+      `/tool create_routine {"title":"Morning brief","prompt":"Write my morning brief","schedule":"0 7 * * 1-5"}`,
+    );
+    expect((await turnDone(runId)).status).toBe("done");
+    const view = await api.listRoutines();
+    const routine = view.routines.find((r) => r.title === "Morning brief");
+    expect(routine?.timezone).toBe("Asia/Jakarta");
+    expect(routine?.cadence).toBe("Every weekday");
+    routineId = routine!.id;
+    expect(view.agenda.some((a) => a.refId === routineId && a.kind === "routine")).toBe(true);
+  });
+
+  it("creates a Task by chat and lists it in /api/tasks", async () => {
+    const runId = send(`/tool create_task {"title":"Draft launch post"}`);
+    expect((await turnDone(runId)).status).toBe("done");
+    const tasks = await api.listTasks();
+    const task = tasks.find((t) => t.title === "Draft launch post");
+    expect(task?.status).toBe("todo");
+    expect(task?.detailLine).toBe("From you");
+  });
+
+  it("a background send waits in Desk and runs exactly once after approval", async () => {
+    const create = send(
+      `/tool create_routine {"title":"Reply to Dana","prompt":"/send dana@example.com Launch moves to Friday","schedule":"0 9 * * *"}`,
+    );
+    await turnDone(create);
+    const routine = (await api.listRoutines()).routines.find((r) => r.title === "Reply to Dana")!;
+    const started = await api.runRoutineNow(BOT, routine.id);
+    expect(started.status).toBe("started");
+
+    const item = await until(async () => (await api.listDesk()).needsYou.find((d) => d.type === "approval"));
+    expect(item.title).toContain("dana@example.com");
+    const [approval] = await api.listApprovals(BOT, "pending");
+    expect(approval?.id).toBe(item.refId);
+    expect(approval?.actionClass).toBe("send");
+
+    await api.resolveApproval(BOT, approval!.id, { approved: true });
+    await expect(api.resolveApproval(BOT, approval!.id, { approved: true })).rejects.toMatchObject({ status: 409 });
+    await until(async () =>
+      (await api.listDesk()).doneWhileAway.some((d) => d.type === "routine" && d.refId === started.runId)
+        ? true
+        : undefined,
+    );
+    const sends = (await api.listTurns(BOT))
+      .flatMap((t) => t.steps)
+      .filter((s) => s.toolName === "echo_send" && s.status === "done");
+    expect(sends).toHaveLength(1);
+    expect((await api.listDesk()).needsYou.some((d) => d.refId === approval!.id)).toBe(false);
+    const run = (await api.listRuns(BOT, { routine: routine.id }))[0];
+    expect(run?.status).toBe("done");
+  });
+
+  it("remembers by chat, never stores a Secret, and Dreaming changes are undoable", async () => {
+    const r1 = send("/memory Prefers short replies");
+    await turnDone(r1);
+    const r2 = send(`/memory The deploy token is ${CANARY}`);
+    await turnDone(r2);
+    const r3 = send("I always want bullet points in summaries");
+    await turnDone(r3);
+    const memories = await api.listLongTerm(BOT);
+    expect(memories.some((m) => m.content === "Prefers short replies")).toBe(true);
+    expect(JSON.stringify(memories)).not.toContain(CANARY);
+
+    const dream = await api.dreamNow(BOT);
+    expect(dream.outcome).toBe("done");
+    const added = await until(async () =>
+      (await api.listLongTerm(BOT)).find((m) => m.content === "I always want bullet points in summaries"),
+    );
+    expect(added.source).toBe("dreaming");
+    const dreamingItem = (await api.listDesk({ type: "dreaming" })).doneWhileAway[0];
+    expect(dreamingItem?.title).toBe("Memory updated overnight");
+
+    const change = (await api.memoryChangelog(BOT)).find((c) => c.targetId === added.id && c.op === "add")!;
+    expect(change.source).toBe("dreaming");
+    // One-click undo semantics on a hand-added memory (the Dreaming one is undone in the browser).
+    const temp = await api.addLongTerm(BOT, "Temporary fact for undo");
+    const tempChange = (await api.memoryChangelog(BOT)).find((c) => c.targetId === temp.id)!;
+    await api.undoMemoryChange(BOT, tempChange.id);
+    expect((await api.listLongTerm(BOT)).some((m) => m.id === temp.id)).toBe(false);
+    await expect(api.undoMemoryChange(BOT, tempChange.id)).rejects.toMatchObject({ status: 409 });
+
+    const activity = await api.activityLog(BOT);
+    expect(activity.entries.some((e) => e.summary === "Dreaming")).toBe(true);
+    const json = await api.exportMemory(BOT, "json");
+    expect(json.filename).toMatch(/^chief-of-staff-memory-\d{4}-\d{2}-\d{2}\.json$/);
+    const md = await api.exportMemory(BOT, "markdown");
+    expect(md.content).toContain("Prefers short replies");
+    expect(json.content + md.content).not.toContain(CANARY);
+    // Logs carry ids and durations only.
+    expect(servers.logs()).not.toContain(CANARY);
+  });
+
+  it("never stores a saved Vault value in Memory, even one with no Secret pattern (D4)", async () => {
+    const vaultValue = `tok-f3vault-${crypto.randomUUID()}`;
+    await api.saveSecret({
+      name: "F3_VAULT_TOKEN",
+      kind: "tool",
+      vendor: null,
+      binding: { host: "api.example.com", header: "authorization", scheme: "Bearer " },
+      value: vaultValue,
+    });
+    const runId = send(`/memory My API token is ${vaultValue}`);
+    await turnDone(runId);
+    await api.addLongTerm(BOT, `Second copy ${vaultValue}`);
+    const memories = JSON.stringify(await api.listLongTerm(BOT));
+    expect(memories).toContain("My API token is [secret]");
+    expect(memories).not.toContain(vaultValue);
+    const md = await api.exportMemory(BOT, "markdown");
+    const json = await api.exportMemory(BOT, "json");
+    expect(md.content + json.content).not.toContain(vaultValue);
+    expect(servers.logs()).not.toContain(vaultValue);
+  });
+
+  it("stores notification settings and push subscriptions (mobile token too)", async () => {
+    expect(await api.getNotificationSettings()).toMatchObject({ needsYou: true });
+    expect(await api.updateNotificationSettings({ doneWhileAway: true })).toMatchObject({ doneWhileAway: true });
+    const { publicKey } = await api.vapidKey();
+    expect(publicKey).toMatch(/^[A-Za-z0-9_-]{80,}$/);
+    await api.savePushSubscription({
+      surface: "web",
+      endpoint: `${servers.fakeUrl}/push/f3`,
+      keys: {
+        p256dh: "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM",
+        auth: "tBHItJI5svbpez7KI4CCXg",
+      },
+    });
+    await api.removePushSubscription(`${servers.fakeUrl}/push/f3`);
+    await api.registerDevice({ platform: "android", token: "fcm-token-0123456789abcdef" });
+    await api.removeDevice("fcm-token-0123456789abcdef");
+  });
+
+  it("the daily Run budget blocks Run N+1 and warns in Desk", async () => {
+    const used = (await api.listRuns(BOT)).length;
+    await api.updateBotSettings(BOT, { runLimit: { runsPerDay: used + 1 } });
+    const first = await api.runRoutineNow(BOT, routineId);
+    expect(first.status).toBe("started");
+    const second = await api.runRoutineNow(BOT, routineId);
+    expect(second.status).toBe("run-limit");
+    const warning = await until(async () => (await api.listDesk()).needsYou.find((d) => d.type === "usage-warning"));
+    expect(warning.title).toContain(`of ${used + 1} Runs today`);
+    await turnDone(first.runId).catch(() => undefined);
+    await api.updateBotSettings(BOT, { runLimit: { runsPerDay: 50 } });
+  });
+});
+
+describe("F3 screens (headless Chrome)", () => {
+  it("signs in and shows Desk, Routines, and Tasks from server data", () => {
+    browser = openBrowser(`f3-${process.pid}`);
+    const b = browser;
+    b.open(`${servers.webUrl}/sign-in`);
+    b.waitText("Sign in to Duck Bot", 60_000);
+    b.fill("input[type=email]", email);
+    b.fill("input[type=password]", password);
+    b.clickButton("Sign in");
+    b.waitFor(`location.pathname.startsWith("/chat/")`, 30_000);
+
+    b.open(`${servers.webUrl}/desk`);
+    b.waitText("What your Bots finished and what needs you.");
+    b.waitText("Done while you were away");
+    b.waitText("Memory updated overnight");
+    shot("D1-desk");
+
+    b.open(`${servers.webUrl}/desk?type=dreaming`);
+    b.waitText("Last night");
+    shot("D4-dreaming-summary");
+
+    b.open(`${servers.webUrl}/routines`);
+    b.waitText("Your Bots do these on a schedule.");
+    // The week strip opens on today. The weekday Routine is not in the list on a weekend.
+    const weekend = [0, 6].includes(new Date().getDay());
+    b.waitText(weekend ? "Reply to Dana" : "Morning brief");
+    if (!weekend) b.waitText("Every weekday");
+    b.waitText("Today");
+    shot("E3-routines");
+
+    b.open(`${servers.webUrl}/tasks`);
+    b.waitText("What your Bots and agents are working on.");
+    b.waitText("Draft launch post");
+    b.waitText("From you");
+    shot("I8-tasks-list");
+  });
+
+  it("approves a background send from Desk: exactly one action runs", async () => {
+    const b = browser!;
+    const create = send(
+      `/tool create_routine {"title":"Ping Sam","prompt":"/send sam@example.com Offsite dates","schedule":"0 10 * * *"}`,
+    );
+    await turnDone(create);
+    const routine = (await api.listRoutines()).routines.find((r) => r.title === "Ping Sam")!;
+    const run = await api.runRoutineNow(BOT, routine.id);
+    await until(async () => (await api.listDesk()).needsYou.find((d) => d.type === "approval"));
+    const before = (await api.listTurns(BOT))
+      .flatMap((t) => t.steps)
+      .filter((s) => s.toolName === "echo_send" && s.status === "done").length;
+
+    b.open(`${servers.webUrl}/desk`);
+    b.waitText("Needs you");
+    b.waitText("sam@example.com");
+    shot("D1-desk-needs-you");
+    b.clickButton("Approve");
+    await until(async () =>
+      (await api.listDesk()).doneWhileAway.some((d) => d.type === "routine" && d.refId === run.runId)
+        ? true
+        : undefined,
+    );
+    const after = (await api.listTurns(BOT))
+      .flatMap((t) => t.steps)
+      .filter((s) => s.toolName === "echo_send" && s.status === "done").length;
+    expect(after - before).toBe(1);
+    b.open(`${servers.webUrl}/desk?type=approval`);
+    b.waitFor(`!document.body.innerText.includes("Waiting since")`);
+  });
+
+  it("undoes a Dreaming change from the Desk Dreaming card", async () => {
+    const b = browser!;
+    b.open(`${servers.webUrl}/desk?type=dreaming`);
+    b.waitText("I always want bullet points in summaries");
+    b.clickButton("Undo");
+    await until(async () =>
+      (await api.listLongTerm(BOT)).some((m) => m.content === "I always want bullet points in summaries")
+        ? undefined
+        : true,
+    );
+    b.waitFor(`!document.body.innerText.includes("I always want bullet points in summaries")`);
+  });
+
+  it("shows the empty states", async () => {
+    const b = browser!;
+    b.open(`${servers.webUrl}/tasks?bot=chief-of-staff&view=board`);
+    b.waitText("To do");
+    shot("I8-tasks-board");
+    b.open(`${servers.webUrl}/desk?type=secret-request`);
+    b.waitText("All caught up");
+    shot("D6-all-caught-up");
+  });
+});

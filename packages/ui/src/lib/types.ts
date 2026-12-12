@@ -1,0 +1,44 @@
+/**
+ * Shared plain-data types for @duckbot/ui prop contracts. Web (`.web.tsx`) and native
+ * (`.native.tsx`) components use the same types. Never put server or SDK types here.
+ */
+import type { ReactNode } from "react";
+
+/** The three drawn Duck Bot characters (Figma `Feature / Shell / Duck Avatar › Bot`). */
+export type DuckCharacter = "chief-of-staff" | "code-bot" | "research-bot";
+
+/** App and vendor logos (Figma `icon/brand-*`). */
+export type AppLogoName =
+  | "anthropic"
+  | "antigravity"
+  | "claude"
+  | "claude-code"
+  | "codex"
+  | "gemini"
+  | "github"
+  | "gmail"
+  | "google"
+  | "google-calendar"
+  | "linear"
+  | "notion"
+  | "openai"
+  | "openrouter"
+  | "slack";
+
+/** A Bot as the UI shows it: a name and a duck. */
+export interface BotRef {
+  name: string;
+  character: DuckCharacter;
+}
+
+/** Desktop is the default. Mobile uses the 358 content width. */
+export type Viewport = "desktop" | "mobile";
+
+/** One action button. Cards show at most two (Outline, then primary). */
+export interface ActionProps {
+  label: string;
+  onAction?: () => void;
+  disabled?: boolean;
+}
+
+export type Slot = ReactNode;

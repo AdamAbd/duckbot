@@ -1,0 +1,64 @@
+import type { ComponentType } from "react";
+import { HomeRedirect, NotFoundScreen, RouteFrame, type FeatureRoute } from "./app/route-frame";
+import { matchPattern, useNavigation } from "./navigation";
+import { SignInScreen, SignUpScreen } from "./screens/auth/auth-screen";
+import { ChatScreen } from "./screens/chat/chat-screen";
+import { routes as botsRoutes } from "./screens/bots";
+import { routes as channelsRoutes } from "./screens/channels";
+import { routes as controlPlaneRoutes } from "./screens/control-plane";
+import { routes as deskRoutes } from "./screens/desk";
+import { routes as groupsRoutes } from "./screens/groups";
+import { routes as memoryRoutes } from "./screens/memory";
+import { routes as routinesRoutes } from "./screens/routines";
+import { routes as tasksRoutes } from "./screens/tasks";
+
+/**
+ * Canonical route registry (docs/architecture/routes.md). Every app mounts the same list:
+ * web (`apps/web/src/routes/$.tsx` via `RegistryOutlet`), Desktop (hash router, one route per
+ * path), Expo (`app/[...path].tsx`). Paths use `$name` params. Overlays (`?settings`, `?panel`)
+ * are query params handled inside `AppPage`, not routes.
+ *
+ * Wave 3-F3 appends its areas here, one line each (`...deskRoutes`).
+ */
+export const featureRoutes: ReadonlyArray<FeatureRoute> = [
+  { path: "/", access: "public", component: HomeRedirect },
+  { path: "/sign-in", access: "guest", title: "Sign in", component: SignInScreen },
+  { path: "/sign-up", access: "guest", title: "Sign up", component: SignUpScreen },
+  { path: "/chat/$bot", access: "user", component: ChatScreen },
+  ...deskRoutes,
+  ...routinesRoutes,
+  ...tasksRoutes,
+  ...memoryRoutes,
+  ...botsRoutes,
+  ...groupsRoutes,
+  ...channelsRoutes,
+  ...controlPlaneRoutes,
+];
+
+function frame(route: FeatureRoute): ComponentType {
+  const Framed = () => <RouteFrame route={route} />;
+  Framed.displayName = `Route(${route.path})`;
+  return Framed;
+}
+
+/** `{ path, component }` pairs: the component already holds the guard, params and error boundary. */
+export const appRoutes: ReadonlyArray<{ path: string; component: ComponentType }> = featureRoutes.map((r) => ({
+  path: r.path,
+  component: frame(r),
+}));
+
+/** Match the current path against the registry (most specific first: static before params). */
+export function matchRoute(pathname: string): { path: string; component: ComponentType } | null {
+  const ranked = [...appRoutes].sort((a, b) => a.path.split("$").length - b.path.split("$").length);
+  return ranked.find((r) => matchPattern(r.path, pathname) !== null) ?? null;
+}
+
+/** Renders the matched registry route, or Not found. For routers with one catch-all route. */
+export function RegistryOutlet() {
+  const nav = useNavigation();
+  const route = matchRoute(nav.pathname);
+  if (!route)
+    return <RouteFrame route={{ path: "*", access: "public", title: "Not found", component: NotFoundScreen }} />;
+  const Screen = route.component;
+  return <Screen />;
+}

@@ -1,0 +1,133 @@
+// @vitest-environment jsdom
+import { ApiError } from "@duckbot/data";
+import { presetPolicy, type BotSettings } from "@duckbot/domain";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { BOT, MemoryNavigation, Providers, USER, fakeClient, stubDom } from "../settings/test-utils";
+import { BotPanelHost } from "./bot-panel-host";
+
+beforeAll(stubDom);
+afterEach(cleanup);
+
+function settings(over: Partial<BotSettings> = {}): BotSettings {
+  return {
+    brain: {},
+    policy: presetPolicy("ask-for-changes"),
+    heartbeat: { enabled: true, quietHours: { start: "22:00", end: "07:00" } },
+    runLimit: { runsPerDay: 50, codingAgentMinutes: 30 },
+    mode: "simple",
+    execution: "cloud",
+    workingFolder: null,
+    disabledApps: [],
+    disabledSkills: [],
+    disabledMcpServers: [],
+    ...over,
+  } as BotSettings;
+}
+
+function mount(initial: string, methods: Parameters<typeof fakeClient>[0]) {
+  const href = { current: "" };
+  const client = fakeClient({
+    listBots: async () => [BOT],
+    me: async () => ({ user: USER, bots: [BOT], hasModelKey: true }),
+    listSkills: async () => [],
+    listApps: async () => ({ configured: true, catalog: [], connections: [] }),
+    ...methods,
+  });
+  render(
+    <Providers client={client}>
+      <MemoryNavigation initial={initial} hrefRef={href}>
+        <BotPanelHost />
+      </MemoryNavigation>
+    </Providers>,
+  );
+  return href;
+}
+
+describe("BotPanelHost · Policy", () => {
+  it("labels the tab Policy, never Rules", async () => {
+    mount("/chat/chief-of-staff?panel=policy", { getBotSettings: async () => settings() });
+    expect(await screen.findByRole("tab", { name: "Policy" })).toBeTruthy();
+    expect(screen.queryByText(/rules/i)).toBeNull();
+    expect(await screen.findByText("Ask for changes")).toBeTruthy();
+    expect(screen.getByText("Act freely")).toBeTruthy();
+    expect(screen.getByText("Ask everything")).toBeTruthy();
+  });
+
+  it("changes the preset through the API", async () => {
+    const updatePolicy = vi.fn(async () => settings({ policy: presetPolicy("act-freely") }));
+    mount("/chat/chief-of-staff?panel=policy", { getBotSettings: async () => settings(), updatePolicy });
+    fireEvent.click(await screen.findByRole("radio", { name: "Act freely" }));
+    await waitFor(() => expect(updatePolicy).toHaveBeenCalledWith("chief-of-staff", { preset: "act-freely" }));
+    expect(await screen.findByText("Double-check risky steps")).toBeTruthy();
+  });
+
+  it("never offers Allow for Spend and Destructive in Advanced Mode", async () => {
+    mount("/chat/chief-of-staff?panel=policy&mode=advanced", { getBotSettings: async () => settings() });
+    fireEvent.click(await screen.findByRole("combobox", { name: "Spend level" }));
+    const list = await screen.findByRole("listbox");
+    expect(within(list).queryByRole("option", { name: "Allow" })).toBeNull();
+    expect(within(list).getByRole("option", { name: "Ask" })).toBeTruthy();
+    fireEvent.keyDown(list, { key: "Escape" });
+    fireEvent.click(screen.getByRole("combobox", { name: "Write level" }));
+    expect(within(await screen.findByRole("listbox")).getByRole("option", { name: "Allow" })).toBeTruthy();
+  });
+
+  it("explains a refused change (409) and keeps the server value", async () => {
+    const getBotSettings = vi.fn(async () => settings());
+    const updatePolicy = vi.fn(async () => {
+      throw new ApiError(409, "conflict", "spend can never be permanent Allow");
+    });
+    mount("/chat/chief-of-staff?panel=policy&mode=advanced", { getBotSettings, updatePolicy });
+    fireEvent.click(await screen.findByRole("combobox", { name: "Execute level" }));
+    fireEvent.click(within(await screen.findByRole("listbox")).getByRole("option", { name: "Allow" }));
+    expect(await screen.findByText("Spend and Destructive always ask. Pick Ask or Deny.")).toBeTruthy();
+    await waitFor(() => expect(getBotSettings.mock.calls.length).toBeGreaterThan(1));
+  });
+
+  it("closes on Esc and drops the panel params", async () => {
+    const href = mount("/chat/chief-of-staff?panel=policy&thread=main", { getBotSettings: async () => settings() });
+    const panel = await screen.findByTestId("bot-panel");
+    await screen.findByText("Ask for changes");
+    fireEvent.keyDown(panel, { key: "Escape" });
+    await waitFor(() => expect(href.current).toBe("/chat/chief-of-staff?thread=main"));
+  });
+
+  it("goes back from a drill-in on Esc", async () => {
+    const href = mount("/chat/chief-of-staff?panel=policy&view=runs", { getBotSettings: async () => settings() });
+    await screen.findByText("Runs per day");
+    fireEvent.keyDown(await screen.findByTestId("bot-panel"), { key: "Escape" });
+    await waitFor(() => expect(href.current).toBe("/chat/chief-of-staff?panel=policy"));
+  });
+});
+
+describe("BotPanelHost · Computer", () => {
+  it("shows the read-only folder list from the Desktop app allowlist", async () => {
+    mount("/chat/chief-of-staff?panel=profile&view=computer", {
+      getBotSettings: async () => settings({ execution: "desktop" }),
+      getComputers: async () => ({
+        desktops: [
+          {
+            id: "dsk_0123456789abcdefghijklmnop",
+            name: "Test Mac",
+            platform: "macos",
+            appVersion: "0.1.0",
+            presence: "online",
+            pairedAt: "2026-01-01T00:00:00.000Z",
+            lastSeenAt: "2026-01-01T00:00:00.000Z",
+            folders: [{ path: "/tmp/proof-repo", name: "proof-repo" }],
+            foldersUpdatedAt: "2026-01-01T00:00:00.000Z",
+            agents: [],
+            agentsCheckedAt: null,
+            activeRuns: 0,
+          },
+        ],
+        computer: { hasKey: false, status: "none", computer: null, agents: [], checkedAt: null },
+      }),
+    });
+    expect(await screen.findByText("Test Mac")).toBeTruthy();
+    expect(screen.getByText("Only folders allowed in the Desktop app. Change them there.")).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: "Working folder" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add folder" })).toBeNull();
+  });
+});

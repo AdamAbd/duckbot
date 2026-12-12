@@ -1,0 +1,481 @@
+import {
+  LOOP_GUARDS,
+  type ActionClass,
+  type ChatMessage,
+  type MessagePart,
+  type ModelVendor,
+  type Policy,
+  type WorkStep,
+} from "@duckbot/domain";
+import {
+  chat,
+  EventType,
+  fromSpecTokenUsage,
+  maxIterations,
+  type AnyTextAdapter,
+  type ChatMiddleware,
+  type StreamChunk,
+} from "@tanstack/ai";
+import { errorFields, logEvent } from "../observability/log";
+import { buildGatedTools, type GateErrorCode } from "../permissions/policy-gate";
+import { SecretLedger, toolOutputText } from "../permissions/redaction";
+import type { HarnessTool, ToolRuntime } from "../tools/types";
+import { PartsBuilder, toModelMessages, toolResultPart } from "./messages";
+
+/**
+ * One Bot work turn: TanStack AI `chat()` over the persisted history (ADR 0002). Everything
+ * platform-specific (storage, sockets, Vault, Model keys) is injected, so this module runs
+ * unchanged in the `BotAgent` DO and in Node unit tests with `fakeText()` or the Echo Model.
+ *
+ * The turn owns: the Policy Gate and tools, steer injection before each Model call, loop and
+ * time guards, Secret redaction, Worked Trace steps, interrupts (Approvals), and Backup Model
+ * failover. The caller owns persistence and sockets.
+ */
+
+export interface TurnContext {
+  userId: string;
+  botId: string;
+  threadId: string;
+  runId: string;
+  parentRunId?: string;
+  botName: string;
+  /** Background Run (Routine, Trigger, Heartbeat, Dreaming). */
+  background?: boolean;
+}
+
+/** One Model the turn can call. `reasoning` is the vendor Effort value (omitted when unsupported). */
+export interface TurnModel {
+  adapter: AnyTextAdapter;
+  vendor: ModelVendor | "echo";
+  reasoning?: string;
+}
+
+export interface TurnInterrupt {
+  interruptId: string;
+  toolCallId: string;
+  toolName: string;
+  input: unknown;
+  actionClass: ActionClass;
+  summary: string;
+}
+
+export interface ResumeItem {
+  interruptId: string;
+  status: "resolved" | "cancelled";
+  payload?: { approved: boolean; editedArgs?: unknown };
+}
+
+export interface TurnDeps {
+  /** Main Model, then the Backup Model (used once, on a failover-class error before any output). */
+  models: [TurnModel, ...TurnModel[]];
+  /** Persisted history, oldest first, including the new user message. */
+  history: ReadonlyArray<Pick<ChatMessage, "role" | "parts">>;
+  systemPrompts: string[];
+  abortController: AbortController;
+  /** Send one chunk to the Surfaces (the caller redacts and mirrors). */
+  emit: (chunk: StreamChunk) => void;
+  /** Persist the assistant message of this turn (redacted parts). */
+  persistAssistant: (message: { id: string; parts: MessagePart[]; runId: string }) => void | Promise<void>;
+  /** Record token usage (never money). */
+  recordUsage?: (usage: { vendor: string; inputTokens: number; outputTokens: number }) => void | Promise<void>;
+  /** Tools for this turn and the Policy that gates them. */
+  tools?: ReadonlyArray<HarnessTool>;
+  policy?: Policy;
+  /** Secret ledger of this turn (shared with tools and the caller's redaction). */
+  ledger?: SecretLedger;
+  resolveSecret?: ToolRuntime["resolveSecret"];
+  fetch?: typeof fetch;
+  /** Exactly-once Approval check (ApprovalStore.consume by toolCallId). */
+  consumeApproval?: (toolCallId: string, input: unknown) => Promise<boolean>;
+  /** Approval continuation: resume items for TanStack AI and the interrupted run id. */
+  resume?: { items: ResumeItem[]; pendingToolCallIds: ReadonlySet<string> };
+  /** Steer: User messages sent during the turn, taken (and marked read) before each Model call. */
+  takeSteer?: () => Array<{ id: string; text: string }>;
+  /** Worked Trace step created or changed. */
+  onStep?: (step: WorkStep) => void;
+  /** Called with the redacted parts whenever they change in a way Surfaces should see (secret cards). */
+  onSecretRequest?: (requestId: string) => void;
+  /** Extra middleware (Memory component seam, tests). */
+  middleware?: ChatMiddleware[];
+  now?: () => number;
+}
+
+export interface TurnResult {
+  status: "done" | "stopped" | "failed" | "waiting";
+  assistantMessageId: string | null;
+  durationMs: number;
+  failedSteps: number;
+  interrupts: TurnInterrupt[];
+  usedBackup: boolean;
+  parts: MessagePart[];
+}
+
+/** Errors that move the turn to the Backup Model: rate limits, overload, 5xx, network. */
+export function isFailoverError(message: string): boolean {
+  return /\b(429|500|502|503|504|529)\b|rate.?limit|overloaded|capacity|temporarily|timeout|timed out|ECONN|network|fetch failed|unavailable/i.test(
+    message,
+  );
+}
+
+/** Model calls per turn. Time guards and the loop guard usually end a turn long before this. */
+export const MAX_MODEL_CALLS = 25;
+
+const WRAP_UP_PROMPT = "Time is almost up for this turn. Stop calling tools soon and give the User a short summary.";
+
+export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnResult> {
+  const now = deps.now ?? Date.now;
+  const started = now();
+  const ledger = deps.ledger ?? new SecretLedger();
+  const builder = new PartsBuilder();
+  const steps = new Map<string, WorkStep>();
+  const stepByCall = new Map<string, string>();
+  const toolsByName = new Map((deps.tools ?? []).map((t) => [t.name, t]));
+  const interrupts: TurnInterrupt[] = [];
+  let failed = false;
+  let usedBackup = false;
+  let warned = false;
+  let assistantId: string | null = null;
+  logEvent("info", "turn.start", { botId: ctx.botId, runId: ctx.runId, threadId: ctx.threadId });
+
+  const putStep = (step: WorkStep) => {
+    steps.set(step.id, step);
+    deps.onStep?.(step);
+  };
+  const newStep = (partial: Partial<WorkStep> & Pick<WorkStep, "kind" | "label" | "status">): WorkStep => {
+    const step: WorkStep = {
+      id: `step_${crypto.randomUUID()}`,
+      runId: ctx.runId,
+      toolCallId: null,
+      toolName: null,
+      actionClass: null,
+      input: null,
+      output: null,
+      errorCode: null,
+      approvalId: null,
+      startedAt: new Date(now()).toISOString(),
+      endedAt: null,
+      ...partial,
+    };
+    putStep(step);
+    return step;
+  };
+  const finishStep = (id: string, patch: Partial<WorkStep>) => {
+    const step = steps.get(id);
+    if (step) putStep({ ...step, endedAt: new Date(now()).toISOString(), ...patch });
+  };
+
+  // Tool calls an Approval continuation resumes: they have no TOOL_CALL_END in this run.
+  const resumedCalls = new Map<string, { name: string; arguments: string }>();
+  for (const m of deps.history) {
+    for (const p of m.parts) {
+      if (p.type === "tool-call" && deps.resume?.pendingToolCallIds.has(p.id)) {
+        resumedCalls.set(p.id, { name: p.name, arguments: p.arguments });
+      }
+    }
+  }
+
+  const gateBlocks = new Map<string, GateErrorCode>();
+  const gated = buildGatedTools({
+    policy: deps.policy ?? {
+      preset: "read-only",
+      levels: {} as Policy["levels"],
+      autoReview: false,
+      executeScopes: [],
+    },
+    tools: deps.tools ?? [],
+    runtime: {
+      userId: ctx.userId,
+      botId: ctx.botId,
+      threadId: ctx.threadId,
+      runId: ctx.runId,
+      background: ctx.background === true,
+      signal: deps.abortController.signal,
+      ledger,
+      resolveSecret: async (name, url) => {
+        if (!deps.resolveSecret) throw new Error("Vault is not available");
+        const value = await deps.resolveSecret(name, url);
+        ledger.add(value);
+        return value;
+      },
+      fetch: deps.fetch ?? ((input, init) => fetch(input, init)),
+    },
+    consumeApproval: deps.consumeApproval ?? (async () => false),
+    startedAt: started,
+    now,
+    onBlocked: ({ toolCallId, code }) => gateBlocks.set(toolCallId, code),
+  });
+
+  const steerAndGuards: ChatMiddleware = {
+    name: "duckbot-turn",
+    onConfig: (mctx, config) => {
+      if (mctx.phase !== "beforeModel") return;
+      const elapsed = now() - started;
+      const patch: {
+        messages?: typeof config.messages;
+        systemPrompts?: typeof config.systemPrompts;
+        tools?: typeof config.tools;
+      } = {};
+      const steer = deps.takeSteer?.() ?? [];
+      if (steer.length > 0) {
+        patch.messages = [...config.messages, ...steer.map((s) => ({ role: "user" as const, content: s.text }))];
+      }
+      if (elapsed >= LOOP_GUARDS.warnAtMs && !warned) {
+        warned = true;
+        newStep({ kind: "notice", label: "Still working", status: "done", endedAt: new Date(now()).toISOString() });
+      }
+      if (elapsed >= LOOP_GUARDS.wrapUpAtMs && !config.systemPrompts.includes(WRAP_UP_PROMPT)) {
+        patch.systemPrompts = [...config.systemPrompts, WRAP_UP_PROMPT];
+      }
+      if (elapsed >= LOOP_GUARDS.removeToolsAtMs && config.tools.length > 0) patch.tools = [];
+      return Object.keys(patch).length > 0 ? patch : undefined;
+    },
+  };
+
+  const handleChunk = async (chunk: StreamChunk, model: TurnModel) => {
+    builder.add(chunk);
+    switch (chunk.type) {
+      case EventType.TEXT_MESSAGE_START:
+        assistantId ??= chunk.messageId;
+        break;
+      case EventType.TOOL_CALL_END: {
+        const callPart = builder.parts.find((p) => p.type === "tool-call" && p.id === chunk.toolCallId);
+        const tool = callPart?.type === "tool-call" ? toolsByName.get(callPart.name) : undefined;
+        const input = (chunk as { input?: unknown }).input ?? {};
+        let label = "Using a tool";
+        try {
+          label = tool ? tool.label(input as never) : "Using a tool";
+        } catch {
+          // keep the generic label
+        }
+        const step = newStep({
+          kind: "tool",
+          label: ledger.redact(label).slice(0, 200),
+          status: "running",
+          toolCallId: chunk.toolCallId,
+          toolName: tool?.name ?? null,
+          actionClass: tool?.actionClass ?? null,
+          input: toolOutputText(input, ledger, 4000),
+        });
+        stepByCall.set(chunk.toolCallId, step.id);
+        break;
+      }
+      case EventType.TOOL_CALL_RESULT: {
+        const part = toolResultPart(chunk);
+        const resumed = resumedCalls.get(part.toolCallId);
+        if (!stepByCall.has(part.toolCallId) && resumed) {
+          const tool = toolsByName.get(resumed.name);
+          let input: unknown = {};
+          try {
+            input = JSON.parse(resumed.arguments || "{}");
+          } catch {
+            input = {};
+          }
+          let label = "Using a tool";
+          try {
+            label = tool ? tool.label(input as never) : label;
+          } catch {
+            // keep the generic label
+          }
+          const step = newStep({
+            kind: "tool",
+            label: ledger.redact(label).slice(0, 200),
+            status: "running",
+            toolCallId: part.toolCallId,
+            toolName: tool?.name ?? resumed.name,
+            actionClass: tool?.actionClass ?? null,
+            input: toolOutputText(input, ledger, 4000),
+          });
+          stepByCall.set(part.toolCallId, step.id);
+        }
+        const stepId = stepByCall.get(part.toolCallId);
+        const gate = gateBlocks.get(part.toolCallId);
+        if (stepId) {
+          const status: WorkStep["status"] =
+            part.outcome === "denied" || gate === "policy_denied" || gate === "not_approved"
+              ? "denied"
+              : part.outcome === "cancelled"
+                ? "stopped"
+                : gate === "needs_approval"
+                  ? "done"
+                  : part.state === "error"
+                    ? "error"
+                    : "done";
+          finishStep(stepId, {
+            status,
+            output: part.content.slice(0, 4000),
+            actionClass: gated.classOf(part.toolCallId) ?? steps.get(stepId)?.actionClass ?? null,
+            errorCode: status === "error" ? (gate ?? "tool_error") : status === "denied" ? (gate ?? "denied") : null,
+          });
+        }
+        // `request_secret` result carries the card id: add the masked card part.
+        const requestId = /"requestId":"(sreq_[A-Za-z0-9-]+)"/.exec(part.content)?.[1];
+        if (requestId) {
+          builder.addSecretRequest(requestId);
+          deps.onSecretRequest?.(requestId);
+        }
+        break;
+      }
+      case EventType.RUN_FINISHED: {
+        const usage = Array.isArray(chunk.usage) ? fromSpecTokenUsage(chunk.usage) : chunk.usage;
+        if (usage && deps.recordUsage) {
+          await deps.recordUsage({
+            vendor: model.vendor,
+            inputTokens: usage.promptTokens,
+            outputTokens: usage.completionTokens,
+          });
+        }
+        const outcome = (chunk as { outcome?: { type?: string; interrupts?: unknown[] } }).outcome;
+        if (outcome?.type === "interrupt") {
+          for (const raw of outcome.interrupts ?? []) {
+            const i = raw as { id: string; toolCallId?: string; metadata?: { toolName?: string; input?: unknown } };
+            if (!i.toolCallId || interrupts.some((x) => x.interruptId === i.id)) continue;
+            const toolName = i.metadata?.toolName ?? "";
+            const tool = toolsByName.get(toolName);
+            const input = ledger.redactValue(i.metadata?.input ?? {});
+            const actionClass = tool?.classify
+              ? await tool.classify(input as never)
+              : (tool?.actionClass ?? "destructive");
+            let summary = `Use ${toolName}`;
+            try {
+              summary = tool?.summary?.(input as never) ?? tool?.label(input as never) ?? summary;
+            } catch {
+              // keep the generic summary
+            }
+            interrupts.push({
+              interruptId: i.id,
+              toolCallId: i.toolCallId,
+              toolName,
+              input,
+              actionClass,
+              summary: ledger.redact(summary).slice(0, 500),
+            });
+            const stepId = stepByCall.get(i.toolCallId);
+            if (stepId) finishStep(stepId, { status: "pending", endedAt: null, actionClass });
+          }
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  };
+
+  const messages = toModelMessages(deps.history, { pendingToolCallIds: deps.resume?.pendingToolCallIds ?? new Set() });
+
+  for (let attempt = 0; attempt < deps.models.length; attempt += 1) {
+    const model = deps.models[attempt]!;
+    let errorMessage: string | null = null;
+    let errorChunk: StreamChunk | null = null;
+    try {
+      const stream = chat({
+        adapter: model.adapter,
+        messages,
+        systemPrompts: deps.systemPrompts,
+        threadId: ctx.threadId,
+        runId: ctx.runId,
+        ...(ctx.parentRunId ? { parentRunId: ctx.parentRunId } : {}),
+        ...(deps.resume ? { resume: deps.resume.items as never } : {}),
+        ...(model.reasoning ? { reasoning: model.reasoning as never } : {}),
+        tools: gated.tools,
+        agentLoopStrategy: maxIterations(MAX_MODEL_CALLS),
+        middleware: [gated.middleware, steerAndGuards, ...(deps.middleware ?? [])],
+        abortController: deps.abortController,
+      }) as AsyncIterable<StreamChunk>;
+
+      for await (const chunk of stream) {
+        if (deps.abortController.signal.aborted) break;
+        if (chunk.type === EventType.RUN_ERROR) {
+          errorMessage = (chunk as { message?: string }).message ?? "Model error";
+          errorChunk = chunk;
+          continue;
+        }
+        await handleChunk(chunk, model);
+        deps.emit(chunk);
+      }
+    } catch (error) {
+      if (!deps.abortController.signal.aborted) {
+        errorMessage = error instanceof Error ? error.message : String(error);
+        logEvent("error", "turn.error", { botId: ctx.botId, runId: ctx.runId, ...errorFields(error) });
+      }
+    }
+    if (errorMessage === null || deps.abortController.signal.aborted) break;
+
+    const canFailover = attempt + 1 < deps.models.length && !builder.hasContent && isFailoverError(errorMessage);
+    if (canFailover) {
+      usedBackup = true;
+      logEvent("warn", "turn.failover", { botId: ctx.botId, runId: ctx.runId, slot: "backup" });
+      newStep({
+        kind: "failover",
+        label: "Switched to Backup Model",
+        status: "done",
+        endedAt: new Date(now()).toISOString(),
+      });
+      continue;
+    }
+    failed = true;
+    deps.emit(
+      errorChunk ?? {
+        type: EventType.RUN_ERROR,
+        runId: ctx.runId,
+        threadId: ctx.threadId,
+        message: "The Model call failed.",
+        code: "model_error",
+        timestamp: now(),
+      },
+    );
+    break;
+  }
+
+  const stopped = deps.abortController.signal.aborted;
+  for (const step of steps.values()) {
+    if (step.status === "running")
+      finishStep(step.id, { status: stopped ? "stopped" : "error", errorCode: stopped ? null : "interrupted" });
+  }
+  const parts = ledger.redactValue(builder.parts);
+  for (const i of interrupts) {
+    // The caller adds the `approval` part with the ApprovalStore id after it creates the row.
+    const c = parts.find((p) => p.type === "tool-call" && p.id === i.toolCallId);
+    if (c && c.type === "tool-call") c.state = "approval-requested";
+  }
+  if (parts.length > 0) {
+    assistantId ??= `msg_${ctx.runId}`;
+    await deps.persistAssistant({ id: assistantId, parts, runId: ctx.runId });
+  }
+  const failedSteps = [...steps.values()].filter((s) => s.status === "error").length;
+  const status: TurnResult["status"] = stopped
+    ? "stopped"
+    : failed
+      ? "failed"
+      : interrupts.length > 0
+        ? "waiting"
+        : "done";
+  const durationMs = now() - started;
+  logEvent("info", "turn.end", {
+    botId: ctx.botId,
+    runId: ctx.runId,
+    status,
+    durationMs,
+    bytes: builder.text.length,
+    count: failedSteps,
+  });
+  return {
+    status,
+    assistantMessageId: parts.length > 0 ? assistantId : null,
+    durationMs,
+    failedSteps,
+    interrupts,
+    usedBackup,
+    parts,
+  };
+}
+
+export function chiefOfStaffSystemPrompt(botName: string): string {
+  return [
+    `You are ${botName}, an always-on Bot in Duck Bot that works for one User.`,
+    "Write short, calm, plain-English replies. Never show money amounts.",
+    "Never ask the User to paste a key, token, or password into chat. Call request_secret: Duck Bot shows a secure card.",
+    "When a tool fails, say so plainly. Never hide a failed step.",
+  ].join("\n");
+}
+
+export { toModelMessages } from "./messages";

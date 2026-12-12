@@ -1,0 +1,534 @@
+//! The Bridge service: owns the device key, Pairing, the folder allowlist, the runner and the
+//! relay task, and answers relay commands. Independent of Tauri (tests drive it directly);
+//! `bridge::install` wires it to the app (tray, notifications, SPA events).
+
+use std::path::PathBuf;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use tokio::sync::{mpsc, oneshot, watch};
+
+use super::agents::{self, AgentLocator};
+use super::folders::{AllowedFolder, FolderAllowlist, FolderError};
+use super::pairing::{display_code, DeviceKey, DeviceKeyStore};
+use super::protocol::{
+    self, events, expect_empty_object, now_ms, BridgeError, CancelReason, ErrorCode, RelayCommand, SessionCancel,
+    SessionInput, SessionStart,
+};
+use super::relay::{self, CommandHandler, ConnState, Control, RelayConfig};
+use super::runner::{Runner, RunnerOut, SessionInfo, Sink};
+
+/// Events to the Desktop UI (tray, notifications, SPA).
+#[derive(Debug, Clone)]
+pub enum UiEvent {
+    Status(BridgeStatus),
+    /// Sessions list changed, or one session produced an event (`name`, `payload`).
+    Session { sessions: Vec<SessionInfo>, event: Option<(String, Value)> },
+    RunStarted(SessionInfo),
+}
+
+pub type UiSink = Arc<dyn Fn(UiEvent) + Send + Sync>;
+pub type TokenFn = Arc<dyn Fn() -> Option<String> + Send + Sync>;
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PairingCode {
+    /// `ABCD-2345`
+    pub code: String,
+    pub expires_at: u64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase", tag = "state")]
+pub enum Connection {
+    Unpaired,
+    Pairing,
+    #[serde(untagged)]
+    Relay(ConnState),
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BridgeStatus {
+    pub paired: bool,
+    pub desktop_id: Option<String>,
+    pub device_name: String,
+    pub connection: Connection,
+    pub pairing: Option<PairingCode>,
+    /// Short English text for the last Pairing problem (no secret, no server body).
+    pub pairing_error: Option<String>,
+    pub folders: Vec<AllowedFolder>,
+    pub active_runs: usize,
+    pub api_origin: String,
+    pub protocol: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum PairMethod {
+    /// Automatic Pairing with the signed-in session (§3.2), else the code.
+    #[default]
+    Auto,
+    /// 8-character Pairing code (§3.3).
+    Code,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Persisted {
+    desktop_id: Option<String>,
+}
+
+pub struct BridgeConfig {
+    pub data_dir: PathBuf,
+    pub api_origin: String,
+    pub app_version: String,
+    pub device_name: String,
+    pub locator: AgentLocator,
+}
+
+struct RelayHandle {
+    control: mpsc::UnboundedSender<Control>,
+}
+
+struct PairingTask {
+    code: PairingCode,
+    cancel: Option<oneshot::Sender<()>>,
+}
+
+pub struct Bridge {
+    cfg: BridgeConfig,
+    keys: DeviceKeyStore,
+    token: TokenFn,
+    http: reqwest::Client,
+    pub folders: Arc<FolderAllowlist>,
+    runner: Mutex<Option<Arc<Runner>>>,
+    ui: UiSink,
+    outbox: Mutex<Option<mpsc::Sender<String>>>,
+    relay: Mutex<Option<RelayHandle>>,
+    conn: Mutex<Connection>,
+    pairing: Mutex<Option<PairingTask>>,
+    pairing_error: Mutex<Option<String>>,
+    persisted: Mutex<Persisted>,
+}
+
+/// `POST /api/desktops` and `/api/desktops/pairing` body.
+fn pair_body(key: &DeviceKey, cfg: &BridgeConfig) -> Value {
+    json!({
+        "publicKey": key.public_key_b64url(),
+        "name": protocol::truncate(&cfg.device_name, 80),
+        "platform": "macos",
+        "appVersion": protocol::truncate(&cfg.app_version, 40),
+    })
+}
+
+impl Bridge {
+    pub fn new(cfg: BridgeConfig, keys: DeviceKeyStore, token: TokenFn, ui: UiSink) -> Arc<Self> {
+        let folders = Arc::new(FolderAllowlist::load(cfg.data_dir.join("bridge-folders.json")));
+        let persisted = std::fs::read(cfg.data_dir.join("bridge.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Persisted>(&b).ok())
+            .filter(|p| p.desktop_id.as_deref().is_none_or(protocol::is_desktop_id))
+            .unwrap_or_default();
+        let http = reqwest::Client::builder().timeout(Duration::from_secs(15)).build().expect("http client");
+        let bridge = Arc::new(Self {
+            cfg,
+            keys,
+            token,
+            http,
+            folders,
+            runner: Mutex::new(None),
+            ui,
+            outbox: Mutex::new(None),
+            relay: Mutex::new(None),
+            conn: Mutex::new(Connection::Unpaired),
+            pairing: Mutex::new(None),
+            pairing_error: Mutex::new(None),
+            persisted: Mutex::new(persisted),
+        });
+        let weak = Arc::downgrade(&bridge);
+        let sink: Sink = Arc::new(move |out| {
+            if let Some(b) = weak.upgrade() {
+                b.on_runner(out);
+            }
+        });
+        *bridge.runner.lock().unwrap() =
+            Some(Runner::new(bridge.cfg.locator.clone(), bridge.folders.clone(), sink));
+        bridge
+    }
+
+    pub fn has_device_key(&self) -> bool {
+        matches!(self.keys.load(), Ok(Some(_)))
+    }
+
+    pub fn runner(&self) -> Arc<Runner> {
+        self.runner.lock().unwrap().clone().expect("runner")
+    }
+
+    fn on_runner(&self, out: RunnerOut) {
+        match out {
+            RunnerOut::Relay { name, payload } => {
+                self.send_event(name, payload.clone());
+                (self.ui)(UiEvent::Session { sessions: self.runner().list(), event: Some((name.to_string(), payload)) });
+            }
+            RunnerOut::Started(info) => (self.ui)(UiEvent::RunStarted(info)),
+            RunnerOut::SessionsChanged => {
+                (self.ui)(UiEvent::Session { sessions: self.runner().list(), event: None });
+                self.emit_status();
+            }
+        }
+    }
+
+    /// Queue a daemon event for the relay. Dropped when not paired, or when the queue is full.
+    pub fn send_event(&self, name: &str, payload: Value) {
+        if let Some(tx) = self.outbox.lock().unwrap().as_ref() {
+            let _ = tx.try_send(protocol::event_frame(name, payload, now_ms()));
+        }
+    }
+
+    pub fn status(&self) -> BridgeStatus {
+        let desktop_id = self.persisted.lock().unwrap().desktop_id.clone();
+        BridgeStatus {
+            paired: desktop_id.is_some(),
+            desktop_id,
+            device_name: self.cfg.device_name.clone(),
+            connection: self.conn.lock().unwrap().clone(),
+            pairing: self.pairing.lock().unwrap().as_ref().map(|p| p.code.clone()),
+            pairing_error: self.pairing_error.lock().unwrap().clone(),
+            folders: self.folders.list(),
+            active_runs: self.runner().list().len(),
+            api_origin: self.cfg.api_origin.clone(),
+            protocol: protocol::PROTOCOL_VERSION,
+        }
+    }
+
+    fn emit_status(&self) {
+        (self.ui)(UiEvent::Status(self.status()));
+    }
+
+    fn set_conn(&self, c: Connection) {
+        *self.conn.lock().unwrap() = c;
+        self.emit_status();
+    }
+
+    fn save(&self) {
+        let body = serde_json::to_vec_pretty(&*self.persisted.lock().unwrap()).unwrap_or_default();
+        let _ = std::fs::create_dir_all(&self.cfg.data_dir);
+        let _ = std::fs::write(self.cfg.data_dir.join("bridge.json"), body);
+    }
+
+    /// App start: reconnect if this Desktop is already paired and still has its key.
+    pub fn resume(self: &Arc<Self>) {
+        let id = self.persisted.lock().unwrap().desktop_id.clone();
+        match (id, self.keys.load()) {
+            (Some(id), Ok(Some(key))) => self.start_relay(id, key),
+            (Some(_), _) => {
+                // Paired id without a key: the key was removed; the User must pair again.
+                self.persisted.lock().unwrap().desktop_id = None;
+                self.save();
+                self.set_conn(Connection::Unpaired);
+            }
+            _ => self.set_conn(Connection::Unpaired),
+        }
+    }
+
+    fn start_relay(self: &Arc<Self>, desktop_id: String, key: DeviceKey) {
+        let Some(url) = relay::relay_url(&self.cfg.api_origin, &desktop_id) else {
+            *self.pairing_error.lock().unwrap() = Some("The API origin is not https".into());
+            return self.set_conn(Connection::Unpaired);
+        };
+        self.stop_relay();
+        let (out_tx, out_rx) = mpsc::channel(4096);
+        let (ctl_tx, ctl_rx) = mpsc::unbounded_channel();
+        let (st_tx, mut st_rx) = watch::channel(ConnState::Connecting);
+        *self.outbox.lock().unwrap() = Some(out_tx);
+        *self.relay.lock().unwrap() = Some(RelayHandle { control: ctl_tx });
+        let cfg = RelayConfig {
+            url,
+            desktop_id,
+            app_version: self.cfg.app_version.clone(),
+            name: Some(self.cfg.device_name.clone()),
+        };
+        let handler = self.clone();
+        let me = self.clone();
+        tokio::spawn(async move {
+            let watcher = {
+                let me = me.clone();
+                tokio::spawn(async move {
+                    while st_rx.changed().await.is_ok() {
+                        let state = st_rx.borrow().clone();
+                        me.set_conn(Connection::Relay(state));
+                    }
+                })
+            };
+            let end = relay::run(cfg, Arc::new(key), handler, out_rx, ctl_rx, st_tx).await;
+            watcher.abort();
+            me.on_relay_end(end).await;
+        });
+    }
+
+    async fn on_relay_end(self: &Arc<Self>, end: ConnState) {
+        match end {
+            ConnState::Revoked => {
+                // §4.3 4403: stop Runs, delete the device key, show "Pair again".
+                self.runner().stop_all(CancelReason::Revoked).await;
+                let _ = self.keys.wipe();
+                self.persisted.lock().unwrap().desktop_id = None;
+                self.save();
+                *self.outbox.lock().unwrap() = None;
+                self.set_conn(Connection::Relay(ConnState::Revoked));
+            }
+            ConnState::PairAgain => {
+                self.persisted.lock().unwrap().desktop_id = None;
+                self.save();
+                *self.outbox.lock().unwrap() = None;
+                self.set_conn(Connection::Relay(ConnState::PairAgain));
+            }
+            // Unpair stopped the relay on purpose: show `unpaired`, not `stopped`.
+            _ if self.persisted.lock().unwrap().desktop_id.is_none() => self.set_conn(Connection::Unpaired),
+            other => self.set_conn(Connection::Relay(other)),
+        }
+    }
+
+    fn stop_relay(&self) {
+        if let Some(h) = self.relay.lock().unwrap().take() {
+            let _ = h.control.send(Control::Stop);
+        }
+        *self.outbox.lock().unwrap() = None;
+    }
+
+    /// Drop the socket and dial again now (system wake).
+    pub fn reconnect_now(&self) {
+        if let Some(h) = self.relay.lock().unwrap().as_ref() {
+            let _ = h.control.send(Control::Reconnect);
+        }
+    }
+
+    fn paired(self: &Arc<Self>, desktop_id: String, key: DeviceKey) {
+        *self.pairing.lock().unwrap() = None;
+        *self.pairing_error.lock().unwrap() = None;
+        self.persisted.lock().unwrap().desktop_id = Some(desktop_id.clone());
+        self.save();
+        self.start_relay(desktop_id, key);
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("{}{}", self.cfg.api_origin, path)
+    }
+
+    /// Start Pairing (§3.2 automatic, §3.3 code fallback). Returns the new status.
+    pub async fn pair_start(self: &Arc<Self>, method: PairMethod) -> Result<BridgeStatus, String> {
+        if self.persisted.lock().unwrap().desktop_id.is_some() {
+            return Ok(self.status());
+        }
+        self.pair_cancel();
+        *self.pairing_error.lock().unwrap() = None;
+        let key = self.keys.load_or_create().map_err(|e| e.to_string())?;
+        if method == PairMethod::Auto {
+            if let Some(token) = (self.token)() {
+                let res = self.http.post(self.url("/api/desktops")).bearer_auth(token).json(&pair_body(&key, &self.cfg)).send().await;
+                match res {
+                    Ok(r) if r.status().is_success() => {
+                        let body: Value = r.json().await.map_err(|_| "Pairing answer was not JSON".to_string())?;
+                        let id = body.get("desktopId").and_then(Value::as_str).filter(|id| protocol::is_desktop_id(id));
+                        let id = id.ok_or("Pairing answer had no desktopId")?.to_string();
+                        self.paired(id, key);
+                        return Ok(self.status());
+                    }
+                    // Signed out or expired session: fall back to the code.
+                    Ok(r) if r.status().as_u16() == 401 => {}
+                    Ok(r) => return Err(format!("Pairing failed (HTTP {})", r.status().as_u16())),
+                    Err(_) => return Err("Duck Bot is not reachable".into()),
+                }
+            }
+        }
+        self.pair_with_code(key).await
+    }
+
+    async fn pair_with_code(self: &Arc<Self>, key: DeviceKey) -> Result<BridgeStatus, String> {
+        let res = self.http.post(self.url("/api/desktops/pairing")).json(&pair_body(&key, &self.cfg)).send().await;
+        let r = res.map_err(|_| "Duck Bot is not reachable".to_string())?;
+        if !r.status().is_success() {
+            return Err(format!("Pairing failed (HTTP {})", r.status().as_u16()));
+        }
+        let body: Value = r.json().await.map_err(|_| "Pairing answer was not JSON".to_string())?;
+        let pairing_id = body.get("pairingId").and_then(Value::as_str).ok_or("Pairing answer had no pairingId")?.to_string();
+        let code = body.get("code").and_then(Value::as_str).ok_or("Pairing answer had no code")?;
+        let expires_at = body.get("expiresAt").and_then(Value::as_u64).unwrap_or(now_ms() + 600_000);
+        let poll_ms = body.get("pollAfterMs").and_then(Value::as_u64).unwrap_or(2000).clamp(500, 30_000);
+        if !pairing_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') || pairing_id.len() > 100 {
+            return Err("Pairing answer had a bad pairingId".into());
+        }
+        let (cancel_tx, mut cancel_rx) = oneshot::channel();
+        *self.pairing.lock().unwrap() =
+            Some(PairingTask { code: PairingCode { code: display_code(code), expires_at }, cancel: Some(cancel_tx) });
+        self.set_conn(Connection::Pairing);
+
+        let me = self.clone();
+        tokio::spawn(async move {
+            let url = me.url(&format!("/api/desktops/pairing/{pairing_id}"));
+            loop {
+                tokio::select! {
+                    _ = tokio::time::sleep(Duration::from_millis(poll_ms)) => {}
+                    _ = &mut cancel_rx => return,
+                }
+                if now_ms() > expires_at + 5_000 {
+                    me.pairing_failed("The Pairing code expired");
+                    return;
+                }
+                let Ok(r) = me.http.get(&url).send().await else { continue };
+                let Ok(body) = r.json::<Value>().await else { continue };
+                match body.get("status").and_then(Value::as_str) {
+                    Some("paired") => {
+                        let Some(id) = body.get("desktopId").and_then(Value::as_str).filter(|id| protocol::is_desktop_id(id)) else {
+                            me.pairing_failed("Pairing answer had no desktopId");
+                            return;
+                        };
+                        me.paired(id.to_string(), key);
+                        return;
+                    }
+                    Some("expired") => {
+                        me.pairing_failed("The Pairing code expired");
+                        return;
+                    }
+                    _ => {}
+                }
+            }
+        });
+        Ok(self.status())
+    }
+
+    fn pairing_failed(&self, why: &str) {
+        *self.pairing.lock().unwrap() = None;
+        *self.pairing_error.lock().unwrap() = Some(why.into());
+        self.set_conn(Connection::Unpaired);
+    }
+
+    pub fn pair_cancel(&self) {
+        if let Some(mut p) = self.pairing.lock().unwrap().take() {
+            if let Some(tx) = p.cancel.take() {
+                let _ = tx.send(());
+            }
+        }
+        if *self.conn.lock().unwrap() == Connection::Pairing {
+            *self.conn.lock().unwrap() = Connection::Unpaired;
+        }
+        self.emit_status();
+    }
+
+    /// Unpair: stop every Run, close the relay, tell the server (best effort), wipe the device
+    /// key and the folder list. The next Pairing starts at `No access` with a new key.
+    pub async fn unpair(self: &Arc<Self>) -> Result<BridgeStatus, String> {
+        self.pair_cancel();
+        self.runner().stop_all(CancelReason::Revoked).await;
+        self.stop_relay();
+        let id = self.persisted.lock().unwrap().desktop_id.take();
+        self.save();
+        if let (Some(id), Some(token)) = (id, (self.token)()) {
+            let _ = self.http.delete(self.url(&format!("/api/desktops/{id}"))).bearer_auth(token).send().await;
+        }
+        self.keys.wipe().map_err(|e| e.to_string())?;
+        self.folders.clear().map_err(|e| e.to_string())?;
+        self.set_conn(Connection::Unpaired);
+        Ok(self.status())
+    }
+
+    fn projects_payload(&self) -> Value {
+        let folders: Vec<Value> = self.folders.list().into_iter().map(|f| json!({ "path": f.path, "name": f.name })).collect();
+        json!({ "folders": folders, "updatedAt": self.folders.updated_at() })
+    }
+
+    /// Add a folder picked in the native picker. Never called with a path from the relay.
+    pub fn folder_added(&self, path: &std::path::Path) -> Result<AllowedFolder, FolderError> {
+        let folder = self.folders.add(path)?;
+        self.send_event(events::FOLDERS_CHANGED, self.projects_payload());
+        self.emit_status();
+        Ok(folder)
+    }
+
+    pub fn folder_removed(&self, id: &str) -> Result<bool, FolderError> {
+        let removed = self.folders.remove(id)?;
+        if removed {
+            self.send_event(events::FOLDERS_CHANGED, self.projects_payload());
+            self.emit_status();
+        }
+        Ok(removed)
+    }
+
+    /// Tray "Pause all Runs": stop every local Run (≤ 5 s), tell the relay, and call the server
+    /// kill switch `POST /api/runs/pause-all` with the Desktop session (best effort).
+    pub async fn pause_all_local(self: &Arc<Self>) -> (Vec<String>, &'static str) {
+        let runner = self.runner();
+        let stop = runner.stop_all(CancelReason::PauseAll);
+        let server = async {
+            let Some(token) = (self.token)() else { return "signed_out" };
+            match self.http.post(self.url("/api/runs/pause-all")).bearer_auth(token).send().await {
+                Ok(r) if r.status().is_success() => "ok",
+                Ok(r) if r.status().as_u16() == 404 => "not_available",
+                Ok(_) => "failed",
+                Err(_) => "unreachable",
+            }
+        };
+        let (stopped, server) = tokio::join!(stop, server);
+        if !stopped.is_empty() {
+            self.send_event(events::SESSIONS_STOPPED, json!({ "runIds": stopped, "by": "tray" }));
+        }
+        (stopped, server)
+    }
+
+    async fn dispatch(self: Arc<Self>, command: RelayCommand, payload: Value) -> Result<Value, BridgeError> {
+        match command {
+            RelayCommand::AgentsDetect => {
+                expect_empty_object(&payload)?;
+                let agents = agents::detect_all(self.runner().locator()).await;
+                Ok(json!({ "agents": agents }))
+            }
+            RelayCommand::ProjectsList => {
+                expect_empty_object(&payload)?;
+                Ok(self.projects_payload())
+            }
+            RelayCommand::SessionStart => {
+                let start = SessionStart::parse(payload)?;
+                self.runner().start(start).await
+            }
+            RelayCommand::SessionInput => self.runner().input(SessionInput::parse(payload)?).await,
+            RelayCommand::SessionCancel => {
+                let runner = self.runner();
+                // Signal now and answer at once; `session.done` (`cancelled`) follows per Run.
+                let stopped: Vec<String> = match SessionCancel::parse(payload)? {
+                    SessionCancel::One { run_id, reason } => {
+                        if runner.signal_stop(&run_id, reason) { vec![run_id] } else { vec![] }
+                    }
+                    SessionCancel::All { reason } => {
+                        runner.active_run_ids().into_iter().filter(|id| runner.signal_stop(id, reason)).collect()
+                    }
+                };
+                Ok(json!({ "stopped": stopped }))
+            }
+        }
+    }
+}
+
+impl CommandHandler for Bridge {
+    fn handle(
+        self: Arc<Self>,
+        command: RelayCommand,
+        payload: Value,
+    ) -> Pin<Box<dyn std::future::Future<Output = Result<Value, BridgeError>> + Send>> {
+        Box::pin(async move {
+            let fut = self.dispatch(command, payload);
+            // A panic in a handler must still give exactly one result.
+            match tokio::spawn(fut).await {
+                Ok(r) => r,
+                Err(_) => Err(BridgeError::new(ErrorCode::Internal, "internal error")),
+            }
+        })
+    }
+
+    fn active_runs(&self) -> Vec<String> {
+        self.runner().active_run_ids()
+    }
+}

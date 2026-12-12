@@ -1,0 +1,13 @@
+/* Duck Bot Desktop: the shared theme plus the shared screens (Tailwind scans both packages). */
+@import "@duckbot/ui/styles.css";
+
+@source "../../../packages/features/src";
+
+/* The WebView is the whole window: no rubber-band scroll or text selection on chrome. */
+html,
+body,
+#root {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}

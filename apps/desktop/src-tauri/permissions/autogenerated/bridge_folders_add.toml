@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-bridge-folders-add"
+description = "Enables the bridge_folders_add command without any pre-configured scope."
+commands.allow = ["bridge_folders_add"]
+
+[[permission]]
+identifier = "deny-bridge-folders-add"
+description = "Denies the bridge_folders_add command without any pre-configured scope."
+commands.deny = ["bridge_folders_add"]

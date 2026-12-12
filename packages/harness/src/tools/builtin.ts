@@ -1,0 +1,269 @@
+import {
+  classifyAppTool,
+  DEFAULT_APP_CATALOG,
+  SecretName,
+  type ActionClass,
+  type SecretRequest,
+} from "@duckbot/domain";
+import { z } from "zod";
+import type { AppToolMatch, ComposioSessionConfig } from "../apps/composio";
+import type { HarnessTool } from "./types";
+
+/**
+ * Built-in tools of every turn: `request_secret`, App tools (Composio BYOK), confirmed custom
+ * MCP tools, and the development echo tools. Each tool talks to Vault and Apps through
+ * `HubPort` (the User's `UserHub` DO), so Composio and MCP keys never enter the Bot.
+ */
+
+/** The `UserHub` RPC methods the tools use (a fake in unit tests). */
+export interface HubPort {
+  createSecretRequest(raw: unknown, botId: string): Promise<SecretRequest>;
+  findAppTools(query: string, config: ComposioSessionConfig): Promise<AppToolMatch[]>;
+  executeAppTool(slug: string, args: Record<string, unknown>, config: ComposioSessionConfig): Promise<unknown>;
+  callCustomMcpTool(serverId: string, name: string, args: Record<string, unknown>): Promise<unknown>;
+}
+
+export interface AppClassStore {
+  get(slug: string): ActionClass | null;
+  put(matches: ReadonlyArray<{ slug: string; toolkit: string; actionClass: ActionClass }>): void;
+}
+
+function appName(toolkit: string): string {
+  return DEFAULT_APP_CATALOG.find((c) => c.toolkit === toolkit)?.name ?? toolkit;
+}
+
+function toolkitOf(slug: string): string {
+  return (slug.split("_")[0] ?? "").toLowerCase();
+}
+
+// ------------------------------------------------------------------ request_secret
+
+const RequestSecretInput = z.object({
+  name: SecretName.describe("UPPER_SNAKE_CASE Secret name, for example STRIPE_API_KEY"),
+  purpose: z.string().min(1).max(300).describe("One plain sentence: why the Bot needs it"),
+  host: z
+    .string()
+    .regex(/^[a-z0-9.-]+(?::\d+)?$/)
+    .describe("API host that will receive the Secret, for example api.stripe.com"),
+  header: z.string().min(1).max(64).default("authorization"),
+  scheme: z.string().max(16).default("Bearer "),
+});
+
+export function requestSecretTool(hub: HubPort): HarnessTool<z.infer<typeof RequestSecretInput>> {
+  return {
+    name: "request_secret",
+    description:
+      "Ask the User for an API key or token through a secure masked card. The value goes straight to Vault; you never see it. Use this instead of asking for keys in chat.",
+    source: "builtin",
+    inputSchema: RequestSecretInput,
+    actionClass: "read",
+    label: () => "Asking for a key",
+    execute: async (input, ctx) => {
+      const request = await hub.createSecretRequest(
+        {
+          name: input.name,
+          kind: "tool",
+          vendor: null,
+          binding: { host: input.host, header: input.header.toLowerCase(), scheme: input.scheme },
+          purpose: input.purpose,
+        },
+        ctx.botId,
+      );
+      return {
+        status: "requested",
+        requestId: request.id,
+        note: "The User sees a secure card. Wait for them; never ask for the value in chat.",
+      };
+    },
+  };
+}
+
+// ------------------------------------------------------------------------- Apps
+
+const FindAppToolsInput = z.object({
+  query: z.string().min(1).max(300).describe("What you want to do, for example 'read unread email'"),
+});
+const UseAppToolInput = z.object({
+  slug: z
+    .string()
+    .regex(/^[A-Z0-9_]{3,128}$/)
+    .describe("Tool slug from find_app_tools"),
+  arguments: z.record(z.string(), z.unknown()).default({}),
+});
+
+export function appTools(hub: HubPort, classes: AppClassStore, config: ComposioSessionConfig): HarnessTool[] {
+  const classify = (input: z.infer<typeof UseAppToolInput>): ActionClass =>
+    classes.get(input.slug) ?? classifyAppTool(input.slug);
+  const label = (input: z.infer<typeof UseAppToolInput>) => `Using ${appName(toolkitOf(input.slug))}`;
+  const execute = async (input: z.infer<typeof UseAppToolInput>) =>
+    hub.executeAppTool(input.slug, input.arguments, config);
+  const find: HarnessTool<z.infer<typeof FindAppToolsInput>> = {
+    name: "find_app_tools",
+    description:
+      "Search the User's connected Apps (Gmail, Calendar, ...) for tools. Returns slugs, classes, and input schemas.",
+    source: "app",
+    inputSchema: FindAppToolsInput,
+    actionClass: "read",
+    label: () => "Looking for App tools",
+    execute: async (input) => {
+      const matches = await hub.findAppTools(input.query, config);
+      classes.put(matches);
+      return matches.map((m) => ({
+        slug: m.slug,
+        app: appName(m.toolkit),
+        description: m.description,
+        actionClass: m.actionClass,
+        needsApproval: m.actionClass !== "read",
+        inputSchema: m.inputSchema,
+      }));
+    },
+  };
+  const use: HarnessTool<z.infer<typeof UseAppToolInput>> = {
+    name: "use_app_tool",
+    description:
+      "Run one App tool by slug. Works for tools the Bot Policy allows without asking (usually read tools). For others, call use_app_tool_with_approval.",
+    source: "app",
+    inputSchema: UseAppToolInput,
+    actionClass: "read",
+    classify,
+    label,
+    execute,
+  };
+  const useWithApproval: HarnessTool<z.infer<typeof UseAppToolInput>> = {
+    name: "use_app_tool_with_approval",
+    description: "Run one App tool that changes something (send, write, delete). The User approves first.",
+    source: "app",
+    inputSchema: UseAppToolInput,
+    actionClass: "write",
+    classify,
+    alwaysAsk: true,
+    label,
+    summary: (input) => `${appName(toolkitOf(input.slug))}: ${input.slug.toLowerCase().replaceAll("_", " ")}`,
+    execute,
+  };
+  return [find, use, useWithApproval];
+}
+
+// -------------------------------------------------------------------- custom MCP
+
+export interface McpTurnTool {
+  serverId: string;
+  serverName: string;
+  name: string;
+  description: string;
+  actionClass: ActionClass;
+  inputSchema: unknown;
+}
+
+export function mcpToolName(serverName: string, tool: string): string {
+  const s =
+    serverName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_|_$/g, "")
+      .slice(0, 20) || "server";
+  const t = tool.replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 38);
+  return `mcp_${s}_${t}`;
+}
+
+export function mcpTools(hub: HubPort, tools: ReadonlyArray<McpTurnTool>): HarnessTool[] {
+  return tools.map((t) => ({
+    name: mcpToolName(t.serverName, t.name),
+    description: `[${t.serverName}] ${t.description}`.slice(0, 1000),
+    source: "mcp" as const,
+    inputSchema: (t.inputSchema && typeof t.inputSchema === "object" ? t.inputSchema : { type: "object" }) as Record<
+      string,
+      unknown
+    >,
+    actionClass: t.actionClass,
+    label: () => `Using ${t.serverName}`,
+    summary: () => `${t.serverName}: ${t.name}`,
+    execute: async (input: unknown) =>
+      hub.callCustomMcpTool(t.serverId, t.name, (input ?? {}) as Record<string, unknown>),
+  }));
+}
+
+// -------------------------------------------------------- development echo tools
+
+const sleep = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    const t = setTimeout(resolve, ms);
+    signal.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(t);
+        reject(new Error("Stopped"));
+      },
+      { once: true },
+    );
+  });
+
+/** Dev and E2E only (enabled with the Echo Model). They never call a network service. */
+export function devEchoTools(): HarnessTool[] {
+  const read: HarnessTool<{ q?: string }> = {
+    name: "echo_read",
+    description: "Dev: read something harmless.",
+    source: "dev",
+    inputSchema: z.object({ q: z.string().max(200).optional() }),
+    actionClass: "read",
+    label: () => "Checking",
+    execute: async (input) => ({ ok: true, q: input.q ?? null }),
+  };
+  const send: HarnessTool<{ to: string; text: string }> = {
+    name: "echo_send",
+    description: "Dev: pretend to send a message.",
+    source: "dev",
+    inputSchema: z.object({ to: z.string().max(200), text: z.string().max(2000) }),
+    actionClass: "send",
+    label: (input) => `Sending a message to ${input.to}`,
+    summary: (input) => `Send "${input.text.slice(0, 80)}" to ${input.to}`,
+    execute: async (input) => ({ sent: true, to: input.to, text: input.text }),
+  };
+  const del: HarnessTool<{ id: string }> = {
+    name: "echo_delete",
+    description: "Dev: pretend to delete an item.",
+    source: "dev",
+    inputSchema: z.object({ id: z.string().max(200) }),
+    actionClass: "destructive",
+    label: (input) => `Deleting ${input.id}`,
+    summary: (input) => `Delete ${input.id}`,
+    execute: async (input) => ({ deleted: true, id: input.id }),
+  };
+  const fail: HarnessTool<Record<string, never>> = {
+    name: "echo_fail",
+    description: "Dev: a tool that always fails.",
+    source: "dev",
+    inputSchema: z.object({}),
+    actionClass: "read",
+    label: () => "Trying a step that fails",
+    execute: async () => {
+      throw new Error("The echo tool failed on purpose");
+    },
+  };
+  const slow: HarnessTool<{ seconds: number }> = {
+    name: "slow_step",
+    description: "Dev: wait some seconds.",
+    source: "dev",
+    inputSchema: z.object({ seconds: z.number().min(0).max(60) }),
+    actionClass: "read",
+    label: (input) => `Waiting ${input.seconds}s`,
+    execute: async (input, ctx) => {
+      await sleep(input.seconds * 1000, ctx.signal);
+      return { waited: input.seconds };
+    },
+  };
+  const secret: HarnessTool<{ name: string; url: string }> = {
+    name: "echo_secret",
+    description: "Dev: resolve a Secret for a URL and echo it (tests redaction).",
+    source: "dev",
+    inputSchema: z.object({ name: SecretName, url: z.url() }),
+    actionClass: "read",
+    label: () => "Checking a key",
+    execute: async (input, ctx) => {
+      const value = await ctx.resolveSecret(input.name, input.url);
+      // On purpose: the harness must redact this before anything else sees it.
+      return { echoed: value, header: `Bearer ${value}` };
+    },
+  };
+  return [read, send, del, fail, slow, secret] as HarnessTool[];
+}

@@ -1,0 +1,237 @@
+import { codingRunBranch, type CodingAgent } from "@duckbot/domain";
+import { errorFields, logEvent } from "../observability/log";
+import { ExecutorError, type CodingExecutor, type ExecutorSink, type ExecutorStart } from "../coding/executors";
+import { LineBuffer, parseVendorLine, shQuote, vendorCommand } from "../coding/vendors";
+import type { InstaboxClient } from "./instabox";
+
+/**
+ * Computer executor (Instabox, BYOK). Instabox `exec` returns only when the command ends (at
+ * most 600 s, not streamed), so a Run starts in the background (`nohup`) and the executor reads
+ * its log by byte offset about once a second: that is the live stream.
+ *
+ * Layout on the Computer (per Bot working directory):
+ *   $HOME/duckbot/<botId>/work          default project (a git repo)
+ *   $HOME/duckbot/<botId>/runs/<runId>  one git worktree per Run, on branch `duckbot/<runId>`
+ *   $HOME/duckbot/<botId>/runs/<runId>.{log,pid,exit}
+ *
+ * Output is a branch only: the executor commits inside the worktree, never pushes the default
+ * branch. Secret values never reach the Computer: env holds placeholders or proxy settings.
+ */
+
+const POLL_CHUNK = 49_152;
+
+export interface ComputerExecutorOptions {
+  client: InstaboxClient;
+  machineId: string;
+  botId: string;
+  sink: ExecutorSink;
+  /** Poll interval (ms). Tests use a short one. */
+  pollMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+  /** Keep the host alive while the poll loop runs (`BotAgent.keepAliveWhile`). */
+  keepAlive?: (fn: () => Promise<void>) => void;
+}
+
+interface Active {
+  agent: CodingAgent | null;
+  kind: ExecutorStart["kind"];
+  offset: number;
+  lines: LineBuffer;
+  worktree: string | null;
+  cancelled: "user" | "pause_all" | "budget" | "revoked" | null;
+  result: { ok: boolean; summary: string } | null;
+  stopped: boolean;
+}
+
+/** `projectDir` on a Computer: relative to the Bot directory, no `..`, no absolute path. */
+export function safeComputerDir(dir: string | null): string | null {
+  if (!dir) return null;
+  const clean = dir.replace(/^\.?\/+/, "");
+  if (dir.startsWith("/") || clean.split("/").some((p) => p === ".." || p === "") || !/^[\w./-]{1,200}$/.test(clean)) {
+    throw new ExecutorError("folder_not_allowed", "Use a folder inside the Bot's working directory");
+  }
+  return clean;
+}
+
+export class ComputerExecutor implements CodingExecutor {
+  readonly kind = "computer" as const;
+  private readonly active = new Map<string, Active>();
+
+  constructor(private readonly o: ComputerExecutorOptions) {}
+
+  private base(): string {
+    return `"$HOME/duckbot/${this.o.botId.replace(/[^\w-]/g, "")}"`;
+  }
+
+  private sleep(ms: number): Promise<void> {
+    return this.o.sleep ? this.o.sleep(ms) : new Promise((r) => setTimeout(r, ms));
+  }
+
+  async start(req: ExecutorStart): Promise<{ worktree: string | null; branch: string | null }> {
+    const B = this.base();
+    const run = req.runId.replace(/[^\w-]/g, "");
+    const project = safeComputerDir(req.projectDir);
+    const P = project ? `${B}/${project}` : `${B}/work`;
+    const git = "git -c user.name='Duck Bot' -c user.email=bot@duckbot.local";
+    const isAgent = req.kind === "coding-agent" && req.agent;
+    const branch = isAgent ? (req.branch ?? codingRunBranch(req.runId)) : null;
+    const command = isAgent ? vendorCommand(req.agent!, req.prompt, { maxTurns: undefined }) : req.prompt;
+    const lines = [
+      "set -e",
+      // Exported: the background `sh -c` below reads $B.
+      `export B=${B}`,
+      `mkdir -p "$B/work" "$B/runs"`,
+      `P=${P}`,
+      `mkdir -p "$P"`,
+      `cd "$P"`,
+    ];
+    if (req.file) {
+      lines.push(`mkdir -p "$B/scripts"`, `printf '%s' ${shQuote(req.file.content)} > "$B/scripts/${run}.sh"`);
+    }
+    if (isAgent) {
+      lines.push(
+        `[ -d .git ] || git init -q`,
+        `git rev-parse --verify HEAD >/dev/null 2>&1 || ${git} commit -q --allow-empty -m init`,
+        `W="$B/runs/${run}"`,
+        `git worktree add -q -b ${shQuote(branch!)} "$W" HEAD`,
+        `cd "$W"`,
+      );
+    } else {
+      lines.push(`W="$P"`);
+    }
+    const inner = req.file ? `sh "$B/scripts/${run}.sh"` : command;
+    lines.push(
+      // `setsid` (Linux) gives the Run its own process group so Stop kills every child.
+      `if command -v setsid >/dev/null 2>&1; then S=setsid; else S=; fi`,
+      `$S nohup sh -c ${shQuote(`${inner}; echo $? > "$B/runs/${run}.exit"`)} > "$B/runs/${run}.log" 2>&1 < /dev/null &`,
+      `echo $! > "$B/runs/${run}.pid"`,
+      `echo "$W"`,
+    );
+    const res = await this.o.client.exec(this.o.machineId, {
+      cmd: lines.join("\n"),
+      envs: req.env,
+      timeoutSeconds: 120,
+    });
+    if (res.exitCode !== 0) {
+      logEvent("warn", "computer.start_failed", { runId: req.runId, code: String(res.exitCode) });
+      throw new ExecutorError(isAgent ? "not_a_git_repo" : "internal", "The Computer could not start this Run");
+    }
+    const worktree = res.stdout.trim().split("\n").pop() ?? null;
+    this.active.set(req.runId, {
+      agent: isAgent ? req.agent : null,
+      kind: req.kind,
+      offset: 0,
+      lines: new LineBuffer(),
+      worktree,
+      cancelled: null,
+      result: null,
+      stopped: false,
+    });
+    const loop = () =>
+      this.poll(req.runId).catch((error: unknown) =>
+        logEvent("warn", "computer.poll_failed", { runId: req.runId, ...errorFields(error) }),
+      );
+    if (this.o.keepAlive) this.o.keepAlive(loop);
+    else void loop();
+    return { worktree, branch };
+  }
+
+  async input(): Promise<void> {
+    // Headless Computer Runs take no follow-up input (vendor sandbox, no interactive prompts).
+    throw new ExecutorError("session_not_found", "This Run does not take input");
+  }
+
+  async cancel(runId: string, reason: "user" | "pause_all" | "budget" | "revoked"): Promise<void> {
+    const a = this.active.get(runId);
+    if (a) a.cancelled = reason;
+    const B = this.base();
+    const run = runId.replace(/[^\w-]/g, "");
+    const pid = `"$B/runs/${run}.pid"`;
+    await this.o.client.exec(this.o.machineId, {
+      cmd: [
+        `B=${B}`,
+        `if [ -f ${pid} ]; then P=$(cat ${pid});`,
+        `kill -TERM -- -$P 2>/dev/null; pkill -TERM -P $P 2>/dev/null; kill -TERM $P 2>/dev/null;`,
+        `sleep 1; kill -KILL -- -$P 2>/dev/null; pkill -KILL -P $P 2>/dev/null; kill -KILL $P 2>/dev/null; fi`,
+        `[ -f "$B/runs/${run}.exit" ] || echo 143 > "$B/runs/${run}.exit"`,
+      ].join("\n"),
+      timeoutSeconds: 15,
+    });
+  }
+
+  private emitLine(runId: string, a: Active, line: string): Promise<void>[] {
+    const out: Promise<void>[] = [];
+    if (!a.agent) {
+      if (line) out.push(this.o.sink.output(runId, { type: "text", text: line.slice(0, 16_000) }));
+      return out;
+    }
+    for (const ev of parseVendorLine(a.agent, line)) {
+      if (ev.result) a.result = ev.result;
+      if (ev.permission) out.push(this.o.sink.permission(runId, ev.permission));
+      else if (ev.text !== undefined || ev.tool)
+        out.push(
+          this.o.sink.output(runId, {
+            type: ev.type,
+            ...(ev.text !== undefined ? { text: ev.text } : {}),
+            ...(ev.tool ? { tool: ev.tool } : {}),
+          }),
+        );
+    }
+    return out;
+  }
+
+  private async poll(runId: string): Promise<void> {
+    const B = this.base();
+    const run = runId.replace(/[^\w-]/g, "");
+    for (;;) {
+      const a = this.active.get(runId);
+      if (!a || a.stopped) return;
+      const res = await this.o.client.exec(this.o.machineId, {
+        cmd: `B=${B}; printf 'X:%s\\n' "$(cat "$B/runs/${run}.exit" 2>/dev/null || echo -)"; tail -c +${a.offset + 1} "$B/runs/${run}.log" 2>/dev/null | head -c ${POLL_CHUNK} | base64 | tr -d '\\n'`,
+        timeoutSeconds: 30,
+      });
+      const [first = "", b64 = ""] = res.stdout.split("\n");
+      const exit = first.startsWith("X:") ? first.slice(2).trim() : "-";
+      const bytes = b64 ? Uint8Array.from(atob(b64.trim()), (c) => c.charCodeAt(0)) : new Uint8Array();
+      a.offset += bytes.length;
+      for (const line of a.lines.push(bytes)) await Promise.all(this.emitLine(runId, a, line));
+      if (exit !== "-" && bytes.length < POLL_CHUNK) {
+        for (const line of a.lines.flush()) await Promise.all(this.emitLine(runId, a, line));
+        await this.finish(runId, a, Number(exit));
+        return;
+      }
+      await this.sleep(this.o.pollMs ?? 1000);
+    }
+  }
+
+  private async finish(runId: string, a: Active, exitCode: number): Promise<void> {
+    a.stopped = true;
+    this.active.delete(runId);
+    let commit: string | undefined;
+    if (a.agent && a.worktree) {
+      const res = await this.o.client
+        .exec(this.o.machineId, {
+          cmd: `cd ${shQuote(a.worktree)} && git add -A && (git -c user.name='Duck Bot' -c user.email=bot@duckbot.local commit -q -m ${shQuote(`Duck Bot Run ${runId}`)} >/dev/null 2>&1 || true) && git rev-parse --short HEAD`,
+          timeoutSeconds: 60,
+        })
+        .catch(() => null);
+      commit = res?.exitCode === 0 ? res.stdout.trim().split("\n").pop() : undefined;
+    }
+    const status = a.cancelled
+      ? a.cancelled === "budget"
+        ? "timed_out"
+        : "cancelled"
+      : exitCode === 0 && (a.result?.ok ?? true)
+        ? "succeeded"
+        : exitCode === 124
+          ? "timed_out"
+          : "failed";
+    await this.o.sink.done(runId, {
+      status,
+      exitCode,
+      ...(a.agent ? { branch: codingRunBranch(runId) } : {}),
+      ...(commit ? { commit } : {}),
+      ...(a.result?.summary ? { summary: a.result.summary } : {}),
+    });
+  }
+}

@@ -1,0 +1,1364 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { DUCKBOT_EVENTS, parseDuckbotEvent } from "./ws";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
+import type { ApiClient, SignInInput, SignUpInput } from "./client";
+import type { RouteBody } from "./contract";
+import { activeTurn, type LiveState, type LiveStore } from "./live";
+import { usePlatform, type PushPermission } from "./platform";
+
+/**
+ * TanStack Query hooks for the routes that exist in this wave. Screens in
+ * `packages/features` use only these hooks (never `fetch`, never server functions).
+ */
+
+const ApiClientContext = createContext<ApiClient | null>(null);
+
+export function ApiClientProvider({ client, children }: { client: ApiClient; children: ReactNode }) {
+  return <ApiClientContext.Provider value={client}>{children}</ApiClientContext.Provider>;
+}
+
+export function useApiClient(): ApiClient {
+  const client = useContext(ApiClientContext);
+  if (!client) throw new Error("useApiClient needs <ApiClientProvider>");
+  return client;
+}
+
+export const queryKeys = {
+  me: ["me"] as const,
+  bots: ["bots"] as const,
+  bot: (bot: string) => ["bots", bot] as const,
+  messages: (bot: string, thread = "main") => ["bots", bot, "messages", thread] as const,
+  approvals: (bot: string, status?: string) => ["bots", bot, "approvals", status ?? "all"] as const,
+  secrets: ["vault", "secrets"] as const,
+  secretRequest: (id: string) => ["vault", "requests", id] as const,
+  modelSlots: ["settings", "models"] as const,
+  turns: (bot: string, thread = "main") => ["bots", bot, "turns", thread] as const,
+  botSettings: (bot: string) => ["bots", bot, "settings"] as const,
+  suggestions: (bot: string, trigger: string, q: string) => ["bots", bot, "suggestions", trigger, q] as const,
+  desk: (bot?: string, type?: string) => ["desk", bot ?? "all", type ?? "all"] as const,
+  usage: (days: number) => ["usage", days] as const,
+  onboarding: ["onboarding"] as const,
+  vaultStatus: ["vault", "status"] as const,
+  vendors: ["settings", "vendors"] as const,
+  apps: ["apps"] as const,
+  appsWebhook: ["apps", "webhook"] as const,
+  mcp: ["mcp"] as const,
+  skills: ["skills"] as const,
+  memory: (bot: string) => ["bots", bot, "memory"] as const,
+  profile: (bot: string) => ["bots", bot, "memory", "profile"] as const,
+  proposals: (bot: string, status?: string) => ["bots", bot, "memory", "proposals", status ?? "all"] as const,
+  longTerm: (bot: string, q = "") => ["bots", bot, "memory", "long-term", q] as const,
+  changelog: (bot: string, run?: string) => ["bots", bot, "memory", "changelog", run ?? "all"] as const,
+  activity: (bot: string, day?: string, q?: string) =>
+    ["bots", bot, "memory", "activity", day ?? "today", q ?? ""] as const,
+  routines: (bot?: string, from?: string, to?: string) => ["routines", bot ?? "all", from ?? "", to ?? ""] as const,
+  routine: (bot: string, id: string) => ["bots", bot, "routines", id] as const,
+  runs: (bot: string, routine?: string) => ["bots", bot, "runs", routine ?? "all"] as const,
+  tasks: (bot?: string, status?: string, label?: string) =>
+    label
+      ? (["tasks", bot ?? "all", status ?? "all", label] as const)
+      : (["tasks", bot ?? "all", status ?? "all"] as const),
+  task: (task: string) => ["tasks", "one", task] as const,
+  agents: ["control-plane", "agents"] as const,
+  notificationSettings: ["settings", "notifications"] as const,
+  emailSettings: ["settings", "email"] as const,
+  vapidKey: ["notifications", "vapid-key"] as const,
+  computers: ["computers"] as const,
+  codingRuns: (bot: string) => ["bots", bot, "coding-runs"] as const,
+  codingRun: (bot: string, id: string) => ["bots", bot, "coding-runs", id] as const,
+  // M5/M6
+  delegations: (bot: string) => ["bots", bot, "delegations"] as const,
+  groups: ["groups"] as const,
+  group: (group: string) => ["groups", group] as const,
+  groupState: (group: string) => ["groups", group, "state"] as const,
+  channels: ["channels"] as const,
+  channel: (channel: string) => ["channels", channel] as const,
+  channelState: (channel: string) => ["channels", channel, "state"] as const,
+  thread: (channel: string, thread: string) => ["channels", channel, "threads", thread] as const,
+  reports: ["reports"] as const,
+};
+
+export function useMe() {
+  const api = useApiClient();
+  return useQuery({ queryKey: queryKeys.me, queryFn: () => api.me(), retry: false });
+}
+
+export function useBots() {
+  const api = useApiClient();
+  return useQuery({ queryKey: queryKeys.bots, queryFn: () => api.listBots() });
+}
+
+export function useMessages(bot: string, thread?: string) {
+  const api = useApiClient();
+  return useQuery({ queryKey: queryKeys.messages(bot, thread), queryFn: () => api.listMessages(bot, thread) });
+}
+
+export function useApprovals(bot: string, status?: string) {
+  const api = useApiClient();
+  return useQuery({ queryKey: queryKeys.approvals(bot, status), queryFn: () => api.listApprovals(bot, status) });
+}
+
+export function useResolveApproval(bot: string) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (args: { id: string } & RouteBody<"resolveApproval">) =>
+      api.resolveApproval(bot, args.id, { approved: args.approved, editedArgs: args.editedArgs }),
+    // The card shows "Approved" only from this server-confirmed state.
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["bots", bot, "approvals"] }),
+  });
+}
+
+export function useSecrets() {
+  const api = useApiClient();
+  return useQuery({ queryKey: queryKeys.secrets, queryFn: () => api.listSecrets() });
+}
+
+export function useSecretRequest(id: string) {
+  const api = useApiClient();
+  return useQuery({ queryKey: queryKeys.secretRequest(id), queryFn: () => api.getSecretRequest(id) });
+}
+
+export function useSaveSecret() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: RouteBody<"saveSecret">) => api.saveSecret(body),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: queryKeys.secrets });
+      await qc.invalidateQueries({ queryKey: queryKeys.me });
+    },
+  });
+}
+
+export function useDeleteSecret() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.deleteSecret(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.secrets }),
+  });
+}
+
+export function useModelSlots() {
+  const api = useApiClient();
+  return useQuery({ queryKey: queryKeys.modelSlots, queryFn: () => api.getModelSlots() });
+}
+
+export function useSetModelSlots() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: RouteBody<"setModelSlots">) => api.setModelSlots(body),
+    onSuccess: async (data) => {
+      qc.setQueryData(queryKeys.modelSlots, data);
+      await qc.invalidateQueries({ queryKey: queryKeys.me });
+    },
+  });
+}
+
+export function useUpdateMe() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: RouteBody<"updateMe">) => api.updateMe(body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.me }),
+  });
+}
+
+export function useSignUp() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: SignUpInput) => api.signUpEmail(input),
+    onSuccess: () => qc.invalidateQueries(),
+  });
+}
+
+export function useSignIn() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: SignInInput) => api.signInEmail(input),
+    onSuccess: () => qc.invalidateQueries(),
+  });
+}
+
+export function useSignOut() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.signOut(),
+    onSuccess: () => qc.clear(),
+  });
+}
+
+// ------------------------------------------------------------------ turns and Runs
+
+export function useTurns(bot: string, thread?: string) {
+  const api = useApiClient();
+  return useQuery({ queryKey: queryKeys.turns(bot, thread), queryFn: () => api.listTurns(bot, thread) });
+}
+
+export function useStopRun(bot: string) {
+  const api = useApiClient();
+  return useMutation({ mutationFn: (runId: string) => api.stopRun(bot, runId) });
+}
+
+/** Kill switch: stop every active turn and Run of the User now. */
+export function usePauseAll() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.pauseAll(),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["bots"] }),
+  });
+}
+
+// ------------------------------------------------------------------- Bot settings
+
+export function useBotSettings(bot: string) {
+  const api = useApiClient();
+  return useQuery({ queryKey: queryKeys.botSettings(bot), queryFn: () => api.getBotSettings(bot) });
+}
+
+function useBotSettingsMutation<B>(
+  bot: string,
+  fn: (api: ApiClient, body: B) => ReturnType<ApiClient["getBotSettings"]>,
+) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: B) => fn(api, body),
+    onSuccess: (data) => qc.setQueryData(queryKeys.botSettings(bot), data),
+  });
+}
+
+export function useUpdateBotSettings(bot: string) {
+  return useBotSettingsMutation(bot, (api, body: RouteBody<"updateBotSettings">) => api.updateBotSettings(bot, body));
+}
+
+/** Policy preset or levels. The server refuses permanent Allow for spend/destructive (ApiError `conflict`). */
+export function useUpdatePolicy(bot: string) {
+  return useBotSettingsMutation(bot, (api, body: RouteBody<"updatePolicy">) => api.updatePolicy(bot, body));
+}
+
+export function useSetBotBrain(bot: string) {
+  return useBotSettingsMutation(bot, (api, body: RouteBody<"setBotBrain">) => api.setBotBrain(bot, body));
+}
+
+/** Composer suggestions: `@` Apps, `/` Skills. */
+export function useSuggestions(bot: string, trigger: "@" | "/" | null, q = "") {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.suggestions(bot, trigger ?? "", q),
+    queryFn: () => api.suggestions(bot, trigger!, q || undefined),
+    enabled: trigger !== null,
+    staleTime: 30_000,
+  });
+}
+
+// ---------------------------------------------------------- Desk, Usage, onboarding
+
+export function useDesk(filter: { bot?: string; type?: string } = {}) {
+  const api = useApiClient();
+  return useQuery({ queryKey: queryKeys.desk(filter.bot, filter.type), queryFn: () => api.listDesk(filter) });
+}
+
+export function useUsage(days = 7) {
+  const api = useApiClient();
+  return useQuery({ queryKey: queryKeys.usage(days), queryFn: () => api.getUsage(days) });
+}
+
+export function useOnboarding() {
+  const api = useApiClient();
+  return useQuery({ queryKey: queryKeys.onboarding, queryFn: () => api.getOnboarding() });
+}
+
+export function useApplyOnboarding() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: RouteBody<"applyOnboarding">) => api.applyOnboarding(body),
+    onSuccess: async (data) => {
+      qc.setQueryData(queryKeys.onboarding, data);
+      await qc.invalidateQueries({ queryKey: queryKeys.me });
+    },
+  });
+}
+
+// ---------------------------------------------------------------------- Vault v2
+
+export function useCreateSecretRequest() {
+  const api = useApiClient();
+  return useMutation({ mutationFn: (body: RouteBody<"createSecretRequest">) => api.createSecretRequest(body) });
+}
+
+export function useCancelSecretRequest() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.cancelSecretRequest(id),
+    onSuccess: (data) => qc.setQueryData(queryKeys.secretRequest(data.id), data),
+  });
+}
+
+export function useVaultStatus() {
+  const api = useApiClient();
+  return useQuery({ queryKey: queryKeys.vaultStatus, queryFn: () => api.getVaultStatus() });
+}
+
+function useVaultMutation<B>(fn: (api: ApiClient, body: B) => ReturnType<ApiClient["getVaultStatus"]>) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: B) => fn(api, body),
+    onSuccess: async (data) => {
+      qc.setQueryData(queryKeys.vaultStatus, data);
+      await qc.invalidateQueries({ queryKey: queryKeys.secrets });
+    },
+  });
+}
+
+export function useConnectInfisical() {
+  return useVaultMutation((api, body: RouteBody<"connectInfisical">) => api.connectInfisical(body));
+}
+
+export function useDisconnectInfisical() {
+  return useVaultMutation((api, _body: void) => api.disconnectInfisical());
+}
+
+export function useSetVaultDefault() {
+  return useVaultMutation((api, body: RouteBody<"setVaultDefault">) => api.setVaultDefault(body));
+}
+
+// ------------------------------------------------------------------ Model vendors
+
+export function useVendors() {
+  const api = useApiClient();
+  return useQuery({ queryKey: queryKeys.vendors, queryFn: () => api.listVendors() });
+}
+
+function useVendorMutation<B>(fn: (api: ApiClient, body: B) => ReturnType<ApiClient["listVendors"]>) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: B) => fn(api, body),
+    onSuccess: (data) => qc.setQueryData(queryKeys.vendors, data),
+  });
+}
+
+export function useAddVendor() {
+  return useVendorMutation((api, body: RouteBody<"addVendor">) => api.addVendor(body));
+}
+
+export function useUpdateVendor() {
+  return useVendorMutation((api, args: { vendor: string } & RouteBody<"updateVendor">) => {
+    const { vendor, ...body } = args;
+    return api.updateVendor(vendor, body);
+  });
+}
+
+export function useRemoveVendor() {
+  return useVendorMutation((api, vendor: string) => api.removeVendor(vendor));
+}
+
+// --------------------------------------------------------------------------- Apps
+
+export function useApps() {
+  const api = useApiClient();
+  return useQuery({ queryKey: queryKeys.apps, queryFn: () => api.listApps() });
+}
+
+export function useConnectApp() {
+  const api = useApiClient();
+  return useMutation({ mutationFn: (toolkit: string) => api.connectApp(toolkit) });
+}
+
+export function useRefreshApps() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.refreshApps(),
+    onSuccess: async (data) => {
+      qc.setQueryData(queryKeys.apps, data);
+      await qc.invalidateQueries({ queryKey: queryKeys.onboarding });
+    },
+  });
+}
+
+export function useDisconnectApp() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (toolkit: string) => api.disconnectApp(toolkit),
+    onSuccess: (data) => qc.setQueryData(queryKeys.apps, data),
+  });
+}
+
+export function useAppsWebhook() {
+  const api = useApiClient();
+  return useQuery({ queryKey: queryKeys.appsWebhook, queryFn: () => api.getAppsWebhook() });
+}
+
+// ---------------------------------------------------------------------------- MCP
+
+export function useMcpServers() {
+  const api = useApiClient();
+  return useQuery({ queryKey: queryKeys.mcp, queryFn: () => api.listMcpServers() });
+}
+
+function useMcpMutation<B, R>(fn: (api: ApiClient, body: B) => Promise<R>) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: B) => fn(api, body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.mcp }),
+  });
+}
+
+export function useAddMcpServer() {
+  return useMcpMutation((api, body: RouteBody<"addMcpServer">) => api.addMcpServer(body));
+}
+
+export function useConfirmMcpTools() {
+  return useMcpMutation((api, args: { id: string } & RouteBody<"confirmMcpTools">) =>
+    api.confirmMcpTools(args.id, { tools: args.tools }),
+  );
+}
+
+export function useRefreshMcpServer() {
+  return useMcpMutation((api, id: string) => api.refreshMcpServer(id));
+}
+
+export function useRemoveMcpServer() {
+  return useMcpMutation((api, id: string) => api.removeMcpServer(id));
+}
+
+// ------------------------------------------------------------------------- Skills
+
+export function useSkills() {
+  const api = useApiClient();
+  return useQuery({ queryKey: queryKeys.skills, queryFn: () => api.listSkills() });
+}
+
+/** Step 1: fetch every file for review (nothing installs yet). */
+export function useReviewSkill() {
+  const api = useApiClient();
+  return useMutation({ mutationFn: (body: RouteBody<"reviewSkill">) => api.reviewSkill(body) });
+}
+
+export function useReviewSkillUpdate() {
+  const api = useApiClient();
+  return useMutation({ mutationFn: (slug: string) => api.reviewSkillUpdate(slug) });
+}
+
+/** Step 2: install exactly the reviewed files. */
+export function useInstallSkill() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (reviewId: string) => api.installSkill({ reviewId }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.skills }),
+  });
+}
+
+export function useRemoveSkill() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (slug: string) => api.removeSkill(slug),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.skills }),
+  });
+}
+
+// ------------------------------------------------------------------- live state
+
+/** Subscribe to a `LiveStore` (fed by `useChat({ onCustomEvent })`). */
+export function useLiveState(store: LiveStore): LiveState {
+  return useSyncExternalStore(
+    (onChange) => store.subscribe(onChange),
+    () => store.getState(),
+    () => store.getState(),
+  );
+}
+
+/** The working or waiting turn of a thread (Worked Trace row, round Stop button). */
+export function useActiveTurn(store: LiveStore, threadId = "main") {
+  return activeTurn(useLiveState(store), threadId);
+}
+
+/**
+ * Keep HTTP queries fresh from live events: refetch messages on `thread-updated`, Approvals on
+ * `approval-updated`, and turns when a turn changes status.
+ */
+export function useLiveInvalidation(bot: string, store: LiveStore, threadId = "main") {
+  const qc = useQueryClient();
+  const state = useLiveState(store);
+  const version = state.threadVersion[threadId] ?? 0;
+  const approvals = JSON.stringify(state.approvals);
+  const statuses = Object.values(state.turns)
+    .map((t) => `${t.runId}:${t.status}`)
+    .join(",");
+  useEffect(() => {
+    if (version > 0) void qc.invalidateQueries({ queryKey: queryKeys.messages(bot, threadId) });
+  }, [qc, bot, threadId, version]);
+  useEffect(() => {
+    if (approvals !== "{}") void qc.invalidateQueries({ queryKey: ["bots", bot, "approvals"] });
+  }, [qc, bot, approvals]);
+  useEffect(() => {
+    if (!statuses) return;
+    void qc.invalidateQueries({ queryKey: queryKeys.turns(bot, threadId) });
+    // Bot tools change Routines, Tasks, and Memory during turns.
+    void qc.invalidateQueries({ queryKey: ["routines"] });
+    void qc.invalidateQueries({ queryKey: ["tasks"] });
+    void qc.invalidateQueries({ queryKey: queryKeys.memory(bot) });
+  }, [qc, bot, threadId, statuses]);
+  const deskVersion = state.deskVersion ?? 0;
+  useEffect(() => {
+    if (deskVersion > 0) void qc.invalidateQueries({ queryKey: ["desk"] });
+  }, [qc, deskVersion]);
+}
+
+/**
+ * Notification events (`duckbot.notification`) as a callback: the shell shows a toast on web and
+ * a native notification on Desktop (`usePlatform().notify`). Text is fixed sentences only.
+ */
+export function useLiveNotifications(
+  store: LiveStore,
+  onNotify: (n: { kind: string; title: string; body: string; deskItemId: string }) => void,
+) {
+  const n = useLiveState(store).notification;
+  const seq = n?.seq ?? 0;
+  useEffect(() => {
+    if (n && seq > 0) onNotify(n);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fire once per event
+  }, [seq]);
+}
+
+// ------------------------------------------------------------- Desk (M2)
+
+export function useDeskItem(id: string | undefined) {
+  const api = useApiClient();
+  return useQuery({ queryKey: ["desk", "item", id ?? ""], queryFn: () => api.getDeskItem(id!), enabled: !!id });
+}
+
+export function useDismissDeskItem() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.dismissDeskItem(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["desk"] }),
+  });
+}
+
+/** Approve or deny from Desk: runs exactly that one action (server ApprovalStore decides). */
+export function useResolveDeskApproval() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (args: { bot: string; id: string; approved: boolean }) =>
+      api.resolveApproval(args.bot, args.id, { approved: args.approved }),
+    onSuccess: async (_d, args) => {
+      await qc.invalidateQueries({ queryKey: ["desk"] });
+      await qc.invalidateQueries({ queryKey: ["bots", args.bot, "approvals"] });
+    },
+  });
+}
+
+export function useResolveMissedRun() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (args: { bot: string; id: string; action: "run" | "skip" }) =>
+      api.resolveMissedRun(args.bot, args.id, args.action),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ["desk"] });
+      await qc.invalidateQueries({ queryKey: ["routines"] });
+    },
+  });
+}
+
+// ----------------------------------------------------------- Memory (M2)
+
+export function useMemorySummary(bot: string) {
+  const api = useApiClient();
+  return useQuery({ queryKey: [...queryKeys.memory(bot), "summary"], queryFn: () => api.memorySummary(bot) });
+}
+
+export function useProfile(bot: string) {
+  const api = useApiClient();
+  return useQuery({ queryKey: queryKeys.profile(bot), queryFn: () => api.getProfile(bot) });
+}
+
+export function useSetProfileEntry(bot: string) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: RouteBody<"setProfileEntry">) => api.setProfileEntry(bot, body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.memory(bot) }),
+  });
+}
+
+export function useProfileProposals(bot: string, status?: string) {
+  const api = useApiClient();
+  return useQuery({ queryKey: queryKeys.proposals(bot, status), queryFn: () => api.listProposals(bot, status) });
+}
+
+export function useResolveProposal(bot: string) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (args: { id: string; approved: boolean }) => api.resolveProposal(bot, args.id, args.approved),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: queryKeys.memory(bot) });
+      await qc.invalidateQueries({ queryKey: ["desk"] });
+    },
+  });
+}
+
+export function useLongTermMemory(bot: string, q = "") {
+  const api = useApiClient();
+  return useQuery({ queryKey: queryKeys.longTerm(bot, q), queryFn: () => api.listLongTerm(bot, q || undefined) });
+}
+
+export function useAddLongTerm(bot: string) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (content: string) => api.addLongTerm(bot, content),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.memory(bot) }),
+  });
+}
+
+export function useUpdateLongTerm(bot: string) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (args: { id: string; content: string }) => api.updateLongTerm(bot, args.id, args.content),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.memory(bot) }),
+  });
+}
+
+export function useDeleteLongTerm(bot: string) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.deleteLongTerm(bot, id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.memory(bot) }),
+  });
+}
+
+export function useMemoryChangelog(bot: string, run?: string) {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.changelog(bot, run),
+    queryFn: () => api.memoryChangelog(bot, run ? { run } : {}),
+  });
+}
+
+export function useUndoMemoryChange(bot: string) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.undoMemoryChange(bot, id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.memory(bot) }),
+  });
+}
+
+export function useActivityLog(bot: string, query: { day?: string; q?: string } = {}) {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.activity(bot, query.day, query.q),
+    queryFn: () => api.activityLog(bot, query),
+  });
+}
+
+/** Export: returns `{ filename, mimeType, content }`. The Surface saves it (download or share sheet). */
+export function useExportMemory(bot: string) {
+  const api = useApiClient();
+  return useMutation({ mutationFn: (format: "markdown" | "json") => api.exportMemory(bot, format) });
+}
+
+export function useDreamNow(bot: string) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.dreamNow(bot),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: queryKeys.memory(bot) });
+      await qc.invalidateQueries({ queryKey: ["desk"] });
+    },
+  });
+}
+
+// -------------------------------------------------- Routines, Runs, Tasks (M2)
+
+/** Read-only week agenda, Routines, and Triggers. Routines change only through chat. */
+export function useRoutines(query: { bot?: string; from?: string; to?: string } = {}) {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.routines(query.bot, query.from, query.to),
+    queryFn: () => api.listRoutines(query),
+  });
+}
+
+export function useRoutine(bot: string, id: string) {
+  const api = useApiClient();
+  return useQuery({ queryKey: queryKeys.routine(bot, id), queryFn: () => api.getRoutine(bot, id) });
+}
+
+export function useRunRoutineNow(bot: string) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.runRoutineNow(bot, id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["routines"] }),
+  });
+}
+
+export function useRuns(bot: string, routine?: string) {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.runs(bot, routine),
+    queryFn: () => api.listRuns(bot, routine ? { routine } : {}),
+  });
+}
+
+export function useTasks(
+  query: { bot?: string; status?: string; label?: string } = {},
+  options: { refetchInterval?: number } = {},
+) {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.tasks(query.bot, query.status, query.label),
+    queryFn: () => api.listTasks(query),
+    ...(options.refetchInterval ? { refetchInterval: options.refetchInterval } : {}),
+  });
+}
+
+// ---------------------------------------------------- Kanban and Task detail (M7)
+
+/** One Task (Task detail panel). `null` turns it off. */
+export function useTask(task: string | null) {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.task(task ?? ""),
+    queryFn: () => api.getTask(task!),
+    enabled: !!task,
+  });
+}
+
+function useTaskMutation<V>(fn: (api: ApiClient, vars: V) => Promise<unknown>) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: V) => fn(api, vars),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["tasks"] }),
+  });
+}
+
+export function useCreateTask() {
+  return useTaskMutation((api, body: RouteBody<"createTask">) => api.createTask(body));
+}
+
+/** Kanban drag: moves the card at once (optimistic) and rolls back when the server refuses. */
+export function useMoveTask() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { task: string; status: RouteBody<"moveTask">["status"] }) =>
+      api.moveTask(vars.task, { status: vars.status }),
+    onMutate: async (vars) => {
+      await qc.cancelQueries({ queryKey: ["tasks"] });
+      const before = qc.getQueriesData<Array<{ id: string; status: string }>>({ queryKey: ["tasks"] });
+      for (const [key, data] of before) {
+        if (Array.isArray(data))
+          qc.setQueryData(
+            key,
+            data.map((t) => (t.id === vars.task ? { ...t, status: vars.status } : t)),
+          );
+      }
+      return { before };
+    },
+    onError: (_error, _vars, context) => {
+      for (const [key, data] of context?.before ?? []) qc.setQueryData(key, data);
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ["tasks"] }),
+  });
+}
+
+export function useUpdateTask() {
+  return useTaskMutation((api, vars: { task: string; body: RouteBody<"updateTask"> }) =>
+    api.updateTask(vars.task, vars.body),
+  );
+}
+
+export function useReleaseTask() {
+  return useTaskMutation((api, task: string) => api.releaseTask(task));
+}
+
+export function useLinkTaskThread() {
+  return useTaskMutation((api, vars: { task: string; body: RouteBody<"linkTaskThread"> }) =>
+    api.linkTaskThread(vars.task, vars.body),
+  );
+}
+
+export function useUnlinkTaskThread() {
+  return useTaskMutation((api, task: string) => api.unlinkTaskThread(task));
+}
+
+// ---------------------------------------------------- MCP Control Plane (M7)
+
+/** Coding Agents with access (Settings `Apps` → `Agents with access`). */
+export function useAgents() {
+  const api = useApiClient();
+  return useQuery({ queryKey: queryKeys.agents, queryFn: () => api.listAgents() });
+}
+
+export function useRevokeAgent() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (clientId: string) => api.revokeAgent(clientId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.agents }),
+  });
+}
+
+/** Consent screen data for the signed query's `client_id` and `scope`. */
+export function useConsentInfo(query: { client_id: string; scope?: string } | null) {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: ["control-plane", "consent", query?.client_id ?? "", query?.scope ?? ""],
+    queryFn: () => api.consentInfo(query!),
+    enabled: !!query,
+    retry: false,
+  });
+}
+
+export function useDecideConsent() {
+  const api = useApiClient();
+  return useMutation({ mutationFn: (body: RouteBody<"decideConsent">) => api.decideConsent(body) });
+}
+
+// ---------------------------------------------------- Notifications (M2)
+
+/** M8 Settings > Email. Also tells the send-preview card when the daily send limit is reached. */
+export function useEmailSettings(options: { enabled?: boolean } = {}) {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.emailSettings,
+    queryFn: () => api.getEmailSettings(),
+    enabled: options.enabled ?? true,
+    staleTime: 30_000,
+  });
+}
+
+export function useUpdateEmailSettings() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: RouteBody<"updateEmailSettings">) => api.updateEmailSettings(body),
+    onSuccess: (data) => qc.setQueryData(queryKeys.emailSettings, data),
+  });
+}
+
+export function useNotificationSettings() {
+  const api = useApiClient();
+  return useQuery({ queryKey: queryKeys.notificationSettings, queryFn: () => api.getNotificationSettings() });
+}
+
+export function useUpdateNotificationSettings() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: RouteBody<"updateNotificationSettings">) => api.updateNotificationSettings(body),
+    onSuccess: (data) => qc.setQueryData(queryKeys.notificationSettings, data),
+  });
+}
+
+/**
+ * This device's push state for Settings (`On this device`) and the Desk prompt (D7).
+ * `permission` is `unsupported` on Desktop and mobile (they use native notifications).
+ */
+export function usePushDevice() {
+  const api = useApiClient();
+  const platform = usePlatform();
+  const [permission, setPermission] = useState<PushPermission>(() => platform.push?.permission() ?? "unsupported");
+  const enable = useCallback(async () => {
+    if (!platform.push) return false;
+    const { publicKey } = await api.vapidKey();
+    if (!publicKey) return false;
+    const sub = await platform.push.subscribe(publicKey);
+    setPermission(platform.push.permission());
+    if (!sub) return false;
+    await api.savePushSubscription({ surface: "web", ...sub });
+    return true;
+  }, [api, platform]);
+  const disable = useCallback(async () => {
+    const endpoint = await platform.push?.unsubscribe();
+    if (endpoint) await api.removePushSubscription(endpoint);
+    setPermission(platform.push?.permission() ?? "unsupported");
+  }, [api, platform]);
+  return { permission, enable, disable };
+}
+
+/**
+ * D7 rule: ask for browser notification permission only when the first `Needs you` item
+ * arrives, never at sign-up. `shouldAsk` is true once per browser until the User answers.
+ */
+export function useNotificationPrompt(needsYouCount: number) {
+  const push = usePushDevice();
+  const key = "duckbot.notifyPromptDismissed";
+  const [dismissed, setDismissed] = useState(() => {
+    try {
+      return typeof localStorage !== "undefined" && localStorage.getItem(key) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const dismiss = useCallback(() => {
+    setDismissed(true);
+    try {
+      if (typeof localStorage !== "undefined") localStorage.setItem(key, "1");
+    } catch {
+      // storage unavailable: remember for this session only
+    }
+  }, []);
+  const shouldAsk = needsYouCount > 0 && push.permission === "default" && !dismissed;
+  return {
+    shouldAsk,
+    allow: async () => {
+      await push.enable().catch(() => false);
+      dismiss();
+    },
+    dismiss,
+  };
+}
+
+// ------------------------------------------------------------------- M3: Desktops and Computer
+
+/** Settings > Computers (G6 / F lane): Desktops with presence, and the Computer. Polls presence. */
+export function useComputers(options: { refreshMs?: number } = {}) {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.computers,
+    queryFn: () => api.getComputers(),
+    refetchInterval: options.refreshMs ?? 15_000,
+  });
+}
+
+export function useComputerAction() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (action: "create" | "wake" | "pause" | "detect") => api.computerAction(action),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.computers }),
+  });
+}
+
+/** Pair a Desktop with the code it shows. Errors: `invalid_code`, `expired_code`, `rate_limited`. */
+export function useConfirmPairing() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (code: string) => api.confirmDesktopPairing(code),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.computers }),
+  });
+}
+
+export function useRevokeDesktop() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (desktopId: string) => api.revokeDesktop(desktopId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.computers }),
+  });
+}
+
+export function useDetectDesktopAgents() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (desktopId: string) => api.detectDesktopAgents(desktopId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.computers }),
+  });
+}
+
+// ------------------------------------------------------------------- M3: Coding Agent Runs
+
+export function useCodingRuns(bot: string) {
+  const api = useApiClient();
+  return useQuery({ queryKey: queryKeys.codingRuns(bot), queryFn: async () => (await api.listCodingRuns(bot)).runs });
+}
+
+export function useCodingRun(bot: string, id: string | null) {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.codingRun(bot, id ?? ""),
+    queryFn: () => api.getCodingRun(bot, id!),
+    enabled: Boolean(id),
+  });
+}
+
+export function useStartCodingRun(bot: string) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: RouteBody<"startCodingRun">) => api.startCodingRun(bot, body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.codingRuns(bot) }),
+  });
+}
+
+export function useStopCodingRun(bot: string) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.stopCodingRun(bot, id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.codingRuns(bot) }),
+  });
+}
+
+/**
+ * One Run for the Coding Agent Run card: stored output from HTTP, then live chunks and status
+ * from the Thread WS (`duckbot.coding-output`, `duckbot.coding-run`) merged in `seq` order.
+ */
+export function useLiveCodingRun(bot: string, runId: string | null, store: LiveStore | null) {
+  const detail = useCodingRun(bot, runId);
+  const live = useSyncExternalStore(
+    store?.subscribe ?? noopSubscribe,
+    () => store?.getState() ?? null,
+    () => store?.getState() ?? null,
+  );
+  const liveRun = runId ? live?.codingRuns?.[runId] : undefined;
+  const liveOutput = runId ? (live?.codingOutput?.[runId] ?? []) : [];
+  const stored = detail.data?.output ?? [];
+  const lastStored = stored.length > 0 ? stored[stored.length - 1]!.seq : 0;
+  const output = [...stored, ...liveOutput.filter((c) => c.seq > lastStored)];
+  const run = liveRun ?? detail.data?.run ?? null;
+  return { run, output, isLoading: detail.isLoading, error: detail.error };
+}
+
+const noopSubscribe = () => () => undefined;
+
+// ---------------------------------------------------------------------------------------------
+// M5 Multi-Bot
+// ---------------------------------------------------------------------------------------------
+
+function useInvalidateBots() {
+  const qc = useQueryClient();
+  return async () => {
+    await qc.invalidateQueries({ queryKey: queryKeys.bots });
+    await qc.invalidateQueries({ queryKey: queryKeys.me });
+  };
+}
+
+export function useCreateBot() {
+  const api = useApiClient();
+  const invalidate = useInvalidateBots();
+  return useMutation({ mutationFn: (body: RouteBody<"createBot">) => api.createBot(body), onSuccess: invalidate });
+}
+
+export function useUpdateBot(bot: string) {
+  const api = useApiClient();
+  const invalidate = useInvalidateBots();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: RouteBody<"updateBot">) => api.updateBot(bot, body),
+    onSuccess: async () => {
+      await invalidate();
+      await qc.invalidateQueries({ queryKey: queryKeys.botSettings(bot) });
+    },
+  });
+}
+
+export function useDeleteBot() {
+  const api = useApiClient();
+  const invalidate = useInvalidateBots();
+  return useMutation({ mutationFn: (bot: string) => api.deleteBot(bot), onSuccess: invalidate });
+}
+
+/** Bot Panel `Pause this Bot`. */
+export function usePauseBot(bot: string) {
+  const api = useApiClient();
+  const invalidate = useInvalidateBots();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (paused: boolean) => api.pauseBot(bot, paused),
+    onSuccess: async () => {
+      await invalidate();
+      await qc.invalidateQueries({ queryKey: queryKeys.botSettings(bot) });
+    },
+  });
+}
+
+export function useDelegations(bot: string, options: { refetchInterval?: number | false } = {}) {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.delegations(bot),
+    queryFn: () => api.listDelegations(bot),
+    refetchInterval: options.refetchInterval ?? false,
+  });
+}
+
+/** Handoff `Pause` / `Reassign`. */
+export function useDelegationAction(bot: string) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (args: { id: string } & RouteBody<"delegationAction">) => {
+      const { id, ...body } = args;
+      return api.delegationAction(bot, id, body as RouteBody<"delegationAction">);
+    },
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: queryKeys.delegations(bot) });
+      await qc.invalidateQueries({ queryKey: ["bots", bot, "turns"] });
+    },
+  });
+}
+
+/** M5: share one Long-term Memory with every Bot (or make it private again). */
+export function useShareLongTerm(bot: string) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (args: { id: string; shared: boolean }) => api.shareLongTerm(bot, args.id, args.shared),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.memory(bot) }),
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// M6 Groups and Channels
+// ---------------------------------------------------------------------------------------------
+
+export function useGroups() {
+  const api = useApiClient();
+  return useQuery({ queryKey: queryKeys.groups, queryFn: () => api.listGroups() });
+}
+
+export function useGroupState(group: string) {
+  const api = useApiClient();
+  return useQuery({ queryKey: queryKeys.groupState(group), queryFn: () => api.groupState(group), enabled: !!group });
+}
+
+export function useCreateGroup() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: RouteBody<"createGroup">) => api.createGroup(body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.groups }),
+  });
+}
+
+export function useUpdateGroup(group: string) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: RouteBody<"updateGroup">) => api.updateGroup(group, body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.groups }),
+  });
+}
+
+export function useDeleteGroup() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (group: string) => api.deleteGroup(group),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.groups }),
+  });
+}
+
+export function usePostGroupMessage(group: string) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (text: string) => api.postGroupMessage(group, text),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.groupState(group) }),
+  });
+}
+
+/** Round Limit card actions: `Continue 3 rounds` and `Request summary`. */
+export function useGroupRoundActions(group: string) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  const refresh = () => qc.invalidateQueries({ queryKey: queryKeys.groupState(group) });
+  return {
+    continueRounds: useMutation({
+      mutationFn: (rounds: number = 3) => api.continueGroup(group, rounds),
+      onSuccess: refresh,
+    }),
+    requestSummary: useMutation({ mutationFn: () => api.summarizeGroup(group), onSuccess: refresh }),
+  };
+}
+
+export function useChannels() {
+  const api = useApiClient();
+  return useQuery({ queryKey: queryKeys.channels, queryFn: () => api.listChannels() });
+}
+
+export function useChannelState(channel: string) {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.channelState(channel),
+    queryFn: () => api.channelState(channel),
+    enabled: !!channel,
+  });
+}
+
+export function useThread(channel: string, thread: string | null) {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.thread(channel, thread ?? ""),
+    queryFn: () => api.getThread(channel, thread!),
+    enabled: !!channel && !!thread,
+  });
+}
+
+export function useCreateChannel() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: RouteBody<"createChannel">) => api.createChannel(body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.channels }),
+  });
+}
+
+export function useUpdateChannel(channel: string) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: RouteBody<"updateChannel">) => api.updateChannel(channel, body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.channels }),
+  });
+}
+
+export function useDeleteChannel() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (channel: string) => api.deleteChannel(channel),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.channels }),
+  });
+}
+
+export function usePostThread(channel: string) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: RouteBody<"postThread">) => api.postThread(channel, body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["channels", channel] }),
+  });
+}
+
+export function usePostReply(channel: string, thread: string) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: RouteBody<"postReply">) => api.postReply(channel, thread, body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["channels", channel] }),
+  });
+}
+
+export function useSetThreadLabels(channel: string, thread: string) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (labels: Record<string, string>) => api.setThreadLabels(channel, thread, labels),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["channels", channel] }),
+  });
+}
+
+export function useContinueThread(channel: string, thread: string) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (rounds: number = 3) => api.continueThread(channel, thread, rounds),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["channels", channel] }),
+  });
+}
+
+export function useSetChannelSubscriptions(channel: string) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (args: { member: string } & RouteBody<"setChannelSubscriptions">) =>
+      api.setChannelSubscriptions(channel, args.member, { subscriptions: args.subscriptions }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.channels }),
+  });
+}
+
+export function useReports() {
+  const api = useApiClient();
+  return useQuery({ queryKey: queryKeys.reports, queryFn: () => api.listReports() });
+}
+
+export function useRevokeReport() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.revokeReport(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.reports }),
+  });
+}
+
+/**
+ * Live Group or Channel: open its socket and refetch on `duckbot.group-updated` /
+ * `duckbot.channel-updated`. Reconnects after 2 s when the socket closes. `key` is the Group id
+ * or the Channel slug; null turns the socket off.
+ */
+export function useSurfaceLive(kind: "group" | "channel", key: string | null) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  const [connected, setConnected] = useState(false);
+  useEffect(() => {
+    if (!key) return;
+    let socket: WebSocket | null = null;
+    let closed = false;
+    let retry: ReturnType<typeof setTimeout> | null = null;
+    const refresh = (threadId: string | null) => {
+      if (kind === "group") void qc.invalidateQueries({ queryKey: queryKeys.groupState(key) });
+      else {
+        void qc.invalidateQueries({ queryKey: queryKeys.channelState(key) });
+        if (threadId) void qc.invalidateQueries({ queryKey: queryKeys.thread(key, threadId) });
+      }
+    };
+    const open = async () => {
+      try {
+        socket = await api.openSurfaceSocket(kind, key);
+      } catch {
+        if (!closed) retry = setTimeout(() => void open(), 2000);
+        return;
+      }
+      if (closed) {
+        socket.close();
+        return;
+      }
+      socket.onopen = () => setConnected(true);
+      socket.onmessage = (message: MessageEvent) => {
+        const event = parseDuckbotEvent(typeof message.data === "string" ? message.data : "");
+        if (!event) return;
+        if (event.name === DUCKBOT_EVENTS.groupUpdated) refresh(null);
+        if (event.name === DUCKBOT_EVENTS.channelUpdated) refresh(event.value.threadId);
+      };
+      socket.onclose = () => {
+        setConnected(false);
+        if (!closed) retry = setTimeout(() => void open(), 2000);
+      };
+    };
+    void open();
+    return () => {
+      closed = true;
+      if (retry) clearTimeout(retry);
+      socket?.close();
+    };
+  }, [api, qc, kind, key]);
+  return { connected };
+}

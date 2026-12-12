@@ -1,0 +1,105 @@
+import { Check, X } from "lucide-react-native";
+import { Pressable, View } from "react-native";
+import { Icon, Text, cn } from "../../lib/rn";
+import { ThreadCard } from "../card/thread-card.native";
+import { Badge } from "../ui/badge.native";
+import { Button } from "../ui/button.native";
+import { Spinner } from "../ui/spinner.native";
+import type { ApprovalCardProps, ApprovalResultProps, ApprovalStatus, DockedApprovalProps } from "./approval.types";
+
+const EXPIRED_DESCRIPTION = "No answer in 24 hours, so nothing was sent.";
+
+function Sending({ status }: { status: ApprovalStatus }) {
+  return (
+    <View role="status" className="flex-row items-center justify-end gap-2">
+      <Spinner className="size-4" />
+      <Text className="text-muted-foreground">{status === "denying" ? "Denying…" : "Approving…"}</Text>
+    </View>
+  );
+}
+
+/**
+ * Approval request rendered from server data: what, where it goes, `Deny` and `Approve`.
+ * It never shows itself approved: after a tap the parent sets `approving`/`denying` and,
+ * once `ApprovalStore` answers, replaces the card with `ApprovalResult`.
+ */
+export function ApprovalCard({ title, description, details, status, onApprove, onDeny, className }: ApprovalCardProps) {
+  const expired = status === "expired";
+  const busy = status === "approving" || status === "denying";
+  return (
+    <ThreadCard
+      className={className}
+      title={title}
+      description={expired ? EXPIRED_DESCRIPTION : description}
+      headerAside={expired ? <Badge variant="secondary">Expired</Badge> : undefined}
+      secondaryAction={!expired && !busy ? { label: "Deny", onAction: onDeny } : undefined}
+      primaryAction={!expired && !busy ? { label: "Approve", onAction: onApprove } : undefined}
+      footer={busy ? <Sending status={status} /> : undefined}
+    >
+      {details && details.length > 0 ? (
+        <View className="flex-col gap-1 rounded-surface bg-muted px-3 py-3">
+          {details.map((d, i) => (
+            <Text key={d.label} className={i === 0 ? "text-foreground" : "text-muted-foreground"}>
+              {d.label}: {d.value}
+            </Text>
+          ))}
+        </View>
+      ) : null}
+    </ThreadCard>
+  );
+}
+
+/** What an Approval Card turns into once the server answered: one muted line. */
+export function ApprovalResult({ result, label, className }: ApprovalResultProps) {
+  return (
+    <View className={cn("min-h-5 flex-row items-start gap-1.5", className)}>
+      <Icon as={result === "approved" ? Check : X} className="mt-0.5 shrink-0 text-muted-foreground" />
+      <Text className="min-w-0 flex-1 text-muted-foreground">
+        {label ?? (result === "approved" ? "You approved" : "You denied · Nothing was sent")}
+      </Text>
+    </View>
+  );
+}
+
+/** Docks above the Composer when a pending Approval is out of view. Oldest item only. */
+export function DockedApproval({
+  meta,
+  title,
+  description,
+  status = "pending",
+  onShow,
+  onApprove,
+  onDeny,
+  className,
+}: DockedApprovalProps) {
+  const busy = status === "approving" || status === "denying";
+  return (
+    <View
+      className={cn("w-full flex-row items-center gap-3 rounded-surface border border-border bg-card p-4", className)}
+    >
+      <View className="min-w-0 flex-1 flex-col">
+        <Text numberOfLines={1} className="text-muted-foreground">
+          {meta}
+        </Text>
+        <Pressable role="button" onPress={onShow} className="self-start">
+          <Text numberOfLines={1} className="font-medium">
+            {title}
+          </Text>
+        </Pressable>
+        <Text numberOfLines={1} className="text-muted-foreground">
+          {description}
+        </Text>
+      </View>
+      {busy ? (
+        <Sending status={status} />
+      ) : (
+        <View className="shrink-0 flex-row gap-2">
+          <Button variant="outline" onPress={onDeny}>
+            Deny
+          </Button>
+          <Button onPress={onApprove}>Approve</Button>
+        </View>
+      )}
+    </View>
+  );
+}

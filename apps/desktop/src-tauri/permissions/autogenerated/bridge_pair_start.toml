@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-bridge-pair-start"
+description = "Enables the bridge_pair_start command without any pre-configured scope."
+commands.allow = ["bridge_pair_start"]
+
+[[permission]]
+identifier = "deny-bridge-pair-start"
+description = "Denies the bridge_pair_start command without any pre-configured scope."
+commands.deny = ["bridge_pair_start"]

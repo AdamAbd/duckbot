@@ -1,0 +1,103 @@
+import { execFileSync } from "node:child_process";
+
+/**
+ * Tiny headless-browser driver for the F1 E2E: `agent-browser` (Chrome over CDP) in its own
+ * named session. Every step is a CLI call; page checks run as JS in the page.
+ */
+export interface Browser {
+  open(url: string): void;
+  /** Run JS in the page and return its (JSON) result. Promises are awaited. */
+  js<T = unknown>(expression: string): T;
+  /** Wait until a JS expression is truthy. */
+  waitFor(expression: string, timeoutMs?: number): void;
+  waitText(text: string, timeoutMs?: number): void;
+  url(): string;
+  /** Click the first visible button with this accessible name (aria-label or text). */
+  clickButton(name: string, options?: { last?: boolean }): void;
+  /** Real pointer click on a CSS selector (menus that open on pointer events). */
+  click(selector: string): void;
+  /** Fill an input (CSS selector); `last` picks the last visible match. */
+  fill(selector: string, value: string, options?: { last?: boolean }): void;
+  /** Focus the Composer editor and type. */
+  typeInComposer(text: string): void;
+  press(key: string): void;
+  screenshot(path: string): void;
+  close(): void;
+}
+
+const HELPERS = `
+  const __visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+  const __name = (el) => (el.getAttribute("aria-label") || el.textContent || "").trim();
+`;
+
+export function openBrowser(session: string): Browser {
+  const run = (args: string[], timeout = 60_000) =>
+    execFileSync("agent-browser", ["--session", session, ...args], { encoding: "utf8", timeout });
+  const js = <T>(expression: string): T => {
+    const out = run(["--json", "eval", `(async () => { ${HELPERS} return (${expression}); })()`]);
+    const parsed = JSON.parse(out) as { success: boolean; data?: { result: T }; error?: string };
+    if (!parsed.success) throw new Error(`eval failed: ${parsed.error ?? out}`);
+    return parsed.data!.result;
+  };
+  const waitFor = (expression: string, timeoutMs = 30_000) => {
+    const until = Date.now() + timeoutMs;
+    let last: unknown;
+    while (Date.now() < until) {
+      try {
+        last = js(expression);
+        if (last) return;
+      } catch (error) {
+        last = error;
+      }
+      execFileSync("sleep", ["0.3"]);
+    }
+    const text = js<string>("document.body.innerText.slice(-1500)");
+    throw new Error(`Timed out waiting for: ${expression}\n(last: ${String(last)})\nPage text tail:\n${text}`);
+  };
+  return {
+    open(url) {
+      run(["set", "viewport", "1440", "900"]);
+      run(["open", url]);
+    },
+    js,
+    waitFor,
+    waitText: (text, timeoutMs) => waitFor(`document.body.innerText.includes(${JSON.stringify(text)})`, timeoutMs),
+    url: () => js<string>("location.href"),
+    clickButton(name, options = {}) {
+      const pick = options.last ? "list[list.length - 1]" : "list[0]";
+      waitFor(
+        `(() => { const list = [...document.querySelectorAll("button")].filter((b) => __visible(b) && !b.disabled && __name(b) === ${JSON.stringify(name)}); const b = ${pick}; if (!b) return false; b.click(); return true; })()`,
+      );
+    },
+    click(selector) {
+      waitFor(`!!document.querySelector(${JSON.stringify(selector)})`);
+      run(["click", selector]);
+    },
+    fill(selector, value, options = {}) {
+      if (!options.last) {
+        waitFor(`!!document.querySelector(${JSON.stringify(selector)})`);
+        run(["fill", selector, value]);
+        return;
+      }
+      // Mark the last visible match, then fill that one (agent-browser fills the first match).
+      waitFor(
+        `(() => { document.querySelectorAll("[data-e2e-fill]").forEach((e) => e.removeAttribute("data-e2e-fill")); const list = [...document.querySelectorAll(${JSON.stringify(selector)})].filter(__visible); const el = list[list.length - 1]; if (!el) return false; el.setAttribute("data-e2e-fill", ""); return true; })()`,
+      );
+      run(["fill", "[data-e2e-fill]", value]);
+    },
+    typeInComposer(text) {
+      waitFor(`!!document.querySelector('[contenteditable="true"]')`);
+      run(["click", '[contenteditable="true"]']);
+      run(["keyboard", "type", text]);
+    },
+    press: (key) => void run(["press", key]),
+    screenshot: (path) => void run(["screenshot", path]),
+    close: () => {
+      try {
+        run(["close"]);
+      } catch {
+        // already closed
+      }
+    },
+  };
+}

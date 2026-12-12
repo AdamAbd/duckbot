@@ -1,0 +1,174 @@
+import type { ModelVendor, SecretKind, SecretMetadata } from "@duckbot/domain";
+import { VENDOR_LABELS } from "@duckbot/domain";
+import type { AppLogoName } from "@duckbot/ui";
+
+/**
+ * Client-side display data for Settings. The API returns ids; people see these names.
+ * Model ids stay internal: a model without a known label shows its last path part.
+ */
+
+/** Starter models per vendor, used when a vendor is added (the API needs the list). */
+export const VENDOR_STARTER_MODELS: Record<ModelVendor, string[]> = {
+  anthropic: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"],
+  openai: ["gpt-5.5", "gpt-5.5-mini"],
+  google: ["gemini-3-pro", "gemini-3-flash"],
+  openrouter: ["meta-llama/llama-4-maverick", "meta-llama/llama-4-scout", "meta-llama/llama-3.3-70b-instruct"],
+  "openai-compatible": [],
+};
+
+const MODEL_LABELS: Record<string, { label: string; note?: string }> = {
+  "claude-opus-5-5": { label: "Opus 5.5", note: "Best for hard work" },
+  "claude-sonnet-5-5": { label: "Sonnet 5.5", note: "Good for most tasks" },
+  "claude-haiku-5-5": { label: "Haiku 5.5", note: "Fastest. Used for background work" },
+  "claude-fable-5-2": { label: "Fable 5.2", note: "Long writing tasks" },
+  "gpt-5.5": { label: "GPT-5.5" },
+  "gpt-5.5-mini": { label: "GPT-5.5 mini" },
+  "gemini-3-pro": { label: "Gemini 3 Pro" },
+  "gemini-3-flash": { label: "Gemini 3 Flash" },
+  "meta-llama/llama-4-maverick": { label: "Llama 4 Maverick", note: "Meta" },
+  "meta-llama/llama-4-scout": { label: "Llama 4 Scout", note: "Meta" },
+  "meta-llama/llama-3.3-70b-instruct": { label: "Llama 3.3 70B", note: "Meta" },
+  "duckbot-echo": { label: "Echo", note: "Test model" },
+};
+
+export function modelLabel(id: string): string {
+  return MODEL_LABELS[id]?.label ?? id.split("/").pop() ?? id;
+}
+
+export function modelNote(id: string): string | undefined {
+  return MODEL_LABELS[id]?.note;
+}
+
+export function vendorLabel(vendor: ModelVendor): string {
+  return VENDOR_LABELS[vendor];
+}
+
+export const VENDOR_LOGOS: Partial<Record<ModelVendor, AppLogoName>> = {
+  anthropic: "anthropic",
+  openai: "openai",
+  google: "gemini",
+  openrouter: "openrouter",
+};
+
+/** Model-family marks for model rows and pickers (Figma: Claude starburst, not the Anthropic mark). */
+export const MODEL_LOGOS: Partial<Record<ModelVendor, AppLogoName>> = {
+  anthropic: "claude",
+  openai: "openai",
+  google: "gemini",
+  openrouter: "openrouter",
+};
+
+/** Vendors offered by `Add provider` (H4), in Figma order. */
+export const ADDABLE_VENDORS: ModelVendor[] = ["anthropic", "openai", "google", "openrouter"];
+
+export const VENDOR_BLURBS: Record<ModelVendor, string> = {
+  anthropic: "Anthropic models",
+  openai: "GPT models",
+  google: "Gemini models",
+  openrouter: "Many labs with one key",
+  "openai-compatible": "Your own endpoint",
+};
+
+// ------------------------------------------------------------------------ Apps
+
+const APP_LOGOS: Record<string, AppLogoName> = {
+  gmail: "gmail",
+  googlecalendar: "google-calendar",
+  googledrive: "google",
+  googlesheets: "google",
+  googledocs: "google",
+  github: "github",
+  slack: "slack",
+  notion: "notion",
+  linear: "linear",
+};
+
+export function appLogo(toolkit: string): AppLogoName | null {
+  return APP_LOGOS[toolkit] ?? null;
+}
+
+/**
+ * Category chips (G3). The catalog API has no category yet, so known toolkits map here and the
+ * rest go under `More`.
+ */
+export const APP_CATEGORIES = ["Productivity", "Developer", "Communication", "Design", "Data"] as const;
+export type AppCategory = (typeof APP_CATEGORIES)[number] | "More";
+
+const APP_CATEGORY: Record<string, AppCategory> = {
+  gmail: "Productivity",
+  googlecalendar: "Productivity",
+  googledrive: "Productivity",
+  googlesheets: "Data",
+  googledocs: "Productivity",
+  notion: "Productivity",
+  github: "Developer",
+  linear: "Developer",
+  slack: "Communication",
+  figma: "Design",
+  airtable: "Data",
+};
+
+export function appCategory(toolkit: string): AppCategory {
+  return APP_CATEGORY[toolkit] ?? "More";
+}
+
+// ----------------------------------------------------------------------- Vault
+
+const KIND_LABELS: Record<SecretKind, string> = {
+  "model-key": "Models",
+  "composio-key": "Apps",
+  "instabox-key": "Computers",
+  infisical: "Vault",
+  app: "Apps",
+  tool: "Tools",
+};
+
+export function secretKindLabel(kind: SecretKind): string {
+  return KIND_LABELS[kind];
+}
+
+/** `Anthropic key`, `Composio key`, or the Secret name for tool Secrets. */
+export function secretLabel(secret: Pick<SecretMetadata, "name" | "kind" | "vendor">): string {
+  if (secret.kind === "model-key" && secret.vendor) return `${vendorLabel(secret.vendor)} key`;
+  if (secret.kind === "composio-key") return "Composio key";
+  if (secret.kind === "infisical") return "Infisical key";
+  if (secret.kind === "instabox-key") return "Instabox key";
+  return secret.name;
+}
+
+/** `used today`-style relative day. Uses the last change, the only date the API has. */
+export function relativeDay(iso: string, now = new Date()): string {
+  const then = new Date(iso);
+  const day = (d: Date) => Math.floor((d.getTime() - d.getTimezoneOffset() * 60_000) / 86_400_000);
+  const diff = day(now) - day(then);
+  if (diff <= 0) return "today";
+  if (diff === 1) return "yesterday";
+  if (diff < 30) return `${diff} days ago`;
+  return then.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+}
+
+/** `Jakarta (GMT+7)` for an IANA zone. */
+export function timeZoneLabel(zone: string, now = new Date()): string {
+  const city = zone.split("/").pop()?.replace(/_/g, " ") ?? zone;
+  let offset = "";
+  try {
+    offset =
+      new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "shortOffset" })
+        .formatToParts(now)
+        .find((p) => p.type === "timeZoneName")?.value ?? "";
+  } catch {
+    offset = "";
+  }
+  return offset ? `${city} (${offset})` : city;
+}
+
+export function allTimeZones(): string[] {
+  const intl = Intl as unknown as { supportedValuesOf?: (key: string) => string[] };
+  const zones = intl.supportedValuesOf?.("timeZone") ?? [];
+  return zones.length > 0 ? zones : ["UTC"];
+}
+
+/** Host of a URL (`https://mcp.linear.app/sse` → `mcp.linear.app`). No `URL` (partial on React Native). */
+export function hostOf(url: string): string {
+  return /^[a-z][a-z0-9+.-]*:\/\/([^/?#]+)/i.exec(url)?.[1] ?? url;
+}

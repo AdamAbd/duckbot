@@ -1,0 +1,208 @@
+import { z } from "zod";
+import { AgentLogin, AllowedFolder, BridgeAuth, DetectedAgent, SessionEventType } from "./bridge";
+import { DEFAULT_COMPUTER_AUTO_PAUSE_MINUTES } from "./capabilities";
+import { Id, Timestamp } from "./ids";
+import { CodingAgent, type AuthMode } from "./vendor-policy";
+
+/**
+ * Computer and Coding Agents (Phase 1 M3, ADR 0010). A Coding Agent is a tool the Bot delegates
+ * to, never a Brain. Every Coding Agent Run records the agent, the auth source, where it ran,
+ * and its git worktree and branch.
+ */
+
+export const CodingExecutor = z.enum(["desktop", "computer"]);
+export type CodingExecutor = z.infer<typeof CodingExecutor>;
+
+/**
+ * How the Coding Agent authenticated. `api_key`: BYOK key from Vault (Desktop: per-Run env).
+ * `local_login`: the vendor's own sign-in on the Desktop (never read by Duck Bot).
+ * `instabox_secret`: an Instabox org Secret placeholder on the Computer (proxy swaps the value).
+ * `agent_vault`: an Infisical Agent Vault proxy session (placeholders only).
+ */
+export const CodingAuthSource = z.enum(["api_key", "local_login", "instabox_secret", "agent_vault"]);
+export type CodingAuthSource = z.infer<typeof CodingAuthSource>;
+
+export const CodingRunStatus = z.enum([
+  "starting",
+  "running",
+  "waiting",
+  "succeeded",
+  "failed",
+  "cancelled",
+  "timed_out",
+]);
+export type CodingRunStatus = z.infer<typeof CodingRunStatus>;
+
+export const CODING_RUN_ACTIVE: ReadonlyArray<CodingRunStatus> = ["starting", "running", "waiting"];
+export function isCodingRunActive(status: CodingRunStatus): boolean {
+  return CODING_RUN_ACTIVE.includes(status);
+}
+
+export const CodingRunKind = z.enum(["coding-agent", "terminal", "skill-script"]);
+export type CodingRunKind = z.infer<typeof CodingRunKind>;
+
+export const CodingRun = z.object({
+  id: Id,
+  botId: Id,
+  kind: CodingRunKind,
+  /** Null for `terminal` and `skill-script`. */
+  agent: CodingAgent.nullable(),
+  executor: CodingExecutor,
+  desktopId: z.string().nullable(),
+  computerId: z.string().nullable(),
+  authSource: CodingAuthSource.nullable(),
+  mode: z.enum(["interactive", "scheduled"]),
+  /** The work turn that delegated this Run, and its chat thread. */
+  turnRunId: z.string().nullable(),
+  threadId: z.string().nullable(),
+  routineId: z.string().nullable(),
+  /** Display title (first line of the task). Never a Secret value. */
+  title: z.string().max(200),
+  projectDir: z.string().nullable(),
+  worktree: z.string().nullable(),
+  branch: z.string().nullable(),
+  commit: z.string().nullable(),
+  pullRequestUrl: z.string().nullable(),
+  summary: z.string().nullable(),
+  status: CodingRunStatus,
+  exitCode: z.number().int().nullable(),
+  /** Deterministic error code when the Run did not start or failed (bridge error codes). */
+  errorCode: z.string().nullable(),
+  budgetSeconds: z.number().int(),
+  startedAt: Timestamp,
+  endedAt: Timestamp.nullable(),
+});
+export type CodingRun = z.infer<typeof CodingRun>;
+
+export const CodingOutputChunk = z.object({
+  runId: Id,
+  seq: z.number().int().min(1),
+  type: SessionEventType,
+  /** Redacted of Secret values. */
+  text: z.string().nullable(),
+  tool: z.string().nullable(),
+  at: Timestamp,
+});
+export type CodingOutputChunk = z.infer<typeof CodingOutputChunk>;
+
+export const CodingRunDetail = z.object({ run: CodingRun, output: z.array(CodingOutputChunk) });
+export type CodingRunDetail = z.infer<typeof CodingRunDetail>;
+
+/** Default and maximum time for one Coding Agent Run (Bot Panel `Coding Agent time limit`). */
+export const DEFAULT_CODING_RUN_SECONDS = 30 * 60;
+export const MAX_CODING_RUN_SECONDS = 4 * 3600;
+/** Kill switch target: an active Run stops within this time. */
+export const KILL_SWITCH_TARGET_MS = 5_000;
+
+/** Branch for one Run. Output is always a branch or a pull request, never the default branch. */
+export function codingRunBranch(runId: string): string {
+  return `duckbot/${runId}`;
+}
+
+/** Map a Bridge auth value to the vendor policy auth mode (ADR 0005). */
+export function authModeFor(source: CodingAuthSource): AuthMode {
+  return source === "local_login" ? "local-login" : "byok-api-key";
+}
+
+/** Default auth for a Coding Agent (bridge.md): BYOK for Claude Code and Codex, local login for `agy`. */
+export function defaultCodingAuth(agent: CodingAgent): z.infer<typeof BridgeAuth> {
+  return agent === "agy" ? "local_login" : "api_key";
+}
+
+/** Vault Secret name of the BYOK key for a Coding Agent, and the host it is bound to. */
+export const CODING_AGENT_KEYS: Record<CodingAgent, { secretName: string; env: string; host: string } | null> = {
+  "claude-code": { secretName: "ANTHROPIC_API_KEY", env: "ANTHROPIC_API_KEY", host: "api.anthropic.com" },
+  codex: { secretName: "OPENAI_API_KEY", env: "OPENAI_API_KEY", host: "api.openai.com" },
+  agy: null,
+};
+
+// ---------------------------------------------------------------------------------------------
+// Desktop (paired machine) and Computer (Instabox) views
+// ---------------------------------------------------------------------------------------------
+
+export const DesktopPresence = z.enum(["online", "asleep", "offline"]);
+export type DesktopPresence = z.infer<typeof DesktopPresence>;
+
+export const DesktopView = z.object({
+  id: Id,
+  name: z.string(),
+  platform: z.enum(["macos", "windows", "linux"]),
+  appVersion: z.string().nullable(),
+  presence: DesktopPresence,
+  pairedAt: Timestamp,
+  lastSeenAt: Timestamp.nullable(),
+  /** Read-only on web. Empty list = `No access`. */
+  folders: z.array(AllowedFolder),
+  foldersUpdatedAt: Timestamp.nullable(),
+  agents: z.array(DetectedAgent),
+  agentsCheckedAt: Timestamp.nullable(),
+  activeRuns: z.number().int().min(0),
+});
+export type DesktopView = z.infer<typeof DesktopView>;
+
+export const ComputerStatus = z.enum(["none", "creating", "running", "paused", "error"]);
+export type ComputerStatus = z.infer<typeof ComputerStatus>;
+
+export const ComputerView = z.object({
+  /** True when the Instabox API key is in Vault. */
+  hasKey: z.boolean(),
+  status: ComputerStatus,
+  computer: z
+    .object({
+      id: Id,
+      name: z.string(),
+      autoPauseMinutes: z.number().int(),
+      createdAt: Timestamp,
+    })
+    .nullable(),
+  /** Coding Agents found on the Computer (`agents.detect` equivalent). */
+  agents: z.array(DetectedAgent).default([]),
+  checkedAt: Timestamp.nullable(),
+});
+export type ComputerView = z.infer<typeof ComputerView>;
+
+export const ComputersView = z.object({ desktops: z.array(DesktopView), computer: ComputerView });
+export type ComputersView = z.infer<typeof ComputersView>;
+
+export const INSTABOX_KEY_SECRET = "INSTABOX_API_KEY";
+export const INSTABOX_DEFAULT_API = "https://api.instabox.sh";
+export { DEFAULT_COMPUTER_AUTO_PAUSE_MINUTES };
+
+// ---------------------------------------------------------------------------------------------
+// API inputs
+// ---------------------------------------------------------------------------------------------
+
+export const ConfirmPairingInput = z.object({ code: z.string().min(1).max(20) });
+export type ConfirmPairingInput = z.infer<typeof ConfirmPairingInput>;
+
+export const StartCodingRunInput = z.object({
+  agent: CodingAgent,
+  prompt: z.string().min(1).max(20_000),
+  /** Default: the Bot's execution setting, then an online Desktop, then the Computer. */
+  executor: CodingExecutor.optional(),
+  desktopId: z.string().optional(),
+  /** Desktop: must be in the Desktop allowlist. Computer: a directory under the Bot's working directory. */
+  projectDir: z.string().max(1024).optional(),
+  auth: BridgeAuth.optional(),
+  budgetSeconds: z.number().int().min(10).max(MAX_CODING_RUN_SECONDS).optional(),
+});
+export type StartCodingRunInput = z.infer<typeof StartCodingRunInput>;
+
+export const CodingRunsQuery = z.object({ limit: z.coerce.number().int().min(1).max(200).optional() });
+
+export const ComputerAction = z.object({ action: z.enum(["create", "wake", "pause", "detect"]) });
+export type ComputerAction = z.infer<typeof ComputerAction>;
+
+/** Vendor detection state for a Coding Agent row (F screens). */
+export type AgentState = "ready" | "signed-out" | "not-installed" | "blocked" | "unknown";
+
+export function agentState(
+  detected: { installed: boolean; login: z.infer<typeof AgentLogin> } | undefined,
+  blocked = false,
+): AgentState {
+  if (blocked) return "blocked";
+  if (!detected) return "unknown";
+  if (!detected.installed) return "not-installed";
+  if (detected.login === "signed_out") return "signed-out";
+  return "ready";
+}

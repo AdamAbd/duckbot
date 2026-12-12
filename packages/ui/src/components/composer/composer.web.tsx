@@ -1,0 +1,297 @@
+import { Extension, type Editor } from "@tiptap/core";
+import Mention from "@tiptap/extension-mention";
+import Placeholder from "@tiptap/extension-placeholder";
+import { Markdown } from "@tiptap/markdown";
+import { EditorContent, useEditor } from "@tiptap/react";
+import StarterKit from "@tiptap/starter-kit";
+import type { SuggestionKeyDownProps, SuggestionProps } from "@tiptap/suggestion";
+import { cn } from "cn";
+import { ArrowUp, Mic, Plus, Square } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { MessageAttachment } from "../chat/chat-message";
+import { Button } from "../ui/button";
+import type { ComposerMention, ComposerProps } from "./composer.types";
+import { Picker } from "./picker";
+import { filterPickerItems, mentionMarkdown } from "./filter";
+import type { PickerItem } from "./picker.types";
+
+type Trigger = "@" | "/";
+
+interface PickerState {
+  trigger: Trigger;
+  items: PickerItem[];
+  index: number;
+}
+
+function collectMentions(editor: Editor): ComposerMention[] {
+  const out: ComposerMention[] = [];
+  editor.state.doc.descendants((node) => {
+    if (node.type.name === "mention") {
+      out.push({
+        trigger: node.attrs.mentionSuggestionChar === "/" ? "/" : "@",
+        id: String(node.attrs.id),
+        label: String(node.attrs.label ?? node.attrs.id),
+      });
+    }
+  });
+  return out;
+}
+
+/**
+ * Quiet-pill Composer (Tiptap 3): one 48 px pill with `+`, the editor, mic and a round Send.
+ * While the Bot works (`state="running"`) a round Stop replaces Send; messages still send (they steer).
+ * Auto-markdown and shortcuts follow harness.md#composer. `@`/`/` open the 640 picker 8 px above.
+ */
+export function Composer({
+  placeholder = "Message",
+  state = "idle",
+  onSubmit,
+  onStop,
+  onAttach,
+  attachments = [],
+  onRemoveAttachment,
+  mentionItems = [],
+  skillItems = [],
+  onEditLast,
+  onMic,
+  defaultValue,
+  docked,
+  viewport = "desktop",
+  autoFocus = false,
+  disabled = false,
+  className,
+}: ComposerProps) {
+  const [picker, setPicker] = useState<PickerState | null>(null);
+  const [empty, setEmpty] = useState(!defaultValue);
+  const [multiline, setMultiline] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  // Live values for the editor extensions, which are created once.
+  const live = useRef({
+    placeholder,
+    items: { "@": mentionItems, "/": skillItems } as Record<Trigger, readonly PickerItem[]>,
+    picker: null as PickerState | null,
+    command: null as ((item: { id: string; label: string }) => void) | null,
+    submit: () => false as boolean,
+    onEditLast,
+    onAttach,
+  });
+  live.current.placeholder = placeholder;
+  live.current.items = { "@": mentionItems, "/": skillItems };
+  live.current.picker = picker;
+  live.current.onEditLast = onEditLast;
+  live.current.onAttach = onAttach;
+
+  const suggestion = (trigger: Trigger) => ({
+    char: trigger,
+    allow: () => live.current.items[trigger].length > 0,
+    items: ({ query }: { query: string }) => filterPickerItems(live.current.items[trigger], query),
+    render: () => ({
+      onStart: (props: SuggestionProps<PickerItem>) => {
+        live.current.command = props.command as (item: { id: string; label: string }) => void;
+        setPicker({ trigger, items: props.items, index: 0 });
+      },
+      onUpdate: (props: SuggestionProps<PickerItem>) => {
+        live.current.command = props.command as (item: { id: string; label: string }) => void;
+        setPicker({ trigger, items: props.items, index: 0 });
+      },
+      onKeyDown: ({ event }: SuggestionKeyDownProps) => {
+        const current = live.current.picker;
+        if (!current) return false;
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          const step = event.key === "ArrowDown" ? 1 : -1;
+          const count = Math.max(current.items.length, 1);
+          setPicker({ ...current, index: (current.index + step + count) % count });
+          return true;
+        }
+        if (event.key === "Enter" || event.key === "Tab") {
+          const item = current.items[current.index];
+          if (item) live.current.command?.({ id: item.id, label: item.label });
+          return true;
+        }
+        if (event.key === "Escape") {
+          setPicker(null);
+          return true;
+        }
+        return false;
+      },
+      onExit: () => {
+        live.current.command = null;
+        setPicker(null);
+      },
+    }),
+  });
+
+  const editor = useEditor({
+    immediatelyRender: false,
+    editable: !disabled,
+    autofocus: autoFocus ? "end" : false,
+    content: defaultValue ?? "",
+    contentType: "markdown",
+    extensions: [
+      StarterKit.configure({
+        heading: false,
+        horizontalRule: false,
+        link: { openOnClick: false, autolink: true, linkOnPaste: true },
+      }),
+      Markdown,
+      Placeholder.configure({ placeholder: () => live.current.placeholder }),
+      Mention.extend({
+        renderMarkdown: (node: { attrs?: { mentionSuggestionChar?: string; label?: string; id?: string } }) =>
+          mentionMarkdown(node.attrs),
+      }).configure({
+        HTMLAttributes: { class: "db-mention" },
+        deleteTriggerWithBackspace: true,
+        suggestions: [suggestion("@"), suggestion("/")],
+      }),
+      Extension.create({
+        name: "composerKeys",
+        addKeyboardShortcuts() {
+          return {
+            "Mod-Enter": () => live.current.submit(),
+            Enter: ({ editor: e }) => {
+              if (live.current.picker) return false;
+              if (e.isActive("codeBlock") || e.isActive("listItem") || e.isActive("blockquote")) return false;
+              return live.current.submit();
+            },
+            ArrowUp: ({ editor: e }) => {
+              if (live.current.picker || !e.isEmpty || !live.current.onEditLast) return false;
+              live.current.onEditLast();
+              return true;
+            },
+          };
+        },
+      }),
+    ],
+    editorProps: {
+      attributes: {
+        "aria-label": placeholder,
+        "aria-multiline": "true",
+        role: "textbox",
+        class: "max-h-[200px] min-h-6 overflow-y-auto py-0.5 text-sm leading-5 break-words outline-none",
+      },
+      handlePaste: (_view, event) => {
+        const files = Array.from(event.clipboardData?.files ?? []).filter((f) => f.type.startsWith("image/"));
+        if (files.length === 0 || !live.current.onAttach) return false;
+        live.current.onAttach(files);
+        return true;
+      },
+    },
+    onUpdate: ({ editor: e }) => {
+      setEmpty(e.isEmpty);
+      setMultiline(e.view.dom.scrollHeight > 28);
+    },
+  });
+
+  const canSend = !disabled && (!empty || attachments.length > 0);
+  live.current.submit = () => {
+    if (!editor || !canSend) return false;
+    const markdown = editor.getMarkdown().trim();
+    const mentions = collectMentions(editor);
+    onSubmit?.({ markdown, mentions });
+    editor.commands.clearContent(true);
+    return true;
+  };
+
+  useEffect(() => {
+    editor?.setEditable(!disabled);
+  }, [editor, disabled]);
+
+  const running = state === "running";
+  const expanded = attachments.length > 0 || multiline;
+  const pick = (item: PickerItem) => live.current.command?.({ id: item.id, label: item.label });
+
+  return (
+    <div
+      data-slot="composer-area"
+      className={cn(
+        "flex w-full flex-col gap-2",
+        viewport === "mobile" ? "max-w-mobile-content" : "max-w-chat-column",
+        className,
+      )}
+    >
+      {docked}
+      <div className="relative">
+        {picker ? (
+          <div className="absolute inset-x-0 bottom-full z-50 mb-2">
+            <Picker
+              items={picker.items}
+              activeIndex={picker.index}
+              onPick={pick}
+              onHover={(index) => setPicker({ ...picker, index })}
+            />
+          </div>
+        ) : null}
+        <div
+          data-slot="composer"
+          data-state={running ? "running" : attachments.length > 0 ? "attachments" : "idle"}
+          className={cn(
+            "db-composer flex w-full flex-col gap-2 border border-border bg-background p-2 shadow-md transition-[border-radius]",
+            expanded ? "rounded-surface" : "rounded-control",
+          )}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) editor?.commands.focus("end");
+          }}
+        >
+          {attachments.length > 0 ? (
+            <div className="flex flex-wrap gap-2">
+              {attachments.map((a) => (
+                <MessageAttachment
+                  key={a.id}
+                  attachment={a}
+                  align="start"
+                  onRemove={onRemoveAttachment ? () => onRemoveAttachment(a.id) : undefined}
+                />
+              ))}
+            </div>
+          ) : null}
+          <div className={cn("flex gap-1", expanded ? "items-end" : "items-center")}>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Add files"
+              disabled={disabled || !onAttach}
+              onClick={() => fileInput.current?.click()}
+            >
+              <Plus />
+            </Button>
+            <input
+              ref={fileInput}
+              type="file"
+              multiple
+              hidden
+              onChange={(e) => {
+                const files = Array.from(e.target.files ?? []);
+                if (files.length > 0) onAttach?.(files);
+                e.target.value = "";
+              }}
+            />
+            <EditorContent editor={editor} className="min-w-0 flex-1 self-center px-1" />
+            {running ? (
+              <Button size="icon-sm" aria-label="Stop" onClick={onStop} className="rounded-control">
+                <Square className="size-3! fill-current" />
+              </Button>
+            ) : (
+              <>
+                {onMic ? (
+                  <Button variant="ghost" size="icon-sm" aria-label="Dictate" onClick={onMic}>
+                    <Mic />
+                  </Button>
+                ) : null}
+                <Button
+                  size="icon-sm"
+                  aria-label="Send"
+                  disabled={!canSend}
+                  onClick={() => live.current.submit()}
+                  className="rounded-control"
+                >
+                  <ArrowUp />
+                </Button>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

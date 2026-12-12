@@ -1,0 +1,5 @@
+# Continuous Native Generation: `expo prebuild` recreates android/ and ios/.
+/android
+/ios
+/dist
+/.expo

@@ -1,0 +1,133 @@
+import { ApiError, useConfirmPairing } from "@duckbot/data";
+import { formatPairingCode, isPairingCode, normalizePairingCode } from "@duckbot/domain";
+import { Box, Button, Field, FieldError, FieldLabel, Input, Spinner, Text } from "@duckbot/ui";
+import { useEffect, useId, useState } from "react";
+import { submitOnEnter } from "../settings/parts";
+import { useBridge } from "./bridge";
+
+export interface PairDesktopProps {
+  /** Called after the Desktop is paired (go back to G6). */
+  onDone: () => void;
+}
+
+function pairingError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === "invalid_code") return "That code does not match. Check the Desktop app and try again.";
+    if (error.code === "expired_code") return "That code expired. Get a new one in the Desktop app.";
+    if (error.code === "rate_limited") return "Too many tries. Wait 10 minutes, then try again.";
+    return error.message || "Could not pair. Try again.";
+  }
+  return "Could not pair. Try again.";
+}
+
+/**
+ * Pair a Desktop (F2, `?settings=computers&pair=desktop`). Title `Pair a Desktop` and description
+ * `Enter the 8-character code shown in the Duck Bot Desktop app.` are the Settings header.
+ *
+ * - Web and mobile: the User types the code that the Desktop app shows (`POST
+ *   /api/desktops/pairing/confirm`). The code is 8 characters (`ABCD-2345`); the `PairingCode`
+ *   component in `@duckbot/ui` has 9 slots, so this screen uses a plain input.
+ * - Desktop app: `Pair` calls `platform.bridge.pairStart()`. The daemon pairs with the signed-in
+ *   session, or shows a code to enter on another device.
+ */
+export function PairDesktop({ onDone }: PairDesktopProps) {
+  const local = useBridge();
+  return local ? (
+    <PairThisDesktop bridge={local.bridge} status={local.status} onDone={onDone} />
+  ) : (
+    <PairWithCode onDone={onDone} />
+  );
+}
+
+function PairWithCode({ onDone }: PairDesktopProps) {
+  const id = useId();
+  const [code, setCode] = useState("");
+  const confirm = useConfirmPairing();
+  const valid = isPairingCode(code);
+  const submit = () => {
+    if (!valid || confirm.isPending) return;
+    confirm.mutate(normalizePairingCode(code), { onSuccess: onDone });
+  };
+  return (
+    <Box className="flex flex-col gap-4">
+      <Field data-invalid={confirm.error ? true : undefined}>
+        <FieldLabel htmlFor={id}>Pairing code</FieldLabel>
+        <Input
+          id={id}
+          value={code}
+          autoFocus
+          autoComplete="off"
+          autoCapitalize="characters"
+          placeholder="ABCD-2345"
+          maxLength={9}
+          onChange={(e: { target: { value: string } }) => setCode(e.target.value.toUpperCase())}
+          {...submitOnEnter(submit)}
+        />
+        {confirm.error ? <FieldError>{pairingError(confirm.error)}</FieldError> : null}
+      </Field>
+      <Text className="text-sm text-muted-foreground">
+        Your Desktop opens only the folders you allow in the Desktop app.
+      </Text>
+      <Box className="flex flex-row justify-end">
+        <Button disabled={!valid || confirm.isPending} onClick={submit}>
+          {confirm.isPending ? <Spinner data-icon="inline-start" aria-hidden /> : null}
+          Pair
+        </Button>
+      </Box>
+    </Box>
+  );
+}
+
+function PairThisDesktop({
+  bridge,
+  status,
+  onDone,
+}: {
+  bridge: NonNullable<ReturnType<typeof useBridge>>["bridge"];
+  status: NonNullable<ReturnType<typeof useBridge>>["status"];
+  onDone: () => void;
+}) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const online = status?.paired && status.connection.state === "online";
+  useEffect(() => {
+    if (online && pending) onDone();
+  }, [online, pending, onDone]);
+  const start = (method?: "code") => {
+    setPending(true);
+    setError(null);
+    bridge.pairStart(method).catch(() => {
+      setPending(false);
+      setError("Could not pair. Try again.");
+    });
+  };
+  const shownError = error ?? status?.pairingError ?? null;
+  return (
+    <Box className="flex flex-col gap-4">
+      {status?.pairing ? (
+        <Box className="flex flex-col gap-1.5">
+          <Text className="text-sm font-medium">Pairing code</Text>
+          <Text className="text-2xl font-medium tracking-widest" aria-label="Pairing code">
+            {formatPairingCode(status.pairing.code)}
+          </Text>
+        </Box>
+      ) : null}
+      <Text className="text-sm text-muted-foreground">
+        Your Desktop opens only the folders you allow in the Desktop app.
+      </Text>
+      {shownError ? <Text className="text-sm text-destructive">{shownError}</Text> : null}
+      <Box className="flex flex-row justify-end gap-2">
+        {/* Fallback (bridge-protocol §3.3): a code to enter on web, e.g. for another account. */}
+        {status?.pairing ? null : (
+          <Button variant="ghost" disabled={pending && !shownError} onClick={() => start("code")}>
+            Use a code
+          </Button>
+        )}
+        <Button disabled={pending && !shownError} onClick={() => start()}>
+          {pending && !shownError ? <Spinner data-icon="inline-start" aria-hidden /> : null}
+          Pair
+        </Button>
+      </Box>
+    </Box>
+  );
+}

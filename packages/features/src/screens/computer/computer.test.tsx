@@ -1,0 +1,417 @@
+// @vitest-environment jsdom
+import {
+  ApiError,
+  DUCKBOT_EVENTS,
+  PlatformProvider,
+  createLiveStore,
+  createBrowserPlatform,
+  type BridgeStatus,
+  type DesktopBridge,
+} from "@duckbot/data";
+import type { CodingOutputChunk, ComputersView, DesktopView } from "@duckbot/domain";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { NOW, Providers, fakeClient, stubDom } from "../settings/test-utils";
+import {
+  BotComputer,
+  CodingRunCard,
+  ComputersSettings,
+  DesktopFolders,
+  PairDesktop,
+  codingSteps,
+  codingTraceState,
+  lastDiff,
+  outputTail,
+} from "./index";
+
+beforeAll(stubDom);
+afterEach(cleanup);
+
+const DESKTOP: DesktopView = {
+  id: "dsk_0123456789abcdefghijklmnop",
+  name: "MacBook Pro",
+  platform: "macos",
+  appVersion: "0.1.0",
+  presence: "online",
+  pairedAt: NOW,
+  lastSeenAt: NOW,
+  folders: [{ path: "/Users/sam/Code/duckbot", name: "duckbot" }],
+  foldersUpdatedAt: NOW,
+  agents: [
+    { agent: "claude-code", installed: true, login: "signed_in", authMethods: ["local_login", "api_key"] },
+    { agent: "agy", installed: true, login: "signed_out", authMethods: ["local_login"] },
+  ],
+  agentsCheckedAt: NOW,
+  activeRuns: 0,
+};
+
+const NO_COMPUTER: ComputersView["computer"] = {
+  hasKey: false,
+  status: "none",
+  computer: null,
+  agents: [],
+  checkedAt: null,
+};
+
+function view(desktops: DesktopView[], computer: ComputersView["computer"] = NO_COMPUTER): ComputersView {
+  return { desktops, computer };
+}
+
+function fakeBridge(status: Partial<BridgeStatus> = {}): DesktopBridge & { emit: (s: BridgeStatus) => void } {
+  let handler: ((s: BridgeStatus) => void) | null = null;
+  const current: BridgeStatus = {
+    paired: false,
+    desktopId: null,
+    deviceName: "MacBook Pro",
+    connection: { state: "unpaired" },
+    pairing: null,
+    pairingError: null,
+    folders: [],
+    activeRuns: 0,
+    apiOrigin: "http://localhost",
+    protocol: 1,
+    ...status,
+  };
+  return {
+    status: vi.fn(async () => current),
+    pairStart: vi.fn(async () => current),
+    pairCancel: vi.fn(async () => current),
+    unpair: vi.fn(async () => current),
+    listFolders: vi.fn(async () => current.folders),
+    addFolder: vi.fn(async () => null),
+    removeFolder: vi.fn(async () => true),
+    listSessions: vi.fn(async () => []),
+    stopAll: vi.fn(async () => ({ status: "paused" as const, stoppedRuns: [], server: "ok" as const })),
+    onStatus: vi.fn(async (h: (s: BridgeStatus) => void) => {
+      handler = h;
+      return () => undefined;
+    }),
+    onSession: vi.fn(async () => () => undefined),
+    emit: (s) => handler?.(s),
+  };
+}
+
+function Desktop({ bridge, children }: { bridge: DesktopBridge; children: ReactNode }) {
+  return (
+    <PlatformProvider platform={{ ...createBrowserPlatform(), kind: "desktop", bridge }}>{children}</PlatformProvider>
+  );
+}
+
+describe("ComputersSettings (G6, F1)", () => {
+  it("shows the empty state and Instabox Connect before any Desktop is paired", async () => {
+    const onAddKey = vi.fn();
+    render(
+      <Providers client={fakeClient({ getComputers: async () => view([]) })}>
+        <ComputersSettings onPair={() => undefined} onAddInstaboxKey={onAddKey} />
+      </Providers>,
+    );
+    expect(await screen.findByText("No Desktop yet")).toBeTruthy();
+    expect(screen.getByText("Install the Duck Bot Desktop app, then pair it here.")).toBeTruthy();
+    expect(screen.getByText("Runs commands and coding agents in the cloud")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    expect(onAddKey).toHaveBeenCalled();
+  });
+
+  it("lists a Desktop with presence, agents and Missed Runs; Sign in checks again", async () => {
+    const detect = vi.fn(async () => ({ agents: [] }));
+    const onOpenDesk = vi.fn();
+    render(
+      <Providers client={fakeClient({ getComputers: async () => view([DESKTOP]), detectDesktopAgents: detect })}>
+        <ComputersSettings onPair={() => undefined} missedRuns={2} onOpenDesk={onOpenDesk} />
+      </Providers>,
+    );
+    expect(await screen.findByText("MacBook Pro")).toBeTruthy();
+    expect(screen.getByText("Online now")).toBeTruthy();
+    expect(screen.getByText("2 Missed Runs this week")).toBeTruthy();
+    expect(screen.getByText("Your Desktop was offline")).toBeTruthy();
+    expect(screen.getByText("Signed in")).toBeTruthy();
+    expect(screen.getByText("Ready")).toBeTruthy();
+    expect(screen.getByText("Not signed in")).toBeTruthy();
+    expect(screen.getByText("Not installed")).toBeTruthy(); // Codex
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(detect).toHaveBeenCalledWith(DESKTOP.id));
+    fireEvent.click(screen.getByRole("button", { name: "Open Desk" }));
+    expect(onOpenDesk).toHaveBeenCalled();
+  });
+
+  it("removes a Desktop after confirmation", async () => {
+    const revoke = vi.fn(async () => undefined);
+    render(
+      <Providers client={fakeClient({ getComputers: async () => view([DESKTOP]), revokeDesktop: revoke })}>
+        <ComputersSettings onPair={() => undefined} />
+      </Providers>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Remove MacBook Pro" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(revoke).toHaveBeenCalledWith(DESKTOP.id));
+  });
+
+  it("Desktop app: Pair again after revoke, and Stop all calls the kill switch", async () => {
+    const bridge = fakeBridge({ paired: false, connection: { state: "revoked" } });
+    (bridge.listSessions as ReturnType<typeof vi.fn>).mockResolvedValue([
+      {
+        runId: "run_1",
+        agent: "claude-code",
+        mode: "interactive",
+        auth: "api_key",
+        branch: "b",
+        worktree: "/w",
+        startedAt: 0,
+        state: "running",
+        pid: 1,
+      },
+    ]);
+    const onPair = vi.fn();
+    render(
+      <Providers client={fakeClient({ getComputers: async () => view([]) })}>
+        <Desktop bridge={bridge}>
+          <ComputersSettings onPair={onPair} />
+        </Desktop>
+      </Providers>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Pair again" }));
+    expect(onPair).toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "Stop all" }));
+    await waitFor(() => expect(bridge.stopAll).toHaveBeenCalled());
+  });
+});
+
+describe("PairDesktop (F2)", () => {
+  it("web: sends the normalized 8-character code and shows server errors", async () => {
+    const confirm = vi
+      .fn()
+      .mockRejectedValueOnce(new ApiError(400, "invalid_code", "bad"))
+      .mockResolvedValueOnce({ desktop: DESKTOP });
+    const onDone = vi.fn();
+    render(
+      <Providers client={fakeClient({ confirmDesktopPairing: confirm })}>
+        <PairDesktop onDone={onDone} />
+      </Providers>,
+    );
+    const input = screen.getByLabelText("Pairing code");
+    const pair = screen.getByRole("button", { name: "Pair" }) as HTMLButtonElement;
+    fireEvent.change(input, { target: { value: "abc" } });
+    expect(pair.disabled).toBe(true);
+    fireEvent.change(input, { target: { value: "7q2k-xm4p" } });
+    fireEvent.click(pair);
+    expect(await screen.findByText("That code does not match. Check the Desktop app and try again.")).toBeTruthy();
+    expect(confirm).toHaveBeenLastCalledWith("7Q2KXM4P");
+    fireEvent.click(pair);
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(screen.getByText("Your Desktop opens only the folders you allow in the Desktop app.")).toBeTruthy();
+  });
+
+  it("Desktop app: Pair calls pairStart and shows the code and pairing errors", async () => {
+    const bridge = fakeBridge();
+    render(
+      <Providers client={fakeClient({})}>
+        <Desktop bridge={bridge}>
+          <PairDesktop onDone={() => undefined} />
+        </Desktop>
+      </Providers>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Pair" }));
+    await waitFor(() => expect(bridge.pairStart).toHaveBeenCalled());
+    bridge.emit({
+      ...(await bridge.status()),
+      connection: { state: "pairing" },
+      pairing: { code: "ABCD2345", expiresAt: 0 },
+    });
+    expect(await screen.findByText("ABCD-2345")).toBeTruthy();
+    bridge.emit({ ...(await bridge.status()), pairingError: "The code expired." });
+    expect(await screen.findByText("The code expired.")).toBeTruthy();
+  });
+
+  it("Desktop app: Use a code asks the daemon for a Pairing code", async () => {
+    const bridge = fakeBridge();
+    render(
+      <Providers client={fakeClient({})}>
+        <Desktop bridge={bridge}>
+          <PairDesktop onDone={() => undefined} />
+        </Desktop>
+      </Providers>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Use a code" }));
+    await waitFor(() => expect(bridge.pairStart).toHaveBeenCalledWith("code"));
+  });
+});
+
+describe("DesktopFolders (F3)", () => {
+  it("renders nothing on web", () => {
+    const { container } = render(
+      <Providers client={fakeClient({})}>
+        <DesktopFolders />
+      </Providers>,
+    );
+    expect(container.innerHTML).toBe("");
+  });
+
+  it("Desktop app: No access when empty; Add folder opens the native picker", async () => {
+    const bridge = fakeBridge({ paired: true, connection: { state: "online" } });
+    render(
+      <Providers client={fakeClient({})}>
+        <Desktop bridge={bridge}>
+          <DesktopFolders />
+        </Desktop>
+      </Providers>,
+    );
+    expect(await screen.findByText("No access")).toBeTruthy();
+    expect(
+      screen.getByText("Only here, in the Desktop app. Choose what your Bots can open on MacBook Pro."),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add folder" }));
+    await waitFor(() => expect(bridge.addFolder).toHaveBeenCalled());
+  });
+
+  it("Desktop app: lists allowed folders as Read and write", async () => {
+    const bridge = fakeBridge({
+      paired: true,
+      folders: [{ id: "f1", path: "/Users/sam/Code/duckbot", name: "duckbot", addedAt: 0 }],
+    });
+    render(
+      <Providers client={fakeClient({})}>
+        <Desktop bridge={bridge}>
+          <DesktopFolders />
+        </Desktop>
+      </Providers>,
+    );
+    expect(await screen.findByText("~/Code/duckbot")).toBeTruthy();
+    expect(screen.getByText("Read and write")).toBeTruthy();
+  });
+});
+
+describe("BotComputer (J8)", () => {
+  it("shows Runs on and the Working folder from the Desktop allowlist", async () => {
+    const update = vi.fn(async () => ({}));
+    render(
+      <Providers
+        client={fakeClient({
+          getComputers: async () => view([DESKTOP]),
+          getBotSettings: async () => ({ execution: "desktop", workingFolder: "/Users/sam/Code/duckbot" }) as never,
+          updateBotSettings: update,
+        })}
+      >
+        <BotComputer bot="chief-of-staff" botName="Chief of Staff" onConnectComputer={() => undefined} />
+      </Providers>,
+    );
+    expect(await screen.findByText("Where Chief of Staff runs commands and Skills.")).toBeTruthy();
+    expect(screen.getByText("Runs on")).toBeTruthy();
+    expect(screen.getByText("Online")).toBeTruthy();
+    expect(screen.getByText("Working folder")).toBeTruthy();
+    expect(screen.getByText("Only folders allowed in the Desktop app. Change them there.")).toBeTruthy();
+    expect(screen.getAllByText("~/Code/duckbot").length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "Connect" })).toBeTruthy();
+  });
+});
+
+describe("Coding Agent Run card helpers (F4, F5, F7)", () => {
+  const chunk = (seq: number, type: CodingOutputChunk["type"], text: string): CodingOutputChunk => ({
+    runId: "run_1",
+    seq,
+    type,
+    text,
+    tool: null,
+    at: NOW,
+  });
+
+  it("maps Run status to Worked Trace states and steps", () => {
+    expect(codingTraceState({ status: "running" })).toBe("working");
+    expect(codingTraceState({ status: "waiting" })).toBe("working");
+    expect(codingTraceState({ status: "succeeded" })).toBe("done");
+    expect(codingTraceState({ status: "cancelled" })).toBe("stopped");
+    expect(codingTraceState({ status: "timed_out" })).toBe("failed");
+    const out = [chunk(1, "text", "hi"), chunk(2, "tool_call", "Re-running tests")];
+    expect(codingSteps({ status: "running" }, out)).toEqual([
+      { id: "run_1:2", label: "Re-running tests", status: "running" },
+    ]);
+    expect(codingSteps({ status: "waiting" }, out).at(-1)).toMatchObject({ label: "Waiting for your approval" });
+    expect(codingSteps({ status: "cancelled" }, out).at(-1)).toMatchObject({ status: "stopped" });
+  });
+
+  it("keeps the newest output lines for the card (D3)", () => {
+    const out = [
+      chunk(1, "status", "Started"),
+      chunk(2, "text", "Reading the project"),
+      ...Array.from({ length: 8 }, (_, i) => chunk(3 + i, "text", `Working ${i}…`)),
+      chunk(11, "stderr", "warn: slow disk\n"),
+      chunk(12, "tool_call", "Write"),
+    ];
+    expect(outputTail(out)).toEqual([
+      "Working 3…",
+      "Working 4…",
+      "Working 5…",
+      "Working 6…",
+      "Working 7…",
+      "warn: slow disk",
+    ]);
+    expect(outputTail([chunk(1, "status", "Started")])).toEqual([]);
+  });
+
+  it("the chat card shows stored output, then live output lines (D3)", async () => {
+    const run = {
+      id: "run_1",
+      botId: "bot_1",
+      kind: "coding-agent",
+      agent: "claude-code",
+      executor: "desktop",
+      desktopId: DESKTOP.id,
+      computerId: null,
+      authSource: "api_key",
+      mode: "interactive",
+      turnRunId: "run_turn",
+      threadId: "main",
+      routineId: null,
+      title: "Write notes",
+      projectDir: "/tmp/app",
+      worktree: null,
+      branch: null,
+      commit: null,
+      pullRequestUrl: null,
+      summary: null,
+      status: "running",
+      exitCode: null,
+      errorCode: null,
+      budgetSeconds: 1800,
+      startedAt: NOW,
+      endedAt: null,
+    };
+    const client = fakeClient({
+      getCodingRun: async () => ({
+        run,
+        output: [chunk(1, "status", "Started"), chunk(2, "text", "Reading the project")],
+      }),
+    });
+    const store = createLiveStore();
+    render(
+      <Providers client={client}>
+        <CodingRunCard bot="chief-of-staff" runId="run_1" store={store} />
+      </Providers>,
+    );
+    expect(await screen.findByText("Reading the project")).toBeTruthy();
+    act(() => {
+      store.dispatch(DUCKBOT_EVENTS.codingOutput, {
+        runId: "run_1",
+        threadId: "main",
+        seq: 3,
+        type: "text",
+        text: "Working 1…",
+        tool: null,
+        at: NOW,
+      });
+    });
+    expect(await screen.findByText("Working 1…")).toBeTruthy();
+  });
+
+  it("reads the last diff", () => {
+    const d = lastDiff([
+      chunk(
+        1,
+        "diff",
+        "--- a/src/auth/session.ts\n+++ b/src/auth/session.ts\n@@ -1 +1 @@\n-const ttl = 60 * 60\n+const ttl = 60 * 60 * 1000\n return createSession(user, ttl)",
+      ),
+    ]);
+    expect(d?.file).toBe("src/auth/session.ts");
+    expect(d?.lines.map((l) => l.kind)).toEqual(["removed", "added", "context"]);
+  });
+});

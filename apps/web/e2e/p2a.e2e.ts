@@ -1,0 +1,468 @@
+import { createApiClient, type ApiClient } from "@duckbot/data";
+import type { ChatMessage, MessagePart, TurnState } from "@duckbot/domain";
+import WebSocket from "ws";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import { startServers, type Servers } from "./servers";
+
+/**
+ * Phase 2 Wave A (M5 Multi-Bot, M6 Group and Channel), headless, against real workerd. The Echo
+ * Model (`duckbot-echo`) answers every Bot; `/tool <name> <json>` makes it call a tool. No live
+ * paid API is called. Own ports so it runs next to the other suites.
+ */
+
+const COS = "chief-of-staff";
+let servers: Servers;
+let api: ApiClient;
+let socket: WebSocket;
+
+beforeAll(async () => {
+  servers = await startServers({ webPort: 3105, emulatePort: 4119, fakePort: 4196 });
+  let token: string | null = null;
+  api = createApiClient({
+    baseUrl: servers.webUrl,
+    auth: { kind: "bearer", getToken: () => token, onToken: (t) => void (token = t) },
+    fetch: (input, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set("origin", servers.webUrl);
+      return fetch(input, { ...init, headers });
+    },
+  });
+  await api.signUpEmail({
+    name: "Alex Doe",
+    email: `p2a-${crypto.randomUUID()}@example.test`,
+    password: "password-e2e-1",
+  });
+  await api.setModelSlots({
+    main: { model: { vendor: "openai", model: "duckbot-echo" }, effort: "medium" },
+    background: { model: { vendor: "openai", model: "duckbot-echo" }, effort: "low" },
+    backup: null,
+  });
+  await api.updatePolicy(COS, { preset: "ask-for-changes" });
+  const { ticket } = await api.wsTicket(COS);
+  socket = new WebSocket(api.chatSocketUrl(COS, ticket));
+  await new Promise<void>((resolve, reject) => {
+    socket.on("open", () => resolve());
+    socket.on("error", reject);
+  });
+}, 240_000);
+
+afterAll(() => {
+  socket?.close();
+  servers?.stop();
+});
+
+function send(text: string, threadId = "main"): string {
+  const runId = `run_${crypto.randomUUID()}`;
+  socket.send(
+    JSON.stringify({
+      threadId,
+      runId,
+      messages: [
+        { id: `msg_${crypto.randomUUID()}`, role: "user", content: text, parts: [{ type: "text", content: text }] },
+      ],
+      tools: [],
+      context: [],
+      state: {},
+      forwardedProps: {},
+    }),
+  );
+  return runId;
+}
+
+async function until<T>(
+  fn: () => Promise<T | undefined | null | false>,
+  timeoutMs = 30_000,
+  label = "condition",
+): Promise<T> {
+  const end = Date.now() + timeoutMs;
+  for (;;) {
+    const v = await fn();
+    if (v !== undefined && v !== null && v !== false) return v;
+    if (Date.now() > end) throw new Error(`timed out waiting for ${label}\n${servers.logs().slice(-3000)}`);
+    await new Promise((r) => setTimeout(r, 300));
+  }
+}
+
+const tool = (name: string, input: unknown) => `/tool ${name} ${JSON.stringify(input)}`;
+const text = (m: ChatMessage) =>
+  m.parts
+    .filter((p): p is Extract<MessagePart, { type: "text" }> => p.type === "text")
+    .map((p) => p.content)
+    .join("");
+
+/** The Handoff trace turn of the newest delegation to `slug` in a thread. */
+async function handoff(bot: string, slug: string, statuses: string[], thread = "main"): Promise<TurnState> {
+  return until(
+    async () =>
+      (await api.listTurns(bot, thread)).reverse().find((t) => t.actor?.slug === slug && statuses.includes(t.status)),
+    40_000,
+    `handoff to ${slug} (${statuses.join("/")})`,
+  );
+}
+
+describe("M5 Multi-Bot", () => {
+  it("creates, edits and lists Bots with their own identity", async () => {
+    const research = await api.createBot({
+      name: "Research Bot",
+      description: "I find facts, sources and good examples.",
+      character: "research-bot",
+      instructions: "Cite sources.",
+    });
+    expect(research).toMatchObject({ slug: "research-bot", role: "specialist", character: "research-bot" });
+    const code = await api.createBot({ name: "Code Bot", character: "code-bot" });
+    expect(code.slug).toBe("code-bot");
+    await api.createBot({ name: "Writer Bot" });
+    const renamed = await api.updateBot("writer-bot", { name: "Writer", instructions: "Short sentences." });
+    expect(renamed.name).toBe("Writer");
+    expect((await api.getBotSettings("writer-bot")).instructions).toBe("Short sentences.");
+    expect((await api.listBots()).map((b) => b.slug)).toEqual([COS, "research-bot", "code-bot", "writer-bot"]);
+    // Each Bot has its own Policy: new Bots start read-only.
+    expect((await api.getBotSettings("research-bot")).policy.preset).toBe("read-only");
+    await expect(api.deleteBot(COS)).rejects.toMatchObject({ status: 409 });
+    // `@` suggestions list the other Bots.
+    const mentions = await api.suggestions(COS, "@");
+    expect(mentions.filter((m) => m.kind === "bot").map((m) => m.id)).toEqual([
+      "research-bot",
+      "code-bot",
+      "writer-bot",
+    ]);
+  });
+
+  it("the Chief of Staff delegates to a specialist; the Handoff shows the actor and the result", async () => {
+    send(tool("delegate_task", { bot: "research-bot", task: "Compare pricing for our top three competitors." }));
+    const trace = await handoff(COS, "research-bot", ["done"]);
+    expect(trace.origin).toBe("delegation");
+    expect(trace.actor).toMatchObject({ name: "Research Bot", character: "research-bot" });
+    const messages = await api.listMessages(COS);
+    expect(messages.some((m) => text(m) === "Echo: Compare pricing for our top three competitors.")).toBe(true);
+    const [delegation] = await api.listDelegations(COS);
+    expect(delegation).toMatchObject({ toName: "Research Bot", status: "done", hop: 1 });
+  });
+
+  it("one Bot's exhausted Run budget does not block another Bot", async () => {
+    await api.updateBotSettings("code-bot", { runLimit: { runsPerDay: 1, codingAgentMinutes: 30 } });
+    send(tool("delegate_task", { bot: "code-bot", task: "Run the price check." }));
+    await handoff(COS, "code-bot", ["done"]);
+    const run = send(tool("delegate_task", { bot: "code-bot", task: "Run it again." }));
+    await until(
+      async () => (await api.listTurns(COS)).find((t) => t.runId === run && t.status === "done"),
+      30_000,
+      "refused turn",
+    );
+    expect(JSON.stringify(await api.listMessages(COS))).toContain("Code Bot reached its daily Run limit.");
+    send(tool("delegate_task", { bot: "research-bot", task: "Still working?" }));
+    await until(
+      async () => (await api.listMessages(COS)).some((m) => text(m) === "Echo: Still working?"),
+      40_000,
+      "research reply",
+    );
+    await api.updateBotSettings("code-bot", { runLimit: { runsPerDay: 50, codingAgentMinutes: 30 } });
+  });
+
+  it("the hop limit stops a delegation chain", async () => {
+    // CoS → Research (hop 1) → Writer (hop 2) → Code (hop 3: refused).
+    const third = tool("delegate_task", { bot: "code-bot", task: "Third hop" });
+    const second = tool("delegate_task", { bot: "writer-bot", task: third });
+    send(tool("delegate_task", { bot: "research-bot", task: second }));
+    const writer = await until(
+      async () => {
+        const list = await api.listDelegations("research-bot");
+        return list.find((d) => d.toName === "Writer" && d.status === "done");
+      },
+      60_000,
+      "research → writer handoff",
+    );
+    expect(writer.hop).toBe(2);
+    expect(writer.chain).toHaveLength(2);
+    const writerThread = await api.listMessages("research-bot", writer.threadId);
+    expect(JSON.stringify(writerThread)).toContain("Handoff limit reached");
+    expect(await api.listDelegations("writer-bot")).toEqual([]);
+  });
+
+  it("a delegated send waits for Approval in the originating thread and runs exactly once", async () => {
+    await api.updatePolicy("research-bot", { preset: "ask-for-changes" });
+    send(tool("delegate_task", { bot: "research-bot", task: "/send dana@example.com Pricing table attached" }));
+    const waiting = await handoff(COS, "research-bot", ["waiting"]);
+    const card = await until(
+      async () => {
+        for (const m of await api.listMessages(COS)) {
+          const part = m.parts.find((p) => p.type === "approval" && (p as { bot?: string }).bot === "research-bot");
+          if (part) return part as { approvalId: string };
+        }
+        return undefined;
+      },
+      30_000,
+      "mirrored approval card",
+    );
+    // The card's Bot owns the Approval; Desk lists it too.
+    const [pending] = await api.listApprovals("research-bot", "pending");
+    expect(pending?.id).toBe(card.approvalId);
+    const desk = await api.listDesk({ type: "approval" });
+    expect(desk.needsYou.some((d) => d.refId === card.approvalId)).toBe(true);
+    // Answer from the originating thread (CoS): forwarded to Research Bot's ApprovalStore.
+    const approved = await api.resolveApproval(COS, card.approvalId, { approved: true });
+    expect(approved.status).toBe("approved");
+    await expect(api.resolveApproval(COS, card.approvalId, { approved: true })).rejects.toMatchObject({ status: 409 });
+    await until(
+      async () => (await api.listTurns(COS)).find((t) => t.runId === waiting.runId && t.status === "done"),
+      40_000,
+      "handoff done after approval",
+    );
+    const research = await api.listDelegations(COS);
+    // Exactly once: one `echo_send` step ran in Research Bot's own turns for this handoff.
+    const turns = await api.listTurns("research-bot", `delegation:${research[0]!.id}`);
+    const sends = turns.flatMap((t) => t.steps).filter((x) => x.toolName === "echo_send" && x.status === "done");
+    expect(sends).toHaveLength(1);
+    const result = await api.listMessages(COS);
+    expect(result.some((m) => text(m).includes('"sent":true'))).toBe(true);
+  });
+
+  it("Pause this Bot refuses new handoffs; resume works", async () => {
+    const paused = await api.pauseBot("writer-bot", true);
+    expect(paused.status).toBe("paused");
+    expect((await api.getBotSettings("writer-bot")).paused).toBe(true);
+    const run = send(tool("delegate_task", { bot: "writer-bot", task: "Draft" }));
+    await until(
+      async () => (await api.listTurns(COS)).find((t) => t.runId === run && t.status === "done"),
+      30_000,
+      "turn",
+    );
+    expect(JSON.stringify(await api.listMessages(COS))).toContain("Writer is paused.");
+    expect((await api.pauseBot("writer-bot", false)).status).toBe("active");
+  });
+
+  it("Profile is shared by every Bot; Long-term Memory is private unless shared", async () => {
+    await api.setProfileEntry(COS, { key: "Name", value: "Alex" });
+    expect((await api.getProfile("research-bot")).find((e) => e.key === "Name")?.value).toBe("Alex");
+    await api.setProfileEntry("research-bot", { key: "Role", value: "Founder" });
+    expect((await api.getProfile(COS)).find((e) => e.key === "Role")?.value).toBe("Founder");
+
+    const entry = await api.addLongTerm(COS, "The User prefers short weekly reports.");
+    expect(entry.shared).toBe(false);
+    expect(await api.listLongTerm("research-bot")).toEqual([]);
+    const shared = await api.shareLongTerm(COS, entry.id, true);
+    expect(shared.shared).toBe(true);
+    // Still the CoS's entry: another Bot reads it as a shared memory, never as its own.
+    expect(await api.listLongTerm("research-bot")).toEqual([]);
+  });
+});
+
+describe("M6 Groups", () => {
+  let groupId = "";
+  const state = () => api.groupState(groupId);
+  const botReplies = async () => (await state()).messages.filter((m) => m.author.kind === "bot" && m.kind === "normal");
+
+  it("creates a Group; each Bot introduces itself (I10)", async () => {
+    const group = await api.createGroup({ name: "Launch team", bots: [COS, "research-bot"] });
+    groupId = group.id;
+    expect(group.responderMode).toBe("lead");
+    const intro = (await state()).messages;
+    expect(intro.map((m) => m.text)).toEqual([
+      "Hi Alex, I lead this Group and keep the launch on track.",
+      "I'm Research Bot. I find facts, sources and good examples.",
+    ]);
+    expect(intro[1]!.chips).toHaveLength(3);
+  });
+
+  it("Lead mode: only the lead replies", async () => {
+    await api.postGroupMessage(groupId, "Plan the launch post");
+    await until(async () => (await botReplies()).length === 1, 30_000, "lead reply");
+    const [reply] = await botReplies();
+    expect(reply!.text.startsWith("Echo: ")).toBe(true);
+    expect(reply!.text).toContain("User: Plan the launch post");
+    expect((await state()).working).toEqual([]);
+  });
+
+  it("Mention mode: only the mentioned Bot replies", async () => {
+    await api.updateGroup(groupId, { responderMode: "mention" });
+    await api.postGroupMessage(groupId, "Anyone?");
+    await new Promise((r) => setTimeout(r, 2000));
+    expect(await botReplies()).toHaveLength(1);
+    await api.postGroupMessage(groupId, "@research-bot find three examples");
+    await until(async () => (await botReplies()).length === 2, 30_000, "mention reply");
+    const research = (await api.listBots()).find((b) => b.slug === "research-bot")!;
+    expect((await botReplies())[1]!.author).toEqual({ kind: "bot", botId: research.id });
+  });
+
+  it("All mode: each Bot replies once", async () => {
+    await api.updateGroup(groupId, { responderMode: "all" });
+    await api.postGroupMessage(groupId, "Status update please");
+    await until(async () => (await botReplies()).length === 4, 40_000, "two replies");
+    expect((await state()).round.count).toBe(2);
+  });
+
+  it("Auto mode: the Background Model routes to the named Bot", async () => {
+    await api.updateGroup(groupId, { responderMode: "auto" });
+    await api.postGroupMessage(groupId, "Research Bot, find sources on pricing");
+    await until(async () => (await botReplies()).length === 5, 30_000, "routed reply");
+    const research = (await api.listBots()).find((b) => b.slug === "research-bot")!;
+    expect((await botReplies())[4]!.author).toEqual({ kind: "bot", botId: research.id });
+  });
+
+  it("Round Limit stops two Bots that mention each other, then Continue and Request summary", async () => {
+    await api.updateGroup(groupId, { responderMode: "lead" });
+    const before = (await botReplies()).length;
+    await api.postGroupMessage(groupId, "@chief-of-staff and @research-bot, debate this");
+    const limited = await until(
+      async () => {
+        const s = await state();
+        return s.roundLimitReached && s.working.length === 0 ? s : undefined;
+      },
+      90_000,
+      "round limit",
+    );
+    expect(limited.round).toEqual({ count: 6, limit: 6 });
+    expect((await botReplies()).length - before).toBe(6);
+    expect(limited.messages.at(-1)!.cards).toEqual([{ type: "round-limit" }]);
+    await api.continueGroup(groupId, 3);
+    await until(
+      async () => {
+        const s = await state();
+        return s.roundLimitReached && s.round.limit === 9 && s.working.length === 0;
+      },
+      60_000,
+      "second round limit",
+    );
+    expect((await botReplies()).length - before).toBe(9);
+    await api.summarizeGroup(groupId);
+    await until(
+      async () => (await botReplies()).length - before === 10 && (await state()).working.length === 0,
+      30_000,
+      "summary",
+    );
+    expect((await state()).roundLimitReached).toBe(false);
+  });
+
+  it("rename, archive and delete", async () => {
+    expect((await api.updateGroup(groupId, { name: "Launch crew" })).name).toBe("Launch crew");
+    expect((await api.updateGroup(groupId, { archived: true })).archived).toBe(true);
+    await expect(api.postGroupMessage(groupId, "hi")).rejects.toMatchObject({ status: 409 });
+    await api.deleteGroup(groupId);
+    await expect(api.getGroup(groupId)).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe("M6 Channels", () => {
+  const CH = "pricing-desk";
+  const thread = (id: string) => api.getThread(CH, id);
+
+  it("creates a Channel with a welcome Thread (I11)", async () => {
+    const channel = await api.createChannel({
+      name: "pricing-desk",
+      description: "We track competitor prices and our own plan changes here.",
+      bots: ["research-bot", COS, "code-bot"],
+    });
+    expect(channel.slug).toBe(CH);
+    const [welcome] = (await api.channelState(CH)).threads;
+    expect(welcome!.opening.markdown).toBe(
+      "Welcome to #pricing-desk. We track competitor prices and our own plan changes here.",
+    );
+    expect(welcome!.replies.replyCount).toBe(2);
+  });
+
+  it("a new Thread wakes the subscribed Bot; the Channel view shows a Reply Summary; Desk gets channel-reply", async () => {
+    const { threadId } = await api.postThread(CH, {
+      markdown: "Compare plans. status=open",
+      labels: { status: "open" },
+    });
+    const summary = await until(
+      async () => {
+        const t = (await api.channelState(CH)).threads.find((x) => x.id === threadId);
+        return t && t.replies.replyCount === 1 ? t : undefined;
+      },
+      30_000,
+      "reply summary",
+    );
+    expect(summary.opening.markdown).toBe("Compare plans. status=open");
+    expect(summary.labels).toEqual({ status: "open" });
+    const detail = await thread(threadId);
+    expect(detail.replies[0]!.markdown).toContain("A new Thread opened in the Channel.");
+    const desk = await until(
+      async () => {
+        const view = await api.listDesk({ type: "channel-reply" });
+        return view.doneWhileAway.find((d) => d.refId === threadId);
+      },
+      20_000,
+      "desk channel-reply",
+    );
+    expect(desk).toMatchObject({ title: "New replies in #pricing-desk" });
+    expect(desk.meta.source).toBe("#pricing-desk · 1 reply");
+  });
+
+  it("a label change Channel Trigger wakes a subscribed Bot", async () => {
+    await api.setChannelSubscriptions(CH, "code-bot", { subscriptions: ["label-change"] });
+    const { threadId } = await api.postThread(CH, { markdown: "Track Acme", labels: { status: "open" } });
+    await until(async () => (await thread(threadId)).replies.length === 1, 30_000, "new-thread reply");
+    await api.setThreadLabels(CH, threadId, { status: "done" });
+    const code = (await api.listBots()).find((b) => b.slug === "code-bot")!;
+    const reply = await until(
+      async () => {
+        const t = await thread(threadId);
+        return t.replies.find((r) => r.author.kind === "bot" && r.author.botId === code.id);
+      },
+      30_000,
+      "label-change reply",
+    );
+    expect(reply.markdown).toContain("status=done");
+  });
+
+  it("Round Limit stops two Bots that mention each other in a Thread", async () => {
+    await api.setChannelSubscriptions(CH, COS, { subscriptions: [] });
+    await api.setChannelSubscriptions(CH, "code-bot", { subscriptions: [] });
+    const { threadId } = await api.postThread(CH, { markdown: "@research-bot and @code-bot, argue it out" });
+    const done = await until(
+      async () => {
+        const t = await thread(threadId);
+        return t.roundLimitReached && t.working.length === 0 ? t : undefined;
+      },
+      120_000,
+      "thread round limit",
+    );
+    expect(done.replies.at(-1)!.cards).toEqual([{ type: "round-limit" }]);
+    const count = done.replies.length;
+    await new Promise((r) => setTimeout(r, 2000));
+    expect((await thread(threadId)).replies.length).toBe(count);
+  });
+
+  it("rename and archive keep the slug; archived Channels refuse posts", async () => {
+    const renamed = await api.updateChannel(CH, { description: "Prices only." });
+    expect(renamed.slug).toBe(CH);
+    await api.updateChannel(CH, { archived: true });
+    await expect(api.postThread(CH, { markdown: "hi" })).rejects.toMatchObject({ status: 409 });
+    await api.updateChannel(CH, { archived: false });
+  });
+});
+
+describe("M6 Reports", () => {
+  it("a Bot publishes a read-only report behind a revocable link", async () => {
+    send(tool("publish_report", { title: "Pricing", markdown: "# Plans\n- Acme <script>x</script>" }));
+    const [pending] = await until(
+      async () => {
+        const list = await api.listApprovals(COS, "pending");
+        return list.length > 0 ? list : undefined;
+      },
+      30_000,
+      "publish approval",
+    );
+    expect(pending!.toolName).toBe("publish_report");
+    await api.resolveApproval(COS, pending!.id, { approved: true });
+    const url = await until(
+      async () => {
+        const all = JSON.stringify(await api.listMessages(COS));
+        return /\/api\/r\/([A-Za-z0-9_-]{43})/.exec(all)?.[0];
+      },
+      30_000,
+      "report url",
+    );
+    const page = await fetch(`${servers.webUrl}${url}`);
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    expect(html).toContain("<h2>Plans</h2>");
+    expect(html).not.toContain("<script>");
+    const [report] = await api.listReports();
+    expect(report!.title).toBe("Pricing");
+    await api.revokeReport(report!.id);
+    expect((await fetch(`${servers.webUrl}${url}`)).status).toBe(404);
+    expect((await fetch(`${servers.webUrl}/api/r/not-a-token`)).status).toBe(404);
+  });
+});

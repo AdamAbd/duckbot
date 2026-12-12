@@ -1,0 +1,136 @@
+/**
+ * Mobile app shell (Figma lanes L/M/N). One screen: Top Bar (hamburger, identity, More), content,
+ * Composer. The desktop sidebar (Rail + Contacts Panel) becomes a full-screen drawer (L1 Chats)
+ * opened from the hamburger. The right panel (Bot Panel, Thread Panel) covers the screen.
+ */
+import { ChevronLeft, Menu, X } from "lucide-react-native";
+import * as React from "react";
+import { KeyboardAvoidingView, Modal, ScrollView, View } from "react-native";
+import { Icon, SafeAreaView, Text, cn } from "../../lib/rn";
+import { ShellContext, type ShellState } from "../../lib/rn-shell";
+import { Button } from "../ui/button.native";
+import type { AppShellProps, AppSidebarProps, ColumnProps, RightPanelProps } from "./app-shell.types";
+
+/** Sidebar = Rail (52) + Contacts Panel, `sidebar` fill. On mobile it fills the drawer. */
+export function AppSidebar({ rail, panel, className }: AppSidebarProps) {
+  return (
+    <View className={cn("flex-1 flex-row bg-sidebar", className)}>
+      {rail}
+      {panel ? <View className="min-w-0 flex-1">{panel}</View> : null}
+    </View>
+  );
+}
+
+function MenuBar() {
+  const shell = React.useContext(ShellContext);
+  return (
+    <View className="h-header shrink-0 flex-row items-center px-2">
+      <Button variant="ghost" size="icon" aria-label="Menu" onPress={shell?.openSidebar}>
+        <Icon as={Menu} className="size-5" />
+      </Button>
+    </View>
+  );
+}
+
+export function AppShell({ sidebar, topBar, children, composer, rightPanel, className }: AppShellProps) {
+  const [sidebarOpen, setSidebarOpen] = React.useState(false);
+  const shell = React.useMemo<ShellState>(
+    () => ({ openSidebar: () => setSidebarOpen(true), closeSidebar: () => setSidebarOpen(false) }),
+    [],
+  );
+  return (
+    <ShellContext.Provider value={shell}>
+      <View className="flex-1">
+        <SafeAreaView edges={["top", "bottom"]} className={cn("flex-1 bg-background", className)}>
+          {/* Expo is edge to edge on Android: the window no longer resizes, so `padding` on both platforms. */}
+          <KeyboardAvoidingView behavior="padding" className="flex-1">
+            {topBar ?? <MenuBar />}
+            <View className="min-h-0 flex-1 flex-col">{children}</View>
+            {composer ? <View className="shrink-0 px-4 pt-2 pb-2">{composer}</View> : null}
+          </KeyboardAvoidingView>
+        </SafeAreaView>
+        {/* Covers the whole screen, so it needs its own insets and keyboard padding (an absolute child of the
+          padded shell would sit under the status bar). */}
+        {rightPanel ? (
+          <SafeAreaView edges={["top", "bottom"]} className="absolute inset-0 bg-background">
+            <KeyboardAvoidingView behavior="padding" className="flex-1">
+              {rightPanel}
+            </KeyboardAvoidingView>
+          </SafeAreaView>
+        ) : null}
+      </View>
+      <Modal
+        visible={sidebarOpen}
+        animationType="slide"
+        statusBarTranslucent
+        navigationBarTranslucent
+        onRequestClose={() => setSidebarOpen(false)}
+      >
+        <SafeAreaView edges={["top", "bottom"]} className="flex-1 bg-sidebar">
+          {sidebar}
+        </SafeAreaView>
+      </Modal>
+    </ShellContext.Provider>
+  );
+}
+
+/** The centred content column: 358 (`size/mobile-content`) on mobile. */
+export function Column({ children, className }: ColumnProps) {
+  return <View className={cn("mx-auto w-full max-w-mobile-content flex-col gap-4", className)}>{children}</View>;
+}
+
+/** Scrolling content area (16 px sides on mobile) around the column. */
+export function PageContent({ children, className }: ColumnProps) {
+  return (
+    <ScrollView className="min-h-0 flex-1" contentContainerClassName="px-4 py-4" keyboardShouldPersistTaps="handled">
+      <Column className={cn("flex-col gap-6", className)}>{children}</Column>
+    </ScrollView>
+  );
+}
+
+/** Mobile: the right panel is a full screen with the same header, body and footer. */
+export function RightPanel({
+  title,
+  description,
+  header,
+  onClose,
+  onBack,
+  children,
+  footer,
+  className,
+}: RightPanelProps) {
+  return (
+    <View className={cn("flex-1 flex-col bg-background", className)}>
+      {header ?? (
+        <View className="h-14 shrink-0 flex-row items-center gap-2 px-2">
+          {onBack ? (
+            <Button variant="ghost" size="icon" aria-label="Back" onPress={onBack}>
+              <Icon as={ChevronLeft} />
+            </Button>
+          ) : null}
+          <View className={cn("min-w-0 flex-1 flex-col", !onBack && "pl-2")}>
+            {title ? (
+              <Text role="heading" numberOfLines={1} className="font-medium">
+                {title}
+              </Text>
+            ) : null}
+            {description ? (
+              <Text numberOfLines={1} className="text-muted-foreground">
+                {description}
+              </Text>
+            ) : null}
+          </View>
+          {onClose ? (
+            <Button variant="ghost" size="icon" aria-label="Close" onPress={onClose}>
+              <Icon as={X} />
+            </Button>
+          ) : null}
+        </View>
+      )}
+      <ScrollView className="min-h-0 flex-1" keyboardShouldPersistTaps="handled">
+        {children}
+      </ScrollView>
+      {footer ? <View className="shrink-0 p-4">{footer}</View> : null}
+    </View>
+  );
+}

@@ -1,0 +1,257 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import { openBrowser, type Browser } from "./f1-browser";
+import { startServers, type Servers } from "./servers";
+
+/**
+ * Wave 3-F1 browser E2E: the real web app in headless Chrome against `vp dev --mode e2e`,
+ * `emulate` and the Echo Model. Covers lane A onboarding, chat streaming, steer/stop,
+ * retry/edit, Approvals (exactly once), the masked Secret card, two-tab sync and the Composer.
+ *
+ * Ports: F1_WEB_PORT (3400), F1_EMULATE_PORT (4414), F1_FAKE_PORT (4499).
+ * Screenshots: set F1_SHOTS=<dir>.
+ */
+
+const WEB_PORT = Number(process.env["F1_WEB_PORT"] ?? 3400);
+const SHOTS = process.env["F1_SHOTS"];
+const CANARY = `sk-canary-${Date.now()}-DO-NOT-LEAK`;
+const TOOL_CANARY = `tok-canary-${Date.now()}-DO-NOT-LEAK`;
+const email = `f1-${Date.now()}@example.com`;
+const password = "password-e2e-1234";
+
+let servers: Servers;
+let a: Browser;
+let b: Browser | null = null;
+
+function shot(browser: Browser, name: string) {
+  if (!SHOTS) return;
+  mkdirSync(SHOTS, { recursive: true });
+  browser.screenshot(join(SHOTS, `${name}.png`));
+}
+
+/** Persisted thread as JSON (what the server stores and serves). */
+function threadJson(browser: Browser): string {
+  return browser.js<string>(`fetch("/api/bots/chief-of-staff/messages").then((r) => r.text())`);
+}
+
+function send(browser: Browser, text: string) {
+  browser.typeInComposer(text);
+  browser.press("Enter");
+}
+
+const countText = (text: string) => `document.body.innerText.split(${JSON.stringify(text)}).length - 1`;
+
+beforeAll(async () => {
+  servers = await startServers({
+    webPort: WEB_PORT,
+    emulatePort: Number(process.env["F1_EMULATE_PORT"] ?? 4414),
+    fakePort: Number(process.env["F1_FAKE_PORT"] ?? 4499),
+  });
+  a = openBrowser(`f1-a-${process.pid}`);
+});
+
+afterAll(() => {
+  a?.close();
+  b?.close();
+  servers?.stop();
+});
+
+describe("F1 web app", () => {
+  it("signs up, walks onboarding A2→A4, and never shows the Model key", () => {
+    a.open(`${servers.webUrl}/`);
+    a.waitText("Sign in to Duck Bot", 60_000);
+    shot(a, "K1-sign-in");
+    a.clickButton("Sign up");
+    a.waitText("Create your Duck Bot account");
+    a.fill("input[name=name]", "Alex Doe");
+    a.fill("input[type=email]", email);
+    a.fill("input[type=password]", password);
+    shot(a, "A1-sign-up");
+    a.clickButton("Create account");
+    a.waitFor(`location.pathname === "/chat/chief-of-staff"`, 30_000);
+    a.waitText("Which model key do you have?");
+    expect(a.js<string>("document.title")).toBe("Chief of Staff · Duck Bot");
+    shot(a, "A2-how-should-i-think");
+
+    a.js(
+      `[...document.querySelectorAll('[role=radio]')].find((r) => r.getAttribute("aria-label") === "OpenAI")?.click() ?? true`,
+    );
+    a.clickButton("Continue");
+    a.waitText("Add your OpenAI key");
+    shot(a, "A3-enter-key");
+    a.fill('input[placeholder="Paste key"]', CANARY);
+    a.clickButton("Save");
+    a.waitText("Model key saved");
+    a.waitText("Thanks, I'm ready. What should we start with?");
+    shot(a, "A4-key-saved");
+
+    expect(a.js<boolean>(`document.documentElement.outerHTML.includes(${JSON.stringify(CANARY)})`)).toBe(false);
+    expect(threadJson(a)).not.toContain(CANARY);
+  });
+
+  it("streams an Echo reply after Just chat", () => {
+    // The E2E Model: Echo on the OpenAI vendor (the saved key unlocks the vendor).
+    const status = a.js<number[]>(`Promise.all([
+      fetch("/api/settings/models", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ main: { model: { vendor: "openai", model: "duckbot-echo" }, effort: "medium" }, background: null, backup: null }) }).then((r) => r.status),
+      fetch("/api/bots/chief-of-staff/policy", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ preset: "ask-for-changes" }) }).then((r) => r.status),
+    ])`);
+    expect(status).toEqual([200, 200]);
+    a.clickButton("Just chat");
+    a.waitFor(`!document.body.innerText.includes("Thanks, I'm ready.")`);
+    send(a, "Hello there");
+    a.waitText("Echo: Hello there");
+    a.waitFor(`!!document.querySelector('button[aria-label="Retry"]')`);
+    shot(a, "B4-work-done");
+  });
+
+  it("steers while working (Waiting…)", () => {
+    send(a, "/slowstep 4");
+    a.waitFor(`!!document.querySelector('[aria-label="Add to this while it works"]')`);
+    a.waitFor(`!!document.querySelector('button[aria-label="Stop"]')`);
+    shot(a, "B2-working");
+    send(a, "also this");
+    a.waitText("Waiting…", 10_000);
+    shot(a, "B11-typing-while-it-works");
+    a.waitText("also this", 30_000);
+    a.waitFor(`!document.body.innerText.includes("Waiting…")`, 30_000);
+    // The Bot reads the steer message inside the same turn (Echo: `Read: also this`).
+    a.waitText("Read: also this", 30_000);
+  });
+
+  it("retries and edits the last message", () => {
+    send(a, "retry me");
+    a.waitText("Echo: retry me");
+    a.waitFor(`!!document.querySelector('button[aria-label="Retry"]')`);
+    const lastReplyId = () =>
+      a.js<string>(
+        `fetch("/api/bots/chief-of-staff/messages").then((r) => r.json()).then((m) => m.filter((x) => x.role === "assistant").at(-1)?.id ?? "")`,
+      );
+    const before = lastReplyId();
+    a.clickButton("Retry", { last: true });
+    a.waitFor(
+      `fetch("/api/bots/chief-of-staff/messages").then((r) => r.json()).then((m) => { const last = m.filter((x) => x.role === "assistant").at(-1); return !!last && last.id !== ${JSON.stringify(before)} && JSON.stringify(last.parts).includes("Echo: retry me"); })`,
+      30_000,
+    );
+    a.waitFor(`!!document.querySelector('button[aria-label="Retry"]')`, 30_000);
+    expect(a.js<number>(countText("Echo: retry me"))).toBe(1);
+    shot(a, "B17-retry");
+
+    a.clickButton("Edit", { last: true });
+    a.waitFor(`!!document.querySelector('[aria-label="Edit your message"]')`);
+    a.waitText("Sending will replace this reply.");
+    shot(a, "B16-edit-last-message");
+    a.js(
+      `(() => { const ed = document.querySelector('[contenteditable="true"]'); ed.focus(); document.execCommand("selectAll"); document.execCommand("insertText", false, "edited text"); return true; })()`,
+    );
+    a.press("Enter");
+    a.waitText("Echo: edited text", 30_000);
+    a.waitFor(`!document.body.innerText.includes("Echo: retry me")`, 30_000);
+  });
+
+  it("asks for Approval, approves once, and denies another", () => {
+    send(a, "/send dana@example.com hello dana");
+    a.waitFor(`[...document.querySelectorAll("button")].some((b) => b.textContent.trim() === "Approve")`, 30_000);
+    a.waitText("wants to send this");
+    shot(a, "C1-approval-in-chat");
+    a.clickButton("Approve");
+    a.waitText("You approved ·", 30_000);
+    a.waitText("Done:", 30_000);
+    shot(a, "C3-approved");
+
+    // Exactly once: one tool result for the send, and a second answer is refused.
+    const approvals = a.js<{ id: string; status: string; toolName: string }[]>(
+      `fetch("/api/bots/chief-of-staff/approvals").then((r) => r.json())`,
+    );
+    const sent = approvals.filter((x) => x.toolName === "echo_send");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.status).toBe("approved");
+    const again = a.js<number>(
+      `fetch("/api/bots/chief-of-staff/approvals/${sent[0]!.id}", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ approved: true }) }).then((r) => r.status)`,
+    );
+    expect(again).toBe(409);
+    const results = (threadJson(a).match(/"type":"tool-result"/g) ?? []).length;
+    expect(results).toBeGreaterThanOrEqual(1);
+    expect(a.js<number>(countText("You approved ·"))).toBe(1);
+
+    send(a, "/send sam@example.com no thanks");
+    a.waitFor(`[...document.querySelectorAll("button")].some((b) => b.textContent.trim() === "Deny")`, 30_000);
+    a.clickButton("Deny");
+    a.waitText("You denied · Nothing was sent", 30_000);
+    shot(a, "C4-denied");
+  });
+
+  it("saves a tool Secret through the masked card; the value never appears", () => {
+    send(a, "/secret E2E_TOOL_TOKEN api.example.com");
+    a.waitText("Add E2E_TOOL_TOKEN", 30_000);
+    shot(a, "C5-secret-needed");
+    a.fill('input[placeholder="Paste key"]', TOOL_CANARY, { last: true });
+    a.clickButton("Save", { last: true });
+    a.waitText("Saved to your Vault", 30_000);
+    shot(a, "C6-key-saved");
+    expect(a.js<boolean>(`document.documentElement.outerHTML.includes(${JSON.stringify(TOOL_CANARY)})`)).toBe(false);
+    expect(threadJson(a)).not.toContain(TOOL_CANARY);
+    expect(servers.logs()).not.toContain(TOOL_CANARY);
+    expect(servers.logs()).not.toContain(CANARY);
+  });
+
+  it("syncs a second tab live", () => {
+    b = openBrowser(`f1-b-${process.pid}`);
+    b.open(`${servers.webUrl}/sign-in`);
+    b.waitText("Sign in to Duck Bot", 60_000);
+    b.fill("input[type=email]", email);
+    b.fill("input[type=password]", password);
+    b.clickButton("Sign in");
+    b.waitFor(`location.pathname === "/chat/chief-of-staff"`, 30_000);
+    b.waitText("Echo: edited text", 30_000);
+    send(a, "from tab one");
+    b.waitText("Echo: from tab one", 30_000);
+    expect(b.js<number>(countText("Echo: from tab one"))).toBe(1);
+  });
+
+  it("Composer: markdown, @ picker, ↑ edits the last message, ⌘↵ sends", () => {
+    a.typeInComposer("- first item");
+    a.waitFor(`!!document.querySelector('[contenteditable="true"] ul li')`);
+    a.js(
+      `(() => { const ed = document.querySelector('[contenteditable="true"]'); ed.focus(); document.execCommand("selectAll"); document.execCommand("delete"); return true; })()`,
+    );
+    a.typeInComposer("**bold** ");
+    a.waitFor(`!!document.querySelector('[contenteditable="true"] strong')`);
+    a.js(
+      `(() => { const ed = document.querySelector('[contenteditable="true"]'); ed.focus(); document.execCommand("selectAll"); document.execCommand("delete"); return true; })()`,
+    );
+    a.typeInComposer("@gma");
+    a.waitText("Gmail", 10_000);
+    shot(a, "B21-mention-a-bot-or-app");
+    a.press("Escape");
+    a.js(
+      `(() => { const ed = document.querySelector('[contenteditable="true"]'); ed.focus(); document.execCommand("selectAll"); document.execCommand("delete"); return true; })()`,
+    );
+    a.press("ArrowUp");
+    a.waitFor(`!!document.querySelector('[aria-label="Edit your message"]')`, 10_000);
+    a.js(
+      `(() => { const ed = document.querySelector('[contenteditable="true"]'); ed.focus(); document.execCommand("selectAll"); document.execCommand("insertText", false, "cmd enter"); return true; })()`,
+    );
+    // Tiptap `Mod-Enter`: ⌘ on macOS, Ctrl on Linux and Windows.
+    a.press(process.platform === "darwin" ? "Meta+Enter" : "Control+Enter");
+    a.waitText("Echo: cmd enter", 30_000);
+  });
+
+  // Last: after a stopped turn the Echo Model re-runs the unanswered `/slowstep` on the next message.
+  it("stops a working turn", () => {
+    send(a, "/slowstep 30");
+    a.waitFor(`!!document.querySelector('button[aria-label="Stop"]')`);
+    a.clickButton("Stop");
+    a.waitText("You stopped after", 30_000);
+    shot(a, "B13-after-a-stop");
+  });
+
+  it("logs out from the User Menu", () => {
+    a.click('button[aria-label="Account menu"]');
+    a.waitFor(`[...document.querySelectorAll("[role=menuitem]")].some((m) => m.textContent.includes("Log out"))`);
+    a.js(
+      `[...document.querySelectorAll("[role=menuitem]")].find((m) => m.textContent.includes("Log out")).click() ?? true`,
+    );
+    a.waitFor(`location.pathname === "/sign-in"`, 30_000);
+  });
+});

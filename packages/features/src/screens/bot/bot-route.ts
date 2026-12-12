@@ -1,0 +1,66 @@
+import type { BotPanelView } from "@duckbot/ui";
+
+/**
+ * Bot Panel address (routes.md "Bot Panel"): `/chat/<bot>?panel=<tab>` plus `&view=`, `&mode=`
+ * and `&export=memory`. The Memory views belong to the Memory screens; this host only links them.
+ */
+export type BotDrill = "brain" | "apps" | "skills" | "computer" | "runs";
+export type MemoryDrill = "profile" | "long-term" | "changes" | "activity" | "export";
+
+export type BotPanelState =
+  | { tab: "profile"; drill: Exclude<BotDrill, "runs"> | null }
+  | { tab: "policy"; drill: "runs" | null; advanced: boolean | null }
+  | { tab: "memory"; drill: MemoryDrill | null };
+
+/** Every query param the Bot Panel owns (removed on close). */
+export const BOT_PANEL_PARAMS = ["panel", "view", "mode", "export"] as const;
+
+const PROFILE_DRILLS = ["brain", "apps", "skills", "computer"] as const;
+const MEMORY_DRILLS = ["profile", "long-term", "changes", "activity"] as const;
+
+export function isBotPanelOpen(search: URLSearchParams): boolean {
+  return ["profile", "policy", "memory"].includes(search.get("panel") ?? "");
+}
+
+export function resolveBotPanel(search: URLSearchParams): BotPanelState | null {
+  const panel = search.get("panel");
+  const view = search.get("view");
+  if (panel === "profile") {
+    return {
+      tab: "profile",
+      drill: (PROFILE_DRILLS as readonly string[]).includes(view ?? "") ? (view as never) : null,
+    };
+  }
+  if (panel === "policy") {
+    const mode = search.get("mode");
+    return {
+      tab: "policy",
+      drill: view === "runs" ? "runs" : null,
+      advanced: mode === "advanced" ? true : mode === "simple" ? false : null,
+    };
+  }
+  if (panel === "memory") {
+    if (search.get("export") === "memory") return { tab: "memory", drill: "export" };
+    return { tab: "memory", drill: (MEMORY_DRILLS as readonly string[]).includes(view ?? "") ? (view as never) : null };
+  }
+  return null;
+}
+
+export function botPanelParams(tab: BotPanelView, extra: { view?: string; mode?: string; export?: string } = {}) {
+  return {
+    panel: tab,
+    view: extra.view ?? null,
+    mode: extra.mode ?? null,
+    export: extra.export ?? null,
+  };
+}
+
+export function closedBotPanelParams(): Record<string, null> {
+  return Object.fromEntries(BOT_PANEL_PARAMS.map((k) => [k, null]));
+}
+
+/** `/chat/<bot>` -> `<bot>`. */
+export function botFromPath(pathname: string): string | null {
+  const m = /^\/chat\/([a-z0-9]+(?:-[a-z0-9]+)*)\/?$/.exec(pathname);
+  return m?.[1] ?? null;
+}

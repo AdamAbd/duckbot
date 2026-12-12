@@ -1,0 +1,71 @@
+/**
+ * Bindings the harness needs. `apps/web/cloudflare.config.ts` declares them; `apps/web` passes its
+ * `Env` to the Durable Object classes exported from this package.
+ */
+export interface HarnessEnv {
+  /** D1: auth tables and the `bots` directory (@duckbot/db/d1). */
+  DB: D1Database;
+  /** KV: Coding Agent vendor policy, feature flags, WebSocket tickets. */
+  KV: KVNamespace;
+  /** R2: Skill files, attachments, Activity Log archives. */
+  R2: R2Bucket;
+
+  BotAgent: DurableObjectNamespace;
+  UserHub: DurableObjectNamespace;
+  DesktopRelay: DurableObjectNamespace;
+  GroupDO: DurableObjectNamespace;
+  ChannelDO: DurableObjectNamespace;
+
+  /** `development` enables the dev Vault key and dev auth secret fallbacks. */
+  ENVIRONMENT?: string;
+  /**
+   * Built-in Vault master key, base64 of 32 bytes. Production reads it from Cloudflare Secrets
+   * Store (`VAULT_MASTER_KEY_STORE`); local dev may set it in `.dev.vars` or use the dev key.
+   */
+  VAULT_MASTER_KEY?: string;
+  VAULT_MASTER_KEY_STORE?: { get(): Promise<string> };
+
+  /**
+   * Model routing. `MODEL_BASE_URL` (dev/test) sends every Model call to one OpenAI-compatible
+   * base URL, for example `emulate` at `http://localhost:4014/v1`. Otherwise `AI_GATEWAY_URL`
+   * (`https://gateway.ai.cloudflare.com/v1/<account>/<gateway>`) uses the AI Gateway unified
+   * `/compat` endpoint. Otherwise each vendor's own OpenAI-compatible endpoint is used.
+   */
+  MODEL_BASE_URL?: string;
+  AI_GATEWAY_URL?: string;
+
+  /** `on` enables the Echo Model (`duckbot-echo`) and dev echo tools. Never in production. */
+  ECHO_MODEL?: string;
+  /** `on` allows `http://localhost` for Infisical and MCP servers (development and E2E only). */
+  ALLOW_INSECURE_LOCALHOST?: string;
+  /** Composio API origin. Default `https://backend.composio.dev`; E2E points it at a fake. */
+  COMPOSIO_API_URL?: string;
+  /** GitHub API and raw origins for Skill installs. Defaults are the public GitHub hosts. */
+  GITHUB_API_URL?: string;
+  GITHUB_RAW_URL?: string;
+  /** Instabox API origin (Computer). Default `https://api.instabox.sh`; E2E points it at the fake. */
+  INSTABOX_API_URL?: string;
+  /** Public origin of the Worker, used for webhook URLs shown to the User. */
+  PUBLIC_URL?: string;
+
+  /** Web Push VAPID keys (secrets) and contact subject. Dev uses fixed dev-only keys. */
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
+  VAPID_SUBJECT?: string;
+
+  /**
+   * M8 Email Surface. `EMAIL_DOMAIN` empty = off. `EMAIL` is the Cloudflare Email Service
+   * `send_email` binding (production only). `EMAIL_PROVIDER`: `cloudflare`, `resend` (BYOK),
+   * `fake` (dev/E2E KV outbox). `EMAIL_REQUIRE_AUTH=on` refuses mail without passing
+   * SPF/DKIM/DMARC outside production (production always requires it).
+   */
+  EMAIL_DOMAIN?: string;
+  EMAIL?: SendEmail;
+  EMAIL_PROVIDER?: string;
+  EMAIL_REQUIRE_AUTH?: string;
+  /** Resend API origin (BYOK option). Default `https://api.resend.com`. */
+  RESEND_API_URL?: string;
+
+  /** Vectorize index for Long-term Memory (M2). Optional until then. */
+  VECTORIZE?: VectorizeIndex;
+}

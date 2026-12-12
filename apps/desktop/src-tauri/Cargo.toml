@@ -1,0 +1,75 @@
+[package]
+name = "duckbot-desktop"
+version = "0.1.0"
+description = "Duck Bot Desktop (Tauri 2): SPA shell, tray, Keychain auth, Bridge daemon seams"
+edition = "2021"
+publish = false
+
+[lib]
+# `_lib` suffix avoids a name clash with the bin target on Windows (Tauri template).
+name = "duckbot_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8", features = [] }
+
+[dependencies]
+tauri = { version = "2.13", features = ["tray-icon"] }
+tauri-plugin-notification = "2.8"
+tauri-plugin-opener = "2.7"
+tauri-plugin-deep-link = "2.6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+keyring = "4.2"
+# M3 Bridge daemon
+tauri-plugin-dialog = "2.9"
+tokio = { version = "1.54", features = [
+  "rt-multi-thread",
+  "macros",
+  "process",
+  "io-util",
+  "time",
+  "sync",
+  "net",
+  "fs",
+] }
+tokio-tungstenite = { version = "0.30", features = ["native-tls"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+ed25519-dalek = "3"
+getrandom = "0.3"
+base64 = "0.22"
+sha2 = "0.10"
+reqwest = { version = "0.13", default-features = false, features = ["native-tls", "json"] }
+
+[features]
+# Local fake of the relay server (tests, `examples/fake_relay.rs`, manual proof). Never in release.
+fake-relay = []
+
+[[example]]
+name = "fake_relay"
+required-features = ["fake-relay"]
+
+[dev-dependencies]
+tempfile = "3"
+
+# M8 native notification actions (Approve / Deny). Same crate and version the notification
+# plugin already uses on macOS.
+# Process groups (`killpg`) for the Bridge runner on macOS and Linux.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+mac-notification-sys = "0.6.16"
+
+[target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
+tauri-plugin-autostart = "2.7"
+tauri-plugin-single-instance = { version = "2.5", features = ["deep-link"] }
+
+[profile.release]
+# Lean binary: one codegen unit, LTO, strip symbols.
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

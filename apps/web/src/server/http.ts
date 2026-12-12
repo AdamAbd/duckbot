@@ -1,0 +1,96 @@
+import type { ApiErrorCode } from "@duckbot/data";
+import { errorFields, logEvent, ModelKeyMissingError, RPC_ERROR, SkillSourceError } from "@duckbot/harness";
+import type { z } from "zod";
+import { getSession, type SessionInfo } from "./auth";
+import { NotFoundError } from "./bots";
+
+// Desktop and mobile call from another origin with `Authorization: Bearer` (never cookies),
+// so any origin may call without credentials.
+export const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization",
+  "Access-Control-Expose-Headers": "set-auth-token",
+  "Access-Control-Max-Age": "86400",
+};
+
+export function json(body: unknown, status = 200): Response {
+  return Response.json(body, { status, headers: CORS_HEADERS });
+}
+
+export function preflight(): Response {
+  return new Response(null, { status: 204, headers: CORS_HEADERS });
+}
+
+export function withCors(response: Response): Response {
+  const headers = new Headers(response.headers);
+  for (const [k, v] of Object.entries(CORS_HEADERS)) headers.set(k, v);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+const STATUS: Record<ApiErrorCode, number> = {
+  bad_request: 400,
+  unauthorized: 401,
+  forbidden: 403,
+  not_found: 404,
+  conflict: 409,
+  model_key_missing: 409,
+  rate_limited: 429,
+  internal: 500,
+  invalid_code: 400,
+  expired_code: 410,
+};
+
+export function apiError(code: ApiErrorCode, message: string): Response {
+  return json({ error: { code, message } }, STATUS[code]);
+}
+
+export async function parseBody<T>(request: Request, schema: z.ZodType<T>): Promise<T | Response> {
+  const body: unknown = await request.json().catch(() => undefined);
+  const parsed = schema.safeParse(body);
+  if (parsed.success) return parsed.data;
+  return apiError("bad_request", parsed.error.issues[0]?.message ?? "Invalid request body");
+}
+
+/** Run a handler for the signed-in User (cookie or bearer), or answer 401. */
+export async function withUser(
+  request: Request,
+  route: string,
+  handler: (session: SessionInfo) => Promise<Response>,
+): Promise<Response> {
+  const started = Date.now();
+  let res: Response;
+  try {
+    const session = await getSession(request.headers);
+    res = session ? await handler(session) : apiError("unauthorized", "Sign in to continue");
+  } catch (error) {
+    if (error instanceof NotFoundError) res = apiError("not_found", "Not found");
+    else if (error instanceof ModelKeyMissingError || (error as Error)?.name === "ModelKeyMissingError")
+      res = apiError("model_key_missing", "Add a Model key first");
+    else if ((error as Error)?.name === "ZodError") res = apiError("bad_request", "Invalid request");
+    else if (error instanceof SkillSourceError)
+      res = apiError(error.status === 404 ? "not_found" : "bad_request", error.message);
+    else if (error instanceof Error && RPC_ERROR.test(error.message)) {
+      // Coded errors from Durable Object RPC (`packages/harness/src/hub/errors.ts`): fixed sentences.
+      const [, code, message] = RPC_ERROR.exec(error.message) ?? [];
+      res = apiError(code as ApiErrorCode, message ?? "Request failed");
+    } else {
+      logEvent("error", "api.error", { route, ...errorFields(error) });
+      res = apiError("internal", "Something went wrong");
+    }
+  }
+  logEvent("info", "api.request", {
+    route,
+    method: request.method,
+    httpStatus: res.status,
+    durationMs: Date.now() - started,
+  });
+  return res;
+}
+
+/** Parse URL query parameters with a schema (400 on failure). */
+export function parseQuery<T>(request: Request, schema: z.ZodType<T>): T | Response {
+  const parsed = schema.safeParse(Object.fromEntries(new URL(request.url).searchParams));
+  if (parsed.success) return parsed.data;
+  return apiError("bad_request", parsed.error.issues[0]?.message ?? "Invalid query");
+}

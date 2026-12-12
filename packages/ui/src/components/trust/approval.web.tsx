@@ -1,0 +1,114 @@
+import { cn } from "cn";
+import { Check, X } from "lucide-react";
+import { ThreadCard } from "../card/thread-card";
+import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
+import { Spinner } from "../ui/spinner";
+import type { ApprovalCardProps, ApprovalResultProps, ApprovalStatus, DockedApprovalProps } from "./approval.types";
+
+const EXPIRED_DESCRIPTION = "No answer in 24 hours, so nothing was sent.";
+
+function Sending({ status }: { status: ApprovalStatus }) {
+  return (
+    <div role="status" className="flex items-center justify-end gap-2 text-muted-foreground">
+      <Spinner className="size-4" aria-hidden />
+      {status === "denying" ? "Denying…" : "Approving…"}
+    </div>
+  );
+}
+
+/**
+ * Approval request rendered from server data: what, where it goes, `Deny` and `Approve`.
+ * It never shows itself approved: after a click the parent sets `approving`/`denying` and,
+ * once `ApprovalStore` answers, replaces the card with `ApprovalResult`.
+ */
+export function ApprovalCard({ title, description, details, status, onApprove, onDeny, className }: ApprovalCardProps) {
+  const expired = status === "expired";
+  const busy = status === "approving" || status === "denying";
+  return (
+    <ThreadCard
+      className={className}
+      title={title}
+      description={expired ? EXPIRED_DESCRIPTION : description}
+      headerAside={expired ? <Badge variant="secondary">Expired</Badge> : undefined}
+      secondaryAction={!expired && !busy ? { label: "Deny", onAction: onDeny } : undefined}
+      primaryAction={!expired && !busy ? { label: "Approve", onAction: onApprove } : undefined}
+      footer={busy ? <Sending status={status} /> : undefined}
+    >
+      {details && details.length > 0 ? (
+        <div className="flex flex-col gap-1 rounded-surface bg-muted px-3 py-3">
+          {details.map((d, i) => (
+            <p key={d.label} className={i === 0 ? "text-foreground" : "text-muted-foreground"}>
+              {d.label}: {d.value}
+            </p>
+          ))}
+        </div>
+      ) : null}
+    </ThreadCard>
+  );
+}
+
+/** What an Approval Card turns into once the server answered: one muted line. */
+export function ApprovalResult({ result, label, className }: ApprovalResultProps) {
+  return (
+    <div
+      data-slot="approval-result"
+      className={cn("flex min-h-5 items-start gap-1.5 text-sm text-muted-foreground", className)}
+    >
+      {result === "approved" ? (
+        <Check className="mt-0.5 size-4 shrink-0" aria-hidden />
+      ) : (
+        <X className="mt-0.5 size-4 shrink-0" aria-hidden />
+      )}
+      {/* Wraps on narrow columns (1024 px with the Bot Panel open) instead of overlapping the next row. */}
+      <span className="min-w-0 [overflow-wrap:anywhere]">
+        {label ?? (result === "approved" ? "You approved" : "You denied · Nothing was sent")}
+      </span>
+    </div>
+  );
+}
+
+/** Docks above the Composer when a pending Approval is out of view. Oldest item only. */
+export function DockedApproval({
+  meta,
+  title,
+  description,
+  status = "pending",
+  onShow,
+  onApprove,
+  onDeny,
+  className,
+}: DockedApprovalProps) {
+  const busy = status === "approving" || status === "denying";
+  return (
+    <div
+      data-slot="docked-approval"
+      className={cn(
+        "flex w-full items-center gap-3 rounded-surface border border-border bg-card p-4 text-sm",
+        className,
+      )}
+    >
+      <div className="flex min-w-0 flex-1 flex-col">
+        <span className="text-muted-foreground">{meta}</span>
+        <button
+          type="button"
+          onClick={onShow}
+          className="w-fit truncate text-left font-medium outline-none hover:underline"
+        >
+          {title}
+        </button>
+        <span className="truncate text-muted-foreground">{description}</span>
+      </div>
+      {busy ? (
+        <Sending status={status} />
+      ) : (
+        <div className="flex shrink-0 gap-2">
+          <Button variant="outline" onClick={onDeny}>
+            Deny
+          </Button>
+          <Button onClick={onApprove}>Approve</Button>
+        </div>
+      )}
+    </div>
+  );
+}

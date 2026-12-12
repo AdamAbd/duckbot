@@ -1,0 +1,980 @@
+import { Bell, Check, Plus } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { toast } from "sonner";
+import {
+  ActivityLogRow,
+  AgendaRow,
+  ApprovalCard,
+  ApprovalResult,
+  AppLogo,
+  AuthCard,
+  AuthEmailForm,
+  Badge,
+  BoardColumn,
+  BotIdentity,
+  BotMarkdown,
+  BotPanel,
+  BrandMark,
+  BrandPanel,
+  BrowserPermissionPrompt,
+  Button,
+  ChatDivider,
+  ChatMessage,
+  ChatMessageFooter,
+  ChatTurn,
+  Checkbox,
+  ChoiceListCard,
+  ChoiceSection,
+  CodingAgentRun,
+  Composer,
+  ConnectionNotice,
+  ContactsPanel,
+  DateRangePopover,
+  DeskCard,
+  DockedApproval,
+  DockedQuestion,
+  DreamingDiffCard,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  DuckAvatar,
+  DuckAvatarPair,
+  EmailCard,
+  EmailSendPreview,
+  ErrorCard,
+  ExportFormat,
+  FilterBar,
+  FilterSelect,
+  FormCard,
+  GroupBar,
+  GroupHeader,
+  Input,
+  JumpButton,
+  ListSection,
+  MessageAttachment,
+  ModelError,
+  NotificationPreview,
+  NowLine,
+  PageHeader,
+  PairingCode,
+  Picker,
+  PlanCard,
+  Progress,
+  Rail,
+  RepliesDivider,
+  ReplySummary,
+  RequestSecretCard,
+  RoundLimit,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Separator,
+  SettingsModal,
+  Skeleton,
+  Sources,
+  Spinner,
+  SuggestionChips,
+  SurfaceOutput,
+  Switch,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  TaskCard,
+  TasksToolbar,
+  Textarea,
+  ThreadPanel,
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+  TopBar,
+  UsagePopoverBody,
+  UsageRing,
+  UsageRingButton,
+  UserMenu,
+  WeekStrip,
+  WelcomeActions,
+  WorkedTrace,
+  type ApprovalStatus,
+  type BotPanelView,
+  type SettingsTab,
+  type TasksView,
+} from "../src/index";
+import { failedSteps, mentionItems, skillItems, steps, turn, week } from "./data";
+
+export interface Section {
+  id: string;
+  title: string;
+  render: () => ReactNode;
+}
+
+function Row({ label, children }: { label?: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-2">
+      {label ? <p className="text-sm text-muted-foreground">{label}</p> : null}
+      <div className="flex flex-wrap items-start gap-4">{children}</div>
+    </div>
+  );
+}
+
+const W = "w-chat-column";
+const bots = [
+  { value: "all", label: "All bots" },
+  { value: "cos", label: "Chief of Staff", character: "chief-of-staff" as const },
+  { value: "research", label: "Research Bot", character: "research-bot" as const },
+  { value: "code", label: "Code Bot", character: "code-bot" as const },
+];
+const types = [
+  { value: "all", label: "All types" },
+  { value: "needs-you", label: "Needs you" },
+  { value: "done", label: "Done" },
+];
+
+function ApprovalDemo() {
+  const [status, setStatus] = useState<ApprovalStatus>("pending");
+  return (
+    <div className={`${W} flex flex-col gap-2`}>
+      <ApprovalCard
+        title="Send reply to Dana Lee"
+        description="Gmail · from you to dana@example.com"
+        details={[
+          { label: "Subject", value: "Re: Design review" },
+          { label: "Body", value: "Thursday 14:00 works for me." },
+        ]}
+        status={status}
+        onApprove={() => setStatus("approving")}
+        onDeny={() => setStatus("denying")}
+      />
+      <Button variant="ghost" size="sm" className="self-start" onClick={() => setStatus("pending")}>
+        Reset demo
+      </Button>
+    </div>
+  );
+}
+
+function SettingsDemo() {
+  const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState<SettingsTab>("vault");
+  return (
+    <>
+      <Button variant="outline" onClick={() => setOpen(true)}>
+        Open Settings
+      </Button>
+      <SettingsModal
+        open={open}
+        onOpenChange={setOpen}
+        tab={tab}
+        onTabChange={setTab}
+        action={
+          tab === "vault" ? { label: "Add secret" } : tab === "computers" ? { label: "Pair a Desktop" } : undefined
+        }
+      >
+        <ListSection
+          legend="Secrets"
+          items={[
+            {
+              id: "a",
+              title: "OpenAI key",
+              description: "Used by Chief of Staff",
+              actions: <Badge variant="secondary">In use</Badge>,
+            },
+            { id: "b", title: "Notion token", description: "Used by Research Bot" },
+          ]}
+        />
+      </SettingsModal>
+    </>
+  );
+}
+
+function BotPanelDemo() {
+  const [view, setView] = useState<BotPanelView>("profile");
+  const [drill, setDrill] = useState(false);
+  return (
+    <div className="h-[600px] border border-dashed border-border">
+      <BotPanel
+        bot="Chief of Staff"
+        character="chief-of-staff"
+        status="Asks before making changes"
+        view={view}
+        onViewChange={setView}
+        onClose={() => {}}
+        drillIn={drill ? { title: "Brain", onBack: () => setDrill(false) } : undefined}
+      >
+        {drill ? (
+          <ListSection items={[{ id: "m", title: "Model", description: "Claude Sonnet 5.5" }]} />
+        ) : (
+          <ListSection
+            items={[
+              { id: "brain", title: "Brain", description: "Model and keys", onSelect: () => setDrill(true) },
+              { id: "apps", title: "Apps", description: "Gmail, Google Calendar" },
+            ]}
+          />
+        )}
+      </BotPanel>
+    </div>
+  );
+}
+
+function ToolbarDemo() {
+  const [view, setView] = useState<TasksView>("board");
+  return (
+    <TasksToolbar
+      className="w-[1056px]"
+      view={view}
+      onViewChange={setView}
+      filter={<FilterSelect label="Bot" options={bots} value="all" />}
+    />
+  );
+}
+
+export const sections: Section[] = [
+  {
+    id: "primitives",
+    title: "Global primitives",
+    render: () => (
+      <TooltipProvider>
+        <Row label="Button variants (Size default 32, sm 28)">
+          <Button>Approve</Button>
+          <Button variant="outline">Deny</Button>
+          <Button variant="secondary">Secondary</Button>
+          <Button variant="ghost">Ghost</Button>
+          <Button variant="destructive">Delete</Button>
+          <Button variant="link">Link</Button>
+          <Button size="sm">Small</Button>
+          <Button size="lg">Large</Button>
+          <Button size="icon" aria-label="Add">
+            <Plus />
+          </Button>
+          <Button disabled>Disabled</Button>
+        </Row>
+        <Row label="Badge">
+          <Badge>Default</Badge>
+          <Badge variant="secondary">Expired</Badge>
+          <Badge variant="outline">figma.com</Badge>
+          <Badge variant="destructive">Failed</Badge>
+        </Row>
+        <Row label="Inputs">
+          <Input className="w-64" placeholder="name@email.com" />
+          <Input className="w-64" aria-invalid placeholder="Invalid" />
+          <Textarea className="w-64" placeholder="Textarea" />
+          <Select defaultValue="a">
+            <SelectTrigger className="w-40">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="a">Markdown</SelectItem>
+              <SelectItem value="b">JSON</SelectItem>
+            </SelectContent>
+          </Select>
+          <Switch defaultChecked aria-label="Switch" />
+          <Checkbox defaultChecked aria-label="Checkbox" />
+        </Row>
+        <Row label="Tabs, menus, tooltip, toast">
+          <Tabs defaultValue="profile">
+            <TabsList>
+              <TabsTrigger value="profile">Profile</TabsTrigger>
+              <TabsTrigger value="policy">Policy</TabsTrigger>
+              <TabsTrigger value="memory">Memory</TabsTrigger>
+            </TabsList>
+          </Tabs>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline">Menu</Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent className="w-popover">
+              <DropdownMenuItem>
+                <Check /> Mark all read
+              </DropdownMenuItem>
+              <DropdownMenuItem>
+                <Bell /> Notifications
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button variant="outline">Tooltip</Button>
+            </TooltipTrigger>
+            <TooltipContent>Desk</TooltipContent>
+          </Tooltip>
+          <Button
+            variant="outline"
+            onClick={() => toast("Secret saved", { description: "Only your Bots can use it." })}
+          >
+            Toast
+          </Button>
+        </Row>
+        <Row label="Feedback">
+          <Spinner />
+          <Progress value={60} className="w-40" />
+          <Skeleton className="h-4 w-40" />
+          <Separator className="w-40" />
+        </Row>
+      </TooltipProvider>
+    ),
+  },
+  {
+    id: "brand",
+    title: "Brand: Duck Avatar, App Logo, Brand Mark",
+    render: () => (
+      <>
+        <Row label="Duck Avatar 48 / 36 / 16 and Pair">
+          <DuckAvatar character="chief-of-staff" />
+          <DuckAvatar character="research-bot" />
+          <DuckAvatar character="code-bot" />
+          <DuckAvatar character="chief-of-staff" size={36} />
+          <DuckAvatar character="code-bot" size={16} />
+          <DuckAvatarPair characters={["research-bot", "code-bot"]} size={48} />
+        </Row>
+        <Row label="App logos">
+          {(
+            [
+              "anthropic",
+              "antigravity",
+              "claude",
+              "claude-code",
+              "codex",
+              "gemini",
+              "github",
+              "gmail",
+              "google",
+              "google-calendar",
+              "linear",
+              "notion",
+              "openai",
+              "openrouter",
+              "slack",
+            ] as const
+          ).map((app) => (
+            <AppLogo key={app} app={app} size={24} label={app} />
+          ))}
+        </Row>
+        <Row label="Brand Mark">
+          <BrandMark size={32} />
+          <BrandMark size={48} />
+        </Row>
+      </>
+    ),
+  },
+  {
+    id: "shell",
+    title: "Shell: Rail, Contacts Panel, Top Bar, Usage, User Menu",
+    render: () => (
+      <TooltipProvider>
+        <Row>
+          <div className="flex h-[700px] border border-border">
+            <Rail
+              active="chats"
+              usage={
+                <UsageRingButton
+                  ringLimits={[0.3, 0.7]}
+                  botLines={["Chief of Staff · 40 of 50 Runs today"]}
+                  codingAgents={{
+                    desktopName: "MacBook Pro",
+                    agentName: "Claude Code",
+                    checked: "Checked 10:12",
+                    limits: [
+                      { label: "5-hour limit", used: 0.3, resets: "Resets 13:00" },
+                      { label: "Weekly limit", used: 0.7, resets: "Resets Mon" },
+                    ],
+                  }}
+                />
+              }
+              user={<UserMenu name="Alex Adams" email="alex@example.com" initials="AA" />}
+            />
+            <ContactsPanel
+              pinned={[
+                { id: "1", label: "Chief of Staff", characters: ["chief-of-staff"], active: true },
+                { id: "2", label: "Launch team", characters: ["research-bot", "code-bot"] },
+                { id: "3", label: "Code Bot", characters: ["code-bot"], badge: 1 },
+              ]}
+              sections={[
+                {
+                  label: "Bots",
+                  rows: [
+                    {
+                      id: "r",
+                      kind: "bot",
+                      name: "Research Bot",
+                      preview: "3 new sources on pricing",
+                      characters: ["research-bot"],
+                      unread: true,
+                    },
+                    {
+                      id: "f",
+                      kind: "bot",
+                      name: "Code Bot",
+                      preview: "Couldn't finish",
+                      status: "failed",
+                      characters: ["code-bot"],
+                    },
+                  ],
+                },
+                {
+                  label: "Groups",
+                  rows: [
+                    {
+                      id: "g",
+                      kind: "group",
+                      name: "Weekly review",
+                      preview: "Chief of Staff: Summary is ready",
+                      characters: ["chief-of-staff", "research-bot"],
+                    },
+                  ],
+                },
+                {
+                  label: "Channels",
+                  rows: [
+                    { id: "c1", kind: "channel", name: "pricing-desk", badge: 2, unread: true },
+                    { id: "c2", kind: "channel", name: "inbox-triage" },
+                  ],
+                },
+              ]}
+            />
+          </div>
+          <div className="flex flex-col gap-6">
+            <div className="w-[1120px] border border-border">
+              <TopBar identity={{ name: "Chief of Staff", characters: ["chief-of-staff"] }} />
+            </div>
+            <BotIdentity name="Launch team" characters={["research-bot", "code-bot"]} />
+            <Row label="Usage Ring + popover body">
+              <UsageRing limits={[0.3, 0.7]} />
+              <UsageRing limits={[0.95]} />
+              <div className="w-popover rounded-surface border border-border p-4">
+                <UsagePopoverBody
+                  botLines={["Chief of Staff · 40 of 50 Runs today", "Research Bot · 4 of 20 Runs today"]}
+                />
+              </div>
+            </Row>
+          </div>
+        </Row>
+      </TooltipProvider>
+    ),
+  },
+  {
+    id: "chat-messages",
+    title: "Chat: messages, footer, attachments, dividers",
+    render: () => (
+      <div className={`${W} flex flex-col gap-6`}>
+        <ChatTurn>
+          <ChatMessage sender="user" text="Can you move the design review with Dana?" />
+          <ChatMessageFooter type="user-actions" />
+        </ChatTurn>
+        <ChatTurn>
+          <WorkedTrace {...turn.trace!} />
+          <ChatMessage sender="bot">
+            <BotMarkdown>{turn.messages[0]!.text}</BotMarkdown>
+          </ChatMessage>
+          <Sources
+            sources={[
+              { id: "1", label: "figma.com", kind: "web" },
+              { id: "2", label: "Finance notes", kind: "doc" },
+              { id: "3", label: "stripe.com", kind: "web" },
+              { id: "4", label: "linear.app", kind: "web" },
+            ]}
+          />
+          <ChatMessageFooter type="bot-actions" />
+        </ChatTurn>
+        <ChatTurn>
+          <ChatMessage sender="bot" streaming>
+            <BotMarkdown streaming>{"Checking the **calendar** now and drafting a"}</BotMarkdown>
+          </ChatMessage>
+        </ChatTurn>
+        <ChatMessageFooter type="waiting" />
+        <ChatMessage
+          sender="bot"
+          header={{ name: "Research Bot", character: "research-bot", meta: "10:40" }}
+          text="Three new sources on pricing."
+        />
+        <Row label="Attachments">
+          <MessageAttachment attachment={{ id: "a", kind: "file", name: "Q4-plan.pdf", meta: "PDF · 2 MB" }} />
+          <MessageAttachment attachment={{ id: "b", kind: "file", name: "notes.md", state: "uploading" }} />
+          <MessageAttachment
+            attachment={{ id: "c", kind: "file", name: "big.zip", state: "error" }}
+            onRemove={() => {}}
+          />
+        </Row>
+        <ChatDivider kind="new" label="New since you left" />
+        <ChatDivider kind="system" label="Research Bot joined" />
+        <RepliesDivider label="2 replies" />
+        <ReplySummary characters={["research-bot", "code-bot"]} replies="2 replies" lastReply="Last reply 10:40" />
+        <ConnectionNotice />
+        <Row>
+          <JumpButton kind="new-reply" />
+          <JumpButton kind="needs-you" />
+        </Row>
+        <SuggestionChips suggestions={["Draft the reply", "Show my week", "Find a time with Sam"]} />
+        <GroupBar
+          characters={["chief-of-staff", "research-bot"]}
+          members="Chief of Staff, Research Bot"
+          round="Round 2 of 6"
+        />
+      </div>
+    ),
+  },
+  {
+    id: "worked-trace",
+    title: "Worked Trace: Working, Done, Expanded, Stopped, Failed, Advanced",
+    render: () => (
+      <div className={`${W} flex flex-col gap-6`}>
+        <WorkedTrace
+          state="working"
+          elapsedMs={12_000}
+          steps={[{ id: "w", label: "Checking Gmail", status: "running" }]}
+        />
+        <WorkedTrace state="done" elapsedMs={72_000} steps={steps} />
+        <WorkedTrace state="done" elapsedMs={72_000} steps={steps} defaultOpen />
+        <WorkedTrace state="stopped" elapsedMs={40_000} steps={steps.slice(0, 2)} />
+        <WorkedTrace state="failed" elapsedMs={30_000} steps={failedSteps} />
+        <WorkedTrace
+          state="done"
+          mode="advanced"
+          defaultOpen
+          elapsedMs={72_000}
+          steps={steps}
+          thinkingAfter="Dana prefers afternoons, so suggest Thursday."
+        />
+        <WorkedTrace
+          state="working"
+          elapsedMs={30_000}
+          actor={{ kind: "bot", name: "Research Bot", character: "research-bot" }}
+          steps={[{ id: "d", label: "Reading 3 sources", status: "running" }]}
+        />
+      </div>
+    ),
+  },
+  {
+    id: "chat-cards",
+    title: "Chat cards: Plan, Error, Model Error, Round Limit, Choice List, Form, Docked Question",
+    render: () => (
+      <div className={`${W} flex flex-col gap-6`}>
+        <PlanCard
+          title="Unsubscribe from newsletters you never open"
+          description="Here is my plan. Nothing changes until you say go."
+          steps={[
+            "Find newsletters you have not opened in 90 days",
+            "Show you the list",
+            "Unsubscribe from the ones you keep ticked",
+          ]}
+        />
+        <ErrorCard title="Couldn't finish" description="Notion didn't answer. Nothing was changed." />
+        <ModelError />
+        <RoundLimit />
+        <ChoiceListCard
+          title="Which calendar?"
+          choices={[
+            { id: "work", label: "Work", description: "alex@company.com" },
+            { id: "home", label: "Home" },
+          ]}
+          value="work"
+          primaryAction={{ label: "Continue" }}
+          secondaryAction={{ label: "Skip" }}
+        />
+        <FormCard
+          title="Add Dana's details"
+          fields={[
+            { id: "name", label: "Name", value: "Dana Lee" },
+            { id: "email", label: "Email", value: "dana@", error: "Enter a full email address." },
+          ]}
+          primaryAction={{ label: "Save" }}
+          secondaryAction={{ label: "Cancel" }}
+        />
+        <DockedQuestion
+          meta="Question · 1 of 2"
+          question="When should I send the weekly digest?"
+          choices={[
+            { id: "mon", label: "Monday morning" },
+            { id: "fri", label: "Friday afternoon" },
+          ]}
+          value={["mon"]}
+        />
+      </div>
+    ),
+  },
+  {
+    id: "trust",
+    title: "Trust: Approval, Request Secret, Email",
+    render: () => (
+      <div className={`${W} flex flex-col gap-6`}>
+        <ApprovalDemo />
+        <ApprovalCard title="Send reply to Dana Lee" description="Gmail" status="denying" />
+        <ApprovalCard title="Reply to Dana Lee" description="Gmail" status="expired" />
+        <ApprovalResult result="approved" />
+        <ApprovalResult result="denied" />
+        <DockedApproval
+          meta="Waiting for you · 1 of 2"
+          title="Send reply to Dana Lee"
+          description="Gmail · dana@example.com"
+        />
+        <RequestSecretCard title="Notion key needed" />
+        <RequestSecretCard title="Notion key needed" status="saved" />
+        <RequestSecretCard
+          title="Notion key needed"
+          status="error"
+          message="That key didn't work. Check it and try again."
+        />
+        <EmailCard
+          meta="Chief of Staff · Gmail · 09:12"
+          subject="Re: Design review"
+          route="To dana@example.com"
+          preview="Thursday 14:00 works for me. See you then."
+        />
+        <EmailSendPreview
+          title="Send this email?"
+          description="Gmail · from alex@example.com"
+          to="dana@example.com"
+          subject="Re: Design review"
+          body="Thursday 14:00 works for me. See you then."
+          state="preview"
+        />
+        <EmailSendPreview
+          title="Send this email?"
+          description="Gmail"
+          to="dana@example.com"
+          subject="Re: Design review"
+          body="Thursday 14:00 works for me."
+          state="limit"
+        />
+      </div>
+    ),
+  },
+  {
+    id: "composer",
+    title: "Composer: idle, running, attachments, picker",
+    render: () => (
+      <div className={`${W} flex flex-col gap-8 pt-48`}>
+        <Composer
+          placeholder="Message Chief of Staff"
+          mentionItems={mentionItems}
+          skillItems={skillItems}
+          onAttach={() => {}}
+          onMic={() => {}}
+        />
+        <Composer state="running" defaultValue="Also check **Sam's** calendar" onStop={() => {}} />
+        <Composer
+          attachments={[
+            { id: "a", kind: "file", name: "Q4-plan.pdf", meta: "PDF · 2 MB" },
+            { id: "b", kind: "file", name: "notes.md", state: "uploading" },
+          ]}
+          onRemoveAttachment={() => {}}
+          onAttach={() => {}}
+        />
+        <Picker items={mentionItems} activeIndex={1} onPick={() => {}} />
+      </div>
+    ),
+  },
+  {
+    id: "desk",
+    title: "Desk: Page Header, Filter Bar, Desk Card kinds",
+    render: () => (
+      <div className={`${W} flex flex-col gap-4`}>
+        <PageHeader
+          title="Desk"
+          description="What your Bots finished and what needs you."
+          actions={
+            <Button variant="outline" size="sm">
+              <Check /> Mark all read
+            </Button>
+          }
+        />
+        <FilterBar>
+          <FilterSelect label="Bot" options={bots} value="all" />
+          <FilterSelect label="Type" options={types} value="all" />
+        </FilterBar>
+        <GroupHeader label="Needs you" />
+        <DeskCard
+          kind="needs-you"
+          bot="Chief of Staff"
+          character="chief-of-staff"
+          source="Morning brief · 08:02"
+          title="3 meetings today, 2 emails need a reply"
+          body="Stand-up at 09:30, design review at 13:00 and a call with Dana at 16:00. Dana and Sam are waiting on you."
+        />
+        <DeskCard
+          kind="usage"
+          bot="Chief of Staff"
+          character="chief-of-staff"
+          source="Usage · Checked 10:12"
+          title="Chief of Staff used 40 of 50 Runs today"
+          body="It stops at 50 Runs and starts again at midnight."
+        />
+        <DeskCard
+          kind="proposal"
+          bot="Chief of Staff"
+          character="chief-of-staff"
+          source="Dreaming · 03:00"
+          title="Update your profile?"
+          field="Work hours"
+          change={{ from: "09:00–17:00", to: "08:00–16:00" }}
+          body="You started at 08:00 on 4 of the last 5 days."
+        />
+        <GroupHeader label="Done while you were away" />
+        <DeskCard
+          kind="done"
+          bot="Chief of Staff"
+          character="chief-of-staff"
+          source="Morning brief · 08:02"
+          title="3 meetings today, 2 emails need a reply"
+          body="Stand-up at 09:30, design review at 13:00 and a call with Dana at 16:00."
+        />
+        <DeskCard
+          kind="expired"
+          bot="Chief of Staff"
+          character="chief-of-staff"
+          source="Gmail · Expired 09:12"
+          title="Reply to Dana Lee"
+          body="No answer in 24 hours, so nothing was sent."
+        />
+        <DeskCard
+          viewport="mobile"
+          kind="needs-you"
+          bot="Chief of Staff"
+          character="chief-of-staff"
+          source="Morning brief · 08:02"
+          title="3 meetings today, 2 emails need a reply"
+          body="Stand-up at 09:30, design review at 13:00 and a call with Dana at 16:00."
+        />
+      </div>
+    ),
+  },
+  {
+    id: "routines",
+    title: "Routines: Week Strip, Agenda Row, Now Line, Date Range",
+    render: () => (
+      <div className={`${W} flex flex-col gap-4`}>
+        <WeekStrip
+          days={week}
+          rangeLabel="7 – 13 Dec 2026"
+          selectedDate="2026-12-08"
+          filter={<FilterSelect label="Bot" options={bots} value="all" />}
+          rangePopover={<DateRangePopover from={new Date(2026, 11, 7)} to={new Date(2026, 11, 13)} />}
+        />
+        <GroupHeader label="Today" meta="Tue 8 Dec" />
+        <AgendaRow
+          time="08:00"
+          title="Morning brief"
+          bot="Chief of Staff"
+          character="chief-of-staff"
+          detail="Every weekday · Done 08:02"
+          state="done"
+        />
+        <NowLine label="Now 10:30" />
+        <AgendaRow
+          time="14:00"
+          title="Repo watcher"
+          bot="Code Bot"
+          character="code-bot"
+          detail="Every day · Only wakes on changes"
+        />
+        <div className="w-popover rounded-surface border border-border p-3 shadow-md">
+          <DateRangePopover from={new Date(2026, 11, 7)} to={new Date(2026, 11, 13)} />
+        </div>
+      </div>
+    ),
+  },
+  {
+    id: "tasks",
+    title: "Tasks: Toolbar, Board Column, Task Card",
+    render: () => (
+      <div className="flex flex-col gap-4">
+        <ToolbarDemo />
+        <div className="flex gap-4">
+          <BoardColumn label="To do" count={2}>
+            <TaskCard title="Draft launch post" detail="From you" bot="Chief of Staff" character="chief-of-staff" />
+            <TaskCard title="Compare pricing pages" bot="Research Bot" character="research-bot" />
+          </BoardColumn>
+          <BoardColumn label="Done" count={1}>
+            <TaskCard
+              title="Fix flaky auth test"
+              detail="From Code Bot"
+              bot="Code Bot"
+              character="code-bot"
+              state="done"
+            />
+          </BoardColumn>
+        </div>
+      </div>
+    ),
+  },
+  {
+    id: "memory-page",
+    title: "Memory, Page blocks, Run, Computer",
+    render: () => (
+      <div className={`${W} flex flex-col gap-6`}>
+        <div className="flex flex-col">
+          <ActivityLogRow time="09:12" title="Asked to send a reply to Dana Lee" detail="Approval · waiting" />
+          <Separator />
+          <ActivityLogRow time="08:02" title="Ran Morning brief" />
+        </div>
+        <DreamingDiffCard
+          changes={[
+            { id: "1", kind: "added", text: "Prefers meetings after 13:00" },
+            { id: "2", kind: "updated", text: "Works 08:00–16:00" },
+            { id: "3", kind: "removed", text: "Old phone number" },
+          ]}
+        />
+        <ExportFormat />
+        <ChoiceSection
+          legend="Catch-up for Missed Runs"
+          value="once"
+          options={[
+            { value: "once", title: "Run once", description: "Catch up with one Run when the Desktop wakes." },
+            { value: "skip", title: "Skip", description: "Wait for the next time." },
+          ]}
+        />
+        <ListSection
+          legend="Bots and groups"
+          items={[
+            {
+              id: "a",
+              title: "Chief of Staff",
+              description: "Asks before making changes",
+              media: <DuckAvatar character="chief-of-staff" size={32} />,
+              actions: <Switch defaultChecked aria-label="On" />,
+            },
+            {
+              id: "b",
+              title: "Research Bot",
+              description: "Reads only",
+              media: <DuckAvatar character="research-bot" size={32} />,
+            },
+          ]}
+        />
+        <CodingAgentRun
+          agent={{ name: "Claude Code", logo: "claude-code" }}
+          state="working"
+          elapsedMs={64_000}
+          steps={[{ id: "1", label: "Re-running tests", status: "running" }]}
+          file="src/auth/session.ts"
+          diff={[
+            { kind: "context", text: "export function refresh(session: Session) {" },
+            { kind: "removed", text: "  return fetch(url);" },
+            { kind: "added", text: "  return fetch(url, { signal });" },
+            { kind: "context", text: "}" },
+          ]}
+          onOpenRun={() => {}}
+        />
+        <SurfaceOutput
+          metrics={[
+            { label: "Open PRs", value: "6" },
+            { label: "Needs review", value: "3" },
+            { label: "Avg. cycle", value: "14h" },
+          ]}
+          items={[
+            { id: "128", label: "PR #128 · Auth bridge reconnect", badge: "Review" },
+            { id: "124", label: "PR #124 · Vault proxy redaction" },
+            { id: "119", label: "PR #119 · Dreaming clock tests" },
+          ]}
+          secondaryAction={{ label: "Open GitHub" }}
+          primaryAction={{ label: "Review #128" }}
+        />
+        <PairingCode />
+        <PairingCode value="ABC123" invalid error="That code expired. Get a new one on your Desktop." />
+      </div>
+    ),
+  },
+  {
+    id: "panels",
+    title: "Panels: Settings Modal, Bot Panel, Thread Panel",
+    render: () => (
+      <Row>
+        <SettingsDemo />
+        <BotPanelDemo />
+        <div className="h-[600px] border border-dashed border-border">
+          <ThreadPanel channel="#pricing-desk" onClose={() => {}} composer={<Composer placeholder="Reply…" />}>
+            <ChatMessage
+              sender="bot"
+              header={{ name: "Research Bot", character: "research-bot", meta: "10:32" }}
+              text="Stripe raised prices for Billing."
+              viewport="mobile"
+            />
+            <RepliesDivider label="2 replies" />
+            <ChatMessage
+              sender="bot"
+              header={{ name: "Chief of Staff", character: "chief-of-staff", meta: "10:40" }}
+              text="Noted for Friday's review."
+              viewport="mobile"
+            />
+          </ThreadPanel>
+        </div>
+      </Row>
+    ),
+  },
+  {
+    id: "auth",
+    title: "Auth: Brand Panel, Sign in, Sign up, mobile",
+    render: () => (
+      <>
+        <Row>
+          <div className="h-[560px] w-[460px]">
+            <BrandPanel viewport="desktop" />
+          </div>
+          <AuthCard mode="sign-in" onGoogle={() => {}} onGitHub={() => {}} onSubmit={() => {}} onSwitch={() => {}} />
+          <AuthCard
+            mode="sign-up"
+            onGoogle={() => {}}
+            onGitHub={() => {}}
+            onSubmit={() => {}}
+            onSwitch={() => {}}
+            error="That email already has an account."
+          />
+        </Row>
+        <Row>
+          <div className="h-[600px] w-[390px]">
+            <BrandPanel viewport="mobile" />
+          </div>
+          <div className="w-[390px] border border-border">
+            <WelcomeActions />
+            <AuthEmailForm mode="sign-in" onSubmit={() => {}} onSwitch={() => {}} />
+          </div>
+        </Row>
+      </>
+    ),
+  },
+  {
+    id: "notifications",
+    title: "Notifications and browser prompt",
+    render: () => (
+      <Row>
+        <NotificationPreview
+          surface="mobile-push"
+          kind="approval-needed"
+          bot="Chief of Staff"
+          character="chief-of-staff"
+          body="Send the M2 summary to the team?"
+        />
+        <NotificationPreview
+          surface="web-push"
+          kind="secret-needed"
+          bot="Research Bot"
+          character="research-bot"
+          body="Needs a Secret for Notion"
+        />
+        <NotificationPreview
+          surface="web-push"
+          kind="missed-run"
+          bot="Code Bot"
+          character="code-bot"
+          body="Missed Run · Desktop was offline"
+        />
+        <NotificationPreview
+          surface="desktop-native"
+          kind="approval-needed"
+          bot="Chief of Staff"
+          character="chief-of-staff"
+          body="Send the M2 summary to the team?"
+        />
+        <NotificationPreview
+          surface="desktop-native-phase-2"
+          kind="run-started"
+          bot="Code Bot"
+          character="code-bot"
+          body="Started Nightly tests on this Desktop"
+        />
+        <BrowserPermissionPrompt />
+      </Row>
+    ),
+  },
+];

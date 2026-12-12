@@ -1,0 +1,78 @@
+import { Minus, Pencil, Plus } from "lucide-react-native";
+import { View } from "react-native";
+import { Icon, Text, cn } from "../../lib/rn";
+import { ThreadCard } from "../card/thread-card.native";
+import { ChoiceSection } from "../page/page.native";
+import { Button } from "../ui/button.native";
+import { Separator } from "../ui/separator.native";
+import type {
+  ActivityLogRowProps,
+  DreamingChangeKind,
+  DreamingDiffCardProps,
+  ExportFormatProps,
+  ExportFormatValue,
+} from "./memory.types";
+
+export function ActivityLogRow({ time, title, detail, className }: ActivityLogRowProps) {
+  return (
+    <View className={cn("flex-row items-baseline gap-3 py-2", className)}>
+      <Text className="w-10 shrink-0 text-muted-foreground">{time}</Text>
+      <View className="min-w-0 flex-1 flex-col gap-0.5">
+        <Text>{title}</Text>
+        {detail ? <Text className="text-muted-foreground">{detail}</Text> : null}
+      </View>
+    </View>
+  );
+}
+
+const KIND_ICON = { added: Plus, updated: Pencil, removed: Minus } as const satisfies Record<
+  DreamingChangeKind,
+  typeof Plus
+>;
+const KIND_LABEL = { added: "Added", updated: "Updated", removed: "Removed" } as const satisfies Record<
+  DreamingChangeKind,
+  string
+>;
+
+export function DreamingDiffCard({
+  title = "While you slept",
+  description = "I tidied what I remember about you.",
+  changes,
+  onUndo,
+  pendingIds = [],
+  className,
+}: DreamingDiffCardProps) {
+  return (
+    <ThreadCard className={className} title={title} description={description}>
+      <View className="flex-col">
+        {changes.map((c, i) => (
+          <View key={c.id}>
+            {i > 0 ? <Separator /> : null}
+            <View className="flex-row items-center gap-3 py-2">
+              <Icon as={KIND_ICON[c.kind]} aria-label={KIND_LABEL[c.kind]} className="text-muted-foreground" />
+              <Text className="min-w-0 flex-1">{c.text}</Text>
+              <Button variant="ghost" size="sm" disabled={pendingIds.includes(c.id)} onPress={() => onUndo?.(c.id)}>
+                Undo
+              </Button>
+            </View>
+          </View>
+        ))}
+      </View>
+    </ThreadCard>
+  );
+}
+
+export function ExportFormat({ value = "markdown", onValueChange, className }: ExportFormatProps) {
+  return (
+    <ChoiceSection
+      className={className}
+      legend="Format"
+      value={value}
+      onValueChange={(v) => onValueChange?.(v as ExportFormatValue)}
+      options={[
+        { value: "markdown", title: "Markdown", description: "Easy to read and edit." },
+        { value: "json", title: "JSON", description: "For other apps and scripts." },
+      ]}
+    />
+  );
+}

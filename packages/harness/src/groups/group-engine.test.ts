@@ -1,0 +1,229 @@
+import * as schema from "@duckbot/db/group";
+import type { GroupView, MemberBot, ResponderMode } from "@duckbot/domain";
+import { describe, expect, it } from "vite-plus/test";
+import { FakeBots } from "../team/fake-bots.test-helper";
+import { testDoDb } from "../testing/do-sqlite";
+import { GroupEngine } from "./group-engine";
+
+const COS: MemberBot = {
+  id: "bot_cos",
+  slug: "chief-of-staff",
+  name: "Chief of Staff",
+  character: "chief-of-staff",
+  description: "",
+};
+const RESEARCH: MemberBot = {
+  id: "bot_research",
+  slug: "research-bot",
+  name: "Research Bot",
+  character: "research-bot",
+  description: "I find facts, sources and good examples.",
+};
+const CODE: MemberBot = {
+  id: "bot_code",
+  slug: "code-bot",
+  name: "Code Bot",
+  character: "code-bot",
+  description: "",
+};
+
+function setup(
+  mode: ResponderMode,
+  reply: (botId: string) => string = (id) => `Reply from ${id}`,
+  options: { members?: MemberBot[]; route?: string[] | null; roundLimit?: number } = {},
+) {
+  const db = testDoDb(schema, schema.migrations);
+  let engine!: GroupEngine;
+  const routed: string[] = [];
+  const bots = new FakeBots(
+    (botId) => reply(botId),
+    (event) => engine.botEvent(event),
+  );
+  engine = new GroupEngine(db, {
+    startRun: bots.startRun,
+    route: async (text) => {
+      routed.push(text);
+      return options.route ?? null;
+    },
+    changed: () => undefined,
+    now: () => Date.now(),
+  });
+  const group: GroupView = {
+    id: "grp_1",
+    name: "Launch team",
+    members: options.members ?? [COS, RESEARCH],
+    leadBotId: COS.id,
+    responderMode: mode,
+    roundLimit: options.roundLimit ?? 6,
+    archived: false,
+    createdAt: new Date().toISOString(),
+  };
+  engine.configure({ group, userFirstName: "Alex" }, { introduce: true });
+  return { engine, bots, routed };
+}
+
+describe("GroupEngine introductions (I10)", () => {
+  it("each Bot introduces itself once; chips on the last one", () => {
+    const { engine } = setup("lead");
+    const intros = engine.state().messages;
+    expect(intros.map((m) => m.text)).toEqual([
+      "Hi Alex, I lead this Group and keep the launch on track.",
+      "I'm Research Bot. I find facts, sources and good examples.",
+    ]);
+    expect(intros.every((m) => m.kind === "intro")).toBe(true);
+    expect(intros[1]!.chips).toEqual(["Plan the launch post", "Find three examples", "Draft a timeline"]);
+    expect(intros[0]!.chips).toEqual([]);
+    // Configure again (rename): no second introduction.
+    engine.configure(
+      { group: { ...engine.state().group, name: "Launch crew" }, userFirstName: "Alex" },
+      { introduce: true },
+    );
+    expect(engine.state().messages).toHaveLength(2);
+  });
+});
+
+describe("GroupEngine Responder Modes", () => {
+  it("Lead: only the lead replies, unless the User mentions a Bot", async () => {
+    const { engine, bots } = setup("lead");
+    await engine.userMessage("Plan the launch post");
+    await bots.drain();
+    expect(bots.started.map((r) => r.botId)).toEqual([COS.id]);
+    await engine.userMessage("@research-bot find three examples");
+    await bots.drain();
+    expect(bots.started.map((r) => r.botId)).toEqual([COS.id, RESEARCH.id]);
+  });
+
+  it("Mention: no mention means no Bot replies", async () => {
+    const { engine, bots } = setup("mention");
+    await engine.userMessage("Anyone there?");
+    await bots.drain();
+    expect(bots.started).toHaveLength(0);
+    await engine.userMessage("@Research Bot are you there?");
+    await bots.drain();
+    expect(bots.started.map((r) => r.botId)).toEqual([RESEARCH.id]);
+  });
+
+  it("All: each Bot replies once, lead first, and replies never wake other Bots", async () => {
+    const { engine, bots } = setup("all", (id) => (id === COS.id ? "Ask @research-bot" : "Ask @chief-of-staff"), {
+      members: [RESEARCH, COS, CODE],
+    });
+    await engine.userMessage("Status update please");
+    await bots.drain();
+    expect(bots.started.map((r) => r.botId)).toEqual([COS.id, RESEARCH.id, CODE.id]);
+    expect(engine.state().round.count).toBe(3);
+    expect(engine.state().roundLimitReached).toBe(false);
+  });
+
+  it("Auto: the Background Model picks the Bots; a mention wins over routing", async () => {
+    const { engine, bots, routed } = setup("auto", undefined, { route: ["research-bot"] });
+    await engine.userMessage("Find sources on pricing");
+    await bots.drain();
+    expect(routed).toEqual(["Find sources on pricing"]);
+    expect(bots.started.map((r) => r.botId)).toEqual([RESEARCH.id]);
+    await engine.userMessage("@chief-of-staff what next?");
+    await bots.drain();
+    expect(routed).toHaveLength(1);
+    expect(bots.started.at(-1)!.botId).toBe(COS.id);
+  });
+
+  it("Auto: no routing answer falls back to the lead", async () => {
+    const { engine, bots } = setup("auto", undefined, { route: null });
+    await engine.userMessage("Hello");
+    await bots.drain();
+    expect(bots.started.map((r) => r.botId)).toEqual([COS.id]);
+  });
+
+  it("Bots reply one at a time and each prompt holds the replies before it", async () => {
+    const { engine, bots } = setup("all");
+    await engine.userMessage("Plan the week");
+    expect(bots.started).toHaveLength(1);
+    await bots.drain();
+    const second = bots.started[1]!.input;
+    expect(second.prompt).toContain("User: Plan the week");
+    expect(second.prompt).toContain(`Chief of Staff: Reply from ${COS.id}`);
+    expect(second.systemPrompt).toContain("Research Bot");
+    expect(second.threadId).toBe("group:grp_1");
+  });
+});
+
+describe("GroupEngine Round Limit", () => {
+  it("stops two Bots that keep mentioning each other (adversarial)", async () => {
+    const { engine, bots } = setup("lead", (id) =>
+      id === COS.id ? "@research-bot what do you think?" : "@chief-of-staff over to you",
+    );
+    await engine.userMessage("Talk it through");
+    await bots.drain();
+    const state = engine.state();
+    expect(bots.started).toHaveLength(6);
+    expect(state.round).toEqual({ count: 6, limit: 6 });
+    expect(state.roundLimitReached).toBe(true);
+    const last = state.messages.at(-1)!;
+    expect(last.cards).toEqual([{ type: "round-limit" }]);
+    expect(last.text).toBe("Round limit reached");
+    expect(state.working).toEqual([]);
+
+    // Continue 3 rounds: exactly three more replies, then the card again.
+    await engine.continueRounds(3);
+    await bots.drain();
+    expect(bots.started).toHaveLength(9);
+    expect(engine.state().roundLimitReached).toBe(true);
+    expect(engine.state().round.limit).toBe(9);
+
+    // Request summary: one lead reply, no chaining.
+    await engine.requestSummary();
+    await bots.drain();
+    expect(bots.started).toHaveLength(10);
+    expect(bots.started.at(-1)!.botId).toBe(COS.id);
+    expect(bots.started.at(-1)!.input.prompt).toContain("Summarize the discussion");
+    expect(engine.state().roundLimitReached).toBe(false);
+
+    // A User message resets the count.
+    await engine.userMessage("Thanks");
+    expect(engine.state().round.count).toBe(0);
+  });
+
+  it("one Bot's exhausted Run budget does not block the other Bot", async () => {
+    const { engine, bots } = setup("all");
+    bots.budget.set(COS.id, 0);
+    await engine.userMessage("Status?");
+    await bots.drain();
+    const texts = engine.state().messages.map((m) => m.text);
+    expect(texts).toContain("Chief of Staff reached its daily Run limit.");
+    expect(bots.started.map((r) => r.botId)).toEqual([RESEARCH.id]);
+  });
+
+  it("a paused Bot posts a notice and does not reply", async () => {
+    const { engine, bots } = setup("lead");
+    bots.paused.add(COS.id);
+    await engine.userMessage("Hi");
+    await bots.drain();
+    expect(engine.state().messages.at(-1)!.text).toBe("Chief of Staff is paused.");
+  });
+
+  it("Approvals of a Bot reply render as server cards (never Model output)", async () => {
+    const { engine, bots } = setup("lead");
+    await engine.userMessage("Send the post");
+    const run = bots.take()!;
+    await engine.botEvent({
+      type: "waiting",
+      runId: run.runId,
+      botId: COS.id,
+      botSlug: "chief-of-staff",
+      text: "I need your OK to send it.",
+      approvalIds: ["apv_1"],
+    });
+    const state = engine.state();
+    expect(state.messages.at(-1)!.cards).toEqual([{ type: "approval", approvalId: "apv_1", bot: "chief-of-staff" }]);
+    expect(state.working[0]!.status).toBe("waiting");
+    await engine.botEvent({
+      type: "ended",
+      runId: run.runId,
+      botId: COS.id,
+      status: "done",
+      text: "Sent.",
+      failedSteps: 0,
+    });
+    expect(engine.state().working).toEqual([]);
+    expect(engine.state().messages.at(-1)!.text).toBe("Sent.");
+  });
+});

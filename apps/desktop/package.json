@@ -1,0 +1,44 @@
+{
+  "name": "desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Duck Bot macOS Desktop (Tauri 2) bundling the static SPA of @duckbot/features.",
+  "type": "module",
+  "scripts": {
+    "dev": "vp dev --port 1420",
+    "build": "vp build",
+    "tauri": "tauri",
+    "app:dev": "tauri dev",
+    "app:build": "tauri build --bundles app",
+    "app:build:debug": "tauri build --debug --bundles app",
+    "app:build:windows": "tauri build --bundles nsis,msi",
+    "app:build:linux": "tauri build --bundles deb,rpm,appimage",
+    "rust:check": "cargo check --manifest-path src-tauri/Cargo.toml",
+    "rust:test": "cargo test --manifest-path src-tauri/Cargo.toml",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@duckbot/data": "workspace:*",
+    "@duckbot/domain": "workspace:*",
+    "@duckbot/features": "workspace:*",
+    "@duckbot/ui": "workspace:*",
+    "@tanstack/react-query": "catalog:",
+    "@tanstack/react-router": "catalog:",
+    "@tauri-apps/api": "2.13.0",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "catalog:",
+    "@tauri-apps/cli": "2.13.0",
+    "@testing-library/react": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "jsdom": "catalog:",
+    "tailwindcss": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

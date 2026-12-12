@@ -1,0 +1,455 @@
+import { webSocket } from "@tanstack/ai-client";
+import type { z } from "zod";
+import {
+  API,
+  ApiErrorBody,
+  AUTH_PATHS,
+  AUTH_TOKEN_HEADER,
+  CHAT_SOCKET_PATH,
+  CHANNEL_SOCKET_PATH,
+  GROUP_SOCKET_PATH,
+  buildPath,
+  type ApiErrorCode,
+  type RouteBody,
+  type RouteName,
+  type RouteResponse,
+} from "./contract";
+
+/**
+ * Platform-neutral API client. Works on web (cookie), Tauri Desktop (bearer from the OS
+ * keyring), and Expo (bearer from SecureStore). Never imports TanStack Start server functions.
+ */
+
+export type AuthStrategy =
+  /** Web: same-origin session cookie. */
+  | { kind: "cookie" }
+  /** Desktop and mobile: `Authorization: Bearer <token>` from Better Auth `bearer()`. */
+  | {
+      kind: "bearer";
+      getToken: () => string | null | Promise<string | null>;
+      /** Called with the new token after sign-in or sign-up (store it in keyring/SecureStore). */
+      onToken?: (token: string | null) => void | Promise<void>;
+    };
+
+export interface ApiClientOptions {
+  /** API origin, for example `https://duckbot.example` or `""` for same-origin web. */
+  baseUrl: string;
+  auth: AuthStrategy;
+  fetch?: typeof fetch;
+  /** WebSocket implementation (tests, React Native). Defaults to `globalThis.WebSocket`. */
+  WebSocketImpl?: typeof WebSocket;
+}
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: ApiErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+type CallArgs<N extends RouteName> = {
+  params?: Record<string, string>;
+  query?: Record<string, string | undefined>;
+} & (RouteBody<N> extends undefined ? { body?: undefined } : { body: RouteBody<N> });
+
+export interface SignUpInput {
+  name: string;
+  email: string;
+  password: string;
+}
+export interface SignInInput {
+  email: string;
+  password: string;
+  /** M7: the signed OAuth query of an MCP Control Plane sign-in (`/sign-in?...&sig=`). */
+  oauthQuery?: string;
+}
+
+/**
+ * The signed OAuth query on a sign-in or consent page (Better Auth `oauth_query`): only the
+ * parameters the server signed, plus `sig`. Undefined when the page has no signed query.
+ */
+export function signedOAuthQuery(search: string): string | undefined {
+  const params = new URLSearchParams(search);
+  if (!params.has("sig")) return undefined;
+  const names = new Set(params.getAll("ba_param"));
+  if (names.size === 0) return undefined;
+  const out = new URLSearchParams();
+  for (const [k, v] of params.entries()) if (k === "sig" || k === "ba_param" || names.has(k)) out.append(k, v);
+  return out.toString();
+}
+export interface SessionInfo {
+  user: { id: string; name: string; email: string };
+  session: { id: string; expiresAt: string };
+}
+
+export function createApiClient(options: ApiClientOptions) {
+  const doFetch = options.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
+  const base = options.baseUrl.replace(/\/$/, "");
+
+  async function headers(extra?: HeadersInit): Promise<Headers> {
+    const h = new Headers(extra);
+    if (options.auth.kind === "bearer") {
+      const token = await options.auth.getToken();
+      if (token) h.set("authorization", `Bearer ${token}`);
+    }
+    return h;
+  }
+
+  async function raw(path: string, init: RequestInit = {}): Promise<Response> {
+    const h = await headers(init.headers);
+    if (init.body !== undefined && !h.has("content-type")) h.set("content-type", "application/json");
+    return doFetch(`${base}${path}`, {
+      ...init,
+      headers: h,
+      credentials: options.auth.kind === "cookie" ? "include" : "omit",
+    });
+  }
+
+  async function parseError(res: Response): Promise<ApiError> {
+    const body = ApiErrorBody.safeParse(await res.json().catch(() => null));
+    if (body.success) return new ApiError(res.status, body.data.error.code, body.data.error.message);
+    const code: ApiErrorCode = res.status === 401 ? "unauthorized" : res.status === 404 ? "not_found" : "internal";
+    return new ApiError(res.status, code, `Request failed with ${res.status}`);
+  }
+
+  async function call<N extends RouteName>(name: N, args: CallArgs<N> = {} as CallArgs<N>): Promise<RouteResponse<N>> {
+    const def = API[name];
+    let path = buildPath(def.path, args.params);
+    const query = Object.entries(args.query ?? {}).filter((e): e is [string, string] => e[1] !== undefined);
+    if (query.length > 0) path += `?${new URLSearchParams(query).toString()}`;
+    const res = await raw(path, {
+      method: def.method,
+      body: args.body === undefined ? undefined : JSON.stringify(args.body),
+    });
+    if (!res.ok) throw await parseError(res);
+    return (def.response as z.ZodType).parse(await res.json()) as RouteResponse<N>;
+  }
+
+  async function storeToken(res: Response) {
+    if (options.auth.kind !== "bearer") return;
+    const token = res.headers.get(AUTH_TOKEN_HEADER);
+    if (token) await options.auth.onToken?.(token);
+  }
+
+  async function authPost(path: string, body: unknown): Promise<unknown> {
+    const res = await raw(path, { method: "POST", body: JSON.stringify(body) });
+    if (!res.ok) {
+      const data = (await res.json().catch(() => null)) as { message?: string; code?: string } | null;
+      throw new ApiError(
+        res.status,
+        res.status === 401 ? "unauthorized" : "bad_request",
+        data?.message ?? "Auth failed",
+      );
+    }
+    await storeToken(res);
+    return res.json().catch(() => null);
+  }
+
+  /** `ws(s)://` URL of a Bot's chat socket. */
+  function chatSocketUrl(bot: string, ticket?: string): string {
+    const origin = base || (typeof location !== "undefined" ? location.origin : "");
+    const url = new URL(buildPath(CHAT_SOCKET_PATH, { bot }), origin);
+    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+    if (ticket) url.searchParams.set("ticket", ticket);
+    return url.toString();
+  }
+
+  return {
+    call,
+    raw,
+    chatSocketUrl,
+
+    // ---- Auth (Better Auth endpoints) ----
+    signUpEmail: (input: SignUpInput) => authPost(AUTH_PATHS.signUpEmail, input),
+    signInEmail: ({ oauthQuery, ...input }: SignInInput) =>
+      authPost(AUTH_PATHS.signInEmail, oauthQuery ? { ...input, oauth_query: oauthQuery } : input) as Promise<{
+        url?: string;
+        redirect?: boolean;
+      } | null>,
+    /** Google and GitHub; the server enables each provider only when its env vars exist. */
+    signInSocial: (provider: "google" | "github", callbackURL: string) =>
+      authPost(AUTH_PATHS.signInSocial, { provider, callbackURL }) as Promise<{ url?: string; redirect?: boolean }>,
+    async signOut() {
+      await authPost(AUTH_PATHS.signOut, {});
+      if (options.auth.kind === "bearer") await options.auth.onToken?.(null);
+    },
+    async getSession(): Promise<SessionInfo | null> {
+      const res = await raw(AUTH_PATHS.getSession, { method: "GET" });
+      if (!res.ok) return null;
+      return (await res.json()) as SessionInfo | null;
+    },
+
+    // ---- Typed routes ----
+    health: () => call("health"),
+    me: () => call("me"),
+    updateMe: (body: RouteBody<"updateMe">) => call("updateMe", { body }),
+    listBots: () => call("listBots"),
+    getBot: (bot: string) => call("getBot", { params: { bot } }),
+    listMessages: (bot: string, thread?: string) => call("listMessages", { params: { bot }, query: { thread } }),
+    wsTicket: (bot: string) => call("wsTicket", { params: { bot } }),
+    listApprovals: (bot: string, status?: string) => call("listApprovals", { params: { bot }, query: { status } }),
+    resolveApproval: (bot: string, id: string, body: RouteBody<"resolveApproval">) =>
+      call("resolveApproval", { params: { bot, id }, body }),
+    listSecrets: () => call("listSecrets"),
+    saveSecret: (body: RouteBody<"saveSecret">) => call("saveSecret", { body }),
+    deleteSecret: (id: string) => call("deleteSecret", { params: { id } }),
+    getSecretRequest: (id: string) => call("getSecretRequest", { params: { id } }),
+    getModelSlots: () => call("getModelSlots"),
+    setModelSlots: (body: RouteBody<"setModelSlots">) => call("setModelSlots", { body }),
+
+    // ---- Turns, Runs, Bot settings ----
+    listTurns: (bot: string, thread?: string) => call("listTurns", { params: { bot }, query: { thread } }),
+    stopRun: (bot: string, runId: string) => call("stopRun", { params: { bot, runId } }),
+    pauseAll: () => call("pauseAll"),
+    getBotSettings: (bot: string) => call("getBotSettings", { params: { bot } }),
+    updateBotSettings: (bot: string, body: RouteBody<"updateBotSettings">) =>
+      call("updateBotSettings", { params: { bot }, body }),
+    updatePolicy: (bot: string, body: RouteBody<"updatePolicy">) => call("updatePolicy", { params: { bot }, body }),
+    setBotBrain: (bot: string, body: RouteBody<"setBotBrain">) => call("setBotBrain", { params: { bot }, body }),
+    suggestions: (bot: string, trigger: "@" | "/", q?: string) =>
+      call("suggestions", { params: { bot }, query: { trigger, q } }),
+
+    // ---- Desk, Usage, onboarding ----
+    listDesk: (filter: { bot?: string; type?: string } = {}) => call("listDesk", { query: filter }),
+    getUsage: (days?: number) => call("getUsage", { query: { days: days === undefined ? undefined : String(days) } }),
+    dismissDeskItem: (id: string) => call("dismissDeskItem", { params: { id } }),
+    getDeskItem: (id: string) => call("getDeskItem", { params: { id } }),
+    getOnboarding: () => call("getOnboarding"),
+
+    // ---- Memory ----
+    memorySummary: (bot: string) => call("memorySummary", { params: { bot } }),
+    getProfile: (bot: string) => call("getProfile", { params: { bot } }),
+    setProfileEntry: (bot: string, body: RouteBody<"setProfileEntry">) =>
+      call("setProfileEntry", { params: { bot }, body }),
+    listProposals: (bot: string, status?: string) => call("listProposals", { params: { bot }, query: { status } }),
+    resolveProposal: (bot: string, id: string, approved: boolean) =>
+      call("resolveProposal", { params: { bot, id }, body: { approved } }),
+    listLongTerm: (bot: string, q?: string) => call("listLongTerm", { params: { bot }, query: { q } }),
+    addLongTerm: (bot: string, content: string) => call("addLongTerm", { params: { bot }, body: { content } }),
+    updateLongTerm: (bot: string, id: string, content: string) =>
+      call("updateLongTerm", { params: { bot, id }, body: { content } }),
+    /** M5: share a Long-term Memory with every Bot of the User (or make it private again). */
+    shareLongTerm: (bot: string, id: string, shared: boolean) =>
+      call("updateLongTerm", { params: { bot, id }, body: { shared } }),
+    deleteLongTerm: (bot: string, id: string) => call("deleteLongTerm", { params: { bot, id } }),
+    memoryChangelog: (bot: string, filter: { run?: string; limit?: number } = {}) =>
+      call("memoryChangelog", {
+        params: { bot },
+        query: { run: filter.run, limit: filter.limit === undefined ? undefined : String(filter.limit) },
+      }),
+    undoMemoryChange: (bot: string, id: string) => call("undoMemoryChange", { params: { bot, id } }),
+    activityLog: (bot: string, query: { day?: string; q?: string } = {}) =>
+      call("activityLog", { params: { bot }, query }),
+    exportMemory: (bot: string, format: "markdown" | "json") =>
+      call("exportMemory", { params: { bot }, query: { format } }),
+    dreamNow: (bot: string) => call("dreamNow", { params: { bot } }),
+
+    // ---- Routines, Runs, Tasks ----
+    listRoutines: (query: { bot?: string; from?: string; to?: string } = {}) => call("listRoutines", { query }),
+    getRoutine: (bot: string, id: string) => call("getRoutine", { params: { bot, id } }),
+    runRoutineNow: (bot: string, id: string) => call("runRoutineNow", { params: { bot, id } }),
+    resolveMissedRun: (bot: string, id: string, action: "run" | "skip") =>
+      call("resolveMissedRun", { params: { bot, id }, body: { action } }),
+    listRuns: (bot: string, query: { routine?: string; limit?: number } = {}) =>
+      call("listRuns", {
+        params: { bot },
+        query: { routine: query.routine, limit: query.limit === undefined ? undefined : String(query.limit) },
+      }),
+    listTasks: (query: { bot?: string; status?: string; label?: string } = {}) => call("listTasks", { query }),
+
+    // ---- Email Surface (M8) ----
+    getEmailSettings: () => call("getEmailSettings"),
+    updateEmailSettings: (body: RouteBody<"updateEmailSettings">) => call("updateEmailSettings", { body }),
+
+    // ---- Notifications ----
+    getNotificationSettings: () => call("getNotificationSettings"),
+    updateNotificationSettings: (body: RouteBody<"updateNotificationSettings">) =>
+      call("updateNotificationSettings", { body }),
+    vapidKey: () => call("vapidKey"),
+    savePushSubscription: (body: RouteBody<"savePushSubscription">) => call("savePushSubscription", { body }),
+    removePushSubscription: (endpoint: string) => call("removePushSubscription", { body: { endpoint } }),
+    registerDevice: (body: RouteBody<"registerDevice">) => call("registerDevice", { body }),
+    removeDevice: (token: string) => call("removeDevice", { body: { token } }),
+    applyOnboarding: (body: RouteBody<"applyOnboarding">) => call("applyOnboarding", { body }),
+
+    // ---- Vault v2 ----
+    createSecretRequest: (body: RouteBody<"createSecretRequest">) => call("createSecretRequest", { body }),
+    cancelSecretRequest: (id: string) => call("cancelSecretRequest", { params: { id } }),
+    getVaultStatus: () => call("getVaultStatus"),
+    connectInfisical: (body: RouteBody<"connectInfisical">) => call("connectInfisical", { body }),
+    disconnectInfisical: () => call("disconnectInfisical"),
+    setVaultDefault: (body: RouteBody<"setVaultDefault">) => call("setVaultDefault", { body }),
+
+    // ---- Model vendors ----
+    listVendors: () => call("listVendors"),
+    addVendor: (body: RouteBody<"addVendor">) => call("addVendor", { body }),
+    updateVendor: (vendor: string, body: RouteBody<"updateVendor">) =>
+      call("updateVendor", { params: { vendor }, body }),
+    removeVendor: (vendor: string) => call("removeVendor", { params: { vendor } }),
+
+    // ---- Apps (Composio) ----
+    listApps: () => call("listApps"),
+    refreshApps: () => call("refreshApps"),
+    connectApp: (toolkit: string) => call("connectApp", { params: { toolkit } }),
+    disconnectApp: (toolkit: string) => call("disconnectApp", { params: { toolkit } }),
+    getAppsWebhook: () => call("getAppsWebhook"),
+
+    // ---- Custom MCP ----
+    listMcpServers: () => call("listMcpServers"),
+    addMcpServer: (body: RouteBody<"addMcpServer">) => call("addMcpServer", { body }),
+    confirmMcpTools: (id: string, body: RouteBody<"confirmMcpTools">) =>
+      call("confirmMcpTools", { params: { id }, body }),
+    refreshMcpServer: (id: string) => call("refreshMcpServer", { params: { id } }),
+    removeMcpServer: (id: string) => call("removeMcpServer", { params: { id } }),
+
+    // ---- Skills ----
+    listSkills: () => call("listSkills"),
+    reviewSkill: (body: RouteBody<"reviewSkill">) => call("reviewSkill", { body }),
+    installSkill: (body: RouteBody<"installSkill">) => call("installSkill", { body }),
+    reviewSkillUpdate: (slug: string) => call("reviewSkillUpdate", { params: { slug } }),
+    removeSkill: (slug: string) => call("removeSkill", { params: { slug } }),
+
+    // ---- M3: Desktops, Computer, Coding Agent Runs ----
+    getComputers: (refresh = false) => call("getComputers", { query: { refresh: refresh ? "1" : undefined } }),
+    computerAction: (action: RouteBody<"computerAction">["action"]) => call("computerAction", { body: { action } }),
+    listDesktops: () => call("listDesktops"),
+    getDesktop: (desktopId: string) => call("getDesktop", { params: { desktopId } }),
+    detectDesktopAgents: (desktopId: string) => call("detectDesktopAgents", { params: { desktopId } }),
+    revokeDesktop: (desktopId: string) => call("revokeDesktop", { params: { desktopId } }),
+    confirmDesktopPairing: (code: string) => call("confirmDesktopPairing", { body: { code } }),
+    /** Desktop daemon side (no auth): start code Pairing and poll it. */
+    startDesktopPairing: (body: RouteBody<"startDesktopPairing">) => call("startDesktopPairing", { body }),
+    pollDesktopPairing: (pairingId: string) => call("pollDesktopPairing", { params: { pairingId } }),
+    autoPairDesktop: (body: RouteBody<"autoPairDesktop">) => call("autoPairDesktop", { body }),
+    listCodingRuns: (bot: string, limit?: number) =>
+      call("listCodingRuns", { params: { bot }, query: { limit: limit === undefined ? undefined : String(limit) } }),
+    startCodingRun: (bot: string, body: RouteBody<"startCodingRun">) =>
+      call("startCodingRun", { params: { bot }, body }),
+    getCodingRun: (bot: string, id: string) => call("getCodingRun", { params: { bot, id } }),
+    stopCodingRun: (bot: string, id: string) => call("stopCodingRun", { params: { bot, id } }),
+    sendCodingInput: (bot: string, id: string, text: string) =>
+      call("sendCodingInput", { params: { bot, id }, body: { text } }),
+
+    // ---- M5 Multi-Bot ----
+    createBot: (body: RouteBody<"createBot">) => call("createBot", { body }),
+    updateBot: (bot: string, body: RouteBody<"updateBot">) => call("updateBot", { params: { bot }, body }),
+    deleteBot: (bot: string) => call("deleteBot", { params: { bot } }),
+    pauseBot: (bot: string, paused: boolean) => call("pauseBot", { params: { bot }, body: { paused } }),
+    listDelegations: (bot: string) => call("listDelegations", { params: { bot } }),
+    delegationAction: (bot: string, id: string, body: RouteBody<"delegationAction">) =>
+      call("delegationAction", { params: { bot, id }, body }),
+
+    // ---- M6 Groups ----
+    listGroups: () => call("listGroups"),
+    createGroup: (body: RouteBody<"createGroup">) => call("createGroup", { body }),
+    getGroup: (group: string) => call("getGroup", { params: { group } }),
+    updateGroup: (group: string, body: RouteBody<"updateGroup">) => call("updateGroup", { params: { group }, body }),
+    deleteGroup: (group: string) => call("deleteGroup", { params: { group } }),
+    groupState: (group: string) => call("groupState", { params: { group } }),
+    postGroupMessage: (group: string, text: string) => call("postGroupMessage", { params: { group }, body: { text } }),
+    continueGroup: (group: string, rounds = 3) => call("continueGroup", { params: { group }, body: { rounds } }),
+    summarizeGroup: (group: string) => call("summarizeGroup", { params: { group } }),
+
+    // ---- M6 Channels ----
+    listChannels: () => call("listChannels"),
+    createChannel: (body: RouteBody<"createChannel">) => call("createChannel", { body }),
+    getChannel: (channel: string) => call("getChannel", { params: { channel } }),
+    updateChannel: (channel: string, body: RouteBody<"updateChannel">) =>
+      call("updateChannel", { params: { channel }, body }),
+    deleteChannel: (channel: string) => call("deleteChannel", { params: { channel } }),
+    channelState: (channel: string) => call("channelState", { params: { channel } }),
+    postThread: (channel: string, body: RouteBody<"postThread">) => call("postThread", { params: { channel }, body }),
+    getThread: (channel: string, thread: string) => call("getThread", { params: { channel, thread } }),
+    postReply: (channel: string, thread: string, body: RouteBody<"postReply">) =>
+      call("postReply", { params: { channel, thread }, body }),
+    setThreadLabels: (channel: string, thread: string, labels: Record<string, string>) =>
+      call("setThreadLabels", { params: { channel, thread }, body: { labels } }),
+    continueThread: (channel: string, thread: string, rounds = 3) =>
+      call("continueThread", { params: { channel, thread }, body: { rounds } }),
+    setChannelSubscriptions: (channel: string, member: string, body: RouteBody<"setChannelSubscriptions">) =>
+      call("setChannelSubscriptions", { params: { channel, member }, body }),
+
+    // ---- M6 Reports ----
+    // ---- M7 Kanban, Task detail, MCP Control Plane ----
+    createTask: (body: RouteBody<"createTask">) => call("createTask", { body }),
+    getTask: (task: string) => call("getTask", { params: { task } }),
+    updateTask: (task: string, body: RouteBody<"updateTask">) => call("updateTask", { params: { task }, body }),
+    moveTask: (task: string, body: RouteBody<"moveTask">) => call("moveTask", { params: { task }, body }),
+    releaseTask: (task: string) => call("releaseTask", { params: { task } }),
+    linkTaskThread: (task: string, body: RouteBody<"linkTaskThread">) =>
+      call("linkTaskThread", { params: { task }, body }),
+    unlinkTaskThread: (task: string) => call("unlinkTaskThread", { params: { task } }),
+    listAgents: () => call("listAgents"),
+    revokeAgent: (clientId: string) => call("revokeAgent", { params: { clientId } }),
+    consentInfo: (query: { client_id: string; scope?: string }) => call("consentInfo", { query }),
+    decideConsent: (body: RouteBody<"decideConsent">) => call("decideConsent", { body }),
+    listReports: () => call("listReports"),
+    revokeReport: (id: string) => call("revokeReport", { params: { id } }),
+
+    /**
+     * M6: Group or Channel socket. Server-to-client sync events only (`duckbot.group-updated`,
+     * `duckbot.channel-updated`); Surfaces refetch over HTTP. Bearer clients get a ticket first.
+     */
+    async surfaceSocketUrl(kind: "group" | "channel", key: string): Promise<string> {
+      const ticket =
+        options.auth.kind === "bearer"
+          ? (
+              await (kind === "group"
+                ? call("groupWsTicket", { params: { group: key } })
+                : call("channelWsTicket", { params: { channel: key } }))
+            ).ticket
+          : undefined;
+      const origin = base || (typeof location !== "undefined" ? location.origin : "");
+      const path =
+        kind === "group"
+          ? buildPath(GROUP_SOCKET_PATH, { group: key })
+          : buildPath(CHANNEL_SOCKET_PATH, { channel: key });
+      const url = new URL(path, origin);
+      url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+      if (ticket) url.searchParams.set("ticket", ticket);
+      return url.toString();
+    },
+
+    /** M6: open the Group or Channel socket (platform WebSocket, or `WebSocketImpl`). */
+    async openSurfaceSocket(kind: "group" | "channel", key: string): Promise<WebSocket> {
+      const Impl = options.WebSocketImpl ?? globalThis.WebSocket;
+      const url = await this.surfaceSocketUrl(kind, key);
+      return new Impl(url);
+    },
+
+    // ---- Desktop / mobile OAuth (system browser, single-use code) ----
+    /** URL to open in the system browser. It ends at `duckbot://auth/callback?code&state`. */
+    desktopSignInUrl(provider: "google" | "github", state: string): string {
+      const origin = base || (typeof location !== "undefined" ? location.origin : "");
+      const url = new URL(AUTH_PATHS.desktopStart, origin);
+      url.searchParams.set("provider", provider);
+      url.searchParams.set("state", state);
+      return url.toString();
+    },
+    /** Exchange the deep-link code for a session; the token arrives in `set-auth-token`. */
+    async desktopExchange(code: string) {
+      const res = await raw(API.desktopExchange.path, { method: "POST", body: JSON.stringify({ code }) });
+      if (!res.ok) throw await parseError(res);
+      await storeToken(res);
+      return API.desktopExchange.response.parse(await res.json());
+    },
+
+    /**
+     * TanStack AI connection adapter for `useChat({ connection, threadId })`. Cookie clients
+     * connect directly; bearer clients first fetch a single-use ticket.
+     */
+    async chatConnection(bot: string) {
+      const ticket = options.auth.kind === "bearer" ? (await call("wsTicket", { params: { bot } })).ticket : undefined;
+      return webSocket(
+        chatSocketUrl(bot, ticket),
+        options.WebSocketImpl ? { WebSocketImpl: options.WebSocketImpl } : {},
+      );
+    },
+  };
+}
+
+export type ApiClient = ReturnType<typeof createApiClient>;

@@ -1,0 +1,95 @@
+import { z } from "zod";
+import { BrainOverrides } from "./brain";
+import { Id, Slug, Timestamp } from "./ids";
+import { DreamingSettings } from "./memory";
+import { Policy } from "./policy";
+import { HeartbeatSettings, RunLimit, ExecutionTarget } from "./proactivity";
+import { BotCharacter } from "./team";
+
+export const CHIEF_OF_STAFF_SLUG = "chief-of-staff";
+export const CHIEF_OF_STAFF_NAME = "Chief of Staff";
+
+export const BotRole = z.enum(["chief-of-staff", "specialist"]);
+export type BotRole = z.infer<typeof BotRole>;
+
+export const UiMode = z.enum(["simple", "advanced"]);
+export type UiMode = z.infer<typeof UiMode>;
+
+/** Directory row (D1 `bots`). Per-Bot state lives in the `BotAgent` DO. */
+export const Bot = z.object({
+  id: Id,
+  slug: Slug,
+  name: z.string().min(1).max(80),
+  role: BotRole,
+  description: z.string().max(500).default(""),
+  status: z.enum(["active", "paused"]).default("active"),
+  /** M5: `duckvatar` character (one of the three exported ducks). Never a per-Bot theme or colour. */
+  character: BotCharacter.default("chief-of-staff"),
+  createdAt: Timestamp,
+});
+export type Bot = z.infer<typeof Bot>;
+
+/** Per-Bot settings (Bot Panel). Stored in the `BotAgent` DO. */
+export const BotSettings = z.object({
+  brain: BrainOverrides.default({}),
+  policy: Policy,
+  heartbeat: HeartbeatSettings,
+  runLimit: RunLimit,
+  /** Nightly Dreaming (03:00 local by default). */
+  dreaming: DreamingSettings.default({ enabled: true, time: "03:00" }),
+  mode: UiMode.default("simple"),
+  execution: ExecutionTarget.default("cloud"),
+  /** Read-only list of Desktop folders allowed in the Desktop app. */
+  workingFolder: z.string().nullable().default(null),
+  /** Bot Panel `Apps` / `Skills` toggles: everything is on unless listed here. */
+  disabledApps: z.array(z.string()).default([]),
+  disabledSkills: z.array(z.string()).default([]),
+  disabledMcpServers: z.array(z.string()).default([]),
+  /** M5: Bot Panel `Profile` → `Instructions`, added to the system prompt of every turn. */
+  instructions: z.string().max(4000).default(""),
+  /** M5: `Pause this Bot`. A paused Bot starts no turn and no Run until the User turns it on. */
+  paused: z.boolean().default(false),
+});
+export type BotSettings = z.infer<typeof BotSettings>;
+
+/** Partial update from the Bot Panel. Policy changes go through `UpdatePolicyInput`. */
+export const UpdateBotSettingsInput = z.object({
+  mode: UiMode.optional(),
+  heartbeat: HeartbeatSettings.optional(),
+  runLimit: RunLimit.optional(),
+  dreaming: DreamingSettings.optional(),
+  execution: ExecutionTarget.optional(),
+  /** M3: Desktop working folder (must be in the Desktop allowlist; checked again at Run start). */
+  workingFolder: z.string().min(1).max(1024).nullable().optional(),
+  disabledApps: z.array(z.string()).max(200).optional(),
+  disabledSkills: z.array(z.string()).max(200).optional(),
+  disabledMcpServers: z.array(z.string()).max(200).optional(),
+  /** M5: Bot Panel `Profile` → `Instructions`. */
+  instructions: z.string().trim().max(4000).optional(),
+});
+export type UpdateBotSettingsInput = z.infer<typeof UpdateBotSettingsInput>;
+
+export const CreateBotInput = z.object({
+  name: z.string().min(1).max(80),
+  description: z.string().max(500).optional(),
+});
+export type CreateBotInput = z.infer<typeof CreateBotInput>;
+
+/**
+ * Durable Object name for a Bot. Built only from IDs the server resolved from the
+ * authenticated session, never from URL parameters (AGENTS.md "DO Safety").
+ */
+export function botAgentName(userId: string, botId: string): string {
+  return `${userId}:${botId}`;
+}
+
+export function parseBotAgentName(name: string): { userId: string; botId: string } | null {
+  const i = name.indexOf(":");
+  if (i <= 0 || i === name.length - 1) return null;
+  return { userId: name.slice(0, i), botId: name.slice(i + 1) };
+}
+
+/** Durable Object name for a User's `UserHub`. */
+export function userHubName(userId: string): string {
+  return userId;
+}

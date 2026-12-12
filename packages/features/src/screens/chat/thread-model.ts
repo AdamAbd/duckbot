@@ -1,0 +1,477 @@
+import type { Approval, ChatMessage, TurnState, WorkStep as DomainStep } from "@duckbot/domain";
+import {
+  mapAssistantMessage,
+  type ChatMessageData,
+  type SourceMessage,
+  type WorkStep,
+  type WorkedTraceData,
+  type WorkedTraceState,
+} from "@duckbot/ui";
+
+/**
+ * Pure thread model (chat.md). Builds the rendered thread from server truth:
+ * persisted messages + turns (HTTP, refreshed by live events), a live overlay of assistant
+ * messages still streaming (`useChat`), and optimistic User messages not yet persisted.
+ *
+ * - One Bot item per turn lineage: a continuation turn (`parentRunId`) merges into its parent
+ *   when nothing the User said sits between them (Approval continuation). A steer follow-up turn
+ *   comes after the steer message, so it starts its own item.
+ * - One Worked Trace per item, placed before the text of the last turn (Figma C3).
+ * - Approval cards come only from server Approval rows (never from tool parts).
+ */
+
+export type ApprovalView = Pick<
+  Approval,
+  "id" | "runId" | "toolName" | "actionClass" | "summary" | "input" | "status" | "expiresAt" | "createdAt"
+>;
+
+export interface PendingUserMessage {
+  /** Run id the client chose for the frame. */
+  runId: string;
+  text: string;
+  createdAt: number;
+}
+
+export interface OverlayMessage extends SourceMessage {
+  runId: string | null;
+}
+
+export interface ThreadInput {
+  messages: readonly ChatMessage[];
+  turns: readonly (
+    | TurnState
+    | (Omit<TurnState, "steps" | "assistantMessageId"> & { steps: DomainStep[]; assistantMessageId?: string | null })
+  )[];
+  approvals: readonly ApprovalView[];
+  /** Server-confirmed live Approval states (LiveStore). */
+  approvalStatus: Readonly<Record<string, Approval["status"]>>;
+  overlay: readonly OverlayMessage[];
+  /** Message ids that were ever persisted (a retry deletes them; never resurrect from the overlay). */
+  everPersisted: ReadonlySet<string>;
+  pending: readonly PendingUserMessage[];
+  /** Steer messages the Bot read (live `steer-read`), before the refetch lands. */
+  readIds: ReadonlySet<string>;
+  /** Secret requests announced on the socket: requestId → runId. */
+  liveSecrets: Readonly<Record<string, string | null>>;
+  mode: "simple" | "advanced";
+  /** Run ids the User asked to stop (label `Stopping…` until the server confirms). */
+  stopping: ReadonlySet<string>;
+  /** Error codes from RUN_ERROR chunks by run id (this session only). */
+  runErrors: Readonly<Record<string, string>>;
+  /** Coding Agent Runs delegated from this thread (M3): shown under the turn that started them. */
+  codingRuns?: readonly ThreadCodingRun[];
+  now: number;
+}
+
+/** The fields of a Coding Agent Run the thread needs. */
+export interface ThreadCodingRun {
+  id: string;
+  turnRunId: string | null;
+}
+
+export interface UserItem {
+  kind: "user";
+  id: string;
+  text: string;
+  waiting: boolean;
+  /** Not persisted yet. */
+  pending: boolean;
+  createdAt: number;
+}
+
+export type BotSegment =
+  | { kind: "text"; message: ChatMessageData }
+  | { kind: "approval"; approval: ApprovalView & { status: Approval["status"] } }
+  | { kind: "secret"; requestId: string }
+  | { kind: "coding-run"; runId: string };
+
+export type TurnProblem = { kind: "model-key" } | { kind: "failed" } | { kind: "failover"; label: string };
+
+export interface BotItem {
+  kind: "bot";
+  /** Root run id of the lineage (or the message id for a message without a run). */
+  id: string;
+  runIds: string[];
+  /** Segments of earlier turns (before the trace). */
+  before: BotSegment[];
+  trace: (WorkedTraceData & { label?: string }) | null;
+  /** Segments of the last turn (after the trace). */
+  after: BotSegment[];
+  status: TurnState["status"] | null;
+  /** Reply text of a turn that continues below a steer message: no trace, no problem card. */
+  continuation?: boolean;
+  problem: TurnProblem | null;
+  createdAt: number;
+}
+
+export type ThreadItem = UserItem | BotItem;
+
+const ACTIVE = new Set(["working", "waiting"]);
+
+function time(value: string | null | undefined): number {
+  return value ? Date.parse(value) : 0;
+}
+
+type AnyTurn = ThreadInput["turns"][number];
+
+export function buildThread(input: ThreadInput): ThreadItem[] {
+  const turns = new Map<string, AnyTurn>(input.turns.map((t) => [t.runId, t]));
+  const items: ThreadItem[] = [];
+  const lineageOf = new Map<string, BotItem>();
+  const persistedIds = new Set(input.messages.map((m) => m.id));
+
+  const lastItem = () => items[items.length - 1];
+
+  /** The Bot item for a run: merge into the parent lineage when it is the newest item. */
+  const itemFor = (runId: string, createdAt: number): BotItem => {
+    const existing = lineageOf.get(runId);
+    if (existing) return existing;
+    const turn = turns.get(runId);
+    const parent = turn?.parentRunId ? lineageOf.get(turn.parentRunId) : undefined;
+    const last = lastItem();
+    if (parent && last === parent) {
+      parent.runIds.push(runId);
+      lineageOf.set(runId, parent);
+      return parent;
+    }
+    const item: BotItem = {
+      kind: "bot",
+      id: runId,
+      runIds: [runId],
+      before: [],
+      trace: null,
+      after: [],
+      status: null,
+      problem: null,
+      createdAt,
+    };
+    items.push(item);
+    lineageOf.set(runId, item);
+    return item;
+  };
+
+  /** Where reply text of a run goes: below any User message sent after its item (steer). */
+  const replyItemFor = (runId: string, createdAt: number, key: string): BotItem => {
+    const item = itemFor(runId, createdAt);
+    const at = items.indexOf(item);
+    if (!items.slice(at + 1).some((i) => i.kind === "user")) return item;
+    const last = lastItem();
+    if (last?.kind === "bot" && last.continuation && last.runIds.includes(runId)) return last;
+    const cont: BotItem = {
+      kind: "bot",
+      id: `${runId}:${key}`,
+      runIds: [runId],
+      before: [],
+      trace: null,
+      after: [],
+      status: null,
+      problem: null,
+      createdAt,
+      continuation: true,
+    };
+    items.push(cont);
+    return cont;
+  };
+
+  const assistantSegments = new Map<string, Map<string, BotSegment[]>>();
+  const pushSegments = (item: BotItem, runId: string, segments: BotSegment[]) => {
+    let byRun = assistantSegments.get(item.id);
+    if (!byRun) assistantSegments.set(item.id, (byRun = new Map()));
+    byRun.set(runId, [...(byRun.get(runId) ?? []), ...segments]);
+  };
+  const thinkingByTool = new Map<string, string>();
+  const textOf = (msg: SourceMessage, streaming: boolean): BotSegment[] => {
+    const turn = mapAssistantMessage(msg, { running: streaming });
+    for (const step of turn.trace?.steps ?? []) {
+      if (step.thinkingBefore) thinkingByTool.set(step.id, step.thinkingBefore);
+    }
+    return turn.messages.map((m) => ({ kind: "text" as const, message: { ...m, streaming } }));
+  };
+
+  for (const m of input.messages) {
+    const created = time(m.createdAt);
+    if (m.role === "user") {
+      items.push({
+        kind: "user",
+        id: m.id,
+        text: m.parts.map((p) => (p.type === "text" ? p.content : "")).join(""),
+        waiting: m.delivery === "waiting" && !input.readIds.has(m.id),
+        pending: false,
+        createdAt: created,
+      });
+      // A User message starts its turn: place the Bot item right after it.
+      if (m.runId && m.delivery !== "waiting" && turns.has(m.runId)) itemFor(m.runId, created);
+      continue;
+    }
+    if (m.role !== "assistant") continue;
+    const runId = m.runId ?? m.id;
+    const item = replyItemFor(runId, created, m.id);
+    const segments = textOf(m as unknown as SourceMessage, false);
+    for (const p of m.parts) {
+      if (p.type === "secret-request") segments.push({ kind: "secret", requestId: p.requestId });
+    }
+    pushSegments(item, runId, segments);
+  }
+
+  // Live overlay: assistant messages still streaming (not persisted yet).
+  for (const o of input.overlay) {
+    if (o.role !== "assistant" || persistedIds.has(o.id) || input.everPersisted.has(o.id) || !o.runId) continue;
+    const turn = turns.get(o.runId);
+    if (turn && !ACTIVE.has(turn.status)) continue;
+    const item = replyItemFor(o.runId, input.now, o.id);
+    pushSegments(item, o.runId, textOf(o, true));
+  }
+
+  // Active turns nobody placed yet (background Runs, continuations after a later message), and
+  // ended continuations with no message of their own (an Approval continuation that was stopped)
+  // while their parent is still the newest item: their status ends the lineage.
+  for (const t of input.turns) {
+    if (lineageOf.has(t.runId) || input.pending.some((p) => p.runId === t.runId)) continue;
+    const parent = t.parentRunId ? lineageOf.get(t.parentRunId) : undefined;
+    if (ACTIVE.has(t.status) || (parent && parent === lastItem())) itemFor(t.runId, time(t.startedAt));
+  }
+
+  // Optimistic User messages, each followed by its turn.
+  const persistedUserTexts = input.messages.filter((m) => m.role === "user");
+  for (const p of input.pending) {
+    const landed = persistedUserTexts.some(
+      (m) =>
+        m.runId === p.runId ||
+        (time(m.createdAt) >= p.createdAt - 5000 && m.parts.some((x) => x.type === "text" && x.content === p.text)),
+    );
+    if (landed) continue;
+    items.push({
+      kind: "user",
+      id: `pending:${p.runId}`,
+      text: p.text,
+      waiting: false,
+      pending: true,
+      createdAt: p.createdAt,
+    });
+    if (turns.has(p.runId)) itemFor(p.runId, p.createdAt);
+  }
+
+  // Approvals and live Secret requests attach to their run's lineage.
+  const placedSecrets = new Set<string>();
+  for (const segs of assistantSegments.values())
+    for (const list of segs.values()) for (const s of list) if (s.kind === "secret") placedSecrets.add(s.requestId);
+  // Approvals of the turn first, then each Coding Agent Run it started, with that Run's own
+  // permission Approvals (they carry the Coding Run id) right under its card.
+  // A continuation turn with no message of its own is not placed: use its nearest placed parent.
+  const placedTurn = (runId: string): string | undefined => {
+    for (let id: string | null | undefined = runId, hops = 0; id && hops < 16; hops++) {
+      if (lineageOf.has(id)) return id;
+      id = turns.get(id)?.parentRunId;
+    }
+    return undefined;
+  };
+  const codingRunIds = new Set((input.codingRuns ?? []).map((r) => r.id));
+  const sortedApprovals = [...input.approvals].sort((x, y) => time(x.createdAt) - time(y.createdAt));
+  const placeApproval = (a: ApprovalView, runId: string) => {
+    const item = lineageOf.get(runId);
+    if (!item) return;
+    const status = input.approvalStatus[a.id] ?? a.status;
+    pushSegments(item, runId, [{ kind: "approval", approval: { ...a, status } }]);
+  };
+  for (const a of sortedApprovals) {
+    if (a.runId && !codingRunIds.has(a.runId)) placeApproval(a, a.runId);
+  }
+  for (const r of input.codingRuns ?? []) {
+    const turnRunId = r.turnRunId ? placedTurn(r.turnRunId) : undefined;
+    if (!turnRunId) continue;
+    pushSegments(lineageOf.get(turnRunId)!, turnRunId, [{ kind: "coding-run", runId: r.id }]);
+    for (const a of sortedApprovals) if (a.runId === r.id) placeApproval(a, turnRunId);
+  }
+  for (const [requestId, runId] of Object.entries(input.liveSecrets)) {
+    if (placedSecrets.has(requestId)) continue;
+    const item = runId ? lineageOf.get(runId) : undefined;
+    if (item && runId) pushSegments(item, runId, [{ kind: "secret", requestId }]);
+  }
+
+  // Finish each Bot item: order segments, build the one Worked Trace.
+  for (const item of items) {
+    if (item.kind !== "bot") continue;
+    if (item.continuation) {
+      const segs = assistantSegments.get(item.id);
+      for (const list of segs?.values() ?? []) item.after.push(...list);
+      continue;
+    }
+    const byRun = assistantSegments.get(item.id) ?? new Map<string, BotSegment[]>();
+    const runs = item.runIds;
+    const lastRun = runs[runs.length - 1]!;
+    for (const r of runs.slice(0, -1)) item.before.push(...(byRun.get(r) ?? []));
+    item.after.push(...(byRun.get(lastRun) ?? []));
+    const lineage = runs.map((r) => turns.get(r)).filter((t): t is AnyTurn => Boolean(t));
+    if (lineage.length === 0) continue;
+    const last = lineage[lineage.length - 1]!;
+    item.status = last.status;
+    const steps = lineageSteps(lineage, last.status);
+    const failover = steps.find((s) => s.kind === "failover");
+    if (failover) item.problem = { kind: "failover", label: failover.label };
+    const hasText = [...item.before, ...item.after].some((s) => s.kind === "text");
+    if (last.status === "failed" && !hasText && steps.every((s) => s.status !== "error")) {
+      item.problem = input.runErrors[last.runId] === "model_key_missing" ? { kind: "model-key" } : { kind: "failed" };
+    }
+    const uiSteps: WorkStep[] = steps
+      .filter((s) => s.kind !== "failover" && s.kind !== "notice")
+      .map((s) => ({
+        id: s.id,
+        label: s.label,
+        status: s.status,
+        ...(input.mode === "advanced"
+          ? {
+              ...(s.input ? { input: s.input } : {}),
+              ...(s.output ? { output: s.output } : {}),
+              ...(s.toolCallId && thinkingByTool.get(s.toolCallId)
+                ? { thinkingBefore: thinkingByTool.get(s.toolCallId) }
+                : {}),
+            }
+          : {}),
+      }));
+    const anyWorking = lineage.some((t) => t.status === "working");
+    const waiting = last.status === "waiting";
+    const start = Math.min(...lineage.map((t) => time(t.startedAt)));
+    const end = anyWorking ? input.now : Math.max(...lineage.map((t) => time(t.endedAt) || time(t.startedAt)));
+    const state: WorkedTraceState = anyWorking
+      ? "working"
+      : last.status === "stopped"
+        ? "stopped"
+        : steps.some((s) => s.status === "error") || lineage.some((t) => t.failedSteps > 0)
+          ? "failed"
+          : "done";
+    // Hidden while the lineage waits on an Approval (C1), and when there was no work at all.
+    if (waiting || (uiSteps.length === 0 && !anyWorking && state !== "stopped")) continue;
+    const stopping = runs.some((r) => input.stopping.has(r)) && anyWorking;
+    item.trace = {
+      state,
+      steps: uiSteps,
+      elapsedMs: Math.max(0, end - start),
+      ...(stopping ? { label: "Stopping…" } : {}),
+    };
+  }
+  return items;
+}
+
+/**
+ * Steps of a lineage, oldest first. An Approval continuation records its tool step again under
+ * the same `toolCallId`: the newer step replaces the older one in place, so the trace never shows
+ * one call twice or a stale `pending` copy. When the lineage was stopped, a step still pending or
+ * running did not finish: it shows as stopped.
+ */
+function lineageSteps(lineage: readonly AnyTurn[], lastStatus: AnyTurn["status"]): DomainStep[] {
+  const out: DomainStep[] = [];
+  const byCall = new Map<string, number>();
+  for (const t of lineage) {
+    for (const step of t.steps) {
+      const at = step.toolCallId ? byCall.get(step.toolCallId) : undefined;
+      if (at !== undefined) {
+        out[at] = step;
+        continue;
+      }
+      if (step.toolCallId) byCall.set(step.toolCallId, out.length);
+      out.push(step);
+    }
+  }
+  if (lastStatus !== "stopped") return out;
+  return out.map((s) => (s.status === "pending" || s.status === "running" ? { ...s, status: "stopped" } : s));
+}
+
+/** The persisted User message that `↑` / Edit may change: the last one, when the Bot is idle. */
+export function lastUserMessage(items: readonly ThreadItem[]): UserItem | null {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i]!;
+    if (item.kind === "user") return item.pending ? null : item;
+  }
+  return null;
+}
+
+/** Index of the first item that arrived after `lastSeen` and is not the User's own. */
+export function firstNewIndex(items: readonly ThreadItem[], lastSeen: number | null): number {
+  if (lastSeen === null) return -1;
+  const i = items.findIndex((it) => it.kind === "bot" && it.createdAt > lastSeen);
+  return i;
+}
+
+/** Approval card copy (Figma C1): `<Bot> wants to send this from your Gmail.` */
+export function approvalDescription(botName: string, a: Pick<ApprovalView, "actionClass" | "toolName">): string {
+  const app = appName(a.toolName);
+  switch (a.actionClass) {
+    case "send":
+      return `${botName} wants to send this${app ? ` from your ${app}` : ""}.`;
+    case "destructive":
+      return `${botName} wants to delete this${app ? ` in ${app}` : ""}.`;
+    case "spend":
+      return `${botName} wants to spend money on this.`;
+    case "execute":
+      return `${botName} wants to run this.`;
+    case "write":
+      return `${botName} wants to make this change${app ? ` in ${app}` : ""}.`;
+    default:
+      return `${botName} wants to do this.`;
+  }
+}
+
+/** Docked Approval copy (Figma C7): `Send from your Gmail.` */
+export function dockedDescription(a: Pick<ApprovalView, "actionClass" | "toolName">): string {
+  const app = appName(a.toolName);
+  switch (a.actionClass) {
+    case "send":
+      return app ? `Send from your ${app}.` : "Send this.";
+    case "destructive":
+      return app ? `Delete in ${app}.` : "Delete this.";
+    case "spend":
+      return "Spend money.";
+    case "execute":
+      return "Run this.";
+    case "write":
+      return app ? `Change in ${app}.` : "Change this.";
+    default:
+      return "Approve this.";
+  }
+}
+
+const APP_NAMES: Record<string, string> = {
+  gmail: "Gmail",
+  googlecalendar: "Google Calendar",
+  github: "GitHub",
+  linear: "Linear",
+  slack: "Slack",
+  notion: "Notion",
+};
+
+function appName(toolName: string): string | null {
+  const slug = toolName.toLowerCase().split(/[_.-]/)[0] ?? "";
+  return APP_NAMES[slug] ?? null;
+}
+
+/** Exact inputs shown on the card (`To`, `Subject`, …), redacted server-side. */
+export function approvalDetails(input: unknown): { label: string; value: string }[] {
+  if (!input || typeof input !== "object") return [];
+  const out: { label: string; value: string }[] = [];
+  for (const [key, value] of Object.entries(input as Record<string, unknown>)) {
+    if (value === null || value === undefined || value === "") continue;
+    const text = typeof value === "string" ? value : JSON.stringify(value);
+    out.push({
+      label: key.charAt(0).toUpperCase() + key.slice(1).replace(/_/g, " "),
+      value: text.length > 200 ? `${text.slice(0, 200)}…` : text,
+    });
+    if (out.length === 4) break;
+  }
+  return out;
+}
+
+/** Email send preview fields, when the Approval is an email send. */
+export function emailPreview(
+  a: Pick<ApprovalView, "actionClass" | "input" | "toolName">,
+): { to: string; subject: string; body: string; bodyKey: string } | null {
+  if (a.actionClass !== "send" || !/mail/i.test(a.toolName) || !a.input || typeof a.input !== "object") return null;
+  const i = a.input as Record<string, unknown>;
+  const bodyKey = ["body", "text", "message"].find((k) => typeof i[k] === "string");
+  if (typeof i["to"] !== "string" || !bodyKey) return null;
+  return {
+    to: i["to"],
+    subject: typeof i["subject"] === "string" ? i["subject"] : "",
+    body: i[bodyKey] as string,
+    bodyKey,
+  };
+}

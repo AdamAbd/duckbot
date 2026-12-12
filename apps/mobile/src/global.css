@@ -1,0 +1,10 @@
+/* Uniwind entry (metro.config.js `cssEntryFile`). Tokens come from @duckbot/tokens via tokens.gen.css. */
+@import "tailwindcss";
+@import "uniwind";
+@import "./tokens.gen.css";
+
+/* Scan shared packages for static class names (native files only matter at runtime). */
+@source "../../../packages/ui/src/**/*.native.tsx";
+@source "../../../packages/ui/src/lib/rn*.tsx";
+@source "./";
+@source "../../../packages/features/src";

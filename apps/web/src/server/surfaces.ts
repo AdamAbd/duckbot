@@ -1,0 +1,472 @@
+import {
+  CHIEF_OF_STAFF_SLUG,
+  channelObjectName,
+  groupObjectName,
+  slugify,
+  type ChannelMember,
+  type ChannelTriggerKind,
+  type ChannelView,
+  type CreateChannelInput,
+  type CreateGroupInput,
+  type GroupView,
+  type MemberBot,
+  type Report,
+  type UpdateChannelInput,
+  type UpdateGroupInput,
+} from "@duckbot/domain";
+import { codedError, hashReportToken, logEvent, REPORT_PATH, type ChannelDO, type GroupDO } from "@duckbot/harness";
+import { getAgentByName } from "agents";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { getSession } from "./auth";
+import { listBots, NotFoundError } from "./bots";
+import { db, schema } from "./db";
+import { env } from "./env";
+
+/**
+ * M6 Groups and Channels (directory rows in D1, conversation state in one `GroupDO` / `ChannelDO`
+ * per Group or Channel). Every DO name is `${userId}:${id}`: `userId` from the session and `id`
+ * from a D1 row of that User (AGENTS.md "DO Safety"). URL params are only lookup keys.
+ */
+
+type BotRow = typeof schema.bots.$inferSelect;
+
+function memberOf(row: BotRow): MemberBot {
+  return { id: row.id, slug: row.slug, name: row.name, character: row.character, description: row.description };
+}
+
+/** Bots of this User by slug, in the given order. Unknown slugs are a 400. */
+async function botsBySlugs(userId: string, slugs: ReadonlyArray<string>): Promise<BotRow[]> {
+  const unique = [...new Set(slugs)];
+  const rows = await db
+    .select()
+    .from(schema.bots)
+    .where(and(eq(schema.bots.userId, userId), inArray(schema.bots.slug, unique)))
+    .all();
+  if (rows.length !== unique.length) throw codedError("bad_request", "Pick Bots from your own list");
+  return unique.map((s) => rows.find((r) => r.slug === s)!);
+}
+
+export function firstName(name: string | null | undefined): string {
+  return (name ?? "").trim().split(/\s+/)[0] ?? "";
+}
+
+// ---------------------------------------------------------------- Groups
+
+export function groupStub(userId: string, groupId: string) {
+  return getAgentByName(env.GroupDO as unknown as DurableObjectNamespace<GroupDO>, groupObjectName(userId, groupId));
+}
+
+async function groupRow(userId: string, groupId: string) {
+  const row = await db
+    .select()
+    .from(schema.groups)
+    .where(and(eq(schema.groups.userId, userId), eq(schema.groups.id, groupId)))
+    .get();
+  if (!row) throw new NotFoundError("Group not found");
+  return row;
+}
+
+async function toGroupView(row: typeof schema.groups.$inferSelect): Promise<GroupView> {
+  const members = await db
+    .select({ bot: schema.bots })
+    .from(schema.groupMembers)
+    .innerJoin(schema.bots, eq(schema.groupMembers.botId, schema.bots.id))
+    .where(eq(schema.groupMembers.groupId, row.id))
+    .orderBy(asc(schema.bots.createdAt))
+    .all();
+  return {
+    id: row.id,
+    name: row.name,
+    members: members.map((m) => memberOf(m.bot)),
+    leadBotId: row.leadBotId,
+    responderMode: row.responderMode,
+    roundLimit: row.roundLimit,
+    archived: row.archivedAt !== null,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export async function findGroup(userId: string, groupId: string): Promise<GroupView> {
+  return toGroupView(await groupRow(userId, groupId));
+}
+
+export async function listGroups(userId: string): Promise<GroupView[]> {
+  const rows = await db
+    .select()
+    .from(schema.groups)
+    .where(eq(schema.groups.userId, userId))
+    .orderBy(asc(schema.groups.createdAt))
+    .all();
+  return Promise.all(rows.map((r) => toGroupView(r)));
+}
+
+function pickLead(members: BotRow[], lead: string | undefined): string {
+  const chosen = lead ? members.find((m) => m.slug === lead) : undefined;
+  if (lead && !chosen) throw codedError("bad_request", "The lead must be a member of the Group");
+  return (chosen ?? members.find((m) => m.slug === CHIEF_OF_STAFF_SLUG) ?? members[0]!).id;
+}
+
+export async function createGroup(userId: string, userName: string, input: CreateGroupInput): Promise<GroupView> {
+  const members = await botsBySlugs(userId, input.bots);
+  const id = `grp_${crypto.randomUUID()}`;
+  await db
+    .insert(schema.groups)
+    .values({
+      id,
+      userId,
+      name: input.name,
+      leadBotId: pickLead(members, input.lead),
+      responderMode: input.responderMode ?? "lead",
+      roundLimit: input.roundLimit ?? 6,
+    })
+    .run();
+  await db
+    .insert(schema.groupMembers)
+    .values(members.map((m) => ({ groupId: id, botId: m.id })))
+    .run();
+  const view = await findGroup(userId, id);
+  await (await groupStub(userId, id)).configure(view, firstName(userName), true);
+  logEvent("info", "group.created", { userId, groupId: id, count: members.length });
+  return view;
+}
+
+export async function updateGroup(
+  userId: string,
+  userName: string,
+  groupId: string,
+  input: UpdateGroupInput,
+): Promise<GroupView> {
+  const row = await groupRow(userId, groupId);
+  let leadBotId = row.leadBotId;
+  if (input.bots) {
+    const members = await botsBySlugs(userId, input.bots);
+    await db.delete(schema.groupMembers).where(eq(schema.groupMembers.groupId, groupId)).run();
+    await db
+      .insert(schema.groupMembers)
+      .values(members.map((m) => ({ groupId, botId: m.id })))
+      .run();
+    leadBotId = members.some((m) => m.id === leadBotId) && !input.lead ? leadBotId : pickLead(members, input.lead);
+  } else if (input.lead) {
+    const current = await findGroup(userId, groupId);
+    const lead = current.members.find((m) => m.slug === input.lead);
+    if (!lead) throw codedError("bad_request", "The lead must be a member of the Group");
+    leadBotId = lead.id;
+  }
+  await db
+    .update(schema.groups)
+    .set({
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.responderMode !== undefined ? { responderMode: input.responderMode } : {}),
+      ...(input.roundLimit !== undefined ? { roundLimit: input.roundLimit } : {}),
+      ...(input.archived !== undefined ? { archivedAt: input.archived ? new Date() : null } : {}),
+      leadBotId,
+    })
+    .where(and(eq(schema.groups.userId, userId), eq(schema.groups.id, groupId)))
+    .run();
+  const view = await findGroup(userId, groupId);
+  await (await groupStub(userId, groupId)).configure(view, firstName(userName), false);
+  return view;
+}
+
+export async function deleteGroup(userId: string, groupId: string): Promise<void> {
+  await groupRow(userId, groupId);
+  await (await groupStub(userId, groupId)).destroyGroup();
+  await db
+    .delete(schema.groups)
+    .where(and(eq(schema.groups.userId, userId), eq(schema.groups.id, groupId)))
+    .run();
+  logEvent("info", "group.deleted", { userId, groupId });
+}
+
+// -------------------------------------------------------------- Channels
+
+export function channelStub(userId: string, channelId: string) {
+  return getAgentByName(
+    env.ChannelDO as unknown as DurableObjectNamespace<ChannelDO>,
+    channelObjectName(userId, channelId),
+  );
+}
+
+async function channelRow(userId: string, slug: string) {
+  const row = await db
+    .select()
+    .from(schema.channels)
+    .where(and(eq(schema.channels.userId, userId), eq(schema.channels.slug, slug)))
+    .get();
+  if (!row) throw new NotFoundError("Channel not found");
+  return row;
+}
+
+async function toChannelView(row: typeof schema.channels.$inferSelect): Promise<ChannelView> {
+  const members = await db
+    .select({ bot: schema.bots, subscriptions: schema.channelMembers.subscriptions })
+    .from(schema.channelMembers)
+    .innerJoin(schema.bots, eq(schema.channelMembers.botId, schema.bots.id))
+    .where(eq(schema.channelMembers.channelId, row.id))
+    .orderBy(asc(schema.bots.createdAt))
+    .all();
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    description: row.description,
+    members: members.map((m): ChannelMember => ({
+      ...memberOf(m.bot),
+      subscriptions: (Array.isArray(m.subscriptions) ? m.subscriptions : []) as ChannelTriggerKind[],
+    })),
+    archived: row.archivedAt !== null,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export async function findChannel(userId: string, slug: string): Promise<ChannelView> {
+  return toChannelView(await channelRow(userId, slug));
+}
+
+export async function listChannels(userId: string): Promise<ChannelView[]> {
+  const rows = await db
+    .select()
+    .from(schema.channels)
+    .where(eq(schema.channels.userId, userId))
+    .orderBy(asc(schema.channels.createdAt))
+    .all();
+  return Promise.all(rows.map((r) => toChannelView(r)));
+}
+
+async function uniqueChannelSlug(userId: string, name: string): Promise<string> {
+  const base = slugify(name).slice(0, 48) || "channel";
+  const taken = new Set(
+    (
+      await db
+        .select({ slug: schema.channels.slug })
+        .from(schema.channels)
+        .where(eq(schema.channels.userId, userId))
+        .all()
+    ).map((r) => r.slug),
+  );
+  if (!taken.has(base) && base !== "new") return base;
+  for (let i = 2; i < 100; i += 1) if (!taken.has(`${base}-${i}`)) return `${base}-${i}`;
+  return `${base}-${crypto.randomUUID().slice(0, 6)}`;
+}
+
+/** The Chief of Staff (when a member) opens the welcome Thread and watches new Threads. */
+function orderMembers(members: BotRow[]): BotRow[] {
+  const cos = members.filter((m) => m.slug === CHIEF_OF_STAFF_SLUG);
+  return [...cos, ...members.filter((m) => m.slug !== CHIEF_OF_STAFF_SLUG)];
+}
+
+export async function createChannel(userId: string, input: CreateChannelInput): Promise<ChannelView> {
+  const members = orderMembers(await botsBySlugs(userId, input.bots));
+  const id = `chn_${crypto.randomUUID()}`;
+  const slug = await uniqueChannelSlug(userId, input.name);
+  await db
+    .insert(schema.channels)
+    .values({ id, userId, slug, name: slug, description: input.description ?? "" })
+    .run();
+  await db
+    .insert(schema.channelMembers)
+    .values(members.map((m, i) => ({ channelId: id, botId: m.id, subscriptions: i === 0 ? ["new-thread"] : [] })))
+    .run();
+  const view = await findChannel(userId, slug);
+  // Members listed in welcome order (first Bot opens the Thread).
+  const ordered = { ...view, members: members.map((m) => view.members.find((v) => v.id === m.id)!) };
+  await (await channelStub(userId, id)).configure(ordered, true);
+  logEvent("info", "channel.created", { userId, channelId: id, count: members.length });
+  return ordered;
+}
+
+async function syncChannel(userId: string, slug: string): Promise<ChannelView> {
+  const view = await findChannel(userId, slug);
+  await (await channelStub(userId, view.id)).configure(view, false);
+  return view;
+}
+
+export async function updateChannel(userId: string, slug: string, input: UpdateChannelInput): Promise<ChannelView> {
+  const row = await channelRow(userId, slug);
+  if (input.bots) {
+    const members = orderMembers(await botsBySlugs(userId, input.bots));
+    const before = await toChannelView(row);
+    await db.delete(schema.channelMembers).where(eq(schema.channelMembers.channelId, row.id)).run();
+    await db
+      .insert(schema.channelMembers)
+      .values(
+        members.map((m) => ({
+          channelId: row.id,
+          botId: m.id,
+          subscriptions: before.members.find((b) => b.id === m.id)?.subscriptions ?? [],
+        })),
+      )
+      .run();
+  }
+  await db
+    .update(schema.channels)
+    .set({
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.description !== undefined ? { description: input.description } : {}),
+      ...(input.archived !== undefined ? { archivedAt: input.archived ? new Date() : null } : {}),
+    })
+    .where(and(eq(schema.channels.userId, userId), eq(schema.channels.id, row.id)))
+    .run();
+  return syncChannel(userId, slug);
+}
+
+export async function setSubscriptions(
+  userId: string,
+  slug: string,
+  botSlug: string,
+  subscriptions: ChannelTriggerKind[],
+): Promise<ChannelView> {
+  const view = await findChannel(userId, slug);
+  const member = view.members.find((m) => m.slug === botSlug);
+  if (!member) throw new NotFoundError("Bot is not a member");
+  await db
+    .update(schema.channelMembers)
+    .set({ subscriptions: [...new Set(subscriptions)] })
+    .where(and(eq(schema.channelMembers.channelId, view.id), eq(schema.channelMembers.botId, member.id)))
+    .run();
+  return syncChannel(userId, slug);
+}
+
+export async function deleteChannel(userId: string, slug: string): Promise<void> {
+  const row = await channelRow(userId, slug);
+  await (await channelStub(userId, row.id)).destroyChannel();
+  await db
+    .delete(schema.channels)
+    .where(and(eq(schema.channels.userId, userId), eq(schema.channels.id, row.id)))
+    .run();
+  logEvent("info", "channel.deleted", { userId, channelId: row.id });
+}
+
+// --------------------------------------------------------------- Reports
+
+function toReport(row: typeof schema.reports.$inferSelect): Report {
+  return {
+    id: row.id,
+    botId: row.botId,
+    title: row.title,
+    // The token is shown only once (in the Bot's reply); the list shows whether it still works.
+    url: row.revokedAt ? null : REPORT_PATH,
+    createdAt: row.createdAt.toISOString(),
+    revokedAt: row.revokedAt ? row.revokedAt.toISOString() : null,
+  };
+}
+
+export async function listReports(userId: string): Promise<Report[]> {
+  const rows = await db
+    .select()
+    .from(schema.reports)
+    .where(eq(schema.reports.userId, userId))
+    .orderBy(desc(schema.reports.createdAt))
+    .all();
+  return rows.map(toReport);
+}
+
+/** Revoke: the R2 object is deleted and the link answers 404 from now on. */
+export async function revokeReport(userId: string, reportId: string): Promise<Report> {
+  const row = await db
+    .select()
+    .from(schema.reports)
+    .where(and(eq(schema.reports.userId, userId), eq(schema.reports.id, reportId)))
+    .get();
+  if (!row) throw new NotFoundError("Report not found");
+  if (!row.revokedAt) {
+    await env.R2.delete(row.r2Key);
+    await db.update(schema.reports).set({ revokedAt: new Date() }).where(eq(schema.reports.id, row.id)).run();
+  }
+  logEvent("info", "report.revoked", { userId, reportId });
+  return toReport((await db.select().from(schema.reports).where(eq(schema.reports.id, row.id)).get())!);
+}
+
+/** Public read-only page. Unknown, malformed, or revoked tokens are 404 (same answer). */
+export async function serveReport(token: string): Promise<Response> {
+  const notFound = () => new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
+  if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return notFound();
+  const row = await db
+    .select()
+    .from(schema.reports)
+    .where(eq(schema.reports.tokenHash, await hashReportToken(token)))
+    .get();
+  if (!row || row.revokedAt) return notFound();
+  const object = await env.R2.get(row.r2Key);
+  if (!object) return notFound();
+  return new Response(object.body, {
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "x-robots-tag": "noindex",
+      "referrer-policy": "no-referrer",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+    },
+  });
+}
+
+// --------------------------------------------------------------- Sockets
+
+/** `GET /api/groups/:id/ws` and `GET /api/channels/:slug/ws`. Matched before TanStack. */
+export const GROUP_SOCKET_PATTERN = /^\/api\/groups\/([A-Za-z0-9_-]{1,80})\/ws$/;
+export const CHANNEL_SOCKET_PATTERN = /^\/api\/channels\/([a-z0-9-]{1,64})\/ws$/;
+
+const TICKET_TTL_SECONDS = 60;
+const ticketKey = (ticket: string) => `ws-ticket:${ticket}`;
+
+/** Single-use ticket for one Group or Channel socket (value: userId and the D1 id). */
+export async function issueSurfaceTicket(
+  userId: string,
+  kind: "group" | "channel",
+  id: string,
+): Promise<{ ticket: string; expiresAt: string }> {
+  const ticket = `${crypto.randomUUID()}${crypto.randomUUID()}`.replaceAll("-", "");
+  await env.KV.put(ticketKey(ticket), JSON.stringify({ userId, botId: `${kind}:${id}` }), {
+    expirationTtl: TICKET_TTL_SECONDS,
+  });
+  return { ticket, expiresAt: new Date(Date.now() + TICKET_TTL_SECONDS * 1000).toISOString() };
+}
+
+export async function handleSurfaceSocket(request: Request, kind: "group" | "channel", key: string): Promise<Response> {
+  if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
+    return new Response("Expected a WebSocket upgrade", { status: 426 });
+  }
+  const ticket = new URL(request.url).searchParams.get("ticket");
+  let userId: string;
+  let id: string;
+  try {
+    let issuedFor: string | null = null;
+    if (ticket) {
+      if (!/^[a-f0-9]{64}$/.test(ticket)) return new Response("Unauthorized", { status: 401 });
+      const value = await env.KV.get<{ userId: string; botId: string }>(ticketKey(ticket), "json");
+      if (!value) return new Response("Unauthorized", { status: 401 });
+      await env.KV.delete(ticketKey(ticket));
+      userId = value.userId;
+      issuedFor = value.botId;
+    } else {
+      const session = await getSession(request.headers);
+      if (!session) return new Response("Unauthorized", { status: 401 });
+      userId = session.userId;
+    }
+    id = kind === "group" ? (await groupRow(userId, key)).id : (await channelRow(userId, key)).id;
+    // A ticket opens only the Group or Channel it was issued for.
+    if (ticket && issuedFor !== `${kind}:${id}`) return new Response("Unauthorized", { status: 401 });
+  } catch (error) {
+    if (error instanceof NotFoundError) return new Response("Not found", { status: 404 });
+    throw error;
+  }
+  logEvent("info", "ws.connect", { userId, kind, ...(kind === "group" ? { groupId: id } : { channelId: id }) });
+  const forwarded = new Request(`https://surface.internal/ws`, { headers: { upgrade: "websocket" } });
+  for (const h of [
+    "sec-websocket-key",
+    "sec-websocket-version",
+    "sec-websocket-protocol",
+    "sec-websocket-extensions",
+  ]) {
+    const v = request.headers.get(h);
+    if (v) forwarded.headers.set(h, v);
+  }
+  const stub = kind === "group" ? await groupStub(userId, id) : await channelStub(userId, id);
+  return stub.fetch(forwarded);
+}
+
+/** Every Bot slug of the User (for membership pickers and validation). */
+export async function botSlugs(userId: string): Promise<string[]> {
+  return (await listBots(userId)).map((b) => b.slug);
+}

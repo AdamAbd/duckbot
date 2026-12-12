@@ -1,0 +1,410 @@
+import { presetPolicy, type MessagePart, type Policy, type WorkStep } from "@duckbot/domain";
+import { EventType, type ModelMessage, type StreamChunk } from "@tanstack/ai";
+import { fakeText } from "@tanstack/ai/testing";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
+import { hashInput } from "../permissions/approval-store";
+import { buildGatedTools } from "../permissions/policy-gate";
+import { SecretLedger } from "../permissions/redaction";
+import { devEchoTools } from "../tools/builtin";
+import type { HarnessTool } from "../tools/types";
+import { echoModel, echoResponse } from "./echo-model";
+import { runTurn, type TurnDeps, type TurnResult } from "./run-turn";
+
+const USER_TEXT = "my private plan is to buy the red house on Elm street";
+const REPLY = "Noted, I will keep your Elm street plan private";
+const CANARY = "CANARY-sk-live-7f3a9c2e5b1d4068";
+
+function spyConsole() {
+  const lines: string[] = [];
+  for (const level of ["log", "info", "warn", "error", "debug"] as const) {
+    vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
+      lines.push(args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" "));
+    });
+  }
+  return lines;
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+const ctx = (runId: string, parentRunId?: string) => ({
+  userId: "u1",
+  botId: "b1",
+  threadId: "main",
+  runId,
+  botName: "Chief of Staff",
+  ...(parentRunId ? { parentRunId } : {}),
+});
+
+type History = TurnDeps["history"];
+
+/** In-memory stand-in for ApprovalStore semantics (approve/deny/edit, exactly once). */
+function fakeApprovals() {
+  const rows = new Map<string, { status: "pending" | "approved" | "denied"; hash: string; consumed: boolean }>();
+  return {
+    async open(toolCallId: string, input: unknown) {
+      rows.set(toolCallId, { status: "pending", hash: await hashInput(input), consumed: false });
+    },
+    async resolve(toolCallId: string, approved: boolean, editedArgs?: unknown) {
+      const row = rows.get(toolCallId)!;
+      row.status = approved ? "approved" : "denied";
+      if (editedArgs !== undefined) row.hash = await hashInput(editedArgs);
+    },
+    consume: async (toolCallId: string, input: unknown) => {
+      const row = rows.get(toolCallId);
+      if (!row || row.status !== "approved" || row.consumed) return false;
+      if (row.hash !== (await hashInput(input))) return false;
+      row.consumed = true;
+      return true;
+    },
+  };
+}
+
+function base(history: History, overrides: Partial<TurnDeps> = {}) {
+  const chunks: StreamChunk[] = [];
+  const persisted: Array<{ id: string; parts: MessagePart[] }> = [];
+  const steps = new Map<string, WorkStep>();
+  const deps: TurnDeps = {
+    models: [{ adapter: echoModel({ tokensPerSecond: 100_000 }), vendor: "echo" }],
+    history,
+    systemPrompts: ["system"],
+    abortController: new AbortController(),
+    emit: (c) => chunks.push(c),
+    persistAssistant: (m) => {
+      persisted.push(m);
+    },
+    onStep: (s) => steps.set(s.id, s),
+    ...overrides,
+  };
+  return { deps, chunks, persisted, steps };
+}
+
+const user = (text: string): History[number] => ({ role: "user", parts: [{ type: "text", content: text }] });
+
+describe("runTurn: text", () => {
+  it("streams the fake reply, persists it, and never logs chat text", async () => {
+    const lines = spyConsole();
+    const adapter = fakeText();
+    adapter.setResponses([{ text: REPLY }]);
+    const { deps, chunks, persisted } = base([user(USER_TEXT)], { models: [{ adapter, vendor: "openai" }] });
+    const result = await runTurn(ctx("run_1"), deps);
+    expect(result.status).toBe("done");
+    const streamed = chunks
+      .filter((c) => c.type === EventType.TEXT_MESSAGE_CONTENT)
+      .map((c) => (c as { delta: string }).delta)
+      .join("");
+    expect(streamed).toBe(REPLY);
+    expect(persisted).toHaveLength(1);
+    expect(persisted[0]?.parts).toEqual([{ type: "text", content: REPLY }]);
+    expect(lines.length).toBeGreaterThan(0);
+    const all = lines.join("\n");
+    expect(all).not.toContain("Elm");
+    expect(all).not.toContain("private");
+  });
+
+  it("emits a RUN_ERROR without the error message when the Model fails", async () => {
+    const lines = spyConsole();
+    const adapter = fakeText();
+    adapter.setResponses([{ error: `upstream rejected: ${USER_TEXT}` }]);
+    const { deps, chunks } = base([user(USER_TEXT)], { models: [{ adapter, vendor: "openai" }] });
+    const result = await runTurn(ctx("run_2"), deps);
+    expect(result.status).toBe("failed");
+    expect(chunks.some((c) => c.type === EventType.RUN_ERROR)).toBe(true);
+    expect(lines.join("\n")).not.toContain("Elm");
+  });
+});
+
+describe("Backup Model failover", () => {
+  it("switches to the Backup Model on a 429 before any output", async () => {
+    spyConsole();
+    const main = fakeText();
+    main.setResponses([{ error: "429 Too Many Requests: rate limit" }]);
+    const backup = fakeText();
+    backup.setResponses([{ text: "from backup" }]);
+    const usage: string[] = [];
+    const { deps, chunks, steps } = base([user("hi")], {
+      models: [
+        { adapter: main, vendor: "openai" },
+        { adapter: backup, vendor: "anthropic" },
+      ],
+      recordUsage: (u) => {
+        usage.push(u.vendor);
+      },
+    });
+    const result = await runTurn(ctx("run_f"), deps);
+    expect(result.status).toBe("done");
+    expect(result.usedBackup).toBe(true);
+    expect(chunks.some((c) => c.type === EventType.RUN_ERROR)).toBe(false);
+    expect([...steps.values()].some((s) => s.kind === "failover" && s.label === "Switched to Backup Model")).toBe(true);
+    expect(usage).toContain("anthropic");
+  });
+
+  it("does not fail over on a non-vendor error", async () => {
+    spyConsole();
+    const main = fakeText();
+    main.setResponses([{ error: "invalid request: bad schema" }]);
+    const backup = fakeText();
+    backup.setResponses([{ text: "never" }]);
+    const { deps } = base([user("hi")], {
+      models: [
+        { adapter: main, vendor: "openai" },
+        { adapter: backup, vendor: "anthropic" },
+      ],
+    });
+    expect((await runTurn(ctx("run_g"), deps)).status).toBe("failed");
+  });
+});
+
+describe("Policy Gate", () => {
+  const tools = devEchoTools();
+  const runtime = {
+    userId: "u",
+    botId: "b",
+    threadId: "t",
+    runId: "r",
+    background: false,
+    signal: new AbortController().signal,
+    ledger: new SecretLedger(),
+    resolveSecret: async () => "",
+    fetch,
+  };
+
+  it("hides denied tools and asks for risky ones", () => {
+    const readOnly = buildGatedTools({
+      policy: presetPolicy("read-only"),
+      tools,
+      runtime,
+      consumeApproval: async () => false,
+      startedAt: 0,
+      now: () => 0,
+    });
+    expect(readOnly.tools.map((t) => t.name)).not.toContain("echo_send");
+    expect(readOnly.tools.map((t) => t.name)).toContain("echo_read");
+    const ask = buildGatedTools({
+      policy: presetPolicy("ask-for-changes"),
+      tools,
+      runtime,
+      consumeApproval: async () => false,
+      startedAt: 0,
+      now: () => 0,
+    });
+    const send = ask.tools.find((t) => t.name === "echo_send") as { needsApproval?: boolean };
+    expect(send.needsApproval).toBe(true);
+  });
+
+  it("treats corrupt permanent Allow for spend and destructive as Ask", () => {
+    const corrupt = {
+      ...presetPolicy("act-freely"),
+      levels: { ...presetPolicy("act-freely").levels, destructive: "allow", spend: "allow" },
+    } as Policy;
+    const gated = buildGatedTools({
+      policy: corrupt,
+      tools,
+      runtime,
+      consumeApproval: async () => false,
+      startedAt: 0,
+      now: () => 0,
+    });
+    expect(gated.levels.get("echo_delete")).toBe("ask");
+    const del = gated.tools.find((t) => t.name === "echo_delete") as { needsApproval?: boolean };
+    expect(del.needsApproval).toBe(true);
+  });
+});
+
+async function approvalRun(payload: { approved: boolean; editedArgs?: unknown }) {
+  spyConsole();
+  const executed: unknown[] = [];
+  const send: HarnessTool<{ to: string; text: string }> = {
+    ...(devEchoTools().find((t) => t.name === "echo_send") as HarnessTool<{ to: string; text: string }>),
+    execute: async (input) => {
+      executed.push(input);
+      return { sent: true };
+    },
+  };
+  const store = fakeApprovals();
+  const policy = presetPolicy("ask-for-changes");
+  const first = base([user("/send bob@example.com hello")], {
+    tools: [send],
+    policy,
+    consumeApproval: store.consume,
+  });
+  const r1 = await runTurn(ctx("run_a"), first.deps);
+  expect(r1.status).toBe("waiting");
+  expect(executed).toHaveLength(0);
+  const interrupt = r1.interrupts[0]!;
+  expect(interrupt.toolName).toBe("echo_send");
+  expect(interrupt.actionClass).toBe("send");
+  await store.open(interrupt.toolCallId, interrupt.input);
+  await store.resolve(interrupt.toolCallId, payload.approved, payload.editedArgs);
+
+  const history: History = [user("/send bob@example.com hello"), { role: "assistant", parts: r1.parts }];
+  const resume = {
+    items: [{ interruptId: interrupt.interruptId, status: "resolved" as const, payload }],
+    pendingToolCallIds: new Set([interrupt.toolCallId]),
+  };
+  const second = base(history, { tools: [send], policy, consumeApproval: store.consume, resume });
+  const r2 = await runTurn(ctx("run_b", "run_a"), second.deps);
+  // A replay of the same Approval must not run the tool again.
+  const third = base(history, { tools: [send], policy, consumeApproval: store.consume, resume });
+  const r3 = await runTurn(ctx("run_c", "run_a"), third.deps);
+  return { executed, r2, r3, second, third };
+}
+
+describe("Approvals through interrupts", () => {
+  it("runs an approved action exactly once", async () => {
+    const { executed, r2, second, third } = await approvalRun({ approved: true });
+    expect(r2.status).toBe("done");
+    expect(executed).toEqual([{ to: "bob@example.com", text: "hello" }]);
+    expect([...second.steps.values()].some((s) => s.toolName === "echo_send" && s.status === "done")).toBe(true);
+    expect([...third.steps.values()].some((s) => s.toolName === "echo_send" && s.status === "denied")).toBe(true);
+  });
+
+  it("runs with edited arguments when the User edits before approving", async () => {
+    const edited = { to: "carol@example.com", text: "hello, edited" };
+    const { executed } = await approvalRun({ approved: true, editedArgs: edited });
+    expect(executed).toEqual([edited]);
+  });
+
+  it("never runs a denied action", async () => {
+    const { executed, second } = await approvalRun({ approved: false });
+    expect(executed).toHaveLength(0);
+    expect([...second.steps.values()].some((s) => s.toolName === "echo_send" && s.status === "denied")).toBe(true);
+  });
+});
+
+describe("Secret redaction (canary)", () => {
+  it("keeps a resolved Secret out of the Model, the stream, storage, and logs", async () => {
+    const lines = spyConsole();
+    const seenByModel: ModelMessage[][] = [];
+    const adapter = fakeText();
+    adapter.setResponses([
+      {
+        toolCalls: [
+          { name: "echo_secret", input: { name: "CANARY_KEY", url: "https://api.example.com/v1" }, id: "c1" },
+        ],
+      },
+      ({ request }) => {
+        seenByModel.push(request.messages as ModelMessage[]);
+        return { text: "checked" };
+      },
+    ]);
+    const { deps, chunks, persisted, steps } = base([user("check my key")], {
+      models: [{ adapter, vendor: "openai" }],
+      tools: devEchoTools(),
+      policy: presetPolicy("ask-for-changes"),
+      resolveSecret: async () => CANARY,
+    });
+    const result = await runTurn(ctx("run_s"), deps);
+    expect(result.status).toBe("done");
+    const everything = [
+      JSON.stringify(seenByModel),
+      JSON.stringify(chunks),
+      JSON.stringify(persisted),
+      JSON.stringify([...steps.values()]),
+      lines.join("\n"),
+    ].join("\n");
+    expect(seenByModel.length).toBe(1);
+    expect(everything).toContain("[secret]");
+    expect(everything).not.toContain(CANARY);
+    expect(everything).not.toContain(btoa(CANARY));
+  });
+
+  it("redacts Secret values from tool error text", async () => {
+    spyConsole();
+    const leaky: HarnessTool<Record<string, never>> = {
+      name: "leaky",
+      description: "x",
+      source: "dev",
+      inputSchema: z.object({}),
+      actionClass: "read",
+      label: () => "Leaking",
+      execute: async (_i, rt) => {
+        const v = await rt.resolveSecret("K", "https://api.example.com");
+        throw new Error(`failed with key ${v}`);
+      },
+    };
+    const adapter = fakeText();
+    adapter.setResponses([{ toolCalls: [{ name: "leaky", input: {} }] }, { text: "sorry" }]);
+    const { deps, chunks, steps } = base([user("x")], {
+      models: [{ adapter, vendor: "openai" }],
+      tools: [leaky],
+      policy: presetPolicy("ask-for-changes"),
+      resolveSecret: async () => CANARY,
+    });
+    const result = await runTurn(ctx("run_e"), deps);
+    expect(result.failedSteps).toBe(1);
+    expect(JSON.stringify(chunks)).not.toContain(CANARY);
+    const step = [...steps.values()].find((s) => s.toolName === "leaky")!;
+    expect(step.status).toBe("error");
+    expect(step.errorCode).toBe("tool_error");
+  });
+});
+
+describe("Worked Trace and guards", () => {
+  it("shows a deterministic error badge when a tool fails", async () => {
+    spyConsole();
+    const { deps, steps } = base([user("/fail")], { tools: devEchoTools(), policy: presetPolicy("ask-for-changes") });
+    const result: TurnResult = await runTurn(ctx("run_x"), deps);
+    expect(result.status).toBe("done");
+    expect(result.failedSteps).toBe(1);
+    expect([...steps.values()].find((s) => s.toolName === "echo_fail")?.status).toBe("error");
+  });
+
+  it("blocks the 6th identical consecutive tool call", async () => {
+    spyConsole();
+    const { deps, steps } = base([user("/loop")], { tools: devEchoTools(), policy: presetPolicy("ask-for-changes") });
+    await runTurn(ctx("run_l"), deps);
+    const reads = [...steps.values()].filter((s) => s.toolName === "echo_read");
+    expect(reads.length).toBeGreaterThanOrEqual(6);
+    expect(reads.slice(0, 5).every((s) => s.status === "done")).toBe(true);
+    expect(reads[5]?.status).toBe("error");
+    expect(reads[5]?.errorCode).toBe("loop_guard");
+  });
+
+  it("injects steer messages before the next Model call", async () => {
+    spyConsole();
+    let calls = 0;
+    const { deps, persisted } = base([user("/read status")], {
+      tools: devEchoTools(),
+      policy: presetPolicy("ask-for-changes"),
+      takeSteer: () => (++calls === 2 ? [{ id: "m2", text: "also check Friday" }] : []),
+    });
+    const result = await runTurn(ctx("run_t"), deps);
+    expect(result.status).toBe("done");
+    const text = persisted[0]!.parts
+      .filter((p) => p.type === "text")
+      .map((p) => (p as { content: string }).content)
+      .join("");
+    expect(text).toContain("Read: also check Friday");
+  });
+
+  it("stops when aborted", async () => {
+    spyConsole();
+    const abortController = new AbortController();
+    const { deps, steps } = base([user("/slowstep 5")], {
+      tools: devEchoTools(),
+      policy: presetPolicy("ask-for-changes"),
+      abortController,
+    });
+    setTimeout(() => abortController.abort(), 50);
+    const result = await runTurn(ctx("run_stop"), deps);
+    expect(result.status).toBe("stopped");
+    expect([...steps.values()].every((s) => s.status !== "running")).toBe(true);
+  });
+});
+
+describe("Echo Model", () => {
+  it("answers probes deterministically", () => {
+    const msg = (content: string): ModelMessage => ({ role: "user", content });
+    expect(echoResponse([msg("hello")], 0)).toEqual({ text: "Echo: hello" });
+    expect(echoResponse([msg("/send a@b.c hi there")], 0).toolCalls?.[0]).toMatchObject({
+      name: "echo_send",
+      input: { to: "a@b.c", text: "hi there" },
+    });
+    expect(echoResponse([msg('/tool echo_read {"q":"x"}')], 0).toolCalls?.[0]).toMatchObject({
+      name: "echo_read",
+      input: { q: "x" },
+    });
+    expect(echoResponse([msg("/secret STRIPE_KEY api.stripe.com")], 0).toolCalls?.[0]?.name).toBe("request_secret");
+  });
+});

@@ -1,0 +1,13 @@
+/**
+ * @duckbot/data — the API contract (HTTP routes + WebSocket frames to `BotAgent`), a
+ * platform-neutral client, TanStack Query hooks, live chat state, and the Platform seam.
+ * See README.md.
+ */
+export * from "./client";
+export * from "./contract";
+export * from "./genui";
+export * from "./live";
+export * from "./notification-actions";
+export * from "./platform";
+export * from "./queries";
+export * from "./ws";

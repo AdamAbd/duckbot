@@ -1,0 +1,91 @@
+import { useConsentInfo, useDecideConsent, usePlatform } from "@duckbot/data";
+import { AuthLayout, Box, Checkbox, Label, Spinner, Text, ThreadCard } from "@duckbot/ui";
+import { useState } from "react";
+import { useFeaturesConfig } from "../../app/config";
+import { useNavigation } from "../../navigation";
+import { errorMessage } from "../settings/parts";
+import { pageOAuthQuery } from "./raw-search";
+
+/**
+ * `/oauth/consent` (M7): an external Coding Agent asks for access to the MCP Control Plane.
+ * Better Auth sends the browser here with a signed query. The User can untick scopes, then
+ * allows or denies; the server answers with the agent's redirect URL (with a code or an error).
+ * The card says what the agent can never do.
+ */
+
+export function ConsentScreen() {
+  const nav = useNavigation();
+  const config = useFeaturesConfig();
+  const platform = usePlatform();
+  const oauthQuery = pageOAuthQuery(nav.search);
+  const clientId = nav.search.client_id;
+  const requested = nav.search.scope;
+  const info = useConsentInfo(clientId ? { client_id: clientId, ...(requested ? { scope: requested } : {}) } : null);
+  const decide = useDecideConsent();
+  const [off, setOff] = useState<ReadonlySet<string>>(new Set());
+
+  const leave = (url: string) => {
+    if (url.startsWith("/")) nav.navigate(url, { replace: true });
+    else (config.openInPlace ?? ((u: string) => void platform.openExternal(u)))(url);
+  };
+  const answer = (accept: boolean) => {
+    if (!oauthQuery || !info.data) return;
+    const scope = info.data.scopes
+      .map((s) => s.scope)
+      .filter((s) => !off.has(s))
+      .join(" ");
+    decide.mutate(
+      { accept, oauthQuery, ...(accept && off.size > 0 ? { scope } : {}) },
+      { onSuccess: (r) => leave(r.url) },
+    );
+  };
+
+  let body;
+  if (!oauthQuery || !clientId) {
+    body = <ThreadCard title="This link has expired" description="Start again from the agent." />;
+  } else if (info.isLoading) {
+    body = <Spinner />;
+  } else if (!info.data) {
+    body = <ThreadCard title="Unknown agent" description="Start again from the agent." />;
+  } else {
+    const d = info.data;
+    const none = d.scopes.every((s) => off.has(s.scope));
+    body = (
+      <ThreadCard
+        meta="Coding agent"
+        title={`Allow ${d.name} to use Duck Bot?`}
+        description={d.never}
+        secondaryAction={{ label: "Deny", onAction: () => answer(false), disabled: decide.isPending }}
+        primaryAction={{ label: "Allow", onAction: () => answer(true), disabled: decide.isPending || none }}
+      >
+        <Box className="flex flex-col gap-2">
+          {d.scopes.map((s) => (
+            <Box key={s.scope} className="flex flex-row items-center gap-2">
+              <Checkbox
+                id={`scope-${s.scope}`}
+                checked={!off.has(s.scope)}
+                onCheckedChange={(on: boolean) =>
+                  setOff((prev) => {
+                    const next = new Set(prev);
+                    if (on === true) next.delete(s.scope);
+                    else next.add(s.scope);
+                    return next;
+                  })
+                }
+              />
+              <Label htmlFor={`scope-${s.scope}`} className="text-sm font-normal">
+                {s.label}
+              </Label>
+            </Box>
+          ))}
+          {decide.error ? <Text className="text-sm text-destructive">{errorMessage(decide.error)}</Text> : null}
+        </Box>
+      </ThreadCard>
+    );
+  }
+  return (
+    <AuthLayout>
+      <Box className="w-full max-w-[400px]">{body}</Box>
+    </AuthLayout>
+  );
+}

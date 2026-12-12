@@ -175,11 +175,11 @@ The Phase 2 board view (`/tasks?view=board`) over all Tasks owned by the User, e
 *Do not use*: Task board (standalone), sprint board
 
 **Lease**
-A time-limited lock held by a Bot when claiming a Task in Phase 2 so two Bots never work on the same Task.
+A time-limited lock on a Task. A Bot, or an external Coding Agent through the MCP Control Plane, gets a Lease when it claims a Task. Only one holder can work on a Task at a time. A Lease lasts 1 to 240 minutes (30 by default). When a Lease expires, the Task goes back to `todo`.
 *Do not use*: Claim lock, reservation
 
 **MCP Control Plane**
-The Phase 2 authenticated Worker MCP server (OAuth 2.1). External Coding Agents can query Tasks, post to Channels, and message Bots without accessing Approvals, Policy, or Vault.
+The Phase 2 authenticated Worker MCP server at `/mcp` (OAuth 2.1). External Coding Agents can query and claim Tasks, post to Channels, and message Bots. It never resolves Approvals, reads Vault Secrets, changes Policy, or deletes Bots or Memory. The User allows each agent on the consent screen and can remove it in Settings → Apps → `Agents with access`.
 *Do not use*: External API, control server
 
 ## Memory

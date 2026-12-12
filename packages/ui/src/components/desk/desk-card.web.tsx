@@ -1,0 +1,65 @@
+import { cn } from "cn";
+import { ArrowRight } from "lucide-react";
+import { DuckAvatar } from "../brand/duck-avatar";
+import { ThreadCard } from "../card/thread-card";
+import { Badge } from "../ui/badge";
+import type { DeskCardKind, DeskCardProps } from "./desk-card.types";
+
+const DEFAULT_LABELS = {
+  "needs-you": ["Skip", "Run now"],
+  done: ["Got it", "Open chat"],
+  expired: ["Got it", "Open chat"],
+  proposal: ["Deny", "Approve"],
+  usage: ["Got it", "Change limit"],
+} as const satisfies Record<DeskCardKind, readonly [string, string]>;
+
+/** One Desk feed card. Content is plain data; the parent decides what each action does. */
+export function DeskCard({
+  kind,
+  bot,
+  character,
+  source,
+  title,
+  body,
+  field,
+  change,
+  secondaryAction,
+  primaryAction,
+  viewport = "desktop",
+  className,
+}: DeskCardProps) {
+  const [secondaryLabel, primaryLabel] = DEFAULT_LABELS[kind];
+  return (
+    <ThreadCard
+      className={cn(viewport === "mobile" ? "max-w-mobile-content" : "max-w-chat-column", className)}
+      meta={
+        <span className="mb-2 flex items-center gap-2">
+          <DuckAvatar character={character} size={16} />
+          <span className="font-medium text-foreground">{bot}</span>
+          <span className="truncate">{source}</span>
+        </span>
+      }
+      headerAside={kind === "expired" ? <Badge variant="secondary">Expired</Badge> : undefined}
+      title={title}
+      description={kind === "proposal" ? undefined : body}
+      secondaryAction={{ label: secondaryLabel, ...secondaryAction }}
+      primaryAction={{ label: primaryLabel, ...primaryAction }}
+    >
+      {kind === "proposal" ? (
+        <>
+          {field && change ? (
+            <div className="flex flex-col gap-1 rounded-surface bg-muted p-3">
+              <span className="text-muted-foreground">{field}</span>
+              <span className="flex items-center gap-2 text-foreground">
+                {change.from}
+                <ArrowRight className="size-4" aria-label="to" />
+                {change.to}
+              </span>
+            </div>
+          ) : null}
+          {body ? <p className="text-muted-foreground">{body}</p> : null}
+        </>
+      ) : null}
+    </ThreadCard>
+  );
+}

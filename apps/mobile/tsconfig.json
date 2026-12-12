@@ -1,0 +1,22 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    // Expo (Metro) resolves `.native` before the bare file; type-check the same files.
+    "moduleSuffixes": [".native", ""],
+    "types": ["uniwind/types"],
+    "jsx": "react-jsx"
+  },
+  "include": [
+    "src",
+    "scripts",
+    "*.ts",
+    "../../packages/ui/src/**/*.native.tsx",
+    "../../packages/ui/src/**/*.native.test.tsx",
+    "../../packages/ui/src/test/native-mocks.ts",
+    "../../packages/ui/src/**/*.dom.tsx",
+    "../../packages/ui/src/lib/rn*.ts",
+    "../../packages/ui/src/lib/rn*.tsx",
+    "../../packages/ui/src/native-env.d.ts"
+  ]
+}

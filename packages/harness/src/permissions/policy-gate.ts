@@ -1,0 +1,147 @@
+import { canonicalJson, decide, LOOP_GUARDS, type ActionClass, type Policy, type PolicyLevel } from "@duckbot/domain";
+import { toolDefinition, type ChatMiddleware, type Tool } from "@tanstack/ai";
+import { logEvent } from "../observability/log";
+import type { HarnessTool, ToolRuntime } from "../tools/types";
+import { toolOutputText } from "./redaction";
+
+/**
+ * Policy Gate (harness.md §5): runs around every tool call of a work turn.
+ *
+ * 1. Tool list: `deny` tools are not offered to the Model; `ask` tools get `needsApproval`, so
+ *    TanStack AI interrupts the run and the harness creates an Approval in `ApprovalStore`.
+ * 2. `onGuardToolCall` is the authority. It sees the final arguments (edited ones too) and:
+ *    - re-checks the Policy level from server data (per-call class for `use_app_tool`);
+ *    - requires `consumeApproval(toolCallId, args)` for every `ask` call, so one Approval runs
+ *      exactly one call with exactly the approved input;
+ *    - blocks the 6th identical consecutive call (loop guard) and every call after the
+ *      remove-tools time limit.
+ * 3. `onAfterToolCall` redacts Secret values (turn ledger) from results and error text and caps
+ *    the size, before the result reaches the Model, the stream, storage, or logs.
+ */
+
+export type GateErrorCode = "policy_denied" | "not_approved" | "loop_guard" | "time_limit" | "needs_approval";
+
+export interface GateDeps {
+  policy: Policy;
+  tools: ReadonlyArray<HarnessTool>;
+  runtime: Omit<ToolRuntime, "toolCallId">;
+  /** Exactly-once: true only for an approved, unconsumed Approval of this call with this input. */
+  consumeApproval: (toolCallId: string, input: unknown) => Promise<boolean>;
+  /** Turn start (epoch ms) and clock, for the time guards. */
+  startedAt: number;
+  now: () => number;
+  /** Called when a gate blocks a call (Worked Trace step + log). */
+  onBlocked?: (info: { toolCallId: string; toolName: string; code: GateErrorCode }) => void;
+}
+
+export interface GatedTools {
+  tools: Tool[];
+  middleware: ChatMiddleware;
+  /** Level per tool name at turn start (for tests and the Worked Trace). */
+  levels: ReadonlyMap<string, PolicyLevel>;
+  /** Action Class actually used for a call (after `classify`). */
+  classOf: (toolCallId: string) => ActionClass | undefined;
+}
+
+/** Static Policy level of a tool. `alwaysAsk` tools never resolve to `allow`. */
+export function toolLevel(policy: Policy, tool: HarnessTool): PolicyLevel {
+  const level = decide(policy, tool.actionClass);
+  if (tool.alwaysAsk && level === "allow") return "ask";
+  return level;
+}
+
+function blockedResult(code: GateErrorCode): { error: string; code: GateErrorCode } {
+  const messages: Record<GateErrorCode, string> = {
+    policy_denied: "This action is not allowed by the Bot Policy.",
+    not_approved: "This action needs an Approval that was not given.",
+    loop_guard: "Stopped: the same call repeated too many times.",
+    time_limit: "Stopped: this turn ran too long. Summarize what you have.",
+    needs_approval: "This action needs an Approval. Call use_app_tool_with_approval with the same arguments.",
+  };
+  return { error: messages[code], code };
+}
+
+export function buildGatedTools(deps: GateDeps): GatedTools {
+  const levels = new Map<string, PolicyLevel>();
+  const byName = new Map<string, HarnessTool>();
+  const tools: Tool[] = [];
+  const classes = new Map<string, ActionClass>();
+
+  for (const tool of deps.tools) {
+    const level = toolLevel(deps.policy, tool);
+    // `use_app_tool` decides per call; keep it unless every class is denied.
+    const dynamicAllowed = tool.classify !== undefined && Object.values(deps.policy.levels).some((l) => l !== "deny");
+    levels.set(tool.name, level);
+    if (level === "deny" && !dynamicAllowed) continue;
+    byName.set(tool.name, tool);
+    const def = toolDefinition({
+      name: tool.name,
+      description: tool.description,
+      inputSchema: tool.inputSchema as never,
+      needsApproval: level === "ask" && !tool.classify ? true : tool.alwaysAsk === true,
+    });
+    tools.push(
+      def.server(async (args: unknown, context?: { toolCallId?: string }) =>
+        tool.execute(args, { ...deps.runtime, toolCallId: context?.toolCallId ?? "" }),
+      ) as Tool,
+    );
+  }
+
+  let lastSignature = "";
+  let repeat = 0;
+
+  const middleware: ChatMiddleware = {
+    name: "duckbot-policy-gate",
+    onGuardToolCall: async (_ctx, { toolName, toolCallId, args }) => {
+      const tool = byName.get(toolName);
+      const block = (code: GateErrorCode) => {
+        logEvent("warn", "gate.blocked", { toolName, reason: code });
+        deps.onBlocked?.({ toolCallId, toolName, code });
+        return { type: "skip" as const, result: blockedResult(code), metadata: { duckbotGate: code } };
+      };
+      if (!tool) return block("policy_denied");
+
+      if (deps.now() - deps.startedAt >= LOOP_GUARDS.removeToolsAtMs) return block("time_limit");
+
+      const signature = `${toolName}:${canonicalJson(args)}`;
+      repeat = signature === lastSignature ? repeat + 1 : 1;
+      lastSignature = signature;
+      if (repeat > LOOP_GUARDS.maxIdenticalCalls) return block("loop_guard");
+
+      const actionClass = tool.classify ? await tool.classify(args) : tool.actionClass;
+      classes.set(toolCallId, actionClass);
+      let level = decide(deps.policy, actionClass);
+      if (tool.alwaysAsk && level === "allow") level = "ask";
+      if (level === "deny") return block("policy_denied");
+      if (level === "ask") {
+        // A per-call `ask` on a tool without `needsApproval` cannot have an Approval yet.
+        const hasApprovalPath = tool.alwaysAsk === true || (!tool.classify && toolLevel(deps.policy, tool) === "ask");
+        if (!hasApprovalPath) return block("needs_approval");
+        if (!(await deps.consumeApproval(toolCallId, args))) return block("not_approved");
+      }
+      return undefined;
+    },
+    onAfterToolCall: (_ctx, info) => {
+      const ledger = deps.runtime.ledger;
+      if (info.ok) {
+        const text = toolOutputText(info.result, ledger);
+        let result: unknown = text;
+        try {
+          result = JSON.parse(text);
+        } catch {
+          // keep the capped text
+        }
+        return { type: "replaceResult", result };
+      }
+      const message =
+        info.error instanceof Error
+          ? info.error.message
+          : typeof info.error === "string"
+            ? info.error
+            : JSON.stringify(info.error ?? "Tool failed");
+      return { type: "replaceResult", result: { error: toolOutputText(message, ledger, 2000) } };
+    },
+  };
+
+  return { tools, middleware, levels, classOf: (id) => classes.get(id) };
+}
