@@ -9,6 +9,8 @@ This proposal changes no accepted architecture decision.
 
 ## Related Phase 3 proposal
 
+[Liquid Glass](phase-3-ui.md) covers M19–M24 for Web, Desktop and mobile.
+
 [View and control](phase-3-computers.md) covers M13–M18 for Computers and paired Desktops.
 [M16](phase-3-computers.md#m16--connect-to-a-personal-desktop) covers trusted devices and access limits on macOS, Windows and Linux.
 [M17](phase-3-computers.md#m17--wake-a-desktop-from-sleep) adds Wake & Connect through a local Wake Relay.
