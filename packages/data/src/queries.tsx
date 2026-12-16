@@ -202,8 +202,13 @@ export function useSignIn() {
 export function useSignOut() {
   const api = useApiClient();
   const qc = useQueryClient();
+  const { phonePush } = usePlatform();
   return useMutation({
-    mutationFn: () => api.signOut(),
+    mutationFn: async () => {
+      // The device endpoint requires the current session. A push failure must not block sign-out.
+      await phonePush?.(api, "sign-out").catch(() => {});
+      await api.signOut();
+    },
     onSuccess: () => qc.clear(),
   });
 }

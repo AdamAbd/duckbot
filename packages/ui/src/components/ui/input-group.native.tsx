@@ -72,6 +72,8 @@ function InputGroupInput({
   onValueChange,
   onChangeText,
   type,
+  disabled,
+  autoCorrect,
   ...props
 }: BoxProps & {
   onChange?: unknown;
@@ -82,6 +84,15 @@ function InputGroupInput({
   return (
     <TextInput
       importantForAutofill={AUTOFILL}
+      editable={!disabled}
+      autoCorrect={
+        type === "password" || autoCorrect === "off"
+          ? false
+          : typeof autoCorrect === "boolean"
+            ? autoCorrect
+            : undefined
+      }
+      autoCapitalize={type === "password" ? "none" : undefined}
       secureTextEntry={type === "password"}
       placeholderTextColor={COLOR.mutedForeground}
       onChangeText={(v) => {

@@ -26,6 +26,7 @@ function dom(tag: string, map?: (props: Props) => Props) {
       else if (
         key === "onClick" ||
         key === "onChange" ||
+        key === "onBlur" ||
         key === "disabled" ||
         key === "value" ||
         key === "placeholder"
@@ -51,7 +52,11 @@ export const ScrollView = React.forwardRef(function ScrollView(
   ref,
 ) {
   React.useImperativeHandle(ref, () => ({ scrollTo: () => {}, scrollToEnd: () => {} }));
-  return dom("div")({ ...props, children: dom("div")({ className: contentContainerClassName, children }) });
+  return dom("div")({
+    ...props,
+    "data-horizontal": props.horizontal ? "true" : undefined,
+    children: dom("div")({ className: contentContainerClassName, children }),
+  });
 });
 export const KeyboardAvoidingView = View;
 export const Image = dom("img", (p) => ({ ...p, "aria-label": p.accessibilityLabel }));
@@ -61,6 +66,8 @@ export const TextInput = React.forwardRef(function TextInput(props: Props, ref) 
   return dom("textarea", (p) => ({
     ...p,
     disabled: p.editable === false,
+    onBlur: (e: { target: { value: string } }) =>
+      (p.onEndEditing as ((event: unknown) => void) | undefined)?.({ nativeEvent: { text: e.target.value } }),
     onChange: (e: { target: { value: string } }) =>
       (p.onChangeText as ((v: string) => void) | undefined)?.(e.target.value),
   }))(props);

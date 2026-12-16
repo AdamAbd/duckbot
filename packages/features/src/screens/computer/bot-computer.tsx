@@ -182,7 +182,7 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
             aria-label="Sandbox working folder"
             value={sandboxFolder}
             placeholder={boxes.find((b) => (b.account ?? "PRIMARY") === account)?.folder ?? "work"}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e: { target: { value: string } }) => setDraft(e.target.value)}
           />
           <Text className="text-sm text-muted-foreground">
             Use a relative path for this Bot. Leave it empty to use the Sandbox default.

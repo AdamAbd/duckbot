@@ -5,6 +5,7 @@ export type SettingsTab = "account" | "models" | "apps" | "skills" | "vault" | "
 
 /** Global settings modal (880×828): nav left, page right. */
 export interface SettingsModalProps {
+  showIndex?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   tab: SettingsTab;

@@ -1,6 +1,6 @@
 import { resolveTheme, type ResolvedTheme, type ThemeChoice } from "@duckbot/domain";
 import { createContext, useContext, type ReactNode } from "react";
-import type { AuthStrategy } from "./client";
+import type { ApiClient, AuthStrategy } from "./client";
 
 /**
  * Platform adapter seam (docs/architecture/monorepo.md "Inject platform APIs through adapters").
@@ -60,6 +60,7 @@ export interface PushCapability {
 
 export interface Platform {
   kind: PlatformKind;
+  saveFile?: (file: { filename: string; mimeType: string; content: string }) => Promise<boolean>;
   /** `null` on web: web uses the same-origin session cookie. */
   tokens: TokenStore | null;
   /** Native notification. M8 Desktop (macOS): Approve and Deny buttons for `approval`. */
@@ -80,6 +81,10 @@ export interface Platform {
   onPauseAllRuns(handler: () => void): Promise<() => void>;
   /** Web Push (web only). Absent on Desktop and mobile. */
   push?: PushCapability;
+  phonePush?: (
+    api: Pick<ApiClient, "registerDevice" | "removeDevice">,
+    action: "sync" | "enable" | "disable" | "sign-out",
+  ) => Promise<"on" | "off" | "denied" | "unsupported">;
   /** Desktop only: the Coding Agent Bridge daemon. Absent on web and mobile. */
   bridge?: DesktopBridge;
   /**

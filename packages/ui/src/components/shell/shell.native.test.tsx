@@ -12,12 +12,43 @@ vi.mock("react-native-safe-area-context", () => import("../../test/native-mocks"
 
 const { AppShell } = await import("./app-shell.native");
 const { TopBar } = await import("./top-bar.native");
-const { SidebarRow } = await import("./contacts-panel.native");
+const { ContactsPanel, SidebarRow } = await import("./contacts-panel.native");
 const { SettingsModal } = await import("../settings/settings-modal.native");
 
 afterEach(cleanup);
 
 describe("native AppShell", () => {
+  it("filters chats and restores the list on close", () => {
+    render(
+      <ContactsPanel
+        sections={[
+          {
+            label: "Channels",
+            rows: [
+              { id: "1", kind: "channel", name: "Design" },
+              { id: "2", kind: "channel", name: "Updates" },
+            ],
+          },
+        ]}
+      />,
+    );
+    fireEvent.click(screen.getByLabelText("Search"));
+    const input = screen.getByRole("textbox");
+    fireEvent.change(input, { target: { value: "des" } });
+    expect(screen.queryByText("Updates")).toBeNull();
+    expect(screen.getByText("Design")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Close search"));
+    expect(screen.getByText("Updates")).toBeTruthy();
+  });
+  it("exposes both History and More", () => {
+    const history = vi.fn(),
+      more = vi.fn();
+    render(<TopBar onHistory={history} onMore={more} />);
+    fireEvent.click(screen.getByLabelText("History"));
+    fireEvent.click(screen.getByLabelText("More"));
+    expect(history).toHaveBeenCalledOnce();
+    expect(more).toHaveBeenCalledOnce();
+  });
   it("the Top Bar hamburger opens the sidebar drawer; picking a chat closes it", () => {
     const onSelect = vi.fn();
     render(
@@ -72,12 +103,13 @@ describe("native Settings Sheet", () => {
     expect(screen.getByRole("heading").textContent).toBe("Settings");
   });
 
-  it("Log out and Notifications leave the list for the page they open", () => {
+  it("Log out calls sign-out directly without opening Account", () => {
     const onLogOut = vi.fn();
     render(<Harness onLogOut={onLogOut} />);
     fireEvent.click(screen.getByText("Log out"));
     expect(onLogOut).toHaveBeenCalledOnce();
-    expect(screen.getByText("Page body")).toBeTruthy();
+    expect(screen.queryByText("Page body")).toBeNull();
+    fireEvent.click(screen.getByText("Notifications"));
     expect(screen.getByLabelText("Back")).toBeTruthy();
   });
 

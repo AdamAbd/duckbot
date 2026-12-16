@@ -1,4 +1,4 @@
-import { Ellipsis, Menu } from "lucide-react-native";
+import { Ellipsis, History, Menu } from "lucide-react-native";
 import * as React from "react";
 import { Pressable, View } from "react-native";
 import { Icon, Text, cn } from "../../lib/rn";
@@ -10,13 +10,18 @@ import type { BotIdentityProps, TopBarProps } from "./top-bar.types";
 /** Duck above a name pill, centred in the Top Bar (L2). Tap opens Bot settings. */
 export function BotIdentity({ name, characters, onSelect, state }: BotIdentityProps) {
   return (
-    <Pressable role="button" aria-label={name} onPress={onSelect} className="flex-col items-center rounded-control">
+    <Pressable
+      role="button"
+      aria-label={name}
+      onPress={onSelect}
+      className="flex-col items-center max-w-full rounded-control"
+    >
       {characters.length === 2 ? (
         <DuckAvatarPair characters={[characters[0], characters[1]]} size={36} />
       ) : (
         <DuckAvatar character={characters[0]} size={36} state={state ?? "idle"} />
       )}
-      <View className="-mt-1.5 h-7 max-w-[220px] flex-row items-center rounded-control border border-border bg-background px-3">
+      <View className="-mt-1.5 h-7 max-w-full flex-row items-center rounded-control border border-border bg-background px-3">
         <Text numberOfLines={1} className="font-medium">
           {name}
         </Text>
@@ -27,16 +32,16 @@ export function BotIdentity({ name, characters, onSelect, state }: BotIdentityPr
 
 /**
  * Mobile Top Bar (64): hamburger on the left, identity in the centre, More on the right.
- * History lives in the sidebar on mobile, so only More shows when both are given.
+ * Keep the identity clear of the History and More actions.
  */
 export function TopBar({ identity, onHistory, onMore, onMenu, actions, className }: TopBarProps) {
   const shell = React.useContext(ShellContext);
   const menu = onMenu ?? shell?.openSidebar;
-  const more = onMore ?? onHistory;
+
   return (
     <View className={cn("relative h-header shrink-0 flex-row items-center justify-between px-2", className)}>
       {identity ? (
-        <View pointerEvents="box-none" className="absolute inset-x-0 top-0 items-center pt-1.5">
+        <View pointerEvents="box-none" className="absolute inset-x-20 top-0 items-center pt-1.5">
           <BotIdentity {...identity} />
         </View>
       ) : null}
@@ -48,12 +53,20 @@ export function TopBar({ identity, onHistory, onMore, onMenu, actions, className
         <View />
       )}
       <View className="flex-row items-center gap-1">
-        {actions ??
-          (more ? (
-            <Button variant="ghost" size="icon" aria-label="More" onPress={more}>
-              <Icon as={Ellipsis} className="size-5" />
-            </Button>
-          ) : null)}
+        {actions ?? (
+          <>
+            {onHistory ? (
+              <Button variant="ghost" size="icon-sm" aria-label="History" onPress={onHistory}>
+                <Icon as={History} className="size-5" />
+              </Button>
+            ) : null}
+            {onMore ? (
+              <Button variant="ghost" size="icon-sm" aria-label="More" onPress={onMore}>
+                <Icon as={Ellipsis} className="size-5" />
+              </Button>
+            ) : null}
+          </>
+        )}
       </View>
     </View>
   );

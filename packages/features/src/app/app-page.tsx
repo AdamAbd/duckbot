@@ -1,4 +1,4 @@
-import { useBots, useSignOut, useUsage } from "@duckbot/data";
+import { useBots, usePlatform, useSignOut, useUsage } from "@duckbot/data";
 import {
   AppShell,
   AppSidebar,
@@ -6,6 +6,7 @@ import {
   Rail,
   UsageRingButton,
   UserMenu,
+  toast,
   type RailDestination,
 } from "@duckbot/ui";
 import { useFeaturesConfig } from "./config";
@@ -63,13 +64,19 @@ function UserSlot() {
       initials={initials(user.name)}
       onAccount={() => setSearch({ settings: "account" })}
       onNotifications={() => setSearch({ settings: "account" }, { hash: "notifications" })}
-      onLogOut={() => signOut.mutate(undefined, { onSettled: () => nav.navigate("/sign-in", { replace: true }) })}
+      onLogOut={() =>
+        signOut.mutate(undefined, {
+          onSuccess: () => nav.navigate("/sign-in", { replace: true }),
+          onError: () => toast.error("Could not log out. Try again."),
+        })
+      }
     />
   );
 }
 
 /** Rail + Contacts Panel: the pinned Chief of Staff tile, then Bots, Groups and Channels (M5/M6, I1). */
 function Sidebar({ active, activeBot }: { active?: RailDestination; activeBot?: string }) {
+  const platform = usePlatform();
   const nav = useNavigation();
   const session = useSession();
   const { storage, desktopSidebar } = useFeaturesConfig();
@@ -91,7 +98,10 @@ function Sidebar({ active, activeBot }: { active?: RailDestination; activeBot?: 
       onSelect: () => nav.navigate(`/chat/${b.slug}`),
     }));
   const sections = useContactsSections();
-  const go = (to: RailDestination) => nav.navigate(to === "chats" ? homePath(session.me) : `/${to}`);
+  const go = (to: RailDestination) => {
+    const chats = platform.kind === "mobile" ? "/chat" : homePath(session.me);
+    nav.navigate(to === "chats" ? chats : `/${to}`);
+  };
   return (
     <AppSidebar
       desktop={desktopSidebar}
@@ -102,7 +112,7 @@ function Sidebar({ active, activeBot }: { active?: RailDestination; activeBot?: 
           onExpand={!desktopSidebar && collapsed ? () => collapse(false) : undefined}
           onNavigate={go}
           usage={<UsageSlot />}
-          onOpenSettings={() => setSearch({ settings: "account" })}
+          onOpenSettings={() => setSearch({ settings: platform.kind === "mobile" ? "" : "account" })}
           user={<UserSlot />}
         />
       }
@@ -119,6 +129,19 @@ function Sidebar({ active, activeBot }: { active?: RailDestination; activeBot?: 
         )
       }
     />
+  );
+}
+
+/** Mobile chat list. The same Contacts Panel also opens in the drawer. */
+export function ChatListScreen() {
+  return (
+    <OverlayBridge>
+      <AppShell sidebar={null} topBar={false}>
+        <Sidebar active="chats" />
+      </AppShell>
+      <SettingsOverlay />
+      <NewOverlay />
+    </OverlayBridge>
   );
 }
 

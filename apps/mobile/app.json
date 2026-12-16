@@ -5,7 +5,7 @@
     "scheme": "duckbot",
     "version": "0.1.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "backgroundColor": "#ffffff",
     "android": {
       "package": "app.duckbot.mobile",

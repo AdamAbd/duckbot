@@ -54,6 +54,7 @@ export * from "./components/run/run";
 export * from "./components/run/run.types";
 export * from "./components/settings/settings-modal";
 export * from "./components/settings/settings-modal.types";
+export * from "./components/shell/status-layout";
 export * from "./components/shell/app-shell";
 export * from "./components/shell/app-shell.types";
 export * from "./components/shell/contacts-panel";

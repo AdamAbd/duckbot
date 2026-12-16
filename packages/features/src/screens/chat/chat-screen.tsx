@@ -497,7 +497,6 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
           skillItems={skillItems}
           attachments={attachments}
           onAttach={(files) => attach(files.map((f) => f.name))}
-          onAttachPress={() => attach(["Attachment"])}
           onRemoveAttachment={(id) => setAttachments((list) => list.filter((a) => a.id !== id))}
           onEditLast={idle && lastUser ? () => setEditing({ id: lastUser.id, text: lastUser.text }) : undefined}
           docked={dockedNode}

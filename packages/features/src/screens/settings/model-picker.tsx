@@ -167,7 +167,7 @@ export function ClaudeControls({
         <Select
           value={value?.desktopAuth ?? "api_key"}
           disabled={disabled}
-          onValueChange={(v) =>
+          onValueChange={(v: string) =>
             onChange({ ...value, model, desktopAuth: v === "local_login" ? "local_login" : "api_key" })
           }
         >
@@ -185,7 +185,7 @@ export function ClaudeControls({
         <Select
           value={model}
           disabled={disabled}
-          onValueChange={(v) =>
+          onValueChange={(v: string) =>
             onChange({
               ...value,
               model: v as ClaudeOptions["model"],
@@ -211,7 +211,7 @@ export function ClaudeControls({
           <Select
             value={value?.effort ?? "medium"}
             disabled={disabled}
-            onValueChange={(v) => onChange({ ...value, model, effort: v as ClaudeOptions["effort"] })}
+            onValueChange={(v: string) => onChange({ ...value, model, effort: v as ClaudeOptions["effort"] })}
           >
             <SelectTrigger aria-label="Claude reasoning" size="sm" className="rounded-control">
               <SelectValue />
@@ -256,7 +256,7 @@ export function CodexControls({
           disabled={disabled}
           defaultValue={value?.model ?? ""}
           placeholder="CLI default"
-          onBlur={(e) => {
+          onBlur={(e: { currentTarget: { value: string } }) => {
             const model = e.currentTarget.value.trim() || undefined;
             if (model !== value?.model) onChange({ ...value, model });
           }}
@@ -267,7 +267,7 @@ export function CodexControls({
         <Select
           disabled={disabled}
           value={value?.effort ?? "auto"}
-          onValueChange={(v) =>
+          onValueChange={(v: string) =>
             onChange({ ...value, effort: v === "auto" ? undefined : (v as CodexOptions["effort"]) })
           }
         >

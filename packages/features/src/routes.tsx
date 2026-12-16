@@ -1,3 +1,7 @@
+import { ApiError } from "@duckbot/data";
+import { useSession } from "./app/session";
+import { PLATFORM } from "@duckbot/ui";
+import { ChatListScreen } from "./app/app-page";
 import type { ComponentType } from "react";
 import { ErrorScreen, HomeRedirect, NotFoundScreen, RouteFrame, type FeatureRoute } from "./app/route-frame";
 import { matchPattern, useNavigation } from "./navigation";
@@ -22,9 +26,10 @@ import { routes as tasksRoutes } from "./screens/tasks";
  */
 export const featureRoutes: ReadonlyArray<FeatureRoute> = [
   { path: "/", access: "public", component: HomeRedirect },
-  { path: "/500", access: "public", component: ErrorScreen },
+  { path: "/500", access: "public", component: (PLATFORM as string) === "native" ? MobileServerError : ErrorScreen },
   { path: "/sign-in", access: "guest", title: "Sign in", component: SignInScreen },
   { path: "/sign-up", access: "guest", title: "Sign up", component: SignUpScreen },
+  { path: "/chat", access: "user", component: (PLATFORM as string) === "native" ? ChatListScreen : HomeRedirect },
   { path: "/chat/$bot", access: "user", component: ChatScreen },
   ...deskRoutes,
   ...routinesRoutes,
@@ -35,6 +40,19 @@ export const featureRoutes: ReadonlyArray<FeatureRoute> = [
   ...channelsRoutes,
   ...controlPlaneRoutes,
 ];
+
+/** A direct /500 link has no failed screen to reset. Check the session before returning home. */
+function MobileServerError() {
+  const nav = useNavigation();
+  const { refetch } = useSession();
+  async function retry() {
+    const result = await refetch();
+    if (result.isSuccess || (result.error instanceof ApiError && result.error.status === 401)) {
+      nav.navigate("/", { replace: true });
+    }
+  }
+  return <ErrorScreen onRetry={() => void retry()} />;
+}
 
 function frame(route: FeatureRoute): ComponentType {
   const Framed = () => <RouteFrame route={route} />;

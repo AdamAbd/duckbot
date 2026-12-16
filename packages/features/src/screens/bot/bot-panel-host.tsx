@@ -144,7 +144,7 @@ function OpenPanel({ slug, renderMemory }: { slug: string; renderMemory?: BotPan
       onViewChange={(view) => set(botPanelParams(view))}
       drillIn={drillTitle ? { title: drillTitle, onBack: back } : undefined}
       onClose={close}
-      className={PLATFORM === "web" ? "w-full! max-w-full border-l-0" : undefined}
+      className={(PLATFORM as string) === "web" ? "w-full! max-w-full border-l-0" : undefined}
     >
       {body}
     </BotPanel>
@@ -166,13 +166,13 @@ function OpenPanel({ slug, renderMemory }: { slug: string; renderMemory?: BotPan
         onOpenAutoFocus={() => {
           opener.current = document.activeElement as HTMLElement | null;
         }}
-        onCloseAutoFocus={(event) => {
+        onCloseAutoFocus={(event: { preventDefault(): void }) => {
           if (opener.current?.isConnected) {
             event.preventDefault();
             opener.current.focus();
           }
         }}
-        onEscapeKeyDown={(event) => {
+        onEscapeKeyDown={(event: { preventDefault(): void }) => {
           if (drillTitle) {
             event.preventDefault();
             back();

@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { useState, type DragEvent } from "react";
+import { useState, type ReactNode, type DragEvent } from "react";
 import { DuckAvatar } from "../brand/duck-avatar";
 import { RightPanel } from "../shell/app-shell";
 import { Badge } from "../ui/badge";
@@ -70,6 +70,10 @@ export function TaskCard({
       </span>
     </Root>
   );
+}
+
+export function TaskBoard({ children }: { children: ReactNode }) {
+  return <div className="flex flex-row gap-3 overflow-x-auto pb-2">{children}</div>;
 }
 
 export function BoardColumn({ label, count, onDropTask, children, className }: BoardColumnProps) {

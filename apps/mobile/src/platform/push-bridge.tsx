@@ -1,10 +1,10 @@
-import { useApiClient, useMe } from "@duckbot/data";
+import { useApiClient, useMe, usePlatform } from "@duckbot/data";
 import { toast } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
+import { AppState } from "react-native";
 import { router } from "expo-router";
-import { useEffect, useRef } from "react";
-import Constants from "expo-constants";
-import { onPushAction, registerPush } from "./push";
+import { useEffect } from "react";
+import { onPushAction } from "./push";
 import { answerFromPush, pushTarget } from "./push-actions";
 
 /** Registers this phone for push after sign-in and routes notification taps and actions. */
@@ -13,24 +13,16 @@ export function PushBridge() {
   const me = useMe();
   const qc = useQueryClient();
   const userId = me.data?.user.id;
-  const registered = useRef<string | null>(null);
+  const { phonePush } = usePlatform();
 
   useEffect(() => {
-    if (!userId || registered.current === userId) return;
-    registered.current = userId;
-    void registerPush().then((reg) => {
-      if (!reg) return;
-      void api
-        .registerDevice({
-          platform: reg.platform,
-          token: reg.token,
-          appVersion: Constants.expoConfig?.version ?? "0.0.0",
-        })
-        .catch(() => {
-          registered.current = null;
-        });
+    if (!userId) return;
+    void phonePush?.(api, "sync").catch(() => {});
+    const listener = AppState.addEventListener("change", (state) => {
+      if (state === "active") void qc.invalidateQueries({ queryKey: ["sign-in-methods", userId] });
     });
-  }, [api, userId]);
+    return () => listener.remove();
+  }, [api, phonePush, qc, userId]);
 
   useEffect(
     () =>

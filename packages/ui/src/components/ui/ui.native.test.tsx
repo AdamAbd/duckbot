@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -16,9 +16,30 @@ const { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } = await 
 const { Questionnaire, QuestionnaireItem, QuestionnaireTitle, QuestionnaireChoices, QuestionnaireChoice } =
   await import("./questionnaire.native");
 const { Tooltip, TooltipTrigger, TooltipContent } = await import("./tooltip.native");
+const { Input } = await import("./input.native");
+const { TaskBoard, BoardColumn } = await import("../tasks/tasks.native");
 const { AppShell } = await import("../shell/app-shell.native");
 
 afterEach(cleanup);
+
+it("passes the final model ID to the shared blur handler", () => {
+  const onBlur = vi.fn();
+  render(<Input onBlur={onBlur} />);
+  const field = screen.getByRole("textbox");
+  fireEvent.change(field, { target: { value: "sample-model" } });
+  fireEvent.blur(field);
+  expect(onBlur).toHaveBeenCalledWith(expect.objectContaining({ currentTarget: { value: "sample-model" } }));
+});
+it("keeps the last Task column in the horizontal scroll area", () => {
+  render(
+    <TaskBoard>
+      <BoardColumn label="To do">First</BoardColumn>
+      <BoardColumn label="Done">Last</BoardColumn>
+    </TaskBoard>,
+  );
+  const scroll = screen.getByText("First").closest('[data-horizontal="true"]');
+  expect(scroll?.contains(screen.getByText("Last"))).toBe(true);
+});
 
 /** Fails the test on React's "Maximum update depth exceeded" (logged, not thrown, from effects). */
 function noUpdateLoop(run: () => void) {

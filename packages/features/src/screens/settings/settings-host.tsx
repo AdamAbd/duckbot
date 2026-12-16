@@ -1,12 +1,12 @@
 import type { SkillReview } from "@duckbot/domain";
-import { SettingsModal, type SettingsTab } from "@duckbot/ui";
+import { SettingsModal, toast, type SettingsTab } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useMcpServers, usePlatform, useVendors } from "@duckbot/data";
+import { useMcpServers, usePlatform, useSignOut, useVendors } from "@duckbot/data";
 import { useCallback, useState } from "react";
 import { vendorLabel } from "./catalog";
 import { HeaderActionContext, type PageHeaderAction } from "./header";
 import { useOverlayNavigation } from "./navigation";
-import { AccountPage } from "./pages/account";
+import { AccountPage, NotificationsSection } from "./pages/account";
 import { AddProviderPage } from "./pages/add-provider";
 import { AppsPage } from "./pages/apps";
 import { ComputersPage } from "./pages/computers";
@@ -175,9 +175,12 @@ function SettingsBody({
 export function SettingsHost({ onSignedOut }: SettingsHostProps) {
   const nav = useOverlayNavigation();
   const [action, setAction] = useState<PageHeaderAction | null>(null);
+  const mobile = usePlatform().kind === "mobile";
+  const signOut = useSignOut();
   const open = isSettingsOpen(nav.search);
   const { tab, view } = resolveSettingsView(nav.search, nav.hash);
   const heading = useHeading(view);
+  const notifications = mobile && view.page === "account" && view.section === "notifications";
 
   const go = useCallback(
     (next: SettingsView, replace = false) =>
@@ -201,15 +204,32 @@ export function SettingsHost({ onSignedOut }: SettingsHostProps) {
         onOpenChange={(o) => (o ? undefined : close())}
         tab={tab}
         onTabChange={(t: SettingsTab) => go(tabView(t))}
-        title={heading.title}
+        showIndex={mobile && nav.search.get("settings") === ""}
+        title={notifications ? "Notifications" : heading.title}
         description={heading.description}
-        onBack={heading.back ? () => go(heading.back!) : undefined}
+        onBack={
+          heading.back
+            ? () => go(heading.back!)
+            : mobile
+              ? () => nav.setParams({ ...closedSettingsParams(), settings: "" }, { hash: null })
+              : undefined
+        }
         action={action ? { label: action.label, onAction: action.onAction, disabled: action.disabled } : undefined}
         actionVariant={action?.variant}
-        onNotifications={() => go({ page: "account", section: "notifications" })}
-        onLogOut={() => go({ page: "account" })}
+        onNotifications={() => nav.setParams({ ...closedSettingsParams(), settings: "notifications" }, { hash: null })}
+        onLogOut={() => {
+          if (!signOut.isPending)
+            signOut.mutate(undefined, {
+              onSuccess: signedOut,
+              onError: () => toast.error("Could not log out. Try again."),
+            });
+        }}
       >
-        <SettingsBody view={view} go={go} onSignedOut={signedOut} />
+        {notifications ? (
+          <NotificationsSection standalone focus={false} />
+        ) : (
+          <SettingsBody view={view} go={go} onSignedOut={signedOut} />
+        )}
       </SettingsModal>
     </HeaderActionContext.Provider>
   );

@@ -207,7 +207,7 @@ export function InstaboxKeyDialog({ onClose, account = "PRIMARY" }: { onClose: (
               aria-label="Account name"
               placeholder="Account name"
               value={label}
-              onChange={(e) => setLabel(e.target.value.toUpperCase())}
+              onChange={(e: { target: { value: string } }) => setLabel(e.target.value.toUpperCase())}
             />
             <Text className="text-sm text-muted-foreground">
               {label && invalid

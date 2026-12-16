@@ -10,7 +10,7 @@ const KEYBOARD: Record<string, TextInputProps["keyboardType"]> = {
 };
 
 /** Pill input (`control` radius). Web-style `onChange(event)` and `type="password"` work too. */
-function Input({ className, type, onChange, onValueChange, onChangeText, disabled, ...props }: InputProps) {
+function Input({ className, type, onBlur, onChange, onValueChange, onChangeText, disabled, ...props }: InputProps) {
   const invalid = props["aria-invalid"] === true || props["aria-invalid"] === "true";
   return (
     <TextInput
@@ -21,6 +21,7 @@ function Input({ className, type, onChange, onValueChange, onChangeText, disable
       autoCapitalize={type === "email" || type === "password" || type === "url" ? "none" : undefined}
       placeholderTextColor={COLOR.mutedForeground}
       textAlignVertical="center"
+      onEndEditing={(event) => call(onBlur, changeEvent(event.nativeEvent.text))}
       onChangeText={(value) => {
         call(onChangeText, value);
         call(onValueChange, value);

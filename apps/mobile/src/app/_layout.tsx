@@ -1,5 +1,6 @@
 import "../global.css";
 import { PortalHost } from "@rn-primitives/portal";
+import { useUniwind } from "uniwind";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { LogBox } from "react-native";
@@ -10,14 +11,16 @@ import { AppProviders } from "../providers";
 LogBox.ignoreLogs(["DomWebView.injectJavaScript", "[genui]"]);
 
 export default function RootLayout() {
+  const { theme } = useUniwind();
+  const dark = theme === "dark";
   return (
     <AppProviders>
-      <StatusBar style="dark" />
+      <StatusBar style={dark ? "light" : "dark"} />
       <Stack
         screenOptions={{
           headerShown: false,
           animation: "fade",
-          contentStyle: { backgroundColor: tokens.color.light.background },
+          contentStyle: { backgroundColor: dark ? tokens.color.dark.background : tokens.color.light.background },
         }}
       />
       <PortalHost />

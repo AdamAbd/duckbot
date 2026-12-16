@@ -68,16 +68,19 @@ export function SettingsModal({
   description,
   onBack,
   action,
+  actionVariant,
   children,
+  showIndex,
   onNotifications,
   onLogOut,
 }: SettingsModalProps) {
   const insets = useSafeAreaInsets();
   // A link to a page other than the default Account (`?settings=computers`) opens that page.
-  const [page, setPage] = React.useState(tab !== "account");
+  const [localPage, setPage] = React.useState(tab !== "account");
   React.useEffect(() => {
     if (!open) setPage(false);
   }, [open]);
+  const page = showIndex === undefined ? localPage : !showIndex;
   const current = SETTINGS_TABS.find((t) => t.value === tab) ?? { label: "Settings", description: "" };
   const close = () => onOpenChange(false);
   const back = onBack ?? (() => setPage(false));
@@ -106,7 +109,12 @@ export function SettingsModal({
               {page ? (title ?? current.label) : "Settings"}
             </Text>
             {page && action ? (
-              <Button variant="outline" size="sm" onPress={action.onAction} disabled={action.disabled}>
+              <Button
+                variant={actionVariant ?? "outline"}
+                size="sm"
+                onPress={action.onAction}
+                disabled={action.disabled}
+              >
                 {action.label}
               </Button>
             ) : null}
@@ -115,6 +123,7 @@ export function SettingsModal({
             </Button>
           </View>
           <ScrollView
+            key={page ? (title ?? tab) : "index"}
             className="min-h-0 flex-1"
             contentContainerClassName="flex-col gap-6 px-4 pt-2 pb-6"
             keyboardShouldPersistTaps="handled"
@@ -150,16 +159,7 @@ export function SettingsModal({
                       setPage(true);
                     }}
                   />
-                  <Row
-                    first={false}
-                    icon={LogOut}
-                    label="Log out"
-                    chevron={false}
-                    onPress={() => {
-                      onLogOut?.();
-                      setPage(true);
-                    }}
-                  />
+                  <Row first={false} icon={LogOut} label="Log out" chevron={false} onPress={onLogOut} />
                 </View>
               </>
             )}

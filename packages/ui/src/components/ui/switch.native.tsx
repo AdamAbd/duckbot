@@ -27,20 +27,14 @@ function Switch({
       }}
       hitSlop={12}
       className={cn(
-        "shrink-0 flex-row items-center rounded-full border border-transparent px-px",
-        sm ? "h-3.5 w-6" : "h-[18.4px] w-8",
-        on ? "bg-primary" : "bg-input",
+        "shrink-0 flex-row items-center rounded-full",
+        sm ? "h-3.5 w-6 px-px" : "h-5 w-8 px-0.5",
+        on ? "justify-end bg-primary" : "justify-start bg-input",
         Boolean(disabled) && "opacity-50",
         className,
       )}
     >
-      <SwitchPrimitives.Thumb
-        className={cn(
-          "rounded-full bg-background",
-          sm ? "size-3" : "size-4",
-          on ? (sm ? "translate-x-2.5" : "translate-x-3.5") : "translate-x-0",
-        )}
-      />
+      <SwitchPrimitives.Thumb className={cn("rounded-full bg-background", sm ? "size-3" : "size-4")} />
     </SwitchPrimitives.Root>
   );
 }

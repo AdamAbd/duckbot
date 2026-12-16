@@ -145,7 +145,7 @@ function ThemeSelect({ value }: { value: ThemeChoice }) {
   );
 }
 
-function NotificationsSection({ focus }: { focus: boolean }) {
+export function NotificationsSection({ focus, standalone = false }: { focus: boolean; standalone?: boolean }) {
   const n = useNotificationSettings();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -158,15 +158,19 @@ function NotificationsSection({ focus }: { focus: boolean }) {
   return (
     <Box ref={ref} id="notifications" className="flex scroll-mt-4 flex-col gap-3">
       <ListSection
-        legend="Notifications"
+        legend={standalone ? undefined : "Notifications"}
         items={[
           {
             id: "device",
             title: n.device.title,
             description: n.blocked
-              ? "Blocked in your browser. Allow notifications for this site in the browser site settings."
+              ? n.mobile
+                ? "Allow notifications in your phone settings."
+                : "Blocked in your browser. Allow notifications for this site in the browser site settings."
               : n.unsupported
-                ? "This browser does not support notifications."
+                ? n.mobile
+                  ? "Push notifications are unavailable on this phone."
+                  : "This browser does not support notifications."
                 : n.device.description,
             actions: (
               <Switch
@@ -261,7 +265,7 @@ export function AccountPage({ section, onSignedOut }: { section?: "notifications
           },
         ]}
       />
-      {PLATFORM === "web" ? <SignInMethods userId={user.id} email={user.email} /> : null}
+      <SignInMethods userId={user.id} email={user.email} />
       <ListSection
         legend="Preferences"
         items={[

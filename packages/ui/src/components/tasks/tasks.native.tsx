@@ -1,4 +1,5 @@
-import { Pressable, View } from "react-native";
+import type { ReactNode } from "react";
+import { Pressable, ScrollView, View } from "react-native";
 import { Text, cn } from "../../lib/rn";
 import { DuckAvatar } from "../brand/duck-avatar.native";
 import { RightPanel } from "../shell/app-shell.native";
@@ -63,6 +64,14 @@ export function TaskCard({
 }
 
 /** Mobile: columns scroll sideways (the parent puts them in a horizontal ScrollView). */
+export function TaskBoard({ children }: { children: ReactNode }) {
+  return (
+    <ScrollView horizontal nestedScrollEnabled contentContainerClassName="flex-row items-start gap-3 pb-2">
+      {children}
+    </ScrollView>
+  );
+}
+
 export function BoardColumn({ label, count, children, className }: BoardColumnProps) {
   return (
     <View aria-label={label} className={cn("w-64 shrink-0 flex-col gap-2 rounded-surface bg-sidebar p-2", className)}>

@@ -508,6 +508,9 @@ importers:
       expo-constants:
         specifier: ~58.0.16
         version: 58.0.16(f7752b207863eef0f522a8bfb92e6287)
+      expo-file-system:
+        specifier: ~58.0.17
+        version: 58.0.17(889709e3ee22c7b5efb238a2e0aabf52)
       expo-font:
         specifier: ~58.0.12
         version: 58.0.12(889709e3ee22c7b5efb238a2e0aabf52)

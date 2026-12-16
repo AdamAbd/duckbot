@@ -49,7 +49,7 @@ export function Rail({ active, onNavigate, usage, onOpenSettings, user, classNam
           active={active === item.id}
           onSelect={() => {
             onNavigate?.(item.id);
-            if (item.id !== "chats") shell?.closeSidebar();
+            shell?.closeSidebar();
           }}
         />
       ))}
@@ -59,7 +59,10 @@ export function Rail({ active, onNavigate, usage, onOpenSettings, user, classNam
         <RailItem
           label="Settings"
           icon={<Icon as={Settings} className="text-sidebar-foreground" />}
-          onSelect={onOpenSettings}
+          onSelect={() => {
+            shell?.closeSidebar();
+            onOpenSettings?.();
+          }}
         />
         {user}
       </View>

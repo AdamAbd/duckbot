@@ -354,6 +354,8 @@ export function MemoryExportDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const [format, setFormat] = useState<ExportFormatValue>("markdown");
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
   const exporter = useExportMemory(bot);
   const platform = usePlatform();
   const bots = useBotIndex();
@@ -365,21 +367,32 @@ export function MemoryExportDialog({
           <DialogTitle>Export memory</DialogTitle>
           <DialogDescription>{`${name}'s profile, activity log, long-term memory and changes.`}</DialogDescription>
         </DialogHeader>
+        {failed ? <Text className="text-destructive">Could not save the file. Try again.</Text> : null}
         <ExportFormat value={format} onValueChange={setFormat} />
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
           <Button
-            disabled={exporter.isPending}
-            onClick={() =>
-              exporter.mutate(format, {
-                onSuccess: (file) => {
-                  saveExport(platform, file);
-                  onOpenChange(false);
-                },
-              })
-            }
+            disabled={saving}
+            onClick={async () => {
+              setSaving(true);
+              setFailed(false);
+              try {
+                const file = await exporter.mutateAsync(format);
+                if (platform.saveFile) {
+                  if (!(await platform.saveFile(file))) return;
+                } else if (!saveExport(platform, file)) {
+                  setFailed(true);
+                  return;
+                }
+                onOpenChange(false);
+              } catch {
+                setFailed(true);
+              } finally {
+                setSaving(false);
+              }
+            }}
           >
             Export
           </Button>

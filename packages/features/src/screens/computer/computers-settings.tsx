@@ -315,7 +315,7 @@ function InstaboxSection({ view, onAddKey, retry }: { retry: () => void; view: C
             <Input
               aria-label={`Working folder for ${view.computer.name}`}
               value={folder}
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(e: { target: { value: string } }) => setDraft(e.target.value)}
             />
             <Button
               size="sm"

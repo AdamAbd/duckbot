@@ -6,12 +6,11 @@ import {
   type Navigation,
   type SearchParams,
 } from "@duckbot/features";
-import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { router, useFocusEffect, useIsFocused, useLocalSearchParams } from "expo-router";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { BackHandler } from "react-native";
 
-/** Query keys that open an overlay on top of the current screen (routes.md "Overlays and Panels"). */
-export const OVERLAY_KEYS = ["settings", "panel", "thread"] as const;
+import { backPatch } from "./back";
 
 /**
  * Expo Router backing for the `@duckbot/features` navigation seam. One provider per stack screen,
@@ -25,18 +24,21 @@ export const OVERLAY_KEYS = ["settings", "panel", "thread"] as const;
  * - Android Back closes the open overlay before it leaves the screen.
  */
 export function ExpoNavigation({ pathname, children }: { pathname: string; children: ReactNode }) {
+  const focused = useIsFocused();
   const local = useLocalSearchParams<Record<string, string | string[]>>();
   const [hash, setHash] = useState("");
   const search = useMemo(() => toSearch(local), [local]);
   const searchKey = JSON.stringify(search);
-  const stateRef = useRef({ pathname, search, hash });
-  stateRef.current = { pathname, search, hash };
+  const stateRef = useRef({ focused, search });
+  stateRef.current = { focused, search };
 
   const value = useMemo<Navigation>(() => {
     const state = { pathname, search, hash };
     return {
       ...state,
       navigate(to, options) {
+        // A session update can trigger a redirect on a screen below the active screen.
+        if (!focused || !stateRef.current.focused) return;
         const href = resolveHref(state, to);
         const target = splitHref(href);
         if (target.pathname === state.pathname) {
@@ -53,36 +55,28 @@ export function ExpoNavigation({ pathname, children }: { pathname: string; child
         else router.push(next as never);
       },
       back() {
+        if (!focused || !stateRef.current.focused) return;
         if (router.canGoBack()) router.back();
         else router.replace("/");
       },
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- searchKey stands for `search`
-  }, [pathname, searchKey, hash]);
+  }, [pathname, searchKey, hash, focused]);
 
-  // Android Back: close an overlay first (Settings sheet, Bot Panel, Thread Panel).
-  useEffect(() => {
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      const open = OVERLAY_KEYS.filter((k) => k in stateRef.current.search);
-      if (open.length === 0) return false;
-      const patch: Record<string, string | undefined> = {};
-      for (const key of Object.keys(stateRef.current.search)) patch[key] = undefined;
-      // Keep unrelated filters (`/desk?bot=`); drop the overlay and its drill-in keys.
-      for (const [key, v] of Object.entries(stateRef.current.search)) if (!isOverlayKey(key)) patch[key] = v;
-      setHash("");
-      router.setParams(patch);
-      return true;
-    });
-    return () => sub.remove();
-  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        const patch = backPatch(stateRef.current.search);
+        if (!patch) return false;
+        setHash("");
+        router.setParams(patch);
+        return true;
+      });
+      return () => sub.remove();
+    }, []),
+  );
 
   return <NavigationProvider value={value}>{children}</NavigationProvider>;
-}
-
-/** Overlay keys and their drill-in keys (`provider`, `add`, `view`, `mode`, `export`, ...). */
-const DRILL_KEYS = new Set(["provider", "add", "mcp", "review", "q", "pair", "view", "mode", "export"]);
-function isOverlayKey(key: string): boolean {
-  return (OVERLAY_KEYS as readonly string[]).includes(key) || DRILL_KEYS.has(key);
 }
 
 /** Local params minus the catch-all segment; arrays keep their first value. */

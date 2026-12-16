@@ -2,6 +2,8 @@ import type { AppInfo, Platform } from "@duckbot/data";
 import Constants from "expo-constants";
 import * as Linking from "expo-linking";
 import * as Notifications from "expo-notifications";
+import { createPhonePush } from "./phone-push";
+import { saveFile } from "./save-file";
 import { createSecureTokenStore } from "./token-store";
 
 /** App scheme (app.json `scheme`). Deep links look like `duckbot://bots/chief-of-staff`. */
@@ -30,12 +32,13 @@ export function createMobilePlatform(): Platform {
   const noop = async () => () => {};
   return {
     kind: "mobile",
+    saveFile,
+    phonePush: createPhonePush(),
     tokens: createSecureTokenStore(),
     async notify(input) {
       ensureForegroundHandler();
       const current = await Notifications.getPermissionsAsync();
-      const status = current.granted ? current : await Notifications.requestPermissionsAsync();
-      if (!status.granted) return;
+      if (!current.granted) return;
       await Notifications.scheduleNotificationAsync({
         content: { title: input.title, ...(input.body === undefined ? {} : { body: input.body }) },
         trigger: null,

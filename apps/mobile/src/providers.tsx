@@ -46,6 +46,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
   const [config] = useState<FeaturesConfig>(() => ({
     socialProviders: SOCIAL_PROVIDERS,
     storage: createUiStorage(),
+    openWebAccount: () => platform.openExternal(API_URL + "/?settings=account"),
     // Dev: the GitHub button runs the server's fake OAuth provider (round trip without real secrets).
     signInWithProvider: (provider) =>
       signInWithProvider(client, FAKE_OAUTH && provider === "github" ? "fake" : provider),

@@ -3,6 +3,7 @@ import type { TaskStatus, TaskView } from "@duckbot/domain";
 import { boardLabels, TaskStatus as TaskStatusSchema } from "@duckbot/domain";
 import {
   BoardColumn,
+  TaskBoard,
   Box,
   Button,
   Empty,
@@ -165,7 +166,7 @@ export function TasksScreen() {
             </EmptyHeader>
           </Empty>
         ) : view === "board" ? (
-          <Box className="flex flex-row gap-3 overflow-x-auto pb-2">
+          <TaskBoard>
             {columns.map((s) => {
               const items = list.filter((t) => t.status === s);
               return (
@@ -174,7 +175,7 @@ export function TasksScreen() {
                 </BoardColumn>
               );
             })}
-          </Box>
+          </TaskBoard>
         ) : list.length === 0 ? (
           <Empty className="border border-border">
             <EmptyHeader>
