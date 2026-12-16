@@ -20,6 +20,7 @@ The design follows the Agent Harness framework from Sarah (Composio), ["I revers
 | 8 | [architecture/cloudflare.md](./architecture/cloudflare.md) | Cloudflare services, Durable Objects, data placement, and platform limits |
 | 9 | [architecture/bridge.md](./architecture/bridge.md) | Web-to-Desktop Bridge, Pairing, and Coding Agent invocation |
 | 10 | [analysis/scheduled-coding-agents.md](./analysis/scheduled-coding-agents.md) | Evaluation of ToS, execution security, and reliability for scheduled Coding Agents |
+| 11 | [roadmap/phase-3.md](./roadmap/phase-3.md) | Deploy on your cloud proposal, provider requirements and recovery tests |
 
 ## Core Principles
 
@@ -41,6 +42,7 @@ The design follows the Agent Harness framework from Sarah (Composio), ["I revers
 | **1 — M2** Harness | Memory, Dreaming, Routine (chat-only + week agenda), Trigger, Heartbeat, Policy, Vault (built-in + Infisical), Apps, Skills (`/`), Task List, Desk | Web, Desktop | The Bot works proactively, remembers the User, and asks for Approval correctly |
 | **1 — M3** Computer & Coding Agents | Instabox, Bridge, Claude Code/Codex/Antigravity (`agy`), scheduled Coding Agents (per-vendor policy) | Web, Desktop | The Bot runs code on Desktop or Computer, including unattended Runs |
 | **2 (M4–M8)** | M4 Mobile Android & OpenUI, M5 Multi-Bot, M6 Group & Channel, M7 Kanban & MCP Control Plane, M8 Email, Theme & Desktop Win/Linux | + Mobile, Email | A team of Bots owned by one User collaborates across Surfaces |
+| **3 (M9–M12) · Proposal** | [Deploy on your cloud](./roadmap/phase-3.md) | Web, Desktop and mobile | The User installs Duck Bot on Cloudflare. A second provider enters testing. |
 | **3+** | Multi-user / Workspace, messaging apps (Telegram, WhatsApp, iMessage), iOS, managed credits, browser automation | + Telegram, WhatsApp, iMessage | Multi-user expansion and additional Surfaces |
 
 ## Rejected Research Takeaways

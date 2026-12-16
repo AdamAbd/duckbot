@@ -1,0 +1,851 @@
+{
+  "date": "2026-12-16",
+  "provider": "promigence",
+  "platform": "ComputeSDK managed xlarge",
+  "runtime": "OpenOrange 1.0.9 with orange dev on Linux x86_64",
+  "baseline": "f696b51 plus working tree changes",
+  "bundleEntrySha256": "61e28dd2bcffe624f41789750501aa2e6aae36ec35da83342476de4a54e85f12",
+  "finalSuiteSelection": [
+    "slice",
+    "m2",
+    "m3",
+    "f1",
+    "f2",
+    "f3",
+    "p2a",
+    "p2a-browser",
+    "p2b",
+    "p2b-browser",
+    "emaildev"
+  ],
+  "extraRuns": [
+    "strict",
+    "reconnect"
+  ],
+  "runs": [
+    {
+      "run": "slice",
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0,
+      "results": [
+        {
+          "title": "signs up, saves a key, and streams a reply over the chat socket (cookie and bearer)",
+          "status": "passed"
+        },
+        {
+          "title": "returns complete 404 and 500 documents without a client script",
+          "status": "passed"
+        },
+        {
+          "title": "sends security headers and answers unknown API paths with JSON 404 (D8, D9)",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "run": "m2",
+      "passed": 18,
+      "failed": 0,
+      "skipped": 0,
+      "results": [
+        {
+          "title": "answers with the Echo Model",
+          "status": "passed"
+        },
+        {
+          "title": "asks before a send, runs it exactly once after Approve, and refuses a second answer",
+          "status": "passed"
+        },
+        {
+          "title": "never allows destructive actions permanently (server rule)",
+          "status": "passed"
+        },
+        {
+          "title": "shows a failed step as an error badge",
+          "status": "passed"
+        },
+        {
+          "title": "reads a steer message before the next step",
+          "status": "passed"
+        },
+        {
+          "title": "stops a turn",
+          "status": "passed"
+        },
+        {
+          "title": "pauses all active turns (kill switch)",
+          "status": "passed"
+        },
+        {
+          "title": "redacts a Secret from tool output, messages, and logs (canary)",
+          "status": "passed"
+        },
+        {
+          "title": "reports usage with Coding Agent limits unavailable (M3)",
+          "status": "passed"
+        },
+        {
+          "title": "connects an App through Composio and calls it without leaking the key",
+          "status": "passed"
+        },
+        {
+          "title": "adds a custom MCP server, confirms classes, and calls a tool through the gate",
+          "status": "passed"
+        },
+        {
+          "title": "connects Infisical (fake) and keeps the client secret write-only",
+          "status": "passed"
+        },
+        {
+          "title": "reviews, installs, suggests, and removes a Skill pinned to a commit",
+          "status": "passed"
+        },
+        {
+          "title": "lists only real Desktop sign-in providers without a session",
+          "status": "passed"
+        },
+        {
+          "title": "opens the same account and Bots after Desktop signs in with a web account",
+          "status": "passed"
+        },
+        {
+          "title": "trusts the Tauri origin for sign-up and bearer calls",
+          "status": "passed"
+        },
+        {
+          "title": "returns directly to mobile and exchanges the fake provider code once",
+          "status": "passed"
+        },
+        {
+          "title": "signs in through the system browser and exchanges a single-use code (fake provider)",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "run": "p2a",
+      "passed": 20,
+      "failed": 0,
+      "skipped": 0,
+      "results": [
+        {
+          "title": "creates, edits and lists Bots with their own identity",
+          "status": "passed"
+        },
+        {
+          "title": "the Chief of Staff delegates to a specialist; the Handoff shows the actor and the result",
+          "status": "passed"
+        },
+        {
+          "title": "one Bot's exhausted Run budget does not block another Bot",
+          "status": "passed"
+        },
+        {
+          "title": "the hop limit stops a delegation chain",
+          "status": "passed"
+        },
+        {
+          "title": "a delegated send waits for Approval in the originating thread and runs exactly once",
+          "status": "passed"
+        },
+        {
+          "title": "Pause this Bot refuses new handoffs; resume works",
+          "status": "passed"
+        },
+        {
+          "title": "Profile is shared by every Bot; Long-term Memory is private unless shared",
+          "status": "passed"
+        },
+        {
+          "title": "creates a Group; each Bot introduces itself (I10)",
+          "status": "passed"
+        },
+        {
+          "title": "Lead mode: only the lead replies",
+          "status": "passed"
+        },
+        {
+          "title": "Mention mode: only the mentioned Bot replies",
+          "status": "passed"
+        },
+        {
+          "title": "All mode: each Bot replies once",
+          "status": "passed"
+        },
+        {
+          "title": "Auto mode: the Background Model routes to the named Bot",
+          "status": "passed"
+        },
+        {
+          "title": "Round Limit stops two Bots that mention each other, then Continue and Request summary",
+          "status": "passed"
+        },
+        {
+          "title": "rename, archive and delete",
+          "status": "passed"
+        },
+        {
+          "title": "creates a Channel with a welcome Thread (I11)",
+          "status": "passed"
+        },
+        {
+          "title": "a new Thread wakes the subscribed Bot; the Channel view shows a Reply Summary; Desk gets channel-reply",
+          "status": "passed"
+        },
+        {
+          "title": "a label change Channel Trigger wakes a subscribed Bot",
+          "status": "passed"
+        },
+        {
+          "title": "Round Limit stops two Bots that mention each other in a Thread",
+          "status": "passed"
+        },
+        {
+          "title": "rename and archive keep the slug; archived Channels refuse posts",
+          "status": "passed"
+        },
+        {
+          "title": "a Bot publishes a read-only report behind a revocable link",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "run": "f3",
+      "passed": 11,
+      "failed": 0,
+      "skipped": 0,
+      "results": [
+        {
+          "title": "creates a Routine by chat and shows it in the week agenda",
+          "status": "passed"
+        },
+        {
+          "title": "creates a Task by chat and lists it in /api/tasks",
+          "status": "passed"
+        },
+        {
+          "title": "a background send waits in Desk and runs exactly once after approval",
+          "status": "passed"
+        },
+        {
+          "title": "remembers by chat, never stores a Secret, and Dreaming changes are undoable",
+          "status": "passed"
+        },
+        {
+          "title": "never stores a saved Vault value in Memory, even one with no Secret pattern (D4)",
+          "status": "passed"
+        },
+        {
+          "title": "stores notification settings and push subscriptions (mobile token too)",
+          "status": "passed"
+        },
+        {
+          "title": "the daily Run budget blocks Run N+1 and warns in Desk",
+          "status": "passed"
+        },
+        {
+          "title": "signs in and shows Desk, Routines, and Tasks from server data",
+          "status": "passed"
+        },
+        {
+          "title": "approves a background send from Desk: exactly one action runs",
+          "status": "passed"
+        },
+        {
+          "title": "undoes a Dreaming change from the Desk Dreaming card",
+          "status": "passed"
+        },
+        {
+          "title": "shows the empty states",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "run": "first-f2",
+      "passed": 8,
+      "failed": 1,
+      "skipped": 1,
+      "results": [
+        {
+          "title": "shows the current sign-in method and prevents password replacement",
+          "status": "passed"
+        },
+        {
+          "title": "filters OpenRouter without changing the main Model",
+          "status": "passed"
+        },
+        {
+          "title": "adds a provider with a key, then sets the model slots",
+          "status": "passed"
+        },
+        {
+          "title": "connects Infisical (fake) and makes it the default for new secrets",
+          "status": "passed"
+        },
+        {
+          "title": "saves the Composio key and connects an App",
+          "status": "passed"
+        },
+        {
+          "title": "saves notification categories for the User without changing browser permission",
+          "status": "passed"
+        },
+        {
+          "title": "adds a custom MCP server and confirms its Action Classes",
+          "status": "passed"
+        },
+        {
+          "title": "installs a Skill only through the review page, then offers it in `/`",
+          "status": "failed"
+        },
+        {
+          "title": "changes the Policy preset; Spend can never become Allow",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "run": "first-f1",
+      "passed": 13,
+      "failed": 1,
+      "skipped": 0,
+      "results": [
+        {
+          "title": "signs up, walks onboarding A2→A4, and never shows the Model key",
+          "status": "passed"
+        },
+        {
+          "title": "streams an Echo reply after Just chat",
+          "status": "passed"
+        },
+        {
+          "title": "shows model progress and the active assignment in separate bubbles before and after reload",
+          "status": "passed"
+        },
+        {
+          "title": "steers while working (Waiting…)",
+          "status": "passed"
+        },
+        {
+          "title": "retries and edits the last message",
+          "status": "passed"
+        },
+        {
+          "title": "asks for Approval, approves once, and denies another",
+          "status": "passed"
+        },
+        {
+          "title": "saves a tool Secret through the masked card; the value never appears",
+          "status": "failed"
+        },
+        {
+          "title": "syncs a second tab live",
+          "status": "passed"
+        },
+        {
+          "title": "Composer: markdown, @ picker, ↑ edits the last message, ⌘↵ sends",
+          "status": "passed"
+        },
+        {
+          "title": "shows a Trigger only after Approval and lists it in Routines",
+          "status": "passed"
+        },
+        {
+          "title": "answers a docked question and a plan through chat, then opens a choice and a form",
+          "status": "passed"
+        },
+        {
+          "title": "stops a working turn",
+          "status": "passed"
+        },
+        {
+          "title": "logs out from the User Menu",
+          "status": "passed"
+        },
+        {
+          "title": "returns to the filtered Desk after the session ends and the User signs in",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "run": "p2b",
+      "passed": 14,
+      "failed": 0,
+      "skipped": 0,
+      "results": [
+        {
+          "title": "lists all Bot Tasks on one board and filters by Bot, status and label",
+          "status": "passed"
+        },
+        {
+          "title": "drags a Task between columns; a wrong move is refused",
+          "status": "passed"
+        },
+        {
+          "title": "edits labels and dependencies from the Task detail",
+          "status": "passed"
+        },
+        {
+          "title": "refuses /mcp without a token and points to the resource metadata",
+          "status": "passed"
+        },
+        {
+          "title": "an external agent completes OAuth 2.1 (DCR, PKCE, consent) and sees only bounded tools",
+          "status": "passed"
+        },
+        {
+          "title": "the agent claims and updates a Task; the board shows its Lease",
+          "status": "passed"
+        },
+        {
+          "title": "concurrent claims from two agents give exactly one Lease (zero duplicate claims)",
+          "status": "passed"
+        },
+        {
+          "title": "a Task that waits on other Tasks cannot be claimed",
+          "status": "passed"
+        },
+        {
+          "title": "an expired Lease returns the Task to todo",
+          "status": "passed"
+        },
+        {
+          "title": "an agent the User allowed only to read cannot see or call write tools",
+          "status": "passed"
+        },
+        {
+          "title": "posts to a Channel and messages a Bot through the Control Plane",
+          "status": "passed"
+        },
+        {
+          "title": "Remove in Settings cuts the agent's access at once",
+          "status": "passed"
+        },
+        {
+          "title": "Deny on the consent screen gives no code",
+          "status": "passed"
+        },
+        {
+          "title": "links a Task to a new Thread; when its dependency is done, task-ready wakes the subscribed Bot",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "run": "p2a-browser",
+      "passed": 6,
+      "failed": 0,
+      "skipped": 0,
+      "results": [
+        {
+          "title": "signs up and uses the Echo Model",
+          "status": "passed"
+        },
+        {
+          "title": "creates a Bot from the new dialog and lists it under Bots (I1)",
+          "status": "passed"
+        },
+        {
+          "title": "shows a Handoff with Pause and Reassign while the delegated Bot waits (I2)",
+          "status": "passed"
+        },
+        {
+          "title": "runs a Group: intros, chips, Echo replies, Round Limit (I3, I10)",
+          "status": "passed"
+        },
+        {
+          "title": "runs a Channel: welcome, labels, Reply Summary, Thread Panel (I4, I11, I5)",
+          "status": "passed"
+        },
+        {
+          "title": "shows Channel replies on Desk and opens the Thread (I6)",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "run": "p2b-browser",
+      "passed": 10,
+      "failed": 0,
+      "skipped": 0,
+      "results": [
+        {
+          "title": "signs up and seeds Bots, Tasks and a Channel",
+          "status": "passed"
+        },
+        {
+          "title": "shows every Bot's Tasks on one board with origin, dependencies, labels and the PR",
+          "status": "passed"
+        },
+        {
+          "title": "filters by Bot, status and label",
+          "status": "passed"
+        },
+        {
+          "title": "drags a card to another column and the server saves it",
+          "status": "passed"
+        },
+        {
+          "title": "shows the Lease line when a Bot claims a Task; the User can release it",
+          "status": "passed"
+        },
+        {
+          "title": "starts a Channel Thread for a Task; the Thread shows the Task card",
+          "status": "passed"
+        },
+        {
+          "title": "adds a Task from New task",
+          "status": "passed"
+        },
+        {
+          "title": "shows the consent screen for an external agent and sends the code back on Allow",
+          "status": "passed"
+        },
+        {
+          "title": "lists the agent in Settings → Apps and Remove cuts access",
+          "status": "passed"
+        },
+        {
+          "title": "a signed-out User signs in and continues the agent's authorization",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "run": "m3",
+      "passed": 13,
+      "failed": 0,
+      "skipped": 0,
+      "results": [
+        {
+          "title": "pairs with a code, refuses a wrong code, and shows the Desktop online with read-only folders",
+          "status": "passed"
+        },
+        {
+          "title": "posts one Desk warning at 80 percent and keeps the Desktop check time",
+          "status": "passed"
+        },
+        {
+          "title": "refuses a relay socket for an unknown Desktop",
+          "status": "passed"
+        },
+        {
+          "title": "keeps each project scoped to its Bot and Computer",
+          "status": "passed"
+        },
+        {
+          "title": "uses Codex for direct chat with Desktop login",
+          "status": "passed"
+        },
+        {
+          "title": "uses the explicit Desktop Claude login without sending a Vault key",
+          "status": "passed"
+        },
+        {
+          "title": "inherits global Claude Code for chat with live output on the Thread WS and outputs a branch",
+          "status": "passed"
+        },
+        {
+          "title": "Stop ends a Run within 5 seconds",
+          "status": "passed"
+        },
+        {
+          "title": "the kill switch (Pause all) stops every active Run within 5 seconds",
+          "status": "passed"
+        },
+        {
+          "title": "a KV `blocked` flag stops new Runs without a deploy",
+          "status": "passed"
+        },
+        {
+          "title": "creates the Computer and runs on it when the Desktop is offline",
+          "status": "passed"
+        },
+        {
+          "title": "links a paused Computer by name without creating or waking a machine",
+          "status": "passed"
+        },
+        {
+          "title": "unpair closes the relay socket and refuses a reconnect",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "run": "p2c",
+      "passed": 3,
+      "failed": 4,
+      "skipped": 0,
+      "results": [
+        {
+          "title": "signs up; Settings shows the Bot email address and the account email as an allowed sender",
+          "status": "passed"
+        },
+        {
+          "title": "rejects mail from a sender that is not allowed (no Run, no Approval)",
+          "status": "failed"
+        },
+        {
+          "title": "an allowed email starts an Email Run; send_email waits for Approval (send preview)",
+          "status": "failed"
+        },
+        {
+          "title": "Edit + Send sends the edited body once, as a reply on the same email thread; a second answer is 409",
+          "status": "failed"
+        },
+        {
+          "title": "daily limit: the send is not delivered, Settings and the send preview show the limit",
+          "status": "failed"
+        },
+        {
+          "title": "defaults to System; PATCH /api/me stores Dark and the page paints dark",
+          "status": "passed"
+        },
+        {
+          "title": "Light from the Settings Theme select paints at once and is stored",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "run": "f1",
+      "passed": 14,
+      "failed": 0,
+      "skipped": 0,
+      "results": [
+        {
+          "title": "signs up, walks onboarding A2→A4, and never shows the Model key",
+          "status": "passed"
+        },
+        {
+          "title": "streams an Echo reply after Just chat",
+          "status": "passed"
+        },
+        {
+          "title": "shows model progress and the active assignment in separate bubbles before and after reload",
+          "status": "passed"
+        },
+        {
+          "title": "steers while working (Waiting…)",
+          "status": "passed"
+        },
+        {
+          "title": "retries and edits the last message",
+          "status": "passed"
+        },
+        {
+          "title": "asks for Approval, approves once, and denies another",
+          "status": "passed"
+        },
+        {
+          "title": "saves a tool Secret through the masked card; the value never appears",
+          "status": "passed"
+        },
+        {
+          "title": "syncs a second tab live",
+          "status": "passed"
+        },
+        {
+          "title": "Composer: markdown, @ picker, ↑ edits the last message, ⌘↵ sends",
+          "status": "passed"
+        },
+        {
+          "title": "shows a Trigger only after Approval and lists it in Routines",
+          "status": "passed"
+        },
+        {
+          "title": "answers a docked question and a plan through chat, then opens a choice and a form",
+          "status": "passed"
+        },
+        {
+          "title": "stops a working turn",
+          "status": "passed"
+        },
+        {
+          "title": "logs out from the User Menu",
+          "status": "passed"
+        },
+        {
+          "title": "returns to the filtered Desk after the session ends and the User signs in",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "run": "f2",
+      "passed": 10,
+      "failed": 0,
+      "skipped": 0,
+      "results": [
+        {
+          "title": "shows the current sign-in method and prevents password replacement",
+          "status": "passed"
+        },
+        {
+          "title": "filters OpenRouter without changing the main Model",
+          "status": "passed"
+        },
+        {
+          "title": "adds a provider with a key, then sets the model slots",
+          "status": "passed"
+        },
+        {
+          "title": "connects Infisical (fake) and makes it the default for new secrets",
+          "status": "passed"
+        },
+        {
+          "title": "saves the Composio key and connects an App",
+          "status": "passed"
+        },
+        {
+          "title": "saves notification categories for the User without changing browser permission",
+          "status": "passed"
+        },
+        {
+          "title": "adds a custom MCP server and confirms its Action Classes",
+          "status": "passed"
+        },
+        {
+          "title": "installs a Skill only through the review page, then offers it in `/`",
+          "status": "passed"
+        },
+        {
+          "title": "changes the Policy preset; Spend can never become Allow",
+          "status": "passed"
+        },
+        {
+          "title": "captures lanes G, H and J",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "run": "reconnect",
+      "passed": 1,
+      "failed": 0,
+      "skipped": 17,
+      "results": [
+        {
+          "title": "asks before a send, runs it exactly once after Approve, and refuses a second answer",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "run": "emaildev",
+      "passed": 7,
+      "failed": 0,
+      "skipped": 0,
+      "results": [
+        {
+          "title": "signs up; Settings shows the Bot email address and the account email as an allowed sender",
+          "status": "passed"
+        },
+        {
+          "title": "rejects mail from a sender that is not allowed (no Run, no Approval)",
+          "status": "passed"
+        },
+        {
+          "title": "an allowed email starts an Email Run; send_email waits for Approval (send preview)",
+          "status": "passed"
+        },
+        {
+          "title": "Edit + Send sends the edited body once, as a reply on the same email thread; a second answer is 409",
+          "status": "passed"
+        },
+        {
+          "title": "daily limit: the send is not delivered, Settings and the send preview show the limit",
+          "status": "passed"
+        },
+        {
+          "title": "defaults to System; PATCH /api/me stores Dark and the page paints dark",
+          "status": "passed"
+        },
+        {
+          "title": "Light from the Settings Theme select paints at once and is stored",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "run": "email",
+      "passed": 4,
+      "failed": 3,
+      "skipped": 0,
+      "results": [
+        {
+          "title": "signs up; Settings shows the Bot email address and the account email as an allowed sender",
+          "status": "passed"
+        },
+        {
+          "title": "rejects mail from a sender that is not allowed (no Run, no Approval)",
+          "status": "passed"
+        },
+        {
+          "title": "an allowed email starts an Email Run; send_email waits for Approval (send preview)",
+          "status": "failed"
+        },
+        {
+          "title": "Edit + Send sends the edited body once, as a reply on the same email thread; a second answer is 409",
+          "status": "failed"
+        },
+        {
+          "title": "daily limit: the send is not delivered, Settings and the send preview show the limit",
+          "status": "failed"
+        },
+        {
+          "title": "defaults to System; PATCH /api/me stores Dark and the page paints dark",
+          "status": "passed"
+        },
+        {
+          "title": "Light from the Settings Theme select paints at once and is stored",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "run": "strict",
+      "passed": 8,
+      "failed": 0,
+      "skipped": 0,
+      "results": [
+        {
+          "title": "signs up; Settings shows the Bot email address and the account email as an allowed sender",
+          "status": "passed"
+        },
+        {
+          "title": "rejects mail from a sender that is not allowed (no Run, no Approval)",
+          "status": "passed"
+        },
+        {
+          "title": "rejects missing authentication in strict mode",
+          "status": "passed"
+        },
+        {
+          "title": "an allowed email starts an Email Run; send_email waits for Approval (send preview)",
+          "status": "passed"
+        },
+        {
+          "title": "Edit + Send sends the edited body once, as a reply on the same email thread; a second answer is 409",
+          "status": "passed"
+        },
+        {
+          "title": "daily limit: the send is not delivered, Settings and the send preview show the limit",
+          "status": "passed"
+        },
+        {
+          "title": "defaults to System; PATCH /api/me stores Dark and the page paints dark",
+          "status": "passed"
+        },
+        {
+          "title": "Light from the Settings Theme select paints at once and is stored",
+          "status": "passed"
+        }
+      ]
+    }
+  ]
+}
