@@ -7,6 +7,13 @@ Test Rivet Actors with Neon. Compare installation through Railway and Docker Com
 Keep the [other expansion items](phase-2.md#phase-3-backlog) in the backlog.
 This proposal changes no accepted architecture decision.
 
+## Related Phase 3 proposal
+
+[View and control](phase-3-computers.md) covers M13–M18 for Computers and paired Desktops.
+[M16](phase-3-computers.md#m16--connect-to-a-personal-desktop) covers trusted devices and access limits on macOS, Windows and Linux.
+[M17](phase-3-computers.md#m17--wake-a-desktop-from-sleep) adds Wake & Connect through a local Wake Relay.
+[M18](phase-3-computers.md#m18--connect-to-a-locked-desktop) tests remote login and access to an existing session.
+
 ## What the User owns
 
 The User owns the cloud account, resources, domain, data, recovery keys and service charges.

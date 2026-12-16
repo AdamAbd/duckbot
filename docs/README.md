@@ -21,6 +21,7 @@ The design follows the Agent Harness framework from Sarah (Composio), ["I revers
 | 9 | [architecture/bridge.md](./architecture/bridge.md) | Web-to-Desktop Bridge, Pairing, and Coding Agent invocation |
 | 10 | [analysis/scheduled-coding-agents.md](./analysis/scheduled-coding-agents.md) | Evaluation of ToS, execution security, and reliability for scheduled Coding Agents |
 | 11 | [roadmap/phase-3.md](./roadmap/phase-3.md) | Deploy on your cloud proposal, provider requirements and recovery tests |
+| 12 | [roadmap/phase-3-computers.md](./roadmap/phase-3-computers.md) | M13–M18 proposal for screen control, terminal access, wake and remote login. Includes the ComputeSDK review. |
 
 ## Core Principles
 
@@ -72,7 +73,7 @@ Duck Bot explicitly rejects these patterns from competitor research:
 - [Vercel Board](https://vercel.com/docs/board): reference model for Channel, Thread, and Task.
 - [OpenUI (Thesys)](https://github.com/thesysdev/openui): Generative UI spike (Web and Android) passed with a live BYOK Model (`gpt-6-luna`, 7/7 runs, 0 parse errors). See [roadmap/phase-2.md](./roadmap/phase-2.md#m4--mobile-android-and-generative-ui) and [ADR 0002](./adr/0002-agents-sdk-host-tanstack-ai-loop.md).
 - Visual roadmap, flowchart, components, and research: Figma file **Duck Bot**:
-  - `Duck Bot Page`: `Development Plan` (boards `01 Overview` through `07 Research-Backed Maturation`) and `Duck Bot Flowchart` (14 lanes, `A`–`N`). Phase 1 flowchart lanes show the Phase 2 sidebar and multi-Bot sample data as an end-product preview. First-run screens `A2–A6` hide other Bots, Groups, and Channels.
+  - `Duck Bot Page`: `Development Plan` (boards `01 Overview` through `09 Phase 3 · View and control`) and `Duck Bot Flowchart` (14 lanes, `A`–`N`). Phase 1 flowchart lanes show the Phase 2 sidebar and multi-Bot sample data as an end-product preview. First-run screens `A2–A6` hide other Bots, Groups, and Channels.
     - Lanes `A–C`: `A` First run, `B` Chat, `C` Approvals & secrets. Lanes `D–F`: `D` Desk & memory, `E` Routines, `F` Computer & coding agents.
     - Desktop lanes `G–J`: `G` Settings (with User Menu and Notifications), `H` Settings drill-ins, `I` Bots, groups, channels & tasks, `J` Bot settings.
     - Auth and mobile lanes `K–N`: `K` Sign in & mobile auth, `L` Mobile, `M` Mobile settings, `N` Mobile bot settings.
