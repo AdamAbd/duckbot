@@ -59,6 +59,7 @@ export function Composer({
   onAttachPress,
   attachments = [],
   onRemoveAttachment,
+  onRetryAttachment,
   mentionItems = [],
   skillItems = [],
   onEditLast,
@@ -120,7 +121,8 @@ export function Composer({
   const theme = React.useMemo(() => editorTheme(scheme), [scheme]);
   const useFallback = fallback && !ready;
   const empty = useFallback ? text.trim() === "" : status.empty;
-  const canSend = !disabled && (!empty || attachments.length > 0);
+  const uploadsReady = attachments.every((a) => !a.state || a.state === "idle");
+  const canSend = !disabled && uploadsReady && (!empty || attachments.length > 0);
   const running = state === "running";
   const multiline = useFallback ? text.includes("\n") || text.length > 40 : height > 44 || status.multiline;
   const expanded = attachments.length > 0 || multiline;
@@ -172,6 +174,7 @@ export function Composer({
                   key={a.id}
                   attachment={a}
                   align="start"
+                  onRetry={onRetryAttachment ? () => onRetryAttachment(a.id) : undefined}
                   onRemove={onRemoveAttachment ? () => onRemoveAttachment(a.id) : undefined}
                 />
               ))}
@@ -216,6 +219,8 @@ export function Composer({
                   disabled={disabled}
                   autoFocus={autoFocus}
                   hasMentions={mentionItems.length > 0}
+                  uploadsReady={uploadsReady}
+                  hasFiles={attachments.length > 0}
                   hasSkills={skillItems.length > 0}
                   theme={theme}
                   {...actions}

@@ -171,7 +171,14 @@ export function McpReviewPage({ id, onDone }: { id: string; onDone: () => void }
 
   if (servers.isPending) return <LoadingRows rows={4} />;
   if (servers.isError) return <ErrorState error={servers.error} onRetry={() => void servers.refetch()} />;
-  if (!server) return <EmptyState title="This server is gone" description="Go back to Apps." />;
+  if (!server)
+    return (
+      <EmptyState title="This server is gone">
+        <Button variant="outline" onClick={onDone}>
+          Back to Apps
+        </Button>
+      </EmptyState>
+    );
 
   const host = hostOf(server.url);
   const tools = all ? server.tools : server.tools.slice(0, FIRST);

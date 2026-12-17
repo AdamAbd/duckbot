@@ -79,11 +79,54 @@ export function Column({ children, className }: ColumnProps) {
   return <View className={cn("mx-auto w-full max-w-mobile-content flex-col gap-4", className)}>{children}</View>;
 }
 
+const PageScroll = React.createContext<React.RefObject<React.ComponentRef<typeof ScrollView> | null> | null>(null);
+
+/** Measure against the scroll content, including all section headers and variable card heights. */
+export function PageTarget({ children }: Pick<ColumnProps, "children">) {
+  const scroll = React.useContext(PageScroll);
+  const card = React.useRef<React.ComponentRef<typeof View>>(null);
+  const [phase, setPhase] = React.useState<"waiting" | "active" | "done">("waiting");
+  React.useEffect(() => {
+    if (phase !== "active") return;
+    const timer = setTimeout(() => setPhase("done"), 4000);
+    return () => clearTimeout(timer);
+  }, [phase]);
+  return (
+    <View
+      ref={card}
+      collapsable={false}
+      onLayout={() => {
+        const page = scroll?.current;
+        const content = page?.getInnerViewRef();
+        if (!page || !content || phase !== "waiting") return;
+        card.current?.measureLayout(content, (_, y) => {
+          if (!card.current) return;
+          setPhase("active");
+          page.scrollTo({ y: Math.max(0, y - 16), animated: false });
+        });
+      }}
+    >
+      {children}
+      {phase === "active" ? (
+        <View pointerEvents="none" className="absolute -inset-1 rounded-surface border-2 border-ring" />
+      ) : null}
+    </View>
+  );
+}
+
 /** Scrolling content area (16 px sides on mobile) around the column. */
 export function PageContent({ children, className }: ColumnProps) {
+  const scroll = React.useRef<React.ComponentRef<typeof ScrollView>>(null);
   return (
-    <ScrollView className="min-h-0 flex-1" contentContainerClassName="px-4 py-4" keyboardShouldPersistTaps="handled">
-      <Column className={cn("flex-col gap-6", className)}>{children}</Column>
+    <ScrollView
+      ref={scroll}
+      className="min-h-0 flex-1"
+      contentContainerClassName="px-4 py-4"
+      keyboardShouldPersistTaps="handled"
+    >
+      <PageScroll.Provider value={scroll}>
+        <Column className={cn("flex-col gap-6", className)}>{children}</Column>
+      </PageScroll.Provider>
     </ScrollView>
   );
 }

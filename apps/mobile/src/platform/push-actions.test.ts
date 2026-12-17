@@ -10,6 +10,11 @@ describe("pushTarget", () => {
     expect(pushTarget({ url: "/\\evil" })).toBe("/desk");
   });
 
+  it.each(["approval-needed", "secret-needed"])("targets the exact %s Desk card", (kind) => {
+    expect(pushTarget({ kind, url: "/desk", deskItemId: "d&x=1", approvalId: "other" })).toBe("/desk?item=d%26x%3D1");
+    expect(pushTarget({ url: "/chat/chief", deskItemId: "d" })).toBe("/chat/chief");
+  });
+
   it("falls back to the Desk item, then to Approvals", () => {
     expect(pushTarget({ deskItemId: "d 1" })).toBe("/desk?item=d%201");
     expect(pushTarget({ approvalId: "apr_1" })).toBe("/desk?type=approval");

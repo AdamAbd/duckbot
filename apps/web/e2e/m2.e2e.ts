@@ -360,7 +360,7 @@ describe("Desktop auth", () => {
     expect(me.status).toBe(200);
   });
 
-  it("signs in through the system browser and exchanges a single-use code (fake provider)", async () => {
+  async function browserReturn(desktop: boolean) {
     const jar = new Map<string, string>();
     const keep = (res: Response) => {
       for (const c of res.headers.getSetCookie()) {
@@ -372,9 +372,12 @@ describe("Desktop auth", () => {
     const cookie = () => [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
     const state = "0123456789abcdef0123456789abcdef";
 
-    const start = await fetch(`${servers.webUrl}/api/auth/desktop/start?provider=fake&surface=desktop&state=${state}`, {
-      redirect: "manual",
-    });
+    const start = await fetch(
+      `${servers.webUrl}/api/auth/desktop/start?provider=fake${desktop ? "&surface=desktop" : ""}&state=${state}`,
+      {
+        redirect: "manual",
+      },
+    );
     expect(start.status).toBe(302);
     keep(start);
     const authorize = await fetch(start.headers.get("location")!, { redirect: "manual" });
@@ -383,6 +386,50 @@ describe("Desktop auth", () => {
       headers: { cookie: cookie() },
     });
     keep(callback);
+    return { callback, cookie, jar, state };
+  }
+
+  async function checkExchange(
+    deepLink: URL,
+    { state, jar }: { state: string; jar: Map<string, string> },
+    origin: Record<string, string>,
+  ) {
+    expect(deepLink.protocol).toBe("duckbot:");
+    expect(deepLink.searchParams.get("state")).toBe(state);
+    const code = deepLink.searchParams.get("code")!;
+    expect(code).toMatch(/^[A-Za-z0-9_-]{16,256}$/);
+    expect(deepLink.toString()).not.toContain(jar.get("better-auth.session_token") ?? "no-token");
+
+    const exchange = await fetch(`${servers.webUrl}/api/auth/desktop/exchange`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...origin },
+      body: JSON.stringify({ code }),
+    });
+    expect(exchange.status).toBe(200);
+    const token = exchange.headers.get("set-auth-token");
+    expect(token).toBeTruthy();
+    const me = await fetch(`${servers.webUrl}/api/me`, { headers: { authorization: `Bearer ${token}` } });
+    expect(((await me.json()) as { user: { email: string } }).user.email).toBe("desktop.user@example.com");
+
+    const again = await fetch(`${servers.webUrl}/api/auth/desktop/exchange`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code }),
+    });
+    expect(again.status).toBe(401);
+  }
+  it("returns directly to mobile and exchanges the fake provider code once", async () => {
+    const { callback, cookie, jar, state } = await browserReturn(false);
+    const finishUrl = new URL(callback.headers.get("location")!, servers.webUrl);
+    expect(finishUrl.pathname).toBe("/api/auth/desktop/finish");
+    const finish = await fetch(finishUrl, { redirect: "manual", headers: { cookie: cookie() } });
+    const deepLink = new URL(finish.headers.get("location")!, servers.webUrl);
+    expect(deepLink.host).toBe("auth");
+    expect(deepLink.pathname).toBe("/callback");
+    await checkExchange(deepLink, { state, jar }, { "expo-origin": "duckbot://" });
+  });
+  it("signs in through the system browser and exchanges a single-use code (fake provider)", async () => {
+    const { callback, cookie, jar, state } = await browserReturn(true);
     const headers = { cookie: cookie(), origin: servers.webUrl, "content-type": "application/json" };
     const setPassword = () =>
       fetch(servers.webUrl + "/api/settings/password", {
@@ -418,28 +465,6 @@ describe("Desktop auth", () => {
     expect(finish.headers.get("cache-control")).toBe("no-store");
     expect((await fetch(success)).status).toBe(200);
     const deepLink = new URL("duckbot://auth/callback?" + success.hash.slice(1));
-    expect(deepLink.protocol).toBe("duckbot:");
-    expect(deepLink.searchParams.get("state")).toBe(state);
-    const code = deepLink.searchParams.get("code")!;
-    expect(code).toMatch(/^[A-Za-z0-9_-]{16,256}$/);
-    expect(deepLink.toString()).not.toContain(jar.get("better-auth.session_token") ?? "no-token");
-
-    const exchange = await fetch(`${servers.webUrl}/api/auth/desktop/exchange`, {
-      method: "POST",
-      headers: { "content-type": "application/json", origin: "tauri://localhost" },
-      body: JSON.stringify({ code }),
-    });
-    expect(exchange.status).toBe(200);
-    const token = exchange.headers.get("set-auth-token");
-    expect(token).toBeTruthy();
-    const me = await fetch(`${servers.webUrl}/api/me`, { headers: { authorization: `Bearer ${token}` } });
-    expect(((await me.json()) as { user: { email: string } }).user.email).toBe("desktop.user@example.com");
-
-    const again = await fetch(`${servers.webUrl}/api/auth/desktop/exchange`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ code }),
-    });
-    expect(again.status).toBe(401);
+    await checkExchange(deepLink, { state, jar }, { origin: "tauri://localhost" });
   });
 });

@@ -170,3 +170,24 @@ describe("native Composer", () => {
     expect(screen.getByLabelText("Stop")).toBeTruthy();
   });
 });
+
+it("opens the picker, blocks Send on failure and offers Retry or removal", () => {
+  const pick = vi.fn(),
+    retry = vi.fn(),
+    remove = vi.fn();
+  render(
+    <Composer
+      onAttachPress={pick}
+      onRetryAttachment={retry}
+      onRemoveAttachment={remove}
+      attachments={[{ kind: "file", id: "a", name: "test.txt", state: "error" }]}
+    />,
+  );
+  fireEvent.click(screen.getByLabelText("Add files"));
+  expect(pick).toHaveBeenCalledOnce();
+  expect(screen.getByLabelText("Send").hasAttribute("disabled")).toBe(true);
+  fireEvent.click(screen.getByLabelText("Retry test.txt"));
+  fireEvent.click(screen.getByLabelText("Remove test.txt"));
+  expect(retry).toHaveBeenCalledWith("a");
+  expect(remove).toHaveBeenCalledWith("a");
+});

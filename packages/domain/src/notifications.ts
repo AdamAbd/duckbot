@@ -11,10 +11,13 @@ import { NotificationKind, NotificationPreferences } from "./user";
  * Settings `Account` -> `Notifications`, stored per User. The device switch (`deviceEnabled`)
  * lives on each device (browser permission plus its push subscription), not here.
  */
-export const NotificationSettings = NotificationPreferences.omit({ deviceEnabled: true });
+export const NotificationSettings = NotificationPreferences.omit({ deviceEnabled: true }).extend({
+  usageWarning: z.boolean().default(false),
+});
 export type NotificationSettings = z.infer<typeof NotificationSettings>;
 
 export const UpdateNotificationSettingsInput = z.object({
+  usageWarning: z.boolean().optional(),
   needsYou: z.boolean().optional(),
   doneWhileAway: z.boolean().optional(),
 });
@@ -75,8 +78,8 @@ export function notificationKindForDesk(type: string): NotificationKind | null {
 }
 
 /**
- * A mobile device token for native push (FCM on Android, APNs via FCM on iOS). Stored now;
- * delivery ships with the FCM wave. The token is not a Secret but is never logged.
+ * Android uses FCM. The server stores iOS registrations for a future delivery service.
+ * Never log a device token.
  */
 export const RegisterDeviceInput = z.object({
   platform: z.enum(["android", "ios"]),

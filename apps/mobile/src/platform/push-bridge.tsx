@@ -1,4 +1,4 @@
-import { useApiClient, useMe, usePlatform } from "@duckbot/data";
+import { queryKeys, useApiClient, useMe, usePlatform } from "@duckbot/data";
 import { toast } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { AppState } from "react-native";
@@ -28,6 +28,7 @@ export function PushBridge() {
     () =>
       onPushAction((action) => {
         if (action.action === "open") {
+          if (action.data.deskItemId) void qc.invalidateQueries({ queryKey: queryKeys.desk() });
           router.push(pushTarget(action.data) as never);
           return;
         }

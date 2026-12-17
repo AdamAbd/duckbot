@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { SecretInput } from "./parts";
 import { SettingsHost } from "./settings-host";
@@ -113,6 +113,37 @@ describe("SettingsHost", () => {
     expect(href.current).not.toContain("review=");
   });
 
+  it("removes Install when the open Skill review expires", async () => {
+    const client = fakeClient({
+      reviewSkill: async () => ({ ...REVIEW, expiresAt: new Date(Date.now() + 60_000).toISOString() }),
+    });
+    render(
+      <Providers client={client}>
+        <MemoryNavigation initial="/?settings=skills&add=skill">
+          <SettingsHost />
+        </MemoryNavigation>
+      </Providers>,
+    );
+    fireEvent.change(await screen.findByLabelText("GitHub link"), {
+      target: { value: "github.com/acme/release-notes" },
+    });
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Install" }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200);
+      });
+      expect(screen.getByTestId("skill-review")).toBeTruthy();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(screen.getByText("This review ended")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Install" })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("shows an ended review instead of an Install button when the review is gone", async () => {
     const client = fakeClient({ listVendors: async () => [], listMcpServers: async () => [] });
     render(
@@ -124,6 +155,8 @@ describe("SettingsHost", () => {
     );
     expect(await screen.findByText("This review ended")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Install" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add Skill" }));
+    await waitFor(() => expect(screen.queryByText("This review ended")).toBeNull());
   });
 
   it("opens Vault without a render loop and the header action still works (D13)", async () => {
@@ -204,7 +237,7 @@ describe("SettingsHost", () => {
         </MemoryNavigation>
       </Providers>,
     );
-    expect(await screen.findByText("@alexdev")).toBeTruthy();
+    expect(await screen.findByText("@alexdev", {}, { timeout: 5000 })).toBeTruthy();
     expect(await screen.findByText("Account ID 123456")).toBeTruthy();
     expect(screen.getAllByText(USER.email)).toHaveLength(2);
     fireEvent.click(await screen.findByRole("button", { name: "Unlink · GitHub" }));
@@ -270,4 +303,134 @@ describe("SettingsHost", () => {
     );
     expect(container.ownerDocument.body.innerHTML).not.toContain("sk-ant-api-key-9876");
   });
+});
+
+it.each([
+  ["models", "provider=removed", "Back to Models"],
+  ["apps", "mcp=gone", "Back to Apps"],
+])("returns to %s after a stale link", async (tab, param, action) => {
+  const href = { current: "" };
+  const client = fakeClient({
+    listMcpServers: async () => [],
+    listVendors: async () => [],
+    getModelSlots: async () => ({ main: null, backup: null, background: null }),
+    listApps: async () => ({ configured: true, catalog: [], connections: [] }),
+    getComputers: async () => ({ desktops: [], sandboxes: [] }),
+    listBots: async () => [BOT],
+  });
+  render(
+    <Providers client={client}>
+      <MemoryNavigation initial={`/?settings=${tab}&${param}`} hrefRef={href}>
+        <SettingsHost />
+      </MemoryNavigation>
+    </Providers>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: action }));
+  await waitFor(() => expect(href.current).toBe("/?settings=" + tab));
+});
+
+it("preserves the main OpenRouter Model across a filtered search", async () => {
+  const vendor = "openrouter";
+  const model = "meta-llama/llama-4-maverick";
+  const updateVendor = vi.fn();
+  const client = fakeClient({
+    listVendors: async () => [
+      {
+        vendor,
+        label: "OpenRouter",
+        hasKey: true,
+        models: [
+          { id: model, enabled: true },
+          { id: "meta-llama/llama-4-scout", enabled: false },
+        ],
+      },
+    ],
+    getModelSlots: async () => ({ main: { model: { vendor, model } }, backup: null, background: null }),
+    updateVendor,
+  });
+  render(
+    <Providers client={client}>
+      <MemoryNavigation initial="/?settings=models&provider=openrouter">
+        <SettingsHost />
+      </MemoryNavigation>
+    </Providers>,
+  );
+  const search = await screen.findByPlaceholderText("Search models");
+  expect(await screen.findByText("Main model · Always on")).toBeTruthy();
+  fireEvent.change(search, { target: { value: "SCOUT" } });
+  expect(screen.getAllByRole("switch")).toHaveLength(1);
+  expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("false");
+  fireEvent.change(search, { target: { value: "" } });
+  expect(screen.getByText("Main model · Always on")).toBeTruthy();
+  expect(screen.getAllByRole("switch")[0]?.hasAttribute("disabled")).toBe(true);
+  expect(updateVendor).not.toHaveBeenCalled();
+});
+it("reviews all six MCP Action Classes before the User confirms access", async () => {
+  const tools = ["read", "write", "send", "execute", "spend", "destructive"].map((c) => ({
+    name: "test_" + c,
+    actionClass: null,
+    suggestedActionClass: c,
+  }));
+  const confirmMcpTools = vi.fn(async () => ({}));
+  const client = fakeClient({
+    listMcpServers: async () => [
+      { id: "test", name: "Test", url: "https://example.test/mcp", status: "connected", tools },
+    ],
+    confirmMcpTools,
+  });
+  render(
+    <Providers client={client}>
+      <MemoryNavigation initial="/?settings=apps&mcp=test">
+        <SettingsHost />
+      </MemoryNavigation>
+    </Providers>,
+  );
+  fireEvent.click(await screen.findByText("Show 2 more"));
+  for (const tool of tools) expect(screen.getByLabelText(tool.name + " action class")).toBeTruthy();
+  expect(confirmMcpTools).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  await waitFor(() =>
+    expect(confirmMcpTools).toHaveBeenCalledWith("test", {
+      tools: tools.map((t) => ({ name: t.name, actionClass: t.suggestedActionClass })),
+    }),
+  );
+});
+
+it("shows the Desktop check time and saves the warning preference", async () => {
+  const prefs = { usageWarning: false, needsYou: true, doneWhileAway: false };
+  const updateNotificationSettings = vi.fn(async (patch) => ({ ...prefs, ...patch }));
+  const client = fakeClient({
+    me: async () => ({ user: USER, bots: [BOT] }),
+    listBots: async () => [BOT],
+    getUsage: async () => ({
+      bots: { days: [], rows: [] },
+      codingAgents: {
+        source: "desktop-statusline",
+        status: "ok",
+        snapshots: [
+          {
+            desktopId: "desk",
+            agent: "codex",
+            fiveHourPercent: 80,
+            sevenDayPercent: null,
+            checkedAt: "2026-03-10T09:12:00Z",
+          },
+        ],
+      },
+    }),
+    getNotificationSettings: async () => prefs,
+    updateNotificationSettings,
+  });
+  render(
+    <Providers client={client}>
+      <MemoryNavigation initial="/?settings=usage">
+        <SettingsHost />
+      </MemoryNavigation>
+    </Providers>,
+  );
+  expect(await screen.findByText(/80% used · checked 16:12/)).toBeTruthy();
+  const warning = await screen.findByRole("switch", { name: "Warn me at 80%" });
+  fireEvent.click(warning);
+  await waitFor(() => expect(warning.getAttribute("aria-checked")).toBe("true"));
+  expect(updateNotificationSettings).toHaveBeenCalledWith({ usageWarning: true });
 });

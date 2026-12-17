@@ -9,6 +9,7 @@ const n = vi.hoisted(() => ({
   last: null as Response | null,
   granted: false,
   token: vi.fn(),
+  category: vi.fn(async () => null),
   dismissed: [] as string[],
 }));
 
@@ -18,9 +19,12 @@ vi.mock("expo-notifications", () => ({
   AndroidImportance: { HIGH: 4 },
   setNotificationHandler: vi.fn(),
   setNotificationChannelAsync: vi.fn(async () => null),
-  setNotificationCategoryAsync: vi.fn(async () => null),
+  setNotificationCategoryAsync: n.category,
   getPermissionsAsync: vi.fn(async () => ({ granted: n.granted, canAskAgain: true })),
   getDevicePushTokenAsync: n.token,
+  clearLastNotificationResponse: () => {
+    n.last = null;
+  },
   getLastNotificationResponseAsync: vi.fn(async () => n.last),
   addNotificationResponseReceivedListener: vi.fn((l: (r: Response) => void) => {
     n.listener = l;
@@ -29,7 +33,7 @@ vi.mock("expo-notifications", () => ({
   dismissNotificationAsync: vi.fn(async (id: string) => void n.dismissed.push(id)),
 }));
 
-const { onPushAction, registerPush } = await import("./push");
+const { ensurePushSetup, onPushAction, registerPush } = await import("./push");
 
 const response = (actionIdentifier: string, data: unknown, identifier = "n1"): Response => ({
   actionIdentifier,
@@ -63,16 +67,28 @@ describe("onPushAction", () => {
   });
 
   it("delivers the response that cold-started the app once", async () => {
-    n.last = response("approve", { bot: "b", approvalId: "a" }, "cold");
+    const cold = response("approve", { bot: "b", approvalId: "a" }, "cold");
+    n.last = cold;
     const handler = vi.fn();
-    onPushAction(handler);
+    const stop = onPushAction(handler);
     await vi.waitFor(() => expect(handler).toHaveBeenCalledOnce());
-    n.listener!(n.last);
+    n.listener!(cold);
+    stop();
+    const next = onPushAction(handler);
+    await Promise.resolve();
+    next();
     expect(handler).toHaveBeenCalledOnce();
   });
 });
 
 describe("registerPush", () => {
+  it("starts the Android app for both Approval actions after process death", async () => {
+    await ensurePushSetup();
+    expect(n.category).toHaveBeenCalledWith("approval", [
+      expect.objectContaining({ identifier: "deny", options: { opensAppToForeground: true, isDestructive: true } }),
+      expect.objectContaining({ identifier: "approve", options: { opensAppToForeground: true } }),
+    ]);
+  });
   it("is off without permission and never asks for it", async () => {
     expect(await registerPush()).toBeNull();
     expect(n.token).not.toHaveBeenCalled();

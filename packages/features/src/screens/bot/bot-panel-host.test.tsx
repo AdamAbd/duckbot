@@ -112,7 +112,7 @@ describe("BotPanelHost · Policy", () => {
     mount("/chat/chief-of-staff?panel=policy&mode=advanced", { getBotSettings, updatePolicy });
     fireEvent.click(await screen.findByRole("combobox", { name: "Execute level" }));
     fireEvent.click(within(await screen.findByRole("listbox")).getByRole("option", { name: "Allow" }));
-    expect(await screen.findByText("Spend and Destructive always ask. Pick Ask or Deny.")).toBeTruthy();
+    expect(await screen.findByText("Choose Ask or Deny for Spend and Destructive. Allow is unavailable.")).toBeTruthy();
     await waitFor(() => expect(getBotSettings.mock.calls.length).toBeGreaterThan(1));
   });
 
@@ -183,4 +183,21 @@ it("offers Coding Agents only in Main model and links to Computer setup", async 
   fireEvent.keyDown(screen.getByRole("combobox", { name: "Background model" }), { key: "ArrowDown" });
   await screen.findByRole("listbox");
   expect(screen.queryByRole("option", { name: "Codex" })).toBeNull();
+});
+
+it("reads the saved review switch when the User opens Act freely again", async () => {
+  let saved = false;
+  const getBotSettings = async () => settings({ policy: { ...presetPolicy("act-freely"), autoReview: saved } });
+  const updatePolicy = vi.fn(async (_bot: string, patch: { autoReview: boolean }) => {
+    saved = patch.autoReview;
+    return getBotSettings();
+  });
+  const open = () => mount("/chat/chief-of-staff?panel=policy", { getBotSettings, updatePolicy });
+  const toggle = () => screen.findByRole("switch", { name: "Double-check risky steps" });
+  open();
+  fireEvent.click(await toggle());
+  await waitFor(() => expect(updatePolicy).toHaveBeenCalledWith(BOT.slug, { autoReview: true }));
+  cleanup();
+  open();
+  expect((await toggle()).getAttribute("aria-checked")).toBe("true");
 });

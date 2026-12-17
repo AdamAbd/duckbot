@@ -58,9 +58,11 @@ export function ensurePushSetup(): Promise<void> {
         importance: Notifications.AndroidImportance.HIGH,
       });
     }
+    // Android must start the JS listener even when the system has stopped the app.
+    const opensAppToForeground = RN.OS === "android";
     await Notifications.setNotificationCategoryAsync(APPROVAL_CATEGORY, [
-      { identifier: "deny", buttonTitle: "Deny", options: { opensAppToForeground: false, isDestructive: true } },
-      { identifier: "approve", buttonTitle: "Approve", options: { opensAppToForeground: false } },
+      { identifier: "deny", buttonTitle: "Deny", options: { opensAppToForeground, isDestructive: true } },
+      { identifier: "approve", buttonTitle: "Approve", options: { opensAppToForeground } },
     ]);
   })().catch((error: unknown) => {
     setup = null;
@@ -111,15 +113,17 @@ function toAction(response: Notifications.NotificationResponse): PushAction | nu
  * Each response is delivered once.
  */
 export function onPushAction(handler: (action: PushAction) => void): () => void {
+  let active = true;
   const seen = new Set<string>();
   const deliver = (response: Notifications.NotificationResponse | null) => {
-    if (!response) return;
+    if (!active || !response) return;
     const key = `${response.notification.request.identifier}:${response.actionIdentifier}`;
     if (seen.has(key)) return;
     seen.add(key);
     const action = toAction(response);
     if (action) {
       handler(action);
+      Notifications.clearLastNotificationResponse();
       void Notifications.dismissNotificationAsync(response.notification.request.identifier).catch(() => {});
     }
   };
@@ -127,7 +131,10 @@ export function onPushAction(handler: (action: PushAction) => void): () => void 
     .then(deliver)
     .catch(() => {});
   const sub = Notifications.addNotificationResponseReceivedListener(deliver);
-  return () => sub.remove();
+  return () => {
+    active = false;
+    sub.remove();
+  };
 }
 
 /** Local notification in the same channel and category as a server push (dev probe, tests). */

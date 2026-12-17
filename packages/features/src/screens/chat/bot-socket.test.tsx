@@ -2,6 +2,7 @@
 import { useChat } from "@tanstack/ai-react";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { useReconnectWarning } from "./chat-screen";
 import { BotSocket } from "./bot-socket";
 
 class FakeWebSocket {
@@ -105,6 +106,40 @@ describe("BotSocket", () => {
     expect(seen).toEqual(["RUN_STARTED", "CUSTOM"]);
     expect(JSON.parse(ws.sent.at(-1)!)).toEqual({ type: "duckbot.sync", runId: "r1", afterSeq: 1 });
     s.stop();
+  });
+
+  it("delays the warning and sends a queued message once across repeated reconnects", async () => {
+    vi.useFakeTimers();
+    const s = socket();
+    const hook = renderHook((lost: boolean) => useReconnectWarning(lost), { initialProps: false });
+    const off = s.onStatus((status) => hook.rerender(status === "reconnecting"));
+    try {
+      s.start();
+      FakeWebSocket.instances[0]!.open();
+      FakeWebSocket.instances[0]!.close();
+      s.sendText({ text: "send once", threadId: "main" });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1499);
+      });
+      expect(hook.result.current).toBe(false);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(hook.result.current).toBe(true);
+      FakeWebSocket.instances[1]!.open();
+      expect(hook.result.current).toBe(false);
+      FakeWebSocket.instances[1]!.close();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5);
+      });
+      FakeWebSocket.instances[2]!.open();
+      expect(FakeWebSocket.instances.flatMap((ws) => ws.sent).filter((f) => f.includes("send once"))).toHaveLength(1);
+    } finally {
+      off();
+      s.stop();
+      hook.unmount();
+      vi.useRealTimers();
+    }
   });
 
   it("reconnects after a drop", async () => {

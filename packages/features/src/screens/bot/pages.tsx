@@ -298,6 +298,10 @@ export function PolicyTab({
                   id: row.actionClass,
                   media: CLASS_ICONS[row.actionClass],
                   title: ACTION_CLASS_LABELS[row.actionClass],
+                  description:
+                    row.actionClass === "spend"
+                      ? "Ask requires your Approval. Deny blocks spending without a prompt."
+                      : undefined,
                   actions: (
                     <Select
                       value={row.level}
@@ -354,7 +358,7 @@ export function PolicyTab({
         {policy.error ? (
           <Text className="text-sm text-destructive">
             {isConflict(policy.error)
-              ? "Spend and Destructive always ask. Pick Ask or Deny."
+              ? "Choose Ask or Deny for Spend and Destructive. Allow is unavailable."
               : errorMessage(policy.error)}
           </Text>
         ) : null}
@@ -478,9 +482,10 @@ export function RunsView({ bot, timezone }: { bot: Bot; timezone: string }) {
           items={[
             {
               id: "quiet",
+              stackActionsOnMobile: true,
               title: "Quiet hours",
               actions: (
-                <Text as="span" className="flex items-center gap-2">
+                <Box className="flex flex-row flex-wrap items-center gap-2">
                   <SmallSelect
                     label="Quiet hours start"
                     value={quiet.start}
@@ -495,7 +500,7 @@ export function RunsView({ bot, timezone }: { bot: Bot; timezone: string }) {
                     options={HOURS}
                     onChange={(end) => update.mutate({ heartbeat: { ...s.heartbeat, quietHours: { ...quiet, end } } })}
                   />
-                </Text>
+                </Box>
               ),
             },
           ]}
@@ -508,6 +513,7 @@ export function RunsView({ bot, timezone }: { bot: Bot; timezone: string }) {
           items={[
             {
               id: "runs",
+              stackActionsOnMobile: true,
               title: "Runs per day",
               description: "Routines, Triggers and Heartbeats",
               actions: (
@@ -525,6 +531,7 @@ export function RunsView({ bot, timezone }: { bot: Bot; timezone: string }) {
           items={[
             {
               id: "minutes",
+              stackActionsOnMobile: true,
               title: "Coding agent time limit",
               description: "Stops a Run that runs too long",
               actions: (
@@ -643,6 +650,7 @@ export function BrainView({ bot, onComputer }: { bot: Bot; onComputer?: () => vo
               items={[
                 {
                   id: row.slot,
+                  stackActionsOnMobile: true,
                   media: row.icon,
                   title: row.title,
                   description: selected
@@ -655,7 +663,7 @@ export function BrainView({ bot, onComputer }: { bot: Bot; onComputer?: () => vo
                         ? modelLabel(global.model.model)
                         : "Default",
                   actions: (
-                    <Text as="span" className="flex items-center gap-2">
+                    <Box className="flex flex-row flex-wrap items-center gap-2">
                       <ModelPicker
                         label={row.title}
                         value={own?.model ?? null}
@@ -688,7 +696,7 @@ export function BrainView({ bot, onComputer }: { bot: Bot; onComputer?: () => vo
                           onChange={(effort) => change(row.slot, { ...own, effort })}
                         />
                       ) : null}
-                    </Text>
+                    </Box>
                   ),
                 },
               ]}

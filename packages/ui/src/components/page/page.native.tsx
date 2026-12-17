@@ -51,8 +51,9 @@ function ListRow({ item, first }: { item: ListSectionItem; first: boolean }) {
       <ItemContent>
         <ItemTitle>{item.title}</ItemTitle>
         {item.description ? <ItemDescription>{item.description}</ItemDescription> : null}
+        {item.stackActionsOnMobile ? item.actions : null}
       </ItemContent>
-      {item.actions ? <ItemActions>{item.actions}</ItemActions> : null}
+      {!item.stackActionsOnMobile && item.actions ? <ItemActions>{item.actions}</ItemActions> : null}
     </Item>
   );
 }

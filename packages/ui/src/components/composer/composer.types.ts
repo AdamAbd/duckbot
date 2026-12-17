@@ -32,6 +32,7 @@ export interface ComposerProps {
    */
   onAttachPress?: () => void;
   attachments?: readonly ChatAttachmentData[];
+  onRetryAttachment?: (id: string) => void;
   onRemoveAttachment?: (id: string) => void;
   /** `@` picker rows (Bots and Apps). Empty: `@` types a plain character. */
   mentionItems?: readonly PickerItem[];

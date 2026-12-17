@@ -107,7 +107,7 @@ export function ChatMessageFooter(props: ChatMessageFooterProps) {
 }
 
 /** A file in a sent message (above the bubble) or a chip in the Composer. */
-export function MessageAttachment({ attachment, align = "end", onRemove, className }: MessageAttachmentProps) {
+export function MessageAttachment({ attachment, align = "end", onRetry, onRemove, className }: MessageAttachmentProps) {
   const row = cn("flex-row", align === "end" ? "justify-end" : "justify-start", className);
   if (attachment.kind === "image" && attachment.src && !onRemove) {
     return (
@@ -147,6 +147,11 @@ export function MessageAttachment({ attachment, align = "end", onRemove, classNa
             </AttachmentDescription>
           ) : null}
         </AttachmentContent>
+        {error && onRetry ? (
+          <Button size="sm" variant="outline" aria-label={`Retry ${attachment.name}`} onClick={onRetry}>
+            Retry
+          </Button>
+        ) : null}
         {onRemove ? (
           <AttachmentActions>
             <AttachmentAction aria-label={`Remove ${attachment.name}`} onPress={onRemove}>

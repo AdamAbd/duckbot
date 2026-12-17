@@ -273,14 +273,18 @@ function RoutineDetailDialog() {
   return <RoutineDetailBody id={id} bot={bot} />;
 }
 
+export function routineClosePatch(missing: boolean) {
+  return { routine: undefined, rbot: undefined, ...(missing ? { week: undefined, day: undefined } : {}) };
+}
+
 function RoutineDetailBody({ id, bot }: { id: string; bot: string }) {
   const nav = useNavigation();
   const setSearch = useSearchUpdater();
   const tz = useTimezone();
   const detail = useRoutine(bot, id);
   const runNow = useRunRoutineNow(bot);
-  const close = () => setSearch({ routine: undefined, rbot: undefined });
   const missing = detail.error instanceof ApiError && detail.error.status === 404;
+  const close = () => setSearch(routineClosePatch(missing));
   const r = missing ? undefined : detail.data?.routine;
   const runs = detail.data?.runs ?? [];
   return (

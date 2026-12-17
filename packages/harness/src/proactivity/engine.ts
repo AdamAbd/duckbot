@@ -218,7 +218,7 @@ export class Proactivity {
       .putDesk({
         type: "usage-warning",
         botId: this.p.botId,
-        refId: `usage_${day}`,
+        refId: `usage_${this.p.botId}_${day}`,
         title: `${name} used ${used} of ${settings.runLimit.runsPerDay} Runs today`,
         body: `It stops at ${settings.runLimit.runsPerDay} Runs and starts again at midnight.`,
         state: "open",

@@ -163,6 +163,30 @@ describe("M3 Desktop Pairing and relay", () => {
     });
   });
 
+  it("posts one Desk warning at 80 percent and keeps the Desktop check time", async () => {
+    const warnings = async () => (await api.listDesk({ type: "usage-warning" })).needsYou;
+    const report = async (percent: number) => {
+      daemon.usage("claude-code", percent, 20);
+      return until(async () =>
+        (await api.getUsage()).codingAgents.snapshots.find((s) => s.fiveHourPercent === Math.floor(percent)),
+      );
+    };
+    expect((await api.getNotificationSettings()).usageWarning).toBe(false);
+    await report(85);
+    expect(await warnings()).toHaveLength(0);
+    await api.updateNotificationSettings({ usageWarning: true });
+    expect((await api.getNotificationSettings()).usageWarning).toBe(true);
+    await report(79.9);
+    expect(await warnings()).toHaveLength(0);
+    const snapshot = await report(80);
+    const note = await until(async () => (await warnings())[0]);
+    expect(note.meta.checkedAt).toBe(snapshot.checkedAt);
+    expect(note.meta.source).toBe("coding-agent");
+    await report(82);
+    expect(await warnings()).toHaveLength(1);
+    await api.updateNotificationSettings({ usageWarning: false });
+  });
+
   it("refuses a relay socket for an unknown Desktop", async () => {
     expect(await relayStatus(`dsk_${"0".repeat(26)}`)).toBe(404);
   });

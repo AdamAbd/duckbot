@@ -54,6 +54,7 @@ import type { HarnessEnv } from "../env";
 import type { UserHub } from "../hub/user-hub";
 import { codedError, rpc } from "../hub/errors";
 import { ExecutorError } from "../coding/executors";
+import { chatFileKey, splitChatFiles } from "@duckbot/domain";
 import { errorFields, logEvent, redactSecrets } from "../observability/log";
 import { ApprovalStore } from "../permissions/approval-store";
 import { AUTO_REVIEW_CLASSES, modelAutoReviewer, type AutoReviewer } from "../permissions/auto-review";
@@ -735,7 +736,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     await this.syncProfile().catch((error: unknown) =>
       logEvent("warn", "memory.profile_sync_failed", { botId, ...errorFields(error) }),
     );
-    const recallQuery = input.backgroundPrompt ?? this.lastUserText(active.threadId);
+    const recallQuery = input.backgroundPrompt ?? splitChatFiles(this.lastUserText(active.threadId) ?? "").text;
     if (recallQuery) {
       const recalled = await recallPrompt(this.memory(active.ledger.redact.bind(active.ledger)), recallQuery).catch(
         () => null,
@@ -766,6 +767,16 @@ export class BotAgent extends Agent<HarnessEnv> {
       {
         models: models as [TurnModel, ...TurnModel[]],
         history,
+        ...(!background
+          ? {
+              redactFile: (text) => redactLikelySecrets(redactSecrets(text, this.vaultValues)),
+              readChatFile: async (file) => {
+                const obj = await this.env.R2.get(chatFileKey(userId, botId, file.id));
+                if (!obj || obj.httpMetadata?.contentType !== file.mime || obj.size !== file.size) return null;
+                return obj.arrayBuffer();
+              },
+            }
+          : {}),
         systemPrompts,
         abortController: active.abort,
         ledger: active.ledger,
@@ -997,7 +1008,12 @@ export class BotAgent extends Agent<HarnessEnv> {
           refId: approval.id,
           title: approval.summary.slice(0, 200) || "A Bot needs your approval",
           body: "Approve or deny within 24 hours.",
-          meta: { source: "Inbox", waitingSince: approval.createdAt, threadId: active.threadId },
+          meta: {
+            source: "Inbox",
+            waitingSince: approval.createdAt,
+            threadId: active.threadId,
+            toolName: approval.toolName,
+          },
         });
       }
       void this.logActivity("approval", `Asked to ${approval.summary.slice(0, 160)}`, "Approval · waiting").catch(

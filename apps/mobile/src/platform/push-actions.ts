@@ -4,8 +4,9 @@ import type { PushAction } from "./push";
 /** Same-app path only (no open redirects from a push payload). */
 export function pushTarget(data: PushAction["data"]): string {
   const url = data.url;
+  if (data.deskItemId && (!url || url === "/desk")) return `/desk?item=${encodeURIComponent(data.deskItemId)}`;
   if (url && url.startsWith("/") && !url.startsWith("//") && !url.includes("\\")) return url;
-  if (data.deskItemId) return `/desk?item=${encodeURIComponent(data.deskItemId)}`;
+
   if (data.approvalId) return "/desk?type=approval";
   return "/desk";
 }

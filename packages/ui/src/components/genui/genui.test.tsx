@@ -56,6 +56,38 @@ describe("GenUi", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
   });
 
+  it("keeps answered plans and questions inactive after reload", () => {
+    const onReply = vi.fn();
+    render(
+      <>
+        <GenUi pastTurn source={'root = Plan("Report", ["Check notes"])'} onReply={onReply} />
+        <GenUi pastTurn source={'root = Question("Which report?", ["Weekly","Daily"])'} onReply={onReply} />
+      </>,
+    );
+    expect(screen.getByText("Which report?")).toBeTruthy();
+    expect(screen.queryByText("Weekly")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Go ahead" }));
+    expect(onReply).not.toHaveBeenCalled();
+  });
+  it("sends only the chosen answer after the User confirms it", async () => {
+    const onReply = vi.fn();
+    render(<GenUi source={'root = Question("Which report?", ["Daily", "Weekly"])'} onReply={onReply} />);
+    fireEvent.click(screen.getByText("Weekly"));
+    expect(onReply).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
+    expect(onReply).toHaveBeenCalledWith("Weekly");
+  });
+  it.each([
+    ["Change", "I want to change the plan."],
+    ["Go ahead", "Go ahead with this plan."],
+  ])("sends a single chat reply for %s", async (label, reply) => {
+    const onReply = vi.fn();
+    render(<GenUi source={'root = Plan("Prepare the report", ["Check notes","Write a draft"])'} onReply={onReply} />);
+    const button = screen.getByRole("button", { name: label });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(onReply).toHaveBeenCalledExactlyOnceWith(reply);
+  });
   it("renders a choice card and sends the chosen label as a reply", async () => {
     const onReply = vi.fn();
     render(<GenUi source={CHOICE} onReply={onReply} />);

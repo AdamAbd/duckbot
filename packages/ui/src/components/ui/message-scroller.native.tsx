@@ -96,21 +96,35 @@ function MessageScroller({ className, children }: BoxProps) {
   return <View className={cn("relative min-h-0 flex-1 flex-col overflow-hidden", className)}>{children}</View>;
 }
 
-function MessageScrollerViewport({ className, children }: BoxProps) {
+export function useNativeScroller() {
+  return useScroller();
+}
+
+function MessageScrollerViewport({
+  className,
+  children,
+  onViewport,
+}: BoxProps & { onViewport?: (offset: number | undefined, height: number) => void }) {
   const s = useScroller();
   return (
     <ScrollView
       ref={s.ref}
       className={cn("min-h-0 flex-1", className)}
       contentContainerClassName="grow"
-      onScroll={s.onScroll}
+      onScroll={(event) => {
+        s.onScroll(event);
+        onViewport?.(event.nativeEvent.contentOffset.y, event.nativeEvent.layoutMeasurement.height);
+      }}
       scrollEventThrottle={32}
       onScrollBeginDrag={s.onScrollBeginDrag}
       onMomentumScrollBegin={s.onScrollBeginDrag}
       onMomentumScrollEnd={s.onScrollEnd}
       onScrollEndDrag={s.onScrollEnd}
       onContentSizeChange={s.onContentSizeChange}
-      onLayout={s.onLayout}
+      onLayout={(event) => {
+        s.onLayout(event);
+        onViewport?.(undefined, event.nativeEvent.layout.height);
+      }}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="interactive"
     >
@@ -125,8 +139,16 @@ function MessageScrollerContent({ className, children }: BoxProps) {
   return <View className={cn("grow flex-col gap-8", className)}>{children}</View>;
 }
 
-function MessageScrollerItem({ className, children }: BoxProps) {
-  return <View className={cn("min-w-0 shrink-0", className)}>{textChildren(children)}</View>;
+function MessageScrollerItem({
+  className,
+  children,
+  onLayout,
+}: BoxProps & { onLayout?: (event: LayoutChangeEvent) => void }) {
+  return (
+    <View onLayout={onLayout} className={cn("min-w-0 shrink-0", className)}>
+      {textChildren(children)}
+    </View>
+  );
 }
 
 function MessageScrollerButton({

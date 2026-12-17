@@ -1,4 +1,5 @@
 import type { AppInfo, Platform } from "@duckbot/data";
+import { getDocumentAsync } from "expo-document-picker";
 import Constants from "expo-constants";
 import * as Linking from "expo-linking";
 import * as Notifications from "expo-notifications";
@@ -33,6 +34,37 @@ export function createMobilePlatform(): Platform {
   return {
     kind: "mobile",
     saveFile,
+    async pickChatFiles() {
+      const picked = await getDocumentAsync({
+        multiple: true,
+        copyToCacheDirectory: true,
+        type: ["text/*", "image/png", "image/jpeg", "image/webp", "application/pdf", "application/json"],
+      });
+      if (picked.canceled) return [];
+      return picked.assets.map((asset) => {
+        // Read only local picker results. Expo Go can scope its File API to a different cache directory.
+        if (!/^(file|content):\/\//.test(asset.uri)) throw new Error("Select a local file.");
+        const readBase64 = async () => {
+          const blob = await (await fetch(asset.uri)).blob();
+          return new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onerror = () => reject(new Error("Cannot read this file."));
+            reader.onload = () => {
+              const value = reader.result;
+              if (typeof value !== "string" || !value.includes(",")) reject(new Error("Cannot read this file."));
+              else resolve(value.slice(value.indexOf(",") + 1));
+            };
+            reader.readAsDataURL(blob);
+          });
+        };
+        return {
+          name: asset.name,
+          size: asset.size ?? 0,
+          type: asset.mimeType ?? "",
+          readBase64,
+        };
+      });
+    },
     phonePush: createPhonePush(),
     tokens: createSecureTokenStore(),
     async notify(input) {

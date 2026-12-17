@@ -1,6 +1,6 @@
 import { Check, ChevronDown } from "lucide-react-native";
 import * as React from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { Pressable, ScrollView, View, useWindowDimensions } from "react-native";
 import { AnchorContent, AnchorRoot, AnchorTrigger, useAnchor, type AnchorContentProps } from "../../lib/rn-popover";
 import { COLOR, Text, TextClassContext, call, cn, createBox, textChildren, type BoxProps } from "../../lib/rn";
 
@@ -76,7 +76,7 @@ function SelectTrigger({ className, children, size = "default" }: BoxProps & { s
       <View
         className={cn(
           "flex-row items-center justify-between gap-1.5 rounded-control border border-input bg-transparent py-0 pl-2.5 pr-2",
-          size === "sm" ? "h-7" : "h-8",
+          size === "sm" ? "min-h-7" : "min-h-8",
           className,
         )}
       >
@@ -93,22 +93,23 @@ function SelectValue({ className, placeholder }: BoxProps & { placeholder?: stri
   if (!value || label === undefined)
     return <Text className={cn("text-muted-foreground", className)}>{placeholder ?? ""}</Text>;
   return typeof label === "string" ? (
-    <Text className={className} numberOfLines={1}>
+    <Text className={cn("shrink", className)} numberOfLines={1}>
       {label}
     </Text>
   ) : (
-    <>{label}</>
+    <>{textChildren(label, "shrink")}</>
   );
 }
 
 /** Items stay mounted (hidden) while closed so `SelectValue` knows every label. */
 function SelectContent({ className, children, ...props }: AnchorContentProps & { position?: string }) {
   const { open } = useAnchor();
+  const { height } = useWindowDimensions();
   return (
     <>
       {open ? null : <View style={{ display: "none" }}>{children}</View>}
       <AnchorContent align="start" matchWidth {...props} className={cn("max-h-80 min-w-36 p-1", className)}>
-        <ScrollView>
+        <ScrollView nestedScrollEnabled style={{ maxHeight: Math.min(300, height * 0.42) }}>
           <TextClassContext.Provider value="text-popover-foreground">{children}</TextClassContext.Provider>
         </ScrollView>
       </AnchorContent>
@@ -144,7 +145,7 @@ function SelectItem({
         className,
       )}
     >
-      {textChildren(children)}
+      {textChildren(children, "shrink")}
       <View className="absolute right-2">
         {selected === value ? <Check size={16} color={COLOR.foreground} /> : null}
       </View>

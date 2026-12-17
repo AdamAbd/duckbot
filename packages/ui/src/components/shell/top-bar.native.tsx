@@ -21,7 +21,7 @@ export function BotIdentity({ name, characters, onSelect, state }: BotIdentityPr
       ) : (
         <DuckAvatar character={characters[0]} size={36} state={state ?? "idle"} />
       )}
-      <View className="-mt-1.5 h-7 max-w-full flex-row items-center rounded-control border border-border bg-background px-3">
+      <View className="-mt-1.5 h-7 max-w-full flex-row items-center rounded-control border border-border bg-background px-3 shadow-sm">
         <Text numberOfLines={1} className="font-medium">
           {name}
         </Text>
@@ -52,7 +52,12 @@ export function TopBar({ identity, onHistory, onMore, onMenu, actions, className
       ) : (
         <View />
       )}
-      <View className="flex-row items-center gap-1">
+      <View
+        className={cn(
+          "flex-row items-center gap-1",
+          (actions || onHistory || onMore) && "rounded-control border border-border bg-background p-0.5 shadow-sm",
+        )}
+      >
         {actions ?? (
           <>
             {onHistory ? (

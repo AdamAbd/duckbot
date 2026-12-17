@@ -30,3 +30,4 @@ export * from "./user";
 export * from "./vault";
 export * from "./vendor-policy";
 export * from "./work";
+export * from "./chat-files";

@@ -58,7 +58,14 @@ export interface PushCapability {
   unsubscribe(): Promise<string | null>;
 }
 
+export interface PickedChatFile {
+  name: string;
+  size: number;
+  type: string;
+  readBase64: () => Promise<string>;
+}
 export interface Platform {
+  pickChatFiles?: () => Promise<PickedChatFile[]>;
   kind: PlatformKind;
   saveFile?: (file: { filename: string; mimeType: string; content: string }) => Promise<boolean>;
   /** `null` on web: web uses the same-origin session cookie. */

@@ -70,6 +70,8 @@ export interface ComposerEditorProps {
   /** `@` and `/` open the picker only when the matching list has rows. */
   hasMentions: boolean;
   hasSkills: boolean;
+  uploadsReady?: boolean;
+  hasFiles?: boolean;
   theme: EditorTheme;
   onReady: () => Promise<void>;
   onHeight: (height: number) => Promise<void>;
@@ -129,6 +131,8 @@ export default function ComposerEditor({
   autoFocus = false,
   hasMentions,
   hasSkills,
+  uploadsReady = true,
+  hasFiles = false,
   theme,
   onReady,
   onHeight,
@@ -137,6 +141,8 @@ export default function ComposerEditor({
   onSubmitPayload,
   onEditLast,
 }: ComposerEditorProps) {
+  const files = useRef({ uploadsReady, hasFiles });
+  files.current = { uploadsReady, hasFiles };
   const root = useRef<HTMLDivElement>(null);
   const ready = useRef(false);
   const live = useRef({
@@ -249,7 +255,7 @@ export default function ComposerEditor({
     const markdown = editor.getMarkdown().trim();
     const mentions = collectMentions(editor);
     const json = editor.getJSON();
-    if (markdown === "") return;
+    if (!files.current.uploadsReady || (markdown === "" && !files.current.hasFiles)) return;
     void onSubmitPayload({ markdown, mentions, json });
     editor.commands.clearContent(true);
   }
