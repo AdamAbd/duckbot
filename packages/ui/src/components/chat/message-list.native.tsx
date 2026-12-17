@@ -1,5 +1,7 @@
+import { useEffect, useImperativeHandle, useRef } from "react";
 import { cn } from "../../lib/rn";
 import {
+  useNativeScroller,
   MessageScroller,
   MessageScrollerButton,
   MessageScrollerContent,
@@ -10,23 +12,80 @@ import {
 import type { MessageListProps } from "./message-list.types";
 
 /** Mobile: 358 column, 24 px between turns, sticks to the end, round jump button when scrolled up. */
-/** `onViewChange`, `handleRef` and `hideScrollButton` are web-only for now (native keeps the round button). */
-export function MessageList({ items, label, startAt = "end", footer, className }: MessageListProps) {
+export function MessageList(props: MessageListProps) {
   return (
-    <MessageScrollerProvider autoScroll defaultScrollPosition={startAt}>
-      <MessageScroller className={cn("min-h-0 flex-1", className)}>
-        <MessageScrollerViewport aria-label={label}>
-          <MessageScrollerContent className="w-full items-center gap-6 px-4 py-4">
-            {items.map((item) => (
-              <MessageScrollerItem key={item.id} className="w-full max-w-mobile-content">
-                {item.node}
-              </MessageScrollerItem>
-            ))}
-          </MessageScrollerContent>
-        </MessageScrollerViewport>
-        <MessageScrollerButton variant="outline" className="rounded-full shadow-md" />
-        {footer}
-      </MessageScroller>
+    <MessageScrollerProvider autoScroll defaultScrollPosition={props.startAt ?? "end"}>
+      <ThreadViewport {...props} />
     </MessageScrollerProvider>
+  );
+}
+
+function ThreadViewport({
+  items,
+  label,
+  footer,
+  className,
+  onViewChange,
+  handleRef,
+  hideScrollButton,
+}: MessageListProps) {
+  const scroller = useNativeScroller();
+  const bounds = useRef(new Map<string, { y: number; height: number }>());
+  const viewport = useRef({ top: 0, height: 0 });
+  const last = useRef("");
+  const report = () => {
+    const { top, height } = viewport.current;
+    if (!height || !onViewChange) return;
+    const visibleIds = items
+      .filter(({ id }) => {
+        const row = bounds.current.get(id);
+        return !row || (row.y < top + height && row.y + row.height > top);
+      })
+      .map((i) => i.id);
+    const key = JSON.stringify([scroller.atEnd, visibleIds]);
+    if (last.current === key) return;
+    last.current = key;
+    onViewChange({ visibleIds, atEnd: scroller.atEnd });
+  };
+  useEffect(() => {
+    const ids = new Set(items.map((i) => i.id));
+    for (const id of bounds.current.keys()) if (!ids.has(id)) bounds.current.delete(id);
+    report();
+  });
+  useImperativeHandle(handleRef, () => ({
+    scrollToEnd: () => scroller.scrollToEnd(),
+    scrollToItem(id) {
+      const row = bounds.current.get(id);
+      if (row) scroller.ref.current?.scrollTo({ y: Math.max(0, row.y - 16), animated: true });
+    },
+  }));
+
+  return (
+    <MessageScroller className={cn("min-h-0 flex-1", className)}>
+      <MessageScrollerViewport
+        aria-label={label}
+        onViewport={(top, height) => {
+          viewport.current = { top: top ?? viewport.current.top, height };
+          report();
+        }}
+      >
+        <MessageScrollerContent className="w-full items-center gap-6 px-4 py-4">
+          {items.map((item) => (
+            <MessageScrollerItem
+              key={item.id}
+              onLayout={({ nativeEvent }) => {
+                bounds.current.set(item.id, nativeEvent.layout);
+                report();
+              }}
+              className="w-full max-w-mobile-content"
+            >
+              {item.node}
+            </MessageScrollerItem>
+          ))}
+        </MessageScrollerContent>
+      </MessageScrollerViewport>
+      {!hideScrollButton && <MessageScrollerButton variant="outline" className="rounded-full shadow-md" />}
+      {footer}
+    </MessageScroller>
   );
 }

@@ -1,7 +1,7 @@
 /**
  * Generative UI (OpenUI Lang, `@openuidev/react-lang` 1.3). A Bot reply may carry one fenced
  * ```openui block; this library renders it with Duck Bot components on web and native (the
- * imports below resolve to `.web.tsx` / `.native.tsx`). 11 core components: Card, Stack, Text,
+ * imports below resolve to `.web.tsx` / `.native.tsx`). Core components include Card, Stack, Text, Plan, Question,
  * Button, Buttons, ChoiceList (+ Choice items), Form, Input, Select, Checkbox, FollowUps.
  *
  * Security (mandatory, harness.md "Server source of truth"): this library has no Approval, Profile
@@ -22,11 +22,11 @@ import {
   useTriggerAction,
   type ActionEvent,
 } from "@openuidev/react-lang";
-import { useState, type ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { z } from "zod/v4";
 import { cn } from "cn";
 import { ThreadCard } from "../card/thread-card";
-import { ChoiceListCard } from "../chat/chat-cards";
+import { ChoiceListCard, DockedQuestion, PlanCard } from "../chat/chat-cards";
 import { Box, Text } from "../ui/box";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
@@ -123,6 +123,71 @@ const Choice = defineComponent({
   component: () => null,
 });
 
+const PastTurn = createContext(false);
+
+const Plan = defineComponent({
+  name: "Plan",
+  description: "A proposed plan. Each button sends a chat reply only.",
+  props: z.object({ title: z.string(), steps: z.array(z.string()), description: z.string().optional() }),
+  component: ({ props }) => {
+    const trigger = useTriggerAction();
+    const streaming = useIsStreaming();
+    const past = useContext(PastTurn);
+    const [sent, setSent] = useState(false);
+    const respond = (message: string) => {
+      if (!past && !streaming && !sent) {
+        setSent(true);
+        void trigger(message);
+      }
+    };
+    const steps = Array.from(new Set(props.steps.map((s) => str(s)).filter(Boolean))).slice(0, 10);
+    if (!steps.length) return null;
+    return (
+      <PlanCard
+        title={str(props.title)}
+        description={str(props.description)}
+        steps={steps}
+        disabled={past || streaming || sent}
+        onChange={() => respond("I want to change the plan.")}
+        onGo={() => respond("Go ahead with this plan.")}
+      />
+    );
+  },
+});
+const Question = defineComponent({
+  name: "Question",
+  description: "Ask one question. The User can select a choice or type a reply.",
+  props: z.object({ title: z.string(), choices: z.array(z.string()) }),
+  component: ({ props }) => {
+    const [value, setValue] = useState<string[]>([]);
+    const past = useContext(PastTurn);
+    const [collapsed, setCollapsed] = useState(false);
+    const trigger = useTriggerAction();
+    const streaming = useIsStreaming();
+    if (past) return <Text>{str(props.title)}</Text>;
+    const choices = Array.from(new Set(props.choices.map((s) => str(s, 110)).filter(Boolean)))
+      .slice(0, 5)
+      .map((label) => ({ id: label, label }));
+    return (
+      <Box className="flex flex-col gap-2">
+        <DockedQuestion
+          meta="Question"
+          question={str(props.title)}
+          choices={choices}
+          value={value}
+          onValueChange={setValue}
+          collapsed={collapsed}
+          onCollapsedChange={setCollapsed}
+        />
+        {!collapsed && value[0] ? (
+          <Button disabled={streaming} onClick={() => void trigger(value[0]!)}>
+            Send answer
+          </Button>
+        ) : null}
+      </Box>
+    );
+  },
+});
 const ChoiceList = defineComponent({
   name: "ChoiceList",
   description: "Single choice: name, title, Choice items, submit label. Sends the chosen label as the reply.",
@@ -285,6 +350,8 @@ export function genuiLibrary(): ReturnType<typeof createLibrary> {
       ButtonPart,
       Buttons,
       Choice,
+      Plan,
+      Question,
       ChoiceList,
       Form,
       InputPart,
@@ -304,6 +371,8 @@ export const GENUI_COMPONENTS = [
   "Button",
   "Buttons",
   "Choice",
+  "Plan",
+  "Question",
   "ChoiceList",
   "Form",
   "Input",
@@ -360,7 +429,9 @@ export interface GenUiProps {
   source: string;
   /** True while the Bot reply streams: the card renders progressively and actions wait. */
   streaming?: boolean;
-  /** A Button, Choice, or Follow-up: send this text as the User's reply. */
+  /** Keep old questions and plans inactive after the User replies. */
+  pastTurn?: boolean;
+  /** Send the selected text as a chat reply. */
   onReply?: (text: string) => void;
   /** A Form submit. The app validates it on the server before it sends anything. */
   onSubmitForm?: (payload: GenUiFormPayload) => void;
@@ -374,7 +445,14 @@ export interface GenUiProps {
 function onGenUiErrors(): void {}
 
 /** Renders one OpenUI Lang block with the Duck Bot library. */
-export function GenUi({ source, streaming = false, onReply, onSubmitForm, className }: GenUiProps): ReactNode {
+export function GenUi({
+  source,
+  pastTurn = false,
+  streaming = false,
+  onReply,
+  onSubmitForm,
+  className,
+}: GenUiProps): ReactNode {
   const onAction = (event: ActionEvent) => {
     if (event.type !== "continue_conversation") return;
     if (event.formName) onSubmitForm?.(toFormPayload(event.formName, event.formState));
@@ -382,13 +460,15 @@ export function GenUi({ source, streaming = false, onReply, onSubmitForm, classN
   };
   return (
     <Box className={cn("flex w-full flex-col", className)}>
-      <Renderer
-        library={genuiLibrary()}
-        response={source}
-        isStreaming={streaming}
-        onAction={onAction}
-        onError={onGenUiErrors}
-      />
+      <PastTurn.Provider value={pastTurn}>
+        <Renderer
+          library={genuiLibrary()}
+          response={source}
+          isStreaming={streaming}
+          onAction={onAction}
+          onError={onGenUiErrors}
+        />
+      </PastTurn.Provider>
     </Box>
   );
 }

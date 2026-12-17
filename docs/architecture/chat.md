@@ -62,13 +62,13 @@ A new chat has no special empty layout. It is a normal thread, and the Composer 
 
 These states have Figma screens. Each one uses the components in [ADR 0011](../adr/0011-chat-components-shadcn-ai-elements.md).
 
-- **Approval in the middle of a turn:** A card with two buttons. On mobile, the card docks above the Composer. On desktop, it docks above the Composer when the inline card is out of view ([harness.md](./harness.md#approval)).
+- **Approval during a Turn**. Show one inline card. Dock it above the Composer only when the card leaves the visible area.
 - **Question from the Bot:** The question attaches to the Composer, and the User answers there.
 - **Scroll position:** Chat opens at the latest message. New text stays above the Composer until the User scrolls up.
 - **Jump button:** When the User scrolls up, a button shows `New reply` or `Needs you`.
 - **Error in the thread:** One error card with one button.
 - **Connection lost:** A notice shows after a short delay, not on the first dropped frame.
-- **Attachments:** Attachment chips in the Composer and in sent messages, with upload states.
+- **Attachments**. The User can attach up to four files. Each file can contain up to 5 MiB. The Composer accepts text, Markdown, CSV, JSON, PDF, PNG, JPEG, and WebP files. Wait for all uploads before you send the message. Retry or remove each failed upload. The message stores file references. The Bot reads the files from R2 for the current Turn. The Bot uses the first 32,000 characters of each text file.
 - **Dividers:** System dividers (for example, a day) and a `New since you left` divider.
 - **Plan before a large job:** The Bot shows its plan (Plan pattern) before it starts.
 - **Sources:** A row of source chips under the reply (Sources pattern).

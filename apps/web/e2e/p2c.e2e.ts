@@ -215,6 +215,25 @@ describe("M8 Email Surface", () => {
     expect(call(`/api/bots/${COS}/approvals/${second.id}`, "POST", { approved: true }).status).toBe(200);
     await until(() => call<EmailSettingsJson>("/api/email").body.dailyLimitReached, 45_000, "dailyLimitReached");
     expect(outbox()!.outbox.some((m) => m.text.includes("Limit body"))).toBe(false);
+    await deliver({
+      from: email,
+      to: address,
+      subject: "Third task",
+      body: `/tool send_email ${JSON.stringify({ to: email, subject: "Re: Third task", body: "Held draft" })}`,
+      messageId: `task3-${crypto.randomUUID()}@example.test`,
+    });
+    const held = await until(
+      () => pending().find((p) => p.toolName === "send_email" && p.id !== second.id),
+      60000,
+      "held draft",
+    );
+    a.open(`${servers.webUrl}/desk?type=approval`);
+    a.waitText("Held draft", 30000);
+    a.waitText("Daily email limit reached. Send again tomorrow.");
+    a.waitFor(`[...document.querySelectorAll('button:disabled')].some(b=>b.textContent.trim()==="Send")`);
+    shot("I9-limit");
+    expect(call(`/api/bots/${COS}/approvals/${held.id}`, "POST", { approved: false }).status).toBe(200);
+    expect(outbox()!.outbox).toHaveLength(1);
     // Clear the limit for the rest of the suite.
     expect(call("/api/dev/email", "POST", { dailyLimit: false }).status).toBe(200);
     expect(call<EmailSettingsJson>("/api/email").body.dailyLimitReached).toBe(false);

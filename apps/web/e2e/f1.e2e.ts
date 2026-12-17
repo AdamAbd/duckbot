@@ -124,6 +124,7 @@ describe("F1 web app", () => {
         `[...document.querySelectorAll('[data-slot="bubble-content"]')].map(e=>e.textContent.trim()).slice(-2)`,
       );
       expect(bubbles[0]).toBe("Checking my model.");
+      expect(bubbles[1]).toContain('"provider":"echo"');
       expect(bubbles[1]).toContain("duckbot-echo");
       expect(bubbles[1]).toContain("main");
     };
@@ -264,6 +265,50 @@ describe("F1 web app", () => {
     a.waitText("Echo: cmd enter", 30_000);
   });
 
+  it("shows a Trigger only after Approval and lists it in Routines", () => {
+    const title = "Track label changes";
+    send(
+      a,
+      "/tool create_trigger " +
+        JSON.stringify({ app: "github", event: "label_change", title, prompt: "Check the new label" }),
+    );
+    a.waitText(title);
+    a.waitFor(`[...document.querySelectorAll("button")].some((b) => b.textContent.trim() === "Approve")`);
+    shot(a, "E7-trigger-approval");
+    a.clickButton("Approve");
+    a.waitText("You approved ·");
+    a.waitText("Done:");
+    a.open(servers.webUrl + "/routines");
+    a.waitText(title);
+    shot(a, "E8-trigger-list");
+    a.open(servers.webUrl + "/chat/chief-of-staff");
+    a.waitText("Echo: Hello there");
+  });
+
+  it("answers a docked question and a plan through chat, then opens a choice and a form", () => {
+    send(a, "/openui question");
+    a.waitText("Which report?");
+    a.waitFor(`!!document.querySelector('[aria-label="Collapse question"]')`);
+    shot(a, "B14-question");
+    a.js(
+      `Array.from(document.querySelectorAll('[role="radio"]')).find(r=>r.getAttribute('aria-label')==="Weekly")?.click() ?? true`,
+    );
+    a.clickButton("Send answer");
+    a.waitText("Echo: Weekly");
+    send(a, "/openui plan");
+    a.waitText("Prepare the report");
+    shot(a, "B15-plan");
+    a.clickButton("Go ahead");
+    a.waitText("Echo: Go ahead with this plan.");
+    send(a, "/openui choice");
+    a.waitText("Which plan?");
+    shot(a, "B19-choice");
+    send(a, "/openui form");
+    a.waitText("Plan the trip");
+    a.fill('input[aria-label="Days"]', "4");
+    shot(a, "B20-form");
+  });
+
   // Last: after a stopped turn the Echo Model re-runs the unanswered `/slowstep` on the next message.
   it("stops a working turn", () => {
     send(a, "/slowstep 30");
@@ -280,5 +325,16 @@ describe("F1 web app", () => {
       `[...document.querySelectorAll("[role=menuitem]")].find((m) => m.textContent.includes("Log out")).click() ?? true`,
     );
     a.waitFor(`location.pathname === "/sign-in"`, 30_000);
+  });
+
+  it("returns to the filtered Desk after the session ends and the User signs in", () => {
+    a.open(servers.webUrl + "/desk?type=usage-warning");
+    a.waitText("Sign in to Duck Bot");
+    a.fill("input[type=email]", email);
+    a.fill("input[type=password]", password);
+    a.clickButton("Sign in");
+    a.waitFor(`location.pathname === "/desk" && new URLSearchParams(location.search).get("type") === "usage-warning"`);
+    a.waitText("What your Bots finished");
+    shot(a, "ER1-protected-return");
   });
 });

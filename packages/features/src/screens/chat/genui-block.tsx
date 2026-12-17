@@ -30,11 +30,13 @@ export function useGenUiFormSubmit(send: (text: string) => void) {
 export function BotTextWithGenUi({
   text,
   streaming,
+  pastTurn,
   onReply,
   onSubmitForm,
 }: {
   text: string;
   streaming?: boolean;
+  pastTurn?: boolean;
   onReply: (text: string) => void;
   onSubmitForm: (payload: GenUiFormPayload) => void;
 }): ReactNode {
@@ -45,6 +47,7 @@ export function BotTextWithGenUi({
       {parts.before ? <ChatMessage sender="bot" text={parts.before} /> : null}
       <GenUi
         source={parts.source}
+        pastTurn={pastTurn}
         streaming={Boolean(streaming) || !parts.closed}
         onReply={onReply}
         onSubmitForm={onSubmitForm}

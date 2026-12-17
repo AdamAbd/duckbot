@@ -394,7 +394,7 @@ export function MemoryExportDialog({
               }
             }}
           >
-            Export
+            {failed ? "Retry" : "Export"}
           </Button>
         </DialogFooter>
       </DialogContent>

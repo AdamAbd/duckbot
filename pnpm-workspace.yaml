@@ -73,6 +73,7 @@ catalog:
   "@better-auth/oauth-provider": 1.7.30
   "@modelcontextprotocol/server": 2.4.0
   "@modelcontextprotocol/client": 2.4.0
+  expo-document-picker: ~58.0.5
 
 overrides:
   vite@*: "catalog:"

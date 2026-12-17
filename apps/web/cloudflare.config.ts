@@ -1,3 +1,4 @@
+import { fcmProvider } from "@duckbot/harness/fcm-config";
 import { authProviders, devVar } from "./auth-providers.ts";
 import { bindings, defineConfig, exports, triggers } from "cf/config";
 
@@ -128,6 +129,10 @@ export default defineConfig(({ mode }) => {
         // Required in production (dev falls back to dev-only keys).
         BETTER_AUTH_SECRET: bindings.secret(),
         VAULT_MASTER_KEY: bindings.secret(),
+        ...(isProduction ? { FCM_OIDC: bindings.oidcToken({ audience: "https:" + fcmProvider, alg: "RS256" }) } : {}),
+        ...(mode === "development" && local("FCM_DEV_PROJECT_ID")
+          ? { FCM_DEV_PROJECT_ID: bindings.text(local("FCM_DEV_PROJECT_ID")), FCM_DEV_ACCESS_TOKEN: bindings.secret() }
+          : {}),
         // Web Push (M2). Production only: without them Web Push is off (dev uses fixed dev-only keys).
         // VAPID_SUBJECT is a `mailto:` or `https:` contact for push services.
         ...(isProduction

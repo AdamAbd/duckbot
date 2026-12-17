@@ -50,6 +50,7 @@ export function Composer({
   onAttach,
   attachments = [],
   onRemoveAttachment,
+  onRetryAttachment,
   mentionItems = [],
   skillItems = [],
   onEditLast,
@@ -183,7 +184,8 @@ export function Composer({
     },
   });
 
-  const canSend = !disabled && (!empty || attachments.length > 0);
+  const uploadsReady = attachments.every((a) => !a.state || a.state === "idle");
+  const canSend = !disabled && uploadsReady && (!empty || attachments.length > 0);
   live.current.submit = () => {
     if (!editor || !canSend) return false;
     const markdown = editor.getMarkdown().trim();
@@ -240,6 +242,7 @@ export function Composer({
                   key={a.id}
                   attachment={a}
                   align="start"
+                  onRetry={onRetryAttachment ? () => onRetryAttachment(a.id) : undefined}
                   onRemove={onRemoveAttachment ? () => onRemoveAttachment(a.id) : undefined}
                 />
               ))}

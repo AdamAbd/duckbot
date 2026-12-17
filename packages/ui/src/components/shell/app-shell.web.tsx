@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { cn } from "cn";
 import { ChevronLeft, PanelLeft, X } from "lucide-react";
 import { Button } from "../ui/button";
@@ -89,7 +90,21 @@ export function Column({ children, className }: ColumnProps) {
   return <div className={cn("mx-auto flex w-full max-w-chat-column flex-col gap-4", className)}>{children}</div>;
 }
 
-/** Scrolling content area with the Figma padding (16 / 40) around a 640 column. */
+export function PageTarget({ children }: Pick<ColumnProps, "children">) {
+  const card = useRef<HTMLDivElement>(null);
+  const [highlight, setHighlight] = useState(true);
+  useEffect(() => {
+    card.current?.scrollIntoView({ block: "center", behavior: "instant" });
+    const timer = setTimeout(() => setHighlight(false), 4000);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <div ref={card} className={cn("rounded-surface", highlight && "ring-2 ring-ring ring-offset-2")}>
+      {children}
+    </div>
+  );
+}
+
 export function PageContent({ children, className }: ColumnProps) {
   return (
     <div data-slot="page-content" className="min-h-0 flex-1 overflow-y-auto px-10 py-4">

@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./fcm-config": "./src/notifications/fcm-config.ts",
     "./testing": "./src/testing/fake-services.ts"
   },
   "scripts": {

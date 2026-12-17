@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
+import { useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "@duckbot/data";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vite-plus/test";
 import { NavigationProvider } from "../../navigation";
@@ -33,13 +34,15 @@ function show(page: ReactNode, methods: Parameters<typeof fakeClient>[0], search
     listBots: async () => [BOT],
     ...methods,
   });
+  const navigate = vi.fn();
   render(
     <Providers client={client}>
-      <NavigationProvider value={{ pathname: "/", search, hash: "", navigate: vi.fn(), back: vi.fn() }}>
+      <NavigationProvider value={{ pathname: "/", search, hash: "", navigate, back: vi.fn() }}>
         {page}
       </NavigationProvider>
     </Providers>,
   );
+  return navigate;
 }
 
 const agenda = { routines: [], triggers: [], agenda: [] };
@@ -69,4 +72,68 @@ it.each([
   expect(await screen.findByText(missing)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Run now" })).toBeNull();
   expect(load).toHaveBeenCalledTimes(2);
+});
+
+it("returns to the selected week and day after the server accepts Run now", async () => {
+  const runRoutineNow = vi.fn().mockResolvedValue({ ok: true });
+  const filters = { week: "2025-01-06", day: "2025-01-07", bot: BOT.slug };
+  const navigate = show(
+    <RoutinesScreen />,
+    {
+      listRoutines: async () => agenda,
+      getRoutine: async () => ({
+        routine: { title: "Morning brief", cadence: "Daily", timezone: "UTC", status: "paused" },
+        runs: [],
+      }),
+      runRoutineNow,
+    },
+    { ...filters, rbot: BOT.slug, routine: "brief" },
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Run now" }));
+  await waitFor(() => expect(navigate).toHaveBeenCalledOnce());
+  expect(runRoutineNow).toHaveBeenCalledWith(BOT.slug, "brief");
+  expect(navigate.mock.calls[0]?.[0].search).toEqual({ ...filters, rbot: undefined, routine: undefined });
+});
+
+function RefreshDesk() {
+  const queryClient = useQueryClient();
+  return (
+    <>
+      <button onClick={() => void queryClient.invalidateQueries()}>Refresh</button>
+      <DeskScreen />
+    </>
+  );
+}
+
+it("keeps the cached Usage card and both Desk filters across a failed refresh and Retry", async () => {
+  const filter = { bot: BOT.slug, type: "usage-warning" };
+  const data = {
+    needsYou: [
+      {
+        id: "warn",
+        type: filter.type,
+        botId: BOT.id,
+        state: "open",
+        title: "40 of 50 Runs today",
+        meta: { checkedAt: NOW },
+        updatedAt: NOW,
+        createdAt: NOW,
+      },
+    ],
+    doneWhileAway: [],
+  };
+  const listDesk = vi
+    .fn()
+    .mockResolvedValueOnce(data)
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue(data);
+  const navigate = show(<RefreshDesk />, { listDesk }, filter);
+  expect(await screen.findByText("40 of 50 Runs today")).toBeTruthy();
+  fireEvent.click(screen.getByText("Refresh"));
+  fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+  expect(screen.getByText("40 of 50 Runs today")).toBeTruthy();
+  await waitFor(() => expect(screen.queryByText("Could not load Desk")).toBeNull());
+  expect(listDesk.mock.calls).toEqual([[filter], [filter], [filter]]);
+  fireEvent.click(screen.getByRole("button", { name: "Change limit" }));
+  expect(navigate).toHaveBeenCalledWith({ pathname: "/chat/" + BOT.slug, search: { panel: "policy", view: "runs" } });
 });

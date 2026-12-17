@@ -21,7 +21,15 @@ Expo SDK 58 + Expo Router, Android first (`app.duckbot.mobile`). Follow the root
 - Styling is Uniwind (Tailwind 4) with tokens only. `src/global.css` `@source`s `packages/ui`; class names must be static strings.
 - Platform APIs only through `src/platform/` (`createMobilePlatform`: SecureStore tokens, notifications, `openExternal`, `duckbot://` deep links).
 - Data only through `@duckbot/data` with bearer auth. Google/GitHub sign-in: `signInWithProvider` (system browser → `duckbot://auth/callback?code` → `desktopExchange`). Do not import `better-auth` (dependency test).
-- Push (`src/platform/push.ts`, `push-bridge.tsx`): channel `needs_you`, category `approval` (Approve / Deny without opening the app → `resolveApproval`; the server decides, `409` = already answered), tap → same-app path only. The device registers after sign-in only when notification permission is already granted (the app never prompts on its own) **and** FCM is configured. FCM needs `google-services.json` from the owner's Firebase project at `apps/mobile/google-services.json`, `"android": { "googleServicesFile": "./google-services.json" }` in `app.json`, and a rebuilt APK. Without it push is off and the app runs normally.
+- Push uses the `needs_you` channel and the `approval` category. See `src/platform/push.ts` and `push-bridge.tsx`.
+  - The User can select Approve or Deny in the notification.
+  - The server checks the Approval. A second answer returns HTTP 409.
+  - A tap can open only a route in this app.
+  - The phone registers after sign-in if the User permits notifications.
+  - Put the Firebase Android configuration in `apps/mobile/google-services.json`. Rebuild the APK.
+  - For local tests, set `FCM_DEV_PROJECT_ID` and `FCM_DEV_ACCESS_TOKEN` in `apps/web/.dev.vars`.
+  - Use a short-lived access token for the same project. Remove it after the test.
+  - The production Worker uses Workload Identity Federation. Follow the [Worker instructions](../web/AGENTS.md#android-push).
 - Generative UI: Bot text with a ```` ```openui ```` block renders with `GenUi` (`@duckbot/ui`, OpenUI react-lang). Approvals and Profile Proposals render only from the server ApprovalStore, never from OpenUI.
 - Composer uses Tiptap in Expo DOM (`composer-editor.dom.tsx`); after 8 s without `onReady` it falls back to a native `TextInput`.
 - Never import `@duckbot/harness`, `@duckbot/db`, or `cloudflare:*`. A test enforces this.

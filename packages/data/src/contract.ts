@@ -1,4 +1,6 @@
 import {
+  ChatFile,
+  UploadChatFile,
   AutoPairResponse,
   CodingRun,
   CodingRunDetail,
@@ -273,6 +275,20 @@ export const API = {
     response: GenUiFormResult,
     summary:
       "Validate an OpenUI form (`{ formName, fields: { name: { value } } }`). Returns values and the message line.",
+  }),
+  uploadChatFile: route({
+    method: "POST",
+    path: "/api/bots/:bot/attachments",
+    body: UploadChatFile,
+    response: ChatFile,
+    summary: "Upload a file for a Bot.",
+  }),
+  removeChatFile: route({
+    method: "DELETE",
+    path: "/api/bots/:bot/attachments",
+    body: ChatFile.pick({ id: true }),
+    response: z.object({ ok: z.literal(true) }),
+    summary: "Remove a file from a draft.",
   }),
   health: route({
     method: "GET",

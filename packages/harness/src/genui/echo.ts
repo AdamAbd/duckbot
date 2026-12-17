@@ -6,6 +6,8 @@
 export function echoOpenUi(arg: string): string {
   const kind = arg.trim().split(/\s+/)[0] || "choice";
   const block = (lines: string[]) => ["```openui", ...lines, "```"].join("\n");
+  if (kind === "question") return block(['root = Question("Which report?", ["Daily", "Weekly"])']);
+  if (kind === "plan") return block(['root = Plan("Prepare the report", ["Check the notes", "Write the draft"])']);
   if (kind === "form") {
     return `Tell me a bit more.\n\n${block([
       'root = Form("trip", "Plan the trip", [city, days, notes, hotel], "Send")',

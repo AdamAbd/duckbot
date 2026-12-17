@@ -59,3 +59,19 @@ Email go-live (owner steps; do them in the Cloudflare dashboard or with `cf`, no
 4. Outbound with Cloudflare (default `DUCKBOT_EMAIL_PROVIDER=cloudflare`): onboard the same domain for sending in Email Service, then deploy so the `EMAIL` binding exists. On the Free plan, Cloudflare sends only to verified destination addresses: verify the account email under Email Routing > Destination addresses.
 5. Outbound with Resend (BYOK, optional): set `DUCKBOT_EMAIL_PROVIDER=resend`, verify the domain in Resend, and save the key in Duck Bot Vault as `RESEND_API_KEY` bound to host `api.resend.com`. The key never goes to the Model.
 6. Test: send one email from the account email to `chief-of-staff.<handle>@<domain>` (the address is in Settings > Account > Email). Check that the inbound message carries an `Authentication-Results` header (Email Routing adds it); with `EMAIL_REQUIRE_AUTH=on`, mail without a DKIM or SPF pass is rejected.
+
+## Android push
+
+The production Worker uses Google Workload Identity Federation for FCM.
+Use the dedicated `duckbot-production` pool in `duck-bot-a2a70`. Do not add other providers to this pool.
+The service account must have `cloudmessaging.messages.create` on the Firebase project.
+
+1. Check the issuer and Worker ID in [the setup script](scripts/setup-fcm-wif.sh) against the production Cloudflare account.
+2. Run the script once in Google Cloud Shell. It creates the provider and grants access to one Worker.
+3. If the provider exists, check its issuer, mapping, condition and audience before you grant access.
+4. Run `vp run web#deploy:check`. Check the audience of `FCM_OIDC`.
+5. After an authorized deployment, compare the issuer and subject in the deployment output with the script.
+6. Test a new Approval on a registered Android device. Check the server response.
+7. Remove the Worker principal from the service account to revoke access. Issued tokens can remain valid for one hour.
+
+Never store a private key or a development token in production.

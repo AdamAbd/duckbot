@@ -159,6 +159,27 @@ describe("Settings (lanes G, H)", () => {
     ).toEqual([expect.stringMatching(/^f2-.*@example\.test$/), true, true, true, "none", "none", "invert(1)"]);
     expect(api("POST", "/api/settings/password", { newPassword: "another-e2e-password" }).status).toBe(403);
   });
+  it("filters OpenRouter without changing the main Model", async () => {
+    open(`/chat/${BOT}?settings=models&add=provider`);
+    waitText("Your key is saved to the Vault");
+    waitText("OpenRouter");
+    click("button", "Add OpenRouter");
+    fill("OpenRouter key", "fake-openrouter-token-0001");
+    click("button", "Save");
+    waitText("Many labs with one key · added");
+    const main = { model: { vendor: "openrouter", model: "meta-llama/llama-4-maverick" }, effort: "medium" };
+    expect(api("PUT", "/api/settings/models", { main, background: null, backup: null }).status).toBe(200);
+    open(`/chat/${BOT}?settings=models&provider=openrouter`);
+    waitText("Main model · Always on");
+    fill("Search models", "scout");
+    await until(() => !ab("get", "text", "body").includes("Main model · Always on"));
+    waitText("1 result");
+    ab("press", "Control+a");
+    ab("press", "Backspace");
+    await until(() => evalJs<boolean>('document.querySelector(\'input[placeholder="Search models"]\').value === ""'));
+    waitText("Main model · Always on");
+    expect(api("GET", "/api/settings/models").json).toMatchObject({ main: { model: main.model } });
+  });
   it("adds a provider with a key, then sets the model slots", async () => {
     open(`/chat/${BOT}?settings=models&add=provider`);
     waitText("Your key is saved to the Vault");
@@ -167,7 +188,7 @@ describe("Settings (lanes G, H)", () => {
     checkVercelLogo('[data-slot="list-section"]');
     click("button", "Add Workers AI");
     waitText("Open Cloudflare");
-    fill("Cloudflare account ID", "a".repeat(32));
+    ab("fill", 'input[aria-label="Cloudflare account ID"]', "a".repeat(32));
     fill("Workers AI key", "fake-workers-test-token");
     click("button", "Save");
     waitText("Cloudflare account ID and API token · added");
@@ -285,16 +306,32 @@ describe("Settings (lanes G, H)", () => {
     open(`/chat/${BOT}?settings=apps&add=mcp`);
     waitText("Add custom MCP");
     fill("Name", "Records");
-    fill("Server URL", `${servers.fakeUrl}/mcp`);
+    fill("Server URL", `${servers.fakeUrl}/mcp/review`);
     openSelect("Header Secret");
     click("option", "FAKE_MCP_TOKEN");
     click("button", "Connect");
     await until(() => url().includes("mcp=mcp_"), 30_000);
+    click("button", "Show 2 more");
     const review = snapshot();
     expect(review).toContain('combobox "lookup action class"');
     expect(review).toMatch(/combobox "delete_record action class".*Destructive/);
+    const classes = () =>
+      (api("GET", "/api/mcp").json as { tools: { name: string; actionClass: string | null }[] }[])[0]!.tools;
+    for (const label of ["Write", "Send", "Execute", "Spend"]) {
+      openSelect("sample_" + label.toLowerCase() + " action class");
+      click("option", label);
+    }
+    expect(classes().map((t) => t.actionClass)).toEqual(Array(6).fill(null));
     click("button", "Add");
-    await until(() => /button "Records 2 tools"/.test(snapshot()));
+    await until(() => /button "Records 6 tools"/.test(snapshot()));
+    expect(Object.fromEntries(classes().map((t) => [t.name, t.actionClass]))).toEqual({
+      lookup: "read",
+      delete_record: "destructive",
+      sample_write: "write",
+      sample_send: "send",
+      sample_execute: "execute",
+      sample_spend: "spend",
+    });
   });
 
   it("installs a Skill only through the review page, then offers it in `/`", async () => {

@@ -19,6 +19,7 @@
       "supportsTablet": false
     },
     "plugins": [
+      "expo-notifications",
       "expo-router",
       "expo-secure-store",
       "expo-web-browser",
