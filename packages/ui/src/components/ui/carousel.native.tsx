@@ -20,7 +20,7 @@ interface CarouselState {
 }
 interface Inner extends CarouselState {
   width: number;
-  count: React.MutableRefObject<number>;
+  count: React.RefObject<number>;
   ref: React.RefObject<React.ComponentRef<typeof ScrollView> | null>;
   onScroll: (e: NativeSyntheticEvent<NativeScrollEvent>) => void;
   onLayout: (e: LayoutChangeEvent) => void;

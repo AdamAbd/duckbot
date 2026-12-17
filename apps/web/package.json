@@ -7,12 +7,12 @@
     "#/*": "./src/*"
   },
   "scripts": {
-    "dev": "node scripts/db-migrate.ts && vp dev --port 3000",
+    "dev": "bun scripts/db-migrate.ts && vp dev --port 3000",
     "dev:e2e": "vp dev --port 3100 --mode e2e",
     "build": "vp build",
     "preview": "vp preview",
-    "db:migrate": "node scripts/db-migrate.ts",
-    "db:migrate:remote": "node scripts/db-migrate.ts --remote",
+    "db:migrate": "bun scripts/db-migrate.ts",
+    "db:migrate:remote": "bun scripts/db-migrate.ts --remote",
     "deploy:check": "cf deploy --dry-run",
     "deploy": "cf deploy",
     "emulate": "emulate start --service ai --port 4014",

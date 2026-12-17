@@ -409,7 +409,7 @@ export class FakeDaemon {
       GIT_CONFIG_KEY_0: "core.hooksPath",
       GIT_CONFIG_VALUE_0: hooks,
       GIT_TERMINAL_PROMPT: "0",
-      ...(this.o.childEnv ?? {}),
+      ...this.o.childEnv,
       ...secretEnv,
     };
     this.sessionOptions.push({ model: p.model, effort: p.effort });

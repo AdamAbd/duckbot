@@ -41,12 +41,12 @@ Read [docs/README.md](./docs/README.md) and [docs/adr/](./docs/adr/) before modi
 
 ## 4. Toolchain, Code Quality, and Testing
 
-- Use `vp` (`vite-plus`) with pnpm workspaces:
+- Use `vp` (`vite-plus`) with Bun workspaces:
   - Run `vp check` (Oxfmt, Oxlint, tsgolint) and `vp test` (Vitest) before finishing any code change.
   - Enable `oxlint-plugin-react-doctor` in `vite.config.ts` `lint.jsPlugins`. Pass `--no-telemetry --no-supply-chain` if running the `react-doctor` binary in CI.
-  - Allow build scripts for `esbuild` and `workerd` in pnpm 12 (`allowBuilds`).
+  - Allow build scripts for `esbuild` and `workerd` in root `package.json` (`trustedDependencies`).
   - Never run `shadcn lint` (that command does not exist).
-- Pin pre-1.0 DevEx packages (`react-doctor@0.9.23`, `@vitejs/devtools@0.8.3` for `vite-plus@1.9.0`, `@tanstack/react-devtools@0.10.15`, `@tanstack/devtools-vite@0.8.7`, `@tanstack/react-ai-devtools@1.0.1`).
+- Pin pre-1.0 DevEx packages (`react-doctor@0.9.23`, `@vitejs/devtools@0.8.3`, `@tanstack/react-devtools@0.10.15`, `@tanstack/devtools-vite@0.8.7`, `@tanstack/react-ai-devtools@1.0.1`).
 - Select Radix presets explicitly in shadcn 4.x because Base UI is default: use `radix-nova` for UI components and `radix-rhea` for chat components. Override shadcn text-size defaults in `packages/ui` to enforce the 14 / 12 / 24 scale (`Button sm`, `DialogTitle`, `DrawerTitle`, `SelectLabel`, `SidebarGroupLabel`, and Sonner).
 - Use `fakeText()` (`@tanstack/ai/testing`) for unit tests and `emulate` (`@emulators/ai` via adapter `baseURL`) for E2E tests. Never call paid live third-party APIs in CI.
 - Limit live Cloudflare test sessions to a maximum budget of US$1 per service.

@@ -16,7 +16,7 @@ import {
   SelectValue,
   Text,
 } from "@duckbot/ui";
-import { useForm, useStore } from "@tanstack/react-form";
+import { useForm, useSelector } from "@tanstack/react-form";
 import { useCallback, useMemo, useState } from "react";
 import { z } from "zod";
 import { hostOf } from "../catalog";
@@ -59,7 +59,7 @@ export function AddMcpPage({ onAdded }: { onAdded: (id: string) => void }) {
       onAdded(server.id);
     },
   });
-  const canSubmit = useStore(form.store, (s) => s.canSubmit && s.isDirty && !s.isSubmitting);
+  const canSubmit = useSelector(form.store, (s) => s.canSubmit && s.isDirty && !s.isSubmitting);
   const submit = useCallback(() => void form.handleSubmit(), [form]);
   useHeaderAction({ label: "Connect", variant: "default", disabled: !canSubmit, onAction: submit });
   const keyNames = (secrets.data ?? []).filter((s) => s.kind === "tool" || s.kind === "app").map((s) => s.name);

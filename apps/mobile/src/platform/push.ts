@@ -127,9 +127,11 @@ export function onPushAction(handler: (action: PushAction) => void): () => void 
       void Notifications.dismissNotificationAsync(response.notification.request.identifier).catch(() => {});
     }
   };
-  void Notifications.getLastNotificationResponseAsync()
-    .then(deliver)
-    .catch(() => {});
+  try {
+    deliver(Notifications.getLastNotificationResponse());
+  } catch {
+    // Ignore when native notification response is unavailable.
+  }
   const sub = Notifications.addNotificationResponseReceivedListener(deliver);
   return () => {
     active = false;

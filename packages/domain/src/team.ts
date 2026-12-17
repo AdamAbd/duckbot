@@ -38,7 +38,7 @@ export const UpdateBotInput = z
     instructions: z.string().trim().max(4000).optional(),
     character: BotCharacter.optional(),
   })
-  .refine((v) => Object.values(v).some((x) => x !== undefined), { message: "Nothing to change" });
+  .refine((v) => Object.values(v).some((x) => x !== undefined), { error: "Nothing to change" });
 export type UpdateBotInput = z.infer<typeof UpdateBotInput>;
 
 /** `POST /api/bots/:bot/pause`: Bot Panel `Policy` → `Pause this Bot`. */

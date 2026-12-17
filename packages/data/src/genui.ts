@@ -12,13 +12,7 @@ const NAME = /^[A-Za-z][A-Za-z0-9_-]{0,39}$/;
 
 /** One field as the OpenUI renderer reports it: wrapped as `{ value }`. */
 export const GenUiFieldValue = z.object({
-  value: z.union([
-    z.string().max(2000),
-    z.number().finite(),
-    z.boolean(),
-    z.array(z.string().max(200)).max(20),
-    z.null(),
-  ]),
+  value: z.union([z.string().max(2000), z.number(), z.boolean(), z.array(z.string().max(200)).max(20), z.null()]),
 });
 
 export const GenUiFormSubmission = z
@@ -27,7 +21,7 @@ export const GenUiFormSubmission = z
     fields: z.record(z.string().regex(NAME), GenUiFieldValue),
   })
   .strict()
-  .refine((s) => Object.keys(s.fields).length <= 20, { message: "Too many fields", path: ["fields"] });
+  .refine((s) => Object.keys(s.fields).length <= 20, { error: "Too many fields", path: ["fields"] });
 export type GenUiFormSubmission = z.infer<typeof GenUiFormSubmission>;
 
 export const GenUiFormResult = z.object({
