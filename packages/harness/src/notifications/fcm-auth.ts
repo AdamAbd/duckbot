@@ -1,5 +1,5 @@
 import { z } from "zod/v4";
-import { fcmAccount, fcmProvider } from "./fcm-config";
+import { fcmAccount } from "./fcm-config";
 
 const token = z.string().trim().min(1);
 const federated = z.object({ access_token: token });
@@ -7,7 +7,7 @@ const issued = z.object({ accessToken: token, expireTime: z.iso.datetime() });
 const cache = new WeakMap<OidcTokenBinding, { access: string; expires: number }>();
 
 /** Cache only the final FCM credential. Never share pending I/O between Worker requests. */
-export async function fcmAccess(binding: OidcTokenBinding, request: typeof fetch) {
+export async function fcmAccess(binding: OidcTokenBinding, audience: string, request: typeof fetch) {
   const cached = cache.get(binding);
   if (cached && cached.expires > Date.now() + 60_000) return cached.access;
 
@@ -19,7 +19,7 @@ export async function fcmAccess(binding: OidcTokenBinding, request: typeof fetch
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       grantType: "urn:ietf:params:oauth:grant-type:token-exchange",
-      audience: fcmProvider,
+      audience,
       requestedTokenType: "urn:ietf:params:oauth:token-type:access_token",
       subjectTokenType: "urn:ietf:params:oauth:token-type:jwt",
       subjectToken,

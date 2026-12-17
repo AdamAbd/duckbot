@@ -53,6 +53,7 @@ export interface HarnessEnv {
   VAPID_PRIVATE_KEY?: string;
   VAPID_SUBJECT?: string;
   /** Production Worker identity for Android delivery. */
+  FCM_PROVIDER?: string;
   FCM_OIDC?: OidcTokenBinding;
   /** Only local development accepts a short-lived FCM access token. */
   FCM_DEV_PROJECT_ID?: string;

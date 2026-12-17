@@ -1,4 +1,3 @@
-import { fcmProvider } from "@duckbot/harness/fcm-config";
 import { authProviders, devVar } from "./auth-providers.ts";
 import { bindings, defineConfig, exports, triggers } from "cf/config";
 
@@ -41,6 +40,10 @@ const DEV_ORIGINS = [
 
 /** Non-production text value: process env, then `.dev.vars`, then the fallback. */
 const local = (name: string, fallback = "") => process.env[name] ?? devVar(name) ?? fallback;
+
+// Keep configuration imports out of the Worker module graph. Both audiences use the same provider.
+const fcmProvider =
+  "//iam.googleapis.com/projects/1079429075659/locations/global/workloadIdentityPools/duckbot-production/providers/cloudflare";
 
 export default defineConfig(({ mode }) => {
   const providers = authProviders(mode ?? "development");
@@ -129,7 +132,12 @@ export default defineConfig(({ mode }) => {
         // Required in production (dev falls back to dev-only keys).
         BETTER_AUTH_SECRET: bindings.secret(),
         VAULT_MASTER_KEY: bindings.secret(),
-        ...(isProduction ? { FCM_OIDC: bindings.oidcToken({ audience: "https:" + fcmProvider, alg: "RS256" }) } : {}),
+        ...(isProduction
+          ? {
+              FCM_PROVIDER: bindings.text(fcmProvider),
+              FCM_OIDC: bindings.oidcToken({ audience: "https:" + fcmProvider, alg: "RS256" }),
+            }
+          : {}),
         ...(mode === "development" && local("FCM_DEV_PROJECT_ID")
           ? { FCM_DEV_PROJECT_ID: bindings.text(local("FCM_DEV_PROJECT_ID")), FCM_DEV_ACCESS_TOKEN: bindings.secret() }
           : {}),

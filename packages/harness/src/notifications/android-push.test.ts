@@ -12,7 +12,7 @@ const payload: PushPayload = {
 };
 
 it("sends a fixed Android action payload and removes only unregistered devices", async () => {
-  const secret = { oidc: { getToken: async () => "worker" } };
+  const secret = { provider: "//iam.googleapis.com/test", oidc: { getToken: async () => "worker" } };
   const request = vi
     .fn<typeof fetch>()
     .mockResolvedValueOnce(Response.json({ access_token: "federated" }))
@@ -84,7 +84,12 @@ it("exchanges the production identity, caches the FCM token and refreshes it bef
   const clock = vi.spyOn(Date, "now").mockReturnValue(1800000000000);
   try {
     const oidc = { getToken: vi.fn(async () => "worker") };
-    const auth = androidCredentials({ ENVIRONMENT: "production", FCM_OIDC: oidc });
+    expect(androidCredentials({ ENVIRONMENT: "production", FCM_OIDC: oidc })).toBeUndefined();
+    const auth = androidCredentials({
+      ENVIRONMENT: "production",
+      FCM_OIDC: oidc,
+      FCM_PROVIDER: "//iam.googleapis.com/test-provider",
+    });
     if (!auth) throw new Error("Missing production identity");
     const request = vi.fn<typeof fetch>(async (url) => {
       if (typeof url !== "string") throw new Error("Expected a URL string");
@@ -103,8 +108,7 @@ it("exchanges the production identity, caches the FCM token and refreshes it bef
       throw new Error("Missing exchange body");
     expect(sts[0]).toBe("https://sts.googleapis.com/v1/token");
     expect(JSON.parse(sts[1].body)).toMatchObject({
-      audience:
-        "//iam.googleapis.com/projects/1079429075659/locations/global/workloadIdentityPools/duckbot-production/providers/cloudflare",
+      audience: "//iam.googleapis.com/test-provider",
       subjectToken: "worker",
     });
     expect(iam[0]).toBe(
@@ -143,8 +147,13 @@ it.each(["oidc", "sts", "iam", "expired"])("keeps subscriptions when %s fails", 
         ? new Response(null, { status: 403 })
         : Response.json({ accessToken: "expired", expireTime: "2020-01-01T00:00:00Z" }),
     );
-  expect(await sendAndroidPush({ oidc }, [{ id: "phone", endpoint: "fcm:android:test" }], payload, request)).toEqual([
-    { id: "phone", outcome: "failed" },
-  ]);
+  expect(
+    await sendAndroidPush(
+      { oidc, provider: "//iam.googleapis.com/test" },
+      [{ id: "phone", endpoint: "fcm:android:test" }],
+      payload,
+      request,
+    ),
+  ).toEqual([{ id: "phone", outcome: "failed" }]);
   expect(request).toHaveBeenCalledTimes(stage === "oidc" ? 0 : stage === "sts" ? 1 : 2);
 });

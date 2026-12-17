@@ -24,18 +24,19 @@ export function androidData(payload: PushPayload) {
 
 const temporary = z.object({ project: z.string().regex(/^[a-z0-9-]+$/), access: z.string().trim().min(1) });
 export function androidCredentials(
-  env: Pick<HarnessEnv, "ENVIRONMENT" | "FCM_DEV_PROJECT_ID" | "FCM_DEV_ACCESS_TOKEN" | "FCM_OIDC">,
+  env: Pick<HarnessEnv, "ENVIRONMENT" | "FCM_DEV_PROJECT_ID" | "FCM_DEV_ACCESS_TOKEN" | "FCM_OIDC" | "FCM_PROVIDER">,
 ) {
   if (env.ENVIRONMENT === "development" && env.FCM_DEV_PROJECT_ID) {
     const auth = temporary.safeParse({ project: env.FCM_DEV_PROJECT_ID, access: env.FCM_DEV_ACCESS_TOKEN });
     return auth.success ? auth.data : undefined;
   }
-  if (env.ENVIRONMENT === "production" && env.FCM_OIDC) return { oidc: env.FCM_OIDC };
+  if (env.ENVIRONMENT === "production" && env.FCM_OIDC && env.FCM_PROVIDER)
+    return { oidc: env.FCM_OIDC, provider: env.FCM_PROVIDER };
 }
 
 /** Use one access token for all Android devices of this User. Keep failures separate from Web Push. */
 export async function sendAndroidPush(
-  auth: { oidc: OidcTokenBinding } | z.infer<typeof temporary>,
+  auth: { oidc: OidcTokenBinding; provider: string } | z.infer<typeof temporary>,
   devices: { id: string; endpoint: string }[],
   payload: PushPayload,
   request: typeof fetch = fetch,
@@ -45,7 +46,7 @@ export async function sendAndroidPush(
   let access: string | null = null;
   const project = "oidc" in auth ? fcmProject : auth.project;
   try {
-    access = "oidc" in auth ? await fcmAccess(auth.oidc, request) : temporary.parse(auth).access;
+    access = "oidc" in auth ? await fcmAccess(auth.oidc, auth.provider, request) : temporary.parse(auth).access;
   } catch {
     /* Do not log credentials or provider responses. */
   }
