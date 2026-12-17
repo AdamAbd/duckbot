@@ -11,7 +11,7 @@ const sdk = process.env.ANDROID_HOME ?? join(homedir(), "Library/Android/sdk");
 const env = { ...process.env, ANDROID_HOME: sdk, NODE_ENV: "development" };
 const run = (cmd, args, cwd = root) => execFileSync(cmd, args, { cwd, env, stdio: "inherit" });
 
-if (!existsSync(join(root, "android"))) run("npx", ["expo", "prebuild", "--platform", "android", "--no-install"]);
+if (!existsSync(join(root, "android"))) run("bunx", ["expo", "prebuild", "--platform", "android", "--no-install"]);
 writeFileSync(join(root, "android/local.properties"), `sdk.dir=${sdk}\n`);
 run("./gradlew", ["assembleDebug", "--no-daemon", "--console=plain"], join(root, "android"));
 console.log(`APK: ${join(root, "android/app/build/outputs/apk/debug/app-debug.apk")}`);

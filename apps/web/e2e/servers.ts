@@ -145,7 +145,7 @@ function trackGroup(pid: number): void {
 }
 
 /**
- * Child processes in their own process group, so `stop()` also ends what `npx` started (the Vite
+ * Child processes in their own process group, so `stop()` also ends what `bunx` started (the Vite
  * dev server, workerd, and `emulate`). Otherwise they outlive the suite and hold the port.
  */
 export function processGroup(cwd: string) {
@@ -238,8 +238,8 @@ export async function startServers({
   let group = processGroup(webDir);
   for (let attempt = 1; ; attempt++) {
     group = processGroup(webDir);
-    group.run("npx", ["emulate", "start", "--service", "ai", "--port", String(emulatePort)]);
-    group.run("npx", dev.args, {
+    group.run("bunx", ["emulate", "start", "--service", "ai", "--port", String(emulatePort)]);
+    group.run("bunx", dev.args, {
       ...dev.env,
       DUCKBOT_E2E_STATE: state,
       MODEL_BASE_URL: `${emulateUrl}/v1`,
