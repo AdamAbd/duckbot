@@ -1,0 +1,355 @@
+{
+  "date": "2026-12-16",
+  "provider": "ComputeSDK Promigence medium",
+  "cpu": 2,
+  "ramMiB": 4003,
+  "swapMiB": 1023,
+  "concurrency": 12,
+  "archiveSha256": "dffb359bc0b047261972c4679e9edb49055c343eb63c50d48b98a83d88ee9ceb",
+  "mMiB": [
+    "enginePss",
+    "runnerPss",
+    "totalPss",
+    "totalRss",
+    "anonymousPss",
+    "swap",
+    "hostAvailable"
+  ],
+  "fields": {
+    "peak": "Maximum sampled PSS in MiB since driver start",
+    "low": "Minimum available host RAM in MiB since driver start",
+    "swap": "Maximum sampled process swap in MiB since driver start",
+    "p95": "95th percentile in milliseconds",
+    "sec": "Seconds since driver start",
+    "to": "Exclusive upper bound"
+  },
+  "initial": [
+    {
+      "sec": 0,
+      "label": "base",
+      "m": [
+        75.5,
+        309,
+        384.6,
+        448.6,
+        267.3,
+        0,
+        3245.9
+      ],
+      "peak": 384.6,
+      "low": 3245.9,
+      "swap": 0
+    },
+    {
+      "sec": 9,
+      "label": "create",
+      "from": 0,
+      "to": 500,
+      "fails": 0,
+      "ms": 9111,
+      "p95": 274,
+      "m": [
+        702.5,
+        1021,
+        1723.6,
+        1791.7,
+        1610.5,
+        0,
+        1991
+      ],
+      "peak": 1723.6,
+      "low": 1991,
+      "swap": 0
+    },
+    {
+      "sec": 24,
+      "label": "idle15",
+      "m": [
+        438.5,
+        533.7,
+        972.2,
+        1040.6,
+        859.2,
+        0,
+        2680.4
+      ],
+      "peak": 1723.6,
+      "low": 1987.4,
+      "swap": 0
+    }
+  ],
+  "source": [
+    {
+      "sec": 0,
+      "label": "base",
+      "m": [
+        86.4,
+        299.9,
+        386.3,
+        455.7,
+        270.1,
+        0,
+        3286.6
+      ],
+      "peak": 386.3,
+      "low": 3286.6,
+      "swap": 0
+    },
+    {
+      "sec": 9,
+      "label": "read",
+      "from": 0,
+      "to": 500,
+      "fails": 0,
+      "ms": 8688,
+      "p95": 277,
+      "m": [
+        575.5,
+        742.4,
+        1317.9,
+        1391.8,
+        1205.9,
+        0,
+        2371.4
+      ],
+      "peak": 1317.9,
+      "low": 2371.4,
+      "swap": 0
+    },
+    {
+      "sec": 23,
+      "label": "create",
+      "from": 500,
+      "to": 1000,
+      "fails": 0,
+      "ms": 14536,
+      "p95": 545,
+      "m": [
+        711.2,
+        1108.5,
+        1819.7,
+        1893.6,
+        1706.8,
+        0,
+        1858.4
+      ],
+      "peak": 1819.8,
+      "low": 1858.4,
+      "swap": 0
+    },
+    {
+      "sec": 38,
+      "label": "idle15",
+      "m": [
+        510,
+        698,
+        1208,
+        1281.9,
+        1095.1,
+        0,
+        2470.1
+      ],
+      "peak": 1819.8,
+      "low": 1856.7,
+      "swap": 0
+    },
+    {
+      "sec": 73,
+      "label": "open",
+      "live": 500,
+      "m": [
+        640.6,
+        959.3,
+        1599.9,
+        1674.1,
+        1487.1,
+        0,
+        2036.3
+      ],
+      "peak": 1819.8,
+      "low": 1856.7,
+      "swap": 0
+    },
+    {
+      "sec": 109,
+      "label": "read",
+      "from": 0,
+      "to": 1000,
+      "fails": 0,
+      "ms": 35643,
+      "p95": 1002,
+      "m": [
+        681.8,
+        914.9,
+        1596.7,
+        1670.9,
+        1483.9,
+        0,
+        1991.5
+      ],
+      "peak": 1819.8,
+      "low": 1856.7,
+      "swap": 0
+    },
+    {
+      "sec": 140,
+      "label": "read",
+      "from": 0,
+      "to": 1000,
+      "fails": 0,
+      "ms": 31075,
+      "p95": 794,
+      "m": [
+        676.2,
+        884.8,
+        1561,
+        1635.2,
+        1448.3,
+        0,
+        2053
+      ],
+      "peak": 1819.8,
+      "low": 1856.7,
+      "swap": 0
+    },
+    {
+      "sec": 172,
+      "label": "read",
+      "from": 0,
+      "to": 1000,
+      "fails": 0,
+      "ms": 31754,
+      "p95": 810,
+      "m": [
+        687.2,
+        908.2,
+        1595.4,
+        1669.6,
+        1482.6,
+        0,
+        2017.7
+      ],
+      "peak": 1819.8,
+      "low": 1856.7,
+      "swap": 0
+    },
+    {
+      "sec": 172,
+      "label": "loaded",
+      "live": 500,
+      "m": [
+        688.4,
+        908.2,
+        1596.6,
+        1670.8,
+        1483.8,
+        0,
+        2024.2
+      ],
+      "peak": 1819.8,
+      "low": 1856.7,
+      "swap": 0
+    },
+    {
+      "sec": 202,
+      "label": "idle30",
+      "live": 500,
+      "m": [
+        619.3,
+        675.9,
+        1295.2,
+        1369.5,
+        1182.5,
+        0,
+        2344.7
+      ],
+      "peak": 1819.8,
+      "low": 1856.7,
+      "swap": 0
+    }
+  ],
+  "checksBefore": [
+    "baseline true later 10",
+    "oom_kill 0"
+  ],
+  "unixMs": {
+    "snapshotStopped": 1797394530000,
+    "packed": 1797394531000,
+    "destroyRequest": 1797394754653,
+    "destroyConfirmed": 1797394761330,
+    "restore": 1797394762727,
+    "ready": 1797394765796,
+    "application": 1797394767107,
+    "baseline": 1797394776384,
+    "audit": 1797394790384
+  },
+  "checksAfter": [
+    "D1-KV-R2 ok",
+    "vault ok",
+    "prior-session ok",
+    "fresh-login ok",
+    "bot ok",
+    "task ok",
+    "new-write ok",
+    "baseline true later 0",
+    "oom_kill 0"
+  ],
+  "target": [
+    {
+      "sec": 0,
+      "label": "base",
+      "m": [
+        95.2,
+        310.3,
+        405.5,
+        473.7,
+        287,
+        0,
+        3166
+      ],
+      "peak": 405.5,
+      "low": 3166,
+      "swap": 0
+    },
+    {
+      "sec": 9,
+      "label": "read",
+      "from": 0,
+      "to": 500,
+      "fails": 0,
+      "ms": 9147,
+      "p95": 287,
+      "m": [
+        572.6,
+        752.1,
+        1324.7,
+        1396.7,
+        1210,
+        0,
+        2389.9
+      ],
+      "peak": 1324.7,
+      "low": 2389.8,
+      "swap": 0
+    },
+    {
+      "sec": 23,
+      "label": "afterBackup",
+      "matched": 0,
+      "missing": 500,
+      "errors": 0,
+      "m": [
+        708.2,
+        1156.7,
+        1864.9,
+        1936.1,
+        1749.6,
+        0,
+        1809.4
+      ],
+      "peak": 1869.6,
+      "low": 1798.5,
+      "swap": 0
+    }
+  ]
+}
