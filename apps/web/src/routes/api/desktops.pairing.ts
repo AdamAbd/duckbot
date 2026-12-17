@@ -14,9 +14,8 @@ export const Route = createFileRoute("/api/desktops/pairing")({
         if (input instanceof Response) return input;
         try {
           return json(await startPairing(input), 201);
-        } catch (error) {
+        } catch {
           logEvent("error", "desktop.pairing_start_failed", { route: "/api/desktops/pairing" });
-          void error;
           return apiError("internal", "Something went wrong");
         }
       },

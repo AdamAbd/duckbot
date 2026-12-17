@@ -68,7 +68,7 @@ export const Task = z.object({
   labels: z.array(z.string().max(40)).default([]),
   lease: Lease.nullable().default(null),
   /** Phase 2: link to a pull request or another web page. */
-  link: z.string().url().nullable().default(null),
+  link: z.url().nullable().default(null),
   /** M7: the Channel Thread where the Task is discussed. */
   thread: TaskThreadLink.nullable().default(null),
   /** Short plain detail line, for example `PR #42` or `Waiting on you`. */

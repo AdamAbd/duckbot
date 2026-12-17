@@ -25,7 +25,7 @@ vi.mock("expo-notifications", () => ({
   clearLastNotificationResponse: () => {
     n.last = null;
   },
-  getLastNotificationResponseAsync: vi.fn(async () => n.last),
+  getLastNotificationResponse: vi.fn(() => n.last),
   addNotificationResponseReceivedListener: vi.fn((l: (r: Response) => void) => {
     n.listener = l;
     return { remove: () => (n.listener = null) };

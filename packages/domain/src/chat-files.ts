@@ -3,7 +3,7 @@ import { z } from "zod";
 export const MAX_CHAT_BYTES = 5 * 1024 * 1024;
 export const MAX_CHAT_FILES = 4;
 export const ChatFile = z.object({
-  id: z.string().uuid(),
+  id: z.uuid(),
   name: z
     .string()
     .trim()
@@ -25,10 +25,9 @@ export const ChatFile = z.object({
 export type ChatFile = z.infer<typeof ChatFile>;
 export const UploadChatFile = ChatFile.omit({ id: true }).extend({
   data: z
-    .string()
+    .base64()
     .min(1)
-    .max(4 * Math.ceil(MAX_CHAT_BYTES / 3))
-    .base64(),
+    .max(4 * Math.ceil(MAX_CHAT_BYTES / 3)),
 });
 export function chatFileKey(userId: string, botId: string, id: string) {
   return `attachments/${encodeURIComponent(userId)}/${encodeURIComponent(botId)}/${id}`;

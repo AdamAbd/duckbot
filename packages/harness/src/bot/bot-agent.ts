@@ -244,7 +244,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         cancel: async (id) => {
           await this.cancelSchedule(id);
         },
-        exists: async (id) => (await Promise.resolve(this.getSchedule(id))) !== undefined,
+        exists: async (id) => (await this.getScheduleById(id)) !== undefined,
       },
       timezone: async () => (await this.hub()).getTimezone().catch(() => "UTC"),
       settings: () => this.settings(),

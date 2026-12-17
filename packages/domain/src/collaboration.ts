@@ -148,7 +148,7 @@ export const UpdateGroupInput = z
     roundLimit: z.number().int().min(1).max(20).optional(),
     archived: z.boolean().optional(),
   })
-  .refine((v) => Object.values(v).some((x) => x !== undefined), { message: "Nothing to change" });
+  .refine((v) => Object.values(v).some((x) => x !== undefined), { error: "Nothing to change" });
 export type UpdateGroupInput = z.infer<typeof UpdateGroupInput>;
 
 /** Server-rendered card inside a Group or Channel message (never Model output). */
@@ -247,7 +247,7 @@ export const UpdateChannelInput = z
     bots: z.array(Slug).min(1).max(12).optional(),
     archived: z.boolean().optional(),
   })
-  .refine((v) => Object.values(v).some((x) => x !== undefined), { message: "Nothing to change" });
+  .refine((v) => Object.values(v).some((x) => x !== undefined), { error: "Nothing to change" });
 export type UpdateChannelInput = z.infer<typeof UpdateChannelInput>;
 
 export const SetSubscriptionsInput = z.object({ subscriptions: z.array(ChannelTriggerKind) });

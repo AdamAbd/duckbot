@@ -1,4 +1,4 @@
-// Metro for the pnpm monorepo. Expo SDK 52+ configures watchFolders and nodeModulesPaths itself.
+// Metro for the Bun monorepo. Expo SDK 52+ configures watchFolders and nodeModulesPaths itself.
 const path = require("node:path");
 const { getDefaultConfig } = require("expo/metro-config");
 const { withUniwindConfig } = require("uniwind/metro");
