@@ -68,13 +68,14 @@ import { drizzle, type DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlit
 import {
   ComposioClient,
   DEFAULT_COMPOSIO_API_URL,
+  isAppToolAllowed,
   sessionConfigHash,
   verifyComposioWebhook,
   type AppToolMatch,
   type ComposioSessionConfig,
 } from "../apps/composio";
 import type { HarnessEnv } from "../env";
-import { rpc } from "./errors";
+import { codedError, rpc } from "./errors";
 import { McpClient, type McpTool } from "../mcp/client";
 import { errorFields, logEvent, redactSecrets } from "../observability/log";
 import type { SkillReviewPayload } from "../skills/github";
@@ -1467,6 +1468,9 @@ export class UserHub extends Agent<HarnessEnv> {
     args: Record<string, unknown>,
     config: ComposioSessionConfig,
   ): Promise<unknown> {
+    if (!isAppToolAllowed(slug, config.toolkits)) {
+      throw codedError("forbidden", "This App is not connected for this Bot");
+    }
     const apiKey = await this.internalSecret(COMPOSIO_KEY_NAME);
     const result = await this.withSession(config, (c, s) => c.executeTool(s, slug, args));
     return apiKey ? JSON.parse(redactSecrets(JSON.stringify(result ?? null), [apiKey])) : result;

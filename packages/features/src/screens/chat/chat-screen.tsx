@@ -12,6 +12,7 @@ import { interactiveBrain, splitChatFiles, withChatFiles } from "@duckbot/domain
 import { ProjectPicker } from "../computer/project-picker";
 import { useIsMutating } from "@tanstack/react-query";
 import {
+  Box,
   ChatDivider,
   duckStateFor,
   ChatMessage,
@@ -30,6 +31,7 @@ import {
   MessageList,
   ModelError,
   SuggestionChips,
+  Text,
   TopBar,
   WorkedTrace,
   toast,
@@ -64,6 +66,7 @@ import {
 } from "./thread-model";
 import { composerText } from "./composer-text";
 import { useBotChat } from "./use-bot-chat";
+import { useComposerDraft } from "./use-composer-draft";
 import { HandoffDock, useOpenHandoffs } from "../bots/handoff";
 
 /** Ticks while something is working (Worked Trace timer, Approval expiry). */
@@ -134,7 +137,62 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   const [view, setView] = useState<MessageListView>({ visibleIds: [], atEnd: true });
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const uploads = useChatFiles(bot);
+  const draftStore = useComposerDraft(`duckbot.draft.bot.${bot}`);
   const [newReply, setNewReply] = useState(false);
+  const dropRef = useRef<HTMLDivElement>(null);
+  const dragCounter = useRef(0);
+  const [dragging, setDragging] = useState(false);
+  const attachRef = useRef(uploads.attach);
+  attachRef.current = uploads.attach;
+
+  useEffect(() => {
+    if ((PLATFORM as string) !== "web" || editing) {
+      dragCounter.current = 0;
+      setDragging(false);
+      return;
+    }
+    const el = dropRef.current;
+    if (!el) return;
+    const target = el.closest?.("main") ?? el;
+    const hasFiles = (e: DragEvent) =>
+      Boolean(e.dataTransfer?.types && Array.from(e.dataTransfer.types).includes("Files"));
+    const onDragEnter = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      dragCounter.current += 1;
+      setDragging(true);
+    };
+    const onDragOver = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+    };
+    const onDragLeave = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      dragCounter.current = Math.max(0, dragCounter.current - 1);
+      if (dragCounter.current === 0) setDragging(false);
+    };
+    const onDrop = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      dragCounter.current = 0;
+      setDragging(false);
+      const dropped = Array.from(e.dataTransfer?.files ?? []);
+      if (dropped.length > 0) attachRef.current(dropped);
+    };
+    target.addEventListener("dragenter", onDragEnter);
+    target.addEventListener("dragover", onDragOver);
+    target.addEventListener("dragleave", onDragLeave);
+    target.addEventListener("drop", onDrop);
+    return () => {
+      target.removeEventListener("dragenter", onDragEnter);
+      target.removeEventListener("dragover", onDragOver);
+      target.removeEventListener("dragleave", onDragLeave);
+      target.removeEventListener("drop", onDrop);
+      dragCounter.current = 0;
+      setDragging(false);
+    };
+  }, [editing]);
 
   const working = chat.active?.status === "working";
   const now = useNow(working ? 1000 : 30_000);
@@ -219,7 +277,10 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
       return;
     }
     const payload = uploads.consume(text);
-    if (payload) sendText(payload);
+    if (payload) {
+      draftStore.clear();
+      sendText(payload);
+    }
   };
 
   const submitGenUiForm = useGenUiFormSubmit(sendText);
@@ -409,7 +470,10 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
       }}
       onSend={(project) => {
         const payload = uploads.consume(projectPrompt);
-        if (payload) leaveOnboarding(() => chat.send(payload, project));
+        if (payload) {
+          draftStore.clear();
+          leaveOnboarding(() => chat.send(payload, project));
+        }
         setProjectPrompt(null);
       }}
     />
@@ -512,7 +576,8 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
           state={working ? "running" : "idle"}
           onSubmit={onSubmit}
           onStop={chat.stop}
-          defaultValue={editing ? splitChatFiles(editing.text).text : (draft ?? undefined)}
+          defaultValue={editing ? splitChatFiles(editing.text).text : (draft ?? draftStore.initialValue) || undefined}
+          onChange={editing ? undefined : draftStore.onChange}
           autoFocus={Boolean(editing)}
           mentionItems={mentionItems}
           skillItems={skillItems}
@@ -526,23 +591,33 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         />
       }
     >
-      {chat.loadError ? (
-        <ErrorCard
-          title="Couldn't load this chat"
-          description="Check your connection."
-          onRetry={chat.refetchAll}
-          className="mx-auto mt-6 max-w-chat-column"
-        />
-      ) : (
-        <MessageList
-          items={listItems}
-          label={botName}
-          footer={jump}
-          hideScrollButton
-          onViewChange={setView}
-          handleRef={listRef}
-        />
-      )}
+      <Box ref={dropRef} className="relative flex min-h-0 flex-1 flex-col">
+        {chat.loadError ? (
+          <ErrorCard
+            title="Couldn't load this chat"
+            description="Check your connection."
+            onRetry={chat.refetchAll}
+            className="mx-auto mt-6 max-w-chat-column"
+          />
+        ) : (
+          <MessageList
+            items={listItems}
+            label={botName}
+            footer={jump}
+            hideScrollButton
+            onViewChange={setView}
+            handleRef={listRef}
+          />
+        )}
+        {dragging ? (
+          <Box
+            role="status"
+            className="pointer-events-none absolute inset-4 z-30 flex items-center justify-center rounded-surface border-2 border-dashed border-primary/50 bg-background/80 backdrop-blur-xs"
+          >
+            <Text className="text-sm font-medium text-foreground">Drop files to attach</Text>
+          </Box>
+        ) : null}
+      </Box>
     </AppPage>
   );
 }

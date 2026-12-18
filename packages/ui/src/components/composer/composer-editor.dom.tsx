@@ -79,6 +79,7 @@ export interface ComposerEditorProps {
   /** `null` closes the picker. */
   onSuggest: (suggestion: { trigger: EditorTrigger; query: string } | null) => Promise<void>;
   onSubmitPayload: (payload: EditorPayload) => Promise<void>;
+  onChange?: (markdown: string) => Promise<void>;
   onEditLast: () => Promise<void>;
 }
 
@@ -139,6 +140,7 @@ export default function ComposerEditor({
   onStatus,
   onSuggest,
   onSubmitPayload,
+  onChange,
   onEditLast,
 }: ComposerEditorProps) {
   const files = useRef({ uploadsReady, hasFiles });
@@ -150,9 +152,11 @@ export default function ComposerEditor({
     has: { "@": hasMentions, "/": hasSkills } as Record<EditorTrigger, boolean>,
     command: null as ((item: { id: string; label: string }) => void) | null,
     suggesting: false,
+    onChange,
   });
   live.current.placeholder = placeholder;
   live.current.has = { "@": hasMentions, "/": hasSkills };
+  live.current.onChange = onChange;
 
   const suggestion = (trigger: EditorTrigger) => ({
     char: trigger,
@@ -208,6 +212,22 @@ export default function ComposerEditor({
               submit();
               return true;
             },
+            "Shift-Enter": ({ editor: e }) => {
+              if (e.isActive("codeBlock") || e.isActive("listItem") || e.isActive("blockquote")) return false;
+              return e.commands.splitBlock();
+            },
+            Enter: ({ editor: e }) => {
+              if (live.current.suggesting || e.isActive("codeBlock")) return false;
+              const { $from } = e.state.selection;
+              const match = $from.parent.isTextblock ? $from.parent.textContent.match(/^```([a-zA-Z0-9_-]*)$/) : null;
+              if (!match) return false;
+              return e
+                .chain()
+                .focus()
+                .deleteRange({ from: $from.start(), to: $from.end() })
+                .setCodeBlock(match[1] ? { language: match[1] } : undefined)
+                .run();
+            },
             ArrowUp: ({ editor: e }) => {
               if (live.current.suggesting || !e.isEmpty) return false;
               void onEditLast();
@@ -230,6 +250,9 @@ export default function ComposerEditor({
       if (ready.current) return;
       ready.current = true;
       void onReady();
+    },
+    onUpdate: ({ editor: e }) => {
+      void live.current.onChange?.(e.isEmpty ? "" : e.getMarkdown());
     },
     onTransaction: ({ editor: e }) => {
       const inCode = e.isActive("codeBlock") || e.isActive("code");

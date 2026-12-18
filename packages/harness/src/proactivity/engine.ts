@@ -90,10 +90,15 @@ export interface ProactivityPorts {
   resolveChannel?: (slug: string) => Promise<string | null>;
   /** M6: post a Routine result to a Channel as a new Thread by this Bot. */
   postToChannel?: (channelId: string, markdown: string) => Promise<void>;
+  /** Connected and enabled App names for this Bot (used to build the Heartbeat prompt). */
+  connectedApps?: () => Promise<string[]>;
 }
 
-const HEARTBEAT_PROMPT =
-  "Heartbeat. Review the User's calendar, email, open Tasks, and Desk. Act only when something needs it. If nothing needs action, answer exactly NOTHING_TO_REPORT.";
+export function heartbeatPrompt(connectedApps: ReadonlyArray<string> = []): string {
+  const apps = connectedApps.map((a) => a.trim()).filter(Boolean);
+  const scope = apps.length > 0 ? `${apps.join(", ")}, and open Tasks` : "open Tasks and Memory";
+  return `Heartbeat. Review the User's ${scope}. Act only when something needs it. If nothing needs action, answer exactly NOTHING_TO_REPORT.`;
+}
 
 const STATE = {
   heartbeat: "proactivity.heartbeat",
@@ -297,12 +302,13 @@ export class Proactivity {
           logEvent("warn", "routine.channel_post_failed", { botId: this.p.botId, ...errorFields(error) }),
         );
     }
+    const deskContent = done ? extractDeskTitleAndBody(input.reply) : { title: "", body: "" };
     await this.p.putDesk({
       type: "routine",
       botId: this.p.botId,
       refId: run.id,
-      title: (done ? firstLine(input.reply) : "") || source,
-      body: done ? restLines(input.reply).slice(0, 600) : "The Run stopped before it finished.",
+      title: deskContent.title || source,
+      body: done ? deskContent.body.slice(0, 600) : "The Run stopped before it finished.",
       state: "resolved",
       meta: { source, threadId: input.threadId },
     });
@@ -705,7 +711,8 @@ export class Proactivity {
     await this.scheduleHeartbeat(this.now());
     if (!settings.heartbeat.enabled || settings.paused) return "off";
     if (isInQuietHours(this.now(), timezone, settings.heartbeat.quietHours)) return "quiet";
-    const result = await this.startRun({ origin: "heartbeat", prompt: HEARTBEAT_PROMPT });
+    const apps = this.p.connectedApps ? await this.p.connectedApps().catch(() => []) : [];
+    const result = await this.startRun({ origin: "heartbeat", prompt: heartbeatPrompt(apps) });
     return result.status === "started" ? "started" : "run-limit";
   }
 
@@ -981,17 +988,41 @@ export class Proactivity {
   }
 }
 
-function firstLine(text: string): string {
-  return (
-    text
-      .trim()
-      .split(/\n+/)[0]
-      ?.replace(/^#+\s*/, "")
-      .slice(0, 200) ?? ""
-  );
+function cleanTitleLine(line: string): string {
+  return line
+    .trim()
+    .replace(/^#+\s+/, "")
+    .replace(/^(?:[-*+]\s+|\d+\.\s+)/, "")
+    .replace(/\*\*|\*|`+/g, "")
+    .replace(/^#+(?:\s+|$)/, "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
-function restLines(text: string): string {
-  const lines = text.trim().split(/\n+/);
-  return lines.length > 1 ? lines.slice(1).join("\n").trim() : "";
+/**
+ * Extract a clean Desk title and remaining body from a Run reply: strips markdown formatting
+ * (`**`, `*`, `` ` ``, `#`) and skips short generic intro lines ending with `:` when a
+ * substantive line follows.
+ */
+export function extractDeskTitleAndBody(text: string): { title: string; body: string } {
+  const rawLines = text
+    .trim()
+    .split(/\n+/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (rawLines.length === 0) return { title: "", body: "" };
+  let titleIdx = 0;
+  for (let i = 0; i < rawLines.length; i += 1) {
+    const cleaned = cleanTitleLine(rawLines[i]!);
+    if (!cleaned) continue;
+    const isShortIntro = cleaned.endsWith(":") && cleaned.length <= 60;
+    titleIdx = i;
+    if (!isShortIntro) break;
+  }
+  const title = cleanTitleLine(rawLines[titleIdx]!).slice(0, 200);
+  const body = rawLines
+    .slice(titleIdx + 1)
+    .join("\n")
+    .trim();
+  return { title, body };
 }

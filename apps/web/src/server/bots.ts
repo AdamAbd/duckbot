@@ -34,7 +34,15 @@ export async function listBots(userId: string): Promise<Bot[]> {
     .from(schema.bots)
     .where(eq(schema.bots.userId, userId))
     .orderBy(asc(schema.bots.createdAt));
-  return rows.map(toBot);
+  return Promise.all(
+    rows.map(async (row) => {
+      const bot = toBot(row);
+      const lastReplyPreview = await Promise.resolve()
+        .then(async () => (await botStub(userId, row.id)).lastReplyPreview())
+        .catch(() => null);
+      return { ...bot, lastReplyPreview };
+    }),
+  );
 }
 
 export async function findBot(userId: string, slug: string): Promise<Bot> {

@@ -26,6 +26,8 @@ export const Bot = z.object({
   status: z.enum(["active", "paused"]).default("active"),
   /** M5: `duckvatar` character (one of the three exported ducks). Never a per-Bot theme or colour. */
   character: BotCharacter.default("chief-of-staff"),
+  /** Latest non-empty assistant reply snippet for the Sidebar subtitle. */
+  lastReplyPreview: z.string().max(200).nullable().optional(),
   createdAt: Timestamp,
 });
 export type Bot = z.infer<typeof Bot>;

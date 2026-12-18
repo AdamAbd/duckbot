@@ -163,6 +163,21 @@ export function parseSearch(data: unknown): AppToolMatch[] {
   });
 }
 
+/**
+ * Defense-in-depth check: when `toolkits` is provided, allow only tools whose toolkit prefix
+ * matches one of the connected and enabled toolkits (case-insensitive).
+ */
+export function isAppToolAllowed(slug: string, toolkits?: ReadonlyArray<string>): boolean {
+  if (toolkits === undefined) return true;
+  const lowerSlug = slug.trim().toLowerCase();
+  const prefix = lowerSlug.split("_")[0] ?? "";
+  if (!prefix) return false;
+  return toolkits.some((t) => {
+    const allowed = t.trim().toLowerCase();
+    return allowed.length > 0 && (allowed === prefix || lowerSlug.startsWith(`${allowed}_`));
+  });
+}
+
 /** Stable hash of a session config, so one Composio session is reused per config. */
 export async function sessionConfigHash(userId: string, config: ComposioSessionConfig): Promise<string> {
   const text = JSON.stringify([userId, [...(config.toolkits ?? [])].sort(), config.disableDestructive === true]);

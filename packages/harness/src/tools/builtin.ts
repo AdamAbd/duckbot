@@ -110,16 +110,30 @@ const UseAppToolInput = z.object({
   arguments: z.record(z.string(), z.unknown()).default({}),
 });
 
-export function appTools(hub: HubPort, classes: AppClassStore, config: ComposioSessionConfig): HarnessTool[] {
+export interface AppToolsOptions {
+  /** Connected and enabled App names (or toolkits) shown in `find_app_tools` description. */
+  connectedApps?: ReadonlyArray<string>;
+}
+
+export function appTools(
+  hub: HubPort,
+  classes: AppClassStore,
+  config: ComposioSessionConfig,
+  options?: AppToolsOptions,
+): HarnessTool[] {
   const classify = (input: z.infer<typeof UseAppToolInput>): ActionClass =>
     classes.get(input.slug) ?? classifyAppTool(input.slug);
   const label = (input: z.infer<typeof UseAppToolInput>) => `Using ${appName(toolkitOf(input.slug))}`;
   const execute = async (input: z.infer<typeof UseAppToolInput>) =>
     hub.executeAppTool(input.slug, input.arguments, config);
+  const names = (options?.connectedApps ?? config.toolkits?.map(appName) ?? []).map((n) => n.trim()).filter(Boolean);
+  const findDescription =
+    names.length > 0
+      ? `Search the User's connected Apps (${names.join(", ")}) for tools. Returns slugs, classes, and input schemas.`
+      : "Search the User's connected Apps for tools. Returns slugs, classes, and input schemas.";
   const find: HarnessTool<z.infer<typeof FindAppToolsInput>> = {
     name: "find_app_tools",
-    description:
-      "Search the User's connected Apps (Gmail, Calendar, ...) for tools. Returns slugs, classes, and input schemas.",
+    description: findDescription,
     source: "app",
     inputSchema: FindAppToolsInput,
     actionClass: "read",

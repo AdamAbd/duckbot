@@ -72,7 +72,7 @@ export function ChatMessage({
               (bot ? (
                 <BotMarkdown streaming={streaming}>{text ?? ""}</BotMarkdown>
               ) : (
-                <span className="whitespace-pre-wrap">{text}</span>
+                <BotMarkdown className="typeset-chat-user">{text ?? ""}</BotMarkdown>
               ))}
           </BubbleContent>
         </Bubble>

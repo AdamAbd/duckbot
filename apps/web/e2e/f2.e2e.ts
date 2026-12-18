@@ -223,7 +223,10 @@ describe("Settings (lanes G, H)", () => {
     openSelect("Main model");
     checkVercelLogo('[role="option"]');
     click("option", "Anthropic Sonnet 5.5");
-    await until(() => /combobox "Main model effort"/.test(snapshot()));
+    await until(() => {
+      const slots = api("GET", "/api/settings/models").json as { main: { model: { model: string } } | null };
+      return slots.main?.model.model === "claude-sonnet-5-5" && /combobox "Main model effort"/.test(snapshot());
+    });
     openSelect("Background model");
     click("option", "Anthropic Haiku 5.5");
     await until(() => {
