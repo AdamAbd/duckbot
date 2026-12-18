@@ -28,6 +28,7 @@ import { AppPage } from "../../app/app-page";
 import { NotFoundScreen, useDocumentTitle, useRouteParams } from "../../app/route-frame";
 import { useNavigation } from "../../navigation";
 import { composerText } from "../chat/composer-text";
+import { useComposerDraft } from "../chat/use-composer-draft";
 import { pairOf } from "../bots/contacts";
 import { SurfaceMenu } from "../bots/surface-menu";
 import { SurfaceCards, WorkingLines, authorHeader, memberIndex, useSurfaceTime } from "../bots/surface-parts";
@@ -58,7 +59,7 @@ export function GroupScreen() {
       </AppPage>
     );
   if (!state.data) return state.error ? <GroupError onRetry={() => void state.refetch()} /> : <NotFoundScreen />;
-  return <GroupThread id={group} state={state.data} />;
+  return <GroupThread key={group} id={group} state={state.data} />;
 }
 
 function GroupError({ onRetry }: { onRetry: () => void }) {
@@ -83,6 +84,7 @@ function GroupThread({ id, state }: { id: string; state: GroupState }) {
   const rounds = useGroupRoundActions(id);
   const update = useUpdateGroup(id);
   const remove = useDeleteGroup();
+  const draftStore = useComposerDraft(`duckbot.draft.group.${id}`);
   const members = useMemo(() => memberIndex(group.members), [group.members]);
   const lead = group.members.find((m) => m.id === group.leadBotId);
   const memberLine = [
@@ -173,7 +175,14 @@ function GroupThread({ id, state }: { id: string; state: GroupState }) {
           <Composer
             placeholder={`Message ${group.name}`}
             state="idle"
-            onSubmit={(message) => send(composerText(message.markdown))}
+            defaultValue={draftStore.initialValue || undefined}
+            onChange={draftStore.onChange}
+            onSubmit={(message) => {
+              const text = composerText(message.markdown);
+              if (!text || group.archived) return;
+              draftStore.clear();
+              send(text);
+            }}
           />
         )
       }

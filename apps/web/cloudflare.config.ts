@@ -48,6 +48,10 @@ const fcmProvider =
 export default defineConfig(({ mode }) => {
   const providers = authProviders(mode ?? "development");
   const isProduction = mode === "production";
+  const publicUrl = (process.env.DUCKBOT_PUBLIC_URL ?? PUBLIC_URL).trim();
+  if (isProduction && !publicUrl) {
+    throw new Error("DUCKBOT_PUBLIC_URL must be set when mode is production (for example https://duckbot.example.com)");
+  }
   // Dev and E2E never call a paid Model: every Model call goes to the local `emulate` server
   // unless MODEL_BASE_URL points elsewhere. Production uses AI Gateway or the vendor.
   const modelBaseUrl = isProduction ? "" : (process.env.MODEL_BASE_URL ?? "http://localhost:4014/v1");
@@ -59,7 +63,7 @@ export default defineConfig(({ mode }) => {
       compatibilityFlags: ["nodejs_compat"],
       // Custom entry so the Worker can export its Durable Object classes.
       entrypoint: "./src/server.ts",
-      observability: { enabled: true, issues: { enabled: true } },
+      observability: { enabled: true, issues: { enabled: true }, traces: { enabled: true } },
       // M8: one catch-all Email Routing rule (Email Routing allows only 200 rules per domain).
       ...(isProduction && EMAIL_DOMAIN ? { triggers: [triggers.email({ addresses: [`*@${EMAIL_DOMAIN}`] })] } : {}),
       exports: {
@@ -94,11 +98,11 @@ export default defineConfig(({ mode }) => {
         MODEL_BASE_URL: bindings.text(modelBaseUrl),
         // `https://gateway.ai.cloudflare.com/v1/<account>/<gateway>`; empty = not used.
         AI_GATEWAY_URL: bindings.text(process.env.AI_GATEWAY_URL ?? ""),
-        BETTER_AUTH_URL: bindings.text(isProduction ? PUBLIC_URL : ""),
+        BETTER_AUTH_URL: bindings.text(isProduction ? publicUrl : ""),
         // Comma separated. Dev: override with TRUSTED_ORIGINS in the shell or `.dev.vars`.
         TRUSTED_ORIGINS: bindings.text(
           [
-            ...(isProduction ? [PUBLIC_URL] : local("TRUSTED_ORIGINS", DEV_ORIGINS.join(",")).split(",")),
+            ...(isProduction ? [publicUrl] : local("TRUSTED_ORIGINS", DEV_ORIGINS.join(",")).split(",")),
             ...NATIVE_ORIGINS,
           ]
             .map((o) => o.trim())
@@ -106,7 +110,7 @@ export default defineConfig(({ mode }) => {
             .join(","),
         ),
         // Public origin for links (Composio webhook URL). Empty = the request origin.
-        PUBLIC_URL: bindings.text(isProduction ? PUBLIC_URL : local("PUBLIC_URL")),
+        PUBLIC_URL: bindings.text(isProduction ? publicUrl : local("PUBLIC_URL")),
         // Dev/E2E only: the echo Model (`duckbot-echo`, probes) and http://localhost for MCP,
         // Infisical, and the local fakes. Always off in production.
         ECHO_MODEL: bindings.text(isProduction ? "" : local("ECHO_MODEL", "on")),

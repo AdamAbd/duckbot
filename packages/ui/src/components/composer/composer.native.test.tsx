@@ -169,6 +169,24 @@ describe("native Composer", () => {
     await act(() => editor.props!.onStatus({ empty: true, multiline: false, inCode: false }));
     expect(screen.getByLabelText("Stop")).toBeTruthy();
   });
+
+  it("forwards onChange from both the DOM editor bridge and the TextInput fallback", async () => {
+    const onChange = vi.fn();
+    render(<Composer onChange={onChange} />);
+    await act(() => editor.props!.onChange?.("draft text"));
+    expect(onChange).toHaveBeenCalledWith("draft text");
+
+    cleanup();
+    vi.useFakeTimers();
+    editor.ready = false;
+    const onFallbackChange = vi.fn();
+    render(<Composer placeholder="Message" onChange={onFallbackChange} />);
+    act(() => {
+      vi.advanceTimersByTime(8_000);
+    });
+    fireEvent.change(screen.getByLabelText("Message"), { target: { value: "fallback draft" } });
+    expect(onFallbackChange).toHaveBeenCalledWith("fallback draft");
+  });
 });
 
 it("opens the picker, blocks Send on failure and offers Retry or removal", () => {

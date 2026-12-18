@@ -62,9 +62,7 @@ export function ChatMessage({
               (bot ? (
                 <BotMarkdown streaming={streaming}>{text ?? ""}</BotMarkdown>
               ) : (
-                <Text selectable className="leading-[22.75px] text-primary-foreground">
-                  {text}
-                </Text>
+                <NativeMarkdown source={text ?? ""} inverted />
               ))}
           </BubbleContent>
         </Bubble>

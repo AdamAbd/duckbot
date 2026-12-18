@@ -33,6 +33,7 @@ import { AppPage } from "../../app/app-page";
 import { NotFoundScreen, useDocumentTitle, useRouteParams } from "../../app/route-frame";
 import { useNavigation, useSearchUpdater } from "../../navigation";
 import { composerText } from "../chat/composer-text";
+import { useComposerDraft } from "../chat/use-composer-draft";
 import { splitLabels } from "./labels";
 import { botCharacter } from "../bots/contacts";
 import { SurfaceMenu } from "../bots/surface-menu";
@@ -82,7 +83,7 @@ export function ChannelScreen() {
     ) : (
       <NotFoundScreen />
     );
-  return <ChannelView slug={channel} state={state.data} />;
+  return <ChannelView key={channel} slug={channel} state={state.data} />;
 }
 
 function repliers(summary: ThreadSummary, members: MemberIndex): DuckCharacter[] {
@@ -136,6 +137,7 @@ function ChannelView({ slug, state }: { slug: string; state: ChannelState }) {
   const postThread = usePostThread(slug);
   const update = useUpdateChannel(slug);
   const remove = useDeleteChannel();
+  const draftStore = useComposerDraft(`duckbot.draft.channel.${slug}`);
   const members = useMemo(() => memberIndex(channel.members), [channel.members]);
   const openThread = nav.search.thread ?? null;
 
@@ -165,6 +167,7 @@ function ChannelView({ slug, state }: { slug: string; state: ChannelState }) {
     if (!text || channel.archived) return;
     const { labels, markdown } = splitLabels(text);
     if (!markdown) return;
+    draftStore.clear();
     postThread.mutate({ markdown, ...(Object.keys(labels).length > 0 ? { labels } : {}) });
   };
 
@@ -196,6 +199,8 @@ function ChannelView({ slug, state }: { slug: string; state: ChannelState }) {
           <Composer
             placeholder={`Message #${channel.slug}`}
             state="idle"
+            defaultValue={draftStore.initialValue || undefined}
+            onChange={draftStore.onChange}
             onSubmit={(message) => send(composerText(message.markdown))}
           />
         )
@@ -203,6 +208,7 @@ function ChannelView({ slug, state }: { slug: string; state: ChannelState }) {
       rightPanel={
         openThread ? (
           <ThreadPanelHost
+            key={openThread}
             slug={slug}
             channelName={`#${channel.slug}`}
             thread={openThread}
@@ -243,6 +249,7 @@ function ThreadPanelHost({
   const detail = useThread(slug, thread);
   const reply = usePostReply(slug, thread);
   const more = useContinueThread(slug, thread);
+  const draftStore = useComposerDraft(`duckbot.draft.thread.${slug}.${thread}`);
   const time = useSurfaceTime();
   const d = detail.data;
   const count = d?.replies.length ?? 0;
@@ -255,9 +262,14 @@ function ThreadPanelHost({
           <Composer
             placeholder="Reply…"
             state="idle"
+            defaultValue={draftStore.initialValue || undefined}
+            onChange={draftStore.onChange}
             onSubmit={(message) => {
               const markdown = composerText(message.markdown);
-              if (markdown) reply.mutate({ markdown });
+              if (markdown) {
+                draftStore.clear();
+                reply.mutate({ markdown });
+              }
             }}
           />
         )

@@ -123,3 +123,42 @@ it("retries the same account event after a failed save without requesting device
   expect(update.mock.calls[1]).toEqual([{ needsYou: false }]);
   await waitFor(() => expect(screen.queryByRole("button", { name: "Retry saving preferences" })).toBeNull());
 });
+
+it("creates blob preview URLs for draft images and revokes them on remove, consume, and unmount", async () => {
+  let seq = 0;
+  const createSpy = vi.spyOn(URL, "createObjectURL").mockImplementation(() => `blob:test-${++seq}`);
+  const revokeSpy = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  try {
+    const imgFile = { id: "00000000-0000-4000-8000-000000000002", name: "photo.png", size: 4, mime: "image/png" };
+    const imgSource = {
+      ...imgFile,
+      type: imgFile.mime,
+      arrayBuffer: async () => new Uint8Array([1, 2, 3, 4]).buffer,
+    } as unknown as File;
+    const call = vi.fn().mockResolvedValue(imgFile);
+    const { result, unmount } = renderHook(() => useChatFiles("bot"), { wrapper: wrapperFor({ call }) });
+
+    // Remove revokes preview URL
+    await act(async () => result.current.attach([imgSource]));
+    expect(result.current.files[0]).toMatchObject({ kind: "image", src: "blob:test-1" });
+    act(() => result.current.remove("1"));
+    expect(revokeSpy).toHaveBeenCalledWith("blob:test-1");
+
+    // Consume revokes preview URL
+    await act(async () => result.current.attach([imgSource]));
+    expect(result.current.files[0]).toMatchObject({ kind: "image", src: "blob:test-2" });
+    act(() => {
+      result.current.consume("caption");
+    });
+    expect(revokeSpy).toHaveBeenCalledWith("blob:test-2");
+
+    // Unmount revokes preview URL
+    await act(async () => result.current.attach([imgSource]));
+    expect(result.current.files[0]).toMatchObject({ kind: "image", src: "blob:test-3" });
+    unmount();
+    expect(revokeSpy).toHaveBeenCalledWith("blob:test-3");
+  } finally {
+    createSpy.mockRestore();
+    revokeSpy.mockRestore();
+  }
+});

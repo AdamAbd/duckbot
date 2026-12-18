@@ -8,6 +8,27 @@ interface DraftFile extends ChatAttachmentData {
   uploaded?: ChatFile;
 }
 
+interface SelectedFile {
+  source: PickedChatFile;
+  raw?: File;
+}
+
+function createPreviewUrl(file: File): string | undefined {
+  if (typeof URL === "undefined" || typeof URL.createObjectURL !== "function") return undefined;
+  try {
+    return URL.createObjectURL(file);
+  } catch {
+    return undefined;
+  }
+}
+
+function revokePreviewUrl(src: string | undefined) {
+  if (!src || !src.startsWith("blob:")) return;
+  if (typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+    URL.revokeObjectURL(src);
+  }
+}
+
 function webFile(file: File): PickedChatFile {
   return {
     name: file.name,
@@ -36,9 +57,11 @@ export function useChatFiles(bot: string) {
   useEffect(() => {
     const entries = drafts.current;
     return () => {
-      for (const f of entries.values())
+      for (const f of entries.values()) {
+        revokePreviewUrl(f.src);
         if (f.uploaded)
           void api.call("removeChatFile", { params: { bot }, body: { id: f.uploaded.id } }).catch(() => {});
+      }
       entries.clear();
     };
   }, [api, bot]);
@@ -68,8 +91,8 @@ export function useChatFiles(bot: string) {
     }
     publish();
   }
-  function add(sources: PickedChatFile[]) {
-    for (const selected of sources) {
+  function add(sources: SelectedFile[]) {
+    for (const { source: selected, raw } of sources) {
       const source = { ...selected };
       if (!source.type || source.type === "application/octet-stream") {
         const extension = source.name.split(".").pop()?.toLowerCase();
@@ -98,10 +121,13 @@ export function useChatFiles(bot: string) {
         toast.error("Choose a text file, PDF, PNG, JPEG or WebP with a short name.");
         continue;
       }
+      const isImage = source.type.startsWith("image/");
+      const src = isImage && raw ? createPreviewUrl(raw) : undefined;
       void upload({
         id: String(++next.current),
-        kind: source.type.startsWith("image/") ? "image" : "file",
+        kind: isImage ? "image" : "file",
         name: source.name,
+        ...(src ? { src } : {}),
         source,
       });
     }
@@ -109,11 +135,11 @@ export function useChatFiles(bot: string) {
   const pick = platform.pickChatFiles;
   return {
     files,
-    attach: (selected: File[]) => add(selected.map(webFile)),
+    attach: (selected: File[]) => add(selected.map((raw) => ({ source: webFile(raw), raw }))),
     pick: pick
       ? () =>
           void pick()
-            .then(add)
+            .then((picked) => add(picked.map((source) => ({ source }))))
             .catch(() => toast.error("Could not open the file picker."))
       : undefined,
     retry: (id: string) => {
@@ -124,11 +150,13 @@ export function useChatFiles(bot: string) {
       const f = drafts.current.get(id);
       drafts.current.delete(id);
       publish();
+      revokePreviewUrl(f?.src);
       if (f?.uploaded) discard(f.uploaded.id);
     },
     consume(text: string) {
       const refs = [...drafts.current.values()].flatMap((f) => (f.uploaded ? [f.uploaded] : []));
       if (refs.length !== drafts.current.size) return null;
+      for (const f of drafts.current.values()) revokePreviewUrl(f.src);
       drafts.current.clear();
       publish();
       return withChatFiles(text, refs);

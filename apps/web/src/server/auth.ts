@@ -73,7 +73,7 @@ async function createChiefOfStaff(userId: string): Promise<void> {
     .onConflictDoNothing()
     .run();
   const bot = await botStub(userId, id);
-  await bot.configure({ name: CHIEF_OF_STAFF_NAME });
+  await bot.configure({ name: CHIEF_OF_STAFF_NAME, role: "chief-of-staff" });
   logEvent("info", "bot.created", { userId, botId: id });
 }
 

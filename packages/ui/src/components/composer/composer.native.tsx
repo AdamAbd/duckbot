@@ -55,6 +55,7 @@ export function Composer({
   placeholder = "Message",
   state = "idle",
   onSubmit,
+  onChange,
   onStop,
   onAttachPress,
   attachments = [],
@@ -88,8 +89,8 @@ export function Composer({
     return () => clearTimeout(timer);
   }, [ready]);
 
-  const live = React.useRef({ onSubmit, onEditLast });
-  live.current = { onSubmit, onEditLast };
+  const live = React.useRef({ onSubmit, onEditLast, onChange });
+  live.current = { onSubmit, onEditLast, onChange };
 
   // Stable action props for the DOM component (they must be async).
   const actions = React.useMemo(
@@ -112,6 +113,7 @@ export function Composer({
       onSuggest: async (s: { trigger: EditorTrigger; query: string } | null) => setSuggest(s),
       onSubmitPayload: async (payload: { markdown: string; mentions: ComposerMention[] }) =>
         live.current.onSubmit?.({ markdown: payload.markdown, mentions: payload.mentions }),
+      onChange: async (markdown: string) => live.current.onChange?.(markdown),
       onEditLast: async () => live.current.onEditLast?.(),
     }),
     [],
@@ -139,6 +141,7 @@ export function Composer({
       const markdown = skill ? `/${skill.id}${typed.slice(skill.label.length + 1)}` : typed;
       onSubmit?.({ markdown, mentions });
       setText("");
+      onChange?.("");
       return;
     }
     editor.current?.submit();
@@ -196,7 +199,10 @@ export function Composer({
               {useFallback ? (
                 <TextInput
                   value={text}
-                  onChangeText={setText}
+                  onChangeText={(value) => {
+                    setText(value);
+                    onChange?.(value);
+                  }}
                   placeholder={placeholder}
                   placeholderTextColor={theme.mutedForeground}
                   editable={!disabled}

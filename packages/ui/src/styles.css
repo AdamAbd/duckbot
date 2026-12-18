@@ -23,6 +23,37 @@
   margin-block-start: 0;
 }
 
+/* User chat bubble: crisp contrast on bg-primary / text-primary-foreground with compact rhythm. */
+.typeset.typeset-chat-user {
+  --typeset-flow: 0.65em;
+  --typeset-muted: color-mix(in oklab, currentColor 72%, transparent);
+  --typeset-rule: color-mix(in oklab, currentColor 28%, transparent);
+  color: inherit;
+}
+.typeset.typeset-chat-user :is(h1, h2, h3, h4) {
+  color: inherit;
+}
+.typeset.typeset-chat-user a {
+  color: inherit;
+  text-decoration-color: color-mix(in oklab, currentColor 55%, transparent);
+}
+.typeset.typeset-chat-user a:hover {
+  text-decoration-color: currentColor;
+}
+.typeset.typeset-chat-user li {
+  margin-block-start: 0.25em;
+}
+.typeset.typeset-chat-user :not(pre) > code {
+  background-color: color-mix(in oklab, currentColor 16%, transparent);
+  color: inherit;
+}
+.typeset.typeset-chat-user pre {
+  background-color: color-mix(in oklab, currentColor 14%, transparent);
+  color: inherit;
+  padding: 0.5em 0.75em;
+  margin-block-start: var(--typeset-flow);
+}
+
 /* Tiptap Composer: placeholder, neutral mention/skill chips, inline marks. */
 .db-composer .db-mention {
   border-radius: var(--radius-control);

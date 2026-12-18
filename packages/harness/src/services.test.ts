@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
-import { ComposioClient, signWebhook, verifyComposioWebhook, WebhookVerificationError } from "./apps/composio";
+import {
+  ComposioClient,
+  isAppToolAllowed,
+  signWebhook,
+  verifyComposioWebhook,
+  WebhookVerificationError,
+} from "./apps/composio";
+import { appTools, type AppClassStore, type HubPort } from "./tools/builtin";
 import { McpClient } from "./mcp/client";
 import { withSlotModels } from "./hub/vendor-models";
 import { buildSkillReview, skillInvocation } from "./skills/github";
@@ -33,6 +40,27 @@ describe("Composio client (fake)", () => {
     expect(await c.executeTool(session, "GMAIL_FETCH_EMAILS", {})).toMatchObject({ messages: expect.any(Array) });
     await c.deleteConnectedAccount("ca_gmail");
     expect(fake.state.connected.size).toBe(0);
+  });
+
+  it("enforces toolkit allowlist case-insensitively and scopes find_app_tools description", () => {
+    expect(isAppToolAllowed("GMAIL_FETCH_EMAILS", ["gmail"])).toBe(true);
+    expect(isAppToolAllowed("GMAIL_FETCH_EMAILS", ["Gmail"])).toBe(true);
+    expect(isAppToolAllowed("ZOHODESK_LIST_TICKETS", ["gmail", "googlecalendar"])).toBe(false);
+    expect(isAppToolAllowed("GMAIL_FETCH_EMAILS", [])).toBe(false);
+    expect(isAppToolAllowed("ZOHODESK_LIST_TICKETS", undefined)).toBe(true);
+
+    const hub = {} as HubPort;
+    const classes: AppClassStore = { get: () => null, put: () => undefined };
+    const scoped = appTools(hub, classes, { toolkits: ["gmail", "linear"] }, { connectedApps: ["Gmail", "Linear"] });
+    const findScoped = scoped.find((t) => t.name === "find_app_tools")!;
+    expect(findScoped.description).toContain("Gmail, Linear");
+    expect(findScoped.description).not.toContain("Calendar");
+
+    const generic = appTools(hub, classes, {});
+    const findGeneric = generic.find((t) => t.name === "find_app_tools")!;
+    expect(findGeneric.description).toBe(
+      "Search the User's connected Apps for tools. Returns slugs, classes, and input schemas.",
+    );
   });
 });
 

@@ -50,7 +50,7 @@ export async function createBot(userId: string, input: NewBotInput): Promise<Bot
     .run();
   const stub = await botStub(userId, id);
   // New Bots start read-only (NEW_BOT_POLICY) with their own empty Memory and Routines.
-  await stub.configure({ name: input.name });
+  await stub.configure({ name: input.name, role: "specialist" });
   if (input.instructions) await stub.updateSettings({ instructions: input.instructions });
   logEvent("info", "bot.created", { userId, botId: id });
   return findBot(userId, slug);

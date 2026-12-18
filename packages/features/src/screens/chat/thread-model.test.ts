@@ -381,6 +381,42 @@ describe("buildThread", () => {
     expect(firstNewIndex(items, Date.parse(T(0)))).toBe(1);
     expect(firstNewIndex(items, null)).toBe(-1);
   });
+
+  it("filters out legacy heartbeat turns and NOTHING_TO_REPORT assistant messages", () => {
+    const items = buildThread(
+      input({
+        messages: [
+          msg("u1", "user", "hi", "r1", 1),
+          msg("a1", "assistant", "Hello!", "r1", 2),
+          msg("hb_msg", "assistant", "NOTHING_TO_REPORT", "hb1", 3),
+          msg("hb_loud", "assistant", "Checked inbox", "hb2", 4),
+          msg("legacy_ntr", "assistant", "NOTHING_TO_REPORT - all quiet", "r_watch", 5),
+          msg("legacy_orphan", "assistant", "nothing_to_report", null, 6),
+          msg("secret_only", "assistant", "", "r2", 7, {
+            parts: [{ type: "secret-request", requestId: "sec1" }],
+          }),
+        ],
+        turns: [
+          turn("r1", "done", 1),
+          turn("hb1", "done", 3, { origin: "heartbeat", steps: [step("shb1", "hb1", "Checked inbox")] }),
+          turn("hb2", "working", 4, { origin: "heartbeat" }),
+          turn("r_watch", "done", 5, { origin: "routine" }),
+          turn("r2", "done", 7),
+        ],
+        overlay: [
+          {
+            id: "live_hb",
+            role: "assistant",
+            runId: "hb2",
+            parts: [{ type: "text", content: "Checking…" }],
+          },
+        ],
+      }),
+    );
+    expect(items.map((i) => i.id)).toEqual(["u1", "r1", "r2"]);
+    expect(items[1]).toMatchObject({ kind: "bot", after: [{ kind: "text", message: { text: "Hello!" } }] });
+    expect(items[2]).toMatchObject({ kind: "bot", after: [{ kind: "secret", requestId: "sec1" }] });
+  });
 });
 
 describe("dockedDescription", () => {
