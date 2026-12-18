@@ -9,6 +9,8 @@ This proposal changes no accepted architecture decision.
 
 ## Related Phase 3 proposal
 
+[Model Effort, Surfaces, and Workspaces](phase-3-expansion.md) covers native Effort adapters, the 4-layer Model catalog, and M25–M29 (Push Relay, iOS, messaging Surfaces, Workspaces, and Cloud Browser). See also [ADR 0013](../adr/0013-self-hosting-and-push-relay.md).
+
 [Liquid Glass](phase-3-ui.md) covers M19–M24 for Web, Desktop and mobile.
 
 [View and control](phase-3-computers.md) covers M13–M18 for Computers and paired Desktops.

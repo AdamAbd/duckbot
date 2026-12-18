@@ -23,6 +23,7 @@ The design follows the Agent Harness framework from Sarah (Composio), ["I revers
 | 11 | [roadmap/phase-3.md](./roadmap/phase-3.md) | Deploy on your cloud proposal, provider requirements and recovery tests |
 | 12 | [roadmap/phase-3-computers.md](./roadmap/phase-3-computers.md) | M13–M18 proposal for screen control, terminal access, wake and remote login. Includes the ComputeSDK review. |
 | 13 | [roadmap/phase-3-ui.md](./roadmap/phase-3-ui.md) | M19–M24 proposal for Liquid Glass and cross-platform interaction tests. |
+| 14 | [roadmap/phase-3-expansion.md](./roadmap/phase-3-expansion.md) | M25–M29 proposal for native Model Effort adapters, 4-layer Model catalog, Stateless Push Relay ([ADR 0013](./adr/0013-self-hosting-and-push-relay.md)), iOS, messaging Surfaces, Workspaces, and Cloud Browser. |
 
 ## Core Principles
 
@@ -47,7 +48,7 @@ The design follows the Agent Harness framework from Sarah (Composio), ["I revers
 | **3 (M9–M12) · Proposal** | [Deploy on your cloud](./roadmap/phase-3.md) | Web, Desktop and mobile | The User installs Duck Bot on Cloudflare. A second provider enters testing. |
 | **3 (M13–M18) · Proposal** | [View and control](./roadmap/phase-3-computers.md) | Web, Desktop and mobile | The User can view and control a Computer or paired Desktop. |
 | **3 (M19–M24) · Proposal** | [Liquid Glass](./roadmap/phase-3-ui.md) | Web, Desktop and mobile | The User can identify controls and read content with effects off. |
-| **3+** | Multi-user / Workspace, messaging apps (Telegram, WhatsApp, iMessage), iOS, managed credits, browser automation | + Telegram, WhatsApp, iMessage | Multi-user expansion and additional Surfaces |
+| **3 (M25–M29) · Proposal** | [Model Effort, Surfaces, and Workspaces](./roadmap/phase-3-expansion.md) | + iOS, Telegram, WhatsApp, iMessage | Native Effort adapters, 4-layer Model catalog, Push Relay ([ADR 0013](./adr/0013-self-hosting-and-push-relay.md)), messaging Surfaces, Workspaces, and Cloud Browser. |
 
 ## Rejected Research Takeaways
 
@@ -76,7 +77,7 @@ Duck Bot explicitly rejects these patterns from competitor research:
 - [Vercel Board](https://vercel.com/docs/board): reference model for Channel, Thread, and Task.
 - [OpenUI (Thesys)](https://github.com/thesysdev/openui): Generative UI spike (Web and Android) passed with a live BYOK Model (`gpt-6-luna`, 7/7 runs, 0 parse errors). See [roadmap/phase-2.md](./roadmap/phase-2.md#m4--mobile-android-and-generative-ui) and [ADR 0002](./adr/0002-agents-sdk-host-tanstack-ai-loop.md).
 - Visual roadmap, flowchart, components, and research: Figma file **Duck Bot**:
-  - `Duck Bot Page`: `Development Plan` (boards `01 Overview` through `10 Phase 3 · Liquid Glass`) and `Duck Bot Flowchart` (14 lanes, `A`–`N`). Phase 1 flowchart lanes show the Phase 2 sidebar and multi-Bot sample data as an end-product preview. First-run screens `A2–A6` hide other Bots, Groups, and Channels.
+  - `Duck Bot Page`: `Development Plan` (boards `01 Overview` through `11 Phase 3 · Model Effort, Surfaces, and Workspaces`) and `Duck Bot Flowchart` (14 lanes, `A`–`N`). Phase 1 flowchart lanes show the Phase 2 sidebar and multi-Bot sample data as an end-product preview. First-run screens `A2–A6` hide other Bots, Groups, and Channels.
     - Lanes `A–C`: `A` First run, `B` Chat, `C` Approvals & secrets. Lanes `D–F`: `D` Desk & memory, `E` Routines, `F` Computer & coding agents.
     - Desktop lanes `G–J`: `G` Settings (with User Menu and Notifications), `H` Settings drill-ins, `I` Bots, groups, channels & tasks, `J` Bot settings.
     - Auth and mobile lanes `K–N`: `K` Sign in & mobile auth, `L` Mobile, `M` Mobile settings, `N` Mobile bot settings.
