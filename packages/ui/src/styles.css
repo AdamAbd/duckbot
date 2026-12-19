@@ -84,7 +84,6 @@
   border-radius: var(--radius-surface);
   background: var(--color-muted);
   padding: 8px 12px;
-  autocapitalize: off;
 }
 .db-composer .tiptap blockquote {
   border-inline-start: 2px solid var(--color-border);

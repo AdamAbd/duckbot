@@ -426,7 +426,10 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
               quiet ? "opacity-0 transition-opacity group-hover/turn:opacity-100 focus-within:opacity-100" : undefined
             }
             onCopy={() => copyMessage(text || files.map((f) => f.name).join(", "))}
-            onEdit={() => setEditing(editing?.id === item.id ? null : { id: item.id, text: item.text })}
+            onEdit={() => {
+              draftStore.flush();
+              setEditing(editing?.id === item.id ? null : { id: item.id, text: item.text });
+            }}
           />
         ) : null}
       </ChatTurn>
@@ -576,7 +579,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
           state={working ? "running" : "idle"}
           onSubmit={onSubmit}
           onStop={chat.stop}
-          defaultValue={editing ? splitChatFiles(editing.text).text : (draft ?? draftStore.initialValue) || undefined}
+          defaultValue={editing ? splitChatFiles(editing.text).text : (draft ?? draftStore.getCurrent()) || undefined}
           onChange={editing ? undefined : draftStore.onChange}
           autoFocus={Boolean(editing)}
           mentionItems={mentionItems}
@@ -586,7 +589,14 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
           onAttachPress={editing ? undefined : uploads.pick}
           onRetryAttachment={uploads.retry}
           onRemoveAttachment={uploads.remove}
-          onEditLast={idle && lastUser ? () => setEditing({ id: lastUser.id, text: lastUser.text }) : undefined}
+          onEditLast={
+            idle && lastUser
+              ? () => {
+                  draftStore.flush();
+                  setEditing({ id: lastUser.id, text: lastUser.text });
+                }
+              : undefined
+          }
           docked={dockedNode}
         />
       }

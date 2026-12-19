@@ -1,6 +1,7 @@
 import type { AppInfo, Platform } from "@duckbot/data";
 import { getDocumentAsync } from "expo-document-picker";
 import Constants from "expo-constants";
+import { getInfoAsync } from "expo-file-system/legacy";
 import * as Linking from "expo-linking";
 import * as Notifications from "expo-notifications";
 import { createPhonePush } from "./phone-push";
@@ -38,32 +39,69 @@ export function createMobilePlatform(): Platform {
       const picked = await getDocumentAsync({
         multiple: true,
         copyToCacheDirectory: true,
-        type: ["text/*", "image/png", "image/jpeg", "image/webp", "application/pdf", "application/json"],
+        // Android SAF greys out `.md` and `.csv` with narrow MIME filters; `use-chat-files.ts`
+        // validates the extension, MIME type, and 5 MB size cap after selection.
+        type: [
+          "text/*",
+          "text/markdown",
+          "text/csv",
+          "text/comma-separated-values",
+          "image/png",
+          "image/jpeg",
+          "image/webp",
+          "application/pdf",
+          "application/json",
+          "application/octet-stream",
+        ],
       });
       if (picked.canceled) return [];
-      return picked.assets.map((asset) => {
-        // Read only local picker results. Expo Go can scope its File API to a different cache directory.
-        if (!/^(file|content):\/\//.test(asset.uri)) throw new Error("Select a local file.");
-        const readBase64 = async () => {
-          const blob = await (await fetch(asset.uri)).blob();
-          return new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onerror = () => reject(new Error("Cannot read this file."));
-            reader.onload = () => {
-              const value = reader.result;
-              if (typeof value !== "string" || !value.includes(",")) reject(new Error("Cannot read this file."));
-              else resolve(value.slice(value.indexOf(",") + 1));
-            };
-            reader.readAsDataURL(blob);
-          });
-        };
-        return {
-          name: asset.name,
-          size: asset.size ?? 0,
-          type: asset.mimeType ?? "",
-          readBase64,
-        };
-      });
+      return Promise.all(
+        picked.assets.map(async (asset) => {
+          // Read only local picker results. Expo Go can scope its File API to a different cache directory.
+          if (!/^(file|content):\/\//.test(asset.uri)) throw new Error("Select a local file.");
+          let size = asset.size;
+          if (size == null) {
+            try {
+              const info = await getInfoAsync(asset.uri);
+              if (info.exists && "size" in info && typeof info.size === "number") size = info.size;
+            } catch {
+              // Fall back to reading the blob size below.
+            }
+          }
+          let cachedBlob: Blob | null = null;
+          const loadBlob = async () => {
+            if (!cachedBlob) cachedBlob = await (await fetch(asset.uri)).blob();
+            return cachedBlob;
+          };
+          if (size == null) {
+            try {
+              size = (await loadBlob()).size;
+            } catch {
+              size = 0;
+            }
+          }
+          const readBase64 = async () => {
+            const blob = await loadBlob();
+            return new Promise<string>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onerror = () => reject(new Error("Cannot read this file."));
+              reader.onload = () => {
+                const value = reader.result;
+                if (typeof value !== "string" || !value.includes(",")) reject(new Error("Cannot read this file."));
+                else resolve(value.slice(value.indexOf(",") + 1));
+              };
+              reader.readAsDataURL(blob);
+            });
+          };
+          return {
+            name: asset.name,
+            size,
+            type: asset.mimeType ?? "",
+            previewUri: asset.uri,
+            readBase64,
+          };
+        }),
+      );
     },
     phonePush: createPhonePush(),
     tokens: createSecureTokenStore(),

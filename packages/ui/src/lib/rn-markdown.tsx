@@ -34,7 +34,7 @@ function inline(nodes: readonly InlineNode[], key = "i", inverted = false): Reac
             key={k}
             className={cn(
               "font-mono text-xs",
-              inverted ? "bg-primary-foreground/15 text-primary-foreground" : "bg-muted",
+              inverted ? "bg-primary-foreground/15 text-primary-foreground" : "bg-card text-foreground",
             )}
           >
             {` ${node.value} `}
@@ -95,7 +95,7 @@ function block(node: BlockNode, key: string, first: boolean, inverted = false): 
   switch (node.type) {
     case "paragraph":
       return (
-        <Text key={key} selectable={inverted} className={cn(BODY, fg, gap)}>
+        <Text key={key} selectable className={cn(BODY, fg, gap)}>
           {inline(node.children, key, inverted)}
         </Text>
       );
@@ -112,7 +112,7 @@ function block(node: BlockNode, key: string, first: boolean, inverted = false): 
           horizontal
           className={cn(
             "grow-0 rounded-surface",
-            inverted ? "bg-primary-foreground/15" : "bg-muted",
+            inverted ? "bg-primary-foreground/15" : "border border-border bg-card",
             first ? "" : inverted ? "mt-[9px]" : "mt-4",
           )}
           contentContainerClassName={inverted ? "px-[10.5px] py-[7px]" : "px-[14px] py-[10.5px]"}
@@ -127,7 +127,7 @@ function block(node: BlockNode, key: string, first: boolean, inverted = false): 
         <View key={key} className={cn("gap-1", gap)}>
           {node.items.map((item, i) => (
             <View key={`${key}.${i}`} className="flex-row">
-              <Text className={cn(BODY, "w-6", mutedFg)}>
+              <Text className={cn(BODY, "min-w-6 pr-1", mutedFg)}>
                 {item.checked === undefined
                   ? node.ordered
                     ? `${(node.start ?? 1) + i}.`

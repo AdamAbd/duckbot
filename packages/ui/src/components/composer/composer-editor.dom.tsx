@@ -147,6 +147,7 @@ export default function ComposerEditor({
   files.current = { uploadsReady, hasFiles };
   const root = useRef<HTMLDivElement>(null);
   const ready = useRef(false);
+  const wasInCodeBlock = useRef(false);
   const live = useRef({
     placeholder,
     has: { "@": hasMentions, "/": hasSkills } as Record<EditorTrigger, boolean>,
@@ -255,19 +256,22 @@ export default function ComposerEditor({
       void live.current.onChange?.(e.isEmpty ? "" : e.getMarkdown());
     },
     onTransaction: ({ editor: e }) => {
-      const inCode = e.isActive("codeBlock") || e.isActive("code");
+      const inCodeBlock = e.isActive("codeBlock");
+      const inCode = inCodeBlock || e.isActive("code");
       const dom = e.view.dom as HTMLElement;
-      const was = dom.getAttribute("autocapitalize") === "off";
       dom.setAttribute("autocapitalize", inCode ? "off" : "sentences");
       dom.setAttribute("autocorrect", inCode ? "off" : "on");
       dom.setAttribute("spellcheck", inCode ? "false" : "true");
       // Android keyboards (Gboard) read these hints only when an input starts; Chromium does not
       // restart input on an attribute change (on device Gboard kept capitalising inside code).
-      // Blur, then focus on a later task (in the same frame Chromium coalesces it and nothing
-      // restarts); ProseMirror keeps the selection and the keyboard stays up.
-      if (was !== inCode && e.isFocused) {
-        dom.blur();
-        setTimeout(() => e.view.focus(), 50);
+      // Restrict the blur/focus restart to codeBlock transitions so typing inline `code` marks
+      // does not dismiss the Android soft keyboard.
+      if (wasInCodeBlock.current !== inCodeBlock) {
+        wasInCodeBlock.current = inCodeBlock;
+        if (e.isFocused) {
+          dom.blur();
+          setTimeout(() => e.view.focus(), 50);
+        }
       }
       void onStatus({ empty: e.isEmpty, multiline: dom.scrollHeight > 44, inCode });
     },

@@ -80,10 +80,17 @@ export function openBrowser(session: string): Browser {
         return;
       }
       // Mark the last visible match, then fill that one (agent-browser fills the first match).
-      waitFor(
-        `(() => { document.querySelectorAll("[data-e2e-fill]").forEach((e) => e.removeAttribute("data-e2e-fill")); const list = [...document.querySelectorAll(${JSON.stringify(selector)})].filter(__visible); const el = list[list.length - 1]; if (!el) return false; el.setAttribute("data-e2e-fill", ""); return true; })()`,
-      );
-      run(["fill", "[data-e2e-fill]", value]);
+      // Retry briefly if a concurrent React re-render replaces the element between marking and filling.
+      const markExpr = `(() => { document.querySelectorAll("[data-e2e-fill]").forEach((e) => e.removeAttribute("data-e2e-fill")); const list = [...document.querySelectorAll(${JSON.stringify(selector)})].filter(__visible); const el = list[list.length - 1]; if (!el) return false; el.setAttribute("data-e2e-fill", ""); return true; })()`;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        waitFor(markExpr);
+        try {
+          run(["fill", "[data-e2e-fill]", value]);
+          return;
+        } catch (err) {
+          if (attempt === 2) throw err;
+        }
+      }
     },
     typeInComposer(text) {
       waitFor(`!!document.querySelector('[contenteditable="true"]')`);

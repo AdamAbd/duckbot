@@ -117,11 +117,14 @@ function time(value: string | null | undefined): number {
   return value ? Date.parse(value) : 0;
 }
 
-function isNothingToReportMessage(parts: ReadonlyArray<{ type: string; content?: unknown }>): boolean {
-  const text = parts
-    .map((p) => (p.type === "text" && typeof p.content === "string" ? p.content : ""))
-    .join("")
-    .trim();
+export function isNothingToReportMessage(input: string | ReadonlyArray<{ type: string; content?: unknown }>): boolean {
+  const text =
+    typeof input === "string"
+      ? input.trim()
+      : input
+          .map((p) => (p.type === "text" && typeof p.content === "string" ? p.content : ""))
+          .join("")
+          .trim();
   return text.length > 0 && isNothingToReport(text);
 }
 

@@ -1,6 +1,5 @@
-import { useApiClient, usePlatform } from "@duckbot/data";
+import { shouldRetryQuery, useApiClient, usePlatform } from "@duckbot/data";
 import { useQuery } from "@tanstack/react-query";
-import { PRODUCTION_API_URL } from "./config";
 import * as features from "@duckbot/features";
 import { FeaturesRoot, type FeaturesConfig } from "@duckbot/features";
 import { TanstackNavigation } from "@duckbot/features/tanstack";
@@ -58,8 +57,6 @@ const storage: NonNullable<FeaturesConfig["storage"]> = {
 };
 
 /** Router root: shared navigation, `FeaturesRoot` (config + toasts), Desktop effects. */
-const productionProviders = ["google", "github"] as const;
-
 function DesktopRoot() {
   const { socialProviders: configured, apiBaseUrl } = useDesktopContext();
   const api = useApiClient();
@@ -68,12 +65,10 @@ function DesktopRoot() {
     queryKey: ["desktop-auth-providers", apiBaseUrl],
     queryFn: () => api.desktopAuthProviders(),
     enabled: configured.length === 0,
-    retry: false,
-    staleTime: Infinity,
+    retry: shouldRetryQuery,
+    staleTime: 60_000,
   });
-  const socialProviders = configured.length
-    ? configured
-    : (discovery.data ?? (apiBaseUrl === PRODUCTION_API_URL ? productionProviders : configured));
+  const socialProviders = configured.length ? configured : (discovery.data ?? []);
   const config = useMemo<FeaturesConfig>(
     () => ({
       desktopSidebar: navigator.userAgent.includes("Macintosh") ? "macos" : "standard",

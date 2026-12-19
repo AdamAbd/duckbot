@@ -1,19 +1,27 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { ApiError, type ApiClient } from "./client";
+import { createLiveStore } from "./live";
+import { PlatformProvider, createBrowserPlatform } from "./platform";
 import {
   ApiClientProvider,
+  queryKeys,
   shouldRetryQuery,
+  useBots,
   useDelegations,
+  useLiveInvalidation,
   useMcpServers,
   useMe,
   useModelSlots,
   useOnboarding,
+  useSignIn,
+  useSignOut,
   useVendors,
 } from "./queries";
+import { DUCKBOT_EVENTS } from "./ws";
 
 afterEach(cleanup);
 
@@ -38,7 +46,9 @@ function Wrapper({
 }) {
   return (
     <QueryClientProvider client={queryClient}>
-      <ApiClientProvider client={client}>{children}</ApiClientProvider>
+      <ApiClientProvider client={client}>
+        <PlatformProvider platform={createBrowserPlatform()}>{children}</PlatformProvider>
+      </ApiClientProvider>
     </QueryClientProvider>
   );
 }
@@ -146,5 +156,124 @@ describe("401 query gating", () => {
     await waitFor(() => expect(screen.getByText("vendors:1")).toBeTruthy());
     expect(me).toHaveBeenCalledTimes(1);
     expect(listVendors).toHaveBeenCalledTimes(1);
+  });
+
+  it("prevents 401 bursts from mounted authenticated queries after useSignOut and re-enables on sign-in", async () => {
+    let signedIn = true;
+    const me = vi.fn().mockImplementation(() => {
+      if (!signedIn) return Promise.reject(new ApiError(401, "unauthorized", "Signed out"));
+      return Promise.resolve({ user: { id: "u_1" }, bots: [] });
+    });
+    const listBots = vi.fn().mockImplementation(() => {
+      if (!signedIn) return Promise.reject(new ApiError(401, "unauthorized", "Signed out"));
+      return Promise.resolve([{ id: "b_1", slug: "chief-of-staff" }]);
+    });
+    const listVendors = vi.fn().mockImplementation(() => {
+      if (!signedIn) return Promise.reject(new ApiError(401, "unauthorized", "Signed out"));
+      return Promise.resolve([{ vendor: "openai" }]);
+    });
+    const signOut = vi.fn().mockImplementation(async () => {
+      signedIn = false;
+    });
+    const signInEmail = vi.fn().mockImplementation(async () => {
+      signedIn = true;
+      return { user: { id: "u_1" } };
+    });
+    const client = makeClient({ me, listBots, listVendors, signOut, signInEmail });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    function App() {
+      const m = useMe();
+      const bots = useBots();
+      const vendors = useVendors();
+      const out = useSignOut();
+      const inMut = useSignIn();
+      return (
+        <div>
+          <span>{m.data ? "signed-in" : m.isError ? "signed-out" : "loading"}</span>
+          <span>{`bots:${bots.data?.length ?? 0}`}</span>
+          <span>{`vendors:${vendors.data?.length ?? 0}`}</span>
+          <button type="button" onClick={() => out.mutate()}>
+            Sign out
+          </button>
+          <button type="button" onClick={() => inMut.mutate({ email: "a@b.com", password: "secret" })}>
+            Sign in
+          </button>
+        </div>
+      );
+    }
+
+    render(
+      <Wrapper client={client} queryClient={qc}>
+        <App />
+      </Wrapper>,
+    );
+
+    await waitFor(() => expect(screen.getByText("signed-in")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("bots:1")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("vendors:1")).toBeTruthy());
+    expect(listBots).toHaveBeenCalledTimes(1);
+    expect(listVendors).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(screen.getByText("signed-out")).toBeTruthy());
+    // Mounted background queries must NOT refetch with 401 after sign-out.
+    expect(listBots).toHaveBeenCalledTimes(1);
+    expect(listVendors).toHaveBeenCalledTimes(1);
+
+    // Signing back in re-enables authenticated queries cleanly.
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(screen.getByText("signed-in")).toBeTruthy());
+    await waitFor(() => expect(listBots).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(listVendors).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe("useLiveInvalidation", () => {
+  it("invalidates queryKeys.bots on live thread updates and turn status changes", async () => {
+    const store = createLiveStore();
+    const client = makeClient({});
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidateSpy = vi.spyOn(qc, "invalidateQueries");
+
+    function Watcher() {
+      useLiveInvalidation("chief-of-staff", store, "main");
+      return null;
+    }
+
+    render(
+      <Wrapper client={client} queryClient={qc}>
+        <Watcher />
+      </Wrapper>,
+    );
+
+    act(() => {
+      store.dispatch(DUCKBOT_EVENTS.threadUpdated, { threadId: "main", messageId: "m_1" });
+    });
+
+    await waitFor(() => {
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.messages("chief-of-staff", "main") });
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.bots, exact: true });
+    });
+
+    invalidateSpy.mockClear();
+
+    act(() => {
+      store.dispatch(DUCKBOT_EVENTS.turnStatus, {
+        runId: "r_1",
+        threadId: "main",
+        origin: "user",
+        status: "done",
+        step: null,
+        failedSteps: 0,
+        startedAt: "2026-12-11T09:00:00.000Z",
+        endedAt: "2026-12-11T09:00:02.000Z",
+      });
+    });
+
+    await waitFor(() => {
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.turns("chief-of-staff", "main") });
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.bots, exact: true });
+    });
   });
 });

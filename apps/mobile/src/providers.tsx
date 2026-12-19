@@ -20,6 +20,7 @@ import {
   createMobilePlatform,
   createUiStorage,
   mobileFetch,
+  resolveSocialProviders,
   signInWithProvider,
 } from "./platform";
 import { PushBridge } from "./platform/push-bridge";
@@ -51,10 +52,13 @@ function MobileFeaturesRoot({
     queryKey: ["auth-providers", API_URL],
     queryFn: () => client.desktopAuthProviders(),
     enabled: SOCIAL_PROVIDERS.length === 0,
-    retry: false,
-    staleTime: Infinity,
+    retry: shouldRetryQuery,
+    staleTime: 5 * 60_000,
   });
-  const socialProviders = SOCIAL_PROVIDERS.length > 0 ? SOCIAL_PROVIDERS : (discovery.data ?? SOCIAL_PROVIDERS);
+  const socialProviders = useMemo(
+    () => resolveSocialProviders(SOCIAL_PROVIDERS, discovery.data, FAKE_OAUTH),
+    [discovery.data],
+  );
   const [storage] = useState(() => createUiStorage());
   const config = useMemo<FeaturesConfig>(
     () => ({

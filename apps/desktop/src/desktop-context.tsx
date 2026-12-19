@@ -7,6 +7,7 @@ export type SocialProvider = "google" | "github";
 export interface DesktopContext {
   apiBaseUrl: string;
   hasSession: () => boolean;
+  clearSession: () => Promise<void>;
   socialProviders: SocialProvider[];
   oauthStates: OAuthStates;
 }

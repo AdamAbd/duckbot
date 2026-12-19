@@ -146,7 +146,7 @@ export function MessageAttachment({ attachment, align = "end", onRetry, onRemove
           ) : null}
         </AttachmentContent>
         {error && onRetry ? (
-          <Button size="sm" variant="outline" aria-label={`Retry ${attachment.name}`} onClick={onRetry}>
+          <Button size="sm" variant="outline" aria-label={`Retry ${attachment.name}`} onPress={onRetry}>
             Retry
           </Button>
         ) : null}

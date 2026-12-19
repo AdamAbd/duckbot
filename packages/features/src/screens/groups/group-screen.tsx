@@ -28,6 +28,7 @@ import { AppPage } from "../../app/app-page";
 import { NotFoundScreen, useDocumentTitle, useRouteParams } from "../../app/route-frame";
 import { useNavigation } from "../../navigation";
 import { composerText } from "../chat/composer-text";
+import { isNothingToReportMessage } from "../chat/thread-model";
 import { useComposerDraft } from "../chat/use-composer-draft";
 import { pairOf } from "../bots/contacts";
 import { SurfaceMenu } from "../bots/surface-menu";
@@ -91,8 +92,11 @@ function GroupThread({ id, state }: { id: string; state: GroupState }) {
     "You",
     ...group.members.map((m) => (m.id === group.leadBotId ? `${m.name} (lead)` : m.name)),
   ].join(", ");
-  const userSent = state.messages.some((m) => m.author.kind === "user");
-  const lastIntro = [...state.messages].reverse().find((m) => m.kind === "intro");
+  const visibleMessages = state.messages.filter(
+    (m) => !(m.author.kind === "bot" && m.cards.length === 0 && isNothingToReportMessage(m.text)),
+  );
+  const userSent = visibleMessages.some((m) => m.author.kind === "user");
+  const lastIntro = [...visibleMessages].reverse().find((m) => m.kind === "intro");
   const busy = state.working.length > 0;
 
   const send = (text: string) => {
@@ -116,7 +120,7 @@ function GroupThread({ id, state }: { id: string; state: GroupState }) {
     );
   };
 
-  const items: MessageListItem[] = state.messages.map((m) => ({
+  const items: MessageListItem[] = visibleMessages.map((m) => ({
     id: m.id,
     node: <ChatTurn>{renderMessage(m)}</ChatTurn>,
   }));
