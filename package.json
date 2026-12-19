@@ -99,15 +99,15 @@
   "devEngines": {
     "packageManager": {
       "name": "bun",
-      "version": "1.4.5",
+      "version": "1.5.0",
       "onFail": "download"
     }
   },
   "engines": {
-    "bun": ">=1.4.0",
+    "bun": ">=1.5.0",
     "node": "^26.12.0"
   },
-  "packageManager": "bun@1.4.5",
+  "packageManager": "bun@1.5.0",
   "trustedDependencies": [
     "esbuild",
     "workerd"
