@@ -9,6 +9,8 @@
     "android": "expo run:android --device",
     "prebuild": "expo prebuild --platform android --no-install",
     "apk": "bun scripts/build-apk.mjs",
+    "apk:standalone": "bun scripts/build-apk.mjs --standalone",
+    "test:wasmdroid": "bun e2e/wasmdroid.e2e.mjs",
     "export:android": "expo export --platform android --output-dir dist",
     "typecheck": "tsc --noEmit -p .",
     "tokens": "bun scripts/gen-tokens-css.mjs"

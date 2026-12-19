@@ -1,11 +1,16 @@
 // @vitest-environment jsdom
+import { ApiClientProvider, PlatformProvider, createBrowserPlatform, type PickedChatFile } from "@duckbot/data";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, it, expect, vi } from "vite-plus/test";
 import { splitChatFiles } from "@duckbot/domain";
+import { FeaturesRoot } from "../../app/config";
 import { Providers, fakeClient } from "../settings/test-utils";
 import { NotificationsSection } from "../settings/pages/account";
 import { routineClosePatch } from "../routines/routines-screen";
+import { isNothingToReportMessage } from "./thread-model";
 import { useChatFiles } from "./use-chat-files";
+import { useComposerDraft } from "./use-composer-draft";
 import { useApprovalActions } from "./approval-block";
 import type { ReactNode } from "react";
 
@@ -161,4 +166,106 @@ it("creates blob preview URLs for draft images and revokes them on remove, consu
     createSpy.mockRestore();
     revokeSpy.mockRestore();
   }
+});
+
+it("uses Mobile previewUri for picked image thumbnails without revoking non-blob URIs", async () => {
+  const revokeSpy = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  try {
+    const imgFile = { id: "00000000-0000-4000-8000-000000000003", name: "mobile.jpg", size: 4, mime: "image/jpeg" };
+    const docFile = { id: "00000000-0000-4000-8000-000000000004", name: "notes.txt", size: 4, mime: "text/plain" };
+    const picked: PickedChatFile[] = [
+      {
+        name: imgFile.name,
+        size: imgFile.size,
+        type: imgFile.mime,
+        previewUri: "file:///var/mobile/photo.jpg",
+        readBase64: async () => "AQIDBA==",
+      },
+      {
+        name: docFile.name,
+        size: docFile.size,
+        type: docFile.mime,
+        previewUri: "content://media/notes.txt",
+        readBase64: async () => "bm90ZQ==",
+      },
+    ];
+    const call = vi.fn().mockResolvedValueOnce(imgFile).mockResolvedValueOnce(docFile).mockResolvedValue({ ok: true });
+    const client = fakeClient({ call });
+    const platform = { ...createBrowserPlatform(), kind: "mobile" as const, pickChatFiles: async () => picked };
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={qc}>
+        <ApiClientProvider client={client}>
+          <PlatformProvider platform={platform}>{children}</PlatformProvider>
+        </ApiClientProvider>
+      </QueryClientProvider>
+    );
+
+    const { result, unmount } = renderHook(() => useChatFiles("bot"), { wrapper });
+    await act(async () => {
+      result.current.pick?.();
+    });
+    await waitFor(() => expect(result.current.files).toHaveLength(2));
+    expect(result.current.files[0]).toMatchObject({ kind: "image", src: "file:///var/mobile/photo.jpg" });
+    expect(result.current.files[1]).toMatchObject({ kind: "file" });
+    expect(result.current.files[1]?.src).toBeUndefined();
+
+    act(() => result.current.remove(result.current.files[0]!.id));
+    unmount();
+    expect(revokeSpy).not.toHaveBeenCalled();
+  } finally {
+    revokeSpy.mockRestore();
+  }
+});
+
+it("preserves Composer drafts across edit-mode remounts, flushes synchronously, and flushes on key switch", () => {
+  const store = new Map<string, string>();
+  const storage = {
+    get: (k: string) => store.get(k) ?? null,
+    set: (k: string, v: string) => void store.set(k, v),
+  };
+  const client = fakeClient({ me: async () => null });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <Providers client={client}>
+      <FeaturesRoot config={{ storage }}>{children}</FeaturesRoot>
+    </Providers>
+  );
+
+  const { result, rerender, unmount } = renderHook(({ key }: { key: string }) => useComposerDraft(key), {
+    initialProps: { key: "duckbot.draft.bot.chief" },
+    wrapper,
+  });
+
+  // Typing updates getCurrent() immediately even before debounce writes to storage.
+  act(() => result.current.onChange("work in progress"));
+  expect(result.current.getCurrent()).toBe("work in progress");
+
+  // Entering edit mode flushes synchronously so storage is up to date.
+  act(() => result.current.flush());
+  expect(storage.get("duckbot.draft.bot.chief")).toBe("work in progress");
+  // Exiting edit mode reads getCurrent() instead of stale initialValue ("").
+  expect(result.current.initialValue).toBe("");
+  expect(result.current.getCurrent()).toBe("work in progress");
+
+  // Switching threads flushes any pending draft on the previous key and loads the new key.
+  act(() => result.current.onChange("updated before switch"));
+  storage.set("duckbot.draft.bot.research", "research draft");
+  rerender({ key: "duckbot.draft.bot.research" });
+  expect(storage.get("duckbot.draft.bot.chief")).toBe("updated before switch");
+  expect(result.current.getCurrent()).toBe("research draft");
+
+  // Unmounting flushes pending draft.
+  act(() => result.current.onChange("final research draft"));
+  unmount();
+  expect(storage.get("duckbot.draft.bot.research")).toBe("final research draft");
+});
+
+it("filters legacy NOTHING_TO_REPORT strings and parts without hiding empty or normal messages", () => {
+  expect(isNothingToReportMessage("NOTHING_TO_REPORT")).toBe(true);
+  expect(isNothingToReportMessage("  NOTHING_TO_REPORT \n")).toBe(true);
+  expect(isNothingToReportMessage([{ type: "text", content: "NOTHING_TO_REPORT" }])).toBe(true);
+  expect(isNothingToReportMessage("")).toBe(false);
+  expect(isNothingToReportMessage("   ")).toBe(false);
+  expect(isNothingToReportMessage([{ type: "text", content: "" }])).toBe(false);
+  expect(isNothingToReportMessage("All clear on your inbox.")).toBe(false);
 });

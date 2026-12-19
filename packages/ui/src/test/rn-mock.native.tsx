@@ -44,7 +44,10 @@ const press = (props: Props): Props => ({
 });
 
 export const View = dom("div");
-export const Text = dom("span", press);
+export const Text = dom("span", (props) => ({
+  ...press(props),
+  "data-selectable": props.selectable ? "true" : undefined,
+}));
 export const Pressable = dom("button", press);
 export const TouchableOpacity = Pressable;
 export const ScrollView = React.forwardRef(function ScrollView(

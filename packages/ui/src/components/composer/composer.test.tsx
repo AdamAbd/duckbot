@@ -195,4 +195,26 @@ describe("Composer", () => {
     act(() => void dom.dispatchEvent(dropEvent));
     expect(onAttach).toHaveBeenLastCalledWith([txt]);
   });
+
+  it("stops drop propagation so a parent drop target does not attach files twice", async () => {
+    const onAttach = vi.fn();
+    const onParentDrop = vi.fn();
+    const { dom } = await setup({ onAttach });
+    const elementFromPoint = vi.spyOn(document, "elementFromPoint").mockReturnValue(dom.firstElementChild ?? dom);
+    document.body.addEventListener("drop", onParentDrop);
+    try {
+      const file = new File(["hello"], "hello.txt", { type: "text/plain" });
+      const dropEvent = new Event("drop", { bubbles: true, cancelable: true });
+      Object.defineProperty(dropEvent, "dataTransfer", { value: { files: [file], getData: () => "" } });
+      const stopPropagation = vi.spyOn(dropEvent, "stopPropagation");
+      act(() => void dom.dispatchEvent(dropEvent));
+      expect(onAttach).toHaveBeenCalledTimes(1);
+      expect(onAttach).toHaveBeenCalledWith([file]);
+      expect(stopPropagation).toHaveBeenCalledTimes(1);
+      expect(onParentDrop).not.toHaveBeenCalled();
+    } finally {
+      elementFromPoint.mockRestore();
+      document.body.removeEventListener("drop", onParentDrop);
+    }
+  });
 });

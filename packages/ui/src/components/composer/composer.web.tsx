@@ -198,6 +198,7 @@ export function Composer({
         const files = Array.from(event.dataTransfer?.files ?? []);
         if (files.length === 0 || !live.current.onAttach) return false;
         event.preventDefault();
+        event.stopPropagation();
         live.current.onAttach(files);
         return true;
       },

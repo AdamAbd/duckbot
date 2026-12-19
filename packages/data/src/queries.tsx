@@ -1,5 +1,6 @@
 import {
   hashKey,
+  notifyManager,
   useMutation,
   useQuery,
   useQueryClient,
@@ -160,7 +161,7 @@ function useAuthQuery<
       : refetchInterval;
   return useQuery({
     ...rest,
-    enabled: typeof enabled === "function" ? (query) => authAllowed && enabled(query) : authAllowed && enabled,
+    enabled: (query) => authAllowed && isAuthAllowed(qc) && (typeof enabled === "function" ? enabled(query) : enabled),
     retry: resolveAuthRetry(qc, retry),
     ...(safeRefetchInterval !== undefined ? { refetchInterval: safeRefetchInterval } : {}),
   });
@@ -289,7 +290,26 @@ export function useSignOut() {
       await phonePush?.(api, "sign-out").catch(() => {});
       await api.signOut();
     },
-    onSuccess: () => qc.clear(),
+    onSuccess: () => {
+      // Seed `me` with 401 first, then remove all other cached queries in one batch so mounted
+      // background screens stay gated (`isAuthAllowed === false`) instead of firing a 401 burst.
+      notifyManager.batch(() => {
+        qc.getQueryCache()
+          .build(qc, { queryKey: queryKeys.me })
+          .setState({
+            data: undefined,
+            dataUpdatedAt: 0,
+            error: new ApiError(401, "unauthorized", "Signed out"),
+            errorUpdatedAt: Date.now(),
+            fetchFailureCount: 0,
+            fetchFailureReason: null,
+            fetchStatus: "idle",
+            status: "error",
+          });
+        qc.removeQueries({ predicate: (q) => q.queryHash !== ME_QUERY_HASH });
+        qc.getMutationCache().clear();
+      });
+    },
   });
 }
 
@@ -601,7 +621,10 @@ export function useLiveInvalidation(bot: string, store: LiveStore, threadId = "m
     .map((t) => `${t.runId}:${t.status}`)
     .join(",");
   useEffect(() => {
-    if (version > 0) void qc.invalidateQueries({ queryKey: queryKeys.messages(bot, threadId) });
+    if (version > 0) {
+      void qc.invalidateQueries({ queryKey: queryKeys.messages(bot, threadId) });
+      void qc.invalidateQueries({ queryKey: queryKeys.bots, exact: true });
+    }
   }, [qc, bot, threadId, version]);
   useEffect(() => {
     if (approvals !== "{}") void qc.invalidateQueries({ queryKey: ["bots", bot, "approvals"] });
@@ -609,6 +632,7 @@ export function useLiveInvalidation(bot: string, store: LiveStore, threadId = "m
   useEffect(() => {
     if (!statuses) return;
     void qc.invalidateQueries({ queryKey: queryKeys.turns(bot, threadId) });
+    void qc.invalidateQueries({ queryKey: queryKeys.bots, exact: true });
     // Bot tools change Routines, Tasks, and Memory during turns.
     void qc.invalidateQueries({ queryKey: ["routines"] });
     void qc.invalidateQueries({ queryKey: ["tasks"] });

@@ -40,7 +40,7 @@ export function DesktopEffects({ children }: { children: ReactNode }) {
   const api = useApiClient();
   const qc = useQueryClient();
   const nav = useNavigation();
-  const { oauthStates, hasSession } = useDesktopContext();
+  const { oauthStates, hasSession, clearSession } = useDesktopContext();
   const me = useMe();
   const [failure, setFailure] = useState<RecoveryState>();
   const [dismissed, setDismissed] = useState(false);
@@ -126,6 +126,20 @@ export function DesktopEffects({ children }: { children: ReactNode }) {
     };
   }, [platform, api, qc]);
 
+  useEffect(() => {
+    // Prevent WebKitGTK (Linux) and WKWebView (macOS) from navigating to `file:///...`
+    // when a file is dropped outside the chat `<main>` drop zone (sidebar, titlebar, sign-in).
+    const preventFileNavigation = (event: DragEvent) => {
+      event.preventDefault();
+    };
+    window.addEventListener("dragover", preventFileNavigation);
+    window.addEventListener("drop", preventFileNavigation);
+    return () => {
+      window.removeEventListener("dragover", preventFileNavigation);
+      window.removeEventListener("drop", preventFileNavigation);
+    };
+  }, []);
+
   if (failure && !me.data) return <Recovery state={failure} retry={() => setFailure(undefined)} />;
   if (me.error instanceof ApiError && me.error.status === 401) {
     if (!dismissed && hasSession())
@@ -133,8 +147,12 @@ export function DesktopEffects({ children }: { children: ReactNode }) {
         <Recovery
           state="session"
           retry={() => {
-            qc.clear();
-            setDismissed(true);
+            void clearSession()
+              .catch(() => {})
+              .finally(() => {
+                qc.clear();
+                setDismissed(true);
+              });
           }}
         />
       );

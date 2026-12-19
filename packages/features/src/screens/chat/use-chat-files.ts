@@ -122,7 +122,7 @@ export function useChatFiles(bot: string) {
         continue;
       }
       const isImage = source.type.startsWith("image/");
-      const src = isImage && raw ? createPreviewUrl(raw) : undefined;
+      const src = isImage ? (raw ? createPreviewUrl(raw) : source.previewUri) : undefined;
       void upload({
         id: String(++next.current),
         kind: isImage ? "image" : "file",

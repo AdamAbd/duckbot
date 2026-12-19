@@ -1,4 +1,4 @@
-import { ApiClientProvider, PlatformProvider, createApiClient, type Platform } from "@duckbot/data";
+import { ApiClientProvider, PlatformProvider, createApiClient, shouldRetryQuery, type Platform } from "@duckbot/data";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { lazy, Suspense, useState } from "react";
@@ -52,14 +52,20 @@ export function App({ platform, apiBaseUrl, socialProviders }: AppProps) {
     const auth = createBearerAuth(platform.tokens);
     const api = createApiClient({ baseUrl: apiBaseUrl, auth });
     const queryClient = new QueryClient({
-      defaultOptions: { queries: { staleTime: 5_000, refetchOnWindowFocus: false } },
+      defaultOptions: { queries: { staleTime: 5_000, refetchOnWindowFocus: false, retry: shouldRetryQuery } },
     });
     return {
       api,
       platform: desktopPlatform,
       queryClient,
       router: createDesktopRouter(),
-      context: { apiBaseUrl, socialProviders, oauthStates, hasSession: auth.hasSession },
+      context: {
+        apiBaseUrl,
+        socialProviders,
+        oauthStates,
+        hasSession: auth.hasSession,
+        clearSession: () => Promise.resolve(auth.onToken(null)),
+      },
     };
   });
 

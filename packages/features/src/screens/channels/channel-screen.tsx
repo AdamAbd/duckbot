@@ -33,6 +33,7 @@ import { AppPage } from "../../app/app-page";
 import { NotFoundScreen, useDocumentTitle, useRouteParams } from "../../app/route-frame";
 import { useNavigation, useSearchUpdater } from "../../navigation";
 import { composerText } from "../chat/composer-text";
+import { isNothingToReportMessage } from "../chat/thread-model";
 import { useComposerDraft } from "../chat/use-composer-draft";
 import { splitLabels } from "./labels";
 import { botCharacter } from "../bots/contacts";
@@ -105,6 +106,15 @@ function Labels({ labels }: { labels: Record<string, string> }) {
   );
 }
 
+function isHiddenChannelPost(post: ChannelPost): boolean {
+  return (
+    post.author.kind === "bot" &&
+    post.cards.length === 0 &&
+    post.attachments.length === 0 &&
+    isNothingToReportMessage(post.markdown)
+  );
+}
+
 function Post({ post, members, timeZone }: { post: ChannelPost; members: MemberIndex; timeZone: string }) {
   const header = authorHeader(post.author, members, post.createdAt, timeZone);
   return (
@@ -141,7 +151,8 @@ function ChannelView({ slug, state }: { slug: string; state: ChannelState }) {
   const members = useMemo(() => memberIndex(channel.members), [channel.members]);
   const openThread = nav.search.thread ?? null;
 
-  const items: MessageListItem[] = state.threads.map((t) => {
+  const visibleThreads = state.threads.filter((t) => !isHiddenChannelPost(t.opening));
+  const items: MessageListItem[] = visibleThreads.map((t) => {
     const working = state.working.filter((w) => w.threadId === t.id);
     return {
       id: t.id,
@@ -252,7 +263,8 @@ function ThreadPanelHost({
   const draftStore = useComposerDraft(`duckbot.draft.thread.${slug}.${thread}`);
   const time = useSurfaceTime();
   const d = detail.data;
-  const count = d?.replies.length ?? 0;
+  const visibleReplies = (d?.replies ?? []).filter((r) => !isHiddenChannelPost(r));
+  const count = visibleReplies.length;
   return (
     <ThreadPanel
       channel={channelName}
@@ -288,7 +300,7 @@ function ThreadPanelHost({
             <Labels labels={d.thread.labels} />
           </ChatTurn>
           {count > 0 ? <RepliesDivider label={`${count} ${count === 1 ? "reply" : "replies"}`} /> : null}
-          {d.replies.map((r) => (
+          {visibleReplies.map((r) => (
             <ChatTurn key={r.id}>
               <Post post={r} members={members} timeZone={time.timeZone} />
             </ChatTurn>

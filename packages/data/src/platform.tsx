@@ -63,6 +63,8 @@ export interface PickedChatFile {
   size: number;
   type: string;
   readBase64: () => Promise<string>;
+  /** Local preview URI for image thumbnails (Mobile: `file://` or `content://`). */
+  previewUri?: string;
 }
 export interface Platform {
   pickChatFiles?: () => Promise<PickedChatFile[]>;

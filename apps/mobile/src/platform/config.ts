@@ -18,17 +18,46 @@ export const SOCIAL_PROVIDERS: ReadonlyArray<"google" | "github"> = (process.env
 /** Dev only: the server's fake OAuth provider (`DESKTOP_FAKE_OAUTH_URL`), shown as the GitHub button. */
 export const FAKE_OAUTH = process.env.EXPO_PUBLIC_FAKE_OAUTH === "1";
 
-const memory = new Map<string, string>();
+const DRAFT_KEY_PREFIX = "duckbot.draft.";
+const isDraftKey = (key: string) => key.startsWith(DRAFT_KEY_PREFIX);
 const safeKey = (key: string) => `ui.${key.replace(/[^A-Za-z0-9._-]/g, "_")}`;
 
 /**
- * Small synchronous UI memory for `FeaturesRoot` (last-seen time of a chat, dismissed prompts).
- * Backed by SecureStore's synchronous API, with an in-memory copy for speed. Never Secrets.
+ * Resolves the effective social sign-in providers from build-time env, runtime server discovery,
+ * and the dev-only `FAKE_OAUTH` flag.
+ */
+export function resolveSocialProviders(
+  configured: ReadonlyArray<"google" | "github">,
+  discovered: ReadonlyArray<"google" | "github"> | undefined,
+  fakeOauth: boolean,
+): ReadonlyArray<"google" | "github"> {
+  const base = configured.length > 0 ? configured : (discovered ?? configured);
+  if (fakeOauth && !base.includes("github")) return [...base, "github"];
+  return base;
+}
+
+/**
+ * Small synchronous UI memory for `FeaturesRoot` (last-seen time of a chat, dismissed prompts,
+ * and Composer drafts). Non-draft keys persist via SecureStore; `duckbot.draft.*` keys stay in
+ * memory so rapid typing never hits Keystore encryption or Android's 2048-byte entry limit.
  */
 export function createUiStorage() {
+  const memory = new Map<string, string>();
+
+  const remove = (key: string) => {
+    memory.delete(key);
+    if (isDraftKey(key)) return;
+    void Promise.resolve()
+      .then(() => SecureStore.deleteItemAsync(safeKey(key)))
+      .catch(() => {
+        // UI memory only: losing it is harmless.
+      });
+  };
+
   return {
     get(key: string): string | null {
       if (memory.has(key)) return memory.get(key) ?? null;
+      if (isDraftKey(key)) return null;
       try {
         const value = SecureStore.getItem(safeKey(key));
         if (value !== null) memory.set(key, value);
@@ -38,12 +67,19 @@ export function createUiStorage() {
       }
     },
     set(key: string, value: string) {
+      if (value === "") {
+        remove(key);
+        return;
+      }
       memory.set(key, value);
+      if (isDraftKey(key)) return;
       try {
         SecureStore.setItem(safeKey(key), value);
       } catch {
         // UI memory only: losing it is harmless.
       }
     },
+    remove,
+    clear: remove,
   };
 }
