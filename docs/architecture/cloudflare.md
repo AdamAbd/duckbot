@@ -47,7 +47,7 @@ flowchart LR
 | **Vectorize** | Vector recall for Long-term Memory (up to 1,536 dimensions, 20M vectors per index) | 1 |
 | **AI Gateway** | Route per-request BYOK Keys to vendors; caching, rate limiting, and logging (stored in Workers Logs when the account creates its first gateway on or after September 24, 2026; older accounts use Legacy Logs) | 1 |
 | **Secrets Store** | Store the master encryption key for built-in Vault only (never per-User keys, to stay under the 100-secret account limit) | 1 |
-| **Workers Logs and Observability** | Worker and DO logs and traces (forwarded to Better Stack via Logpush or Tail Worker) | 1 |
+| **Workers Logs, Traces, and Issues** | Worker and DO logs (`50 GB` included on Paid), traces, native Issues (`observability.issues.enabled: true`), and threshold monitors; Better Stack stays Free tier for external uptime and status page only | 1 |
 | **Email Routing / Email Workers** | Inbound email to Bots (unlimited inbound) | 2 |
 | **Email Service (Sending)** | Outbound email from the Duck Bot domain (Beta, strict daily cap; fallback BYOK Resend) | 2 |
 | **Workflows and Queues** | Evaluate in Phase 2 for multi-step work beyond 15 minutes (cross-Bot Dreaming) and push, email, or Trigger fan-out | 2 |

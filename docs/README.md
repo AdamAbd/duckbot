@@ -24,6 +24,7 @@ The design follows the Agent Harness framework from Sarah (Composio), ["I revers
 | 12 | [roadmap/phase-3-computers.md](./roadmap/phase-3-computers.md) | M13–M18 proposal for screen control, terminal access, wake and remote login. Includes the ComputeSDK review. |
 | 13 | [roadmap/phase-3-ui.md](./roadmap/phase-3-ui.md) | M19–M24 proposal for Liquid Glass and cross-platform interaction tests. |
 | 14 | [roadmap/phase-3-expansion.md](./roadmap/phase-3-expansion.md) | M25–M29 proposal for native Model Effort adapters, 4-layer Model catalog, Stateless Push Relay ([ADR 0013](./adr/0013-self-hosting-and-push-relay.md)), iOS, messaging Surfaces, Workspaces, and Cloud Browser. |
+| 15 | [roadmap/phase-3-observability.md](./roadmap/phase-3-observability.md) | M30–M33 proposal for Cloudflare Native Observability and Issues, PostHog flags and privacy-mode AI metrics, Sentry cross-platform crashes and agent tracing, and Better Stack Free uptime. |
 
 ## Core Principles
 
