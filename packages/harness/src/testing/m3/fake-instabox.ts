@@ -84,6 +84,9 @@ function runBash(
       clearTimeout(timer);
       resolve({ stdout, stderr, exitCode: timedOut ? 124 : (code ?? 1), timedOut });
     });
+    child.stdin.on("error", () => {
+      // Ignore EPIPE when a fast command exits before stdin flushes.
+    });
     child.stdin.end(options.stdin ?? "");
   });
 }
