@@ -1,4 +1,13 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  hashKey,
+  notifyManager,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+  type QueryKey,
+  type UseQueryOptions,
+} from "@tanstack/react-query";
 import { DUCKBOT_EVENTS, parseDuckbotEvent } from "./ws";
 import {
   createContext,
@@ -9,7 +18,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import type { ApiClient, SignInInput, SignUpInput } from "./client";
+import { ApiError, type ApiClient, type SignInInput, type SignUpInput } from "./client";
 import type { RouteBody } from "./contract";
 import { activeTurn, type LiveState, type LiveStore } from "./live";
 import { usePlatform, type PushPermission } from "./platform";
@@ -86,6 +95,78 @@ export const queryKeys = {
   reports: ["reports"] as const,
 };
 
+const ME_QUERY_HASH = hashKey(queryKeys.me);
+
+function isUnauthorizedError(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 401;
+}
+
+/** Never retry 401/403/404 responses: retrying unauthorized calls creates a 401 burst. */
+export function shouldRetryQuery(failureCount: number, error: unknown): boolean {
+  if (error instanceof ApiError && (error.status === 401 || error.status === 403 || error.status === 404)) {
+    return false;
+  }
+  return failureCount < 3;
+}
+
+function isAuthAllowed(qc: QueryClient): boolean {
+  const me = qc.getQueryCache().find({ queryKey: queryKeys.me, exact: true });
+  if (!me) return true;
+  return !isUnauthorizedError(me.state.error);
+}
+
+function useAuthAllowed(): boolean {
+  const qc = useQueryClient();
+  return useSyncExternalStore(
+    useCallback(
+      (onChange) =>
+        qc.getQueryCache().subscribe((event) => {
+          if (event.query.queryHash === ME_QUERY_HASH) onChange();
+        }),
+      [qc],
+    ),
+    () => isAuthAllowed(qc),
+    () => isAuthAllowed(qc),
+  );
+}
+
+function resolveAuthRetry<TError>(
+  qc: QueryClient,
+  retryOption: UseQueryOptions<unknown, TError>["retry"],
+): UseQueryOptions<unknown, TError>["retry"] {
+  if (retryOption !== undefined) return retryOption;
+  const defaultRetry = qc.getDefaultOptions().queries?.retry;
+  if (defaultRetry === false) return false;
+  return (failureCount, error) => {
+    if (!shouldRetryQuery(failureCount, error)) return false;
+    if (typeof defaultRetry === "function") return defaultRetry(failureCount, error as Error);
+    if (typeof defaultRetry === "number") return failureCount < defaultRetry;
+    if (defaultRetry === true) return true;
+    return failureCount < 3;
+  };
+}
+
+function useAuthQuery<
+  TQueryFnData = unknown,
+  TError = Error,
+  TData = TQueryFnData,
+  TQueryKey extends QueryKey = QueryKey,
+>(options: UseQueryOptions<TQueryFnData, TError, TData, TQueryKey>) {
+  const qc = useQueryClient();
+  const authAllowed = useAuthAllowed();
+  const { enabled = true, retry, refetchInterval, ...rest } = options;
+  const safeRefetchInterval: UseQueryOptions<TQueryFnData, TError, TData, TQueryKey>["refetchInterval"] =
+    typeof refetchInterval === "number"
+      ? (query) => (isUnauthorizedError(query.state.error) ? false : refetchInterval)
+      : refetchInterval;
+  return useQuery({
+    ...rest,
+    enabled: (query) => authAllowed && isAuthAllowed(qc) && (typeof enabled === "function" ? enabled(query) : enabled),
+    retry: resolveAuthRetry(qc, retry),
+    ...(safeRefetchInterval !== undefined ? { refetchInterval: safeRefetchInterval } : {}),
+  });
+}
+
 export function useMe() {
   const api = useApiClient();
   return useQuery({ queryKey: queryKeys.me, queryFn: () => api.me(), retry: false });
@@ -93,17 +174,17 @@ export function useMe() {
 
 export function useBots() {
   const api = useApiClient();
-  return useQuery({ queryKey: queryKeys.bots, queryFn: () => api.listBots() });
+  return useAuthQuery({ queryKey: queryKeys.bots, queryFn: () => api.listBots() });
 }
 
 export function useMessages(bot: string, thread?: string) {
   const api = useApiClient();
-  return useQuery({ queryKey: queryKeys.messages(bot, thread), queryFn: () => api.listMessages(bot, thread) });
+  return useAuthQuery({ queryKey: queryKeys.messages(bot, thread), queryFn: () => api.listMessages(bot, thread) });
 }
 
 export function useApprovals(bot: string, status?: string) {
   const api = useApiClient();
-  return useQuery({ queryKey: queryKeys.approvals(bot, status), queryFn: () => api.listApprovals(bot, status) });
+  return useAuthQuery({ queryKey: queryKeys.approvals(bot, status), queryFn: () => api.listApprovals(bot, status) });
 }
 
 export function useResolveApproval(bot: string) {
@@ -119,12 +200,12 @@ export function useResolveApproval(bot: string) {
 
 export function useSecrets() {
   const api = useApiClient();
-  return useQuery({ queryKey: queryKeys.secrets, queryFn: () => api.listSecrets() });
+  return useAuthQuery({ queryKey: queryKeys.secrets, queryFn: () => api.listSecrets() });
 }
 
 export function useSecretRequest(id: string) {
   const api = useApiClient();
-  return useQuery({ queryKey: queryKeys.secretRequest(id), queryFn: () => api.getSecretRequest(id) });
+  return useAuthQuery({ queryKey: queryKeys.secretRequest(id), queryFn: () => api.getSecretRequest(id) });
 }
 
 export function useSaveSecret() {
@@ -157,7 +238,7 @@ export function useDeleteSecret() {
 
 export function useModelSlots() {
   const api = useApiClient();
-  return useQuery({ queryKey: queryKeys.modelSlots, queryFn: () => api.getModelSlots() });
+  return useAuthQuery({ queryKey: queryKeys.modelSlots, queryFn: () => api.getModelSlots() });
 }
 
 export function useSetModelSlots() {
@@ -209,7 +290,26 @@ export function useSignOut() {
       await phonePush?.(api, "sign-out").catch(() => {});
       await api.signOut();
     },
-    onSuccess: () => qc.clear(),
+    onSuccess: () => {
+      // Seed `me` with 401 first, then remove all other cached queries in one batch so mounted
+      // background screens stay gated (`isAuthAllowed === false`) instead of firing a 401 burst.
+      notifyManager.batch(() => {
+        qc.getQueryCache()
+          .build(qc, { queryKey: queryKeys.me })
+          .setState({
+            data: undefined,
+            dataUpdatedAt: 0,
+            error: new ApiError(401, "unauthorized", "Signed out"),
+            errorUpdatedAt: Date.now(),
+            fetchFailureCount: 0,
+            fetchFailureReason: null,
+            fetchStatus: "idle",
+            status: "error",
+          });
+        qc.removeQueries({ predicate: (q) => q.queryHash !== ME_QUERY_HASH });
+        qc.getMutationCache().clear();
+      });
+    },
   });
 }
 
@@ -217,7 +317,7 @@ export function useSignOut() {
 
 export function useTurns(bot: string, thread?: string) {
   const api = useApiClient();
-  return useQuery({ queryKey: queryKeys.turns(bot, thread), queryFn: () => api.listTurns(bot, thread) });
+  return useAuthQuery({ queryKey: queryKeys.turns(bot, thread), queryFn: () => api.listTurns(bot, thread) });
 }
 
 export function useStopRun(bot: string) {
@@ -239,7 +339,7 @@ export function usePauseAll() {
 
 export function useBotSettings(bot: string) {
   const api = useApiClient();
-  return useQuery({ queryKey: queryKeys.botSettings(bot), queryFn: () => api.getBotSettings(bot) });
+  return useAuthQuery({ queryKey: queryKeys.botSettings(bot), queryFn: () => api.getBotSettings(bot) });
 }
 
 function useBotSettingsMutation<B>(
@@ -270,7 +370,7 @@ export function useSetBotBrain(bot: string) {
 /** Composer suggestions: `@` Apps, `/` Skills. */
 export function useSuggestions(bot: string, trigger: "@" | "/" | null, q = "") {
   const api = useApiClient();
-  return useQuery({
+  return useAuthQuery({
     queryKey: queryKeys.suggestions(bot, trigger ?? "", q),
     queryFn: () => api.suggestions(bot, trigger!, q || undefined),
     enabled: trigger !== null,
@@ -282,17 +382,17 @@ export function useSuggestions(bot: string, trigger: "@" | "/" | null, q = "") {
 
 export function useDesk(filter: { bot?: string; type?: string } = {}) {
   const api = useApiClient();
-  return useQuery({ queryKey: queryKeys.desk(filter.bot, filter.type), queryFn: () => api.listDesk(filter) });
+  return useAuthQuery({ queryKey: queryKeys.desk(filter.bot, filter.type), queryFn: () => api.listDesk(filter) });
 }
 
 export function useUsage(days = 7) {
   const api = useApiClient();
-  return useQuery({ queryKey: queryKeys.usage(days), queryFn: () => api.getUsage(days) });
+  return useAuthQuery({ queryKey: queryKeys.usage(days), queryFn: () => api.getUsage(days) });
 }
 
 export function useOnboarding() {
   const api = useApiClient();
-  return useQuery({ queryKey: queryKeys.onboarding, queryFn: () => api.getOnboarding() });
+  return useAuthQuery({ queryKey: queryKeys.onboarding, queryFn: () => api.getOnboarding() });
 }
 
 export function useApplyOnboarding() {
@@ -325,7 +425,7 @@ export function useCancelSecretRequest() {
 
 export function useVaultStatus() {
   const api = useApiClient();
-  return useQuery({ queryKey: queryKeys.vaultStatus, queryFn: () => api.getVaultStatus() });
+  return useAuthQuery({ queryKey: queryKeys.vaultStatus, queryFn: () => api.getVaultStatus() });
 }
 
 function useVaultMutation<B>(fn: (api: ApiClient, body: B) => ReturnType<ApiClient["getVaultStatus"]>) {
@@ -356,7 +456,7 @@ export function useSetVaultDefault() {
 
 export function useVendors() {
   const api = useApiClient();
-  return useQuery({ queryKey: queryKeys.vendors, queryFn: () => api.listVendors() });
+  return useAuthQuery({ queryKey: queryKeys.vendors, queryFn: () => api.listVendors() });
 }
 
 function useVendorMutation<B>(fn: (api: ApiClient, body: B) => ReturnType<ApiClient["listVendors"]>) {
@@ -387,7 +487,7 @@ export function useRemoveVendor() {
 
 export function useApps() {
   const api = useApiClient();
-  return useQuery({ queryKey: queryKeys.apps, queryFn: () => api.listApps() });
+  return useAuthQuery({ queryKey: queryKeys.apps, queryFn: () => api.listApps() });
 }
 
 export function useConnectApp() {
@@ -418,14 +518,14 @@ export function useDisconnectApp() {
 
 export function useAppsWebhook() {
   const api = useApiClient();
-  return useQuery({ queryKey: queryKeys.appsWebhook, queryFn: () => api.getAppsWebhook() });
+  return useAuthQuery({ queryKey: queryKeys.appsWebhook, queryFn: () => api.getAppsWebhook() });
 }
 
 // ---------------------------------------------------------------------------- MCP
 
 export function useMcpServers() {
   const api = useApiClient();
-  return useQuery({ queryKey: queryKeys.mcp, queryFn: () => api.listMcpServers() });
+  return useAuthQuery({ queryKey: queryKeys.mcp, queryFn: () => api.listMcpServers() });
 }
 
 function useMcpMutation<B, R>(fn: (api: ApiClient, body: B) => Promise<R>) {
@@ -459,7 +559,7 @@ export function useRemoveMcpServer() {
 
 export function useSkills() {
   const api = useApiClient();
-  return useQuery({ queryKey: queryKeys.skills, queryFn: () => api.listSkills() });
+  return useAuthQuery({ queryKey: queryKeys.skills, queryFn: () => api.listSkills() });
 }
 
 /** Step 1: fetch every file for review (nothing installs yet). */
@@ -521,7 +621,10 @@ export function useLiveInvalidation(bot: string, store: LiveStore, threadId = "m
     .map((t) => `${t.runId}:${t.status}`)
     .join(",");
   useEffect(() => {
-    if (version > 0) void qc.invalidateQueries({ queryKey: queryKeys.messages(bot, threadId) });
+    if (version > 0) {
+      void qc.invalidateQueries({ queryKey: queryKeys.messages(bot, threadId) });
+      void qc.invalidateQueries({ queryKey: queryKeys.bots, exact: true });
+    }
   }, [qc, bot, threadId, version]);
   useEffect(() => {
     if (approvals !== "{}") void qc.invalidateQueries({ queryKey: ["bots", bot, "approvals"] });
@@ -529,6 +632,7 @@ export function useLiveInvalidation(bot: string, store: LiveStore, threadId = "m
   useEffect(() => {
     if (!statuses) return;
     void qc.invalidateQueries({ queryKey: queryKeys.turns(bot, threadId) });
+    void qc.invalidateQueries({ queryKey: queryKeys.bots, exact: true });
     // Bot tools change Routines, Tasks, and Memory during turns.
     void qc.invalidateQueries({ queryKey: ["routines"] });
     void qc.invalidateQueries({ queryKey: ["tasks"] });
@@ -560,7 +664,7 @@ export function useLiveNotifications(
 
 export function useDeskItem(id: string | undefined) {
   const api = useApiClient();
-  return useQuery({ queryKey: ["desk", "item", id ?? ""], queryFn: () => api.getDeskItem(id!), enabled: !!id });
+  return useAuthQuery({ queryKey: ["desk", "item", id ?? ""], queryFn: () => api.getDeskItem(id!), enabled: !!id });
 }
 
 export function useDismissDeskItem() {
@@ -577,8 +681,8 @@ export function useResolveDeskApproval() {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (args: { bot: string; id: string; approved: boolean }) =>
-      api.resolveApproval(args.bot, args.id, { approved: args.approved }),
+    mutationFn: (args: { bot: string; id: string } & RouteBody<"resolveApproval">) =>
+      api.resolveApproval(args.bot, args.id, { approved: args.approved, editedArgs: args.editedArgs }),
     onSuccess: async (_d, args) => {
       await qc.invalidateQueries({ queryKey: ["desk"] });
       await qc.invalidateQueries({ queryKey: ["bots", args.bot, "approvals"] });
@@ -603,12 +707,12 @@ export function useResolveMissedRun() {
 
 export function useMemorySummary(bot: string) {
   const api = useApiClient();
-  return useQuery({ queryKey: [...queryKeys.memory(bot), "summary"], queryFn: () => api.memorySummary(bot) });
+  return useAuthQuery({ queryKey: [...queryKeys.memory(bot), "summary"], queryFn: () => api.memorySummary(bot) });
 }
 
 export function useProfile(bot: string) {
   const api = useApiClient();
-  return useQuery({ queryKey: queryKeys.profile(bot), queryFn: () => api.getProfile(bot) });
+  return useAuthQuery({ queryKey: queryKeys.profile(bot), queryFn: () => api.getProfile(bot) });
 }
 
 export function useSetProfileEntry(bot: string) {
@@ -622,7 +726,7 @@ export function useSetProfileEntry(bot: string) {
 
 export function useProfileProposals(bot: string, status?: string) {
   const api = useApiClient();
-  return useQuery({ queryKey: queryKeys.proposals(bot, status), queryFn: () => api.listProposals(bot, status) });
+  return useAuthQuery({ queryKey: queryKeys.proposals(bot, status), queryFn: () => api.listProposals(bot, status) });
 }
 
 export function useResolveProposal(bot: string) {
@@ -639,7 +743,7 @@ export function useResolveProposal(bot: string) {
 
 export function useLongTermMemory(bot: string, q = "") {
   const api = useApiClient();
-  return useQuery({ queryKey: queryKeys.longTerm(bot, q), queryFn: () => api.listLongTerm(bot, q || undefined) });
+  return useAuthQuery({ queryKey: queryKeys.longTerm(bot, q), queryFn: () => api.listLongTerm(bot, q || undefined) });
 }
 
 export function useAddLongTerm(bot: string) {
@@ -671,7 +775,7 @@ export function useDeleteLongTerm(bot: string) {
 
 export function useMemoryChangelog(bot: string, run?: string) {
   const api = useApiClient();
-  return useQuery({
+  return useAuthQuery({
     queryKey: queryKeys.changelog(bot, run),
     queryFn: () => api.memoryChangelog(bot, run ? { run } : {}),
   });
@@ -688,7 +792,7 @@ export function useUndoMemoryChange(bot: string) {
 
 export function useActivityLog(bot: string, query: { day?: string; q?: string } = {}) {
   const api = useApiClient();
-  return useQuery({
+  return useAuthQuery({
     queryKey: queryKeys.activity(bot, query.day, query.q),
     queryFn: () => api.activityLog(bot, query),
   });
@@ -717,7 +821,7 @@ export function useDreamNow(bot: string) {
 /** Read-only week agenda, Routines, and Triggers. Routines change only through chat. */
 export function useRoutines(query: { bot?: string; from?: string; to?: string } = {}) {
   const api = useApiClient();
-  return useQuery({
+  return useAuthQuery({
     queryKey: queryKeys.routines(query.bot, query.from, query.to),
     queryFn: () => api.listRoutines(query),
   });
@@ -725,7 +829,7 @@ export function useRoutines(query: { bot?: string; from?: string; to?: string } 
 
 export function useRoutine(bot: string, id: string) {
   const api = useApiClient();
-  return useQuery({ queryKey: queryKeys.routine(bot, id), queryFn: () => api.getRoutine(bot, id) });
+  return useAuthQuery({ queryKey: queryKeys.routine(bot, id), queryFn: () => api.getRoutine(bot, id) });
 }
 
 export function useRunRoutineNow(bot: string) {
@@ -739,7 +843,7 @@ export function useRunRoutineNow(bot: string) {
 
 export function useRuns(bot: string, routine?: string) {
   const api = useApiClient();
-  return useQuery({
+  return useAuthQuery({
     queryKey: queryKeys.runs(bot, routine),
     queryFn: () => api.listRuns(bot, routine ? { routine } : {}),
   });
@@ -750,7 +854,7 @@ export function useTasks(
   options: { refetchInterval?: number } = {},
 ) {
   const api = useApiClient();
-  return useQuery({
+  return useAuthQuery({
     queryKey: queryKeys.tasks(query.bot, query.status, query.label),
     queryFn: () => api.listTasks(query),
     ...(options.refetchInterval ? { refetchInterval: options.refetchInterval } : {}),
@@ -762,7 +866,7 @@ export function useTasks(
 /** One Task (Task detail panel). `null` turns it off. */
 export function useTask(task: string | null) {
   const api = useApiClient();
-  return useQuery({
+  return useAuthQuery({
     queryKey: queryKeys.task(task ?? ""),
     queryFn: () => api.getTask(task!),
     enabled: !!task,
@@ -833,7 +937,7 @@ export function useUnlinkTaskThread() {
 /** Coding Agents with access (Settings `Apps` → `Agents with access`). */
 export function useAgents() {
   const api = useApiClient();
-  return useQuery({ queryKey: queryKeys.agents, queryFn: () => api.listAgents() });
+  return useAuthQuery({ queryKey: queryKeys.agents, queryFn: () => api.listAgents() });
 }
 
 export function useRevokeAgent() {
@@ -848,7 +952,7 @@ export function useRevokeAgent() {
 /** Consent screen data for the signed query's `client_id` and `scope`. */
 export function useConsentInfo(query: { client_id: string; scope?: string } | null) {
   const api = useApiClient();
-  return useQuery({
+  return useAuthQuery({
     queryKey: ["control-plane", "consent", query?.client_id ?? "", query?.scope ?? ""],
     queryFn: () => api.consentInfo(query!),
     enabled: !!query,
@@ -866,7 +970,7 @@ export function useDecideConsent() {
 /** M8 Settings > Email. Also tells the send-preview card when the daily send limit is reached. */
 export function useEmailSettings(options: { enabled?: boolean } = {}) {
   const api = useApiClient();
-  return useQuery({
+  return useAuthQuery({
     queryKey: queryKeys.emailSettings,
     queryFn: () => api.getEmailSettings(),
     enabled: options.enabled ?? true,
@@ -885,7 +989,7 @@ export function useUpdateEmailSettings() {
 
 export function useNotificationSettings() {
   const api = useApiClient();
-  return useQuery({ queryKey: queryKeys.notificationSettings, queryFn: () => api.getNotificationSettings() });
+  return useAuthQuery({ queryKey: queryKeys.notificationSettings, queryFn: () => api.getNotificationSettings() });
 }
 
 export function useUpdateNotificationSettings() {
@@ -961,7 +1065,7 @@ export function useNotificationPrompt(needsYouCount: number) {
 /** Settings > Computers (G6 / F lane): Desktops with presence, and the Computer. Polls presence. */
 export function useComputers(options: { refreshMs?: number } = {}) {
   const api = useApiClient();
-  return useQuery({
+  return useAuthQuery({
     queryKey: queryKeys.computers,
     queryFn: () => api.getComputers(true),
     refetchInterval: options.refreshMs ?? 15_000,
@@ -1009,12 +1113,15 @@ export function useDetectDesktopAgents() {
 
 export function useCodingRuns(bot: string) {
   const api = useApiClient();
-  return useQuery({ queryKey: queryKeys.codingRuns(bot), queryFn: async () => (await api.listCodingRuns(bot)).runs });
+  return useAuthQuery({
+    queryKey: queryKeys.codingRuns(bot),
+    queryFn: async () => (await api.listCodingRuns(bot)).runs,
+  });
 }
 
 export function useCodingRun(bot: string, id: string | null) {
   const api = useApiClient();
-  return useQuery({
+  return useAuthQuery({
     queryKey: queryKeys.codingRun(bot, id ?? ""),
     queryFn: () => api.getCodingRun(bot, id!),
     enabled: Boolean(id),
@@ -1114,7 +1221,7 @@ export function usePauseBot(bot: string) {
 
 export function useDelegations(bot: string, options: { refetchInterval?: number | false } = {}) {
   const api = useApiClient();
-  return useQuery({
+  return useAuthQuery({
     queryKey: queryKeys.delegations(bot),
     queryFn: () => api.listDelegations(bot),
     refetchInterval: options.refetchInterval ?? false,
@@ -1153,12 +1260,16 @@ export function useShareLongTerm(bot: string) {
 
 export function useGroups() {
   const api = useApiClient();
-  return useQuery({ queryKey: queryKeys.groups, queryFn: () => api.listGroups() });
+  return useAuthQuery({ queryKey: queryKeys.groups, queryFn: () => api.listGroups() });
 }
 
 export function useGroupState(group: string) {
   const api = useApiClient();
-  return useQuery({ queryKey: queryKeys.groupState(group), queryFn: () => api.groupState(group), enabled: !!group });
+  return useAuthQuery({
+    queryKey: queryKeys.groupState(group),
+    queryFn: () => api.groupState(group),
+    enabled: !!group,
+  });
 }
 
 export function useCreateGroup() {
@@ -1213,12 +1324,12 @@ export function useGroupRoundActions(group: string) {
 
 export function useChannels() {
   const api = useApiClient();
-  return useQuery({ queryKey: queryKeys.channels, queryFn: () => api.listChannels() });
+  return useAuthQuery({ queryKey: queryKeys.channels, queryFn: () => api.listChannels() });
 }
 
 export function useChannelState(channel: string) {
   const api = useApiClient();
-  return useQuery({
+  return useAuthQuery({
     queryKey: queryKeys.channelState(channel),
     queryFn: () => api.channelState(channel),
     enabled: !!channel,
@@ -1227,7 +1338,7 @@ export function useChannelState(channel: string) {
 
 export function useThread(channel: string, thread: string | null) {
   const api = useApiClient();
-  return useQuery({
+  return useAuthQuery({
     queryKey: queryKeys.thread(channel, thread ?? ""),
     queryFn: () => api.getThread(channel, thread!),
     enabled: !!channel && !!thread,
@@ -1309,7 +1420,7 @@ export function useSetChannelSubscriptions(channel: string) {
 
 export function useReports() {
   const api = useApiClient();
-  return useQuery({ queryKey: queryKeys.reports, queryFn: () => api.listReports() });
+  return useAuthQuery({ queryKey: queryKeys.reports, queryFn: () => api.listReports() });
 }
 
 export function useRevokeReport() {

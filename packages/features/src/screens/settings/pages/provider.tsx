@@ -71,7 +71,14 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
 
   if (vendors.isPending) return <LoadingRows rows={4} />;
   if (vendors.isError) return <ErrorState error={vendors.error} onRetry={() => void vendors.refetch()} />;
-  if (!entry) return <EmptyState title="This provider is not added" description="Go back and add it first." />;
+  if (!entry)
+    return (
+      <EmptyState title="This provider is not added" description="Go back and add it first.">
+        <Button variant="outline" onClick={onRemoved}>
+          Back to Models
+        </Button>
+      </EmptyState>
+    );
 
   const mainModel = slots.data?.main?.model.vendor === entry.vendor ? slots.data.main.model.model : null;
   const query = q.trim().toLowerCase();
@@ -114,7 +121,9 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
         <Box className="flex flex-row items-center justify-between gap-2">
           <Text className="text-sm text-muted-foreground">
             {fallback
-              ? "Live list unavailable. Suggested models still require provider access."
+              ? suggestions.length
+                ? "Live list unavailable. Suggested models still require provider access."
+                : "Live list unavailable. There are no additional suggestions."
               : "New models start off. Access depends on your provider."}
           </Text>
           <Button
@@ -124,7 +133,7 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
             onClick={() =>
               update.mutate(
                 { vendor: entry.vendor, refresh: true },
-                { onSuccess: () => setFallback(false), onError: () => setFallback(!!SUGGESTED_MODELS[entry.vendor]) },
+                { onSuccess: () => setFallback(false), onError: () => setFallback(true) },
               )
             }
           >

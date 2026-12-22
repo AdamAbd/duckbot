@@ -41,9 +41,17 @@ const DEV_ORIGINS = [
 /** Non-production text value: process env, then `.dev.vars`, then the fallback. */
 const local = (name: string, fallback = "") => process.env[name] ?? devVar(name) ?? fallback;
 
+// Keep configuration imports out of the Worker module graph. Both audiences use the same provider.
+const fcmProvider =
+  "//iam.googleapis.com/projects/1079429075659/locations/global/workloadIdentityPools/duckbot-production/providers/cloudflare";
+
 export default defineConfig(({ mode }) => {
   const providers = authProviders(mode ?? "development");
   const isProduction = mode === "production";
+  const publicUrl = (process.env.DUCKBOT_PUBLIC_URL ?? PUBLIC_URL).trim();
+  if (isProduction && !publicUrl) {
+    throw new Error("DUCKBOT_PUBLIC_URL must be set when mode is production (for example https://duckbot.example.com)");
+  }
   // Dev and E2E never call a paid Model: every Model call goes to the local `emulate` server
   // unless MODEL_BASE_URL points elsewhere. Production uses AI Gateway or the vendor.
   const modelBaseUrl = isProduction ? "" : (process.env.MODEL_BASE_URL ?? "http://localhost:4014/v1");
@@ -55,7 +63,7 @@ export default defineConfig(({ mode }) => {
       compatibilityFlags: ["nodejs_compat"],
       // Custom entry so the Worker can export its Durable Object classes.
       entrypoint: "./src/server.ts",
-      observability: { enabled: true, issues: { enabled: true } },
+      observability: { enabled: true, issues: { enabled: true }, traces: { enabled: true } },
       // M8: one catch-all Email Routing rule (Email Routing allows only 200 rules per domain).
       ...(isProduction && EMAIL_DOMAIN ? { triggers: [triggers.email({ addresses: [`*@${EMAIL_DOMAIN}`] })] } : {}),
       exports: {
@@ -90,11 +98,11 @@ export default defineConfig(({ mode }) => {
         MODEL_BASE_URL: bindings.text(modelBaseUrl),
         // `https://gateway.ai.cloudflare.com/v1/<account>/<gateway>`; empty = not used.
         AI_GATEWAY_URL: bindings.text(process.env.AI_GATEWAY_URL ?? ""),
-        BETTER_AUTH_URL: bindings.text(isProduction ? PUBLIC_URL : ""),
+        BETTER_AUTH_URL: bindings.text(isProduction ? publicUrl : ""),
         // Comma separated. Dev: override with TRUSTED_ORIGINS in the shell or `.dev.vars`.
         TRUSTED_ORIGINS: bindings.text(
           [
-            ...(isProduction ? [PUBLIC_URL] : local("TRUSTED_ORIGINS", DEV_ORIGINS.join(",")).split(",")),
+            ...(isProduction ? [publicUrl] : local("TRUSTED_ORIGINS", DEV_ORIGINS.join(",")).split(",")),
             ...NATIVE_ORIGINS,
           ]
             .map((o) => o.trim())
@@ -102,7 +110,7 @@ export default defineConfig(({ mode }) => {
             .join(","),
         ),
         // Public origin for links (Composio webhook URL). Empty = the request origin.
-        PUBLIC_URL: bindings.text(isProduction ? PUBLIC_URL : local("PUBLIC_URL")),
+        PUBLIC_URL: bindings.text(isProduction ? publicUrl : local("PUBLIC_URL")),
         // Dev/E2E only: the echo Model (`duckbot-echo`, probes) and http://localhost for MCP,
         // Infisical, and the local fakes. Always off in production.
         ECHO_MODEL: bindings.text(isProduction ? "" : local("ECHO_MODEL", "on")),
@@ -128,6 +136,15 @@ export default defineConfig(({ mode }) => {
         // Required in production (dev falls back to dev-only keys).
         BETTER_AUTH_SECRET: bindings.secret(),
         VAULT_MASTER_KEY: bindings.secret(),
+        ...(isProduction
+          ? {
+              FCM_PROVIDER: bindings.text(fcmProvider),
+              FCM_OIDC: bindings.oidcToken({ audience: "https:" + fcmProvider, alg: "RS256" }),
+            }
+          : {}),
+        ...(mode === "development" && local("FCM_DEV_PROJECT_ID")
+          ? { FCM_DEV_PROJECT_ID: bindings.text(local("FCM_DEV_PROJECT_ID")), FCM_DEV_ACCESS_TOKEN: bindings.secret() }
+          : {}),
         // Web Push (M2). Production only: without them Web Push is off (dev uses fixed dev-only keys).
         // VAPID_SUBJECT is a `mailto:` or `https:` contact for push services.
         ...(isProduction

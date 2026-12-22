@@ -68,6 +68,7 @@ import { Route as ApiAuthDesktopFinishRouteImport } from './routes/api/auth/desk
 import { Route as ApiAuthDesktopProvidersRouteImport } from './routes/api/auth/desktop.providers'
 import { Route as ApiAuthDesktopStartRouteImport } from './routes/api/auth/desktop.start'
 import { Route as ApiBotsBotApprovalsRouteImport } from './routes/api/bots.$bot.approvals'
+import { Route as ApiBotsBotAttachmentsRouteImport } from './routes/api/bots.$bot.attachments'
 import { Route as ApiBotsBotBrainRouteImport } from './routes/api/bots.$bot.brain'
 import { Route as ApiBotsBotCodingRunsRouteImport } from './routes/api/bots.$bot.coding-runs'
 import { Route as ApiBotsBotDelegationsRouteImport } from './routes/api/bots.$bot.delegations'
@@ -426,6 +427,11 @@ const ApiAuthDesktopStartRoute = ApiAuthDesktopStartRouteImport.update({
 const ApiBotsBotApprovalsRoute = ApiBotsBotApprovalsRouteImport.update({
   id: '/approvals',
   path: '/approvals',
+  getParentRoute: () => ApiBotsBotRoute,
+} as any)
+const ApiBotsBotAttachmentsRoute = ApiBotsBotAttachmentsRouteImport.update({
+  id: '/attachments',
+  path: '/attachments',
   getParentRoute: () => ApiBotsBotRoute,
 } as any)
 const ApiBotsBotBrainRoute = ApiBotsBotBrainRouteImport.update({
@@ -818,6 +824,7 @@ export interface FileRoutesByFullPath {
   '/api/auth/desktop/providers': typeof ApiAuthDesktopProvidersRoute
   '/api/auth/desktop/start': typeof ApiAuthDesktopStartRoute
   '/api/bots/$bot/approvals': typeof ApiBotsBotApprovalsRouteWithChildren
+  '/api/bots/$bot/attachments': typeof ApiBotsBotAttachmentsRoute
   '/api/bots/$bot/brain': typeof ApiBotsBotBrainRoute
   '/api/bots/$bot/coding-runs': typeof ApiBotsBotCodingRunsRouteWithChildren
   '/api/bots/$bot/delegations': typeof ApiBotsBotDelegationsRouteWithChildren
@@ -940,6 +947,7 @@ export interface FileRoutesByTo {
   '/api/auth/desktop/providers': typeof ApiAuthDesktopProvidersRoute
   '/api/auth/desktop/start': typeof ApiAuthDesktopStartRoute
   '/api/bots/$bot/approvals': typeof ApiBotsBotApprovalsRouteWithChildren
+  '/api/bots/$bot/attachments': typeof ApiBotsBotAttachmentsRoute
   '/api/bots/$bot/brain': typeof ApiBotsBotBrainRoute
   '/api/bots/$bot/coding-runs': typeof ApiBotsBotCodingRunsRouteWithChildren
   '/api/bots/$bot/delegations': typeof ApiBotsBotDelegationsRouteWithChildren
@@ -1063,6 +1071,7 @@ export interface FileRoutesById {
   '/api/auth/desktop/providers': typeof ApiAuthDesktopProvidersRoute
   '/api/auth/desktop/start': typeof ApiAuthDesktopStartRoute
   '/api/bots/$bot/approvals': typeof ApiBotsBotApprovalsRouteWithChildren
+  '/api/bots/$bot/attachments': typeof ApiBotsBotAttachmentsRoute
   '/api/bots/$bot/brain': typeof ApiBotsBotBrainRoute
   '/api/bots/$bot/coding-runs': typeof ApiBotsBotCodingRunsRouteWithChildren
   '/api/bots/$bot/delegations': typeof ApiBotsBotDelegationsRouteWithChildren
@@ -1187,6 +1196,7 @@ export interface FileRouteTypes {
     | '/api/auth/desktop/providers'
     | '/api/auth/desktop/start'
     | '/api/bots/$bot/approvals'
+    | '/api/bots/$bot/attachments'
     | '/api/bots/$bot/brain'
     | '/api/bots/$bot/coding-runs'
     | '/api/bots/$bot/delegations'
@@ -1309,6 +1319,7 @@ export interface FileRouteTypes {
     | '/api/auth/desktop/providers'
     | '/api/auth/desktop/start'
     | '/api/bots/$bot/approvals'
+    | '/api/bots/$bot/attachments'
     | '/api/bots/$bot/brain'
     | '/api/bots/$bot/coding-runs'
     | '/api/bots/$bot/delegations'
@@ -1431,6 +1442,7 @@ export interface FileRouteTypes {
     | '/api/auth/desktop/providers'
     | '/api/auth/desktop/start'
     | '/api/bots/$bot/approvals'
+    | '/api/bots/$bot/attachments'
     | '/api/bots/$bot/brain'
     | '/api/bots/$bot/coding-runs'
     | '/api/bots/$bot/delegations'
@@ -1955,6 +1967,13 @@ declare module '@tanstack/react-router' {
       path: '/approvals'
       fullPath: '/api/bots/$bot/approvals'
       preLoaderRoute: typeof ApiBotsBotApprovalsRouteImport
+      parentRoute: typeof ApiBotsBotRoute
+    }
+    '/api/bots/$bot/attachments': {
+      id: '/api/bots/$bot/attachments'
+      path: '/attachments'
+      fullPath: '/api/bots/$bot/attachments'
+      preLoaderRoute: typeof ApiBotsBotAttachmentsRouteImport
       parentRoute: typeof ApiBotsBotRoute
     }
     '/api/bots/$bot/brain': {
@@ -2555,6 +2574,7 @@ const ApiBotsBotRoutinesIdRouteWithChildren =
 
 interface ApiBotsBotRouteChildren {
   ApiBotsBotApprovalsRoute: typeof ApiBotsBotApprovalsRouteWithChildren
+  ApiBotsBotAttachmentsRoute: typeof ApiBotsBotAttachmentsRoute
   ApiBotsBotBrainRoute: typeof ApiBotsBotBrainRoute
   ApiBotsBotCodingRunsRoute: typeof ApiBotsBotCodingRunsRouteWithChildren
   ApiBotsBotDelegationsRoute: typeof ApiBotsBotDelegationsRouteWithChildren
@@ -2573,6 +2593,7 @@ interface ApiBotsBotRouteChildren {
 
 const ApiBotsBotRouteChildren: ApiBotsBotRouteChildren = {
   ApiBotsBotApprovalsRoute: ApiBotsBotApprovalsRouteWithChildren,
+  ApiBotsBotAttachmentsRoute: ApiBotsBotAttachmentsRoute,
   ApiBotsBotBrainRoute: ApiBotsBotBrainRoute,
   ApiBotsBotCodingRunsRoute: ApiBotsBotCodingRunsRouteWithChildren,
   ApiBotsBotDelegationsRoute: ApiBotsBotDelegationsRouteWithChildren,

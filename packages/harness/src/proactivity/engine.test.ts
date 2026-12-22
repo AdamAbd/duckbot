@@ -18,7 +18,7 @@ import { SecretLedger } from "../permissions/redaction";
 import { registerExecutorProbe, type BackgroundRunRequest } from "../seams";
 import { testDoDb } from "../testing/do-sqlite";
 import { echoDreamPlan } from "../turn/echo-model";
-import { Proactivity, type ScheduledCallback } from "./engine";
+import { extractDeskTitleAndBody, heartbeatPrompt, Proactivity, type ScheduledCallback } from "./engine";
 
 /**
  * M2 exit criteria with fake clocks (AGENTS.md §4): Routines at 07:00 User time across DST,
@@ -31,7 +31,12 @@ function localHm(at: Date, timeZone: string): string {
   );
 }
 
-function setup(options: { tz: string; start: string; settings?: Record<string, unknown> }) {
+function setup(options: {
+  tz: string;
+  start: string;
+  settings?: Record<string, unknown>;
+  connectedApps?: () => Promise<string[]>;
+}) {
   const clock = fakeClock(options.start);
   const db = testDoDb(schema, schema.migrations);
   const alarms = new Map<string, { at: Date; callback: ScheduledCallback; payload: Record<string, unknown> }>();
@@ -69,6 +74,7 @@ function setup(options: { tz: string; start: string; settings?: Record<string, u
     },
     memory,
     dreamPlanner: async () => async (input) => parseDreamPlan(echoDreamPlan(dreamPrompt(input))),
+    ...(options.connectedApps ? { connectedApps: options.connectedApps } : {}),
   });
 
   /** Fire every due alarm in time order, moving the fake clock to each alarm. */
@@ -218,6 +224,60 @@ describe("Heartbeat", () => {
     await t.engine.ensureSchedules();
     await t.advanceTo("2026-12-11T08:00:00Z");
     expect(t.fired.filter((f) => f.callback === "heartbeat")).toHaveLength(0);
+  });
+
+  it("builds dynamic heartbeatPrompt from connected apps and never mentions Desk", async () => {
+    expect(heartbeatPrompt(["Gmail", "Google Calendar"])).toContain("Gmail, Google Calendar, and open Tasks");
+    expect(heartbeatPrompt(["Gmail", "Google Calendar"])).not.toContain("Desk");
+    expect(heartbeatPrompt([])).toContain("open Tasks and Memory");
+    expect(heartbeatPrompt([])).not.toContain("Desk");
+
+    const withApps = setup({
+      tz: "UTC",
+      start: "2026-12-10T10:00:00Z",
+      connectedApps: async () => ["Gmail", "Linear"],
+    });
+    await withApps.engine.heartbeat();
+    expect(withApps.turns[0]?.request.prompt).toContain("Gmail, Linear, and open Tasks");
+    expect(withApps.turns[0]?.request.prompt).not.toContain("Desk");
+
+    const noApps = setup({
+      tz: "UTC",
+      start: "2026-12-10T10:00:00Z",
+      connectedApps: async () => [],
+    });
+    await noApps.engine.heartbeat();
+    expect(noApps.turns[0]?.request.prompt).toContain("open Tasks and Memory");
+    expect(noApps.turns[0]?.request.prompt).not.toContain("Desk");
+  });
+
+  it("cleans markdown and skips short colon intro lines for Desk titles", async () => {
+    expect(extractDeskTitleAndBody("**Perlu diperhatikan:**\n- **Invoice #42** due tomorrow\n- Review PR #18")).toEqual(
+      {
+        title: "Invoice #42 due tomorrow",
+        body: "- Review PR #18",
+      },
+    );
+    expect(extractDeskTitleAndBody("Yang perlu diperhatikan:\n1. `deploy-prod` failed at 08:00")).toEqual({
+      title: "deploy-prod failed at 08:00",
+      body: "",
+    });
+    expect(extractDeskTitleAndBody("### **Weekly Digest**\n3 PRs merged.")).toEqual({
+      title: "Weekly Digest",
+      body: "3 PRs merged.",
+    });
+
+    const t = setup({ tz: "UTC", start: "2026-12-10T08:00:00Z" });
+    const run = await t.engine.startRun({ origin: "heartbeat", prompt: "Heartbeat" });
+    await t.engine.onRunEnded({
+      runId: run.runId,
+      status: "done",
+      reply: "**Perlu diperhatikan:**\n- **Dana Lee** moved the call to `15:00`\nCheck calendar.",
+      threadId: "main",
+    });
+    const item = t.desk.get(`routine:${run.runId}`)!;
+    expect(item.title).toBe("Dana Lee moved the call to 15:00");
+    expect(item.body).toBe("Check calendar.");
   });
 });
 

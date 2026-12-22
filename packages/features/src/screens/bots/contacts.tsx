@@ -32,15 +32,18 @@ export function useContactsSections(): ContactsSection[] {
   if (specialists.length > 0)
     sections.push({
       label: "Bots",
-      rows: specialists.map((b) => ({
-        id: b.slug,
-        kind: "bot" as const,
-        name: b.name,
-        characters: [botCharacter(b)] as const,
-        ...(b.status === "paused" ? { preview: "Paused" } : b.description ? { preview: b.description } : {}),
-        active: path === `/chat/${b.slug}`,
-        onSelect: () => nav.navigate(`/chat/${b.slug}`),
-      })),
+      rows: specialists.map((b) => {
+        const preview = b.status === "paused" ? "Paused" : b.lastReplyPreview || b.description || undefined;
+        return {
+          id: b.slug,
+          kind: "bot" as const,
+          name: b.name,
+          characters: [botCharacter(b)] as const,
+          ...(preview ? { preview } : {}),
+          active: path === `/chat/${b.slug}`,
+          onSelect: () => nav.navigate(`/chat/${b.slug}`),
+        };
+      }),
     });
   if (liveGroups.length > 0)
     sections.push({

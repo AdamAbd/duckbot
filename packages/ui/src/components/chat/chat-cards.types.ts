@@ -20,10 +20,11 @@ export interface ModelErrorProps {
 }
 
 export interface PlanCardProps {
+  disabled?: boolean;
   title: string;
   description?: string;
   steps: readonly string[];
-  /** `Change` puts the cursor in the Composer. */
+  /** Ask for a change to the plan. */
   onChange?: () => void;
   onGo?: () => void;
   className?: string;

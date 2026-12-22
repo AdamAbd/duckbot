@@ -244,7 +244,7 @@ export function createFakeServices(
     }
 
     // ----------------------------------------------------------------------- MCP
-    if (path === "/mcp" && method === "POST") {
+    if ((path === "/mcp" || path === "/mcp/review") && method === "POST") {
       if (state.mcpAuth && request.headers.get("authorization") !== `Bearer ${state.mcpAuth}`) {
         return new Response("unauthorized", { status: 401 });
       }
@@ -269,6 +269,13 @@ export function createFakeServices(
               annotations: { readOnlyHint: true },
             },
             { name: "delete_record", description: "Delete a record", inputSchema: { type: "object" } },
+            ...(path === "/mcp/review"
+              ? ["write", "send", "execute", "spend"].map((action) => ({
+                  name: "sample_" + action,
+                  description: "Test " + action,
+                  inputSchema: { type: "object" },
+                }))
+              : []),
           ],
         });
       }

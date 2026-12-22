@@ -32,6 +32,7 @@ export function useNotificationSettings() {
   });
   const [pending, setPending] = useState(mobile);
   const [failed, setFailed] = useState(false);
+  const [requested, setRequested] = useState<boolean>();
   const [permission, setPermission] = useState(push.permission);
 
   useEffect(() => {
@@ -81,6 +82,7 @@ export function useNotificationSettings() {
   }, [platform, web, pending]);
 
   async function setDeviceEnabled(on: boolean) {
+    setRequested(undefined);
     if (!web && !mobile) {
       setDeviceOn(on);
       try {
@@ -99,12 +101,14 @@ export function useNotificationSettings() {
       }
       if (on) {
         if (!(await push.enable())) {
+          setRequested(on);
           setFailed(true);
           return;
         }
       } else await push.disable();
       setDeviceOn(on);
     } catch {
+      setRequested(on);
       setFailed(true);
     } finally {
       setPending(false);
@@ -120,6 +124,20 @@ export function useNotificationSettings() {
     unsupported,
     pending,
     failed,
+    async retryDevice() {
+      if (pending || blocked || unsupported) return;
+      if (requested !== undefined) return setDeviceEnabled(requested);
+      setPending(true);
+      try {
+        if (mobile && platform.phonePush) setPhone(await platform.phonePush(api, "sync"));
+        else setDeviceOn((await platform.push?.isSubscribed?.()) ?? false);
+        setFailed(false);
+      } catch {
+        setFailed(true);
+      } finally {
+        setPending(false);
+      }
+    },
     device: deviceLabel(platform.kind),
     save,
     setDeviceEnabled,

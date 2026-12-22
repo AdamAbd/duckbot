@@ -34,7 +34,7 @@ import {
 import { useForm } from "@tanstack/react-form";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, Ellipsis, Plus } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useHeaderAction } from "../header";
 import {
   ConfirmDialog,
@@ -278,7 +278,7 @@ const CAPABILITY_COPY: Record<ActionClass, { title: string; description: string 
   write: { title: "Changes things", description: "Creates and edits. Your Policy decides if it asks." },
   send: { title: "Sends messages", description: "Email, chat and posts. Your Policy decides if it asks." },
   execute: { title: "Runs a script", description: "Needs a Desktop or Computer. Asks you first." },
-  spend: { title: "Spends money", description: "Always asks you first." },
+  spend: { title: "Spends money", description: "Requires your Approval unless your Policy blocks spending." },
   destructive: { title: "Deletes things", description: "Always asks you first." },
 };
 
@@ -289,7 +289,15 @@ function fileNote(f: SkillReview["files"][number]): string {
   return "Text file";
 }
 
-export function SkillReviewPage({ slug, onInstalled }: { slug: string; onInstalled: () => void }) {
+export function SkillReviewPage({
+  slug,
+  onInstalled,
+  onRestart,
+}: {
+  slug: string;
+  onInstalled: () => void;
+  onRestart: () => void;
+}) {
   const qc = useQueryClient();
   const install = useInstallSkill();
   const { data: review } = useQuery<SkillReview | null>({
@@ -298,16 +306,29 @@ export function SkillReviewPage({ slug, onInstalled }: { slug: string; onInstall
     staleTime: Infinity,
     gcTime: 60 * 60_000,
   });
-  const expired = review ? new Date(review.expiresAt).getTime() < Date.now() : false;
-  const submit = useCallback(() => {
+  const expiresAt = review ? Date.parse(review.expiresAt) : 0;
+  const [ended, setEnded] = useState<string>();
+  useEffect(() => {
     if (!review) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const check = () => {
+      const delay = expiresAt - Date.now();
+      if (delay > 0) timer = setTimeout(check, Math.min(delay, 2_147_483_647));
+      else setEnded(review.reviewId);
+    };
+    check();
+    return () => clearTimeout(timer);
+  }, [expiresAt, review]);
+  const expired = !review || ended === review.reviewId || !(expiresAt > Date.now());
+  const submit = useCallback(() => {
+    if (!review || !(expiresAt > Date.now())) return;
     install.mutate(review.reviewId, {
       onSuccess: () => {
         qc.removeQueries({ queryKey: skillReviewKey(slug) });
         onInstalled();
       },
     });
-  }, [review, install, qc, slug, onInstalled]);
+  }, [review, expiresAt, install, qc, slug, onInstalled]);
   useHeaderAction(
     review && !expired
       ? {
@@ -320,7 +341,13 @@ export function SkillReviewPage({ slug, onInstalled }: { slug: string; onInstall
   );
 
   if (!review || expired) {
-    return <EmptyState title="This review ended" description="Add the skill again to check its files." />;
+    return (
+      <EmptyState title="This review ended" description="Add the Skill again to check its files.">
+        <Button variant="outline" onClick={onRestart}>
+          Add Skill
+        </Button>
+      </EmptyState>
+    );
   }
   const where = review.source === "github" ? `github.com/${review.repo}` : `skills.sh/${review.repo}`;
   const location = review.path ? `${where}/${review.path}` : where;

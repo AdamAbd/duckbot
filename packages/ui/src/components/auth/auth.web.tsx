@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { Eye, EyeOff, Mail } from "lucide-react";
-import { useId, useState, type FormEvent } from "react";
+import { useId, useState, type SubmitEvent } from "react";
 import { AppLogo } from "../brand/app-logo";
 import { BrandDuck, BrandMark } from "../brand/brand";
 import { Button } from "../ui/button";
@@ -79,7 +79,7 @@ function EmailForm({
   const id = useId();
   const submitting = status === "submitting";
   const signUp = mode === "sign-up";
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const read = (key: string) => {

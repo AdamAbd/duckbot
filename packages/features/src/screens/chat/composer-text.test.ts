@@ -7,7 +7,14 @@ describe("composerText", () => {
     expect(composerText("/send [dana@example.com](mailto:dana@example.com) hi")).toBe("/send dana@example.com hi");
     expect(composerText("see [https://a.co](https://a.co)")).toBe("see https://a.co");
   });
-  it("keeps real links and formatting", () => {
-    expect(composerText("[docs](https://a.co) **bold**")).toBe("[docs](https://a.co) **bold**");
+  it("strips trailing backslash hard breaks from tiptap markdown", () => {
+    expect(composerText("first line\\\nsecond line\\\r\nthird line")).toBe("first line\nsecond line\nthird line");
+  });
+  it("keeps real links and valid Markdown formatting", () => {
+    expect(composerText("[docs](https://a.co) **bold** *italic* `code`")).toBe(
+      "[docs](https://a.co) **bold** *italic* `code`",
+    );
+    const block = "- one\n- two\n\n> quote\n\n```ts\nconst x = 1;\n```";
+    expect(composerText(block)).toBe(block);
   });
 });

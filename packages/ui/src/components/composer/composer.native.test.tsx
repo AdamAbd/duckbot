@@ -169,4 +169,43 @@ describe("native Composer", () => {
     await act(() => editor.props!.onStatus({ empty: true, multiline: false, inCode: false }));
     expect(screen.getByLabelText("Stop")).toBeTruthy();
   });
+
+  it("forwards onChange from both the DOM editor bridge and the TextInput fallback", async () => {
+    const onChange = vi.fn();
+    render(<Composer onChange={onChange} />);
+    await act(() => editor.props!.onChange?.("draft text"));
+    expect(onChange).toHaveBeenCalledWith("draft text");
+
+    cleanup();
+    vi.useFakeTimers();
+    editor.ready = false;
+    const onFallbackChange = vi.fn();
+    render(<Composer placeholder="Message" onChange={onFallbackChange} />);
+    act(() => {
+      vi.advanceTimersByTime(8_000);
+    });
+    fireEvent.change(screen.getByLabelText("Message"), { target: { value: "fallback draft" } });
+    expect(onFallbackChange).toHaveBeenCalledWith("fallback draft");
+  });
+});
+
+it("opens the picker, blocks Send on failure and offers Retry or removal", () => {
+  const pick = vi.fn(),
+    retry = vi.fn(),
+    remove = vi.fn();
+  render(
+    <Composer
+      onAttachPress={pick}
+      onRetryAttachment={retry}
+      onRemoveAttachment={remove}
+      attachments={[{ kind: "file", id: "a", name: "test.txt", state: "error" }]}
+    />,
+  );
+  fireEvent.click(screen.getByLabelText("Add files"));
+  expect(pick).toHaveBeenCalledOnce();
+  expect(screen.getByLabelText("Send").hasAttribute("disabled")).toBe(true);
+  fireEvent.click(screen.getByLabelText("Retry test.txt"));
+  fireEvent.click(screen.getByLabelText("Remove test.txt"));
+  expect(retry).toHaveBeenCalledWith("a");
+  expect(remove).toHaveBeenCalledWith("a");
 });

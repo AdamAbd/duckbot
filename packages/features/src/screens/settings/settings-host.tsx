@@ -151,7 +151,13 @@ function SettingsBody({
     case "add-skill":
       return <AddSkillPage onReview={(skill) => go({ page: "skill-review", skill })} />;
     case "skill-review":
-      return <SkillReviewPage slug={view.skill} onInstalled={() => go({ page: "skills" }, true)} />;
+      return (
+        <SkillReviewPage
+          slug={view.skill}
+          onRestart={() => go({ page: "add-skill" }, true)}
+          onInstalled={() => go({ page: "skills" }, true)}
+        />
+      );
     case "vault":
       return <VaultPage />;
     case "computers":

@@ -1,7 +1,7 @@
 import { ApiError, useEmailSettings, useResolveApproval } from "@duckbot/data";
 import { effectiveApprovalStatus } from "@duckbot/domain";
 import { ApprovalCard, ApprovalResult, EmailSendPreview } from "@duckbot/ui";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "@duckbot/ui";
 import { approvalDescription, approvalDetails, emailPreview, type ApprovalView } from "./thread-model";
 
@@ -10,23 +10,25 @@ type Busy = "approving" | "denying" | null;
 /** Resolve through REST; the card changes only when the server confirms (ADR 0011). */
 export function useApprovalActions(bot: string) {
   const resolve = useResolveApproval(bot);
+  const pending = useRef(new Set<string>());
   const [busy, setBusy] = useState<Record<string, Busy>>({});
   const answer = (id: string, approved: boolean, editedArgs?: unknown) => {
-    if (busy[id]) return;
+    if (pending.current.has(id)) return;
+    pending.current.add(id);
     setBusy((b) => ({ ...b, [id]: approved ? "approving" : "denying" }));
-    resolve.mutate(
-      { id, approved, ...(editedArgs !== undefined ? { editedArgs } : {}) },
-      {
-        onError: (error) => {
-          toast.error(
-            error instanceof ApiError && error.status === 409
-              ? "This was already answered."
-              : "Couldn't send your answer. Try again.",
-          );
-        },
-        onSettled: () => setBusy((b) => ({ ...b, [id]: null })),
-      },
-    );
+    void resolve
+      .mutateAsync({ id, approved, ...(editedArgs !== undefined ? { editedArgs } : {}) })
+      .catch((error: unknown) =>
+        toast.error(
+          error instanceof ApiError && error.status === 409
+            ? "This was already answered."
+            : "Couldn't send your answer. Try again.",
+        ),
+      )
+      .finally(() => {
+        pending.current.delete(id);
+        setBusy((b) => ({ ...b, [id]: null }));
+      });
   };
   return { busy, answer };
 }

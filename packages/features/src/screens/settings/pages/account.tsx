@@ -183,13 +183,41 @@ export function NotificationsSection({ focus, standalone = false }: { focus: boo
           },
         ]}
       />
-      {n.failed && !n.blocked ? (
-        <Text className="text-sm text-destructive">Could not update this device. Try again.</Text>
+      {n.failed && !n.blocked && !n.unsupported ? (
+        <Box className="flex flex-row flex-wrap items-center gap-2">
+          <Text className="text-sm text-destructive">Could not update this device.</Text>
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label="Retry device update"
+            disabled={n.pending}
+            onClick={() => void n.retryDevice()}
+          >
+            Retry
+          </Button>
+        </Box>
       ) : null}
       {n.save.error ? (
-        <Text className="text-sm text-destructive">Could not save your notification settings. Try again.</Text>
+        <Box className="flex flex-row flex-wrap items-center gap-2">
+          <Text className="text-sm text-destructive">Could not save your notification settings.</Text>
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label="Retry saving preferences"
+            disabled={n.save.isPending}
+            onClick={() => {
+              if (n.save.variables) n.save.mutate(n.save.variables);
+            }}
+          >
+            Retry
+          </Button>
+        </Box>
       ) : null}
+      <Text className="text-sm text-muted-foreground">
+        These events apply to your account. You can change them even when notifications are off on this device.
+      </Text>
       <ListSection
+        legend="Account events"
         items={[
           {
             id: "needs-you",

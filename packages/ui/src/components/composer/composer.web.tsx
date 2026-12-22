@@ -46,10 +46,12 @@ export function Composer({
   placeholder = "Message",
   state = "idle",
   onSubmit,
+  onChange,
   onStop,
   onAttach,
   attachments = [],
   onRemoveAttachment,
+  onRetryAttachment,
   mentionItems = [],
   skillItems = [],
   onEditLast,
@@ -75,12 +77,14 @@ export function Composer({
     submit: () => false as boolean,
     onEditLast,
     onAttach,
+    onChange,
   });
   live.current.placeholder = placeholder;
   live.current.items = { "@": mentionItems, "/": skillItems };
   live.current.picker = picker;
   live.current.onEditLast = onEditLast;
   live.current.onAttach = onAttach;
+  live.current.onChange = onChange;
 
   const suggestion = (trigger: Trigger) => ({
     char: trigger,
@@ -149,9 +153,23 @@ export function Composer({
         addKeyboardShortcuts() {
           return {
             "Mod-Enter": () => live.current.submit(),
+            "Shift-Enter": ({ editor: e }) => {
+              if (e.isActive("codeBlock") || e.isActive("listItem") || e.isActive("blockquote")) return false;
+              return e.commands.splitBlock();
+            },
             Enter: ({ editor: e }) => {
               if (live.current.picker) return false;
               if (e.isActive("codeBlock") || e.isActive("listItem") || e.isActive("blockquote")) return false;
+              const { $from } = e.state.selection;
+              const match = $from.parent.isTextblock ? $from.parent.textContent.match(/^```([a-zA-Z0-9_-]*)$/) : null;
+              if (match) {
+                return e
+                  .chain()
+                  .focus()
+                  .deleteRange({ from: $from.start(), to: $from.end() })
+                  .setCodeBlock(match[1] ? { language: match[1] } : undefined)
+                  .run();
+              }
               return live.current.submit();
             },
             ArrowUp: ({ editor: e }) => {
@@ -171,8 +189,16 @@ export function Composer({
         class: "max-h-[200px] min-h-6 overflow-y-auto py-0.5 text-sm leading-5 break-words outline-none",
       },
       handlePaste: (_view, event) => {
-        const files = Array.from(event.clipboardData?.files ?? []).filter((f) => f.type.startsWith("image/"));
+        const files = Array.from(event.clipboardData?.files ?? []);
         if (files.length === 0 || !live.current.onAttach) return false;
+        live.current.onAttach(files);
+        return true;
+      },
+      handleDrop: (_view, event) => {
+        const files = Array.from(event.dataTransfer?.files ?? []);
+        if (files.length === 0 || !live.current.onAttach) return false;
+        event.preventDefault();
+        event.stopPropagation();
         live.current.onAttach(files);
         return true;
       },
@@ -180,10 +206,12 @@ export function Composer({
     onUpdate: ({ editor: e }) => {
       setEmpty(e.isEmpty);
       setMultiline(e.view.dom.scrollHeight > 28);
+      live.current.onChange?.(e.isEmpty ? "" : e.getMarkdown());
     },
   });
 
-  const canSend = !disabled && (!empty || attachments.length > 0);
+  const uploadsReady = attachments.every((a) => !a.state || a.state === "idle");
+  const canSend = !disabled && uploadsReady && (!empty || attachments.length > 0);
   live.current.submit = () => {
     if (!editor || !canSend) return false;
     const markdown = editor.getMarkdown().trim();
@@ -240,6 +268,7 @@ export function Composer({
                   key={a.id}
                   attachment={a}
                   align="start"
+                  onRetry={onRetryAttachment ? () => onRetryAttachment(a.id) : undefined}
                   onRemove={onRemoveAttachment ? () => onRemoveAttachment(a.id) : undefined}
                 />
               ))}
@@ -258,6 +287,7 @@ export function Composer({
             <input
               ref={fileInput}
               type="file"
+              accept=".txt,.md,.csv,.json,.pdf,image/png,image/jpeg,image/webp"
               multiple
               hidden
               onChange={(e) => {

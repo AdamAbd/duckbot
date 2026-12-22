@@ -1,0 +1,279 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { ApiError, type ApiClient } from "./client";
+import { createLiveStore } from "./live";
+import { PlatformProvider, createBrowserPlatform } from "./platform";
+import {
+  ApiClientProvider,
+  queryKeys,
+  shouldRetryQuery,
+  useBots,
+  useDelegations,
+  useLiveInvalidation,
+  useMcpServers,
+  useMe,
+  useModelSlots,
+  useOnboarding,
+  useSignIn,
+  useSignOut,
+  useVendors,
+} from "./queries";
+import { DUCKBOT_EVENTS } from "./ws";
+
+afterEach(cleanup);
+
+function makeClient(overrides: Partial<Record<keyof ApiClient, (...args: never[]) => unknown>>): ApiClient {
+  return new Proxy({} as ApiClient, {
+    get(_target, prop: string) {
+      const fn = (overrides as Record<string, unknown>)[prop];
+      if (fn) return fn;
+      return vi.fn(() => Promise.reject(new Error(`unexpected call: ${prop}`)));
+    },
+  });
+}
+
+function Wrapper({
+  client,
+  queryClient,
+  children,
+}: {
+  client: ApiClient;
+  queryClient: QueryClient;
+  children: ReactNode;
+}) {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <ApiClientProvider client={client}>
+        <PlatformProvider platform={createBrowserPlatform()}>{children}</PlatformProvider>
+      </ApiClientProvider>
+    </QueryClientProvider>
+  );
+}
+
+describe("shouldRetryQuery", () => {
+  it("never retries 401, 403, or 404 ApiErrors", () => {
+    expect(shouldRetryQuery(0, new ApiError(401, "unauthorized", "Sign in"))).toBe(false);
+    expect(shouldRetryQuery(0, new ApiError(403, "forbidden", "Forbidden"))).toBe(false);
+    expect(shouldRetryQuery(0, new ApiError(404, "not_found", "Not found"))).toBe(false);
+  });
+
+  it("retries transient 500 or network errors up to 3 times", () => {
+    const serverError = new ApiError(500, "internal", "Oops");
+    expect(shouldRetryQuery(0, serverError)).toBe(true);
+    expect(shouldRetryQuery(2, serverError)).toBe(true);
+    expect(shouldRetryQuery(3, serverError)).toBe(false);
+    expect(shouldRetryQuery(0, new Error("network"))).toBe(true);
+  });
+});
+
+describe("401 query gating", () => {
+  it("gates authenticated queries once useMe returns 401", async () => {
+    const me = vi.fn().mockRejectedValue(new ApiError(401, "unauthorized", "Sign in to continue"));
+    const getOnboarding = vi.fn().mockResolvedValue({});
+    const getModelSlots = vi.fn().mockResolvedValue({});
+    const listVendors = vi.fn().mockResolvedValue([]);
+    const listMcpServers = vi.fn().mockResolvedValue([]);
+    const listDelegations = vi.fn().mockResolvedValue([]);
+    const client = makeClient({ me, getOnboarding, getModelSlots, listVendors, listMcpServers, listDelegations });
+    const qc = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
+
+    function Gate() {
+      const m = useMe();
+      return (
+        <div>
+          <span>{m.isError ? "guest" : "loading"}</span>
+          {m.isError ? <AuthenticatedPanel /> : null}
+        </div>
+      );
+    }
+
+    function AuthenticatedPanel() {
+      useOnboarding();
+      useModelSlots();
+      useVendors();
+      useMcpServers();
+      useDelegations("chief-of-staff", { refetchInterval: 100 });
+      return <span>panel</span>;
+    }
+
+    render(
+      <Wrapper client={client} queryClient={qc}>
+        <Gate />
+      </Wrapper>,
+    );
+
+    expect(await screen.findByText("guest")).toBeTruthy();
+    expect(await screen.findByText("panel")).toBeTruthy();
+    expect(me).toHaveBeenCalledTimes(1);
+    expect(getOnboarding).not.toHaveBeenCalled();
+    expect(getModelSlots).not.toHaveBeenCalled();
+    expect(listVendors).not.toHaveBeenCalled();
+    expect(listMcpServers).not.toHaveBeenCalled();
+    expect(listDelegations).not.toHaveBeenCalled();
+  });
+
+  it("does not retry authenticated queries that receive 401 directly", async () => {
+    const listVendors = vi.fn().mockRejectedValue(new ApiError(401, "unauthorized", "Expired"));
+    const client = makeClient({ listVendors });
+    const qc = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
+
+    function Panel() {
+      const vendors = useVendors();
+      return <span>{vendors.isError ? "failed" : "loading"}</span>;
+    }
+
+    render(
+      <Wrapper client={client} queryClient={qc}>
+        <Panel />
+      </Wrapper>,
+    );
+
+    expect(await screen.findByText("failed")).toBeTruthy();
+    expect(listVendors).toHaveBeenCalledTimes(1);
+  });
+
+  it("loads authenticated queries normally when useMe succeeds", async () => {
+    const me = vi.fn().mockResolvedValue({ user: { id: "u_1" }, bots: [] });
+    const listVendors = vi.fn().mockResolvedValue([{ vendor: "openai" }]);
+    const client = makeClient({ me, listVendors });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    function Panel() {
+      useMe();
+      const vendors = useVendors();
+      return <span>{vendors.data ? `vendors:${vendors.data.length}` : "loading"}</span>;
+    }
+
+    render(
+      <Wrapper client={client} queryClient={qc}>
+        <Panel />
+      </Wrapper>,
+    );
+
+    await waitFor(() => expect(screen.getByText("vendors:1")).toBeTruthy());
+    expect(me).toHaveBeenCalledTimes(1);
+    expect(listVendors).toHaveBeenCalledTimes(1);
+  });
+
+  it("prevents 401 bursts from mounted authenticated queries after useSignOut and re-enables on sign-in", async () => {
+    let signedIn = true;
+    const me = vi.fn().mockImplementation(() => {
+      if (!signedIn) return Promise.reject(new ApiError(401, "unauthorized", "Signed out"));
+      return Promise.resolve({ user: { id: "u_1" }, bots: [] });
+    });
+    const listBots = vi.fn().mockImplementation(() => {
+      if (!signedIn) return Promise.reject(new ApiError(401, "unauthorized", "Signed out"));
+      return Promise.resolve([{ id: "b_1", slug: "chief-of-staff" }]);
+    });
+    const listVendors = vi.fn().mockImplementation(() => {
+      if (!signedIn) return Promise.reject(new ApiError(401, "unauthorized", "Signed out"));
+      return Promise.resolve([{ vendor: "openai" }]);
+    });
+    const signOut = vi.fn().mockImplementation(async () => {
+      signedIn = false;
+    });
+    const signInEmail = vi.fn().mockImplementation(async () => {
+      signedIn = true;
+      return { user: { id: "u_1" } };
+    });
+    const client = makeClient({ me, listBots, listVendors, signOut, signInEmail });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    function App() {
+      const m = useMe();
+      const bots = useBots();
+      const vendors = useVendors();
+      const out = useSignOut();
+      const inMut = useSignIn();
+      return (
+        <div>
+          <span>{m.data ? "signed-in" : m.isError ? "signed-out" : "loading"}</span>
+          <span>{`bots:${bots.data?.length ?? 0}`}</span>
+          <span>{`vendors:${vendors.data?.length ?? 0}`}</span>
+          <button type="button" onClick={() => out.mutate()}>
+            Sign out
+          </button>
+          <button type="button" onClick={() => inMut.mutate({ email: "a@b.com", password: "secret" })}>
+            Sign in
+          </button>
+        </div>
+      );
+    }
+
+    render(
+      <Wrapper client={client} queryClient={qc}>
+        <App />
+      </Wrapper>,
+    );
+
+    await waitFor(() => expect(screen.getByText("signed-in")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("bots:1")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("vendors:1")).toBeTruthy());
+    expect(listBots).toHaveBeenCalledTimes(1);
+    expect(listVendors).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(screen.getByText("signed-out")).toBeTruthy());
+    // Mounted background queries must NOT refetch with 401 after sign-out.
+    expect(listBots).toHaveBeenCalledTimes(1);
+    expect(listVendors).toHaveBeenCalledTimes(1);
+
+    // Signing back in re-enables authenticated queries cleanly.
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(screen.getByText("signed-in")).toBeTruthy());
+    await waitFor(() => expect(listBots).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(listVendors).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe("useLiveInvalidation", () => {
+  it("invalidates queryKeys.bots on live thread updates and turn status changes", async () => {
+    const store = createLiveStore();
+    const client = makeClient({});
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidateSpy = vi.spyOn(qc, "invalidateQueries");
+
+    function Watcher() {
+      useLiveInvalidation("chief-of-staff", store, "main");
+      return null;
+    }
+
+    render(
+      <Wrapper client={client} queryClient={qc}>
+        <Watcher />
+      </Wrapper>,
+    );
+
+    act(() => {
+      store.dispatch(DUCKBOT_EVENTS.threadUpdated, { threadId: "main", messageId: "m_1" });
+    });
+
+    await waitFor(() => {
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.messages("chief-of-staff", "main") });
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.bots, exact: true });
+    });
+
+    invalidateSpy.mockClear();
+
+    act(() => {
+      store.dispatch(DUCKBOT_EVENTS.turnStatus, {
+        runId: "r_1",
+        threadId: "main",
+        origin: "user",
+        status: "done",
+        step: null,
+        failedSteps: 0,
+        startedAt: "2026-12-11T09:00:00.000Z",
+        endedAt: "2026-12-11T09:00:02.000Z",
+      });
+    });
+
+    await waitFor(() => {
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.turns("chief-of-staff", "main") });
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.bots, exact: true });
+    });
+  });
+});

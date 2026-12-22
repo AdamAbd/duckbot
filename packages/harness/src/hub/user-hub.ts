@@ -43,6 +43,7 @@ import {
   type AppConnection,
   type AppConnectLink,
   type CodingAgentUsageSnapshot,
+  DEFAULT_USAGE_WARNING_PERCENT,
   type DeskItem,
   type DeskView,
   type McpServerInfo,
@@ -67,13 +68,14 @@ import { drizzle, type DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlit
 import {
   ComposioClient,
   DEFAULT_COMPOSIO_API_URL,
+  isAppToolAllowed,
   sessionConfigHash,
   verifyComposioWebhook,
   type AppToolMatch,
   type ComposioSessionConfig,
 } from "../apps/composio";
 import type { HarnessEnv } from "../env";
-import { rpc } from "./errors";
+import { codedError, rpc } from "./errors";
 import { McpClient, type McpTool } from "../mcp/client";
 import { errorFields, logEvent, redactSecrets } from "../observability/log";
 import type { SkillReviewPayload } from "../skills/github";
@@ -81,6 +83,7 @@ import { openSecret, resolveMasterKey, sealSecret, secretAad } from "../permissi
 import { CatalogError, discoverModels, withSlotModels } from "./vendor-models";
 import { gatewayHosts, workersBase } from "../turn/model-router";
 import { InfisicalClient } from "../vault/infisical";
+import { androidCredentials, sendAndroidPush } from "../notifications/android-push";
 import { resolveVapidKeys, sendWebPush } from "../notifications/web-push";
 import type { BotAgent } from "../bot/bot-agent";
 
@@ -1114,7 +1117,7 @@ export class UserHub extends Agent<HarnessEnv> {
     return { ok: true };
   }
 
-  /** Mobile native push token (FCM). Stored now; delivery ships with the FCM wave. */
+  /** Store a mobile device token. Only Android devices receive FCM messages. */
   async registerDevice(raw: unknown): Promise<{ ok: true }> {
     return rpc(async () => {
       const input = RegisterDeviceInput.parse(raw);
@@ -1175,8 +1178,6 @@ export class UserHub extends Agent<HarnessEnv> {
       ...(wanted ? text : {}),
     }).catch(() => undefined);
     if (!needsYou || !kind || !settings.needsYou) return;
-    const keys = resolveVapidKeys(this.env);
-    if (!keys) return;
     const payload: PushPayload = {
       kind,
       ...text,
@@ -1184,6 +1185,25 @@ export class UserHub extends Agent<HarnessEnv> {
       deskItemId: item.id,
       ...(item.type === "approval" ? { approval: { bot: bot.slug, id: item.refId } } : {}),
     };
+    const androidAuth = androidCredentials(this.env);
+    if (androidAuth) {
+      const devices = this.db
+        .select()
+        .from(schema.pushSubscriptions)
+        .where(eq(schema.pushSubscriptions.surface, "mobile"))
+        .all();
+      this.ctx.waitUntil(
+        sendAndroidPush(androidAuth, devices, payload).then((results) => {
+          for (const { id, outcome } of results) {
+            if (outcome === "gone")
+              this.db.delete(schema.pushSubscriptions).where(eq(schema.pushSubscriptions.id, id)).run();
+            logEvent("info", "push.sent", { kind, outcome });
+          }
+        }),
+      );
+    }
+    const keys = resolveVapidKeys(this.env);
+    if (!keys) return;
     const subs = this.db
       .select()
       .from(schema.pushSubscriptions)
@@ -1222,11 +1242,22 @@ export class UserHub extends Agent<HarnessEnv> {
 
   /** M3 seam (Bridge): store one official-statusline snapshot. Numbers and reset times only. */
   async recordCodingAgentSnapshot(snapshot: CodingAgentUsageSnapshot): Promise<void> {
+    const previous = this.db
+      .select()
+      .from(schema.codingAgentUsage)
+      .where(
+        and(
+          eq(schema.codingAgentUsage.desktopId, snapshot.desktopId),
+          eq(schema.codingAgentUsage.agent, snapshot.agent),
+        ),
+      )
+      .get();
+    if (previous && previous.checkedAt >= Date.parse(snapshot.checkedAt)) return;
     const row = {
       desktopId: snapshot.desktopId,
       agent: snapshot.agent,
-      fiveHourPercent: snapshot.fiveHourPercent === null ? null : Math.round(snapshot.fiveHourPercent),
-      sevenDayPercent: snapshot.sevenDayPercent === null ? null : Math.round(snapshot.sevenDayPercent),
+      fiveHourPercent: snapshot.fiveHourPercent === null ? null : Math.floor(snapshot.fiveHourPercent),
+      sevenDayPercent: snapshot.sevenDayPercent === null ? null : Math.floor(snapshot.sevenDayPercent),
       fiveHourResetsAt: snapshot.fiveHourResetsAt ? Date.parse(snapshot.fiveHourResetsAt) : null,
       sevenDayResetsAt: snapshot.sevenDayResetsAt ? Date.parse(snapshot.sevenDayResetsAt) : null,
       checkedAt: Date.parse(snapshot.checkedAt),
@@ -1239,6 +1270,29 @@ export class UserHub extends Agent<HarnessEnv> {
         set: row,
       })
       .run();
+    const crossed = (value: number | null, old: number | null | undefined, oldReset: number | null | undefined) =>
+      value !== null &&
+      value >= DEFAULT_USAGE_WARNING_PERCENT &&
+      (old == null ||
+        old < DEFAULT_USAGE_WARNING_PERCENT ||
+        (oldReset != null && previous && previous.checkedAt < oldReset && oldReset <= row.checkedAt));
+    const five = crossed(row.fiveHourPercent, previous?.fiveHourPercent, previous?.fiveHourResetsAt);
+    const weekly = crossed(row.sevenDayPercent, previous?.sevenDayPercent, previous?.sevenDayResetsAt);
+    if ((!five && !weekly) || !(await this.getNotificationSettings()).usageWarning) return;
+    const chief = await this.env.DB.prepare(
+      "SELECT id FROM bots WHERE user_id = ?1 AND role = 'chief-of-staff' LIMIT 1",
+    )
+      .bind(this.userId)
+      .first<{ id: string }>();
+    if (!chief) return;
+    await this.putDeskItemImpl({
+      type: "usage-warning",
+      botId: chief.id,
+      refId: `agent_usage_${crypto.randomUUID()}`,
+      title: "Coding Agent usage reached 80%",
+      body: `${row.agent} used ${five ? row.fiveHourPercent : row.sevenDayPercent}% of the ${five ? "5-hour" : "weekly"} limit.`,
+      meta: { source: "coding-agent", checkedAt: snapshot.checkedAt },
+    });
   }
 
   // ------------------------------------------------------- Apps (Composio)
@@ -1414,6 +1468,9 @@ export class UserHub extends Agent<HarnessEnv> {
     args: Record<string, unknown>,
     config: ComposioSessionConfig,
   ): Promise<unknown> {
+    if (!isAppToolAllowed(slug, config.toolkits)) {
+      throw codedError("forbidden", "This App is not connected for this Bot");
+    }
     const apiKey = await this.internalSecret(COMPOSIO_KEY_NAME);
     const result = await this.withSession(config, (c, s) => c.executeTool(s, slug, args));
     return apiKey ? JSON.parse(redactSecrets(JSON.stringify(result ?? null), [apiKey])) : result;

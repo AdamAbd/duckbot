@@ -1,9 +1,16 @@
-import { ApiClientProvider, PlatformProvider, createApiClient, createBearerAuth } from "@duckbot/data";
+import {
+  ApiClientProvider,
+  PlatformProvider,
+  createApiClient,
+  createBearerAuth,
+  shouldRetryQuery,
+  useApiClient,
+} from "@duckbot/data";
 import { FeaturesRoot, type FeaturesConfig } from "@duckbot/features";
 import { tokens } from "@duckbot/tokens";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { LucideProvider } from "lucide-react-native";
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { Uniwind, useUniwind } from "uniwind";
 import {
@@ -13,6 +20,7 @@ import {
   createMobilePlatform,
   createUiStorage,
   mobileFetch,
+  resolveSocialProviders,
   signInWithProvider,
 } from "./platform";
 import { PushBridge } from "./platform/push-bridge";
@@ -31,6 +39,46 @@ function ThemedIcons({ children }: { children: ReactNode }) {
   );
 }
 
+/** Discovers enabled OAuth providers at runtime when `EXPO_PUBLIC_AUTH_PROVIDERS` is empty. */
+function MobileFeaturesRoot({
+  platform,
+  children,
+}: {
+  platform: ReturnType<typeof createMobilePlatform>;
+  children: ReactNode;
+}) {
+  const client = useApiClient();
+  const discovery = useQuery({
+    queryKey: ["auth-providers", API_URL],
+    queryFn: () => client.desktopAuthProviders(),
+    enabled: SOCIAL_PROVIDERS.length === 0,
+    retry: shouldRetryQuery,
+    staleTime: 5 * 60_000,
+  });
+  const socialProviders = useMemo(
+    () => resolveSocialProviders(SOCIAL_PROVIDERS, discovery.data, FAKE_OAUTH),
+    [discovery.data],
+  );
+  const [storage] = useState(() => createUiStorage());
+  const config = useMemo<FeaturesConfig>(
+    () => ({
+      socialProviders,
+      storage,
+      openWebAccount: () => platform.openExternal(API_URL + "/?settings=account"),
+      // Dev: the GitHub button runs the server's fake OAuth provider (round trip without real secrets).
+      signInWithProvider: (provider) =>
+        signInWithProvider(client, FAKE_OAUTH && provider === "github" ? "fake" : provider),
+    }),
+    [socialProviders, storage, platform, client],
+  );
+  return (
+    <FeaturesRoot config={config}>
+      {children}
+      <PushBridge />
+    </FeaturesRoot>
+  );
+}
+
 export function AppProviders({ children }: { children: ReactNode }) {
   // `applyTheme`: Uniwind light, dark, or system (follows the phone, re-enables adaptive themes).
   const [platform] = useState(() => ({
@@ -41,26 +89,23 @@ export function AppProviders({ children }: { children: ReactNode }) {
     createApiClient({ baseUrl: API_URL, auth: createBearerAuth(platform.tokens!), fetch: mobileFetch }),
   );
   const [queryClient] = useState(
-    () => new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } }),
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: {
+            retry: (failureCount, error) => shouldRetryQuery(failureCount, error) && failureCount < 1,
+            refetchOnWindowFocus: false,
+          },
+        },
+      }),
   );
-  const [config] = useState<FeaturesConfig>(() => ({
-    socialProviders: SOCIAL_PROVIDERS,
-    storage: createUiStorage(),
-    openWebAccount: () => platform.openExternal(API_URL + "/?settings=account"),
-    // Dev: the GitHub button runs the server's fake OAuth provider (round trip without real secrets).
-    signInWithProvider: (provider) =>
-      signInWithProvider(client, FAKE_OAUTH && provider === "github" ? "fake" : provider),
-  }));
   return (
     <SafeAreaProvider>
       <PlatformProvider platform={platform}>
         <ApiClientProvider client={client}>
           <QueryClientProvider client={queryClient}>
             <ThemedIcons>
-              <FeaturesRoot config={config}>
-                {children}
-                <PushBridge />
-              </FeaturesRoot>
+              <MobileFeaturesRoot platform={platform}>{children}</MobileFeaturesRoot>
             </ThemedIcons>
           </QueryClientProvider>
         </ApiClientProvider>

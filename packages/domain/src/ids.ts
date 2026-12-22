@@ -17,7 +17,7 @@ export const Timestamp = z.iso.datetime({ offset: true });
 export type Timestamp = z.infer<typeof Timestamp>;
 
 /** IANA timezone name, validated against the runtime's Intl database. */
-export const TimeZone = z.string().min(1).refine(isValidTimeZone, { message: "Unknown IANA timezone" });
+export const TimeZone = z.string().min(1).refine(isValidTimeZone, { error: "Unknown IANA timezone" });
 export type TimeZone = z.infer<typeof TimeZone>;
 
 export function isValidTimeZone(tz: string): boolean {

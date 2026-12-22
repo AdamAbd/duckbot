@@ -33,6 +33,8 @@ import { AppPage } from "../../app/app-page";
 import { NotFoundScreen, useDocumentTitle, useRouteParams } from "../../app/route-frame";
 import { useNavigation, useSearchUpdater } from "../../navigation";
 import { composerText } from "../chat/composer-text";
+import { isNothingToReportMessage } from "../chat/thread-model";
+import { useComposerDraft } from "../chat/use-composer-draft";
 import { splitLabels } from "./labels";
 import { botCharacter } from "../bots/contacts";
 import { SurfaceMenu } from "../bots/surface-menu";
@@ -82,7 +84,7 @@ export function ChannelScreen() {
     ) : (
       <NotFoundScreen />
     );
-  return <ChannelView slug={channel} state={state.data} />;
+  return <ChannelView key={channel} slug={channel} state={state.data} />;
 }
 
 function repliers(summary: ThreadSummary, members: MemberIndex): DuckCharacter[] {
@@ -101,6 +103,15 @@ function Labels({ labels }: { labels: Record<string, string> }) {
         <Badge key={k} variant="secondary">{`${k}=${v}`}</Badge>
       ))}
     </Box>
+  );
+}
+
+function isHiddenChannelPost(post: ChannelPost): boolean {
+  return (
+    post.author.kind === "bot" &&
+    post.cards.length === 0 &&
+    post.attachments.length === 0 &&
+    isNothingToReportMessage(post.markdown)
   );
 }
 
@@ -136,10 +147,12 @@ function ChannelView({ slug, state }: { slug: string; state: ChannelState }) {
   const postThread = usePostThread(slug);
   const update = useUpdateChannel(slug);
   const remove = useDeleteChannel();
+  const draftStore = useComposerDraft(`duckbot.draft.channel.${slug}`);
   const members = useMemo(() => memberIndex(channel.members), [channel.members]);
   const openThread = nav.search.thread ?? null;
 
-  const items: MessageListItem[] = state.threads.map((t) => {
+  const visibleThreads = state.threads.filter((t) => !isHiddenChannelPost(t.opening));
+  const items: MessageListItem[] = visibleThreads.map((t) => {
     const working = state.working.filter((w) => w.threadId === t.id);
     return {
       id: t.id,
@@ -165,6 +178,7 @@ function ChannelView({ slug, state }: { slug: string; state: ChannelState }) {
     if (!text || channel.archived) return;
     const { labels, markdown } = splitLabels(text);
     if (!markdown) return;
+    draftStore.clear();
     postThread.mutate({ markdown, ...(Object.keys(labels).length > 0 ? { labels } : {}) });
   };
 
@@ -196,6 +210,8 @@ function ChannelView({ slug, state }: { slug: string; state: ChannelState }) {
           <Composer
             placeholder={`Message #${channel.slug}`}
             state="idle"
+            defaultValue={draftStore.initialValue || undefined}
+            onChange={draftStore.onChange}
             onSubmit={(message) => send(composerText(message.markdown))}
           />
         )
@@ -203,6 +219,7 @@ function ChannelView({ slug, state }: { slug: string; state: ChannelState }) {
       rightPanel={
         openThread ? (
           <ThreadPanelHost
+            key={openThread}
             slug={slug}
             channelName={`#${channel.slug}`}
             thread={openThread}
@@ -243,9 +260,11 @@ function ThreadPanelHost({
   const detail = useThread(slug, thread);
   const reply = usePostReply(slug, thread);
   const more = useContinueThread(slug, thread);
+  const draftStore = useComposerDraft(`duckbot.draft.thread.${slug}.${thread}`);
   const time = useSurfaceTime();
   const d = detail.data;
-  const count = d?.replies.length ?? 0;
+  const visibleReplies = (d?.replies ?? []).filter((r) => !isHiddenChannelPost(r));
+  const count = visibleReplies.length;
   return (
     <ThreadPanel
       channel={channelName}
@@ -255,9 +274,14 @@ function ThreadPanelHost({
           <Composer
             placeholder="Reply…"
             state="idle"
+            defaultValue={draftStore.initialValue || undefined}
+            onChange={draftStore.onChange}
             onSubmit={(message) => {
               const markdown = composerText(message.markdown);
-              if (markdown) reply.mutate({ markdown });
+              if (markdown) {
+                draftStore.clear();
+                reply.mutate({ markdown });
+              }
             }}
           />
         )
@@ -276,7 +300,7 @@ function ThreadPanelHost({
             <Labels labels={d.thread.labels} />
           </ChatTurn>
           {count > 0 ? <RepliesDivider label={`${count} ${count === 1 ? "reply" : "replies"}`} /> : null}
-          {d.replies.map((r) => (
+          {visibleReplies.map((r) => (
             <ChatTurn key={r.id}>
               <Post post={r} members={members} timeZone={time.timeZone} />
             </ChatTurn>

@@ -41,7 +41,7 @@ function SlotControls({
 }) {
   const value = slots[row.slot];
   return (
-    <Text as="span" className="flex items-center gap-2">
+    <Box className="flex flex-row flex-wrap items-center gap-2">
       <ModelPicker
         label={row.title}
         agent={row.slot === "main" ? slots.agent : undefined}
@@ -60,7 +60,7 @@ function SlotControls({
           onChange={(effort) => onChange(row.slot, { ...value, effort })}
         />
       ) : null}
-    </Text>
+    </Box>
   );
 }
 
@@ -100,6 +100,7 @@ export function ModelsPage({
         <ListSection
           items={SLOT_ROWS.map((row) => ({
             id: row.slot,
+            stackActionsOnMobile: true,
             title: row.title,
             description:
               slots.agent && row.slot === "main"
@@ -197,7 +198,7 @@ export function ModelsPage({
               : computers.error
                 ? "Cannot load Computers"
                 : targets.length
-                  ? "Computers and Sandboxs"
+                  ? "Computers and Sandboxes"
                   : "No Computer yet",
             description: targets.length ? targets.join(" • ") : "Pair a Computer or connect Instabox.",
             actions: (

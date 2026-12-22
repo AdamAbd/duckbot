@@ -12,7 +12,7 @@
     "./channel": "./src/channel/index.ts"
   },
   "scripts": {
-    "generate": "drizzle-kit generate --config drizzle.d1.config.ts && drizzle-kit generate --config drizzle.bot-agent.config.ts && drizzle-kit generate --config drizzle.user-hub.config.ts && drizzle-kit generate --config drizzle.group.config.ts && drizzle-kit generate --config drizzle.channel.config.ts && node scripts/embed-migrations.ts"
+    "generate": "drizzle-kit generate --config drizzle.d1.config.ts && drizzle-kit generate --config drizzle.bot-agent.config.ts && drizzle-kit generate --config drizzle.user-hub.config.ts && drizzle-kit generate --config drizzle.group.config.ts && drizzle-kit generate --config drizzle.channel.config.ts && bun scripts/embed-migrations.ts"
   },
   "dependencies": {
     "drizzle-orm": "catalog:"

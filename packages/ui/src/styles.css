@@ -23,6 +23,37 @@
   margin-block-start: 0;
 }
 
+/* User chat bubble: crisp contrast on bg-primary / text-primary-foreground with compact rhythm. */
+.typeset.typeset-chat-user {
+  --typeset-flow: 0.65em;
+  --typeset-muted: color-mix(in oklab, currentColor 72%, transparent);
+  --typeset-rule: color-mix(in oklab, currentColor 28%, transparent);
+  color: inherit;
+}
+.typeset.typeset-chat-user :is(h1, h2, h3, h4) {
+  color: inherit;
+}
+.typeset.typeset-chat-user a {
+  color: inherit;
+  text-decoration-color: color-mix(in oklab, currentColor 55%, transparent);
+}
+.typeset.typeset-chat-user a:hover {
+  text-decoration-color: currentColor;
+}
+.typeset.typeset-chat-user li {
+  margin-block-start: 0.25em;
+}
+.typeset.typeset-chat-user :not(pre) > code {
+  background-color: color-mix(in oklab, currentColor 16%, transparent);
+  color: inherit;
+}
+.typeset.typeset-chat-user pre {
+  background-color: color-mix(in oklab, currentColor 14%, transparent);
+  color: inherit;
+  padding: 0.5em 0.75em;
+  margin-block-start: var(--typeset-flow);
+}
+
 /* Tiptap Composer: placeholder, neutral mention/skill chips, inline marks. */
 .db-composer .db-mention {
   border-radius: var(--radius-control);
@@ -53,7 +84,6 @@
   border-radius: var(--radius-surface);
   background: var(--color-muted);
   padding: 8px 12px;
-  autocapitalize: off;
 }
 .db-composer .tiptap blockquote {
   border-inline-start: 2px solid var(--color-border);
@@ -128,4 +158,71 @@
   .duck-pop {
     animation: none;
   }
+}
+
+/* Keep the reading column solid. Only navigation and input controls use glass. */
+[data-slot="auth-layout"] [data-slot="brand-panel"] {
+  color: white;
+  background: radial-gradient(ellipse at bottom right, var(--chart-2), var(--brand-duck-blue) 75%);
+}
+[data-slot="app-shell"] [data-slot="app-sidebar"] {
+  background:
+    radial-gradient(ellipse at 0 0, color-mix(in srgb, var(--chart-2) 18%, transparent), transparent 62%),
+    radial-gradient(ellipse at 100% 100%, color-mix(in srgb, var(--chart-1) 12%, transparent), transparent 52%),
+    var(--sidebar);
+}
+[data-slot="app-sidebar"] :is([data-slot="contacts-panel"], [data-slot="desktop-titlebar"]) {
+  background-color: transparent;
+}
+[data-slot="top-bar-actions"]:not(:empty) {
+  padding: 3px;
+  border-radius: var(--radius-control);
+}
+:is(
+  [data-slot="rail"],
+  [data-slot="bot-name"],
+  [data-slot="top-bar-actions"]:not(:empty),
+  [data-slot="composer"],
+  [data-slot="material-preview"]
+) {
+  background-color: var(--background);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--foreground) 9%, transparent),
+    inset 0 1px 1px color-mix(in srgb, white 55%, transparent),
+    0 3px 12px rgb(0 0 0 / 7%),
+    0 12px 32px rgb(0 0 0 / 4%);
+}
+[data-slot="app-sidebar"] [aria-current="page"] {
+  background-color: var(--background);
+  color: color-mix(in srgb, var(--brand-duck-blue) 60%, var(--foreground));
+  box-shadow:
+    inset 0 0 0 1px var(--border),
+    0 2px 6px rgb(0 0 0 / 8%);
+}
+@supports (backdrop-filter: blur(1px)) {
+  @media (forced-colors: none) and (prefers-contrast: no-preference) {
+    @media not (prefers-reduced-transparency: reduce) {
+      :is(
+        [data-slot="rail"],
+        [data-slot="bot-name"],
+        [data-slot="top-bar-actions"]:not(:empty),
+        [data-slot="composer"],
+        [data-slot="material-preview"][data-solid="false"]
+      ) {
+        background-color: color-mix(in srgb, var(--background) 82%, transparent);
+        backdrop-filter: saturate(135%) blur(18px);
+      }
+    }
+  }
+}
+@media (forced-colors: active), (prefers-contrast: more) {
+  [data-slot="app-sidebar"] [aria-current="page"] {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+  }
+}
+[data-slot="bot-identity"]:focus-visible [data-slot="bot-name"],
+[data-slot="app-sidebar"] [aria-current="page"]:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }

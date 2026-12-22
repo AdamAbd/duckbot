@@ -25,6 +25,8 @@ export interface ListSectionItem {
   media?: ReactNode;
   /** Right side: a Switch, a Badge or a button. */
   actions?: ReactNode;
+  /** Place wide controls below the label on phones. */
+  stackActionsOnMobile?: boolean;
   onSelect?: () => void;
 }
 

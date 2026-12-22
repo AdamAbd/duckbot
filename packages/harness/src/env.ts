@@ -52,6 +52,12 @@ export interface HarnessEnv {
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
   VAPID_SUBJECT?: string;
+  /** Production Worker identity for Android delivery. */
+  FCM_PROVIDER?: string;
+  FCM_OIDC?: OidcTokenBinding;
+  /** Only local development accepts a short-lived FCM access token. */
+  FCM_DEV_PROJECT_ID?: string;
+  FCM_DEV_ACCESS_TOKEN?: string;
 
   /**
    * M8 Email Surface. `EMAIL_DOMAIN` empty = off. `EMAIL` is the Cloudflare Email Service

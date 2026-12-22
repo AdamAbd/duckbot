@@ -168,7 +168,7 @@ export type MemoryContentInput = z.infer<typeof MemoryContentInput>;
  */
 export const UpdateLongTermInput = z
   .object({ content: z.string().trim().min(1).max(4000).optional(), shared: z.boolean().optional() })
-  .refine((v) => v.content !== undefined || v.shared !== undefined, { message: "Nothing to change" });
+  .refine((v) => v.content !== undefined || v.shared !== undefined, { error: "Nothing to change" });
 export type UpdateLongTermInput = z.infer<typeof UpdateLongTermInput>;
 
 export const ResolveProposalInput = z.object({ approved: z.boolean() });

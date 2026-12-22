@@ -22,6 +22,8 @@ export interface ComposerProps {
   /** `running`: the round Stop button replaces Send; typing steers the current turn. */
   state?: "idle" | "running";
   onSubmit?: (message: ComposerSubmit) => void;
+  /** Fires on every edit with the current Markdown (empty string when cleared). */
+  onChange?: (markdown: string) => void;
   onStop?: () => void;
   /** `+` button and pasted images. */
   onAttach?: (files: File[]) => void;
@@ -32,6 +34,7 @@ export interface ComposerProps {
    */
   onAttachPress?: () => void;
   attachments?: readonly ChatAttachmentData[];
+  onRetryAttachment?: (id: string) => void;
   onRemoveAttachment?: (id: string) => void;
   /** `@` picker rows (Bots and Apps). Empty: `@` types a plain character. */
   mentionItems?: readonly PickerItem[];

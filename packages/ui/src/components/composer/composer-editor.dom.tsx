@@ -70,6 +70,8 @@ export interface ComposerEditorProps {
   /** `@` and `/` open the picker only when the matching list has rows. */
   hasMentions: boolean;
   hasSkills: boolean;
+  uploadsReady?: boolean;
+  hasFiles?: boolean;
   theme: EditorTheme;
   onReady: () => Promise<void>;
   onHeight: (height: number) => Promise<void>;
@@ -77,6 +79,7 @@ export interface ComposerEditorProps {
   /** `null` closes the picker. */
   onSuggest: (suggestion: { trigger: EditorTrigger; query: string } | null) => Promise<void>;
   onSubmitPayload: (payload: EditorPayload) => Promise<void>;
+  onChange?: (markdown: string) => Promise<void>;
   onEditLast: () => Promise<void>;
 }
 
@@ -129,24 +132,32 @@ export default function ComposerEditor({
   autoFocus = false,
   hasMentions,
   hasSkills,
+  uploadsReady = true,
+  hasFiles = false,
   theme,
   onReady,
   onHeight,
   onStatus,
   onSuggest,
   onSubmitPayload,
+  onChange,
   onEditLast,
 }: ComposerEditorProps) {
+  const files = useRef({ uploadsReady, hasFiles });
+  files.current = { uploadsReady, hasFiles };
   const root = useRef<HTMLDivElement>(null);
   const ready = useRef(false);
+  const wasInCodeBlock = useRef(false);
   const live = useRef({
     placeholder,
     has: { "@": hasMentions, "/": hasSkills } as Record<EditorTrigger, boolean>,
     command: null as ((item: { id: string; label: string }) => void) | null,
     suggesting: false,
+    onChange,
   });
   live.current.placeholder = placeholder;
   live.current.has = { "@": hasMentions, "/": hasSkills };
+  live.current.onChange = onChange;
 
   const suggestion = (trigger: EditorTrigger) => ({
     char: trigger,
@@ -202,6 +213,22 @@ export default function ComposerEditor({
               submit();
               return true;
             },
+            "Shift-Enter": ({ editor: e }) => {
+              if (e.isActive("codeBlock") || e.isActive("listItem") || e.isActive("blockquote")) return false;
+              return e.commands.splitBlock();
+            },
+            Enter: ({ editor: e }) => {
+              if (live.current.suggesting || e.isActive("codeBlock")) return false;
+              const { $from } = e.state.selection;
+              const match = $from.parent.isTextblock ? $from.parent.textContent.match(/^```([a-zA-Z0-9_-]*)$/) : null;
+              if (!match) return false;
+              return e
+                .chain()
+                .focus()
+                .deleteRange({ from: $from.start(), to: $from.end() })
+                .setCodeBlock(match[1] ? { language: match[1] } : undefined)
+                .run();
+            },
             ArrowUp: ({ editor: e }) => {
               if (live.current.suggesting || !e.isEmpty) return false;
               void onEditLast();
@@ -225,20 +252,26 @@ export default function ComposerEditor({
       ready.current = true;
       void onReady();
     },
+    onUpdate: ({ editor: e }) => {
+      void live.current.onChange?.(e.isEmpty ? "" : e.getMarkdown());
+    },
     onTransaction: ({ editor: e }) => {
-      const inCode = e.isActive("codeBlock") || e.isActive("code");
+      const inCodeBlock = e.isActive("codeBlock");
+      const inCode = inCodeBlock || e.isActive("code");
       const dom = e.view.dom as HTMLElement;
-      const was = dom.getAttribute("autocapitalize") === "off";
       dom.setAttribute("autocapitalize", inCode ? "off" : "sentences");
       dom.setAttribute("autocorrect", inCode ? "off" : "on");
       dom.setAttribute("spellcheck", inCode ? "false" : "true");
       // Android keyboards (Gboard) read these hints only when an input starts; Chromium does not
       // restart input on an attribute change (on device Gboard kept capitalising inside code).
-      // Blur, then focus on a later task (in the same frame Chromium coalesces it and nothing
-      // restarts); ProseMirror keeps the selection and the keyboard stays up.
-      if (was !== inCode && e.isFocused) {
-        dom.blur();
-        setTimeout(() => e.view.focus(), 50);
+      // Restrict the blur/focus restart to codeBlock transitions so typing inline `code` marks
+      // does not dismiss the Android soft keyboard.
+      if (wasInCodeBlock.current !== inCodeBlock) {
+        wasInCodeBlock.current = inCodeBlock;
+        if (e.isFocused) {
+          dom.blur();
+          setTimeout(() => e.view.focus(), 50);
+        }
       }
       void onStatus({ empty: e.isEmpty, multiline: dom.scrollHeight > 44, inCode });
     },
@@ -249,7 +282,7 @@ export default function ComposerEditor({
     const markdown = editor.getMarkdown().trim();
     const mentions = collectMentions(editor);
     const json = editor.getJSON();
-    if (markdown === "") return;
+    if (!files.current.uploadsReady || (markdown === "" && !files.current.hasFiles)) return;
     void onSubmitPayload({ markdown, mentions, json });
     editor.commands.clearContent(true);
   }

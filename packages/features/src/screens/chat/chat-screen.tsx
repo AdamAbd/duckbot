@@ -7,10 +7,12 @@ import {
   usePlatform,
   useSuggestions,
 } from "@duckbot/data";
-import { interactiveBrain } from "@duckbot/domain";
+import { useChatFiles } from "./use-chat-files";
+import { interactiveBrain, splitChatFiles, withChatFiles } from "@duckbot/domain";
 import { ProjectPicker } from "../computer/project-picker";
 import { useIsMutating } from "@tanstack/react-query";
 import {
+  Box,
   ChatDivider,
   duckStateFor,
   ChatMessage,
@@ -18,6 +20,8 @@ import {
   ChatTurn,
   Composer,
   ConnectionNotice,
+  GenUi,
+  splitGenUi,
   DockedApproval,
   ErrorCard,
   FieldDescription,
@@ -27,10 +31,11 @@ import {
   MessageList,
   ModelError,
   SuggestionChips,
+  Text,
   TopBar,
   WorkedTrace,
   toast,
-  type ChatAttachmentData,
+  MessageAttachment,
   type ComposerSubmit,
   type MessageListHandle,
   type MessageListItem,
@@ -61,6 +66,7 @@ import {
 } from "./thread-model";
 import { composerText } from "./composer-text";
 import { useBotChat } from "./use-bot-chat";
+import { useComposerDraft } from "./use-composer-draft";
 import { HandoffDock, useOpenHandoffs } from "../bots/handoff";
 
 /** Ticks while something is working (Worked Trace timer, Approval expiry). */
@@ -75,16 +81,16 @@ function useNow(intervalMs: number | null): number {
 }
 
 /** True once `value` stayed true for `ms` (Connection Notice shows only after a short delay). */
-function useDelayed(value: boolean, ms: number): boolean {
+export function useReconnectWarning(value: boolean): boolean {
   const [on, setOn] = useState(false);
   useEffect(() => {
     if (!value) {
       setOn(false);
       return;
     }
-    const id = setTimeout(() => setOn(true), ms);
+    const id = setTimeout(() => setOn(true), 1500);
     return () => clearTimeout(id);
-  }, [value, ms]);
+  }, [value]);
   return on;
 }
 
@@ -130,8 +136,63 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   const listRef = useRef<MessageListHandle>(null);
   const [view, setView] = useState<MessageListView>({ visibleIds: [], atEnd: true });
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
-  const [attachments, setAttachments] = useState<ChatAttachmentData[]>([]);
+  const uploads = useChatFiles(bot);
+  const draftStore = useComposerDraft(`duckbot.draft.bot.${bot}`);
   const [newReply, setNewReply] = useState(false);
+  const dropRef = useRef<HTMLDivElement>(null);
+  const dragCounter = useRef(0);
+  const [dragging, setDragging] = useState(false);
+  const attachRef = useRef(uploads.attach);
+  attachRef.current = uploads.attach;
+
+  useEffect(() => {
+    if ((PLATFORM as string) !== "web" || editing) {
+      dragCounter.current = 0;
+      setDragging(false);
+      return;
+    }
+    const el = dropRef.current;
+    if (!el) return;
+    const target = el.closest?.("main") ?? el;
+    const hasFiles = (e: DragEvent) =>
+      Boolean(e.dataTransfer?.types && Array.from(e.dataTransfer.types).includes("Files"));
+    const onDragEnter = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      dragCounter.current += 1;
+      setDragging(true);
+    };
+    const onDragOver = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+    };
+    const onDragLeave = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      dragCounter.current = Math.max(0, dragCounter.current - 1);
+      if (dragCounter.current === 0) setDragging(false);
+    };
+    const onDrop = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      dragCounter.current = 0;
+      setDragging(false);
+      const dropped = Array.from(e.dataTransfer?.files ?? []);
+      if (dropped.length > 0) attachRef.current(dropped);
+    };
+    target.addEventListener("dragenter", onDragEnter);
+    target.addEventListener("dragover", onDragOver);
+    target.addEventListener("dragleave", onDragLeave);
+    target.addEventListener("drop", onDrop);
+    return () => {
+      target.removeEventListener("dragenter", onDragEnter);
+      target.removeEventListener("dragover", onDragOver);
+      target.removeEventListener("dragleave", onDragLeave);
+      target.removeEventListener("drop", onDrop);
+      dragCounter.current = 0;
+      setDragging(false);
+    };
+  }, [editing]);
 
   const working = chat.active?.status === "working";
   const now = useNow(working ? 1000 : 30_000);
@@ -191,13 +252,14 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   };
 
   const onSubmit = (message: ComposerSubmit) => {
-    if (attachments.some((a) => a.state === "error")) {
-      toast.error("Remove the file that couldn't upload first.");
+    if (!editing && uploads.files.some((a) => !a.uploaded)) {
+      toast.error("Wait for uploads or retry failed files.");
       return;
     }
     if (editing) {
       const text = composerText(message.markdown);
-      if (text) chat.edit(editing.id, text);
+      const original = splitChatFiles(editing.text);
+      if (text || original.files.length) chat.edit(editing.id, withChatFiles(text, original.files));
       setEditing(null);
       return;
     }
@@ -214,7 +276,11 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
       setProjectPrompt(text.replace(/^\/project\s+/i, ""));
       return;
     }
-    sendText(text);
+    const payload = uploads.consume(text);
+    if (payload) {
+      draftStore.clear();
+      sendText(payload);
+    }
   };
 
   const submitGenUiForm = useGenUiFormSubmit(sendText);
@@ -241,13 +307,27 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   );
   useAskNotificationsOnce(platform.kind === "web" ? pendingApprovals.length : 0);
 
+  const latest = items.at(-1);
+  const lastSegment = latest?.kind === "bot" ? (latest.after.at(-1) ?? latest.before.at(-1)) : undefined;
+  const question =
+    idle && !editing && lastSegment?.kind === "text" && !lastSegment.message.streaming
+      ? splitGenUi(lastSegment.message.text)
+      : null;
+  const questionSource =
+    question?.closed && /^\s*root\s*=\s*Question\s*\(/.test(question.source ?? "") ? question.source : null;
   const renderSegment = (segment: BotSegment, key: string): ReactNode => {
     switch (segment.kind) {
       case "text":
+        if (segment === lastSegment && showQuestion && !question?.before && !question?.after) return null;
         return (
           <BotTextWithGenUi
             key={key}
-            text={segment.message.text}
+            text={
+              segment === lastSegment && showQuestion && question
+                ? [question.before, question.after].filter(Boolean).join("\n")
+                : segment.message.text
+            }
+            pastTurn={segment !== lastSegment}
             streaming={segment.message.streaming}
             onReply={sendText}
             onSubmitForm={submitGenUiForm}
@@ -324,12 +404,19 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
 
   const renderItem = (item: ThreadItem, index: number): ReactNode => {
     if (item.kind === "bot") return renderBot(item, index === lastBotIndex, Boolean(editing) && index > editIndex);
+    const { text, files } = splitChatFiles(item.text);
     const isLast = lastUser?.id === item.id;
     // Web shows Edit/Copy on hover or focus (Figma B4 rests without them); touch always shows them.
     const quiet = (PLATFORM as string) === "web" && editing?.id !== item.id;
     return (
       <ChatTurn className={quiet ? "group/turn" : undefined}>
-        <ChatMessage sender="user" text={item.text} />
+        {files.map((file) => (
+          <MessageAttachment
+            key={file.id}
+            attachment={{ id: file.id, name: file.name, kind: "file", meta: Math.ceil(file.size / 1024) + " KB" }}
+          />
+        ))}
+        {text ? <ChatMessage sender="user" text={text} /> : null}
         {item.waiting ? (
           <ChatMessageFooter type="waiting" status="Waiting…" />
         ) : isLast && idle && !item.pending ? (
@@ -338,8 +425,11 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
             className={
               quiet ? "opacity-0 transition-opacity group-hover/turn:opacity-100 focus-within:opacity-100" : undefined
             }
-            onCopy={() => copyMessage(item.text)}
-            onEdit={() => setEditing(editing?.id === item.id ? null : { id: item.id, text: item.text })}
+            onCopy={() => copyMessage(text || files.map((f) => f.name).join(", "))}
+            onEdit={() => {
+              draftStore.flush();
+              setEditing(editing?.id === item.id ? null : { id: item.id, text: item.text });
+            }}
           />
         ) : null}
       </ChatTurn>
@@ -353,6 +443,51 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
 
   const showIntro = step === "done" && items.length === 0 && !chat.loading;
   const firstName = session.me?.user.name.split(/\s+/)[0] ?? "";
+  const reconnecting = useReconnectWarning(chat.status === "reconnecting");
+  const docked = pendingApprovals.find(
+    (p) =>
+      !view.visibleIds.includes(p.itemId) && (platform.kind !== "mobile" || !view.atEnd || view.visibleIds.length > 0),
+  );
+  // M5: open Handoffs (Pause / Reassign) dock above the Composer when nothing else needs the User.
+  const handoffs = useOpenHandoffs(bot);
+  const priorityDock = reconnecting ? (
+    <ConnectionNotice />
+  ) : docked ? (
+    <DockedApproval
+      meta={`Waiting for you · ${pendingApprovals.indexOf(docked) + 1} of ${pendingApprovals.length}`}
+      title={docked.approval.summary}
+      description={dockedDescription(docked.approval)}
+      status={approvals.busy[docked.approval.id] ?? "pending"}
+      onShow={() => listRef.current?.scrollToItem(docked.itemId)}
+      onApprove={() => approvals.answer(docked.approval.id, true)}
+      onDeny={() => approvals.answer(docked.approval.id, false)}
+    />
+  ) : projectPrompt && settings.data && agent ? (
+    <ProjectPicker
+      bot={bot}
+      desktopId={settings.data.desktopId}
+      codex={agent === "codex"}
+      onCancel={() => {
+        setDraft(projectPrompt);
+        setProjectPrompt(null);
+      }}
+      onSend={(project) => {
+        const payload = uploads.consume(projectPrompt);
+        if (payload) {
+          draftStore.clear();
+          leaveOnboarding(() => chat.send(payload, project));
+        }
+        setProjectPrompt(null);
+      }}
+    />
+  ) : handoffs.length > 0 ? (
+    <HandoffDock bot={bot} />
+  ) : undefined;
+
+  const showQuestion = !priorityDock && Boolean(questionSource);
+  const dockedNode =
+    priorityDock ??
+    (questionSource ? <GenUi key={latest?.id} source={questionSource} onReply={sendText} /> : undefined);
   const listItems: MessageListItem[] = [
     ...onboardingItems,
     ...(showIntro
@@ -385,40 +520,6 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
       : []),
   ];
 
-  const reconnecting = useDelayed(chat.status === "reconnecting", 1500);
-  const docked = pendingApprovals.find((p) => !view.visibleIds.includes(p.itemId));
-  // M5: open Handoffs (Pause / Reassign) dock above the Composer when nothing else needs the User.
-  const handoffs = useOpenHandoffs(bot);
-  const dockedNode = reconnecting ? (
-    <ConnectionNotice />
-  ) : docked ? (
-    <DockedApproval
-      meta={`Waiting for you · ${pendingApprovals.indexOf(docked) + 1} of ${pendingApprovals.length}`}
-      title={docked.approval.summary}
-      description={dockedDescription(docked.approval)}
-      status={approvals.busy[docked.approval.id] ?? "pending"}
-      onShow={() => listRef.current?.scrollToItem(docked.itemId)}
-      onApprove={() => approvals.answer(docked.approval.id, true)}
-      onDeny={() => approvals.answer(docked.approval.id, false)}
-    />
-  ) : projectPrompt && settings.data && agent ? (
-    <ProjectPicker
-      bot={bot}
-      desktopId={settings.data.desktopId}
-      codex={agent === "codex"}
-      onCancel={() => {
-        setDraft(projectPrompt);
-        setProjectPrompt(null);
-      }}
-      onSend={(project) => {
-        leaveOnboarding(() => chat.send(projectPrompt, project));
-        setProjectPrompt(null);
-      }}
-    />
-  ) : handoffs.length > 0 ? (
-    <HandoffDock bot={bot} />
-  ) : undefined;
-
   // A docked card already says "Waiting for you"; the Jump Button only flags new replies (B18).
   const jump =
     !view.atEnd && newReply && !dockedNode ? (
@@ -449,19 +550,6 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
     group: "Skills",
   }));
 
-  const attach = (names: string[]) =>
-    // No upload API yet (reported): files show the failed state (B25) and block sending.
-    setAttachments((list) => [
-      ...list,
-      ...names.map((name, i) => ({
-        id: `${Date.now()}-${i}`,
-        kind: "file" as const,
-        name,
-        meta: "Couldn't upload",
-        state: "error" as const,
-      })),
-    ]);
-
   const placeholder = editing ? "Edit your message" : working ? "Add to this while it works" : `Message ${botName}`;
 
   return (
@@ -491,35 +579,55 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
           state={working ? "running" : "idle"}
           onSubmit={onSubmit}
           onStop={chat.stop}
-          defaultValue={editing?.text ?? draft ?? undefined}
+          defaultValue={editing ? splitChatFiles(editing.text).text : (draft ?? draftStore.getCurrent()) || undefined}
+          onChange={editing ? undefined : draftStore.onChange}
           autoFocus={Boolean(editing)}
           mentionItems={mentionItems}
           skillItems={skillItems}
-          attachments={attachments}
-          onAttach={(files) => attach(files.map((f) => f.name))}
-          onRemoveAttachment={(id) => setAttachments((list) => list.filter((a) => a.id !== id))}
-          onEditLast={idle && lastUser ? () => setEditing({ id: lastUser.id, text: lastUser.text }) : undefined}
+          attachments={editing ? undefined : uploads.files}
+          onAttach={editing ? undefined : uploads.attach}
+          onAttachPress={editing ? undefined : uploads.pick}
+          onRetryAttachment={uploads.retry}
+          onRemoveAttachment={uploads.remove}
+          onEditLast={
+            idle && lastUser
+              ? () => {
+                  draftStore.flush();
+                  setEditing({ id: lastUser.id, text: lastUser.text });
+                }
+              : undefined
+          }
           docked={dockedNode}
         />
       }
     >
-      {chat.loadError ? (
-        <ErrorCard
-          title="Couldn't load this chat"
-          description="Check your connection."
-          onRetry={chat.refetchAll}
-          className="mx-auto mt-6 max-w-chat-column"
-        />
-      ) : (
-        <MessageList
-          items={listItems}
-          label={botName}
-          footer={jump}
-          hideScrollButton
-          onViewChange={setView}
-          handleRef={listRef}
-        />
-      )}
+      <Box ref={dropRef} className="relative flex min-h-0 flex-1 flex-col">
+        {chat.loadError ? (
+          <ErrorCard
+            title="Couldn't load this chat"
+            description="Check your connection."
+            onRetry={chat.refetchAll}
+            className="mx-auto mt-6 max-w-chat-column"
+          />
+        ) : (
+          <MessageList
+            items={listItems}
+            label={botName}
+            footer={jump}
+            hideScrollButton
+            onViewChange={setView}
+            handleRef={listRef}
+          />
+        )}
+        {dragging ? (
+          <Box
+            role="status"
+            className="pointer-events-none absolute inset-4 z-30 flex items-center justify-center rounded-surface border-2 border-dashed border-primary/50 bg-background/80 backdrop-blur-xs"
+          >
+            <Text className="text-sm font-medium text-foreground">Drop files to attach</Text>
+          </Box>
+        ) : null}
+      </Box>
     </AppPage>
   );
 }

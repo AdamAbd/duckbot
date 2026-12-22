@@ -23,6 +23,7 @@ import { buildGatedTools, type GateErrorCode } from "../permissions/policy-gate"
 import { SecretLedger, toolOutputText } from "../permissions/redaction";
 import { currentModelTool } from "../tools/builtin";
 import type { HarnessTool, ToolRuntime } from "../tools/types";
+import { fileContent, type ReadChatFile } from "./chat-files";
 import { PartsBuilder, toModelMessages, toolResultPart } from "./messages";
 
 /**
@@ -71,6 +72,8 @@ export interface ResumeItem {
 }
 
 export interface TurnDeps {
+  readChatFile?: ReadChatFile;
+  redactFile?: (value: string) => string;
   /** The Main Model or Background Model runs first. The Backup Model can take over before output starts. */
   models: [TurnModel, ...TurnModel[]];
   /** Persisted history, oldest first, including the new user message. */
@@ -217,9 +220,15 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
     onBlocked: ({ toolCallId, code }) => gateBlocks.set(toolCallId, code),
   });
 
+  const expand = (text: string, latest = true) =>
+    fileContent(
+      text,
+      latest ? deps.readChatFile : undefined,
+      (t) => deps.redactFile?.(ledger.redact(t)) ?? ledger.redact(t),
+    );
   const steerAndGuards: ChatMiddleware = {
     name: "duckbot-turn",
-    onConfig: (mctx, config) => {
+    onConfig: async (mctx, config) => {
       if (mctx.phase !== "beforeModel") return;
       const elapsed = now() - started;
       const patch: {
@@ -229,7 +238,10 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
       } = {};
       const steer = deps.takeSteer?.() ?? [];
       if (steer.length > 0) {
-        patch.messages = [...config.messages, ...steer.map((s) => ({ role: "user" as const, content: s.text }))];
+        patch.messages = [
+          ...config.messages,
+          ...(await Promise.all(steer.map(async (s) => ({ role: "user" as const, content: await expand(s.text) })))),
+        ];
       }
       if (elapsed >= LOOP_GUARDS.warnAtMs && !warned) {
         warned = true;
@@ -372,14 +384,19 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
     }
   };
 
-  const messages = toModelMessages(deps.history, { pendingToolCallIds: deps.resume?.pendingToolCallIds ?? new Set() });
-
   for (let attempt = 0; attempt < deps.models.length; attempt += 1) {
     const model = deps.models[attempt]!;
     current = model;
     let errorMessage: string | null = null;
 
     try {
+      const messages = toModelMessages(deps.history, {
+        pendingToolCallIds: deps.resume?.pendingToolCallIds ?? new Set(),
+      });
+      const latest = messages.map((m) => m.role).lastIndexOf("user");
+      for (const [i, m] of messages.entries())
+        if (m.role === "user" && typeof m.content === "string" && m.content.includes("[duckbot-files:v1]"))
+          m.content = await expand(m.content, i === latest);
       const stream = chat({
         adapter: model.adapter,
         messages,
@@ -496,6 +513,9 @@ export function chiefOfStaffSystemPrompt(botName: string): string {
     "Write short, calm, plain-English replies. Never show money amounts.",
     "Never ask the User to paste a key, token, or password into chat. Call request_secret: Duck Bot shows a secure card.",
     "When asked which model you use, call get_current_model for this turn. Report its provider, model ID and slot in the User's language.",
+    'For a short choice, use one fenced openui block with root = Question("Question text", ["First choice", "Second choice"]).',
+    'Before a large job, propose steps in one fenced openui block with root = Plan("Title", ["First step", "Second step"]). Wait for a reply.',
+    "A plan reply never replaces a required tool Approval. Never ask for Secret values in forms or choices.",
     "Never guess your model from past turns or search the web for your own identity.",
     "When a tool fails, say so plainly. Never hide a failed step.",
   ].join("\n");

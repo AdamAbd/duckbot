@@ -219,12 +219,26 @@ Duck Bot sends four notification kinds: **Approval needed**, **Secret needed**, 
 
 Notifications deliver through four Surfaces: **Mobile push** (Phase 2 FCM), **Web Push**, **Desktop native notification**, and **in-app toast**. Ask for browser notification permission only when the first `Needs you` item arrives, never at sign-up.
 
+Android uses Firebase Cloud Messaging (FCM) for `Needs you` items.
+The production Worker gets an OIDC token from `FCM_OIDC`.
+Google Security Token Service exchanges the token through Workload Identity Federation.
+The Worker requests a short-lived FCM access token for the `duckbot-fcm` service account.
+The Worker keeps only the FCM access token in memory. It requests a new token before expiry.
+See [Android push](../../apps/web/AGENTS.md#android-push) for deployment steps.
+The mobile app must use the same Firebase project.
+The Worker sends a fixed message and identifiers. The server checks each Approval answer.
+An unregistered device loses its subscription. A temporary delivery error keeps the subscription.
+
+The User can enable an 80% warning in Usage.
+A new Coding Agent limit warning appears in Desk when a Desktop report crosses the threshold.
+The daily Run warning for each Bot stays separate.
+
 Phase 1 Desktop native notifications have no action buttons. A click opens the Desktop app, and the tray menu keeps the kill switch. Phase 2 adds Desktop notification action buttons in Rust on macOS because the Tauri notification plugin supports actions on mobile only.
 
 Users manage notification preferences in Settings `Account` -> `Notifications` (not a separate Settings tab):
 
 - **Device switch:** The first row is a switch named `This browser`, `This Desktop`, or `This phone`. It turns notifications on or off for that device.
-- **Off state:** When the device switch is off, the three switches below it are disabled. Turning it on opens the browser or OS permission prompt.
+- **Account events**. The User can change event preferences when device notifications are off. The Desktop Run notice stays on.
 - **Blocked state:** When the browser or OS blocks notifications, the device switch is off and disabled. One help line tells the User to allow notifications in the site or system settings.
 - **Mobile:** The Settings list has its own `Notifications` row. It opens the same switches on one screen.
 - **`Needs you` (default on):** Covers Approvals, Secret requests, and Missed Runs.
@@ -249,7 +263,7 @@ Users manage notification preferences in Settings `Account` -> `Notifications` (
 | `write` | Create draft, edit document | `Ask` | Yes |
 | `send` | Send email or message on behalf of the User | `Ask` | Yes |
 | `execute` | Skill script, terminal, Coding Agent | `Ask` | Yes, scoped per directory or Routine |
-| `spend` | Purchase, billing top-up | `Ask` | **No** |
+| `spend` | Purchase, billing top-up | `Ask` (default) or `Deny` | **No** |
 | `destructive` | Delete data, force-push, cancel subscription | `Ask` | **No** |
 
 - Every tool must register an Action Class. Unregistered tools fail closed by default (the `twibbot/app` allowlist rule).

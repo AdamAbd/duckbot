@@ -21,6 +21,12 @@ export async function signInWithProvider(api: ApiClient, provider: "google" | "g
   return true;
 }
 
+/** Return to the sign-in screen. On a cold start, open the home route. */
+export function returnFromAuth(router: Pick<typeof import("expo-router").router, "canGoBack" | "back" | "replace">) {
+  if (router.canGoBack()) router.back();
+  else router.replace("/");
+}
+
 /** CSRF state for the OAuth round trip; Hermes has `crypto.getRandomValues` on RN 0.88. */
 function randomState(): string {
   const bytes = new Uint8Array(16);

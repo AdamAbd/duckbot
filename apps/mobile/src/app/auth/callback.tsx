@@ -1,4 +1,5 @@
 import { router } from "expo-router";
+import { returnFromAuth } from "../../platform/auth";
 import { useEffect } from "react";
 import { View } from "react-native";
 import { Spinner } from "@duckbot/ui";
@@ -10,10 +11,7 @@ import { Spinner } from "@duckbot/ui";
  */
 export default function AuthCallback() {
   useEffect(() => {
-    const id = setTimeout(() => {
-      if (router.canGoBack()) router.back();
-      else router.replace("/");
-    }, 0);
+    const id = setTimeout(() => returnFromAuth(router), 0);
     return () => clearTimeout(id);
   }, []);
   return (

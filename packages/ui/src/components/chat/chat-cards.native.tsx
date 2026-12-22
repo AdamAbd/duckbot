@@ -64,14 +64,14 @@ export function ModelError({
 }
 
 /** Before a big job the Bot shows its plan and waits: `Change` then `Go ahead`. */
-export function PlanCard({ title, description, steps, onChange, onGo, className }: PlanCardProps) {
+export function PlanCard({ title, description, steps, onChange, onGo, className, disabled }: PlanCardProps) {
   return (
     <ThreadCard
       className={className}
       title={title}
       description={description}
-      secondaryAction={{ label: "Change", onAction: onChange }}
-      primaryAction={{ label: "Go ahead", onAction: onGo }}
+      secondaryAction={{ label: "Change", disabled, onAction: onChange }}
+      primaryAction={{ label: "Go ahead", disabled, onAction: onGo }}
     >
       <View className="flex-col gap-1">
         {steps.map((step, i) => (

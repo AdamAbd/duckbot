@@ -197,31 +197,26 @@ export function controlPlaneServer(ctx: AgentContext): McpServer {
     const spec = visibleTools(ctx.scopes).find((t) => t.name === name)!;
     const config = {
       description: spec.description,
-      inputSchema,
+      inputSchema: inputSchema as z.ZodObject,
       annotations: { readOnlyHint: spec.readOnly, destructiveHint: false, openWorldHint: false },
     };
-    // The SDK's overloads cannot follow the generic schema type; the handler below is typed.
-    (server.registerTool as (n: string, c: typeof config, h: (input: z.infer<S>) => Promise<ToolResult>) => void)(
-      name,
-      config,
-      async (input: z.infer<S>) => {
-        if (!toolAllowed(name, ctx.scopes)) return refused("This agent has no access to that tool.");
-        try {
-          const result = await run(input);
-          logEvent("info", "mcp.tool", { tool: name, outcome: result.isError ? "refused" : "ok" });
-          return result;
-        } catch (error) {
-          const match = error instanceof Error ? RPC_ERROR.exec(error.message) : null;
-          if (match) {
-            logEvent("info", "mcp.tool", { tool: name, outcome: match[1] });
-            return refused(match[2] ?? "Request failed");
-          }
-          if ((error as Error)?.name === "ZodError") return refused("Invalid input");
-          logEvent("warn", "mcp.tool_failed", { tool: name, ...errorFields(error) });
-          return refused("Something went wrong");
+    server.registerTool(name, config, async (input) => {
+      if (!toolAllowed(name, ctx.scopes)) return refused("This agent has no access to that tool.");
+      try {
+        const result = await run(input as z.infer<S>);
+        logEvent("info", "mcp.tool", { tool: name, outcome: result.isError ? "refused" : "ok" });
+        return result;
+      } catch (error) {
+        const match = error instanceof Error ? RPC_ERROR.exec(error.message) : null;
+        if (match) {
+          logEvent("info", "mcp.tool", { tool: name, outcome: match[1] });
+          return refused(match[2] ?? "Request failed");
         }
-      },
-    );
+        if ((error as Error)?.name === "ZodError") return refused("Invalid input");
+        logEvent("warn", "mcp.tool_failed", { tool: name, ...errorFields(error) });
+        return refused("Something went wrong");
+      }
+    });
   };
 
   tool(

@@ -72,7 +72,7 @@ export function ChatMessage({
               (bot ? (
                 <BotMarkdown streaming={streaming}>{text ?? ""}</BotMarkdown>
               ) : (
-                <span className="whitespace-pre-wrap">{text}</span>
+                <BotMarkdown className="typeset-chat-user">{text ?? ""}</BotMarkdown>
               ))}
           </BubbleContent>
         </Bubble>
@@ -118,7 +118,7 @@ export function ChatMessageFooter(props: ChatMessageFooterProps) {
 }
 
 /** A file in a sent message (above the bubble) or a chip in the Composer. */
-export function MessageAttachment({ attachment, align = "end", onRemove, className }: MessageAttachmentProps) {
+export function MessageAttachment({ attachment, align = "end", onRetry, onRemove, className }: MessageAttachmentProps) {
   if (attachment.kind === "image" && attachment.src && !onRemove) {
     return (
       <div
@@ -158,6 +158,11 @@ export function MessageAttachment({ attachment, align = "end", onRemove, classNa
             </AttachmentDescription>
           ) : null}
         </AttachmentContent>
+        {error && onRetry ? (
+          <Button size="sm" variant="outline" aria-label={`Retry ${attachment.name}`} onClick={onRetry}>
+            Retry
+          </Button>
+        ) : null}
         {onRemove ? (
           <AttachmentActions>
             <AttachmentAction aria-label={`Remove ${attachment.name}`} onClick={onRemove}>

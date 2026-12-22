@@ -8,13 +8,13 @@ import {
   DelegationAction,
   groupObjectName,
   groupRoutingPrompt,
+  isNothingToReport,
   parseGroupRouting,
   slugify,
   effortTargetForVendor,
   localDayKey,
   mapEffort,
   memoryExportFile,
-  NEW_BOT_POLICY,
   botAgentName,
   parseBotAgentName,
   presetPolicy,
@@ -41,6 +41,7 @@ import {
   type TurnState,
   type WorkStep,
   type BotCharacter,
+  type BotRole,
   type MemberBot,
 } from "@duckbot/domain";
 import { migrateDurableObject } from "@duckbot/db";
@@ -50,10 +51,12 @@ import { openaiCompatibleText } from "@tanstack/ai-openai/compatible";
 import { Agent, getAgentByName, type Connection, type WSMessage } from "agents";
 import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { drizzle, type DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
+import { DEFAULT_SETTINGS_INPUT, defaultBotSettings, extractTextParts, formatReplyPreview } from "./bot-helpers";
 import type { HarnessEnv } from "../env";
 import type { UserHub } from "../hub/user-hub";
 import { codedError, rpc } from "../hub/errors";
 import { ExecutorError } from "../coding/executors";
+import { chatFileKey, splitChatFiles } from "@duckbot/domain";
 import { errorFields, logEvent, redactSecrets } from "../observability/log";
 import { ApprovalStore } from "../permissions/approval-store";
 import { AUTO_REVIEW_CLASSES, modelAutoReviewer, type AutoReviewer } from "../permissions/auto-review";
@@ -125,7 +128,7 @@ interface ActiveTurn {
   ledger: SecretLedger;
 }
 
-const DEFAULT_SETTINGS_INPUT = { policy: NEW_BOT_POLICY, heartbeat: {}, runLimit: {} };
+export { defaultBotSettings, formatReplyPreview };
 
 export class BotAgent extends Agent<HarnessEnv> {
   private db!: DrizzleSqliteDODatabase<typeof schema>;
@@ -243,7 +246,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         cancel: async (id) => {
           await this.cancelSchedule(id);
         },
-        exists: async (id) => (await Promise.resolve(this.getSchedule(id))) !== undefined,
+        exists: async (id) => (await this.getScheduleById(id)) !== undefined,
       },
       timezone: async () => (await this.hub()).getTimezone().catch(() => "UTC"),
       settings: () => this.settings(),
@@ -284,6 +287,14 @@ export class BotAgent extends Agent<HarnessEnv> {
       resolveChannel: async (slug) => (await this.channelBySlug(slug))?.id ?? null,
       postToChannel: async (channelId, markdown) => {
         await (await this.channelStub(channelId)).postThread({ markdown, botId: this.ids.botId, wake: true });
+      },
+      connectedApps: async () => {
+        const hub = await this.hub();
+        if (!(await hub.appsConfigured().catch(() => false))) return [];
+        const disabled = this.settings().disabledApps;
+        return (await hub.listApps())
+          .filter((a) => a.status === "connected" && !disabled.includes(a.toolkit))
+          .map((a) => a.name || a.toolkit);
       },
       putDesk: async (input) => {
         await (await this.hub()).putDeskItem(input);
@@ -480,6 +491,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       .from(schema.turns)
       .where(inArray(schema.turns.status, ["working", "waiting"]))
       .all()
+      .filter((t) => t.origin !== "heartbeat" || t.status === "waiting")
       .map((t) => this.toTurnState(t, false));
     connection.send(encodeSyncEvent(SYNC_EVENTS.hello, { activeTurns }));
   }
@@ -633,13 +645,17 @@ export class BotAgent extends Agent<HarnessEnv> {
       ledger: new SecretLedger(),
     };
     this.active.set(input.runId, active);
-    this.broadcastTurnStatus(input.runId);
+    if (input.origin !== "heartbeat") this.broadcastTurnStatus(input.runId);
     void this.keepAliveWhile(async () => {
       try {
         await this.executeTurn(active, input);
       } catch (error) {
         logEvent("error", "turn.crash", { botId: this.ids.botId, runId: input.runId, ...errorFields(error) });
-        this.finishTurn(active, { status: "failed", failedSteps: 0, assistantMessageId: null });
+        if (active.origin === "heartbeat") {
+          this.finishSilentHeartbeat(active, { status: "failed", failedSteps: 0, reply: "" });
+        } else {
+          this.finishTurn(active, { status: "failed", failedSteps: 0, assistantMessageId: null });
+        }
       } finally {
         this.active.delete(input.runId);
       }
@@ -648,6 +664,7 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   /** Send one chunk: raw to the origin Surface, mirrored to the others, buffered for replay. */
   private emit(active: ActiveTurn, chunk: StreamChunk): void {
+    if (active.origin === "heartbeat") return;
     active.seq += 1;
     const redacted = active.ledger.redact(JSON.stringify(chunk));
     this.db.insert(schema.turnChunks).values({ runId: active.runId, seq: active.seq, chunk: redacted }).run();
@@ -697,7 +714,11 @@ export class BotAgent extends Agent<HarnessEnv> {
         code: "model_key_missing",
         timestamp: Date.now(),
       });
-      this.finishTurn(active, { status: "failed", failedSteps: 0, assistantMessageId: null });
+      if (active.origin === "heartbeat") {
+        this.finishSilentHeartbeat(active, { status: "failed", failedSteps: 0, reply: "" });
+      } else {
+        this.finishTurn(active, { status: "failed", failedSteps: 0, assistantMessageId: null });
+      }
       return;
     }
 
@@ -708,7 +729,10 @@ export class BotAgent extends Agent<HarnessEnv> {
     );
     // Messages sent while the previous turn ended are read now (follow-up turn).
     if (!background) this.takeSteer(active);
-    const history = this.history(active.threadId);
+    const isHeartbeat = active.origin === "heartbeat";
+    // Context isolation: Heartbeats run with only system prompt, Memory, and the Heartbeat prompt.
+    const history: Array<Pick<ChatMessage, "role" | "parts">> =
+      isHeartbeat && !input.resume ? [] : this.history(active.threadId);
     const systemPrompts = [chiefOfStaffSystemPrompt(this.botName())];
     if (settings.instructions.trim()) {
       systemPrompts.push(`Instructions from the User for you: ${settings.instructions.trim()}`);
@@ -735,7 +759,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     await this.syncProfile().catch((error: unknown) =>
       logEvent("warn", "memory.profile_sync_failed", { botId, ...errorFields(error) }),
     );
-    const recallQuery = input.backgroundPrompt ?? this.lastUserText(active.threadId);
+    const recallQuery = input.backgroundPrompt ?? splitChatFiles(this.lastUserText(active.threadId) ?? "").text;
     if (recallQuery) {
       const recalled = await recallPrompt(this.memory(active.ledger.redact.bind(active.ledger)), recallQuery).catch(
         () => null,
@@ -753,6 +777,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       });
     }
 
+    let deferredHeartbeatAssistant: { id: string; parts: MessagePart[] } | null = null;
     const result = await runTurn(
       {
         userId,
@@ -766,6 +791,16 @@ export class BotAgent extends Agent<HarnessEnv> {
       {
         models: models as [TurnModel, ...TurnModel[]],
         history,
+        ...(!background
+          ? {
+              redactFile: (text) => redactLikelySecrets(redactSecrets(text, this.vaultValues)),
+              readChatFile: async (file) => {
+                const obj = await this.env.R2.get(chatFileKey(userId, botId, file.id));
+                if (!obj || obj.httpMetadata?.contentType !== file.mime || obj.size !== file.size) return null;
+                return obj.arrayBuffer();
+              },
+            }
+          : {}),
         systemPrompts,
         abortController: active.abort,
         ledger: active.ledger,
@@ -790,6 +825,10 @@ export class BotAgent extends Agent<HarnessEnv> {
           }
         },
         persistAssistant: ({ id, parts }) => {
+          if (isHeartbeat) {
+            deferredHeartbeatAssistant = { id, parts };
+            return;
+          }
           this.appendMessage(active.threadId, "assistant", parts, active.runId, id);
           this.db
             .update(schema.turns)
@@ -802,6 +841,32 @@ export class BotAgent extends Agent<HarnessEnv> {
       },
     );
     this.recordRunCount(timezone, models[0]!.vendor);
+
+    if (isHeartbeat) {
+      const replyText = extractTextParts(result.parts);
+      const hasSecretRequest = result.parts.some((p) => p.type === "secret-request");
+      const silent = result.status !== "waiting" && !hasSecretRequest && isNothingToReport(replyText);
+      if (silent) {
+        this.finishSilentHeartbeat(active, {
+          status: result.status as "done" | "stopped" | "failed",
+          failedSteps: result.failedSteps,
+          reply: active.ledger.redact(replyText),
+        });
+        return;
+      }
+      if (deferredHeartbeatAssistant) {
+        const persisted = deferredHeartbeatAssistant as { id: string; parts: MessagePart[] };
+        this.appendMessage(active.threadId, "assistant", persisted.parts, active.runId, persisted.id);
+        this.db
+          .update(schema.turns)
+          .set({ assistantMessageId: persisted.id })
+          .where(eq(schema.turns.runId, active.runId))
+          .run();
+        this.broadcast(
+          encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId: active.threadId, messageId: persisted.id }),
+        );
+      }
+    }
 
     if (result.status === "waiting") {
       await this.openApprovals(active, result, settings, background);
@@ -818,6 +883,29 @@ export class BotAgent extends Agent<HarnessEnv> {
         parentRunId: active.runId,
       });
     }
+  }
+
+  /** Silent Heartbeat cleanup: remove turns/workSteps rows while keeping runs and activityLog. */
+  private finishSilentHeartbeat(
+    active: ActiveTurn,
+    result: { status: "done" | "stopped" | "failed"; failedSteps: number; reply: string },
+  ): void {
+    const rootRunId = this.rootRunId(active.runId);
+    this.db.delete(schema.turnChunks).where(eq(schema.turnChunks.runId, active.runId)).run();
+    this.db.delete(schema.workSteps).where(eq(schema.workSteps.runId, active.runId)).run();
+    this.db.delete(schema.turns).where(eq(schema.turns.runId, active.runId)).run();
+    void this.proactivity()
+      .onRunEnded({
+        runId: rootRunId,
+        status: result.status,
+        failedSteps: result.failedSteps,
+        reply: result.reply,
+        threadId: active.threadId,
+      })
+      .catch((error: unknown) => logEvent("warn", "run.end_failed", { botId: this.ids.botId, ...errorFields(error) }));
+    void proactivityHooks()
+      .onBackgroundRunEnded?.(this.handle(), { runId: active.runId, status: result.status, origin: active.origin })
+      .catch(() => undefined);
   }
 
   private finishTurn(
@@ -944,7 +1032,9 @@ export class BotAgent extends Agent<HarnessEnv> {
         .values({ ...row, seq: (max?.max ?? 0) + 1 })
         .run();
     }
-    this.broadcast(encodeSyncEvent(SYNC_EVENTS.workStep, { threadId: active.threadId, step }));
+    if (active.origin !== "heartbeat") {
+      this.broadcast(encodeSyncEvent(SYNC_EVENTS.workStep, { threadId: active.threadId, step }));
+    }
     const label = step.status === "running" || step.status === "pending" ? step.label : null;
     const failed = this.db
       .select({ n: sql<number>`count(*)` })
@@ -956,7 +1046,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       .set({ step: label, failedSteps: failed?.n ?? 0 })
       .where(eq(schema.turns.runId, step.runId))
       .run();
-    this.broadcastTurnStatus(step.runId);
+    if (active.origin !== "heartbeat") this.broadcastTurnStatus(step.runId);
     if (active.origin !== "user" && label) {
       this.notifySurface(step.runId, { type: "step", runId: step.runId, botId: this.ids.botId, step: label });
     }
@@ -997,7 +1087,12 @@ export class BotAgent extends Agent<HarnessEnv> {
           refId: approval.id,
           title: approval.summary.slice(0, 200) || "A Bot needs your approval",
           body: "Approve or deny within 24 hours.",
-          meta: { source: "Inbox", waitingSince: approval.createdAt, threadId: active.threadId },
+          meta: {
+            source: "Inbox",
+            waitingSince: approval.createdAt,
+            threadId: active.threadId,
+            toolName: approval.toolName,
+          },
         });
       }
       void this.logActivity("approval", `Asked to ${approval.summary.slice(0, 160)}`, "Approval · waiting").catch(
@@ -1431,15 +1526,23 @@ export class BotAgent extends Agent<HarnessEnv> {
       }),
     ];
     if (await hub.appsConfigured().catch(() => false)) {
-      const connected = (await hub.listApps())
-        .filter((a) => a.status === "connected" && !settings.disabledApps.includes(a.toolkit))
-        .map((a) => a.toolkit);
-      tools.push(
-        ...appTools(port, this.appClassStore(), {
-          ...(settings.disabledApps.length > 0 ? { toolkits: connected } : {}),
-          disableDestructive: settings.policy.levels.destructive === "deny",
-        }),
+      const connectedApps = (await hub.listApps()).filter(
+        (a) => a.status === "connected" && !settings.disabledApps.includes(a.toolkit),
       );
+      if (connectedApps.length > 0) {
+        const connected = connectedApps.map((a) => a.toolkit);
+        tools.push(
+          ...appTools(
+            port,
+            this.appClassStore(),
+            {
+              toolkits: connected,
+              disableDestructive: settings.policy.levels.destructive === "deny",
+            },
+            { connectedApps: connectedApps.map((a) => a.name || a.toolkit) },
+          ),
+        );
+      }
     }
     const mcpPort = hub as unknown as { customMcpToolsForTurn(): Promise<McpTurnTool[]> };
     const mcp = (await mcpPort.customMcpToolsForTurn().catch((): McpTurnTool[] => [])).filter(
@@ -1717,14 +1820,32 @@ export class BotAgent extends Agent<HarnessEnv> {
   // ------------------------------------------------------ RPC (from Worker)
 
   /** Called by the Worker when the Bot is created; idempotent. New Bots start read-only. */
-  async configure(input: { name: string }): Promise<void> {
+  async configure(input: { name: string; role?: BotRole }): Promise<void> {
     this.db
       .insert(schema.settings)
       .values({ key: "name", value: input.name, updatedAt: Date.now() })
       .onConflictDoUpdate({ target: schema.settings.key, set: { value: input.name, updatedAt: Date.now() } })
       .run();
     const existing = this.db.select().from(schema.settings).where(eq(schema.settings.key, "botSettings")).get();
-    if (!existing) this.saveSettings(BotSettings.parse(DEFAULT_SETTINGS_INPUT));
+    if (!existing) this.saveSettings(defaultBotSettings(input.role));
+  }
+
+  /** Lightweight sidebar subtitle: latest non-empty assistant reply in `main` (skipping NOTHING_TO_REPORT). */
+  async lastReplyPreview(): Promise<string | null> {
+    const rows = this.db
+      .select({ parts: schema.messages.parts })
+      .from(schema.messages)
+      .where(and(eq(schema.messages.threadId, DEFAULT_THREAD_ID), eq(schema.messages.role, "assistant")))
+      .orderBy(desc(schema.messages.seq))
+      .limit(20)
+      .all();
+    const redact = (t: string) => redactLikelySecrets(redactSecrets(t, this.vaultValues));
+    for (const row of rows) {
+      const raw = extractTextParts((row.parts as MessagePart[] | undefined) ?? []);
+      const preview = formatReplyPreview(raw, redact);
+      if (preview) return preview;
+    }
+    return null;
   }
 
   async listMessages(threadId: string = DEFAULT_THREAD_ID): Promise<ChatMessage[]> {

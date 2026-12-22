@@ -1,4 +1,5 @@
 import {
+  useApprovals,
   useDesk,
   useDismissDeskItem,
   useMemoryChangelog,
@@ -21,6 +22,7 @@ import {
   FilterSelect,
   GroupHeader,
   PageContent,
+  PageTarget,
   PageHeader,
   Spinner,
   TopBar,
@@ -30,6 +32,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { AppPage } from "../../app/app-page";
 import { useDocumentTitle } from "../../app/route-frame";
+import { ApprovalBlock } from "../chat/approval-block";
 import { LoadFailure } from "./load-failure";
 import { useNavigation, useSearchUpdater } from "../../navigation";
 import { characterOf, dayKey, hm, shortDay, useBotIndex, useTimezone } from "./shared";
@@ -63,6 +66,11 @@ export function DeskScreen() {
   const done = desk.data?.doneWhileAway ?? [];
   useAskNotificationsOnce(needsYou.length);
 
+  const renderItem = (item: DeskItem) => {
+    const card = <DeskItemCard key={item.id} item={item} bot={bots.byId.get(item.botId)} />;
+    return item.id === nav.search.item ? <PageTarget key={item.id}>{card}</PageTarget> : card;
+  };
+
   const botOptions = [
     { value: "all", label: "All bots" },
     ...bots.list.map((b) => ({ value: b.slug, label: b.name, character: characterOf(b) })),
@@ -77,15 +85,18 @@ export function DeskScreen() {
             label="Bot"
             options={botOptions}
             value={botSlug ?? "all"}
-            onValueChange={(v) => setSearch({ bot: v === "all" ? undefined : v })}
+            onValueChange={(v) => setSearch({ item: undefined, bot: v === "all" ? undefined : v })}
           />
           <FilterSelect
             label="Type"
             options={TYPE_OPTIONS.map((t) => ({ value: t.value, label: t.label }))}
             value={type ?? "all"}
-            onValueChange={(v) => setSearch({ type: v === "all" ? undefined : v })}
+            onValueChange={(v) => setSearch({ item: undefined, type: v === "all" ? undefined : v })}
           />
         </FilterBar>
+        {(desk.isError || desk.isPaused) && (needsYou.length > 0 || done.length > 0) ? (
+          <LoadFailure subject="Desk" onRetry={() => void desk.refetch()} />
+        ) : null}
         {desk.isLoading ? (
           <Empty>
             <Spinner />
@@ -106,17 +117,13 @@ export function DeskScreen() {
             {needsYou.length > 0 ? (
               <Box className="flex flex-col gap-3">
                 <GroupHeader label="Needs you" meta={String(needsYou.length)} />
-                {needsYou.map((item) => (
-                  <DeskItemCard key={item.id} item={item} bot={bots.byId.get(item.botId)} />
-                ))}
+                {needsYou.map(renderItem)}
               </Box>
             ) : null}
             {done.length > 0 ? (
               <Box className="flex flex-col gap-3">
                 <GroupHeader label="Done while you were away" meta={String(done.length)} />
-                {done.map((item) => (
-                  <DeskItemCard key={item.id} item={item} bot={bots.byId.get(item.botId)} />
-                ))}
+                {done.map(renderItem)}
               </Box>
             ) : null}
           </Box>
@@ -138,6 +145,23 @@ function useAskNotificationsOnce(needsYouCount: number) {
     asked.current = true;
     void prompt.allow();
   }, [prompt]);
+}
+
+function DeskEmail({ bot, id }: { bot: Bot; id: string }) {
+  const list = useApprovals(bot.slug);
+  const resolve = useResolveDeskApproval();
+  const approval = list.data?.find((a) => a.id === id);
+  if (list.isPending) return <Spinner />;
+  if (!approval) return <LoadFailure subject="the Email preview" onRetry={() => void list.refetch()} />;
+  return (
+    <ApprovalBlock
+      approval={approval}
+      botName={bot.name}
+      busy={resolve.isPending ? (resolve.variables.approved ? "approving" : "denying") : null}
+      now={Date.now()}
+      onAnswer={(approved, editedArgs) => resolve.mutate({ bot: bot.slug, id, approved, editedArgs })}
+    />
+  );
 }
 
 function DeskItemCard({ item, bot }: { item: DeskItem; bot: Bot | undefined }) {
@@ -163,6 +187,8 @@ function DeskItemCard({ item, bot }: { item: DeskItem; bot: Bot | undefined }) {
 
   switch (item.type) {
     case "approval":
+      if (open && item.meta.toolName === "send_email")
+        return bot ? <DeskEmail bot={bot} id={item.refId} /> : <Spinner />;
       props = open
         ? {
             ...common,
@@ -254,11 +280,17 @@ function DeskItemCard({ item, bot }: { item: DeskItem; bot: Bot | undefined }) {
         kind: "usage",
         source: `Usage · Checked ${hm(item.meta.checkedAt ?? item.updatedAt, tz)}`,
         secondaryAction: gotIt,
-        primaryAction: {
-          label: "Change limit",
-          disabled: !slug,
-          onAction: () => nav.navigate({ pathname: `/chat/${slug}`, search: { panel: "policy", view: "runs" } }),
-        },
+        primaryAction:
+          item.meta.source === "coding-agent"
+            ? {
+                label: "View usage",
+                onAction: () => nav.navigate({ pathname: "/desk", search: { ...nav.search, settings: "usage" } }),
+              }
+            : {
+                label: "Change limit",
+                disabled: !slug,
+                onAction: () => nav.navigate({ pathname: `/chat/${slug}`, search: { panel: "policy", view: "runs" } }),
+              },
       };
       break;
     case "dreaming":

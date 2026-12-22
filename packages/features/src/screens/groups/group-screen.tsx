@@ -28,6 +28,8 @@ import { AppPage } from "../../app/app-page";
 import { NotFoundScreen, useDocumentTitle, useRouteParams } from "../../app/route-frame";
 import { useNavigation } from "../../navigation";
 import { composerText } from "../chat/composer-text";
+import { isNothingToReportMessage } from "../chat/thread-model";
+import { useComposerDraft } from "../chat/use-composer-draft";
 import { pairOf } from "../bots/contacts";
 import { SurfaceMenu } from "../bots/surface-menu";
 import { SurfaceCards, WorkingLines, authorHeader, memberIndex, useSurfaceTime } from "../bots/surface-parts";
@@ -58,7 +60,7 @@ export function GroupScreen() {
       </AppPage>
     );
   if (!state.data) return state.error ? <GroupError onRetry={() => void state.refetch()} /> : <NotFoundScreen />;
-  return <GroupThread id={group} state={state.data} />;
+  return <GroupThread key={group} id={group} state={state.data} />;
 }
 
 function GroupError({ onRetry }: { onRetry: () => void }) {
@@ -83,14 +85,18 @@ function GroupThread({ id, state }: { id: string; state: GroupState }) {
   const rounds = useGroupRoundActions(id);
   const update = useUpdateGroup(id);
   const remove = useDeleteGroup();
+  const draftStore = useComposerDraft(`duckbot.draft.group.${id}`);
   const members = useMemo(() => memberIndex(group.members), [group.members]);
   const lead = group.members.find((m) => m.id === group.leadBotId);
   const memberLine = [
     "You",
     ...group.members.map((m) => (m.id === group.leadBotId ? `${m.name} (lead)` : m.name)),
   ].join(", ");
-  const userSent = state.messages.some((m) => m.author.kind === "user");
-  const lastIntro = [...state.messages].reverse().find((m) => m.kind === "intro");
+  const visibleMessages = state.messages.filter(
+    (m) => !(m.author.kind === "bot" && m.cards.length === 0 && isNothingToReportMessage(m.text)),
+  );
+  const userSent = visibleMessages.some((m) => m.author.kind === "user");
+  const lastIntro = [...visibleMessages].reverse().find((m) => m.kind === "intro");
   const busy = state.working.length > 0;
 
   const send = (text: string) => {
@@ -114,7 +120,7 @@ function GroupThread({ id, state }: { id: string; state: GroupState }) {
     );
   };
 
-  const items: MessageListItem[] = state.messages.map((m) => ({
+  const items: MessageListItem[] = visibleMessages.map((m) => ({
     id: m.id,
     node: <ChatTurn>{renderMessage(m)}</ChatTurn>,
   }));
@@ -173,7 +179,14 @@ function GroupThread({ id, state }: { id: string; state: GroupState }) {
           <Composer
             placeholder={`Message ${group.name}`}
             state="idle"
-            onSubmit={(message) => send(composerText(message.markdown))}
+            defaultValue={draftStore.initialValue || undefined}
+            onChange={draftStore.onChange}
+            onSubmit={(message) => {
+              const text = composerText(message.markdown);
+              if (!text || group.archived) return;
+              draftStore.clear();
+              send(text);
+            }}
           />
         )
       }

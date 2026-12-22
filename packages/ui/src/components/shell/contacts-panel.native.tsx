@@ -42,7 +42,7 @@ export function PinnedTile({ label, characters, active = false, badge, onSelect 
       onPress={select}
       className={cn(
         "relative min-w-[81px] flex-1 flex-col items-center gap-1 rounded-surface px-2 pt-3 pb-2 active:bg-sidebar-accent",
-        active && "bg-sidebar-accent",
+        active && "bg-background shadow-sm ring-1 ring-border",
       )}
     >
       <Ducks characters={characters} size={52} />
@@ -79,7 +79,7 @@ export function SidebarRow({
       className={cn(
         "w-full shrink-0 flex-row items-center gap-3 rounded-control px-2 active:bg-sidebar-accent",
         kind === "channel" ? "h-9" : "h-[52px]",
-        active && "bg-sidebar-accent",
+        active && "bg-background shadow-sm ring-1 ring-border",
       )}
     >
       <View className="size-8 shrink-0 items-center justify-center">

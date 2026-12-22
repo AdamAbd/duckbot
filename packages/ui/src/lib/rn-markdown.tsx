@@ -21,7 +21,8 @@ function safeOpen(url: string) {
   if (/^https?:\/\//.test(url) || url.startsWith("mailto:")) void Linking.openURL(url);
 }
 
-function inline(nodes: readonly InlineNode[], key = "i"): React.ReactNode[] {
+function inline(nodes: readonly InlineNode[], key = "i", inverted = false): React.ReactNode[] {
+  const fg = inverted ? "text-primary-foreground" : "";
   return nodes.map((node, i) => {
     const k = `${key}.${i}`;
     switch (node.type) {
@@ -29,32 +30,38 @@ function inline(nodes: readonly InlineNode[], key = "i"): React.ReactNode[] {
         return node.value;
       case "inlineCode":
         return (
-          <Text key={k} className="bg-muted font-mono text-xs">
+          <Text
+            key={k}
+            className={cn(
+              "font-mono text-xs",
+              inverted ? "bg-primary-foreground/15 text-primary-foreground" : "bg-card text-foreground",
+            )}
+          >
             {` ${node.value} `}
           </Text>
         );
       case "strong":
         return (
-          <Text key={k} className="font-semibold">
-            {inline(node.children, k)}
+          <Text key={k} className={cn("font-semibold", fg)}>
+            {inline(node.children, k, inverted)}
           </Text>
         );
       case "emphasis":
         return (
-          <Text key={k} className="italic">
-            {inline(node.children, k)}
+          <Text key={k} className={cn("italic", fg)}>
+            {inline(node.children, k, inverted)}
           </Text>
         );
       case "strike":
         return (
-          <Text key={k} className="line-through">
-            {inline(node.children, k)}
+          <Text key={k} className={cn("line-through", fg)}>
+            {inline(node.children, k, inverted)}
           </Text>
         );
       case "link":
         return (
-          <Text key={k} className="font-medium underline" onPress={() => safeOpen(node.href)}>
-            {inline(node.children, k)}
+          <Text key={k} className={cn("font-medium underline", fg)} onPress={() => safeOpen(node.href)}>
+            {inline(node.children, k, inverted)}
           </Text>
         );
       case "image":
@@ -64,7 +71,7 @@ function inline(nodes: readonly InlineNode[], key = "i"): React.ReactNode[] {
       case "footnoteReference":
         return `[${node.number}]`;
       case "inlineComponent":
-        return inline(node.children, k);
+        return inline(node.children, k, inverted);
       default:
         return null;
     }
@@ -76,23 +83,26 @@ const HEADING: Record<number, string> = {
   2: "text-[17.5px] leading-[24.5px] font-semibold",
   3: "text-[15.75px] leading-[22.8px] font-semibold",
   4: "text-sm leading-[21px] font-semibold",
-  5: "text-xs leading-[18px] font-medium text-muted-foreground",
-  6: "text-xs leading-[18px] font-medium uppercase text-muted-foreground",
+  5: "text-xs leading-[18px] font-medium",
+  6: "text-xs leading-[18px] font-medium uppercase",
 };
 
-function block(node: BlockNode, key: string, first: boolean): React.ReactNode {
-  const gap = first ? "" : "mt-[14px]";
+function block(node: BlockNode, key: string, first: boolean, inverted = false): React.ReactNode {
+  const gap = first ? "" : inverted ? "mt-[9px]" : "mt-[14px]";
+  const fg = inverted ? "text-primary-foreground" : "";
+  const mutedFg = inverted ? "text-primary-foreground/75" : "text-muted-foreground";
+  const borderColor = inverted ? "border-primary-foreground/30" : "border-border";
   switch (node.type) {
     case "paragraph":
       return (
-        <Text key={key} className={cn(BODY, gap)}>
-          {inline(node.children, key)}
+        <Text key={key} selectable className={cn(BODY, fg, gap)}>
+          {inline(node.children, key, inverted)}
         </Text>
       );
     case "heading":
       return (
-        <Text key={key} role="heading" className={cn(HEADING[node.depth], gap)}>
-          {inline(node.children, key)}
+        <Text key={key} role="heading" className={cn(HEADING[node.depth], node.depth >= 5 ? mutedFg : fg, gap)}>
+          {inline(node.children, key, inverted)}
         </Text>
       );
     case "code":
@@ -100,10 +110,14 @@ function block(node: BlockNode, key: string, first: boolean): React.ReactNode {
         <ScrollView
           key={key}
           horizontal
-          className={cn("grow-0 rounded-surface bg-muted", first ? "" : "mt-4")}
-          contentContainerClassName="px-[14px] py-[10.5px]"
+          className={cn(
+            "grow-0 rounded-surface",
+            inverted ? "bg-primary-foreground/15" : "border border-border bg-card",
+            first ? "" : inverted ? "mt-[9px]" : "mt-4",
+          )}
+          contentContainerClassName={inverted ? "px-[10.5px] py-[7px]" : "px-[14px] py-[10.5px]"}
         >
-          <Text selectable className="font-mono text-[12.25px] leading-[18.4px]">
+          <Text selectable className={cn("font-mono text-[12.25px] leading-[18.4px]", fg)}>
             {node.value.replace(/\n$/, "")}
           </Text>
         </ScrollView>
@@ -113,7 +127,7 @@ function block(node: BlockNode, key: string, first: boolean): React.ReactNode {
         <View key={key} className={cn("gap-1", gap)}>
           {node.items.map((item, i) => (
             <View key={`${key}.${i}`} className="flex-row">
-              <Text className={cn(BODY, "w-6 text-muted-foreground")}>
+              <Text className={cn(BODY, "min-w-6 pr-1", mutedFg)}>
                 {item.checked === undefined
                   ? node.ordered
                     ? `${(node.start ?? 1) + i}.`
@@ -122,33 +136,35 @@ function block(node: BlockNode, key: string, first: boolean): React.ReactNode {
                     ? "☑"
                     : "☐"}
               </Text>
-              <View className="flex-1">{item.children.map((c, j) => block(c, `${key}.${i}.${j}`, j === 0))}</View>
+              <View className="flex-1">
+                {item.children.map((c, j) => block(c, `${key}.${i}.${j}`, j === 0, inverted))}
+              </View>
             </View>
           ))}
         </View>
       );
     case "blockquote":
       return (
-        <View key={key} className={cn("border-l-2 border-border pl-[14px]", gap)}>
-          {node.children.map((c, j) => block(c, `${key}.${j}`, j === 0))}
+        <View key={key} className={cn("border-l-2 pl-[14px]", borderColor, gap)}>
+          {node.children.map((c, j) => block(c, `${key}.${j}`, j === 0, inverted))}
         </View>
       );
     case "table":
       return (
         <ScrollView key={key} horizontal className={cn("grow-0", gap)}>
           <View>
-            <View className="flex-row border-b border-border">
+            <View className={cn("flex-row border-b", borderColor)}>
               {node.header.map((cell, i) => (
-                <Text key={i} className={cn(BODY, "min-w-24 px-2 py-1 font-semibold")}>
-                  {inline(cell.children, `${key}.h${i}`)}
+                <Text key={i} className={cn(BODY, fg, "min-w-24 px-2 py-1 font-semibold")}>
+                  {inline(cell.children, `${key}.h${i}`, inverted)}
                 </Text>
               ))}
             </View>
             {node.rows.map((row, r) => (
-              <View key={r} className="flex-row border-b border-border">
+              <View key={r} className={cn("flex-row border-b", borderColor)}>
                 {row.map((cell, i) => (
-                  <Text key={i} className={cn(BODY, "min-w-24 px-2 py-1")}>
-                    {inline(cell.children, `${key}.${r}.${i}`)}
+                  <Text key={i} className={cn(BODY, fg, "min-w-24 px-2 py-1")}>
+                    {inline(cell.children, `${key}.${r}.${i}`, inverted)}
                   </Text>
                 ))}
               </View>
@@ -157,12 +173,17 @@ function block(node: BlockNode, key: string, first: boolean): React.ReactNode {
         </ScrollView>
       );
     case "thematicBreak":
-      return <View key={key} className={cn("h-px bg-border", first ? "" : "my-[14px]")} />;
+      return (
+        <View
+          key={key}
+          className={cn("h-px", inverted ? "bg-primary-foreground/30" : "bg-border", first ? "" : "my-[14px]")}
+        />
+      );
     case "callout":
     case "component":
       return (
         <View key={key} className={gap}>
-          {node.children.map((c, j) => block(c, `${key}.${j}`, j === 0))}
+          {node.children.map((c, j) => block(c, `${key}.${j}`, j === 0, inverted))}
         </View>
       );
     case "footnotes":
@@ -170,8 +191,10 @@ function block(node: BlockNode, key: string, first: boolean): React.ReactNode {
         <View key={key} className={cn("gap-1", gap)}>
           {node.items.map((item) => (
             <View key={item.id} className="flex-row gap-1">
-              <Text className="text-xs text-muted-foreground">{item.number}.</Text>
-              <View className="flex-1">{item.children.map((c, j) => block(c, `${key}.${item.id}.${j}`, j === 0))}</View>
+              <Text className={cn("text-xs", mutedFg)}>{item.number}.</Text>
+              <View className="flex-1">
+                {item.children.map((c, j) => block(c, `${key}.${item.id}.${j}`, j === 0, inverted))}
+              </View>
             </View>
           ))}
         </View>
@@ -187,15 +210,17 @@ function block(node: BlockNode, key: string, first: boolean): React.ReactNode {
 export function NativeMarkdown({
   source,
   streaming = false,
+  inverted = false,
   className,
 }: {
   source: string;
   streaming?: boolean;
+  inverted?: boolean;
   className?: string;
 }) {
   const doc = React.useMemo(
     () => parseMarkdown(source, { extensions: streaming ? STREAMING : undefined, allowHtml: false }),
     [source, streaming],
   );
-  return <View className={className}>{doc.children.map((node, i) => block(node, String(i), i === 0))}</View>;
+  return <View className={className}>{doc.children.map((node, i) => block(node, String(i), i === 0, inverted))}</View>;
 }

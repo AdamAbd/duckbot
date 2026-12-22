@@ -99,14 +99,14 @@ export function ComputersSettings({ onPair, missedRuns = 0, onOpenDesk, onAddIns
       <Box className="flex flex-col gap-3">
         <Box className="flex flex-row items-center justify-between">
           <Text as="h3" className="font-medium">
-            Sandboxs
+            Sandboxes
           </Text>
           <Button
             variant="ghost"
             size="sm"
             onClick={() => onAddInstaboxKey?.(boxes[0]?.hasKey || boxes[0]?.computer ? "" : "PRIMARY")}
           >
-            + Add Sandboxs
+            + Add Sandboxes
           </Button>
         </Box>
         {boxes.map((view) => (

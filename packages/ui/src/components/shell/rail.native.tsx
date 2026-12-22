@@ -15,7 +15,7 @@ export function RailItem({ label, icon, active = false, onSelect }: RailItemProp
       onPress={onSelect}
       className={cn(
         "size-9 shrink-0 items-center justify-center rounded-control active:bg-sidebar-accent",
-        active && "bg-sidebar-accent",
+        active && "bg-background shadow-sm ring-1 ring-border",
       )}
     >
       {icon}

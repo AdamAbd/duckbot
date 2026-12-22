@@ -1,0 +1,273 @@
+import { createServer as createNetServer } from "node:net";
+import { fileURLToPath } from "node:url";
+import { createApiClient } from "@duckbot/data";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import { openBrowser, type Browser } from "../../web/e2e/f1-browser";
+import { processGroup, startServers, type Servers } from "../../web/e2e/servers";
+
+/**
+ * Linux Desktop E2E: boots the local backend (`startServers` with `@emulators/ai` + fakes)
+ * and the Desktop Vite SPA on an ephemeral free port with `VITE_DUCKBOT_API_URL=<webUrl>`.
+ *
+ * Covers:
+ * 1. Signed-out load: no 401 retry storm, OAuth providers discovered from `/api/auth/desktop/providers`
+ *    (no hardcoded Google/GitHub flash).
+ * 2. Sign-in via email/password, bearer auth, hash-history navigation (`#/chat/chief-of-staff` ->
+ *    `#/desk` -> `#/chat/chief-of-staff`) preserving the Composer draft.
+ * 3. TipTap Composer markdown (inline backticks, fenced code blocks, `Shift+Enter`) and
+ *    drag-and-drop file attachment (outside `<main>` does not navigate; inside `<main>` attaches once).
+ * 4. `NOTHING_TO_REPORT` not displayed in thread and `lastReplyPreview` rendered in sidebar.
+ */
+
+const desktopDir = fileURLToPath(new URL("..", import.meta.url));
+const WEB_PORT = Number(process.env["DESKTOP_E2E_WEB_PORT"] ?? 3500);
+const EMULATE_PORT = Number(process.env["DESKTOP_E2E_EMULATE_PORT"] ?? 4514);
+const FAKE_PORT = Number(process.env["DESKTOP_E2E_FAKE_PORT"] ?? 4599);
+
+const CANARY = `sk-desktop-e2e-${Date.now()}-DO-NOT-LEAK`;
+const email = `desktop-linux-${Date.now()}@example.com`;
+const password = "password-desktop-e2e-1234";
+
+let servers: Servers;
+let desktopGroup: ReturnType<typeof processGroup> | null = null;
+let desktopUrl = "";
+let browser: Browser;
+
+function findFreePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = createNetServer();
+    srv.once("error", reject);
+    srv.listen(0, "127.0.0.1", () => {
+      const addr = srv.address();
+      if (!addr || typeof addr === "string") {
+        srv.close(() => reject(new Error("Could not allocate free port")));
+        return;
+      }
+      const { port } = addr;
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+async function waitForUrl(url: string, timeoutMs: number): Promise<void> {
+  const until = Date.now() + timeoutMs;
+  while (Date.now() < until) {
+    try {
+      const res = await fetch(url, { headers: { connection: "close" } });
+      if (res.ok) return;
+    } catch {
+      // not listening yet
+    }
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  throw new Error(`Timed out waiting for ${url}`);
+}
+
+async function createAuthedApiClient(webUrl: string) {
+  let token: string | null = null;
+  const api = createApiClient({
+    baseUrl: webUrl,
+    auth: {
+      kind: "bearer",
+      getToken: () => token,
+      onToken: (next) => {
+        token = next;
+      },
+    },
+    fetch: (input, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set("origin", desktopUrl);
+      return fetch(input, { ...init, headers });
+    },
+  });
+  await api.signInEmail({ email, password });
+  return api;
+}
+
+beforeAll(async () => {
+  const desktopPort = await findFreePort();
+  desktopUrl = `http://localhost:${desktopPort}`;
+  const webUrl = `http://localhost:${WEB_PORT}`;
+
+  servers = await startServers({
+    webPort: WEB_PORT,
+    emulatePort: EMULATE_PORT,
+    fakePort: FAKE_PORT,
+    env: {
+      TRUSTED_ORIGINS: `${webUrl},${desktopUrl}`,
+    },
+  });
+
+  desktopGroup = processGroup(desktopDir);
+  desktopGroup.run("bunx", ["vp", "dev", "--bypass-lock", "--port", String(desktopPort)], {
+    VITE_DUCKBOT_API_URL: servers.webUrl,
+    DUCKBOT_VITE_CACHE_DIR: `node_modules/.vite-e2e-${desktopPort}`,
+  });
+  await waitForUrl(desktopUrl, 60_000);
+
+  browser = openBrowser(`desktop-linux-${process.pid}`);
+});
+
+afterAll(() => {
+  browser?.close();
+  desktopGroup?.stop();
+  servers?.stop();
+});
+
+describe("Linux Desktop SPA E2E", () => {
+  it("loads signed out without a 401 retry storm or hardcoded OAuth provider flash", async () => {
+    browser.open(`${desktopUrl}/#/sign-in`);
+    browser.waitText("Sign in to Duck Bot", 60_000);
+
+    // Backend discovery endpoint returns [] when no OAuth secrets are configured.
+    const providersRes = await fetch(`${servers.webUrl}/api/auth/desktop/providers`);
+    expect(providersRes.ok).toBe(true);
+    expect(await providersRes.json()).toEqual([]);
+
+    // Bearer-auth Desktop skips /api/me when no token is stored (0 requests) or fetches at most once without retrying.
+    const resources = browser.js<string[]>(`performance.getEntriesByType("resource").map((e) => e.name)`);
+    const meRequests = resources.filter((url) => url.endsWith("/api/me"));
+    expect(meRequests.length).toBeLessThanOrEqual(2);
+
+    // Without Google/GitHub secrets configured, neither button flashes or renders.
+    const buttonLabels = browser.js<string[]>(
+      `[...document.querySelectorAll("button")].filter(__visible).map((b) => __name(b))`,
+    );
+    expect(buttonLabels).not.toContain("Google");
+    expect(buttonLabels).not.toContain("GitHub");
+  });
+
+  it("signs in with bearer auth and preserves Composer draft across hash-history navigation", async () => {
+    browser.clickButton("Sign up");
+    browser.waitText("Create your Duck Bot account");
+    browser.fill("input[name=name]", "Linux Desktop Tester");
+    browser.fill("input[type=email]", email);
+    browser.fill("input[type=password]", password);
+    browser.clickButton("Create account");
+
+    browser.waitFor(`location.hash.startsWith("#/chat/chief-of-staff")`, 30_000);
+    browser.waitText("Which model key do you have?");
+
+    browser.js(
+      `[...document.querySelectorAll('[role=radio]')].find((r) => r.getAttribute("aria-label") === "OpenAI")?.click() ?? true`,
+    );
+    browser.clickButton("Continue");
+    browser.waitText("Add your OpenAI key");
+    browser.fill('input[placeholder="Paste key"]', CANARY);
+    browser.clickButton("Save");
+    browser.waitText("Model key saved");
+    browser.waitText("Thanks, I'm ready. What should we start with?");
+
+    // Configure Echo Model via bearer-authenticated API client.
+    const api = await createAuthedApiClient(servers.webUrl);
+    await api.setModelSlots({
+      main: { model: { vendor: "openai", model: "duckbot-echo" }, effort: "medium" },
+      background: null,
+      backup: null,
+    });
+
+    browser.clickButton("Just chat");
+    browser.waitFor(`!document.body.innerText.includes("Thanks, I'm ready.")`);
+
+    // Type a draft without sending, navigate via hash history, and confirm draft survives.
+    const draft = "Draft surviving hash navigation";
+    browser.typeInComposer(draft);
+    browser.waitFor(
+      `document.querySelector('[contenteditable="true"]')?.textContent?.includes(${JSON.stringify(draft)})`,
+    );
+
+    browser.js(`(location.hash = "#/desk", true)`);
+    browser.waitFor(`location.hash.startsWith("#/desk")`, 15_000);
+    browser.waitText("What your Bots finished");
+
+    browser.js(`(location.hash = "#/chat/chief-of-staff", true)`);
+    browser.waitFor(`location.hash.startsWith("#/chat/chief-of-staff")`, 15_000);
+    browser.waitFor(
+      `document.querySelector('[contenteditable="true"]')?.textContent?.includes(${JSON.stringify(draft)})`,
+    );
+  });
+
+  it("supports TipTap markdown + Shift+Enter and safe drag-and-drop file attachment", () => {
+    // Clear existing draft in the TipTap editor.
+    browser.js(
+      `(() => { const ed = document.querySelector('[contenteditable="true"]'); ed.focus(); document.execCommand("selectAll"); document.execCommand("delete"); return true; })()`,
+    );
+
+    // Test inline backtick, Shift+Enter newline (must not send), and fenced code block.
+    browser.typeInComposer("Run `echo hi`");
+    browser.press("Shift+Enter");
+    browser.typeInComposer("```ts");
+    browser.press("Shift+Enter");
+    browser.typeInComposer("const x = 1;");
+    browser.press("Shift+Enter");
+    browser.typeInComposer("```");
+
+    // Still in Composer (Shift+Enter did not send); inline code or code block rendered in editor.
+    const editorHtml = browser.js<string>(`document.querySelector('[contenteditable="true"]')?.innerHTML ?? ""`);
+    expect(editorHtml).toContain("echo hi");
+    expect(editorHtml).toContain("const x = 1;");
+
+    // Send with Enter and wait for Echo reply.
+    browser.press("Enter");
+    browser.waitText("Echo:", 30_000);
+    browser.waitText("echo hi", 30_000);
+
+    // Drag-and-drop outside <main> (on sidebar): must call preventDefault() and must not navigate or attach.
+    const urlBeforeOutsideDrop = browser.url();
+    const outsideResult = browser.js<{ dragoverPrevented: boolean; dropPrevented: boolean }>(`(() => {
+      const sidebar = document.querySelector('[data-slot="app-sidebar"]') || document.body;
+      const dt = new DataTransfer();
+      dt.items.add(new File(["outside"], "outside.txt", { type: "text/plain" }));
+      const dragover = new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt });
+      sidebar.dispatchEvent(dragover);
+      const drop = new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt });
+      sidebar.dispatchEvent(drop);
+      return { dragoverPrevented: dragover.defaultPrevented, dropPrevented: drop.defaultPrevented };
+    })()`);
+    expect(outsideResult.dragoverPrevented).toBe(true);
+    expect(outsideResult.dropPrevented).toBe(true);
+    expect(browser.url()).toBe(urlBeforeOutsideDrop);
+    expect(browser.js<boolean>(`document.body.innerText.includes("outside.txt")`)).toBe(false);
+
+    // Drag-and-drop inside <main>: must attach the file cleanly once.
+    browser.js(`(() => {
+      const main = document.querySelector("main");
+      const dt = new DataTransfer();
+      dt.items.add(new File(["hello linux desktop"], "notes.txt", { type: "text/plain" }));
+      main.dispatchEvent(new DragEvent("dragenter", { bubbles: true, cancelable: true, dataTransfer: dt }));
+      main.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));
+      main.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
+      return true;
+    })()`);
+    browser.waitText("notes.txt", 15_000);
+    const notesCount = browser.js<number>(`document.body.innerText.split("notes.txt").length - 1`);
+    expect(notesCount).toBe(1);
+  });
+
+  it("hides NOTHING_TO_REPORT in thread and renders lastReplyPreview in the sidebar", async () => {
+    const api = await createAuthedApiClient(servers.webUrl);
+    const bots = await api.listBots();
+    const cos = bots.find((b) => b.slug === "chief-of-staff");
+    expect(cos?.lastReplyPreview).toBeTruthy();
+    expect(cos?.lastReplyPreview).not.toContain("NOTHING_TO_REPORT");
+
+    // Create a specialist Bot via the Desktop UI (?new=bot) and verify its live lastReplyPreview in the sidebar.
+    browser.js(`(location.hash = "#/chat/chief-of-staff?new=bot", true)`);
+    browser.waitText("New Bot", 15_000);
+    browser.fill('input[placeholder*="Research"], input[name="name"], [role="dialog"] input', "Linux Spec");
+    browser.clickButton("Create");
+    browser.waitFor(`location.hash.startsWith("#/chat/linux-spec")`, 15_000);
+    browser.typeInComposer("Hello specialist");
+    browser.press("Enter");
+    browser.waitText("Echo: Hello specialist", 30_000);
+
+    // Sidebar displays the specialist bot's lastReplyPreview (live-invalidated via queryKeys.bots).
+    browser.waitFor(
+      `(document.querySelector('[data-slot="app-sidebar"]')?.innerText ?? "").includes("Echo: Hello specialist")`,
+      15_000,
+    );
+
+    // Thread never displays NOTHING_TO_REPORT.
+    expect(browser.js<boolean>(`document.body.innerText.includes("NOTHING_TO_REPORT")`)).toBe(false);
+  });
+});

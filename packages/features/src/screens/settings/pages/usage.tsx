@@ -1,6 +1,7 @@
-import { useBots, useUsage } from "@duckbot/data";
-import type { BotUsage, UsageView } from "@duckbot/domain";
-import { Box, ListSection, Text } from "@duckbot/ui";
+import { useBots, useUsage, useNotificationSettings, useUpdateNotificationSettings } from "@duckbot/data";
+import { checkedLabel, type BotUsage, type UsageView } from "@duckbot/domain";
+import { Box, ListSection, Switch, Text } from "@duckbot/ui";
+import { useTimezone } from "../../desk/shared";
 import { vendorLabel } from "../catalog";
 import { ErrorState, Legend, LoadingRows } from "../parts";
 
@@ -36,7 +37,44 @@ function hhmm(date: Date): string {
   return date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 }
 
-function CodingAgents({ part }: { part: UsageView["codingAgents"] }) {
+function WarningPreference() {
+  const settings = useNotificationSettings();
+  const update = useUpdateNotificationSettings();
+  if (settings.isPending) return <LoadingRows rows={1} />;
+  if (!settings.data) return <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />;
+  const title = "Warn me at 80%";
+  return (
+    <>
+      <ListSection
+        items={[
+          {
+            id: "usage-warning",
+            title,
+            description: "Show a note in Desk when a Coding Agent reaches 80% of a limit.",
+            actions: (
+              <Switch
+                aria-label={title}
+                checked={settings.data.usageWarning}
+                disabled={update.isPending}
+                onCheckedChange={(usageWarning: boolean) => update.mutate({ usageWarning })}
+              />
+            ),
+          },
+        ]}
+      />
+      {update.error ? (
+        <ErrorState
+          error={update.error}
+          onRetry={() => {
+            if (update.variables) update.mutate(update.variables);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function CodingAgents({ part, timezone }: { part: UsageView["codingAgents"]; timezone: string }) {
   // Part 2 comes only from a paired Desktop (M3). Until then: the unavailable state.
   if (part.status === "unavailable" || part.snapshots.length === 0) {
     return (
@@ -61,7 +99,7 @@ function CodingAgents({ part }: { part: UsageView["codingAgents"] }) {
         description: [
           s.fiveHourPercent !== null ? `5-hour limit ${Math.round(s.fiveHourPercent)}% used` : null,
           s.sevenDayPercent !== null ? `Weekly limit ${Math.round(s.sevenDayPercent)}% used` : null,
-          `checked ${hhmm(new Date(s.checkedAt))}`,
+          checkedLabel(new Date(s.checkedAt), timezone),
         ]
           .filter(Boolean)
           .join(" · "),
@@ -73,6 +111,7 @@ function CodingAgents({ part }: { part: UsageView["codingAgents"] }) {
 export function UsagePage() {
   const usage = useUsage(7);
   const bots = useBots();
+  const timezone = useTimezone();
   if (usage.isPending) return <LoadingRows rows={4} />;
   if (usage.isError) return <ErrorState error={usage.error} onRetry={() => void usage.refetch()} />;
   const names = new Map((bots.data ?? []).map((b) => [b.id, b.name]));
@@ -98,7 +137,8 @@ export function UsagePage() {
           }
         />
       </Box>
-      <CodingAgents part={usage.data.codingAgents} />
+      <CodingAgents part={usage.data.codingAgents} timezone={timezone} />
+      <WarningPreference />
     </Box>
   );
 }

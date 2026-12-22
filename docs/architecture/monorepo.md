@@ -1,6 +1,6 @@
 # Monorepo and Shared Cross-Platform Architecture
 
-Duck Bot uses one `vp` and pnpm workspace monorepo. Developers write each screen once and run it on web, Tauri Desktop, and Expo mobile ([ADR 0004](../adr/0004-shared-ui-platform-files.md)). This layout comes from `twibbot/app`, where it already works in production.
+Duck Bot uses one `vp` and Bun workspace monorepo. Developers write each screen once and run it on web, Tauri Desktop, and Expo mobile ([ADR 0004](../adr/0004-shared-ui-platform-files.md)). This layout comes from `twibbot/app`, where it already works in production.
 
 ## Directory Structure
 
@@ -77,9 +77,9 @@ Tauri bundles the static SPA instead of loading a remote URL so remote web conte
 
 | Area | Choice |
 |---|---|
-| Toolchain | Vite+ (`vite-plus` 1.9.x, CLI `vp`): `vp dev`, `vp build`, `vp check` (Oxfmt, Oxlint, tsgolint), `vp test` (Vitest), `vp run` |
+| Toolchain | Vite+ (`vite-plus` 1.11.x, CLI `vp`) with Bun 1.4.x workspaces: `vp dev`, `vp build`, `vp check` (Oxfmt, Oxlint, tsgolint), `vp test` (Vitest), `vp run` |
 | Web framework | TanStack Start, Router, Query, and Form |
-| AI | `@tanstack/ai` 1.12.x (`chat()`, `decodeWsFrame`/`encodeWsFrame`, `useChat` with `threadId` + `interrupts`/`resolveInterrupts`, AG-UI), hosted on base `Agent` (`agents` 0.35.x) ([ADR 0002](../adr/0002-agents-sdk-host-tanstack-ai-loop.md)) |
+| AI | `@tanstack/ai` 1.15.x (`chat()`, `decodeWsFrame`/`encodeWsFrame`, `useChat` with `threadId` + `interrupts`/`resolveInterrupts`, AG-UI), hosted on base `Agent` (`agents` 0.37.x) ([ADR 0002](../adr/0002-agents-sdk-host-tanstack-ai-loop.md)) |
 | Markdown and typography | `@tanstack/markdown/react` (`Markdown`, 1.2.x, plus `./extensions/streaming`) and `shadcn/typeset` (`typeset-chat`); Tiptap 3.x for chat input |
 | Styling | Tailwind CSS v4, shadcn 4.x (select Radix explicitly: `radix-nova` for UI, `radix-rhea` for chat), `cn`. `packages/ui` overrides shadcn text-size defaults to enforce 14 / 12 / 24 (`Button sm` 0.8rem, `DialogTitle` and `DrawerTitle` `text-base`, `SelectLabel` and `SidebarGroupLabel` `text-xs`, Sonner 13px) |
 | Chat components | shadcn AI Elements patterns (`radix-rhea`) mapped from TanStack AI (`@tanstack/ai-react/ui`, `useChat`), with `.native.tsx` twins for Expo ([ADR 0011](../adr/0011-chat-components-shadcn-ai-elements.md), [chat.md](./chat.md)) |
@@ -97,7 +97,7 @@ Tauri bundles the static SPA instead of loading a remote URL so remote web conte
 |---|---|
 | **Vite DevTools + TanStack Devtools** | Pin `@vitejs/devtools@0.8.3` (matches `vite-plus@1.9.0` peer range) alongside `@tanstack/react-devtools@0.10.15`, `@tanstack/devtools-vite@0.8.7`, and `@tanstack/react-ai-devtools@1.0.1`. Place `devtools()` first in `lazyPlugins` |
 | **React Doctor** | Pin `react-doctor@0.9.23` and add `oxlint-plugin-react-doctor` to `lint.jsPlugins` in `vite.config.ts`. Always pass `--no-telemetry --no-supply-chain` when running in CI |
-| **`vp check` and `vp test`** | Formatting (Oxfmt), linting (Oxlint), type-checking (tsgolint), and unit tests (Vitest) in CI. Configure `allowBuilds` for `esbuild` and `workerd` under pnpm 12 |
+| **`vp check` and `vp test`** | Formatting (Oxfmt), linting (Oxlint), type-checking (tsgolint), and unit tests (Vitest) in CI. Configure `trustedDependencies` for `esbuild` and `workerd` under Bun |
 
 > Note: The `shadcn` tool has no `shadcn lint` command. Token and component checks run through Oxlint (`vp check`) and `react-doctor`.
 

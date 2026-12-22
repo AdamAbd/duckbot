@@ -143,4 +143,78 @@ describe("Composer", () => {
       mentions: [{ trigger: "/", id: "weekly-review", label: "Weekly Review" }],
     });
   });
+
+  it("triple-backtick + Enter starts a code block instead of submitting", async () => {
+    const { editor, type, key, onSubmit } = await setup();
+    type("```ts");
+    key("Enter");
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(editor.isActive("codeBlock", { language: "ts" })).toBe(true);
+    expect(editor.getText().trim()).toBe("");
+    type("const x = 1;");
+    key("Enter", { ctrlKey: true });
+    expect(onSubmit).toHaveBeenCalledWith({
+      markdown: "```ts\nconst x = 1;\n```",
+      mentions: [],
+    });
+  });
+
+  it("Shift+Enter splits into a new paragraph so block input rules work", async () => {
+    const { editor, type, key, onSubmit } = await setup();
+    type("intro");
+    key("Enter", { shiftKey: true });
+    expect(onSubmit).not.toHaveBeenCalled();
+    type("- item");
+    expect(editor.isActive("bulletList")).toBe(true);
+  });
+
+  it("calls onChange with current markdown on edit and empty string on submit", async () => {
+    const onChange = vi.fn();
+    const { type, key } = await setup({ onChange });
+    type("hello");
+    expect(onChange).toHaveBeenLastCalledWith("hello");
+    key("Enter");
+    expect(onChange).toHaveBeenLastCalledWith("");
+  });
+
+  it("forwards pasted and dropped files of any supported type to onAttach and sets input accept", async () => {
+    const onAttach = vi.fn();
+    const { dom } = await setup({ onAttach });
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]');
+    expect(input?.getAttribute("accept")).toBe(".txt,.md,.csv,.json,.pdf,image/png,image/jpeg,image/webp");
+
+    const pdf = new File(["%PDF"], "spec.pdf", { type: "application/pdf" });
+    const pasteEvent = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(pasteEvent, "clipboardData", { value: { files: [pdf], getData: () => "" } });
+    act(() => void dom.dispatchEvent(pasteEvent));
+    expect(onAttach).toHaveBeenCalledWith([pdf]);
+
+    const txt = new File(["notes"], "notes.txt", { type: "text/plain" });
+    const dropEvent = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(dropEvent, "dataTransfer", { value: { files: [txt], getData: () => "" } });
+    act(() => void dom.dispatchEvent(dropEvent));
+    expect(onAttach).toHaveBeenLastCalledWith([txt]);
+  });
+
+  it("stops drop propagation so a parent drop target does not attach files twice", async () => {
+    const onAttach = vi.fn();
+    const onParentDrop = vi.fn();
+    const { dom } = await setup({ onAttach });
+    const elementFromPoint = vi.spyOn(document, "elementFromPoint").mockReturnValue(dom.firstElementChild ?? dom);
+    document.body.addEventListener("drop", onParentDrop);
+    try {
+      const file = new File(["hello"], "hello.txt", { type: "text/plain" });
+      const dropEvent = new Event("drop", { bubbles: true, cancelable: true });
+      Object.defineProperty(dropEvent, "dataTransfer", { value: { files: [file], getData: () => "" } });
+      const stopPropagation = vi.spyOn(dropEvent, "stopPropagation");
+      act(() => void dom.dispatchEvent(dropEvent));
+      expect(onAttach).toHaveBeenCalledTimes(1);
+      expect(onAttach).toHaveBeenCalledWith([file]);
+      expect(stopPropagation).toHaveBeenCalledTimes(1);
+      expect(onParentDrop).not.toHaveBeenCalled();
+    } finally {
+      elementFromPoint.mockRestore();
+      document.body.removeEventListener("drop", onParentDrop);
+    }
+  });
 });

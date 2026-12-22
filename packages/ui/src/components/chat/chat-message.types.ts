@@ -32,6 +32,7 @@ export interface MessageAttachmentProps {
   attachment: ChatAttachmentData;
   /** User files align to the end, Bot files to the start. */
   align?: "start" | "end";
+  onRetry?: () => void;
   onRemove?: () => void;
   className?: string;
 }

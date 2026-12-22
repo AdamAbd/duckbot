@@ -16,7 +16,7 @@ import {
   SelectValue,
   Text,
 } from "@duckbot/ui";
-import { useForm, useStore } from "@tanstack/react-form";
+import { useForm, useSelector } from "@tanstack/react-form";
 import { useCallback, useMemo, useState } from "react";
 import { z } from "zod";
 import { hostOf } from "../catalog";
@@ -59,7 +59,7 @@ export function AddMcpPage({ onAdded }: { onAdded: (id: string) => void }) {
       onAdded(server.id);
     },
   });
-  const canSubmit = useStore(form.store, (s) => s.canSubmit && s.isDirty && !s.isSubmitting);
+  const canSubmit = useSelector(form.store, (s) => s.canSubmit && s.isDirty && !s.isSubmitting);
   const submit = useCallback(() => void form.handleSubmit(), [form]);
   useHeaderAction({ label: "Connect", variant: "default", disabled: !canSubmit, onAction: submit });
   const keyNames = (secrets.data ?? []).filter((s) => s.kind === "tool" || s.kind === "app").map((s) => s.name);
@@ -171,7 +171,14 @@ export function McpReviewPage({ id, onDone }: { id: string; onDone: () => void }
 
   if (servers.isPending) return <LoadingRows rows={4} />;
   if (servers.isError) return <ErrorState error={servers.error} onRetry={() => void servers.refetch()} />;
-  if (!server) return <EmptyState title="This server is gone" description="Go back to Apps." />;
+  if (!server)
+    return (
+      <EmptyState title="This server is gone">
+        <Button variant="outline" onClick={onDone}>
+          Back to Apps
+        </Button>
+      </EmptyState>
+    );
 
   const host = hostOf(server.url);
   const tools = all ? server.tools : server.tools.slice(0, FIRST);

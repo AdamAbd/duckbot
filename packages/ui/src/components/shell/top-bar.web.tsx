@@ -18,7 +18,10 @@ export function BotIdentity({ name, characters, onSelect, state }: BotIdentityPr
       ) : (
         <DuckAvatar character={characters[0]} size={36} state={state ?? "idle"} />
       )}
-      <span className="-mt-1.5 flex h-7 items-center rounded-control border border-border bg-background px-3 text-sm font-medium text-foreground transition-colors group-hover/identity:bg-muted group-focus-visible/identity:ring-3 group-focus-visible/identity:ring-ring/50">
+      <span
+        data-slot="bot-name"
+        className="-mt-1.5 flex h-7 items-center rounded-control border border-border bg-background px-3 text-sm font-medium text-foreground transition-colors group-hover/identity:bg-muted group-focus-visible/identity:ring-3 group-focus-visible/identity:ring-ring/50"
+      >
         {name}
       </span>
     </button>
@@ -38,7 +41,7 @@ export function TopBar({ identity, onHistory, onMore, actions, className }: TopB
           <BotIdentity {...identity} />
         </div>
       ) : null}
-      <div className="relative flex items-center gap-1">
+      <div data-slot="top-bar-actions" className="relative flex items-center gap-1">
         {actions ??
           (hasThreadActions ? (
             <>

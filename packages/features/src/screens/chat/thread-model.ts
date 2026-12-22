@@ -1,4 +1,11 @@
-import type { CodingRun, Approval, ChatMessage, TurnState, WorkStep as DomainStep } from "@duckbot/domain";
+import {
+  isNothingToReport,
+  type Approval,
+  type ChatMessage,
+  type CodingRun,
+  type TurnState,
+  type WorkStep as DomainStep,
+} from "@duckbot/domain";
 import {
   mapAssistantMessage,
   type ChatMessageData,
@@ -110,10 +117,23 @@ function time(value: string | null | undefined): number {
   return value ? Date.parse(value) : 0;
 }
 
+export function isNothingToReportMessage(input: string | ReadonlyArray<{ type: string; content?: unknown }>): boolean {
+  const text =
+    typeof input === "string"
+      ? input.trim()
+      : input
+          .map((p) => (p.type === "text" && typeof p.content === "string" ? p.content : ""))
+          .join("")
+          .trim();
+  return text.length > 0 && isNothingToReport(text);
+}
+
 type AnyTurn = ThreadInput["turns"][number];
 
 export function buildThread(input: ThreadInput): ThreadItem[] {
-  const turns = new Map<string, AnyTurn>(input.turns.map((t) => [t.runId, t]));
+  const hiddenHeartbeatRuns = new Set<string>(input.turns.filter((t) => t.origin === "heartbeat").map((t) => t.runId));
+  const visibleTurns = input.turns.filter((t) => !hiddenHeartbeatRuns.has(t.runId));
+  const turns = new Map<string, AnyTurn>(visibleTurns.map((t) => [t.runId, t]));
   const items: ThreadItem[] = [];
   const lineageOf = new Map<string, BotItem>();
   const persistedIds = new Set(input.messages.map((m) => m.id));
@@ -187,6 +207,7 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
   };
 
   for (const m of input.messages) {
+    if (m.runId && hiddenHeartbeatRuns.has(m.runId)) continue;
     const created = time(m.createdAt);
     if (m.role === "user") {
       items.push({
@@ -202,6 +223,7 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
       continue;
     }
     if (m.role !== "assistant") continue;
+    if (isNothingToReportMessage(m.parts)) continue;
     const runId = m.runId ?? m.id;
     const item = replyItemFor(runId, created, m.id);
     const segments = textOf(m as unknown as SourceMessage, false);
@@ -214,6 +236,7 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
   // Live overlay: assistant messages still streaming (not persisted yet).
   for (const o of input.overlay) {
     if (o.role !== "assistant" || persistedIds.has(o.id) || input.everPersisted.has(o.id) || !o.runId) continue;
+    if (hiddenHeartbeatRuns.has(o.runId) || isNothingToReportMessage(o.parts)) continue;
     const turn = turns.get(o.runId);
     if (turn && !ACTIVE.has(turn.status)) continue;
     const item = replyItemFor(o.runId, input.now, o.id);
@@ -223,7 +246,7 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
   // Active turns nobody placed yet (background Runs, continuations after a later message), and
   // ended continuations with no message of their own (an Approval continuation that was stopped)
   // while their parent is still the newest item: their status ends the lineage.
-  for (const t of input.turns) {
+  for (const t of visibleTurns) {
     if (lineageOf.has(t.runId) || input.pending.some((p) => p.runId === t.runId)) continue;
     const parent = t.parentRunId ? lineageOf.get(t.parentRunId) : undefined;
     if (ACTIVE.has(t.status) || (parent && parent === lastItem())) itemFor(t.runId, time(t.startedAt));
