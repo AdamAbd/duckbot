@@ -427,6 +427,19 @@ export class CodingRunManager implements ExecutorSink {
         ...(input.file ? { file: input.file } : {}),
       });
       const current = this.row(runId);
+      const requested = this.cancelling.get(runId);
+      if (current && (requested || !isCodingRunActive(current.status))) {
+        // Stop came while the executor started this Run: that cancel can be too early to stop it.
+        this.update(runId, { worktree: started.worktree });
+        await exec
+          .cancel(runId, requested ?? "user")
+          .catch((error: unknown) => logEvent("warn", "coding.cancel_failed", { runId, ...errorFields(error) }));
+        if (isCodingRunActive(this.row(runId)!.status)) {
+          this.finalize(runId, { status: requested === "budget" ? "timed_out" : "cancelled", summary: "Stopped" });
+        }
+        this.broadcastRun(runId);
+        return this.get(runId)!;
+      }
       if (current && current.status === "starting") {
         this.update(runId, { status: "running", worktree: started.worktree, branch: started.branch || null });
       } else {
@@ -434,11 +447,14 @@ export class CodingRunManager implements ExecutorSink {
       }
     } catch (error) {
       const code = error instanceof ExecutorError ? error.code : "internal";
-      this.finalize(
-        runId,
-        { status: "failed", summary: error instanceof ExecutorError ? error.message : "The Run did not start" },
-        code,
-      );
+      const summary = error instanceof ExecutorError ? error.message : "The Run did not start";
+      const requested = this.cancelling.get(runId);
+      const current = this.row(runId);
+      if (requested) {
+        this.finalize(runId, { status: requested === "budget" ? "timed_out" : "cancelled", summary: "Stopped" });
+      } else if (current && isCodingRunActive(current.status)) {
+        this.finalize(runId, { status: "failed", summary }, code);
+      }
       throw error;
     }
     this.broadcastRun(runId);

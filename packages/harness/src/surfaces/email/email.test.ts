@@ -207,7 +207,11 @@ describe("M8 inbound email", () => {
     const ok = await processInboundEmail(
       {
         to: `chief-of-staff.alex@${DOMAIN}`,
-        raw: rawEmail({ from: "alex@example.com", messageId: "a2@x", auth: "spf=pass; dkim=pass" }),
+        raw: rawEmail({
+          from: "alex@example.com",
+          messageId: "a2@x",
+          auth: "spf=pass smtp.mailfrom=example.com; dkim=pass header.d=example.com",
+        }),
       },
       port,
     );

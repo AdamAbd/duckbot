@@ -10,7 +10,7 @@
 //!   after 3 s, so every Run ends within 5 s of a cancel.
 //! - Never reads vendor login tokens (ADR 0009, ADR 0010).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -106,7 +106,9 @@ pub struct Runner {
     folders: Arc<FolderAllowlist>,
     sink: Sink,
     sessions: Mutex<HashMap<String, Arc<Session>>>,
-    reserved: Mutex<HashSet<String>>,
+    /// Runs that are starting (detection, worktree, spawn). `Some` = stopped before the process was
+    /// registered. Lock `sessions` first, then `reserved`.
+    reserved: Mutex<HashMap<String, Option<CancelReason>>>,
 }
 
 fn emit_event(sink: &Sink, run_id: &str, seq: &AtomicU64, kind: &str, text: Option<String>, tool: Option<String>, data: Option<Value>) {
@@ -156,6 +158,10 @@ async fn read_capped_line<R: AsyncRead + Unpin>(reader: &mut BufReader<R>, buf: 
     Ok(n)
 }
 
+fn stopped_early() -> BridgeError {
+    BridgeError::new(ErrorCode::Internal, "the Run was stopped before it started")
+}
+
 impl Runner {
     pub fn new(locator: AgentLocator, folders: Arc<FolderAllowlist>, sink: Sink) -> Arc<Self> {
         Arc::new(Self {
@@ -163,7 +169,7 @@ impl Runner {
             folders,
             sink,
             sessions: Mutex::new(HashMap::new()),
-            reserved: Mutex::new(HashSet::new()),
+            reserved: Mutex::new(HashMap::new()),
         })
     }
 
@@ -190,18 +196,44 @@ impl Runner {
     fn reserve(&self, run_id: &str) -> Result<(), BridgeError> {
         let sessions = self.sessions.lock().unwrap();
         let mut reserved = self.reserved.lock().unwrap();
-        if sessions.contains_key(run_id) || reserved.contains(run_id) {
+        if sessions.contains_key(run_id) || reserved.contains_key(run_id) {
             return Err(BridgeError::new(ErrorCode::SessionBusy, "this Run is already active"));
         }
         if sessions.len() + reserved.len() >= MAX_ACTIVE_RUNS {
             return Err(BridgeError::new(ErrorCode::SessionBusy, "too many active Runs on this Desktop"));
         }
-        reserved.insert(run_id.to_string());
+        reserved.insert(run_id.to_string(), None);
         Ok(())
     }
 
     fn unreserve(&self, run_id: &str) {
         self.reserved.lock().unwrap().remove(run_id);
+    }
+
+    /// Error when a starting Run was stopped. Called between the start steps.
+    fn check_not_stopped(&self, run_id: &str) -> Result<(), BridgeError> {
+        match self.reserved.lock().unwrap().get(run_id) {
+            Some(Some(_)) => Err(stopped_early()),
+            _ => Ok(()),
+        }
+    }
+
+    /// Move a Run from `reserved` to `sessions` in one step, so each Stop sees it in one of them.
+    fn register(&self, run_id: &str, session: Arc<Session>) -> Result<(), BridgeError> {
+        let mut sessions = self.sessions.lock().unwrap();
+        let mut reserved = self.reserved.lock().unwrap();
+        if let Some(Some(_)) = reserved.remove(run_id) {
+            return Err(stopped_early());
+        }
+        sessions.insert(run_id.to_string(), session);
+        Ok(())
+    }
+
+    /// Active Runs and Runs that are starting.
+    pub fn stoppable_run_ids(&self) -> Vec<String> {
+        let sessions = self.sessions.lock().unwrap();
+        let reserved = self.reserved.lock().unwrap();
+        sessions.keys().chain(reserved.keys()).cloned().collect()
     }
 
     /// `session.start`. Returns when the process has started (§6.2).
@@ -233,6 +265,7 @@ impl Runner {
                 ));
             }
         }
+        self.check_not_stopped(&start.run_id)?;
         let private = start.project_dir.strip_prefix("@bot/");
         if start.read_only && start.agent != Agent::Codex {
             return Err(not_allowed());
@@ -291,6 +324,10 @@ impl Runner {
         if private.is_none() {
             self.folders.resolve(&start.project_dir).map_err(|_| not_allowed())?;
         }
+        if let Err(e) = self.check_not_stopped(&start.run_id) {
+            self.discard(&wt).await;
+            return Err(e);
+        }
         let inv = vendors::invocation(start.agent, &start);
         let mut cmd = self.locator.command(&bin);
         cmd.args(&inv.args)
@@ -304,9 +341,7 @@ impl Runner {
         let mut child = match cmd.spawn() {
             Ok(c) => c,
             Err(_) => {
-                if let (Some(git), Some(tree)) = (Git::new(&self.locator), &wt) {
-                    git.remove_if_clean(tree).await;
-                }
+                self.discard(&wt).await;
                 return Err(BridgeError::new(ErrorCode::Internal, "the Coding Agent did not start"));
             }
         };
@@ -356,7 +391,12 @@ impl Runner {
             turn_error: Mutex::new(start.agent != Agent::ClaudeCode),
             pr_url: Mutex::new(None),
         });
-        self.sessions.lock().unwrap().insert(start.run_id.clone(), session.clone());
+        if let Err(e) = self.register(&start.run_id, session.clone()) {
+            kill_group(pgid, true);
+            let _ = tokio::time::timeout(KILL_GRACE, child.wait()).await;
+            self.discard(&wt).await;
+            return Err(e);
+        }
         (self.sink)(RunnerOut::Started(info.clone()));
         (self.sink)(RunnerOut::SessionsChanged);
         emit_event(
@@ -481,6 +521,13 @@ impl Runner {
         });
 
         Ok(json!({ "runId": start.run_id, "worktree": info.worktree, "branch": info.branch, "agent": start.agent, "auth": start.auth }))
+    }
+
+    /// Remove the worktree of a Run that did not start.
+    async fn discard(&self, wt: &Option<Worktree>) {
+        if let (Some(git), Some(tree)) = (Git::new(&self.locator), wt) {
+            git.remove_if_clean(tree).await;
+        }
     }
 
     async fn handle_parsed(&self, run_id: &str, s: &Arc<Session>, parsed: Parsed) {
@@ -646,25 +693,41 @@ impl Runner {
         Ok(json!({ "accepted": true }))
     }
 
-    /// Signal a Run to stop without waiting. Returns true if it was active.
+    /// Signal a Run to stop without waiting. Returns true if it was active or starting.
     pub fn signal_stop(&self, run_id: &str, reason: CancelReason) -> bool {
-        let Some(s) = self.get(run_id) else { return false };
-        let sent = s.stop_tx.lock().unwrap().take().map(|tx| tx.send(reason).is_ok()).unwrap_or(false);
-        sent
+        let sessions = self.sessions.lock().unwrap();
+        if let Some(s) = sessions.get(run_id) {
+            let tx = s.stop_tx.lock().unwrap().take();
+            return tx.map(|tx| tx.send(reason).is_ok()).unwrap_or(false);
+        }
+        match self.reserved.lock().unwrap().get_mut(run_id) {
+            Some(stop @ None) => {
+                *stop = Some(reason);
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Stop one Run. Returns true if it was active. Waits until it ended (at most ~5 s).
     pub async fn cancel(&self, run_id: &str, reason: CancelReason) -> bool {
-        let Some(s) = self.get(run_id) else { return false };
-        let sent = s.stop_tx.lock().unwrap().take().map(|tx| tx.send(reason).is_ok()).unwrap_or(false);
-        let mut done = s.done_rx.clone();
-        let _ = tokio::time::timeout(STOP_DEADLINE, done.wait_for(|d| *d)).await;
+        let sent = self.signal_stop(run_id, reason);
+        let _ = tokio::time::timeout(STOP_DEADLINE, async {
+            // A starting Run ends at its next start step.
+            while self.reserved.lock().unwrap().contains_key(run_id) {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            if let Some(s) = self.get(run_id) {
+                let _ = s.done_rx.clone().wait_for(|d| *d).await;
+            }
+        })
+        .await;
         sent
     }
 
     /// Stop every active Run in parallel (tray "Pause all Runs", relay stop-all).
     pub async fn stop_all(&self, reason: CancelReason) -> Vec<String> {
-        let ids = self.active_run_ids();
+        let ids = self.stoppable_run_ids();
         let futures = ids.iter().map(|id| self.cancel(id, reason));
         let results = futures_util::future::join_all(futures).await;
         ids.into_iter().zip(results).filter(|(_, ok)| *ok).map(|(id, _)| id).collect()
@@ -883,6 +946,55 @@ cat >/dev/null
         assert_ne!(unsafe { libc::killpg(pid, 0) }, 0, "process group still alive");
         // Cancel of a finished Run is not an error.
         assert!(!runner.cancel("run_h1", CancelReason::User).await);
+    }
+
+    /// EG-09: Stop while the Run still starts (login check, worktree) must leave no Coding Agent.
+    #[tokio::test]
+    async fn stop_during_startup_leaves_no_agent() {
+        let fx = fixture();
+        let started = fx.bin.join("started");
+        write_script(
+            &fx.bin,
+            "codex",
+            &format!(
+                "case \"$1\" in\n--version) echo 'codex-cli 1'; exit 0;;\nlogin) sleep 1; exit 0;;\nesac\ntouch '{}'\nsleep 600\n",
+                started.display()
+            ),
+        );
+        let (sink, _seen) = collect();
+        let runner = Runner::new(fx.locator.clone(), fx.folders.clone(), sink);
+        let mut p = start_payload("run_early", "codex", &fx.repo);
+        p.auth = AuthKind::LocalLogin;
+        p.secret_env.0.clear();
+        let starting = tokio::spawn({
+            let runner = runner.clone();
+            async move { runner.start(p).await }
+        });
+        while runner.stoppable_run_ids().is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert!(runner.list().is_empty(), "the Run is still starting");
+        let t0 = Instant::now();
+        assert_eq!(runner.stop_all(CancelReason::PauseAll).await, vec!["run_early".to_string()]);
+        assert!(t0.elapsed() < STOP_DEADLINE, "took {:?}", t0.elapsed());
+        assert!(starting.await.unwrap().is_err());
+        assert!(runner.stoppable_run_ids().is_empty());
+        assert!(!started.exists(), "the Coding Agent started after Stop");
+        assert!(!fx.repo.join(".duckbot/worktrees/run_early").exists());
+    }
+
+    /// EG-09: Stop between the spawn and the registration kills the new process.
+    #[tokio::test]
+    async fn register_refuses_a_stopped_run() {
+        let fx = fixture();
+        let (sink, _seen) = collect();
+        let runner = Runner::new(fx.locator.clone(), fx.folders.clone(), sink);
+        runner.reserve("run_r").unwrap();
+        assert!(runner.check_not_stopped("run_r").is_ok());
+        assert!(runner.signal_stop("run_r", CancelReason::User));
+        assert!(!runner.signal_stop("run_r", CancelReason::User), "one Stop counts once");
+        assert!(runner.check_not_stopped("run_r").is_err());
+        assert_eq!(runner.stoppable_run_ids(), vec!["run_r".to_string()]);
     }
 
     #[tokio::test]

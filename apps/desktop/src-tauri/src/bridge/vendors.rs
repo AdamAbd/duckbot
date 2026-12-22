@@ -37,6 +37,10 @@ fn ev(kind: &'static str, text: Option<String>, tool: Option<String>, data: Opti
     Parsed::Event { kind, text, tool, data }
 }
 
+/// Sandbox on, and each shell command still asks. Without `autoAllowBashIfSandboxed: false`, Claude
+/// Code can run a sandboxed command with no `can_use_tool` request, so the Policy never sees it.
+const CLAUDE_SETTINGS: &str = r#"{"sandbox":{"enabled":true,"autoAllowBashIfSandboxed":false}}"#;
+
 pub struct Invocation {
     pub args: Vec<String>,
     /// Lines written to stdin right after spawn.
@@ -69,7 +73,7 @@ pub fn invocation(agent: Agent, start: &SessionStart) -> Invocation {
                     "stdio",
                     "--no-session-persistence",
                     "--settings",
-                    r#"{"sandbox":{"enabled":true}}"#,
+                    CLAUDE_SETTINGS,
                 ]
                 .map(String::from),
             );
@@ -339,6 +343,25 @@ pub fn find_pull_request_url(text: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// EG-03: a sandboxed shell command must still ask for permission.
+    #[test]
+    fn claude_asks_for_each_shell_command() {
+        for auth in ["api_key", "local_login"] {
+            let start = SessionStart::parse(json!({
+                "runId": "run_1", "agent": "claude-code", "projectDir": "/tmp", "prompt": "Fix it",
+                "mode": "interactive", "auth": auth, "secretEnv": {},
+                "budget": {"maxSeconds": 60}, "branch": "duckbot/run_1"
+            }))
+            .unwrap();
+            let args = invocation(Agent::ClaudeCode, &start).args;
+            let value = |flag: &str| args[args.iter().position(|a| a == flag).unwrap() + 1].clone();
+            let settings: Value = serde_json::from_str(&value("--settings")).unwrap();
+            assert_eq!(settings["sandbox"]["enabled"], true);
+            assert_eq!(settings["sandbox"]["autoAllowBashIfSandboxed"], false);
+            assert_eq!(value("--permission-mode"), "default");
+        }
+    }
 
     #[test]
     fn claude_stream_lines() {

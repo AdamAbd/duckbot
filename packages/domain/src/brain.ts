@@ -165,14 +165,34 @@ export function mapEffort<T extends EffortTarget>(target: T, effort: Effort): Ve
   return EFFORT_MAP[target][effort];
 }
 
-/** The Effort target for a Model vendor, or `null` when the vendor has no effort control. */
-export function effortTargetForVendor(vendor: ModelVendor): EffortTarget | null {
-  switch (vendor) {
-    case "openai":
-      return "openai";
-    case "anthropic":
-      return "anthropic";
-    default:
-      return null;
+const NO_EFFORT = /(?:^|[-/])(?:chat|search|audio|image|live|tts|realtime)(?:[-.:]|$)/i;
+
+/** OpenAI, Gemini, and Claude Models that take an Effort level. `id` has no vendor prefix. */
+const EFFORT_MODELS = {
+  openai: /^(?:o[1-9]|gpt-(?:[5-9]|\d{2,}))(?:[.:-]|$)/i,
+  google: /^gemini-(?:2\.5|[3-9]|\d{2,})(?:[.:-]|$)/i,
+  // Claude 4.5 and later, as `claude-sonnet-4-5` and as `claude-sonnet-4.5`.
+  anthropic: /^claude-(?:[a-z]+-)?(?:4[.-][5-9]|(?:[5-9]|[1-9]\d))(?:[.:-]|$)/i,
+} as const;
+
+/**
+ * The Effort level for one Model, or `null` when the Model takes no Effort: then the request must
+ * not contain the field, because a vendor can reject it. OpenRouter and Vercel AI Gateway Model
+ * IDs start with the original vendor (`anthropic/claude-sonnet-5.5`).
+ *
+ * Only the Anthropic API documents `max` for its Models. Other routes stop at `high`.
+ */
+export function effortForModel(ref: ModelRef, effort: Effort): Effort | null {
+  const model = canonicalModelId(ref.vendor, ref.model).replace(/^models\//, "");
+  if (NO_EFFORT.test(model)) return null;
+  let family: string = ref.vendor;
+  let id = model;
+  if (ref.vendor === "openrouter" || ref.vendor === "vercel-ai-gateway") {
+    const slash = model.indexOf("/");
+    family = model.slice(0, Math.max(slash, 0));
+    id = model.slice(slash + 1);
   }
+  if (family !== "openai" && family !== "google" && family !== "anthropic") return null;
+  if (!EFFORT_MODELS[family].test(id)) return null;
+  return effort === "max" && ref.vendor !== "anthropic" ? "high" : effort;
 }

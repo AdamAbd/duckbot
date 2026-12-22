@@ -1,4 +1,5 @@
 import { webSocket } from "@tanstack/ai-client";
+import { deviceTimeZone } from "@duckbot/domain";
 import type { z } from "zod";
 import {
   API,
@@ -60,6 +61,8 @@ export interface SignUpInput {
   name: string;
   email: string;
   password: string;
+  /** IANA timezone of the new User. Default: the timezone of this device. */
+  timezone?: string;
 }
 export interface SignInInput {
   email: string;
@@ -165,7 +168,8 @@ export function createApiClient(options: ApiClientOptions) {
     chatSocketUrl,
 
     // ---- Auth (Better Auth endpoints) ----
-    signUpEmail: (input: SignUpInput) => authPost(AUTH_PATHS.signUpEmail, input),
+    signUpEmail: (input: SignUpInput) =>
+      authPost(AUTH_PATHS.signUpEmail, { ...input, timezone: input.timezone ?? deviceTimeZone() }),
     signInEmail: ({ oauthQuery, ...input }: SignInInput) =>
       authPost(AUTH_PATHS.signInEmail, oauthQuery ? { ...input, oauth_query: oauthQuery } : input) as Promise<{
         url?: string;
@@ -211,7 +215,12 @@ export function createApiClient(options: ApiClientOptions) {
         disableRedirect: true,
       }) as Promise<{ url?: string }>,
     signInSocial: (provider: "google" | "github", callbackURL: string) =>
-      authPost(AUTH_PATHS.signInSocial, { provider, callbackURL }) as Promise<{ url?: string; redirect?: boolean }>,
+      authPost(AUTH_PATHS.signInSocial, {
+        provider,
+        callbackURL,
+        // Used only when this sign-in creates the User.
+        additionalData: { timezone: deviceTimeZone() },
+      }) as Promise<{ url?: string; redirect?: boolean }>,
     async signOut() {
       await authPost(AUTH_PATHS.signOut, {});
       if (options.auth.kind === "bearer") await options.auth.onToken?.(null);
@@ -479,6 +488,8 @@ export function createApiClient(options: ApiClientOptions) {
       if (surface) url.searchParams.set("surface", surface);
       url.searchParams.set("provider", provider);
       url.searchParams.set("state", state);
+      const timezone = deviceTimeZone();
+      if (timezone) url.searchParams.set("timezone", timezone);
       return url.toString();
     },
     /** Exchange the deep-link code for a session; the token arrives in `set-auth-token`. */

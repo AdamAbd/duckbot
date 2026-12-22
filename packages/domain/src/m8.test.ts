@@ -73,10 +73,33 @@ describe("M8 sender authorization", () => {
   });
 
   it("refuses spoofed mail (DMARC fail, or SPF and DKIM fail) even from an allowed address", () => {
-    expect(authenticationVerdict("mx; dmarc=fail (p=reject) header.from=example.com")).toBe("fail");
-    expect(authenticationVerdict("mx; spf=fail; dkim=fail")).toBe("fail");
+    expect(authenticationVerdict("mx; dmarc=fail (p=reject) header.from=example.com", "me@example.com")).toBe("fail");
+    expect(authenticationVerdict("mx; spf=fail; dkim=fail", "me@example.com")).toBe("fail");
     expect(
       authorizeSender({ from: "me@example.com", allowed, authenticationResults: "spf=softfail", requireAuth: false }),
+    ).toEqual({ ok: false, reason: "auth-failed" });
+  });
+
+  it("accepts SPF and DKIM only for the From domain (EG-04)", () => {
+    const verdict = (header: string) => authenticationVerdict(`mx.cloudflare.net; ${header}`, "me@example.com");
+    // The attacker passes SPF and DKIM for a domain they own.
+    expect(verdict("spf=pass smtp.mailfrom=x@evil.example; dkim=pass header.d=evil.example")).toBe("fail");
+    expect(verdict("spf=pass smtp.mailfrom=notexample.com")).toBe("fail");
+    expect(verdict("spf=pass; dkim=pass")).toBe("none");
+    expect(verdict("dmarc=pass header.from=evil.example")).toBe("none");
+    expect(verdict("spf=none (dkim=pass header.d=example.com) smtp.helo=x")).toBe("none");
+    // Aligned results, also a subdomain and a second DKIM signature.
+    expect(verdict("spf=none smtp.helo=x; spf=pass (ok) smtp.mailfrom=bounce@mail.example.com")).toBe("pass");
+    expect(verdict("dkim=pass header.d=mailer.example; dkim=pass header.i=@example.com header.s=k1")).toBe("pass");
+    expect(verdict("dmarc=pass header.from=Example.com policy.dmarc=none")).toBe("pass");
+    expect(verdict("dmarc=fail header.from=example.com; dkim=pass header.d=example.com")).toBe("fail");
+    expect(
+      authorizeSender({
+        from: "me@example.com",
+        allowed,
+        authenticationResults: "mx.cloudflare.net; spf=pass smtp.mailfrom=evil.example",
+        requireAuth: true,
+      }),
     ).toEqual({ ok: false, reason: "auth-failed" });
   });
 

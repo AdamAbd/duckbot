@@ -14,6 +14,7 @@
     "@duckbot/db": "workspace:*",
     "@duckbot/domain": "workspace:*",
     "@tanstack/ai": "catalog:",
+    "@tanstack/ai-anthropic": "catalog:",
     "@tanstack/ai-openai": "catalog:",
     "agents": "catalog:",
     "drizzle-orm": "catalog:",

@@ -407,6 +407,39 @@ describe("M3 Coding Agents on a paired Desktop", () => {
     await until(() => d.activeRuns().length === 0);
   });
 
+  it("EG-09: Stop during startup leaves no agent and no working Run", async () => {
+    const t = setup();
+    const d = newDaemon(repo());
+    await t.pair(d);
+    await t.connect(d);
+    await until(() => t.relay.listDesktops()[0]?.folders.length);
+    const cancelled: string[] = [];
+    const cancelRun = t.relay.cancelRun.bind(t.relay);
+    vi.spyOn(t.relay, "cancelRun").mockImplementation((runId, reason) => {
+      cancelled.push(runId);
+      return cancelRun(runId, reason);
+    });
+    // The Desktop creates the worktree while the User clicks Stop.
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const startSession = t.relay.startSession.bind(t.relay);
+    vi.spyOn(t.relay, "startSession").mockImplementation(async (...args) => {
+      await held;
+      return startSession(...args);
+    });
+    const starting = t.manager
+      .start({ kind: "coding-agent", agent: "codex", prompt: "Long job [slow]", mode: "interactive" })
+      .catch((error: unknown) => error);
+    const runId = (await until(() => t.manager.list()[0])).id;
+    await t.manager.cancel(runId, "user");
+    const before = cancelled.length;
+    release();
+    await starting;
+    expect(t.manager.list()[0]).toMatchObject({ id: runId, status: "cancelled" });
+    expect(cancelled.length).toBeGreaterThan(before);
+    await until(() => d.activeRuns().length === 0);
+  });
+
   it("kill switch stops every active Run within 5 seconds, even when the Desktop is slow", async () => {
     const t = setup();
     const d = newDaemon(repo());
@@ -521,6 +554,28 @@ describe("M3 vendor policy (KV) and scheduling", () => {
       mode: "interactive",
     });
     expect((await t.manager.waitFor(again.id)).status).toBe("succeeded");
+  });
+
+  it("EG-05: blocks new Runs when the KV value is invalid or KV does not answer", async () => {
+    const t = setup();
+    const d = newDaemon(repo());
+    await t.pair(d);
+    await t.connect(d);
+    await until(() => t.relay.listDesktops()[0]?.folders.length);
+    const start = () =>
+      t.manager.start({ kind: "coding-agent", agent: "claude-code", prompt: "x", mode: "interactive" });
+    const wrongAgent = { ...DEFAULT_VENDOR_POLICIES.codex, blocked: false };
+    for (const value of ['{"blocked":"yes"}', "false", JSON.stringify(wrongAgent), "{not json"]) {
+      t.kvStore.set(vendorPolicyKvKey("claude-code"), value);
+      await expect(start()).rejects.toMatchObject({ code: "vendor_blocked" });
+    }
+    t.kvStore.delete(vendorPolicyKvKey("claude-code"));
+    const get = vi.spyOn(t.kvStore, "get").mockImplementation(() => {
+      throw new Error("KV is down");
+    });
+    await expect(start()).rejects.toMatchObject({ code: "vendor_blocked" });
+    get.mockRestore();
+    expect(t.manager.list()).toHaveLength(0);
   });
 
   it("blocks scheduled Coding Agents even with a configured Computer", async () => {
