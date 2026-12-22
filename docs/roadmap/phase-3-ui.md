@@ -1,132 +1,241 @@
-# Phase 3 proposal — Liquid Glass
+# Phase 3 proposal · Solid Layers
 
-[Board 10](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2297-274456) · [Visual sources](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2297-314356) · [Desk](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2298-314391) · [Chat](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2298-315476) · [Design decisions](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2298-316441)
+[Development Plan board 10](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2297-274456) · [Solid Layers samples](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2355-315478) · [Solid Layers components](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2364-452810) · Updated 22 December 2026
 
-Baseline · [Page Shell](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2297-274541) · [Material guide](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2297-275913) · [References](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2297-275960) · [Feature studies](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2297-288174)
+This plan gives every Surface one solid visual style with raised controls. It covers M19 to M24.
+It extends [deployment](phase-3.md) and [View and control](phase-3-computers.md).
+The Figma library uses the new style. The application code does not use it yet.
 
-Research date 16 December 2026. M19–M24 extend [deployment](phase-3.md) and [View and control](phase-3-computers.md).
-Work on the App Shell can start before M18. This proposal keeps [ADR 0004](../adr/0004-shared-ui-platform-files.md).
+## Decisions
 
-## Selected Desktop sidebar
+The owner approved these items on 22 December 2026.
 
-Use the [B1.2 sidebar](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2307-336601) for the Desktop design.
-Compare the [light](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2307-358799) and [dark](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2307-360022) views.
-The [screen overview](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2300-326936) and [Apple comparison](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2301-329209) show the controls in use.
-The sidebar layout is a Figma design. Implementation remains open.
+| Item | Decision |
+|---|---|
+| Style | Use [Solid Layers](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2355-315478): a neutral canvas with one solid work panel. Do not use blur. |
+| Controls | Use [raised, tactile controls](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2354-311873) on every screen. Depth shows what the User can press. |
+| Bot color | Tint Bot bubbles in Groups only. Keep Bot bubbles grey in direct chat. |
+| Sidebar | Use the [B1.2 layout](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2307-336601) at 300 px. Put Chat, Desk, Tasks and Routines above Search. |
+| Sidebar status | Show a neutral count badge on Desk. Show `Needs your Approval` in orange. |
+| Chat header | Use one [raised pill](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2356-327503) with the avatar, the Bot name and the Model. On mobile, put it beside Back. |
+| Chat position | Start messages directly above the Composer. Put empty space at the top. |
+| Bot Panel and Work | Use [two separate 400 px panels](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2359-353522). Bot Panel shows Profile, Policy and Memory. Work shows the Computer screen and activity. |
+| Mobile panels | Open Bot Panel and Work as drawers from the bottom. Show the full Computer screen in landscape. |
+| Mobile navigation | Use a [raised tab bar](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2356-334154) in this order: Desk, Chats, Tasks, Routines. Label only the active tab. |
+| Mobile create menu | Put New Bot, New group, New channel and Connect apps in the [`+` menu](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2357-337668). |
 
-- Use a 300 px sidebar with a neutral background. Keep the Duck Bot logo and the collapse control.
-- Put Chat, Desk, Tasks and Routines above Search. Show the active tab label and give each icon an accessible name.
-- Put the circular Create Bot button beside Search. Use round ends for Search and the active tab.
-- List Pinned conversations above Recent conversations. Use an 8 px corner radius for the selected conversation.
-- Keep Connect apps above the account, Usage and Settings controls.
+**Rejected on 22 December 2026:** Liquid Glass and all blur effects. The [rejected studies](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2356-327490) stay in Figma as a record only.
 
-## Earlier design studies
+## Open decisions
 
-Start with the eight images on the visual sources board. Each caption links to the source.
-The four original boards keep the previous design for comparison.
+| ID | Question | Current state | Decide before |
+|---|---|---|---|
+| OD-10.1 | Does the owner accept the [chat and Desk pages](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2355-315478) in section 4.1? | The owner approved the style. The pages wait for review. | M20 |
+| OD-10.2 | Does the owner accept the [Policy details](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2360-362887) and the mobile Policy and Memory drawers? | Waits for review. | M22 |
+| OD-10.3 | Does the owner accept [Routines and Tasks](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2361-372891), [empty pages and New Task](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2361-393627) and [filtered results](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2362-409520)? | Waits for review. | M22 |
+| OD-10.4 | Does the owner accept the [Settings pages](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2362-418627)? | Waits for review. The samples show three Effort levels. The glossary has four. | M23 |
+| OD-10.5 | Can Desk use 16 px and 18 px titles? | The owner approved both sizes. The project rule permits only 14, 12 and 24 px. | M20 |
+| OD-10.6 | Does the mobile tab bar disappear in conversations and Approvals? | The samples hide it and show Back. Not confirmed. | M20 |
+| OD-10.7 | Do Groups show the Work icon? Do Work and More share one mobile pill? | The samples hide the icon in Groups and share the pill. Not confirmed. | M21 |
+| OD-10.8 | Which labels name the `execute` and `destructive` Action Classes? | The samples use Run and Delete. Run already names a different item in the glossary. | M23 |
+| OD-10.9 | Does Duck Bot replace Radix UI with Base UI? | The trial is not complete. Recommendation: decide after the Settings Dialog trial. | New shared controls |
+| OD-10.10 | Does the owner accept the button and input details in the Figma library? | Outline and Secondary look the same. Destructive has red text. Inputs are 40 px high. Not confirmed. | M20 |
 
-| Reference | Design change | Test |
-|---|---|---|
-| Apple Music and Things | Separate the work queue from the selected item. Group pending and completed work. | Find the next request. Read its details without losing the selection. |
-| Phone and Slack | Put pinned Bots above recent work. Use a separate detail screen on mobile. | Open a draft and return to the queue. |
-| Coworkers and OpenMausBot | Put meeting times and sources in the reply. Offer one next action. | Open the draft from the evening brief. |
-| Pinterest | Use a fine edge for selected controls. Keep decoration outside the reading pane. | Check the same actions with solid controls. |
+## Milestones
 
-On [mobile Desk](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2298-315035), select Chief of Staff to open the [evening brief](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2298-315905).
-Select **Review draft** to check the [recipient and message](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2298-315380). Use Back to return to Desk.
-Compare the [solid view](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2298-316088) with the same queue.
-The prototype uses sample data. No button sends an email or records an Approval.
-Test the selected layout before applying it to all 14 groups. Remove background illustrations and preserve the solid view.
+M19 can start before M18. M20 needs M19. M21, M22 and M23 need M20 and can run in parallel. M24 is last.
+The owner must approve the start of the code work.
+Release one feature group at a time. Each group must include its loading, empty, error and recovery states.
+Each shared component must keep one prop contract with `.web.tsx` and `.native.tsx` files ([ADR 0004](../adr/0004-shared-ui-platform-files.md)).
 
-## M19 — Record the baseline
+### M19 · Baseline
 
-The Figma Desktop Bridge counts 329 page frames in 89 scenarios across 14 groups.
-Count direct `Page ·` children in each scenario under Duck Bot Flowchart. Exclude captions, connectors and feature headers.
-The count includes alternatives and repeated screens. The old index lists 213 screens.
-The Existing column describes 45 flows at `f15d485`. Verify each flow against the current application.
-Keep source frames intact. The study shows one example per group.
+**Result:** The User keeps every current route, action and recovery path after the visual change.
 
-Record completion, wrong actions and time for sign-in, a reply, an Approval, a Routine and a failed connection.
-Repeat each task with the new controls. Investigate each new error before release.
+**Depends on:** No other milestone.
 
-## Component decision
+**Scope**
 
-| Library | Current evidence | Proposed use |
-|---|---|---|
-| [Radix UI](https://www.radix-ui.com/primitives/docs/components/dialog) | 35 UI source files import radix-ui. The Switch renders a button. | Keep working controls during the Base UI trial. |
-| [Base UI](https://base-ui.com/react/components/dialog) | Combobox uses Base UI. Its Switch renders a span with a separate form input. | Use Base UI as the first candidate for new Web and Desktop controls. |
-| [UI SDK](https://github.com/vercel-labs/ui) | The gallery uses @ui-sdk/react and @ui-sdk/core at 0.1.0-beta.25. | Keep this beta in the gallery until hydration, bundle size and focus tests pass. |
-| RN Primitives | Mobile uses native files with shared props. The three web adapters use DOM elements. | Keep native controls. Compare behavior on devices. |
+- Compare each flow in the [feature group table](#feature-groups) with the current application. Record each missing state.
+- Record completion, wrong actions and time for five tasks: sign-in, a reply, an Approval, a Routine and a failed connection.
+- Record frame times during streaming and scrolling. Record the device, the build and the data.
+- Complete the [Base UI trial](#base-ui-trial) as separate work. It must not block M20.
 
-Open `/?s=materials` in the UI gallery. Each Switch controls the same material across all three samples.
-All three pass the same label, on, off and disabled checks. T3 Browser confirms the blur changes with each Switch.
-All three pass nine Dialog tests in total. Each test checks the accessible name, description and initial focus.
-Each library restores focus after Escape and Done. Each can reopen and close nested dialogs in order.
-The jsdom test adds a display rule for open popovers when jsdom lacks `showPopover()`.
-A separate Chrome run uses the same fixtures without this rule.
-All three cycle focus with Tab and Shift+Tab. Escape returns focus one level at a time.
-These checks do not cover screen readers, native devices, hydration or bundle size.
+**Exit criteria**
 
-### Maintenance evidence and trial scope
+- [ ] Each of the 14 feature groups has a list of routes, actions and missing states.
+- [ ] The five tasks have a recorded result on web, Desktop and mobile.
+- [ ] Light and dark screenshots exist for each group at 390 px and 1440 px.
 
-[shadcn/ui](https://ui.shadcn.com/docs/changelog/2026-07-base-ui-default) selects Base UI for new projects since July 2026. It still supports Radix.
-[Colm Tuite](https://x.com/colmtuite/status/1935629877069172861) advises against choosing Radix for serious projects.
-He [discloses his involvement](https://x.com/colmtuite/status/1935733171787563432) in Base UI.
-The [Radix package history](https://registry.npmjs.org/radix-ui) shows a stable release gap from 13 August 2025 to 6 June 2026.
-Radix publishes 15 stable versions on 12 dates in 2026 through 16 December. Version 1.8.4 appears on 7 December.
-[Base UI](https://registry.npmjs.org/@base-ui%2freact) publishes 10 stable versions across nine months during the same period.
-Release timing alone cannot establish the cause or the quality of fixes.
+### M20 · Solid style and navigation
 
-Propose one Base UI Dialog trial in Settings. Keep the existing Radix presets until the project accepts a change.
-Compare focus, form reset, nested menus, hydration, bundle size and screen reader output before replacing shared controls.
-Keep the same native props and test each platform separately. Keep UI SDK in the gallery during beta.
-Use [community examples](https://x.com/search?q=%22ui%20sdk%22%20vercel) for visual ideas. Check behavior against the library documentation.
+**Result:** The User sees solid layers, finds the active Bot and returns to the last conversation.
 
-## M20–M23 — Update each feature group
+**Depends on:** M19, OD-10.1, OD-10.5, OD-10.6 and OD-10.10. The glass removal can start without these decisions.
 
-M20 covers the App Shell, navigation and recovery. M21 covers conversations and decisions.
-M22 covers work and control. M23 covers settings and permissions.
-Each group must include loading, empty, error and recovery states where applicable.
+**Scope: remove glass**
 
-| Milestone | Source group | Frames | Scenarios | Acceptance check |
+- Delete the glass rules from `packages/ui/src/styles.css`. They cover the Rail, Bot name, Top Bar actions and Composer.
+- Delete the overlay blur from Dialog, Alert Dialog, Sheet, Drawer and `AppShell`. Remove the `blurMain` prop.
+
+**Scope: add Solid Layers**
+
+- Copy the Figma `Theme` and `Theme · Dark` values to `packages/tokens/src/theme.css`. Run `vp run tokens#generate`.
+- Add these 11 tokens: `raised`, `raised-active`, `track`, `divider`, `subtle`, `warning`, `count`, `count-foreground`, `switch-thumb`, `primary-top` and `primary-border`.
+- Add the `solid` and `solid-dark` effect styles as shadow tokens.
+- Update the shared controls in `packages/ui` for web and native. Keep the current props.
+- Build the sidebar, Top Bar, mobile tab bar, account access and page recovery.
+- Update `GLOSSARY.md` and `docs/architecture/routes.md` for the new sidebar, the chat header and the Work panel.
+
+**Exit criteria**
+
+- [ ] A search of the application source finds no `backdrop-filter` or `backdrop-blur`.
+- [ ] A test confirms that web and native read the same token values in light and dark.
+- [ ] Each changed control shows rest, hover, pressed, focus and disabled states where the platform supports them.
+- [ ] Keyboard focus stays visible with forced colors and increased contrast.
+- [ ] Narrow windows, mobile safe areas and Desktop drag regions pass.
+- [ ] The User opens a conversation, visits Desk and returns with the draft unchanged.
+
+### M21 · Conversations and decisions
+
+**Result:** The User identifies the active Bot and reads the full request before a decision.
+
+**Depends on:** M20 and OD-10.7. The release also needs EG-06 and EG-07 from the [Entry Gate](../analysis/phase-1-2-audit.md#entry-gate).
+
+**Scope**
+
+- Update chat, the Composer, Approvals, Secrets, Groups and Channels.
+- Add the Bot tint to Group bubbles. Always show the Bot name because color alone cannot identify a Bot.
+- Render risky Approval cards only from server `ApprovalStore`.
+
+**Exit criteria**
+
+- [ ] Bot bubbles have a tint in Groups and stay grey in direct chat, in light and dark.
+- [ ] The draft and the scroll position stay when the User stops a turn.
+- [ ] Streaming, refusal, reconnect and an expired Approval pass on each Surface.
+- [ ] Deny stays visible, and the Approval card shows its result.
+
+### M22 · Work
+
+**Result:** The User finds the next action and stops work from one place.
+
+**Depends on:** M20, OD-10.2 and OD-10.3. The live Computer screen needs [M15](phase-3-computers.md). Release of Stop needs EG-09.
+
+**Scope**
+
+- Update Desk, Memory, Routines, Tasks, Email, Computers and Coding Agents.
+- Add the Work panel with Take control, Stop and activity. Show the idle state before M15 is complete.
+
+**Exit criteria**
+
+- [ ] The selected filter and Task stay when the User changes views.
+- [ ] Each Routine shows its next local time.
+- [ ] Empty lists, retry, offline status and Disconnect pass on each Surface.
+
+### M23 · Settings and permissions
+
+**Result:** The User sees each saved change, its scope and a recovery action after an error.
+
+**Depends on:** M20, OD-10.4 and OD-10.8. Release of Effort needs EG-11.
+
+**Scope**
+
+- Update account settings, Models, providers, Apps, Skills, Vault, Bot settings and notifications.
+- Show all four Effort levels where the Model supports them.
+
+**Exit criteria**
+
+- [ ] Permission denial, validation errors and unsaved changes pass on each Surface.
+- [ ] Each Policy change shows the Bot that receives it.
+- [ ] Each App shows its permission scope before the User connects it.
+- [ ] A failed provider and blocked notifications each show one recovery action.
+
+### M24 · Release checks
+
+**Result:** The User reads and operates every control on each supported Surface.
+
+**Depends on:** M20 to M23 and all [Entry Gate](../analysis/phase-1-2-audit.md#entry-gate) repairs. The iOS checks need the iOS build from [M26](phase-3-expansion.md).
+
+**Scope**
+
+- Test web, Desktop, Android and iOS. Record the device, build, screenshots and result for each group.
+- Repeat the five M19 tasks. Examine each new error before release.
+- Restore the last released style if a group fails.
+
+**Exit criteria**
+
+- [ ] Body text has a contrast of 4.5:1. Controls have a contrast of 3:1. Check raised, tinted, light and dark surfaces.
+- [ ] Touch targets are at least 44 pt on iOS and 48 dp on Android.
+- [ ] Every screen works at 390 px, 1440 px and 200% zoom without lost content.
+- [ ] Every action works with a keyboard. VoiceOver and TalkBack announce each name and state.
+- [ ] Decorative motion stops when the User requests reduced motion.
+- [ ] Reconnect, offline recovery, an expired Approval and interrupted input lose no action, focus or draft.
+- [ ] Streaming and scrolling drop no more frames than the M19 baseline on the same device.
+
+## Feature groups
+
+The frame counts come from the Ideation lanes in Figma on 22 December 2026. The total is 334 frames in 89 scenarios.
+The counts include alternatives and repeated screens. The `Existing` lanes show the earlier application.
+
+| Milestone | Group | Frames | Scenarios | Group check |
 |---|---|---:|---:|---|
-| M20 | [Account access](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180751) | 24 | 7 | Keep sign-in actions together. Show validation beside each field. |
-| M21 | [Chat and replies](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180758) | 62 | 13 | Keep the draft and scroll position when the User stops a Turn. |
-| M21 | [Approvals and Secrets](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180765) | 17 | 4 | Show the request and its result on a solid card. Keep Deny visible. |
-| M22 | [Desk and Memory](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180772) | 17 | 4 | Keep the selected filter when the User returns from a Task. |
-| M22 | [Routines](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180779) | 18 | 5 | Show the next local time before the User saves a Routine. |
-| M22 | [Computers and Coding Agents](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180786) | 33 | 8 | Keep the target, access mode and Disconnect in view during control. |
-| M21 | [Groups and Channels](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180793) | 29 | 6 | Show the active Bot and destination before a handoff. |
-| M22 | [Tasks and Email](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180800) | 17 | 6 | Keep the selected Task when the User changes views. |
-| M23 | [Account settings](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180807) | 28 | 9 | Keep the appearance preview separate from account actions. |
-| M23 | [Models and providers](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180814) | 17 | 5 | Label the active Model and show failed connections next to the provider. |
-| M23 | [Apps, Skills and Vault](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180821) | 23 | 9 | Show the permission scope before the User connects an App. |
-| M23 | [Bot settings](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180828) | 27 | 7 | Show which Bot receives a Policy change. |
-| M23 | [Notifications](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180835) | 15 | 5 | Explain blocked notifications and give one recovery action. |
-| M20 | [Page recovery](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180842) | 2 | 1 | Keep a clear return path after a missing page or server error. |
+| M20 | [Account access](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180751) | 24 | 7 | Validation appears beside each field. |
+| M20 | [Page recovery](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180842) | 2 | 1 | A missing page and a server error show a return path. |
+| M21 | [Chat and replies](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180758) | 62 | 13 | Stop keeps the draft and the scroll position. |
+| M21 | [Approvals and Secrets](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180765) | 17 | 4 | The card shows the request, Deny and the result. |
+| M21 | [Groups and Channels](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180793) | 29 | 6 | The active Bot and destination appear before a handoff. |
+| M22 | [Desk and Memory](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180772) | 17 | 4 | The filter stays when the User returns from a Task. |
+| M22 | [Routines](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180779) | 18 | 5 | The next local time appears before the User saves. |
+| M22 | [Computers and Coding Agents](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180786) | 33 | 8 | The target, access mode and Disconnect stay in view. |
+| M22 | [Tasks and Email](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180800) | 17 | 6 | The selected Task stays when the view changes. |
+| M23 | [Account settings](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180807) | 28 | 9 | The appearance preview is separate from account actions. |
+| M23 | [Models and providers](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180814) | 17 | 5 | Each failed connection appears beside its provider. |
+| M23 | [Apps, Skills and Vault](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180821) | 23 | 9 | The permission scope appears before a connection. |
+| M23 | [Bot settings](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180828) | 27 | 7 | Each Policy change names its Bot. |
+| M23 | [Notifications](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180835) | 20 | 5 | Blocked notifications show one recovery action. |
 
-## Material rules
+## Base UI trial
 
-Follow [Meet Liquid Glass](https://developer.apple.com/videos/play/wwdc2025/219/). Keep controls separate from reading content.
-Use one layer for the Rail, Bot name, Top Bar actions and Composer.
-Use a neutral fill for the selected conversation. Keep the Duck avatar and the 640 px chat column.
-Keep titles at 24 px, body text at 14 px and metadata at 12 px.
-Keep messages, code, forms, Approval cards and Secret fields opaque. Only ApprovalStore can supply risky decisions.
+This trial changes component behavior, not the visual style. Keep the Radix presets until the owner decides OD-10.9.
 
-- Web and Desktop can use 82% background opacity, 18 px blur and 135% saturation. These are trial values.
-- Use solid controls without filter support, with forced colors, increased contrast or reduced transparency.
-- Test [Expo GlassEffect](https://docs.expo.dev/versions/latest/sdk/glass-effect/) on iOS 26 or later. Check availability and accessibility settings first.
-- Keep the solid native style on Android and unsupported devices. Preserve safe areas and keyboard clearance.
-- Keep focus visible. Remove decorative motion when the User requests reduced motion.
+1. Build one Base UI Dialog in Settings with the current props.
+2. Compare focus, form reset, nested menus, hydration, bundle size and screen reader output with Radix UI.
+3. Record the results and the recommendation. A change also needs an update to `AGENTS.md` and [ADR 0011](../adr/0011-chat-components-shadcn-ai-elements.md).
 
-## M24 — Release checks
+| Library | Evidence in the code | Proposed use |
+|---|---|---|
+| [Radix UI](https://www.radix-ui.com/primitives/docs/components/dialog) | 35 web files in `packages/ui/src` import `radix-ui`. | Keep it during the trial. |
+| [Base UI](https://base-ui.com/react/components/dialog) | One file, `combobox.web.tsx`, imports `@base-ui/react`. | First candidate for new web and Desktop controls. |
+| [UI SDK](https://github.com/vercel-labs/ui) | Only the gallery on the Phase 3 branch uses it, at `0.1.0-beta.25`. | Keep the beta out of the application. |
+| RN Primitives | Native files use `@rn-primitives` packages. | Keep native controls. Test them on devices. |
 
-1. Compare light, dark and solid views at 390 and 1440 px. Check narrow Desktop windows and 200% zoom.
-2. Test keyboard access, VoiceOver and TalkBack. Require 4.5:1 body text contrast and 3:1 control contrast.
-3. Check touch targets of 44 pt on iOS and 48 dp on Android. Verify Desktop drag regions.
-4. Compare frame times during streaming and scrolling with the same data and device. Remove blur if frames drop.
-5. Verify reconnect, expired Approval, offline recovery and interrupted input. Block release on lost actions, focus or drafts.
-6. Record device, build, screenshots and results per group. Restore solid styles if a group fails.
+### Trial results so far
 
-The comparison gallery contains the Switch and Dialog trials. The application keeps its current layout.
-Native glass, device tests and individual feature changes remain open.
+The [16 December gallery trial](../../packages/ui/gallery/dialog-comparison.test.tsx) compares Radix UI, Base UI and UI SDK. It is not on `main`.
+
+- All three libraries pass the same Switch test and nine Dialog tests in total.
+- The Dialog tests cover names, descriptions, initial focus, focus return and nested dialogs.
+- The jsdom test adds a display rule because jsdom has no `showPopover()`. A separate Chrome run passes without this rule.
+- The trial used `radix-ui` 1.8.4. `main` uses 1.9.0, so the comparison needs a new run.
+- The trial does not cover screen readers, native devices, hydration or bundle size.
+- The Switch sample changes a glass material. Replace that material with a solid control before the next run.
+
+## Research
+
+**Code** at `main` commit `9a850a7`, 22 December 2026:
+
+- `packages/ui/src/styles.css` contains the glass rules. Five web component files add more blur.
+- The native files contain no glass or blur effect.
+- `packages/tokens` has none of the 11 new tokens.
+
+**Library maintenance**, npm registry on 22 December 2026:
+
+- [Radix UI](https://registry.npmjs.org/radix-ui) had no stable release from 13 August 2025 to 6 June 2026.
+- It has 17 stable versions in 2026. The latest is 1.9.1 from 17 December.
+- [Base UI](https://registry.npmjs.org/@base-ui%2freact) has 11 stable versions in 2026. The latest is 1.10.0 from 18 December.
+- Release dates do not prove the quality of a library.
+
+**Opinions and defaults:**
+
+- [shadcn/ui](https://ui.shadcn.com/docs/changelog/2026-07-base-ui-default) selects Base UI for new projects since July 2026. It still supports Radix UI.
+- [Colm Tuite](https://x.com/colmtuite/status/1935629877069172861) calls Radix UI the last option for a serious project (June 2025). The same author helped design Base UI and [states this bias](https://x.com/colmtuite/status/1935733171787563432).

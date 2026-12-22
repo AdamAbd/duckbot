@@ -1,246 +1,345 @@
 # Phase 3 proposal — View and control
 
-[Development Plan board 09](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2291-459353) · Research date 16 December 2026
+[Development Plan board 09](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2291-459353) · Code check 22 December 2026 · Research 16 December 2026
 
-Keep the [deployment plan](phase-3.md) for M9–M12. This proposal adds M13–M18.
-The first trial can use the current Cloudflare installation. It does not depend on a second hosting provider.
-This proposal changes no accepted architecture decision.
+This proposal adds M13 to M18. The User can view and control a Computer or a paired Desktop from a Surface.
+It changes no accepted architecture decision. The [deployment plan](phase-3.md) covers M9 to M12.
+The first trial can use the current Cloudflare installation. It needs no second hosting provider.
 
-## User experience
+## Proposed choices
 
-Open Settings → Computers. Select **Open** beside a Computer or paired Desktop.
-The Bot Panel can open the same view for its assigned target.
-Show the target name, connection state, access mode, time left and **Disconnect** above the content.
-Keep the User on the selected target when a connection fails.
-
-| Target | First view | Available actions | Recovery |
-|---|---|---|---|
-| Computer with a screen | View only | Take control, Release control, Terminal if available | Ask before installing a desktop, starting it or resuming the Computer |
-| Computer with an interactive shell | Terminal confirmation | Open a new shell, resize, interrupt, close | Show Run output if the shell cannot start |
-| Computer with command execution only | Run output | Follow output, inspect exit status, open existing Run controls | Show the last update time and any gap in output |
-| Paired Desktop | Check access mode and device trust | View the approved display and request control | Show offline, locked or permission denied. Never queue input |
-| Sleeping Desktop | Check wake support and relay availability | Wake & Connect | Show Last seen if the power state is unknown |
-| Locked Desktop | Check supported login methods | Connect securely | Show Local sign-in required if remote login cannot resume the requested session |
-
-A Computer can support both a screen and a terminal. Detect each capability separately.
-Offer a private application preview later if the provider can restrict access to the User.
-Do not install a graphical desktop just to show a web application.
-
-Give web and Desktop a full window with keyboard release and fit controls.
-Start mobile with view and output. Add pinch zoom, a trackpad and a keyboard bar after device tests.
-Require an explicit input mode. A pan gesture must never send a click.
-Clear sensitive content when the Surface enters the background. Require a fresh grant before further input.
-
-## Current behavior and research
-
-The [Settings screen](../../packages/features/src/screens/computer/computers-settings.tsx) already lists both target types.
-The [Instabox client](../../packages/harness/src/computer/instabox.ts) uses a BYOK Key for lifecycle operations and command execution.
-The [executor](../../packages/harness/src/computer/computer-executor.ts) reads background output by byte offset. This stream cannot accept keystrokes.
-The [Bridge](../architecture/bridge.md) connects the paired Desktop to DesktopRelay. BotAgent controls command dispatch.
-
-| Evidence | Product implication |
-|---|---|
-| [Instabox announcement on X](https://x.com/instabox_sh/status/2119527112092598618) shows a graphical Omarchy environment. | Test more than one image. Check installed capabilities on each Computer. |
-| [Instabox API](https://instabox.sh/docs/api-reference/introduction) lists WebSockets at `/v1/machines/{id}/terminal` and `/v1/machines/{id}/vnc`. | Test authentication, frame format, resize, close and reconnect separately. A WebSocket alone does not prove shell behavior. |
-| [Instabox desktop](https://instabox.sh/docs/access/desktop) supports an embedded viewer. Only the creator can issue links with a personal key. | The server blocks input by default. A link can grant control. Anyone with the link can use it. |
-| The same guide states that expiry blocks new connections. Revocation closes all viewers for that Computer. | Do not use a share link as a Duck Bot grant. Do not revoke unrelated viewers on disconnect. |
-| [noVNC](https://github.com/novnc/noVNC/blob/master/docs/API.md) supports RFB over WebSocket and a client view setting. | Use the setting for usability. The server must independently prevent input. |
-| [E2B PTY](https://e2b.dev/docs/sandbox/pty) documents interactive input and resize. [xterm.js](https://xtermjs.org/docs/guides/flowcontrol/) describes flow control. | Use E2B as a reference for a second provider. Limit pending output and acknowledge processed bytes. |
-
-### Should Duck Bot adopt ComputeSDK?
-
-Keep the direct Instabox client for this release. Evaluate the direct ComputeSDK adapter when a second Computer provider needs the same operations.
-The [repository](https://github.com/computesdk/computesdk) separates direct adapters from hosted routing.
-Hosted routing adds a service and another location for BYOK Keys. Keep it outside this trial.
-
-| Requirement | Current Duck Bot integration | [ComputeSDK Instabox adapter](https://docs.computesdk.com/platform/providers/instabox) |
+| Subject | Proposal | Reason |
 |---|---|---|
-| Lifecycle | Keeps provider states and waits for operations | Supports pause and resume. Reports a paused Computer as `stopped`. |
-| Run output | Reads a background log by offset | Supports live command output. Test recovery after disconnect. |
-| Files and snapshots | Current client covers a smaller set of operations | Adds file access and disk snapshots. Snapshots exclude running programs. |
-| Screen and terminal | Needs two new stream adapters | The [source](https://github.com/computesdk/computesdk/blob/main/packages/instabox/src/index.ts) exposes no equivalent VNC or interactive terminal methods. |
-| Network access | Calls the provider API directly | A new port from `getUrl` is public by default. Never publish a terminal or VNC port. |
-| Personal Desktop | Uses Pairing and the Bridge | The provider adapter does not replace the Bridge. |
+| Order | Deliver Computers first (M13 to M15). Deliver Desktops second (M16 to M18). | Computers need no Bridge change. |
+| Instabox | Keep the direct client. Add the screen and the terminal as separate streams. | The ComputeSDK adapter has no equivalent screen or terminal method. |
+| First access | Start each session in View only. Control needs a new grant. | A view error cannot send input. |
+| Desktop access | Set remote access to Disabled after Pairing. Offer Trusted devices for repeat access. | Pairing gives trust for Runs. It gives no screen access. |
+| Bridge | Add protocol version 2 (protocol v2) in M16. | M16 is the first milestone that needs new Bridge commands. |
+| Local defense | Stop capture and input on the Desktop. Do not wait for the cloud. | A network failure must not extend access. |
 
-The review covers [adapter 1.0.10](https://github.com/computesdk/computesdk/blob/main/packages/instabox/package.json).
-Compare both clients with the same fake provider and Worker build.
-Measure bundle size, startup time, operation retries, output gaps, cleanup and provider-specific code.
-Reject migration if it loses pause state, changes key custody, duplicates a Run or requires a public port.
-Adopt shared operations only if two providers pass the same tests and reduce maintenance.
-Keep screen and terminal support independent of that decision.
+## Open decisions
 
-## Delivery sequence
+The owner must select one option before the listed milestone starts.
 
-### M13 — Identify capabilities and authorize access
+| ID | Open decision | Options | Needed before |
+|---|---|---|---|
+| OD-9.1 | Does M14 include a terminal on a paired Desktop? | A: Computer only. This document uses this scope. B: Add the Desktop. Protocol v2 then moves to M14. | M14 |
+| OD-9.2 | Which path carries Desktop video and input? | A: WebRTC with a relay that uses Traversal Using Relays around NAT (TURN). The User operates the relay. B: WebRTC without a relay. Some networks then block access. C: Binary frames through `DesktopRelay`. This option needs an encryption design and a cost test. | M16 |
+| OD-9.3 | How does the Bridge survive a capture failure? | A: Run capture in a separate process. B: Change release builds to unwind after a panic. | M16 |
+| OD-9.4 | How fast must a Desktop session end after Bridge loss? | A: Keep the current limit of 90 seconds. B: Add a session heartbeat with a shorter limit, for example 15 seconds. | M16 |
+| OD-9.5 | Which login path does M18 use? | A: Open the system login client outside Duck Bot. Duck Bot then cannot enforce View only. B: Carry the login through Duck Bot after an architecture review. C: Defer M18. | M18 |
 
-- Define screen view, screen input, interactive terminal and Run output in `packages/domain`.
-- Add ownership checks in `apps/web`. Resolve each target from the authenticated User before selecting a relay.
-- Keep provider connections in `packages/harness/src/computer`. Keep HTTP and WebSocket calls in `packages/data`.
-- Use shared states in `packages/features`. Give web and native components the same props.
-- Issue a single-use grant for one User, Surface, target and mode. Recheck ownership and Policy on connection.
-- Start with a 30-second connection window and a 15-minute session limit. Test both with a fake clock.
-- Allow one controller per target. Reject a second request and show the active Surface.
-- Check all Bots on the target. Wait for conflicting Runs to finish or confirm a safe stop.
-- Block new conflicting Runs during control. Never treat User control as Approval for a Bot.
+## Milestones
 
-**Exit test** — A different User, expired grant, replay or mode change cannot open a stream.
-Disconnect must release the controller. Reconnect must never restore control or replay input.
+The [audit](../analysis/phase-1-2-audit.md#entry-gate) defines the Entry Gate (EG) items.
+All Entry Gate items must close before a Phase 3 release. Each milestone below lists the items that block its work.
 
-### M14 — Deliver headless access first
+## Current limits
 
-Start with existing Run output. Expose only output that passes the existing redaction rules.
-Test the Instabox terminal endpoint with a separate pseudoterminal (PTY).
-Show the operating system account and access scope before opening the shell.
-A shell can reach files outside a Bot folder. Disable it when the account cannot enforce the required scope.
-Keep the terminal separate from Coding Agent sessions. Never attach to a vendor login.
+These facts come from `main` at commit `9a850a7`.
 
-Use xterm.js on web. Disable automatic links, clipboard access and file transfer.
-Bound both queues. Pause the producer or close the stream with a visible error on overflow.
-Stop the shell on disconnect. Report an unknown exit state if the provider cannot confirm termination.
+| Area | Current behavior | Effect on this plan |
+|---|---|---|
+| Bridge commands | [Protocol version 1](../architecture/bridge-protocol.md) has five commands in a closed list. A new command name needs version 2. | M16 adds protocol v2. |
+| Bridge frames | Frames are JSON text of at most 256 KiB. The protocol permits no binary frames. No terminal channel exists. | Video cannot use the current Bridge. |
+| Bridge privacy | The cloud can read Bridge payloads. The Bridge has no end-to-end encryption. | M16 needs a separate encrypted channel for video and input. |
+| Bridge loss | The daemon waits 90 seconds for a `pong` before it reconnects. | OD-9.4 sets the limit for a remote session. |
+| Run output | The [executor](../../packages/harness/src/computer/computer-executor.ts) reads the Instabox log about once each second. A Computer Run takes no input. | A terminal needs a different stream. |
+| Output history | Duck Bot keeps the last 2,000 output rows of each Run. Chat shows no output card for a Run without a Coding Agent. | M14 adds the output view and shows gaps. |
+| Sleep state | The daemon sends `online` after wake. It never sends `asleep`. The relay shows `asleep` for 10 minutes at most after the connection closes. | M17 adds the `asleep` event. Protocol version 1 already accepts it. A long sleep needs a new display rule. |
+| Platform name | Windows and Linux Desktops register as `macos`. | M13 sends the correct name and repairs saved records. |
+| Launch at login | The Desktop has the commands. No screen uses them. | M16 adds the control to Settings. |
+| Removal on the web | The old folder list stays on the Desktop (EG-08). | Removal must also clear device trust. |
+| Stop | A Stop during startup can leave an active Run (EG-09). `Stop all` and `Pause all Runs` stop Runs only. | Control needs a confirmed stop. M16 adds remote sessions to both actions. |
+| Daemon failure | Release builds use `panic = "abort"`. A daemon panic ends the Desktop app. | OD-9.3 isolates capture code. |
 
-**Exit test** — Verify Unicode, resize, Ctrl+C, slow readers, dropped frames and shell cleanup.
-A command-only provider must never show a writable prompt.
+## M13 — Identify capabilities and authorize access
 
-### M15 — Add the Instabox screen
+**Result:** Settings → Computers shows **Open** only for functions that the target supports.
 
-Check desktop status first. Ask before any installation, start or resume that can change the Computer or incur charges.
-Test a private VNC connection through an authenticated gateway. Keep the BYOK Key in Vault and on the server.
-Use noVNC only after the gateway proves RFB compatibility.
-For viewing, use a server-enforced read-only stream or send decoded frames through a one-way channel.
-Disable viewing if neither option works. A client toggle cannot enforce access.
+**Depends on:** Phase 2. No Entry Gate item blocks this work.
 
-Require a new grant for control. Close the previous connection before changing modes.
-Close both sides on timeout, pause, sign-out or revocation. Keep the Computer running unless the User requests a lifecycle change.
+**Scope**
 
-**Exit test** — Connect two viewers. End one session without affecting the other.
-Test forbidden keyboard, pointer and clipboard input, missing desktop software, denied keys and pause during control.
+- Define screen view, screen input, terminal and Run output as separate capabilities in `packages/domain`.
+- Add **Open** in Settings → Computers and in the Bot Panel.
+- Show the target name, connection state, access mode, time left and **Disconnect** above the content.
+- Check in `apps/web` that the User owns the target. Do this check before the relay selection.
+- Issue a single-use grant for one User, Surface, target and mode. Check Policy and ownership again on connection.
+- Permit one controller for each target. Show the active Surface to a second controller.
+- Check all Bots on the target before control. Wait for conflicting Runs or confirm a safe stop.
+- Block new conflicting Runs during control. User control is never an Approval for a Bot.
+- Send the correct platform name from Windows and Linux. Update the saved name on the next connection.
+- Send Desktop capabilities as optional fields. Protocol version 1 permits this change.
 
-### M16 — Connect to a personal Desktop
+**Exit criteria**
 
-Recommend **Trusted devices** for repeat access from a personal phone or laptop.
-The User can connect without another local prompt while the operating system permits access.
-Pairing alone must never start capture. A Bot cannot enroll a device or use a User grant.
+- [ ] A different User, an expired grant, a used grant or a changed mode opens no stream.
+- [ ] A grant expires after 30 seconds. A session ends after 15 minutes. A fake clock tests both limits.
+- [ ] The server rejects a second controller for the same target.
+- [ ] Disconnect releases the controller within 5 seconds.
+- [ ] A reconnection starts in View only and replays no input.
+- [ ] A Windows, a Linux and a macOS Desktop each show the correct platform.
 
-#### Choose a mode on each Desktop
+## M14 — Deliver headless access first
+
+**Result:** The User reads live Run output and opens a separate terminal on a Computer.
+
+**Depends on:** M13, EG-03, EG-08, EG-09 and OD-9.1.
+The output view includes Desktop Runs. Their folder access, shell Approvals and Stop must be correct first.
+
+**Scope**
+
+- Show Run output for all Runs, with exit status, last update time and gaps. Show only redacted output.
+- Test the Instabox terminal endpoint with a separate pseudoterminal (PTY).
+- Build one authenticated stream gateway. Keep the BYOK Key in Vault and on the server.
+- Show the system account and the access scope before the shell opens.
+- Disable the terminal if the account cannot enforce the scope. A shell can read files outside a Bot folder.
+- Keep the terminal separate from Coding Agent sessions. Never attach to a vendor login.
+- Use xterm.js on web. Disable automatic links, clipboard access and file transfer.
+- Set a limit for each queue. Pause the producer or close the stream with a visible error at the limit.
+
+**Exit criteria**
+
+- [ ] The shell process ends within 5 seconds after Disconnect.
+- [ ] Duck Bot shows an unknown exit state if Instabox cannot confirm the end of the shell.
+- [ ] Unicode, resize, `Ctrl+C`, a slow reader and dropped frames pass with a fake endpoint.
+- [ ] After a reconnection, Run output has no repeated line. The view marks each gap.
+- [ ] A target with command execution only never shows a writable prompt.
+- [ ] Logs, chat and Memory contain no terminal bytes.
+
+## M15 — Add the Instabox screen
+
+**Result:** The User views the screen of a Computer and takes control when necessary.
+
+**Depends on:** M13 and the stream gateway from M14.
+
+**Scope**
+
+- Check the desktop status first. Ask before an installation, start or resume that changes the Computer or adds charges.
+- Test a private Virtual Network Computing (VNC) connection through the gateway.
+- Use noVNC only after the gateway passes the Remote Framebuffer (RFB) protocol test.
+- Enforce View only on the server. Use a read-only stream or send decoded frames through a one-way channel.
+- Disable viewing if neither method works. A client setting cannot enforce access.
+- Close the View only connection before a control connection opens.
+- Close both sides on timeout, pause, sign-out or revocation. Keep the Computer running.
+- Never use an Instabox share link as a grant.
+
+**Exit criteria**
+
+- [ ] The server drops keyboard, pointer and clipboard input during View only.
+- [ ] Two viewers connect. The end of one session does not change the other session.
+- [ ] Revocation closes the stream within 5 seconds on a healthy connection.
+- [ ] A missing desktop, a rejected key and a pause during control each show a clear recovery action.
+- [ ] The delay targets in [Release checks](#release-checks) pass.
+
+## M16 — Connect to a personal Desktop
+
+**Result:** The User opens an unlocked Desktop from a trusted phone or laptop without another local prompt.
+The operating system can still require a local prompt.
+
+**Depends on:** M13, EG-03, EG-08, EG-09, OD-9.2, OD-9.3 and OD-9.4.
+
+### Protocol v2
+
+M16 is the first milestone that needs protocol v2. A new command name needs a new version.
+
+- Add commands to start a view, change to control, end a session and revoke a trusted device.
+- Add the wake command for M17 to the same version. This prevents a version 3 for M17.
+- Add connection setup messages for the media path from OD-9.2. Keep video out of `BotAgent`.
+- Add the session heartbeat if OD-9.4 selects option B.
+- Accept versions 1 and 2 in the relay. A version 1 Desktop keeps its Runs and shows no remote access.
+- Update the protocol document, the Zod schemas, the Rust types and the interoperability test together.
+- Write an architecture decision record (ADR) for the media path before the implementation.
+
+### Access modes
 
 | Mode | Local setup | Each connection |
 |---|---|---|
-| Disabled | Default after Pairing. Clear trusted devices when the User disables access. | Reject viewing and input. Keep unrelated Bot permissions unchanged. |
+| Disabled | Default after Pairing. | Reject viewing and input. Keep Bot permissions unchanged. |
 | Ask every time | Enable local requests. | Approve the display locally. Approve input separately. |
-| Trusted devices | Approve each device locally once. Select a display and allow viewing or control. | Verify the User on the trusted device. Issue a fresh grant within the approved scope. |
+| Trusted devices | Approve each device once. Select a display and permit viewing or control. | Verify the User on the device. Issue a new grant within the approved scope. |
 
 1. Open Settings → Computers on the Desktop. Select **Trusted devices**.
-2. Grant the required system permissions. Show separate results for screen capture and input.
-3. Confirm the requesting device and matching code locally. Bind its public key to this User and Desktop.
+2. Grant the system permissions. Duck Bot shows separate results for screen capture and input.
+3. Compare the device name and the code on both devices. Confirm locally.
 4. On the phone, select the Desktop and **Connect**. Verify identity with a device credential such as Face ID.
-5. Start in View only. Select **Take control** for a new grant if the local setup permits input.
+5. Select **Take control** if the task needs input.
 
-Require a device key that cannot move to another device. A signed-in browser alone cannot establish trust.
-Use a fresh challenge for each connection. Apply the M13 time limits to each grant and session.
-Reject unknown devices. Require local approval to add a device, expand access or select a different display.
-Show **Needs local approval** if the system requires another prompt. Never approve it automatically.
+Bind the public key of the device to one User and one Desktop. The private key must stay on the device.
+Use a new challenge for each connection. A signed-in browser alone cannot establish trust.
+Require local approval to add a device, expand access or select a different display.
+Show **Needs local approval** if the system requires a prompt. Never approve it automatically.
+Add the launch at login control to Settings. Remote access after a restart needs an active daemon.
 
-#### Platform release gates
+### Platforms
 
-| Platform | Proposed implementation | Conditions for repeat access | Required tests |
-|---|---|---|---|
-| macOS | Test [ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit) and [Accessibility](https://support.apple.com/guide/mac-help/allow-accessibility-apps-to-access-your-mac-mh43185/mac) separately. | Require valid system permissions for each capability. Respect renewed system prompts. | Remove each permission, change displays and update the application. |
-| Windows | Test [Desktop Duplication](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_2/nf-dxgi1_2-idxgioutput1-duplicateoutput) and [SendInput](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput) in the signed-in session. | Limit input to windows at the same or lower integrity level. Stop on the secure desktop. Never elevate the process. | Test ordinary windows, elevated windows, secure UAC prompts, lock and account changes. |
-| Linux with Wayland | Test the [RemoteDesktop portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.RemoteDesktop.html) with screen capture. | Require version 2 or later and successful restoration of both permissions for control. | Test GNOME and KDE separately. Remove permission, change displays and restart the session. |
-| Linux with X11 | Test screen capture and [XTEST](https://www.x.org/releases/current/doc/libXtst/xtestlib.html) in the current session. | Start with Ask every time. Defer trusted access until lock detection and session isolation pass review. | Test missing XTEST, lock, logout and a display change. Disable access if lock detection fails. |
+| Platform | Capture and input | Conditions for Trusted devices |
+|---|---|---|
+| macOS | [ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit) and [Accessibility](https://support.apple.com/guide/mac-help/allow-accessibility-apps-to-access-your-mac-mh43185/mac) | Each system permission is valid. Duck Bot obeys renewed system prompts. |
+| Windows | [Desktop Duplication](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_2/nf-dxgi1_2-idxgioutput1-duplicateoutput) and [SendInput](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput) in the User session | Input goes to windows at the same or lower integrity level. The session stops on the secure desktop. |
+| Linux with Wayland | [RemoteDesktop portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.RemoteDesktop.html) with screen capture | The portal has version 2 or later and restores both permissions. Test GNOME and KDE separately. |
+| Linux with X11 | Screen capture and [XTEST](https://www.x.org/releases/current/doc/libXtst/xtestlib.html) | Offer Ask every time only. Trusted devices need a review of lock detection and session isolation. |
 
-On Wayland, request `persist_mode=2` through RemoteDesktop for combined capture and input.
-The [portal specification](https://github.com/flatpak/xdg-desktop-portal/blob/main/data/org.freedesktop.portal.RemoteDesktop.xml) makes the restore token single-use.
-Store each replacement securely on the Desktop. Discard it on revocation.
-If persistence fails, offer **Ask every time** where supported. Never switch to X11 automatically.
-Allow viewing alone only with valid screen permission and a separate view grant.
+Never elevate the Duck Bot process on Windows. Never change from Wayland to X11 automatically.
+On Wayland, request `persist_mode=2`. The [restore token](https://github.com/flatpak/xdg-desktop-portal/blob/main/data/org.freedesktop.portal.RemoteDesktop.xml) works once.
+Store each new token on the Desktop. Delete it on revocation.
+Release each platform and each mode separately. Keep an unsupported mode disabled.
 
-#### Session safety and recovery
-
-Keep BotAgent and the [Bridge](../adr/0003-desktop-bridge-via-cloud-relay.md) responsible for authorization and routing.
-Test [WebRTC](https://www.w3.org/TR/webrtc/) video through a User-operated [TURN relay](https://webrtc.org/getting-started/turn-server).
-Keep video outside BotAgent. Encrypt video and input end to end. Bind both channels to the verified device and grant.
-Require architecture review before adding a media path. Disable video if the required relay fails.
-Exclude remote unlock, wake, pre-login access, audio, recording and file transfer from M16.
+### Session rules
 
 | Event | Required behavior |
 |---|---|
-| Stop sharing or Disconnect | End the current session. Keep device trust. |
-| Stop all | End all Desktop sessions locally. Keep the existing emergency stop behavior. |
-| Lost phone | Revoke the device from any authenticated Surface. Close its sessions and reject further grants. |
-| Disable access or revoke Pairing | End remote access and clear all device trust for this Desktop. |
-| Lock, sleep, logout, expiry, display removal or Bridge loss | Stop capture locally, clear the image and release held keys. Never wait for a cloud response. |
-| Wake or restart | Wait for an unlocked User session and a connected Bridge. Recheck permissions and device trust. Never resume input automatically. |
+| Stop sharing or Disconnect | End this session. Keep device trust. |
+| Stop all or Pause all Runs | End all remote sessions and all Runs on the Desktop. |
+| Lost phone | Revoke the device from any signed-in Surface. Close its sessions and reject new grants. |
+| Disabled mode or Desktop removal | End remote access. Clear all device trust and the folder list. |
+| Lock, sleep, logout, expiry or display removal | Stop capture locally, clear the image and release held keys. |
+| Bridge loss | Do the same steps within the limit from OD-9.4. |
+| Wake or restart | Wait for an unlocked session and the Bridge. Check permissions and trust again. Never resume input. |
 
-Show a persistent local indicator with the active device and **Stop sharing**.
-Release each platform and mode independently. Leave unsupported modes disabled.
-Test the same trusted device twice without local interaction on each supported configuration.
-Reject a copied login, replayed challenge, revoked key and a request for control from a view-only device.
-Test local stop during network loss. Reject stale input and recheck revocation before reconnecting.
+Show a local indicator with the active device and **Stop sharing** during each session.
+Encrypt video and input end to end. Bind both channels to the device and the grant.
+M16 excludes remote unlock, wake, access before login, audio, recording and file transfer.
 
-### M17 — Wake a Desktop from sleep
+**Exit criteria**
 
-Start with a second paired Desktop that stays online on the same subnet as the target.
-This device acts as the Wake Relay. It receives requests over its outbound Bridge connection.
-Keep public ports closed. Limit the relay to wake requests for targets the User selects locally.
-Test wake during setup. Enable **Wake & Connect** only for a verified configuration with an available relay.
+- [ ] A trusted device connects twice without a local action on each supported configuration.
+- [ ] A copied login, a replayed challenge and a revoked key each fail to connect.
+- [ ] A device with View only access cannot get control.
+- [ ] Local stop ends capture within 1 second, also without a network.
+- [ ] Remote revocation ends the session within 5 seconds on a healthy connection.
+- [ ] Bridge loss ends capture within the limit from OD-9.4.
+- [ ] A forced capture failure does not end the Bridge or an active Run.
+- [ ] A version 1 Desktop and a version 2 Desktop both complete a Run through the same relay.
+- [ ] Removal on the web leaves no folder access and no trusted device on the Desktop.
+- [ ] Each platform passes tests for lock, account change, display change and removed permissions.
+- [ ] Windows passes tests with elevated windows and User Account Control (UAC) prompts.
+- [ ] The delay targets pass. The owner has a measured relay cost before release.
 
-1. Verify the User on a trusted device. Check ownership, access mode and relay assignment.
-2. Send a single-use request with a short expiry and the registered target identifier.
-3. Reject expired, duplicate or revoked requests. Never accept an arbitrary network address from a Surface.
-4. Send the local wake signal. Show **Waking** until the target authenticates through its own Bridge.
-5. Check device trust and lock state again. Use M16 for an unlocked session or M18 for a locked session.
+## M17 — Wake a Desktop from sleep
 
-A wake request grants no screen access. A missing Bridge connection alone cannot establish that the Desktop sleeps.
-Show **Last seen** when the state is unknown. Show **Wake unconfirmed** on timeout and offer a manual retry.
-If the relay goes offline, cancel the request. Never queue it for later delivery.
+**Result:** The User selects **Wake & Connect** and reaches a Desktop that sleeps.
+
+**Depends on:** M16, its trusted devices and the wake command in protocol v2.
+
+**Scope**
+
+- Use a second paired Desktop on the same subnet as the Wake Relay. It must stay online.
+- Let the User select the permitted targets on the Wake Relay. Keep public ports closed.
+- Send `asleep` from the daemon before sleep. Keep the state `asleep` until the Desktop reconnects.
+- Show **Last seen** if the state is unknown.
+- Offer **Wake & Connect** only after a successful wake test during setup.
+
+1. Verify the User, the trusted device, the access mode and the assigned relay.
+2. Send a single-use request with the registered target. The M13 limit of 30 seconds applies.
+3. Reject an expired, duplicate or revoked request. Never accept a network address from a Surface.
+4. Send the local wake signal. Show **Waking** until the target connects through its own Bridge.
+5. Check trust and lock state again. Continue with M16 or M18.
+
+A wake request gives no screen access. An offline Desktop is not always a sleeping Desktop.
+On timeout, show **Wake unconfirmed** and offer a manual retry. Never queue a request for an offline relay.
 
 | Platform | Wake test |
 |---|---|
 | macOS | Test [Wake for network access](https://support.apple.com/en-gb/guide/mac-help/mh27905/mac) and [wireless wake](https://support.apple.com/en-sg/guide/remote-desktop/apd5535ee19/3.10/mac/13.6) on each Mac. |
-| Windows | Test [Modern Standby and S3 sleep](https://learn.microsoft.com/en-us/windows/win32/power/system-power-states) separately. Keep legacy S3 wake settings off on Modern Standby devices. |
+| Windows | Test [Modern Standby and S3 sleep](https://learn.microsoft.com/en-us/windows/win32/power/system-power-states) separately. Keep S3 wake settings off on Modern Standby devices. |
 | Linux | Check [driver wake support](https://docs.kernel.org/driver-api/pm/devices.html) and [NetworkManager settings](https://networkmanager.dev/docs/api/latest/nm-settings-nmcli.html) for each adapter. |
 
-**Exit test** — Verify Ethernet first and Wi-Fi separately. Test battery power, a closed lid and a missing relay.
-Measure wake time until the target Bridge reconnects. Exclude hibernation, shutdown and restart recovery from M17.
+**Exit criteria**
 
-### M18 — Connect to a locked Desktop
+- [ ] Run 30 wake trials for each supported configuration. Record the success rate and the time to Bridge connection.
+- [ ] Ethernet passes first. Wi-Fi has a separate result.
+- [ ] Tests cover battery power, a closed lid and a missing relay.
+- [ ] An expired, duplicate or revoked request sends no wake signal.
+- [ ] A Desktop that enters sleep shows `Asleep` on the web.
 
-Offer **Connect securely** after M17 or directly when the Desktop reports a locked session.
-M16 must still end capture and input on lock. Start a separate login flow with explicit User consent.
-Require a trusted device and an authorized system account. Keep credentials inside the system login interface.
-Never store the system password in Duck Bot. Never unlock the physical screen automatically.
+M17 excludes hibernation, shutdown and restart.
 
-| Platform | Login trial | Fallback |
+## M18 — Connect to a locked Desktop
+
+**Result:** The User selects **Connect securely** and signs in through the login interface of the system.
+
+**Depends on:** M16 and OD-9.5. A sleeping Desktop also needs M17.
+
+**Scope**
+
+- Keep the M16 rule. A lock always ends capture and input.
+- Require a trusted device, an authorized system account and the consent of the User.
+- Keep the system password in the system login interface. Never store it in Duck Bot.
+- Never unlock the physical screen automatically. Never log out the local User automatically.
+- Show the target account and session. Ask before the system opens a new session.
+- Show **Local sign-in required** if the transport cannot enforce View only and control.
+- After login, check M16 permissions again. Issue a new View only grant.
+- Require a private connection and an architecture review before a new login transport.
+
+| Platform | Login trial | Limit |
 |---|---|---|
-| macOS | Test [Screen Sharing](https://support.apple.com/en-sg/guide/mac-help/mh14066/mac) with an authorized account. Verify the selected session. | Require local sign-in if the session cannot resume. Exclude FileVault startup. |
-| Windows | Test [Remote Desktop](https://support.microsoft.com/en-gb/windows/experience/connectivity-networking/how-to-use-remote-desktop) on supported host editions. Keep the local screen locked. | Exclude Windows Home as an RDP host. Never inject input into the secure desktop. |
-| Linux | Test [GNOME Remote Login and Desktop Sharing](https://ubuntu.com/desktop/docs/en/24.04/how-to/share-your-desktop-remotely/) separately. Test [session recovery](https://release.gnome.org/47/) and evaluate KDE independently. | Never log out the local User automatically. Require local sign-in if the current session blocks access. |
+| macOS | Test [Screen Sharing](https://support.apple.com/en-sg/guide/mac-help/mh14066/mac) with an authorized account. | Excludes FileVault startup. |
+| Windows | Test [Remote Desktop](https://support.microsoft.com/en-gb/windows/experience/connectivity-networking/how-to-use-remote-desktop) on supported editions. | Excludes Windows Home as a host. Never send input to the secure desktop. |
+| Linux | Test [GNOME Remote Login and Desktop Sharing](https://ubuntu.com/desktop/docs/en/24.04/how-to/share-your-desktop-remotely/) separately. Test [session recovery](https://release.gnome.org/47/) and KDE. | Require local sign-in if the current session blocks access. |
 
-Identify the target account and session before sharing. Explain when the system offers a new session.
-Ask before opening it. Keep the current session intact. A remote login can leave the physical screen locked.
-Require a private connection and architecture review before enabling a new login transport.
-Verify that Duck Bot can enforce view and input permissions before enabling an integration.
-If the transport cannot enforce them, show **Local sign-in required**.
-After login, recheck M16 permissions and issue a fresh View only grant. Request control separately.
+**Exit criteria**
 
-**Exit test** — Test direct login and wake followed by login. Reject an account mismatch, failed login or revoked device.
-Verify that cancellation closes the connection. Test a disconnected remote session and an active local session.
-Check that no password, login image or input reaches chat, Memory or logs.
+- [ ] Direct login passes. Wake and then login also passes.
+- [ ] An account mismatch, a failed login and a revoked device each open no session.
+- [ ] Cancel closes the connection within 5 seconds.
+- [ ] Tests cover an active local session and a disconnected remote session.
+- [ ] The physical screen stays locked during each test.
+- [ ] Chat, Memory and logs contain no password, login image or input.
 
-## Release checks and limits
+## Release checks
 
-Use fake endpoints, synthetic screens and test accounts in CI. Never send live credentials to test fixtures.
-Keep pixels, terminal bytes, input, stream URLs and Secret values out of chat, Memory, analytics and logs.
-Record only target identifiers, mode, start and end times, and a reason code. Test log scrubbing automatically.
-Disable each capability independently during rollback. Close its streams and preserve existing Pairing and Run history.
+Each stream milestone must pass these checks.
 
-Proposed targets use 30 trials per network profile at 1280 × 720.
-Measure the 95th percentile from authorization to first frame and from input to visible response.
-Target five seconds and 350 milliseconds respectively on a connection with 80 milliseconds of round-trip delay.
-Test local stop within one second. Test remote revocation within five seconds on a healthy connection.
-Measure relay bytes per minute and report the cost before enabling remote video.
-At 2 megabits per second, one video stream carries about 0.9 GB per hour before overhead.
+| Check | Proposed target |
+|---|---|
+| Method | 30 trials for each network profile at 1280 × 720 with a round-trip delay of 80 milliseconds |
+| First frame after authorization | 5 seconds at the 95th percentile |
+| Visible response after input | 350 milliseconds at the 95th percentile |
+| Local stop | 1 second |
+| Remote revocation or Disconnect | 5 seconds on a healthy connection |
+| Relay traffic | Measure bytes per minute. At 2 megabits per second, one stream carries about 0.9 GB each hour before overhead. |
 
-These targets are proposals. The review used Context7, Google Search, X, provider documentation, GitHub and the local repository.
-No live Computer, paid service, physical device or relay benchmark formed part of this review.
+- Use fake endpoints, synthetic screens and test accounts in continuous integration (CI). Never use live credentials.
+- Keep pixels, terminal bytes, input, stream URLs and Secret values out of chat, Memory, analytics and logs.
+- Record only the target ID, mode, start time, end time and reason code. Test this rule automatically.
+- Give web and Desktop a full window with keyboard release and fit controls.
+- Start mobile with View only and output. Add zoom, a trackpad and a keyboard bar after device tests.
+- Require an explicit input mode. A pan gesture must never send a click.
+- Clear the image when the Surface enters the background. Require a new grant before more input.
+- Disable each capability separately during a rollback. Keep Pairing and Run history.
+
+## Research
+
+This section records the review of 16 December 2026. The 22 December check covered the repository only.
+
+| Source | Result |
+|---|---|
+| [Instabox announcement on X](https://x.com/instabox_sh/status/2119527112092598618) | It shows a graphical Omarchy environment. Test more than one image. |
+| [Instabox API](https://instabox.sh/docs/api-reference/introduction) | It lists WebSockets at `/v1/machines/{id}/terminal` and `/v1/machines/{id}/vnc`. Test authentication, frame format, resize, close and reconnect. |
+| [Instabox desktop](https://instabox.sh/docs/access/desktop) | A share link blocks input by default and can grant control. Each person with the link can use it. Expiry blocks new connections only. Revocation closes all viewers. |
+| [noVNC](https://github.com/novnc/noVNC/blob/master/docs/API.md) | It supports RFB over WebSocket. Its view setting is a client setting. |
+| [E2B PTY](https://e2b.dev/docs/sandbox/pty) and [xterm.js](https://xtermjs.org/docs/guides/flowcontrol/) | E2B documents input and resize. It is a reference for a second provider. xterm.js describes flow control. |
+| [WebRTC](https://www.w3.org/TR/webrtc/) and [TURN](https://webrtc.org/getting-started/turn-server) | A TURN relay carries media when a direct connection fails. |
+
+### ComputeSDK
+
+Keep the direct Instabox client. Evaluate the ComputeSDK adapter when a second provider needs the same operations.
+The review covers [adapter 1.0.10](https://github.com/computesdk/computesdk/blob/main/packages/instabox/package.json) and its [documentation](https://docs.computesdk.com/platform/providers/instabox).
+
+| Requirement | Current client | ComputeSDK adapter |
+|---|---|---|
+| Lifecycle | Keeps the provider states and waits for operations | Reports a paused Computer as `stopped` |
+| Run output | Reads a log by byte offset | Supports live command output |
+| Files and snapshots | Has no file or snapshot operation | Adds both. A snapshot excludes active programs |
+| Screen and terminal | Needs two new streams | The [source](https://github.com/computesdk/computesdk/blob/main/packages/instabox/src/index.ts) has no equivalent method |
+| Network access | Calls the provider API directly | A new port from `getUrl` is public by default |
+
+The [repository](https://github.com/computesdk/computesdk) also offers hosted routing. Hosted routing puts BYOK Keys in another location. Exclude it.
+Adopt shared operations only if two providers pass the same tests and the change decreases maintenance.
+Reject the change if it loses the pause state, moves key custody, repeats a Run or needs a public port.
+
+### Not tested
+
+No review used a live Computer, a paid service, a physical device or a relay benchmark.

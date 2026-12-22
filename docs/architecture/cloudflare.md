@@ -100,5 +100,5 @@ Mandatory DO rules:
 | DO alarm and handler | 15-minute wall time; 30s CPU default (5 minutes max); 70–140s idle eviction | Run heavy work asynchronously; use `keepAliveWhile()` during active operations |
 | D1 | 10 GB per DB, 2 MB per row, 30s per query (single-threaded per DB) | Keep per-Bot state in DO SQLite (10 GB per DO), not D1 |
 | Secrets Store | Open beta; 100 production secrets per account (1 store, 64 KiB each) | Store only the **master encryption key**; keep encrypted User BYOK Keys in `UserHub` DO and pass per request through AI Gateway |
-| Workers Logs | December 1, 2026 pricing: Free caps at 0.5 GB/day (ingestion stops at cap); Paid includes 50 GB per billing cycle | Keep log volume tight, forward selectively to Better Stack, and scrub chat data |
+| Workers Logs | December 1, 2026 pricing: Free caps at 0.5 GB/day (ingestion stops at cap); Paid includes 50 GB per billing cycle | Keep log volume tight, keep backend logs in Cloudflare, and scrub chat data |
 | Email Service (Sending) | Beta: Free sends to verified addresses only; Paid includes 3,000/month with a new-account daily cap | Treat as outbound risk in Phase 2 and provide BYOK Resend from launch |

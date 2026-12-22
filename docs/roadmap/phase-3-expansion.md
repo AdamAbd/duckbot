@@ -1,100 +1,287 @@
-# Phase 3 proposal — Model Effort, Surfaces, and Workspaces
+# Phase 3 proposal: Model Effort, Surfaces, and Workspaces
 
-[Development Plan board 11](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2326-276573) · Research date 18 December 2026
+[Development Plan board 11](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2326-276573) · First research 18 December 2026 · Code and vendor check 22 December 2026
 
-**Goal:** Users can self-host Duck Bot in their own Cloudflare account with Stateless Push Relay, control Model Effort accurately with native vendor adapters and a 4-layer Model catalog, reach Bots from iOS and messaging apps, collaborate in multi-user Workspaces, and fall back to an isolated Cloud Browser when no App or MCP exists.
+**Status:** Proposal. The owner did not approve these milestones.
+
+**Goal:** Effort works on each Model that supports it. The User reaches each Bot from iOS and Telegram. Two humans can share work in one Workspace.
 
 ## Phase 3 Track Map
 
-Phase 3 spans four synchronized Figma `Development Plan` boards (`08`–`11`):
+This table is the only copy of the map. Complete the Entry Gate before a Phase 3 release.
 
-| Track | Figma Board | Milestones | Document |
+| Track | Figma board | Items | Document |
 |---|---|---|---|
-| Cloud and Hosting | `08 · Phase 3 · Deploy on your cloud` | M9–M12 (BYO Cloudflare, Railway/VPS, OpenOrange/Promigence trials) | [phase-3.md](./phase-3.md) and [ADR 0013](../adr/0013-self-hosting-and-push-relay.md) |
-| Remote Control | `09 · Phase 3 · View and control` | M13–M18 (Instabox screen/terminal, Desktop control, Wake Relay, Remote Login) | [phase-3-computers.md](./phase-3-computers.md) |
-| UI Modernization | `10 · Phase 3 · Liquid Glass` | M19–M24 (Base UI trial, Liquid Glass rollout across Surfaces) | [phase-3-ui.md](./phase-3-ui.md) |
-| Effort, Push, Surfaces, and Workspaces | `11 · Phase 3 · Model Effort, Surfaces, and Workspaces` | M25–M29 (Native Effort adapters, 4-layer Model catalog, Push Relay, iOS, Messaging, Workspaces, Cloud Browser) | This document and [ADR 0013](../adr/0013-self-hosting-and-push-relay.md) |
+| Entry Gate | `13 · Phase 3 · Entry Gate` | EG-01 to EG-12 | [Audit](../analysis/phase-1-2-audit.md) |
+| Cloud and Hosting | `08 · Phase 3 · Deploy on your cloud` | M9 to M12 | [phase-3.md](./phase-3.md) and [ADR 0013](../adr/0013-self-hosting-and-push-relay.md) |
+| Remote Control | `09 · Phase 3 · View and control` | M13 to M18 | [phase-3-computers.md](./phase-3-computers.md) |
+| User Interface | `10 · Phase 3 · Solid Layers` | M19 to M24 | [phase-3-ui.md](./phase-3-ui.md) |
+| Effort and Expansion | `11 · Phase 3 · Model Effort, Surfaces, and Workspaces` | M25 to M29 and Effort work | This document |
+| Observability | `12 · Phase 3 · Observability, Crashes, and Feature Flags` | M30 to M33 | [phase-3-observability.md](./phase-3-observability.md) |
+
+The owner rejected Liquid Glass on 22 December 2026. Solid Layers replaces it.
+
+## Milestone summary
+
+| Item | Result for the User | Depends on |
+|---|---|---|
+| Effort work | The selected Effort changes the vendor request. | None. It completes EG-11 |
+| M25 | A self-hosted server sends alerts to the official Android app. | M10, EG-06 |
+| M26 | The User answers an Approval on an iPhone. | M25 |
+| M27 | The User chats with a Bot and answers Approvals in Telegram. | EG-01, EG-02, EG-06 |
+| M28 | Two humans share Bots, Groups, and Channels. | EG-01, EG-02, EG-05, EG-07, and a new ADR |
+| M29 | A Bot completes a task that has no App and no MCP tool. | EG-01, EG-02, EG-06 |
+
+## Open decisions
+
+The owner must select one option for each decision.
+
+| ID | Open decision | Options | Needed before |
+|---|---|---|---|
+| OD-11.1 | Which milestone holds the Effort work? | A: Entry Gate, through EG-11. B: M25. C: a new milestone number | Effort work starts |
+| OD-11.2 | Does Duck Bot support WhatsApp? | A: permitted countries only. B: remove it from Phase 3 | WhatsApp work starts |
+| OD-11.3 | Does Duck Bot support iMessage? | A: a business account with human staff. B: remove it from Phase 3 | iMessage work starts |
+| OD-11.4 | Which BYOK Key pays for a shared Bot? | A: the Key of the Bot owner. B: the Key of the human who sends the message | M28 design |
+| OD-11.5 | How does M28 keep existing Durable Object names? | A: keep the names and add a Workspace map. B: copy state to new objects | M28 design |
+| OD-11.6 | When do voice briefings, Apple Watch, and CarPlay start? | A: in M26. B: after the first App Store release | M26 scope |
+| OD-11.7 | Does Duck Bot sell managed Model credits? | A: no. B: yes, after a billing ADR changes ADR 0007 | Credit work starts |
 
 ---
 
-## BYOK Model Effort, Native Adapters, and Model Catalog
+## Effort work
 
-Duck Bot keeps its Cloudflare `Agent` Durable Object host and `@tanstack/ai` `chat()` loop ([ADR 0002](../adr/0002-agents-sdk-host-tanstack-ai-loop.md)). Duck Bot does **not** copy local coding-agent harnesses (`pi` or `fx`).
+This work has no milestone number. OD-11.1 selects its place in the plan.
+
+**Result for the User:** The selected Effort changes the vendor request. The controls show only the levels that the Model supports.
+
+**Depends on:** No milestone. This work completes EG-11.
+
+### Current state
+
+- Only direct OpenAI Models of the GPT-6 type receive Effort (`packages/harness/src/turn/model-router.ts:59`).
+- Other vendors and all AI Gateway calls receive no Effort field.
+- E2E tests set `MODEL_BASE_URL`. The Bot then omits Effort, so the tests cannot find this defect (`packages/harness/src/bot/bot-agent.ts:1475`).
+- `EffortSelect` shows `Low`, `Medium`, `High`, and `Max` for each BYOK Model.
+- The harness installs `@tanstack/ai-openai` only.
+- Cloudflare [deprecates `/compat`](https://developers.cloudflare.com/ai-gateway/usage/chat-completion/) for calls to one Model. Existing integrations continue to work.
+
+### Scope
 
 | Area | Work |
 |---|---|
-| Native Vendor Adapters | Use native `@tanstack/ai-openai`, `@tanstack/ai-anthropic`, `@tanstack/ai-gemini`, and `@tanstack/ai-openrouter` adapters in `packages/harness`. Keep `openaiCompatibleText` with explicit reasoning levels for custom OpenAI-compatible vendors, Workers AI, and Vercel AI Gateway. Stop routing Anthropic, Gemini, and OpenAI through the deprecated Cloudflare AI Gateway `/compat` endpoint |
-| Model Capability Metadata | Borrow per-Model capability metadata (`supportsReasoning` and supported Effort levels) in `packages/domain`. Map Effort to real vendor fields (`reasoning.effort`, `output_config.effort` or `thinking.budget_tokens`, `thinkingConfig.thinkingLevel`, and gateway `reasoning`) |
-| Safe Effort Controls | Hide or disable Effort in Settings `Models` and Bot Panel `Brain` when the selected Model does not support reasoning. Clamp out-of-range Effort levels and omit `temperature` on Anthropic adaptive-thinking Models |
-| 4-Layer Model Catalog | Keep the Model list and capabilities current without app redeploys: (1) Live discovery via vendor `/models` and Desktop Coding Agent protocols (Codex App Server, Antigravity ACP); (2) Remote JSON registry (`models.dev/api.json` for BYOK metadata plus a GitHub-published Duck Bot JSON manifest for Coding Agents and overrides, cached in Cloudflare KV with `ETag` and optional `MODEL_CATALOG_URL` for self-hosting); (3) Bundled build-time snapshot in `packages/domain` for offline fallback; (4) Manual custom Model ID input in Settings for Day-0 support |
+| Vendor adapters | Add the native TanStack AI adapters for Anthropic, Gemini, and OpenRouter. Keep `openaiCompatibleText` with explicit levels for other vendors |
+| Gateway path | Replace `/compat` calls to one Model. Test the native vendor path of AI Gateway first |
+| Model capabilities | Store the supported levels of each Model in `packages/domain`. Hide Effort when the Model does not support it |
+| Level map | Map each Duck Bot level to a supported vendor level. Show the User when `Max` and `High` give the same result |
+| Model catalog | Use the four layers below. A Model update must not need a new app build |
+| Tests | Remove the E2E exception for `MODEL_BASE_URL`. Check the request body in the local emulator |
 
-**Exit criteria:** Every supported BYOK vendor sends its native Effort field when reasoning is available, unsupported Models hide or clamp Effort cleanly, the 4-layer catalog updates without redeploys while working offline, and `vp check` and `vp test` pass with zero regressions.
+| Vendor | Request field |
+|---|---|
+| [OpenAI](https://github.com/tanstack/ai/blob/main/packages/ai/skills/ai-core/adapter-configuration/SKILL.md) | `reasoning.effort` |
+| [Anthropic](https://platform.claude.com/docs/en/build-with-claude/effort) | `output_config.effort`. Some older Models use a token budget |
+| [Gemini](https://github.com/tanstack/ai/blob/main/docs/adapters/gemini.md) | `thinkingLevel` on Gemini 3. `thinkingBudget` on Gemini 2.5 |
+| [OpenRouter](https://github.com/tanstack/ai/blob/main/docs/adapters/openrouter.md) | `reasoning.effort` |
+| [Other compatible vendors](https://github.com/tanstack/ai/blob/main/docs/adapters/openai-compatible-advanced.md) | `reasoning_effort` with explicit levels |
+
+The Model catalog reads these layers in sequence:
+
+1. The live Model list of the vendor.
+2. A remote JSON file in KV. Sources are `models.dev/api.json` and a Duck Bot file on GitHub.
+3. A snapshot in `packages/domain` for offline use.
+4. A Model ID that the User types in Settings.
+
+A self-hosted server can set `MODEL_CATALOG_URL`.
+Keep the `Agent` host and `chat()` ([ADR 0002](../adr/0002-agents-sdk-host-tanstack-ai-loop.md)). Do not copy the `pi` or `fx` harness.
+
+### Exit criteria
+
+- Emulated requests for all five vendor rows contain the correct Effort field at each supported level.
+- A Model without Effort support shows no Effort control. Its request contains no Effort field.
+- Vendor emulators reject zero requests because of an Effort value.
+- A new entry in the remote file appears without a deploy. With the network off, the snapshot supplies the list.
+- One regression test for EG-11 passes in E2E with `MODEL_BASE_URL` set.
 
 ---
 
-## M9 and M25 — BYO Cloudflare Self-Hosting and Push Relay
+## M25: Push Relay and server selection
 
-Follows [ADR 0013](../adr/0013-self-hosting-and-push-relay.md) (Board `08` and Board `11`).
+**Result for the User:** A self-hosted server sends `Needs you` alerts to the official Android app. The User creates no Firebase project.
+
+**Depends on:** M10 for the installation and the QR code. OD-8.1 in [phase-3.md](./phase-3.md) decides if M10 and M25 ship together. EG-06 keeps each Approval open until a decision. [ADR 0013](../adr/0013-self-hosting-and-push-relay.md) gives the design.
+
+### Current state
+
+- FCM push works only with one Google project, `duck-bot-a2a70`.
+- The mobile app reads its server address at build time from `EXPO_PUBLIC_API_URL`.
+- An Android push expires after 300 seconds. An Approval stays open for 24 hours. An offline phone can miss the alert.
+- The server stores iOS tokens. It has no APNs (Apple Push Notification service) sender.
+- The push data contains the Bot slug. The User selects this text, so it is not an ID.
+
+### Scope
 
 | Area | Work |
 |---|---|
-| BYO Cloudflare Deploy | Make `apps/web/cloudflare.config.ts` portable across Cloudflare accounts. Support `DUCKBOT_WORKER_NAME`, auto-provision D1, KV, R2, and Durable Objects through `cf deploy`, and keep `VECTORIZE` optional with DO SQLite fallback. Document a one-click Deploy to Cloudflare and `cf` CLI runbook |
-| Runtime Server Selection | Replace build-time `EXPO_PUBLIC_API_URL` lock-in in `apps/mobile` and `apps/desktop` with a runtime server switcher and QR Pairing flow (`duckbot://pair?origin=...&code=...`). Support multiple saved servers per device |
-| Stateless Push Relay | Deploy a dedicated open-source Cloudflare Worker (`push.duckbot.app`) that holds Google WIF (FCM) and Apple APNs `.p8` credentials. Accept only fixed-field ID-only `PushData` payloads (`kind`, `bot`, `approvalId`, `deskItemId`, `url`). Enforce signed device relay tokens and per-device rate limits |
-| Zero-Relay / BYO Push | Keep per-instance Web Push (VAPID) self-contained. Add opt-in Android **UnifiedPush** (`ntfy` / NextPush) distributor support in `apps/mobile` and Settings `Account` -> `Notifications`. Keep direct FCM/APNs mode for custom mobile builds |
-| Self-Host Health & Upgrades | Add `/api/health` diagnostics (D1 migrations, Vectorize status, Push mode, Email status) and safe schema migration checks |
+| Server selection | Let the User scan the QR code and save more than one server in the mobile and Desktop apps |
+| Push Relay | Deploy the open-source Worker `push.duckbot.app`. Only this Worker holds the FCM and APNs credentials |
+| Payload | Accept only `kind`, `bot`, `approvalId`, `deskItemId`, and `url`. Replace the Bot slug with the Bot ID |
+| Expiry | Set the push lifetime to the remaining lifetime of the Approval |
+| Limits | Require a signed token for each device. Limit requests for each device and each server |
+| Paths without a relay | Keep Web Push. Add UnifiedPush as an Android option |
 
-**Exit criteria:** A User deploys Duck Bot to a fresh Cloudflare account, pairs the official Android app by QR code, and resolves a `Needs you` Approval through the Stateless Push Relay without creating a Firebase project. A second User runs with Push Relay disabled and receives alerts through Web Push or UnifiedPush.
+### Exit criteria
+
+- One Android build connects to two servers. The User changes the server without a new build.
+- A User on a new Cloudflare account answers an Approval from a push. The User has no Firebase project.
+- A phone that is offline for 10 minutes receives the alert when it reconnects.
+- The relay rejects an unsigned request, an expired token, an extra field, and a request above the limit.
+- A second server with the relay off sends an alert through Web Push or UnifiedPush.
+- Tests find zero chat text, Memory, and Secret values in relay requests and logs.
 
 ---
 
-## M26 — iOS and Ambient Surfaces
+## M26: iOS app
+
+**Result for the User:** The User chats with a Bot and answers Approvals on an iPhone.
+
+**Depends on:** M25 for the relay and server selection.
+
+### Current state
+
+`apps/mobile` has the bundle ID `app.duckbot.mobile` and the `Approve` and `Deny` actions.
+The actions do not ask for device authentication. No tested iOS build exists.
+
+### Scope
 
 | Area | Work |
 |---|---|
-| iOS App (`apps/mobile`) | Build and sign the Expo iOS app (`app.duckbot.mobile`) using the shared `packages/features` and `packages/ui` native components. Verify Tiptap Expo DOM Composer, OpenUI Generative UI, SecureStore auth, and `duckbot://` OAuth callbacks on physical iOS devices |
-| APNs Push & Inline Actions | Add APNs HTTP/2 delivery to the Stateless Push Relay Worker (`push.duckbot.app`) using an Apple `.p8` key. Map `APPROVAL_CATEGORY` (`Approve` and `Deny` buttons with `isAuthenticationRequired` and `isDestructive`) through `expo-notifications`. Keep server `ApprovalStore` as the single source of truth |
-| App Store Readiness | Complete App Store privacy labels (zero third-party ad tracking, BYOK account disclosure, self-hosted server URL support) and TestFlight release pipeline |
-| Ambient Surfaces | Add BYOK voice briefings (speech-to-text and text-to-speech with User-owned keys) and glanceable Apple Watch or CarPlay `Needs you` Approval cards |
+| iOS build | Sign the Expo app. Test the Composer, Generative UI, SecureStore, and `duckbot://` sign-in on a real iPhone |
+| APNs | Add an APNs sender with a `.p8` key to the relay. [Apple requires HTTP/2](https://developer.apple.com/documentation/usernotifications/sending-notification-requests-to-apns) |
+| First test | Send one push from a Worker before other work. The Cloudflare documents do not confirm HTTP/2 for `fetch()` to APNs |
+| Actions | Require device authentication for `Approve`. Accept a decision only from `ApprovalStore` |
+| App Store | Complete the privacy labels. Explain BYOK Keys and self-hosted servers to the reviewer |
 
-**Exit criteria:** The official iOS app passes TestFlight and App Store review, receives APNs `Needs you` pushes from both hosted and self-hosted Workers, and resolves Approvals inline.
+OD-11.6 controls voice briefings, Apple Watch, and CarPlay. They do not block the release.
+
+### Exit criteria
+
+- One Worker sends an APNs push to a real iPhone in the first test.
+- Apple approves the app for TestFlight and the App Store.
+- An iPhone receives pushes from one hosted server and one self-hosted server.
+- A locked iPhone cannot approve without device authentication.
+- An old or repeated action changes no Approval. The app shows the server state.
 
 ---
 
-## M27 — Messaging Surfaces
+## M27: Messaging Surfaces
+
+**Result for the User:** The User chats with a Bot and answers Approvals in Telegram.
+
+**Depends on:** EG-01, EG-02, and EG-06. A wrong Approval has more effect on a Surface outside Duck Bot.
+
+### Current state
+
+- `SurfaceKind` is a fixed list: `delegation`, `group`, `channel`, and `email`. No adapter interface exists.
+- Email rejects a repeated message ID. The Composio Trigger webhook does not check for a repeated event ID.
+- Outbound messages have no retry queue.
+
+### Scope
 
 | Area | Work |
 |---|---|
-| Telegram (First) | Connect User-owned BYOK Telegram bot tokens (`grammY` `webhookCallback` with `cloudflare-mod` and `secretToken` verification). Route inbound messages and inline Approval buttons directly to `BotAgent` DO. Store bot tokens in Vault |
-| WhatsApp and iMessage | Add WhatsApp and iMessage adapters with explicit E2E and relay privacy disclosures before activation. Never index third-party contacts or external chats without explicit User consent |
-| Surface Parity & Policy | Enforce the same Policy Gate, ApprovalStore checks, and Vault Secret redaction on every messaging Surface. Never print Secret values or `request_secret` inputs inside messaging threads; link back to Desk for Secret entry |
+| Adapter interface | Define receive, send, Approval, and identity functions for each messaging Surface. Move email to this interface |
+| Delivery | Save each inbound event ID before work starts. Retry failed outbound messages with a limit |
+| Telegram | Let the User add a Telegram bot token to Vault. Check the [webhook secret header](https://core.telegram.org/bots/api#setwebhook) on each request |
+| Identity | Link one Telegram account to one User with a single-use code. Ignore other senders |
+| Policy | Use the same Policy Gate, `ApprovalStore`, and redaction as web |
+| Secrets | Send a Desk link for `request_secret`. Never ask for a Secret in a messaging app |
+| Privacy | Tell the User that Telegram processes the messages. Get consent before activation. Never index contacts |
 
-**Exit criteria:** A User chats with a Bot and resolves Approvals from Telegram using a BYOK bot token while Policy and Secret redaction hold identically to web and mobile.
+Telegram repeats an update when the webhook does not return a 2XX status.
+It supplies `update_id` to find repeated updates. Send [about one message each second](https://core.telegram.org/bots/faq) to one chat.
+
+### WhatsApp and iMessage
+
+These Surfaces are not in the M27 exit criteria.
+
+- **WhatsApp:** Meta limits AI Providers to [listed countries](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing/ai-providers). The list of 15 December 2026 includes the European Economic Area, the United Kingdom, Brazil, and Türkiye. OD-11.2 applies.
+- **iMessage:** Apple Messages for Business [requires human agents](https://register.apple.com/resources/messages/messaging-documentation/faq). The research found no official interface for a personal Bot. OD-11.3 applies.
+
+### Exit criteria
+
+- The User completes one chat turn, one approval, and one denial in Telegram.
+- The same `update_id` arrives three times. The Bot starts one Run.
+- A request with a wrong secret header and a message from an unlinked account start zero Runs.
+- After one failed send, the User receives the reply once.
+- The Policy and redaction tests for web pass without change on Telegram.
+- The fifth Surface needs a new adapter only. It needs no change to `BotAgent`.
 
 ---
 
-## M28 — Multi-User and Workspaces
+## M28: Workspaces
 
-Extends [ADR 0006](../adr/0006-single-user-accounts.md) when Duck Bot moves beyond single-User accounts.
+**Result for the User:** Two humans work with shared Bots in one Group and one Channel. Private Bots stay private.
+
+**Depends on:** EG-01, EG-02, EG-05, and EG-07. A new ADR must change [ADR 0006](../adr/0006-single-user-accounts.md) before the first migration.
+
+### Fixed rules
+
+- One human owns each Coding Agent login. A Workspace must never share or pool it.
+- Only the login owner can start a Run with that login. An Approval from another human does not change this rule.
+- [ADR 0012](../adr/0012-interactive-agent-brain.md) limits a Coding Agent Brain to direct chat. A Group or Channel reply uses a BYOK Model.
+- One human owns each BYOK Key. OD-11.4 selects the Key that a shared Bot uses.
+
+### Current state
+
+- D1 rows, Durable Object names, and Vault encryption use the User ID.
+- A Group or Channel post from a human contains `kind: "user"` without an ID. Two humans look the same.
+- `owner`, `admin`, and `member` are the [default roles](https://www.better-auth.com/docs/plugins/organization) of the Better Auth organization plugin. `viewer` needs a custom role.
+
+### Scope
 
 | Area | Work |
 |---|---|
-| Auth & Tenancy | Enable the Better Auth `organization` plugin (`organization`, `member`, `invitation`, `session.activeOrganizationId`). Define custom roles with `createAccessControl`: `owner`, `member`, and `viewer` |
-| Data Ownership Migration | Migrate existing single-User accounts into a personal default Workspace with zero data loss. Scope shared Bots, Groups, Channels, Tasks, and Desk filters to `workspaceId` while keeping personal Bots private |
-| Policy Ceilings | Add Workspace-level Policy ceilings set by `owner`. A `member` cannot loosen a Bot Policy beyond the Workspace ceiling. A `viewer` gets read-only access and cannot resolve Approvals |
-| Zero Entitlement Pooling | Enforce strict per-human ownership for Coding Agent logins and personal BYOK Keys. A Workspace never shares or pools one human's Claude Code, Codex, or Antigravity subscription across multiple humans |
+| Identity | Save the User ID on each post, Approval decision, and Run. Assign old posts to the account owner |
+| Roles | Add `owner`, `member`, and `viewer`. A `viewer` can read but cannot answer Approvals |
+| Data | Create one personal Workspace for each account. Add `workspaceId` to shared Bots, Groups, Channels, and Tasks |
+| Vault | Keep each Secret with its human owner. Do not encrypt again during the first migration |
+| Policy | Let the `owner` set a maximum Policy. A `member` cannot select a less strict Policy |
+| Removal | End sessions, sockets, and leases when a human leaves a Workspace |
 
-**Exit criteria:** Two humans collaborate with shared Bots in one Workspace Group and Channel under role-based Policy ceilings, with automated tests proving zero cross-human Coding Agent entitlement sharing.
+### Exit criteria
+
+- A test copy of production data migrates with equal row counts and Secret counts. A rollback restores the copy.
+- Two humans post in one Group. Each post shows the correct author.
+- Each request from a different Workspace returns 403 and changes no data.
+- A `viewer` answers zero Approvals through each API and Surface.
+- For Claude Code, Codex, and Antigravity, a second human starts zero Runs with the first human's login.
+- A removed human loses access to open sockets within 5 seconds.
 
 ---
 
-## M29 — Cloud Browser Automation and Managed Credits
+## M29: Cloud Browser
+
+**Result for the User:** A Bot completes a website task that has no App and no MCP tool. The User can take control to sign in.
+
+**Depends on:** EG-01, EG-02, and EG-06. M13 rules for control grants apply when they exist.
+
+### Scope
 
 | Area | Work |
 |---|---|
-| Cloud Browser (Last Resort) | Add optional Cloudflare Browser Run (`bindings.browser()`) only when no Composio App or MCP tool covers a workflow. Enforce Action Class `execute` Policy checks before every browser session |
-| Live Takeover | Use `Cloudflare.getLiveView` (`mode: "tab"`) and `Cloudflare.handoff` so the User can sign in or solve manual steps interactively. Pause screenshot capture and DOM logging during Live Takeover so zero Secret values enter chat, Memory, or logs |
-| Teach-by-Demo Skills | Record approved browser workflows into commit-pinned Skills stored in R2 so repeat Runs execute deterministically with Policy checks |
-| Managed Credits (Optional) | Introduce optional managed Model credits only after Duck Bot defines a paid billing model. Keep BYOK permanent and first-class for every User and self-hosted instance |
+| Last option | Offer [Cloudflare Browser Run](https://developers.cloudflare.com/browser-run/) only when no App or MCP tool covers the task |
+| Policy | Check Action Class `execute` before each session. Check `send`, `spend`, and `destructive` before each related step |
+| Live Takeover | Use [`getLiveView` in `tab` mode and `handoff`](https://developers.cloudflare.com/browser-run/features/human-in-the-loop/). Set a limit, because `handoff` has no default limit |
+| Privacy | Stop screenshots and page capture during Live Takeover. Keep [Session Recording](https://developers.cloudflare.com/browser-run/features/session-recording/) off. Its documents describe no pause |
+| Skills | Save an approved flow as a Skill with a fixed version in R2. Check Policy again in each later Run |
 
-**Exit criteria:** A Bot completes a browser-only task through Cloud Browser with Live Takeover and zero leaked Secrets, and saves the flow as a reusable commit-pinned Skill.
+A website can block Browser Run, because Cloudflare identifies its requests as bot traffic.
+Managed Model credits are not in this milestone. OD-11.7 applies. BYOK stays available to each User.
+
+### Exit criteria
+
+- A Bot completes one task on a test website that has no App and no MCP tool.
+- The User signs in through Live Takeover. The task continues after `Done`.
+- The takeover ends after 30 minutes or less. The Bot then reports a clear failure.
+- A test password appears zero times in chat, Memory, logs, screenshots, and R2.
+- A saved Skill completes the same task three times. A `Deny` Policy stops it before the browser starts.

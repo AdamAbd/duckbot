@@ -22,9 +22,10 @@ The design follows the Agent Harness framework from Sarah (Composio), ["I revers
 | 10 | [analysis/scheduled-coding-agents.md](./analysis/scheduled-coding-agents.md) | Evaluation of ToS, execution security, and reliability for scheduled Coding Agents |
 | 11 | [roadmap/phase-3.md](./roadmap/phase-3.md) | Deploy on your cloud proposal, provider requirements and recovery tests |
 | 12 | [roadmap/phase-3-computers.md](./roadmap/phase-3-computers.md) | M13–M18 proposal for screen control, terminal access, wake and remote login. Includes the ComputeSDK review. |
-| 13 | [roadmap/phase-3-ui.md](./roadmap/phase-3-ui.md) | M19–M24 proposal for Liquid Glass and cross-platform interaction tests. |
+| 13 | [roadmap/phase-3-ui.md](./roadmap/phase-3-ui.md) | M19–M24 proposal for Solid Layers, raised controls and the Base UI trial. |
 | 14 | [roadmap/phase-3-expansion.md](./roadmap/phase-3-expansion.md) | M25–M29 proposal for native Model Effort adapters, 4-layer Model catalog, Stateless Push Relay ([ADR 0013](./adr/0013-self-hosting-and-push-relay.md)), iOS, messaging Surfaces, Workspaces, and Cloud Browser. |
 | 15 | [roadmap/phase-3-observability.md](./roadmap/phase-3-observability.md) | M30–M33 proposal for Cloudflare Native Observability and Issues, PostHog flags and privacy-mode AI metrics, Sentry cross-platform crashes and agent tracing, and Better Stack Free uptime. |
+| 16 | [analysis/phase-1-2-audit.md](./analysis/phase-1-2-audit.md) | Audit scores for Phase 1 and Phase 2, and the Entry Gate for Phase 3 |
 
 ## Core Principles
 
@@ -46,10 +47,12 @@ The design follows the Agent Harness framework from Sarah (Composio), ["I revers
 | **1 — M2** Harness | Memory, Dreaming, Routine (chat-only + week agenda), Trigger, Heartbeat, Policy, Vault (built-in + Infisical), Apps, Skills (`/`), Task List, Desk | Web, Desktop | The Bot works proactively, remembers the User, and asks for Approval correctly |
 | **1 — M3** Computer & Coding Agents | Instabox, Bridge, Claude Code/Codex/Antigravity (`agy`), scheduled Coding Agents (per-vendor policy) | Web, Desktop | The Bot runs code on Desktop or Computer, including unattended Runs |
 | **2 (M4–M8)** | M4 Mobile Android & OpenUI, M5 Multi-Bot, M6 Group & Channel, M7 Kanban & MCP Control Plane, M8 Email, Theme & Desktop Win/Linux | + Mobile, Email | A team of Bots owned by one User collaborates across Surfaces |
+| **3 Entry Gate** | [Defects EG-01 to EG-12](./analysis/phase-1-2-audit.md) | Web, Desktop and mobile | Phase 1 and Phase 2 work safely before a Phase 3 release. |
 | **3 (M9–M12) · Proposal** | [Deploy on your cloud](./roadmap/phase-3.md) | Web, Desktop and mobile | The User installs Duck Bot on Cloudflare. A second provider enters testing. |
 | **3 (M13–M18) · Proposal** | [View and control](./roadmap/phase-3-computers.md) | Web, Desktop and mobile | The User can view and control a Computer or paired Desktop. |
-| **3 (M19–M24) · Proposal** | [Liquid Glass](./roadmap/phase-3-ui.md) | Web, Desktop and mobile | The User can identify controls and read content with effects off. |
+| **3 (M19–M24) · Proposal** | [Solid Layers](./roadmap/phase-3-ui.md) | Web, Desktop and mobile | The User sees one solid style with raised controls on each Surface. |
 | **3 (M25–M29) · Proposal** | [Model Effort, Surfaces, and Workspaces](./roadmap/phase-3-expansion.md) | + iOS, Telegram, WhatsApp, iMessage | Native Effort adapters, 4-layer Model catalog, Push Relay ([ADR 0013](./adr/0013-self-hosting-and-push-relay.md)), messaging Surfaces, Workspaces, and Cloud Browser. |
+| **3 (M30–M33) · Proposal** | [Observability, Crashes, and Feature Flags](./roadmap/phase-3-observability.md) | Web, Desktop and mobile | The operator finds failures without access to chat text. |
 
 ## Rejected Research Takeaways
 
@@ -78,7 +81,7 @@ Duck Bot explicitly rejects these patterns from competitor research:
 - [Vercel Board](https://vercel.com/docs/board): reference model for Channel, Thread, and Task.
 - [OpenUI (Thesys)](https://github.com/thesysdev/openui): Generative UI spike (Web and Android) passed with a live BYOK Model (`gpt-6-luna`, 7/7 runs, 0 parse errors). See [roadmap/phase-2.md](./roadmap/phase-2.md#m4--mobile-android-and-generative-ui) and [ADR 0002](./adr/0002-agents-sdk-host-tanstack-ai-loop.md).
 - Visual roadmap, flowchart, components, and research: Figma file **Duck Bot**:
-  - `Duck Bot Page`: `Development Plan` (boards `01 Overview` through `11 Phase 3 · Model Effort, Surfaces, and Workspaces`) and `Duck Bot Flowchart` (14 lanes, `A`–`N`). Phase 1 flowchart lanes show the Phase 2 sidebar and multi-Bot sample data as an end-product preview. First-run screens `A2–A6` hide other Bots, Groups, and Channels.
+  - `Duck Bot Page`: `Development Plan` (boards `01 Overview` through `13 Phase 3 · Entry Gate`) and `Duck Bot Flowchart` (14 lanes, `A`–`N`). Phase 1 flowchart lanes show the Phase 2 sidebar and multi-Bot sample data as an end-product preview. First-run screens `A2–A6` hide other Bots, Groups, and Channels.
     - Lanes `A–C`: `A` First run, `B` Chat, `C` Approvals & secrets. Lanes `D–F`: `D` Desk & memory, `E` Routines, `F` Computer & coding agents.
     - Desktop lanes `G–J`: `G` Settings (with User Menu and Notifications), `H` Settings drill-ins, `I` Bots, groups, channels & tasks, `J` Bot settings.
     - Auth and mobile lanes `K–N`: `K` Sign in & mobile auth, `L` Mobile, `M` Mobile settings, `N` Mobile bot settings.
@@ -87,7 +90,7 @@ Duck Bot explicitly rejects these patterns from competitor research:
     - D7–D8 show Pairing errors on the web. D9–D10 show partial results for `Pause all Runs`.
     - [D11 and D12](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2237-233423) show the browser after sign-in and the Bot Panel over the chat.
   - `Duck Bot Components`: `Cover`, `Flow Components`, `Global Components`, `Feature Components`, and `Page Shell`.
-  - [Research · Liquid Glass](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2297-314356) contains eight source images, six new screens, design decisions and 14 baseline studies.
+  - [Research · Liquid Glass](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2297-314356) is a record of the glass design that the owner rejected on 22 December 2026.
   - `Competitor`: 5 comparison boards.
   - `Research` pages: `Research · OpenBot`, `Research · OpenMausBot`, `Research · ChatGPT Dots`, `Research · Coworkers`, and `Research · Slack`.
 
