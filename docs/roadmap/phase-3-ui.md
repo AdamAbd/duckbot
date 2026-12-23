@@ -23,6 +23,7 @@ The owner approved these items on 22 December 2026.
 | Mobile panels | Open Bot Panel and Work as drawers from the bottom. Show the full Computer screen in landscape. |
 | Mobile navigation | Use a [raised tab bar](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2356-334154) in this order: Desk, Chats, Tasks, Routines. Label only the active tab. |
 | Mobile create menu | Put New Bot, New group, New channel and Connect apps in the [`+` menu](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2357-337668). |
+| Component base (OD-10.9) | Use shadcn/ui on Base UI for new web and Desktop components. Migrate Radix UI components one at a time ([ADR 0014](../adr/0014-shadcn-base-ui.md)). |
 
 **Rejected on 22 December 2026:** Liquid Glass and all blur effects. The [rejected studies](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2356-327490) stay in Figma as a record only.
 
@@ -38,7 +39,6 @@ The owner approved these items on 22 December 2026.
 | OD-10.6 | Does the mobile tab bar disappear in conversations and Approvals? | The samples hide it and show Back. Not confirmed. | M20 |
 | OD-10.7 | Do Groups show the Work icon? Do Work and More share one mobile pill? | The samples hide the icon in Groups and share the pill. Not confirmed. | M21 |
 | OD-10.8 | Which labels name the `execute` and `destructive` Action Classes? | The samples use Run and Delete. Run already names a different item in the glossary. | M23 |
-| OD-10.9 | Does Duck Bot replace Radix UI with Base UI? | The trial is not complete. Recommendation: decide after the Settings Dialog trial. | New shared controls |
 | OD-10.10 | Does the owner accept the button and input details in the Figma library? | Outline and Secondary look the same. Destructive has red text. Inputs are 40 px high. Not confirmed. | M20 |
 
 ## Milestones
@@ -59,7 +59,7 @@ Each shared component must keep one prop contract with `.web.tsx` and `.native.t
 - Compare each flow in the [feature group table](#feature-groups) with the current application. Record each missing state.
 - Record completion, wrong actions and time for five tasks: sign-in, a reply, an Approval, a Routine and a failed connection.
 - Record frame times during streaming and scrolling. Record the device, the build and the data.
-- Complete the [Base UI trial](#base-ui-trial) as separate work. It must not block M20.
+- Do the [Base UI migration](#base-ui-migration) as separate work. It must not block M20.
 
 **Exit criteria**
 
@@ -194,29 +194,29 @@ The counts include alternatives and repeated screens. The `Existing` lanes show 
 | M23 | [Bot settings](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180828) | 27 | 7 | Each Policy change names its Bot. |
 | M23 | [Notifications](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180835) | 20 | 5 | Blocked notifications show one recovery action. |
 
-## Base UI trial
+## Base UI migration
 
-This trial changes component behavior, not the visual style. Keep the Radix presets until the owner decides OD-10.9.
+[ADR 0014](../adr/0014-shadcn-base-ui.md) selects Base UI. The migration changes component behavior, not the visual style. Start with the Settings Dialog.
 
 1. Build one Base UI Dialog in Settings with the current props.
 2. Compare focus, form reset, nested menus, hydration, bundle size and screen reader output with Radix UI.
-3. Record the results and the recommendation. A change also needs an update to `AGENTS.md` and [ADR 0011](../adr/0011-chat-components-shadcn-ai-elements.md).
+3. Record the results before you migrate the next component.
 
 | Library | Evidence in the code | Proposed use |
 |---|---|---|
-| [Radix UI](https://www.radix-ui.com/primitives/docs/components/dialog) | 35 web files in `packages/ui/src` import `radix-ui`. | Keep it during the trial. |
-| [Base UI](https://base-ui.com/react/components/dialog) | One file, `combobox.web.tsx`, imports `@base-ui/react`. | First candidate for new web and Desktop controls. |
-| [UI SDK](https://github.com/vercel-labs/ui) | Only the gallery on the Phase 3 branch uses it, at `0.1.0-beta.25`. | Keep the beta out of the application. |
+| [Radix UI](https://www.radix-ui.com/primitives/docs/components/dialog) | 35 web files in `packages/ui/src` import `radix-ui`. | Replace it one component at a time. |
+| [Base UI](https://base-ui.com/react/components/dialog) | One file, `combobox.web.tsx`, imports `@base-ui/react`. | Use it for new web and Desktop controls. |
+| [UI SDK](https://github.com/vercel-labs/ui) | Only the gallery uses it, at `0.1.0-beta.25`. | Keep the beta out of the application. |
 | RN Primitives | Native files use `@rn-primitives` packages. | Keep native controls. Test them on devices. |
 
 ### Trial results so far
 
-The [16 December gallery trial](../../packages/ui/gallery/dialog-comparison.test.tsx) compares Radix UI, Base UI and UI SDK. It is not on `main`.
+The [16 December gallery trial](../../packages/ui/gallery/dialog-comparison.test.tsx) compares Radix UI, Base UI and UI SDK.
 
 - All three libraries pass the same Switch test and nine Dialog tests in total.
 - The Dialog tests cover names, descriptions, initial focus, focus return and nested dialogs.
 - The jsdom test adds a display rule because jsdom has no `showPopover()`. A separate Chrome run passes without this rule.
-- The trial used `radix-ui` 1.8.4. `main` uses 1.9.0, so the comparison needs a new run.
+- The trial used `radix-ui` 1.8.4. The code uses 1.9.0, so the comparison needs a new run.
 - The trial does not cover screen readers, native devices, hydration or bundle size.
 - The Switch sample changes a glass material. Replace that material with a solid control before the next run.
 
