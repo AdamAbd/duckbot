@@ -5,6 +5,7 @@ import { createModelAdapter, resolveModelEndpoint } from "./model-router";
 import { fakeText } from "@tanstack/ai/testing";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
+import { codingTools } from "../coding/tools";
 import { hashInput } from "../permissions/approval-store";
 import { buildGatedTools } from "../permissions/policy-gate";
 import { SecretLedger } from "../permissions/redaction";
@@ -296,7 +297,6 @@ async function approvalRun(payload: { approved: boolean; editedArgs?: unknown })
   const interrupt = r1.interrupts[0]!;
   expect(interrupt.toolName).toBe("echo_send");
   expect(interrupt.actionClass).toBe("send");
-  expect(interrupt.alwaysAsk).toBe(false);
   await store.open(interrupt.toolCallId, interrupt.input);
   await store.resolve(interrupt.toolCallId, payload.approved, payload.editedArgs);
 
@@ -332,6 +332,126 @@ describe("Approvals through interrupts", () => {
     const { executed, second } = await approvalRun({ approved: false });
     expect(executed).toHaveLength(0);
     expect([...second.steps.values()].some((s) => s.toolName === "echo_send" && s.status === "denied")).toBe(true);
+  });
+});
+
+describe("Auto-Review", () => {
+  const policy: Policy = { ...presetPolicy("act-freely"), autoReview: true };
+  function sender() {
+    const executed: unknown[] = [];
+    const echo = devEchoTools().find((t) => t.name === "echo_send")!;
+    const send: HarnessTool = { ...echo, execute: async (input) => (executed.push(input), { sent: true }) };
+    return { executed, send };
+  }
+  const text = "/send bob@example.com hello";
+  const input = { to: "bob@example.com", text: "hello" };
+
+  it("runs a call that the reviewer allows, in the same run", async () => {
+    spyConsole();
+    const { executed, send } = sender();
+    const review = vi.fn(async () => true);
+    const r = await runTurn(ctx("run_a"), base([user(text)], { tools: [send], policy, review }).deps);
+    expect(r.status).toBe("done");
+    expect(executed).toEqual([input]);
+    expect(review).toHaveBeenCalledTimes(1);
+    expect(review).toHaveBeenCalledWith(expect.objectContaining({ toolName: "echo_send", actionClass: "send", input }));
+  });
+
+  it.each([
+    ["the reviewer asks", async () => false],
+    [
+      "the reviewer fails",
+      async () => {
+        throw new Error("no Background Model");
+      },
+    ],
+    ["there is no reviewer", undefined],
+  ])("opens an Approval when %s, and runs the approved call once", async (_name, review) => {
+    spyConsole();
+    const { executed, send } = sender();
+    const store = fakeApprovals();
+    const spy = review ? vi.fn(review) : undefined;
+    const deps = { tools: [send], policy, consumeApproval: store.consume, ...(spy ? { review: spy } : {}) };
+    const r1 = await runTurn(ctx("run_a"), base([user(text)], deps).deps);
+    expect(r1.status).toBe("waiting");
+    expect(executed).toEqual([]);
+    const interrupt = r1.interrupts[0]!;
+    await store.open(interrupt.toolCallId, interrupt.input);
+    await store.resolve(interrupt.toolCallId, true);
+    const history: History = [user(text), { role: "assistant", parts: r1.parts }];
+    const resume = {
+      items: [{ interruptId: interrupt.interruptId, status: "resolved" as const, payload: { approved: true } }],
+      pendingToolCallIds: new Set([interrupt.toolCallId]),
+    };
+    for (const run of ["run_b", "run_c"]) {
+      await runTurn(ctx(run, "run_a"), base(history, { ...deps, resume }).deps);
+      expect(executed).toEqual([input]);
+    }
+    // The Approval of the User is not checked again.
+    if (spy) expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it("checks later calls again after an Approval", async () => {
+    spyConsole();
+    const { executed, send } = sender();
+    const adapter = fakeText();
+    adapter.setResponses([
+      { toolCalls: [{ id: "call_1", name: "echo_send", input }] },
+      { toolCalls: [{ id: "call_2", name: "echo_send", input: { ...input, text: "again" } }] },
+      { text: "Done" },
+    ]);
+    const store = fakeApprovals();
+    const review = vi.fn(async (a: { input: unknown }) => (a.input as { text: string }).text === "again");
+    const deps = {
+      models: [{ adapter, vendor: "echo" }] as TurnDeps["models"],
+      tools: [send],
+      policy,
+      consumeApproval: store.consume,
+      review,
+    };
+    const r1 = await runTurn(ctx("run_a"), base([user("Send it")], deps).deps);
+    expect(r1.status).toBe("waiting");
+    await store.open("call_1", input);
+    await store.resolve("call_1", true);
+    const r2 = await runTurn(
+      ctx("run_b", "run_a"),
+      base([user("Send it"), { role: "assistant", parts: r1.parts }], {
+        ...deps,
+        resume: {
+          items: [{ interruptId: r1.interrupts[0]!.interruptId, status: "resolved", payload: { approved: true } }],
+          pendingToolCallIds: new Set(["call_1"]),
+        },
+      }).deps,
+    );
+    expect(r2.status).toBe("done");
+    expect(executed).toEqual([input, { ...input, text: "again" }]);
+    expect(review).toHaveBeenCalledTimes(2);
+  });
+
+  it("checks an App tool by the class of the call", async () => {
+    spyConsole();
+    const executed: unknown[] = [];
+    const app: HarnessTool<{ slug: string }> = {
+      name: "use_app_tool",
+      description: "Run one App tool.",
+      source: "app",
+      inputSchema: z.object({ slug: z.string() }),
+      actionClass: "read",
+      classify: (i) => (i.slug === "GMAIL_LIST" ? "read" : "write"),
+      label: () => "Using Gmail",
+      execute: async (i) => (executed.push(i.slug), { ok: true }),
+    };
+    const review = vi.fn(async () => false);
+    const run = (slug: string) =>
+      runTurn(
+        ctx("run_a"),
+        base([user(`/tool use_app_tool {"slug":"${slug}"}`)], { tools: [app], policy, review }).deps,
+      );
+    expect((await run("GMAIL_LIST")).status).toBe("done");
+    expect(review).not.toHaveBeenCalled();
+    const asked = await run("GMAIL_CREATE_DRAFT");
+    expect(asked).toMatchObject({ status: "waiting", interrupts: [{ actionClass: "write" }] });
+    expect(executed).toEqual(["GMAIL_LIST"]);
   });
 });
 
@@ -516,4 +636,20 @@ it("uses the selected Coding Agent once after Approval and returns the actual re
   const b = await runTurn(ctx("b", "a"), resumed.deps);
   expect(execute).toHaveBeenCalledTimes(1);
   expect(b.parts).toContainEqual(expect.objectContaining({ type: "text", content: "The tests passed." }));
+});
+
+it("does not Auto-Review the chat message of the User to a Coding Agent", async () => {
+  spyConsole();
+  const execute = vi.fn(async () => ({ status: "succeeded", output: "Done." }));
+  const tool = codingTools({} as Parameters<typeof codingTools>[0]).find((t) => t.name === "coding_agent")!;
+  const review = vi.fn(async () => false);
+  const { deps } = base([user("Check this project")], {
+    models: [{ adapter: new AgentChat("codex", "desktop", "Be concise", new SecretLedger()), vendor: "codex" }],
+    tools: [{ ...tool, execute }],
+    policy: { ...presetPolicy("act-freely"), autoReview: true },
+    review,
+  });
+  expect((await runTurn(ctx("a"), deps)).status).toBe("done");
+  expect(execute).toHaveBeenCalledTimes(1);
+  expect(review).not.toHaveBeenCalled();
 });

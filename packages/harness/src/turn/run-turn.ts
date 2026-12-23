@@ -19,7 +19,7 @@ import {
   type StreamChunk,
 } from "@tanstack/ai";
 import { errorFields, logEvent } from "../observability/log";
-import { buildGatedTools, type GateErrorCode } from "../permissions/policy-gate";
+import { buildGatedTools, type GateDeps, type GateErrorCode } from "../permissions/policy-gate";
 import { SecretLedger, toolOutputText } from "../permissions/redaction";
 import { currentModelTool } from "../tools/builtin";
 import type { HarnessTool, ToolRuntime } from "../tools/types";
@@ -67,8 +67,6 @@ export interface TurnInterrupt {
   input: unknown;
   actionClass: ActionClass;
   summary: string;
-  /** The tool always asks the User (`HarnessTool.alwaysAsk`): Auto-Review must not answer. */
-  alwaysAsk: boolean;
 }
 
 export interface ResumeItem {
@@ -101,6 +99,8 @@ export interface TurnDeps {
   fetch?: typeof fetch;
   /** Exactly-once Approval check (ApprovalStore.consume by toolCallId). */
   consumeApproval?: (toolCallId: string, input: unknown) => Promise<boolean>;
+  /** Auto-Review of one call (Background Model). Used only when the Policy has it on. */
+  review?: GateDeps["review"];
   /** Approval continuation: resume items for TanStack AI and the interrupted run id. */
   resume?: { items: ResumeItem[]; pendingToolCallIds: ReadonlySet<string> };
   /** Steer: User messages sent during the turn, taken (and marked read) before each Model call. */
@@ -221,6 +221,8 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
       fetch: deps.fetch ?? ((input, init) => fetch(input, init)),
     },
     consumeApproval: deps.consumeApproval ?? (async () => false),
+    ...(deps.review ? { review: deps.review } : {}),
+    resumedCalls,
     startedAt: started,
     now,
     onBlocked: ({ toolCallId, code }) => gateBlocks.set(toolCallId, code),
@@ -378,8 +380,6 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
               input,
               actionClass,
               summary: ledger.redact(summary).slice(0, 500),
-              // An unknown tool asks the User too.
-              alwaysAsk: tool?.alwaysAsk ?? !tool,
             });
             const stepId = stepByCall.get(i.toolCallId);
             if (stepId) finishStep(stepId, { status: "pending", endedAt: null, actionClass });

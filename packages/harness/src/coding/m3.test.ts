@@ -31,7 +31,7 @@ import {
 } from "../relay/relay-core";
 import { fakeDoStorage, testDoDb } from "../testing/do-sqlite";
 import { createFakeInstabox, FAKE_CLI_DIR, FakeDaemon, makeGitRepo, type FakeInstabox } from "../testing/m3";
-import { CodingRunManager, insideAllowedFolder, type RelayPort } from "./manager";
+import { CodingRunManager, insideAllowedFolder, type CodingDeps, type RelayPort } from "./manager";
 import { parseVendorLine } from "./vendors";
 
 /**
@@ -93,7 +93,7 @@ async function until<T>(fn: () => T | undefined | null | false, timeoutMs = 10_0
   }
 }
 
-function setup(options: { computer?: boolean; policy?: Policy } = {}) {
+function setup(options: { computer?: boolean; policy?: Policy; allow?: boolean } = {}) {
   const sockets: MemSocket[] = [];
   const delivered: unknown[] = [];
   const usage: unknown[] = [];
@@ -163,6 +163,7 @@ function setup(options: { computer?: boolean; policy?: Policy } = {}) {
   let computerChecks = 0;
   let computerOn = options.computer ?? false;
   const approvalsSeen: string[] = [];
+  const review = vi.fn<CodingDeps["review"]>(async () => options.allow ?? false);
   const policy = options.policy ?? presetPolicy("ask-for-changes");
 
   manager = new CodingRunManager({
@@ -173,6 +174,7 @@ function setup(options: { computer?: boolean; policy?: Policy } = {}) {
     now: () => Date.now(),
     approvals: () => approvals,
     policy: () => policy,
+    review,
     relay: async () => relayPort,
     computer: {
       available: async () => computerOn,
@@ -212,6 +214,7 @@ function setup(options: { computer?: boolean; policy?: Policy } = {}) {
     db,
     approvals,
     approvalsSeen,
+    review,
     events,
     delivered,
     usage,
@@ -391,8 +394,8 @@ describe("M3 Coding Agents on a paired Desktop", () => {
   });
 
   const freely = presetPolicy("act-freely");
-  async function ask(policy: Policy, prompt: string, contained = true) {
-    const t = setup({ policy });
+  async function ask(policy: Policy, prompt: string, contained = true, allow = false) {
+    const t = setup({ policy, allow });
     const d = newDaemon(repo());
     d.contained = contained;
     await t.pair(d);
@@ -408,6 +411,21 @@ describe("M3 Coding Agents on a paired Desktop", () => {
     expect(t.approvalsSeen).toEqual([]);
   });
 
+  it("Auto-Review can run a contained command, but never a delete", async () => {
+    const policy = { ...freely, autoReview: true };
+    const { t, run } = await ask(policy, "Try [ask]", true, true);
+    expect((await t.manager.waitFor(run.id)).status).toBe("succeeded");
+    expect(t.approvalsSeen).toEqual([]);
+    expect(t.review).toHaveBeenCalledWith(
+      expect.objectContaining({ toolName: "Bash", input: { detail: "pnpm test" } }),
+      "Try [ask]",
+    );
+    const del = await ask(policy, "Try [ask] [rm]", true, true);
+    await until(() => del.t.approvalsSeen.length === 1);
+    expect(del.t.review).not.toHaveBeenCalled();
+    await del.t.manager.cancel(del.run.id, "user");
+  });
+
   it("EG-03: a denied Action Class ends the prompt with no Approval", async () => {
     const { t, run } = await ask({ ...freely, levels: { ...freely.levels, execute: "deny" } }, "Try [ask]");
     expect((await t.manager.waitFor(run.id)).status).toBe("failed");
@@ -417,7 +435,7 @@ describe("M3 Coding Agents on a paired Desktop", () => {
   it.each([
     ["a delete", freely, "Try [ask] [rm]", true, "destructive"],
     ["a command that leaves the sandbox", freely, "Try [ask]", false, "execute"],
-    ["Auto-Review", { ...freely, autoReview: true }, "Try [ask]", true, "execute"],
+    ["a command that Auto-Review does not allow", { ...freely, autoReview: true }, "Try [ask]", true, "execute"],
     [
       "a folder outside the execute scopes",
       { ...freely, executeScopes: [{ kind: "directory" as const, value: "/other" }] },
