@@ -1,19 +1,42 @@
-import { canonicalModelId, type ModelRef, type ModelVendor } from "@duckbot/domain";
+import {
+  canonicalModelId,
+  effortForModel,
+  type Effort,
+  type ModelRef,
+  type ModelVendor,
+  type SlotAssignment,
+} from "@duckbot/domain";
+import type { AnyTextAdapter } from "@tanstack/ai";
+import { ANTHROPIC_MODELS, AnthropicTextAdapter } from "@tanstack/ai-anthropic";
+import { openaiCompatibleText } from "@tanstack/ai-openai/compatible";
 
 /**
- * The compatible adapter uses Responses for direct GPT-6 calls with tools. Other calls use Chat Completions.
- * - `MODEL_BASE_URL` set (dev, CI, `emulate`): that URL, canonical model ID.
- * - `AI_GATEWAY_URL` set (production): AI Gateway unified `/compat` endpoint, model id
- *   `<vendor>/<model>`, BYOK Key passed per request.
- * - Neither: the vendor's own OpenAI-compatible endpoint.
+ * Where one Model call goes, and in which protocol.
+ * - `MODEL_BASE_URL` set (dev, CI, `emulate`): that URL, canonical model ID, Chat Completions.
+ * - `AI_GATEWAY_URL` set (production): AI Gateway, BYOK Key passed per request. The vendor path
+ *   for the Responses and Messages protocols. The unified `/compat` endpoint, with model id
+ *   `<vendor>/<model>`, for Chat Completions.
+ * - Neither: the vendor's own endpoint.
+ *
+ * The protocol follows the vendor rules for Effort with tools:
+ * - OpenAI: Chat Completions does not take tools and `reasoning_effort` together from GPT-5.4 on.
+ * - Anthropic: the OpenAI-compatible endpoint ignores `reasoning_effort`.
  */
+export type ModelProtocol = "chat-completions" | "responses" | "anthropic-messages";
+
 export interface ModelEndpoint {
   baseURL: string;
   model: string;
   /** Host that receives the BYOK Key; checked against the Secret binding. */
   host: string;
   viaGateway: boolean;
+  protocol: ModelProtocol;
+  /** Extra headers of each request to this endpoint. */
+  headers: Record<string, string>;
 }
+
+/** AI Gateway keeps its metadata log (tokens, status, time) but never the prompt or the reply. */
+const GATEWAY_HEADERS = { "cf-aig-collect-log-payload": "false" };
 
 const VENDOR_BASE_URLS: Record<ModelVendor, string | null> = {
   openai: "https://api.openai.com/v1",
@@ -48,57 +71,52 @@ export function workersBase(url?: string | null): string {
     throw new ModelRoutingError("Enter a valid Cloudflare account ID.");
   return url;
 }
-export function modelProtocol(ref: ModelRef, viaGateway: boolean) {
-  return !viaGateway &&
-    ref.vendor === "openai" &&
-    /^gpt-(?:6|5\.6-luna)(?:[.-]|$)/i.test(canonicalModelId(ref.vendor, ref.model))
+
+export function modelProtocol(ref: ModelRef): ModelProtocol {
+  if (ref.vendor === "anthropic") return "anthropic-messages";
+  return ref.vendor === "openai" &&
+    /^gpt-(?:5\.(?:[4-9]|\d{2,})|[6-9]|\d{2,})(?:[.-]|$)/i.test(canonicalModelId(ref.vendor, ref.model))
     ? "responses"
     : "chat-completions";
 }
 
-export function modelOptions(ref: ModelRef, viaGateway: boolean) {
-  const protocol = modelProtocol(ref, viaGateway);
-  return {
-    api: protocol,
-    ...(protocol === "responses"
-      ? {
-          defaultModelOptions: { store: false },
-          reasoning: { levels: { low: "low", medium: "medium", high: "high" }, budget: false as const },
-        }
-      : {}),
-  } as const;
-}
 export function resolveModelEndpoint(
   config: RouterConfig,
   ref: ModelRef,
   vendorBaseUrl?: string | null,
 ): ModelEndpoint {
   ref = { ...ref, model: canonicalModelId(ref.vendor, ref.model) };
+  const chat = { protocol: "chat-completions", headers: {} } as const;
+  const protocol = modelProtocol(ref);
   if (config.MODEL_BASE_URL) {
     const baseURL = config.MODEL_BASE_URL.replace(/\/$/, "");
-    return { baseURL, model: ref.model, host: new URL(baseURL).host, viaGateway: true };
+    return { baseURL, model: ref.model, host: new URL(baseURL).host, viaGateway: true, ...chat };
   }
   if (ref.vendor === "workers-ai") {
     const baseURL = workersBase(vendorBaseUrl);
-    return { baseURL, model: ref.model, host: new URL(baseURL).host, viaGateway: false };
+    return { baseURL, model: ref.model, host: new URL(baseURL).host, viaGateway: false, ...chat };
   }
   // A User-added OpenAI-compatible vendor has its own HTTPS base URL (Settings `Models`).
   if (ref.vendor === "openai-compatible" && vendorBaseUrl) {
     const baseURL = vendorBaseUrl.replace(/\/$/, "");
-    return { baseURL, model: ref.model, host: new URL(baseURL).host, viaGateway: false };
+    return { baseURL, model: ref.model, host: new URL(baseURL).host, viaGateway: false, ...chat };
   }
   if (config.AI_GATEWAY_URL && ref.vendor !== "vercel-ai-gateway") {
-    const baseURL = `${config.AI_GATEWAY_URL.replace(/\/$/, "")}/compat`;
+    const provider = GATEWAY_PROVIDER[ref.vendor];
+    const unified = protocol === "chat-completions";
+    const baseURL = `${config.AI_GATEWAY_URL.replace(/\/$/, "")}/${unified ? "compat" : provider}`;
     return {
       baseURL,
-      model: `${GATEWAY_PROVIDER[ref.vendor]}/${ref.model}`,
+      model: unified ? `${provider}/${ref.model}` : ref.model,
       host: new URL(baseURL).host,
       viaGateway: true,
+      protocol,
+      headers: GATEWAY_HEADERS,
     };
   }
   const base = VENDOR_BASE_URLS[ref.vendor];
   if (!base) throw new ModelRoutingError(`No endpoint for vendor ${ref.vendor}. Set MODEL_BASE_URL or AI_GATEWAY_URL.`);
-  return { baseURL: base, model: ref.model, host: new URL(base).host, viaGateway: false };
+  return { baseURL: base, model: ref.model, host: new URL(base).host, viaGateway: false, protocol, headers: {} };
 }
 
 /** Hosts allowed to receive a BYOK Key besides the vendor host (gateway or dev emulator). */
@@ -108,4 +126,79 @@ export function gatewayHosts(config: RouterConfig): string[] {
     if (url) hosts.push(new URL(url).host);
   }
   return hosts;
+}
+
+/** `fetch` that changes the JSON body of each request. The Anthropic adapter drops fields it does not know. */
+function withBody(change: Record<string, unknown>, send: typeof fetch = (url, init) => fetch(url, init)): typeof fetch {
+  return (url, init) => {
+    if (typeof init?.body !== "string") return send(url, init);
+    const body = { ...(JSON.parse(init.body) as Record<string, unknown>), ...change };
+    return send(url, { ...init, body: JSON.stringify(body) });
+  };
+}
+
+export interface RoutedModel {
+  adapter: AnyTextAdapter;
+  /** `chat({ reasoning })` level. */
+  reasoning?: Effort;
+  /** `chat({ modelOptions })`: Effort fields that the adapter has no level for. */
+  modelOptions?: Record<string, unknown>;
+  /**
+   * The Model must get its signed thinking back after a tool call. Duck Bot does not store it, so
+   * an Approval continuation runs without Effort.
+   */
+  signedThinking?: boolean;
+}
+
+/** The adapter and the Effort fields for one Model Slot assignment. */
+export function createModelAdapter(
+  assignment: SlotAssignment,
+  endpoint: ModelEndpoint,
+  options: { apiKey: string; fetch?: typeof fetch },
+): RoutedModel {
+  const { protocol, model } = endpoint;
+  const common = {
+    apiKey: options.apiKey,
+    defaultHeaders: endpoint.headers,
+    ...(options.fetch ? { fetch: options.fetch } : {}),
+  };
+  const effort = effortForModel(assignment.model, assignment.effort);
+
+  if (protocol === "anthropic-messages") {
+    const known = (id: string) => (ANTHROPIC_MODELS as readonly string[]).includes(id);
+    // The adapter knows a dated snapshot by its alias. The request keeps the exact Model ID.
+    const alias = model.replace(/-\d{8}$/, "");
+    const id = !known(model) && known(alias) ? alias : model;
+    let send = options.fetch;
+    if (id !== model) send = withBody({ model }, send);
+    // A new Model that the adapter does not list yet.
+    else if (effort && !known(model)) send = withBody({ output_config: { effort } }, send);
+    const adapter = new AnthropicTextAdapter(
+      {
+        ...common,
+        ...(send ? { fetch: send } : {}),
+        // `api-key`: a login token of a vendor account must never work here (ADR 0009).
+        auth: "api-key",
+        baseURL: endpoint.baseURL.replace(/\/v1$/, ""),
+      },
+      id as (typeof ANTHROPIC_MODELS)[number],
+    ) as unknown as AnyTextAdapter;
+    return effort && known(id) ? { adapter, reasoning: effort, signedThinking: /-4-5(?:-|$)/.test(id) } : { adapter };
+  }
+
+  // `gpt-5-pro` has one level only; the adapter moves other levels to it.
+  const levels = /(?:^|\/)gpt-5-pro/.test(model)
+    ? { high: "high" }
+    : { low: "low", medium: "medium", high: "high", max: "high" };
+  const adapter = openaiCompatibleText(model, {
+    ...common,
+    baseURL: endpoint.baseURL,
+    api: protocol,
+    ...(protocol === "responses" ? { defaultModelOptions: { store: false } } : {}),
+    ...(effort ? { reasoning: { levels, budget: false } } : {}),
+  } as Parameters<typeof openaiCompatibleText>[1]) as unknown as AnyTextAdapter;
+  if (!effort) return { adapter };
+  // OpenRouter documents the nested field only.
+  if (assignment.model.vendor === "openrouter") return { adapter, modelOptions: { reasoning: { effort } } };
+  return { adapter, reasoning: effort };
 }

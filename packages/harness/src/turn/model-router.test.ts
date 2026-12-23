@@ -1,6 +1,13 @@
-import { bindingAllows, MODEL_KEY_BINDINGS } from "@duckbot/domain";
-import { describe, expect, it } from "vite-plus/test";
-import { modelProtocol, gatewayHosts, ModelRoutingError, resolveModelEndpoint } from "./model-router";
+import { bindingAllows, MODEL_KEY_BINDINGS, type Effort, type ModelRef } from "@duckbot/domain";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { runTurn, type TurnDeps } from "./run-turn";
+import {
+  createModelAdapter,
+  modelProtocol,
+  gatewayHosts,
+  ModelRoutingError,
+  resolveModelEndpoint,
+} from "./model-router";
 
 const ref = { vendor: "openai", model: "gpt-5-mini" } as const;
 
@@ -8,8 +15,10 @@ describe("resolveModelEndpoint", () => {
   it("normalizes saved IDs and selects Responses for direct Luna requests", () => {
     const luna = { ...ref, model: "GPT 6 Luna" };
     expect(resolveModelEndpoint({}, luna).model).toBe("gpt-6-luna");
-    expect(modelProtocol(luna, false)).toBe("responses");
-    expect(modelProtocol(ref, false)).toBe("chat-completions");
+    expect(modelProtocol(luna)).toBe("responses");
+    expect(modelProtocol({ ...ref, model: "gpt-5.5" })).toBe("responses");
+    expect(modelProtocol(ref)).toBe("chat-completions");
+    expect(modelProtocol({ vendor: "anthropic", model: "claude-opus-5-5" })).toBe("anthropic-messages");
     const id = "deepseek-ai/deepseek-v4.1-flash-1017";
     for (const model of [id, "@cf/" + id])
       expect(
@@ -27,6 +36,8 @@ describe("resolveModelEndpoint", () => {
       model: "gpt-5-mini",
       host: "localhost:4014",
       viaGateway: true,
+      protocol: "chat-completions",
+      headers: {},
     });
   });
   it("uses the AI Gateway compat endpoint with provider-prefixed model", () => {
@@ -48,5 +59,111 @@ describe("resolveModelEndpoint", () => {
     expect(
       bindingAllows(b, "http://localhost:4014/v1", gatewayHosts({ MODEL_BASE_URL: "http://localhost:4014/v1" })),
     ).toBe(true);
+  });
+});
+
+/** The one request that a turn sends for a Model Slot. The fake vendor refuses it. */
+async function sentRequest(
+  model: ModelRef,
+  effort: Effort,
+  config: Parameters<typeof resolveModelEndpoint>[0] = {},
+  resume?: TurnDeps["resume"],
+) {
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const requests: Request[] = [];
+  const fake: typeof fetch = async (url, init) => {
+    requests.push(new Request(url, init));
+    return Response.json({ error: { type: "invalid_request_error", message: "refused" } }, { status: 400 });
+  };
+  const routed = createModelAdapter({ model, effort }, resolveModelEndpoint(config, model), {
+    apiKey: "sk-ant-oat-fake",
+    fetch: fake,
+  });
+  await runTurn(
+    { userId: "u", botId: "b", threadId: "t", runId: "run_effort", botName: "Bot" },
+    {
+      models: [{ ...routed, vendor: model.vendor }],
+      history: [{ role: "user", parts: [{ type: "text", content: "Hi" }] }],
+      systemPrompts: ["Be short."],
+      abortController: new AbortController(),
+      emit: () => {},
+      persistAssistant: () => {},
+      ...(resume ? { resume } : {}),
+    },
+  );
+  expect(requests.length).toBeGreaterThan(0);
+  const request = requests[0]!;
+  return { url: request.url, headers: request.headers, body: (await request.json()) as Record<string, unknown> };
+}
+
+const GATEWAY = { AI_GATEWAY_URL: "https://gateway.ai.cloudflare.com/v1/acc/gw" };
+
+describe("Effort in the vendor request (EG-11)", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each<[ModelRef["vendor"], string, Effort, string, Record<string, unknown>]>([
+    ["openai", "gpt-5-mini", "low", "/chat/completions", { reasoning_effort: "low" }],
+    ["openai", "gpt-5.5", "max", "/responses", { store: false, reasoning: { effort: "high" } }],
+    ["google", "gemini-3-pro", "medium", "/chat/completions", { reasoning_effort: "medium" }],
+    ["openrouter", "anthropic/claude-sonnet-5.5", "low", "/chat/completions", { reasoning: { effort: "low" } }],
+    ["vercel-ai-gateway", "openai/gpt-5-mini", "high", "/chat/completions", { reasoning_effort: "high" }],
+    ["anthropic", "claude-sonnet-5-5", "max", "/v1/messages", { output_config: { effort: "max" } }],
+    ["anthropic", "claude-opus-5-9", "low", "/v1/messages", { output_config: { effort: "low" } }],
+    [
+      "anthropic",
+      "claude-haiku-4-5-20251001",
+      "low",
+      "/v1/messages",
+      { model: "claude-haiku-4-5-20251001", thinking: { type: "enabled" } },
+    ],
+  ])("%s %s at %s", async (vendor, model, effort, path, fields) => {
+    for (const config of vendor === "vercel-ai-gateway" ? [{}] : [{}, GATEWAY]) {
+      const sent = await sentRequest({ vendor, model }, effort, config);
+      expect(new URL(sent.url).pathname.endsWith(path)).toBe(true);
+      expect(sent.body).toMatchObject(fields);
+    }
+  });
+
+  it.each<[ModelRef["vendor"], string]>([
+    ["openai", "gpt-4.1"],
+    ["google", "gemini-2.0-flash"],
+    ["openrouter", "meta-llama/llama-3.3-70b-instruct"],
+    ["anthropic", "claude-opus-4-1"],
+  ])("sends no Effort field for %s %s", async (vendor, model) => {
+    const { body } = await sentRequest({ vendor, model }, "high");
+    for (const key of ["reasoning_effort", "reasoning", "thinking", "output_config"])
+      expect(body).not.toHaveProperty(key);
+  });
+
+  it("sends the Effort to the dev Model server too", async () => {
+    const sent = await sentRequest({ vendor: "anthropic", model: "claude-sonnet-5-5" }, "low", {
+      MODEL_BASE_URL: "http://localhost:4014/v1",
+    });
+    expect(sent.url).toBe("http://localhost:4014/v1/chat/completions");
+    expect(sent.body).toMatchObject({ reasoning_effort: "low" });
+  });
+
+  it("sends an Anthropic key only as an API key, never as a login token", async () => {
+    const { headers } = await sentRequest({ vendor: "anthropic", model: "claude-sonnet-5-5" }, "low");
+    expect(headers.get("x-api-key")).toBe("sk-ant-oat-fake");
+    expect(headers.get("authorization")).toBeNull();
+  });
+});
+
+describe("AI Gateway logs (EG-12)", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each<ModelRef>([
+    { vendor: "openai", model: "gpt-5-mini" },
+    { vendor: "openai", model: "gpt-5.5" },
+    { vendor: "anthropic", model: "claude-sonnet-5-5" },
+    { vendor: "google", model: "gemini-3-pro" },
+  ])("turns off prompt storage for $vendor $model", async (model) => {
+    const viaGateway = await sentRequest(model, "low", GATEWAY);
+    expect(viaGateway.url.startsWith(GATEWAY.AI_GATEWAY_URL)).toBe(true);
+    expect(viaGateway.headers.get("cf-aig-collect-log-payload")).toBe("false");
+    expect((await sentRequest(model, "low")).headers.has("cf-aig-collect-log-payload")).toBe(false);
   });
 });

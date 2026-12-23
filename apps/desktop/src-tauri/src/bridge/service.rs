@@ -273,9 +273,11 @@ impl Bridge {
     async fn on_relay_end(self: &Arc<Self>, end: ConnState) {
         match end {
             ConnState::Revoked => {
-                // §4.3 4403: stop Runs, delete the device key, show "Pair again".
+                // §4.3 4403: stop Runs, delete the device key and the folder list, show "Pair again".
+                // The next Pairing starts at `No access`, as after Unpair.
                 self.runner().stop_all(CancelReason::Revoked).await;
                 let _ = self.keys.wipe();
+                let _ = self.folders.clear();
                 self.persisted.lock().unwrap().desktop_id = None;
                 self.save();
                 *self.outbox.lock().unwrap() = None;
@@ -504,7 +506,7 @@ impl Bridge {
                         if runner.signal_stop(&run_id, reason) { vec![run_id] } else { vec![] }
                     }
                     SessionCancel::All { reason } => {
-                        runner.active_run_ids().into_iter().filter(|id| runner.signal_stop(id, reason)).collect()
+                        runner.stoppable_run_ids().into_iter().filter(|id| runner.signal_stop(id, reason)).collect()
                     }
                 };
                 Ok(json!({ "stopped": stopped }))

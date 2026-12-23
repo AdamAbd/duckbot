@@ -34,10 +34,15 @@ export function BrandPanel({ promise = BRAND_PROMISE, viewport = "mobile", class
         {promise}
       </Text>
       {viewport === "mobile" ? (
-        // Measured from Figma K2: the duck is anchored to the panel bottom, so it stays put on any phone
-        // height. Uniwind has no negative arbitrary insets (`-bottom-[95px]`), hence the style.
-        <View className="absolute w-[536px]" style={{ left: 62, bottom: -95 }}>
-          <BrandDuck mirrored />
+        // Figma K2: the duck fills the space below the promise and scales with it, so it never goes behind the
+        // text on a short phone. The SVG has 15% of empty space above the head; `top` removes it.
+        <View className="min-h-0 flex-1">
+          <View
+            className="absolute right-0"
+            style={{ top: "-24%", height: "160%", aspectRatio: 480 / 572, transform: [{ translateX: "39%" }] }}
+          >
+            <BrandDuck mirrored />
+          </View>
         </View>
       ) : (
         <BrandDuck mirrored className="absolute top-[55px] left-[105px] w-[890px]" />

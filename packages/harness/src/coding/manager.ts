@@ -4,9 +4,12 @@ import {
   authModeFor,
   codingRunBranch,
   DEFAULT_CODING_RUN_SECONDS,
+  decide,
   defaultCodingAuth,
+  deletesData,
   isCodingRunActive,
   KILL_SWITCH_TARGET_MS,
+  type ActionClass,
   type AllowedFolder,
   type Approval,
   type CodingAgent,
@@ -18,6 +21,8 @@ import {
   type CodingRunKind,
   type DesktopView,
   type PermissionDecision,
+  type Policy,
+  type PolicyLevel,
 } from "@duckbot/domain";
 import * as schema from "@duckbot/db/bot-agent";
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
@@ -66,6 +71,8 @@ export interface CodingDeps {
   kv: KVNamespace;
   now: () => number;
   approvals: () => ApprovalStore;
+  /** Policy of the Bot now (read for each permission prompt, so a change applies to active Runs). */
+  policy: () => Policy;
   relay: () => Promise<RelayPort>;
   computer: ComputerPort;
   /** BYOK value for a Desktop Run (Vault, host-bound). Throws when missing. */
@@ -78,6 +85,17 @@ export interface CodingDeps {
   onApproval: (approval: Approval, background: boolean) => Promise<void>;
   /** Run finished (Activity Log, Desk). */
   onEnded?: (run: CodingRun) => Promise<void>;
+}
+
+/** One permission prompt of a Coding Agent (`session.permission`). */
+export interface PermissionPrompt {
+  seq?: number;
+  requestId: string;
+  tool: string;
+  summary: string;
+  detail?: string;
+  /** The Desktop checked that the action stays in the Run folder. */
+  contained?: boolean;
 }
 
 export interface StartInput {
@@ -427,6 +445,19 @@ export class CodingRunManager implements ExecutorSink {
         ...(input.file ? { file: input.file } : {}),
       });
       const current = this.row(runId);
+      const requested = this.cancelling.get(runId);
+      if (current && (requested || !isCodingRunActive(current.status))) {
+        // Stop came while the executor started this Run: that cancel can be too early to stop it.
+        this.update(runId, { worktree: started.worktree });
+        await exec
+          .cancel(runId, requested ?? "user")
+          .catch((error: unknown) => logEvent("warn", "coding.cancel_failed", { runId, ...errorFields(error) }));
+        if (isCodingRunActive(this.row(runId)!.status)) {
+          this.finalize(runId, { status: requested === "budget" ? "timed_out" : "cancelled", summary: "Stopped" });
+        }
+        this.broadcastRun(runId);
+        return this.get(runId)!;
+      }
       if (current && current.status === "starting") {
         this.update(runId, { status: "running", worktree: started.worktree, branch: started.branch || null });
       } else {
@@ -434,11 +465,14 @@ export class CodingRunManager implements ExecutorSink {
       }
     } catch (error) {
       const code = error instanceof ExecutorError ? error.code : "internal";
-      this.finalize(
-        runId,
-        { status: "failed", summary: error instanceof ExecutorError ? error.message : "The Run did not start" },
-        code,
-      );
+      const summary = error instanceof ExecutorError ? error.message : "The Run did not start";
+      const requested = this.cancelling.get(runId);
+      const current = this.row(runId);
+      if (requested) {
+        this.finalize(runId, { status: requested === "budget" ? "timed_out" : "cancelled", summary: "Stopped" });
+      } else if (current && isCodingRunActive(current.status)) {
+        this.finalize(runId, { status: "failed", summary }, code);
+      }
       throw error;
     }
     this.broadcastRun(runId);
@@ -501,13 +535,46 @@ export class CodingRunManager implements ExecutorSink {
     });
   }
 
-  async permission(
-    runId: string,
-    req: { seq?: number; requestId: string; tool: string; summary: string; detail?: string },
-  ): Promise<void> {
+  /**
+   * Policy decision for one Coding Agent prompt. `allow` needs an action that stays in the Run
+   * folder (`contained`): a request to leave the vendor sandbox always asks. A delete always asks.
+   * With Auto-Review on, the User answers: nothing runs unchecked.
+   */
+  private decidePermission(run: CodingRun, req: PermissionPrompt): { level: PolicyLevel; actionClass: ActionClass } {
+    const policy = this.d.policy();
+    const execute = decide(
+      policy,
+      "execute",
+      run.projectDir ? { executeTarget: { kind: "directory", value: run.projectDir } } : {},
+    );
+    if (execute === "deny") return { level: "deny", actionClass: "execute" };
+    if (req.tool === "Bash" && deletesData(req.detail ?? req.summary)) {
+      return { level: decide(policy, "destructive"), actionClass: "destructive" };
+    }
+    const allow = execute === "allow" && req.contained === true && !policy.autoReview;
+    return { level: allow ? "allow" : "ask", actionClass: "execute" };
+  }
+
+  private async answerPermission(run: CodingRun, requestId: string, decision: PermissionDecision): Promise<void> {
+    try {
+      const exec = await this.executorFor(run);
+      await exec.input(run.id, { type: "permission", requestId, decision });
+    } catch (error) {
+      logEvent("warn", "coding.permission_forward_failed", { runId: run.id, ...errorFields(error) });
+    }
+  }
+
+  async permission(runId: string, req: PermissionPrompt): Promise<void> {
     const seq = this.claimSeq(runId, req.seq);
     if (seq === null) return;
     const run = this.get(runId)!;
+    const { level, actionClass } = this.decidePermission(run, req);
+    if (level !== "ask") {
+      logEvent("info", "coding.permission_by_policy", { runId, decision: level });
+      // Not awaited: the relay waits for this event before it can send the answer to the Desktop.
+      void this.answerPermission(run, req.requestId, level);
+      return;
+    }
     const label = run.agent ? CODING_AGENT_LABELS[run.agent] : "Run";
     const background = run.mode === "scheduled";
     const approval = await this.d.approvals().create({
@@ -516,7 +583,7 @@ export class CodingRunManager implements ExecutorSink {
       // Its own id (not the turn's): answering it feeds the Coding Agent, it never resumes a turn.
       runId,
       toolName: "coding_agent",
-      actionClass: "execute",
+      actionClass,
       summary: `${label}: ${this.redact(runId, req.summary)?.slice(0, 300) ?? ""}`,
       input: {
         runId,
@@ -552,13 +619,7 @@ export class CodingRunManager implements ExecutorSink {
     const run = this.get(perm.runId);
     if (!run || !isCodingRunActive(run.status)) return true;
     // One call only: Allow never means "allow for session".
-    const decision: PermissionDecision = status === "approved" ? "allow" : "deny";
-    try {
-      const exec = await this.executorFor(run);
-      await exec.input(run.id, { type: "permission", requestId: perm.requestId, decision });
-    } catch (error) {
-      logEvent("warn", "coding.permission_forward_failed", { runId: run.id, ...errorFields(error) });
-    }
+    await this.answerPermission(run, perm.requestId, status === "approved" ? "allow" : "deny");
     const open = this.d.db
       .select()
       .from(schema.codingPermissions)
@@ -634,6 +695,7 @@ export class CodingRunManager implements ExecutorSink {
         tool: String(p.tool ?? "tool"),
         summary: String(p.summary ?? ""),
         ...(typeof p.detail === "string" ? { detail: p.detail } : {}),
+        ...(p.contained === true ? { contained: true } : {}),
       });
     } else if (event.name === "session.done") {
       if (!event.synthetic) this.claimSeq(runId, Number(p.seq));

@@ -1,8 +1,7 @@
 import { AgentChat } from "./agent-chat";
 import { presetPolicy, type MessagePart, type Policy, type WorkStep } from "@duckbot/domain";
 import { EventType, type ModelMessage, type StreamChunk } from "@tanstack/ai";
-import { openaiCompatibleText } from "@tanstack/ai-openai/compatible";
-import { modelOptions, resolveModelEndpoint } from "./model-router";
+import { createModelAdapter, resolveModelEndpoint } from "./model-router";
 import { fakeText } from "@tanstack/ai/testing";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -96,10 +95,8 @@ describe("runTurn: text", () => {
       "https://api.cloudflare.com/client/v4/accounts/" + "a".repeat(32) + "/ai/v1",
     );
     const requests: Request[] = [];
-    const adapter = openaiCompatibleText(endpoint.model, {
-      baseURL: endpoint.baseURL,
+    const routed = createModelAdapter({ model: ref, effort: "medium" }, endpoint, {
       apiKey: "fake",
-      ...modelOptions(ref, false),
       fetch: async (url, init) => {
         requests.push(new Request(url, init));
         return Response.json({ error: { message: "model_not_found", code: "model_not_found" } }, { status: 404 });
@@ -107,7 +104,7 @@ describe("runTurn: text", () => {
     });
     const luna = ref.vendor === "openai";
     const { deps, chunks } = base([user("test")], {
-      models: [{ adapter, vendor: ref.vendor, ...(luna ? { reasoning: "medium" } : {}) }],
+      models: [{ ...routed, vendor: ref.vendor }],
     });
     await runTurn(ctx("test_wire"), deps);
     expect(requests[0]?.url).toBe(endpoint.baseURL + (luna ? "/responses" : "/chat/completions"));
@@ -299,6 +296,7 @@ async function approvalRun(payload: { approved: boolean; editedArgs?: unknown })
   const interrupt = r1.interrupts[0]!;
   expect(interrupt.toolName).toBe("echo_send");
   expect(interrupt.actionClass).toBe("send");
+  expect(interrupt.alwaysAsk).toBe(false);
   await store.open(interrupt.toolCallId, interrupt.input);
   await store.resolve(interrupt.toolCallId, payload.approved, payload.editedArgs);
 

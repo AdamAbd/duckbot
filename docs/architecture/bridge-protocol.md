@@ -466,3 +466,16 @@ The API key path keeps `--bare`. Both paths use the same permission channel.
 Codex uses `account/read`, `thread/start` and `turn/start`. Antigravity uses ACP version 1.
 The Desktop translates permission requests into relay events. A decision applies to one request.
 See [ADR 0012](../adr/0012-interactive-agent-brain.md) for authentication and fallback.
+
+## 2026-12-23 — Policy for permission prompts
+
+`session.permission` has a new optional field `contained` (boolean). This change is additive.
+The daemon sends `contained: true` only for Claude Code, and only when the action cannot change anything outside the Run folder:
+
+- a sandboxed `Bash` command on macOS, with the full command in `detail`
+- a file edit in the Run folder, but not in a hidden folder such as `.git`
+- `WebFetch` and `WebSearch`
+
+An absent field means that the daemon did not make this check. The server then asks the User.
+The server can answer a prompt from the Bot Policy with no Approval. See [harness.md](./harness.md#approval).
+The daemon starts Claude Code with `autoAllowBashIfSandboxed: false`, so each shell command makes a prompt.

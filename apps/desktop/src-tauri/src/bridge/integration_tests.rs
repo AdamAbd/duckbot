@@ -171,11 +171,13 @@ async fn pair_detect_start_stream_permission_cancel_stop_all() {
     assert!(until(Duration::from_secs(5), || relay.auth_ok() >= 2).await, "no reconnect");
     assert!(until(T, || bridge.status().connection == Connection::Relay(ConnState::Online)).await);
 
-    // --- revoke: stop, wipe the key, show Pair again ---
+    // --- revoke: stop, wipe the key and the folder list, show Pair again ---
+    assert!(!bridge.status().folders.is_empty());
     relay.revoke();
     assert!(until(T, || bridge.status().connection == Connection::Relay(ConnState::Revoked)).await);
     assert!(!bridge.status().paired);
     assert!(!bridge.has_device_key());
+    assert!(until(T, || bridge.status().folders.is_empty()).await, "revoke returns to No access");
     assert!(statuses.lock().unwrap().iter().any(|s| s.connection == Connection::Relay(ConnState::Online)));
     // Every event the daemon sent matches the envelope.
     for e in relay.events().iter().filter(|e| e["kind"] == "event") {

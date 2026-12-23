@@ -48,6 +48,25 @@ const waitText = (text: string) => ab("wait", "--text", text);
 const click = (role: string, name: string) => retry(() => ab("find", "role", role, "click", "--name", name, "--exact"));
 const fill = (label: string, value: string) => retry(() => ab("find", "label", label, "fill", value));
 const openSelect = (name: string) => retry(() => ab("find", "role", "combobox", "click", "--name", name));
+/**
+ * Choose one option of the Select `name`. The list moves to its place after it opens, so a mouse click at a
+ * measured position can miss the option on a busy machine. This click goes to the element itself.
+ */
+function choose(name: string, option: string): void {
+  retry(() => {
+    if (!evalJs<boolean>(`!!document.querySelector('[role="listbox"]')`)) openSelect(name);
+    const clicked = evalJs<boolean>(`(() => {
+      const label = (e) => [...e.querySelectorAll("img[alt]")].map((i) => i.alt).concat(e.textContent).join(" ").trim();
+      const item = [...document.querySelectorAll('[role="option"]')].find((e) => label(e) === ${JSON.stringify(option)});
+      if (!item) return false;
+      item.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }));
+      item.click();
+      return true;
+    })()`);
+    if (!clicked) throw new Error(`No option: ${option}`);
+    return ab("wait", "--fn", `!document.querySelector('[role="listbox"]')`);
+  });
+}
 const url = () => ab("get", "url");
 const snapshot = () => ab("snapshot", "-i");
 
@@ -222,13 +241,12 @@ describe("Settings (lanes G, H)", () => {
     waitText("Main model");
     openSelect("Main model");
     checkVercelLogo('[role="option"]');
-    click("option", "Anthropic Sonnet 5.5");
+    choose("Main model", "Anthropic Sonnet 5.5");
     await until(() => {
       const slots = api("GET", "/api/settings/models").json as { main: { model: { model: string } } | null };
       return slots.main?.model.model === "claude-sonnet-5-5" && /combobox "Main model effort"/.test(snapshot());
     });
-    openSelect("Background model");
-    click("option", "Anthropic Haiku 5.5");
+    choose("Background model", "Anthropic Haiku 5.5");
     await until(() => {
       const slots = api("GET", "/api/settings/models").json as {
         main: { model: { model: string } } | null;
@@ -310,8 +328,7 @@ describe("Settings (lanes G, H)", () => {
     waitText("Add custom MCP");
     fill("Name", "Records");
     fill("Server URL", `${servers.fakeUrl}/mcp/review`);
-    openSelect("Header Secret");
-    click("option", "FAKE_MCP_TOKEN");
+    choose("Header Secret", "FAKE_MCP_TOKEN");
     click("button", "Connect");
     await until(() => url().includes("mcp=mcp_"), 30_000);
     click("button", "Show 2 more");
@@ -321,8 +338,7 @@ describe("Settings (lanes G, H)", () => {
     const classes = () =>
       (api("GET", "/api/mcp").json as { tools: { name: string; actionClass: string | null }[] }[])[0]!.tools;
     for (const label of ["Write", "Send", "Execute", "Spend"]) {
-      openSelect("sample_" + label.toLowerCase() + " action class");
-      click("option", label);
+      choose("sample_" + label.toLowerCase() + " action class", label);
     }
     expect(classes().map((t) => t.actionClass)).toEqual(Array(6).fill(null));
     click("button", "Add");

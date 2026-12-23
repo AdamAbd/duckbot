@@ -5,6 +5,8 @@
 //!   Permission prompts arrive as `control_request` (`can_use_tool`) lines on stdout and are
 //!   answered with `control_response` lines on stdin (the stream-json host protocol).
 //! - Codex uses App Server. Antigravity uses ACP. Both use stdio.
+use std::path::{Component, Path};
+
 use serde_json::{json, Value};
 
 use super::protocol::{truncate, Agent, Decision, SessionStart};
@@ -35,6 +37,45 @@ pub enum Parsed {
 
 fn ev(kind: &'static str, text: Option<String>, tool: Option<String>, data: Option<Value>) -> Parsed {
     Parsed::Event { kind, text, tool, data }
+}
+
+/// Sandbox on, and each shell command still asks. Without `autoAllowBashIfSandboxed: false`, Claude
+/// Code can run a sandboxed command with no `can_use_tool` request, so the Policy never sees it.
+const CLAUDE_SETTINGS: &str = r#"{"sandbox":{"enabled":true,"autoAllowBashIfSandboxed":false}}"#;
+
+/// True when a Claude Code tool call cannot change anything outside the Run folder `cwd`. The server
+/// allows only these calls without the User (Policy `Act freely`). Everything else asks.
+///
+/// Shell commands count only on macOS: there the sandbox is part of the system. On other systems
+/// Claude Code runs commands with no sandbox when a package is missing, and does not tell us.
+pub fn contained(tool: &str, input: &Value, cwd: &Path) -> bool {
+    match tool {
+        "Bash" => {
+            cfg!(target_os = "macos")
+                && input.get("dangerouslyDisableSandbox").is_none_or(|v| v == &Value::Bool(false))
+                // The server must see the full command.
+                && input.get("command").and_then(Value::as_str).is_some_and(|c| c.len() <= 4000)
+        }
+        "Edit" | "Write" | "MultiEdit" | "NotebookEdit" => input
+            .get("file_path")
+            .or_else(|| input.get("notebook_path"))
+            .and_then(Value::as_str)
+            .is_some_and(|p| file_in(Path::new(p), cwd)),
+        "WebFetch" | "WebSearch" => true,
+        _ => false,
+    }
+}
+
+/// The file is in `cwd`, also after symlinks, and not in a hidden folder such as `.git` or `.claude`.
+fn file_in(file: &Path, cwd: &Path) -> bool {
+    let path = cwd.join(file);
+    let Ok(rel) = path.strip_prefix(cwd) else { return false };
+    let plain = rel
+        .components()
+        .all(|c| matches!(c, Component::Normal(n) if !n.to_string_lossy().starts_with('.')));
+    // The deepest part that exists (a dangling symlink exists, and then does not resolve).
+    let existing = path.ancestors().find(|p| p.symlink_metadata().is_ok());
+    plain && existing.and_then(|p| p.canonicalize().ok()).is_some_and(|p| p.starts_with(cwd))
 }
 
 pub struct Invocation {
@@ -69,7 +110,7 @@ pub fn invocation(agent: Agent, start: &SessionStart) -> Invocation {
                     "stdio",
                     "--no-session-persistence",
                     "--settings",
-                    r#"{"sandbox":{"enabled":true}}"#,
+                    CLAUDE_SETTINGS,
                 ]
                 .map(String::from),
             );
@@ -339,6 +380,53 @@ pub fn find_pull_request_url(text: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn contained_calls_stay_in_the_run_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let cwd = dir.path().canonicalize().unwrap();
+        std::fs::create_dir(cwd.join("src")).unwrap();
+        let ok = |tool: &str, input: Value| contained(tool, &input, &cwd);
+
+        assert_eq!(ok("Bash", json!({"command": "pnpm test"})), cfg!(target_os = "macos"));
+        assert!(!ok("Bash", json!({"command": "pnpm test", "dangerouslyDisableSandbox": true})));
+        assert!(!ok("Bash", json!({"command": "x".repeat(4001)})));
+        assert!(!ok("Bash", json!({})));
+        assert!(ok("Write", json!({"file_path": cwd.join("src/new/a.ts")})));
+        assert!(ok("Edit", json!({"file_path": "src/a.ts"})));
+        for path in ["/etc/hosts", "../a.ts", "src/../../a.ts", ".git/hooks/pre-commit", ".claude/settings.json"] {
+            assert!(!ok("Write", json!({ "file_path": path })), "{path}");
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(outside.path(), cwd.join("link")).unwrap();
+            std::os::unix::fs::symlink(outside.path().join("missing"), cwd.join("dangling")).unwrap();
+            assert!(!ok("Write", json!({"file_path": "link/a.ts"})));
+            assert!(!ok("Write", json!({"file_path": "dangling"})));
+        }
+        assert!(ok("WebFetch", json!({"url": "https://example.com"})));
+        assert!(!ok("SandboxNetworkAccess", json!({"host": "example.com"})));
+    }
+
+    /// EG-03: a sandboxed shell command must still ask for permission.
+    #[test]
+    fn claude_asks_for_each_shell_command() {
+        for auth in ["api_key", "local_login"] {
+            let start = SessionStart::parse(json!({
+                "runId": "run_1", "agent": "claude-code", "projectDir": "/tmp", "prompt": "Fix it",
+                "mode": "interactive", "auth": auth, "secretEnv": {},
+                "budget": {"maxSeconds": 60}, "branch": "duckbot/run_1"
+            }))
+            .unwrap();
+            let args = invocation(Agent::ClaudeCode, &start).args;
+            let value = |flag: &str| args[args.iter().position(|a| a == flag).unwrap() + 1].clone();
+            let settings: Value = serde_json::from_str(&value("--settings")).unwrap();
+            assert_eq!(settings["sandbox"]["enabled"], true);
+            assert_eq!(settings["sandbox"]["autoAllowBashIfSandboxed"], false);
+            assert_eq!(value("--permission-mode"), "default");
+        }
+    }
 
     #[test]
     fn claude_stream_lines() {

@@ -29,6 +29,12 @@ export function isValidTimeZone(tz: string): boolean {
   }
 }
 
+/** IANA timezone of this device, or `undefined` when the platform does not give a valid one. */
+export function deviceTimeZone(): string | undefined {
+  const parsed = TimeZone.safeParse(new Intl.DateTimeFormat().resolvedOptions().timeZone);
+  return parsed.success ? parsed.data : undefined;
+}
+
 /** Convert a free-form name into a slug (`Chief of Staff` -> `chief-of-staff`). */
 export function slugify(name: string): string {
   return (

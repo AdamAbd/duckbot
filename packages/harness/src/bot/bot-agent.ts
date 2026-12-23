@@ -11,9 +11,7 @@ import {
   isNothingToReport,
   parseGroupRouting,
   slugify,
-  effortTargetForVendor,
   localDayKey,
-  mapEffort,
   memoryExportFile,
   botAgentName,
   parseBotAgentName,
@@ -47,9 +45,8 @@ import {
 import { migrateDurableObject } from "@duckbot/db";
 import * as schema from "@duckbot/db/bot-agent";
 import { chat, EventType, type StreamChunk } from "@tanstack/ai";
-import { openaiCompatibleText } from "@tanstack/ai-openai/compatible";
 import { Agent, getAgentByName, type Connection, type WSMessage } from "agents";
-import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import { drizzle, type DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { DEFAULT_SETTINGS_INPUT, defaultBotSettings, extractTextParts, formatReplyPreview } from "./bot-helpers";
 import type { HarnessEnv } from "../env";
@@ -59,7 +56,7 @@ import { ExecutorError } from "../coding/executors";
 import { chatFileKey, splitChatFiles } from "@duckbot/domain";
 import { errorFields, logEvent, redactSecrets } from "../observability/log";
 import { ApprovalStore } from "../permissions/approval-store";
-import { AUTO_REVIEW_CLASSES, modelAutoReviewer, type AutoReviewer } from "../permissions/auto-review";
+import { canAutoReview, modelAutoReviewer, type AutoReviewer } from "../permissions/auto-review";
 import { SecretLedger } from "../permissions/redaction";
 import { proactivityHooks, type BackgroundRunRequest, type BackgroundRunResult, type BotHandle } from "../seams";
 import { skillInvocation } from "../skills/github";
@@ -92,7 +89,7 @@ import { ComputerExecutor } from "../computer/computer-executor";
 import { ComputerService } from "../computer/computer-service";
 import type { DesktopRelay } from "../relay/desktop-relay";
 import type { RelayRunEvent } from "../relay/relay-core";
-import { modelOptions, resolveModelEndpoint } from "../turn/model-router";
+import { createModelAdapter, resolveModelEndpoint } from "../turn/model-router";
 import { chiefOfStaffSystemPrompt, runTurn, type ResumeItem, type TurnModel, type TurnResult } from "../turn/run-turn";
 import type { ChannelDO } from "../channels/channel-do";
 import type { GroupDO } from "../groups/group-do";
@@ -164,6 +161,7 @@ export class BotAgent extends Agent<HarnessEnv> {
           .where(eq(schema.turns.runId, t.runId))
           .run();
         this.db.delete(schema.turnChunks).where(eq(schema.turnChunks.runId, t.runId)).run();
+        this.reportStaleRun(t);
       }
       if (stale.length > 0) logEvent("warn", "turn.stale_failed", { botId: this.ids.botId, count: stale.length });
     }
@@ -358,6 +356,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       kv: this.env.KV,
       now: () => Date.now(),
       approvals: () => this.approvals(),
+      policy: () => this.settings().policy,
       relay: async () => this.relayStub(),
       computer: {
         available: () => this.computerService().available(),
@@ -576,13 +575,14 @@ export class BotAgent extends Agent<HarnessEnv> {
       );
       return;
     }
-    // A turn waiting on Approvals is replaced: its pending Approvals are denied.
+    // A chat turn waiting on Approvals is replaced: its pending Approvals are denied. A background
+    // Run asked on Desk, not in this chat turn: its Approval stays open until the User decides.
     const waiting = this.db
       .select()
       .from(schema.turns)
       .where(and(eq(schema.turns.threadId, threadId), eq(schema.turns.status, "waiting")))
       .all();
-    for (const w of waiting) if (!isTraceRun(w.runId)) this.closeWaitingTurn(w.runId, "stopped");
+    for (const w of waiting) if (w.origin === "user" && !isTraceRun(w.runId)) this.closeWaitingTurn(w.runId, "stopped");
 
     const msg = this.appendMessage(threadId, "user", [{ type: "text", content: text }], runId);
     this.broadcast(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId, messageId: msg.id }));
@@ -732,7 +732,9 @@ export class BotAgent extends Agent<HarnessEnv> {
     const isHeartbeat = active.origin === "heartbeat";
     // Context isolation: Heartbeats run with only system prompt, Memory, and the Heartbeat prompt.
     const history: Array<Pick<ChatMessage, "role" | "parts">> =
-      isHeartbeat && !input.resume ? [] : this.history(active.threadId);
+      isHeartbeat && !input.resume
+        ? []
+        : this.history(active.threadId, input.resume && background ? input.parentRunId : undefined);
     const systemPrompts = [chiefOfStaffSystemPrompt(this.botName())];
     if (settings.instructions.trim()) {
       systemPrompts.push(`Instructions from the User for you: ${settings.instructions.trim()}`);
@@ -953,6 +955,31 @@ export class BotAgent extends Agent<HarnessEnv> {
     }
   }
 
+  /**
+   * A restart ended this background turn. Close its Run and tell its Surface: a Group starts its
+   * next reply only after the working one ended.
+   */
+  private reportStaleRun(turn: { runId: string; threadId: string; origin: RunOrigin; failedSteps: number }): void {
+    if (turn.origin === "user") return;
+    const runId = this.rootRunId(turn.runId);
+    const { failedSteps, threadId } = turn;
+    if (turn.origin === "heartbeat") this.proactivity().finishRun(runId, "failed", failedSteps);
+    else
+      void this.proactivity()
+        .onRunEnded({ runId, status: "failed", failedSteps, reply: "", threadId })
+        .catch((error: unknown) =>
+          logEvent("warn", "run.end_failed", { botId: this.ids.botId, ...errorFields(error) }),
+        );
+    this.notifySurface(turn.runId, {
+      type: "ended",
+      runId,
+      botId: this.ids.botId,
+      status: "failed",
+      text: "",
+      failedSteps,
+    });
+  }
+
   private takeSteer(active: ActiveTurn): Array<{ id: string; text: string }> {
     const rows = this.db
       .select()
@@ -1140,7 +1167,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       const userRequest = this.lastUserText(active.threadId);
       for (const [index, i] of result.interrupts.entries()) {
         const approval = created[index]!;
-        if (!AUTO_REVIEW_CLASSES.has(i.actionClass)) continue;
+        if (!canAutoReview(i)) continue;
         let allow = false;
         try {
           allow = await reviewer(i, { userRequest });
@@ -1267,7 +1294,17 @@ export class BotAgent extends Agent<HarnessEnv> {
   /** Deny the pending Approvals of a waiting turn and close it (Stop, or a new message). */
   private closeWaitingTurn(runId: string, status: "stopped" | "failed"): void {
     const store = this.approvals();
-    for (const id of store.denyPendingForRun(runId)) this.broadcastApproval(id, "denied", runId);
+    const denied = store.denyPendingForRun(runId);
+    for (const id of denied) this.broadcastApproval(id, "denied", runId);
+    const onDesk = denied.filter((id) => store.getRow(id)?.background);
+    if (onDesk.length > 0) {
+      void (async () => {
+        const hub = await this.hub();
+        for (const id of onDesk) await hub.setDeskItemState("approval", id, "resolved");
+      })().catch((error: unknown) =>
+        logEvent("warn", "desk.resolve_failed", { botId: this.ids.botId, runId, ...errorFields(error) }),
+      );
+    }
     this.db
       .update(schema.turns)
       .set({ status, step: null, endedAt: Date.now() })
@@ -1463,16 +1500,10 @@ export class BotAgent extends Agent<HarnessEnv> {
     const endpoint = resolveModelEndpoint(this.env, assignment.model, await hub.vendorBaseUrl(vendor));
     const apiKey = await hub.resolveModelKey(vendor, endpoint.baseURL);
     ledger.add(apiKey);
-    const target = effortTargetForVendor(vendor);
     return {
-      adapter: openaiCompatibleText(endpoint.model, {
-        baseURL: endpoint.baseURL,
-        apiKey,
-        ...modelOptions(assignment.model, endpoint.viaGateway),
-      }) as unknown as TurnModel["adapter"],
+      ...createModelAdapter(assignment, endpoint, { apiKey }),
       vendor,
       modelId: canonicalModelId(vendor, assignment.model.model),
-      ...(target && !this.env.MODEL_BASE_URL ? { reasoning: mapEffort(target, assignment.effort) } : {}),
     };
   }
 
@@ -1698,12 +1729,29 @@ export class BotAgent extends Agent<HarnessEnv> {
     return { id };
   }
 
-  /** History for the Model: only messages the Bot has read (`sent`). */
-  private history(threadId: string): Array<Pick<ChatMessage, "role" | "parts">> {
+  /**
+   * History for the Model: only messages the Bot has read (`sent`). `resumedRunId`: stop at the
+   * message of this run, so a late Approval continues from where it asked.
+   */
+  private history(threadId: string, resumedRunId?: string): Array<Pick<ChatMessage, "role" | "parts">> {
+    const asked = resumedRunId
+      ? this.db
+          .select({ seq: schema.messages.seq })
+          .from(schema.turns)
+          .innerJoin(schema.messages, eq(schema.messages.id, schema.turns.assistantMessageId))
+          .where(eq(schema.turns.runId, resumedRunId))
+          .get()
+      : undefined;
     return this.db
       .select({ role: schema.messages.role, parts: schema.messages.parts })
       .from(schema.messages)
-      .where(and(eq(schema.messages.threadId, threadId), eq(schema.messages.delivery, "sent")))
+      .where(
+        and(
+          eq(schema.messages.threadId, threadId),
+          eq(schema.messages.delivery, "sent"),
+          asked ? lte(schema.messages.seq, asked.seq) : undefined,
+        ),
+      )
       .orderBy(asc(schema.messages.seq))
       .all()
       .map((r) => ({ role: r.role, parts: r.parts as MessagePart[] }));
@@ -2590,14 +2638,17 @@ export class BotAgent extends Agent<HarnessEnv> {
     };
   }
 
-  /** Report Surface Run progress to the Surface that asked for it. Fire and forget. */
+  /**
+   * Report Surface Run progress to the Surface that asked for it. Fire and forget. The `ended`
+   * event gets two more attempts: without it the Surface waits for this Bot forever.
+   */
   private notifySurface(runId: string, event: SurfaceRunEvent): void {
     const surface = this.surfaceOf(runId);
     if (!surface) return;
     const root = this.rootRunId(runId);
     const value = { ...event, runId: root } as SurfaceRunEvent;
     const { userId, botId } = this.ids;
-    void (async () => {
+    const send = async () => {
       // M8 email Runs report on Desk (proactivity engine); the reply is the `send_email` tool.
       if (surface.kind === "email") return;
       if (surface.kind === "delegation") {
@@ -2609,6 +2660,18 @@ export class BotAgent extends Agent<HarnessEnv> {
         await (await getAgentByName(ns, groupObjectName(userId, surface.targetId))).surfaceEvent(value);
       } else {
         await (await this.channelStub(surface.targetId)).surfaceEvent(value);
+      }
+    };
+    void (async () => {
+      const delays = event.type === "ended" ? [500, 5000] : [];
+      for (;;) {
+        try {
+          return await send();
+        } catch (error) {
+          const delay = delays.shift();
+          if (delay === undefined) throw error;
+          await new Promise((resolve) => setTimeout(resolve, delay));
+        }
       }
     })().catch((error: unknown) =>
       logEvent("warn", "surface.notify_failed", { botId, kind: surface.kind, ...errorFields(error) }),

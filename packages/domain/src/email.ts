@@ -135,21 +135,66 @@ export type SenderVerdict =
   | { ok: true; sender: string }
   | { ok: false; reason: "no-sender" | "not-allowed" | "auth-failed" | "auth-missing" };
 
+/** Domain of an address or a bare domain in a header value (`<bounce@Mail.Example.com>`). */
+function headerDomain(value: string | undefined): string | null {
+  if (!value) return null;
+  const v = value.replace(/["<>]/g, "");
+  const domain = v
+    .slice(v.lastIndexOf("@") + 1)
+    .replace(/\.$/, "")
+    .toLowerCase();
+  return domain.includes(".") ? domain : null;
+}
+
+/** Relaxed DMARC alignment (RFC 7489 §3.1): the same domain, or one is a subdomain of the other. */
+function aligned(domain: string, from: string): boolean {
+  return domain === from || domain.endsWith(`.${from}`) || from.endsWith(`.${domain}`);
+}
+
 /**
- * Read `Authentication-Results` (RFC 8601). `fail` when DMARC fails, or SPF and DKIM both fail.
- * `pass` when SPF or DKIM passes. `none` when the header is absent or says nothing useful.
+ * Read `Authentication-Results` (RFC 8601) for one `From` address. A result proves the sender only
+ * when it is about the `From` domain: anybody can pass SPF or DKIM for a domain they own.
+ *
+ * - `pass`: DMARC passes, or SPF (`smtp.mailfrom`) or DKIM (`header.d`, `header.i`) passes for an
+ *   aligned domain. A header can hold more than one SPF or DKIM result.
+ * - `fail`: DMARC fails, SPF and DKIM fail, or they pass only for a different domain.
+ * - `none`: the header is absent or says nothing useful about the `From` domain.
  */
-export function authenticationVerdict(header: string | null | undefined): "pass" | "fail" | "none" {
-  if (!header) return "none";
-  const h = header.toLowerCase();
-  const result = (method: string) => new RegExp(`\\b${method}=(\\w+)`).exec(h)?.[1] ?? null;
-  const dmarc = result("dmarc");
-  const spf = result("spf");
-  const dkim = result("dkim");
-  if (dmarc === "fail") return "fail";
-  if (spf === "pass" || dkim === "pass" || dmarc === "pass") return "pass";
-  if ((spf === "fail" || spf === "softfail") && (dkim === "fail" || dkim === null)) return "fail";
-  return "none";
+export function authenticationVerdict(
+  header: string | null | undefined,
+  from: string | null | undefined,
+): "pass" | "fail" | "none" {
+  const fromDomain = headerDomain(bareAddress(from) ?? undefined);
+  if (!header || !fromDomain) return "none";
+  let failed = false;
+  let passed = false;
+  let foreign = false;
+  // Comments can hold any text, for example `(p=reject dkim=pass)`: remove them first.
+  for (const part of header.replace(/\([^()]*\)/g, " ").split(";")) {
+    const [, method, result] = /^\s*(spf|dkim|dmarc)\s*=\s*(\w+)/i.exec(part)?.map((x) => x.toLowerCase()) ?? [];
+    if (!method) continue;
+    const props = new Map(
+      [...part.matchAll(/\b(smtp\.mailfrom|header\.(?:d|i|from))\s*=\s*(\S+)/gi)].map((m) => [
+        m[1]!.toLowerCase(),
+        m[2]!,
+      ]),
+    );
+    if (method === "dmarc") {
+      if (result === "fail") return "fail";
+      const domain = headerDomain(props.get("header.from"));
+      if (result === "pass" && (!domain || domain === fromDomain)) passed = true;
+      continue;
+    }
+    if (result === "pass") {
+      const domain = headerDomain(
+        method === "spf" ? props.get("smtp.mailfrom") : (props.get("header.d") ?? props.get("header.i")),
+      );
+      if (domain && aligned(domain, fromDomain)) passed = true;
+      else if (domain) foreign = true;
+    } else if (result === "fail" || result === "softfail") failed = true;
+  }
+  if (passed) return "pass";
+  return failed || foreign ? "fail" : "none";
 }
 
 /**
@@ -165,7 +210,7 @@ export function authorizeSender(input: {
 }): SenderVerdict {
   const sender = bareAddress(input.from);
   if (!sender) return { ok: false, reason: "no-sender" };
-  const verdict = authenticationVerdict(input.authenticationResults);
+  const verdict = authenticationVerdict(input.authenticationResults, sender);
   if (verdict === "fail") return { ok: false, reason: "auth-failed" };
   if (input.requireAuth && verdict !== "pass") return { ok: false, reason: "auth-missing" };
   const allowed = new Set(input.allowed.map((a) => a.trim().toLowerCase()));

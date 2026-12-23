@@ -108,6 +108,26 @@ export function defaultCodingAuth(agent: CodingAgent): z.infer<typeof BridgeAuth
   return agent === "agy" ? "local_login" : "api_key";
 }
 
+/**
+ * True when a shell command clearly deletes data, so it always asks the User. This is a word check,
+ * not a parser: it can ask too often, and a hidden delete can pass. The vendor sandbox is the limit
+ * for what a command can reach.
+ */
+export function deletesData(command: string): boolean {
+  // `r\m`, `r''m`, and `"rm"` are all `rm` for a shell.
+  const c = command.replace(/\\\r?\n/g, " ").replace(/[\\'"]/g, "");
+  return DELETE_COMMANDS.some((re) => re.test(c));
+}
+
+const DELETE_COMMANDS = [
+  /(^|[^\w.-])(rm|rmdir|unlink|shred|truncate|srm|trash|del|erase|rd|mkfs(\.\w+)?|dd)(?=$|[\s;&|)`])/i,
+  /(^|[^a-z])(delete|destroy|purge|prune|drop\s+(table|database|schema|index|view|column)|Remove-Item)(?![a-z])/i,
+  /\b(rmtree|rmSync|rmdirSync|unlinkSync|rimraf|removedirs)\b|\b(os|fs|fsp|File|FileUtils|shutil)\.(promises\.)?(remove|rm|rmdir|unlink|rm_rf?)\b/,
+  /\btruncate\s+table\b/i,
+  /\bgit\b[^\n;|&]*\s(clean|reset\s[^\n;|&]*--hard|checkout\s+(--|\.)|restore|branch\s[^\n;|&]*-\w*[dD]|stash\s+(drop|clear)|push\s[^\n;|&]*(--force|--mirror|-\w*[fd]\b|\s[+:]\S)|worktree\s+remove|tag\s+-d)/,
+  /\brsync\b[^\n;|&]*--del/,
+];
+
 /** Vault Secret name of the BYOK key for a Coding Agent, and the host it is bound to. */
 export const CODING_AGENT_KEYS: Record<CodingAgent, { secretName: string; env: string; host: string } | null> = {
   "claude-code": { secretName: "ANTHROPIC_API_KEY", env: "ANTHROPIC_API_KEY", host: "api.anthropic.com" },

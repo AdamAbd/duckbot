@@ -10,13 +10,17 @@ type ToolResultPart = Extract<MessagePart, { type: "tool-result" }>;
  * an assistant message with `toolCalls`, then one `tool` message per result. A tool call with no
  * result anywhere is dropped (the Model API rejects it), except the calls in `pendingToolCallIds`:
  * those are the calls an Approval continuation resumes.
+ *
+ * A result can be in a later message, after other messages, when the User answered an Approval
+ * late. The Model API wants each result directly after its call, so it moves there.
  */
 export function toModelMessages(
   history: ReadonlyArray<HistoryMessage>,
   options: { pendingToolCallIds?: ReadonlySet<string> } = {},
 ): ModelMessage[] {
-  const resolved = new Set<string>();
-  for (const m of history) for (const p of m.parts) if (p.type === "tool-result") resolved.add(p.toolCallId);
+  const resolved = new Map<string, ToolResultPart>();
+  for (const m of history) for (const p of m.parts) if (p.type === "tool-result") resolved.set(p.toolCallId, p);
+  const moved = new Set<string>();
   const keep = (id: string) => resolved.has(id) || options.pendingToolCallIds?.has(id) === true;
 
   const out: ModelMessage[] = [];
@@ -33,6 +37,7 @@ export function toModelMessages(
     let text = "";
     let calls: ToolCallPart[] = [];
     let open = false;
+    const own = new Set(m.parts.flatMap((p) => (p.type === "tool-result" ? [p.toolCallId] : [])));
     const flush = () => {
       if (!open) return;
       if (text || calls.length > 0) {
@@ -49,6 +54,12 @@ export function toModelMessages(
               }
             : {}),
         });
+        for (const c of calls) {
+          const result = own.has(c.id) ? undefined : resolved.get(c.id);
+          if (!result || moved.has(c.id)) continue;
+          moved.add(c.id);
+          out.push({ role: "tool", content: result.content, toolCallId: c.id });
+        }
       }
       text = "";
       calls = [];
@@ -65,7 +76,7 @@ export function toModelMessages(
         calls.push(p);
       } else if (p.type === "tool-result") {
         flush();
-        out.push({ role: "tool", content: p.content, toolCallId: p.toolCallId });
+        if (!moved.has(p.toolCallId)) out.push({ role: "tool", content: p.content, toolCallId: p.toolCallId });
       }
     }
     flush();

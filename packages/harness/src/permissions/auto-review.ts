@@ -5,9 +5,14 @@ import type { TurnInterrupt } from "../turn/run-turn";
  * Optional Auto-Review under "Act freely" (harness.md §5): before a `write`, `send`, or `execute`
  * call runs, the Background Model checks it. `ALLOW` approves it in `ApprovalStore`; anything
  * else leaves a normal Approval for the User. `spend` and `destructive` never use Auto-Review:
- * they always ask the User.
+ * they always ask the User. A tool with `alwaysAsk` does too.
  */
 export const AUTO_REVIEW_CLASSES = new Set(["write", "send", "execute"]);
+
+/** Only the User answers a tool with `alwaysAsk`, for example `send_email`, whatever its class is. */
+export function canAutoReview(interrupt: Pick<TurnInterrupt, "actionClass" | "alwaysAsk">): boolean {
+  return !interrupt.alwaysAsk && AUTO_REVIEW_CLASSES.has(interrupt.actionClass);
+}
 
 export type AutoReviewer = (interrupt: TurnInterrupt, context: { userRequest: string }) => Promise<boolean>;
 
