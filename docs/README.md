@@ -75,6 +75,7 @@ Duck Bot explicitly rejects these patterns from competitor research:
 - **Live thinking text:** The working Worked Trace shows the step name and elapsed time only. Thinking text shows only in Advanced Mode, in the open Worked Trace.
 - **Retry that keeps the earlier reply:** `Retry` replaces the earlier reply.
 - **Old AI SDK Elements registry (`elements.ai-sdk.dev`):** Replaced by shadcn AI Elements ([ADR 0011](./adr/0011-chat-components-shadcn-ai-elements.md)).
+- **UI SDK (`@ui-sdk/react`):** Duck Bot uses shadcn/ui on Base UI. UI SDK is in beta ([ADR 0014](./adr/0014-shadcn-base-ui.md)).
 
 ## References
 

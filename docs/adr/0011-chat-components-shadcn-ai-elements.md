@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-10
+- **Changed by:** [ADR 0014](./0014-shadcn-base-ui.md) replaces the Radix base (`radix-rhea`) with Base UI (`base-rhea`).
 
 Duck Bot builds its chat components from the shadcn/ui [AI Elements](https://ui.shadcn.com/docs/ai-elements) patterns (Radix base, `radix-rhea` chat style). Duck Bot does not use the old `elements.ai-sdk.dev` registry. That registry is deprecated, and it adds `ai`, `@ai-sdk/react`, streamdown, and shiki as dependencies.
 
