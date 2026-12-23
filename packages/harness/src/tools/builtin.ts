@@ -1,10 +1,12 @@
 import {
   classifyAppTool,
+  decide,
   DEFAULT_APP_CATALOG,
   SecretName,
   type ActionClass,
   type ModelSlot,
   type ModelVendor,
+  type Policy,
   type CodingAgent,
   type SecretRequest,
 } from "@duckbot/domain";
@@ -119,6 +121,7 @@ export function appTools(
   hub: HubPort,
   classes: AppClassStore,
   config: ComposioSessionConfig,
+  policy: Policy,
   options?: AppToolsOptions,
 ): HarnessTool[] {
   const classify = (input: z.infer<typeof UseAppToolInput>): ActionClass =>
@@ -127,10 +130,12 @@ export function appTools(
   const execute = async (input: z.infer<typeof UseAppToolInput>) =>
     hub.executeAppTool(input.slug, input.arguments, config);
   const names = (options?.connectedApps ?? config.toolkits?.map(appName) ?? []).map((n) => n.trim()).filter(Boolean);
+  const returns =
+    "Returns slugs, classes, input schemas, and the Bot Policy of each tool: `allow` runs with use_app_tool, `ask` needs use_app_tool_with_approval, `deny` cannot run.";
   const findDescription =
     names.length > 0
-      ? `Search the User's connected Apps (${names.join(", ")}) for tools. Returns slugs, classes, and input schemas.`
-      : "Search the User's connected Apps for tools. Returns slugs, classes, and input schemas.";
+      ? `Search the User's connected Apps (${names.join(", ")}) for tools. ${returns}`
+      : `Search the User's connected Apps for tools. ${returns}`;
   const find: HarnessTool<z.infer<typeof FindAppToolsInput>> = {
     name: "find_app_tools",
     description: findDescription,
@@ -146,7 +151,7 @@ export function appTools(
         app: appName(m.toolkit),
         description: m.description,
         actionClass: m.actionClass,
-        needsApproval: m.actionClass !== "read",
+        policy: decide(policy, m.actionClass),
         inputSchema: m.inputSchema,
       }));
     },
@@ -154,7 +159,7 @@ export function appTools(
   const use: HarnessTool<z.infer<typeof UseAppToolInput>> = {
     name: "use_app_tool",
     description:
-      "Run one App tool by slug. Works for tools the Bot Policy allows without asking (usually read tools). For others, call use_app_tool_with_approval.",
+      "Run one App tool by slug, when find_app_tools gives it the policy `allow`. For `ask`, call use_app_tool_with_approval.",
     source: "app",
     inputSchema: UseAppToolInput,
     actionClass: "read",
@@ -164,7 +169,7 @@ export function appTools(
   };
   const useWithApproval: HarnessTool<z.infer<typeof UseAppToolInput>> = {
     name: "use_app_tool_with_approval",
-    description: "Run one App tool that changes something (send, write, delete). The User approves first.",
+    description: "Run one App tool that find_app_tools gives the policy `ask`. The User approves first.",
     source: "app",
     inputSchema: UseAppToolInput,
     actionClass: "write",

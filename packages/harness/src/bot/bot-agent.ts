@@ -1564,6 +1564,7 @@ export class BotAgent extends Agent<HarnessEnv> {
               toolkits: connected,
               disableDestructive: settings.policy.levels.destructive === "deny",
             },
+            settings.policy,
             { connectedApps: connectedApps.map((a) => a.name || a.toolkit) },
           ),
         );

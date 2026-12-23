@@ -1,5 +1,13 @@
 import { AgentChat } from "./agent-chat";
-import { presetPolicy, type MessagePart, type Policy, type WorkStep } from "@duckbot/domain";
+import {
+  NEW_BOT_POLICY,
+  presetPolicy,
+  setActionClassLevel,
+  type ActionClass,
+  type MessagePart,
+  type Policy,
+  type WorkStep,
+} from "@duckbot/domain";
 import { EventType, type ModelMessage, type StreamChunk } from "@tanstack/ai";
 import { createModelAdapter, resolveModelEndpoint } from "./model-router";
 import { fakeText } from "@tanstack/ai/testing";
@@ -9,7 +17,7 @@ import { codingTools } from "../coding/tools";
 import { hashInput } from "../permissions/approval-store";
 import { buildGatedTools } from "../permissions/policy-gate";
 import { SecretLedger } from "../permissions/redaction";
-import { devEchoTools } from "../tools/builtin";
+import { appTools, devEchoTools, type HubPort } from "../tools/builtin";
 import type { HarnessTool } from "../tools/types";
 import { echoModel, echoResponse } from "./echo-model";
 import { runTurn, type TurnDeps, type TurnResult } from "./run-turn";
@@ -652,4 +660,44 @@ it("does not Auto-Review the chat message of the User to a Coding Agent", async 
   expect((await runTurn(ctx("a"), deps)).status).toBe("done");
   expect(execute).toHaveBeenCalledTimes(1);
   expect(review).not.toHaveBeenCalled();
+});
+
+describe("App tools follow the Bot Policy", () => {
+  const slugs: Array<[string, ActionClass]> = [
+    ["GMAIL_FETCH_EMAILS", "read"],
+    ["GMAIL_CREATE_DRAFT", "write"],
+    ["GMAIL_SEND_EMAIL", "send"],
+    ["GMAIL_DELETE_MESSAGE", "destructive"],
+  ];
+  const freely = presetPolicy("act-freely");
+
+  it.each([
+    ["Act freely", freely, ["allow", "allow", "allow", "ask"]],
+    ["Act freely with Send set to Ask", setActionClassLevel(freely, "send", "ask"), ["allow", "allow", "ask", "ask"]],
+    ["Ask for changes", presetPolicy("ask-for-changes"), ["allow", "ask", "ask", "ask"]],
+    ["Ask everything", presetPolicy("ask-everything"), ["ask", "ask", "ask", "ask"]],
+    ["Read-only first look", NEW_BOT_POLICY, ["allow", "deny", "deny", "deny"]],
+  ])("%s: the Policy that the Model sees is what the gate does", async (_name, policy, expected) => {
+    spyConsole();
+    for (const [index, [slug, actionClass]] of slugs.entries()) {
+      const executeAppTool = vi.fn(async () => ({ ok: true }));
+      const match = { slug, toolkit: "gmail", description: "", actionClass, inputSchema: {} };
+      const hub = { findAppTools: async () => [match], executeAppTool } as unknown as HubPort;
+      const tools = appTools(hub, { get: () => actionClass, put: () => undefined }, {}, policy);
+      const found = await tools[0]!.execute({ query: "email" }, {} as never);
+      expect(found).toMatchObject([{ slug, policy: expected[index] }]);
+
+      // The Model calls the tool that the description names for this level.
+      const ask = expected[index] === "ask";
+      const adapter = fakeText();
+      adapter.setResponses([
+        { toolCalls: [{ name: ask ? "use_app_tool_with_approval" : "use_app_tool", input: { slug, arguments: {} } }] },
+        { text: "Done" },
+      ]);
+      const models = [{ adapter, vendor: "echo" }] as TurnDeps["models"];
+      const result = await runTurn(ctx("run_a"), base([user("Go")], { models, tools, policy }).deps);
+      expect(result.status).toBe(ask ? "waiting" : "done");
+      expect(executeAppTool).toHaveBeenCalledTimes(expected[index] === "allow" ? 1 : 0);
+    }
+  });
 });
