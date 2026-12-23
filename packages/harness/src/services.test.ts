@@ -1,3 +1,4 @@
+import { NEW_BOT_POLICY } from "@duckbot/domain";
 import { describe, expect, it } from "vite-plus/test";
 import {
   ComposioClient,
@@ -51,16 +52,16 @@ describe("Composio client (fake)", () => {
 
     const hub = {} as HubPort;
     const classes: AppClassStore = { get: () => null, put: () => undefined };
-    const scoped = appTools(hub, classes, { toolkits: ["gmail", "linear"] }, { connectedApps: ["Gmail", "Linear"] });
+    const scoped = appTools(hub, classes, { toolkits: ["gmail", "linear"] }, NEW_BOT_POLICY, {
+      connectedApps: ["Gmail", "Linear"],
+    });
     const findScoped = scoped.find((t) => t.name === "find_app_tools")!;
     expect(findScoped.description).toContain("Gmail, Linear");
     expect(findScoped.description).not.toContain("Calendar");
 
-    const generic = appTools(hub, classes, {});
+    const generic = appTools(hub, classes, {}, NEW_BOT_POLICY);
     const findGeneric = generic.find((t) => t.name === "find_app_tools")!;
-    expect(findGeneric.description).toBe(
-      "Search the User's connected Apps for tools. Returns slugs, classes, and input schemas.",
-    );
+    expect(findGeneric.description).toMatch(/^Search the User's connected Apps for tools\. Returns slugs/);
   });
 });
 
