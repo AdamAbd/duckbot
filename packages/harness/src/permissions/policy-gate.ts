@@ -1,7 +1,8 @@
 import { canonicalJson, decide, LOOP_GUARDS, type ActionClass, type Policy, type PolicyLevel } from "@duckbot/domain";
-import { toolDefinition, type ChatMiddleware, type Tool } from "@tanstack/ai";
-import { logEvent } from "../observability/log";
+import { EventType, toolDefinition, type ChatMiddleware, type Tool } from "@tanstack/ai";
+import { errorFields, logEvent } from "../observability/log";
 import type { HarnessTool, ToolRuntime } from "../tools/types";
+import { needsAutoReview, type ReviewAction } from "./auto-review";
 import { toolOutputText } from "./redaction";
 
 /**
@@ -15,7 +16,10 @@ import { toolOutputText } from "./redaction";
  *      exactly one call with exactly the approved input;
  *    - blocks the 6th identical consecutive call (loop guard) and every call after the
  *      remove-tools time limit.
- * 3. `onAfterToolCall` redacts Secret values (turn ledger) from results and error text and caps
+ * 3. Auto-Review ("Double-check risky steps"): the Background Model checks each complete call that
+ *    would run with no Approval. `ALLOW` runs it. Otherwise the tool gets `needsApproval` for this
+ *    Model answer, so the call becomes a normal Approval. The guard runs only what was checked.
+ * 4. `onAfterToolCall` redacts Secret values (turn ledger) from results and error text and caps
  *    the size, before the result reaches the Model, the stream, storage, or logs.
  */
 
@@ -27,6 +31,10 @@ export interface GateDeps {
   runtime: Omit<ToolRuntime, "toolCallId">;
   /** Exactly-once: true only for an approved, unconsumed Approval of this call with this input. */
   consumeApproval: (toolCallId: string, input: unknown) => Promise<boolean>;
+  /** Background Model check of one call (Auto-Review). Absent or false: the User answers. */
+  review?: (action: ReviewAction) => Promise<boolean>;
+  /** Calls (id to tool name) that this run continues after an Approval. */
+  resumedCalls?: ReadonlyMap<string, { name: string }>;
   /** Turn start (epoch ms) and clock, for the time guards. */
   startedAt: number;
   now: () => number;
@@ -66,6 +74,28 @@ export function buildGatedTools(deps: GateDeps): GatedTools {
   const byName = new Map<string, HarnessTool>();
   const tools: Tool[] = [];
   const classes = new Map<string, ActionClass>();
+  /** Tools that ask only because Auto-Review sent a call to the User, until the next Model answer. */
+  const askOnce = new Set<Tool>();
+  /** Input that Auto-Review allowed, by call. */
+  const reviewed = new Map<string, string>();
+  const resumed = deps.resumedCalls ?? new Map<string, { name: string }>();
+  const resumedNames = new Set([...resumed.values()].map((c) => c.name));
+
+  const review = async (tool: HarnessTool, toolCallId: string, args: unknown): Promise<boolean> => {
+    const ledger = deps.runtime.ledger;
+    const input = ledger.redactValue(args ?? {});
+    let allow = false;
+    try {
+      const actionClass = tool.classify ? await tool.classify(args) : tool.actionClass;
+      const summary = ledger.redact(tool.summary?.(input) ?? tool.label(input)).slice(0, 500);
+      allow = (await deps.review?.({ toolName: tool.name, actionClass, summary, input })) === true;
+    } catch (error) {
+      logEvent("warn", "auto_review.error", { toolName: tool.name, ...errorFields(error) });
+    }
+    logEvent("info", "auto_review.decision", { toolName: tool.name, decision: allow ? "allow" : "ask" });
+    if (allow) reviewed.set(toolCallId, canonicalJson(args));
+    return allow;
+  };
 
   for (const tool of deps.tools) {
     const level = toolLevel(deps.policy, tool);
@@ -80,18 +110,55 @@ export function buildGatedTools(deps: GateDeps): GatedTools {
       inputSchema: tool.inputSchema as never,
       needsApproval: level === "ask" && !tool.classify ? true : tool.alwaysAsk === true,
     });
-    tools.push(
-      def.server(async (args: unknown, context?: { toolCallId?: string }) =>
-        tool.execute(args, { ...deps.runtime, toolCallId: context?.toolCallId ?? "" }),
-      ) as Tool,
-    );
+    const serverTool = def.server(async (args: unknown, context?: { toolCallId?: string }) =>
+      tool.execute(args, { ...deps.runtime, toolCallId: context?.toolCallId ?? "" }),
+    ) as Tool;
+    // The Approval of a resumed call only counts for a tool that asks.
+    if (!serverTool.needsApproval && resumedNames.has(tool.name)) {
+      serverTool.needsApproval = true;
+      askOnce.add(serverTool);
+    }
+    tools.push(serverTool);
   }
 
+  const streamed = new Map<string, { name: string; json: string }>();
   let lastSignature = "";
   let repeat = 0;
 
   const middleware: ChatMiddleware = {
     name: "duckbot-policy-gate",
+    onConfig: (ctx) => {
+      if (ctx.phase !== "beforeModel") return;
+      for (const tool of askOnce) tool.needsApproval = false;
+      askOnce.clear();
+    },
+    onChunk: async (_ctx, chunk) => {
+      if (chunk.type === EventType.TOOL_CALL_START) {
+        streamed.set(chunk.toolCallId, { name: chunk.toolCallName, json: "" });
+        return;
+      }
+      if (chunk.type !== EventType.TOOL_CALL_ARGS && chunk.type !== EventType.TOOL_CALL_END) return;
+      const call = streamed.get(chunk.toolCallId);
+      if (!call) return;
+      if (chunk.type === EventType.TOOL_CALL_ARGS) {
+        call.json += chunk.delta;
+        return;
+      }
+      const tool = byName.get(call.name);
+      const serverTool = tools.find((t) => t.name === call.name);
+      if (!tool || !serverTool || serverTool.needsApproval) return;
+      let args = (chunk as { input?: unknown }).input;
+      try {
+        args ??= JSON.parse(call.json || "{}");
+      } catch {
+        return; // The call cannot run: its arguments are not JSON.
+      }
+      const actionClass = tool.classify ? await tool.classify(args) : tool.actionClass;
+      if (!needsAutoReview(deps.policy, actionClass, tool)) return;
+      if (await review(tool, chunk.toolCallId, args)) return;
+      serverTool.needsApproval = true;
+      askOnce.add(serverTool);
+    },
     onGuardToolCall: async (_ctx, { toolName, toolCallId, args }) => {
       const tool = byName.get(toolName);
       const block = (code: GateErrorCode) => {
@@ -118,6 +185,11 @@ export function buildGatedTools(deps: GateDeps): GatedTools {
         const hasApprovalPath = tool.alwaysAsk === true || (!tool.classify && toolLevel(deps.policy, tool) === "ask");
         if (!hasApprovalPath) return block("needs_approval");
         if (!(await deps.consumeApproval(toolCallId, args))) return block("not_approved");
+      } else if (needsAutoReview(deps.policy, actionClass, tool)) {
+        const ok = resumed.has(toolCallId)
+          ? await deps.consumeApproval(toolCallId, args)
+          : reviewed.get(toolCallId) === canonicalJson(args) || (await review(tool, toolCallId, args));
+        if (!ok) return block("not_approved");
       }
       return undefined;
     },

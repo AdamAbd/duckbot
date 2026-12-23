@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { HarnessEnv } from "../env";
+import type { AutoReviewer } from "../permissions/auto-review";
 import type { SurfaceRunEvent } from "../team/surface";
 import { fakeDoStorage } from "../testing/do-sqlite";
 import { echoModel } from "../turn/echo-model";
@@ -89,7 +90,15 @@ function setup() {
   } as unknown as HarnessEnv;
   stubs.get = (namespace) => (namespace === "hub" ? hub : groupStub);
 
+  const reviews: string[] = [];
+  const reviewer = { allow: false };
   class TestBot extends BotAgent {
+    protected override async createAutoReviewer(): Promise<AutoReviewer> {
+      return async (_action, { userRequest }) => {
+        reviews.push(userRequest);
+        return reviewer.allow;
+      };
+    }
     protected override async createModels(): Promise<TurnModel[]> {
       const adapter = echoModel();
       const stream = adapter.chatStream.bind(adapter);
@@ -109,7 +118,7 @@ function setup() {
   const db = drizzle(storage as unknown as DurableObjectStorage, { schema });
   const turn = (runId: string) => db.select().from(schema.turns).where(eq(schema.turns.runId, runId)).get();
   const run = (id: string) => db.select().from(schema.runs).where(eq(schema.runs.id, id)).get();
-  return { boot, db, turn, run, seen, deskStates, groupEvents, group };
+  return { boot, db, turn, run, seen, reviews, reviewer, deskStates, groupEvents, group };
 }
 
 const groupRun = (runId: string, prompt: string) => ({
@@ -223,5 +232,40 @@ describe("Restart during a background Run (EG-07)", () => {
     t.group.failures = 1;
     t.boot();
     await vi.waitFor(() => expect(t.groupEvents).toHaveLength(1), { timeout: 2000 });
+  });
+});
+
+describe("Double-check risky steps (Auto-Review)", () => {
+  it("checks a call that Act freely would run, and opens an Approval only when needed", async () => {
+    const t = setup();
+    const bot = t.boot();
+    await bot.updatePolicy({ preset: "act-freely" });
+    send(bot, "run_0", "main", "/send bob@example.com hi");
+    await vi.waitFor(() => expect(t.turn("run_0")?.status).toBe("done"));
+    expect(t.reviews).toEqual([]);
+
+    await bot.updatePolicy({ autoReview: true });
+    t.reviewer.allow = true;
+    send(bot, "run_1", "main", "/send bob@example.com hello");
+    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
+    expect(t.reviews).toEqual(["/send bob@example.com hello"]);
+    expect(await bot.listApprovals("pending")).toEqual([]);
+
+    t.reviewer.allow = false;
+    send(bot, "run_2", "main", "/send eve@example.com hello");
+    const approval = await waitingApproval(bot);
+    expect(approval).toMatchObject({ toolName: "echo_send", actionClass: "send" });
+    expect(t.turn("run_2")?.status).toBe("waiting");
+  });
+
+  it("does not answer for the User when Advanced sets Ask", async () => {
+    const t = setup();
+    const bot = t.boot();
+    t.reviewer.allow = true;
+    await bot.updatePolicy({ preset: "act-freely", autoReview: true });
+    await bot.updatePolicy({ levels: { send: "ask" } });
+    send(bot, "run_1", "main", "/send bob@example.com hi");
+    await waitingApproval(bot);
+    expect(t.reviews).toEqual([]);
   });
 });

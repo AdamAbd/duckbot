@@ -107,6 +107,8 @@ export function codingTools(ctx: CodingToolContext): HarnessTool[] {
   const tools: Array<HarnessTool<any>> = [
     {
       name: "coding_agent",
+      // Only `AgentChat` calls it, with the message of the User. The Coding Agent's own steps are checked.
+      userMessage: true,
       description:
         "Delegate a coding task to a Coding Agent (Claude Code, Codex, or Antigravity) on the User's Desktop or Computer. It works in its own git worktree and returns a branch. Use it for code changes, never for chat.",
       source: "builtin",

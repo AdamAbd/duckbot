@@ -56,7 +56,7 @@ import { ExecutorError } from "../coding/executors";
 import { chatFileKey, splitChatFiles } from "@duckbot/domain";
 import { errorFields, logEvent, redactSecrets } from "../observability/log";
 import { ApprovalStore } from "../permissions/approval-store";
-import { canAutoReview, modelAutoReviewer, type AutoReviewer } from "../permissions/auto-review";
+import { modelAutoReviewer, type AutoReviewer, type ReviewAction } from "../permissions/auto-review";
 import { SecretLedger } from "../permissions/redaction";
 import { proactivityHooks, type BackgroundRunRequest, type BackgroundRunResult, type BotHandle } from "../seams";
 import { skillInvocation } from "../skills/github";
@@ -134,6 +134,8 @@ export class BotAgent extends Agent<HarnessEnv> {
   private memoryIndex: MemoryIndex | null = null;
   /** The User's Vault values, in memory only, to scrub every Memory write (ADR 0008, D4). */
   private vaultValues: string[] = [];
+  /** Prompt of each active background Run (by root Run), for Auto-Review. */
+  private readonly backgroundRequests = new Map<string, string>();
   private proactivityEngine: Proactivity | null = null;
   private codingManager: CodingRunManager | null = null;
   private delegationEngine: Delegations | null = null;
@@ -357,6 +359,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       now: () => Date.now(),
       approvals: () => this.approvals(),
       policy: () => this.settings().policy,
+      review: (action, userRequest) => this.autoReview(this.settings(), action, userRequest),
       relay: async () => this.relayStub(),
       computer: {
         available: () => this.computerService().available(),
@@ -779,6 +782,11 @@ export class BotAgent extends Agent<HarnessEnv> {
       });
     }
 
+    // A continued background Run has no prompt in its thread. When it is unknown, the User answers.
+    if (input.backgroundPrompt) this.backgroundRequests.set(this.rootRunId(active.runId), input.backgroundPrompt);
+    const reviewRequest =
+      background && !surface ? (this.backgroundRequests.get(this.rootRunId(active.runId)) ?? "") : recallQuery;
+
     let deferredHeartbeatAssistant: { id: string; parts: MessagePart[] } | null = null;
     const result = await runTurn(
       {
@@ -810,6 +818,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         policy: settings.policy,
         emit: (chunk) => this.emit(active, chunk),
         resolveSecret: (name, url) => hub.resolveSecretValue(name, url),
+        review: (action) => this.autoReview(settings, action, reviewRequest, active.abort.signal),
         consumeApproval: (toolCallId, args) => approvals.consumeForToolCall(toolCallId, args),
         ...(input.resume ? { resume: input.resume } : {}),
         takeSteer: () => this.takeSteer(active),
@@ -871,7 +880,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     }
 
     if (result.status === "waiting") {
-      await this.openApprovals(active, result, settings, background);
+      await this.openApprovals(active, result, background);
       return;
     }
     this.finishTurn(active, { ...result, status: result.status as "done" | "stopped" | "failed" });
@@ -929,6 +938,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     this.broadcastTurnStatus(active.runId);
     if (active.origin !== "user") {
       const rootRunId = this.rootRunId(active.runId);
+      this.backgroundRequests.delete(rootRunId);
       const reply = active.ledger.redact(this.messageText(result.assistantMessageId));
       void this.proactivity()
         .onRunEnded({
@@ -1081,12 +1091,7 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   // -------------------------------------------------------------- Approvals
 
-  private async openApprovals(
-    active: ActiveTurn,
-    result: TurnResult,
-    settings: BotSettings,
-    background: boolean,
-  ): Promise<void> {
+  private async openApprovals(active: ActiveTurn, result: TurnResult, background: boolean): Promise<void> {
     const store = this.approvals();
     const hub = await this.hub();
     const created: Approval[] = [];
@@ -1159,28 +1164,6 @@ export class BotAgent extends Agent<HarnessEnv> {
           approvalIds: created.map((a) => a.id),
         }),
       );
-    }
-
-    // Optional Auto-Review (Act freely): the Background Model may approve write/send/execute.
-    if (settings.policy.autoReview && settings.policy.preset === "act-freely") {
-      const reviewer = await this.createAutoReviewer(settings, active.ledger);
-      const userRequest = this.lastUserText(active.threadId);
-      for (const [index, i] of result.interrupts.entries()) {
-        const approval = created[index]!;
-        if (!canAutoReview(i)) continue;
-        let allow = false;
-        try {
-          allow = await reviewer(i, { userRequest });
-        } catch (error) {
-          logEvent("warn", "auto_review.error", { botId: this.ids.botId, ...errorFields(error) });
-        }
-        logEvent("info", "auto_review.decision", { botId: this.ids.botId, decision: allow ? "allow" : "ask" });
-        if (allow) {
-          await store.resolve(approval.id, true);
-          this.broadcastApproval(approval.id, "approved", active.runId);
-        }
-      }
-      await this.maybeContinue(active.runId, active.originConnectionId);
     }
   }
 
@@ -1505,6 +1488,17 @@ export class BotAgent extends Agent<HarnessEnv> {
       vendor,
       modelId: canonicalModelId(vendor, assignment.model.model),
     };
+  }
+
+  /** Auto-Review of one action. A Model error throws; the caller then asks the User. */
+  private async autoReview(
+    settings: BotSettings,
+    action: ReviewAction,
+    userRequest: string,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
+    const reviewer = await this.createAutoReviewer(settings, new SecretLedger());
+    return reviewer(action, { userRequest, ...(signal ? { signal } : {}) });
   }
 
   protected async createAutoReviewer(settings: BotSettings, ledger: SecretLedger): Promise<AutoReviewer> {

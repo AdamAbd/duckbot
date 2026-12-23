@@ -283,7 +283,11 @@ Users manage notification preferences in Settings `Account` -> `Notifications` (
   - a request to leave the vendor sandbox, or to change a file outside the Run folder
   - each shell command on a Desktop that is not macOS, because Claude Code can run there without its sandbox
   - each prompt from Codex or Antigravity
-  - each prompt when Auto-Review is on
+- **Auto-Review (`Double-check risky steps`):** With *Act freely*, the Background Model checks each `write`, `send`, and `execute` call that would run with no Approval. This includes App tools and Coding Agent prompts.
+  - `ALLOW` runs the call. Any other answer, an error, or no answer in 30 seconds opens a normal Approval.
+  - Auto-Review only adds a check. A call that the Policy asks about always goes to the User.
+  - Each checked call uses the Background Model one time.
+  - The chat message of the User to a Coding Agent is not checked. The prompts of that Coding Agent are checked.
 
 ### Execution Isolation
 

@@ -29,6 +29,7 @@ import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { errorFields, logEvent } from "../observability/log";
 import type { ApprovalStore } from "../permissions/approval-store";
+import { needsAutoReview, type ReviewAction } from "../permissions/auto-review";
 import { SecretLedger } from "../permissions/redaction";
 import type { RelayResult } from "../relay/relay-core";
 import {
@@ -73,6 +74,8 @@ export interface CodingDeps {
   approvals: () => ApprovalStore;
   /** Policy of the Bot now (read for each permission prompt, so a change applies to active Runs). */
   policy: () => Policy;
+  /** Auto-Review of one action (Background Model). It can throw: then the User answers. */
+  review: (action: ReviewAction, userRequest: string) => Promise<boolean>;
   relay: () => Promise<RelayPort>;
   computer: ComputerPort;
   /** BYOK value for a Desktop Run (Vault, host-bound). Throws when missing. */
@@ -143,6 +146,8 @@ export function insideAllowedFolder(path: string, folders: ReadonlyArray<Allowed
 
 export class CodingRunManager implements ExecutorSink {
   private readonly ledgers = new Map<string, SecretLedger>();
+  /** Task text of each active Run, for Auto-Review. */
+  private readonly prompts = new Map<string, string>();
   private readonly waiters = new Map<string, Array<(run: CodingRun) => void>>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly cancelling = new Map<string, "user" | "pause_all" | "budget" | "revoked">();
@@ -414,6 +419,7 @@ export class CodingRunManager implements ExecutorSink {
       })
       .run();
     this.ledgers.set(runId, ledger);
+    this.prompts.set(runId, input.prompt);
     this.broadcastRun(runId);
     logEvent("info", "coding.run_started", { botId: this.d.botId, runId, kind: input.kind, backend: executor });
 
@@ -538,9 +544,12 @@ export class CodingRunManager implements ExecutorSink {
   /**
    * Policy decision for one Coding Agent prompt. `allow` needs an action that stays in the Run
    * folder (`contained`): a request to leave the vendor sandbox always asks. A delete always asks.
-   * With Auto-Review on, the User answers: nothing runs unchecked.
+   * With Auto-Review on, `review` means that the Background Model must allow it first.
    */
-  private decidePermission(run: CodingRun, req: PermissionPrompt): { level: PolicyLevel; actionClass: ActionClass } {
+  private decidePermission(
+    run: CodingRun,
+    req: PermissionPrompt,
+  ): { level: PolicyLevel | "review"; actionClass: ActionClass } {
     const policy = this.d.policy();
     const execute = decide(
       policy,
@@ -551,8 +560,27 @@ export class CodingRunManager implements ExecutorSink {
     if (req.tool === "Bash" && deletesData(req.detail ?? req.summary)) {
       return { level: decide(policy, "destructive"), actionClass: "destructive" };
     }
-    const allow = execute === "allow" && req.contained === true && !policy.autoReview;
-    return { level: allow ? "allow" : "ask", actionClass: "execute" };
+    if (execute !== "allow" || req.contained !== true) return { level: "ask", actionClass: "execute" };
+    return { level: needsAutoReview(policy, "execute") ? "review" : "allow", actionClass: "execute" };
+  }
+
+  private async review(run: CodingRun, req: PermissionPrompt): Promise<boolean> {
+    let allow = false;
+    try {
+      allow = await this.d.review(
+        {
+          toolName: req.tool,
+          actionClass: "execute",
+          summary: this.redact(run.id, req.summary) ?? "",
+          input: { detail: this.redact(run.id, req.detail ?? "") },
+        },
+        this.redact(run.id, this.prompts.get(run.id) ?? run.title) ?? "",
+      );
+    } catch (error) {
+      logEvent("warn", "auto_review.error", { runId: run.id, ...errorFields(error) });
+    }
+    logEvent("info", "auto_review.decision", { runId: run.id, decision: allow ? "allow" : "ask" });
+    return allow;
   }
 
   private async answerPermission(run: CodingRun, requestId: string, decision: PermissionDecision): Promise<void> {
@@ -568,7 +596,10 @@ export class CodingRunManager implements ExecutorSink {
     const seq = this.claimSeq(runId, req.seq);
     if (seq === null) return;
     const run = this.get(runId)!;
-    const { level, actionClass } = this.decidePermission(run, req);
+    const { level: decided, actionClass } = this.decidePermission(run, req);
+    const level = decided === "review" ? ((await this.review(run, req)) ? "allow" : "ask") : decided;
+    // Stop can end the Run during the check.
+    if (!isCodingRunActive(this.get(runId)!.status)) return;
     if (level !== "ask") {
       logEvent("info", "coding.permission_by_policy", { runId, decision: level });
       // Not awaited: the relay waits for this event before it can send the answer to the Desktop.
@@ -660,6 +691,7 @@ export class CodingRunManager implements ExecutorSink {
     for (const id of store.denyPendingForRun(runId))
       this.d.broadcast("duckbot.approval-updated", { approvalId: id, status: "denied", runId });
     this.ledgers.delete(runId);
+    this.prompts.delete(runId);
     this.computerExecutors.delete(runId);
     const run = this.get(runId)!;
     this.d.broadcast(CODING_EVENTS.run, { run });
