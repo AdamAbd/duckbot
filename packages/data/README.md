@@ -25,7 +25,7 @@ Typed API contract and platform-neutral client for every Surface (web, Desktop, 
 
 The token never travels in the deep link (another app can register the same URL scheme).
 
-1. Open `client.desktopSignInUrl(provider, state)` (`GET /api/auth/desktop/start?provider=google|github&state=`) in the system browser. The server runs Better Auth social sign-in.
+1. Open `client.desktopSignInUrl(provider, state)` (`GET /api/auth/desktop/start?provider=google|github&state=&timezone=`) in the system browser. The server runs Better Auth social sign-in. It uses `timezone` (the IANA timezone of the device) only when this sign-in creates the User.
 2. After sign-in the browser goes to `duckbot://auth/callback?code=<single use, 60 s>&state=<same>`. On failure: `?error=sign_in_failed&state=`.
 3. Check `state`, then call `client.desktopExchange(code)` (`POST /api/auth/desktop/exchange`). The session token arrives in `set-auth-token` and goes to `onToken`. A code works once.
 
@@ -193,13 +193,13 @@ MCP Control Plane (`POST /mcp`, MCP Streamable HTTP; stateless 2025 clients also
 
 `GET /api/bots/:bot/suggestions?trigger=@` lists the other Bots first (`kind: "bot"`, with `character`), then Apps.
 
-`GET /api/desktops/:desktopId/relay` is the daemon WebSocket (device key handshake, no cookies). `PUT /api/dev/vendor-policy/:agent` `{ blocked }` exists in development and E2E only (404 in production); production changes the KV key `vendor-policy:<agent>` with `cf`.
+`GET /api/desktops/:desktopId/relay` is the daemon WebSocket (device key handshake, no cookies). `PUT /api/dev/vendor-policy/:agent` `{ blocked }` exists in development and E2E only (404 in production); production changes the KV key `vendor-policy:<agent>` with `cf`. A missing key uses the launch defaults. An invalid value or a failed KV read blocks that Coding Agent.
 
 M8 Email Surface:
 
 - `getEmailSettings` (`GET /api/email`) returns `EmailSettingsView`: `configured`, `domain`, `handle`, one `addresses[]` row per Bot (`<bot>.<handle>@<domain>`), `allowedSenders` (the account email first, always allowed), `accountEmail`, `dailyLimitReached`, `provider`. The first call creates the handle from the account email.
 - `updateEmailSettings` (`PATCH /api/email`) takes `{ handle?, allowedSenders? }`. A taken handle is `409`.
-- Inbound mail goes to the Worker `email()` handler (one Email Routing catch-all rule). Mail from a sender that is not allowed, or that fails DMARC (or SPF and DKIM), is rejected. An allowed email starts an `email` Surface Run in a new Bot thread (or the same thread for a reply, by `In-Reply-To`/`References`). The Run reports on Desk.
+- Inbound mail goes to the Worker `email()` handler (one Email Routing catch-all rule). Mail from a sender that is not allowed, or that fails authentication, is rejected. Mail passes when DMARC passes, or when SPF or DKIM passes for the domain of the `From` address. An allowed email starts an `email` Surface Run in a new Bot thread (or the same thread for a reply, by `In-Reply-To`/`References`). The Run reports on Desk.
 - The Bot answers with the `send_email` tool (Action Class `send`, always the send-preview card: `Send`, `Edit` (sends `editedArgs`), `Deny`). From an Email Run thread, an email to the same sender is a reply on that email thread. On `E_DAILY_LIMIT_EXCEEDED` nothing is sent, `dailyLimitReached` is `true` until UTC midnight, and the card shows `Daily email limit reached` with Send disabled.
 - `GET`/`POST /api/dev/email` (development and E2E only, `403` in production): `GET` returns `{ outbox, dailyLimit }` of the fake sender (`EMAIL_PROVIDER=fake`). `POST { dailyLimit?, reset? }` simulates a full daily quota or empties the outbox.
 

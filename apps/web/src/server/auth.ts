@@ -1,15 +1,17 @@
 import { CHIEF_OF_STAFF_NAME, CHIEF_OF_STAFF_SLUG, DEFAULT_TIMEZONE } from "@duckbot/domain";
 import { logEvent } from "@duckbot/harness";
 import { betterAuth } from "better-auth";
+import { getOAuthState } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { mcp } from "@better-auth/mcp";
 import { CONTROL_PLANE_OAUTH_SCOPES, CONTROL_PLANE_SCOPES, OFFLINE_ACCESS_SCOPE } from "@duckbot/domain";
 import { bearer, jwt } from "better-auth/plugins";
 import { genericOAuth } from "better-auth/plugins/generic-oauth";
-import { botStub } from "./bots";
+import { botStub, hubStub } from "./bots";
 import { db, schema } from "./db";
 import { controlPlaneIssuer, controlPlaneResource } from "./control-plane-config";
 import { env, isDevelopment } from "./env";
+import { signUpTimezone } from "./sign-up-timezone";
 
 /** DEV ONLY. Production must set BETTER_AUTH_SECRET (Secrets Store). */
 const DEV_AUTH_SECRET = "dev-only-duckbot-better-auth-secret-0000";
@@ -93,7 +95,21 @@ export const auth = betterAuth({
     },
   },
   databaseHooks: {
-    user: { create: { after: async (user) => createChiefOfStaff(user.id) } },
+    user: {
+      create: {
+        before: async (user) => {
+          const oauth = await getOAuthState();
+          return {
+            data: { ...user, timezone: signUpTimezone(oauth?.["timezone"], (user as { timezone?: unknown }).timezone) },
+          };
+        },
+        after: async (user) => {
+          // The UserHub keeps its own copy. Set it first: the Bot plans Heartbeat and Dreaming with it.
+          await (await hubStub(user.id)).setTimezone(signUpTimezone((user as { timezone?: unknown }).timezone));
+          await createChiefOfStaff(user.id);
+        },
+      },
+    },
   },
   trustedOrigins,
   // Desktop and mobile are cross-origin: they authenticate with `Authorization: Bearer`.

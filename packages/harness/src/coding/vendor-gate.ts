@@ -16,21 +16,20 @@ import { logEvent } from "../observability/log";
  *
  *   cf kv key put vendor-policy:claude-code '{"agent":"claude-code","blocked":true,...}'
  *
- * A missing or invalid value falls back to the launch defaults (never to "allowed" for a
- * blocked default).
+ * A missing key uses the launch defaults. An invalid value or a failed read blocks the Coding
+ * Agent: the value can be a kill switch that Duck Bot cannot read, so the gate fails closed.
  */
 export async function readVendorPolicy(kv: KVNamespace, agent: CodingAgent): Promise<VendorPolicy> {
   try {
     const raw = await kv.get(vendorPolicyKvKey(agent), "json");
-    if (raw) {
-      const parsed = VendorPolicy.safeParse(raw);
-      if (parsed.success) return parsed.data;
-      logEvent("warn", "vendor_policy.invalid", { kind: agent });
-    }
+    if (raw === null) return DEFAULT_VENDOR_POLICIES[agent];
+    const parsed = VendorPolicy.safeParse(raw);
+    if (parsed.success && parsed.data.agent === agent) return parsed.data;
+    logEvent("error", "vendor_policy.invalid", { kind: agent });
   } catch {
-    logEvent("warn", "vendor_policy.read_failed", { kind: agent });
+    logEvent("error", "vendor_policy.read_failed", { kind: agent });
   }
-  return DEFAULT_VENDOR_POLICIES[agent];
+  return { ...DEFAULT_VENDOR_POLICIES[agent], blocked: true };
 }
 
 export async function vendorGate(

@@ -54,6 +54,10 @@ export interface TurnModel {
   modelId?: string;
   slot?: ModelSlot;
   reasoning?: string;
+  /** Vendor request fields for Effort that `reasoning` cannot give. */
+  modelOptions?: Record<string, unknown>;
+  /** The Model needs its signed thinking after a tool call: no Effort on an Approval continuation. */
+  signedThinking?: boolean;
 }
 
 export interface TurnInterrupt {
@@ -63,6 +67,8 @@ export interface TurnInterrupt {
   input: unknown;
   actionClass: ActionClass;
   summary: string;
+  /** The tool always asks the User (`HarnessTool.alwaysAsk`): Auto-Review must not answer. */
+  alwaysAsk: boolean;
 }
 
 export interface ResumeItem {
@@ -372,6 +378,8 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
               input,
               actionClass,
               summary: ledger.redact(summary).slice(0, 500),
+              // An unknown tool asks the User too.
+              alwaysAsk: tool?.alwaysAsk ?? !tool,
             });
             const stepId = stepByCall.get(i.toolCallId);
             if (stepId) finishStep(stepId, { status: "pending", endedAt: null, actionClass });
@@ -388,6 +396,7 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
     const model = deps.models[attempt]!;
     current = model;
     let errorMessage: string | null = null;
+    const effort = !(model.signedThinking && deps.resume);
 
     try {
       const messages = toModelMessages(deps.history, {
@@ -405,7 +414,8 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
         runId: ctx.runId,
         ...(ctx.parentRunId ? { parentRunId: ctx.parentRunId } : {}),
         ...(deps.resume ? { resume: deps.resume.items as never } : {}),
-        ...(model.reasoning ? { reasoning: model.reasoning as never } : {}),
+        ...(model.reasoning && effort ? { reasoning: model.reasoning as never } : {}),
+        ...(model.modelOptions && effort ? { modelOptions: model.modelOptions as never } : {}),
         tools: gated.tools,
         agentLoopStrategy: maxIterations(MAX_MODEL_CALLS),
         middleware: [gated.middleware, steerAndGuards, ...(deps.middleware ?? [])],

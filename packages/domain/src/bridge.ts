@@ -240,6 +240,11 @@ export const SessionPermissionPayload = z.object({
   tool: z.string().max(100),
   summary: z.string().max(500),
   detail: z.string().max(4000).optional(),
+  /**
+   * The daemon checked that the action cannot change anything outside the Run folder (sandboxed
+   * command with its full text in `detail`, or a file edit in the folder). Absent = not checked.
+   */
+  contained: z.boolean().optional(),
 });
 export type SessionPermissionPayload = z.infer<typeof SessionPermissionPayload>;
 

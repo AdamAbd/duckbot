@@ -86,6 +86,11 @@ export function openBrowser(session: string): Browser {
         waitFor(markExpr);
         try {
           run(["fill", "[data-e2e-fill]", value]);
+          // A re-render can also drop the value directly after the fill.
+          waitFor(
+            `(() => { const list = [...document.querySelectorAll(${JSON.stringify(selector)})].filter(__visible); return list[list.length - 1]?.value === ${JSON.stringify(value)}; })()`,
+            2_000,
+          );
           return;
         } catch (err) {
           if (attempt === 2) throw err;

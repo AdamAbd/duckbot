@@ -91,7 +91,7 @@ Desktop and web Surfaces use one calm shell:
 - **Settings Modal:** Global modal with seven tabs: `Account`, `Models`, `Apps`, `Skills`, `Vault`, `Computers` (grouped into `Desktops` and `Computers`), and `Usage`.
 - **Bot Panel:** Right-side panel for one Bot with `Profile`, `Policy` (`Simple` / `Advanced`), and `Memory` tabs plus drill-ins (`Brain`, `Apps`, `Skills`, `Computer`, `Runs`, `Activity log`).
 - The read tool `get_current_model` returns the active provider, configured Model ID, and Model Slot. It follows failover.
-- **Model Slots and Effort:** Global defaults for `Main Model`, `Background Model`, and `Backup Model`, each with an `Effort` level (`Low`, `Medium`, `High`, `Max`). Each Bot can override these in `Brain`. Capability metadata in `packages/domain` checks whether each Model supports reasoning and maps Effort to native vendor values (OpenAI `reasoning.effort`, Anthropic `output_config.effort` or thinking budget, Gemini `thinkingConfig.thinkingLevel`, OpenRouter `reasoning`, Claude Code `low/medium/high/xhigh/max`, and Codex `minimal/low/medium/high/xhigh`). `packages/harness` uses native `@tanstack/ai` vendor adapters instead of routing all vendors through deprecated `/compat`.
+- **Model Slots and Effort:** Global defaults for `Main Model`, `Background Model`, and `Backup Model`, each with an `Effort` level (`Low`, `Medium`, `High`, `Max`). Each Bot can override these in `Brain`. Vendor adapters in `packages/domain` map Effort to vendor-supported values (Claude Code: `low/medium/high/xhigh/max`; Codex: `minimal/low/medium/high/xhigh`). `turn/model-router.ts` selects the protocol that accepts Effort together with tools: OpenAI Responses for GPT-5.4 and later, Anthropic Messages for Claude, and Chat Completions for all other Models. Only the Anthropic API gets `Max`; other vendors get `High`. A Model without Effort support gets no Effort field.
 - **Auth Layout:** Split layout with a Brand Panel (brand-blue `#0B4EB6` and yellow duckvatar) and Google, GitHub, and email sign-in. Mobile uses a bottom drawer for email.
 
 **Approved layout exceptions:**
@@ -267,7 +267,7 @@ Users manage notification preferences in Settings `Account` -> `Notifications` (
 | `destructive` | Delete data, force-push, cancel subscription | `Ask` | **No** |
 
 - Every tool must register an Action Class. Unregistered tools fail closed by default (the `twibbot/app` allowlist rule).
-- Policy (UI tab label `Policy`) offers three presets: *Ask for changes* (default), *Act freely* (with optional Background Model Auto-Review), and *Ask everything*. Each Bot can also override individual Action Classes. Every new Bot starts in read-only first look until the User connects an App or elevates Policy.
+- Policy (UI tab label `Policy`) offers three presets: *Ask for changes* (default), *Act freely* (with optional Background Model Auto-Review for `write`, `send`, and `execute`; a tool that always asks, for example `send_email`, goes to the User), and *Ask everything*. Each Bot can also override individual Action Classes. Every new Bot starts in read-only first look until the User connects an App or elevates Policy.
 - When any tool fails during a work turn, the harness adds a deterministic error badge to the `Worked` trace row. The badge shows the number of failed steps, for example `1 failed`. Bot prose never masks tool failures, and the Bot reply must name the failure.
 
 ### Approval
@@ -278,6 +278,12 @@ Users manage notification preferences in Settings `Account` -> `Notifications` (
 - **During a background Run:** Approval enters Desk (`Needs you`) and sends a push notification. The Bot can continue other work while the Run stays in `waiting` state until resolved.
 - Unresolved Approvals expire after 24 hours. An expired Approval counts as Deny, and Desk moves it to `Done while you were away` (Cloudflare Agents HITL docs).
 - **One-call Coding Agent Approvals:** Duck Bot never offers Coding Agent "approve for session" choices. `Approve` always authorizes one call.
+- **Policy for Coding Agent prompts:** The server applies the Bot Policy to each prompt of a Coding Agent. `Deny` refuses it. `Ask` creates an Approval. `Allow` runs it only when the Desktop reports that the action stays in the Run folder. These prompts always ask the User:
+  - a shell command that deletes data, for example `rm` (Action Class `destructive`)
+  - a request to leave the vendor sandbox, or to change a file outside the Run folder
+  - each shell command on a Desktop that is not macOS, because Claude Code can run there without its sandbox
+  - each prompt from Codex or Antigravity
+  - each prompt when Auto-Review is on
 
 ### Execution Isolation
 

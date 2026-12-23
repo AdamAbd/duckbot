@@ -51,7 +51,7 @@ Commands from `DesktopRelay` to the daemon come from a **closed allowlist**. No 
 
 - **Desktop-only folder allowlist:** Every paired Desktop starts at `No access`. `projectDir` must exist in the local allowlist configured by the User **strictly inside the Desktop app**, never from the cloud or web. On the web, the folder list is read-only, and Bot Panel `Computer` picks only from folders already allowed in Desktop.
 - **Session events:** The daemon streams `session.event` (text, tool calls, diffs), `session.permission` (Duck Bot Approval), and `session.done` (branch or pull request, summary) to `BotAgent` DO.
-- **Coding Agent Approvals:** `session.permission` renders as an Approval with Action Class `execute` for one call only (never "approve for session"). `Deny` maps to Claude Code `deny` (Claude Code docs) and Codex `decline` (Codex app-server protocol). `Stop` maps to Codex `cancel`.
+- **Coding Agent Approvals:** `session.permission` follows the Bot Policy ([harness.md](./harness.md#approval)). An Approval is for one call only (never "approve for session"). Its Action Class is `execute`, or `destructive` for a command that deletes data. `Deny` maps to Claude Code `deny` (Claude Code docs) and Codex `decline` (Codex app-server protocol). `Stop` maps to Codex `cancel`.
 - **Usage snapshots:** During active interactive sessions, the daemon forwards numeric vendor limits from official interfaces (such as Claude Code statusline JSON). It never sends login tokens ([ADR 0009](../adr/0009-usage-official-interfaces-only.md)).
 
 ## Invoking Coding Agents

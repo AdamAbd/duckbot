@@ -7,7 +7,8 @@ import { apiError, CORS_HEADERS, json } from "./http";
 /**
  * Desktop/mobile OAuth through the system browser (apps/desktop/src/auth/desktop-oauth.ts).
  *
- * 1. `GET /api/auth/desktop/start?provider=&state=` starts Better Auth social sign-in.
+ * 1. `GET /api/auth/desktop/start?provider=&state=&timezone=` starts Better Auth social sign-in.
+ *    A new User gets this device `timezone`.
  * 2. Better Auth returns to `GET /api/auth/desktop/finish?state=` with a session cookie. The
  *    server stores the session token under a single-use code (KV, 60 s) and redirects to
  *    `duckbot://auth/callback?code=&state=`. The token never travels in the deep link.
@@ -47,7 +48,12 @@ export async function desktopStart(request: Request): Promise<Response> {
     new Request(new URL("/api/auth/sign-in/social", url.origin), {
       method: "POST",
       headers: { "content-type": "application/json", origin: url.origin },
-      body: JSON.stringify({ provider, callbackURL, errorCallbackURL: callbackURL }),
+      body: JSON.stringify({
+        provider,
+        callbackURL,
+        errorCallbackURL: callbackURL,
+        additionalData: { timezone: url.searchParams.get("timezone") ?? undefined },
+      }),
     }),
   );
   const body = (await res.json().catch(() => null)) as { url?: string } | null;

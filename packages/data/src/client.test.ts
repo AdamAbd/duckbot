@@ -36,6 +36,28 @@ describe("createApiClient", () => {
     expect(await api.accountLabel("other", "github")).toBeNull();
     expect(await api.accountLabel("expired", "google")).toBeNull();
   });
+  it("sends the timezone of the device when it creates a User (EG-10)", async () => {
+    const bodies: Record<string, unknown> = {};
+    const fetch = mockFetch((url, init) => {
+      bodies[new URL(url).pathname] = JSON.parse(init.body as string);
+      return Response.json({});
+    });
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({
+      ...new Intl.DateTimeFormat().resolvedOptions(),
+      timeZone: "Asia/Jakarta",
+    });
+    try {
+      const api = createApiClient({ baseUrl: "https://api.test", auth: { kind: "cookie" }, fetch });
+      const user = { name: "Ann", email: "ann@example.com", password: "long-password" };
+      await api.signUpEmail(user);
+      expect(bodies["/api/auth/sign-up/email"]).toEqual({ ...user, timezone: "Asia/Jakarta" });
+      await api.signInSocial("google", "/chat");
+      expect(bodies["/api/auth/sign-in/social"]).toMatchObject({ additionalData: { timezone: "Asia/Jakarta" } });
+      expect(new URL(api.desktopSignInUrl("github", "s1")).searchParams.get("timezone")).toBe("Asia/Jakarta");
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
   it("sends bearer tokens and validates responses", async () => {
     const fetch = mockFetch((url, init) => {
       expect(url).toBe("https://api.test/api/bots");

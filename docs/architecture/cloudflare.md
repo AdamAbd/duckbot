@@ -45,7 +45,7 @@ flowchart LR
 | **R2** | Skill files (commit-SHA pinned), attachments, and Activity Log archives | 1 |
 | **KV** | Coding Agent vendor policy and feature flags for zero-deploy kill switches ([ADR 0005](../adr/0005-scheduled-coding-agents-cloud-scheduler.md)) | 1 |
 | **Vectorize** | Vector recall for Long-term Memory (up to 1,536 dimensions, 20M vectors per index) | 1 |
-| **AI Gateway** | Route per-request BYOK Keys to vendors; caching, rate limiting, and logging (stored in Workers Logs when the account creates its first gateway on or after September 24, 2026; older accounts use Legacy Logs) | 1 |
+| **AI Gateway** | Route per-request BYOK Keys to vendors; caching, rate limiting, and logging of metadata only (each request sends `cf-aig-collect-log-payload: false`, so the gateway does not store prompts or replies; logs are stored in Workers Logs when the account creates its first gateway on or after September 24, 2026; older accounts use Legacy Logs) | 1 |
 | **Secrets Store** | Store the master encryption key for built-in Vault only (never per-User keys, to stay under the 100-secret account limit) | 1 |
 | **Workers Logs, Traces, and Issues** | Worker and DO logs (`50 GB` included on Paid), traces, native Issues (`observability.issues.enabled: true`), and threshold monitors; Better Stack stays Free tier for external uptime and status page only | 1 |
 | **Email Routing / Email Workers** | Inbound email to Bots (unlimited inbound) | 2 |

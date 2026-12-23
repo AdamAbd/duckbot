@@ -58,7 +58,7 @@ Email go-live (owner steps; do them in the Cloudflare dashboard or with `cf`, no
 3. Add one catch-all rule: action "Send to a Worker", Worker `duckbot`. The Worker accepts only `<bot>.<handle>@<domain>` and rejects all other mail.
 4. Outbound with Cloudflare (default `DUCKBOT_EMAIL_PROVIDER=cloudflare`): onboard the same domain for sending in Email Service, then deploy so the `EMAIL` binding exists. On the Free plan, Cloudflare sends only to verified destination addresses: verify the account email under Email Routing > Destination addresses.
 5. Outbound with Resend (BYOK, optional): set `DUCKBOT_EMAIL_PROVIDER=resend`, verify the domain in Resend, and save the key in Duck Bot Vault as `RESEND_API_KEY` bound to host `api.resend.com`. The key never goes to the Model.
-6. Test: send one email from the account email to `chief-of-staff.<handle>@<domain>` (the address is in Settings > Account > Email). Check that the inbound message carries an `Authentication-Results` header (Email Routing adds it); with `EMAIL_REQUIRE_AUTH=on`, mail without a DKIM or SPF pass is rejected.
+6. Test: send one email from the account email to `chief-of-staff.<handle>@<domain>` (the address is in Settings > Account > Email). Check that the inbound message carries an `Authentication-Results` header (Email Routing adds it); with `EMAIL_REQUIRE_AUTH=on`, mail is rejected unless DMARC passes, or DKIM or SPF passes for the domain of the `From` address.
 
 ## Android push
 
