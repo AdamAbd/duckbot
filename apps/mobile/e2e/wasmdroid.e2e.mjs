@@ -3,13 +3,16 @@
 // Phase 1: Verify the standalone APK exists and contains arm64-v8a native libs,
 //          the embedded React Native JS bundle, and AndroidManifest.xml.
 // Phase 2: Boot WasmDroid in headless Chromium with WebAssembly JSPI + SwiftShader WebGL2,
-//          upload the APK, verify installation feedback, and capture screenshots.
+//          install the APK, and fail unless WasmDroid reports that it installed and opened the app.
+//
+// The hosted site has a human check, which a headless browser cannot pass. Run WasmDroid locally:
+//   git clone https://github.com/Aditya1404Sal/wasmdroid && cd wasmdroid && node local/run.mjs
 //
 // Environment variables:
 //   WASMDROID_APK_PATH          Path to app-release.apk (default: apps/mobile/android/app/build/outputs/apk/release/app-release.apk)
-//   WASMDROID_URL               WasmDroid URL (default: https://wasmdroid.dev/)
-//   WASMDROID_BOOT_TIMEOUT_MS   Max wait for WasmDroid canvas boot (default: 180000)
-//   WASMDROID_INSTALL_WAIT_MS   Max wait for APK install feedback (default: 30000)
+//   WASMDROID_URL               WasmDroid URL (default: http://127.0.0.1:8497/, a local WasmDroid)
+//   WASMDROID_BOOT_TIMEOUT_MS   Max wait for Android to start (default: 180000)
+//   WASMDROID_INSTALL_WAIT_MS   Max wait for APK install and open (default: 120000)
 //   WASMDROID_SKIP_BROWSER      Set to "1" to run Phase 1 (APK verification) only
 //   PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH / CHROMIUM_PATH  Optional Chromium binary path
 
@@ -21,11 +24,13 @@ import { fileURLToPath } from "node:url";
 const mobileRoot = fileURLToPath(new URL("..", import.meta.url));
 const defaultApkPath = join(mobileRoot, "android/app/build/outputs/apk/release/app-release.apk");
 const apkPath = resolve(process.env.WASMDROID_APK_PATH || defaultApkPath);
-const wasmdroidUrl = process.env.WASMDROID_URL || "https://wasmdroid.dev/";
+const wasmdroidUrl = process.env.WASMDROID_URL || "http://127.0.0.1:8497/";
 const bootTimeoutMs = Number(process.env.WASMDROID_BOOT_TIMEOUT_MS || 180_000);
-const installWaitMs = Number(process.env.WASMDROID_INSTALL_WAIT_MS || 30_000);
+const installWaitMs = Number(process.env.WASMDROID_INSTALL_WAIT_MS || 120_000);
 const skipBrowser = process.env.WASMDROID_SKIP_BROWSER === "1";
 const artifactsDir = join(mobileRoot, "e2e/artifacts");
+
+const APP_ID = "app.duckbot.mobile";
 
 const CHROMIUM_FLAGS = [
   "--enable-features=WebAssemblyJSPromiseIntegration",
@@ -139,27 +144,17 @@ async function loadPlaywright() {
   );
 }
 
-async function uploadApkToWasmDroid(page, filePath) {
-  const fileInputSelectors = ['input[type="file"][accept*="apk" i]', 'input[type="file"]'];
-  for (const selector of fileInputSelectors) {
-    const input = page.locator(selector).first();
-    if ((await input.count()) > 0) {
-      await input.setInputFiles(filePath);
-      return { method: "input", selector };
-    }
+/** Starts the phone and waits until Android runs. The hosted site can stop here with a human check. */
+async function startPhone(page) {
+  try {
+    await page.locator("#start").click({ timeout: bootTimeoutMs });
+    // "Install APK" is active before Android can take a file. "Add files" is active only when Android runs.
+    await page.locator("#row-addfiles:enabled").waitFor({ state: "visible", timeout: bootTimeoutMs });
+  } catch {
+    throw new Error(
+      `Android did not start in ${bootTimeoutMs} ms. The hosted site can show a human check: use a local WasmDroid (node local/run.mjs).`,
+    );
   }
-
-  // Fallback: click a button/drop-zone that triggers a file chooser.
-  const trigger = page
-    .locator('button:has-text("APK"), button:has-text("Install"), button:has-text("Upload"), [data-testid*="apk" i]')
-    .first();
-  if ((await trigger.count()) > 0) {
-    const [chooser] = await Promise.all([page.waitForEvent("filechooser", { timeout: 10_000 }), trigger.click()]);
-    await chooser.setFiles(filePath);
-    return { method: "filechooser", selector: "trigger" };
-  }
-
-  return { method: "not-found", selector: null };
 }
 
 async function runWasmDroidBrowserCheck(filePath) {
@@ -214,47 +209,27 @@ async function runWasmDroidBrowserCheck(filePath) {
     console.log(`[wasmdroid] Opening ${wasmdroidUrl} (playwright=${pkg})...`);
     await page.goto(wasmdroidUrl, { waitUntil: "domcontentloaded", timeout: bootTimeoutMs });
 
-    const canvas = page.locator("canvas").first();
-    await canvas.waitFor({ state: "visible", timeout: bootTimeoutMs });
-    const canvasBox = await canvas.boundingBox();
-    console.log(
-      `[wasmdroid] Canvas visible (${canvasBox ? `${Math.round(canvasBox.width)}x${Math.round(canvasBox.height)}` : "unknown"}).`,
-    );
+    await startPhone(page);
+    const canvasBox = await page.locator("canvas").first().boundingBox();
+    await page.screenshot({ path: screenshots.loaded });
+    console.log(`[wasmdroid] Android runs. Saved ${screenshots.loaded}`);
 
-    // Allow initial frame/status UI to settle before screenshot 1.
-    await page.waitForTimeout(2_000);
-    await page.screenshot({ path: screenshots.loaded, fullPage: true });
-    console.log(`[wasmdroid] Saved ${screenshots.loaded}`);
-
-    const upload = await uploadApkToWasmDroid(page, filePath);
-    console.log(`[wasmdroid] APK upload result: ${JSON.stringify(upload)}`);
-    if (upload.method === "not-found") {
-      throw new Error("Could not locate an APK <input type='file'> or upload trigger on the WasmDroid page.");
-    }
-
-    // Wait for install feedback text or settle timeout.
-    const installFeedback = page
-      .locator("text=/installed|installing|duck ?bot|app\\.duckbot\\.mobile|launch/i")
-      .first();
-    let sawInstallFeedback = false;
+    await page.locator("#apkfile").setInputFiles(filePath);
     try {
-      await installFeedback.waitFor({ state: "visible", timeout: installWaitMs });
-      sawInstallFeedback = true;
+      await page
+        .getByText(`Installed and opened: ${APP_ID}`)
+        .first()
+        .waitFor({ state: "visible", timeout: installWaitMs });
     } catch {
-      // Some WasmDroid builds render install state directly onto the Android canvas without DOM text.
-      sawInstallFeedback = false;
+      await page.screenshot({ path: screenshots.installed });
+      throw new Error(`WasmDroid did not install and open ${APP_ID} in ${installWaitMs} ms.`);
     }
+    await page.screenshot({ path: screenshots.installed });
+    console.log(`[wasmdroid] Installed and opened ${APP_ID}. Saved ${screenshots.installed}`);
 
-    await page.screenshot({ path: screenshots.installed, fullPage: true });
-    console.log(`[wasmdroid] Saved ${screenshots.installed} (domFeedback=${sawInstallFeedback})`);
-
-    // If a launch button is visible, click it; otherwise wait briefly for auto-launch on canvas.
-    const launchButton = page.locator('button:has-text("Launch"), button:has-text("Open")').first();
-    if ((await launchButton.count()) > 0 && (await launchButton.isVisible())) {
-      await launchButton.click();
-    }
-    await page.waitForTimeout(3_000);
-    await page.screenshot({ path: screenshots.launched, fullPage: true });
+    // Let the app draw its first screen. Look at this screenshot: the script cannot read the Android canvas.
+    await page.waitForTimeout(10_000);
+    await page.screenshot({ path: screenshots.launched });
     console.log(`[wasmdroid] Saved ${screenshots.launched}`);
 
     if (pageCrashed || fatalErrors.length > 0) {
@@ -264,10 +239,8 @@ async function runWasmDroidBrowserCheck(filePath) {
     return {
       playwrightPackage: pkg,
       url: wasmdroidUrl,
-      canvasVisible: true,
       canvasSize: canvasBox ? { width: Math.round(canvasBox.width), height: Math.round(canvasBox.height) } : null,
-      upload,
-      sawInstallFeedback,
+      installedAndOpened: APP_ID,
       pageCrashed,
       consoleErrorCount: consoleErrors.length,
       pageErrorCount: pageErrors.length,
