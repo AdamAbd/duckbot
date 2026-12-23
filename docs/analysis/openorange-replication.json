@@ -1,0 +1,350 @@
+{
+  "events": [
+    {
+      "start": 0,
+      "end": 500,
+      "hit": 500,
+      "miss": 0,
+      "fail": 0,
+      "ack": 1797395803534
+    },
+    {
+      "generation": 0,
+      "at": 1797395803821,
+      "pauseMs": 21,
+      "files": 70,
+      "bytes": 48390053,
+      "stored": 1797395846955,
+      "encryptedBytes": 13376575
+    },
+    {
+      "start": 500,
+      "end": 525,
+      "hit": 25,
+      "miss": 0,
+      "fail": 0,
+      "ack": 1797395856570
+    },
+    {
+      "generation": 1,
+      "at": 1797395860291,
+      "pauseMs": 19,
+      "files": 112,
+      "bytes": 21533935,
+      "stored": 1797395873642,
+      "encryptedBytes": 5200167
+    },
+    {
+      "start": 525,
+      "end": 550,
+      "hit": 25,
+      "miss": 0,
+      "fail": 0,
+      "ack": 1797395875646
+    },
+    {
+      "generation": 2,
+      "at": 1797395879248,
+      "pauseMs": 20,
+      "files": 144,
+      "bytes": 3282728,
+      "stored": 1797395885557,
+      "encryptedBytes": 1203584
+    },
+    {
+      "start": 550,
+      "end": 575,
+      "hit": 25,
+      "miss": 0,
+      "fail": 0,
+      "ack": 1797395887764
+    },
+    {
+      "generation": 3,
+      "at": 1797395891424,
+      "pauseMs": 24,
+      "files": 158,
+      "bytes": 3667079,
+      "stored": 1797395898027,
+      "encryptedBytes": 932661
+    },
+    {
+      "start": 575,
+      "end": 600,
+      "hit": 25,
+      "miss": 0,
+      "fail": 0,
+      "ack": 1797395900008
+    }
+  ],
+  "watchlog": [
+    {
+      "event": "armed",
+      "ms": 1797395834838
+    },
+    {
+      "event": "sourceDestroyed",
+      "ms": 1797395905458
+    },
+    {
+      "event": "selected",
+      "ms": 1797395906053,
+      "generation": 3
+    },
+    {
+      "event": "downloaded",
+      "ms": 1797395930911
+    }
+  ],
+  "watchlog2": [
+    {
+      "event": "armed",
+      "ms": 1797396094177
+    },
+    {
+      "event": "sourceDestroyed",
+      "ms": 1797396095886
+    },
+    {
+      "event": "selected",
+      "ms": 1797396096531,
+      "generation": 3
+    },
+    {
+      "event": "downloaded",
+      "ms": 1797396124870
+    },
+    {
+      "event": "verified",
+      "ms": 1797396248791
+    }
+  ],
+  "faulttime": [
+    1797395900721,
+    1797395906313
+  ],
+  "writes": [
+    {
+      "seq": 1,
+      "sourceReadback": 1797396228952,
+      "start": 1797396228207,
+      "externalAck": 1797396229735
+    },
+    {
+      "seq": 2,
+      "sourceReadback": 1797396230362,
+      "start": 1797396229735,
+      "externalAck": 1797396231325
+    },
+    {
+      "seq": 3,
+      "sourceReadback": 1797396231955,
+      "start": 1797396231325,
+      "externalAck": 1797396232713
+    },
+    {
+      "seq": 4,
+      "sourceReadback": 1797396233303,
+      "start": 1797396232713,
+      "externalAck": 1797396234026
+    },
+    {
+      "seq": 5,
+      "sourceReadback": 1797396234635,
+      "start": 1797396234026,
+      "externalAck": 1797396235415
+    },
+    {
+      "seq": 6,
+      "sourceReadback": 1797396235997,
+      "start": 1797396235415,
+      "externalAck": 1797396236750
+    },
+    {
+      "seq": 7,
+      "sourceReadback": 1797396237310,
+      "start": 1797396236750,
+      "externalAck": 1797396238058
+    },
+    {
+      "seq": 8,
+      "sourceReadback": 1797396238621,
+      "start": 1797396238058,
+      "externalAck": 1797396239370
+    },
+    {
+      "seq": 9,
+      "sourceReadback": 1797396239942,
+      "start": 1797396239370
+    }
+  ],
+  "jwatch": [
+    {
+      "event": "armed",
+      "ms": 1797396237420
+    },
+    {
+      "event": "sourceDestroyed",
+      "ms": 1797396263647
+    },
+    {
+      "event": "downloaded",
+      "ms": 1797396271126
+    },
+    {
+      "event": "verified",
+      "ms": 1797396276152
+    }
+  ],
+  "jcut": [
+    1797396257984,
+    1797396263615
+  ],
+  "first": {
+    "unixMs": {
+      "activate": 1797395931464,
+      "assembled": 1797395932029,
+      "ready": 1797395965301,
+      "manualProbe": 1797396011453,
+      "complete": 1797396054775
+    },
+    "checks": [
+      "D1-KV-R2 ok",
+      "vault ok",
+      "prior-session ok",
+      "fresh-login ok",
+      "bot ok",
+      "task ok",
+      "new-write ok"
+    ],
+    "audit": [
+      {
+        "end": 500,
+        "hit": 500,
+        "miss": 0,
+        "fail": 0,
+        "task": true,
+        "at": 1797396044779
+      },
+      {
+        "end": 525,
+        "hit": 25,
+        "miss": 0,
+        "fail": 0,
+        "task": true,
+        "at": 1797396045752
+      },
+      {
+        "end": 550,
+        "hit": 25,
+        "miss": 0,
+        "fail": 0,
+        "task": true,
+        "at": 1797396046676
+      },
+      {
+        "end": 575,
+        "hit": 25,
+        "miss": 0,
+        "fail": 0,
+        "task": true,
+        "at": 1797396054207
+      },
+      {
+        "end": 600,
+        "hit": 0,
+        "miss": 25,
+        "fail": 0,
+        "task": false,
+        "at": 1797396054770
+      }
+    ],
+    "initialCheck": "timeout after 30 seconds"
+  },
+  "second": {
+    "unixMs": {
+      "activate": 1797396125650,
+      "assembled": 1797396126144,
+      "ready": 1797396159671,
+      "data": 1797396208066,
+      "app": 1797396210008,
+      "complete": 1797396247793
+    },
+    "checks": [
+      "D1-KV-R2 ok",
+      "vault ok",
+      "prior-session ok",
+      "fresh-login ok",
+      "bot ok",
+      "task ok",
+      "new-write ok"
+    ],
+    "audit": [
+      {
+        "end": 500,
+        "hit": 500,
+        "miss": 0,
+        "fail": 0,
+        "task": true,
+        "at": 1797396239062
+      },
+      {
+        "end": 525,
+        "hit": 25,
+        "miss": 0,
+        "fail": 0,
+        "task": true,
+        "at": 1797396240073
+      },
+      {
+        "end": 550,
+        "hit": 25,
+        "miss": 0,
+        "fail": 0,
+        "task": true,
+        "at": 1797396240937
+      },
+      {
+        "end": 575,
+        "hit": 25,
+        "miss": 0,
+        "fail": 0,
+        "task": true,
+        "at": 1797396247234
+      },
+      {
+        "end": 600,
+        "hit": 0,
+        "miss": 25,
+        "fail": 0,
+        "task": false,
+        "at": 1797396247788
+      }
+    ],
+    "failedProbes": 8
+  },
+  "journal": {
+    "unixMs": {
+      "activate": 1797396271605,
+      "ready": 1797396273845,
+      "data": 1797396273943,
+      "complete": 1797396274932
+    },
+    "checks": [
+      "D1-KV-R2 ok",
+      "vault ok",
+      "prior-session ok",
+      "fresh-login ok",
+      "bot ok",
+      "task ok"
+    ],
+    "audit": {
+      "matched": 8,
+      "last": true,
+      "nextMissing": true,
+      "at": 1797396274927
+    },
+    "archiveBytes": 819200,
+    "postRestoreWriteReadbackMs": 1797396287709
+  }
+}

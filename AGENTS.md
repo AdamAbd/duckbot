@@ -8,7 +8,7 @@ This repository holds the Duck Bot always-on AI platform. Every agent working in
 - Keep sentences short (maximum 20 words for instructions, maximum 25 words for descriptions). Use active voice and simple present tense.
 - Use `must` for mandatory rules and `can` for capabilities. Never use Latin abbreviations.
 - Use exact Technical Names from [GLOSSARY.md](./GLOSSARY.md). Never use forbidden terms listed under *Do not use* (write `Bot`, `Surface`, `Computer`, `Desktop`, and `Secret`).
-- Keep [GLOSSARY.md](./GLOSSARY.md), [docs/](./docs/README.md), and Figma **Duck Bot** synchronized when architecture decisions change. This covers `Duck Bot Page` (`Development Plan` boards 01–07 and `Duck Bot Flowchart`) and `Duck Bot Components`.
+- Keep [GLOSSARY.md](./GLOSSARY.md), [docs/](./docs/README.md), and Figma **Duck Bot** synchronized when architecture decisions change. This covers `Duck Bot Page` (`Development Plan` boards 01–13 and `Duck Bot Flowchart`) and `Duck Bot Components`.
 
 ## 2. Architecture Boundaries
 

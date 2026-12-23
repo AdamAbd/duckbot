@@ -112,10 +112,12 @@ Tauri bundles the static SPA instead of loading a remote URL so remote web conte
 
 ## Observability
 
-| Source | Purpose |
-|---|---|
-| Cloudflare Workers Logs and Observability | Worker and Durable Object logs, traces, and errors |
-| Cloudflare AI Gateway | Model call logs, latency, usage tracking, and rate limits |
-| Better Stack | Log aggregation from Cloudflare Workers (Logpush or Tail Worker), web, Desktop, and mobile; uptime monitors and alerts (provisioned when Phase 1 completes) |
+| Source | Purpose | Phase |
+|---|---|---|
+| **Cloudflare Workers Observability + Issues** | Source of truth for Worker and Durable Object logs, traces, 5xx errors, and native Issues automations (zero SDK overhead) | 1+ |
+| **Cloudflare AI Gateway** | Model call logs, latency, usage tracking, and rate limits | 1+ |
+| **Better Stack (Free tier only)** | One public status page plus external uptime and heartbeat pings (do not duplicate Cloudflare backend logs) | 1+ |
+| **PostHog** | Product analytics, feature flags (`featureFlagsPollingInterval: null` in DOs, `ctx.waitUntil(captureImmediate())`), and privacy-mode AI Observability (`privacyMode: true`; Session Replay disabled on chat, Memory, Desk, and Vault) | 3 (M31) |
+| **Sentry** | Native and JS crash reporting on Web, Desktop (`tauri-plugin-sentry` + Rust `minidump`), and Mobile (`@sentry/react-native`), plus distributed AI traces via TanStack AI `otelMiddleware` and `@sentry/cloudflare` (`instrumentAgentWithSentry`) | 3 (M32) |
 
-**Mandatory privacy rule:** Chat contents, Memory contents, and Secret values must **never** enter any log stream. Log only IDs, durations, statuses, and byte sizes. Enforce scrubbing with automated tests.
+**Mandatory privacy rule:** Chat contents, Memory contents, and Secret values must **never** enter any log, trace, or telemetry stream. Log only IDs, durations, statuses, token counts, and byte sizes. Enforce scrubbing with automated tests.

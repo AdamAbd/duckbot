@@ -47,7 +47,7 @@ flowchart LR
 | **Vectorize** | Vector recall for Long-term Memory (up to 1,536 dimensions, 20M vectors per index) | 1 |
 | **AI Gateway** | Route per-request BYOK Keys to vendors; caching, rate limiting, and logging of metadata only (each request sends `cf-aig-collect-log-payload: false`, so the gateway does not store prompts or replies; logs are stored in Workers Logs when the account creates its first gateway on or after September 24, 2026; older accounts use Legacy Logs) | 1 |
 | **Secrets Store** | Store the master encryption key for built-in Vault only (never per-User keys, to stay under the 100-secret account limit) | 1 |
-| **Workers Logs and Observability** | Worker and DO logs and traces (forwarded to Better Stack via Logpush or Tail Worker) | 1 |
+| **Workers Logs, Traces, and Issues** | Worker and DO logs (`50 GB` included on Paid), traces, native Issues (`observability.issues.enabled: true`), and threshold monitors; Better Stack stays Free tier for external uptime and status page only | 1 |
 | **Email Routing / Email Workers** | Inbound email to Bots (unlimited inbound) | 2 |
 | **Email Service (Sending)** | Outbound email from the Duck Bot domain (Beta, strict daily cap; fallback BYOK Resend) | 2 |
 | **Workflows and Queues** | Evaluate in Phase 2 for multi-step work beyond 15 minutes (cross-Bot Dreaming) and push, email, or Trigger fan-out | 2 |
@@ -100,5 +100,5 @@ Mandatory DO rules:
 | DO alarm and handler | 15-minute wall time; 30s CPU default (5 minutes max); 70–140s idle eviction | Run heavy work asynchronously; use `keepAliveWhile()` during active operations |
 | D1 | 10 GB per DB, 2 MB per row, 30s per query (single-threaded per DB) | Keep per-Bot state in DO SQLite (10 GB per DO), not D1 |
 | Secrets Store | Open beta; 100 production secrets per account (1 store, 64 KiB each) | Store only the **master encryption key**; keep encrypted User BYOK Keys in `UserHub` DO and pass per request through AI Gateway |
-| Workers Logs | December 1, 2026 pricing: Free caps at 0.5 GB/day (ingestion stops at cap); Paid includes 50 GB per billing cycle | Keep log volume tight, forward selectively to Better Stack, and scrub chat data |
+| Workers Logs | December 1, 2026 pricing: Free caps at 0.5 GB/day (ingestion stops at cap); Paid includes 50 GB per billing cycle | Keep log volume tight, keep backend logs in Cloudflare, and scrub chat data |
 | Email Service (Sending) | Beta: Free sends to verified addresses only; Paid includes 3,000/month with a new-account daily cap | Treat as outbound risk in Phase 2 and provide BYOK Resend from launch |

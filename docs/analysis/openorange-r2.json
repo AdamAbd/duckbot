@@ -1,0 +1,180 @@
+{
+  "events": [
+    {
+      "generation": 0,
+      "at": 1797396552772,
+      "pauseMs": 8,
+      "files": 16,
+      "bytes": 861625,
+      "size": 102120,
+      "put": 1797396570256,
+      "uploaded": 1797396573505,
+      "verified": 1797396576742,
+      "sha256": "ffe5ce18b8db95df62dac5a3d9d2631a8e9cd9ba395229920c6ab1af8311c952"
+    },
+    {
+      "generation": 1,
+      "at": 1797396583278,
+      "pauseMs": 8,
+      "files": 20,
+      "bytes": 823251,
+      "size": 159526,
+      "put": 1797396587039,
+      "uploaded": 1797396589711,
+      "verified": 1797396592383,
+      "sha256": "cb93b06c766533da829e91a409f3cbe0aaa50ad4985bf86a27c7ceabca08bf12"
+    },
+    {
+      "generation": 2,
+      "at": 1797396597898,
+      "pauseMs": 7,
+      "files": 22,
+      "bytes": 365629,
+      "size": 71072,
+      "put": 1797396601464,
+      "uploaded": 1797396605156,
+      "verified": 1797396608422,
+      "sha256": "f52578e066ec1d1635d1f43d616dc2786e13d30e2d4ab618837eb08df50cca42"
+    }
+  ],
+  "written": [
+    {
+      "op": "edit",
+      "applied": true,
+      "verified": true,
+      "ms": 1797396623114,
+      "size": 540,
+      "put": 1797396625843,
+      "uploaded": 1797396628838,
+      "confirmed": 1797396631485,
+      "sha256": "1ee96068db619032e0823c5ad81bc2d7fe4ecf1fd81a17d3dcefac5afed9bc9a"
+    },
+    {
+      "op": "settings",
+      "applied": true,
+      "verified": true,
+      "ms": 1797396632079,
+      "size": 513,
+      "put": 1797396634337,
+      "uploaded": 1797396637213,
+      "confirmed": 1797396639676,
+      "sha256": "1d7b62af32d8de393eb650a0ccceed5bf045cea21b6e741602b318d4a81f9def"
+    },
+    {
+      "op": "deny",
+      "applied": true,
+      "verified": true,
+      "ms": 1797396640307,
+      "size": 511,
+      "put": 1797396643402,
+      "uploaded": 1797396646104,
+      "confirmed": 1797396648656,
+      "sha256": "852a417e1fe1835632a7e22cb2abe94b95785645229c0ebd30c45fdcf37f1956"
+    }
+  ],
+  "cut": [
+    1797396661850,
+    1797396667463
+  ],
+  "monitorlog": [
+    {
+      "event": "armed",
+      "ms": 1797396656870
+    },
+    {
+      "event": "destroyed",
+      "ms": 1797396667447
+    },
+    {
+      "event": "r2Verified",
+      "ms": 1797396675171
+    },
+    {
+      "event": "transferred",
+      "ms": 1797396678074
+    },
+    {
+      "event": "verified",
+      "ms": 1797396766213
+    }
+  ],
+  "unixMs": {
+    "activate": 1797396678556,
+    "assembled": 1797396678849,
+    "ready": 1797396712090,
+    "data": 1797396760302,
+    "app": 1797396764306,
+    "baseline": 1797396764564,
+    "pass1": 1797396764957,
+    "pass2": 1797396765286
+  },
+  "checks": [
+    "D1-KV-R2 ok",
+    "vault ok",
+    "prior-session ok",
+    "fresh-login ok",
+    "bot ok",
+    "task ok",
+    "new-write ok"
+  ],
+  "snapshot": {
+    "taskA": true,
+    "taskB": true,
+    "lateAbsent": true,
+    "settings": true,
+    "chat": true,
+    "denied": true,
+    "pending": true,
+    "routine": true,
+    "vault": true
+  },
+  "first": [
+    {
+      "op": "edit",
+      "applied": true,
+      "verified": true,
+      "ms": 1797396764686
+    },
+    {
+      "op": "settings",
+      "applied": true,
+      "verified": true,
+      "ms": 1797396764818
+    },
+    {
+      "op": "deny",
+      "applied": true,
+      "verified": true,
+      "ms": 1797396764952
+    }
+  ],
+  "second": [
+    {
+      "op": "edit",
+      "applied": false,
+      "verified": true,
+      "ms": 1797396765057
+    },
+    {
+      "op": "settings",
+      "applied": false,
+      "verified": true,
+      "ms": 1797396765169
+    },
+    {
+      "op": "deny",
+      "applied": false,
+      "verified": true,
+      "ms": 1797396765281
+    }
+  ],
+  "conflict": [
+    "both-denied ok",
+    "fresh-write ok",
+    "conflict-rejected",
+    "both-denied ok",
+    "newer-state-intact ok"
+  ],
+  "failedProbes": 8,
+  "alteredCiphertextRejected": true
+}
