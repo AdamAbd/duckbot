@@ -16,6 +16,7 @@
 //
 // Behavior from the prompt text:
 //   [ask]   ask permission for one Bash command (Claude only) and wait for the answer
+//   [rm]    with [ask]: the command deletes a folder
 //   [slow]  keep working for up to 120 s (Stop and kill switch tests)
 //   [leak]  print the value of the vendor API key env var (redaction test)
 //   [fail]  exit 1
@@ -98,7 +99,7 @@ const keyEnv = agent === "claude" ? "ANTHROPIC_API_KEY" : agent === "codex" ? "O
 const task = (p) => p.replace(/\[[a-z]+\]/g, "").trim();
 
 /** Ask through the stream-json host protocol; resolves to true for `allow`. */
-async function askPermission() {
+async function askPermission(command = "pnpm test") {
   if (streamInput) {
     out({
       type: "control_request",
@@ -106,7 +107,7 @@ async function askPermission() {
       request: {
         subtype: "can_use_tool",
         tool_name: "Bash",
-        input: { command: "pnpm test", description: "Run the test suite" },
+        input: { command, description: "Run the test suite" },
       },
     });
     for (;;) {
@@ -143,7 +144,7 @@ async function claudeTurn(text) {
     out({ type: "assistant", message: { content: [{ type: "text", text: `key=${process.env[keyEnv] ?? ""}` }] } });
   }
   if (text.includes("[ask]")) {
-    if (!(await askPermission())) {
+    if (!(await askPermission(text.includes("[rm]") ? "rm -rf dist" : undefined))) {
       out({ type: "result", subtype: "error_during_execution", is_error: true, result: "Permission denied" });
       process.exit(1);
     }

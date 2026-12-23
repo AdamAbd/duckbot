@@ -278,6 +278,12 @@ Users manage notification preferences in Settings `Account` -> `Notifications` (
 - **During a background Run:** Approval enters Desk (`Needs you`) and sends a push notification. The Bot can continue other work while the Run stays in `waiting` state until resolved.
 - Unresolved Approvals expire after 24 hours. An expired Approval counts as Deny, and Desk moves it to `Done while you were away` (Cloudflare Agents HITL docs).
 - **One-call Coding Agent Approvals:** Duck Bot never offers Coding Agent "approve for session" choices. `Approve` always authorizes one call.
+- **Policy for Coding Agent prompts:** The server applies the Bot Policy to each prompt of a Coding Agent. `Deny` refuses it. `Ask` creates an Approval. `Allow` runs it only when the Desktop reports that the action stays in the Run folder. These prompts always ask the User:
+  - a shell command that deletes data, for example `rm` (Action Class `destructive`)
+  - a request to leave the vendor sandbox, or to change a file outside the Run folder
+  - each shell command on a Desktop that is not macOS, because Claude Code can run there without its sandbox
+  - each prompt from Codex or Antigravity
+  - each prompt when Auto-Review is on
 
 ### Execution Isolation
 

@@ -356,6 +356,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       kv: this.env.KV,
       now: () => Date.now(),
       approvals: () => this.approvals(),
+      policy: () => this.settings().policy,
       relay: async () => this.relayStub(),
       computer: {
         available: () => this.computerService().available(),

@@ -103,6 +103,8 @@ export class FakeDaemon {
   cancelDelayMs = 0;
   /** Sign the challenge with a wrong key (bad_signature test). */
   forgeSignature = false;
+  /** Report permission prompts as actions that stay in the Run folder. */
+  contained = false;
   /** `projects.list.updatedAt`: 0 until the folder list first changes (like the Rust daemon). */
   foldersUpdatedAt = 0;
 
@@ -513,6 +515,7 @@ export class FakeDaemon {
           tool: ev.permission.tool,
           summary: ev.permission.summary,
           ...(ev.permission.detail ? { detail: ev.permission.detail } : {}),
+          ...(this.contained ? { contained: true } : {}),
         });
       } else if (ev.text !== undefined || ev.tool) {
         this.event("session.event", {

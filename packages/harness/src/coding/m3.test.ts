@@ -6,8 +6,10 @@ import {
   DEFAULT_VENDOR_POLICIES,
   NEW_BOT_POLICY,
   fakeClock,
+  presetPolicy,
   vendorPolicyKvKey,
   type CodingRun,
+  type Policy,
   type PutDeskItemInput,
 } from "@duckbot/domain";
 import * as schema from "@duckbot/db/bot-agent";
@@ -91,7 +93,7 @@ async function until<T>(fn: () => T | undefined | null | false, timeoutMs = 10_0
   }
 }
 
-function setup(options: { computer?: boolean } = {}) {
+function setup(options: { computer?: boolean; policy?: Policy } = {}) {
   const sockets: MemSocket[] = [];
   const delivered: unknown[] = [];
   const usage: unknown[] = [];
@@ -161,6 +163,7 @@ function setup(options: { computer?: boolean } = {}) {
   let computerChecks = 0;
   let computerOn = options.computer ?? false;
   const approvalsSeen: string[] = [];
+  const policy = options.policy ?? presetPolicy("ask-for-changes");
 
   manager = new CodingRunManager({
     db,
@@ -169,6 +172,7 @@ function setup(options: { computer?: boolean } = {}) {
     kv,
     now: () => Date.now(),
     approvals: () => approvals,
+    policy: () => policy,
     relay: async () => relayPort,
     computer: {
       available: async () => computerOn,
@@ -384,6 +388,51 @@ describe("M3 Coding Agents on a paired Desktop", () => {
     await t.approvals.resolve(t.approvalsSeen[0]!, false);
     await t.manager.onApprovalResolved(t.approvalsSeen[0]!, "denied");
     expect((await t.manager.waitFor(run.id)).status).toBe("failed");
+  });
+
+  const freely = presetPolicy("act-freely");
+  async function ask(policy: Policy, prompt: string, contained = true) {
+    const t = setup({ policy });
+    const d = newDaemon(repo());
+    d.contained = contained;
+    await t.pair(d);
+    await t.connect(d);
+    await until(() => t.relay.listDesktops()[0]?.folders.length);
+    const run = await t.manager.start({ kind: "coding-agent", agent: "claude-code", prompt, mode: "interactive" });
+    return { t, run };
+  }
+
+  it("EG-03: Act freely runs a contained command with no Approval", async () => {
+    const { t, run } = await ask(freely, "Try [ask]");
+    expect((await t.manager.waitFor(run.id)).status).toBe("succeeded");
+    expect(t.approvalsSeen).toEqual([]);
+  });
+
+  it("EG-03: a denied Action Class ends the prompt with no Approval", async () => {
+    const { t, run } = await ask({ ...freely, levels: { ...freely.levels, execute: "deny" } }, "Try [ask]");
+    expect((await t.manager.waitFor(run.id)).status).toBe("failed");
+    expect(t.approvalsSeen).toEqual([]);
+  });
+
+  it.each([
+    ["a delete", freely, "Try [ask] [rm]", true, "destructive"],
+    ["a command that leaves the sandbox", freely, "Try [ask]", false, "execute"],
+    ["Auto-Review", { ...freely, autoReview: true }, "Try [ask]", true, "execute"],
+    [
+      "a folder outside the execute scopes",
+      { ...freely, executeScopes: [{ kind: "directory" as const, value: "/other" }] },
+      "Try [ask]",
+      true,
+      "execute",
+    ],
+  ])("EG-03: Act freely still asks for %s", async (_name, policy, prompt, contained, actionClass) => {
+    const { t, run } = await ask(policy, prompt, contained);
+    await until(() => t.approvalsSeen.length === 1);
+    expect(t.approvals.get(t.approvalsSeen[0]!)).toMatchObject({ actionClass, status: "pending" });
+    expect(t.manager.get(run.id)!.status).toBe("waiting");
+    await t.approvals.resolve(t.approvalsSeen[0]!, true);
+    await t.manager.onApprovalResolved(t.approvalsSeen[0]!, "approved");
+    expect((await t.manager.waitFor(run.id)).status).toBe("succeeded");
   });
 
   it("Stop ends an active Run within 5 seconds", async () => {

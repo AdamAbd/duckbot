@@ -11,6 +11,7 @@
 //! - Never reads vendor login tokens (ADR 0009, ADR 0010).
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -86,6 +87,7 @@ struct Pending {
 
 struct Session {
     project: String,
+    cwd: PathBuf,
     info: Mutex<SessionInfo>,
     agent: Agent,
     stdin: tokio::sync::Mutex<Option<ChildStdin>>,
@@ -378,6 +380,7 @@ impl Runner {
         };
         let session = Arc::new(Session {
             project: start.project_dir.clone(),
+            cwd: cwd.clone(),
             info: Mutex::new(info.clone()),
             agent: start.agent,
             stdin: tokio::sync::Mutex::new(stdin),
@@ -546,6 +549,7 @@ impl Runner {
                 detail,
                 input,
             } => {
+                let contained = s.agent == Agent::ClaudeCode && vendors::contained(&tool, &input, &s.cwd);
                 let request_id = format!("perm_{}", s.perm_counter.fetch_add(1, Ordering::SeqCst) + 1);
                 s.pending.lock().unwrap().insert(request_id.clone(), Pending { vendor_id, input });
                 s.info.lock().unwrap().state = SessionState::Waiting;
@@ -555,6 +559,9 @@ impl Runner {
                 });
                 if let Some(d) = detail {
                     payload["detail"] = json!(d);
+                }
+                if contained {
+                    payload["contained"] = json!(true);
                 }
                 (self.sink)(RunnerOut::Relay {
                     name: events::SESSION_PERMISSION,
@@ -740,7 +747,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::bridge::agents::tests::write_script;
     use crate::bridge::worktree::tests::init_repo;
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
 
     /// Fake `claude`: answers `--version`/`auth status`, then speaks stream-json: one text line,
     /// one permission request, waits for the decision on stdin, reports it, ends the turn and
@@ -849,6 +856,7 @@ while true; do sleep 1; done
         assert_eq!(perm["requestId"], "perm_1");
         assert_eq!(perm["tool"], "Bash");
         assert_eq!(perm["detail"], "echo hi");
+        assert_eq!(perm["contained"] == true, cfg!(target_os = "macos"));
         assert_eq!(runner.list()[0].state, SessionState::Waiting);
         // Unknown request id.
         let err = runner
