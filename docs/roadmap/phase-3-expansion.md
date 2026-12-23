@@ -18,6 +18,7 @@ This table is the only copy of the map. Complete the Entry Gate before a Phase 3
 | User Interface | `10 · Phase 3 · Solid Layers` | M19 to M24 | [phase-3-ui.md](./phase-3-ui.md) |
 | Effort and Expansion | `11 · Phase 3 · Model Effort, Surfaces, and Workspaces` | M25 to M29 and Effort work | This document |
 | Observability | `12 · Phase 3 · Observability, Crashes, and Feature Flags` | M30 to M33 | [phase-3-observability.md](./phase-3-observability.md) |
+| Apps | `14 · Phase 3 · Direct Apps and App Accounts` | M34 and M35 | [phase-3-apps.md](./phase-3-apps.md) and [ADR 0015](../adr/0015-direct-mcp-first.md) |
 
 The owner rejected Liquid Glass on 22 December 2026. Solid Layers replaces it.
 

@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-06
-- **Updated:** 2026-12-10 (M1 A3 and M2 A4/A5 `request_secret` timing)
+- **Updated:** 2026-12-23 (OAuth tokens of direct MCP connections)
 
 A Bot sees only Secret names and references. Secret values never enter chat messages, prompts, Memory, or logs. The harness always redacts Secret values from tool output before returning results to the Bot.
 
@@ -13,7 +13,7 @@ Vault sits behind one adapter interface with two backends:
    - **Worker to Infisical REST v4 (Universal Auth):** Resolves Secrets per action (19–25 ms in `workerd`; key rotation takes about 10 seconds).
    - **Computer or Desktop to Infisical Agent Vault proxy:** Use the hosted Infisical product, not the unmaintained standalone OSS repo. The Bot or Coding Agent holds only a short-lived, revocable session token tagged with `botId` and `runId`. Revocation takes about 2.1 seconds. The proxy injects Secrets into HTTP headers and blocks disallowed hosts, methods, or paths (`403 policy_blocked`).
 
-Duck Bot selects Infisical over 1Password because Infisical is open source, supports self-hosting and BYOK, and provides machine APIs plus Agent Vault. Composio continues to manage App OAuth tokens. On Instabox, **Org Secrets** (proxy placeholder injection) serve as a complementary machine-level layer.
+Duck Bot selects Infisical over 1Password because Infisical is open source, supports self-hosting and BYOK, and provides machine APIs plus Agent Vault. Composio continues to manage the OAuth tokens of its own connections. Duck Bot encrypts the OAuth tokens of direct MCP connections in `UserHub` ([ADR 0015](./0015-direct-mcp-first.md), planned for M34). On Instabox, **Org Secrets** (proxy placeholder injection) serve as a complementary machine-level layer.
 
 ## Consequences
 

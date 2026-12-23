@@ -12,4 +12,5 @@ Email in Phase 2 is the only exception. Receiving email requires an operator-own
 ## Consequences
 
 - Onboarding requires a Model BYOK Key. A User can then select a Coding Agent for direct chat under [ADR 0012](./0012-interactive-agent-brain.md).
+- The User owns the OAuth client when a direct MCP server needs one ([ADR 0015](./0015-direct-mcp-first.md)).
 - Managed Model credits wait until Phase 3+ when Duck Bot introduces a billing model.

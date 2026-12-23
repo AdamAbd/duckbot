@@ -167,8 +167,12 @@ The binding of one Desktop to one User with an Ed25519 key pair so that the plat
 ## Capabilities
 
 **App**
-A third-party application connected through Composio. A Bot operates an App through APIs instead of a browser.
+A third-party application connected through the MCP server of its vendor or through Composio. A Bot operates an App through APIs instead of a browser.
 *Do not use*: Integration, connector, toolkit
+
+**App Account**
+One signed-in account of an App, with its own name and tokens. Phase 3 lets the User connect more than one App Account to an App.
+*Do not use*: Profile, identity, connected account
 
 **Skill**
 An instruction package (with optional supporting files) installed from GitHub or `skills.sh`. The User invokes a Skill with `/`.

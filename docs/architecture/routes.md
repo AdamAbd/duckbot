@@ -68,7 +68,7 @@ Open the Settings Modal on any route using `?settings=<tab>` (full-screen on mob
 - `?settings=models&add=provider` — Add a new Model vendor and save its BYOK Key
 - `?settings=apps` — Connected Apps, catalog search, and custom MCP
 - `?settings=apps&q=<query>` — Filtered App catalog search results
-- `?settings=apps&add=mcp` — Add a custom HTTPS MCP server and sign in if it asks
+- `?settings=apps&add=mcp` — Add a custom HTTPS MCP server, with a Vault Secret if it needs one. OAuth sign-in is planned for [M34](../roadmap/phase-3-apps.md)
 - `?settings=apps&mcp=<id>` — One custom MCP server: status and per-tool Action Class review
 - `?settings=skills` — Installed and suggested Skills
 - `?settings=skills&add=skill` — Add Skill from GitHub or catalog
