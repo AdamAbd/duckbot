@@ -67,7 +67,7 @@ The [Phase 1 and Phase 2 audit](../analysis/phase-1-2-audit.md) defines Entry Ga
 | Milestone | Result for the User | Depends on |
 |---|---|---|
 | M9 | The User sees what an installation needs before any change | Phase 2 |
-| M10 | The User owns a working installation and reaches it from each app | M9, all EG items, OD-8.1 and OD-8.2 |
+| M10 | The User owns a working installation and reaches it from each app | M9, M34, all EG items, OD-8.1 and OD-8.2 |
 | M11 | The User can update, recover and remove the installation safely | M10 and OD-8.3 |
 | M12 | The User can test Duck Bot on a second provider in preview | M11, OD-8.4 and OD-8.5 |
 
@@ -98,7 +98,7 @@ The [Phase 1 and Phase 2 audit](../analysis/phase-1-2-audit.md) defines Entry Ga
 
 **Result for the User:** The User installs Duck Bot and reaches the same Bot from web, Desktop and mobile.
 
-**Dependencies:** M9, OD-8.1 and OD-8.2. All 12 items from EG-01 to EG-12 must pass before release.
+**Dependencies:** M9, [M34](phase-3-apps.md), OD-8.1 and OD-8.2. All 12 items from EG-01 to EG-12 must pass before release.
 With option A of OD-8.1, the first release also needs [M25](phase-3-expansion.md).
 
 **Scope:**
@@ -467,6 +467,7 @@ Memory values use proportional set size (PSS) in MiB.
 - [Solid Layers](phase-3-ui.md) covers M19 to M24 for web, Desktop and mobile.
 - [Model Effort, Surfaces, and Workspaces](phase-3-expansion.md) covers M25 to M29. M25 includes the Push Relay.
 - [Observability, Crashes, and Feature Flags](phase-3-observability.md) covers M30 to M33.
+- [Direct Apps and App Accounts](phase-3-apps.md) covers M34 and M35. [ADR 0015](../adr/0015-direct-mcp-first.md) sets the connection order.
 - [ADR 0013](../adr/0013-self-hosting-and-push-relay.md) covers self-hosting and the Push Relay.
 
 Keep the [other expansion items](phase-2.md#phase-3-backlog) in the backlog.

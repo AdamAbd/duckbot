@@ -1,0 +1,142 @@
+# Phase 3 proposal: Direct Apps and App Accounts
+
+[Development Plan board 14](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2371-753592) · Code and vendor check 23 December 2026
+
+**Status:** Proposal. The owner accepted the connection order in [ADR 0015](../adr/0015-direct-mcp-first.md). M34 starts before M10. The work has not started.
+
+**Goal:** The User connects Apps such as Notion and Linear without a Composio Key. A Bot uses the correct account when an App has more than one.
+
+## Milestone summary
+
+| Item | Result for the User | Depends on |
+|---|---|---|
+| M34 | The User signs in to Notion and Linear without Composio. | EG-01, EG-02, EG-06 |
+| M35 | The User connects a work account and a personal account of one App. | M34 |
+
+## Decisions
+
+The owner made these decisions on 23 December 2026:
+
+- **OD-14.1:** M34 starts before M10. Users of a self-hosted server can then connect Notion and Linear without a Composio Key.
+- **OD-14.2 and OD-14.3:** Deferred with direct MCP for Google.
+- **OD-14.4:** One App can have a maximum of 5 accounts. This is the Composio default.
+- **OD-14.5:** When the account is not clear, the Bot asks the User. It never selects a default account.
+
+---
+
+## M34: MCP sign-in
+
+**Result for the User:** The User selects an App, signs in on the vendor page, and returns to Duck Bot. These calls do not use the Composio quota.
+
+**Depends on:** EG-01, EG-02, and EG-06. Start M34 before M10. The M10 release contains M34.
+
+### Current state
+
+- `McpClient` sends static headers and an empty `capabilities` object (`packages/harness/src/mcp/client.ts`).
+- A 401 response sets the status to `needs-sign-in`. No screen or route starts the sign-in.
+- `customMcpToolsForTurn` adds each confirmed tool schema to each turn (`packages/harness/src/hub/user-hub.ts`).
+- `mcpToolName` uses the server name. Two servers with one name can have the same tool names (`packages/harness/src/tools/builtin.ts`).
+- The web app already installs `@modelcontextprotocol/client` 2.5.0. This package contains the OAuth and elicitation functions.
+
+### Delivery order
+
+1. Notion and Linear. Their servers advertise automatic client registration.
+2. Other servers from the table in [ADR 0015](../adr/0015-direct-mcp-first.md). Test each one before it enters the catalog.
+
+### Scope
+
+| Area | Work |
+|---|---|
+| Client | Replace the custom `McpClient` with the official client. Test it in `workerd` first |
+| Discovery | Read the sign-in metadata of the server. Apply the existing URL safety checks to each discovered URL |
+| Registration | Try a hosted client metadata document, then automatic registration, then a client ID from the User |
+| Callback | Add one callback route. Connect the one-time `state` value to the User, the server, and the browser session |
+| PKCE | Require `S256`. Stop the sign-in when the server does not support it |
+| Tokens | Encrypt tokens and client secrets in `UserHub`. Let only one refresh run at a time for each connection |
+| Disconnect | Revoke the token when the vendor supports it. Then delete the local copy |
+| Quota | Show a clear message when a vendor reports a daily limit. Do not retry until the limit resets |
+| Catalog | Add tested official servers to the App catalog. Show Composio only when the App needs it |
+| Tool search | Give the Model a search tool and a run tool for MCP. Keep the Policy Gate on each call |
+| Tests | Use fake OAuth and MCP servers in CI. Test live vendors manually |
+
+Direct MCP does not replace Composio Triggers. A User who needs an App Trigger still needs a Composio Key.
+
+### Exit criteria
+
+- Notion and Linear complete sign-in, one read, one approved write, and Disconnect on web and Desktop.
+- A connection continues to work after its first access token expires.
+- A callback with an incorrect, expired, or used `state` value creates no connection.
+- A test token appears zero times in chat, Model requests, logs, traces, and plain Durable Object storage.
+- A server with 100 confirmed tools adds only the search and run schemas to a turn.
+- An unconfirmed tool never runs.
+
+---
+
+## M35: App Accounts
+
+**Result for the User:** The User connects more than one account to an App. Each Approval card shows the account that the Bot will use.
+
+**Depends on:** M34.
+
+### Current state
+
+- The `apps` table uses `toolkit` as its primary key. It can hold one account for each App (`packages/db/src/user-hub/schema.ts`).
+- `AppConnection.accountLabel` is always empty.
+- `use_app_tool` has no account field. The Approval card shows only the App and the tool.
+- `disabledApps` stores App names for each Bot. It cannot turn off one account.
+- A Trigger event contains `connected_account_id`. `onTriggerEvent` does not check it.
+- Settings `Apps` already shows `Add another account`. The current data model cannot keep the result.
+
+**Possible defect:** Composio uses the most recent account when multi-account mode is off. `Add another account` can thus change the account without a notice. `Disconnect` then removes only the older account. This result comes from the code and the Composio documentation. Test it with two real accounts first.
+
+### Scope
+
+| Area | Work |
+|---|---|
+| Data model | Store one App Account record with its App, connection path, name, vendor identity, and status |
+| Migration | Move each current connection to one App Account. Keep its connection and each `disabledApps` choice |
+| Limit | Permit a maximum of 5 accounts for each App, through Composio and MCP together |
+| Composio | Turn on multi-account mode. Require an explicit account for each call |
+| MCP | Store separate tokens and tool names for each account |
+| Tools | Add an account field to App tools. Return the available accounts from `find_app_tools` |
+| Account choice | Ask the User when the account is not clear. Apply this rule to read actions also |
+| Approval | Show the account on the card. Connect the Approval and each permanent allow rule to that account |
+| Bot access | Replace the App switch with one switch for each account. Keep new accounts off for existing Bots |
+| Triggers | Store the account with each Trigger. Ignore an event from a different account |
+| Settings | Show the name, identity, and status of each account. Rename or disconnect one account at a time |
+
+### Exit criteria
+
+- One App works with two accounts through Composio, and one App works with two accounts through MCP.
+- Each of 20 test writes uses the account on its Approval card.
+- With two accounts and an unclear request, the Bot asks the User before each test call.
+- A changed account makes an open Approval invalid.
+- Duck Bot rejects a sixth account for one App and shows a clear message.
+- Disconnect removes one account. The second account continues to work.
+- A Bot cannot use an account that is off for that Bot.
+- An event from account A does not wake a Trigger for account B.
+- The migration keeps 100% of the test connections and Bot switches.
+
+## Deferred: direct MCP for Google
+
+On 23 December 2026, the owner deferred this work. Google Apps continue to use Composio. M35 still supports more than one Google account through Composio.
+
+Two questions stay open until this work starts:
+
+- Is direct MCP the default path for Google, or an option next to Composio?
+- Does Duck Bot show Google approval forms on the Approval card? The endpoint without forms cannot send email.
+
+**Google limits (checked on 23 December 2026):**
+
+- Google counts the quota for each Cloud project, not for each User. All Users of one shared OAuth client share 5,000 requests each day for each product.
+- One Gmail `search_threads` call [counts as 10 requests](https://developers.google.com/workspace/gmail/api/guides/quotas#gmail-mcp-toolsets). One project can thus make a maximum of 500 searches each day.
+- The OAuth client must have the setting `Use this client for an AI-powered agent`. Google rejects MCP calls from other clients.
+- Google tells developers to use [a separate client](https://developers.google.com/workspace/guides/configure-mcp-servers#rejected-requests) for agents. Never use the Duck Bot sign-in client for MCP.
+- A shared client for the public needs Google verification. Before verification, the limit is [100 users](https://support.google.com/cloud/answer/15549945). Restricted Gmail data also needs a yearly security assessment.
+- A Personal project needs no verification. It accepts only the Google Account that created it.
+
+## Evidence limits
+
+- The server probe read public metadata and public tool lists. It did not complete a real sign-in.
+- The multi-account facts come from the Composio documentation. We did not test them with real accounts.
+- Vendor limits and prices can change. Check them again before each milestone starts.

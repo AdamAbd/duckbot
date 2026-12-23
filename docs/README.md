@@ -25,8 +25,9 @@ The design follows the Agent Harness framework from Sarah (Composio), ["I revers
 | 13 | [roadmap/phase-3-ui.md](./roadmap/phase-3-ui.md) | M19–M24 proposal for Solid Layers, raised controls and the Base UI migration. |
 | 14 | [roadmap/phase-3-expansion.md](./roadmap/phase-3-expansion.md) | M25–M29 proposal for native Model Effort adapters, 4-layer Model catalog, Stateless Push Relay ([ADR 0013](./adr/0013-self-hosting-and-push-relay.md)), iOS, messaging Surfaces, Workspaces, and Cloud Browser. |
 | 15 | [roadmap/phase-3-observability.md](./roadmap/phase-3-observability.md) | M30–M33 proposal for Cloudflare Native Observability and Issues, PostHog flags and privacy-mode AI metrics, Sentry cross-platform crashes and agent tracing, and Better Stack Free uptime. |
-| 16 | [analysis/phase-1-2-audit.md](./analysis/phase-1-2-audit.md) | Audit scores for Phase 1 and Phase 2, and the Entry Gate for Phase 3 |
-| 17 | [testing.md](./testing.md) | Test commands, mobile test environments, and browser runtime research |
+| 16 | [roadmap/phase-3-apps.md](./roadmap/phase-3-apps.md) | M34–M35 proposal for direct MCP sign-in and App Accounts ([ADR 0015](./adr/0015-direct-mcp-first.md)) |
+| 17 | [analysis/phase-1-2-audit.md](./analysis/phase-1-2-audit.md) | Audit scores for Phase 1 and Phase 2, and the Entry Gate for Phase 3 |
+| 18 | [testing.md](./testing.md) | Test commands, mobile test environments, and browser runtime research |
 
 ## Core Principles
 
@@ -34,7 +35,7 @@ The design follows the Agent Harness framework from Sarah (Composio), ["I revers
 2. **BYOK for all third-party services** (Model, Composio, Instabox, and Infisical). Email in Phase 2 is the only exception ([ADR 0007](./adr/0007-byok-everything.md)).
 3. **Interactive Brain.** A User can select a Coding Agent for direct chat. Background work uses BYOK Models ([ADR 0012](./adr/0012-interactive-agent-brain.md)).
 4. **Official interfaces only for Usage.** Vendor session limits never come from local tokens or undocumented endpoints ([ADR 0009](./adr/0009-usage-official-interfaces-only.md)).
-5. **API over Browser.** Bots operate Apps through Composio and MCP. Browser automation is the last resort.
+5. **API over Browser.** Bots operate Apps through direct MCP first, then Composio ([ADR 0015](./adr/0015-direct-mcp-first.md)). Browser automation is the last resort.
 6. **Proactive over Reactive.** Routine, Trigger, Heartbeat, and Dreaming are core features, not add-ons.
 7. **Security by Design.** More autonomy requires stricter Policies, tighter execution isolation, and Vault Secret handling ([ADR 0008](./adr/0008-vault-secrets-never-in-context.md)).
 8. **Shared everything.** Developers write each screen once and run it on web, Tauri, and Expo ([ADR 0004](./adr/0004-shared-ui-platform-files.md)).
@@ -54,6 +55,7 @@ The design follows the Agent Harness framework from Sarah (Composio), ["I revers
 | **3 (M19–M24) · Proposal** | [Solid Layers](./roadmap/phase-3-ui.md) | Web, Desktop and mobile | The User sees one solid style with raised controls on each Surface. |
 | **3 (M25–M29) · Proposal** | [Model Effort, Surfaces, and Workspaces](./roadmap/phase-3-expansion.md) | + iOS, Telegram, WhatsApp, iMessage | Native Effort adapters, 4-layer Model catalog, Push Relay ([ADR 0013](./adr/0013-self-hosting-and-push-relay.md)), messaging Surfaces, Workspaces, and Cloud Browser. |
 | **3 (M30–M33) · Proposal** | [Observability, Crashes, and Feature Flags](./roadmap/phase-3-observability.md) | Web, Desktop and mobile | The operator finds failures without access to chat text. |
+| **3 (M34–M35) · Proposal** | [Direct Apps and App Accounts](./roadmap/phase-3-apps.md) | Web, Desktop and mobile | The User connects Apps such as Notion without a Composio Key and uses up to 5 accounts for each App. |
 
 ## Rejected Research Takeaways
 
@@ -83,7 +85,7 @@ Duck Bot explicitly rejects these patterns from competitor research:
 - [Vercel Board](https://vercel.com/docs/board): reference model for Channel, Thread, and Task.
 - [OpenUI (Thesys)](https://github.com/thesysdev/openui): Generative UI spike (Web and Android) passed with a live BYOK Model (`gpt-6-luna`, 7/7 runs, 0 parse errors). See [roadmap/phase-2.md](./roadmap/phase-2.md#m4--mobile-android-and-generative-ui) and [ADR 0002](./adr/0002-agents-sdk-host-tanstack-ai-loop.md).
 - Visual roadmap, flowchart, components, and research: Figma file **Duck Bot**:
-  - `Duck Bot Page`: `Development Plan` (boards `01 Overview` through `13 Phase 3 · Entry Gate`) and `Duck Bot Flowchart` (14 lanes, `A`–`N`). Phase 1 flowchart lanes show the Phase 2 sidebar and multi-Bot sample data as an end-product preview. First-run screens `A2–A6` hide other Bots, Groups, and Channels.
+  - `Duck Bot Page`: `Development Plan` (boards `01 Overview` through `14 Phase 3 · Direct Apps and App Accounts`) and `Duck Bot Flowchart` (14 lanes, `A`–`N`). Phase 1 flowchart lanes show the Phase 2 sidebar and multi-Bot sample data as an end-product preview. First-run screens `A2–A6` hide other Bots, Groups, and Channels.
     - Lanes `A–C`: `A` First run, `B` Chat, `C` Approvals & secrets. Lanes `D–F`: `D` Desk & memory, `E` Routines, `F` Computer & coding agents.
     - Desktop lanes `G–J`: `G` Settings (with User Menu and Notifications), `H` Settings drill-ins, `I` Bots, groups, channels & tasks, `J` Bot settings.
     - Auth and mobile lanes `K–N`: `K` Sign in & mobile auth, `L` Mobile, `M` Mobile settings, `N` Mobile bot settings.
@@ -103,6 +105,6 @@ These documented flows still need dedicated Figma screens:
 - **Approvals and Policy:** *Act freely* Auto-Review toggle.
 - **Memory:** Shared User Memory controls.
 - **Computer and Coding Agents:** Instabox setup, Desktop tray `"Stop all"` kill switch, Run metadata (auth source, branch), PR result, scheduled Runs, and KV-blocked state.
-- **Settings and Skills:** Skill update diff review (`G4`), App accounts detail, Coding Agent detail, and Add Secret.
+- **Settings and Skills:** Skill update diff review (`G4`), App Accounts detail (M35), MCP sign-in (M34), Coding Agent detail, and Add Secret.
 - **Collaboration (Phase 2):** Bot, Group, and Channel creation, Group Responder Mode selector (`I3`), Handoff Card `Pause`/`Reassign` (`I2`), R2 report link, and Task dependencies/Lease (`I7`).
 - **Phase 2 Surfaces:** MCP Control Plane OAuth 2.1 and mobile-to-Desktop command flow.
