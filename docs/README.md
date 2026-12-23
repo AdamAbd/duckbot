@@ -22,7 +22,7 @@ The design follows the Agent Harness framework from Sarah (Composio), ["I revers
 | 10 | [analysis/scheduled-coding-agents.md](./analysis/scheduled-coding-agents.md) | Evaluation of ToS, execution security, and reliability for scheduled Coding Agents |
 | 11 | [roadmap/phase-3.md](./roadmap/phase-3.md) | Deploy on your cloud proposal, provider requirements and recovery tests |
 | 12 | [roadmap/phase-3-computers.md](./roadmap/phase-3-computers.md) | M13–M18 proposal for screen control, terminal access, wake and remote login. Includes the ComputeSDK review. |
-| 13 | [roadmap/phase-3-ui.md](./roadmap/phase-3-ui.md) | M19–M24 proposal for Solid Layers, raised controls and the Base UI trial. |
+| 13 | [roadmap/phase-3-ui.md](./roadmap/phase-3-ui.md) | M19–M24 proposal for Solid Layers, raised controls and the Base UI migration. |
 | 14 | [roadmap/phase-3-expansion.md](./roadmap/phase-3-expansion.md) | M25–M29 proposal for native Model Effort adapters, 4-layer Model catalog, Stateless Push Relay ([ADR 0013](./adr/0013-self-hosting-and-push-relay.md)), iOS, messaging Surfaces, Workspaces, and Cloud Browser. |
 | 15 | [roadmap/phase-3-observability.md](./roadmap/phase-3-observability.md) | M30–M33 proposal for Cloudflare Native Observability and Issues, PostHog flags and privacy-mode AI metrics, Sentry cross-platform crashes and agent tracing, and Better Stack Free uptime. |
 | 16 | [analysis/phase-1-2-audit.md](./analysis/phase-1-2-audit.md) | Audit scores for Phase 1 and Phase 2, and the Entry Gate for Phase 3 |
@@ -75,6 +75,7 @@ Duck Bot explicitly rejects these patterns from competitor research:
 - **Live thinking text:** The working Worked Trace shows the step name and elapsed time only. Thinking text shows only in Advanced Mode, in the open Worked Trace.
 - **Retry that keeps the earlier reply:** `Retry` replaces the earlier reply.
 - **Old AI SDK Elements registry (`elements.ai-sdk.dev`):** Replaced by shadcn AI Elements ([ADR 0011](./adr/0011-chat-components-shadcn-ai-elements.md)).
+- **UI SDK (`@ui-sdk/react`):** Duck Bot uses shadcn/ui on Base UI. UI SDK is in beta ([ADR 0014](./adr/0014-shadcn-base-ui.md)).
 
 ## References
 
