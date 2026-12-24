@@ -1,0 +1,60 @@
+# Phase 3 proposal: Notifications
+
+[Notifications flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180835) · Code check 24 December 2026
+
+**Status:** The owner approved the layout and the new functions on 24 December 2026. The layout is in the Figma library and in lanes 13.02 to 13.06. The milestone is still a proposal. No Development Plan board exists yet. The work has not started.
+
+**Goal:** The User selects what to hear about, on which device, and when.
+
+[harness.md](../architecture/harness.md#notifications) has the rules of the page. This document has the work.
+
+## Current behavior
+
+| Area | Today |
+|---|---|
+| Place | A section in Settings → Account. Mobile has its own row. |
+| Events | Two switches: `Needs you` (on) and `Done while you were away` (off). `Done while you were away` shows only in an open app. It sends no Web Push and no Android push. |
+| Devices | One switch for the current device. No list of the other devices. |
+| Desktop switch | Saved only on that Desktop. The server does not know it. |
+| Test | Not available. |
+| Quiet hours | Only for the Heartbeat of each Bot. |
+
+## Decisions
+
+The owner made these decisions on 24 December 2026.
+
+- `Notifications` is a tab in the `You` group.
+- Three picture cards replace the two event switches.
+- The device list, `Send a test`, and quiet hours for all Bots are in scope.
+
+---
+
+## M43: Notifications tab
+
+**Depends on:** The new Settings layout and the Time zone in `General` from [M23](./phase-3-ui.md). The session list in [M41](./phase-3-account.md) can supply the device names. iPhone notifications need [M26](./phase-3-expansion.md).
+
+**Scope**
+
+- Add the tab to the Settings Modal and to the mobile list. Open old `?settings=account#notifications` links in the new tab.
+- Map the cards to the two saved values. `Needs you` = on and off. `Everything` = on and on. `Nothing` = off and off. No data change is necessary for these three.
+- A User can have `Needs you` off and `Done while you were away` on. Change this pair to `Everything`, because the User wants at least the results.
+- Save a name and an on or off state for each device on the server. Move the Desktop switch from local storage to the server.
+- When the User turns a device off, keep its subscription, so that another device can turn it on again. A blocked device can change only on that device.
+- Send Web Push and Android push for Routine results and Channel replies when `Everything` is on. This needs two new notification kinds.
+- A server has no screen. Its `Run started` alert goes to the phone and web, and it obeys the cards, the device switches, and quiet hours.
+- `Send a test` uses the same send path as a real notification. Limit how often a User can send it.
+- Save one quiet time range for the User. Check it on the server before each send. Use the Time zone from General, also when the clock changes.
+- Items from quiet hours stay in Desk. Do not send them as one group in the morning.
+
+**Not in scope:** Different choices for each device or each Bot, sounds, and a morning summary.
+
+**Acceptance**
+
+- [ ] The three cards send the correct notification kinds on web, Desktop, and Android.
+- [ ] A phone that is turned off on the web gets no notification. It gets them again after the User turns it on from the web.
+- [ ] During quiet hours, an Approval appears in Desk and no device gets a notification.
+- [ ] A range that crosses midnight and a change of the clock both work.
+- [ ] A remote-started Run always shows on its Desktop. A server is the exception.
+- [ ] A test arrives on each device that is on, also during quiet hours.
+- [ ] A blocked browser shows the notice, and its switch does not change.
+- [ ] A failed save returns to the last choice.

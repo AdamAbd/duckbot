@@ -36,7 +36,7 @@ The owner made these decisions on 23 December 2026:
 - A 401 response sets the status to `needs-sign-in`. No screen or route starts the sign-in.
 - `customMcpToolsForTurn` adds each confirmed tool schema to each turn (`packages/harness/src/hub/user-hub.ts`).
 - `mcpToolName` uses the server name. Two servers with one name can have the same tool names (`packages/harness/src/tools/builtin.ts`).
-- The web app already installs `@modelcontextprotocol/client` 2.5.0. This package contains the OAuth and elicitation functions.
+- The web app installs `@modelcontextprotocol/client` 2.5.0 for E2E tests only. The harness does not have it. This package contains the OAuth and elicitation functions.
 
 ### Delivery order
 
@@ -55,7 +55,7 @@ The owner made these decisions on 23 December 2026:
 | Tokens | Encrypt tokens and client secrets in `UserHub`. Let only one refresh run at a time for each connection |
 | Disconnect | Revoke the token when the vendor supports it. Then delete the local copy |
 | Quota | Show a clear message when a vendor reports a daily limit. Do not retry until the limit resets |
-| Catalog | Add tested official servers to the App catalog. Show Composio only when the App needs it |
+| Catalog | Add tested official servers to the App catalog. Ask for the Composio Key only when the App needs it. Notion and Linear connect without a key ([layout](../architecture/harness.md), lane `11.07`) |
 | Tool search | Give the Model a search tool and a run tool for MCP. Keep the Policy Gate on each call |
 | Tests | Use fake OAuth and MCP servers in CI. Test live vendors manually |
 
@@ -103,7 +103,7 @@ Direct MCP does not replace Composio Triggers. A User who needs an App Trigger s
 | Approval | Show the account on the card. Connect the Approval and each permanent allow rule to that account |
 | Bot access | Replace the App switch with one switch for each account. Keep new accounts off for existing Bots |
 | Triggers | Store the account with each Trigger. Ignore an event from a different account |
-| Settings | Show the name, identity, and status of each account. Rename or disconnect one account at a time |
+| Settings | Show the accounts on the App details page, for example `2 of 5`. Show the name, identity, and status of each account. Rename or disconnect one account at a time |
 
 ### Exit criteria
 

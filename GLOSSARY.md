@@ -32,8 +32,12 @@ A language model from an AI vendor that Duck Bot accesses with a BYOK Key owned 
 Three named Model assignments with global defaults and per-Bot overrides. **Main Model** handles primary turns, **Background Model** handles titles, summaries, Heartbeats, and Dreaming, and **Backup Model** handles failover.
 *Do not use*: Primary model, Background tasks
 
+**Advanced Models**
+Optional global Models for one type of work: `Decision`, `Image`, `Speech`, and `Transcription`. M44 adds `Realtime`. They are in the foldable `Advanced` part of Settings → Models. This is not Advanced Mode. Planned for [M37](docs/roadmap/phase-3-models.md).
+*Do not use*: Specialist models, extra models
+
 **Effort**
-The reasoning depth selected for a Model slot or Coding Agent (`Low`, `Medium`, `High`, or `Max`). Each vendor adapter maps Effort to supported vendor values.
+The reasoning depth selected for a Model slot or Coding Agent (`Low`, `Medium`, `High`, or `Max`). Each vendor adapter maps Effort to supported vendor values. M36 adds `Extra` between `High` and `Max`.
 *Do not use*: Thinking level, reasoning budget
 
 **Bot folder**
@@ -45,7 +49,7 @@ The private directory for one Bot on a Computer. A Bot can use this directory wi
 The project directory the User selects for a Bot on one Computer. Desktop checks access before each Run.
 
 **Coding Agent**
-An official vendor coding tool: Claude Code, Codex, or Antigravity (`agy`). A Bot invokes the unmodified binary as a tool on a Desktop or Computer.
+An official vendor coding tool: Claude Code, Codex, or Antigravity (`agy`). A Bot invokes the unmodified binary as a tool on a Desktop or Computer. Each Coding Agent on each Desktop or Computer is a separate choice. OpenCode is a proposal in [M36](docs/roadmap/phase-3-models.md).
 *Do not use*: Engine, agent (standalone)
 
 **BYOK Key**
@@ -79,15 +83,23 @@ The brand-blue (`#0B4EB6`) panel with the yellow `duckvatar` shown beside sign-u
 *Do not use*: Hero panel, auth banner
 
 **Composer**
-The single-line quiet pill input bar (`Rich Chat Composer`). Use `+` to attach files, `@` to mention Bots or Apps, and `/` to invoke Skills. While the Bot works, a round Stop icon button replaces Send, and a new message steers the current turn.
+The single-line quiet pill input bar (`Rich Chat Composer`). Use `+` to attach files, `@` to mention Bots or Apps (M21 adds names of attached files), and `/` to invoke Skills. While the Bot works, a round Stop icon button replaces Send, and a new message steers the current turn.
 *Do not use*: Input box, prompt box
+
+**Attachment Tile**
+The small tile that shows one file in the Composer or above a sent message. It shows the file preview and the state of the file: ready, uploading, failed, waiting, loading, or not available. Planned for M21.
+*Do not use*: File chip, attachment card
+
+**File Name**
+The inline label that shows the name of an attached file inside message text. The User adds it with `@` or drags an Attachment Tile into the text. Planned for M21.
+*Do not use*: File tag, file mention pill
 
 **Suggestion Chips**
 Up to three small action buttons shown outside a card to guide the next step.
 *Do not use*: Quick replies, prompt pills
 
 **Settings Modal**
-The global settings dialog with seven tabs: `Account`, `Models`, `Apps`, `Skills`, `Vault`, `Computers`, and `Usage`.
+The global settings dialog with nine tabs in two groups: `You` (`Account`, `General`, `Notifications`, `Usage`) and `Bots` (`Models`, `Apps`, `Skills`, `Vault`, `Computers`). `Account` holds the name, picture, sign-in methods, devices, Agents with access, Email for Bots, data download, and account deletion. `General` holds Theme, Send with, Advanced Mode, Time zone, and Open at login (Desktop app only). `Notifications` holds what to hear about, the devices, and quiet hours. `Search settings` finds a setting by name on all tabs. Planned for M23. The current code has seven tabs in one list.
 *Do not use*: Preferences dialog, global drawer
 
 **Bot Panel**
@@ -135,15 +147,27 @@ An inline card shown when one Bot delegates work to another Bot, with `Pause` an
 *Do not use*: Delegation banner, transfer card
 
 **Simple Mode and Advanced Mode**
-Two disclosure levels in the UI. Simple Mode is the default; Advanced Mode exposes per-Action-Class Policy controls and expanded `Worked` trace diagnostics.
+Two disclosure levels in the UI. Simple Mode is the default; Advanced Mode exposes per-Action-Class Policy controls and expanded `Worked` trace diagnostics. The User turns on Advanced Mode in Settings -> `General` (planned for M23). In the current code, each Bot has its own switch in Bot Panel -> `Policy`.
 *Do not use*: Basic mode, expert mode
 
 **Worked Trace**
-The one row on each Bot work turn. While the Bot works, it shows the current step name and elapsed time, never thinking text. When the turn ends, it folds to `Worked for <time>`, opens to show steps as plain sentences (Advanced Mode adds step input, step output, and thinking text), and keeps a deterministic error badge if any tool fails. Failures, Approvals, and questions never fold ([chat.md](./docs/architecture/chat.md#worked-trace)).
+The one row on each Bot work turn. While the Bot works, it shows the current step name and elapsed time, never thinking text. When the work ends without a problem, the row goes away (planned for M21; in the current code, the folded row stays). `Show steps` in the More menu opens it again as `Worked for <time>`, with the steps as plain sentences. In Advanced Mode, the folded row stays and adds step input, step output, and thinking text. If a tool fails, the row stays with a deterministic error badge. Failures, Approvals, and questions never fold ([chat.md](./docs/architecture/chat.md#worked-trace)).
 *Do not use*: Thinking log, tool trace, work row, streaming status
 
+**Message Actions**
+The bar beside a message bubble with React, Reply, Copy, and More. On mobile, press and hold a message to see the same actions ([chat.md](./docs/architecture/chat.md#message-actions)). Planned for M21.
+*Do not use*: Message toolbar, context menu, footer actions
+
+**Reaction**
+One emoji that a User or a Bot adds to a message. It never starts a Turn and never decides an Approval. Planned for M21.
+*Do not use*: Emoticon, like, vote
+
+**Quote**
+The text above a message that shows which message, words, or file it replies to. Planned for M21.
+*Do not use*: Citation, reference, mention
+
 **Usage**
-The Settings tab and Rail **Usage Ring** split into two parts. `Bots` shows Duck Bot BYOK data and Runs; `Coding agents on <Desktop name>` shows official vendor session limits.
+The Settings tab and Rail **Usage Ring** split into two parts. `Limits` shows what is left of the 5-hour and weekly limits of each Coding Agent. `Bots` shows Duck Bot BYOK data and Runs. Planned for M23. The current code shows the percent used, without tabs.
 *Do not use*: Billing, spend meter
 
 ## Execution Locations
@@ -153,7 +177,7 @@ The Duck Bot application on the personal machine of the User (for example, `MacB
 *Do not use*: Host, local agent, connector
 
 **Computer**
-A cloud machine owned by the User. Settings lists each Instabox account under Sandboxs. Each account has a separate working folder. Bots run terminal commands, Skill scripts, and Coding Agents on a Computer.
+A cloud machine owned by the User. Settings lists each Instabox account under `Cloud computers` (`Sandboxes` in the current code). Each account has a separate working folder. Bots run terminal commands, Skill scripts, and Coding Agents on a Computer.
 *Do not use*: Sandbox (for Computer), box, VM
 
 **Bridge**
@@ -169,6 +193,10 @@ The binding of one Desktop to one User with an Ed25519 key pair so that the plat
 **App**
 A third-party application connected through the MCP server of its vendor or through Composio. A Bot operates an App through APIs instead of a browser.
 *Do not use*: Integration, connector, toolkit
+
+**Catalog**
+The list of Apps or Skills that the User can add. It is the first page of the `Apps` and `Skills` tabs in the Settings Modal (planned for M23 in `Skills`). The Catalog stays open when the User has no Composio Key.
+*Do not use*: Store, marketplace, directory
 
 **App Account**
 One signed-in account of an App, with its own name and tokens. Phase 3 lets the User connect more than one App Account to an App.
@@ -191,7 +219,7 @@ A time-limited lock on a Task. A Bot, or an external Coding Agent through the MC
 *Do not use*: Claim lock, reservation
 
 **MCP Control Plane**
-The Phase 2 authenticated Worker MCP server at `/mcp` (OAuth 2.1). External Coding Agents can query and claim Tasks, post to Channels, and message Bots. It never resolves Approvals, reads Vault Secrets, changes Policy, or deletes Bots or Memory. The User allows each agent on the consent screen and can remove it in Settings → Apps → `Agents with access`.
+The Phase 2 authenticated Worker MCP server at `/mcp` (OAuth 2.1). External Coding Agents can query and claim Tasks, post to Channels, and message Bots. It never resolves Approvals, reads Vault Secrets, changes Policy, or deletes Bots or Memory. The User allows each agent on the consent screen and can remove it in Settings → Account → `Agents with access` (in Settings → Apps until M41).
 *Do not use*: External API, control server
 
 ## Memory

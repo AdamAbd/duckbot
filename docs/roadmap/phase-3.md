@@ -55,11 +55,11 @@ The [Phase 1 and Phase 2 audit](../analysis/phase-1-2-audit.md) defines Entry Ga
 | Memory index | Production always declares Vectorize. The code can use the SQLite index in BotAgent without it | Make the Vectorize binding optional | M9 |
 | Android push | Firebase Cloud Messaging (FCM) uses the fixed project `duck-bot-a2a70`. Production always declares its bindings | Make the FCM bindings optional. Use the Push Relay | M10 and M25 |
 | Web Push | Production declares three VAPID Secrets. Web Push stays off without the two keys | Create one key pair for each installation | M10 |
-| Registration | Any person can register with an email and password. No password reset exists | Permit one owner only. Supply an owner recovery procedure | M10 |
+| Registration | Any person can register with an email and password. No password reset exists. [M41](./phase-3-account.md) adds a reset link by email | Permit one owner only. Supply an owner recovery procedure | M10 |
 | Vault master key | No code rotates `VAULT_MASTER_KEY` | Supply key recovery. See OD-8.3 for rotation | M10 and M11 |
-| Coding Agent Policy check | A KV read error or an invalid value permits new Runs | Repair EG-05 | Before M10 |
+| Coding Agent Policy check | A KV read error or an invalid value stops new Runs. Commit `62bc666` repaired EG-05 | None | Done |
 | Health check | `/api/health` returns a fixed response | Report migrations, bindings, push and Email status | M10 |
-| Export and deletion | No account export or account deletion exists | Add export, restore and deletion | M11 |
+| Export and deletion | No account export or account deletion exists | Add export and restore for the owner. [M42](./phase-3-account.md) adds the data download and account deletion for the User | M11 and M42 |
 | Tools | The repository uses Bun 1.5.0 and `bun.lock`. The deploy script runs `cf deploy` | Use the same pinned tools in the installer | M9 |
 
 ## Delivery sequence
@@ -468,6 +468,10 @@ Memory values use proportional set size (PSS) in MiB.
 - [Model Effort, Surfaces, and Workspaces](phase-3-expansion.md) covers M25 to M29. M25 includes the Push Relay.
 - [Observability, Crashes, and Feature Flags](phase-3-observability.md) covers M30 to M33.
 - [Direct Apps and App Accounts](phase-3-apps.md) covers M34 and M35. [ADR 0015](../adr/0015-direct-mcp-first.md) sets the connection order.
+- [Model Options and Advanced Models](phase-3-models.md) covers M36, M37, and M44.
+- [Command Line, Folder Access, and Coding Agents](phase-3-cli.md) covers M38 to M40.
+- [Account, Devices, and User Data](phase-3-account.md) covers M41 and M42.
+- [Notifications](phase-3-notifications.md) covers M43.
 - [ADR 0013](../adr/0013-self-hosting-and-push-relay.md) covers self-hosting and the Push Relay.
 
 Keep the [other expansion items](phase-2.md#phase-3-backlog) in the backlog.

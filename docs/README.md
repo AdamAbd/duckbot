@@ -26,8 +26,12 @@ The design follows the Agent Harness framework from Sarah (Composio), ["I revers
 | 14 | [roadmap/phase-3-expansion.md](./roadmap/phase-3-expansion.md) | M25–M29 proposal for native Model Effort adapters, 4-layer Model catalog, Stateless Push Relay ([ADR 0013](./adr/0013-self-hosting-and-push-relay.md)), iOS, messaging Surfaces, Workspaces, and Cloud Browser. |
 | 15 | [roadmap/phase-3-observability.md](./roadmap/phase-3-observability.md) | M30–M33 proposal for Cloudflare Native Observability and Issues, PostHog flags and privacy-mode AI metrics, Sentry cross-platform crashes and agent tracing, and Better Stack Free uptime. |
 | 16 | [roadmap/phase-3-apps.md](./roadmap/phase-3-apps.md) | M34–M35 proposal for direct MCP sign-in and App Accounts ([ADR 0015](./adr/0015-direct-mcp-first.md)) |
-| 17 | [analysis/phase-1-2-audit.md](./analysis/phase-1-2-audit.md) | Audit scores for Phase 1 and Phase 2, and the Entry Gate for Phase 3 |
-| 18 | [testing.md](./testing.md) | Test commands, mobile test environments, and browser runtime research |
+| 17 | [roadmap/phase-3-models.md](./roadmap/phase-3-models.md) | M36, M37, and M44 proposal for Model options, one Coding Agent row for each computer, and Advanced Models for decisions, images, voice, and live voice |
+| 18 | [roadmap/phase-3-cli.md](./roadmap/phase-3-cli.md) | M38–M40 proposal for a command line tool that pairs a server, folder access from each Surface, and Coding Agents for each computer |
+| 19 | [roadmap/phase-3-account.md](./roadmap/phase-3-account.md) | M41–M42 proposal for the account picture, the device list, password change and reset, data download, and account deletion |
+| 20 | [roadmap/phase-3-notifications.md](./roadmap/phase-3-notifications.md) | M43 proposal for the Notifications tab, the device list, a test notification, and quiet hours |
+| 21 | [analysis/phase-1-2-audit.md](./analysis/phase-1-2-audit.md) | Audit scores for Phase 1 and Phase 2, and the Entry Gate for Phase 3 |
+| 22 | [testing.md](./testing.md) | Test commands, mobile test environments, and browser runtime research |
 
 ## Core Principles
 
@@ -56,6 +60,10 @@ The design follows the Agent Harness framework from Sarah (Composio), ["I revers
 | **3 (M25–M29) · Proposal** | [Model Effort, Surfaces, and Workspaces](./roadmap/phase-3-expansion.md) | + iOS, Telegram, WhatsApp, iMessage | Native Effort adapters, 4-layer Model catalog, Push Relay ([ADR 0013](./adr/0013-self-hosting-and-push-relay.md)), messaging Surfaces, Workspaces, and Cloud Browser. |
 | **3 (M30–M33) · Proposal** | [Observability, Crashes, and Feature Flags](./roadmap/phase-3-observability.md) | Web, Desktop and mobile | The operator finds failures without access to chat text. |
 | **3 (M34–M35) · Proposal** | [Direct Apps and App Accounts](./roadmap/phase-3-apps.md) | Web, Desktop and mobile | The User connects Apps such as Notion without a Composio Key and uses up to 5 accounts for each App. |
+| **3 (M36, M37, M44) · Proposal** | [Model Options and Advanced Models](./roadmap/phase-3-models.md) | Web, Desktop and mobile | The User selects options for each Model, and Models for decisions, images, voice, and live voice. |
+| **3 (M38–M40) · Proposal** | [Command Line, Folder Access, and Coding Agents](./roadmap/phase-3-cli.md) | Web, Desktop, mobile, and servers | The User pairs a server with one command and manages folders and Coding Agents from each Surface. |
+| **3 (M41–M42) · Proposal** | [Account, Devices, and User Data](./roadmap/phase-3-account.md) | Web, Desktop and mobile | The User logs out other devices, downloads all data, and deletes the account. |
+| **3 (M43) · Proposal** | [Notifications](./roadmap/phase-3-notifications.md) | Web, Desktop and mobile | The User selects what to hear about, on which device, and when. |
 
 ## Rejected Research Takeaways
 
@@ -76,6 +84,8 @@ Duck Bot explicitly rejects these patterns from competitor research:
 - **Empty chat layout (centred Composer, a prompt line, and buttons below the Composer):** A new chat is a normal thread that starts with an introduction from the Bot ([chat.md](./architecture/chat.md#new-chat)).
 - **Live thinking text:** The working Worked Trace shows the step name and elapsed time only. Thinking text shows only in Advanced Mode, in the open Worked Trace.
 - **Retry that keeps the earlier reply:** `Retry` replaces the earlier reply.
+- **Actions under every reply:** Message actions show beside the bubble on hover, or after press and hold on mobile ([chat.md](./architecture/chat.md#message-actions)).
+- **Reactions as Approvals:** Only the buttons on an Approval card approve or deny.
 - **Old AI SDK Elements registry (`elements.ai-sdk.dev`):** Replaced by shadcn AI Elements ([ADR 0011](./adr/0011-chat-components-shadcn-ai-elements.md)).
 - **UI SDK (`@ui-sdk/react`):** Duck Bot uses shadcn/ui on Base UI. UI SDK is in beta ([ADR 0014](./adr/0014-shadcn-base-ui.md)).
 
@@ -85,7 +95,7 @@ Duck Bot explicitly rejects these patterns from competitor research:
 - [Vercel Board](https://vercel.com/docs/board): reference model for Channel, Thread, and Task.
 - [OpenUI (Thesys)](https://github.com/thesysdev/openui): Generative UI spike (Web and Android) passed with a live BYOK Model (`gpt-6-luna`, 7/7 runs, 0 parse errors). See [roadmap/phase-2.md](./roadmap/phase-2.md#m4--mobile-android-and-generative-ui) and [ADR 0002](./adr/0002-agents-sdk-host-tanstack-ai-loop.md).
 - Visual roadmap, flowchart, components, and research: Figma file **Duck Bot**:
-  - `Duck Bot Page`: `Development Plan` (boards `01 Overview` through `14 Phase 3 · Direct Apps and App Accounts`) and `Duck Bot Flowchart` (14 lanes, `A`–`N`). Phase 1 flowchart lanes show the Phase 2 sidebar and multi-Bot sample data as an end-product preview. First-run screens `A2–A6` hide other Bots, Groups, and Channels.
+  - `Duck Bot Page`: `Development Plan` (boards `01 Overview` through `14 Phase 3 · Direct Apps and App Accounts`) and `Duck Bot Flowchart` (14 lanes, `A`–`N`). Since 22 December 2026, each feature has its own page (`01` to `14`), and [phase-3-ui.md](./roadmap/phase-3-ui.md) lists them. The screen IDs keep these letters. Phase 1 flowchart lanes show the Phase 2 sidebar and multi-Bot sample data as an end-product preview. First-run screens `A2–A6` hide other Bots, Groups, and Channels.
     - Lanes `A–C`: `A` First run, `B` Chat, `C` Approvals & secrets. Lanes `D–F`: `D` Desk & memory, `E` Routines, `F` Computer & coding agents.
     - Desktop lanes `G–J`: `G` Settings (with User Menu and Notifications), `H` Settings drill-ins, `I` Bots, groups, channels & tasks, `J` Bot settings.
     - Auth and mobile lanes `K–N`: `K` Sign in & mobile auth, `L` Mobile, `M` Mobile settings, `N` Mobile bot settings.
@@ -104,7 +114,7 @@ These documented flows still need dedicated Figma screens:
 
 - **Approvals and Policy:** *Act freely* Auto-Review toggle.
 - **Memory:** Shared User Memory controls.
-- **Computer and Coding Agents:** Instabox setup, Desktop tray `"Stop all"` kill switch, Run metadata (auth source, branch), PR result, scheduled Runs, and KV-blocked state.
-- **Settings and Skills:** Skill update diff review (`G4`), App Accounts detail (M35), MCP sign-in (M34), Coding Agent detail, and Add Secret.
+- **Computer and Coding Agents:** Desktop tray `"Stop all"` kill switch, Run metadata (auth source, branch), PR result, scheduled Runs, and KV-blocked state.
+- **Settings and Skills:** Skill update diff review (opens from `G34`), MCP sign-in (M34), and Add Secret.
 - **Collaboration (Phase 2):** Bot, Group, and Channel creation, Group Responder Mode selector (`I3`), Handoff Card `Pause`/`Reassign` (`I2`), R2 report link, and Task dependencies/Lease (`I7`).
 - **Phase 2 Surfaces:** MCP Control Plane OAuth 2.1 and mobile-to-Desktop command flow.

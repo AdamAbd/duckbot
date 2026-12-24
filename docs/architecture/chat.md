@@ -2,7 +2,7 @@
 
 This document defines how a chat with a Bot looks and behaves. The same rules apply in a 1:1 chat, a Group, a Channel, and the Thread Panel. Chat components come from shadcn AI Elements with TanStack AI ([ADR 0011](../adr/0011-chat-components-shadcn-ai-elements.md)).
 
-Decided on 2026-12-10. Figma reference: section `Duck Bot Flowchart` on `Duck Bot Page`, lanes `B`, `C`, `I`, and `L`.
+Decided on 2026-12-10. Figma reference: page `02 · Chat and replies`. Group and Channel screens are on page `07 · Groups and Channels`.
 
 ## Messages
 
@@ -14,6 +14,7 @@ Decided on 2026-12-10. Figma reference: section `Duck Bot Flowchart` on `Duck Bo
 ## Worked Trace
 
 Each Bot work turn has exactly one **Worked Trace** row ([GLOSSARY.md](../../GLOSSARY.md)).
+The row shows while the Bot works. It goes away when the work ends without a problem. This is planned for M21: in the current code, the folded row always stays.
 For a Coding Agent, this row shows the agent name and elapsed time.
 Open it to see Bot steps, agent steps, and the latest output or file changes.
 Approvals stay outside the row.
@@ -21,14 +22,20 @@ Approvals stay outside the row.
 | Turn state | What the row shows |
 |---|---|
 | Working | The name of the current step and the elapsed time (for example, `Checking Gmail · 12s`). The row never shows thinking text |
-| Done | One folded row: `Worked for 1m 12s`. A click opens it and shows the steps as plain sentences |
+| Done | No row. Only the reply stays |
+| Done, opened with `Show steps` | An open row: `Worked for 1m 12s`, with the steps as plain sentences |
+| Done in Advanced Mode | One folded row: `Worked for 1m 12s`. Select it to open the steps |
+| Step failed | The row stays open and shows the failed step |
 | Stopped | One folded row that says the User stopped the turn |
-| Routine result | The same folded row above the result |
+| Routine result | The same rules as a reply |
+
+- `Show steps` is in the More menu of the reply. It opens the row in its usual place, above the reply. `Hide steps` closes it.
 
 - Failures, Approvals, and questions from the Bot never fold. They stay visible in the thread after the turn ends.
-- When a step fails, the folded row keeps its error badge (for example, `1 failed`), and the failure stays visible below it.
+- When a step fails, the row keeps its error badge (for example, `1 failed`), and the failure stays visible below it.
 - The Worked Trace replaces the separate "is writing…" status line. Delegated work appears as steps in the same row. The Handoff Card does not change.
 - Simple Mode shows the steps as sentences only.
+- The User turns on Advanced Mode in Settings -> `General` (planned for M23). In the current code, each Bot has its own switch in Bot Panel -> `Policy`.
 - Advanced Mode can open a step to show its input and output (Tool pattern). It also shows the thinking text of the Bot between the steps (Reasoning pattern). The thinking text shows only in the open Worked Trace, never in the working row.
 
 ## New Chat
@@ -39,7 +46,7 @@ A new chat has no special empty layout. It is a normal thread, and the Composer 
 - **Group:** Each Bot in the Group posts one short introduction. The Suggestion Chips show below the last introduction only.
 - **Channel:** The first post is a welcome from Chief of Staff. The other Bots post their introductions as replies in the thread of that post.
 - The first message from the User appears below the introduction. The Suggestion Chips go away, and nothing else moves.
-- Introduction messages have no message actions.
+- Introduction messages have no `Retry` and no `Show steps`.
 
 ## Sending While the Bot Works
 
@@ -52,11 +59,127 @@ A new chat has no special empty layout. It is a normal thread, and the Composer 
 - While the Bot works, a round, neutral Stop icon button replaces Send in the same place.
 - The Composer stays the Tiptap Composer ([harness.md](./harness.md#composer)). Duck Bot does not use the AI Elements Prompt Input and has no model selector in the Composer.
 
+## Attachments
+
+Approved on 2026-12-23. Figma reference: screens `B24`, `B25`, `B29` to `B34`, `L35`, `L36`, and `L44` to `L49` on page `02 · Chat and replies`.
+
+### Limits
+
+- The User can attach up to four files. Each file can contain up to 5 MiB.
+- The Composer accepts text, Markdown, CSV, JSON, PDF, PNG, JPEG, and WebP files.
+- The Bot uses the first 32,000 characters of each text file.
+
+### Add Files
+
+- **Desktop:** Use `+`, paste an image, or drop files on the chat panel. The drop overlay covers the full chat panel.
+- **Mobile:** `+` opens a drawer with `Photos`, `Camera`, and `Files`.
+- Each file shows as an **Attachment Tile** above the text. Desktop tiles are 64 px high. Mobile tiles are 96 × 96 px.
+- Select a tile to open a preview of the file.
+
+### File Names in the Text
+
+- The Composer does not add a file name by itself.
+- The User types `@` and selects a file, or drags a tile into the text. The list shows files of this message first, then Bots and Apps.
+- The name stays in the sent message. The Model receives the name at the same position in the text.
+
+### States
+
+An ongoing state stays on the tile. A one-time event shows as a Toast. The Composer has no separate note line.
+
+| State | What the User sees | Where |
+|---|---|---|
+| Uploading | A progress ring and the percentage | Tile |
+| Upload failed | A red tile. Select it to try again. Send is off until the User retries or removes the file | Tile |
+| Offline | `Waiting`. The upload starts again when the connection returns | Tile |
+| Loading old messages | A placeholder with the same size as the tile | Tile |
+| File not in storage | `Not available` | Tile |
+| Text file above the character limit | `Read in part` | Tile |
+| File too large or type not supported | The file name and the reason. The other files stay | Toast |
+| More than four files | The first four files stay. The Toast gives the number of files that were not added | Toast |
+| Named file removed | The name leaves the text too. `Undo` restores the file and the name | Toast |
+
+Desktop Toasts show at the top right, below the Top Bar. Mobile Toasts show at the top of the screen. In Settings, Toasts show at the bottom, so that they do not cover Close.
+
+### Send
+
+- If the User sends during an upload, the message waits. It goes out when all uploads finish.
+- Send becomes a stop button with a progress ring. Select it to cancel.
+- Sent tiles show above the bubble. They use the same tile size, also for images.
+- The message stores file references. The Bot reads the files from R2 for the current Turn.
+- If the Bot cannot read one file, it answers from the other files and names the missing file.
+
+### Not in the Code Yet
+
+The code has the limits, the upload, Retry, Remove, paste, and a simple drop overlay. Send stays off until all uploads finish. These parts are design only:
+
+- The new tiles, the preview, the new drop overlay, and the mobile drawer
+- File names in the text and files in the `@` list
+- Upload progress and Send during an upload
+- `Undo` on the native Toast, and the new Toast positions
+- An answer when one file cannot be read. Today, one missing file stops the Turn
+
 ## Message Actions
 
-- Bot replies have two actions: `Copy` and `Retry`.
+Approved on 2026-12-23. Figma reference: screens `B35` to `B40` and `L50` to `L57` on page `02 · Chat and replies`.
+
+### Where the Actions Are
+
+- **Desktop:** A small bar shows beside the bubble on hover or keyboard focus. It is on the right of a Bot bubble and on the left of a User bubble. The thread does not move.
+- The bar has four icons: React, Reply, Copy, and More. There is no row of actions under the bubble.
+- **Mobile:** Press and hold a message. The message lifts and the rest of the screen dims. Quick reactions show above it, and a menu shows below it.
+- A long message shows only its first 300 px while the mobile menu is open.
+- **Keyboard:** Use Tab to go to a message. Press `E` to react, `R` to reply, or `C` to copy.
+
+| Message | Desktop More menu | Mobile menu |
+|---|---|---|
+| Bot reply | `Copy this part`, `Show steps`, `Retry` | `Reply`, `Copy`, `Select text`, `Show steps`, `Retry` |
+| User message | `Copy this part`, `Edit` | `Reply`, `Copy`, `Select text`, `Edit` |
+
+- [M37](../roadmap/phase-3-models.md) adds `Read aloud` to both menus of a Bot reply.
 - `Retry` replaces the earlier reply. The thread does not keep the earlier attempt.
-- The User can edit only their last message (`↑` in the Composer or the edit action on that message).
+- `Edit` shows only on the last message of the User. `↑` in the Composer does the same.
+- While a reply streams in, React and Reply work. Copy waits for the end of the reply.
+
+### Reactions
+
+- The User can select one of six quick emojis or open all emojis. The full list is a popover on desktop and a drawer with search on mobile.
+- Each person has one reaction on a message. A new emoji replaces the old one. Select your reaction again to remove it.
+- The reaction overlaps the bottom edge of the bubble by 10 px.
+- In a Group, the same emojis stack with a count. The reaction of the User has a dark border.
+- A reaction does not start a Turn. The Bot sees it at its next Turn.
+- A reaction never approves or denies an Approval. Only the buttons on the card do that.
+- A Bot can react to a short message, such as a thank you, and send no reply. It adds one emoji at most.
+- A Bot never adds a reaction to a failure or an Approval.
+- Offline, the reaction is faded. It goes out when the connection returns.
+- If the save fails, the reaction goes away. A Toast shows `Couldn't react` with `Try again`.
+
+### Reply
+
+- `Reply` puts a **Quote** above the text in the Composer. Swipe right on a message does the same on mobile.
+- A quote of a message shows its first line. A quote of selected text shows only those words. A quote of a file shows the file name.
+- Press Esc or select `×` to remove the quote. The typed text stays. A second Reply replaces the quote.
+- After Send, the quote shows above the bubble. Select it to go to the original message.
+- If `Retry` replaced the original message, the quote keeps its text but is not a link.
+- A reply that the User sends while the Bot works steers the current Turn.
+
+### Copy
+
+- `Copy` copies the full message as Markdown and as rich text.
+- `Copy this part` copies one paragraph. The paragraph under the pointer is marked. A code block copies in full, without its language label.
+- Select text to see a small bar with `Reply` and `Copy` above the words. A selection across two messages shows only `Copy`.
+- **Mobile:** `Select text` shows two handles. Move them to crop the text, then select `Reply` or `Copy`.
+- A Toast shows `Copied`.
+
+### Not in the Code Yet
+
+The code shows `Copy` and `Retry` under Bot replies, and `Edit` and `Copy` under the last User message. These parts are design only:
+
+- The bar beside the bubble, the More menu, and the mobile menu
+- Reactions, in the UI and in the data that the Bot reads
+- Reply and Quote
+- `Copy this part` and the actions for selected text
+- The rule that hides the Worked Trace, with `Show steps` and `Hide steps`
+- The `General` tab in Settings, with `Send with`. Today, Theme and Time zone are in `Account`, and Advanced Mode is in Bot Panel -> `Policy`
 
 ## Other Designed States
 
@@ -68,7 +191,6 @@ These states have Figma screens. Each one uses the components in [ADR 0011](../a
 - **Jump button:** When the User scrolls up, a button shows `New reply` or `Needs you`.
 - **Error in the thread:** One error card with one button.
 - **Connection lost:** A notice shows after a short delay, not on the first dropped frame.
-- **Attachments**. The User can attach up to four files. Each file can contain up to 5 MiB. The Composer accepts text, Markdown, CSV, JSON, PDF, PNG, JPEG, and WebP files. Wait for all uploads before you send the message. Retry or remove each failed upload. The message stores file references. The Bot reads the files from R2 for the current Turn. The Bot uses the first 32,000 characters of each text file.
 - **Dividers:** System dividers (for example, a day) and a `New since you left` divider.
 - **Plan before a large job:** The Bot shows its plan (Plan pattern) before it starts.
 - **Sources:** A row of source chips under the reply (Sources pattern).

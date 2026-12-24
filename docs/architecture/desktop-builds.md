@@ -53,7 +53,7 @@ Do these only when you want signed builds. Without them, CI makes unsigned test 
 1. Windows code signing: buy an OV or EV code signing certificate. Export it as `.pfx`. In the GitHub repository secrets, add `WINDOWS_CERTIFICATE` (base64 of the `.pfx`) and `WINDOWS_CERTIFICATE_PASSWORD`. The workflow imports it and passes its thumbprint to Tauri. An EV certificate on a hardware token or a cloud HSM needs a custom `signCommand` instead (see the Tauri Windows signing guide).
 2. Linux AppImage signing (optional): add `APPIMAGE_SIGN_KEY` (GPG key id) and `APPIMAGE_SIGN_PASSPHRASE`. deb and rpm stay unsigned; sign them in your package repository if you host one.
 3. macOS notarization is not part of M8. The macOS job makes the same ad-hoc signed `.app` as before.
-4. Test on real machines before you share a build: sign in (deep link back to the app), pair the Bridge, start a Run with a Coding Agent installed through npm (Windows: the `.cmd` wrapper), stop it, and switch Theme in Settings > Account.
+4. Test on real machines before you share a build: sign in (deep link back to the app), pair the Bridge, start a Run with a Coding Agent installed through npm (Windows: the `.cmd` wrapper), stop it, and switch Theme in Settings > Account (Settings > General after M23).
 
 ## Not Verified Yet
 

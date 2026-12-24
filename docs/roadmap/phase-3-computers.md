@@ -48,9 +48,9 @@ These facts come from `main` at commit `9a850a7`.
 | Output history | Duck Bot keeps the last 2,000 output rows of each Run. Chat shows no output card for a Run without a Coding Agent. | M14 adds the output view and shows gaps. |
 | Sleep state | The daemon sends `online` after wake. It never sends `asleep`. The relay shows `asleep` for 10 minutes at most after the connection closes. | M17 adds the `asleep` event. Protocol version 1 already accepts it. A long sleep needs a new display rule. |
 | Platform name | Windows and Linux Desktops register as `macos`. | M13 sends the correct name and repairs saved records. |
-| Launch at login | The Desktop has the commands. No screen uses them. | M16 adds the control to Settings. |
-| Removal on the web | The old folder list stays on the Desktop (EG-08). | Removal must also clear device trust. |
-| Stop | A Stop during startup can leave an active Run (EG-09). `Stop all` and `Pause all Runs` stop Runs only. | Control needs a confirmed stop. M16 adds remote sessions to both actions. |
+| Launch at login | The Desktop has the commands. No screen uses them. | M16 adds `Open at login` to Settings → General ([M23](./phase-3-ui.md) adds this tab). |
+| Removal on the web | Commit `62bc666` repaired EG-08. A removal now deletes the folder list. | Removal must also clear device trust. |
+| Stop | Commit `62bc666` repaired EG-09, so Stop also works during startup. `Stop all` and `Pause all Runs` stop Runs only. | Control needs a confirmed stop. M16 adds remote sessions to both actions. |
 | Daemon failure | Release builds use `panic = "abort"`. A daemon panic ends the Desktop app. | OD-9.3 isolates capture code. |
 
 ## M13 — Identify capabilities and authorize access
@@ -146,6 +146,7 @@ M16 is the first milestone that needs protocol v2. A new command name needs a ne
 
 - Add commands to start a view, change to control, end a session and revoke a trusted device.
 - Add the wake command for M17 to the same version. This prevents a version 3 for M17.
+- Add the folder request and folder removal commands for M39, and the install, update and sign-in commands for M40 ([phase-3-cli.md](./phase-3-cli.md)). Keep them off until these milestones start.
 - Add connection setup messages for the media path from OD-9.2. Keep video out of `BotAgent`.
 - Add the session heartbeat if OD-9.4 selects option B.
 - Accept versions 1 and 2 in the relay. A version 1 Desktop keeps its Runs and shows no remote access.
@@ -170,7 +171,7 @@ Bind the public key of the device to one User and one Desktop. The private key m
 Use a new challenge for each connection. A signed-in browser alone cannot establish trust.
 Require local approval to add a device, expand access or select a different display.
 Show **Needs local approval** if the system requires a prompt. Never approve it automatically.
-Add the launch at login control to Settings. Remote access after a restart needs an active daemon.
+Add `Open at login` to Settings → General in the Desktop app. Remote access after a restart needs an active daemon.
 
 ### Platforms
 
@@ -193,7 +194,8 @@ Release each platform and each mode separately. Keep an unsupported mode disable
 | Stop sharing or Disconnect | End this session. Keep device trust. |
 | Stop all or Pause all Runs | End all remote sessions and all Runs on the Desktop. |
 | Lost phone | Revoke the device from any signed-in Surface. Close its sessions and reject new grants. |
-| Disabled mode or Desktop removal | End remote access. Clear all device trust and the folder list. |
+| Disabled mode | End remote access. Clear all device trust. Keep the folder list. |
+| Desktop removal | End remote access. Clear all device trust and the folder list. |
 | Lock, sleep, logout, expiry or display removal | Stop capture locally, clear the image and release held keys. |
 | Bridge loss | Do the same steps within the limit from OD-9.4. |
 | Wake or restart | Wait for an unlocked session and the Bridge. Check permissions and trust again. Never resume input. |

@@ -19,6 +19,10 @@ This table is the only copy of the map. Complete the Entry Gate before a Phase 3
 | Effort and Expansion | `11 · Phase 3 · Model Effort, Surfaces, and Workspaces` | M25 to M29 and Effort work | This document |
 | Observability | `12 · Phase 3 · Observability, Crashes, and Feature Flags` | M30 to M33 | [phase-3-observability.md](./phase-3-observability.md) |
 | Apps | `14 · Phase 3 · Direct Apps and App Accounts` | M34 and M35 | [phase-3-apps.md](./phase-3-apps.md) and [ADR 0015](../adr/0015-direct-mcp-first.md) |
+| Models | None yet | M36, M37, and M44 | [phase-3-models.md](./phase-3-models.md) |
+| Command line, folders, and Coding Agents | None yet | M38 to M40 | [phase-3-cli.md](./phase-3-cli.md) |
+| Account, devices, and User data | None yet | M41 and M42 | [phase-3-account.md](./phase-3-account.md) |
+| Notifications | None yet | M43 | [phase-3-notifications.md](./phase-3-notifications.md) |
 
 The owner rejected Liquid Glass on 22 December 2026. Solid Layers replaces it.
 
@@ -27,7 +31,7 @@ The owner rejected Liquid Glass on 22 December 2026. Solid Layers replaces it.
 | Item | Result for the User | Depends on |
 |---|---|---|
 | Effort work | The selected Effort changes the vendor request. | None. It completes EG-11 |
-| M25 | A self-hosted server sends alerts to the official Android app. | M10, EG-06 |
+| M25 | A self-hosted server sends alerts to the official Android app. | The installation work of M10, EG-06 |
 | M26 | The User answers an Approval on an iPhone. | M25 |
 | M27 | The User chats with a Bot and answers Approvals in Telegram. | EG-01, EG-02, EG-06 |
 | M28 | Two humans share Bots, Groups, and Channels. | EG-01, EG-02, EG-05, EG-07, and a new ADR |
@@ -58,6 +62,8 @@ This work has no milestone number. OD-11.1 selects its place in the plan.
 **Depends on:** No milestone. This work completes EG-11.
 
 ### Current state
+
+Commit `62bc666` closed EG-11 after this check. [harness.md](../architecture/harness.md) describes the new Effort behavior. Check this list and the scope against the code again before work starts.
 
 - Only direct OpenAI Models of the GPT-6 type receive Effort (`packages/harness/src/turn/model-router.ts:59`).
 - Other vendors and all AI Gateway calls receive no Effort field.
