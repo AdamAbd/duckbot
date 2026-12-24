@@ -2,12 +2,12 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-08
-- **Updated:** 2026-12-10 (usage-warning card capture time and limit wording)
+- **Updated:** 2026-12-23 (percent left, `Limits` and `Bots` tabs, Refresh, and a warning for each limit). The updated screen is planned for M23. The current code shows the percent used, without tabs or Refresh, and has one 80% warning
 
 The **Usage** Settings tab and Rail **Usage Ring** display quota information in two strictly separate parts:
 
-1. **Bots:** Duck Bot data showing per-vendor BYOK Model usage and Runs per Bot. Routines and Heartbeats appear only in this section.
-2. **Coding agents on `<Desktop name>`:** Vendor session limit data from interactive Desktop sessions.
+1. **`Bots` tab:** Duck Bot data showing per-vendor BYOK Model usage and Runs per Bot. Routines and Heartbeats appear only in this section.
+2. **`Limits` tab:** Vendor 5-hour and weekly limits of each Coding Agent, from interactive Desktop sessions.
 
 Duck Bot enforces four mandatory rules on the Coding Agent usage section:
 
@@ -19,6 +19,8 @@ Duck Bot enforces four mandatory rules on the Coding Agent usage section:
 ## Consequences
 
 - Usage UI shows percentages and Run counts only, with no money amounts, to preserve the calm UI baseline.
-- An optional numeric threshold warning (for example, 80% of a limit) posts a `usage-warning` card to Desk with capture time (`checked hh:mm`), never money.
+- An optional numeric threshold warning (for example, 20% left), set for each limit, posts a `usage-warning` card to Desk with capture time (`checked hh:mm`), never money.
+- Usage shows the percent left, not the percent used.
+- `Refresh` loads the newest snapshot that Duck Bot has. It never calls a vendor.
 - Without fresh interactive statusline data, the UI shows the last timestamped snapshot or an unavailable state. It never polls vendor endpoints.
 - Matches [ADR 0005](./0005-scheduled-coding-agents-cloud-scheduler.md): the UI clearly separates active authentication modes and quota sources.

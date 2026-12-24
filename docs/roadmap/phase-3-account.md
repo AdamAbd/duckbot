@@ -1,0 +1,133 @@
+# Phase 3 proposal: Account, Devices, and User Data
+
+[Account settings flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180807) · Code check 24 December 2026
+
+**Status:** The owner approved the layout and the four new functions on 24 December 2026. The layout is in the Figma library and in lanes 09.01, 09.04, and 09.08 to 09.14. The password reset and `Keep account` are in lanes 01.05 to 01.07. The milestones are still a proposal. No Development Plan board exists yet. The work has not started.
+
+**Goal:** The User sees who can enter the account, and can take the data or remove it.
+
+## Milestone summary
+
+| Item | Result for the User | Depends on |
+|---|---|---|
+| M41 | The User adds a picture, changes the password, and logs out other devices. | None |
+| M42 | The User downloads all data and deletes the account. | M41 for `Confirm it's you`. The backup in [M11](./phase-3.md) can use the same export code |
+
+## Settings layout
+
+Settings → Account is one short list. The name, the email, and the picture are at the top. Each row opens its own page or dialog.
+
+| Row | Content |
+|---|---|
+| Pencil on the picture | `Name and picture` |
+| `Ways to sign in` | Google, email and password, and GitHub. The menu of a linked method has `Unlink`. Email and password also has `Change password` |
+| `Where you're logged in` | This device first, then the other devices with `Log out` and `Log out all` |
+| `Agents with access` | Coding Agents that use the MCP Control Plane. This list moves here from Apps |
+| `Email for Bots` | The address of each Bot, and the senders that can give work to Bots. The account email is always allowed. The row is hidden when the server has no email domain |
+| `Download your data` | One ZIP file |
+| `Delete account` | Two steps |
+| `Log out` | This device only |
+
+- **Warning:** If the account has only one sign-in method, a notice is at the top. It offers a second method.
+- **Last method:** The User cannot unlink the last sign-in method.
+- **Loading:** Only the values wait. The rows stay in place.
+- **Not loaded:** The page offers `Try again`. `Log out` always works.
+- **One-time results:** A Toast shows them, for example a failed log out or a different GitHub email.
+
+## Current behavior
+
+| Area | Today |
+|---|---|
+| Name | The User can change it. |
+| Picture | Not available. The app shows initials. |
+| Sign-in methods | Link and unlink work. Mobile and Desktop open the browser to link. |
+| Password | The User can set the first password on the web, with a verified email and a sign-in from the last hour. No change and no reset exist. |
+| Devices | No list. `Log out` ends only the current session. |
+| Agents with access | In Settings → Apps. The User can remove an agent. |
+| Email for Bots | A section in `Account` with the addresses, the allowed senders, and `Add sender`. |
+| Data download | Not available. |
+| Account deletion | The dialog says that deletion is not available. No API exists. |
+
+## Decisions
+
+The owner made these decisions on 24 December 2026.
+
+| ID | Question | Decision |
+|---|---|---|
+| OD-17.1 | When does Duck Bot delete the data? | After 7 days. The User can sign in during this time and select `Keep account` |
+| OD-17.2 | How does a User return after a lost password? | With a reset link by email |
+| OD-10.11 | Where do the Bot addresses and allowed senders go? | In the row `Email for Bots` in `Account`. [M23](./phase-3-ui.md) moves them |
+
+No open decision is left in this document.
+
+---
+
+## M41: Sign-in and devices
+
+**Result:** The User recognizes each device and can end its access.
+
+**Scope**
+
+- Save the picture in the file storage of the User. Accept PNG, JPEG, and WebP. Remove location data from the image.
+- Add routes for the session list, one log out, and all other log outs. Use the session functions of Better Auth.
+- Save a device name with each session. The Desktop app and the Android app send their name. For a browser, read the name from the user agent.
+- In Better Auth 1.7.30, the `/list-sessions` route needs a sign-in from the last day. Read the list in a Duck Bot route, so that the page opens without a new sign-in.
+- Do not send a session token to the client in the list. Use a separate ID.
+- Change the password with the current password. `Log out my other devices` is on by default.
+- Move `Agents with access` from Apps to Account.
+- Add `Forgot password?` to the sign-in form. The User enters an email and gets a link. The link works one time and for 1 hour.
+- Show the same text for each email, so that nobody can find out who has an account. Limit how often a person can ask for a link.
+- A password reset ends all sessions.
+- Set up an email sender for the reset link. A self-hosted Worker without an email sender does not show `Forgot password?`.
+- `Confirm it's you` appears before a change of sign-in methods, a log out of other devices, a data download, and an account deletion. It appears only if the sign-in is more than one day old. The device list opens without it.
+- Connect each push subscription to its session. A log out of a device also removes its subscription.
+- A log out does not end the Pairing of a Desktop. The User removes the Desktop in Settings → Computers.
+
+**Acceptance**
+
+- [ ] After `Log out all`, each other device shows the sign-in page on its next request. This device stays logged in.
+- [ ] A Routine and an active Run continue after a log out.
+- [ ] A wrong current password changes nothing and keeps the text of the new password.
+- [ ] The server refuses to unlink the last sign-in method.
+- [ ] The device list contains no session token.
+- [ ] A phone that is logged out from a different device gets no notification.
+- [ ] A reset link works one time. A used or old link shows `This link has expired` and changes nothing.
+- [ ] The reset page shows the same text for an email with an account and an email without one.
+- [ ] A removed agent gets no new access token. Its next call to `/mcp` fails.
+
+## M42: Download and delete
+
+**Result:** The User has a copy of the data and can leave.
+
+**Scope**
+
+- Collect chats, files, Memory, Tasks, and Routines in one ZIP file. Never include Secrets, session tokens, or keys.
+- Run the work in the background. The User can close the dialog or stop the work.
+- Show one Toast and one Desk item when the file is ready. Add the Desk type `data-download` to [routes.md](../architecture/routes.md#desk-type-filters). The link works for 7 days and only for this User. Then delete the file.
+- Step 1 of deletion shows what goes and what stays, and offers a download.
+- If the download is not ready, step 1 tells the User to wait for it. After deletion, only `Keep account` gives access to the file.
+- Step 2 needs the account email. The server checks the text again.
+- Deletion immediately stops all Runs and Routines, ends all sessions and agent access, ends each Pairing, and removes push subscriptions.
+- The data stays for 7 days. Send an email with the date.
+- If the User signs in during the 7 days, show only `Keep your account?` with `Keep account` and `Log out`.
+- `Keep account` stops the deletion. Bots and Routines work again, and missed Routines do not run late. The User pairs each Desktop and connects each agent again.
+- After 7 days, remove the D1 records, the Durable Object data, the files, the Memory index, and the Secrets.
+- If one step fails, continue from that step. Do not show the account again as active.
+
+**Not in scope:** Duck Bot does not delete emails, code, or files that Bots made in other Apps or on a computer. It does not cancel an account with a vendor.
+
+**Acceptance**
+
+- [ ] The ZIP file opens, and its record counts match the account.
+- [ ] A test with known Secret values finds none of them in the ZIP file.
+- [ ] A different User cannot open the link. The link fails after 7 days.
+- [ ] During the 7 days, no Run starts and no App gets a request.
+- [ ] `Keep account` returns all chats, files, Memory, Tasks, and Routines.
+- [ ] After the 7 days, no data of the User remains in D1, Durable Objects, R2, or Vectorize.
+- [ ] After deletion, a Desktop, an agent, and an old session get no access.
+- [ ] A failed step continues and does not delete data of a different User.
+
+## Sources
+
+- [Better Auth: session management](https://www.better-auth.com/docs/concepts/session-management)
+- [Better Auth: users and accounts](https://www.better-auth.com/docs/concepts/users-accounts)

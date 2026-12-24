@@ -53,7 +53,7 @@ Duck Bot follows **API over Browser**. A Bot always selects the most structured 
 
 **Connection order:** The table shows the current code. [ADR 0015](../adr/0015-direct-mcp-first.md) puts the official MCP server of a vendor before Composio, except for Google. M34 makes this change.
 
-**Custom HTTPS MCP:** The User adds a custom MCP server in Settings `Apps` -> `Add custom MCP`. It accepts a server without sign-in or with one Vault Secret in the `Authorization` header. OAuth sign-in is planned for [M34](../roadmap/phase-3-apps.md). MCP tool annotations are untrusted hints (MCP spec 2026-07-28; `destructiveHint` defaults to `true`). The User confirms each tool's Action Class before Bots use it.
+**Custom HTTPS MCP:** The User adds a custom MCP server with `+` in Settings `Apps`. It accepts a server without sign-in or with one Vault Secret in the `Authorization` header. OAuth sign-in is planned for [M34](../roadmap/phase-3-apps.md). MCP tool annotations are untrusted hints (MCP spec 2026-07-28; `destructiveHint` defaults to `true`). The User confirms each tool's Action Class before Bots use it.
 
 **Skills:** Duck Bot uses the standard Agent Skills format (`SKILL.md` plus optional files):
 
@@ -89,8 +89,41 @@ Desktop and web Surfaces use one calm shell:
 - **Contacts Panel:** Lists `Pinned`, `Bots`, `Groups`, `Channels`, and a `Connect apps` pill. Phase 1 accounts have one Chief of Staff (no Groups or Channels).
 - **Quiet-pill Top Bar:** Centred Bot Identity pill with `History` and `More` actions on chat pages only.
 - **Quiet-pill Composer:** Single 48 px line (`+`, placeholder, mic, send). While the Bot works, a round, neutral Stop icon button replaces send. A message sent while the Bot works steers the current turn (no queue).
-- **Worked Trace:** One row per Bot work turn. It shows the current step and elapsed time while the Bot works, then folds to `Worked for <time>` with expandable steps and a deterministic error badge if any tool fails. Never display money amounts in the UI. See [chat.md](./chat.md) for all chat UX rules.
-- **Settings Modal:** Global modal with seven tabs: `Account`, `Models`, `Apps`, `Skills`, `Vault`, `Computers` (grouped into `Desktops` and `Computers`), and `Usage`.
+- **Worked Trace:** One row per Bot work turn. It shows the current step and elapsed time while the Bot works, then goes away. `Show steps` in the More menu opens the steps again. The row stays if a tool fails (with a deterministic error badge), if the User stops the turn, or in Advanced Mode. The current code always keeps the folded row (M21 changes it). Never display money amounts in the UI. See [chat.md](./chat.md) for all chat UX rules.
+- **Settings Modal:** Global modal with nine tabs in two groups. `You` has `Account`, `General` (Theme, chat, and time settings), `Notifications`, and `Usage`. `Bots` has `Models`, `Apps`, `Skills`, `Vault`, and `Computers` (grouped into `Desktops` and `Cloud computers`). On desktop, `Search settings` is the first item above the groups, and there is no `Settings` title. The `/` key moves the focus to the search field, except when the User types in a field. The field shows this key. Close (×) is at the right of the page header, after the page button. A detail page also has Back at the left. An amber dot shows a tab that needs attention, for example an App with an expired sign-in. The content is a rounded panel, the same as the main panel of the app. Search finds a setting by name on all tabs. The results replace the tabs, and each result shows its tab. `Esc` clears the search first, then closes the modal. On mobile, the settings list has the same two groups, then `Log out`. A row can show a short value, for example `4 installed`. Close (×) is at the left of the list header. The pages in the list have Back in the same position. The `Search settings` bar is at the bottom of the list. It opens a separate search page with the field above the keyboard. Back returns to the settings list.
+  - **Planned (M23):** The current code has seven tabs in one list. It has no groups, no search, no `General` tab, and no `Notifications` tab.
+- **Account tab:** One short list. The name, email, and picture are at the top.
+  - **Rows:** `Ways to sign in`, `Where you're logged in`, `Agents with access`, `Email for Bots`, `Download your data`, `Delete account`, and `Log out`. Each row except `Log out` opens its own page or dialog. `Log out` applies only to this device.
+  - **Sign-in:** The account keeps at least one method. If it has only one, a notice at the top offers a second method. `Forgot password?` on the sign-in page sends a reset link by email.
+  - **Email for Bots:** Shows the address of each Bot and the allowed senders. The account email is always allowed. The row is hidden when the server has no email domain.
+  - **Deletion:** Bots stop and all devices log out immediately. Duck Bot deletes the data after 7 days. A sign-in before that date shows `Keep account`.
+  - **Planned:** The current code shows all parts on one page and has `Agents with access` in Apps. [phase-3-account.md](../roadmap/phase-3-account.md) covers the picture, devices, password change and reset, download, and deletion.
+- **General tab:**
+  - **Theme:** Three pictures show `System`, `Light`, and `Dark`. The page changes when the User selects one. The choice applies to all Surfaces.
+  - **Chat:** `Send with` selects `Enter` or `⌘ Enter` (`Ctrl Enter` on Windows and Linux). With `Enter`, `Shift + Enter` adds a new line. With `⌘ Enter`, `Enter` adds a new line. Mobile has no `Send with`. `Advanced Mode` is in the same group.
+  - **Time zone:** Routines use this clock. The User searches or selects a city. If the device is in a different time zone, a notice offers `Keep` and `Use`. Duck Bot never changes the time zone without this answer. `Keep` hides the notice until the zone of the device changes again.
+  - **Open at login:** Shows only in the Desktop app and applies only to that Desktop. If the operating system blocks it, the row shows the reason and `Open settings`.
+  - **Not saved:** The old choice comes back, and one Toast offers `Try again`.
+  - **Planned:** The current code has no `General` tab. Theme and Time zone are in `Account`. Each Bot has its own Advanced Mode switch in Bot Panel `Policy`.
+- **Apps and Skills tabs:** Both tabs use the same layout.
+  - **Catalog:** The tab opens the catalog. Three rows of names move slowly at the top. They stop on hover, on touch, and when Reduce Motion is on. Categories and the lists `Start here` and `Most used` follow. On desktop, Search and `+` are two buttons beside the categories, and an open search field replaces the rows and the categories. On mobile, the search bar is at the bottom with `+` beside it.
+  - **What the User has:** A button at the top right shows the count, for example `5 connected` or `4 installed`. It opens a page with the same layout, without the moving rows. Items that need the User are first: an expired sign-in or a Skill update.
+  - **Details:** One page for each App or Skill shows what it can do by Action Class, the Bots that use it, and its source. An App also shows its accounts. A Skill also shows its files and version. Before the User connects or installs it, the picture shows a Bot at work. After that, the picture shows three prompts, and each prompt starts a chat.
+  - **Composio Key:** The catalog stays open without a key. A card at the bottom offers `Add key`. `Connect` asks for the key only when the App needs Composio. Duck Bot tests the key, saves it in Vault, and then opens the sign-in page of the App. A rejected key is not saved. The User replaces the key in `Vault`.
+  - **Dialogs:** A mobile sheet has a grabber and no ×. It closes when the User drags it down or taps outside. A desktop dialog has ×.
+  - **Planned (M23):** The current code shows Apps in one searchable grid, and Skills as a list of installed Skills. It has no details pages.
+- **Models tab:**
+  - **Main page:** Three cards show the Model Slots. Each card has an icon, a short description, the Model, and its options. `Providers` and `Coding agents` follow. Each Coding Agent on each computer has its own row, with the color and name of the computer. The page hides a Coding Agent that has no paired computer.
+  - **Picker:** A click on a card opens the picker. It shows only the options that the Model supports. It has no access options. Policy controls actions, and the Working folder controls files.
+  - **Provider details:** The Models are in groups by type, and each group folds. The tabs `All`, `On`, and `Off` show counts. Search opens each group with results. A Model that is in use shows `In use` and has no switch.
+  - **Mobile:** The search bar is at the bottom with `+` beside it. The picker is a sheet with a grabber.
+  - **Planned:** [M36](../roadmap/phase-3-models.md) adds speed, `Extra` Effort, favorites, custom providers, and OpenCode. M37 adds the foldable `Advanced` part. M44 adds live voice. The current code does not have them.
+- **Computers tab:**
+  - **Main page:** `Desktops` and `Cloud computers`. The line under each name shows a problem, a state, or the Coding Agents that can work. A picture card explains how to add a Desktop when the list is empty. After that, one line does this. `+` adds a cloud computer. Refresh checks all computers again. `Updates` is at the top when a Coding Agent has an update, with one `Update` button for each row.
+  - **Details:** `Running now` shows each Run with the Duckvatar of its Bot and `Stop`. `Folders`, `Coding agents`, and `Information` follow.
+  - **Items in use:** A folder or a Coding Agent that an active Run uses cannot be removed. The User stops the Run first. A computer has `Stop Runs and remove`, so that the User can always remove a stolen computer. `Turn off` shows the affected Bots, and the active Run finishes.
+  - **Name and color:** The User selects one of eight colors after Pairing and can change it in the details. Models uses the same color.
+  - **Planned:** [M38 to M40](../roadmap/phase-3-cli.md) add the command line, folder requests from each Surface, the Coding Agent controls, updates, and computer colors. The current code does not have them, and it still stops affected Runs when a folder is removed.
 - **Bot Panel:** Right-side panel for one Bot with `Profile`, `Policy` (`Simple` / `Advanced`), and `Memory` tabs plus drill-ins (`Brain`, `Apps`, `Skills`, `Computer`, `Runs`, `Activity log`).
 - The read tool `get_current_model` returns the active provider, configured Model ID, and Model Slot. It follows failover.
 - **Model Slots and Effort:** Global defaults for `Main Model`, `Background Model`, and `Backup Model`, each with an `Effort` level (`Low`, `Medium`, `High`, `Max`). Each Bot can override these in `Brain`. Vendor adapters in `packages/domain` map Effort to vendor-supported values (Claude Code: `low/medium/high/xhigh/max`; Codex: `minimal/low/medium/high/xhigh`). `turn/model-router.ts` selects the protocol that accepts Effort together with tools: OpenAI Responses for GPT-5.4 and later, Anthropic Messages for Claude, and Chat Completions for all other Models. Only the Anthropic API gets `Max`; other vendors get `High`. A Model without Effort support gets no Effort field.
@@ -104,10 +137,22 @@ Desktop and web Surfaces use one calm shell:
 
 ### Usage
 
-The **Usage** Settings tab and Rail **Usage Ring** strictly separate two data sources ([ADR 0009](../adr/0009-usage-official-interfaces-only.md)):
+The **Usage** Settings tab and Rail **Usage Ring** strictly separate two data sources ([ADR 0009](../adr/0009-usage-official-interfaces-only.md)).
 
-1. **Bots:** Duck Bot data showing per-vendor BYOK Model usage and Runs per Bot. Routines and Heartbeats appear only here.
-2. **Coding agents on `<Desktop name>`:** Vendor session limits from interactive Desktop sessions.
+**Planned (M23):** The current code shows the percent used in two sections on one page, with one `Warn me at 80%` switch. It has no tabs, no pace mark, and no `Refresh`. The design is:
+
+1. **`Limits` tab:** Vendor limits of each Coding Agent, from interactive Desktop sessions. This tab opens first.
+2. **`Bots` tab:** Duck Bot data. It shows Runs for each day, Runs for each Bot, and BYOK tokens for each Model vendor. Routines and Heartbeats appear only here. The User selects the period (default `7 days`).
+
+Each Coding Agent has a `5-hour` limit and a `Weekly` limit. Each limit has one wide bar:
+
+- The number and the bar show what is left, for example `67% left`. No screen shows a percent used.
+- A mark on the bar shows an even pace: the percent of time left before the reset.
+- `May run out Saturday` appears in amber when the current pace uses the limit before its reset. Red appears only at `0% left`.
+- When the reset time passes after the last check, the limit shows `Reset`, a full grey bar, and `Waiting for next check`. Duck Bot does not show a number that it did not receive.
+- If a vendor does not send a limit, Duck Bot hides that limit.
+
+`Refresh` is beside Close on desktop and at the right of the header on mobile. It loads the newest numbers that Duck Bot has. It never calls a vendor. If there is nothing newer, the last check stays and one line below the tabs tells the User to use a Coding Agent on the Desktop.
 
 Four mandatory safety rules apply to the Coding Agent usage section:
 
@@ -116,7 +161,7 @@ Four mandatory safety rules apply to the Coding Agent usage section:
 3. Always show when vendor data was captured (for example, `checked 10:12`).
 4. Send only numeric usage percentages and reset times to the cloud, never login tokens. Show no money amounts.
 
-An optional **Usage warning** toggle (`Warn me at 80%`) posts a `usage-warning` card to Desk (`Needs you`) as a percent of a limit. The card shows capture time (`checked hh:mm`) and never shows money.
+The **`Warn me`** section has one menu for the 5-hour limit and one for the weekly limit: `Off`, `10% left`, `20% left` (default), `30% left`, or `50% left`. The setting applies to all Coding Agents. A warning posts a `usage-warning` card to Desk (`Needs you`) with the percent left. The card shows capture time (`checked hh:mm`) and never shows money.
 
 ### Composer
 
@@ -124,7 +169,7 @@ An optional **Usage warning** toggle (`Warn me at 80%`) posts a `usage-warning` 
 
 | Feature | Behavior |
 |---|---|
-| `@` | Mention Bots (Phase 2) and Apps (`@gmail`). Coding Agents are reached through Bot delegation, not direct `@` mentions |
+| `@` | Name a file that is attached to this message ([chat.md](./chat.md#attachments)). Mention Bots (Phase 2) and Apps (`@gmail`). Coding Agents are reached through Bot delegation, not direct `@` mentions |
 | `/` | Invoke a Skill |
 | Auto-markdown | `- ` bullet list, `1. ` numbered list, ```` ``` ```` code block, `> ` quote, and `**`, `_`, `` ` `` inline formatting |
 | Shortcuts | `⌘B`, `⌘I`, `⌘E`, `⌘↵` send, `↑` edit last message, paste URL to link, paste image to attach |
@@ -217,11 +262,11 @@ Every trigger produces a **Run** counted against a daily per-Bot budget because 
 
 ### Notifications
 
-Duck Bot sends four notification kinds: **Approval needed**, **Secret needed**, **Missed Run**, and **Run started**.
+Duck Bot sends four notification kinds: **Approval needed**, **Secret needed**, **Missed Run**, and **Run started**. [M43](../roadmap/phase-3-notifications.md) adds Routine results and Channel replies for `Everything`.
 
 Notifications deliver through four Surfaces: **Mobile push** (Phase 2 FCM), **Web Push**, **Desktop native notification**, and **in-app toast**. Ask for browser notification permission only when the first `Needs you` item arrives, never at sign-up.
 
-Android uses Firebase Cloud Messaging (FCM) for `Needs you` items.
+Android uses Firebase Cloud Messaging (FCM) for `Needs you` items. M43 adds the items of `Everything`.
 The production Worker gets an OIDC token from `FCM_OIDC`.
 Google Security Token Service exchanges the token through Workload Identity Federation.
 The Worker requests a short-lived FCM access token for the `duckbot-fcm` service account.
@@ -231,21 +276,24 @@ The mobile app must use the same Firebase project.
 The Worker sends a fixed message and identifiers. The server checks each Approval answer.
 An unregistered device loses its subscription. A temporary delivery error keeps the subscription.
 
-The User can enable an 80% warning in Usage.
-A new Coding Agent limit warning appears in Desk when a Desktop report crosses the threshold.
+The User can turn on a warning for Coding Agent limits in Usage. M23 adds one choice for each limit.
+A new Coding Agent limit warning appears in Desk when a Desktop report crosses the selected percent.
 The daily Run warning for each Bot stays separate.
 
 Phase 1 Desktop native notifications have no action buttons. A click opens the Desktop app, and the tray menu keeps the kill switch. Phase 2 adds Desktop notification action buttons in Rust on macOS because the Tauri notification plugin supports actions on mobile only.
 
-Users manage notification preferences in Settings `Account` -> `Notifications` (not a separate Settings tab):
+Users manage notifications in Settings -> `Notifications`. This tab is in the `You` group. Web, Desktop, and mobile show the same page:
 
-- **Device switch:** The first row is a switch named `This browser`, `This Desktop`, or `This phone`. It turns notifications on or off for that device.
-- **Account events**. The User can change event preferences when device notifications are off. The Desktop Run notice stays on.
-- **Blocked state:** When the browser or OS blocks notifications, the device switch is off and disabled. One help line tells the User to allow notifications in the site or system settings.
-- **Mobile:** The Settings list has its own `Notifications` row. It opens the same switches on one screen.
-- **`Needs you` (default on):** Covers Approvals, Secret requests, and Missed Runs.
-- **`Done while you were away` (default off):** Covers results from Routines and Channels.
-- **`Run started on a Desktop` (always on):** The User cannot turn this switch off because every remote-started Run must announce itself on that Desktop.
+- **Tell me about:** Three picture cards. The choice applies to all devices.
+  - **`Needs you` (default):** Approvals, Secret requests, and Missed Runs.
+  - **`Everything`:** Also Routine results and Channel replies.
+  - **`Nothing`:** No notifications. New items still wait in Desk.
+- **Devices:** One switch for each browser, Desktop, and phone of the User. The current device is first (`This browser`, `This Desktop`, or `This phone`). The User can turn off a phone from the web.
+- **Send a test:** Sends one notification to each device that is on. A test also arrives during quiet hours. The button is hidden with `Nothing`.
+- **Quiet hours:** One time range for all Bots, in the Time zone from General. New items wait in Desk, and Duck Bot sends no notification. Approvals wait too, and so does the Bot that asked. Heartbeat has its own quiet hours in Bot Panel `Policy` -> `Runs`.
+- **Run started on a Desktop:** That Desktop always shows it, also with `Nothing`, with its switch off, and during quiet hours. Every remote-started Run must announce itself on that Desktop.
+- **States:** A notice is first if this device is off for the first time or if the browser or OS blocks notifications. A failed device update shows on its row with `Try again`. A failed save shows one Toast, and the last choice comes back.
+- **Planned:** The current code shows these settings in `Account`, with one switch for the current device and two event switches. [phase-3-notifications.md](../roadmap/phase-3-notifications.md) covers the tab, the device list, the test, and quiet hours.
 
 **Task** is a work unit with status `todo -> in_progress -> blocked -> done`, one assigned Bot, an origin, and optional dependencies.
 

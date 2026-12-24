@@ -23,7 +23,7 @@ flowchart LR
   CA -->|Stream events| DMN
 ```
 
-- **Rust Daemon:** Lives inside `apps/desktop/src-tauri/`. It runs in the system tray, starts at login, stays active when the window closes, and spawns Coding Agent binaries.
+- **Rust Daemon:** Lives inside `apps/desktop/src-tauri/`. It runs in the system tray, stays active when the window closes, and spawns Coding Agent binaries.
 - **`DesktopRelay` DO:** One DO per paired Desktop (displayed by device name such as `MacBook Pro` under Settings `Computers` -> `Desktops`). It queues commands and streams events back to `BotAgent` DO.
 - **`BotAgent` DO:** The only component allowed to send commands to a Desktop. Surfaces never talk directly to a Desktop, so Policy and Approval always apply.
 
@@ -33,7 +33,7 @@ flowchart LR
 2. The daemon requests a short-lived, single-use **8-character Pairing code** (valid for 10 minutes, rate-limited per User).
 3. The User confirms the code on web. The server binds `desktopId` and the public key to the User and stores only hashes in D1.
 4. Every subsequent WebSocket connection authenticates by signing a server challenge nonce with the device private key.
-5. If the User revokes a Desktop on web, `DesktopRelay` drops the connection immediately and rejects reconnects.
+5. If the User revokes a Desktop on web, `DesktopRelay` drops the connection immediately and rejects reconnects. An active Run never delays this ([OD-16.6](../roadmap/phase-3-cli.md#decisions)).
 
 Signing in on Desktop already proves User identity. Steps 2 and 3 can complete automatically for the current machine, keeping the 8-character code as fallback.
 
@@ -49,7 +49,7 @@ Commands from `DesktopRelay` to the daemon come from a **closed allowlist**. No 
 | `session.cancel` | Stop an active session immediately (kill switch) |
 | `projects.list` | Return directories in the local User allowlist |
 
-- **Desktop-only folder allowlist:** Every paired Desktop starts at `No access`. `projectDir` must exist in the local allowlist configured by the User **strictly inside the Desktop app**, never from the cloud or web. On the web, the folder list is read-only, and Bot Panel `Computer` picks only from folders already allowed in Desktop.
+- **Desktop-only folder allowlist:** Every paired Desktop starts at `No access`. `projectDir` must exist in the local allowlist configured by the User **strictly inside the Desktop app**, never from the cloud or web. On the web, the folder list is read-only, and Bot Panel `Computer` picks only from folders already allowed in Desktop. [M39](../roadmap/phase-3-cli.md) plans folder requests from each Surface. The User must confirm them on that Desktop or a trusted phone.
 - **Session events:** The daemon streams `session.event` (text, tool calls, diffs), `session.permission` (Duck Bot Approval), and `session.done` (branch or pull request, summary) to `BotAgent` DO.
 - **Coding Agent Approvals:** `session.permission` follows the Bot Policy ([harness.md](./harness.md#approval)). An Approval is for one call only (never "approve for session"). Its Action Class is `execute`, or `destructive` for a command that deletes data. `Deny` maps to Claude Code `deny` (Claude Code docs) and Codex `decline` (Codex app-server protocol). `Stop` maps to Codex `cancel`.
 - **Usage snapshots:** During active interactive sessions, the daemon forwards numeric vendor limits from official interfaces (such as Claude Code statusline JSON). It never sends login tokens ([ADR 0009](../adr/0009-usage-official-interfaces-only.md)).
@@ -60,7 +60,7 @@ Duck Bot always runs **official, unmodified vendor binaries** as tools ([ADR 001
 
 | Coding Agent | Invocation | Notes |
 |---|---|---|
-| **Claude Code** | `claude -p --bare` | Anthropic API key only |
+| **Claude Code** | `claude -p` | Local sign-in or an API key. Only the API key path uses `--bare` ([ADR 0012](../adr/0012-interactive-agent-brain.md)) |
 | **Codex** | `codex exec` | The CLI manages Desktop sign-in |
 | **Antigravity** | `agy -p` | Official Desktop CLI only |
 
@@ -75,7 +75,7 @@ Only direct chat can use a Coding Agent as the Main model. Routines use BYOK Mod
   - Child processes never inherit the User shell environment; Secrets inject per Run from Vault.
 - **Output rules:** Output is always a branch or pull request. The daemon blocks pushes to the default branch.
 - **Kill switch:** Available on web (`session.cancel`) and locally in the tray menu ("Stop all"). Target stop time: 5 seconds or less.
-- **User awareness:** The tray icon shows active sessions. Native Desktop notifications announce every remote-started Run. The User cannot turn off `Run started on a Desktop` in Settings `Account` -> `Notifications`.
+- **User awareness:** The tray icon shows active sessions. Native Desktop notifications announce every remote-started Run. The User cannot turn off this notification in Settings (`Account` today, `Notifications` after M43).
 - **Tauri capabilities:** Restricted in `src-tauri/capabilities/*.json` to explicit commands only. Shell permissions allow only approved Coding Agent binaries and `git` with strict argument validation.
 
 ## What Is Protected

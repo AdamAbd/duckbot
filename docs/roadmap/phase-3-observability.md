@@ -51,7 +51,7 @@ The owner must select one option for each decision.
 
 - `apps/web/cloudflare.config.ts` already turns on logs, Issues, and traces.
 - The configuration sets no trace sampling rate, so Cloudflare traces each request. It does not remove query strings.
-- AI Gateway stores [prompts and responses by default](https://developers.cloudflare.com/ai-gateway/observability/logging/). Duck Bot sends no header to stop this.
+- AI Gateway stores [prompts and responses by default](https://developers.cloudflare.com/ai-gateway/observability/logging/). Commit `62bc666` closed EG-12. Duck Bot now sends `cf-aig-collect-log-payload: false` with each AI Gateway request.
 - A Memory search puts its text in a GET URL (`packages/data/src/client.ts`, `listLongTerm` and `activityLog`).
 - `logEvent` permits only known fields and safe values. An exception without a handler does not use this filter.
 

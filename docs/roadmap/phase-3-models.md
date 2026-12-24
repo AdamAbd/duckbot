@@ -1,0 +1,185 @@
+# Phase 3 proposal: Model Options and Advanced Models
+
+[Models flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180814) · Code and vendor check 24 December 2026
+
+**Status:** The owner approved the Settings layout on 24 December 2026. It is in the Figma library and in lanes 10.01 to 10.08. The owner also made the four decisions below. The milestones M36, M37, and M44 are still a proposal. No Development Plan board exists yet. The work has not started.
+
+**Goal:** The User sees only the options that each Model supports. The User can also select Models for decisions, images, and voice.
+
+## Milestone summary
+
+| Item | Result for the User | Depends on |
+|---|---|---|
+| M36 | The User selects a Model, its options, and the computer that runs it in one picker. | [Effort work](./phase-3-expansion.md#effort-work) |
+| M37 | The User opens `Advanced` and selects Models for decisions, images, speech, and transcription. | M36, EG-01, EG-02, EG-06 |
+| M44 | The User talks with a Bot live. | M37 |
+
+## Settings layout
+
+Settings → Models has these parts:
+
+1. Three cards: `Main model`, `Background model`, and `Backup model`.
+2. A foldable `Advanced` part. It is closed by default.
+3. `Providers`, with one row for each vendor.
+4. `Coding agents`, with one row for each Coding Agent on each computer.
+
+On mobile, a search bar stays at the bottom of the page. The round `+` button is at its right and adds a provider. The Apps page uses the same layout.
+
+The detail page of a provider shows its Models in groups: `Chat`, `Image`, `Speech`, `Transcription`, and `Decision`. M44 adds `Realtime`. It shows only the groups that the provider has.
+
+- Each group is a card that folds. Its header shows the number of Models that are on. `Chat` opens first.
+- The tabs `All`, `On`, and `Off` show the number of Models in each list.
+- The search finds Models in each group and opens the groups with results. The tab numbers then count the results.
+- A Model that is in use shows `In use` and has no switch. The User must first select a different Model in its slot.
+
+The `Advanced` part is not the Advanced Mode switch in Settings → General. Advanced Mode does not hide or show it.
+
+## Decisions
+
+The owner made these decisions on 24 December 2026.
+
+| ID | Question | Decision |
+|---|---|---|
+| OD-15.1 | Can a Decision Model do the Auto-Review check? | No. The Background Model keeps this check. The owner can decide again after a test with Duck Bot data |
+| OD-15.2 | Can one Bot override the Advanced Models? | No. One global choice applies to all Bots |
+| OD-15.3 | When does live voice start? | In its own milestone, M44. `Realtime` stays hidden until then |
+| OD-15.4 | Does Duck Bot support OpenCode? | Yes, after a vendor policy check. OpenCode must send its permission requests to Duck Bot |
+
+---
+
+## M36: Model options and Coding Agents
+
+**Result for the User:** One picker shows the Models, the supported options, and the computer for each Coding Agent.
+
+**Depends on:** The Effort work. It supplies the capabilities of each Model.
+
+### Current state
+
+- `Effort` has four levels. The Codex and Claude Code level `xhigh` has no level of its own in Duck Bot (`packages/domain/src/brain.ts`).
+- `CodingAgent` contains `claude-code`, `codex`, and `agy` (`packages/domain/src/vendor-policy.ts`).
+- A Model slot stores the vendor, the Model, and Effort. It stores no speed, favorite, or computer.
+
+### Scope
+
+| Area | Work |
+|---|---|
+| Capabilities | Store the supported options of each Model in the Model catalog. Hide an option that the Model does not support |
+| Effort | Add `Extra` between `High` and `Max`. Show it only when the vendor supports it |
+| Speed | Add `Standard` and `Fast`. Show a bolt icon and `Fast` on the Model card |
+| Coding Agent options | Check `Ultracode` for Claude Code against the vendor documents. The Figma lists are examples |
+| Access | The picker has no access options, such as `Full access`, `Read only`, `Build`, or `Plan`. The Policy of each Bot controls actions. The Working folder controls files. `Read only` for Codex moves out of the picker. Update [ADR 0012](../adr/0012-interactive-agent-brain.md) before the code |
+| OpenCode mode | Always start OpenCode in the mode that can work. The Policy Gate then checks each action. If OpenCode cannot send its permission requests to Duck Bot, do not add it |
+| Computers | Show one row for each Coding Agent on each computer. Two computers with Codex give two rows. The detail page shows one computer |
+| Computer color | Save the name and one color for each computer in the account. Select a free color automatically. [M40](./phase-3-cli.md#m40-coding-agents-for-each-computer) lets the User change it. Always show its name in the list and in the open picker |
+| Hidden agents | Hide a Coding Agent that has no paired computer. If its computer is offline, show the row as `Offline` |
+| OpenCode | Add it after the vendor policy check (OD-15.4). Add its vendor policy to KV ([ADR 0005](../adr/0005-scheduled-coding-agents-cloud-scheduler.md)) |
+| Custom provider | Accept a name, an address, a BYOK Key, and a typed Model ID. Use the existing `openai-compatible` vendor |
+| Favorites | Let the User mark a Model. Show favorites first in the picker |
+
+### Exit criteria
+
+- Each option in the picker changes the request to the vendor or the Coding Agent. A test checks each one.
+- A Model without Effort or speed support shows neither control.
+- No picker option changes what a Bot can do or which files it can use.
+- Codex on two computers shows two rows. A Run starts only on the selected computer.
+- When the User removes the last computer of a Coding Agent, its row disappears. The Bot shows a clear message.
+- Existing Model Slots work without a change from the User.
+
+---
+
+## M37: Advanced Models
+
+**Result for the User:** A Bot can make images, read replies aloud, and change voice to text. Small decisions can use a special Model.
+
+**Depends on:** M36 for the picker. EG-01, EG-02, and EG-06 for Policy and Approvals.
+
+| Model | Function | When it is not set |
+|---|---|---|
+| Decision | Sorts, picks, and checks | The Background Model does this work |
+| Image | Makes and edits pictures | The Bot makes no pictures |
+| Speech | Reads replies aloud | The `Read aloud` action is hidden |
+| Transcription | Changes voice to text | The microphone button is hidden |
+
+### Current state
+
+- The Background Model does the Auto-Review check. It must reply with the text `ALLOW` (`packages/harness/src/permissions/auto-review.ts`).
+- The Background Model also selects the Bots that reply in a Group in `Auto` mode (`packages/harness/src/groups/group-engine.ts`).
+- The harness installs `@tanstack/ai` 1.15.0. This version exports `decide`, `generateImage`, `generateSpeech`, and `generateTranscription`.
+- The code has no image, speech, transcription, or live voice function.
+
+### Delivery order
+
+1. Decision. It selects the Bots that reply in a Group. It needs no new chat UI.
+2. Image.
+3. Transcription, then speech.
+
+### Scope
+
+| Area | Work |
+|---|---|
+| Data | Add four optional Advanced Models to the global settings. Keep Main, Background, and Backup unchanged |
+| Decision | Use `decide()` with `choice`, `score`, and `boolean` |
+| Image | Use `generateImage()`. Offer quality and shape. Save each picture in R2 as an attachment |
+| Speech | Use `generateSpeech()`. Offer only the voices of the selected Model. Add `Read aloud` to the More menu and the mobile menu of a Bot reply |
+| Transcription | Use `generateTranscription()`. Put the text in the Composer. The User sends it |
+| Keys | Keep BYOK Keys on the server. Tell the User which vendor receives the audio or picture |
+| Usage | Count each call for its Bot. Show no money amounts |
+
+### First vendors
+
+Check the Model IDs again before work starts.
+
+`typesafeDecider` and `elevenlabsSpeech` need new packages.
+
+| Model | First adapters | Source |
+|---|---|---|
+| Decision | Jev through `openRouterDecider` or `typesafeDecider` | [OpenRouter](https://openrouter.ai/typesafe/jev-1.16) |
+| Image | `openaiImage`, `geminiImage`, `openRouterImage` | [TanStack AI](https://github.com/tanstack/ai/blob/main/docs/media/image-generation-advanced.md) |
+| Speech | `openaiSpeech`, `elevenlabsSpeech` | [TanStack AI](https://github.com/tanstack/ai/blob/main/docs/media/text-to-speech.md) |
+| Transcription | `openaiTranscription`. The limit is 25 MB for each file | [TanStack AI](https://github.com/tanstack/ai/blob/main/docs/media/transcription-advanced.md) |
+
+### Rules for the Decision Model
+
+Jev is a decision Model from TypeSafe. It returns a typed answer with a probability: yes or no, one choice, or a score. It writes no text.
+
+- Use it to select Bots in a Group, to sort Desk items, and to select tools. Do not use it for Auto-Review (OD-15.1).
+- It never replaces the Policy Gate. `Ask` and `Deny` stay `Ask` and `Deny`.
+- When it is not sure, or when it fails, the Background Model decides.
+- Do not trust its probability as an exact value. [One OpenRouter test](https://openrouter.ai/blog/insights/jev-vs-claude-opus-5-classification/) measured 81.0% accuracy for Jev alone and says that its confidence is not a calibrated probability. The OpenRouter Model page says that it is calibrated.
+- Set the limit for "not sure" with Duck Bot test data before release.
+
+### Exit criteria
+
+- With no Advanced Model set, each existing test passes and each request stays the same.
+- On one labeled test set, the Decision Model makes no more wrong choices than the Background Model.
+- Auto-Review never calls the Decision Model.
+- After a Decision Model timeout, error, or unsure result, the Background Model decides.
+- The User makes one picture, plays one reply, and dictates one message on web, Desktop, and Android.
+- Tests find zero BYOK Keys in client traffic.
+
+---
+
+## M44: Live voice
+
+**Result for the User:** The User talks with a Bot live.
+
+**Depends on:** M37 for the `Advanced` part and the keys.
+
+**Scope**
+
+- Add the `Realtime` slot to `Advanced`. When it is not set, live voice is hidden. Show the `Realtime` group in the provider details.
+- Create a short-lived token on the server with `realtimeToken()`. Connect the client with `useRealtimeChat()`.
+- Send each tool call from live voice through the Policy Gate. A spoken `yes` is not an Approval.
+- Start with `openaiRealtime`. `grokRealtime` needs a new package ([TanStack AI](https://github.com/tanstack/ai/blob/main/docs/media/realtime-chat.md)). Check the Model IDs again before work starts.
+
+**Exit criteria**
+
+- An expired realtime token cannot open a session.
+- A live voice request for a `send` action opens an Approval card. Speech alone cannot approve it.
+- Tests find zero BYOK Keys in client traffic.
+
+---
+
+## After approval
+
+Remove the `Planned` notes from [GLOSSARY.md](../../GLOSSARY.md), [harness.md](../architecture/harness.md), and [routes.md](../architecture/routes.md) when each part ships. Add a Development Plan board. Speech also supplies the voice briefings in [OD-11.6](./phase-3-expansion.md#open-decisions).

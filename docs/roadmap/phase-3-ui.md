@@ -34,12 +34,34 @@ The owner approved these items on 22 December 2026.
 | OD-10.1 | Does the owner accept the [chat and Desk pages](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2355-315478) in section 4.1? | The owner approved the style. The pages wait for review. | M20 |
 | OD-10.2 | Does the owner accept the [Policy details](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2360-362887) and the mobile Policy and Memory drawers? | Waits for review. | M22 |
 | OD-10.3 | Does the owner accept [Routines and Tasks](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2361-372891), [empty pages and New Task](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2361-393627) and [filtered results](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2362-409520)? | Waits for review. | M22 |
-| OD-10.4 | Does the owner accept the [Settings pages](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2362-418627)? | Waits for review. The samples show three Effort levels. The glossary has four. | M23 |
+| OD-10.4 | Does the owner accept the [Settings pages](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2362-418627)? | The owner approved all tabs except `Vault` on 23 and 24 December 2026. `Vault` waits for review. | M23 |
 | OD-10.5 | Can Desk use 16 px and 18 px titles? | The owner approved both sizes. The project rule permits only 14, 12 and 24 px. | M20 |
 | OD-10.6 | Does the mobile tab bar disappear in conversations and Approvals? | The samples hide it and show Back. Not confirmed. | M20 |
 | OD-10.7 | Do Groups show the Work icon? Do Work and More share one mobile pill? | The samples hide the icon in Groups and share the pill. Not confirmed. | M21 |
 | OD-10.8 | Which labels name the `execute` and `destructive` Action Classes? | The samples use Run and Delete. Run already names a different item in the glossary. | M23 |
 | OD-10.10 | Does the owner accept the button and input details in the Figma library? | Outline and Secondary look the same. Destructive has red text. Inputs are 40 px high. Not confirmed. | M20 |
+
+## Changes to Phase 1 and Phase 2 features
+
+The owner approved these designs on 23 and 24 December 2026. The code does not have them yet.
+[Phase 1](phase-1.md) and [Phase 2](phase-2.md) keep the original scope. Do not change them for new designs. Add each new change to this table.
+The `In the code today` column comes from the code. It names the phase that added each part.
+
+| Area | In the code today | New design | Milestone |
+|---|---|---|---|
+| Message actions | Phase 1: `Copy` and `Retry` under the last Bot reply, `Edit` and `Copy` under the last User message | A bar beside the bubble, a press-and-hold menu on mobile, reactions, Reply, and `Copy this part` ([chat.md](../architecture/chat.md)) | M21 |
+| Worked Trace | Phase 1: the folded row always stays | Goes away after a good result. `Show steps` opens it again. Advanced Mode keeps it | M21 |
+| Advanced Mode | Phase 1: one switch for each Bot in Bot Panel → `Policy` | One switch in Settings → `General` | M23 |
+| Attachments | After Phase 2: upload with file chips, Retry, Remove, and a simple drop overlay. Phase 1 had only the `+`, `@`, and `/` menus | Attachment Tiles, upload progress, a full drop overlay, and names in the text ([chat.md](../architecture/chat.md#attachments)) | M21 |
+| Settings Modal | Phase 1: seven tabs in one list, no search | Two groups, a search field, and × on the left on mobile ([harness.md](../architecture/harness.md)) | M23 |
+| Theme and Time zone | Phase 1: Time zone in `Account`. Phase 2: Theme in `Account` | In `General`, with Theme pictures, `Send with`, and a notice for a different time zone | M23 |
+| Usage | Phase 1: percent used, two sections, and one `Warn me at 80%` switch | Percent left, `Limits` and `Bots` tabs, and a warning for each limit ([ADR 0009](../adr/0009-usage-official-interfaces-only.md)) | M23 |
+| Apps and Skills | Phase 1: Apps in a searchable grid, and installed Skills in a list | One catalog layout with details pages | M23. Direct sign-in is in [M34](phase-3-apps.md) |
+| Models | Phase 1: Model Slots and Effort. After Phase 2: a Coding Agent as the Main model ([ADR 0012](../adr/0012-interactive-agent-brain.md)) | [phase-3-models.md](phase-3-models.md) | M36, M37 and M44 |
+| Computers | Phase 1: folders of a Desktop only in the Desktop app. A removal stops the affected Runs | [phase-3-cli.md](phase-3-cli.md) | M38 to M40 |
+| Account | Phase 1: all parts on one page. Phase 2: `Agents with access` in Apps | [phase-3-account.md](phase-3-account.md) | M41 and M42 |
+| Email | Phase 2: Bot addresses and allowed senders in `Account` | A row `Email for Bots` in `Account`, with its own page ([phase-3-account.md](phase-3-account.md#settings-layout)) | M23 |
+| Notifications | Phase 1: a section in `Account`. Phase 2: a separate row on mobile | [phase-3-notifications.md](phase-3-notifications.md) | M43 |
 
 ## Milestones
 
@@ -105,6 +127,7 @@ Each shared component must keep one prop contract with `.web.tsx` and `.native.t
 **Scope**
 
 - Update chat, the Composer, Approvals, Secrets, Groups and Channels.
+- Add the message actions, the new Worked Trace rules, and the Attachment Tiles from [Changes to Phase 1 and Phase 2 features](#changes-to-phase-1-and-phase-2-features).
 - Add the Bot tint to Group bubbles. Always show the Bot name because color alone cannot identify a Bot.
 - Render risky Approval cards only from server `ApprovalStore`.
 
@@ -140,7 +163,8 @@ Each shared component must keep one prop contract with `.web.tsx` and `.native.t
 
 **Scope**
 
-- Update account settings, Models, providers, Apps, Skills, Vault, Bot settings and notifications.
+- Move the existing functions of account settings, Models, Apps, Skills, Vault, Bot settings and notifications to the new layout. M36 to M44 add the new functions.
+- Add the two tab groups, the settings search, the `General` tab, the Usage tabs, and the catalog layout from the same table.
 - Show all four Effort levels where the Model supports them.
 
 **Exit criteria**
@@ -174,25 +198,25 @@ Each shared component must keep one prop contract with `.web.tsx` and `.native.t
 
 ## Feature groups
 
-The frame counts come from the Ideation lanes in Figma on 22 December 2026. The total is 334 frames in 89 scenarios.
+The frame counts come from the Ideation lanes in Figma on 24 December 2026. The total is 556 frames in 129 scenarios.
 The counts include alternatives and repeated screens. The `Existing` lanes show the earlier application.
 
 | Milestone | Group | Frames | Scenarios | Group check |
 |---|---|---:|---:|---|
-| M20 | [Account access](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180751) | 24 | 7 | Validation appears beside each field. |
+| M20 | [Account access](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180751) | 35 | 10 | Validation appears beside each field. |
 | M20 | [Page recovery](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180842) | 2 | 1 | A missing page and a server error show a return path. |
-| M21 | [Chat and replies](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180758) | 62 | 13 | Stop keeps the draft and the scroll position. |
+| M21 | [Chat and replies](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180758) | 88 | 15 | Stop keeps the draft and the scroll position. |
 | M21 | [Approvals and Secrets](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180765) | 17 | 4 | The card shows the request, Deny and the result. |
 | M21 | [Groups and Channels](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180793) | 29 | 6 | The active Bot and destination appear before a handoff. |
 | M22 | [Desk and Memory](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180772) | 17 | 4 | The filter stays when the User returns from a Task. |
 | M22 | [Routines](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180779) | 18 | 5 | The next local time appears before the User saves. |
-| M22 | [Computers and Coding Agents](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180786) | 33 | 8 | The target, access mode and Disconnect stay in view. |
+| M22 | [Computers and Coding Agents](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180786) | 82 | 18 | The target, access mode and Disconnect stay in view. |
 | M22 | [Tasks and Email](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180800) | 17 | 6 | The selected Task stays when the view changes. |
-| M23 | [Account settings](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180807) | 28 | 9 | The appearance preview is separate from account actions. |
-| M23 | [Models and providers](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180814) | 17 | 5 | Each failed connection appears beside its provider. |
-| M23 | [Apps, Skills and Vault](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180821) | 23 | 9 | The permission scope appears before a connection. |
+| M23 | [Account settings](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180807) | 85 | 18 | The appearance preview is separate from account actions. |
+| M23 | [Models and providers](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180814) | 50 | 10 | Each failed connection appears beside its provider. |
+| M23 | [Apps, Skills and Vault](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180821) | 56 | 17 | The permission scope appears before a connection. |
 | M23 | [Bot settings](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180828) | 27 | 7 | Each Policy change names its Bot. |
-| M23 | [Notifications](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180835) | 20 | 5 | Blocked notifications show one recovery action. |
+| M23 | [Notifications](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180835) | 33 | 8 | Blocked notifications show one recovery action. |
 
 ## Base UI migration
 

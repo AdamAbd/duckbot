@@ -1,6 +1,8 @@
 # Phase 1 and Phase 2 Audit
 
 Audit date 22 December 2026. The audit covers `main` at commit `9a850a7`.
+**Update:** Commit `62bc666` closed the 12 Entry Gate defects (EG-01 to EG-12) on 23 December 2026. The text below shows the state before this commit.
+
 Four read-only audits compared the [Phase 1](../roadmap/phase-1.md) and [Phase 2](../roadmap/phase-2.md) plans with the code.
 
 ## Method

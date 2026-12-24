@@ -18,6 +18,8 @@ Use `/404` and `/500` to check the pages.
 | `/desktop/signed-in` | The browser opens Desktop after social sign-in. The User can select `Open Duck Bot` to retry. | 1 (M1) |
 | `/sign-up` | Sign up with Google, GitHub, or email | 1 (M1) |
 | `/sign-in` | Sign in with Google, GitHub, or email | 1 (M1) |
+| `/reset-password` | Ask for a reset link by email. With `?token=`, set a new password. | 3 (M41) |
+| `/keep-account` | Keep an account or let the deletion continue, during the 7 days after deletion | 3 (M42) |
 | `/chat` | Chat list view (mobile) | 2 (M4) |
 | `/chat/<bot>` | 1:1 conversation with one Bot (for example, `/chat/chief-of-staff`) | 1 (M1) |
 | `/desk` | Proactive Desk (`Needs you` and `Done while you were away`) | 1 (M2) |
@@ -44,10 +46,12 @@ Use `/404` and `/500` to check the pages.
 | `secret-request` | Needs you | `request_secret` cards | 1 (M2) |
 | `missed-run` | Needs you | Missed Runs | 1 (M3) |
 | `profile-proposal` | Needs you | Profile Proposals | 1 (M2) |
-| `usage-warning` | Needs you | Usage threshold warning (percent of a limit, with `checked hh:mm`, never money) | 1 (M2) |
+| `usage-warning` | Needs you | Usage warning (percent left of a limit, with `checked hh:mm`, never money) | 1 (M2) |
 | `routine` | Done while you were away | Routine results | 1 (M2) |
 | `channel-reply` | Done while you were away | Channel replies | 2 (M6) |
 | `dreaming` | Done while you were away | Dreaming summaries | 1 (M2) |
+
+`/desk?item=<id>` opens Desk at one item from a notification. Planned for M43. The current code opens `/desk`.
 
 Trigger and Heartbeat results and Policy Gate skip notices use the `routine` type. Dreaming summaries use `dreaming`, never `routine`.
 
@@ -57,26 +61,54 @@ Overlays and right-side panels attach as query parameters on the current route s
 
 ### Global Settings Modal
 
-Open the Settings Modal on any route using `?settings=<tab>` (full-screen on mobile; `?settings` opens the mobile settings list):
+Open the Settings Modal on any route using `?settings=<tab>` (full-screen on mobile; `?settings` opens the mobile settings list). The text in `Search settings` is not in the URL.
+
+The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `add=skill`, `q` (Apps), `mcp`, `review`, and `pair`. It has no `general` tab. The other parameters below are planned for M23 and M36 to M44:
 
 - `?settings` — Mobile settings index list
-- `?settings=account` — Account (name, email, timezone, `Notifications` section, log out, delete; no Theme row in Phase 1, Theme ships in M8)
-- `?settings=account#notifications` — Account opened at the `Notifications` section
-- `?settings=notifications` — Mobile only: the `Notifications` screen from the settings list
-- `?settings=models` — Global Model Slots (`Main Model`, `Background Model`, `Backup Model`), Effort, vendors, and Coding Agent settings
-- `?settings=models&provider=<id>` — Vendor drill-in (per-model switches and BYOK Key)
+- `?settings=account` — Account: name, picture, and email, then one row for each part, and log out
+- `?settings=account&edit=name` — Name and picture. The picture is planned for [M41](../roadmap/phase-3-account.md)
+- `?settings=account&view=sign-in` — Ways to sign in: link and unlink. `&edit=password` changes the password (M41)
+- `?settings=account&view=devices` — Where the User is logged in. `&confirm=others` logs out all other devices (M41)
+- `?settings=account&view=agents` — Coding Agents with access through the MCP Control Plane
+- `?settings=account&view=email` — Email for Bots: Bot addresses and allowed senders. `&add=sender` adds a sender
+- `?settings=account&data=download` — Download the User data. `&data=delete` deletes the account in two steps ([M42](../roadmap/phase-3-account.md))
+- `?settings=general` — General (Theme, Send with, Advanced Mode, Time zone, and Open at login). Planned for M23. The current code has Theme and Time zone in `Account`
+- `?settings=notifications` — Notifications: what to hear about, devices, and quiet hours. `&edit=quiet-hours` opens the time range ([M43](../roadmap/phase-3-notifications.md)). The current code uses `?settings=account#notifications` on web and Desktop
+- `?settings=models` — Three Model Slot cards (`Main Model`, `Background Model`, `Backup Model`), vendors, and one row for each Coding Agent on each computer
+- `?settings=models&slot=<slot>` — Model picker for one slot: `main`, `background`, or `backup`. Planned for [M37](../roadmap/phase-3-models.md): `decision`, `image`, `speech`, and `transcription`. M44 adds `realtime`
+- `?settings=models&view=advanced` — Models with the `Advanced` part open (M37)
+- `?settings=models&provider=<id>` — One vendor: BYOK Key and its Models in foldable groups
+- `?settings=models&provider=<id>&show=<list>` — The same page with the `on` or `off` list selected
+- `?settings=models&provider=<id>&q=<query>` — Search results in the Models of one vendor
+- `?settings=models&provider=<id>&add=model` — Add a Model with its ID, when the vendor list does not have it
+- `?settings=models&agent=<agent>&computer=<id>` — One Coding Agent on one computer
 - `?settings=models&add=provider` — Add a new Model vendor and save its BYOK Key
-- `?settings=apps` — Connected Apps, catalog search, and custom MCP
+- `?settings=models&add=provider&type=custom` — Add a vendor with its own address (M36)
+- `?settings=apps` — App catalog. The button at the top opens connected Apps
+- `?settings=apps&view=connected` — Connected Apps. An App that needs the User is first
+- `?settings=apps&app=<id>` — One App: accounts, tools by Action Class, Bots, and vendor information
+- `?settings=apps&add=key` — Add the Composio BYOK Key (dialog on desktop, bottom sheet on mobile)
 - `?settings=apps&q=<query>` — Filtered App catalog search results
 - `?settings=apps&add=mcp` — Add a custom HTTPS MCP server, with a Vault Secret if it needs one. OAuth sign-in is planned for [M34](../roadmap/phase-3-apps.md)
 - `?settings=apps&mcp=<id>` — One custom MCP server: status and per-tool Action Class review
-- `?settings=skills` — Installed and suggested Skills
+- `?settings=skills` — Skill catalog. The button at the top opens installed Skills
+- `?settings=skills&view=installed` — Installed Skills. An update is first
+- `?settings=skills&skill=<skill>` — One Skill: Action Classes, files, Bots, source, and version
 - `?settings=skills&add=skill` — Add Skill from GitHub or catalog
 - `?settings=skills&add=skill&review=<skill>` — Skill source and Action Class review before install
 - `?settings=vault` — Built-in Vault Secrets and Infisical connection
-- `?settings=computers` — Two groups: `Desktops` (paired local machines) and `Computers` (cloud Instabox)
+- `?settings=computers` — Two groups: `Desktops` (paired local machines) and `Cloud computers` (Instabox)
+- `?settings=computers&add=desktop` — Add a Desktop: the app or the command line (M38). `&type=app` waits for the Desktop to sign in
 - `?settings=computers&pair=desktop` — Desktop Pairing code entry dialog
-- `?settings=usage` — Two sections: `Bots` (Duck Bot BYOK data) and `Coding agents on <Desktop name>` (official vendor snapshots)
+- `?settings=computers&add=cloud` — Connect Instabox with a BYOK Key, or link an existing Computer
+- `?settings=computers&desktop=<id>` — One Desktop: active Runs, folders, Coding Agents, and information
+- `?settings=computers&computer=<id>` — One Computer, with the same parts, power, and key. `&edit=folder` changes its folder
+- `?settings=computers&desktop=<id>&edit=name` — Name and color. It opens after Pairing and from the details. A Computer uses `&computer=<id>` ([M40](../roadmap/phase-3-cli.md))
+- `?settings=computers&desktop=<id>&remove=1` — Remove a computer. With active Runs, the button is `Stop Runs and remove`. A Computer uses `&computer=<id>`
+- `?settings=computers&desktop=<id>&add=folder` — Request a folder. `&allow=folder` confirms it on a trusted phone, and `&remove=folder` removes it ([M39](../roadmap/phase-3-cli.md))
+- `?settings=computers&desktop=<id>&add=agent` — Add a Coding Agent. `&agent=<agent>` shows its details, and `&remove=1` removes it ([M40](../roadmap/phase-3-cli.md))
+- `?settings=usage` — Two tabs: `Limits` (official vendor snapshots for each Coding Agent, opens first) and `Bots` (Duck Bot BYOK data)
 
 ### New Bot, Group, or Channel
 
@@ -92,7 +124,7 @@ Clicking the User avatar at the bottom of the Rail opens the **User Menu** popov
 
 - Header — User name and email
 - `Account` — Opens `?settings=account` (uses `Account` because [GLOSSARY.md](../../GLOSSARY.md#memory) reserves `Profile` for Memory)
-- `Notifications` — Opens `?settings=account#notifications`
+- `Notifications` — Opens `?settings=notifications`
 - `Log out` — Ends the session and shows `/sign-in`
 
 ### Bot Panel
@@ -101,7 +133,7 @@ Open Brain and select a Coding Agent under Main model for direct chat.
 Use Computer to select a paired Desktop or Instabox.
 [ADR 0012](../adr/0012-interactive-agent-brain.md) defines failover and Approval requirements.
 
-The 400 px Bot Panel opens over the chat on web and Desktop. Only the chat blurs. The Sidebar stays clear. Mobile uses the full screen.
+The 400 px Bot Panel opens over the chat on web and Desktop. It does not blur the chat. Mobile uses the full screen.
 Use `?panel=<tab>` on `/chat/<bot>` to open the panel.
 
 - `/chat/<bot>?panel=profile` — Bot identity, description, and summary links
@@ -121,4 +153,4 @@ Bot Panel drill-ins add `&view=<name>` (or `&export=memory` for export; full-scr
 
 ## Desktop-Only Screens
 
-Folder allowlist configuration has no web route. The User configures allowed local directories strictly inside the Desktop app ([bridge.md](./bridge.md)).
+Folder allowlist configuration has no web route. The User configures allowed local directories strictly inside the Desktop app ([bridge.md](./bridge.md)). [M39](../roadmap/phase-3-cli.md) plans a request from each Surface with a confirmation on that Desktop or a trusted phone.
