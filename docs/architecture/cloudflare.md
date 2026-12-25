@@ -49,7 +49,7 @@ flowchart LR
 | **Secrets Store** | Store the master encryption key for built-in Vault only (never per-User keys, to stay under the 100-secret account limit) | 1 |
 | **Workers Logs, Traces, and Issues** | Worker and DO logs (`50 GB` included on Paid), traces, native Issues (`observability.issues.enabled: true`), and threshold monitors; Better Stack stays Free tier for external uptime and status page only | 1 |
 | **Email Routing / Email Workers** | Inbound email to Bots (unlimited inbound) | 2 |
-| **Email Service (Sending)** | Outbound email from the Duck Bot domain (Beta, strict daily cap; fallback BYOK Resend) | 2 |
+| **Email Service (Sending)** | Outbound email from the Duck Bot domain (Beta, strict daily cap; fallback BYOK Resend). After [M47](../roadmap/phase-3-email.md), Bots use the Cloudflare or Resend account of the User ([ADR 0016](../adr/0016-email-for-bots-byok.md)) | 2 |
 | **Workflows and Queues** | Evaluate in Phase 2 for multi-step work beyond 15 minutes (cross-Bot Dreaming) and push, email, or Trigger fan-out | 2 |
 
 **Intentionally unused in Phase 1:**

@@ -16,11 +16,15 @@ Read [Decisions](#decisions) and [Delivery sequence](#delivery-sequence) first. 
 |---|---|---|
 | First target | Install on Cloudflare | The current Bot Runtime needs no port |
 | Ownership | Keep one User for each installation | [ADR 0006](../adr/0006-single-user-accounts.md) defines single-user accounts |
-| Installer | Build the command-line path first. Use the same steps in the web flow | One set of steps needs one set of tests |
+| Installer | Use the command line only. The web page does the owner setup (OD-8.2) | One set of steps needs one set of tests |
 | App connection | Select the server address at runtime | One app build must work with each installation |
 | Mobile push | Use the Push Relay from [ADR 0013](../adr/0013-self-hosting-and-push-relay.md) | A User needs no Firebase project |
 | Existing architecture | Keep Better Auth, the Agents SDK host and the TanStack AI loop | [ADR 0002](../adr/0002-agents-sdk-host-tanstack-ai-loop.md) stays valid |
 | Second provider | Keep it in preview | No trial tested production data or a live Model |
+
+### Closed decision
+
+**OD-8.2, 24 December 2026:** The installer uses the command line only. `npx duckbot` installs, updates, restores, and removes Duck Bot. The web page `/setup` does the owner setup. Settings → Account → `Server` shows the version, the backups, and the commands. There is no deploy button and no hosted installer.
 
 ### Open decisions
 
@@ -29,7 +33,6 @@ The owner must select one option for each item. The plan does not select an opti
 | ID | Open decision | Options | Decide before |
 |---|---|---|---|
 | OD-8.1 | Android push in the first release | **A.** Release M10 and the Push Relay in M25 together. **B.** M10 ships with Web Push only, and M25 adds Android push | M10 starts |
-| OD-8.2 | Web installer | **A.** Cloudflare deploy button. **B.** Hosted installer. **C.** Command line only | M10 web flow starts |
 | OD-8.3 | Vault master key rotation | **A.** Add rotation in M11. **B.** Supply key recovery only, and document the limit | M11 starts |
 | OD-8.4 | Second runtime | **A.** OpenOrange. **B.** Rivet Actors with Neon. **C.** PostgreSQL with a separate worker. **D.** Stop after M11 | The M12 Architecture Decision Record (ADR) |
 | OD-8.5 | Permitted data loss and recovery time on one server | **A.** Periodic backups. **B.** Incremental snapshots. **C.** A journal that confirms each write | The M12 recovery test |
@@ -37,7 +40,6 @@ The owner must select one option for each item. The plan does not select an opti
 Evidence for each open decision:
 
 - OD-8.1: Only the operator Worker can send Android push now. Web Push can use separate keys for each installation.
-- OD-8.2: The documented deploy button reads Wrangler configuration. Duck Bot uses [cf configuration](../../apps/web/cloudflare.config.ts).
 - OD-8.3: The Vault encrypts each Secret with its own data key. One master key wraps all data keys.
 - OD-8.4: See [runtime options](#runtime-options-for-m12). Each option needs an approved ADR before a port.
 - OD-8.5: See [trial results](#trial-results). The trials measured the data loss of each option.
@@ -62,12 +64,40 @@ The [Phase 1 and Phase 2 audit](../analysis/phase-1-2-audit.md) defines Entry Ga
 | Export and deletion | No account export or account deletion exists | Add export and restore for the owner. [M42](./phase-3-account.md) adds the data download and account deletion for the User | M11 and M42 |
 | Tools | The repository uses Bun 1.5.0 and `bun.lock`. The deploy script runs `cf deploy` | Use the same pinned tools in the installer | M9 |
 
+## Design
+
+The owner approved these screens on 24 December 2026. They are in the [Account access flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180751).
+The components are in the section `Your own server` in Figma. The application code does not have them.
+
+| Step | Where | Command or route | Lane |
+|---|---|---|---|
+| Check, install, continue after an error | Terminal | `npx duckbot deploy`, `npx duckbot deploy --resume` | 01.08 |
+| Owner setup: code, recovery key, next steps | Browser | `/setup` | 01.09 |
+| New setup code | Terminal | `npx duckbot code` | 01.09 |
+| Update, automatic return after an error | Terminal | `npx duckbot update` | 01.10 |
+| Restore a backup, remove Duck Bot | Terminal | `npx duckbot restore`, `npx duckbot remove` | 01.10 |
+| Version, backups, and commands | Settings | `?settings=account&view=server` | 01.10 |
+
+Rules of the design:
+
+- `deploy` shows the account, the address, the permissions, and the new resources. It then asks. The default answer is No.
+- A missing permission stops the installation before any change. The terminal names it.
+- The last step shows a link, a QR code, and a setup code. The code works once, for 15 minutes. The QR code contains no Secret value.
+- The recovery key shows once. The User must confirm that it is saved before `Continue`.
+- `update` makes a backup first. After an error, the old version comes back.
+- `restore` says which chats and files the User loses, and saves a copy of the current state first.
+- `remove` keeps the data by default. It lists each item that stays in the Cloudflare account.
+- During an update, the browser shows one short page and opens again on its own.
+- Settings shows `Server` only on the User's own server.
+
+[M38](./phase-3-cli.md) uses the same `duckbot` command to pair a Desktop or a server that runs Coding Agents. `duckbot unpair` removes a Pairing. `duckbot remove` removes a full installation. The two commands must not share a name.
+
 ## Delivery sequence
 
 | Milestone | Result for the User | Depends on |
 |---|---|---|
 | M9 | The User sees what an installation needs before any change | Phase 2 |
-| M10 | The User owns a working installation and reaches it from each app | M9, M34, all EG items, OD-8.1 and OD-8.2 |
+| M10 | The User owns a working installation and reaches it from each app | M9, M34, all EG items and OD-8.1 |
 | M11 | The User can update, recover and remove the installation safely | M10 and OD-8.3 |
 | M12 | The User can test Duck Bot on a second provider in preview | M11, OD-8.4 and OD-8.5 |
 
@@ -79,7 +109,7 @@ The [Phase 1 and Phase 2 audit](../analysis/phase-1-2-audit.md) defines Entry Ga
 
 **Scope:**
 
-1. Offer Deploy on your cloud and Connect to existing installation.
+1. Run the check as the first step of `npx duckbot deploy`.
 2. Check Workers, D1, KV, R2, Vectorize and the five Durable Object classes. Show missing permissions.
 3. Verify the release signature. Show the target account, origin and resource changes.
 4. Replace fixed production resource names with names for each installation. Preserve existing names on upgrades.
@@ -98,12 +128,12 @@ The [Phase 1 and Phase 2 audit](../analysis/phase-1-2-audit.md) defines Entry Ga
 
 **Result for the User:** The User installs Duck Bot and reaches the same Bot from web, Desktop and mobile.
 
-**Dependencies:** M9, [M34](phase-3-apps.md), OD-8.1 and OD-8.2. All 12 items from EG-01 to EG-12 must pass before release.
+**Dependencies:** M9, [M34](phase-3-apps.md) and OD-8.1. All 12 items from EG-01 to EG-12 must pass before release.
 With option A of OD-8.1, the first release also needs [M25](phase-3-expansion.md).
 
 **Scope:**
 
-1. Build the command-line path first. Use the same installation steps in the web flow.
+1. Build `npx duckbot deploy`. Build the web page `/setup` for the owner setup only.
 2. Use short-lived authorization with minimal permissions. Remove installer access on completion, cancellation or expiry.
 3. Provision resources with public access closed. Save the D1 ID before remote migrations.
 4. Create the authentication, Vault and VAPID keys once. Give the User a separate secure recovery procedure.
@@ -192,12 +222,12 @@ Publish minimum server sizes only after these measurements.
 
 The User owns the cloud account, resources, domain, data, recovery keys and service charges.
 A Bot must continue to work when the installer is offline.
-The User can install a pinned release locally without access for a hosted installer.
+The User installs a pinned release from the command line. No hosted installer gets access to the account.
 
 Show the selected region or placement policy for each service where available. Cloud ownership does not guarantee data residency.
 Explain which requests leave the account before the User enables a service.
 Model vendors receive Model requests. Composio, Instabox and Infisical receive data for their selected functions.
-Keep BYOK for these services. Keep the Phase 2 Email exception.
+Keep BYOK for these services. Email for Bots also uses BYOK ([ADR 0016](../adr/0016-email-for-bots-byok.md)).
 
 - Enable Google or GitHub sign-in only with matching keys and callbacks.
 - Keep Email off until the domain, routing and sender are ready.
@@ -229,8 +259,7 @@ The installer can resume a failed step. Its authors identify several API steps t
 
 Adopt the recovery flow. Keep heavy work on Desktop or Computer.
 Do not copy the preview runtime or a blanket webhook exception.
-Use the [Cloudflare deploy button](https://developers.cloudflare.com/workers/platform/deploy-buttons/) as a provisioning experiment.
-Test generated configuration against the bindings before you offer the button. Keep one source of configuration.
+OD-8.2 excludes the [Cloudflare deploy button](https://developers.cloudflare.com/workers/platform/deploy-buttons/). Keep one source of configuration.
 
 ### Provider selection
 
@@ -465,13 +494,17 @@ Memory values use proportional set size (PSS) in MiB.
 
 - [View and control](phase-3-computers.md) covers M13 to M18 for Computers and paired Desktops.
 - [Solid Layers](phase-3-ui.md) covers M19 to M24 for web, Desktop and mobile.
-- [Model Effort, Surfaces, and Workspaces](phase-3-expansion.md) covers M25 to M29. M25 includes the Push Relay.
+- [Model Effort, Surfaces, and Shared Bots](phase-3-expansion.md) covers M25 to M29. M25 includes the Push Relay.
 - [Observability, Crashes, and Feature Flags](phase-3-observability.md) covers M30 to M33.
 - [Direct Apps and App Accounts](phase-3-apps.md) covers M34 and M35. [ADR 0015](../adr/0015-direct-mcp-first.md) sets the connection order.
 - [Model Options and Advanced Models](phase-3-models.md) covers M36, M37, and M44.
 - [Command Line, Folder Access, and Coding Agents](phase-3-cli.md) covers M38 to M40.
 - [Account, Devices, and User Data](phase-3-account.md) covers M41 and M42.
 - [Notifications](phase-3-notifications.md) covers M43.
+- [Skill catalog](phase-3-skills.md) covers M45.
+- [Ready-made Bots](phase-3-ready-made-bots.md) covers M46.
+- [Email for Bots](phase-3-email.md) covers M47.
+- [Admin](phase-3-admin.md) covers M48. A User's own server gets the catalogs and the stops from the Duck Bot server (OD-20.1).
 - [ADR 0013](../adr/0013-self-hosting-and-push-relay.md) covers self-hosting and the Push Relay.
 
 Keep the [other expansion items](phase-2.md#phase-3-backlog) in the backlog.

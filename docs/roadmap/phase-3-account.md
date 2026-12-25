@@ -2,7 +2,7 @@
 
 [Account settings flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180807) · Code check 24 December 2026
 
-**Status:** The owner approved the layout and the four new functions on 24 December 2026. The layout is in the Figma library and in lanes 09.01, 09.04, and 09.08 to 09.14. The password reset and `Keep account` are in lanes 01.05 to 01.07. The milestones are still a proposal. No Development Plan board exists yet. The work has not started.
+**Status:** The owner approved the layout and the four new functions on 24 December 2026. The layout is in the Figma library and in lanes 09.01, 09.04, and 09.08 to 09.12. The password reset and `Keep account` are in lanes 01.05 to 01.07. The milestones are still a proposal. No Development Plan board exists yet. The work has not started.
 
 **Goal:** The User sees who can enter the account, and can take the data or remove it.
 
@@ -23,7 +23,6 @@ Settings → Account is one short list. The name, the email, and the picture are
 | `Ways to sign in` | Google, email and password, and GitHub. The menu of a linked method has `Unlink`. Email and password also has `Change password` |
 | `Where you're logged in` | This device first, then the other devices with `Log out` and `Log out all` |
 | `Agents with access` | Coding Agents that use the MCP Control Plane. This list moves here from Apps |
-| `Email for Bots` | The address of each Bot, and the senders that can give work to Bots. The account email is always allowed. The row is hidden when the server has no email domain |
 | `Download your data` | One ZIP file |
 | `Delete account` | Two steps |
 | `Log out` | This device only |
@@ -44,7 +43,7 @@ Settings → Account is one short list. The name, the email, and the picture are
 | Password | The User can set the first password on the web, with a verified email and a sign-in from the last hour. No change and no reset exist. |
 | Devices | No list. `Log out` ends only the current session. |
 | Agents with access | In Settings → Apps. The User can remove an agent. |
-| Email for Bots | A section in `Account` with the addresses, the allowed senders, and `Add sender`. |
+| Email for Bots | A section in `Account` with the addresses, the allowed senders, and `Add sender`. It moves to the `Email` tab ([M47](./phase-3-email.md)). |
 | Data download | Not available. |
 | Account deletion | The dialog says that deletion is not available. No API exists. |
 
@@ -56,7 +55,7 @@ The owner made these decisions on 24 December 2026.
 |---|---|---|
 | OD-17.1 | When does Duck Bot delete the data? | After 7 days. The User can sign in during this time and select `Keep account` |
 | OD-17.2 | How does a User return after a lost password? | With a reset link by email |
-| OD-10.11 | Where do the Bot addresses and allowed senders go? | In the row `Email for Bots` in `Account`. [M23](./phase-3-ui.md) moves them |
+| OD-10.11 | Where do the Bot addresses and allowed senders go? | In their own tab, `Email`. On 25 December 2026, this replaced the first decision, a row in `Account`. [M47](./phase-3-email.md) has the work |
 
 No open decision is left in this document.
 
@@ -111,7 +110,7 @@ No open decision is left in this document.
 - The data stays for 7 days. Send an email with the date.
 - If the User signs in during the 7 days, show only `Keep your account?` with `Keep account` and `Log out`.
 - `Keep account` stops the deletion. Bots and Routines work again, and missed Routines do not run late. The User pairs each Desktop and connects each agent again.
-- After 7 days, remove the D1 records, the Durable Object data, the files, the Memory index, and the Secrets.
+- After 7 days, remove the D1 records (with the daily activity rows of [M48](./phase-3-admin.md)), the Durable Object data, the files, the Memory index, and the Secrets.
 - If one step fails, continue from that step. Do not show the account again as active.
 
 **Not in scope:** Duck Bot does not delete emails, code, or files that Bots made in other Apps or on a computer. It does not cancel an account with a vendor.

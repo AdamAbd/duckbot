@@ -19,6 +19,7 @@ Use `/404` and `/500` to check the pages.
 | `/sign-up` | Sign up with Google, GitHub, or email | 1 (M1) |
 | `/sign-in` | Sign in with Google, GitHub, or email | 1 (M1) |
 | `/reset-password` | Ask for a reset link by email. With `?token=`, set a new password. | 3 (M41) |
+| `/setup` | Owner setup of a new server with the code from the terminal | 3 (M10) |
 | `/keep-account` | Keep an account or let the deletion continue, during the 7 days after deletion | 3 (M42) |
 | `/chat` | Chat list view (mobile) | 2 (M4) |
 | `/chat/<bot>` | 1:1 conversation with one Bot (for example, `/chat/chief-of-staff`) | 1 (M1) |
@@ -35,6 +36,24 @@ Use `/404` and `/500` to check the pages.
 | `/groups/<id>` | Synchronous Group conversation with multiple Bots | 2 (M6) |
 | `/channels/<slug>` | Asynchronous Channel view. The path uses the Channel slug (the name without `#`) | 2 (M6) |
 | `/channels/<slug>?thread=<id>` | Channel with 400 px Thread Panel open (full-screen on mobile) | 2 (M6) |
+
+### Admin
+
+Planned for [M48](../roadmap/phase-3-admin.md). Only the owner of the service can open these routes. All other accounts see the `404` page ([ADR 0017](../adr/0017-admin-owner-only.md)). The User Menu and the mobile Settings list show `Admin` only to the owner.
+
+| Route | View |
+|---|---|
+| `/admin` | Overview. On mobile, the list of Admin pages |
+| `/admin?view=overview` | Overview on mobile |
+| `/admin/users` | User growth and returning Users |
+| `/admin/features` | Feature use, what starts a Run, and Apps |
+| `/admin/health` | Failed Runs and the state of each service |
+| `/admin/skills` | The Skill catalog. `?add=1` opens the dialog for a GitHub link |
+| `/admin/skills/<skill>` | One Skill, live or draft. `?publish=1` publishes it, and `?off=1` opens `Turn off` and `Stop for everyone` |
+| `/admin/skills/<skill>?version=<sha>` | The changes in a new version |
+| `/admin/bots` | The ready-made Bots |
+| `/admin/bots/<bot>` | One ready-made Bot. `?publish=1` publishes a version, and `?off=1` turns it off |
+| `/admin/bots/<bot>/test` | The result of the example questions |
 
 ### Desk Type Filters
 
@@ -63,7 +82,7 @@ Overlays and right-side panels attach as query parameters on the current route s
 
 Open the Settings Modal on any route using `?settings=<tab>` (full-screen on mobile; `?settings` opens the mobile settings list). The text in `Search settings` is not in the URL.
 
-The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `add=skill`, `q` (Apps), `mcp`, `review`, and `pair`. It has no `general` tab. The other parameters below are planned for M23 and M36 to M44:
+The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `add=skill`, `q` (Apps), `mcp`, `review`, and `pair`. It has no `general` tab. The other parameters below are planned for M11, M23, M27, M28, and M35 to M47:
 
 - `?settings` — Mobile settings index list
 - `?settings=account` — Account: name, picture, and email, then one row for each part, and log out
@@ -71,10 +90,15 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `
 - `?settings=account&view=sign-in` — Ways to sign in: link and unlink. `&edit=password` changes the password (M41)
 - `?settings=account&view=devices` — Where the User is logged in. `&confirm=others` logs out all other devices (M41)
 - `?settings=account&view=agents` — Coding Agents with access through the MCP Control Plane
-- `?settings=account&view=email` — Email for Bots: Bot addresses and allowed senders. `&add=sender` adds a sender
 - `?settings=account&data=download` — Download the User data. `&data=delete` deletes the account in two steps ([M42](../roadmap/phase-3-account.md))
+- `?settings=account&view=server` — The User's own server: version, backups, and commands. Hidden on the Duck Bot server ([M11](../roadmap/phase-3.md))
 - `?settings=general` — General (Theme, Send with, Advanced Mode, Time zone, and Open at login). Planned for M23. The current code has Theme and Time zone in `Account`
 - `?settings=notifications` — Notifications: what to hear about, devices, and quiet hours. `&edit=quiet-hours` opens the time range ([M43](../roadmap/phase-3-notifications.md)). The current code uses `?settings=account#notifications` on web and Desktop
+- `?settings=notifications&view=telegram` — Telegram: account, Bot, and what it sends ([M27](../roadmap/phase-3-expansion.md))
+- `?settings=bots` — Bots: the catalog of ready-made Bots. `&q=<query>` searches it. The button at the top opens `Your Bots`. Planned for [M46](../roadmap/phase-3-ready-made-bots.md)
+- `?settings=bots&ready=<bot>` — One ready-made Bot. `&add=1` opens the dialog that adds it (M46)
+- `?settings=bots&view=yours` — Your Bots: the User's Bots and copies ([M28](../roadmap/phase-3-expansion.md#m28-shared-bots))
+- `?settings=bots&bot=<bot>` — One Bot: details and `Add`, or sharing for the User's own Bot. `&share=1` opens the share dialog. `&delete=1` opens the Delete Bot dialog
 - `?settings=models` — Three Model Slot cards (`Main Model`, `Background Model`, `Backup Model`), vendors, and one row for each Coding Agent on each computer
 - `?settings=models&slot=<slot>` — Model picker for one slot: `main`, `background`, or `backup`. Planned for [M37](../roadmap/phase-3-models.md): `decision`, `image`, `speech`, and `transcription`. M44 adds `realtime`
 - `?settings=models&view=advanced` — Models with the `Advanced` part open (M37)
@@ -92,11 +116,22 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `
 - `?settings=apps&q=<query>` — Filtered App catalog search results
 - `?settings=apps&add=mcp` — Add a custom HTTPS MCP server, with a Vault Secret if it needs one. OAuth sign-in is planned for [M34](../roadmap/phase-3-apps.md)
 - `?settings=apps&mcp=<id>` — One custom MCP server: status and per-tool Action Class review
-- `?settings=skills` — Skill catalog. The button at the top opens installed Skills
+- `?settings=skills` — Skill catalog: topics and the most installed Skills. The button at the top opens installed Skills. The catalog and the four parameters `view=topics`, `topic`, `q`, and `add=upload` are planned for [M45](../roadmap/phase-3-skills.md)
+- `?settings=skills&view=topics` — All topics
+- `?settings=skills&topic=<topic>` — One topic, for example `official` or `writing`
+- `?settings=skills&q=<query>` — Search results. A GitHub link shows the Skills in that repository
 - `?settings=skills&view=installed` — Installed Skills. An update is first
-- `?settings=skills&skill=<skill>` — One Skill: Action Classes, files, Bots, source, and version
-- `?settings=skills&add=skill` — Add Skill from GitHub or catalog
+- `?settings=skills&skill=<skill>` — One Skill: safety checks, Action Classes, files, Bots, source, and version
+- `?settings=skills&add=skill` — The `+` menu: `From GitHub`, `Upload files`, and `Make with a Bot`. The current code opens a form for a GitHub link
+- `?settings=skills&add=upload` — Upload a Skill. `&review=<skill>` opens its review
 - `?settings=skills&add=skill&review=<skill>` — Skill source and Action Class review before install
+- `?settings=email` — Email: choose a service, or the service, the Bot addresses, and the allowed senders. The seven `email` lines are planned for [M47](../roadmap/phase-3-email.md)
+- `?settings=email&add=cloudflare` — Connect Cloudflare Email with an API token. `&step=domain` selects the domain
+- `?settings=email&add=resend` — Connect Resend with a key
+- `?settings=email&view=setup` — The set-up steps, or the records that the User adds
+- `?settings=email&view=service` — The connected service: test, domain, and token or key. `&remove=1` disconnects it
+- `?settings=email&bot=<bot>` — The address and the switches of one Bot
+- `?settings=email&add=sender` — Add an allowed sender
 - `?settings=vault` — Built-in Vault Secrets and Infisical connection
 - `?settings=computers` — Two groups: `Desktops` (paired local machines) and `Cloud computers` (Instabox)
 - `?settings=computers&add=desktop` — Add a Desktop: the app or the command line (M38). `&type=app` waits for the Desktop to sign in
@@ -129,27 +164,35 @@ Clicking the User avatar at the bottom of the Rail opens the **User Menu** popov
 
 ### Bot Panel
 
-Open Brain and select a Coding Agent under Main model for direct chat.
-Use Computer to select a paired Desktop or Instabox.
+Open `Models` and select a Coding Agent under Main model for direct chat.
+Use `Computers` to select a paired Desktop or Instabox.
 [ADR 0012](../adr/0012-interactive-agent-brain.md) defines failover and Approval requirements.
 
 The 400 px Bot Panel opens over the chat on web and Desktop. It does not blur the chat. Mobile uses the full screen.
 Use `?panel=<tab>` on `/chat/<bot>` to open the panel.
 
-- `/chat/<bot>?panel=profile` — Bot identity, description, and summary links
+The names below are planned for M23. M35 adds `app=<id>`. The current code uses the names `Brain`, `Computer`, and `Advanced`.
+
+- `/chat/<bot>?panel=profile` — Bot identity, description, summary links, and `Delete Bot`
 - `/chat/<bot>?panel=policy` — Policy (`Simple` presets, `Runs` link for Heartbeat and limits, Pause this Bot)
-- `/chat/<bot>?panel=policy&mode=advanced` — Policy `Advanced` mode (per-Action-Class controls)
+- `/chat/<bot>?panel=policy&mode=custom` — Policy `Custom` tab (per-Action-Class controls)
 - `/chat/<bot>?panel=memory` — Profile, Long-term Memory, Memory Changelog, Dreaming, and JSON/Markdown export
 
 Bot Panel drill-ins add `&view=<name>` (or `&export=memory` for export; full-screen or dialog on mobile):
 
-- `/chat/<bot>?panel=profile&view=brain` — Per-Bot Model Slots (`Main Model`, `Background Model`, `Backup Model`) and Effort overrides
+- `/chat/<bot>?panel=profile&view=models` — Per-Bot Model Slots (`Main Model`, `Background Model`, `Backup Model`), Effort overrides, and Advanced Models ([M37](../roadmap/phase-3-models.md))
 - `/chat/<bot>?panel=profile&view=apps` — Per-Bot App toggles
+- `/chat/<bot>?panel=profile&view=apps&app=<id>` — One App: one switch for each account ([M35](../roadmap/phase-3-apps.md))
 - `/chat/<bot>?panel=profile&view=skills` — Per-Bot Skill toggles
-- `/chat/<bot>?panel=profile&view=computer` — Execution target (`Desktop` or `Computer`) and read-only allowed working folder picker
+- `/chat/<bot>?panel=profile&view=computers` — Execution target (`Desktop` or `Computer`) and `Folders`: each allowed folder, and the one where the Bot starts
+- `/chat/<bot>?panel=profile&delete=1` — Delete Bot dialog. The Chief of Staff does not have it
 - `/chat/<bot>?panel=policy&view=runs` — Heartbeat (switch and quiet hours) and Run limits (Runs per day, Coding Agent time limit)
 - `/chat/<bot>?panel=memory&view=activity` — Activity Log for one day, with search across archived days
 - `/chat/<bot>?panel=memory&export=memory` — Export Memory dialog (Markdown or JSON)
+
+### Computer screen
+
+`/chat/<bot>?view=screen` opens the full view of the Computer or Desktop that the Bot uses. It starts in View only. Planned for [M13 to M16](../roadmap/phase-3-computers.md).
 
 ## Desktop-Only Screens
 

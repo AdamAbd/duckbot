@@ -1,0 +1,119 @@
+# Phase 3 proposal: Admin
+
+[Admin flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2456-36027) · Code check 25 December 2026
+
+**Status:** The owner approved the layout on 25 December 2026. It is in lanes 15.01 to 15.04. Cases 15.01 to 15.04 show the problems. Cases 11.07 and 11.08 show a stopped Skill to the User. The milestone is still a proposal. No Development Plan board exists yet. The work has not started.
+
+**Goal:** The owner sees how Duck Bot is used, and manages the catalogs without a deploy.
+
+[ADR 0017](../adr/0017-admin-owner-only.md) has the decision on access and data. [routes.md](../architecture/routes.md#admin) has the addresses.
+
+## Current behavior
+
+| Area | Today |
+|---|---|
+| Access | No account has special access. |
+| Analytics | Not available. D1 has the creation date of each account. |
+| Skills | Each User installs from GitHub. Duck Bot has no catalog and cannot stop a Skill. |
+| Bots | No ready-made Bot exists. |
+
+## Decisions
+
+The owner made these decisions on 25 December 2026.
+
+- Admin is a separate web page with its own sidebar. It is not a tab in Settings.
+- Only the owner has access. There are no invitations and no roles.
+- Analytics has four topics: User growth, Skills and Bots, feature use, and system health.
+- Admin never shows chat, Memory, or Secrets. It never lists a person.
+- `Turn off` stops new installations. Users who have the Skill or Bot keep it.
+- `Stop for everyone` is for a dangerous Skill. All Bots stop using it immediately.
+- The catalog shows the installs from skills.sh at first. The owner enters them by hand (OD-18.4). When Duck Bot has more Users, the owner changes all Skills to the number that Duck Bot counts. The list never mixes the two numbers.
+- OD-20.1: A User's own server ([M10](./phase-3.md)) gets the catalogs and the stops from the Duck Bot server. It sends no User data.
+
+No open decision is left in this document.
+
+---
+
+## M48: Admin
+
+**Result for the owner:** The owner finds a problem, publishes a Skill or Bot, and stops a dangerous Skill from any device.
+
+**Depends on:** The catalogs of [M45](./phase-3-skills.md) and [M46](./phase-3-ready-made-bots.md). The privacy tests start with this milestone and continue in [M33](./phase-3-observability.md).
+
+### Analytics
+
+| Page | Content |
+|---|---|
+| Overview | The most important problem, then active Users, new Users, Runs, and failed Runs. One chart and the most added Skills and Bots |
+| Users | All, active this week, active today, and returned after one week. New Users each day, and who comes back for each week of sign-up |
+| Features | The number of Users for each feature, what starts a Run, and the most connected Apps |
+| Health | Failed Runs each day, the reasons, and the state of Chat, Routines, Email, and Notifications. `Open logs` goes to Cloudflare |
+
+- The period is 7, 30, or 90 days. The page shows when the numbers were updated.
+- An active User sent a message or had a Run on that day.
+- Count each event one time, also after a retry.
+- Show no money amounts.
+
+### Skills
+
+| Step | Work |
+|---|---|
+| Add | Paste a GitHub link. Duck Bot shows each Skill in the repository and saves a draft |
+| Draft | The owner writes the name and description, selects the topic and the place, and enters the installs and the check results |
+| Publish | A failed check prevents it. A missing result shows a warning and permits it |
+| New version | Show each changed line. The check results start empty. Users keep their version until they select `Update` |
+| Turn off | For new Users only. The owner can turn the Skill on again |
+
+### Stop for everyone
+
+- The dialog `Turn off` has two choices. `Turn off for new Users` is the default. `Stop for everyone` needs a reason, and Users read that reason.
+- A stop applies to each version of the Skill from the same repository and folder. A User cannot install one from a GitHub link.
+- A Bot does not load the Skill and does not run its scripts. A Run that already uses the Skill stops before its next step with the Skill. The reply says why.
+- The files stay. In Settings, the Skill is first in the installed list under `Stopped by Duck Bot`. Its page shows the reason and `Remove`. The User cannot turn it on.
+- `Turn on` works only after all checks pass. The Skill then works again for the Users who still have it.
+- The owner can also publish a safe version. Only that version works, and the User selects `Update`.
+- A ready-made Bot that uses the Skill continues without it.
+
+### A User's own server
+
+- The server reads the catalogs and the stop list from the Duck Bot server at least one time each hour. It saves a copy.
+- The request contains no User, Bot, or Skill name, and no count. The Duck Bot server still sees the network address of the server.
+- If the Duck Bot server does not answer, the last copy stays valid. A new stop then arrives later.
+- Admin does not count the Users of these servers.
+- `/admin` is off on these servers.
+
+### Bots
+
+| Step | Work |
+|---|---|
+| Edit | The owner changes a draft. Users keep the live version |
+| Test | Run the example questions with the keys and test data of the owner. Never use the data of a User |
+| Publish | All questions must pass, and each Skill must pass its checks. The owner writes what changed |
+| Update | No copy changes on its own. The User selects `Update` ([M28](./phase-3-expansion.md#m28-shared-bots)) |
+| Turn off | For new Users only. Copies continue to work |
+
+### Mobile
+
+The same address opens a short list first. The owner can read all analytics pages, manage Skills, and stop a dangerous Skill. The owner edits and tests Bots on desktop.
+
+**Not in scope:** A list of Users, access to an account, roles, messages to Users, billing, and Bots that Users share.
+
+**Acceptance**
+
+- [ ] Another account, a signed-out visitor, and a server without the owner setting get the normal `404` page. Each Admin API route returns `404`.
+- [ ] A test with known chat, Memory, Profile, and Secret values finds none of them in the Admin data or responses.
+- [ ] The counts for one test day match the test events. A repeated event does not change them.
+- [ ] Account deletion removes the daily rows of that User.
+- [ ] The server refuses to publish a Skill with a failed check, also for a direct request.
+- [ ] After `Stop for everyone`, the next use of the Skill by a Bot fails, and the reply shows the reason. The test covers `/`, a selection by the Bot, a Routine, and a script.
+- [ ] A stopped Skill cannot be installed or updated from the catalog or a GitHub link.
+- [ ] If Duck Bot cannot read the stop list, a Bot does not load the Skill.
+- [ ] A stop reaches a User's own server in one hour or less. The request contains no User data.
+- [ ] `Turn off for new Users` changes nothing for a User who has the Skill.
+- [ ] A Bot version with a failed question cannot be published.
+- [ ] If the numbers do not load, Skills and Bots still open.
+
+## Evidence limits
+
+- All numbers in the screens are examples. We did not measure the cost of the daily counts.
+- A stop finds a Skill by its repository and folder. It does not find a copy that a User uploaded or that has a different repository.

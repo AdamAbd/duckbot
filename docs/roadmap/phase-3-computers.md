@@ -6,6 +6,31 @@ This proposal adds M13 to M18. The User can view and control a Computer or a pai
 It changes no accepted architecture decision. The [deployment plan](phase-3.md) covers M9 to M12.
 The first trial can use the current Cloudflare installation. It needs no second hosting provider.
 
+**Status:** Proposal. The owner approved the screens on 24 December 2026. The decisions OD-9.1 to OD-9.5 stay open. The work has not started.
+
+## Design
+
+The screens are in lanes 06.15 to 06.22 of the [Computers flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180786). The components are in the library section `See and control`.
+
+| Subject | Design | Milestone |
+|---|---|---|
+| First view | View only. The main button is `Take control` | M13, M15 |
+| Control | A dialog says that the Bot pauses. The status shows `You have control`, and `Give back` ends it | M15 |
+| Quiet control | After 2 minutes without input, `Still there?` shows for 30 seconds. Then the view returns to View only | M15 |
+| Second device | `You have control on iPhone` and `Use it here`. One device controls at a time | M13 |
+| Lost connection | The last picture stays, and the status says that it is old | M13 |
+| Output | A Coding Run shows its output, not a screen | M14 |
+| No screen | A small Computer offers `See output` | M14 |
+| Private sign-in | The Bot and the recording see nothing. See [M29](./phase-3-expansion.md#m29-cloud-browser) | M29 |
+| Remote access | `Off`, `Ask every time`, or `Trusted devices`, in the details of the Desktop | M16 |
+| New device | Both devices show the same 4-digit code. The User confirms on the Desktop | M16 |
+| On the Desktop | A panel always shows the connected device, with `View only` and `Stop sharing` | M16 |
+| Sleep | `Wake and connect`, `Waking…`, then `No answer from MacBook Pro` with `Try again` | M17 |
+| Lock | `Connect securely` opens the login of the system. Duck Bot never gets the password | M18 |
+
+On a phone, the view uses landscape. The buttons stay at the bottom.
+A 4-digit code is short. M16 must limit the attempts, or use a longer code after a security review.
+
 ## Proposed choices
 
 | Subject | Proposal | Reason |
@@ -13,7 +38,7 @@ The first trial can use the current Cloudflare installation. It needs no second 
 | Order | Deliver Computers first (M13 to M15). Deliver Desktops second (M16 to M18). | Computers need no Bridge change. |
 | Instabox | Keep the direct client. Add the screen and the terminal as separate streams. | The ComputeSDK adapter has no equivalent screen or terminal method. |
 | First access | Start each session in View only. Control needs a new grant. | A view error cannot send input. |
-| Desktop access | Set remote access to Disabled after Pairing. Offer Trusted devices for repeat access. | Pairing gives trust for Runs. It gives no screen access. |
+| Desktop access | Set remote access to Off after Pairing. Offer Trusted devices for repeat access. | Pairing gives trust for Runs. It gives no screen access. |
 | Bridge | Add protocol version 2 (protocol v2) in M16. | M16 is the first milestone that needs new Bridge commands. |
 | Local defense | Stop capture and input on the Desktop. Do not wait for the cloud. | A network failure must not extend access. |
 
@@ -79,6 +104,7 @@ These facts come from `main` at commit `9a850a7`.
 - [ ] The server rejects a second controller for the same target.
 - [ ] Disconnect releases the controller within 5 seconds.
 - [ ] A reconnection starts in View only and replays no input.
+- [ ] After 2 minutes without input and a 30-second notice, control returns to View only. A fake clock tests both limits.
 - [ ] A Windows, a Linux and a macOS Desktop each show the correct platform.
 
 ## M14 — Deliver headless access first
@@ -157,7 +183,7 @@ M16 is the first milestone that needs protocol v2. A new command name needs a ne
 
 | Mode | Local setup | Each connection |
 |---|---|---|
-| Disabled | Default after Pairing. | Reject viewing and input. Keep Bot permissions unchanged. |
+| Off | Default after Pairing. | Reject viewing and input. Keep Bot permissions unchanged. |
 | Ask every time | Enable local requests. | Approve the display locally. Approve input separately. |
 | Trusted devices | Approve each device once. Select a display and permit viewing or control. | Verify the User on the device. Issue a new grant within the approved scope. |
 
@@ -194,7 +220,7 @@ Release each platform and each mode separately. Keep an unsupported mode disable
 | Stop sharing or Disconnect | End this session. Keep device trust. |
 | Stop all or Pause all Runs | End all remote sessions and all Runs on the Desktop. |
 | Lost phone | Revoke the device from any signed-in Surface. Close its sessions and reject new grants. |
-| Disabled mode | End remote access. Clear all device trust. Keep the folder list. |
+| Off mode | End remote access. Clear all device trust. Keep the folder list. |
 | Desktop removal | End remote access. Clear all device trust and the folder list. |
 | Lock, sleep, logout, expiry or display removal | Stop capture locally, clear the image and release held keys. |
 | Bridge loss | Do the same steps within the limit from OD-9.4. |
@@ -221,7 +247,7 @@ M16 excludes remote unlock, wake, access before login, audio, recording and file
 
 ## M17 — Wake a Desktop from sleep
 
-**Result:** The User selects **Wake & Connect** and reaches a Desktop that sleeps.
+**Result:** The User selects **Wake and connect** and reaches a Desktop that sleeps.
 
 **Depends on:** M16, its trusted devices and the wake command in protocol v2.
 
@@ -231,7 +257,7 @@ M16 excludes remote unlock, wake, access before login, audio, recording and file
 - Let the User select the permitted targets on the Wake Relay. Keep public ports closed.
 - Send `asleep` from the daemon before sleep. Keep the state `asleep` until the Desktop reconnects.
 - Show **Last seen** if the state is unknown.
-- Offer **Wake & Connect** only after a successful wake test during setup.
+- Offer **Wake and connect** only after a successful wake test during setup.
 
 1. Verify the User, the trusted device, the access mode and the assigned relay.
 2. Send a single-use request with the registered target. The M13 limit of 30 seconds applies.
@@ -240,7 +266,7 @@ M16 excludes remote unlock, wake, access before login, audio, recording and file
 5. Check trust and lock state again. Continue with M16 or M18.
 
 A wake request gives no screen access. An offline Desktop is not always a sleeping Desktop.
-On timeout, show **Wake unconfirmed** and offer a manual retry. Never queue a request for an offline relay.
+On timeout, show **No answer from** with the Desktop name and offer a manual retry. Never queue a request for an offline relay.
 
 | Platform | Wake test |
 |---|---|

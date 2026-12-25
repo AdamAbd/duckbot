@@ -19,6 +19,7 @@
 - Do not pay for a second log store. Do not forward Workers Logs to Better Stack.
 - Add a privacy test with each new tool. Do not wait for M33.
 - Keep Session Replay off on chat, Memory, Desk, and Vault screens.
+- [Admin](./phase-3-admin.md) (M48) shows the owner daily numbers from D1. It does not replace these tools ([ADR 0017](../adr/0017-admin-owner-only.md)).
 
 ## Milestone summary
 

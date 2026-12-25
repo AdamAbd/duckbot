@@ -32,7 +32,7 @@ flowchart LR
 | **Surface** | Web, Desktop (macOS), Rail + Contacts Panel, Quiet-pill Top Bar & Composer, Settings Modal, Bot Panel, Usage | Android (Expo), Email, Desktop (Windows/Linux), Groups (Responder Modes), Channels & Thread Panel | Telegram, WhatsApp, iMessage, iOS |
 | **Memory** | Profile, Profile Proposals, Activity Log, Long-term Memory, Dreaming, Memory Changelog | Shared User Memory across Bots, per-Channel Memory, Cross-Bot Dreaming digest | — |
 | **Proactivity** | Routine (chat-only creation + week-strip agenda), Trigger (Composio), Heartbeat, Task (list), Desk | Kanban, multi-Bot Task Leases, inbound email & Channel Triggers | — |
-| **Permissions** | Action Class, Policy, Policy Gate, Approval, Vault (built-in + Infisical), execution isolation | Per-Bot Policy in Group/Channel, inter-Bot delegation limits | Per-member Policy (multi-user) |
+| **Permissions** | Action Class, Policy, Policy Gate, Approval, Vault (built-in + Infisical), execution isolation | Per-Bot Policy in Group/Channel, inter-Bot delegation limits | — |
 
 ---
 
@@ -57,8 +57,8 @@ Duck Bot follows **API over Browser**. A Bot always selects the most structured 
 
 **Skills:** Duck Bot uses the standard Agent Skills format (`SKILL.md` plus optional files):
 
-- Users install Skills from GitHub or [skills.sh](https://skills.sh). Duck Bot pins each Skill to a commit SHA and stores its files in R2.
-- Before install or update, the UI shows every file, script, and requested Action Class for review.
+- Users install Skills from GitHub or [skills.sh](https://skills.sh). [M45](../roadmap/phase-3-skills.md) adds uploaded files and Skills that a Bot makes. Duck Bot pins each Skill to a commit SHA and stores its files in R2.
+- Before install or update, the UI shows every file, script, and requested Action Class for review. M45 adds safety checks. One failed check blocks the installation. A warning shows an orange notice and permits it.
 - The harness loads Skill instructions when the User invokes `/` or when the Bot selects the Skill.
 - Skill scripts **never** run on a Worker. They run only on a Computer or Desktop under Action Class `execute`.
 
@@ -90,14 +90,13 @@ Desktop and web Surfaces use one calm shell:
 - **Quiet-pill Top Bar:** Centred Bot Identity pill with `History` and `More` actions on chat pages only.
 - **Quiet-pill Composer:** Single 48 px line (`+`, placeholder, mic, send). While the Bot works, a round, neutral Stop icon button replaces send. A message sent while the Bot works steers the current turn (no queue).
 - **Worked Trace:** One row per Bot work turn. It shows the current step and elapsed time while the Bot works, then goes away. `Show steps` in the More menu opens the steps again. The row stays if a tool fails (with a deterministic error badge), if the User stops the turn, or in Advanced Mode. The current code always keeps the folded row (M21 changes it). Never display money amounts in the UI. See [chat.md](./chat.md) for all chat UX rules.
-- **Settings Modal:** Global modal with nine tabs in two groups. `You` has `Account`, `General` (Theme, chat, and time settings), `Notifications`, and `Usage`. `Bots` has `Models`, `Apps`, `Skills`, `Vault`, and `Computers` (grouped into `Desktops` and `Cloud computers`). On desktop, `Search settings` is the first item above the groups, and there is no `Settings` title. The `/` key moves the focus to the search field, except when the User types in a field. The field shows this key. Close (×) is at the right of the page header, after the page button. A detail page also has Back at the left. An amber dot shows a tab that needs attention, for example an App with an expired sign-in. The content is a rounded panel, the same as the main panel of the app. Search finds a setting by name on all tabs. The results replace the tabs, and each result shows its tab. `Esc` clears the search first, then closes the modal. On mobile, the settings list has the same two groups, then `Log out`. A row can show a short value, for example `4 installed`. Close (×) is at the left of the list header. The pages in the list have Back in the same position. The `Search settings` bar is at the bottom of the list. It opens a separate search page with the field above the keyboard. Back returns to the settings list.
+- **Settings Modal:** Global modal with eleven tabs in two groups. `You` has `Account`, `General` (Theme, chat, and time settings), `Notifications`, and `Usage`. `Bots` has `Bots` (planned for [M28](../roadmap/phase-3-expansion.md#m28-shared-bots) and M46), `Models`, `Apps`, `Skills`, `Email` (M47), `Vault`, and `Computers` (grouped into `Desktops` and `Cloud computers`). On desktop, `Search settings` is the first item above the groups, and there is no `Settings` title. The `/` key moves the focus to the search field, except when the User types in a field. The field shows this key. Close (×) is at the right of the page header, after the page button. A detail page also has Back at the left. An amber dot shows a tab that needs attention, for example an App with an expired sign-in. The content is a rounded panel, the same as the main panel of the app. Search finds a setting by name on all tabs. The results replace the tabs, and each result shows its tab. `Esc` clears the search first, then closes the modal. On mobile, the settings list has the same two groups, then `Log out`. A row can show a short value, for example `4 installed`. Close (×) is at the left of the list header. The pages in the list have Back in the same position. The `Search settings` bar is at the bottom of the list. It opens a separate search page with the field above the keyboard. Back returns to the settings list.
   - **Planned (M23):** The current code has seven tabs in one list. It has no groups, no search, no `General` tab, and no `Notifications` tab.
 - **Account tab:** One short list. The name, email, and picture are at the top.
-  - **Rows:** `Ways to sign in`, `Where you're logged in`, `Agents with access`, `Email for Bots`, `Download your data`, `Delete account`, and `Log out`. Each row except `Log out` opens its own page or dialog. `Log out` applies only to this device.
+  - **Rows:** `Ways to sign in`, `Where you're logged in`, `Agents with access`, `Download your data`, `Delete account`, and `Log out`. Each row except `Log out` opens its own page or dialog. `Log out` applies only to this device.
   - **Sign-in:** The account keeps at least one method. If it has only one, a notice at the top offers a second method. `Forgot password?` on the sign-in page sends a reset link by email.
-  - **Email for Bots:** Shows the address of each Bot and the allowed senders. The account email is always allowed. The row is hidden when the server has no email domain.
   - **Deletion:** Bots stop and all devices log out immediately. Duck Bot deletes the data after 7 days. A sign-in before that date shows `Keep account`.
-  - **Planned:** The current code shows all parts on one page and has `Agents with access` in Apps. [phase-3-account.md](../roadmap/phase-3-account.md) covers the picture, devices, password change and reset, download, and deletion.
+  - **Planned:** The current code shows all parts on one page, with the Bot addresses and allowed senders. It has `Agents with access` in Apps. [phase-3-account.md](../roadmap/phase-3-account.md) covers the picture, devices, password change and reset, download, and deletion.
 - **General tab:**
   - **Theme:** Three pictures show `System`, `Light`, and `Dark`. The page changes when the User selects one. The choice applies to all Surfaces.
   - **Chat:** `Send with` selects `Enter` or `⌘ Enter` (`Ctrl Enter` on Windows and Linux). With `Enter`, `Shift + Enter` adds a new line. With `⌘ Enter`, `Enter` adds a new line. Mobile has no `Send with`. `Advanced Mode` is in the same group.
@@ -105,28 +104,61 @@ Desktop and web Surfaces use one calm shell:
   - **Open at login:** Shows only in the Desktop app and applies only to that Desktop. If the operating system blocks it, the row shows the reason and `Open settings`.
   - **Not saved:** The old choice comes back, and one Toast offers `Try again`.
   - **Planned:** The current code has no `General` tab. Theme and Time zone are in `Account`. Each Bot has its own Advanced Mode switch in Bot Panel `Policy`.
-- **Apps and Skills tabs:** Both tabs use the same layout.
+- **Apps tab:**
   - **Catalog:** The tab opens the catalog. Three rows of names move slowly at the top. They stop on hover, on touch, and when Reduce Motion is on. Categories and the lists `Start here` and `Most used` follow. On desktop, Search and `+` are two buttons beside the categories, and an open search field replaces the rows and the categories. On mobile, the search bar is at the bottom with `+` beside it.
-  - **What the User has:** A button at the top right shows the count, for example `5 connected` or `4 installed`. It opens a page with the same layout, without the moving rows. Items that need the User are first: an expired sign-in or a Skill update.
-  - **Details:** One page for each App or Skill shows what it can do by Action Class, the Bots that use it, and its source. An App also shows its accounts. A Skill also shows its files and version. Before the User connects or installs it, the picture shows a Bot at work. After that, the picture shows three prompts, and each prompt starts a chat.
+  - **What the User has:** A button at the top right shows the count, for example `5 connected`. It opens a page with the same layout, without the moving rows. An App that needs the User is first.
+  - **Details:** One page for each App shows what it can do by Action Class, the Bots that use it, its source, and its accounts. Before the User connects it, the picture shows a Bot at work. After that, the picture shows three prompts, and each prompt starts a chat.
   - **Composio Key:** The catalog stays open without a key. A card at the bottom offers `Add key`. `Connect` asks for the key only when the App needs Composio. Duck Bot tests the key, saves it in Vault, and then opens the sign-in page of the App. A rejected key is not saved. The User replaces the key in `Vault`.
   - **Dialogs:** A mobile sheet has a grabber and no ×. It closes when the User drags it down or taps outside. A desktop dialog has ×.
-  - **Planned (M23):** The current code shows Apps in one searchable grid, and Skills as a list of installed Skills. It has no details pages.
+  - **Planned (M23):** The current code shows Apps in one searchable grid. It has no details pages.
+- **Skills tab:** A Skill has no logo. It shows its publisher.
+  - **Catalog:** Topic cards are first, each with an icon. `Official` is the first card and `All topics` is the last card. Desktop shows six cards and mobile shows four. The most installed Skills follow in a ranked list. `Add` opens the details page.
+  - **Search:** One field accepts words or a GitHub link. On mobile, it is at the bottom.
+  - **Own Skills:** `+` has `From GitHub`, `Upload files`, and `Make with a Bot`. On mobile, it opens a drawer.
+  - **Details before the installation:** Installs, GitHub stars, safety checks, Action Classes, and files. One failed check removes `Install` and shows the reason.
+  - **Installed Skills:** The button at the top right, for example `4 installed`, opens the list. A Skill update is first. The page of an installed Skill shows three prompts, its Bots, files, and version.
+  - **Stopped by Duck Bot:** The owner can stop a dangerous Skill for all Users ([M48](../roadmap/phase-3-admin.md#stop-for-everyone)). The Skill is then first in the list. Its page shows the reason and `Remove`. No Bot loads it, and a reply that needed it says why.
+  - **Planned:** M23 adds the installed list and the details pages. [M45](../roadmap/phase-3-skills.md) adds the catalog, the safety checks, and own Skills. The current code has only a list of installed Skills and installation from GitHub.
+- **Bots tab:** The tab opens the catalog of official Bots that Duck Bot makes and tests. The catalog shows no ranking and no number of installs.
+  - **Your Bots:** The button at the top right, for example `Your 4 Bots`, opens the Bots and copies of the User. This page has Back.
+  - **Catalog:** `Start here` has three picture cards. One section for each topic follows. On mobile, the cards scroll sideways and the search bar is at the bottom.
+  - **Details:** Example questions, Apps, limits, Skills, and Routines. `Add Bot` makes a copy that belongs to the User. Routines are off, and the App sign-in can wait.
+  - **Planned:** [M46](../roadmap/phase-3-ready-made-bots.md). The current code does not have this tab.
+- **Email tab:** Bots have no email until the User connects a service. One service sends and receives for all Bots ([ADR 0016](../adr/0016-email-for-bots-byok.md)).
+  - **Connect:** `Cloudflare Email` is first and `Resend` is second. The token or key goes to Vault. Duck Bot offers a subdomain first and never replaces the inbox of the User.
+  - **Connected:** The service, the address of each Bot, and `Who can email your Bots`. The account email is always allowed. The page of a Bot has its address and the switches `Receive email` and `Send email`. Each email still asks for Approval.
+  - **Limits:** `left today` shows only for Resend. A notice at the top shows a limit, a stopped token, or a plan that sends only to known addresses.
+  - **Planned:** [M47](../roadmap/phase-3-email.md). The current code uses one operator domain and shows the addresses in `Account`.
 - **Models tab:**
   - **Main page:** Three cards show the Model Slots. Each card has an icon, a short description, the Model, and its options. `Providers` and `Coding agents` follow. Each Coding Agent on each computer has its own row, with the color and name of the computer. The page hides a Coding Agent that has no paired computer.
-  - **Picker:** A click on a card opens the picker. It shows only the options that the Model supports. It has no access options. Policy controls actions, and the Working folder controls files.
+  - **Picker:** A click on a card opens the picker. It shows only the options that the Model supports. It has no access options. Policy controls actions, and the allowed folders control files.
   - **Provider details:** The Models are in groups by type, and each group folds. The tabs `All`, `On`, and `Off` show counts. Search opens each group with results. A Model that is in use shows `In use` and has no switch.
   - **Mobile:** The search bar is at the bottom with `+` beside it. The picker is a sheet with a grabber.
-  - **Planned:** [M36](../roadmap/phase-3-models.md) adds speed, `Extra` Effort, favorites, custom providers, and OpenCode. M37 adds the foldable `Advanced` part. M44 adds live voice. The current code does not have them.
+  - **Planned:** [M36](../roadmap/phase-3-models.md) adds speed, `Extra` Effort, favorites, custom providers, and OpenCode. M37 adds the foldable `Advanced` part and the choice for each Bot. M44 adds live voice. The current code does not have them.
 - **Computers tab:**
   - **Main page:** `Desktops` and `Cloud computers`. The line under each name shows a problem, a state, or the Coding Agents that can work. A picture card explains how to add a Desktop when the list is empty. After that, one line does this. `+` adds a cloud computer. Refresh checks all computers again. `Updates` is at the top when a Coding Agent has an update, with one `Update` button for each row.
   - **Details:** `Running now` shows each Run with the Duckvatar of its Bot and `Stop`. `Folders`, `Coding agents`, and `Information` follow.
   - **Items in use:** A folder or a Coding Agent that an active Run uses cannot be removed. The User stops the Run first. A computer has `Stop Runs and remove`, so that the User can always remove a stolen computer. `Turn off` shows the affected Bots, and the active Run finishes.
   - **Name and color:** The User selects one of eight colors after Pairing and can change it in the details. Models uses the same color.
   - **Planned:** [M38 to M40](../roadmap/phase-3-cli.md) add the command line, folder requests from each Surface, the Coding Agent controls, updates, and computer colors. The current code does not have them, and it still stops affected Runs when a folder is removed.
-- **Bot Panel:** Right-side panel for one Bot with `Profile`, `Policy` (`Simple` / `Advanced`), and `Memory` tabs plus drill-ins (`Brain`, `Apps`, `Skills`, `Computer`, `Runs`, `Activity log`).
+- **Vault tab:** `Secrets` and `Secret manager` use the same rows as Models and Skills. On desktop, Search and `+` are two buttons. On mobile, the search bar is at the bottom with `+` beside it. Infisical is one row that shows `Connected` or `Not connected`. Planned for M23.
+- **Admin:** A separate page at `/admin` for the owner of the service, with its own sidebar. `Analytics` has `Overview`, `Users`, `Features`, and `Health`. `Catalog` has `Skills` and `Bots`. All other accounts see the normal `404` page. It never shows chat, Memory, or Secrets ([ADR 0017](../adr/0017-admin-owner-only.md)). Planned for [M48](../roadmap/phase-3-admin.md).
+- **Bot Panel:** Right-side panel for one Bot with `Profile`, `Policy` (`Simple` / `Custom`), and `Memory` tabs plus drill-ins (`Models`, `Apps`, `Skills`, `Computers`, `Runs`, `Activity log`).
+  - **Models:** The same cards as Settings → Models. The Advanced Models follow in an open list. `Default` is first in each picker and uses the choice in Settings.
+  - **Apps:** One switch for each App. The page of an App has one switch for each account. An account that is off for one Bot stays connected.
+  - **Skills:** Each row shows the name and the publisher, without an icon. Installed Skills in Settings use the same row.
+  - **Computers:** The computer shows its color. `Folders` shows each folder that the Bot can use. The User selects the folder where the Bot starts.
+  - **Runs:** `Heartbeat` and `Quiet hours` use the same rows as Settings → Notifications.
+  - **Policy:** `Simple` has the presets. `Custom` has one level for each Action Class. Advanced Mode does not hide or show these tabs.
+  - **Delete Bot:** The last row of `Profile`, and also on the page of the Bot in Settings → `Bots` → `Your Bots`. The Chief of Staff does not have it.
+    - The dialog shows what goes away: the chats and Memory, the Routines, and the place in Groups and Channels. Messages in Groups and Channels stay. Work in Apps and on computers also stays.
+    - The avatar and the name of the Bot are at the top, with `You can't undo this.` The delete button is red. While Duck Bot deletes, it shows `Deleting…` and the other buttons are locked.
+    - Deletion is immediate and permanent. The User cannot restore the Bot. `Download first` exports the data before the deletion.
+    - If the Bot has an active Run, the dialog says so and offers `Stop and delete`.
+  - **Mobile:** The Bot Panel is a drawer with a grabber and no ×.
+  - **Planned:** M23 adds this layout and `Delete Bot`. M35 adds the accounts, and M37 adds the Advanced Models. The current code uses the names `Brain`, `Computer`, and `Advanced`. The server can delete a Bot (`DELETE /api/bots/:bot`), but no screen uses it.
 - The read tool `get_current_model` returns the active provider, configured Model ID, and Model Slot. It follows failover.
-- **Model Slots and Effort:** Global defaults for `Main Model`, `Background Model`, and `Backup Model`, each with an `Effort` level (`Low`, `Medium`, `High`, `Max`). Each Bot can override these in `Brain`. Vendor adapters in `packages/domain` map Effort to vendor-supported values (Claude Code: `low/medium/high/xhigh/max`; Codex: `minimal/low/medium/high/xhigh`). `turn/model-router.ts` selects the protocol that accepts Effort together with tools: OpenAI Responses for GPT-5.4 and later, Anthropic Messages for Claude, and Chat Completions for all other Models. Only the Anthropic API gets `Max`; other vendors get `High`. A Model without Effort support gets no Effort field.
+- **Model Slots and Effort:** Global defaults for `Main Model`, `Background Model`, and `Backup Model`, each with an `Effort` level (`Low`, `Medium`, `High`, `Max`). Each Bot can override these in Bot Panel → `Models` (`Brain` in the current code). Vendor adapters in `packages/domain` map Effort to vendor-supported values (Claude Code: `low/medium/high/xhigh/max`; Codex: `minimal/low/medium/high/xhigh`). `turn/model-router.ts` selects the protocol that accepts Effort together with tools: OpenAI Responses for GPT-5.4 and later, Anthropic Messages for Claude, and Chat Completions for all other Models. Only the Anthropic API gets `Max`; other vendors get `High`. A Model without Effort support gets no Effort field.
 - **Auth Layout:** Split layout with a Brand Panel (brand-blue `#0B4EB6` and yellow duckvatar) and Google, GitHub, and email sign-in. Mobile uses a bottom drawer for email.
 
 **Approved layout exceptions:**
@@ -186,7 +218,7 @@ The Composer uses Tiptap (ProseMirror, `@tiptap/react` 3.x) and serializes to Ma
 | **Activity Log** | Chronological record of the day: messages, Runs, tool outputs, Approvals | Today loaded in summary; older days searched on demand | SQLite in `BotAgent` DO, archived to R2 |
 | **Long-term Memory** | Durable facts and insights | Vector recall per work turn | SQLite in `BotAgent` DO plus Vectorize |
 
-The User reads the Activity Log in Bot Panel `Memory` -> `Activity log`, one day at a time, with search across archived days.
+The User reads the Activity Log in Bot Panel `Memory` -> `Activity log`, one day at a time, with search across archived days. Each event is one row in a card: an icon for its type, a title, one line of detail, and the time. An event that waits for an Approval is orange. The new layout is planned for M23.
 
 A Bot writes to Long-term Memory in two ways:
 
@@ -241,7 +273,7 @@ This improves on `twibbot/app`, which only kept append-only `memory_revisions` w
 |---|---|---|
 | **Routine** | Schedule expression plus IANA timezone (defaults to User timezone; overridable per Routine) | Minimum hourly cadence, maximum 20 Routines per Bot |
 | **Trigger** | External App update (signed Composio Triggers); Phase 2 adds inbound email and internal Channel Triggers (`new Thread`, `label change`, `Task ready`) | Debounce per source |
-| **Heartbeat** | Periodic Bot review of calendar, email, Tasks, and Desk to decide if action is needed | Every 4 hours; paused during quiet hours (22:00–07:00). The User can change quiet hours in Bot Panel `Policy` -> `Runs`. The 4-hour interval is fixed. |
+| **Heartbeat** | Periodic Bot review of calendar, email, Tasks, and Desk to decide if action is needed | Every 4 hours; paused during quiet hours (22:00–07:00). The User can change quiet hours in Bot Panel `Policy` -> `Runs`. These hours are separate from the quiet hours for notifications. The 4-hour interval is fixed. |
 | **Dreaming** | Daily Memory review | Once per day |
 
 Every trigger produces a **Run** counted against a daily per-Bot budget because the User pays BYOK Model usage. Each Bot has a daily Run limit (default 50) and a Coding Agent time limit (default 30 minutes). Limits use counts and time, never money. The User changes both in Bot Panel `Policy` -> `Runs`. A Heartbeat with nothing to report ends silently with no notification.

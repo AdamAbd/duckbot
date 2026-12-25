@@ -1,10 +1,10 @@
-# Phase 3 proposal: Model Effort, Surfaces, and Workspaces
+# Phase 3 proposal: Model Effort, Surfaces, and Shared Bots
 
 [Development Plan board 11](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2326-276573) · First research 18 December 2026 · Code and vendor check 22 December 2026
 
-**Status:** Proposal. The owner did not approve these milestones.
+**Status:** Proposal. The owner approved the screens for M25 to M29 on 24 December 2026. They are in the Figma library and flowchart. The work has not started.
 
-**Goal:** Effort works on each Model that supports it. The User reaches each Bot from iOS and Telegram. Two humans can share work in one Workspace.
+**Goal:** Effort works on each Model that supports it. The User reaches each Bot from iOS and Telegram. The User can share a Bot as a copy.
 
 ## Phase 3 Track Map
 
@@ -16,13 +16,17 @@ This table is the only copy of the map. Complete the Entry Gate before a Phase 3
 | Cloud and Hosting | `08 · Phase 3 · Deploy on your cloud` | M9 to M12 | [phase-3.md](./phase-3.md) and [ADR 0013](../adr/0013-self-hosting-and-push-relay.md) |
 | Remote Control | `09 · Phase 3 · View and control` | M13 to M18 | [phase-3-computers.md](./phase-3-computers.md) |
 | User Interface | `10 · Phase 3 · Solid Layers` | M19 to M24 | [phase-3-ui.md](./phase-3-ui.md) |
-| Effort and Expansion | `11 · Phase 3 · Model Effort, Surfaces, and Workspaces` | M25 to M29 and Effort work | This document |
+| Effort and Expansion | `11 · Phase 3 · Model Effort, Surfaces, and Shared Bots` | M25 to M29 and Effort work | This document |
 | Observability | `12 · Phase 3 · Observability, Crashes, and Feature Flags` | M30 to M33 | [phase-3-observability.md](./phase-3-observability.md) |
 | Apps | `14 · Phase 3 · Direct Apps and App Accounts` | M34 and M35 | [phase-3-apps.md](./phase-3-apps.md) and [ADR 0015](../adr/0015-direct-mcp-first.md) |
 | Models | None yet | M36, M37, and M44 | [phase-3-models.md](./phase-3-models.md) |
 | Command line, folders, and Coding Agents | None yet | M38 to M40 | [phase-3-cli.md](./phase-3-cli.md) |
 | Account, devices, and User data | None yet | M41 and M42 | [phase-3-account.md](./phase-3-account.md) |
 | Notifications | None yet | M43 | [phase-3-notifications.md](./phase-3-notifications.md) |
+| Skills | None yet | M45 | [phase-3-skills.md](./phase-3-skills.md) |
+| Ready-made Bots | None yet | M46 | [phase-3-ready-made-bots.md](./phase-3-ready-made-bots.md) |
+| Email for Bots | None yet | M47 | [phase-3-email.md](./phase-3-email.md) and [ADR 0016](../adr/0016-email-for-bots-byok.md) |
+| Admin | None yet | M48 | [phase-3-admin.md](./phase-3-admin.md) and [ADR 0017](../adr/0017-admin-owner-only.md) |
 
 The owner rejected Liquid Glass on 22 December 2026. Solid Layers replaces it.
 
@@ -34,7 +38,7 @@ The owner rejected Liquid Glass on 22 December 2026. Solid Layers replaces it.
 | M25 | A self-hosted server sends alerts to the official Android app. | The installation work of M10, EG-06 |
 | M26 | The User answers an Approval on an iPhone. | M25 |
 | M27 | The User chats with a Bot and answers Approvals in Telegram. | EG-01, EG-02, EG-06 |
-| M28 | Two humans share Bots, Groups, and Channels. | EG-01, EG-02, EG-05, EG-07, and a new ADR |
+| M28 | The User shares a Bot. Another person adds a copy. | EG-01, EG-02 |
 | M29 | A Bot completes a task that has no App and no MCP tool. | EG-01, EG-02, EG-06 |
 
 ## Open decisions
@@ -46,8 +50,6 @@ The owner must select one option for each decision.
 | OD-11.1 | Which milestone holds the Effort work? | A: Entry Gate, through EG-11. B: M25. C: a new milestone number | Effort work starts |
 | OD-11.2 | Does Duck Bot support WhatsApp? | A: permitted countries only. B: remove it from Phase 3 | WhatsApp work starts |
 | OD-11.3 | Does Duck Bot support iMessage? | A: a business account with human staff. B: remove it from Phase 3 | iMessage work starts |
-| OD-11.4 | Which BYOK Key pays for a shared Bot? | A: the Key of the Bot owner. B: the Key of the human who sends the message | M28 design |
-| OD-11.5 | How does M28 keep existing Durable Object names? | A: keep the names and add a Workspace map. B: copy state to new objects | M28 design |
 | OD-11.6 | When do voice briefings, Apple Watch, and CarPlay start? | A: in M26. B: after the first App Store release | M26 scope |
 | OD-11.7 | Does Duck Bot sell managed Model credits? | A: no. B: yes, after a billing ADR changes ADR 0007 | Credit work starts |
 
@@ -115,7 +117,7 @@ Keep the `Agent` host and `chat()` ([ADR 0002](../adr/0002-agents-sdk-host-tanst
 
 **Result for the User:** A self-hosted server sends `Needs you` alerts to the official Android app. The User creates no Firebase project.
 
-**Depends on:** M10 for the installation and the QR code. OD-8.1 in [phase-3.md](./phase-3.md) decides if M10 and M25 ship together. EG-06 keeps each Approval open until a decision. [ADR 0013](../adr/0013-self-hosting-and-push-relay.md) gives the design.
+**Depends on:** M10 for the installation and the QR code. OD-8.1 in [phase-3.md](./phase-3.md) decides if M10 and M25 ship together. EG-06 keeps an Approval open when a new message arrives. An Approval without an answer expires after 24 hours. [ADR 0013](../adr/0013-self-hosting-and-push-relay.md) gives the design.
 
 ### Current state
 
@@ -124,6 +126,16 @@ Keep the `Agent` host and `chat()` ([ADR 0002](../adr/0002-agents-sdk-host-tanst
 - An Android push expires after 300 seconds. An Approval stays open for 24 hours. An offline phone can miss the alert.
 - The server stores iOS tokens. It has no APNs (Apple Push Notification service) sender.
 - The push data contains the Bot slug. The User selects this text, so it is not an ID.
+
+### Design
+
+Lanes 01.11 to 01.13 of the [Account access flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180751) show the server choice.
+
+- The sign-in page has one quiet link, `Use your own server`. The Duck Bot server is the default.
+- The User types an address or scans the QR code from the terminal. Duck Bot checks the address before it asks for a password.
+- `Use this server?` shows the real address, because a false server can steal a password.
+- Three errors have their own text: not a Duck Bot server, no answer, and a server that is too old.
+- Alerts come from each saved server, also when a different server is open.
 
 ### Scope
 
@@ -157,6 +169,17 @@ Keep the `Agent` host and `chat()` ([ADR 0002](../adr/0002-agents-sdk-host-tanst
 
 `apps/mobile` has the bundle ID `app.duckbot.mobile` and the `Approve` and `Deny` actions.
 The actions do not ask for device authentication. No tested iOS build exists.
+
+### Design
+
+Lane 13.09 of the [Notifications flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180835) shows the alerts. Lane 01.13 shows the sign-in.
+
+- Duck Bot asks for alerts after the first task, not at the start.
+- The lock screen shows the Bot name and `Needs your Approval.` It does not show the content of the message.
+- `Approve` always asks for Face ID, Touch ID, or the passcode. `Deny` needs an unlocked phone.
+- If the phone is offline, the alert says `Your answer was not sent`. If another device answered first, it shows that answer.
+- Settings shows how to turn alerts on again when iOS blocks them.
+- iOS shows `Continue with Apple` first, because the page also offers Google and GitHub. Read the [Apple rule on login services](https://developer.apple.com/app-store/review/guidelines/#login-services) again before release.
 
 ### Scope
 
@@ -192,6 +215,17 @@ OD-11.6 controls voice briefings, Apple Watch, and CarPlay. They do not block th
 - Email rejects a repeated message ID. The Composio Trigger webhook does not check for a repeated event ID.
 - Outbound messages have no retry queue.
 
+### Design
+
+Lanes 13.07, 13.08, and 13.10 of the [Notifications flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180835) show Telegram.
+
+- Settings → Notifications has a group `Chat in other apps`. The User makes a bot with BotFather, saves its token in Vault, and links the account with a code that works once, for 10 minutes.
+- Before the connection, Duck Bot says that Telegram can read these messages.
+- One Bot answers in Telegram. The User selects it, and selects if Approvals and finished work go there.
+- Simple Approvals have `Approve` and `Deny`. After a decision, the same message shows the result.
+- Payments, deletions, commands, long text, and Secrets show only a link to Duck Bot.
+- An old button changes nothing. It shows the first answer.
+
 ### Scope
 
 | Area | Work |
@@ -225,44 +259,55 @@ These Surfaces are not in the M27 exit criteria.
 
 ---
 
-## M28: Workspaces
+## M28: Shared Bots
 
-**Result for the User:** Two humans work with shared Bots in one Group and one Channel. Private Bots stay private.
+**Result for the User:** The User shares a Bot with a link. Another person adds a copy, and the copy belongs to that person.
 
-**Depends on:** EG-01, EG-02, EG-05, and EG-07. A new ADR must change [ADR 0006](../adr/0006-single-user-accounts.md) before the first migration.
+**Depends on:** EG-01 and EG-02. The Settings layout needs [M23](./phase-3-ui.md).
 
-### Fixed rules
+On 24 December 2026, the owner replaced Workspaces with copies. [ADR 0006](../adr/0006-single-user-accounts.md) stays valid: one User owns each Bot, Group, and Channel. This decision closes OD-11.4 and OD-11.5.
 
-- One human owns each Coding Agent login. A Workspace must never share or pool it.
-- Only the login owner can start a Run with that login. An Approval from another human does not change this rule.
-- [ADR 0012](../adr/0012-interactive-agent-brain.md) limits a Coding Agent Brain to direct chat. A Group or Channel reply uses a BYOK Model.
-- One human owns each BYOK Key. OD-11.4 selects the Key that a shared Bot uses.
+### Design
 
-### Current state
+`Your Bots` is a page in the first tab, `Bots`. If M28 comes before [M46](./phase-3-ready-made-bots.md), the tab opens `Your Bots` until the catalog exists. The page is in lanes 12.06 to 12.09 of the [Bot settings flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180828) and in the library section `Shared Bots`.
 
-- D1 rows, Durable Object names, and Vault encryption use the User ID.
-- A Group or Channel post from a human contains `kind: "user"` without an ID. Two humans look the same.
-- `owner`, `admin`, and `member` are the [default roles](https://www.better-auth.com/docs/plugins/organization) of the Better Auth organization plugin. `viewer` needs a custom role.
+| View | Content |
+|---|---|
+| List | The Bots of the User, then the copies from other people, with a search |
+| Bot details | What the Bot does, the Apps that it needs, its Skills and Routines, and the name of the maker |
+| Page of your own Bot | `Share this Bot`, `Copy link`, `Update the shared version`, and `Stop sharing` |
+
+### Rules
+
+| Subject | Rule |
+|---|---|
+| Copied | Name, picture, instructions, Skills, and Routines |
+| Never copied | Chats, Memory, Vault values, App Accounts, files, and Coding Agent logins |
+| Start of a copy | The Policy is `Ask for changes`. All Routines are off. The Bot asks for an App only when it needs it |
+| Owner | The copy uses the BYOK Keys of its owner. The maker cannot see the copy, its chats, or its data |
+| Check before sharing | Duck Bot looks for private text, such as an email address or a local path, and offers to remove it |
+| Update | The maker publishes a new version. The User of a copy sees the changes and selects `Update` or `Not now`. An update replaces changed instructions. Chats and Memory stay |
+| Stop | The link stops at once. Existing copies continue to work and get no new version |
+| Delete | When the maker deletes a shared Bot, the result for the link and the copies is the same as `Stop` |
 
 ### Scope
 
 | Area | Work |
 |---|---|
-| Identity | Save the User ID on each post, Approval decision, and Run. Assign old posts to the account owner |
-| Roles | Add `owner`, `member`, and `viewer`. A `viewer` can read but cannot answer Approvals |
-| Data | Create one personal Workspace for each account. Add `workspaceId` to shared Bots, Groups, Channels, and Tasks |
-| Vault | Keep each Secret with its human owner. Do not encrypt again during the first migration |
-| Policy | Let the `owner` set a maximum Policy. A `member` cannot select a less strict Policy |
-| Removal | End sessions, sockets, and leases when a human leaves a Workspace |
+| Shared version | Save a fixed snapshot for each published version. Never read the live Bot for another person |
+| Link | Use a long random ID. Let the maker close it. Show the number of copies, never the people |
+| Skills | Copy the source and the fixed version. Show the Action Class review before the first use |
+| Safety | Treat the instructions of a shared Bot as untrusted text. They cannot change the Policy |
+| Delivery | A link only. Official Bots are in the catalog of the tab `Bots` ([M46](./phase-3-ready-made-bots.md)). There is no open marketplace |
 
 ### Exit criteria
 
-- A test copy of production data migrates with equal row counts and Secret counts. A rollback restores the copy.
-- Two humans post in one Group. Each post shows the correct author.
-- Each request from a different Workspace returns 403 and changes no data.
-- A `viewer` answers zero Approvals through each API and Surface.
-- For Claude Code, Codex, and Antigravity, a second human starts zero Runs with the first human's login.
-- A removed human loses access to open sockets within 5 seconds.
+- A test copy contains zero chats, Memory entries, Secret values, App Accounts, and files of the maker.
+- A new copy starts zero Routines and sends zero messages without an Approval.
+- A closed link returns a clear page and adds zero copies. An existing copy still answers.
+- An update changes no chat, Memory entry, or Policy of the copy.
+- The check finds a test email address, a test key, and a test path before the link exists.
+- A shared Bot with an instruction to change its Policy changes nothing.
 
 ---
 
@@ -271,6 +316,16 @@ These Surfaces are not in the M27 exit criteria.
 **Result for the User:** A Bot completes a website task that has no App and no MCP tool. The User can take control to sign in.
 
 **Depends on:** EG-01, EG-02, and EG-06. M13 rules for control grants apply when they exist.
+
+### Design
+
+Lanes 06.17 and 06.18 of the [Computers flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180786) show the private sign-in.
+
+- The chat card says which website needs a sign-in. The buttons are `Open screen` and `Skip this`.
+- During the sign-in, the Bot gets no picture and no text of the page. The status shows `Private`.
+- `I'm signed in` gives control back. `I can't sign in` tells the Bot to stop this step.
+- After 30 minutes, the page closes. The card offers `Open again`, and no work is lost.
+- If the website blocks Bots, the card offers `Use my Desktop` and `I'll do it`.
 
 ### Scope
 
