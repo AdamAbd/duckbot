@@ -22,6 +22,8 @@ jobs:
           cache: true
       - run: vp check
       - run: vp test
+      # `cf` needs Node. This runs the same migration script as `vp run dev`.
+      - run: vp run web#db:migrate
       - name: Install agent-browser and Chromium
         run: |
           npm install -g agent-browser@0.41.0
