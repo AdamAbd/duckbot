@@ -23,20 +23,23 @@ The design follows the Agent Harness framework from Sarah (Composio), ["I revers
 | 11 | [roadmap/phase-3.md](./roadmap/phase-3.md) | Deploy on your cloud proposal, provider requirements and recovery tests |
 | 12 | [roadmap/phase-3-computers.md](./roadmap/phase-3-computers.md) | M13–M18 proposal for screen control, terminal access, wake and remote login. Includes the ComputeSDK review. |
 | 13 | [roadmap/phase-3-ui.md](./roadmap/phase-3-ui.md) | M19–M24 proposal for Solid Layers, raised controls and the Base UI migration. |
-| 14 | [roadmap/phase-3-expansion.md](./roadmap/phase-3-expansion.md) | M25–M29 proposal for native Model Effort adapters, 4-layer Model catalog, Stateless Push Relay ([ADR 0013](./adr/0013-self-hosting-and-push-relay.md)), iOS, messaging Surfaces, Workspaces, and Cloud Browser. |
+| 14 | [roadmap/phase-3-expansion.md](./roadmap/phase-3-expansion.md) | M25–M29 proposal for native Model Effort adapters, 4-layer Model catalog, Stateless Push Relay ([ADR 0013](./adr/0013-self-hosting-and-push-relay.md)), iOS, messaging Surfaces, shared Bots, and Cloud Browser. |
 | 15 | [roadmap/phase-3-observability.md](./roadmap/phase-3-observability.md) | M30–M33 proposal for Cloudflare Native Observability and Issues, PostHog flags and privacy-mode AI metrics, Sentry cross-platform crashes and agent tracing, and Better Stack Free uptime. |
 | 16 | [roadmap/phase-3-apps.md](./roadmap/phase-3-apps.md) | M34–M35 proposal for direct MCP sign-in and App Accounts ([ADR 0015](./adr/0015-direct-mcp-first.md)) |
 | 17 | [roadmap/phase-3-models.md](./roadmap/phase-3-models.md) | M36, M37, and M44 proposal for Model options, one Coding Agent row for each computer, and Advanced Models for decisions, images, voice, and live voice |
 | 18 | [roadmap/phase-3-cli.md](./roadmap/phase-3-cli.md) | M38–M40 proposal for a command line tool that pairs a server, folder access from each Surface, and Coding Agents for each computer |
 | 19 | [roadmap/phase-3-account.md](./roadmap/phase-3-account.md) | M41–M42 proposal for the account picture, the device list, password change and reset, data download, and account deletion |
 | 20 | [roadmap/phase-3-notifications.md](./roadmap/phase-3-notifications.md) | M43 proposal for the Notifications tab, the device list, a test notification, and quiet hours |
-| 21 | [analysis/phase-1-2-audit.md](./analysis/phase-1-2-audit.md) | Audit scores for Phase 1 and Phase 2, and the Entry Gate for Phase 3 |
-| 22 | [testing.md](./testing.md) | Test commands, mobile test environments, and browser runtime research |
+| 21 | [roadmap/phase-3-skills.md](./roadmap/phase-3-skills.md) | M45 proposal for the Skill catalog with topics, a ranked list, safety checks, and own Skills |
+| 22 | [roadmap/phase-3-ready-made-bots.md](./roadmap/phase-3-ready-made-bots.md) | M46 proposal for a tab with official Bots that the User adds as a copy |
+| 23 | [roadmap/phase-3-email.md](./roadmap/phase-3-email.md) | M47 proposal for Bot email with Cloudflare or Resend ([ADR 0016](./adr/0016-email-for-bots-byok.md)) |
+| 24 | [analysis/phase-1-2-audit.md](./analysis/phase-1-2-audit.md) | Audit scores for Phase 1 and Phase 2, and the Entry Gate for Phase 3 |
+| 25 | [testing.md](./testing.md) | Test commands, mobile test environments, and browser runtime research |
 
 ## Core Principles
 
 1. **One login equals one person** through Phase 2 ([ADR 0006](./adr/0006-single-user-accounts.md)).
-2. **BYOK for all third-party services** (Model, Composio, Instabox, and Infisical). Email in Phase 2 is the only exception ([ADR 0007](./adr/0007-byok-everything.md)).
+2. **BYOK for all third-party services** (Model, Composio, Instabox, and Infisical). This includes email for Bots after M47. The current code still uses an operator domain ([ADR 0007](./adr/0007-byok-everything.md), [ADR 0016](./adr/0016-email-for-bots-byok.md)).
 3. **Interactive Brain.** A User can select a Coding Agent for direct chat. Background work uses BYOK Models ([ADR 0012](./adr/0012-interactive-agent-brain.md)).
 4. **Official interfaces only for Usage.** Vendor session limits never come from local tokens or undocumented endpoints ([ADR 0009](./adr/0009-usage-official-interfaces-only.md)).
 5. **API over Browser.** Bots operate Apps through direct MCP first, then Composio ([ADR 0015](./adr/0015-direct-mcp-first.md)). Browser automation is the last resort.
@@ -57,13 +60,16 @@ The design follows the Agent Harness framework from Sarah (Composio), ["I revers
 | **3 (M9–M12) · Proposal** | [Deploy on your cloud](./roadmap/phase-3.md) | Web, Desktop and mobile | The User installs Duck Bot on Cloudflare. A second provider enters testing. |
 | **3 (M13–M18) · Proposal** | [View and control](./roadmap/phase-3-computers.md) | Web, Desktop and mobile | The User can view and control a Computer or paired Desktop. |
 | **3 (M19–M24) · Proposal** | [Solid Layers](./roadmap/phase-3-ui.md) | Web, Desktop and mobile | The User sees one solid style with raised controls on each Surface. |
-| **3 (M25–M29) · Proposal** | [Model Effort, Surfaces, and Workspaces](./roadmap/phase-3-expansion.md) | + iOS, Telegram, WhatsApp, iMessage | Native Effort adapters, 4-layer Model catalog, Push Relay ([ADR 0013](./adr/0013-self-hosting-and-push-relay.md)), messaging Surfaces, Workspaces, and Cloud Browser. |
+| **3 (M25–M29) · Proposal** | [Model Effort, Surfaces, and Shared Bots](./roadmap/phase-3-expansion.md) | + iOS, Telegram, WhatsApp, iMessage | Native Effort adapters, 4-layer Model catalog, Push Relay ([ADR 0013](./adr/0013-self-hosting-and-push-relay.md)), messaging Surfaces, shared Bots, and Cloud Browser. |
 | **3 (M30–M33) · Proposal** | [Observability, Crashes, and Feature Flags](./roadmap/phase-3-observability.md) | Web, Desktop and mobile | The operator finds failures without access to chat text. |
 | **3 (M34–M35) · Proposal** | [Direct Apps and App Accounts](./roadmap/phase-3-apps.md) | Web, Desktop and mobile | The User connects Apps such as Notion without a Composio Key and uses up to 5 accounts for each App. |
 | **3 (M36, M37, M44) · Proposal** | [Model Options and Advanced Models](./roadmap/phase-3-models.md) | Web, Desktop and mobile | The User selects options for each Model, and Models for decisions, images, voice, and live voice. |
 | **3 (M38–M40) · Proposal** | [Command Line, Folder Access, and Coding Agents](./roadmap/phase-3-cli.md) | Web, Desktop, mobile, and servers | The User pairs a server with one command and manages folders and Coding Agents from each Surface. |
 | **3 (M41–M42) · Proposal** | [Account, Devices, and User Data](./roadmap/phase-3-account.md) | Web, Desktop and mobile | The User logs out other devices, downloads all data, and deletes the account. |
 | **3 (M43) · Proposal** | [Notifications](./roadmap/phase-3-notifications.md) | Web, Desktop and mobile | The User selects what to hear about, on which device, and when. |
+| **3 (M45) · Proposal** | [Skill catalog](./roadmap/phase-3-skills.md) | Web, Desktop and mobile | The User finds a safe Skill by topic and adds their own Skills. |
+| **3 (M46) · Proposal** | [Ready-made Bots](./roadmap/phase-3-ready-made-bots.md) | Web, Desktop and mobile | The User adds an official Bot for a task and starts a chat. |
+| **3 (M47) · Proposal** | [Email for Bots](./roadmap/phase-3-email.md) | Web, Desktop and mobile | The User connects Cloudflare or Resend, and all Bots send and receive email. |
 
 ## Rejected Research Takeaways
 

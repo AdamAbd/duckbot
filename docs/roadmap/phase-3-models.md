@@ -2,7 +2,7 @@
 
 [Models flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180814) · Code and vendor check 24 December 2026
 
-**Status:** The owner approved the Settings layout on 24 December 2026. It is in the Figma library and in lanes 10.01 to 10.08. The owner also made the four decisions below. The milestones M36, M37, and M44 are still a proposal. No Development Plan board exists yet. The work has not started.
+**Status:** The owner approved the Settings layout on 24 December 2026. It is in the Figma library and in lanes 10.01 to 10.08. The Models page of each Bot is in lanes 12.10 and 12.13 of the [Bot settings flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180828). The owner also made the four decisions below. The owner approved the chat screens for M37 and M44 on the same day. The milestones M36, M37, and M44 are still a proposal. No Development Plan board exists yet. The work has not started.
 
 **Goal:** The User sees only the options that each Model supports. The User can also select Models for decisions, images, and voice.
 
@@ -34,6 +34,8 @@ The detail page of a provider shows its Models in groups: `Chat`, `Image`, `Spee
 
 The `Advanced` part is not the Advanced Mode switch in Settings → General. Advanced Mode does not hide or show it.
 
+Bot Panel → `Models` uses the same cards. Its Advanced Models are in an open list, because the list is short. `Default` is first in each picker and shows the Model that Settings uses.
+
 ## Decisions
 
 The owner made these decisions on 24 December 2026.
@@ -41,7 +43,7 @@ The owner made these decisions on 24 December 2026.
 | ID | Question | Decision |
 |---|---|---|
 | OD-15.1 | Can a Decision Model do the Auto-Review check? | No. The Background Model keeps this check. The owner can decide again after a test with Duck Bot data |
-| OD-15.2 | Can one Bot override the Advanced Models? | No. One global choice applies to all Bots |
+| OD-15.2 | Can one Bot override the Advanced Models? | Yes. Each Bot can have its own choice. `Default` uses the global choice and is the start value. This replaces the first answer, `No`, of the same day |
 | OD-15.3 | When does live voice start? | In its own milestone, M44. `Realtime` stays hidden until then |
 | OD-15.4 | Does Duck Bot support OpenCode? | Yes, after a vendor policy check. OpenCode must send its permission requests to Duck Bot |
 
@@ -67,7 +69,7 @@ The owner made these decisions on 24 December 2026.
 | Effort | Add `Extra` between `High` and `Max`. Show it only when the vendor supports it |
 | Speed | Add `Standard` and `Fast`. Show a bolt icon and `Fast` on the Model card |
 | Coding Agent options | Check `Ultracode` for Claude Code against the vendor documents. The Figma lists are examples |
-| Access | The picker has no access options, such as `Full access`, `Read only`, `Build`, or `Plan`. The Policy of each Bot controls actions. The Working folder controls files. `Read only` for Codex moves out of the picker. Update [ADR 0012](../adr/0012-interactive-agent-brain.md) before the code |
+| Access | The picker has no access options, such as `Full access`, `Read only`, `Build`, or `Plan`. The Policy of each Bot controls actions. The allowed folders control files. `Read only` for Codex moves out of the picker. Update [ADR 0012](../adr/0012-interactive-agent-brain.md) before the code |
 | OpenCode mode | Always start OpenCode in the mode that can work. The Policy Gate then checks each action. If OpenCode cannot send its permission requests to Duck Bot, do not add it |
 | Computers | Show one row for each Coding Agent on each computer. Two computers with Codex give two rows. The detail page shows one computer |
 | Computer color | Save the name and one color for each computer in the account. Select a free color automatically. [M40](./phase-3-cli.md#m40-coding-agents-for-each-computer) lets the User change it. Always show its name in the list and in the open picker |
@@ -117,13 +119,28 @@ The owner made these decisions on 24 December 2026.
 
 | Area | Work |
 |---|---|
-| Data | Add four optional Advanced Models to the global settings. Keep Main, Background, and Backup unchanged |
+| Data | Add four optional Advanced Models to the global settings, and an optional override for each Bot. A Bot without an override uses the global choice. Keep Main, Background, and Backup unchanged |
 | Decision | Use `decide()` with `choice`, `score`, and `boolean` |
 | Image | Use `generateImage()`. Offer quality and shape. Save each picture in R2 as an attachment |
 | Speech | Use `generateSpeech()`. Offer only the voices of the selected Model. Add `Read aloud` to the More menu and the mobile menu of a Bot reply |
 | Transcription | Use `generateTranscription()`. Put the text in the Composer. The User sends it |
 | Keys | Keep BYOK Keys on the server. Tell the User which vendor receives the audio or picture |
 | Usage | Count each call for its Bot. Show no money amounts |
+
+### Design
+
+Lanes 02.13 to 02.16 and 02.19 of the [Chat flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180758) show the screens. The components are in the library section `Images and voice`.
+
+| Part | Rule |
+|---|---|
+| Image | The empty picture has the final size, so that the chat does not move. One answer has a maximum of 4 pictures |
+| Image actions | `Download`, `Copy`, and `Make again`. A click opens the picture large |
+| Image not made | A failure offers `Try again`. A refusal gives the reason and has no `Try again`, because the answer stays the same |
+| Read aloud | A small player above the Composer has pause, speed, and Close. It says `AI voice` |
+| Speak to type | The microphone replaces the Composer with a wave. ✓ writes the words. The User reads them and then sends them |
+| Words not written | The recording stays on the device, and `Try again` uses it |
+| No Model yet | One card offers `Choose Model` and `Not now` |
+| Microphone blocked | One line offers the settings of the browser or the phone |
 
 ### First vendors
 
@@ -150,6 +167,8 @@ Jev is a decision Model from TypeSafe. It returns a typed answer with a probabil
 
 ### Exit criteria
 
+- A Bot on `Default` uses a new global choice immediately. A Bot with its own choice does not change.
+- When the User selects `Default` again, the Bot uses the global choice.
 - With no Advanced Model set, each existing test passes and each request stays the same.
 - On one labeled test set, the Decision Model makes no more wrong choices than the Background Model.
 - Auto-Review never calls the Decision Model.
@@ -167,10 +186,21 @@ Jev is a decision Model from TypeSafe. It returns a typed answer with a probabil
 
 **Scope**
 
-- Add the `Realtime` slot to `Advanced`. When it is not set, live voice is hidden. Show the `Realtime` group in the provider details.
+- Add the `Realtime` slot to `Advanced` in Settings and to the Models page of each Bot. When it is not set, live voice is hidden. Show the `Realtime` group in the provider details.
 - Create a short-lived token on the server with `realtimeToken()`. Connect the client with `useRealtimeChat()`.
 - Send each tool call from live voice through the Policy Gate. A spoken `yes` is not an Approval.
 - Start with `openaiRealtime`. `grokRealtime` needs a new package ([TanStack AI](https://github.com/tanstack/ai/blob/main/docs/media/realtime-chat.md)). Check the Model IDs again before work starts.
+
+**Design**
+
+Lanes 02.17, 02.18, and 02.20 of the [Chat flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180758) show the screens.
+
+- The wave button in an empty Composer starts the call. The first time, a dialog says which vendor gets the sound and that Duck Bot saves the words, not the sound.
+- On desktop, the call replaces the Composer, and the chat stays readable. On mobile, it uses the full screen, and the User can make it small.
+- The states are `Listening`, `Thinking`, `Speaking`, `You are muted`, `Needs your Approval`, and `Connecting again…`. Each state has words, not only a color.
+- For an Approval, the Bot says that it needs a tap on the screen.
+- After a lost connection, the call stays open for one minute and tries again.
+- After the call, one card shows the time and the result. `Read the words` opens the text.
 
 **Exit criteria**
 

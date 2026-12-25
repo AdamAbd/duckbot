@@ -34,7 +34,7 @@ The owner approved these items on 22 December 2026.
 | OD-10.1 | Does the owner accept the [chat and Desk pages](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2355-315478) in section 4.1? | The owner approved the style. The pages wait for review. | M20 |
 | OD-10.2 | Does the owner accept the [Policy details](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2360-362887) and the mobile Policy and Memory drawers? | Waits for review. | M22 |
 | OD-10.3 | Does the owner accept [Routines and Tasks](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2361-372891), [empty pages and New Task](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2361-393627) and [filtered results](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2362-409520)? | Waits for review. | M22 |
-| OD-10.4 | Does the owner accept the [Settings pages](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2362-418627)? | The owner approved all tabs except `Vault` on 23 and 24 December 2026. `Vault` waits for review. | M23 |
+| OD-10.4 | Does the owner accept the [Settings pages](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2362-418627)? | Closed. The owner approved all tabs, including `Vault`, on 23 and 24 December 2026. | M23 |
 | OD-10.5 | Can Desk use 16 px and 18 px titles? | The owner approved both sizes. The project rule permits only 14, 12 and 24 px. | M20 |
 | OD-10.6 | Does the mobile tab bar disappear in conversations and Approvals? | The samples hide it and show Back. Not confirmed. | M20 |
 | OD-10.7 | Do Groups show the Work icon? Do Work and More share one mobile pill? | The samples hide the icon in Groups and share the pill. Not confirmed. | M21 |
@@ -54,14 +54,56 @@ The `In the code today` column comes from the code. It names the phase that adde
 | Advanced Mode | Phase 1: one switch for each Bot in Bot Panel → `Policy` | One switch in Settings → `General` | M23 |
 | Attachments | After Phase 2: upload with file chips, Retry, Remove, and a simple drop overlay. Phase 1 had only the `+`, `@`, and `/` menus | Attachment Tiles, upload progress, a full drop overlay, and names in the text ([chat.md](../architecture/chat.md#attachments)) | M21 |
 | Settings Modal | Phase 1: seven tabs in one list, no search | Two groups, a search field, and × on the left on mobile ([harness.md](../architecture/harness.md)) | M23 |
+| All Bots | Phase 2: the User finds Bots only in the sidebar | A tab `All Bots`, first in the group `Bots`. It shows the User's Bots and copies ([phase-3-expansion.md](phase-3-expansion.md#m28-shared-bots)) | M28 |
+| Ready-made Bots | Not available | A tab with official Bots in topics. `Add` makes a copy ([phase-3-ready-made-bots.md](phase-3-ready-made-bots.md)) | M46 |
+| App accounts | Phase 1: one account for each App | Up to 5 named accounts, and a choice for each Bot ([phase-3-apps.md](phase-3-apps.md)) | M35 |
+| Composer | Phase 1: no voice. The microphone button shows only in the component gallery | Speak to type, and a wave button for a live call ([phase-3-models.md](phase-3-models.md)) | M37 and M44 |
+| Sign-in | Phase 1: Google, GitHub, or email on one server | `Use your own server`, and `Continue with Apple` on iOS ([phase-3-expansion.md](phase-3-expansion.md)) | M25 and M26 |
 | Theme and Time zone | Phase 1: Time zone in `Account`. Phase 2: Theme in `Account` | In `General`, with Theme pictures, `Send with`, and a notice for a different time zone | M23 |
 | Usage | Phase 1: percent used, two sections, and one `Warn me at 80%` switch | Percent left, `Limits` and `Bots` tabs, and a warning for each limit ([ADR 0009](../adr/0009-usage-official-interfaces-only.md)) | M23 |
-| Apps and Skills | Phase 1: Apps in a searchable grid, and installed Skills in a list | One catalog layout with details pages | M23. Direct sign-in is in [M34](phase-3-apps.md) |
+| Apps | Phase 1: a searchable grid | A catalog with details pages | M23. Direct sign-in is in [M34](phase-3-apps.md) |
+| Skills | Phase 1: a list of installed Skills | Topic cards, a ranked list, safety checks, and own Skills ([phase-3-skills.md](phase-3-skills.md)) | M23 for the installed list and the details pages. M45 for the catalog |
 | Models | Phase 1: Model Slots and Effort. After Phase 2: a Coding Agent as the Main model ([ADR 0012](../adr/0012-interactive-agent-brain.md)) | [phase-3-models.md](phase-3-models.md) | M36, M37 and M44 |
 | Computers | Phase 1: folders of a Desktop only in the Desktop app. A removal stops the affected Runs | [phase-3-cli.md](phase-3-cli.md) | M38 to M40 |
+| Bot Panel | Phase 1: the drill-ins `Brain` and `Computer`, and one Working folder | `Models` with the same cards as Settings, `Computers` with all allowed `Folders`, the publisher of each Skill, and quiet hours as in Notifications ([harness.md](../architecture/harness.md)) | M23. App accounts are in [M35](phase-3-apps.md), and Advanced Models are in [M37](phase-3-models.md) |
+| Policy tabs | Phase 1: Advanced Mode shows the controls for each Action Class | The tabs `Simple` and `Custom` are always there. Advanced Mode controls only the detail of the work steps | M23 |
+| Vault | Phase 1: a list of Secrets and a separate Infisical part | The same rows, search, and `+` as Models and Skills | M23 |
+| Delete Bot | Phase 2: the server can delete a Bot, but no screen uses it | A last row in `Profile` and in `All Bots`, with one dialog. Permanent, with `Download first` | M23. The row in `All Bots` needs [M28](phase-3-expansion.md#m28-shared-bots) |
+| Activity Log | Phase 1: plain text rows in Bot Panel | One card with an icon, a title, one line of detail, and the time for each event. A day filter and a search ([harness.md](../architecture/harness.md)) | M23 |
+| Buttons that wait | Phase 1 and Phase 2: some buttons in Settings show a dimmed spinner. Other buttons are only dimmed | One `Loading` state in Button: a spinner and a short label, not dimmed ([rule](#button-states)) | M20 |
 | Account | Phase 1: all parts on one page. Phase 2: `Agents with access` in Apps | [phase-3-account.md](phase-3-account.md) | M41 and M42 |
-| Email | Phase 2: Bot addresses and allowed senders in `Account` | A row `Email for Bots` in `Account`, with its own page ([phase-3-account.md](phase-3-account.md#settings-layout)) | M23 |
+| Email | Phase 2: Bot addresses and allowed senders in `Account` | A tab `Email`. The User connects Cloudflare or Resend. Duck Bot gives no addresses ([phase-3-email.md](phase-3-email.md), [ADR 0016](../adr/0016-email-for-bots-byok.md)) | M47 |
 | Notifications | Phase 1: a section in `Account`. Phase 2: a separate row on mobile | [phase-3-notifications.md](phase-3-notifications.md) | M43 |
+
+### Button states
+
+The library has a `Loading` state for [Button](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2012-1704) and for [Button / Action](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2434-817721), the 44 px button in dialogs.
+
+- Use it when one click starts work on a server and the User must wait for the answer. Examples: sign in, connect, install, check a key, and delete.
+- The button keeps its color and width. It shows a spinner and a label such as `Connecting…`. A second click does nothing.
+- Lock the other buttons that would start the same work. Keep `Cancel` and × active if the work can stop. If it cannot stop, lock them too.
+- If the work fails, the button comes back and the error appears beside the field or in a Toast.
+- Do not use it for a switch, a tab, a choice that Duck Bot saves in the background, or a refresh icon. A refresh icon turns. A long download or a Coding Agent installation shows its progress in the row.
+
+### Tabs and filters
+
+- Tabs on one page use one [grey track with a white active tab](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2435-860507). Examples: `Limits` / `Bots` and `Simple` / `Custom`.
+- The active category filter in a catalog is grey.
+- Black is only for the main action of a page.
+
+### Shared surfaces
+
+All 14 feature pages in Figma use these rules. The [Solid Layers samples](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2355-315478) are the source.
+
+- **Card:** white, 12 px corners, one thin line, and a small shadow. Related rows share one card with lines between them. An error card has the same line. Only its status text is red.
+- **Dialog (web and Desktop):** 16 px corners, 24 px padding, a 16 px title, and × at the top right. Two buttons have the same width, with the main action on the right.
+- **Drawer (mobile):** starts at the bottom, with a grabber and no ×. Buttons are 44 px high and use the full width, with the main action first.
+- **Card in a chat or in Desk:** buttons start at the left, with the main action first.
+- **Destructive action:** the last button that deletes, removes, or disconnects something is red. An action that the User can turn on again, such as `Turn off`, is not red.
+- **Orange text:** only for something that needs the User, such as `Needs your Approval`, and for warnings.
+- **Bot tint:** only in Groups and Channels. The tokens are `tint/chief-of-staff`, `tint/research-bot`, and `tint/code-bot`. Bubbles in direct chat stay grey.
+- **Routines and Tasks lists:** one card for each day or status.
+- **Skills:** no icon or logo on a Skill. The catalog and the details page show the name, a short description, and the publisher (`By acme`). The installed list and Bot settings show only the name and the publisher. A topic card has an icon. Apps keep their logos.
 
 ## Milestones
 
@@ -104,8 +146,9 @@ Each shared component must keep one prop contract with `.web.tsx` and `.native.t
 
 - Copy the Figma `Theme` and `Theme · Dark` values to `packages/tokens/src/theme.css`. Run `vp run tokens#generate`.
 - Add these 11 tokens: `raised`, `raised-active`, `track`, `divider`, `subtle`, `warning`, `count`, `count-foreground`, `switch-thumb`, `primary-top` and `primary-border`.
+- Add one tint token for each Bot in the samples, in light and dark. Decide in M21 how a new Bot gets its tint.
 - Add the `solid` and `solid-dark` effect styles as shadow tokens.
-- Update the shared controls in `packages/ui` for web and native. Keep the current props.
+- Update the shared controls in `packages/ui` for web and native. Follow the [shared surfaces](#shared-surfaces). Keep the current props. Add the [`Loading` state](#button-states) to Button.
 - Build the sidebar, Top Bar, mobile tab bar, account access and page recovery.
 - Update `GLOSSARY.md` and `docs/architecture/routes.md` for the new sidebar, the chat header and the Work panel.
 
@@ -114,6 +157,7 @@ Each shared component must keep one prop contract with `.web.tsx` and `.native.t
 - [ ] A search of the application source finds no `backdrop-filter` or `backdrop-blur`.
 - [ ] A test confirms that web and native read the same token values in light and dark.
 - [ ] Each changed control shows rest, hover, pressed, focus and disabled states where the platform supports them.
+- [ ] A button that waits for a server shows `Loading`, and a second click does not send a second request.
 - [ ] Keyboard focus stays visible with forced colors and increased contrast.
 - [ ] Narrow windows, mobile safe areas and Desktop drag regions pass.
 - [ ] The User opens a conversation, visits Desk and returns with the draft unchanged.
@@ -159,18 +203,23 @@ Each shared component must keep one prop contract with `.web.tsx` and `.native.t
 
 **Result:** The User sees each saved change, its scope and a recovery action after an error.
 
-**Depends on:** M20, OD-10.4 and OD-10.8. Release of Effort needs EG-11.
+**Depends on:** M20 and OD-10.8. Release of Effort needs EG-11.
 
 **Scope**
 
-- Move the existing functions of account settings, Models, Apps, Skills, Vault, Bot settings and notifications to the new layout. M36 to M44 add the new functions.
+- Move the existing functions of account settings, Models, Apps, Skills, Vault, Bot settings and notifications to the new layout. M36 to M47 add the new functions.
 - Add the two tab groups, the settings search, the `General` tab, the Usage tabs, and the catalog layout from the same table.
+- Add the new Bot Panel, the Policy tabs `Simple` and `Custom`, and `Delete Bot`. The deletion is permanent. `Download first` exports the chats and Memory. The current export has only Memory.
+- Complete the deletion on the server. Today `destroyBot` clears only the object storage and the alarm of the Bot. It does not call the Memory index or R2, and `deleteBot` ignores an error from it.
 - Show all four Effort levels where the Model supports them.
 
 **Exit criteria**
 
 - [ ] Permission denial, validation errors and unsaved changes pass on each Surface.
 - [ ] Each Policy change shows the Bot that receives it.
+- [ ] Delete Bot stops the active Run and removes the chats, Memory, Routines, and memberships of the Bot. Messages in Groups and Channels stay.
+- [ ] After Delete Bot, no private data of the Bot remains in D1, its Durable Object, R2, or the Memory index. If one step fails, Duck Bot tries it again and does not show success.
+- [ ] The Chief of Staff shows no `Delete Bot`, and the server refuses the request.
 - [ ] Each App shows its permission scope before the User connects it.
 - [ ] A failed provider and blocked notifications each show one recovery action.
 
@@ -198,25 +247,25 @@ Each shared component must keep one prop contract with `.web.tsx` and `.native.t
 
 ## Feature groups
 
-The frame counts come from the Ideation lanes in Figma on 24 December 2026. The total is 556 frames in 129 scenarios.
+The frame counts come from the Ideation lanes in Figma on 25 December 2026. The total is 815 frames in 184 scenarios. It includes the screens for M9 to M18, M25 to M29, M35, M37, and M44 to M47.
 The counts include alternatives and repeated screens. The `Existing` lanes show the earlier application.
 
 | Milestone | Group | Frames | Scenarios | Group check |
 |---|---|---:|---:|---|
-| M20 | [Account access](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180751) | 35 | 10 | Validation appears beside each field. |
+| M20 | [Account access](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180751) | 69 | 17 | Validation appears beside each field. |
 | M20 | [Page recovery](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180842) | 2 | 1 | A missing page and a server error show a return path. |
-| M21 | [Chat and replies](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180758) | 88 | 15 | Stop keeps the draft and the scroll position. |
+| M21 | [Chat and replies](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180758) | 129 | 24 | Stop keeps the draft and the scroll position. |
 | M21 | [Approvals and Secrets](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180765) | 17 | 4 | The card shows the request, Deny and the result. |
 | M21 | [Groups and Channels](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180793) | 29 | 6 | The active Bot and destination appear before a handoff. |
 | M22 | [Desk and Memory](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180772) | 17 | 4 | The filter stays when the User returns from a Task. |
 | M22 | [Routines](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180779) | 18 | 5 | The next local time appears before the User saves. |
-| M22 | [Computers and Coding Agents](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180786) | 82 | 18 | The target, access mode and Disconnect stay in view. |
+| M22 | [Computers and Coding Agents](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180786) | 119 | 28 | The target, access mode and Disconnect stay in view. |
 | M22 | [Tasks and Email](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180800) | 17 | 6 | The selected Task stays when the view changes. |
-| M23 | [Account settings](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180807) | 85 | 18 | The appearance preview is separate from account actions. |
-| M23 | [Models and providers](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180814) | 50 | 10 | Each failed connection appears beside its provider. |
-| M23 | [Apps, Skills and Vault](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180821) | 56 | 17 | The permission scope appears before a connection. |
-| M23 | [Bot settings](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180828) | 27 | 7 | Each Policy change names its Bot. |
-| M23 | [Notifications](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180835) | 33 | 8 | Blocked notifications show one recovery action. |
+| M23 | [Account settings](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180807) | 114 | 21 | The appearance preview is separate from account actions. |
+| M23 | [Models and providers](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180814) | 52 | 10 | Each failed connection appears beside its provider. |
+| M23 | [Apps, Skills and Vault](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180821) | 97 | 25 | The permission scope appears before a connection. |
+| M23 | [Bot settings](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180828) | 79 | 20 | Each Policy change names its Bot. |
+| M23 | [Notifications](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180835) | 56 | 13 | Blocked notifications show one recovery action. |
 
 ## Base UI migration
 

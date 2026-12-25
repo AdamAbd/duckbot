@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-06
+- **Changed by:** [ADR 0016](./0016-email-for-bots-byok.md) on 2026-12-25. Email for Bots is not an exception after M47
 
 Every third-party service in Duck Bot — Model vendors, Composio, Instabox, and Infisical — uses a BYOK Key or account owned by the User. Duck Bot does not pay third-party usage fees on behalf of Users.
 

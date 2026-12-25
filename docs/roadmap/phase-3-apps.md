@@ -2,7 +2,7 @@
 
 [Development Plan board 14](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2371-753592) · Code and vendor check 23 December 2026
 
-**Status:** Proposal. The owner accepted the connection order in [ADR 0015](../adr/0015-direct-mcp-first.md). M34 starts before M10. The work has not started.
+**Status:** Proposal. The owner accepted the connection order in [ADR 0015](../adr/0015-direct-mcp-first.md). M34 starts before M10. The owner approved the M35 screens on 24 December 2026. The work has not started.
 
 **Goal:** The User connects Apps such as Notion and Linear without a Composio Key. A Bot uses the correct account when an App has more than one.
 
@@ -101,9 +101,24 @@ Direct MCP does not replace Composio Triggers. A User who needs an App Trigger s
 | Tools | Add an account field to App tools. Return the available accounts from `find_app_tools` |
 | Account choice | Ask the User when the account is not clear. Apply this rule to read actions also |
 | Approval | Show the account on the card. Connect the Approval and each permanent allow rule to that account |
-| Bot access | Replace the App switch with one switch for each account. Keep new accounts off for existing Bots |
+| Bot access | Keep one switch for each App. Add one switch for each account on the page of the App in Bot Panel. Keep new accounts off for existing Bots |
 | Triggers | Store the account with each Trigger. Ignore an event from a different account |
 | Settings | Show the accounts on the App details page, for example `2 of 5`. Show the name, identity, and status of each account. Rename or disconnect one account at a time |
+
+### Design
+
+Lanes 11.12 to 11.14 of the [Apps flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180821) show the screens. The components are in the library section `App accounts`.
+
+- Bot Panel → `Apps` → one App shows its accounts, each with a switch ([lanes 12.11 and 12.14](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180828)). An account that is off for one Bot stays connected. When the App is off, the account switches have no effect. `Manage accounts` opens the App in Settings.
+- After the vendor sign-in, the User can name the account, for example `Work`. `Skip` keeps the address as its name.
+- Each list shows the name first and the address below it.
+- When the account is not clear, a card in chat shows the accounts. The User taps one.
+- The Approval card shows the account, for example `From Work · alex@example.com`.
+- `Disconnect` names the Routines that will pause. The other accounts stay connected.
+- At 5 accounts, `Add account` goes away and one line says why.
+- An account with an expired sign-in shows `Sign in` in its row.
+
+This milestone covers Apps only. It does not add a second login for a Coding Agent, because the vendor terms can prohibit it ([ADR 0006](../adr/0006-single-user-accounts.md)).
 
 ### Exit criteria
 

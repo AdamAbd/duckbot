@@ -14,3 +14,7 @@ Two reasons drive this decision:
 
 - Multi-user Workspaces (multiple humans in one Group or Channel) move to Phase 3+.
 - Multi-user support requires migrating data ownership from User to Workspace and enforcing entitlement guards across humans. Duck Bot accepts this future migration cost intentionally.
+
+## Update, 24 December 2026
+
+Phase 3 does not add Workspaces. M28 lets a User share a Bot as a copy, and the copy belongs to the User who adds it ([phase-3-expansion.md](../roadmap/phase-3-expansion.md#m28-shared-bots)). One User still owns every record, so this decision stays valid in Phase 3.

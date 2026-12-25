@@ -8,7 +8,7 @@ All documentation in this repository follows **ASD-STE100 (Simplified Technical 
 
 **User**
 One person with one Duck Bot login. Logins are never shared. All Bots, BYOK Keys, and Coding Agent logins belong to that person.
-*Do not use*: Member, Workspace (in Phase 1–2), Team
+*Do not use*: Member, Workspace, Team
 
 ## Bot and Brain
 
@@ -19,6 +19,14 @@ An always-on AI worker owned by a User. Each Bot has its own identity, Memory, S
 **Chief of Staff**
 The first and default Bot for each User. The Chief of Staff manages work proactively for the User.
 *Do not use*: main bot, default agent
+
+**Shared Bot**
+A fixed version of a Bot that the User shares with a link. It contains the name, picture, instructions, Skills, and Routines, and no private data. Planned for [M28](docs/roadmap/phase-3-expansion.md#m28-shared-bots).
+*Do not use*: Template, public Bot, marketplace Bot
+
+**Bot Copy**
+A Bot that a User adds from a Shared Bot. The copy belongs to that User and uses the BYOK Keys of that User. Planned for M28.
+*Do not use*: Clone, install, fork
 
 **Brain**
 The reasoning component for one Bot turn. Direct chat can use a Coding Agent or BYOK Model. Scheduled Runs and background work use BYOK Models.
@@ -33,7 +41,7 @@ Three named Model assignments with global defaults and per-Bot overrides. **Main
 *Do not use*: Primary model, Background tasks
 
 **Advanced Models**
-Optional global Models for one type of work: `Decision`, `Image`, `Speech`, and `Transcription`. M44 adds `Realtime`. They are in the foldable `Advanced` part of Settings → Models. This is not Advanced Mode. Planned for [M37](docs/roadmap/phase-3-models.md).
+Optional Models for one type of work: `Decision`, `Image`, `Speech`, and `Transcription`. M44 adds `Realtime`. Settings → Models has the global choice in its foldable `Advanced` part. Each Bot can have its own choice in Bot Panel → `Models`. `Default` uses the global choice. This is not Advanced Mode. Planned for [M37](docs/roadmap/phase-3-models.md).
 *Do not use*: Specialist models, extra models
 
 **Effort**
@@ -46,7 +54,7 @@ The private directory for one Bot on a Computer. A Bot can use this directory wi
 
 **Working folder**
 
-The project directory the User selects for a Bot on one Computer. Desktop checks access before each Run.
+The project directory where a Bot starts its work on one Desktop or Computer. The User selects it from the list `Folders` in Bot Panel → `Computers`. The list shows each folder that the Bot can use. Desktop checks access before each Run.
 
 **Coding Agent**
 An official vendor coding tool: Claude Code, Codex, or Antigravity (`agy`). A Bot invokes the unmodified binary as a tool on a Desktop or Computer. Each Coding Agent on each Desktop or Computer is a separate choice. OpenCode is a proposal in [M36](docs/roadmap/phase-3-models.md).
@@ -99,11 +107,15 @@ Up to three small action buttons shown outside a card to guide the next step.
 *Do not use*: Quick replies, prompt pills
 
 **Settings Modal**
-The global settings dialog with nine tabs in two groups: `You` (`Account`, `General`, `Notifications`, `Usage`) and `Bots` (`Models`, `Apps`, `Skills`, `Vault`, `Computers`). `Account` holds the name, picture, sign-in methods, devices, Agents with access, Email for Bots, data download, and account deletion. `General` holds Theme, Send with, Advanced Mode, Time zone, and Open at login (Desktop app only). `Notifications` holds what to hear about, the devices, and quiet hours. `Search settings` finds a setting by name on all tabs. Planned for M23. The current code has seven tabs in one list.
+The global settings dialog with twelve tabs in two groups: `You` (`Account`, `General`, `Notifications`, `Usage`) and `Bots` (`All Bots`, `Ready-made Bots`, `Models`, `Apps`, `Skills`, `Email`, `Vault`, `Computers`). `Account` holds the name, picture, sign-in methods, devices, Agents with access, data download, and account deletion. `General` holds Theme, Send with, Advanced Mode, Time zone, and Open at login (Desktop app only). `Notifications` holds what to hear about, the devices, and quiet hours. `Search settings` finds a setting by name on all tabs. `All Bots` holds the User's Bots and copies (planned for M28). `Ready-made Bots` holds official Bots to add (planned for M46). `Email` holds the email service, the Bot addresses, and the allowed senders (planned for M47). Planned for M23. The current code has seven tabs in one list.
 *Do not use*: Preferences dialog, global drawer
 
+**Live Call**
+A voice conversation with one Bot in its chat. A spoken `yes` is never an Approval. Planned for [M44](docs/roadmap/phase-3-models.md).
+*Do not use*: Voice mode, voice chat
+
 **Bot Panel**
-The 400 px right-side panel for one Bot with `Profile`, `Policy`, and `Memory` tabs plus drill-ins (`Brain`, `Apps`, `Skills`, `Computer`, `Runs`, `Activity log`).
+The 400 px right-side panel for one Bot with `Profile`, `Policy`, and `Memory` tabs plus drill-ins (`Models`, `Apps`, `Skills`, `Computers`, `Runs`, `Activity log`). `Delete Bot` is the last row of `Profile`. The current code uses the names `Brain` and `Computer` and has no `Delete Bot` (planned for M23).
 *Do not use*: Bot drawer, Customize popover, Context Drawer
 
 **Group**
@@ -147,7 +159,7 @@ An inline card shown when one Bot delegates work to another Bot, with `Pause` an
 *Do not use*: Delegation banner, transfer card
 
 **Simple Mode and Advanced Mode**
-Two disclosure levels in the UI. Simple Mode is the default; Advanced Mode exposes per-Action-Class Policy controls and expanded `Worked` trace diagnostics. The User turns on Advanced Mode in Settings -> `General` (planned for M23). In the current code, each Bot has its own switch in Bot Panel -> `Policy`.
+Two disclosure levels in the UI. Simple Mode is the default; Advanced Mode shows more detail of the work steps in the `Worked` trace, for all Bots. It does not change what a Bot can do. Policy does that, and its tabs `Simple` and `Custom` do not depend on Advanced Mode. The User turns on Advanced Mode in Settings -> `General` (planned for M23). In the current code, each Bot has its own switch in Bot Panel -> `Policy`, and this switch also shows the per-Action-Class controls.
 *Do not use*: Basic mode, expert mode
 
 **Worked Trace**
@@ -184,6 +196,10 @@ A cloud machine owned by the User. Settings lists each Instabox account under `C
 The cloud Durable Object relay (`DesktopRelay`) and embedded Rust daemon in Tauri that connect cloud Bots to a paired Desktop over an outbound WebSocket.
 *Do not use*: Localhost proxy, tunnel
 
+**Trusted Device**
+A phone or laptop that the User approved one time to see or control one Desktop. Planned for [M16](docs/roadmap/phase-3-computers.md).
+*Do not use*: Known device, linked device
+
 **Pairing**
 The binding of one Desktop to one User with an Ed25519 key pair so that the platform trusts the Desktop to accept commands.
 *Do not use*: Linking, connect
@@ -195,7 +211,7 @@ A third-party application connected through the MCP server of its vendor or thro
 *Do not use*: Integration, connector, toolkit
 
 **Catalog**
-The list of Apps or Skills that the User can add. It is the first page of the `Apps` and `Skills` tabs in the Settings Modal (planned for M23 in `Skills`). The Catalog stays open when the User has no Composio Key.
+The list of Apps or Skills that the User can add. It is the first page of the `Apps` and `Skills` tabs in the Settings Modal (planned for M45 in `Skills`). The Catalog stays open when the User has no Composio Key.
 *Do not use*: Store, marketplace, directory
 
 **App Account**
@@ -203,7 +219,7 @@ One signed-in account of an App, with its own name and tokens. Phase 3 lets the 
 *Do not use*: Profile, identity, connected account
 
 **Skill**
-An instruction package (with optional supporting files) installed from GitHub or `skills.sh`. The User invokes a Skill with `/`.
+An instruction package (with optional supporting files) installed from GitHub or `skills.sh`. [M45](docs/roadmap/phase-3-skills.md) adds uploaded files and Skills that a Bot makes. The User invokes a Skill with `/`.
 *Do not use*: Plugin, command, prompt template
 
 **Task**
@@ -297,7 +313,7 @@ The risk category of a Bot action: `read`, `write`, `send`, `spend`, `destructiv
 *Do not use*: Scope, permission level
 
 **Policy**
-An `Allow`, `Ask`, or `Deny` level for each Action Class on one Bot. Policy offers three presets: *Ask for changes* (default), *Act freely*, and *Ask everything*.
+An `Allow`, `Ask`, or `Deny` level for each Action Class on one Bot. Policy offers three presets: *Ask for changes* (default), *Act freely*, and *Ask everything*. In Bot Panel, the tab `Simple` has the presets, and the tab `Custom` has one level for each Action Class (planned for M23).
 *Do not use*: Rule, Rules
 
 **Auto-Review**

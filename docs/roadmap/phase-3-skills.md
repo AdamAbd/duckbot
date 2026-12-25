@@ -1,0 +1,78 @@
+# Phase 3 proposal: Skill catalog
+
+[Skills flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-186435) · Code and vendor check 25 December 2026
+
+**Status:** The owner approved the layout on 25 December 2026. It is in the Figma library section `Skills` and in lanes 11.02, 11.05, 11.08, 11.11, and 11.15 to 11.17. Cases 11.01, 11.07, and 11.08 show the problems. The milestone is still a proposal. No Development Plan board exists yet. The work has not started.
+
+**Goal:** The User finds a useful Skill, sees that it is safe, and can add a Skill of their own.
+
+[harness.md](../architecture/harness.md) has the rules of the page. This document has the work.
+
+## Current behavior
+
+| Area | Today |
+|---|---|
+| Sources | GitHub, or an `owner/repo` name from skills.sh. Both read the files from GitHub (`packages/harness/src/skills/github.ts`). |
+| Catalog | Not available. Settings shows a list of installed Skills. |
+| Safety checks | Not available. The User reads the files and the Action Classes before the installation. |
+| Upload | Not available. |
+| Limits | 50 files, 256 KB for each file, and 1 MB in total. A review expires after 1 hour. |
+
+## Decisions
+
+The owner made these decisions on 25 December 2026.
+
+- The first page has topic cards and a ranked list with short descriptions.
+- Each topic card has an icon. `Official` is the first card and `All topics` is the last card.
+- A Skill has no logo. It shows its publisher.
+- One failed safety check blocks the installation. The User cannot continue.
+- OD-18.1: The owner makes the first catalog. Duck Bot does not read the skills.sh API at the start, because the [official API](https://www.skills.sh/docs/api) accepts only the token of a Vercel project.
+- OD-18.2: A `warn` result shows an orange notice. The User can install the Skill.
+- OD-18.3: The User can install a Skill that has no safety check. The page tells the User to read the files first, and scripts always ask for Approval.
+- OD-18.4: The list shows the number of installs. The owner enters each number by hand and saves the date.
+- OD-18.5: The owner saves the safety check results and their date for each fixed version in the catalog.
+
+No open decision is left in this document.
+
+---
+
+## M45: Skill catalog and own Skills
+
+**Depends on:** The new Settings layout from [M23](./phase-3-ui.md), EG-01, and EG-02.
+
+**Scope**
+
+| Area | Work |
+|---|---|
+| Catalog | The owner selects the Skills. Each entry has a source, a fixed version, a topic, a publisher, and a rank |
+| Ranked list | Show the Skills with their rank, description, and publisher. Also show the number of installs that the owner entered |
+| Descriptions | Write a short description for each entry. Use `SKILL.md` as the source |
+| Topics | The owner selects the Skills of each topic. `Official` shows Skills from the company that makes the product |
+| Search | One field accepts words or a GitHub link. Words search only the catalog of Duck Bot. A link shows each Skill in that repository |
+| Details | Show the safety checks, Action Classes, and files. Show the installs and stars with the date when the owner entered them. `Add` in the list opens this page |
+| Safety checks | The owner enters the results for each fixed version. A new version starts without results. A Skill from a GitHub link or an upload has no results. Read the results again on the server at `Install`. A failed check stops the installation, also for a direct request to the server. A warning or no result does not stop it |
+| Upload | Accept a folder or a `.zip` file with a `SKILL.md`. Use the current limits. Reject paths outside the folder, links, and archives that become too large |
+| Make with a Bot | Open a new chat. The Bot writes the files. The User reviews them before the installation |
+| Installed list | Show `By acme`, `Added by you`, or `Made by Chief of Staff` |
+| Privacy | Search stays inside Duck Bot. A GitHub link sends only the repository name to GitHub |
+
+**Not in scope:** Publishing a Skill to skills.sh, ratings, and reviews.
+
+**Acceptance**
+
+- [ ] The 12 topics, the ranked list, and search work on web, Desktop, and mobile.
+- [ ] A Skill with a failed check cannot be installed from the page or with a direct request.
+- [ ] A check that fails after the User opens the page still stops the installation.
+- [ ] A GitHub link with three Skills shows three rows.
+- [ ] An upload without `SKILL.md`, with more than 50 files, or with more than 1 MB shows the reason and saves nothing.
+- [ ] A script in an uploaded Skill always asks for Approval.
+- [ ] A Skill with a warning shows an orange notice, and `Install` works.
+- [ ] When the catalog does not load, the page says so. Installed Skills and GitHub links continue to work.
+- [ ] An expired review asks for the files again.
+- [ ] No request to GitHub for a Skill contains the name or ID of a User or a Bot.
+
+## Evidence limits
+
+- We read the API documentation. We did not call the API, because it needs a Vercel token.
+- The screens use names and numbers from skills.sh on 25 December 2026. They are examples.
+- The checks in the screens come from other companies. A new Skill can have none.
