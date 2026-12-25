@@ -26,12 +26,9 @@ The owner made these decisions on 25 December 2026.
 - One service sends and receives.
 - Duck Bot gives no addresses. A Bot has no email until the User connects a service.
 - Cloudflare Email is first and has the tag `Recommended`. Resend is second.
+- OD-19.1: The release of M47 turns off all addresses on the operator domain. Duck Bot tells each User who has one.
 
-## Open decision
-
-| ID | Question | Options | Blocks |
-|---|---|---|---|
-| OD-19.1 | What happens to the addresses on the operator domain in the current code? | A: turn them off in the release of M47 and tell the Users who have them (recommended). B: keep them for 30 days | M47 |
+No open decision is left in this document.
 
 ---
 
@@ -39,7 +36,7 @@ The owner made these decisions on 25 December 2026.
 
 **Result for the User:** The User connects Cloudflare or Resend. Each Bot then has an address on the domain of the User.
 
-**Depends on:** The new Settings layout from [M23](./phase-3-ui.md) and OD-19.1.
+**Depends on:** The new Settings layout from [M23](./phase-3-ui.md).
 
 ### Check first
 
@@ -65,6 +62,7 @@ If Duck Bot cannot set up Cloudflare on its own, show the same steps as a list w
 | Test | Send one email to the account email and wait for the reply |
 | Limits | Show `left today` only for the free plan of Resend, because the vendor reports that number. For Cloudflare, show a notice after the vendor rejects an email |
 | Waiting email | Keep a reply that the vendor rejected because of a limit. Send it after the reset and only once |
+| Old addresses | In the release, stop the addresses on the operator domain. Show a notice in `Email` and send one email to the account email of each User who has an address. The notice offers `Connect`. Keep the allowed senders and the old email |
 | Disconnect | Stop the addresses and remove the records of Duck Bot. Old email stays in the chats |
 
 ### Rules
@@ -82,6 +80,7 @@ If Duck Bot cannot set up Cloudflare on its own, show the same steps as a list w
 ### Acceptance
 
 - [ ] A new account shows no Bot address and sends no email.
+- [ ] After the release, an email to an old address starts zero Runs and comes back to the sender. The User has seen the notice, and the allowed senders are still in the list.
 - [ ] With Cloudflare and with Resend, a Bot receives an email from an allowed sender and answers after an Approval.
 - [ ] An unknown sender, a false signature, and a failed DMARC check each start zero Runs.
 - [ ] A domain with Google Workspace keeps its MX records.
