@@ -26,6 +26,7 @@ This table is the only copy of the map. Complete the Entry Gate before a Phase 3
 | Skills | None yet | M45 | [phase-3-skills.md](./phase-3-skills.md) |
 | Ready-made Bots | None yet | M46 | [phase-3-ready-made-bots.md](./phase-3-ready-made-bots.md) |
 | Email for Bots | None yet | M47 | [phase-3-email.md](./phase-3-email.md) and [ADR 0016](../adr/0016-email-for-bots-byok.md) |
+| Admin | None yet | M48 | [phase-3-admin.md](./phase-3-admin.md) and [ADR 0017](../adr/0017-admin-owner-only.md) |
 
 The owner rejected Liquid Glass on 22 December 2026. Solid Layers replaces it.
 
@@ -268,7 +269,7 @@ On 24 December 2026, the owner replaced Workspaces with copies. [ADR 0006](../ad
 
 ### Design
 
-`All Bots` is the first tab in the `Bots` group of Settings. It is in lanes 12.06 to 12.09 of the [Bot settings flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180828) and in the library section `Shared Bots`.
+`Your Bots` is a page in the first tab, `Bots`. If M28 comes before [M46](./phase-3-ready-made-bots.md), the tab opens `Your Bots` until the catalog exists. The page is in lanes 12.06 to 12.09 of the [Bot settings flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180828) and in the library section `Shared Bots`.
 
 | View | Content |
 |---|---|
@@ -297,7 +298,7 @@ On 24 December 2026, the owner replaced Workspaces with copies. [ADR 0006](../ad
 | Link | Use a long random ID. Let the maker close it. Show the number of copies, never the people |
 | Skills | Copy the source and the fixed version. Show the Action Class review before the first use |
 | Safety | Treat the instructions of a shared Bot as untrusted text. They cannot change the Policy |
-| Delivery | A link only. Official Bots are in the tab `Ready-made Bots` ([M46](./phase-3-ready-made-bots.md)). There is no open marketplace |
+| Delivery | A link only. Official Bots are in the catalog of the tab `Bots` ([M46](./phase-3-ready-made-bots.md)). There is no open marketplace |
 
 ### Exit criteria
 

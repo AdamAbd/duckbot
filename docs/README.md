@@ -33,8 +33,9 @@ The design follows the Agent Harness framework from Sarah (Composio), ["I revers
 | 21 | [roadmap/phase-3-skills.md](./roadmap/phase-3-skills.md) | M45 proposal for the Skill catalog with topics, a ranked list, safety checks, and own Skills |
 | 22 | [roadmap/phase-3-ready-made-bots.md](./roadmap/phase-3-ready-made-bots.md) | M46 proposal for a tab with official Bots that the User adds as a copy |
 | 23 | [roadmap/phase-3-email.md](./roadmap/phase-3-email.md) | M47 proposal for Bot email with Cloudflare or Resend ([ADR 0016](./adr/0016-email-for-bots-byok.md)) |
-| 24 | [analysis/phase-1-2-audit.md](./analysis/phase-1-2-audit.md) | Audit scores for Phase 1 and Phase 2, and the Entry Gate for Phase 3 |
-| 25 | [testing.md](./testing.md) | Test commands, mobile test environments, and browser runtime research |
+| 24 | [roadmap/phase-3-admin.md](./roadmap/phase-3-admin.md) | M48 proposal for the owner page with analytics and the catalogs of Skills and Bots ([ADR 0017](./adr/0017-admin-owner-only.md)) |
+| 25 | [analysis/phase-1-2-audit.md](./analysis/phase-1-2-audit.md) | Audit scores for Phase 1 and Phase 2, and the Entry Gate for Phase 3 |
+| 26 | [testing.md](./testing.md) | Test commands, mobile test environments, and browser runtime research |
 
 ## Core Principles
 
@@ -70,6 +71,7 @@ The design follows the Agent Harness framework from Sarah (Composio), ["I revers
 | **3 (M45) · Proposal** | [Skill catalog](./roadmap/phase-3-skills.md) | Web, Desktop and mobile | The User finds a safe Skill by topic and adds their own Skills. |
 | **3 (M46) · Proposal** | [Ready-made Bots](./roadmap/phase-3-ready-made-bots.md) | Web, Desktop and mobile | The User adds an official Bot for a task and starts a chat. |
 | **3 (M47) · Proposal** | [Email for Bots](./roadmap/phase-3-email.md) | Web, Desktop and mobile | The User connects Cloudflare or Resend, and all Bots send and receive email. |
+| **3 (M48) · Proposal** | [Admin](./roadmap/phase-3-admin.md) | Web, Desktop and mobile | The owner sees how Duck Bot is used, manages the catalogs, and stops a dangerous Skill. |
 
 ## Rejected Research Takeaways
 
@@ -101,7 +103,7 @@ Duck Bot explicitly rejects these patterns from competitor research:
 - [Vercel Board](https://vercel.com/docs/board): reference model for Channel, Thread, and Task.
 - [OpenUI (Thesys)](https://github.com/thesysdev/openui): Generative UI spike (Web and Android) passed with a live BYOK Model (`gpt-6-luna`, 7/7 runs, 0 parse errors). See [roadmap/phase-2.md](./roadmap/phase-2.md#m4--mobile-android-and-generative-ui) and [ADR 0002](./adr/0002-agents-sdk-host-tanstack-ai-loop.md).
 - Visual roadmap, flowchart, components, and research: Figma file **Duck Bot**:
-  - `Duck Bot Page`: `Development Plan` (boards `01 Overview` through `14 Phase 3 · Direct Apps and App Accounts`) and `Duck Bot Flowchart` (14 lanes, `A`–`N`). Since 22 December 2026, each feature has its own page (`01` to `14`), and [phase-3-ui.md](./roadmap/phase-3-ui.md) lists them. The screen IDs keep these letters. Phase 1 flowchart lanes show the Phase 2 sidebar and multi-Bot sample data as an end-product preview. First-run screens `A2–A6` hide other Bots, Groups, and Channels.
+  - `Duck Bot Page`: `Development Plan` (boards `01 Overview` through `14 Phase 3 · Direct Apps and App Accounts`) and `Duck Bot Flowchart` (14 lanes, `A`–`N`). Since 22 December 2026, each feature has its own page (`01` to `15`), and [phase-3-ui.md](./roadmap/phase-3-ui.md) lists them. The screen IDs keep these letters. Phase 1 flowchart lanes show the Phase 2 sidebar and multi-Bot sample data as an end-product preview. First-run screens `A2–A6` hide other Bots, Groups, and Channels.
     - Lanes `A–C`: `A` First run, `B` Chat, `C` Approvals & secrets. Lanes `D–F`: `D` Desk & memory, `E` Routines, `F` Computer & coding agents.
     - Desktop lanes `G–J`: `G` Settings (with User Menu and Notifications), `H` Settings drill-ins, `I` Bots, groups, channels & tasks, `J` Bot settings.
     - Auth and mobile lanes `K–N`: `K` Sign in & mobile auth, `L` Mobile, `M` Mobile settings, `N` Mobile bot settings.

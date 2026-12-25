@@ -54,8 +54,8 @@ The `In the code today` column comes from the code. It names the phase that adde
 | Advanced Mode | Phase 1: one switch for each Bot in Bot Panel → `Policy` | One switch in Settings → `General` | M23 |
 | Attachments | After Phase 2: upload with file chips, Retry, Remove, and a simple drop overlay. Phase 1 had only the `+`, `@`, and `/` menus | Attachment Tiles, upload progress, a full drop overlay, and names in the text ([chat.md](../architecture/chat.md#attachments)) | M21 |
 | Settings Modal | Phase 1: seven tabs in one list, no search | Two groups, a search field, and × on the left on mobile ([harness.md](../architecture/harness.md)) | M23 |
-| All Bots | Phase 2: the User finds Bots only in the sidebar | A tab `All Bots`, first in the group `Bots`. It shows the User's Bots and copies ([phase-3-expansion.md](phase-3-expansion.md#m28-shared-bots)) | M28 |
-| Ready-made Bots | Not available | A tab with official Bots in topics. `Add` makes a copy ([phase-3-ready-made-bots.md](phase-3-ready-made-bots.md)) | M46 |
+| Your Bots | Phase 2: the User finds Bots only in the sidebar | A page in the tab `Bots`, first in the group `Bots`. It shows the User's Bots and copies ([phase-3-expansion.md](phase-3-expansion.md#m28-shared-bots)) | M28 |
+| Ready-made Bots | Not available | The tab `Bots` opens with official Bots in topics. The button `Your 4 Bots` opens `Your Bots`. `Add` makes a copy ([phase-3-ready-made-bots.md](phase-3-ready-made-bots.md)) | M46 |
 | App accounts | Phase 1: one account for each App | Up to 5 named accounts, and a choice for each Bot ([phase-3-apps.md](phase-3-apps.md)) | M35 |
 | Composer | Phase 1: no voice. The microphone button shows only in the component gallery | Speak to type, and a wave button for a live call ([phase-3-models.md](phase-3-models.md)) | M37 and M44 |
 | Sign-in | Phase 1: Google, GitHub, or email on one server | `Use your own server`, and `Continue with Apple` on iOS ([phase-3-expansion.md](phase-3-expansion.md)) | M25 and M26 |
@@ -68,11 +68,13 @@ The `In the code today` column comes from the code. It names the phase that adde
 | Bot Panel | Phase 1: the drill-ins `Brain` and `Computer`, and one Working folder | `Models` with the same cards as Settings, `Computers` with all allowed `Folders`, the publisher of each Skill, and quiet hours as in Notifications ([harness.md](../architecture/harness.md)) | M23. App accounts are in [M35](phase-3-apps.md), and Advanced Models are in [M37](phase-3-models.md) |
 | Policy tabs | Phase 1: Advanced Mode shows the controls for each Action Class | The tabs `Simple` and `Custom` are always there. Advanced Mode controls only the detail of the work steps | M23 |
 | Vault | Phase 1: a list of Secrets and a separate Infisical part | The same rows, search, and `+` as Models and Skills | M23 |
-| Delete Bot | Phase 2: the server can delete a Bot, but no screen uses it | A last row in `Profile` and in `All Bots`, with one dialog. Permanent, with `Download first` | M23. The row in `All Bots` needs [M28](phase-3-expansion.md#m28-shared-bots) |
+| Delete Bot | Phase 2: the server can delete a Bot, but no screen uses it | A last row in `Profile` and in `Your Bots`, with one dialog. Permanent, with `Download first` | M23. The row in `Your Bots` needs [M28](phase-3-expansion.md#m28-shared-bots) |
 | Activity Log | Phase 1: plain text rows in Bot Panel | One card with an icon, a title, one line of detail, and the time for each event. A day filter and a search ([harness.md](../architecture/harness.md)) | M23 |
 | Buttons that wait | Phase 1 and Phase 2: some buttons in Settings show a dimmed spinner. Other buttons are only dimmed | One `Loading` state in Button: a spinner and a short label, not dimmed ([rule](#button-states)) | M20 |
 | Account | Phase 1: all parts on one page. Phase 2: `Agents with access` in Apps | [phase-3-account.md](phase-3-account.md) | M41 and M42 |
 | Email | Phase 2: Bot addresses and allowed senders in `Account` | A tab `Email`. The User connects Cloudflare or Resend. Duck Bot gives no addresses ([phase-3-email.md](phase-3-email.md), [ADR 0016](../adr/0016-email-for-bots-byok.md)) | M47 |
+| Admin | Not available | A page `/admin` for the owner only, with analytics and the catalogs of Skills and Bots ([phase-3-admin.md](phase-3-admin.md), [ADR 0017](../adr/0017-admin-owner-only.md)) | M48 |
+| Stopped Skill | Not available | A Skill that the owner stopped is first in the installed list, with the reason and `Remove` ([phase-3-admin.md](phase-3-admin.md#stop-for-everyone)) | M48 |
 | Notifications | Phase 1: a section in `Account`. Phase 2: a separate row on mobile | [phase-3-notifications.md](phase-3-notifications.md) | M43 |
 
 ### Button states
@@ -93,13 +95,13 @@ The library has a `Loading` state for [Button](https://www.figma.com/design/ACFt
 
 ### Shared surfaces
 
-All 14 feature pages in Figma use these rules. The [Solid Layers samples](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2355-315478) are the source.
+All 15 feature pages in Figma use these rules. The [Solid Layers samples](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2355-315478) are the source.
 
 - **Card:** white, 12 px corners, one thin line, and a small shadow. Related rows share one card with lines between them. An error card has the same line. Only its status text is red.
 - **Dialog (web and Desktop):** 16 px corners, 24 px padding, a 16 px title, and × at the top right. Two buttons have the same width, with the main action on the right.
 - **Drawer (mobile):** starts at the bottom, with a grabber and no ×. Buttons are 44 px high and use the full width, with the main action first.
 - **Card in a chat or in Desk:** buttons start at the left, with the main action first.
-- **Destructive action:** the last button that deletes, removes, or disconnects something is red. An action that the User can turn on again, such as `Turn off`, is not red.
+- **Destructive action:** the last button that deletes, removes, or disconnects something is red. An action that the User can turn on again, such as `Turn off`, is not red. `Stop for everyone` in Admin is red, because it changes what all Users have.
 - **Orange text:** only for something that needs the User, such as `Needs your Approval`, and for warnings.
 - **Bot tint:** only in Groups and Channels. The tokens are `tint/chief-of-staff`, `tint/research-bot`, and `tint/code-bot`. Bubbles in direct chat stay grey.
 - **Routines and Tasks lists:** one card for each day or status.
@@ -127,7 +129,7 @@ Each shared component must keep one prop contract with `.web.tsx` and `.native.t
 
 **Exit criteria**
 
-- [ ] Each of the 14 feature groups has a list of routes, actions and missing states.
+- [ ] Each of the 15 feature groups has a list of routes, actions and missing states.
 - [ ] The five tasks have a recorded result on web, Desktop and mobile.
 - [ ] Light and dark screenshots exist for each group at 390 px and 1440 px.
 
@@ -247,7 +249,7 @@ Each shared component must keep one prop contract with `.web.tsx` and `.native.t
 
 ## Feature groups
 
-The frame counts come from the Ideation lanes in Figma on 25 December 2026. The total is 815 frames in 184 scenarios. It includes the screens for M9 to M18, M25 to M29, M35, M37, and M44 to M47.
+The frame counts come from the Ideation lanes in Figma on 25 December 2026. The total is 849 frames in 192 scenarios. It includes the screens for M9 to M18, M25 to M29, M35, M37, and M44 to M48.
 The counts include alternatives and repeated screens. The `Existing` lanes show the earlier application.
 
 | Milestone | Group | Frames | Scenarios | Group check |
@@ -263,9 +265,10 @@ The counts include alternatives and repeated screens. The `Existing` lanes show 
 | M22 | [Tasks and Email](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180800) | 17 | 6 | The selected Task stays when the view changes. |
 | M23 | [Account settings](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180807) | 114 | 21 | The appearance preview is separate from account actions. |
 | M23 | [Models and providers](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180814) | 52 | 10 | Each failed connection appears beside its provider. |
-| M23 | [Apps, Skills and Vault](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180821) | 97 | 25 | The permission scope appears before a connection. |
+| M23 | [Apps, Skills and Vault](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180821) | 100 | 25 | The permission scope appears before a connection. |
 | M23 | [Bot settings](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180828) | 79 | 20 | Each Policy change names its Bot. |
 | M23 | [Notifications](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180835) | 56 | 13 | Blocked notifications show one recovery action. |
+| M48 | [Admin](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2456-36027) | 31 | 8 | Another account sees the normal 404 page. |
 
 ## Base UI migration
 

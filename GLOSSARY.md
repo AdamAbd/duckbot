@@ -222,6 +222,10 @@ One signed-in account of an App, with its own name and tokens. Phase 3 lets the 
 An instruction package (with optional supporting files) installed from GitHub or `skills.sh`. [M45](docs/roadmap/phase-3-skills.md) adds uploaded files and Skills that a Bot makes. The User invokes a Skill with `/`.
 *Do not use*: Plugin, command, prompt template
 
+**Stopped Skill**
+A Skill that the owner of the service stopped for all Users because it is dangerous. No Bot can load it. The files stay until the User removes it. Planned for [M48](docs/roadmap/phase-3-admin.md).
+*Do not use*: Banned Skill, revoked Skill, deleted Skill
+
 **Task**
 A work unit with a status (`todo`, `in_progress`, `blocked`, `done`), one assigned Bot, an origin (User, Routine, or another Bot), and optional dependencies.
 *Do not use*: Todo, ticket, job, open item

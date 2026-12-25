@@ -37,6 +37,24 @@ Use `/404` and `/500` to check the pages.
 | `/channels/<slug>` | Asynchronous Channel view. The path uses the Channel slug (the name without `#`) | 2 (M6) |
 | `/channels/<slug>?thread=<id>` | Channel with 400 px Thread Panel open (full-screen on mobile) | 2 (M6) |
 
+### Admin
+
+Planned for [M48](../roadmap/phase-3-admin.md). Only the owner of the service can open these routes. All other accounts see the `404` page ([ADR 0017](../adr/0017-admin-owner-only.md)). The User Menu and the mobile Settings list show `Admin` only to the owner.
+
+| Route | View |
+|---|---|
+| `/admin` | Overview. On mobile, the list of Admin pages |
+| `/admin?view=overview` | Overview on mobile |
+| `/admin/users` | User growth and returning Users |
+| `/admin/features` | Feature use, what starts a Run, and Apps |
+| `/admin/health` | Failed Runs and the state of each service |
+| `/admin/skills` | The Skill catalog. `?add=1` opens the dialog for a GitHub link |
+| `/admin/skills/<skill>` | One Skill, live or draft. `?publish=1` publishes it, and `?off=1` opens `Turn off` and `Stop for everyone` |
+| `/admin/skills/<skill>?version=<sha>` | The changes in a new version |
+| `/admin/bots` | The ready-made Bots |
+| `/admin/bots/<bot>` | One ready-made Bot. `?publish=1` publishes a version, and `?off=1` turns it off |
+| `/admin/bots/<bot>/test` | The result of the example questions |
+
 ### Desk Type Filters
 
 `/desk?type=<type>` accepts these lower-case kebab-case values:
@@ -77,10 +95,10 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `
 - `?settings=general` — General (Theme, Send with, Advanced Mode, Time zone, and Open at login). Planned for M23. The current code has Theme and Time zone in `Account`
 - `?settings=notifications` — Notifications: what to hear about, devices, and quiet hours. `&edit=quiet-hours` opens the time range ([M43](../roadmap/phase-3-notifications.md)). The current code uses `?settings=account#notifications` on web and Desktop
 - `?settings=notifications&view=telegram` — Telegram: account, Bot, and what it sends ([M27](../roadmap/phase-3-expansion.md))
-- `?settings=bots` — All Bots: the User's Bots and copies ([M28](../roadmap/phase-3-expansion.md#m28-shared-bots))
+- `?settings=bots` — Bots: the catalog of ready-made Bots. `&q=<query>` searches it. The button at the top opens `Your Bots`. Planned for [M46](../roadmap/phase-3-ready-made-bots.md)
+- `?settings=bots&ready=<bot>` — One ready-made Bot. `&add=1` opens the dialog that adds it (M46)
+- `?settings=bots&view=yours` — Your Bots: the User's Bots and copies ([M28](../roadmap/phase-3-expansion.md#m28-shared-bots))
 - `?settings=bots&bot=<bot>` — One Bot: details and `Add`, or sharing for the User's own Bot. `&share=1` opens the share dialog. `&delete=1` opens the Delete Bot dialog
-- `?settings=library` — Ready-made Bots. `&q=<query>` searches them. Planned for [M46](../roadmap/phase-3-ready-made-bots.md)
-- `?settings=library&bot=<bot>` — One ready-made Bot. `&add=1` opens the dialog that adds it
 - `?settings=models` — Three Model Slot cards (`Main Model`, `Background Model`, `Backup Model`), vendors, and one row for each Coding Agent on each computer
 - `?settings=models&slot=<slot>` — Model picker for one slot: `main`, `background`, or `backup`. Planned for [M37](../roadmap/phase-3-models.md): `decision`, `image`, `speech`, and `transcription`. M44 adds `realtime`
 - `?settings=models&view=advanced` — Models with the `Advanced` part open (M37)

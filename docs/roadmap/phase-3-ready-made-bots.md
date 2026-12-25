@@ -16,10 +16,12 @@ The User makes each Bot. The app has no catalog.
 
 The owner made these decisions on 25 December 2026.
 
-- `Ready-made Bots` is a tab in the `Bots` group of Settings. It replaces `Browse` in `All Bots`.
+- One tab, `Bots`, has the catalog and the Bots of the User. It replaces the two tabs `All Bots` and `Ready-made Bots`.
+- The tab opens the catalog. The button at the top right, for example `Your 4 Bots`, opens the Bots of the User. Apps and Skills use the same layout.
 - The first release has only official Bots. Duck Bot makes and tests each one.
 - The page has three picture cards in `Start here`, then one section for each topic.
 - The page shows no ranking and no number of installs.
+- The owner edits, tests, and publishes the Bots in [Admin](./phase-3-admin.md) (M48).
 
 ## First catalog
 

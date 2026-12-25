@@ -2,7 +2,7 @@
 
 [Skills flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-186435) · Code and vendor check 25 December 2026
 
-**Status:** The owner approved the layout on 25 December 2026. It is in the Figma library section `Skills` and in lanes 11.02, 11.05, 11.08, 11.11, and 11.15 to 11.17. Cases 11.01, 11.07, and 11.08 show the problems. The milestone is still a proposal. No Development Plan board exists yet. The work has not started.
+**Status:** The owner approved the layout on 25 December 2026. It is in the Figma library section `Skills` and in lanes 11.02, 11.05, 11.08, 11.11, and 11.15 to 11.17. Cases 11.01, 11.07, and 11.08 show the problems and a stopped Skill. The milestone is still a proposal. No Development Plan board exists yet. The work has not started.
 
 **Goal:** The User finds a useful Skill, sees that it is safe, and can add a Skill of their own.
 
@@ -29,8 +29,9 @@ The owner made these decisions on 25 December 2026.
 - OD-18.1: The owner makes the first catalog. Duck Bot does not read the skills.sh API at the start, because the [official API](https://www.skills.sh/docs/api) accepts only the token of a Vercel project.
 - OD-18.2: A `warn` result shows an orange notice. The User can install the Skill.
 - OD-18.3: The User can install a Skill that has no safety check. The page tells the User to read the files first, and scripts always ask for Approval.
-- OD-18.4: The list shows the number of installs. The owner enters each number by hand and saves the date.
+- OD-18.4: The list shows the number of installs. The owner enters each number from skills.sh by hand and saves the date. When Duck Bot has more Users, the owner changes all Skills to the number that Duck Bot counts.
 - OD-18.5: The owner saves the safety check results and their date for each fixed version in the catalog.
+- The owner enters all of this in [Admin](./phase-3-admin.md) (M48). `Stop for everyone` stops a dangerous Skill for all Users.
 
 No open decision is left in this document.
 
