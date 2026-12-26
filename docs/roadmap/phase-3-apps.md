@@ -101,7 +101,7 @@ Direct MCP does not replace Composio Triggers. A User who needs an App Trigger s
 | Tools | Add an account field to App tools. Return the available accounts from `find_app_tools` |
 | Account choice | Ask the User when the account is not clear. Apply this rule to read actions also |
 | Approval | Show the account on the card. Connect the Approval and each permanent allow rule to that account |
-| Bot access | Keep one switch for each App. Add one switch for each account on the page of the App in Bot Panel. Keep new accounts off for existing Bots |
+| Bot access | Keep one switch for each App. Add one switch for each account on the page of the App in Bot Panel. Keep new accounts off for existing Bots. Keep all accounts off for a new copy until the User gives [permission](./phase-3-expansion.md#app-permission-for-copies) |
 | Triggers | Store the account with each Trigger. Ignore an event from a different account |
 | Settings | Show the accounts on the App details page, for example `2 of 5`. Show the name, identity, and status of each account. Rename or disconnect one account at a time |
 

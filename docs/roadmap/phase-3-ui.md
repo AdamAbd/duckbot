@@ -31,15 +31,37 @@ The owner approved these items on 22 December 2026.
 
 | ID | Question | Current state | Decide before |
 |---|---|---|---|
-| OD-10.1 | Does the owner accept the [chat and Desk pages](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2355-315478) in section 4.1? | The owner approved the style. The pages wait for review. | M20 |
-| OD-10.2 | Does the owner accept the [Policy details](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2360-362887) and the mobile Policy and Memory drawers? | Waits for review. | M22 |
-| OD-10.3 | Does the owner accept [Routines and Tasks](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2361-372891), [empty pages and New Task](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2361-393627) and [filtered results](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2362-409520)? | Waits for review. | M22 |
 | OD-10.4 | Does the owner accept the [Settings pages](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2362-418627)? | Closed. The owner approved all tabs, including `Vault`, on 23 and 24 December 2026. | M23 |
-| OD-10.5 | Can Desk use 16 px and 18 px titles? | The owner approved both sizes. The project rule permits only 14, 12 and 24 px. | M20 |
-| OD-10.6 | Does the mobile tab bar disappear in conversations and Approvals? | The samples hide it and show Back. Not confirmed. | M20 |
-| OD-10.7 | Do Groups show the Work icon? Do Work and More share one mobile pill? | The samples hide the icon in Groups and share the pill. Not confirmed. | M21 |
 | OD-10.8 | Which labels name the `execute` and `destructive` Action Classes? | The samples use Run and Delete. Run already names a different item in the glossary. | M23 |
-| OD-10.10 | Does the owner accept the button and input details in the Figma library? | Outline and Secondary look the same. Destructive has red text. Inputs are 40 px high. Not confirmed. | M20 |
+
+## Closed decisions
+
+The owner closed these decisions on 26 December 2026.
+
+| ID | Decision |
+|---|---|
+| OD-10.1 | The chat and Desk pages are approved. |
+| OD-10.2 | The Policy details and the mobile Policy and Memory drawers are approved. |
+| OD-10.3 | Routines, Tasks, empty pages, New Task, and filtered results are approved. |
+| OD-10.5 | Desk can use 16 px and 18 px titles. |
+| OD-10.6 | The mobile tab bar disappears in conversations and on Approvals. These pages show Back. |
+| OD-10.7 | Groups do not show the Work icon. On mobile, Work and More share one pill. |
+| OD-10.10 | The button and input details are approved with the two changes below. |
+
+### Design reference
+
+- The feature pages `01` to `21` in Figma are the reference for each screen: its content, its fields, and its order.
+- The Solid Layers samples are a reference for the style only. If a sample and a feature page are different, use the feature page.
+- The Work panel has no screen on a feature page. Use [its sample](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2359-353522) until one exists.
+- If a state has no screen, for example loading, error, or offline, build it from the shared components.
+
+### Input contrast and touch areas
+
+These changes are part of OD-10.10.
+
+- Make the line of each input darker, in light and dark. Its contrast with the surface must be at least 3:1.
+- Keep the visible size of each control. An input stays 40 px high, and a dialog button stays 44 px high.
+- Make the touch area larger than the control where necessary. The touch area must be at least 48 dp on Android and 44 pt on iOS.
 
 ## Changes to Phase 1 and Phase 2 features
 
@@ -66,6 +88,7 @@ The `In the code today` column comes from the code. It names the phase that adde
 | Models | Phase 1: Model Slots and Effort. After Phase 2: a Coding Agent as the Main model ([ADR 0012](../adr/0012-interactive-agent-brain.md)) | [phase-3-models.md](phase-3-models.md) | M36, M37 and M44 |
 | Computers | Phase 1: folders of a Desktop only in the Desktop app. A removal stops the affected Runs | [phase-3-cli.md](phase-3-cli.md) | M38 to M40 |
 | Bot Panel | Phase 1: the drill-ins `Brain` and `Computer`, and one Working folder | `Models` with the same cards as Settings, `Computers` with all allowed `Folders`, the publisher of each Skill, and quiet hours as in Notifications ([harness.md](../architecture/harness.md)) | M23. App accounts are in [M35](phase-3-apps.md), and Advanced Models are in [M37](phase-3-models.md) |
+| Routine changes | Phase 1: a Bot can create, change, resume, or delete a Routine without a question, also in a background Run | The User confirms each change, also with *Act freely*. A change from a background Run needs an Approval ([harness.md](../architecture/harness.md)) | M22 |
 | Policy tabs | Phase 1: Advanced Mode shows the controls for each Action Class | The tabs `Simple` and `Custom` are always there. Advanced Mode controls only the detail of the work steps | M23 |
 | Vault | Phase 1: a list of Secrets and a separate Infisical part | The same rows, search, and `+` as Models and Skills | M23 |
 | Delete Bot | Phase 2: the server can delete a Bot, but no screen uses it | A last row in `Profile` and in `Your Bots`, with one dialog. Permanent, with `Download first` | M23. The row in `Your Bots` needs [M28](phase-3-expansion.md#m28-shared-bots) |
@@ -95,7 +118,7 @@ The library has a `Loading` state for [Button](https://www.figma.com/design/ACFt
 
 ### Shared surfaces
 
-All 21 feature pages in Figma use these rules. The [Solid Layers samples](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2355-315478) are the source.
+All 21 feature pages in Figma use these rules. The [Solid Layers samples](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2355-315478) are the source of the style. See [Design reference](#design-reference).
 
 - **Card:** white, 12 px corners, one thin line, and a small shadow. Related rows share one card with lines between them. An error card has the same line. Only its status text is red.
 - **Dialog (web and Desktop):** 16 px corners, 24 px padding, a 16 px title, and × at the top right. Two buttons have the same width, with the main action on the right.
@@ -143,7 +166,7 @@ Each shared component must keep one prop contract with `.web.tsx` and `.native.t
 
 **Result:** The User sees solid layers, finds the active Bot and returns to the last conversation.
 
-**Depends on:** M19, OD-10.1, OD-10.5, OD-10.6 and OD-10.10. The glass removal can start without these decisions.
+**Depends on:** M19.
 
 **Scope: remove glass**
 
@@ -156,6 +179,7 @@ Each shared component must keep one prop contract with `.web.tsx` and `.native.t
 - Add these 11 tokens: `raised`, `raised-active`, `track`, `divider`, `subtle`, `warning`, `count`, `count-foreground`, `switch-thumb`, `primary-top` and `primary-border`.
 - Add one tint token for each Bot in the samples, in light and dark. Decide in M21 how a new Bot gets its tint.
 - Add the `solid` and `solid-dark` effect styles as shadow tokens.
+- Make the input line darker and enlarge the touch areas. Follow [Input contrast and touch areas](#input-contrast-and-touch-areas).
 - Update the shared controls in `packages/ui` for web and native. Follow the [shared surfaces](#shared-surfaces). Keep the current props. Add the [`Loading` state](#button-states) to Button.
 - Build the sidebar, Top Bar, mobile tab bar, account access and page recovery.
 - Update `GLOSSARY.md` and `docs/architecture/routes.md` for the new sidebar, the chat header and the Work panel.
@@ -174,7 +198,7 @@ Each shared component must keep one prop contract with `.web.tsx` and `.native.t
 
 **Result:** The User identifies the active Bot and reads the full request before a decision.
 
-**Depends on:** M20 and OD-10.7. The release also needs EG-06 and EG-07 from the [Entry Gate](../analysis/phase-1-2-audit.md#entry-gate).
+**Depends on:** M20. The release also needs EG-06 and EG-07 from the [Entry Gate](../analysis/phase-1-2-audit.md#entry-gate).
 
 **Scope**
 
@@ -194,7 +218,7 @@ Each shared component must keep one prop contract with `.web.tsx` and `.native.t
 
 **Result:** The User finds the next action and stops work from one place.
 
-**Depends on:** M20, OD-10.2 and OD-10.3. The live Computer screen needs [M15](phase-3-computers.md). Release of Stop needs EG-09.
+**Depends on:** M20. The live Computer screen needs [M15](phase-3-computers.md). Release of Stop needs EG-09.
 
 **Scope**
 
@@ -246,7 +270,7 @@ Each shared component must keep one prop contract with `.web.tsx` and `.native.t
 **Exit criteria**
 
 - [ ] Body text has a contrast of 4.5:1. Controls have a contrast of 3:1. Check raised, tinted, light and dark surfaces.
-- [ ] Touch targets are at least 44 pt on iOS and 48 dp on Android.
+- [ ] Touch areas are at least 44 pt on iOS and 48 dp on Android. The visible control can be smaller.
 - [ ] Every screen works at 390 px, 1440 px and 200% zoom without lost content.
 - [ ] Every action works with a keyboard. VoiceOver and TalkBack announce each name and state.
 - [ ] Decorative motion stops when the User requests reduced motion.

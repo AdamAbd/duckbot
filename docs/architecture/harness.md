@@ -122,7 +122,7 @@ Desktop and web Surfaces use one calm shell:
 - **Bots tab:** The tab opens the catalog of official Bots that Duck Bot makes and tests. The catalog shows no ranking and no number of installs.
   - **Your Bots:** The button at the top right, for example `Your 4 Bots`, opens the Bots and copies of the User. This page has Back.
   - **Catalog:** `Start here` has three picture cards. One section for each topic follows. On mobile, the cards scroll sideways and the search bar is at the bottom.
-  - **Details:** Example questions, Apps, limits, Skills, and Routines. `Add Bot` makes a copy that belongs to the User. Routines are off, and the App sign-in can wait.
+  - **Details:** Example questions, Apps, limits, Skills, and Routines. `Add Bot` makes a copy that belongs to the User. Routines, Apps, and custom MCP servers are off. The Bot asks for each App in the first chat ([App permission](../roadmap/phase-3-expansion.md#app-permission-for-copies)).
   - **Planned:** [M46](../roadmap/phase-3-ready-made-bots.md). The current code does not have this tab.
 - **Email tab:** Bots have no email until the User connects a service. One service sends and receives for all Bots ([ADR 0016](../adr/0016-email-for-bots-byok.md)).
   - **Connect:** `Cloudflare Email` is first and `Resend` is second. The token or key goes to Vault. Duck Bot offers a subdomain first and never replaces the inbox of the User.
@@ -279,6 +279,13 @@ This improves on `twibbot/app`, which only kept append-only `memory_revisions` w
 Every trigger produces a **Run** counted against a daily per-Bot budget because the User pays BYOK Model usage. Each Bot has a daily Run limit (default 50) and a Coding Agent time limit (default 30 minutes). Limits use counts and time, never money. The User changes both in Bot Panel `Policy` -> `Runs`. A Heartbeat with nothing to report ends silently with no notification.
 
 **Chat-only Routines and Week Agenda:** Users create, edit, and pause Routines in chat only (no "New routine" form button). Phase 1 includes a read-only week-strip Routine agenda (`/routines`) with date range and Bot filter.
+
+**Confirmation of Routine changes** (owner decision, 26 December 2026; the code does not do this yet):
+
+- The User must confirm each action that creates, changes, resumes, or deletes a Routine. This rule also applies with the Policy *Act freely*. Auto-Review cannot replace the confirmation.
+- A background Run includes a Routine, a Trigger, a Heartbeat, Dreaming, and inbound email. Each Routine change from a background Run needs an Approval in Desk. This includes a pause.
+- The server enforces both rules. Text from a Model, an email, or an App cannot confirm a change.
+- The confirmation shows all saved values: the instructions, the schedule, the timezone, and the full address of Watch-before-wake.
 
 **Chat-only Triggers:** Users create, edit, and pause Triggers in chat only. Creating a Trigger is a `write` action and asks for Approval because it changes the User's App account. `/routines` lists Triggers in a `Triggers` section. Polled Composio Triggers (such as Gmail) can arrive minutes late (Composio docs).
 
