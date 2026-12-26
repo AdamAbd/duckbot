@@ -58,7 +58,7 @@ No open decision is left in this document.
 | Catalog | Save each Bot as a fixed version with a name, a picture, a topic, instructions, Skills, Routines, and Apps |
 | Bots | Write and test the nine Bots in [First catalog](#first-catalog) |
 | Details | Show example questions, Apps (`Needed` or `Optional`), limits, Skills, and Routines before the User adds the Bot |
-| Add | Create a copy with the rules of M28. The User can change the name. The App sign-in can wait |
+| Add | Create a copy with the rules of M28, which include the [App permission](./phase-3-expansion.md#app-permission-for-copies). The User can change the name. The App sign-in can wait |
 | Added | The card shows `Open chat`. A second click never makes a second copy without a question |
 | Search | Words match the name, the topic, and the Apps. Search stays inside Duck Bot |
 | Update | Use the update of M28. The User sees the changes and decides |
@@ -69,7 +69,7 @@ No open decision is left in this document.
 **Acceptance**
 
 - [ ] The catalog, the details, search, and `Add` work on web, Desktop, and mobile.
-- [ ] A new copy has the Policy `Ask for changes`, and all its Routines are off.
+- [ ] A new copy has the Policy `Ask for changes`. All its Routines, Apps, and custom MCP servers are off until the User permits them.
 - [ ] A Bot without its needed App tells the User what to connect. It does not fail without a reason.
 - [ ] A test for each Bot runs its example questions before each release of the catalog.
 - [ ] If the catalog does not load, the page offers `Try again`. Bots that the User has continue to work.

@@ -283,12 +283,25 @@ On 24 December 2026, the owner replaced Workspaces with copies. [ADR 0006](../ad
 |---|---|
 | Copied | Name, picture, instructions, Skills, and Routines |
 | Never copied | Chats, Memory, Vault values, App Accounts, files, and Coding Agent logins |
-| Start of a copy | The Policy is `Ask for changes`. All Routines are off. The Bot asks for an App only when it needs it |
+| Start of a copy | The Policy is `Ask for changes`. All Routines, Apps, and custom MCP servers are off. See [App permission for copies](#app-permission-for-copies) |
 | Owner | The copy uses the BYOK Keys of its owner. The maker cannot see the copy, its chats, or its data |
 | Check before sharing | Duck Bot looks for private text, such as an email address or a local path, and offers to remove it |
-| Update | The maker publishes a new version. The User of a copy sees the changes and selects `Update` or `Not now`. An update replaces changed instructions. Chats and Memory stay |
+| Update | The maker publishes a new version. The User of a copy sees the changes and selects `Update` or `Not now`. An update replaces changed instructions. Chats and Memory stay. If the new version needs one more App, the Bot asks for permission again |
 | Stop | The link stops at once. Existing copies continue to work and get no new version |
 | Delete | When the maker deletes a shared Bot, the result for the link and the copies is the same as `Stop` |
+
+### App permission for copies
+
+The owner made this decision on 26 December 2026. The instructions of a copy come from another person. A copy must not read the data of the User without permission.
+
+- The rule applies to each copy: a Shared Bot from a link and a ready-made Bot from [M46](./phase-3-ready-made-bots.md). Both use one flow.
+- `Add Bot` shows the Apps that the Bot needs.
+- All connected Apps and custom MCP servers are off for the new copy. An App that the User connects later is also off.
+- The first chat asks for each App that the Bot needs, for example `This Bot wants to read Gmail. Allow it?`.
+- If the App has more than one account, the User selects the account ([M35](./phase-3-apps.md#m35-app-accounts)).
+- The server saves the permission. Bot text cannot give it.
+- The permission turns on the App. It does not change the Policy or replace an Approval.
+- A Bot that the User made keeps the current behavior, because its instructions come from the User.
 
 ### Scope
 
@@ -306,6 +319,9 @@ On 24 December 2026, the owner replaced Workspaces with copies. [ADR 0006](../ad
 - A new copy starts zero Routines and sends zero messages without an Approval.
 - A closed link returns a clear page and adds zero copies. An existing copy still answers.
 - An update changes no chat, Memory entry, or Policy of the copy.
+- Before permission, a new copy makes zero calls to a connected App or a custom MCP server, also for read actions.
+- With two accounts, the copy uses only the account that the User selected.
+- An update that needs one more App keeps that App off until the User gives permission.
 - The check finds a test email address, a test key, and a test path before the link exists.
 - A shared Bot with an instruction to change its Policy changes nothing.
 
