@@ -269,7 +269,7 @@ On 24 December 2026, the owner replaced Workspaces with copies. [ADR 0006](../ad
 
 ### Design
 
-`Your Bots` is a page in the first tab, `Bots`. If M28 comes before [M46](./phase-3-ready-made-bots.md), the tab opens `Your Bots` until the catalog exists. The page is in lanes 12.06 to 12.09 of the [Bot settings flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180828) and in the library section `Shared Bots`.
+`Your Bots` is a page in the first tab, `Bots`. If M28 comes before [M46](./phase-3-ready-made-bots.md), the tab opens `Your Bots` until the catalog exists. The page is in lanes 20.02 to 20.04 and 20.06 of the [Bots and sharing flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2478-937053) and in the library section `Shared Bots`.
 
 | View | Content |
 |---|---|
@@ -319,7 +319,7 @@ On 24 December 2026, the owner replaced Workspaces with copies. [ADR 0006](../ad
 
 ### Design
 
-Lanes 06.17 and 06.18 of the [Computers flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180786) show the private sign-in.
+Lanes 16.03 and 16.04 of the [View and control flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2478-936918) show the private sign-in.
 
 - The chat card says which website needs a sign-in. The buttons are `Open screen` and `Skip this`.
 - During the sign-in, the Bot gets no picture and no text of the page. The status shows `Private`.

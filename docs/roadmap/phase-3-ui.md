@@ -95,7 +95,7 @@ The library has a `Loading` state for [Button](https://www.figma.com/design/ACFt
 
 ### Shared surfaces
 
-All 15 feature pages in Figma use these rules. The [Solid Layers samples](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2355-315478) are the source.
+All 21 feature pages in Figma use these rules. The [Solid Layers samples](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2355-315478) are the source.
 
 - **Card:** white, 12 px corners, one thin line, and a small shadow. Related rows share one card with lines between them. An error card has the same line. Only its status text is red.
 - **Dialog (web and Desktop):** 16 px corners, 24 px padding, a 16 px title, and × at the top right. Two buttons have the same width, with the main action on the right.
@@ -106,6 +106,12 @@ All 15 feature pages in Figma use these rules. The [Solid Layers samples](https:
 - **Bot tint:** only in Groups and Channels. The tokens are `tint/chief-of-staff`, `tint/research-bot`, and `tint/code-bot`. Bubbles in direct chat stay grey.
 - **Routines and Tasks lists:** one card for each day or status.
 - **Skills:** no icon or logo on a Skill. The catalog and the details page show the name, a short description, and the publisher (`By acme`). The installed list and Bot settings show only the name and the publisher. A topic card has an icon. Apps keep their logos.
+
+### Figma components
+
+- **Global component:** no single feature owns it. It is on a `Global · *` page. Examples: `Dialog / Action`, `List / Row`, `Settings / Modal`, `Settings / Sheet`, `Settings / Search`, `Brand / Mark`, and `Page / Recovery`.
+- **Feature component:** one feature owns it, also when other pages show it. Its name starts with `Feature /`, and it is on the page of that feature. Examples: `Feature / Chat / Message` and `Feature / Desk / Desk Card`.
+- Use an existing component before you draw a new part. Build each dialog with `Dialog / Action`. Its buttons are 44 px high.
 
 ## Milestones
 
@@ -129,7 +135,7 @@ Each shared component must keep one prop contract with `.web.tsx` and `.native.t
 
 **Exit criteria**
 
-- [ ] Each of the 15 feature groups has a list of routes, actions and missing states.
+- [ ] Each of the 21 feature groups has a list of routes, actions and missing states.
 - [ ] The five tasks have a recorded result on web, Desktop and mobile.
 - [ ] Light and dark screenshots exist for each group at 390 px and 1440 px.
 
@@ -249,24 +255,33 @@ Each shared component must keep one prop contract with `.web.tsx` and `.native.t
 
 ## Feature groups
 
-The frame counts come from the Ideation lanes in Figma on 25 December 2026. The total is 849 frames in 192 scenarios. It includes the screens for M9 to M18, M25 to M29, M35, M37, and M44 to M48.
+Each group has its own page in Figma, with the same name. On 26 December 2026, the owner approved the split from 15 to 21 pages. The new pages have the numbers 16 to 21. The screen IDs did not change.
+Each page has four parts: `Gap`, `Research`, `Existing`, and `Ideation`. Read `Gap` first. It has the capabilities, the rules, the states, and the difference between the code and the design.
+
+The frame counts come from the Ideation lanes on 26 December 2026. The total is 849 frames in 192 scenarios. It includes the screens for M9 to M18, M25 to M29, M35, M37, and M44 to M48.
 The counts include alternatives and repeated screens. The `Existing` lanes show the earlier application.
 
 | Milestone | Group | Frames | Scenarios | Group check |
 |---|---|---:|---:|---|
 | M20 | [Account access](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180751) | 69 | 17 | Validation appears beside each field. |
 | M20 | [Page recovery](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180842) | 2 | 1 | A missing page and a server error show a return path. |
-| M21 | [Chat and replies](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180758) | 129 | 24 | Stop keeps the draft and the scroll position. |
+| M21 | [Chat and replies](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180758) | 88 | 15 | Stop keeps the draft and the scroll position. |
+| M21 | [Images and voice](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2478-937083) | 41 | 9 | Each call state has words, not only a color. |
 | M21 | [Approvals and Secrets](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180765) | 17 | 4 | The card shows the request, Deny and the result. |
 | M21 | [Groups and Channels](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180793) | 29 | 6 | The active Bot and destination appear before a handoff. |
 | M22 | [Desk and Memory](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180772) | 17 | 4 | The filter stays when the User returns from a Task. |
 | M22 | [Routines](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180779) | 18 | 5 | The next local time appears before the User saves. |
-| M22 | [Computers and Coding Agents](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180786) | 119 | 28 | The target, access mode and Disconnect stay in view. |
-| M22 | [Tasks and Email](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180800) | 17 | 6 | The selected Task stays when the view changes. |
-| M23 | [Account settings](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180807) | 114 | 21 | The appearance preview is separate from account actions. |
+| M22 | [Computers and Coding Agents](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180786) | 86 | 20 | The target, access mode and Disconnect stay in view. |
+| M22 | [View and control](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2478-936918) | 33 | 8 | The status shows who has control. |
+| M22 | [Tasks](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180800) | 15 | 4 | The selected Task stays when the view changes. |
+| M22 | [Email for Bots](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2478-936956) | 34 | 7 | The User approves each email before a Bot sends it. |
+| M23 | [Account settings](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180807) | 69 | 14 | The appearance preview is separate from account actions. |
+| M23 | [Usage](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2478-936987) | 13 | 2 | A reached limit shows when it resets. |
 | M23 | [Models and providers](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180814) | 52 | 10 | Each failed connection appears beside its provider. |
-| M23 | [Apps, Skills and Vault](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180821) | 100 | 25 | The permission scope appears before a connection. |
-| M23 | [Bot settings](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180828) | 79 | 20 | Each Policy change names its Bot. |
+| M23 | [Apps and Vault](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180821) | 60 | 16 | The permission scope appears before a connection. |
+| M23 | [Skills](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2478-937018) | 40 | 9 | A failed safety check removes `Install`. |
+| M23 | [Bot settings](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180828) | 47 | 13 | Each Policy change names its Bot. |
+| M23 | [Bots and sharing](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2478-937053) | 32 | 7 | The User sees what a copy includes before the link exists. |
 | M23 | [Notifications](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180835) | 56 | 13 | Blocked notifications show one recovery action. |
 | M48 | [Admin](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2456-36027) | 31 | 8 | Another account sees the normal 404 page. |
 
