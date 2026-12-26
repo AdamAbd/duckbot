@@ -10,7 +10,7 @@ The first trial can use the current Cloudflare installation. It needs no second 
 
 ## Design
 
-The screens are in lanes 06.15 to 06.22 of the [Computers flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180786). The components are in the library section `See and control`.
+The screens are in lanes 16.01 to 16.08 of the [View and control flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2478-936918). The components are in the library section `See and control`.
 
 | Subject | Design | Milestone |
 |---|---|---|

@@ -103,7 +103,7 @@ Duck Bot explicitly rejects these patterns from competitor research:
 - [Vercel Board](https://vercel.com/docs/board): reference model for Channel, Thread, and Task.
 - [OpenUI (Thesys)](https://github.com/thesysdev/openui): Generative UI spike (Web and Android) passed with a live BYOK Model (`gpt-6-luna`, 7/7 runs, 0 parse errors). See [roadmap/phase-2.md](./roadmap/phase-2.md#m4--mobile-android-and-generative-ui) and [ADR 0002](./adr/0002-agents-sdk-host-tanstack-ai-loop.md).
 - Visual roadmap, flowchart, components, and research: Figma file **Duck Bot**:
-  - `Duck Bot Page`: `Development Plan` (boards `01 Overview` through `14 Phase 3 · Direct Apps and App Accounts`) and `Duck Bot Flowchart` (14 lanes, `A`–`N`). Since 22 December 2026, each feature has its own page (`01` to `15`), and [phase-3-ui.md](./roadmap/phase-3-ui.md) lists them. The screen IDs keep these letters. Phase 1 flowchart lanes show the Phase 2 sidebar and multi-Bot sample data as an end-product preview. First-run screens `A2–A6` hide other Bots, Groups, and Channels.
+  - `Duck Bot Page`: `Development Plan` (boards `01 Overview` through `14 Phase 3 · Direct Apps and App Accounts`) and `Duck Bot Flowchart` (14 lanes, `A`–`N`). Since 22 December 2026, each feature has its own page. Since 26 December 2026, there are 21 pages (`01` to `21`), and [phase-3-ui.md](./roadmap/phase-3-ui.md#feature-groups) lists them. The screen IDs keep these letters. Phase 1 flowchart lanes show the Phase 2 sidebar and multi-Bot sample data as an end-product preview. First-run screens `A2–A6` hide other Bots, Groups, and Channels.
     - Lanes `A–C`: `A` First run, `B` Chat, `C` Approvals & secrets. Lanes `D–F`: `D` Desk & memory, `E` Routines, `F` Computer & coding agents.
     - Desktop lanes `G–J`: `G` Settings (with User Menu and Notifications), `H` Settings drill-ins, `I` Bots, groups, channels & tasks, `J` Bot settings.
     - Auth and mobile lanes `K–N`: `K` Sign in & mobile auth, `L` Mobile, `M` Mobile settings, `N` Mobile bot settings.
@@ -111,7 +111,7 @@ Duck Bot explicitly rejects these patterns from competitor research:
     - D1–D6 show startup, Keychain access, network errors, and sign-in recovery.
     - D7–D8 show Pairing errors on the web. D9–D10 show partial results for `Pause all Runs`.
     - [D11 and D12](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2237-233423) show the browser after sign-in and the Bot Panel over the chat.
-  - `Duck Bot Components`: `Cover`, `Flow Components`, `Global Components`, `Feature Components`, and `Page Shell`.
+  - `Duck Bot Components`: `Cover`, `Flow Components`, `Feature Components`, `Page Shell`, and `Solid Layers Components`. The five `Global` pages have the shared components. Each feature page has its own components ([rules](./roadmap/phase-3-ui.md#figma-components)).
   - [Research · Liquid Glass](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2297-314356) is a record of the glass design that the owner rejected on 22 December 2026.
   - `Competitor`: 5 comparison boards.
   - `Research` pages: `Research · OpenBot`, `Research · OpenMausBot`, `Research · ChatGPT Dots`, `Research · Coworkers`, and `Research · Slack`.

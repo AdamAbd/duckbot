@@ -1,8 +1,8 @@
 # Phase 3 proposal: Skill catalog
 
-[Skills flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-186435) · Code and vendor check 25 December 2026
+[Skills flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2478-937018) · Code and vendor check 25 December 2026
 
-**Status:** The owner approved the layout on 25 December 2026. It is in the Figma library section `Skills` and in lanes 11.02, 11.05, 11.08, 11.11, and 11.15 to 11.17. Cases 11.01, 11.07, and 11.08 show the problems and a stopped Skill. The milestone is still a proposal. No Development Plan board exists yet. The work has not started.
+**Status:** The owner approved the layout on 25 December 2026. It is in the Figma library section `Skills` and in lanes 19.01 to 19.06. The first mobile list is still in lane 11.05. Cases 19.01 to 19.03 show the problems and a stopped Skill. The milestone is still a proposal. No Development Plan board exists yet. The work has not started.
 
 **Goal:** The User finds a useful Skill, sees that it is safe, and can add a Skill of their own.
 

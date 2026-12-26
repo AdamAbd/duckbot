@@ -2,7 +2,7 @@
 
 [Admin flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2456-36027) · Code check 25 December 2026
 
-**Status:** The owner approved the layout on 25 December 2026. It is in lanes 15.01 to 15.04. Cases 15.01 to 15.04 show the problems. Cases 11.07 and 11.08 show a stopped Skill to the User. The milestone is still a proposal. No Development Plan board exists yet. The work has not started.
+**Status:** The owner approved the layout on 25 December 2026. It is in lanes 15.01 to 15.04. Cases 15.01 to 15.04 show the problems. Cases 19.02 and 19.03 show a stopped Skill to the User. The milestone is still a proposal. No Development Plan board exists yet. The work has not started.
 
 **Goal:** The owner sees how Duck Bot is used, and manages the catalogs without a deploy.
 

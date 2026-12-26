@@ -1,8 +1,8 @@
 # Phase 3 proposal: Email for Bots
 
-[Email flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2417-783710) · Code and vendor check 25 December 2026
+[Email flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2478-936956) · Code and vendor check 25 December 2026
 
-**Status:** The owner approved the layout on 25 December 2026. It is in the Figma library section [`Email`](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2449-92283) and in lanes 09.13 to 09.16. Case 09.13 shows the problems. The milestone is still a proposal. No Development Plan board exists yet. The work has not started.
+**Status:** The owner approved the layout on 25 December 2026. It is in the Figma library section [`Email`](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2449-92283) and in lanes 17.01 to 17.03 and 17.05. Lanes 17.04 and 17.06 show an incoming email. Case 17.01 shows the problems. The milestone is still a proposal. No Development Plan board exists yet. The work has not started.
 
 **Goal:** The User connects one email service, and all Bots can send and receive email.
 

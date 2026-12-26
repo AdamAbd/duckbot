@@ -1,8 +1,8 @@
 # Phase 3 proposal: Ready-made Bots
 
-[Ready-made Bots flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2449-158501) · Research 25 December 2026
+[Ready-made Bots flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2478-937053) · Research 25 December 2026
 
-**Status:** The owner approved the layout on 25 December 2026. It is in the Figma library section `Shared Bots` and in lanes 12.16 and 12.17. Case 12.16 shows the problems. The milestone is still a proposal. No Development Plan board exists yet. The work has not started.
+**Status:** The owner approved the layout on 25 December 2026. It is in the Figma library section `Shared Bots` and in lanes 20.01 and 20.05. Case 20.01 shows the problems. The milestone is still a proposal. No Development Plan board exists yet. The work has not started.
 
 **Goal:** The User finds a Bot for a task and adds it in less than one minute.
 

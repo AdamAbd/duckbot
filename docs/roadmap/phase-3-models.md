@@ -129,7 +129,7 @@ The owner made these decisions on 24 December 2026.
 
 ### Design
 
-Lanes 02.13 to 02.16 and 02.19 of the [Chat flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180758) show the screens. The components are in the library section `Images and voice`.
+Lanes 21.01 to 21.04 and 21.07 of the [Images and voice flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2478-937083) show the screens. The components are in the library section `Images and voice`.
 
 | Part | Rule |
 |---|---|
@@ -193,7 +193,7 @@ Jev is a decision Model from TypeSafe. It returns a typed answer with a probabil
 
 **Design**
 
-Lanes 02.17, 02.18, and 02.20 of the [Chat flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180758) show the screens.
+Lanes 21.05, 21.06, and 21.08 of the [Images and voice flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2478-937083) show the screens.
 
 - The wave button in an empty Composer starts the call. The first time, a dialog says which vendor gets the sound and that Duck Bot saves the words, not the sound.
 - On desktop, the call replaces the Composer, and the chat stays readable. On mobile, it uses the full screen, and the User can make it small.
