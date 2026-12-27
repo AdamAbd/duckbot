@@ -20,7 +20,7 @@ import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
  * Approval of the run is resolved (`claimContinuation()`, one continuation only).
  *
  * Expiry: a read reports an Approval past its time as `expired`, and writes nothing. Only
- * `BotAgent.finishExpired()` saves the expiry, with `expire()`, after its side effects. So a saved
+ * `BotAgent.finishExpiry()` saves the expiry, with `expire()`, after its side effects. So a saved
  * `pending` past its time means that the side effects are not done.
  */
 
@@ -148,6 +148,11 @@ export class ApprovalStore {
       .where(eq(approvals.id, id))
       .run();
     return true;
+  }
+
+  /** Repair only: saved expiries become `due()` again, so their side effects run. Reads do not change. */
+  reopenExpired(): void {
+    this.db.update(approvals).set({ status: "pending", resolvedAt: null }).where(eq(approvals.status, "expired")).run();
   }
 
   /**

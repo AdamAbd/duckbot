@@ -583,12 +583,14 @@ export class CodingRunManager implements ExecutorSink {
     return allow;
   }
 
-  private async answerPermission(run: CodingRun, requestId: string, decision: PermissionDecision): Promise<void> {
+  private async answerPermission(run: CodingRun, requestId: string, decision: PermissionDecision): Promise<boolean> {
     try {
       const exec = await this.executorFor(run);
       await exec.input(run.id, { type: "permission", requestId, decision });
+      return true;
     } catch (error) {
       logEvent("warn", "coding.permission_forward_failed", { runId: run.id, ...errorFields(error) });
+      return false;
     }
   }
 
@@ -643,16 +645,21 @@ export class CodingRunManager implements ExecutorSink {
       .get();
     if (!perm) return false;
     const run = this.get(perm.runId);
-    const active = !!run && isCodingRunActive(run.status);
-    // One call only: Allow never means "allow for session".
-    if (active) await this.answerPermission(run, perm.requestId, status === "approved" ? "allow" : "deny");
+    const isActive = () => isCodingRunActive(this.get(perm.runId)?.status ?? "failed");
+    if (run && isActive()) {
+      // One call only: Allow never means "allow for session".
+      const sent = await this.answerPermission(run, perm.requestId, status === "approved" ? "allow" : "deny");
+      // An expiry is tried again until the Coding Agent gets it or its Run ends.
+      if (!sent && status === "expired" && isActive()) throw new Error("The Coding Agent did not get the answer");
+    }
     // Saved after the answer: a restart before this line sends the Deny of an expiry again.
     this.d.db
       .update(schema.codingPermissions)
       .set({ answeredAt: this.d.now() })
       .where(eq(schema.codingPermissions.approvalId, approvalId))
       .run();
-    if (!active) return true;
+    // The Run can end while the answer is on its way.
+    if (!run || !isActive()) return true;
     const open = this.d.db
       .select()
       .from(schema.codingPermissions)

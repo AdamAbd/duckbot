@@ -151,6 +151,8 @@ export { defaultBotSettings, formatReplyPreview };
 const DELETION_KEY = "deletion";
 /** Set after the one-time repair of Approvals that expired without their side effects (#111). */
 const EXPIRY_REPAIRED_KEY = "approval-expiry-repaired";
+/** Wait before a failed expiry is tried again. */
+const EXPIRY_RETRY_MS = 5 * 60_000;
 /** Longest wait for running work to end. After it the deletion step fails and runs again later. */
 const STOP_WAIT_MS = 10_000;
 /** Ids per Vectorize delete call. */
@@ -215,8 +217,9 @@ export class BotAgent extends Agent<HarnessEnv> {
         .ensureSchedules()
         .catch((error: unknown) => logEvent("warn", "proactivity.schedule_failed", errorFields(error)));
     }
-    // A restart can stop the work of an expiry, and an alarm that failed does not come again.
+    // A restart can stop the work of an expiry.
     if (!this.deletion) {
+      this.repairExpired();
       void this.finishExpired().catch((error: unknown) =>
         logEvent("warn", "approval.expiry_failed", { botId: this.ids.botId, ...errorFields(error) }),
       );
@@ -438,7 +441,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       workingFolder: () => this.settings().workingFolder,
       broadcast: (event, value) => this.broadcast(encodeSyncEvent(event, value as Record<string, unknown>)),
       onApproval: async (approval, background) => {
-        await this.scheduleExpiry(approval);
+        await this.scheduleExpiry(approval.id, new Date(approval.expiresAt));
         this.broadcastApproval(approval.id, "pending", approval.runId);
         if (background) {
           await (
@@ -1277,7 +1280,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       });
       created.push(approval);
       this.linkApprovalStep(active.runId, i.toolCallId, approval.id);
-      await this.scheduleExpiry(approval);
+      await this.scheduleExpiry(approval.id, new Date(approval.expiresAt));
       if (background) {
         await hub.putDeskItem({
           type: "approval",
@@ -2240,85 +2243,76 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   /** The scheduler drops the milliseconds of the time, so an alarm at `expiresAt` comes too early. */
-  private async scheduleExpiry(approval: { id: string; expiresAt: string | number }): Promise<void> {
-    const at = new Date(new Date(approval.expiresAt).getTime() + 1_000);
-    await this.schedule(at, "expireApproval", { approvalId: approval.id });
+  private async scheduleExpiry(approvalId: string, expiresAt: Date): Promise<void> {
+    await this.schedule(new Date(expiresAt.getTime() + 1_000), "expireApproval", { approvalId });
   }
 
   /** Scheduled at the expiry of every Approval. New callback name; never rename the three below. */
   async expireApproval(payload: { approvalId: string }): Promise<void> {
+    if (this.deletion) return;
     await this.finishExpired();
     const row = this.approvals().getRow(payload.approvalId);
-    if (row?.status === "pending") await this.scheduleExpiry(row);
+    // An alarm of an earlier version comes before the expiry.
+    if (row?.status === "pending" && row.expiresAt > Date.now()) {
+      await this.scheduleExpiry(row.id, new Date(row.expiresAt));
+    }
   }
 
-  /**
-   * The only place that saves an expiry. It finishes every Approval past its time, not only the one
-   * of the alarm. Safe to repeat: the saved expiry comes last, so a restart before it does all again.
-   */
+  /** Finish every Approval past its time. An alarm, a second alarm, and a start share one pass. */
   private finishExpired(): Promise<void> {
-    this.expiring ??= this.track(this.finishExpiredNow()).finally(() => {
+    this.expiring ??= this.track(this.keepAliveWhile(() => this.finishEachExpired())).finally(() => {
       this.expiring = null;
     });
     return this.expiring;
   }
 
-  private async finishExpiredNow(): Promise<void> {
-    await this.repairExpired();
+  private async finishEachExpired(): Promise<void> {
     const store = this.approvals();
     const tried = new Set<string>();
-    let failure: { error: unknown } | null = null;
     for (;;) {
       const id = store.due().find((due) => !tried.has(due));
-      if (!id) break;
+      if (!id) return;
       tried.add(id);
       try {
-        await this.tellExpired(id);
-        // No `await` from this write to the new turn: a restart keeps all of it or nothing.
-        if (!this.saveExpiry(id)) continue;
-        const runId = store.getRow(id)?.runId;
-        if (runId) await this.maybeContinue(runId, null);
+        await this.finishExpiry(id);
       } catch (error) {
-        // Desk of one Approval must not stop the others. The next alarm or start tries it again.
-        failure ??= { error };
+        // The others go on. All steps are safe to repeat, so a later alarm tries this one again.
+        logEvent("warn", "approval.expiry_failed", { botId: this.ids.botId, approvalId: id, ...errorFields(error) });
+        await this.schedule(new Date(Date.now() + EXPIRY_RETRY_MS), "expireApproval", { approvalId: id });
       }
     }
-    if (failure) throw failure.error;
-  }
-
-  /** Deny for the Coding Agent, and `expired` on Desk. Safe to repeat. */
-  private async tellExpired(id: string): Promise<void> {
-    await this.coding().onApprovalResolved(id, "expired");
-    if (this.approvals().getRow(id)?.background) {
-      await (await this.hub()).setDeskItemState("approval", id, "expired");
-    }
-  }
-
-  private saveExpiry(id: string): boolean {
-    const store = this.approvals();
-    if (!store.expire(id)) return false;
-    this.broadcastApproval(id, "expired", store.getRow(id)?.runId ?? null);
-    return true;
   }
 
   /**
-   * One time for each Bot: an earlier version could expire an Approval without its side effects
-   * (#111). A Run that waits because of this is closed, not continued: a continuation could run an
-   * action that the User approved a long time ago.
+   * The only place that saves an expiry. Deny for the Coding Agent and the Desk change come first:
+   * after a restart before the save, the next start does them again.
    */
-  private async repairExpired(): Promise<void> {
+  private async finishExpiry(id: string): Promise<void> {
+    const store = this.approvals();
+    await this.coding().onApprovalResolved(id, "expired");
+    if (store.getRow(id)?.background) await (await this.hub()).setDeskItemState("approval", id, "expired");
+    // No `await` from this write to the new turn: a restart keeps all of it or nothing.
+    if (!store.expire(id)) return;
+    const runId = store.getRow(id)?.runId ?? null;
+    this.broadcastApproval(id, "expired", runId);
+    if (runId) await this.maybeContinue(runId, null);
+  }
+
+  /**
+   * One time for each Bot, in one write: an earlier version could expire an Approval without its side
+   * effects (#111). `finishExpired()` then does them. A Run that waits because of this is closed, not
+   * continued: a continuation could run an action that the User approved a long time ago.
+   */
+  private repairExpired(): void {
     const { kv } = this.ctx.storage;
     if (kv.get<boolean>(EXPIRY_REPAIRED_KEY)) return;
     const store = this.approvals();
-    const ids = store.list("expired").map((a) => a.id);
-    for (const id of ids) await this.tellExpired(id);
-    // No `await` from here: the closed Runs and the mark are one write.
-    for (const id of ids) this.saveExpiry(id);
+    store.reopenExpired();
     let closed = 0;
-    for (const runId of new Set(ids.map((id) => store.getRow(id)?.runId))) {
+    for (const runId of new Set(store.due().map((id) => store.getRow(id)?.runId))) {
       const turn = runId ? this.db.select().from(schema.turns).where(eq(schema.turns.runId, runId)).get() : undefined;
-      // With another open Approval, its answer or its expiry continues the Run.
-      if (turn?.status !== "waiting" || store.rowsForRun(turn.runId).some((r) => r.status === "pending")) continue;
+      // An Approval that is still open: its answer or its expiry continues the Run.
+      if (turn?.status !== "waiting" || store.open().some((a) => a.runId === runId)) continue;
       this.closeWaitingTurn(turn.runId, "failed");
       closed += 1;
     }

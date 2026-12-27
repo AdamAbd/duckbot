@@ -83,8 +83,11 @@ function setup() {
   /** When set, the Model makes this one call for any text, also for text from outside. */
   const obey: { call: { name: string; input: unknown } | null; times: number } = { call: null, times: 1 };
   /** While true, Desk and the Desktop do not answer. A restart then drops the work that waits for them. */
-  const outside = { hangs: false };
-  const answer = async () => (outside.hangs ? new Promise<never>(() => {}) : undefined);
+  const outside = { hangs: false, fails: false };
+  const answer = async () => {
+    if (outside.fails) throw new Error("Not reachable");
+    if (outside.hangs) await new Promise<never>(() => {});
+  };
   /** Answers that the Coding Agent got: the request and the decision. */
   const codingAnswers: Array<[unknown, unknown]> = [];
   const hub = fake({
@@ -1088,6 +1091,23 @@ describe("Expiry of an Approval (#111)", () => {
     vi.setSystemTime(Math.floor((when as Date).getTime() / 1000) * 1000);
     await t.bot.expireApproval({ approvalId: t.ids[0]! });
     await t.finished();
+  });
+
+  it("tries again later when Desk and the Desktop do not answer", async () => {
+    const t = await waiting(2);
+    codingWaits(t);
+    const schedule = vi.spyOn(t.bot, "schedule");
+    vi.setSystemTime(t.at + 1000);
+    t.outside.fails = true;
+    await t.bot.expireApproval({ approvalId: t.ids[0]! });
+    expect(t.turn("run_bg")?.status).toBe("waiting");
+    expect(schedule.mock.calls.map(([when, , payload]) => [(when as Date).getTime(), payload])).toEqual(
+      t.ids.map((approvalId) => [t.at + 1000 + 5 * 60_000, { approvalId }]),
+    );
+    t.outside.fails = false;
+    await t.bot.expireApproval({ approvalId: t.ids[0]! });
+    await t.finished();
+    expect(t.codingAnswers).toEqual([["req_1", "deny"]]);
   });
 
   it("does the side effects after a restart in the middle of them", async () => {
