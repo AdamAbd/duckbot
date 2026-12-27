@@ -51,6 +51,10 @@ M8 notes (Email Surface and Theme):
 - With `DUCKBOT_EMAIL_DOMAIN` set, a production build adds the `email` trigger (`*@<domain>`) and, when the provider is `cloudflare`, the `EMAIL` send binding (`bindings.sendEmail()`). Without it, Email stays off and Settings hides the Email section.
 - E2E: `vp run web#e2e -- e2e/p2c.e2e.ts` (ports 3160, 4160, 4161). Inbound mail goes to `POST /cdn-cgi/local/email?from=…&to=…` with a raw RFC 5322 body. Screenshots go to `~/.cache/duckbot/proof/p2c/`.
 
+M23 notes (Delete Bot):
+
+- D1 migration `0006_same_moonstone` adds `bots.deleting_at`. Each Bot lookup reads it, so apply it with `vp run web#db:migrate:remote` before the deploy that uses it.
+
 Email go-live (owner steps; do them in the Cloudflare dashboard or with `cf`, not from an agent):
 
 1. Pick a domain (or subdomain) on a Cloudflare zone, for example `bots.example.com`. Set `DUCKBOT_EMAIL_DOMAIN=bots.example.com` for the deploy.
