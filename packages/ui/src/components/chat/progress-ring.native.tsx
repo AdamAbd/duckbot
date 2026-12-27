@@ -1,4 +1,4 @@
-import { View } from "react-native";
+import { ActivityIndicator, View } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 import { COLOR } from "../../lib/rn";
 import type { ProgressRingProps } from "./progress-ring.types";
@@ -10,11 +10,23 @@ export function ProgressRing({ value, label, variant = "tile" }: ProgressRingPro
   const button = variant === "button";
   const size = button ? 28 : 24;
   const width = button ? 2 : 2.5;
+  if (value === undefined) {
+    return (
+      <View
+        accessibilityRole="progressbar"
+        accessibilityLabel={label}
+        pointerEvents="none"
+        className={button ? "absolute inset-0 items-center justify-center" : undefined}
+      >
+        <ActivityIndicator size={size} color={button ? COLOR.primaryForeground : COLOR.mutedForeground} />
+      </View>
+    );
+  }
   return (
     <View
       accessibilityRole="progressbar"
       accessibilityLabel={label}
-      accessibilityValue={value === undefined ? { text: "In progress" } : { min: 0, max: 100, now: value }}
+      accessibilityValue={{ min: 0, max: 100, now: value }}
       pointerEvents="none"
       className={button ? "absolute inset-0" : undefined}
     >
@@ -35,7 +47,7 @@ export function ProgressRing({ value, label, variant = "tile" }: ProgressRingPro
           strokeWidth={width}
           strokeLinecap="round"
           strokeDasharray={LENGTH}
-          strokeDashoffset={LENGTH * (1 - (value ?? 25) / 100)}
+          strokeDashoffset={LENGTH * (1 - value / 100)}
           rotation={-90}
           origin="12, 12"
         />

@@ -101,6 +101,8 @@ export function useReconnectWarning(value: boolean): boolean {
   return on;
 }
 
+const withoutProject = (text: string) => text.replace(/^\/project\s+/i, "");
+
 const SELECTION_ACTIONS = [copySelection];
 
 const B1_CHIPS = ["Triage my inbox", "Plan my week", "Find a time with Sam"] as const;
@@ -151,6 +153,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   const draftStore = useComposerDraft(draftKey);
   const uploads = useChatFiles(bot, {
     connected: chat.status !== "reconnecting",
+    open: chat.status === "open",
     draftKey,
     onSend: (text, project) => {
       draftStore.clear();
@@ -164,7 +167,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   const dropRef = useRef<HTMLDivElement>(null);
   const dragCounter = useRef(0);
   const [dragging, setDragging] = useState(false);
-  /** Files that the User drops or pastes. The Composer cannot take files at each moment. */
+  /** The Composer cannot take files during an edit or a wait. */
   const addFiles = (files: File[]) => {
     const reason = editing
       ? "Send or cancel your edit first."
@@ -295,6 +298,11 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
     const { kept } = message;
     if (!kept) setDraft(null);
     const text = composerText(message.markdown);
+    if (kept) {
+      // The text stays in the Composer, also after a reload or on another page.
+      draftStore.onChange(message.markdown);
+      draftStore.flush();
+    }
     if (
       !working &&
       agent &&
@@ -303,14 +311,11 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         (!settings.data.workingFolder &&
           /\b(repo(sitory)?|codebase|pull request|project|proyek|fix (the )?bug|perbaiki bug)\b/i.test(text)))
     ) {
-      setProjectPrompt({ text: text.replace(/^\/project\s+/i, ""), kept });
+      setProjectPrompt({ text: withoutProject(text), kept });
       return;
     }
-    if (kept) {
-      // The text stays in the Composer, also after a reload or on another page.
-      draftStore.onChange(message.markdown);
-      draftStore.flush();
-    }
+    // The open picker is for the text that this message has now.
+    if (projectPrompt?.kept) setProjectPrompt(null);
     uploads.send({ text, kept });
     if (kept) leaveOnboarding();
   };
@@ -529,19 +534,29 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
       desktopId={settings.data.desktopId}
       codex={agent === "codex"}
       onCancel={() => {
-        setDraft(projectPrompt.text);
+        if (!projectPrompt.kept) setDraft(projectPrompt.text);
         setProjectPrompt(null);
       }}
       onSend={(project) => {
-        const { text, kept } = projectPrompt;
         setProjectPrompt(null);
-        if (!kept && uploads.uploads.some((u) => u.status !== "ready")) {
-          // The User added files after Send: the text goes back, and waits with them.
-          draftStore.onChange(text);
-          draftStore.flush();
-          setDraft(text);
+        const current = draftStore.getCurrent();
+        if (projectPrompt.kept) {
+          // The User can change the text while the picker is open.
+          uploads.send({ text: withoutProject(composerText(current)), project, kept: true });
+          return;
         }
-        uploads.send({ text, project, kept });
+        const { text } = projectPrompt;
+        if (uploads.uploads.every((u) => u.status === "ready")) {
+          uploads.send({ text, project });
+          return;
+        }
+        // The User added files after Send: the text goes back to the Composer, and waits with them.
+        const draftText = [text, current].filter(Boolean).join("\n\n");
+        draftStore.onChange(draftText);
+        draftStore.flush();
+        setDraft(draftText);
+        // With new text in the Composer, the User selects Send again.
+        if (!current) uploads.send({ text, project, kept: true });
       }}
     />
   ) : handoffs.length > 0 ? (

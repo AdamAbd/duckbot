@@ -7,12 +7,12 @@ import type { ChatUploads, MessageProject } from "./chat-uploads";
 /** Time for the frame to leave before the socket closes. */
 const CLOSE_MS = 2_000;
 
-interface Kept {
+interface LeftChat {
   uploads: ChatUploads;
   /** The chat is open again and sends the message itself. */
   stop: () => void;
 }
-const kept = new WeakMap<UserText, Map<string, Kept>>();
+const leftChats = new WeakMap<UserText, Map<string, LeftChat>>();
 
 export interface KeepSendingOptions {
   uploads: ChatUploads;
@@ -28,12 +28,12 @@ export interface KeepSendingOptions {
 
 /** The uploads of a chat that the User left while a message waited. Also after one of them failed. */
 export function keptUploads(userText: UserText, draftKey: string): ChatUploads | undefined {
-  return kept.get(userText)?.get(draftKey)?.uploads;
+  return leftChats.get(userText)?.get(draftKey)?.uploads;
 }
 
 /** The chat is open again. */
 export function stopKeeping(userText: UserText, draftKey: string): void {
-  kept.get(userText)?.get(draftKey)?.stop();
+  leftChats.get(userText)?.get(draftKey)?.stop();
 }
 
 /**
@@ -50,7 +50,7 @@ export function keepSending(options: KeepSendingOptions): void {
     socket?.stop();
     socket = null;
     uploads.onReady(() => {});
-    kept.get(userText)?.delete(draftKey);
+    leftChats.get(userText)?.delete(draftKey);
     onEnd();
   };
   const offs = [
@@ -60,11 +60,15 @@ export function keepSending(options: KeepSendingOptions): void {
       stop();
     }),
   ];
-  let byKey = kept.get(userText);
-  if (!byKey) kept.set(userText, (byKey = new Map()));
+  let byKey = leftChats.get(userText);
+  if (!byKey) leftChats.set(userText, (byKey = new Map()));
   byKey.set(draftKey, { uploads, stop });
 
+  // The chat goes away, so it must not get the message from the next two calls.
+  uploads.onReady(() => {});
   sync();
+  // This socket opens only when the files are ready.
+  uploads.setOpen(true);
   uploads.onReady(() => {
     if (socket) return;
     const own = new BotSocket({ api, bot, bearer });

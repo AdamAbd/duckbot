@@ -65,8 +65,9 @@ async function sendAndLeave() {
       }),
   });
   const onSend = vi.fn();
-  const openChat = async (Mode = StrictMode) => {
-    const view = renderHook(() => useChatFiles("bot", { draftKey: KEY, onSend }), {
+  const openChat = async (Mode = StrictMode, open = true) => {
+    const view = renderHook((props) => useChatFiles("bot", { draftKey: KEY, onSend, ...props }), {
+      initialProps: { open },
       wrapper: ({ children }: { children: ReactNode }) => (
         <Mode>
           <Providers client={client}>
@@ -124,6 +125,24 @@ it("sends one time when the User returns while the other socket connects", async
   expect(t.onSend).toHaveBeenCalledOnce();
   FakeWebSocket.all[0]!.open();
   expect(frames()).toEqual([]);
+});
+
+it("does not lose the message when the User returns and leaves before the chat connects", async () => {
+  const t = await sendAndLeave();
+  await act(async () => t.uploads[0]!.resolve());
+  const again = await t.openChat(StrictMode, false);
+  expect(again.result.current.sending).toBe(true);
+  expect(t.onSend).not.toHaveBeenCalled();
+  again.unmount();
+  await waitFor(() => expect(FakeWebSocket.all.length).toBeGreaterThan(0));
+  for (const ws of FakeWebSocket.all) if (ws.readyState === 0) ws.open();
+  expect(frames()).toHaveLength(1);
+
+  const other = await sendAndLeave();
+  await act(async () => other.uploads[0]!.resolve());
+  const back = await other.openChat(StrictMode, false);
+  back.rerender({ open: true });
+  expect(other.onSend).toHaveBeenCalledOnce();
 });
 
 it("keeps the text and the failed file for the User who returns", async () => {

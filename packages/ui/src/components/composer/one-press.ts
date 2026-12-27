@@ -3,7 +3,7 @@ import { useCallback, useRef } from "react";
 const QUICK_MS = 500;
 
 /**
- * Send and the button that cancels it have the same place. The second click of a double click, or a
+ * Send, the button that cancels it, and Stop have the same place. The second click of a double click, or a
  * key that stays down, must not undo the first one.
  */
 export function useOnePress(): (action: () => void) => void {

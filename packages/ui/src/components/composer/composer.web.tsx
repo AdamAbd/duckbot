@@ -308,15 +308,25 @@ export function Composer({
             </AttachmentTiles>
           ) : null}
           <div className={cn("flex gap-1", expanded ? "items-end" : "items-center")}>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Add files"
-              disabled={disabled || locked || !onAttach}
-              onClick={() => fileInput.current?.click()}
-            >
-              <Plus />
-            </Button>
+            {running && locked ? (
+              // Stop ends the work of the Bot. This × cancels only the message, and the text keeps its width.
+              <span className="relative inline-flex shrink-0">
+                <Button size="icon-sm" aria-label="Cancel send" onClick={onCancelSend} className="rounded-control">
+                  <X className="size-3!" />
+                </Button>
+                <ProgressRing variant="button" value={sending.progress} label="Uploading files" />
+              </span>
+            ) : (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Add files"
+                disabled={disabled || locked || !onAttach}
+                onClick={() => fileInput.current?.click()}
+              >
+                <Plus />
+              </Button>
+            )}
             <input
               ref={fileInput}
               type="file"
@@ -330,17 +340,13 @@ export function Composer({
               }}
             />
             <EditorContent editor={editor} className="min-w-0 flex-1 self-center px-1" />
-            {running && locked ? (
-              // Two different stops: the X cancels only the message, Stop ends the work of the Bot.
-              <span className="relative inline-flex shrink-0">
-                <Button size="icon-sm" aria-label="Cancel send" onClick={onCancelSend} className="rounded-control">
-                  <X className="size-3!" />
-                </Button>
-                <ProgressRing variant="button" value={sending.progress} label="Uploading files" />
-              </span>
-            ) : null}
             {running ? (
-              <Button size="icon-sm" aria-label="Stop" onClick={onStop} className="rounded-control">
+              <Button
+                size="icon-sm"
+                aria-label="Stop"
+                onClick={() => onePress(() => onStop?.())}
+                className="rounded-control"
+              >
                 <Square className="size-3! fill-current" />
               </Button>
             ) : (

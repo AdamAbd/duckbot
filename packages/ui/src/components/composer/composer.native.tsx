@@ -213,15 +213,27 @@ export function Composer({
             </AttachmentTiles>
           ) : null}
           <View className={cn("flex-row gap-1", expanded ? "items-end" : "items-center")}>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Add files"
-              disabled={disabled || locked || !onAttachPress}
-              onPress={() => setAdding(true)}
-            >
-              <Icon as={Plus} className="size-5" />
-            </Button>
+            {running && locked ? (
+              // The size of `+`, so the text keeps its width.
+              <View className="size-8 items-center justify-center">
+                <View className="relative">
+                  <Button size="icon-sm" aria-label="Cancel send" onPress={onCancelSend} className="rounded-control">
+                    <Icon as={X} size={12} className="text-primary-foreground" />
+                  </Button>
+                  <ProgressRing variant="button" value={sending.progress} label="Uploading files" />
+                </View>
+              </View>
+            ) : (
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Add files"
+                disabled={disabled || locked || !onAttachPress}
+                onPress={() => setAdding(true)}
+              >
+                <Icon as={Plus} className="size-5" />
+              </Button>
+            )}
             {/* The DOM view does not size its parent on Android: in the chat shell the row squeezed it to
                 the 32 px button height, so the wrapper carries the bridged 40–220 px height itself. */}
             <View className="min-w-0 flex-1 justify-center" style={useFallback ? undefined : { height }}>
@@ -281,16 +293,13 @@ export function Composer({
             ) : null}
             {/* Touch keyboards insert a newline on Enter, so while the Bot works a typed message gets Send
               (it steers); an empty Composer shows Stop. */}
-            {running && locked ? (
-              <View className="relative">
-                <Button size="icon-sm" aria-label="Cancel send" onPress={onCancelSend} className="rounded-control">
-                  <Icon as={X} size={12} className="text-primary-foreground" />
-                </Button>
-                <ProgressRing variant="button" value={sending.progress} label="Uploading files" />
-              </View>
-            ) : null}
             {running && !canSend ? (
-              <Button size="icon-sm" aria-label="Stop" onPress={onStop} className="rounded-control">
+              <Button
+                size="icon-sm"
+                aria-label="Stop"
+                onPress={() => onePress(() => onStop?.())}
+                className="rounded-control"
+              >
                 <Icon as={Square} size={12} fill={COLOR.primaryForeground} className="text-primary-foreground" />
               </Button>
             ) : (

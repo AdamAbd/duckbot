@@ -98,6 +98,8 @@ function tileOf(upload: ChatUpload): ChatAttachmentData {
 export interface ChatFilesOptions {
   /** The chat has a connection. */
   connected?: boolean;
+  /** Its socket is open. A message that waited goes out only then. */
+  open?: boolean;
   /** Key of the draft text in `UserText`. */
   draftKey: string;
   /** Sends one message with its files. It gets each message one time. */
@@ -108,7 +110,7 @@ export interface ChatFilesOptions {
  * The draft files of the Composer, and Send. A message waits for its files. If the User leaves the
  * chat during the wait, the message still goes out (`send-later.ts`).
  */
-export function useChatFiles(bot: string, { connected = true, draftKey, onSend }: ChatFilesOptions) {
+export function useChatFiles(bot: string, { connected = true, open = true, draftKey, onSend }: ChatFilesOptions) {
   const api = useApiClient();
   const platform = usePlatform();
   const qc = useQueryClient();
@@ -130,6 +132,8 @@ export function useChatFiles(bot: string, { connected = true, draftKey, onSend }
     () => onlineManager.isOnline(),
     () => true,
   );
+  // Before the effect that takes over a message from `send-later.ts`.
+  useEffect(() => uploads.setOpen(open), [uploads, open]);
   useEffect(() => {
     // A picture URL lives as long as its tile.
     let urls = new Set<string>();

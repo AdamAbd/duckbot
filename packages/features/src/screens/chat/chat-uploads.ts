@@ -76,6 +76,8 @@ export class ChatUploads {
   /** The server got a request for these files, so it can have them also without an answer. */
   private readonly requested = new Set<string>();
   private connected = true;
+  /** The owner can send now. A message that waited must not wait again in the memory of a socket. */
+  private open = true;
   private closed = false;
   private held: OutgoingMessage | null = null;
   /** A hold that ended because no answer came. It goes on if the connection proves to be gone. */
@@ -164,6 +166,11 @@ export class ChatUploads {
     this.forget(item, this.onDeleteFailed);
   }
 
+  setOpen(open: boolean): void {
+    this.open = open;
+    this.check();
+  }
+
   setConnected(connected: boolean): void {
     if (connected === this.connected) return;
     this.connected = connected;
@@ -214,7 +221,7 @@ export class ChatUploads {
   }
 
   private check(): void {
-    if (this.held && this.connected && this.allReady()) this.ready();
+    if (this.held && this.connected && this.open && this.allReady()) this.ready();
   }
 
   private publish(items: readonly ChatUpload[]): void {

@@ -133,7 +133,7 @@ A Coding Agent gets only the text of a message. So a picture or a PDF shows `Not
 - If the User opens another page, the message still goes out. `send-later.ts` sends it over its own socket.
 - After a reload, the text is a draft and the files are gone. Duck Bot never sends this draft by itself.
 - Sign-out deletes a message that waits.
-- If the Bot works during the wait, both buttons show: `Cancel send` with an × and Stop. The message then steers the current Turn.
+- If the Bot works during the wait, both buttons show. `Cancel send` with an × takes the place of `+`, and Stop stays in its place. The message then steers the current Turn.
 - If the User drops files on the chat during an edit or a wait, a Toast says why they were not added.
 - Sent tiles show above the bubble. They use the same tile size, also for images.
 - The message stores file references. The Bot reads the files from R2 for the current Turn. It reads the files of each message that it did not answer yet.

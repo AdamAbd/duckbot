@@ -307,6 +307,8 @@ describe("P2A screens", () => {
     a.press("Enter");
     a.waitFor(`!!${button("Cancel send")}`);
     open("Code Bot", "/chat/code-bot");
+    // The first chat is gone, so only the other socket can send.
+    a.waitFor(`!${button("Cancel send")} && !!document.querySelector('[contenteditable="true"]')`);
     a.js("window.release()");
     const messages = `fetch("/api/bots/research-bot/messages").then((r) => r.text()).then((t) => t.split("three.txt").length > 1)`;
     a.waitFor(messages, 30_000);
@@ -315,8 +317,11 @@ describe("P2A screens", () => {
     a.waitFor(inComposer(""));
     expect(a.js<number>(sent("Read file three"))).toBe(1);
 
+    // `Edit` shows when the Bot is done. A second copy would be there by now.
     a.messageAction("user", "Edit");
     a.waitFor(inComposer("Read file three"));
+    expect(a.js<number>(sent("Read file one"))).toBe(1);
+    expect(a.js<number>(sent("Read file three"))).toBe(1);
     drop(`new File(["late"], "late.txt", { type: "text/plain" })`);
     a.waitText("Send or cancel your edit first.");
   });
