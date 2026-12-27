@@ -94,6 +94,7 @@ The owner closed the open questions of 21 tickets. The code does not have these 
 These changes are part of OD-10.10.
 
 - Make the line of each input darker, in light and dark. Its contrast with the surface must be at least 3:1.
+- The token `input` is this line. It is darker than the Figma value: `#80807b` in light and `#8a8a85` in dark. The token `input-fill` keeps the Figma value for the fill of a control.
 - Keep the visible size of each control. An input stays 40 px high, and a dialog button stays 44 px high.
 - Make the touch area larger than the control where necessary. The touch area must be at least 48 dp on Android and 44 pt on iOS.
 
@@ -209,7 +210,7 @@ Each shared component must keep one prop contract with `.web.tsx` and `.native.t
 
 **Scope: add Solid Layers**
 
-- Copy the Figma `Theme` and `Theme · Dark` values to `packages/tokens/src/theme.css`. Run `vp run tokens#generate`.
+- Copy the Figma `Theme` and `Theme · Dark` values to `packages/tokens/src/theme.css`. Run `vp run tokens#generate` and `vp run mobile#tokens`.
 - Add these 11 tokens: `raised`, `raised-active`, `track`, `divider`, `subtle`, `warning`, `count`, `count-foreground`, `switch-thumb`, `primary-top` and `primary-border`.
 - Add one tint token for each Bot in the samples, in light and dark. M21 adds the full palette and the [rule for a new Bot](#decisions-of-27-december-2026).
 - Add the `solid` and `solid-dark` effect styles as shadow tokens.
@@ -376,7 +377,7 @@ The [16 December gallery trial](../../packages/ui/gallery/dialog-comparison.test
 
 - `packages/ui/src/styles.css` contains the glass rules. Five web component files add more blur.
 - The native files contain no glass or blur effect.
-- `packages/tokens` has none of the 11 new tokens.
+- `packages/tokens` has none of the 11 new tokens. Issue [#26](https://github.com/AdamAbd/duckbot/issues/26) adds them.
 
 **Library maintenance**, npm registry on 22 December 2026:
 
