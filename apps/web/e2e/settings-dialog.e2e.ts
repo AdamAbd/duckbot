@@ -33,7 +33,13 @@ const settle = () => execFileSync("sleep", ["0.3"]);
 const SETTINGS = `document.querySelector('nav[aria-label="Settings"]')?.closest('[role="dialog"]')`;
 const MENU = `document.querySelector('[role="listbox"],[role="menu"]')`;
 const settingsOpen = () => b.js<boolean>(`!!${SETTINGS}`);
-const focusInSettings = () => b.js<boolean>(`!!${SETTINGS}?.contains(document.activeElement)`);
+const FOCUS_INSIDE = `!!${SETTINGS}?.contains(document.activeElement)`;
+const focusInSettings = () => b.js<boolean>(FOCUS_INSIDE);
+/** Press a key that moves the focus. At the last control, Base UI goes to the first one in the next frame. */
+function pressInside(key: string) {
+  b.press(key);
+  b.waitFor(FOCUS_INSIDE, 3_000);
+}
 const focusName = () =>
   b.js<string>(`(document.activeElement.getAttribute("aria-label") ?? document.activeElement.textContent).trim()`);
 const openSettings = (query: string, ready: string) => {
@@ -64,10 +70,7 @@ afterAll(() => {
 it("hydrates, keeps the focus inside, and gives it back to the control that opened it", () => {
   openSettings("settings=account", "Time zone");
   expect(b.js(`document.documentElement.outerHTML.includes("Hydration failed")`)).toBe(false);
-  for (const key of ["Shift+Tab", "Shift+Tab", ...Array<string>(20).fill("Tab")]) {
-    b.press(key);
-    expect(focusInSettings(), key).toBe(true);
-  }
+  for (const key of ["Shift+Tab", "Shift+Tab", ...Array<string>(20).fill("Tab")]) pressInside(key);
   b.press("Escape");
   b.waitFor(`!${SETTINGS}`);
 
@@ -134,10 +137,7 @@ it("closes only the dialog that is open above Settings", () => {
   b.waitFor(`!${nested}`);
   expect(settingsOpen()).toBe(true);
   // The dialog above had no trigger, so it leaves the focus on the page. The next Tab must stay in Settings.
-  for (const key of ["Tab", "Tab", "Shift+Tab"]) {
-    b.press(key);
-    expect(focusInSettings(), key).toBe(true);
-  }
+  for (const key of ["Tab", "Tab", "Shift+Tab"]) pressInside(key);
   openNested();
   clickAt(60, 450);
   b.waitFor(`!${nested}`);
@@ -165,8 +165,7 @@ it("works above the Bot Panel, which stays open", () => {
   // The mouse, the keyboard and the wheel reach Settings, not the panel below.
   clickOn('nav[aria-label="Settings"] button:nth-of-type(1)');
   b.waitText("Time zone");
-  b.press("Tab");
-  expect(focusInSettings()).toBe(true);
+  pressInside("Tab");
   const scroller = `[...${SETTINGS}.querySelectorAll("div")].find((e) => getComputedStyle(e).overflowY === "auto")`;
   b.resize(1440, 500);
   settle();
