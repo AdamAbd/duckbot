@@ -103,10 +103,12 @@ function DropdownMenuCheckboxItem({
   onSelect,
   children,
   checked,
+  onCheckedChange,
   inset,
   ...props
-}: Omit<Styled<MenuPrimitive.CheckboxItem.Props>, keyof ItemEvents> &
+}: Omit<Styled<MenuPrimitive.CheckboxItem.Props>, keyof ItemEvents | "onCheckedChange"> &
   ItemEvents & {
+    onCheckedChange?: ((checked: boolean) => void) | undefined;
     inset?: boolean;
   }) {
   return (
@@ -120,6 +122,7 @@ function DropdownMenuCheckboxItem({
         className,
       )}
       checked={checked}
+      onCheckedChange={(next) => onCheckedChange?.(next)}
       {...props}
     >
       <span
@@ -135,8 +138,17 @@ function DropdownMenuCheckboxItem({
   );
 }
 
-function DropdownMenuRadioGroup({ ...props }: React.ComponentProps<typeof MenuPrimitive.RadioGroup>) {
-  return <MenuPrimitive.RadioGroup data-slot="dropdown-menu-radio-group" {...props} />;
+function DropdownMenuRadioGroup({
+  onValueChange,
+  ...props
+}: Omit<MenuPrimitive.RadioGroup.Props, "onValueChange"> & { onValueChange?: ((value: string) => void) | undefined }) {
+  return (
+    <MenuPrimitive.RadioGroup
+      data-slot="dropdown-menu-radio-group"
+      onValueChange={(value: string) => onValueChange?.(value)}
+      {...props}
+    />
+  );
 }
 
 function DropdownMenuRadioItem({
