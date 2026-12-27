@@ -28,9 +28,9 @@ The owner prefers Base UI because its maintenance is more active. This decision 
 
 ## Current State
 
-The migration started on 27 December 2026. Dialog, Alert Dialog, Sheet, Dropdown Menu, Popover, Tooltip, Select and Combobox use Base UI. The [comparison](../analysis/settings-dialog-base-ui.md) has the results and the rules.
+The migration started on 27 December 2026. Dialog, Alert Dialog, Sheet, Dropdown Menu, Popover, Tooltip, Select and Combobox use Base UI. Switch, Checkbox, Radio Group, Tabs, Toggle, Toggle Group, Progress, Collapsible, Avatar and Separator use it too. Label is a plain `<label>`, because Base UI has none. The [comparison](../analysis/settings-dialog-base-ui.md) has the results and the rules.
 
-28 files in `packages/ui` still import `radix-ui`. Drawer (`vaul`) and Command (`cmdk`) stay on their libraries. A [test](../../scripts/radix-imports.test.ts) stops new imports. On 22 December, 77 lines used `asChild`, 14 of them outside `packages/ui`.
+17 files in `packages/ui` still import `radix-ui`. Drawer (`vaul`) and Command (`cmdk`) stay on their libraries. A [test](../../scripts/radix-imports.test.ts) stops new imports. On 22 December, 77 lines used `asChild`, 14 of them outside `packages/ui`.
 
 ## Consequences
 
