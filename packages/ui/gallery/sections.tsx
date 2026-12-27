@@ -615,7 +615,7 @@ export const sections: Section[] = [
           description="Gmail · dana@example.com"
           onApprove={() => {}}
         />
-        <RequestSecretCard title="Notion key needed" />
+        <RequestSecretCard title="Notion key needed" host="api.notion.com" onCancel={() => {}} />
         <RequestSecretCard title="Notion key needed" status="saved" />
         <RequestSecretCard
           title="Notion key needed"

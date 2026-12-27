@@ -5,5 +5,9 @@ export const migrations: DoMigration[] = [
   {
     "tag": "0000_light_vindicator",
     "sql": "CREATE TABLE `group_messages` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`seq` integer NOT NULL,\n\t`author_kind` text NOT NULL,\n\t`bot_id` text,\n\t`text` text NOT NULL,\n\t`kind` text NOT NULL,\n\t`cards` text NOT NULL,\n\t`chips` text NOT NULL,\n\t`run_id` text,\n\t`created_at` integer NOT NULL\n);\n--> statement-breakpoint\nCREATE INDEX `group_messages_seq_idx` ON `group_messages` (`seq`);--> statement-breakpoint\nCREATE TABLE `group_queue` (\n\t`seq` integer PRIMARY KEY AUTOINCREMENT NOT NULL,\n\t`bot_id` text NOT NULL,\n\t`purpose` text NOT NULL,\n\t`chain` integer NOT NULL\n);\n--> statement-breakpoint\nCREATE TABLE `group_state` (\n\t`key` text PRIMARY KEY NOT NULL,\n\t`value` text NOT NULL,\n\t`updated_at` integer NOT NULL\n);\n--> statement-breakpoint\nCREATE TABLE `group_work` (\n\t`run_id` text PRIMARY KEY NOT NULL,\n\t`bot_id` text NOT NULL,\n\t`status` text NOT NULL,\n\t`step` text,\n\t`purpose` text NOT NULL,\n\t`chain` integer NOT NULL,\n\t`message_id` text,\n\t`started_at` integer NOT NULL\n);\n"
+  },
+  {
+    "tag": "0001_fantastic_northstar",
+    "sql": "ALTER TABLE `group_messages` ADD `idempotency_key` text;--> statement-breakpoint\nCREATE UNIQUE INDEX `group_messages_idempotency_idx` ON `group_messages` (`idempotency_key`);"
   }
 ];

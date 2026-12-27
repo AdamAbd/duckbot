@@ -62,6 +62,58 @@ function setup(
   return { engine, bots, routed };
 }
 
+describe("GroupEngine idempotency key", () => {
+  const texts = (engine: GroupEngine) =>
+    engine
+      .state()
+      .messages.filter((m) => m.author.kind === "user")
+      .map((m) => m.text);
+
+  it("a second send with the same key saves no second message and wakes no Bot", async () => {
+    const { engine, bots } = setup("lead");
+    await engine.userMessage("Plan the launch", "key-lost-answer");
+    await bots.drain();
+    const started = bots.started.length;
+    await engine.userMessage("Plan the launch", "key-lost-answer");
+    await bots.drain();
+    expect(texts(engine)).toEqual(["Plan the launch"]);
+    expect(bots.started).toHaveLength(started);
+  });
+
+  it("the same text with another key, or with no key, is a new message", async () => {
+    const { engine } = setup("mention");
+    await engine.userMessage("Hello", "key-number-1");
+    await engine.userMessage("Hello", "key-number-2");
+    await engine.userMessage("Hello");
+    await engine.userMessage("Hello");
+    expect(texts(engine)).toHaveLength(4);
+  });
+
+  it("refuses a used key with another text, so no text is lost in silence", async () => {
+    const { engine } = setup("mention");
+    await engine.userMessage("First", "key-number-1");
+    await expect(engine.userMessage("Second", "key-number-1")).rejects.toThrow("[conflict]");
+  });
+
+  it("a retry of a saved message succeeds after the Group is archived", async () => {
+    const { engine } = setup("mention");
+    await engine.userMessage("First", "key-number-1");
+    const config = engine.config()!;
+    engine.configure({ ...config, group: { ...config.group, archived: true } });
+    await engine.userMessage("First", "key-number-1");
+    await expect(engine.userMessage("Next", "key-number-2")).rejects.toThrow("archived");
+    expect(texts(engine)).toEqual(["First"]);
+  });
+
+  it("saves the message before the Bots start", () => {
+    const { engine, bots } = setup("lead");
+    expect(engine.saveUserMessage("Saved first", "key-number-1")).toBe(true);
+    expect(texts(engine)).toEqual(["Saved first"]);
+    expect(bots.started).toHaveLength(0);
+    expect(engine.saveUserMessage("Saved first", "key-number-1")).toBe(false);
+  });
+});
+
 describe("GroupEngine.removeMember (Delete Bot)", () => {
   it("keeps the messages with the name and drops the queued and active replies", async () => {
     const { engine, bots } = setup("all");

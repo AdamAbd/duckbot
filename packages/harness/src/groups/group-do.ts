@@ -90,13 +90,11 @@ export class GroupDO extends Agent<HarnessEnv> {
     return rpc(() => this.engine().state());
   }
 
-  async postMessage(text: string) {
+  /** The message is saved when this returns; the Bot replies run in the background. */
+  async postMessage(text: string, idempotencyKey?: string) {
     return rpc(async () => {
       const engine = this.engine();
-      const config = engine.config();
-      if (!config) throw new Error("[not_found] Group not found");
-      if (config.group.archived) throw new Error("[conflict] This Group is archived");
-      this.background(() => engine.userMessage(text));
+      if (engine.saveUserMessage(text, idempotencyKey)) this.background(() => engine.answerUser(text));
       return { ok: true as const };
     });
   }

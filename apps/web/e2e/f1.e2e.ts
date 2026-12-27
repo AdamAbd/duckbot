@@ -219,8 +219,25 @@ describe("F1 web app", () => {
     shot(a, "C6-key-saved");
     expect(a.js<boolean>(`document.documentElement.outerHTML.includes(${JSON.stringify(TOOL_CANARY)})`)).toBe(false);
     expect(threadJson(a)).not.toContain(TOOL_CANARY);
+    for (const path of ["memory", "memory/profile", "memory/long-term", "memory/changelog"]) {
+      const memory = a.js<string>(`fetch("/api/bots/chief-of-staff/${path}").then((r) => r.text())`);
+      expect(memory).not.toContain(TOOL_CANARY);
+    }
     expect(servers.logs()).not.toContain(TOOL_CANARY);
     expect(servers.logs()).not.toContain(CANARY);
+  });
+
+  it("Not now cancels a Secret request; the Bot continues and the card stays Not added", () => {
+    send(a, "/secret E2E_DECLINED api.github.com");
+    a.waitText("Used only with api.github.com", 30_000);
+    shot(a, "C5-secret-host");
+    a.clickButton("Not now", { last: true });
+    a.waitText("Not added", 30_000);
+    a.waitText("Not now for E2E_DECLINED", 30_000);
+    shot(a, "C6B-not-added");
+    a.open(`${servers.webUrl}/chat/chief-of-staff`);
+    a.waitText("Not added", 30_000);
+    expect(a.js<number>(countText("Not added"))).toBe(1);
   });
 
   it("syncs a second tab live", () => {
@@ -235,6 +252,12 @@ describe("F1 web app", () => {
     send(a, "from tab one");
     b.waitText("Echo: from tab one", 30_000);
     expect(b.js<number>(countText("Echo: from tab one"))).toBe(1);
+    // An answer in one tab closes the card in the other tab.
+    send(a, "/secret E2E_TWO_TABS api.linear.app");
+    b.waitText("Used only with api.linear.app", 30_000);
+    a.clickButton("Not now", { last: true });
+    b.waitFor(`!document.body.innerText.includes("Used only with api.linear.app")`, 30_000);
+    expect(b.js<number>(countText("Not added"))).toBe(2);
   });
 
   it("Composer: markdown, @ picker, ↑ edits the last message, ⌘↵ sends", () => {
@@ -282,7 +305,8 @@ describe("F1 web app", () => {
     a.waitText(title);
     shot(a, "E8-trigger-list");
     a.open(servers.webUrl + "/chat/chief-of-staff");
-    a.waitText("Echo: Hello there");
+    // A recent message: the browser does not lay out messages far above the screen.
+    a.waitText("Echo: cmd enter");
   });
 
   it("answers a docked question and a plan through chat, then opens a choice and a form", () => {

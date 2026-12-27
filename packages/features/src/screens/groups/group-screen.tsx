@@ -2,17 +2,16 @@ import {
   useDeleteGroup,
   useGroupRoundActions,
   useGroupState,
+  useGroups,
   usePostGroupMessage,
   useSurfaceLive,
   useUpdateGroup,
 } from "@duckbot/data";
-import type { GroupMessage, GroupState, ResponderMode } from "@duckbot/domain";
+import type { GroupMessage, GroupState, GroupView, ResponderMode } from "@duckbot/domain";
 import {
   Box,
   ChatMessage,
   ChatTurn,
-  Composer,
-  ErrorCard,
   FilterSelect,
   GroupBar,
   MessageList,
@@ -23,14 +22,15 @@ import {
   TopBar,
   type MessageListItem,
 } from "@duckbot/ui";
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { AppPage } from "../../app/app-page";
 import { NotFoundScreen, useDocumentTitle, useRouteParams } from "../../app/route-frame";
 import { useNavigation } from "../../navigation";
-import { composerText } from "../chat/composer-text";
+import { useOutbox, type Deliver } from "../chat/outbox";
 import { isNothingToReportMessage } from "../chat/thread-model";
-import { useComposerDraft } from "../chat/use-composer-draft";
 import { pairOf } from "../bots/contacts";
+import { ArchivedComposer, SurfaceComposer } from "../bots/surface-composer";
+import { SurfaceLoadError, SurfaceRefreshError, surfaceLoad } from "../bots/surface-load";
 import { SurfaceMenu } from "../bots/surface-menu";
 import { SurfaceCards, WorkingLines, authorHeader, memberIndex, useSurfaceTime } from "../bots/surface-parts";
 
@@ -47,45 +47,101 @@ const MODES: ReadonlyArray<{ value: ResponderMode; label: string }> = [
   { value: "mention", label: "Mention" },
 ];
 
+const draftKeyOf = (id: string) => `duckbot.draft.group.${id}`;
+
 export function GroupScreen() {
   const { group = "" } = useRouteParams();
-  const state = useGroupState(group);
-  useSurfaceLive("group", group || null);
-  if (state.isLoading)
-    return (
-      <AppPage active="chats">
+  return <GroupPage key={group} id={group} />;
+}
+
+function useDeliver(id: string): Deliver {
+  const { mutateAsync } = usePostGroupMessage(id);
+  return (text, idempotencyKey) => mutateAsync({ text, idempotencyKey });
+}
+
+/** One page for all load states, so a Retry that works does not reset the Composer. */
+function GroupPage({ id }: { id: string }) {
+  const state = useGroupState(id);
+  const load = surfaceLoad(state);
+  useSurfaceLive("group", id && load !== "missing" ? id : null);
+  // Before the messages load, the Contacts Panel can already know the Group.
+  const known = useGroups().data?.find((g) => g.id === id);
+  const deliver = useDeliver(id);
+  if (!id || load === "missing") return <NotFoundScreen />;
+  const group = state.data?.group ?? known;
+  const retry = () => void state.refetch();
+  return (
+    <AppPage
+      active="chats"
+      topBar={group ? <GroupTopBar group={group} /> : undefined}
+      composer={
+        !group ? undefined : group.archived ? (
+          <ArchivedComposer draftKey={draftKeyOf(id)} label="This group is archived." />
+        ) : (
+          <SurfaceComposer draftKey={draftKeyOf(id)} placeholder={`Message ${group.name}`} deliver={deliver} />
+        )
+      }
+    >
+      {state.data ? (
+        <GroupThread
+          id={id}
+          state={state.data}
+          notice={
+            load === "failed" ? (
+              <SurfaceRefreshError onRetry={retry} className="mx-auto w-full max-w-chat-column px-4 pt-3" />
+            ) : null
+          }
+        />
+      ) : load === "failed" ? (
+        <SurfaceLoadError subject="Group" onRetry={retry} />
+      ) : (
         <Box className="flex flex-1 items-center justify-center">
           <Spinner />
         </Box>
-      </AppPage>
-    );
-  if (!state.data) return state.error ? <GroupError onRetry={() => void state.refetch()} /> : <NotFoundScreen />;
-  return <GroupThread key={group} id={group} state={state.data} />;
-}
-
-function GroupError({ onRetry }: { onRetry: () => void }) {
-  return (
-    <AppPage active="chats">
-      <ErrorCard
-        title="Couldn't load this group"
-        description="Check your connection."
-        onRetry={onRetry}
-        className="mx-auto mt-6 max-w-chat-column"
-      />
+      )}
     </AppPage>
   );
 }
 
-function GroupThread({ id, state }: { id: string; state: GroupState }) {
-  const { group } = state;
-  useDocumentTitle(group.name);
+function GroupTopBar({ group }: { group: GroupView }) {
+  const { id } = group;
   const nav = useNavigation();
-  const time = useSurfaceTime();
-  const post = usePostGroupMessage(id);
-  const rounds = useGroupRoundActions(id);
   const update = useUpdateGroup(id);
   const remove = useDeleteGroup();
-  const draftStore = useComposerDraft(`duckbot.draft.group.${id}`);
+  return (
+    <TopBar
+      identity={{ name: group.name, characters: pairOf(group.members) }}
+      actions={
+        <Box className="flex flex-row items-center gap-1">
+          <FilterSelect
+            label="Who replies"
+            options={MODES.map((m) => ({ ...m }))}
+            value={group.responderMode}
+            onValueChange={(v) => update.mutate({ responderMode: v as ResponderMode })}
+          />
+          <SurfaceMenu
+            kind="Group"
+            name={group.name}
+            archived={group.archived}
+            onRename={(name) => update.mutate({ name })}
+            onArchive={(archived) => update.mutate({ archived })}
+            onDelete={() => remove.mutate(id, { onSuccess: () => nav.navigate("/desk", { replace: true }) })}
+            pending={update.isPending || remove.isPending}
+            error={remove.error}
+          />
+        </Box>
+      }
+    />
+  );
+}
+
+function GroupThread({ id, state, notice }: { id: string; state: GroupState; notice: ReactNode }) {
+  const { group } = state;
+  useDocumentTitle(group.name);
+  const time = useSurfaceTime();
+  const rounds = useGroupRoundActions(id);
+  const { sendOnce } = useOutbox(draftKeyOf(id));
+  const deliver = useDeliver(id);
   const members = useMemo(() => memberIndex(group.members), [group.members]);
   const lead = group.members.find((m) => m.id === group.leadBotId);
   const memberLine = [
@@ -100,8 +156,7 @@ function GroupThread({ id, state }: { id: string; state: GroupState }) {
   const busy = state.working.length > 0;
 
   const send = (text: string) => {
-    if (!text || group.archived) return;
-    post.mutate(text);
+    if (!group.archived) sendOnce(text, deliver);
   };
 
   const renderMessage = (m: GroupMessage) => {
@@ -145,62 +200,16 @@ function GroupThread({ id, state }: { id: string; state: GroupState }) {
     });
 
   return (
-    <AppPage
-      active="chats"
-      topBar={
-        <TopBar
-          identity={{ name: group.name, characters: pairOf(group.members) }}
-          actions={
-            <Box className="flex flex-row items-center gap-1">
-              <FilterSelect
-                label="Who replies"
-                options={MODES.map((m) => ({ ...m }))}
-                value={group.responderMode}
-                onValueChange={(v) => update.mutate({ responderMode: v as ResponderMode })}
-              />
-              <SurfaceMenu
-                kind="Group"
-                name={group.name}
-                archived={group.archived}
-                onRename={(name) => update.mutate({ name })}
-                onArchive={(archived) => update.mutate({ archived })}
-                onDelete={() => remove.mutate(id, { onSuccess: () => nav.navigate("/desk", { replace: true }) })}
-                pending={update.isPending || remove.isPending}
-                error={remove.error}
-              />
-            </Box>
-          }
+    <Box className="flex min-h-0 flex-1 flex-col">
+      {notice}
+      <Box className="mx-auto w-full max-w-chat-column px-4 pt-3">
+        <GroupBar
+          characters={group.members.map((m) => m.character)}
+          members={memberLine}
+          round={`Round ${state.round.count} of ${state.round.limit}`}
         />
-      }
-      composer={
-        group.archived ? (
-          <Text className="text-center text-sm text-muted-foreground">This group is archived.</Text>
-        ) : (
-          <Composer
-            placeholder={`Message ${group.name}`}
-            state="idle"
-            defaultValue={draftStore.initialValue || undefined}
-            onChange={draftStore.onChange}
-            onSubmit={(message) => {
-              const text = composerText(message.markdown);
-              if (!text || group.archived) return;
-              draftStore.clear();
-              send(text);
-            }}
-          />
-        )
-      }
-    >
-      <Box className="flex min-h-0 flex-1 flex-col">
-        <Box className="mx-auto w-full max-w-chat-column px-4 pt-3">
-          <GroupBar
-            characters={group.members.map((m) => m.character)}
-            members={memberLine}
-            round={`Round ${state.round.count} of ${state.round.limit}`}
-          />
-        </Box>
-        <MessageList items={items} label={lead ? `${group.name}, led by ${lead.name}` : group.name} />
       </Box>
-    </AppPage>
+      <MessageList items={items} label={lead ? `${group.name}, led by ${lead.name}` : group.name} />
+    </Box>
   );
 }

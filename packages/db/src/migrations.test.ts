@@ -2,7 +2,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { migrations as botAgentMigrations } from "./bot-agent/migrations.gen";
+import { migrations as channelMigrations } from "./channel/migrations.gen";
 import { migrateDurableObject, type DoSqlStorage } from "./do-migrate";
+import { migrations as groupMigrations } from "./group/migrations.gen";
 import { migrations as userHubMigrations } from "./user-hub/migrations.gen";
 
 /** Adapt node:sqlite to the DO storage subset the migrator uses. */
@@ -81,6 +83,35 @@ describe("Durable Object migrations", () => {
     const ext = (db.prepare("PRAGMA table_info(external_secrets)").all() as Array<{ name: string }>).map((c) => c.name);
     expect(ext).not.toContain("value");
     expect(ext).not.toContain("ciphertext");
+  });
+});
+
+describe("Idempotency key migration", () => {
+  it.each([
+    [
+      "group_messages",
+      groupMigrations,
+      "INSERT INTO group_messages (id, seq, author_kind, text, kind, cards, chips, created_at) VALUES (?, 1, 'user', 'Hi', 'normal', '[]', '[]', 1)",
+    ],
+    [
+      "channel_posts",
+      channelMigrations,
+      "INSERT INTO channel_posts (id, thread_id, seq, author_kind, markdown, attachments, cards, created_at) VALUES (?, 't', 1, 'user', 'Hi', '[]', '[]', 1)",
+    ],
+  ] as const)("keeps the saved rows of %s and refuses a used key", (table, migrations, insert) => {
+    const db = new DatabaseSync(":memory:");
+    const storage = fakeStorage(db);
+    migrateDurableObject(storage, migrations.slice(0, 1));
+    db.prepare(insert).run("old_1");
+    db.prepare(insert).run("old_2");
+    migrateDurableObject(storage, migrations);
+    expect(db.prepare(`SELECT id, idempotency_key AS key FROM ${table} ORDER BY id`).all()).toEqual([
+      { id: "old_1", key: null },
+      { id: "old_2", key: null },
+    ]);
+    const use = db.prepare(`UPDATE ${table} SET idempotency_key = 'key-number-1' WHERE id = ?`);
+    use.run("old_1");
+    expect(() => use.run("old_2")).toThrow(/UNIQUE/);
   });
 });
 
