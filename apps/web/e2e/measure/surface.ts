@@ -1,0 +1,183 @@
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import WebSocket from "ws";
+
+/**
+ * One page that the measurement controls. Every call is asynchronous, because the proxy of the
+ * failed-connection task runs in this process (`openBrowser` blocks the process).
+ */
+export interface Surface {
+  /** Go to an application path, for example `/routines`. */
+  go(path: string): Promise<void>;
+  /** End the session, then show the sign-in page. */
+  signOut(): Promise<void>;
+  /** Run a JS expression in the page. Promises are awaited, for `timeoutMs` at most (default 5 seconds). */
+  js<T>(expression: string, timeoutMs?: number): Promise<T>;
+  /** Put the text cursor in an element, then type. */
+  type(selector: string, text: string): Promise<void>;
+  enter(): Promise<void>;
+  browser: string;
+  close(): Promise<void>;
+}
+
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const focus = (selector: string) =>
+  `(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.focus(); return document.activeElement === e; })()`;
+
+/** Chrome through the DevTools protocol. `agent-browser` finds and starts the browser. */
+export async function openChrome(origin: string, size: { width: number; height: number }): Promise<Surface> {
+  const session = `measure-${process.pid}`;
+  const agent = (...args: string[]) =>
+    execFileSync("agent-browser", ["--session", session, ...args], { encoding: "utf8", timeout: 60_000 }).trim();
+  agent("open", "about:blank");
+  const socket = new WebSocket(agent("get", "cdp-url"));
+  await new Promise<void>((resolve, reject) => {
+    socket.on("open", () => resolve());
+    socket.on("error", reject);
+  });
+  let next = 0;
+  const waiting = new Map<number, { resolve: (value: never) => void; reject: (error: Error) => void }>();
+  socket.on("message", (data: Buffer) => {
+    const message = JSON.parse(data.toString()) as { id?: number; result?: never; error?: { message: string } };
+    const call = message.id === undefined ? undefined : waiting.get(message.id);
+    if (!call) return;
+    waiting.delete(message.id!);
+    if (message.error) call.reject(new Error(message.error.message));
+    else call.resolve(message.result!);
+  });
+  let sessionId: string | undefined;
+  const send = <T>(method: string, params: object = {}) =>
+    new Promise<T>((resolve, reject) => {
+      const id = ++next;
+      waiting.set(id, { resolve, reject });
+      socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+    });
+
+  const { product } = await send<{ product: string }>("Browser.getVersion");
+  const { targetInfos } = await send<{ targetInfos: { targetId: string; url: string }[] }>("Target.getTargets");
+  // Chrome also lists its own pages (`chrome://…`) here.
+  const target = targetInfos.find((t) => t.url === "about:blank")!;
+  const attached = await send<{ sessionId: string }>("Target.attachToTarget", {
+    targetId: target.targetId,
+    flatten: true,
+  });
+  sessionId = attached.sessionId;
+  await send("Emulation.setDeviceMetricsOverride", { ...size, deviceScaleFactor: 1, mobile: false });
+
+  // Chrome ends the call itself when the page loads again.
+  const js = async <T>(expression: string): Promise<T> => {
+    const out = await send<{ result: { value: T }; exceptionDetails?: { text: string; exception?: object } }>(
+      "Runtime.evaluate",
+      { expression, awaitPromise: true, returnByValue: true, userGesture: true },
+    );
+    if (out.exceptionDetails) throw new Error(JSON.stringify(out.exceptionDetails).slice(0, 500));
+    return out.result.value;
+  };
+  const go = async (path: string) => {
+    await send("Page.navigate", { url: `${origin}${path}` });
+  };
+  return {
+    browser: `${product} (headless)`,
+    js,
+    go,
+    async signOut() {
+      await send("Network.clearBrowserCookies");
+      await go("/sign-in");
+    },
+    async type(selector, text) {
+      await js(focus(selector));
+      await send("Input.insertText", { text });
+    },
+    async enter() {
+      const key = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };
+      await send("Input.dispatchKeyEvent", { type: "keyDown", ...key, text: "\r" });
+      await send("Input.dispatchKeyEvent", { type: "keyUp", ...key });
+    },
+    async close() {
+      socket.close();
+      agent("close");
+    },
+  };
+}
+
+/**
+ * The real Desktop window on Linux: the Tauri application with its WebKitGTK WebView, through
+ * `WebKitWebDriver`. The process needs a display and a Secret Service (docs/testing.md).
+ */
+export async function openDesktopWindow(
+  application: string,
+  apiUrl: string,
+  size: { width: number; height: number },
+): Promise<Surface> {
+  const port = 4790;
+  const driver: ChildProcess = spawn("WebKitWebDriver", [`--port=${port}`], {
+    stdio: "ignore",
+    env: { ...process.env, DUCKBOT_API_URL: apiUrl, TAURI_AUTOMATION: "true", TAURI_WEBVIEW_AUTOMATION: "true" },
+  });
+  let base = `http://127.0.0.1:${port}`;
+  const call = async <T>(method: "GET" | "POST" | "DELETE", path: string, body?: object): Promise<T> => {
+    const response = await fetch(`${base}${path}`, {
+      method,
+      ...(body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}),
+    });
+    const { value } = (await response.json()) as { value: T & { error?: string; message?: string } };
+    if (!response.ok) throw new Error(`${value.error}: ${value.message}`.slice(0, 500));
+    return value;
+  };
+  for (let i = 0; ; i++) {
+    try {
+      await call("GET", "/status");
+      break;
+    } catch (error) {
+      if (i > 50) throw error;
+      await pause(200);
+    }
+  }
+  const created = await call<{
+    sessionId: string;
+    capabilities: { browserVersion: string };
+  }>("POST", "/session", {
+    capabilities: { alwaysMatch: { "webkitgtk:browserOptions": { binary: application, args: [] } } },
+  });
+  base += `/session/${created.sessionId}`;
+  await call("POST", "/window/rect", { x: 0, y: 0, ...size });
+
+  let limit = 0;
+  const js = async <T>(expression: string, timeoutMs = 5_000): Promise<T> => {
+    // A page that loads again never answers. Then only this limit ends the call.
+    if (timeoutMs !== limit) await call("POST", "/timeouts", { script: (limit = timeoutMs) });
+    const out = await call<{ value?: T; error?: string }>("POST", "/execute/async", {
+      script: `const done = arguments[arguments.length - 1];
+        Promise.resolve().then(() => (${expression})).then((value) => done({ value }), (e) => done({ error: String(e) }));`,
+      args: [],
+    });
+    if (out.error) throw new Error(out.error);
+    return out.value as T;
+  };
+  const keys = async (text: string) => {
+    const element = await call<Record<string, string>>("GET", "/element/active");
+    await call("POST", `/element/${Object.values(element)[0]}/value`, { text });
+  };
+  // The build of the application needs `pkg-config` too.
+  const webkit = execFileSync("pkg-config", ["--modversion", "webkit2gtk-4.1"], { encoding: "utf8" }).trim();
+  return {
+    browser: `WebKitGTK ${webkit}, wry ${created.capabilities.browserVersion} (Tauri window)`,
+    js,
+    async go(path) {
+      await js(`(location.hash = ${JSON.stringify(`#${path}`)}, true)`);
+    },
+    async signOut() {
+      await js(`window.__TAURI_INTERNALS__.invoke("auth_clear_token").then(() => true)`);
+      await js(`(location.hash = "#/sign-in", setTimeout(() => location.reload(), 50), true)`);
+      await pause(1_000);
+    },
+    async type(selector, text) {
+      await js(focus(selector));
+      await keys(text);
+    },
+    enter: () => keys("\uE007"),
+    async close() {
+      await call("DELETE", "").catch(() => undefined);
+      driver.kill();
+    },
+  };
+}
