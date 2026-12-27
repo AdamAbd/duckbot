@@ -1,17 +1,27 @@
 import { cva } from "class-variance-authority";
 import { LucideProvider } from "lucide-react-native";
-import { Pressable, type PressableProps } from "react-native";
+import { useEffect, type ReactNode } from "react";
+import { AccessibilityInfo, Platform, Pressable, View, type PressableProps } from "react-native";
+import { useButtonLoading } from "../../hooks/use-button-loading";
 import { COLOR, TextClassContext, cn, pressHandler, textChildren } from "../../lib/rn";
-import type { ButtonProps, ButtonSize, ButtonVariant } from "./button.types";
+import {
+  ACTION_VARIANT,
+  type ButtonActionProps,
+  type ButtonProps,
+  type ButtonSize,
+  type ButtonVariant,
+} from "./button.types";
+import { Spinner } from "./spinner.native";
 
 const buttonVariants = cva("shrink-0 flex-row items-center justify-center rounded-control border border-transparent", {
   variants: {
     variant: {
-      default: "bg-primary active:opacity-80",
-      outline: "border-border bg-background active:bg-muted",
-      secondary: "bg-secondary active:bg-accent",
+      default: "border-primary-border bg-primary shadow-solid-primary active:opacity-80",
+      outline: "border-border bg-raised shadow-solid-raised active:bg-accent",
+      secondary: "border-border bg-raised shadow-solid-raised active:bg-accent",
       ghost: "active:bg-muted",
-      destructive: "bg-alpha-destructive-10 active:bg-alpha-destructive-20",
+      destructive: "border-border bg-raised shadow-solid-raised active:bg-accent",
+      danger: "border-destructive bg-destructive shadow-solid-primary active:opacity-80",
       link: "",
     },
     size: {
@@ -19,6 +29,7 @@ const buttonVariants = cva("shrink-0 flex-row items-center justify-center rounde
       xs: "h-6 gap-1 px-2",
       sm: "h-7 gap-1 px-2.5",
       lg: "h-9 gap-1.5 px-2.5",
+      action: "h-11 gap-1.5 px-3",
       icon: "size-8",
       "icon-xs": "size-6",
       "icon-sm": "size-7",
@@ -36,6 +47,7 @@ const buttonTextVariants = cva("text-sm font-medium", {
       secondary: "text-secondary-foreground",
       ghost: "text-foreground",
       destructive: "text-destructive",
+      danger: "text-destructive-foreground",
       link: "text-primary underline",
     },
   },
@@ -48,38 +60,118 @@ const ICON_COLOR: Record<ButtonVariant, string> = {
   secondary: COLOR.secondaryForeground,
   ghost: COLOR.foreground,
   destructive: COLOR.destructive,
+  danger: COLOR.destructiveForeground,
   link: COLOR.primary,
 };
 const ICON_SIZE: Partial<Record<ButtonSize, number>> = { xs: 12, "icon-xs": 12, sm: 14, "icon-sm": 14 };
 
-/** Same variants and sizes as web. Accepts `onClick` (shared screens) and `onPress`. */
+const RAISED = new Set<ButtonVariant>(["outline", "secondary", "destructive"]);
+
+/** Visible height. The touch area is 48 dp high, and also 48 dp wide for an icon button. */
+const HEIGHT: Record<ButtonSize, number> = {
+  xs: 24,
+  "icon-xs": 24,
+  sm: 28,
+  "icon-sm": 28,
+  default: 32,
+  icon: 32,
+  lg: 36,
+  "icon-lg": 36,
+  action: 44,
+};
+function touchArea(size: ButtonSize) {
+  const extra = (48 - HEIGHT[size]) / 2;
+  const side = size.startsWith("icon") ? extra : 0;
+  return { top: extra, bottom: extra, left: side, right: side };
+}
+
+/** The hidden label at rest keeps the button from getting narrower while it waits. */
+function LabelStack({ rest, waiting }: { rest: ReactNode; waiting: ReactNode }) {
+  const row = "flex-row items-center justify-center gap-1.5";
+  return (
+    <View className="items-center justify-center">
+      <View className={row}>{waiting}</View>
+      <View aria-hidden className={cn(row, "h-0 overflow-hidden opacity-0")}>
+        {rest}
+      </View>
+    </View>
+  );
+}
+
+/** Same variants, sizes and Loading state as web. Accepts `onClick` (shared screens) and `onPress`. */
 function Button({
   className,
   variant = "default",
   size = "default",
   children,
   disabled,
+  loading,
+  loadingLabel,
   onClick,
   onPress,
   ...props
 }: ButtonProps) {
-  const label = typeof props["aria-label"] === "string" ? (props["aria-label"] as string) : undefined;
+  const { showing, press } = useButtonLoading(loading);
+  const label = showing && loadingLabel ? loadingLabel : props["aria-label"];
+  const dimmed = disabled && !loading;
+  const grey = dimmed && size === "action";
+  const run = pressHandler({ onClick, onPress });
+  const icon = size.startsWith("icon");
+  const announced = showing ? (loadingLabel ?? "Loading") : null;
+  useEffect(() => {
+    // A live region works only on Android.
+    if (announced && Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(announced);
+  }, [announced]);
+  const spinner = <Spinner color={ICON_COLOR[variant]} />;
+  let content = textChildren(children);
+  if (icon) content = showing ? spinner : content;
+  else if (showing && loadingLabel)
+    content = (
+      <LabelStack
+        rest={content}
+        waiting={
+          <>
+            {spinner}
+            {textChildren(loadingLabel)}
+          </>
+        }
+      />
+    );
+  else if (showing)
+    content = (
+      <>
+        {spinner}
+        {content}
+      </>
+    );
   return (
-    <TextClassContext.Provider value={buttonTextVariants({ variant })}>
+    <TextClassContext.Provider value={cn(buttonTextVariants({ variant }), grey && "text-muted-foreground")}>
       <LucideProvider size={ICON_SIZE[size] ?? 16} color={ICON_COLOR[variant]} strokeWidth={2}>
         <Pressable
           role="button"
-          accessibilityLabel={label}
-          disabled={disabled}
-          onPress={pressHandler({ onClick, onPress })}
-          className={cn(buttonVariants({ variant, size }), disabled && "opacity-50", className)}
+          disabled={disabled || loading}
+          onPress={run ? (event) => void press(() => run(event)) : undefined}
+          hitSlop={touchArea(size)}
+          className={cn(
+            buttonVariants({ variant, size }),
+            props["aria-pressed"] === true && RAISED.has(variant) && "bg-accent shadow-none",
+            dimmed && (grey ? "border-transparent bg-track shadow-none" : "opacity-50"),
+            className,
+          )}
           {...(props as PressableProps)}
+          accessibilityLabel={label}
+          {...(loading === undefined ? {} : { "aria-busy": loading, accessibilityLiveRegion: "polite" as const })}
         >
-          {textChildren(children)}
+          {content}
         </Pressable>
       </LucideProvider>
     </TextClassContext.Provider>
   );
 }
 
-export { Button, buttonTextVariants, buttonVariants };
+/** The 44 px button of dialogs and mobile sheets. */
+function ButtonAction({ tone = "primary", ...props }: ButtonActionProps) {
+  return <Button variant={ACTION_VARIANT[tone]} size="action" {...props} />;
+}
+
+export { Button, ButtonAction, buttonTextVariants, buttonVariants };

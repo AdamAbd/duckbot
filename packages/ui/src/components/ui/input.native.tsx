@@ -1,5 +1,5 @@
 import { TextInput, type TextInputProps } from "react-native";
-import { AUTOFILL, COLOR, NO_AUTOFILL, call, changeEvent, cn } from "../../lib/rn";
+import { AUTOFILL, COLOR, NO_AUTOFILL, call, isInvalid, changeEvent, cn } from "../../lib/rn";
 import type { InputProps } from "./input.types";
 
 const KEYBOARD: Record<string, TextInputProps["keyboardType"]> = {
@@ -9,9 +9,9 @@ const KEYBOARD: Record<string, TextInputProps["keyboardType"]> = {
   url: "url",
 };
 
-/** Pill input (`control` radius). Web-style `onChange(event)` and `type="password"` work too. */
+/** 40 px input. Web-style `onChange(event)` and `type="password"` work too. */
 function Input({ className, type, onBlur, onChange, onValueChange, onChangeText, disabled, ...props }: InputProps) {
-  const invalid = props["aria-invalid"] === true || props["aria-invalid"] === "true";
+  const invalid = isInvalid(props);
   return (
     <TextInput
       importantForAutofill={AUTOFILL}
@@ -21,6 +21,8 @@ function Input({ className, type, onBlur, onChange, onValueChange, onChangeText,
       autoCapitalize={type === "email" || type === "password" || type === "url" ? "none" : undefined}
       placeholderTextColor={COLOR.mutedForeground}
       textAlignVertical="center"
+      // 48 on iOS. Android ignores `hitSlop` on a TextInput.
+      hitSlop={4}
       onEndEditing={(event) => call(onBlur, changeEvent(event.nativeEvent.text))}
       onChangeText={(value) => {
         call(onChangeText, value);
@@ -29,8 +31,8 @@ function Input({ className, type, onBlur, onChange, onValueChange, onChangeText,
       }}
       className={cn(
         // Android TextInput: its own vertical padding or a fixed `lineHeight` (`text-sm`) pushes the text up and
-        // clips the glyph tops at h-9, so no padding and a size-only font class.
-        "h-9 w-full min-w-0 rounded-control border border-input bg-transparent px-3 py-0 font-sans text-[14px] text-foreground",
+        // clips the glyph tops at h-10, so no padding and a size-only font class.
+        "h-10 w-full min-w-0 rounded-surface border border-input bg-card px-2.5 py-0 font-sans text-[14px] text-foreground focus:border-ring",
         invalid && "border-destructive",
         disabled && "opacity-50",
         className,

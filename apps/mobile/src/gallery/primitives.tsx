@@ -26,6 +26,7 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
   Button,
+  ButtonAction,
   ButtonGroup,
   Calendar,
   Card,
@@ -38,6 +39,11 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
+  Combobox,
+  ComboboxContent,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
   Command,
   CommandEmpty,
   CommandGroup,
@@ -70,6 +76,9 @@ import {
   FieldDescription,
   FieldLabel,
   Input,
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
   InputOTP,
   InputOTPGroup,
   InputOTPSlot,
@@ -128,6 +137,76 @@ import { Bold, Italic, Plus } from "lucide-react-native";
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { Block, type GallerySection } from "./frame";
+
+/** Focus and press are live: touch a control. */
+function FieldStates() {
+  return (
+    <>
+      <Block label="Input Group, Combobox">
+        <InputGroup>
+          <InputGroupInput placeholder="Search chats" />
+          <InputGroupAddon align="inline-end">12 results</InputGroupAddon>
+        </InputGroup>
+        <InputGroup>
+          <InputGroupInput defaultValue="Invalid" aria-invalid />
+        </InputGroup>
+        <InputGroup>
+          <InputGroupInput placeholder="Disabled" disabled />
+        </InputGroup>
+        <Combobox items={["English", "Indonesian"]}>
+          <ComboboxInput placeholder="Language" />
+          <ComboboxContent>
+            <ComboboxList>
+              <ComboboxItem value="English">English</ComboboxItem>
+              <ComboboxItem value="Indonesian">Indonesian</ComboboxItem>
+            </ComboboxList>
+          </ComboboxContent>
+        </Combobox>
+      </Block>
+      <Block label="Invalid">
+        <Textarea defaultValue="Invalid" aria-invalid />
+        <Combobox>
+          <ComboboxInput placeholder="Combobox" aria-invalid />
+        </Combobox>
+        <View className="flex-row gap-6">
+          <Checkbox aria-label="Invalid" aria-invalid />
+          <RadioGroup>
+            <RadioGroupItem value="a" aria-label="Invalid" aria-invalid />
+          </RadioGroup>
+        </View>
+      </Block>
+      <Block label="Disabled">
+        <Input placeholder="Input" disabled />
+        <Textarea placeholder="Textarea" disabled />
+        <Combobox>
+          <ComboboxInput placeholder="Combobox" disabled />
+        </Combobox>
+        <View className="flex-row items-center gap-6">
+          <Switch disabled />
+          <Switch checked disabled />
+          <Checkbox disabled />
+          <Checkbox checked disabled />
+          <RadioGroup value="a" className="flex-row gap-4" disabled>
+            <RadioGroupItem value="a" disabled />
+            <RadioGroupItem value="b" disabled />
+          </RadioGroup>
+          <Toggle aria-label="Bold" disabled>
+            <Bold />
+          </Toggle>
+        </View>
+      </Block>
+      <Block label="Tabs on one page">
+        <ToggleGroup type="single" variant="track" size="sm" defaultValue="simple">
+          <ToggleGroupItem value="simple">Simple</ToggleGroupItem>
+          <ToggleGroupItem value="custom">Custom</ToggleGroupItem>
+        </ToggleGroup>
+        <Button variant="secondary" size="sm" aria-pressed>
+          Active filter
+        </Button>
+      </Block>
+    </>
+  );
+}
 
 function Controls() {
   const [on, setOn] = useState(true);
@@ -212,6 +291,19 @@ export const primitiveSections: GallerySection[] = [
             <Button disabled>Disabled</Button>
           </View>
         </Block>
+        <Block label="Loading and the 44 dialog button">
+          <View className="gap-2">
+            <Button loading loadingLabel="Connecting…">
+              Connect
+            </Button>
+            <ButtonAction loading loadingLabel="Saving…">
+              Save
+            </ButtonAction>
+            <ButtonAction tone="secondary">Cancel</ButtonAction>
+            <ButtonAction tone="danger">Delete</ButtonAction>
+            <ButtonAction disabled>Disabled</ButtonAction>
+          </View>
+        </Block>
         <Block label="Button Group">
           <ButtonGroup>
             <Button variant="outline">Day</Button>
@@ -275,7 +367,18 @@ export const primitiveSections: GallerySection[] = [
               <SelectItem value="lon">London (GMT+0)</SelectItem>
             </SelectContent>
           </Select>
+          <Select>
+            <SelectTrigger aria-invalid>
+              <SelectValue placeholder="Invalid" />
+            </SelectTrigger>
+          </Select>
+          <Select>
+            <SelectTrigger disabled>
+              <SelectValue placeholder="Disabled" />
+            </SelectTrigger>
+          </Select>
         </Block>
+        <FieldStates />
         <Block label="Input OTP">
           <InputOTP maxLength={4}>
             <InputOTPGroup>

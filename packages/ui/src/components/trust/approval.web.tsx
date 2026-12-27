@@ -1,4 +1,4 @@
-import { cn } from "cn";
+import { cn } from "../../lib/cn";
 import { Check, X } from "lucide-react";
 import { ThreadCard } from "../card/thread-card";
 import { Badge } from "../ui/badge";

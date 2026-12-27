@@ -40,6 +40,7 @@ import { AppPage } from "../../app/app-page";
 import { useDocumentTitle } from "../../app/route-frame";
 import { ApprovalBlock } from "../chat/approval-block";
 import { SecretRequestBlock } from "../chat/secret-card";
+import { showError } from "../settings/parts";
 import { LoadFailure } from "./load-failure";
 import { useNavigation, useSearchUpdater } from "../../navigation";
 import { characterOf, dayKey, hm, shortDay, useBotIndex, useTimezone } from "./shared";
@@ -104,14 +105,14 @@ export function DeskScreen() {
           />
         </FilterBar>
         {(desk.isError || desk.isPaused) && (needsYou.length > 0 || done.length > 0) ? (
-          <LoadFailure subject="Desk" onRetry={() => void desk.refetch()} />
+          <LoadFailure subject="Desk" onRetry={() => desk.refetch()} />
         ) : null}
         {desk.isLoading ? (
           <Empty>
             <Spinner />
           </Empty>
         ) : (desk.isError || desk.isPaused) && needsYou.length === 0 && done.length === 0 ? (
-          <LoadFailure subject="Desk" onRetry={() => void desk.refetch()} />
+          <LoadFailure subject="Desk" onRetry={() => desk.refetch()} />
         ) : needsYou.length === 0 && done.length === 0 ? (
           <Empty className="border border-border">
             <EmptyHeader>
@@ -162,7 +163,7 @@ function DeskApproval({ bot, id }: { bot: Bot; id: string }) {
   const resolve = useResolveDeskApproval();
   const approval = list.data?.find((a) => a.id === id);
   if (list.isPending) return <Spinner />;
-  if (!approval) return <LoadFailure subject="the Approval" onRetry={() => void list.refetch()} />;
+  if (!approval) return <LoadFailure subject="the Approval" onRetry={() => list.refetch()} />;
   return (
     <ApprovalBlock
       bot={bot.slug}
@@ -170,7 +171,9 @@ function DeskApproval({ bot, id }: { bot: Bot; id: string }) {
       botName={bot.name}
       busy={resolve.isPending ? (resolve.variables.approved ? "approving" : "denying") : null}
       now={Date.now()}
-      onAnswer={(approved, answer) => resolve.mutate({ bot: bot.slug, id, approved, ...answer })}
+      onAnswer={(approved, answer) =>
+        resolve.mutate({ bot: bot.slug, id, approved, ...answer }, { onError: showError })
+      }
     />
   );
 }
@@ -193,7 +196,13 @@ function DeskItemCard({ item, bot }: { item: DeskItem; bot: Bot | undefined }) {
     ...(item.body ? { body: item.body } : {}),
   };
   const openChat = { label: "Open chat", onAction: () => nav.navigate(`/chat/${slug}`), disabled: !slug };
-  const gotIt = { label: "Got it", onAction: () => dismiss.mutate(item.id), disabled: busy };
+  const gotIt = {
+    label: "Got it",
+    onAction: () => dismiss.mutate(item.id, { onError: showError }),
+    disabled: busy,
+    loading: dismiss.isPending,
+    loadingLabel: "Closing…",
+  };
   let props: DeskCardProps;
 
   switch (item.type) {
@@ -208,12 +217,16 @@ function DeskItemCard({ item, bot }: { item: DeskItem; bot: Bot | undefined }) {
             secondaryAction: {
               label: "Deny",
               disabled: busy,
-              onAction: () => approval.mutate({ bot: slug, id: item.refId, approved: false }),
+              loading: approval.isPending && !approval.variables.approved,
+              loadingLabel: "Denying…",
+              onAction: () => approval.mutate({ bot: slug, id: item.refId, approved: false }, { onError: showError }),
             },
             primaryAction: {
               label: "Approve",
               disabled: busy,
-              onAction: () => approval.mutate({ bot: slug, id: item.refId, approved: true }),
+              loading: approval.isPending && approval.variables.approved,
+              loadingLabel: "Approving…",
+              onAction: () => approval.mutate({ bot: slug, id: item.refId, approved: true }, { onError: showError }),
             },
           }
         : {
@@ -252,12 +265,16 @@ function DeskItemCard({ item, bot }: { item: DeskItem; bot: Bot | undefined }) {
             secondaryAction: {
               label: "Skip",
               disabled: busy,
-              onAction: () => missed.mutate({ bot: slug, id: item.refId, action: "skip" }),
+              loading: missed.isPending && missed.variables.action === "skip",
+              loadingLabel: "Skipping…",
+              onAction: () => missed.mutate({ bot: slug, id: item.refId, action: "skip" }, { onError: showError }),
             },
             primaryAction: {
               label: "Run now",
               disabled: busy,
-              onAction: () => missed.mutate({ bot: slug, id: item.refId, action: "run" }),
+              loading: missed.isPending && missed.variables.action === "run",
+              loadingLabel: "Starting…",
+              onAction: () => missed.mutate({ bot: slug, id: item.refId, action: "run" }, { onError: showError }),
             },
           }
         : {
@@ -279,12 +296,16 @@ function DeskItemCard({ item, bot }: { item: DeskItem; bot: Bot | undefined }) {
             secondaryAction: {
               label: "Deny",
               disabled: busy,
-              onAction: () => proposal.mutate({ id: item.refId, approved: false }),
+              loading: proposal.isPending && !proposal.variables.approved,
+              loadingLabel: "Denying…",
+              onAction: () => proposal.mutate({ id: item.refId, approved: false }, { onError: showError }),
             },
             primaryAction: {
               label: "Approve",
               disabled: busy,
-              onAction: () => proposal.mutate({ id: item.refId, approved: true }),
+              loading: proposal.isPending && proposal.variables.approved,
+              loadingLabel: "Approving…",
+              onAction: () => proposal.mutate({ id: item.refId, approved: true }, { onError: showError }),
             },
           }
         : {
@@ -400,7 +421,11 @@ function DreamingRun({ bot, runId }: { bot: Bot | undefined; runId: string }) {
       pendingIds={pending}
       onUndo={(id) => {
         setPending((p) => [...p, id]);
-        undo.mutate(id, { onSettled: () => setPending((p) => p.filter((x) => x !== id)) });
+        // `mutateAsync`: the callbacks of `mutate` run only for the last of two Undo clicks.
+        undo
+          .mutateAsync(id)
+          .catch(showError)
+          .finally(() => setPending((p) => p.filter((x) => x !== id)));
       }}
     />
   );

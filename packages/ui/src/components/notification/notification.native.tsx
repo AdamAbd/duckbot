@@ -2,6 +2,7 @@ import { Bell } from "lucide-react-native";
 import { View } from "react-native";
 import { Icon, Text, cn } from "../../lib/rn";
 import { BrandMark } from "../brand/brand.native";
+import type { ActionProps } from "../../lib/types";
 import { DuckAvatar } from "../brand/duck-avatar.native";
 import { Button } from "../ui/button.native";
 import type { BrowserPermissionPromptProps, NotificationKind, NotificationPreviewProps } from "./notification.types";
@@ -13,7 +14,7 @@ const DEFAULT_ACTIONS = {
   "run-started": ["Stop"],
 } as const satisfies Record<NotificationKind, readonly string[]>;
 
-function Actions({ actions }: { actions: { label: string; onAction?: () => void; disabled?: boolean }[] }) {
+function Actions({ actions }: { actions: ActionProps[] }) {
   if (actions.length === 0) return null;
   const single = actions.length === 1;
   return (
@@ -24,6 +25,8 @@ function Actions({ actions }: { actions: { label: string; onAction?: () => void;
           variant={i === 0 && !single ? "outline" : a.label === "Stop" ? "outline" : "default"}
           onPress={a.onAction}
           disabled={a.disabled}
+          loading={a.loading}
+          loadingLabel={a.loadingLabel}
         >
           {a.label}
         </Button>

@@ -1,11 +1,10 @@
 import { CircleCheck } from "lucide-react-native";
 import { useState } from "react";
 import { View } from "react-native";
-import { COLOR, Icon, Text } from "../../lib/rn";
+import { Icon, Text } from "../../lib/rn";
 import { ThreadCard } from "../card/thread-card.native";
 import { Button } from "../ui/button.native";
 import { Input } from "../ui/input.native";
-import { Spinner } from "../ui/spinner.native";
 import type { RequestSecretCardProps } from "./request-secret.types";
 
 /**
@@ -75,13 +74,24 @@ export function RequestSecretCard({
           />
           {status === "error" && message ? <Text className="text-destructive">{message}</Text> : null}
         </View>
-        <Button onPress={submit} disabled={!value || busy} className="h-9">
-          {status === "saving" ? <Spinner className="size-4" color={COLOR.primaryForeground} /> : null}
-          {status === "saving" ? "Saving…" : "Save"}
+        <Button
+          onPress={submit}
+          disabled={!value || busy}
+          loading={status === "saving"}
+          loadingLabel="Saving…"
+          className="h-9"
+        >
+          Save
         </Button>
         {onCancel ? (
-          <Button variant="outline" onPress={onCancel} disabled={busy} className="h-9">
-            {status === "cancelling" ? <Spinner className="size-4" /> : null}
+          <Button
+            variant="outline"
+            onPress={onCancel}
+            disabled={busy}
+            loading={status === "cancelling"}
+            loadingLabel="Closing…"
+            className="h-9"
+          >
             Not now
           </Button>
         ) : null}

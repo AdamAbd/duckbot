@@ -182,3 +182,39 @@
   outline: 2px solid currentColor;
   outline-offset: 2px;
 }
+
+/*
+ * A focus ring is a box shadow, and forced colors remove it. Each control has `focus-line`, and a box
+ * around a control has `focus-line-within`. Then the User also sees a solid outline.
+ */
+@media (forced-colors: active), (prefers-contrast: more) {
+  .focus-line:focus-visible,
+  .focus-line-within:has(:is(input, textarea):focus-visible),
+  .db-composer:has([contenteditable="true"]:focus-visible),
+  [data-slot="input-otp-slot"][data-active="true"] {
+    outline: 2px solid var(--foreground);
+    outline-offset: 2px;
+  }
+  .focus-line-within .focus-line:is(input, textarea) {
+    outline: none;
+  }
+}
+/* Forced colors also remove fills, so a choice that is on needs a system color. */
+@media (forced-colors: active) {
+  .focus-line:focus-visible,
+  .focus-line-within:has(:is(input, textarea):focus-visible),
+  .db-composer:has([contenteditable="true"]:focus-visible),
+  [data-slot="input-otp-slot"][data-active="true"] {
+    outline-color: Highlight;
+  }
+  .focus-line:is([data-state="on"], [data-state="active"], [aria-pressed="true"], [aria-current="page"]) {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  [data-slot="switch-thumb"],
+  [data-slot="radio-group-indicator"] > span {
+    forced-color-adjust: none;
+    background-color: ButtonText;
+  }
+}
