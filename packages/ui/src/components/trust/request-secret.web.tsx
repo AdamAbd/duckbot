@@ -57,7 +57,7 @@ export function RequestSecretCard({
       }
     >
       <form
-        className="flex flex-wrap items-start justify-end gap-2"
+        className="flex flex-wrap items-start gap-2"
         onSubmit={(e) => {
           e.preventDefault();
           submit();

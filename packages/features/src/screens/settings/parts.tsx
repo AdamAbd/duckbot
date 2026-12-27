@@ -11,10 +11,7 @@ import {
   AppLogo,
   Box,
   Button,
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
+  InlineEmpty,
   InputGroup,
   InputGroupAddon,
   InputGroupInput,
@@ -26,8 +23,8 @@ import {
   toast,
   type AppLogoName,
 } from "@duckbot/ui";
-import { ChevronRight, Search } from "lucide-react";
-import { useId, useRef, useState, type ReactNode } from "react";
+import { Search } from "lucide-react";
+import { useId, useRef, useState } from "react";
 
 /**
  * Enter submits a single-line field: `onKeyDown` on web, `onSubmitEditing` on native. Spread on
@@ -235,25 +232,6 @@ export function SearchField({
   );
 }
 
-/** Right side of a drill row: muted text and a chevron. */
-export function Drill({ children, tone }: { children?: ReactNode; tone?: "destructive" }) {
-  return (
-    <Box className="flex flex-row items-center gap-1">
-      {typeof children === "string" ? (
-        <Text
-          as="span"
-          className={tone === "destructive" ? "text-sm text-destructive" : "text-sm text-muted-foreground"}
-        >
-          {children}
-        </Text>
-      ) : (
-        children
-      )}
-      <Icon as={ChevronRight} className="size-4 text-foreground" />
-    </Box>
-  );
-}
-
 /** Logo or a neutral initial tile. */
 export function Logo({ app, name, size = 16 }: { app: AppLogoName | null; name: string; size?: number }) {
   if (app) return <AppLogo app={app} size={size} label={name} />;
@@ -262,21 +240,6 @@ export function Logo({ app, name, size = 16 }: { app: AppLogoName | null; name: 
       <Text as="span" className="text-xs font-medium text-muted-foreground">
         {name.slice(0, 1).toUpperCase()}
       </Text>
-    </Box>
-  );
-}
-
-/** Section legend with an optional count (`Connected 4`) and a right-side action. */
-export function Legend({ children, count, action }: { children: ReactNode; count?: number; action?: ReactNode }) {
-  return (
-    <Box className="flex flex-row items-center justify-between gap-2">
-      <Text as="h3" className="text-sm font-medium">
-        {children}
-        {count !== undefined ? (
-          <Text as="span" className="font-normal text-muted-foreground">{` ${count}`}</Text>
-        ) : null}
-      </Text>
-      {action}
     </Box>
   );
 }
@@ -313,32 +276,8 @@ export function RetryButton({ label = "Try again", onRetry }: { label?: string; 
 
 export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => unknown }) {
   return (
-    <Empty className="border border-border">
-      <EmptyHeader>
-        <EmptyTitle>Could not load this page</EmptyTitle>
-        <EmptyDescription>{errorMessage(error)}</EmptyDescription>
-      </EmptyHeader>
+    <InlineEmpty title="Could not load this page" description={errorMessage(error)}>
       {onRetry ? <RetryButton onRetry={onRetry} /> : null}
-    </Empty>
-  );
-}
-
-export function EmptyState({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description?: string;
-  children?: ReactNode;
-}) {
-  return (
-    <Empty className="border border-border">
-      <EmptyHeader>
-        <EmptyTitle>{title}</EmptyTitle>
-        {description ? <EmptyDescription>{description}</EmptyDescription> : null}
-      </EmptyHeader>
-      {children}
-    </Empty>
+    </InlineEmpty>
   );
 }

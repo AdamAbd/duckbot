@@ -26,13 +26,14 @@ import {
   ItemTitle,
   ListSection,
   Text,
+  SectionHeader,
 } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, Plus, Server } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AgentsSection } from "../../control-plane/agents-section";
 import { APP_CATEGORIES, appCategory, appLogo, type AppCategory } from "../catalog";
-import { ConfirmDialog, ErrorState, Legend, LoadingRows, Logo, SearchField, SecretInput, errorMessage } from "../parts";
+import { ConfirmDialog, ErrorState, LoadingRows, Logo, SearchField, SecretInput, errorMessage } from "../parts";
 
 /** Composio's API host: the Composio key is only ever sent there. */
 const COMPOSIO_BINDING = { host: "backend.composio.dev", header: "x-api-key", scheme: "" };
@@ -318,13 +319,13 @@ export function AppsPage({
         <>
           {connected.length > 0 ? (
             <Box className="flex flex-col gap-2">
-              <Legend count={connected.length}>Connected</Legend>
+              <SectionHeader title="Connected" count={connected.length} />
               <Grid>{connected.map(tile)}</Grid>
             </Box>
           ) : null}
           {groups.map((g) => (
             <Box key={g.cat} className="flex flex-col gap-2">
-              <Legend count={g.tiles.length}>{g.cat}</Legend>
+              <SectionHeader title={g.cat} count={g.tiles.length} />
               <Grid>{g.tiles.map(tile)}</Grid>
             </Box>
           ))}
@@ -349,7 +350,7 @@ export function AppsPage({
                 ) : (
                   `${s.tools.length} tools`
                 ),
-              actions: <Icon as={ChevronRight} className="size-4" />,
+              chevron: true,
               onSelect: () => onOpenMcp(s.id),
             };
           })}

@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 
-export type AlertVariant = "default" | "destructive";
+export type AlertVariant = "default" | "destructive" | "warning";
 
 /** Shared contract of `Alert`. Platform props pass through. */
 export interface AlertProps {

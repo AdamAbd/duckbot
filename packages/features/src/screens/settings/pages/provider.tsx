@@ -18,21 +18,13 @@ import {
   ListSection,
   Switch,
   Text,
+  InlineEmpty,
 } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { Ellipsis, KeyRound } from "lucide-react";
 import { useState } from "react";
 import { SUGGESTED_MODELS, MODEL_LOGOS, modelLabel, modelNote } from "../catalog";
-import {
-  ConfirmDialog,
-  EmptyState,
-  ErrorState,
-  LoadingRows,
-  Logo,
-  SearchField,
-  SecretInput,
-  errorMessage,
-} from "../parts";
+import { ConfirmDialog, ErrorState, LoadingRows, Logo, SearchField, SecretInput, errorMessage } from "../parts";
 
 /** Save a Model BYOK Key straight to Vault (write-only). */
 export function useSaveModelKey(vendor: ModelVendor) {
@@ -73,11 +65,11 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
   if (vendors.isError) return <ErrorState error={vendors.error} onRetry={() => vendors.refetch()} />;
   if (!entry)
     return (
-      <EmptyState title="This provider is not added" description="Go back and add it first.">
+      <InlineEmpty title="This provider is not added" description="Go back and add it first.">
         <Button variant="outline" onClick={onRemoved}>
           Back to Models
         </Button>
-      </EmptyState>
+      </InlineEmpty>
     );
 
   const mainModel = slots.data?.main?.model.vendor === entry.vendor ? slots.data.main.model.model : null;

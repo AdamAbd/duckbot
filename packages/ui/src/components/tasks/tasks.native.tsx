@@ -55,7 +55,7 @@ export function TaskCard({
     </>
   );
   const classes = cn(
-    "w-full flex-col gap-2 rounded-surface border border-border bg-card p-3",
+    "w-full flex-col gap-2 rounded-surface border border-border bg-card shadow-solid-card p-3",
     selected && "border-foreground",
     className,
   );

@@ -10,7 +10,7 @@ const EXPIRED_DESCRIPTION = "No answer in 24 hours, so nothing was sent.";
 
 function Sending({ status }: { status: ApprovalStatus }) {
   return (
-    <div role="status" className="flex items-center justify-end gap-2 text-muted-foreground">
+    <div role="status" className="flex items-center gap-2 text-muted-foreground">
       <Spinner className="size-4" aria-hidden />
       {status === "denying" ? "Denying…" : "Approving…"}
     </div>
@@ -18,7 +18,7 @@ function Sending({ status }: { status: ApprovalStatus }) {
 }
 
 /**
- * Approval request rendered from server data: what, where it goes, `Deny` and `Approve`.
+ * Approval request rendered from server data: what, where it goes, `Approve` and `Deny`.
  * It never shows itself approved: after a click the parent sets `approving`/`denying` and,
  * once `ApprovalStore` answers, replaces the card with `ApprovalResult`.
  */
@@ -102,7 +102,7 @@ export function DockedApproval({
     <div
       data-slot="docked-approval"
       className={cn(
-        "flex w-full items-center gap-3 rounded-surface border border-border bg-card p-4 text-sm",
+        "flex w-full items-center gap-3 rounded-surface border border-border bg-card shadow-solid-card p-4 text-sm",
         className,
       )}
     >
@@ -121,10 +121,10 @@ export function DockedApproval({
         <Sending status={status} />
       ) : (
         <div className="flex shrink-0 gap-2">
+          {onApprove ? <Button onClick={onApprove}>Approve</Button> : <Button onClick={onShow}>Show</Button>}
           <Button variant="outline" onClick={onDeny}>
             Deny
           </Button>
-          {onApprove ? <Button onClick={onApprove}>Approve</Button> : <Button onClick={onShow}>Show</Button>}
         </div>
       )}
     </div>

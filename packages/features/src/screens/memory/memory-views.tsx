@@ -26,9 +26,7 @@ import {
   DialogHeader,
   DialogTitle,
   Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
+  InlineEmpty,
   ExportFormat,
   Input,
   ListSection,
@@ -100,17 +98,6 @@ function Loading() {
   );
 }
 
-function Nothing({ title, description }: { title: string; description: string }) {
-  return (
-    <Empty>
-      <EmptyHeader>
-        <EmptyTitle>{title}</EmptyTitle>
-        <EmptyDescription>{description}</EmptyDescription>
-      </EmptyHeader>
-    </Empty>
-  );
-}
-
 // ------------------------------------------------------------ Profile + D11
 
 export function ProfileView({ bot }: { bot: string }) {
@@ -153,7 +140,7 @@ export function ProfileView({ bot }: { bot: string }) {
         />
       ))}
       {entries.length === 0 ? (
-        <Nothing title="Nothing yet" description="Your Bot asks before it adds a fact about you." />
+        <InlineEmpty title="Nothing yet" description="Your Bot asks before it adds a fact about you." />
       ) : (
         <ListSection
           legend="About you"
@@ -201,7 +188,7 @@ export function LongTermView({ bot }: { bot: string }) {
       {memories.isLoading ? (
         <Loading />
       ) : list.length === 0 ? (
-        <Nothing
+        <InlineEmpty
           title={q ? "No matches" : "Nothing yet"}
           description={q ? "Try other words." : "Ask your Bot to remember something."}
         />
@@ -244,7 +231,7 @@ export function ChangesView({ bot }: { bot: string }) {
   const [error, setError] = useState<string | null>(null);
   if (changes.isLoading) return <Loading />;
   const list = changes.data ?? [];
-  if (list.length === 0) return <Nothing title="No changes yet" description="Each change to memory shows here." />;
+  if (list.length === 0) return <InlineEmpty title="No changes yet" description="Each change to memory shows here." />;
   return (
     <Box className="flex flex-col gap-3">
       {error ? <Text className="text-destructive">{error}</Text> : null}
@@ -323,7 +310,7 @@ export function ActivityView({ bot }: { bot: string }) {
       {log.isLoading ? (
         <Loading />
       ) : entries.length === 0 ? (
-        <Nothing title="Nothing yet" description="What your Bot does shows here." />
+        <InlineEmpty title="Nothing yet" description="What your Bot does shows here." />
       ) : (
         <Box className="flex flex-col">
           {entries.map((e) => (

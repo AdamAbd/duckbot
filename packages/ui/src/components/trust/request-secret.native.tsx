@@ -58,7 +58,7 @@ export function RequestSecretCard({
         )
       }
     >
-      <View className="flex-row flex-wrap items-start justify-end gap-2">
+      <View className="flex-row flex-wrap items-start gap-2">
         <View className="min-w-48 flex-1 flex-col gap-1.5">
           <Input
             type="password"

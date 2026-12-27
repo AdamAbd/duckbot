@@ -7,9 +7,7 @@ import {
   Box,
   Button,
   Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
+  InlineEmpty,
   FilterSelect,
   GroupHeader,
   PageContent,
@@ -158,12 +156,10 @@ export function TasksScreen() {
         ) : (all.isError || all.isPaused) && everything.length === 0 ? (
           <LoadFailure subject="tasks" onRetry={() => all.refetch()} />
         ) : everything.length === 0 ? (
-          <Empty className="border border-border">
-            <EmptyHeader>
-              <EmptyTitle>No tasks yet</EmptyTitle>
-              <EmptyDescription>Add one here, or ask any Bot in chat to keep track of something.</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
+          <InlineEmpty
+            title="No tasks yet"
+            description="Add one here, or ask any Bot in chat to keep track of something."
+          />
         ) : view === "board" ? (
           <TaskBoard>
             {columns.map((s) => {
@@ -176,12 +172,7 @@ export function TasksScreen() {
             })}
           </TaskBoard>
         ) : list.length === 0 ? (
-          <Empty className="border border-border">
-            <EmptyHeader>
-              <EmptyTitle>No tasks match</EmptyTitle>
-              <EmptyDescription>Change the filters to see more.</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
+          <InlineEmpty title="No tasks match" description="Change the filters to see more." />
         ) : (
           <Box className="flex flex-col gap-6">
             {STATUSES.map((s) => {
