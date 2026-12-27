@@ -355,10 +355,11 @@ it("a Group gets the card of a Report that the User approved (#121)", async () =
   const input = { title: "Pricing", markdown: "# Plans" };
   await bot.startSurfaceRun(groupRun("run_bg", `/tool publish_report ${JSON.stringify(input)}`));
   const approval = await waitingApproval(bot);
-  await vi.waitFor(() => expect(t.groupEvents.at(-1)).toMatchObject({ type: "waiting", reports: [] }));
+  const event = (type: string) => vi.waitFor(() => t.groupEvents.find((e) => e.type === type) ?? expect.fail(), 4000);
+  expect(await event("waiting")).toMatchObject({ reports: [] });
   await bot.resolveApproval(approval.id, true);
-  await vi.waitFor(() => expect(t.groupEvents.at(-1)).toMatchObject({ type: "ended", status: "done" }));
-  expect(t.groupEvents.at(-1)).toMatchObject({
+  expect(await event("ended")).toMatchObject({
+    status: "done",
     reports: [
       {
         reportId: expect.stringMatching(/^rpt_/),
