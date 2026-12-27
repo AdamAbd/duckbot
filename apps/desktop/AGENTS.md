@@ -18,7 +18,7 @@ Tauri 2 Desktop for macOS, Windows, and Linux (M8). It bundles the static SPA of
 | `src-tauri/src/bridge/platform.rs` | M8 platform seams: `PATHEXT` lookup (`.exe` then `.cmd`), home and install folders, Windows env keys, own process group, `kill_tree` (`killpg` on Unix, `taskkill /T` on Windows) |
 | `src-tauri/tauri.windows.conf.json`, `src-tauri/tauri.linux.conf.json` | Per-platform bundle config (merged by Tauri): NSIS and MSI; deb, rpm, and AppImage |
 | `src-tauri/src/token_store.rs` | `TokenStore` trait, Keychain store (`keyring`), memory store for tests |
-| `src-tauri/src/bridge/` | M3 Bridge daemon (wire contract: [bridge-protocol.md](../../docs/architecture/bridge-protocol.md)). `relay` outbound WS + Ed25519 challenge, `pairing` device key (Keychain account `device-key`), `folders` allowlist, `agents` detection, `runner` + `vendors` + `worktree` sessions, `service` glue, `fake_relay` (tests and proof only, feature `fake-relay`) |
+| `src-tauri/src/bridge/` | M3 Bridge daemon (wire contract: [bridge-protocol.md](../../docs/architecture/bridge-protocol.md)). `relay` outbound WS + Ed25519 challenge, `pairing` device key (Keychain account `device-key`), `folders` allowlist, `agents` detection, `runner` + `vendors` + `worktree` sessions, `limits` vendor limits as numbers only (`usage.snapshot`), `service` glue, `fake_relay` (tests and proof only, feature `fake-relay`) |
 | `src/platform/types.ts` (`DesktopBridge`) | `platform.bridge`: Pairing, folders, sessions, stop all, `duckbot://bridge-status` / `duckbot://bridge-session` |
 | `src/bridge-debug/` | Temporary debug panel, built only with `VITE_DUCKBOT_BRIDGE_DEBUG=1` (lazy chunk, absent from the default build) |
 
@@ -37,6 +37,7 @@ Desktop screens come from `@duckbot/features`: Settings > Computers (`ComputersS
 - Read [bridge.md](../../docs/architecture/bridge.md) and [bridge-protocol.md](../../docs/architecture/bridge-protocol.md) before Bridge work. Never edit the protocol from here.
 - Bridge: the relay can only send the 5 protocol commands. Folders are added only through the native picker in Rust (`bridge_folders_add`); the WebView never sends a path. Every `projectDir` (and its repository root) must canonicalize inside an allowed folder.
 - Coding Agents: spawn only the official binaries, with `env_clear()` plus `PATH`/`HOME`/`LANG`/`TMPDIR`/`USER` and the per-Run `secretEnv`. Detect login only through the vendor status commands (`claude auth status`, `codex login status`, `agy login --status`) and never read, copy, or log vendor token files or the status output.
+- Vendor limits (ADR 0009): `limits::Snapshot` must hold only fixed names, percentages, and reset times. Never forward a vendor text.
 - Tests never run the real `claude`, `codex`, or `agy`: use fake scripts on a temp `PATH` (`runner::tests::FAKE_CLAUDE`, `FAKE_HANG`).
 
 ## Commands

@@ -8,6 +8,7 @@ import {
   type QueryKey,
   type UseQueryOptions,
 } from "@tanstack/react-query";
+import type { TaskView } from "@duckbot/domain";
 import { DUCKBOT_EVENTS, parseDuckbotEvent } from "./ws";
 import {
   createContext,
@@ -912,12 +913,13 @@ export function useTasks(
 // ---------------------------------------------------- Kanban and Task detail (M7)
 
 /** One Task (Task detail panel). `null` turns it off. */
-export function useTask(task: string | null) {
+export function useTask(task: string | null, options: { refetchInterval?: number } = {}) {
   const api = useApiClient();
   return useAuthQuery({
     queryKey: queryKeys.task(task ?? ""),
     queryFn: () => api.getTask(task!),
     enabled: !!task,
+    ...(options.refetchInterval ? { refetchInterval: options.refetchInterval } : {}),
   });
 }
 
@@ -966,12 +968,31 @@ export function useUpdateTask() {
   );
 }
 
+/**
+ * A Task action that must succeed or fail now. The default mode waits for the network without an
+ * error, and then runs later without a click. The answer of the server shows at once. The refresh
+ * is not awaited; after a lost answer it shows the real state.
+ */
+function useTaskAction<V>(fn: (api: ApiClient, vars: V) => Promise<TaskView>) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: V) => fn(api, vars),
+    networkMode: "always",
+    retry: false,
+    onSuccess: (task) => {
+      qc.setQueryData(queryKeys.task(task.id), task);
+    },
+    onSettled: () => void qc.invalidateQueries({ queryKey: ["tasks"] }),
+  });
+}
+
 export function useReleaseTask() {
-  return useTaskMutation((api, task: string) => api.releaseTask(task));
+  return useTaskAction((api, task: string) => api.releaseTask(task));
 }
 
 export function useLinkTaskThread() {
-  return useTaskMutation((api, vars: { task: string; body: RouteBody<"linkTaskThread"> }) =>
+  return useTaskAction((api, vars: { task: string; body: RouteBody<"linkTaskThread"> }) =>
     api.linkTaskThread(vars.task, vars.body),
   );
 }

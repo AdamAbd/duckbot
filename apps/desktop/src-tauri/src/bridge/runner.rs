@@ -13,7 +13,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -25,6 +25,7 @@ use tokio::sync::{oneshot, watch};
 
 use super::agents::{self, AgentLocator, Login};
 use super::folders::{is_within, FolderAllowlist, FolderError};
+use super::limits::{self, Limits, Snapshot};
 use super::protocol::{
     chunk_text, events, now_ms, truncate, Agent, AuthKind, BridgeError, CancelReason, Decision, ErrorCode, RunMode, SessionInput,
     SessionStart, MAX_ACTIVE_RUNS, MAX_EVENT_TEXT,
@@ -36,6 +37,8 @@ use super::worktree::{git_env, Git, Worktree};
 pub const KILL_GRACE: Duration = Duration::from_secs(3);
 /// Upper bound for a cancel to finish (§6.4).
 pub const STOP_DEADLINE: Duration = Duration::from_secs(5);
+/// How long a finished Claude Code Run waits for the answer to `/usage`.
+const USAGE_DEADLINE: Duration = Duration::from_secs(5);
 const MAX_LINE: u64 = 1024 * 1024;
 const MAX_STDERR_EVENTS: u32 = 200;
 
@@ -44,6 +47,7 @@ const MAX_STDERR_EVENTS: u32 = 200;
 #[derive(Debug, Clone)]
 pub enum RunnerOut {
     Relay { name: &'static str, payload: Value },
+    Usage(Snapshot),
     Started(SessionInfo),
     SessionsChanged,
 }
@@ -101,6 +105,10 @@ struct Session {
     summary: Mutex<Option<String>>,
     turn_error: Mutex<bool>,
     pr_url: Mutex<Option<String>>,
+    /// Vendor limits seen in this Run. `None` = this Run must not send limits.
+    limits: Option<Mutex<Limits>>,
+    /// The User has the full answer. The next Claude Code lines answer `/usage`.
+    asked_usage: AtomicBool,
 }
 
 pub struct Runner {
@@ -393,6 +401,8 @@ impl Runner {
             summary: Mutex::new(None),
             turn_error: Mutex::new(start.agent != Agent::ClaudeCode),
             pr_url: Mutex::new(None),
+            limits: limits::sends_limits(&start).then(Mutex::default),
+            asked_usage: AtomicBool::new(false),
         });
         if let Err(e) = self.register(&start.run_id, session.clone()) {
             kill_group(pgid, true);
@@ -439,12 +449,15 @@ impl Runner {
                             start.read_only,
                         ) {
                             match action {
-                                Action::Write(v) => {
+                                // An API key Run does not read limits.
+                                Action::AskLimits(_) if s.limits.is_none() => {}
+                                Action::Write(v) | Action::AskLimits(v) => {
                                     if Self::write_line(&s, &v.to_string()).await.is_err() {
                                         return;
                                     }
                                 }
                                 Action::Event(event) => me.handle_parsed(&run_id, &s, event).await,
+                                Action::Limits(new) => me.report_limits(&s, new),
                                 Action::End(message) => {
                                     *s.turn_error.lock().unwrap() = message.is_some();
                                     *s.summary.lock().unwrap() = message.map(String::from);
@@ -453,6 +466,10 @@ impl Runner {
                                 }
                             }
                         }
+                        continue;
+                    }
+                    if s.asked_usage.load(Ordering::SeqCst) {
+                        me.handle_usage_line(&s, &line).await;
                         continue;
                     }
                     for parsed in vendors::parse_line(s.agent, &line) {
@@ -579,9 +596,55 @@ impl Runner {
                 *s.turn_error.lock().unwrap() = error;
                 // Claude keeps reading stdin: end the session when no follow-up is queued.
                 if s.agent == Agent::ClaudeCode && s.open_turns.fetch_sub(1, Ordering::SeqCst) <= 1 {
-                    *s.stdin.lock().await = None;
+                    self.end_or_ask_usage(s).await;
                 }
             }
+        }
+    }
+
+    fn report_limits(&self, s: &Session, new: Limits) {
+        let Some(limits) = &s.limits else { return };
+        let snapshot = {
+            let mut limits = limits.lock().unwrap();
+            limits.merge(new);
+            limits.snapshot(s.agent)
+        };
+        (self.sink)(RunnerOut::Usage(snapshot));
+    }
+
+    /// The last turn is done. Ask Claude Code for its limits in the same session, then end it.
+    /// `/usage` is a local command: it starts no Model turn. From here the Run takes no input.
+    async fn end_or_ask_usage(&self, s: &Arc<Session>) {
+        let mut stdin = s.stdin.lock().await;
+        // A follow-up message came in and waits for this lock.
+        if s.open_turns.load(Ordering::SeqCst) > 0 {
+            return;
+        }
+        let Some(pipe) = stdin.as_mut().filter(|_| s.limits.is_some()) else {
+            *stdin = None;
+            return;
+        };
+        s.asked_usage.store(true, Ordering::SeqCst);
+        if pipe.write_all(vendors::CLAUDE_USAGE_LINE.as_bytes()).await.is_err() || pipe.flush().await.is_err() {
+            *stdin = None;
+        }
+        let pid = s.info.lock().unwrap().pid;
+        let mut done = s.done_rx.clone();
+        tokio::spawn(async move {
+            if tokio::time::timeout(USAGE_DEADLINE, done.wait_for(|d| *d)).await.is_err() {
+                kill_group(pid as i32, true);
+            }
+        });
+    }
+
+    /// One line after the `/usage` question. It never becomes chat output.
+    async fn handle_usage_line(&self, s: &Session, line: &str) {
+        let Ok(v) = serde_json::from_str::<Value>(line) else { return };
+        if let Some(new) = limits::claude(&v) {
+            self.report_limits(s, new);
+        }
+        if v["type"] == "result" {
+            *s.stdin.lock().await = None;
         }
     }
 
@@ -594,7 +657,17 @@ impl Runner {
         exit_code: Option<i32>,
         elapsed: Duration,
     ) {
+        // The result of the last turn is final. `/usage`, a stop, or a timeout after it does not change it.
+        let answered = s.asked_usage.load(Ordering::SeqCst);
+        let exit_code = exit_code.filter(|code| *code == 0 || !answered);
         let status = match cause {
+            _ if answered && cause != EndCause::Stopped(CancelReason::Revoked) => {
+                if *s.turn_error.lock().unwrap() {
+                    "failed"
+                } else {
+                    "succeeded"
+                }
+            }
             EndCause::Stopped(_) => "cancelled",
             EndCause::TimedOut => "timed_out",
             EndCause::Exited if exit_code == Some(0) && !*s.turn_error.lock().unwrap() => "succeeded",
@@ -652,6 +725,7 @@ impl Runner {
         let mut guard = s.stdin.lock().await;
         let stdin = guard
             .as_mut()
+            .filter(|_| !s.asked_usage.load(Ordering::SeqCst))
             .ok_or_else(|| BridgeError::new(ErrorCode::SessionNotFound, "the Run no longer takes input"))?;
         let ok = stdin.write_all(line.as_bytes()).await.is_ok() && stdin.write_all(b"\n").await.is_ok() && stdin.flush().await.is_ok();
         if ok {
@@ -816,9 +890,12 @@ while true; do sleep 1; done
         let seen: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
         let s2 = seen.clone();
         let sink: Sink = Arc::new(move |out| {
-            if let RunnerOut::Relay { name, payload } = out {
-                s2.lock().unwrap().push((name.to_string(), payload));
-            }
+            let event = match out {
+                RunnerOut::Relay { name, payload } => (name.to_string(), payload),
+                RunnerOut::Usage(snapshot) => (events::USAGE_SNAPSHOT.to_string(), json!(snapshot)),
+                _ => return,
+            };
+            s2.lock().unwrap().push(event);
         });
         (sink, seen)
     }
@@ -896,6 +973,133 @@ while true; do sleep 1; done
         assert!(!fx.repo.join(".duckbot/worktrees/run_s1").exists());
     }
 
+    /// Fake `claude` that answers one prompt, then runs `$on_usage` for `/usage`. It writes each
+    /// `/usage` prompt to the file `asked` beside the script.
+    pub fn write_claude_with_usage(fx: &Fixture, on_usage: &str) -> PathBuf {
+        let asked = fx.bin.join("asked");
+        let body = r#"
+case "$1" in
+  --version) echo "9.9.9 (Claude Code)"; exit 0;;
+  auth) echo '{"loggedIn":true,"email":"canary@example.com"}'; exit 0;;
+esac
+while read -r line; do
+  case "$line" in
+    *'"/usage"'*) echo x >> 'ASKED'
+ON_USAGE
+      ;;
+    *) echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Hello"}]}}'
+      echo '{"type":"result","subtype":"success","is_error":false,"result":"Hello"}';;
+  esac
+done
+"#;
+        let body = body.replace("ASKED", &asked.to_string_lossy()).replace("ON_USAGE", on_usage);
+        write_script(&fx.bin, "claude", &body);
+        asked
+    }
+
+    /// The answer of Claude Code to `/usage`, with account data that must stay on the Desktop.
+    pub const USAGE_ANSWER: &str = r#"
+echo '{"type":"assistant","session_id":"canary-session","message":{"content":[{"type":"text","text":"canary-report"}]},"usage_report":{"session":{"total_cost_usd":1},"rate_limits":{"account_id":"canary-account","limits":[{"kind":"session","percent":42,"resets_at":"2026-12-27T18:00:00Z","token":"canary-token"},{"kind":"weekly_all","percent":10,"resets_at":null}]}}}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":"canary-report"}'
+"#;
+
+    fn local_login(run_id: &str, agent: &str, dir: &Path) -> SessionStart {
+        let mut start = start_payload(run_id, agent, dir);
+        start.auth = AuthKind::LocalLogin;
+        start.secret_env.0.clear();
+        start
+    }
+
+    #[tokio::test]
+    async fn claude_sends_its_limits_after_the_answer() {
+        let fx = fixture();
+        let asked = write_claude_with_usage(&fx, USAGE_ANSWER);
+        let (sink, seen) = collect();
+        let runner = Runner::new(fx.locator.clone(), fx.folders.clone(), sink);
+        runner.start(local_login("run_u1", "claude-code", &fx.repo)).await.unwrap();
+        let done = wait_for(&seen, |(n, _)| n == "session.done").await;
+        assert_eq!((done["status"].as_str(), done["summary"].as_str()), (Some("succeeded"), Some("Hello")));
+        assert_eq!(std::fs::read_to_string(asked).unwrap(), "x\n");
+        let usage = wait_for(&seen, |(n, _)| n == "usage.snapshot").await;
+        assert_eq!(
+            usage,
+            json!({"agent": "claude-code", "source": "cli", "limits": [
+                {"name": "5h", "usedPercent": 42.0, "resetsAt": 1_798_394_400_000u64}, {"name": "7d", "usedPercent": 10.0}
+            ]})
+        );
+        assert!(!format!("{:?}", seen.lock().unwrap()).contains("canary"), "vendor data left the Desktop");
+    }
+
+    /// The Run waits for `/usage`: it takes no input, and Stop does not change the result.
+    #[tokio::test]
+    async fn an_answered_run_keeps_its_result() {
+        let fx = fixture();
+        let asked = write_claude_with_usage(&fx, "sleep 600");
+        let (sink, seen) = collect();
+        let runner = Runner::new(fx.locator.clone(), fx.folders.clone(), sink);
+        for (run_id, stop) in [("run_w1", true), ("run_w2", false)] {
+            seen.lock().unwrap().clear();
+            let _ = std::fs::remove_file(&asked);
+            runner.start(local_login(run_id, "claude-code", &fx.repo)).await.unwrap();
+            for _ in 0..200 {
+                if asked.exists() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+            let follow_up = SessionInput::Message { run_id: run_id.into(), text: "More".into() };
+            assert_eq!(runner.input(follow_up).await.unwrap_err().code, ErrorCode::SessionNotFound);
+            let t0 = Instant::now();
+            if stop {
+                runner.cancel(run_id, CancelReason::User).await;
+            }
+            while !runner.list().is_empty() && t0.elapsed() < Duration::from_secs(20) {
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+            assert!(t0.elapsed() < USAGE_DEADLINE + Duration::from_secs(3), "took {:?}", t0.elapsed());
+            let done = wait_for(&seen, |(n, _)| n == "session.done").await;
+            assert_eq!((done["status"].as_str(), done["summary"].as_str()), (Some("succeeded"), Some("Hello")));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_run_without_limits_still_succeeds() {
+        // An old version with no report that then exits with an error, and one that never answers.
+        let old = r#"echo '{"type":"result","subtype":"success","is_error":true,"result":"Unknown command"}'; exit 1"#;
+        for (i, on_usage) in [old, "      :"].into_iter().enumerate() {
+            let fx = fixture();
+            write_claude_with_usage(&fx, on_usage);
+            let (sink, seen) = collect();
+            let runner = Runner::new(fx.locator.clone(), fx.folders.clone(), sink);
+            runner.start(local_login(&format!("run_n{i}"), "claude-code", &fx.repo)).await.unwrap();
+            for _ in 0..400 {
+                if runner.list().is_empty() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+            let done = wait_for(&seen, |(n, _)| n == "session.done").await;
+            assert_eq!((done["status"].as_str(), done["summary"].as_str()), (Some("succeeded"), Some("Hello")), "{on_usage}");
+            assert!(!seen.lock().unwrap().iter().any(|(n, _)| n == "usage.snapshot"));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_routine_or_an_api_key_run_sends_no_limits() {
+        let fx = fixture();
+        let asked = write_claude_with_usage(&fx, USAGE_ANSWER);
+        let (sink, seen) = collect();
+        let runner = Runner::new(fx.locator.clone(), fx.folders.clone(), sink);
+        let mut routine = local_login("run_r1", "claude-code", &fx.repo);
+        routine.mode = RunMode::Scheduled;
+        assert_eq!(runner.start(routine).await.unwrap_err().code, ErrorCode::AuthNotAllowed);
+        runner.start(start_payload("run_k1", "claude-code", &fx.repo)).await.unwrap();
+        let done = wait_for(&seen, |(n, _)| n == "session.done").await;
+        assert_eq!(done["status"], "succeeded");
+        assert!(!asked.exists(), "`/usage` was sent");
+        assert!(!seen.lock().unwrap().iter().any(|(n, _)| n == "usage.snapshot"));
+    }
+
     #[tokio::test]
     async fn private_chat_uses_native_account_without_project_or_git() {
         let fx = fixture();
@@ -915,8 +1119,12 @@ read -r initialized
 read -r account
 echo '{"id":2,"result":{"account":{"type":"chatgpt"}}}'
 read -r thread
+read -r limits
 echo '{"id":3,"result":{"thread":{"id":"t"}}}'
+case "$limits" in *account/rateLimits/read*) ;; *) exit 1;; esac
+echo '{"id":5,"result":{"accountId":"private-account","rateLimits":{"limitId":"codex","planType":"pro","primary":{"usedPercent":25,"windowDurationMins":300,"resetsAt":1798394400},"secondary":null}}}'
 read -r turn
+echo '{"method":"account/rateLimits/updated","params":{"rateLimits":{"primary":{"usedPercent":26,"windowDurationMins":300,"resetsAt":1798394400}}}}'
 echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"hello"}}}'
 echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}'
 cat >/dev/null
@@ -933,6 +1141,16 @@ cat >/dev/null
         let done = wait_for(&seen, |(n, _)| n == "session.done").await;
         assert_eq!(done["status"], "succeeded");
         assert!(seen.lock().unwrap().iter().any(|(_, p)| p["text"] == "hello"));
+        let seen = seen.lock().unwrap();
+        let usage: Vec<&Value> = seen.iter().filter(|(n, _)| n == "usage.snapshot").map(|(_, p)| p).collect();
+        assert_eq!(usage.len(), 2);
+        assert_eq!(
+            usage[1],
+            &json!({"agent": "codex", "source": "app_server", "limits": [
+                {"name": "5h", "usedPercent": 26.0, "resetsAt": 1_798_394_400_000u64}
+            ]})
+        );
+        assert!(!format!("{seen:?}").contains("private-account"));
         assert!(fx.repo.join(".duckbot/bots").join("a".repeat(64)).is_dir());
     }
 

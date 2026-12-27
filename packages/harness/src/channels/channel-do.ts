@@ -16,7 +16,7 @@ import type { UserHub } from "../hub/user-hub";
 import { errorFields, logEvent } from "../observability/log";
 import { encodeSyncEvent, SYNC_EVENTS } from "../surfaces/ws-hub";
 import type { SurfaceRunEvent } from "../team/surface";
-import { ChannelEngine, type ReplyInput } from "./channel-engine";
+import { ChannelEngine, type LinkTaskInput, type ReplyInput } from "./channel-engine";
 
 /**
  * One Durable Object per Channel (`/channels/<id>`), name `userId:channelId` built by the Worker
@@ -178,7 +178,7 @@ export class ChannelDO extends Agent<HarnessEnv> {
   }
 
   /** M7: open a Thread about a Task (or add its card to `threadId`). */
-  async linkTask(input: { title: string; taskId: string; bot: string; threadId?: string }) {
+  async linkTask(input: LinkTaskInput) {
     return rpc(() => ({ threadId: this.ready().linkTask(input) }));
   }
 

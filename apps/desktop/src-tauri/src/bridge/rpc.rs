@@ -1,4 +1,5 @@
 //! The Desktop owns vendor RPC. Only display events and single-use permissions cross the relay.
+use super::limits::{self, Limits};
 use super::protocol::{truncate, Agent, Decision};
 use super::vendors::Parsed;
 use serde_json::{json, Value};
@@ -32,10 +33,13 @@ pub fn permission(agent: Agent, id: &str, input: &Value, decision: Decision) -> 
 
 pub enum Action {
     Write(Value),
+    /// Written only when this Run can send limits.
+    AskLimits(Value),
     Event(Parsed),
+    Limits(Limits),
     End(Option<&'static str>),
 }
-use Action::*;
+use Action::{End, Event, Write};
 pub fn receive(
     agent: Agent,
     line: &str,
@@ -82,6 +86,10 @@ pub fn receive(
         )];
     }
     if method.is_empty() {
+        // Limits are optional: a Codex version without them must still answer.
+        if codex && id.as_u64() == Some(5) {
+            return limits::codex(r).map(Action::Limits).into_iter().collect();
+        }
         if !v["error"].is_null() {
             return fail();
         }
@@ -96,9 +104,14 @@ pub fn receive(
                 if r["account"].is_null() {
                     return vec![End(Some("Sign in with Codex on this Computer, then try again."))];
                 }
-                return vec![Write(
+                let mut out = vec![Write(
                     json!({"id":3,"method":"thread/start","params":{"cwd":cwd,"ephemeral":true,"model":model,"sandbox":if read_only{"read-only"}else{"workspace-write"},"approvalPolicy":"on-request"}}),
                 )];
+                // Only a ChatGPT sign-in has limits.
+                if r["account"]["type"] == "chatgpt" {
+                    out.push(Action::AskLimits(json!({"id":5,"method":"account/rateLimits/read"})));
+                }
+                return out;
             }
             (true, Some(3)) => {
                 let Some(thread) = r["thread"]["id"].as_str() else { return fail() };
@@ -130,6 +143,7 @@ pub fn receive(
                 "Codex could not finish. Check sign-in and connectivity on this Computer.",
             ))]
         }
+        "account/rateLimits/updated" if codex => return limits::codex(p).map(Action::Limits).into_iter().collect(),
         "item/completed" if p["item"]["type"] == "agentMessage" => p["item"]["text"].as_str(),
         "session/update" if update["sessionUpdate"] == "agent_message_chunk" => update["content"]["text"].as_str(),
         "item/started" if matches!(p["item"]["type"].as_str(), Some("commandExecution" | "fileChange")) => {
@@ -177,6 +191,12 @@ mod tests {
             false,
         );
         assert!(matches!(a[0], End(Some(_))));
+    }
+    #[test]
+    fn a_failed_limits_read_does_not_stop_the_run() {
+        for line in [r#"{"id":5,"error":{"code":-32600,"message":"no"}}"#, r#"{"id":5,"result":{}}"#] {
+            assert!(receive(Agent::Codex, line, "/work", "private", None, None, false).is_empty());
+        }
     }
     #[test]
     fn once_only() {

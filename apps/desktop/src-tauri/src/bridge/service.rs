@@ -174,6 +174,12 @@ impl Bridge {
                 self.send_event(name, payload.clone());
                 (self.ui)(UiEvent::Session { sessions: self.runner().list(), event: Some((name.to_string(), payload)) });
             }
+            // Only the relay gets the limits. Usage reads them from the server.
+            RunnerOut::Usage(snapshot) => {
+                if let Ok(payload) = serde_json::to_value(snapshot) {
+                    self.send_event(events::USAGE_SNAPSHOT, payload);
+                }
+            }
             RunnerOut::Started(info) => (self.ui)(UiEvent::RunStarted(info)),
             RunnerOut::SessionsChanged => {
                 (self.ui)(UiEvent::Session { sessions: self.runner().list(), event: None });

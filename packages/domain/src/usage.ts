@@ -9,9 +9,14 @@ import { CodingAgent } from "./vendor-policy";
  * 2. `codingAgents`: official vendor session limits captured on a Desktop.
  */
 
+/** What answered a Run: a BYOK Model vendor, or a Coding Agent in a direct chat (ADR 0012). */
+export const UsageVendor = z.union([ModelVendor, CodingAgent]);
+export type UsageVendor = z.infer<typeof UsageVendor>;
+
 export const BotUsage = z.object({
   botId: Id,
-  vendor: ModelVendor,
+  /** A Coding Agent row counts Runs of a direct chat only. It never holds the limits of the vendor. */
+  vendor: UsageVendor,
   /** Local calendar day `YYYY-MM-DD`. */
   day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   inputTokens: z.number().int().min(0),
