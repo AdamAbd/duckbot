@@ -51,8 +51,8 @@ export const PushPayload = z.object({
 export type PushPayload = z.infer<typeof PushPayload>;
 
 /**
- * The `Approve` and `Deny` buttons of a push notification. A Routine change and a Coding Agent have none: the
- * notification does not show the values, so the User answers in Desk.
+ * The `Approve` and `Deny` buttons of a push notification. A Routine change, a Coding Agent, and
+ * an email have none: the notification does not show the values, so the User answers in Desk.
  */
 export function notificationApproval(
   item: { type: string; refId: string; meta: Record<string, string> },

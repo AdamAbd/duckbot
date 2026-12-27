@@ -486,7 +486,7 @@ export function approvalDescription(
       return `${botName} wants to start ${coding.place.agent ? agent : "a Coding Agent"}${on}.`;
     return `${agent} wants to ${coding.kind === "command" ? "run this command" : "do this"}${on}.`;
   }
-  const app = appName(a.toolName);
+  const app = appName(a);
   if (isRoutineChange(a.toolName)) return `${botName} wants to make this change.`;
   switch (a.actionClass) {
     case "send":
@@ -505,8 +505,8 @@ export function approvalDescription(
 }
 
 /** Docked Approval copy (Figma C7): `Send from your Gmail.` */
-export function dockedDescription(a: Pick<ApprovalView, "actionClass" | "toolName">): string {
-  const app = appName(a.toolName);
+export function dockedDescription(a: Pick<ApprovalView, "actionClass" | "toolName" | "input">): string {
+  const app = appName(a);
   if (mustReadApproval(a.toolName)) return "Open the card to see all values.";
   switch (a.actionClass) {
     case "send":
@@ -533,9 +533,30 @@ const APP_NAMES: Record<string, string> = {
   notion: "Notion",
 };
 
-function appName(toolName: string): string | null {
-  const slug = toolName.toLowerCase().split(/[_.-]/)[0] ?? "";
+function appName(a: Pick<ApprovalView, "toolName" | "input">): string | null {
+  const slug = (appCall(a)?.slug ?? a.toolName).toLowerCase().split(/[_.-]/)[0] ?? "";
   return APP_NAMES[slug] ?? null;
+}
+
+/** An App tool runs through one Duck Bot tool: the real tool and its values are inside the input. */
+function appCall({ toolName, input }: Pick<ApprovalView, "toolName" | "input">) {
+  if (toolName !== "use_app_tool_with_approval" && toolName !== "use_app_tool") return null;
+  if (!input || typeof input !== "object") return null;
+  const { slug, arguments: values, ...others } = input as Record<string, unknown>;
+  return typeof slug === "string" ? { slug, values, others } : null;
+}
+
+/** `GMAIL_SEND_EMAIL` shows as App `Gmail` and Action `Send email`, then each value of the call. */
+function appDetails(a: Pick<ApprovalView, "toolName" | "input">): ApprovalDetail[] | null {
+  const call = appCall(a);
+  if (!call) return null;
+  const [toolkit = "", ...action] = call.slug.toLowerCase().split("_");
+  return [
+    { label: "App", value: appName(a) ?? fieldLabel(toolkit) },
+    { label: "Action", value: fieldLabel(action.join("_")) || call.slug },
+    ...approvalDetails(call.values),
+    ...approvalDetails(call.others),
+  ];
 }
 
 const NOT_KNOWN = "Not known";
@@ -610,7 +631,7 @@ export function codingDetails(a: Pick<ApprovalView, "toolName" | "input">): Appr
 /** Every value of a request, never cut, redacted on the server. The same rows in chat and on Desk. */
 export function approvalRows(a: Pick<ApprovalView, "toolName" | "input">): ApprovalDetail[] {
   if (isRoutineChange(a.toolName)) return routineDetails(a.input);
-  return a.toolName === "coding_agent" ? codingDetails(a) : approvalDetails(a.input);
+  return a.toolName === "coding_agent" ? codingDetails(a) : (appDetails(a) ?? approvalDetails(a.input));
 }
 
 /** `emailThreadId` and `email_thread_id` → `Email thread id`. */
@@ -621,12 +642,25 @@ function fieldLabel(key: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** Clear labels for fields of known tools. All other fields show their own name. */
+const FIELD_LABELS: Record<string, string> = {
+  recipient_email: "To",
+  recipient: "To",
+  extra_recipients: "Also to",
+  emailThreadId: "Reply in email thread",
+  message_body: "Message",
+};
+
 /** Each input field of a tool with no labels of its own. An empty value also shows. */
 export function approvalDetails(input: unknown): ApprovalDetail[] {
   if (input === null || input === undefined) return [];
-  const fields = typeof input === "object" && !Array.isArray(input) ? Object.entries(input) : [["value", input]];
-  return (fields as Array<[string, unknown]>).map(([key, value]) => {
-    const label = fieldLabel(key);
+  const fields: Array<[string, unknown]> =
+    typeof input === "object" && !Array.isArray(input) ? Object.entries(input) : [["value", input]];
+  const plain = new Set(fields.map(([key]) => fieldLabel(key)));
+  return fields.map(([key, value]) => {
+    const known = Object.hasOwn(FIELD_LABELS, key) ? FIELD_LABELS[key] : undefined;
+    // Two rows never get the same label because of this list.
+    const label = known && !plain.has(known) ? known : fieldLabel(key);
     if (value === null) return { label, value: "None" };
     if (value === "") return { label, value: "Empty" };
     const text = visibleText(typeof value === "object" ? JSON.stringify(value, null, 2) : String(value));
@@ -643,6 +677,15 @@ const NO_ACTION: Record<Approval["actionClass"], string> = {
   destructive: "nothing was deleted",
 };
 
+/** The User approved, but the action did not run. */
+const NOT_RUN: Record<NonNullable<ApprovalView["closedBy"]>, string> = {
+  message: "you sent a new message",
+  stop: "you stopped the work",
+  ended: "the work ended first",
+  late: "the answer arrived after 24 hours",
+  loading: "the action did not run",
+};
+
 /** What the server saved for an answered or expired Approval. One text for chat, Desk, and mobile. */
 export function approvalResult(
   a: Pick<ApprovalView, "status" | "toolName" | "actionClass" | "summary" | "input" | "closedBy">,
@@ -653,7 +696,14 @@ export function approvalResult(
     : isRoutineChange(a.toolName)
       ? "nothing changed"
       : NO_ACTION[a.actionClass];
-  if (a.status === "approved") return newRoutine ? "Routine created" : `You approved · ${a.summary}`;
+  const sentence = `${outcome.charAt(0).toUpperCase()}${outcome.slice(1)}`;
+  if (a.status === "approved") {
+    if (newRoutine) return "Routine created";
+    if (!a.closedBy) return `You approved · ${a.summary}`;
+    // The Coding Agent can have the answer when its Run ends before it confirms.
+    const effect = a.closedBy === "ended" && a.toolName === "coding_agent" ? "The action may not have run" : sentence;
+    return `You approved, but ${NOT_RUN[a.closedBy]} · ${effect}`;
+  }
   if (a.status === "expired") return `No answer in 24 hours, so ${outcome}.`;
   switch (a.closedBy) {
     case "message":
@@ -662,12 +712,11 @@ export function approvalResult(
       return "Not approved · You stopped the work";
     case "ended":
       return "Not approved · The work ended";
+    case "late":
     case "loading":
       return "Not approved";
     default:
-      return newRoutine
-        ? "No Routine was created"
-        : `You denied · ${outcome.charAt(0).toUpperCase()}${outcome.slice(1)}`;
+      return newRoutine ? "No Routine was created" : `You denied · ${sentence}`;
   }
 }
 
@@ -727,8 +776,8 @@ export function emailPreview(
   if (typeof i["to"] !== "string" || !bodyKey) return null;
   const { to: _to, subject, [bodyKey]: _body, ...others } = i;
   return {
-    to: i["to"],
-    subject: typeof subject === "string" ? subject : "",
+    to: visibleText(i["to"]),
+    subject: typeof subject === "string" ? visibleText(subject) : "",
     body: i[bodyKey] as string,
     bodyKey,
     details: approvalDetails(others),

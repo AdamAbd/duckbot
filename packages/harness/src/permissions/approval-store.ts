@@ -2,6 +2,7 @@ import {
   approvalExpiresAt,
   canonicalJson,
   effectiveApprovalStatus,
+  routineCard,
   type ActionClass,
   type Approval,
   type ApprovalClosedBy,
@@ -264,5 +265,24 @@ export class ApprovalStore {
       this.db.update(approvals).set({ status: "denied", resolvedAt: at, closedBy }).where(eq(approvals.id, r.id)).run();
     }
     return rows.map((r) => r.id);
+  }
+
+  /** The User approved, but the action did not run: `closedBy` says why. The answer stays. */
+  markNotRun(id: string, closedBy: ApprovalClosedBy): boolean {
+    const row = this.getRow(id);
+    if (row?.status !== "approved" || row.closedBy || row.consumedAt !== null) return false;
+    this.db.update(approvals).set({ closedBy }).where(eq(approvals.id, id)).run();
+    return true;
+  }
+
+  /**
+   * `markNotRun()` for each approved call of a run that closes before it continues. Not for the Routine
+   * card in chat: its answer already saved the Routine.
+   */
+  markRunNotRun(runId: string, closedBy: ApprovalClosedBy): string[] {
+    return this.rowsForRun(runId)
+      .filter((r) => r.continuedAt === null && !routineCard(this.toDomain(r)))
+      .filter((r) => this.markNotRun(r.id, closedBy))
+      .map((r) => r.id);
   }
 }

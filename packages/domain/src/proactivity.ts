@@ -309,7 +309,7 @@ export function isRoutineChange(toolName: string | undefined): boolean {
 
 /** The User must read the values on the card first: no `Approve` in a notification, the dock, or a short card. */
 export function mustReadApproval(toolName: string | undefined): boolean {
-  return isRoutineChange(toolName) || toolName === "coding_agent";
+  return isRoutineChange(toolName) || toolName === "coding_agent" || toolName === "send_email";
 }
 
 /** Saved values of a Routine that an Approval shows. */

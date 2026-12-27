@@ -472,10 +472,11 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
     <ConnectionNotice />
   ) : docked ? (
     <DockedApproval
-      meta={`Waiting for you · ${pendingApprovals.indexOf(docked) + 1} of ${pendingApprovals.length}`}
+      meta={`${pendingApprovals.indexOf(docked) + 1} of ${pendingApprovals.length}`}
       title={docked.approval.summary}
       description={dockedDescription(docked.approval)}
       status={approvals.busy[docked.approval.id] ?? "pending"}
+      error={approvals.errors[docked.approval.id] ?? undefined}
       onShow={() => listRef.current?.scrollToItem(docked.itemId)}
       // The dock does not show the values of this Approval: the User answers on the card.
       {...(mustReadApproval(docked.approval.toolName)
@@ -541,7 +542,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
       : []),
   ];
 
-  // A docked card already says "Waiting for you"; the Jump Button only flags new replies (B18).
+  // A docked card already says "Needs your Approval"; the Jump Button only flags new replies (B18).
   const jump =
     !view.atEnd && newReply && !dockedNode ? (
       <JumpButton kind="new-reply" onJump={() => listRef.current?.scrollToEnd()} className="mx-auto self-center" />

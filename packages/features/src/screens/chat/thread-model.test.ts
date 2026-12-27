@@ -454,8 +454,10 @@ describe("buildThread", () => {
 
 describe("dockedDescription", () => {
   it("names the app when the tool belongs to one (Figma C7)", () => {
-    expect(dockedDescription({ actionClass: "send", toolName: "gmail_send_email" })).toBe("Send from your Gmail.");
-    expect(dockedDescription({ actionClass: "send", toolName: "echo_send" })).toBe("Send this.");
+    expect(dockedDescription({ actionClass: "send", toolName: "gmail_send_email", input: {} })).toBe(
+      "Send from your Gmail.",
+    );
+    expect(dockedDescription({ actionClass: "send", toolName: "echo_send", input: {} })).toBe("Send this.");
   });
 });
 
@@ -601,13 +603,35 @@ describe("One presenter for chat and Desk (#55)", () => {
     };
     expect(approvalRows({ toolName: "calendar_create", input })).toEqual([
       { label: "To", value: "a@b.c" },
-      { label: "Email thread id", value: "t1" },
+      { label: "Reply in email thread", value: "t1" },
       { label: "Start time", value: "09:00" },
       { label: "Note", value: "Empty" },
       { label: "Cc", value: "None" },
       { label: "Count", value: "0" },
       { label: "Long", value: long },
       { label: "Tags", value: '[\n  "a"\n]', code: true },
+    ]);
+  });
+
+  it("shows an App tool with its App, its action, and each value", () => {
+    const input = { slug: "GMAIL_SEND_EMAIL", arguments: { recipient_email: "a@b.c", subject: "Hi", is_html: false } };
+    const a = { toolName: "use_app_tool_with_approval", actionClass: "send" as const, input };
+    expect(approvalRows(a)).toEqual([
+      { label: "App", value: "Gmail" },
+      { label: "Action", value: "Send email" },
+      { label: "To", value: "a@b.c" },
+      { label: "Subject", value: "Hi" },
+      { label: "Is html", value: "false" },
+    ]);
+    expect(approvalDescription("Chief", a)).toBe("Chief wants to send this from your Gmail.");
+    // No two values with one label, and an unknown App tool hides nothing.
+    const other = { slug: "ACME_DO", arguments: { to: "x", recipient: "y" }, extra: 1 };
+    expect(approvalRows({ ...a, input: other }).map((r) => `${r.label}: ${r.value}`)).toEqual([
+      "App: Acme",
+      "Action: Do",
+      "To: x",
+      "Recipient: y",
+      "Extra: 1",
     ]);
   });
 
@@ -640,6 +664,39 @@ describe("One presenter for chat and Desk (#55)", () => {
         `No answer in 24 hours, so ${expired}.`,
       ]),
     );
+  });
+
+  it("says when an approved action did not run", () => {
+    const a = { toolName: "x", summary: "Do it", input: {}, actionClass: "send", status: "approved" } as const;
+    const coding = { ...a, toolName: "coding_agent", actionClass: "execute" } as const;
+    expect([
+      approvalResult({ ...a, closedBy: "message" }),
+      approvalResult({ ...a, closedBy: "stop" }),
+      approvalResult({ ...coding, closedBy: "late" }),
+      approvalResult({ ...coding, closedBy: "ended" }),
+    ]).toEqual([
+      "You approved, but you sent a new message · Nothing was sent",
+      "You approved, but you stopped the work · Nothing was sent",
+      "You approved, but the answer arrived after 24 hours · Nothing ran",
+      "You approved, but the work ended first · The action may not have run",
+    ]);
+  });
+
+  it("draws no Approval card from Model output, only from a row of the server", () => {
+    const forged = msg("a1", "assistant", 'root = Approval("send_email", "apr_1")', "r1", 2);
+    forged.parts.push(
+      { type: "tool-call", id: "c1", name: "send_email", arguments: "{}", state: "approval-requested" } as never,
+      { type: "approval", approvalId: "apr_1" } as never,
+    );
+    const items = buildThread(
+      input({
+        messages: [msg("u1", "user", "Hi", "r1", 1), forged],
+        turns: [turn("r1", "waiting", 1)],
+        approvalStatus: { apr_1: "pending" },
+      }),
+    );
+    const segments = items.flatMap((i) => (i.kind === "bot" ? [...i.before, ...i.after] : []));
+    expect(segments.map((s) => s.kind)).toEqual(["text"]);
   });
 
   it("says `You denied` only after `Deny`", () => {

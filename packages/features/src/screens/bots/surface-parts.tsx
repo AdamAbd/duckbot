@@ -5,7 +5,7 @@ import { ChatMessageFooter, ThreadCard, type DuckCharacter } from "@duckbot/ui";
 import type { ReactNode } from "react";
 import { ApprovalBlock, useApprovalActions } from "../chat/approval-block";
 import { SecretRequestBlock } from "../chat/secret-card";
-import { hm, useTimezone } from "../desk/shared";
+import { hm, useNowAt, useTimezone } from "../desk/shared";
 import { botCharacter } from "./contacts";
 
 /**
@@ -41,9 +41,10 @@ export function useSurfaceTime() {
 }
 
 function SurfaceApproval({ bot, approvalId, botName }: { bot: string; approvalId: string; botName: string }) {
-  const approvals = useApprovals(bot);
+  const approvals = useApprovals(bot, undefined, { pollId: approvalId });
   const actions = useApprovalActions(bot);
   const approval = approvals.data?.find((a) => a.id === approvalId);
+  const now = useNowAt(approval?.expiresAt);
   if (!approval) return null;
   return (
     <ApprovalBlock
@@ -53,7 +54,7 @@ function SurfaceApproval({ bot, approvalId, botName }: { bot: string; approvalId
       busy={actions.busy[approval.id] ?? null}
       error={actions.errors[approval.id] ?? null}
       onAnswer={(approved, answer) => actions.answer(approval.id, approved, answer)}
-      now={Date.now()}
+      now={now}
     />
   );
 }

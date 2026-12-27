@@ -649,7 +649,7 @@ export const sections: Section[] = [
         <ApprovalResult result="approved" />
         <ApprovalResult result="denied" />
         <DockedApproval
-          meta="Waiting for you · 1 of 2"
+          meta="1 of 2"
           title="Send reply to Dana Lee"
           description="Gmail · dana@example.com"
           onApprove={() => {}}

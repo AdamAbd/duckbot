@@ -49,7 +49,7 @@ import { deskFilterOf, useRememberDeskFilter } from "./desk-filter";
 import { LoadFailure, Loaded } from "./load-failure";
 import { PageFailure } from "./page-recovery";
 import { useNavigation, useSearchUpdater } from "../../navigation";
-import { answerError, characterOf, dayKey, hm, shortDay, useBotIndex, useTimezone } from "./shared";
+import { answerError, characterOf, dayKey, hm, shortDay, useBotIndex, useNowAt, useTimezone } from "./shared";
 
 /**
  * `/desk` (lane D): `Needs you` and `Done while you were away`, Bot and Type filters
@@ -228,7 +228,7 @@ function DeskApproval({
   const nav = useNavigation();
   const tz = useTimezone();
   const list = useApprovals(bot.slug);
-  const actions = useApprovalActions(bot.slug, { inline: true });
+  const actions = useApprovalActions(bot.slug);
   const now = useNowAt(list.data?.find((a) => a.id === item.refId)?.expiresAt);
   const approval = list.data?.find((a) => a.id === item.refId);
   const status = approval && effectiveApprovalStatus(approval, new Date(now));
@@ -283,6 +283,7 @@ function DeskApproval({
       source={waiting}
       body={approvalDescription(bot.name, approval)}
       details={approvalRows(approval)}
+      needsApproval={busy === null}
       {...(error ? { error } : {})}
       primaryAction={{
         label: "Approve",
@@ -300,18 +301,6 @@ function DeskApproval({
       }}
     />
   );
-}
-
-/** The current time, updated when `at` passes, so an expired Approval loses its buttons. */
-function useNowAt(at: string | undefined): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const wait = at ? Date.parse(at) - Date.now() : -1;
-    if (wait < 0) return;
-    const timer = setTimeout(() => setNow(Date.now()), wait + 50);
-    return () => clearTimeout(timer);
-  }, [at]);
-  return now;
 }
 
 function DeskItemCard({ item, bot }: { item: DeskItem; bot: Bot | undefined }) {

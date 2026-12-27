@@ -1407,7 +1407,13 @@ export class BotAgent extends Agent<HarnessEnv> {
       : await store.resolve(id, approved, answer.editedArgs);
     this.broadcastApproval(id, approval.status, approval.runId);
     const desk = this.syncDesk(id);
-    await this.coding().onApprovalResolved(id, approval.status);
+    try {
+      await this.coding().onApprovalResolved(id, approval.status, true);
+    } catch (error) {
+      // The answer is saved. The alarm sends it until the Coding Agent has it or its Run ends.
+      logEvent("warn", "approval.answer_failed", { botId: this.ids.botId, approvalId: id, ...errorFields(error) });
+      await this.retryAnswers(id);
+    }
     logEvent("info", "approval.resolved", { botId: this.ids.botId, approvalId: id, decision: approval.status });
     if (approval.runId) {
       this.notifySurface(approval.runId, {
@@ -1524,7 +1530,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       // No rows: the trace of a Handoff. Its Approvals are in the store of the other Bot.
       if (rows.length === 0 || rows.some((r) => r.status === "pending")) continue;
       const late = rows.some((r) => r.expiresAt <= Date.now());
-      if (late) this.closeWaitingTurn(runId, "failed");
+      if (late) this.closeWaitingTurn(runId, "failed", "late");
       else void this.maybeContinue(runId, null);
       logEvent("warn", "approval.continue_repaired", {
         botId: this.ids.botId,
@@ -1572,10 +1578,13 @@ export class BotAgent extends Agent<HarnessEnv> {
     status: "stopped" | "failed",
     closedBy: ApprovalClosedBy = status === "stopped" ? "stop" : "ended",
   ): void {
-    for (const id of this.approvals().denyPendingForRun(runId, closedBy)) {
+    const store = this.approvals();
+    for (const id of store.denyPendingForRun(runId, closedBy)) {
       this.broadcastApproval(id, "denied", runId);
       void this.syncDesk(id);
     }
+    // The User approved one of several actions, and the turn closes before it runs any of them.
+    for (const id of store.markRunNotRun(runId, closedBy)) this.broadcastApproval(id, "approved", runId);
     this.db
       .update(schema.turns)
       .set({ status, step: null, endedAt: Date.now() })
