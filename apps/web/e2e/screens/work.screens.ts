@@ -1,0 +1,208 @@
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import { startServers } from "../servers";
+import { COS, Studio, hasText, until } from "./studio";
+import { SAMPLE } from "./sample";
+
+/** Desk and Memory, Routines, Groups and Channels, Tasks, Email for Bots. */
+
+let s: Studio;
+const dialog = (text: string) => `!!document.querySelector('[role="dialog"]') && ${hasText(text)}`;
+
+beforeAll(async () => {
+  const servers = await startServers({ webPort: 3202, emulatePort: 4202, fakePort: 4302 });
+  s = new Studio(servers, [
+    "04-desk-and-memory",
+    "05-routines",
+    "07-groups-and-channels",
+    "08-tasks",
+    "17-email-for-bots",
+  ]);
+  await s.signUp();
+  await s.seedBots();
+  s.signIn();
+});
+afterAll(() => s?.close());
+
+describe("Routines", () => {
+  it("saves the empty agenda, the agenda, and one Routine", async () => {
+    await s.shoot("05-routines", "agenda-empty", { path: "/routines", ready: hasText("No routines yet") });
+    // Daily Routines only: the agenda has the same rows on each day of the week.
+    const routines = [
+      { title: "Morning brief", prompt: "Write my morning brief", schedule: "0 7 * * *" },
+      { title: "Check open invoices", prompt: "Check the open invoices", schedule: "0 13 * * *" },
+      { title: "Plan tomorrow", prompt: "Plan tomorrow", schedule: "30 18 * * *" },
+    ];
+    for (const routine of routines) await s.ask(COS, `/tool create_routine ${JSON.stringify(routine)}`);
+    const routine = (await s.api.listRoutines()).routines.find((r) => r.title === "Morning brief")!;
+    await s.shoot("05-routines", "agenda", { path: "/routines", ready: hasText("Morning brief"), keepClock: true });
+    await s.shoot("05-routines", "routine-details", {
+      path: `/routines?routine=${routine.id}&rbot=${COS}`,
+      ready: dialog("Recent runs"),
+      keepClock: true,
+    });
+  });
+});
+
+describe("Desk and Memory", () => {
+  it("saves the Desk and the Memory pages", async () => {
+    await s.ask(COS, "/memory Prefers short replies");
+    await s.ask(COS, "/memory The team meets each Tuesday");
+    await s.ask(COS, "I always want bullet points in summaries");
+    await s.api.setProfileEntry(COS, { key: "role", value: "Product manager" });
+    expect((await s.api.dreamNow(COS)).outcome).toBe("done");
+    await s.shoot("04-desk-and-memory", "desk-empty", {
+      path: "/desk?type=secret-request",
+      ready: hasText("All caught up"),
+    });
+    await s.send("research-bot", "/send dana@example.com The launch moves to Friday");
+    await until(async () => (await s.api.listApprovals("research-bot", "pending"))[0]);
+    // A chat Approval stays in the chat. A Routine puts its Approval on Desk.
+    await s.ask(
+      COS,
+      `/tool create_routine ${JSON.stringify({
+        title: "Reply to Dana",
+        prompt: "/send dana@example.com The launch moves to Friday",
+        schedule: "0 9 * * *",
+      })}`,
+    );
+    const routine = (await s.api.listRoutines()).routines.find((r) => r.title === "Reply to Dana")!;
+    await s.api.runRoutineNow(COS, routine.id);
+    await until(async () => (await s.api.listDesk()).needsYou.find((d) => d.type === "approval"));
+    await s.shoot("04-desk-and-memory", "desk", {
+      path: "/desk",
+      ready: `${hasText("Needs you")} && ${hasText("Memory updated overnight")}`,
+    });
+    const memory = `/chat/${COS}?panel=memory`;
+    await s.shoot("04-desk-and-memory", "memory", { path: memory, ready: hasText("Long-term memory") });
+    await s.shoot("04-desk-and-memory", "long-term-memory", {
+      path: `${memory}&view=long-term`,
+      ready: hasText("Prefers short replies"),
+    });
+    await s.shoot("04-desk-and-memory", "memory-changes", {
+      path: `${memory}&view=changes`,
+      ready: hasText("I always want bullet points"),
+    });
+  });
+});
+
+describe("Email for Bots", () => {
+  it("saves the Email settings and an email that waits for an Approval", async () => {
+    const settings = await s.api.updateEmailSettings({ allowedSenders: ["dana@example.test"] });
+    const to = settings.addresses.find((a) => a.botSlug === "code-bot")!.address;
+    const draft = {
+      to: SAMPLE.email,
+      subject: "Re: Weekly report",
+      body: "The report is ready. Three tasks are open.",
+    };
+    const raw = [
+      `From: ${SAMPLE.user} <${SAMPLE.email}>`,
+      `To: ${to}`,
+      "Subject: Weekly report",
+      "Message-ID: <weekly-report@example.test>",
+      `Date: ${new Date().toUTCString()}`,
+      "MIME-Version: 1.0",
+      "Content-Type: text/plain; charset=utf-8",
+      "",
+      "Please send me the weekly report.",
+      `/tool send_email ${JSON.stringify(draft)}`,
+      "",
+    ].join("\r\n");
+    const query = new URLSearchParams({ from: SAMPLE.email, to });
+    const res = await fetch(`${s.servers.webUrl}/cdn-cgi/local/email?${query}`, {
+      method: "POST",
+      headers: { "content-type": "message/rfc822" },
+      body: raw,
+    });
+    expect(res.ok).toBe(true);
+    await until(async () => (await s.api.listApprovals("code-bot", "pending"))[0]);
+    await s.shoot("17-email-for-bots", "email-approval", {
+      path: "/desk?type=approval&bot=code-bot",
+      ready: hasText("The report is ready."),
+    });
+    await s.shoot("17-email-for-bots", "email-settings", {
+      path: `/chat/${COS}?settings=account`,
+      ready: hasText(to),
+      prepare: () => {
+        s.browser.js(`(() => {
+          const text = [...document.querySelectorAll('[role="dialog"] *')].filter((e) => e.childElementCount === 0 && e.textContent.includes(${JSON.stringify(to)}))[0];
+          (text.closest('[data-slot="list-section"]') ?? text).scrollIntoView({ block: "start" });
+          return true;
+        })()`);
+      },
+    });
+  });
+});
+
+describe("Tasks", () => {
+  it("saves the list, the board, one Task, and New task", async () => {
+    const prices = await s.api.createTask({
+      bot: "research-bot",
+      title: "Collect competitor prices",
+      labels: ["pricing"],
+    });
+    const page = await s.api.createTask({
+      bot: "code-bot",
+      title: "Ship the price page",
+      labels: ["web"],
+      dependsOn: [prices.id],
+      link: "https://github.com/acme/shop/pull/42",
+    });
+    for (const [title, status] of [
+      ["Draft the launch post", "in_progress"],
+      ["Weekly summary", "blocked"],
+      ["Book the meeting room", "done"],
+    ] as const) {
+      await s.api.createTask({ bot: COS, title, status });
+    }
+    const ready = hasText("Ship the price page");
+    await s.shoot("08-tasks", "list", { path: "/tasks", ready });
+    await s.shoot("08-tasks", "board", { path: "/tasks?view=board", ready });
+    await s.shoot("08-tasks", "task-details", {
+      path: `/tasks?task=${page.id}`,
+      ready: `!!document.querySelector('[data-slot="task-panel"]') && ${hasText("Waits on")}`,
+    });
+    await s.shoot("08-tasks", "new-task", {
+      path: "/tasks",
+      ready,
+      prepare: () => {
+        s.browser.clickButton("New task");
+        s.browser.waitFor(`!!document.querySelector("#task-title")`);
+      },
+    });
+  });
+});
+
+describe("Groups and Channels", () => {
+  it("saves a Group, a Channel, a Thread, and a Handoff, and has every picture", async () => {
+    const bots = [COS, "research-bot"];
+    await s.shoot("07-groups-and-channels", "new-group", {
+      path: `/chat/${COS}?new=group`,
+      ready: dialog("New Group"),
+    });
+    const group = await s.api.createGroup({ name: "Launch team", bots, responderMode: "all", roundLimit: 1 });
+    await s.api.postGroupMessage(group.id, "Plan the launch post");
+    await s.shoot("07-groups-and-channels", "group", {
+      path: `/groups/${group.id}`,
+      ready: hasText("Round limit reached"),
+    });
+    const channel = await s.api.createChannel({ name: "pricing", description: "Price checks.", bots });
+    const { threadId } = await s.api.postThread(channel.slug, {
+      markdown: "Check the price of the Pro plan",
+      labels: { status: "open" },
+    });
+    await until(async () => (await s.api.getThread(channel.slug, threadId)).replies.length >= 1);
+    const path = `/channels/${channel.slug}`;
+    await s.shoot("07-groups-and-channels", "channel", {
+      path,
+      ready: `!!document.querySelector('[data-slot="reply-summary"]') && ${hasText("Pro plan")}`,
+    });
+    await s.shoot("07-groups-and-channels", "thread", { path: `${path}?thread=${threadId}`, ready: hasText("Echo:") });
+    const handoff = { bot: "research-bot", task: "/send sam@example.com The price table is ready" };
+    await s.ask(COS, `/tool delegate_task ${JSON.stringify(handoff)}`);
+    await s.shoot("07-groups-and-channels", "handoff", {
+      path: `/chat/${COS}`,
+      ready: hasText("Handed to Research Bot"),
+    });
+    s.expectComplete();
+  });
+});
