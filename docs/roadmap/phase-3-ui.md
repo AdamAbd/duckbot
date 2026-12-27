@@ -368,7 +368,7 @@ The [16 December gallery trial](../../packages/ui/gallery/dialog-comparison.test
 - The jsdom test adds a display rule because jsdom has no `showPopover()`. A separate Chrome run passes without this rule.
 - The trial used `radix-ui` 1.8.4. The code uses 1.9.0, so the comparison needs a new run.
 - The trial does not cover screen readers, native devices, hydration or bundle size.
-- The Switch sample changes a glass material. Replace that material with a solid control before the next run.
+- The Switch sample uses solid cards since M20. The trial results are from the older glass sample.
 
 ## Research
 

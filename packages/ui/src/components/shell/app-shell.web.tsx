@@ -24,7 +24,7 @@ export function AppSidebar({ rail, panel, className, desktop, onToggle }: AppSid
             data-slot="desktop-titlebar"
             data-tauri-drag-region=""
             className={cn(
-              "flex h-13 shrink-0 select-none items-center gap-4 bg-sidebar text-sm font-semibold",
+              "flex h-13 shrink-0 select-none items-center gap-4 text-sm font-semibold",
               desktop === "macos" ? "pl-[88px]" : "pl-4",
               !panel && "absolute inset-x-0 top-0 z-10",
             )}
@@ -59,7 +59,7 @@ export function AppSidebar({ rail, panel, className, desktop, onToggle }: AppSid
  * Desktop app shell (Figma `Page Shell / App`): sidebar, main (Top Bar, content, Composer area)
  * and at most one 400 px right panel.
  */
-export function AppShell({ sidebar, topBar, children, composer, rightPanel, blurMain, className }: AppShellProps) {
+export function AppShell({ sidebar, topBar, children, composer, rightPanel, dimMain, className }: AppShellProps) {
   return (
     <TooltipProvider delayDuration={400}>
       <div
@@ -71,11 +71,11 @@ export function AppShell({ sidebar, topBar, children, composer, rightPanel, blur
           {topBar}
           <div className="flex min-h-0 flex-1 flex-col">{children}</div>
           {composer ? <div className="flex shrink-0 justify-center px-10 pt-2 pb-4">{composer}</div> : null}
-          {blurMain ? (
+          {dimMain ? (
             <div
               aria-hidden="true"
               data-slot="main-backdrop"
-              className="pointer-events-none absolute inset-0 z-40 bg-black/10 supports-backdrop-filter:backdrop-blur-xs"
+              className="pointer-events-none absolute inset-0 z-40 bg-black/10"
             />
           ) : null}
         </main>

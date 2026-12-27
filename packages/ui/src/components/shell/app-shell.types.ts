@@ -11,7 +11,8 @@ export interface AppShellProps {
   composer?: ReactNode;
   /** The one 400 px right panel: Bot Panel or Thread Panel, never both. */
   rightPanel?: ReactNode;
-  blurMain?: boolean;
+  /** Dims the main area while the Bot Panel is open over the chat. */
+  dimMain?: boolean;
   className?: string;
 }
 
