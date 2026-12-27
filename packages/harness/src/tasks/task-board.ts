@@ -1,4 +1,5 @@
 import {
+  dependenciesMet,
   filterTasks,
   isTaskReady,
   type LeaseHolder,
@@ -105,8 +106,7 @@ export class TaskBoard {
 
   private async depsMet(task: TaskView): Promise<boolean> {
     if (task.dependsOn.length === 0) return true;
-    const status = await this.statusById();
-    return task.dependsOn.every((id) => status.get(id) === "done");
+    return dependenciesMet(task, await this.statusById());
   }
 
   async create(botSlug: string, raw: unknown, origin: TaskOrigin): Promise<TaskView> {

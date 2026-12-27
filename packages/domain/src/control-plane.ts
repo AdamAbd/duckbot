@@ -73,7 +73,7 @@ export const CONTROL_PLANE_TOOLS: ReadonlyArray<ControlPlaneToolSpec> = [
     name: "release_task",
     scope: "tasks:write",
     readOnly: false,
-    description: "Release your Lease on a Task. It returns to todo unless it is done or blocked.",
+    description: "Release your Lease on a Task. It returns to todo.",
   },
   {
     name: "list_channels",

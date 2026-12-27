@@ -88,10 +88,12 @@ describe("Lease rules (M7)", () => {
     expect(() => releaseLease(claimed, researchBot, later(1))).toThrow(LeaseConflictError);
     expect(releaseLease(claimed, codeBot, later(1))).toEqual({ status: "todo", lease: null });
     expect(releaseLease(claimed, { kind: "user" }, later(1))).toEqual({ status: "todo", lease: null });
-    expect(releaseLease({ status: "blocked", lease: claimed.lease }, codeBot, later(1))).toEqual({
-      status: "blocked",
-      lease: null,
-    });
+    // A held Task that is `blocked` also goes to `todo` (owner decision of 27 December 2026).
+    const blocked = { status: "blocked" as const, lease: claimed.lease };
+    expect(releaseLease(blocked, codeBot, later(1))).toEqual({ status: "todo", lease: null });
+    expect(releaseLease(blocked, { kind: "user" }, later(1))).toEqual({ status: "todo", lease: null });
+    // Without a holder there is nothing to release.
+    expect(releaseLease({ status: "blocked", lease: null }, { kind: "user" }, later(1)).status).toBe("blocked");
   });
 
   it("writes a plain Lease line, empty once expired", () => {
@@ -138,16 +140,19 @@ describe("Board transitions (M7 Kanban)", () => {
 
   it("refuses a claim while dependencies are open", () => {
     const task = { ...todo, dependsOn: ["t1"] };
-    const open = new Map<string, TaskStatus>([["t1", "in_progress"]]);
-    expect(() => moveTask(task, "in_progress", codeBot, now, { statusById: open })).toThrow("waits on other Tasks");
-    const done = new Map<string, TaskStatus>([["t1", "done"]]);
-    expect(moveTask(task, "in_progress", codeBot, now, { statusById: done }).status).toBe("in_progress");
+    expect(() => moveTask(task, "in_progress", codeBot, now, { depsMet: false })).toThrow("waits on other Tasks");
+    expect(moveTask(task, "in_progress", codeBot, now, { depsMet: true }).status).toBe("in_progress");
   });
 
   it("knows when a Task is ready", () => {
-    const deps = new Map<string, TaskStatus>([["t1", "done"]]);
+    const deps = new Map<string, TaskStatus>([
+      ["t1", "done"],
+      ["t2", "in_progress"],
+    ]);
     expect(isTaskReady({ ...todo, dependsOn: ["t1"] }, deps, now)).toBe(true);
     expect(isTaskReady({ ...todo, dependsOn: ["t2"] }, deps, now)).toBe(false);
+    // The Task `gone` was deleted with its Bot: it can never be `done`, so it blocks nothing.
+    expect(isTaskReady({ ...todo, dependsOn: ["t1", "gone"] }, deps, now)).toBe(true);
     const held = { ...claimTask(todo, codeBot, now), status: "todo" as const, dependsOn: [] };
     expect(isTaskReady(held, deps, later(1))).toBe(false);
   });

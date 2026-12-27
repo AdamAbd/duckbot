@@ -29,7 +29,7 @@ import { characterOf, hm, useBotIndex, useTimezone } from "../desk/shared";
 import { errorMessage } from "../settings/parts";
 import { NewTaskDialog } from "./new-task-dialog";
 import { TaskPanelHost } from "./task-panel";
-import { cardLease, cardMeta, STATUS_LABELS, STATUSES } from "./task-lines";
+import { cardLease, cardMeta, REFRESH_MS, STATUS_LABELS, STATUSES } from "./task-lines";
 
 /**
  * `/tasks` (I8, M7): every Task of every Bot on one page. List view groups by status;
@@ -37,8 +37,6 @@ import { cardLease, cardMeta, STATUS_LABELS, STATUSES } from "./task-lines";
  * filter; `?task=` opens the Task detail panel. Agents and Bots change Tasks in the background,
  * so the list refreshes every 10 seconds.
  */
-
-const REFRESH_MS = 10_000;
 
 export function TasksScreen() {
   useDocumentTitle("Tasks");
