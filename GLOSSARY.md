@@ -151,7 +151,7 @@ The compact line under an opening message in a Channel showing repliers, reply c
 *Do not use*: Thread preview, reply footer
 
 **Desk**
-The single proactive view with **Needs you** and **Done while you were away** sections plus Bot and Type filters. Desk collects pending and expired Approvals, `request_secret` cards, Missed Runs, Profile Proposals, Usage warnings, Routine results, Channel replies, and Dreaming summaries.
+The single proactive view with **Needs you** and **Done while you were away** sections plus Bot and Type filters. Desk collects pending, answered, and expired Approvals, `request_secret` cards, Missed Runs, Profile Proposals, Usage warnings, Routine results, Channel replies, and Dreaming summaries.
 *Do not use*: Inbox, feed, notifications (for Desk), Updates
 
 **Generative UI**

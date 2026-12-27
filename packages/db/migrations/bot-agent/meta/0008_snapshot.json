@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "f96b6653-add4-4207-b939-b3f5a2dd6d85",
+  "id": "52beacda-0a8a-44ea-a75a-56216bff1295",
   "prevId": "6757b7df-afe4-4e0c-bd62-e3ee5d26cded",
   "tables": {
     "activity_log": {
@@ -243,6 +243,13 @@
         },
         "closed_by": {
           "name": "closed_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "desk_status": {
+          "name": "desk_status",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

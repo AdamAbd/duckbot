@@ -675,7 +675,7 @@ export function approvalResult(
  * Every value of a Routine change, never cut: the instructions, the schedule, the timezone, and
  * the full address of Watch-before-wake. A changed value has the label `New …`.
  */
-export function routineDetails(input: unknown): { label: string; value: string }[] {
+export function routineDetails(input: unknown): ApprovalDetail[] {
   if (!input || typeof input !== "object") return [];
   const { routine, ...changes } = input as Record<string, unknown>;
   const saved = (routine && typeof routine === "object" ? routine : null) as Record<string, unknown> | null;
@@ -702,7 +702,9 @@ export function routineDetails(input: unknown): { label: string; value: string }
             : value,
     });
   }
-  return out;
+  const labelled = new Set(rows.map(([key]) => key));
+  const others = Object.entries({ ...saved, ...changes }).filter(([key, value]) => !labelled.has(key) && value != null);
+  return [...out, ...approvalDetails(Object.fromEntries(others))];
 }
 
 /** `Every weekday at 07:00`. A schedule that these words cannot fully describe shows its exact text. */

@@ -4,7 +4,8 @@ import type { ApprovalStore } from "./approval-store";
 
 /**
  * Desk copy of each Approval. `ApprovalStore` decides; Desk only follows it. `sync()` reads the saved
- * status and repeats it on Desk, so it is safe to call again after a failure or a restart.
+ * status and repeats it on Desk, so it is safe to call again. The store keeps what Desk has: a failure
+ * tries again with an alarm, and a restart with the next start of the Bot.
  */
 
 export interface ApprovalDeskPorts {
@@ -60,8 +61,10 @@ export class ApprovalDesk {
     }
     // The answer can come while Desk adds the item. `finishExpiry()` moves an expired one.
     const saved = store.getRow(approvalId)?.status;
-    if (saved && saved !== "pending") {
+    if (!saved) return;
+    if (saved !== "pending") {
       await hub.setDeskItemState("approval", approvalId, saved === "expired" ? "expired" : "resolved");
     }
+    store.markOnDesk(approvalId, saved);
   }
 }

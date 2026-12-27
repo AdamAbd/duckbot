@@ -228,6 +228,8 @@ export const approvals = sqliteTable(
     continuedAt: ms("continued_at"),
     /** Why it is `denied` without a `Deny` of the User. */
     closedBy: text("closed_by", { enum: ["message", "stop", "ended"] }),
+    /** The last status that Desk got. `none`: not on Desk yet. Null: from before this column. */
+    deskStatus: text("desk_status", { enum: ["none", "pending", "approved", "denied", "expired"] }),
   },
   (t) => [index("approvals_status_idx").on(t.status), uniqueIndex("approvals_interrupt_uq").on(t.interruptId)],
 );

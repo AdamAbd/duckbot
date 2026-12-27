@@ -501,7 +501,7 @@ describe("routineDetails", () => {
       "New schedule": "Every day (0 7,19 * * *)",
       "Only runs when this page changes": "https://example.org/a",
     });
-    expect(routineDetails({ routineId: "rtn_1", routine: saved })).toHaveLength(6);
+    expect(routineDetails({ routineId: "rtn_1", routine: saved })).toHaveLength(8);
   });
 });
 

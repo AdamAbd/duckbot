@@ -169,10 +169,10 @@ function DeskApproval({ item, bot, gotIt }: { item: DeskItem; bot: Bot; gotIt: A
   const status = approval && effectiveApprovalStatus(approval, new Date(now));
   // Desk knows the answer first: the Approvals here are from before it, or this item is new.
   const { refetch } = list;
-  const old = list.isSuccess && (item.state === "open" ? !approval : status === "pending");
+  const needsRefetch = list.isSuccess && (item.state === "open" ? !approval : status === "pending");
   useEffect(() => {
-    if (old) void refetch();
-  }, [old, refetch]);
+    if (needsRefetch) void refetch();
+  }, [needsRefetch, refetch]);
 
   const source = item.meta.source ?? "Inbox";
   const common = { bot: bot.name, character: characterOf(bot), title: approval?.summary || item.title };
@@ -189,7 +189,7 @@ function DeskApproval({ item, bot, gotIt }: { item: DeskItem; bot: Bot; gotIt: A
       />
     );
   }
-  if (list.isPending || (old && list.isFetching)) return <Spinner />;
+  if (list.isPending || (needsRefetch && list.isFetching)) return <Spinner />;
   if (!approval) return <LoadFailure subject="the Approval" onRetry={() => list.refetch()} />;
   const busy = actions.busy[approval.id] ?? null;
   const answer = (approved: boolean, values?: Parameters<typeof actions.answer>[2]) =>

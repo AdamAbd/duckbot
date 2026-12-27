@@ -421,6 +421,39 @@ describe("Each Approval on Desk (#55)", () => {
     expect(t.desk.length).toBeLessThanOrEqual(1);
   });
 
+  it("copies to Desk after a restart: a missing item, a missed answer, and one from before this version", async () => {
+    const t = setup();
+    const bot = t.boot();
+    t.outside.hangs = true;
+    await bot.updatePolicy({ preset: "ask-for-changes" });
+    send(bot, "run_1", "main", "/send bob@example.com hi");
+    const { id } = await waitingApproval(bot);
+    t.outside.hangs = false;
+    t.boot();
+    await vi.waitFor(() => expect(t.desk.map((d) => d.refId)).toEqual([id]));
+
+    t.outside.hangs = true;
+    await t.boot().stopRun("run_1");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    t.outside.hangs = false;
+    t.boot();
+    await vi.waitFor(() => expect(t.deskStates).toEqual([["approval", id, "resolved"]]));
+
+    t.db.update(schema.approvals).set({ status: "pending", deskStatus: null }).run();
+    t.boot();
+    await vi.waitFor(() => expect(t.desk).toHaveLength(2));
+    t.boot();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(t.desk).toHaveLength(2);
+  });
+
+  it("continues the Run while Desk does not answer", async () => {
+    const t = await asked();
+    t.outside.hangs = true;
+    void t.bot.resolveApproval(t.approval.id, false);
+    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
+  });
+
   it("moves an expired Approval from chat to expired", async () => {
     const t = await asked();
     vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(t.approval.expiresAt) + 1 });
@@ -1249,7 +1282,11 @@ describe("Expiry of an Approval (#111)", () => {
       t.storage.kv.delete("approval-expiry-repaired");
       const [expired, approved] = t.ids as [string, string];
       const set = (id: string, status: Approval["status"]) =>
-        t.db.update(schema.approvals).set({ status, resolvedAt: t.at }).where(eq(schema.approvals.id, id)).run();
+        t.db
+          .update(schema.approvals)
+          .set({ status, resolvedAt: t.at, deskStatus: null })
+          .where(eq(schema.approvals.id, id))
+          .run();
       set(expired, saved);
       set(approved, "approved");
       vi.setSystemTime(t.at + 1000);

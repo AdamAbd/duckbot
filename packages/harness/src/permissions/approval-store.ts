@@ -8,7 +8,7 @@ import {
   type InterruptKind,
 } from "@duckbot/domain";
 import { approvals } from "@duckbot/db/bot-agent";
-import { and, asc, eq, gt, lte } from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull, isNull, lte, ne, or } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 
 /**
@@ -103,6 +103,7 @@ export class ApprovalStore {
       background: input.background ?? false,
       continuedAt: null,
       closedBy: null,
+      deskStatus: "none" as const,
     };
     this.db.insert(approvals).values(row).run();
     return this.toDomain(row);
@@ -148,12 +149,32 @@ export class ApprovalStore {
       .map((r) => r.id);
   }
 
+  /** Approvals whose saved status Desk does not have, for example after a restart. */
+  notOnDesk(): string[] {
+    const behind = and(isNotNull(approvals.deskStatus), ne(approvals.deskStatus, approvals.status));
+    const older = and(
+      isNull(approvals.deskStatus),
+      eq(approvals.status, "pending"),
+      gt(approvals.expiresAt, this.now().getTime()),
+    );
+    return this.db
+      .select({ id: approvals.id })
+      .from(approvals)
+      .where(or(behind, older))
+      .all()
+      .map((r) => r.id);
+  }
+
+  markOnDesk(id: string, deskStatus: Approval["status"]): void {
+    this.db.update(approvals).set({ deskStatus }).where(eq(approvals.id, id)).run();
+  }
+
   /** Save the expiry (= Deny) of an Approval past its time. True only for the first call. */
   expire(id: string): boolean {
     if (!this.due().includes(id)) return false;
     this.db
       .update(approvals)
-      .set({ status: "expired", resolvedAt: this.now().getTime() })
+      .set({ status: "expired", resolvedAt: this.now().getTime(), deskStatus: "expired" })
       .where(eq(approvals.id, id))
       .run();
     return true;
