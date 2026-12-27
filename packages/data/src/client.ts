@@ -297,6 +297,8 @@ export function createApiClient(options: ApiClientOptions) {
     updateMe: (body: RouteBody<"updateMe">) => call("updateMe", { body }),
     listBots: () => call("listBots"),
     getBot: (bot: string) => call("getBot", { params: { bot } }),
+    setReaction: (bot: string, id: string, emoji: string | null) =>
+      call("setReaction", { params: { bot, id }, body: { emoji } }),
     listMessages: (bot: string, thread?: string) => call("listMessages", { params: { bot }, query: { thread } }),
     wsTicket: (bot: string) => call("wsTicket", { params: { bot } }),
     listApprovals: (bot: string, status?: string) => call("listApprovals", { params: { bot }, query: { status } }),
@@ -311,6 +313,7 @@ export function createApiClient(options: ApiClientOptions) {
 
     // ---- Turns, Runs, Bot settings ----
     listTurns: (bot: string, thread?: string) => call("listTurns", { params: { bot }, query: { thread } }),
+    activeWork: (bot: string) => call("activeWork", { params: { bot } }),
     stopRun: (bot: string, runId: string) => call("stopRun", { params: { bot, runId } }),
     pauseAll: () => call("pauseAll"),
     getBotSettings: (bot: string) => call("getBotSettings", { params: { bot } }),

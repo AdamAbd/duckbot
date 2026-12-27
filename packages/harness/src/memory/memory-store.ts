@@ -4,6 +4,7 @@ import {
   type ActivityDayView,
   type ActivityKind,
   type ActivityLogEntry,
+  type Approval,
   type Clock,
   type LongTermMemoryEntry,
   type MemoryChangelogEntry,
@@ -54,6 +55,26 @@ export interface MemoryStoreOptions {
   clock: Clock;
   /** Ledger redaction of the current turn (or identity). Applied before every write. */
   redact?: (text: string) => string;
+  /** State of an Approval now, for its Activity Log entry. */
+  approval?: (id: string) => Pick<Approval, "status" | "closedBy"> | null;
+}
+
+const APPROVAL_ENTRY = "act_apr_";
+
+function approvalDetail(approval: Pick<Approval, "status" | "closedBy"> | null | undefined): string {
+  switch (approval?.status) {
+    case "pending":
+      return "Needs your Approval";
+    case "approved":
+      // The User approved, and the action did not run, for example after Stop.
+      return approval.closedBy ? "Approved · Not done" : "Approved";
+    case "denied":
+      return approval.closedBy ? "Not approved" : "You denied";
+    case "expired":
+      return "Expired";
+    default:
+      return "Approval";
+  }
 }
 
 export class MemoryStore {
@@ -62,6 +83,7 @@ export class MemoryStore {
   private readonly index: MemoryIndex;
   private readonly clock: Clock;
   private readonly redactFn: (text: string) => string;
+  private readonly approval: MemoryStoreOptions["approval"];
 
   constructor(options: MemoryStoreOptions) {
     this.db = options.db;
@@ -69,6 +91,7 @@ export class MemoryStore {
     this.index = options.index;
     this.clock = options.clock;
     this.redactFn = options.redact ?? ((t) => t);
+    this.approval = options.approval;
   }
 
   /**
@@ -83,6 +106,7 @@ export class MemoryStore {
       index: this.index,
       clock: this.clock,
       redact: (t) => redact(base(t)),
+      ...(this.approval ? { approval: this.approval } : {}),
     });
   }
 
@@ -255,10 +279,17 @@ export class MemoryStore {
 
   // -------------------------------------------------------------- Activity Log
 
-  logActivity(input: { kind: ActivityKind; summary: string; detail?: string; timezone: string }): ActivityLogEntry {
+  logActivity(input: {
+    kind: ActivityKind;
+    summary: string;
+    detail?: string;
+    timezone: string;
+    /** The entry then shows the state of this Approval. */
+    approvalId?: string;
+  }): ActivityLogEntry {
     const now = this.nowMs();
     const row = {
-      id: `act_${crypto.randomUUID()}`,
+      id: `act_${input.approvalId ?? crypto.randomUUID()}`,
       day: localDayKey(now, input.timezone),
       kind: input.kind,
       summary: this.clean(input.summary).slice(0, 2000) || "Activity",
@@ -271,13 +302,16 @@ export class MemoryStore {
   }
 
   private toActivity(r: typeof activityLog.$inferSelect): ActivityLogEntry {
+    // An entry from before M22 does not know its Approval.
+    const approval = r.id.startsWith(APPROVAL_ENTRY) ? this.approval?.(r.id.slice("act_".length)) : null;
     return {
       id: r.id,
       botId: this.botId,
       day: r.day,
       kind: r.kind,
       summary: r.summary,
-      detail: r.detail,
+      detail: r.kind === "approval" ? approvalDetail(approval) : r.detail,
+      waiting: approval?.status === "pending",
       createdAt: this.iso(r.createdAt),
     };
   }

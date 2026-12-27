@@ -4,13 +4,14 @@ import { Text, cn } from "../../lib/rn";
 import { DuckAvatar } from "../brand/duck-avatar.native";
 import { RightPanel } from "../shell/app-shell.native";
 import { Badge } from "../ui/badge.native";
+import { CountBadge } from "../ui/count-badge.native";
 import { Tabs, TabsList, TabsTrigger } from "../ui/tabs.native";
 import type {
   BoardColumnProps,
   TaskCardProps,
   TaskDetailRowProps,
   TaskPanelProps,
-  TasksToolbarProps,
+  TasksViewTabsProps,
   TasksView,
 } from "./tasks.types";
 
@@ -80,26 +81,23 @@ export function TaskBoard({ children }: { children: ReactNode }) {
 export function BoardColumn({ label, count, children, className }: BoardColumnProps) {
   return (
     <View aria-label={label} className={cn("w-64 shrink-0 flex-col gap-2 rounded-surface bg-sidebar p-2", className)}>
-      <View className="flex-row items-center gap-2 px-1">
+      <View className="h-7 flex-row items-center gap-2 px-1">
         <Text className="font-medium">{label}</Text>
-        {count !== undefined ? <Text className="text-muted-foreground">{count}</Text> : null}
+        {count ? <CountBadge count={count} /> : null}
       </View>
       {children}
     </View>
   );
 }
 
-export function TasksToolbar({ view, onViewChange, filter, className }: TasksToolbarProps) {
+export function TasksViewTabs({ view, onViewChange, className }: TasksViewTabsProps) {
   return (
-    <View className={cn("w-full flex-row flex-wrap items-center gap-2", className)}>
-      {filter}
-      <Tabs value={view} onValueChange={(v: string) => onViewChange?.(v as TasksView)} className="ml-auto">
-        <TabsList>
-          <TabsTrigger value="list">List</TabsTrigger>
-          <TabsTrigger value="board">Board</TabsTrigger>
-        </TabsList>
-      </Tabs>
-    </View>
+    <Tabs value={view} onValueChange={(v: string) => onViewChange?.(v as TasksView)} className={className}>
+      <TabsList>
+        <TabsTrigger value="list">List</TabsTrigger>
+        <TabsTrigger value="board">Board</TabsTrigger>
+      </TabsList>
+    </Tabs>
   );
 }
 

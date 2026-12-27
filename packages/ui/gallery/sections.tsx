@@ -53,7 +53,6 @@ import {
   ErrorCard,
   ExportFormat,
   FilterMenu,
-  FilterSelect,
   FormCard,
   GroupBar,
   GroupHeader,
@@ -90,7 +89,7 @@ import {
   TabsList,
   TabsTrigger,
   TaskCard,
-  TasksToolbar,
+  TasksViewTabs,
   Textarea,
   ThreadPanel,
   Tooltip,
@@ -232,16 +231,9 @@ function BotPanelDemo() {
   );
 }
 
-function ToolbarDemo() {
+function TasksViewDemo() {
   const [view, setView] = useState<TasksView>("board");
-  return (
-    <TasksToolbar
-      className="w-[1056px]"
-      view={view}
-      onViewChange={setView}
-      filter={<FilterSelect label="Bot" options={bots} value="all" />}
-    />
-  );
+  return <TasksViewTabs view={view} onViewChange={setView} />;
 }
 
 function DialogDemo() {
@@ -484,7 +476,7 @@ export const sections: Section[] = [
                   logo: "gemini",
                   onSelect: () => {},
                 }}
-                onHistory={() => {}}
+                onWork={() => {}}
                 onMore={() => {}}
               />
             </div>
@@ -723,6 +715,11 @@ export const sections: Section[] = [
           onRemoveAttachment={() => {}}
           onAttach={() => {}}
         />
+        <Composer
+          defaultValue="Does the plan match?"
+          attachments={[{ id: "c", kind: "file", name: "plan.pdf", state: "uploading", progress: 62 }]}
+          sending={{ progress: 62 }}
+        />
         <Picker items={mentionItems} activeIndex={1} onPick={() => {}} />
       </div>
     ),
@@ -844,7 +841,7 @@ export const sections: Section[] = [
     title: "Tasks: Toolbar, Board Column, Task Card",
     render: () => (
       <div className="flex flex-col gap-4">
-        <ToolbarDemo />
+        <TasksViewDemo />
         <div className="flex gap-4">
           <BoardColumn label="To do" count={2}>
             <TaskCard title="Draft launch post" detail="From you" bot="Chief of Staff" character="chief-of-staff" />
@@ -875,7 +872,7 @@ export const sections: Section[] = [
     render: () => (
       <div className={`${W} flex flex-col gap-6`}>
         <div className="flex flex-col">
-          <ActivityLogRow time="09:12" title="Asked to send a reply to Dana Lee" detail="Approval · waiting" />
+          <ActivityLogRow time="09:12" title="Asked to send a reply to Dana Lee" detail="Needs your Approval" waiting />
           <Separator />
           <ActivityLogRow time="08:02" title="Ran Morning brief" />
         </div>

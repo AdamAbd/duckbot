@@ -24,7 +24,6 @@ import {
   DeskCard,
   DeskCardHeader,
   DreamingDiffCard,
-  DuckAvatar,
   Empty,
   FilterMenu,
   GroupHeader,
@@ -38,7 +37,7 @@ import {
   type DeskCardProps,
   type DreamingChange,
 } from "@duckbot/ui";
-import { Inbox, ListFilter, X } from "lucide-react";
+import { Inbox, ListFilter } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AppPage } from "../../app/app-page";
 import { useDocumentTitle } from "../../app/route-frame";
@@ -46,6 +45,7 @@ import { ApprovalBlock, useApprovalActions } from "../chat/approval-block";
 import { approvalDescription, approvalResult, approvalRows, emailPreview } from "../chat/thread-model";
 import { SecretRequestBlock } from "../chat/secret-card";
 import { deskFilterOf, useRememberDeskFilter } from "./desk-filter";
+import { FilterPill } from "./filter-pill";
 import { LoadFailure, Loaded } from "./load-failure";
 import { PageFailure } from "./page-recovery";
 import { useNavigation, useSearchUpdater } from "../../navigation";
@@ -185,17 +185,6 @@ export function DeskScreen() {
   );
 }
 
-/** An active filter. A Bot that does not exist shows its slug, so the User can always remove it. */
-function FilterPill({ name, bot, onRemove }: { name: string; bot?: Bot | undefined; onRemove: () => void }) {
-  return (
-    <Button variant="outline" aria-label={`Remove filter: ${name}`} onClick={onRemove}>
-      {bot ? <DuckAvatar character={characterOf(bot)} size={16} /> : null}
-      {name}
-      <Icon as={X} />
-    </Button>
-  );
-}
-
 /**
  * D7: ask for browser notification permission once, the first time a Bot needs the User (never at
  * sign-up). The browser draws its own prompt. Desktop and mobile skip this (native notifications).
@@ -282,7 +271,7 @@ function DeskApproval({
       kind="needs-you"
       source={waiting}
       body={approvalDescription(bot.name, approval)}
-      details={approvalRows(approval)}
+      details={approvalRows(approval, bot.name)}
       needsApproval={busy === null}
       {...(error ? { error } : {})}
       primaryAction={{

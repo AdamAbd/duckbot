@@ -37,6 +37,14 @@ const dragFiles = (drop: boolean, big = false) => `(async () => {
 })()`;
 const READY_FILES = `document.querySelectorAll('[data-slot="attachment-tile"][data-file-state="idle"]').length`;
 
+/** The uploads stop at 62%, so a message waits for its files. */
+const STOP_UPLOADS = `(() => {
+  XMLHttpRequest.prototype.send = function () {
+    this.upload.dispatchEvent(new ProgressEvent("progress", { lengthComputable: true, loaded: 62, total: 100 }));
+  };
+  return true;
+})()`;
+
 /** Account access, Page recovery, Chat and replies, Approvals and Secrets. */
 
 let s: Studio;
@@ -117,6 +125,40 @@ describe("Chat and replies", () => {
         s.browser.waitFor(`!!document.querySelector('[data-slot="lifted-message"]')`);
       },
     });
+    const [question, reply] = (await s.api.listMessages(COS)).slice(-2);
+    await s.api.setReaction(COS, question!.id, "👀");
+    await s.api.setReaction(COS, reply!.id, "👍");
+    const reactions = {
+      ...conversation,
+      ready: `document.querySelectorAll('[data-slot="message-reactions"]').length === 2`,
+    };
+    const last = `[...document.querySelectorAll('[data-sender="bot"] [data-slot="message-actions"]')].at(-1)`;
+    const openQuick = () => {
+      s.browser.js(`${last}.focus() ?? true`);
+      s.browser.press("e");
+      s.browser.waitFor(`document.activeElement?.getAttribute("aria-label") === "React 👍"`);
+    };
+    const smileys = `!!document.querySelector('section[aria-label="Smileys"] button')`;
+    await s.shoot("02-chat-and-replies", "reactions", { ...reactions, prepare: openQuick });
+    await s.shoot("02-chat-and-replies", "all-emojis", {
+      ...reactions,
+      prepare: () => {
+        openQuick();
+        s.browser.clickButton("All emojis");
+        s.browser.waitFor(smileys);
+      },
+    });
+    await s.shoot("02-chat-and-replies", "all-emojis-touch", {
+      ...reactions,
+      prepare: () => {
+        s.browser.js(
+          `(() => { ${last}.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" })); return true; })()`,
+        );
+        s.browser.waitFor(`!!document.querySelector('[data-slot="lifted-message"]')`);
+        s.browser.clickButton("All emojis");
+        s.browser.waitFor(`!!document.querySelector('[data-slot="drawer-content"]') && ${smileys}`);
+      },
+    });
     await s.shoot("02-chat-and-replies", "sidebar-open", { ...conversation, sidebar: "open" });
     await s.shoot("02-chat-and-replies", "mention-menu", {
       ...conversation,
@@ -133,12 +175,26 @@ describe("Chat and replies", () => {
         }
       },
     });
+    // Before the failed step, so that the list has one clear day.
+    await s.shoot("02-chat-and-replies", "work-idle", {
+      path: `${chat(COS)}?panel=work`,
+      ready: `${hasText("Not working right now")} && ${hasText("Activity today")}`,
+    });
     await s.ask(COS, "/fail");
     await s.shoot("02-chat-and-replies", "failed-step", { path: chat(COS), ready: hasText("/fail") });
     await s.ask(COS, "/openui question");
     await s.shoot("02-chat-and-replies", "question", { path: chat(COS), ready: hasText("Which report?") });
   });
 });
+
+const sendDuringUpload = () => {
+  s.browser.js(STOP_UPLOADS);
+  s.browser.js(dragFiles(true));
+  s.browser.waitText("Uploading 62%");
+  s.browser.typeInComposer("Does the plan match the photo?");
+  s.browser.press("Enter");
+  s.browser.waitFor(`!!document.querySelector('button[aria-label="Cancel send"]')`);
+};
 
 describe("Attached files", () => {
   const bot = "code-bot";
@@ -147,6 +203,10 @@ describe("Attached files", () => {
     s.browser.js(dragFiles(true));
     s.browser.waitFor(`${READY_FILES} === 2`);
   };
+
+  it("saves a message that waits for its files", async () => {
+    await s.shoot("02-chat-and-replies", "send-waits", { ...empty, prepare: sendDuringUpload });
+  });
 
   it("saves the tiles, the preview, the drop area and the refused files", async () => {
     await s.shoot("02-chat-and-replies", "draft-files", { ...empty, prepare: attach });
@@ -193,6 +253,14 @@ describe("Attached files", () => {
     await s.shoot("02-chat-and-replies", "sent-files", {
       path: chat(bot),
       ready: `${READY_FILES} === 2 && ${hasText("Not available")}`,
+    });
+    // A message with files and no text also has React and its reaction.
+    await s.ask(bot, withChatFiles("", [photo, plan]));
+    const question = (await s.api.listMessages(bot)).filter((m) => m.role === "user").at(-1)!;
+    await s.api.setReaction(bot, question.id, "😀");
+    await s.shoot("02-chat-and-replies", "files-reaction", {
+      path: chat(bot),
+      ready: `${READY_FILES} === 4 && !!document.querySelector('[data-slot="message-reactions"]')`,
     });
   });
 });
@@ -257,6 +325,15 @@ describe("Approvals and Secrets", () => {
     await s.shoot("02-chat-and-replies", "working", {
       path: chat(COS),
       ready: `!!document.querySelector('button[aria-label="Stop"]')`,
+    });
+    await s.shoot("02-chat-and-replies", "work-panel", {
+      path: `${chat(COS)}?panel=work`,
+      ready: hasText("Working for"),
+    });
+    await s.shoot("02-chat-and-replies", "working-send-waits", {
+      path: chat(COS),
+      ready: `!!document.querySelector('button[aria-label="Stop"]')`,
+      prepare: sendDuringUpload,
     });
     s.expectComplete();
   });

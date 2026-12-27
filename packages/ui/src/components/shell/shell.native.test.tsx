@@ -49,14 +49,20 @@ describe("native AppShell", () => {
     for (const text of ["Needs your Approval", "Mon", "99+"]) expect(screen.getByText(text)).toBeTruthy();
     expect(screen.getByLabelText("More than 99 unread messages")).toBeTruthy();
   });
-  it("exposes both History and More", () => {
-    const history = vi.fn(),
+  it("Work and More share one pill", () => {
+    const work = vi.fn(),
       more = vi.fn();
-    render(<TopBar onHistory={history} onMore={more} />);
-    fireEvent.click(screen.getByLabelText("History"));
+    render(<TopBar onWork={work} onMore={more} />);
+    expect(screen.getByLabelText("Work").parentElement).toBe(screen.getByLabelText("More").parentElement);
+    fireEvent.click(screen.getByLabelText("Work"));
     fireEvent.click(screen.getByLabelText("More"));
-    expect(history).toHaveBeenCalledOnce();
+    expect(work).toHaveBeenCalledOnce();
     expect(more).toHaveBeenCalledOnce();
+  });
+  it("shows the view switch, one title and the actions of a page", () => {
+    render(<TopBar title="Tasks" onMenu={vi.fn()} leading={<span>Views</span>} actions={<span>Add</span>} />);
+    for (const text of ["Views", "Add"]) expect(screen.getByText(text)).toBeTruthy();
+    expect(screen.getAllByText("Tasks")).toHaveLength(1);
   });
   it("puts Back beside the pill, which shows the Model and opens the Bot Panel", () => {
     const back = vi.fn(),

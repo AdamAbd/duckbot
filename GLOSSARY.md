@@ -83,7 +83,7 @@ The small menu opened from the User avatar and name at the bottom of the Sidebar
 *Do not use*: Profile menu, Account popover
 
 **Top Bar**
-The bar at the top of each page. In a conversation, it shows the Bot Identity and the actions. On other pages, it shows a centered title and the actions of the page.
+The bar at the top of each page. In a conversation, it shows the Bot Identity and the actions. On other pages, it shows a centered title and the actions of the page. A page with more than one view shows the view switch at the left.
 *Do not use*: Quiet-pill Top Bar, chat header bar
 
 **Bot Identity**
@@ -91,7 +91,7 @@ The raised pill in the Top Bar of a conversation. It shows the avatar, the name,
 *Do not use*: Model selector pill, chat title
 
 **Work Panel**
-The 400 px right-side panel that shows the Computer screen and the activity of one Bot, with Stop. The `Work` button in the Top Bar opens it. A Group does not have this button. It is separate from the Bot Panel. On mobile, it is a drawer from the bottom. Planned for M22.
+The 400 px right-side panel that shows the current work and the activity of one Bot, with Stop. The `Work` button in the Top Bar opens it. A Group does not have this button. It is separate from the Bot Panel. On mobile, it is a drawer from the bottom. The Computer screen comes with M15.
 *Do not use*: Activity drawer, computer panel
 
 **Brand Panel**
@@ -99,7 +99,7 @@ The brand-blue (`#0B4EB6`) panel with the yellow `duckvatar` shown beside sign-u
 *Do not use*: Hero panel, auth banner
 
 **Composer**
-The single-line quiet pill input bar (`Rich Chat Composer`). Use `+` to attach files, `@` to mention Bots or Apps (M21 adds names of attached files), and `/` to invoke Skills. While the Bot works, a round Stop icon button replaces Send, and a new message steers the current turn.
+The single-line quiet pill input bar (`Rich Chat Composer`). Use `+` to attach files, `@` to mention Bots or Apps (M21 adds names of attached files), and `/` to invoke Skills. While the Bot works, a round Stop icon button replaces Send, and a new message steers the current turn. While a message waits for its files, a stop button with a progress ring replaces Send.
 *Do not use*: Input box, prompt box
 
 **Attachment Tile**
@@ -179,11 +179,11 @@ The one row on each Bot work turn. While the Bot works, it shows the current ste
 *Do not use*: Thinking log, tool trace, work row, streaming status
 
 **Message Actions**
-The bar beside a message bubble with React, Reply, Copy, and More. On mobile, press and hold a message to see the same actions ([chat.md](./docs/architecture/chat.md#message-actions)). Direct chat has the bar, Copy, and More. React, Reply, and the actions in Groups, Channels, and Threads are planned for M21.
+The bar beside a message bubble with React, Reply, Copy, and More. On mobile, press and hold a message to see the same actions ([chat.md](./docs/architecture/chat.md#message-actions)). Direct chat has the bar, React, Copy, and More. Reply and the actions in Groups, Channels, and Threads are planned for M21.
 *Do not use*: Message toolbar, context menu, footer actions
 
 **Reaction**
-One emoji that a User or a Bot adds to a message. It never starts a Turn and never decides an Approval. Planned for M21.
+One emoji that a User or a Bot adds to a message. It never starts a Turn and never decides an Approval. Direct chat has it. Groups, Channels, and Threads get it in M21 ([chat.md](./docs/architecture/chat.md#reactions)).
 *Do not use*: Emoticon, like, vote
 
 **Quote**
@@ -295,7 +295,7 @@ An optional lightweight deterministic check (such as a URL or App state hash) th
 *Do not use*: Pre-check, hash gate
 
 **Trigger**
-An external signal (such as an App update or inbound email) that wakes a Bot to act.
+An external signal (such as an App update or inbound email) that wakes a Bot to act. The User approves each new or resumed Trigger. A pause needs an Approval only in a background Run.
 *Do not use*: Event (for Trigger), hook, webhook
 
 **Heartbeat**

@@ -1,7 +1,8 @@
 import type { ChatMessage, MessagePart } from "@duckbot/domain";
 import { EventType, type ModelMessage, type StreamChunk } from "@tanstack/ai";
+import { reactionNote } from "./reactions";
 
-type HistoryMessage = Pick<ChatMessage, "role" | "parts">;
+type HistoryMessage = Pick<ChatMessage, "role" | "parts" | "reactions">;
 type ToolCallPart = Extract<MessagePart, { type: "tool-call" }>;
 type ToolResultPart = Extract<MessagePart, { type: "tool-result" }>;
 
@@ -13,6 +14,9 @@ type ToolResultPart = Extract<MessagePart, { type: "tool-result" }>;
  *
  * A result can be in a later message, after other messages, when the User answered an Approval
  * late. The Model API wants each result directly after its call, so it moves there.
+ *
+ * A reaction of the User becomes one line of data beside its message. The line comes before a User
+ * message, because the last User message must stay the newest one. A reaction of the Bot was its answer.
  */
 export function toModelMessages(
   history: ReadonlyArray<HistoryMessage>,
@@ -26,12 +30,16 @@ export function toModelMessages(
   const out: ModelMessage[] = [];
   for (const m of history) {
     if (m.role === "system") continue;
+    const byUser = m.reactions?.find((r) => r.author === "user");
     if (m.role === "user") {
       const text = m.parts
         .filter((p) => p.type === "text")
         .map((p) => (p as { content: string }).content)
         .join("");
+      if (text && byUser) out.push({ role: "user", content: reactionNote(byUser, "the message below") });
       if (text) out.push({ role: "user", content: text });
+      const byBot = m.reactions?.find((r) => r.author === "bot");
+      if (text && byBot) out.push({ role: "assistant", content: byBot.emoji });
       continue;
     }
     let text = "";
@@ -80,6 +88,9 @@ export function toModelMessages(
       }
     }
     flush();
+    // A call that waits for its result must stay the last message.
+    const waits = m.parts.some((p) => p.type === "tool-call" && !resolved.has(p.id) && keep(p.id));
+    if (byUser && !waits) out.push({ role: "user", content: reactionNote(byUser, "your message above") });
   }
   return out;
 }

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { MessageSender } from "./model";
 
-export type MessageActionId = "copy" | "copy-part" | "select-text" | "edit" | "steps" | "retry";
+export type MessageActionId = "react" | "copy" | "copy-part" | "select-text" | "edit" | "steps" | "retry";
 
 /**
  * Where an action shows. `bar`: the icons beside the bubble. `more`: the More menu of the bar.
@@ -15,6 +15,27 @@ export interface MessagePart {
   html?: string;
 }
 
+/** One reaction on a message. */
+export interface MessageReaction {
+  emoji: string;
+  /** Full text for a screen reader, for example `Chief of Staff reacted 👍`. */
+  label: string;
+  /** From the User: a press on it removes it. */
+  mine: boolean;
+  /** It waits for the connection, so it is faded. */
+  waiting?: boolean;
+}
+
+/** What the quick emojis and the emoji picker need. */
+export interface ReactionPicker {
+  quick: readonly string[];
+  recent: readonly string[];
+  /** The emoji of the User that is on now. */
+  selected: string | null;
+  /** The emoji that is on now: remove it. */
+  onPick: (emoji: string) => void;
+}
+
 /** One entry of the action list of a message. The bar and all menus read the same list, in this order. */
 export interface MessageAction {
   id: MessageActionId;
@@ -22,6 +43,8 @@ export interface MessageAction {
   places: readonly MessageActionPlace[];
   /** One key that starts the action while the message has the focus, for example `c`. */
   shortcut?: string;
+  /** Only for `react`, which opens the quick emojis and not `onAction`. On touch they are above the message. */
+  picker?: ReactionPicker;
   /** The action moves the focus to another control, so the closed menu does not take it back. */
   movesFocus?: boolean;
   /** Without `part`: the full message. `select-text` has no handler, because the part itself opens the selection. */
@@ -33,6 +56,8 @@ export interface MessageActionsProps {
   actions: readonly MessageAction[];
   /** The bubble. */
   children: ReactNode;
+  /** The reactions on the bottom edge of the bubble. */
+  reactions?: readonly MessageReaction[] | undefined;
   /** Native only: the text for `Select text`. Web reads it from the bubble. */
   text?: string | undefined;
   className?: string;

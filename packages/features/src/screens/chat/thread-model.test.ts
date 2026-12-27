@@ -472,7 +472,13 @@ describe("buildThread", () => {
     expect(items.map((i) => i.kind)).toEqual(["user", "bot", "user"]);
     const bot = items[1]!;
     if (bot.kind !== "bot") throw new Error();
-    expect(bot.after).toEqual([{ kind: "text", message: expect.objectContaining({ text: "Ech", streaming: true }) }]);
+    expect(bot.after).toEqual([
+      {
+        kind: "text",
+        react: { messageId: "live" },
+        message: expect.objectContaining({ text: "Ech", streaming: true }),
+      },
+    ]);
     expect(bot.trace).toMatchObject({ state: "working", label: "Stopping…" });
     expect(items[2]).toMatchObject({ pending: true, text: "next" });
     expect(lastUserMessage(items)).toBeNull();
@@ -722,6 +728,54 @@ describe("routineDetails", () => {
   });
 });
 
+describe("Trigger Approval (#120)", () => {
+  const created = {
+    app: "github",
+    event: "GITHUB_ISSUE_ADDED",
+    title: "New issue",
+    prompt: `${"Read the issue. ".repeat(200)}Then ask\u202eme`,
+    debounceMs: 60_000,
+  };
+  const create = { toolName: "create_trigger", actionClass: "read" as const, input: created };
+
+  it("shows the App, the event, the Bot, and what the Bot does, in full", () => {
+    expect(approvalRows(create, "Chief of Staff")).toEqual([
+      { label: "Name", value: "New issue" },
+      { label: "App", value: "GitHub" },
+      { label: "Event", value: "GITHUB_ISSUE_ADDED" },
+      { label: "Bot", value: "Chief of Staff" },
+      { label: "What the Bot does", value: created.prompt.replace("\u202e", "\\u{202e}") },
+      { label: "Starts at most", value: "Once each minute" },
+    ]);
+    expect(approvalDescription("Chief of Staff", create)).toBe(
+      "Chief of Staff wants to start work when this happens in GitHub.",
+    );
+  });
+
+  it("shows the saved values of a resume, and a value with no label of its own", () => {
+    const input = { triggerId: "trg_1", trigger: { ...created, status: "paused", target: "main" } };
+    const rows = approvalRows({ toolName: "resume_trigger", input }, "Code Bot").map((r) => r.label);
+    expect(rows).toEqual([
+      "Name",
+      "App",
+      "Event",
+      "Bot",
+      "What the Bot does",
+      "Starts at most",
+      "Status now",
+      "Target",
+    ]);
+  });
+
+  it("has no values on the docked card, and says that nothing changed", () => {
+    for (const toolName of ["create_trigger", "pause_trigger", "resume_trigger"])
+      expect(dockedDescription({ ...create, toolName })).toBe("Open the card to see all values.");
+    expect(approvalResult({ ...create, status: "denied", summary: "Add a Trigger: New issue" })).toBe(
+      "You denied · Nothing changed",
+    );
+  });
+});
+
 describe("Coding Agent Approval", () => {
   const command = `echo ${"long ".repeat(1200)}&& echo the-end`;
   const place = {
@@ -816,7 +870,7 @@ describe("One presenter for chat and Desk (#55)", () => {
       long,
       tags: ["a"],
     };
-    expect(approvalRows({ toolName: "calendar_create", input })).toEqual([
+    expect(approvalRows({ toolName: "calendar_create", input }, "Bot")).toEqual([
       { label: "To", value: "a@b.c" },
       { label: "Reply in email thread", value: "t1" },
       { label: "Start time", value: "09:00" },
@@ -831,7 +885,7 @@ describe("One presenter for chat and Desk (#55)", () => {
   it("shows an App tool with its App, its action, and each value", () => {
     const input = { slug: "GMAIL_SEND_EMAIL", arguments: { recipient_email: "a@b.c", subject: "Hi", is_html: false } };
     const a = { toolName: "use_app_tool_with_approval", actionClass: "send" as const, input };
-    expect(approvalRows(a)).toEqual([
+    expect(approvalRows(a, "Bot")).toEqual([
       { label: "App", value: "Gmail" },
       { label: "Action", value: "Send email" },
       { label: "To", value: "a@b.c" },
@@ -841,7 +895,7 @@ describe("One presenter for chat and Desk (#55)", () => {
     expect(approvalDescription("Chief", a)).toBe("Chief wants to send this from your Gmail.");
     // No two values with one label, and an unknown App tool hides nothing.
     const other = { slug: "ACME_DO", arguments: { to: "x", recipient: "y" }, extra: 1 };
-    expect(approvalRows({ ...a, input: other }).map((r) => `${r.label}: ${r.value}`)).toEqual([
+    expect(approvalRows({ ...a, input: other }, "Bot").map((r) => `${r.label}: ${r.value}`)).toEqual([
       "App: Acme",
       "Action: Do",
       "To: x",
@@ -1001,5 +1055,82 @@ describe("incoming email (#67)", () => {
   it("shows the saved text when the email comes from another version", () => {
     const items = buildThread(input({ messages: [mail("e1", null, 1, { sender: "new shape" })] }));
     expect(items).toMatchObject([{ kind: "user", text: expect.stringContaining("Email from pa@example.com") }]);
+  });
+});
+
+describe("Reactions", () => {
+  const up = [{ author: "user" as const, emoji: "👍" }];
+  const reactOf = (items: ReturnType<typeof buildThread>) =>
+    items.flatMap((i): unknown[][] =>
+      i.kind === "bot"
+        ? [...i.before, ...i.after].map((s) => (s.kind === "text" ? [s.message.text, s.react] : [s.kind]))
+        : i.kind === "user"
+          ? [[i.text, i.reactions]]
+          : [],
+    );
+  const parts = (...content: string[]) => content.map((c) => ({ type: "text", content: c }));
+
+  it("puts them on the last bubble of a message", () => {
+    const tool = { type: "tool-call", id: "c1", name: "x", arguments: "{}", state: "complete" };
+    const reply = msg("a1", "assistant", "", "r1", 2, { reactions: up });
+    reply.parts = [...parts("Checking"), tool, ...parts("Done")] as never;
+    const items = buildThread(
+      input({ messages: [msg("u1", "user", "hi", "r1", 1, { reactions: up }), reply], turns: [turn("r1", "done", 1)] }),
+    );
+    expect(reactOf(items)).toEqual([
+      ["hi", up],
+      ["Checking", undefined],
+      ["Done", { messageId: "a1", reactions: up }],
+    ]);
+  });
+
+  it("follows a reply that streams, and uses only the saved list after it", () => {
+    const user = msg("u1", "user", "hi", "r1", 1);
+    const overlay = ["One", "Two"].map((text, i) => ({
+      id: `m${i}`,
+      role: "assistant" as const,
+      runId: "r1",
+      parts: parts(text),
+    }));
+    // `u1`: the message of the User in the same run has its own reaction.
+    const liveReactions = { m0: up, u1: [{ author: "user" as const, emoji: "👀" }] };
+    const streaming = buildThread(
+      input({ messages: [user], turns: [turn("r1", "working", 1)], overlay, liveReactions }),
+    );
+    expect(reactOf(streaming).slice(1)).toEqual([
+      ["One", undefined],
+      ["Two", { messageId: "m0", reactions: up }],
+    ]);
+    const saved = msg("m0", "assistant", "One", "r1", 2);
+    const after = buildThread(input({ messages: [user, saved], turns: [turn("r1", "done", 1)], liveReactions }));
+    expect(reactOf(after)[1]).toEqual(["One", { messageId: "m0", reactions: undefined }]);
+  });
+
+  it("shows no Bot item for a reply that is only a reaction", () => {
+    const user = msg("u1", "user", "Thanks", "r1", 1);
+    const overlay = [{ id: "m1", role: "assistant" as const, runId: "r1", parts: parts("🎉") }];
+    const working = buildThread(input({ messages: [user], turns: [turn("r1", "working", 1)], overlay }));
+    expect(reactOf(working)).toEqual([["Thanks", undefined]]);
+    const reactions = [{ author: "bot" as const, emoji: "🎉" }];
+    const done = buildThread(input({ messages: [{ ...user, reactions }], turns: [turn("r1", "done", 1)] }));
+    expect(done.map((i) => i.kind)).toEqual(["user"]);
+  });
+
+  it("never shows the emoji as a bubble, while the saved reaction still loads", () => {
+    const user = msg("u1", "user", "Thanks", "r1", 1);
+    const reacted = { ...user, reactions: [{ author: "bot" as const, emoji: "🎉" }] };
+    const overlay = [{ id: "m1", role: "assistant" as const, runId: "r1", parts: parts("🎉") }];
+    const working = turn("r1", "working", 1);
+    const done = turn("r1", "done", 1);
+    // The overlay stays after the Turn, and the reads of Turns and messages can end in each order.
+    const steps = [
+      { messages: [user], turns: [working] },
+      { messages: [user], turns: [done] },
+      { messages: [reacted], turns: [working] },
+      { messages: [reacted], turns: [done] },
+    ].map((step) => buildThread(input({ ...step, overlay })));
+    for (const items of steps) expect(reactOf(items)).toHaveLength(1);
+    expect(steps[1]!.map((i) => i.kind)).toEqual(["user"]);
+    expect(reactOf(steps[3]!)).toEqual([["Thanks", reacted.reactions]]);
   });
 });

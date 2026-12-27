@@ -13,13 +13,13 @@ import type {
   ExportFormatValue,
 } from "./memory.types";
 
-export function ActivityLogRow({ time, title, detail, className }: ActivityLogRowProps) {
+export function ActivityLogRow({ time, title, detail, waiting = false, className }: ActivityLogRowProps) {
   return (
     <View className={cn("flex-row items-baseline gap-3 py-2", className)}>
       <Text className="w-10 shrink-0 text-muted-foreground">{time}</Text>
       <View className="min-w-0 flex-1 flex-col gap-0.5">
         <Text>{title}</Text>
-        {detail ? <Text className="text-muted-foreground">{detail}</Text> : null}
+        {detail ? <Text className={waiting ? "text-warning" : "text-muted-foreground"}>{detail}</Text> : null}
       </View>
     </View>
   );

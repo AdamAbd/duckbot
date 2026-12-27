@@ -81,6 +81,7 @@ import { Route as ApiBotsBotRunsRouteImport } from './routes/api/bots.$bot.runs'
 import { Route as ApiBotsBotSettingsRouteImport } from './routes/api/bots.$bot.settings'
 import { Route as ApiBotsBotSuggestionsRouteImport } from './routes/api/bots.$bot.suggestions'
 import { Route as ApiBotsBotTurnsRouteImport } from './routes/api/bots.$bot.turns'
+import { Route as ApiBotsBotWorkRouteImport } from './routes/api/bots.$bot.work'
 import { Route as ApiBotsBotWsTicketRouteImport } from './routes/api/bots.$bot.ws-ticket'
 import { Route as ApiChannelsChannelStateRouteImport } from './routes/api/channels.$channel.state'
 import { Route as ApiChannelsChannelThreadsRouteImport } from './routes/api/channels.$channel.threads'
@@ -125,6 +126,7 @@ import { Route as ApiBotsBotCodingRunsIdInputRouteImport } from './routes/api/bo
 import { Route as ApiBotsBotCodingRunsIdStopRouteImport } from './routes/api/bots.$bot.coding-runs.$id.stop'
 import { Route as ApiBotsBotMemoryLongTermIdRouteImport } from './routes/api/bots.$bot.memory.long-term.$id'
 import { Route as ApiBotsBotMemoryProposalsIdRouteImport } from './routes/api/bots.$bot.memory.proposals.$id'
+import { Route as ApiBotsBotMessagesIdReactionRouteImport } from './routes/api/bots.$bot.messages.$id.reaction'
 import { Route as ApiBotsBotRoutinesIdRunRouteImport } from './routes/api/bots.$bot.routines.$id.run'
 import { Route as ApiBotsBotRunsRunIdStopRouteImport } from './routes/api/bots.$bot.runs.$runId.stop'
 import { Route as ApiChannelsChannelMembersMemberSubscriptionsRouteImport } from './routes/api/channels.$channel.members.$member.subscriptions'
@@ -496,6 +498,11 @@ const ApiBotsBotTurnsRoute = ApiBotsBotTurnsRouteImport.update({
   path: '/turns',
   getParentRoute: () => ApiBotsBotRoute,
 } as any)
+const ApiBotsBotWorkRoute = ApiBotsBotWorkRouteImport.update({
+  id: '/work',
+  path: '/work',
+  getParentRoute: () => ApiBotsBotRoute,
+} as any)
 const ApiBotsBotWsTicketRoute = ApiBotsBotWsTicketRouteImport.update({
   id: '/ws-ticket',
   path: '/ws-ticket',
@@ -736,6 +743,12 @@ const ApiBotsBotMemoryProposalsIdRoute =
     path: '/$id',
     getParentRoute: () => ApiBotsBotMemoryProposalsRoute,
   } as any)
+const ApiBotsBotMessagesIdReactionRoute =
+  ApiBotsBotMessagesIdReactionRouteImport.update({
+    id: '/$id/reaction',
+    path: '/$id/reaction',
+    getParentRoute: () => ApiBotsBotMessagesRoute,
+  } as any)
 const ApiBotsBotRoutinesIdRunRoute = ApiBotsBotRoutinesIdRunRouteImport.update({
   id: '/run',
   path: '/run',
@@ -843,13 +856,14 @@ export interface FileRoutesByFullPath {
   '/api/bots/$bot/coding-runs': typeof ApiBotsBotCodingRunsRouteWithChildren
   '/api/bots/$bot/delegations': typeof ApiBotsBotDelegationsRouteWithChildren
   '/api/bots/$bot/memory': typeof ApiBotsBotMemoryRouteWithChildren
-  '/api/bots/$bot/messages': typeof ApiBotsBotMessagesRoute
+  '/api/bots/$bot/messages': typeof ApiBotsBotMessagesRouteWithChildren
   '/api/bots/$bot/pause': typeof ApiBotsBotPauseRoute
   '/api/bots/$bot/policy': typeof ApiBotsBotPolicyRoute
   '/api/bots/$bot/runs': typeof ApiBotsBotRunsRouteWithChildren
   '/api/bots/$bot/settings': typeof ApiBotsBotSettingsRoute
   '/api/bots/$bot/suggestions': typeof ApiBotsBotSuggestionsRoute
   '/api/bots/$bot/turns': typeof ApiBotsBotTurnsRoute
+  '/api/bots/$bot/work': typeof ApiBotsBotWorkRoute
   '/api/bots/$bot/ws-ticket': typeof ApiBotsBotWsTicketRoute
   '/api/channels/$channel/state': typeof ApiChannelsChannelStateRoute
   '/api/channels/$channel/threads': typeof ApiChannelsChannelThreadsRouteWithChildren
@@ -894,6 +908,7 @@ export interface FileRoutesByFullPath {
   '/api/bots/$bot/coding-runs/$id/stop': typeof ApiBotsBotCodingRunsIdStopRoute
   '/api/bots/$bot/memory/long-term/$id': typeof ApiBotsBotMemoryLongTermIdRoute
   '/api/bots/$bot/memory/proposals/$id': typeof ApiBotsBotMemoryProposalsIdRoute
+  '/api/bots/$bot/messages/$id/reaction': typeof ApiBotsBotMessagesIdReactionRoute
   '/api/bots/$bot/routines/$id/run': typeof ApiBotsBotRoutinesIdRunRoute
   '/api/bots/$bot/runs/$runId/stop': typeof ApiBotsBotRunsRunIdStopRoute
   '/api/channels/$channel/members/$member/subscriptions': typeof ApiChannelsChannelMembersMemberSubscriptionsRoute
@@ -968,13 +983,14 @@ export interface FileRoutesByTo {
   '/api/bots/$bot/coding-runs': typeof ApiBotsBotCodingRunsRouteWithChildren
   '/api/bots/$bot/delegations': typeof ApiBotsBotDelegationsRouteWithChildren
   '/api/bots/$bot/memory': typeof ApiBotsBotMemoryRouteWithChildren
-  '/api/bots/$bot/messages': typeof ApiBotsBotMessagesRoute
+  '/api/bots/$bot/messages': typeof ApiBotsBotMessagesRouteWithChildren
   '/api/bots/$bot/pause': typeof ApiBotsBotPauseRoute
   '/api/bots/$bot/policy': typeof ApiBotsBotPolicyRoute
   '/api/bots/$bot/runs': typeof ApiBotsBotRunsRouteWithChildren
   '/api/bots/$bot/settings': typeof ApiBotsBotSettingsRoute
   '/api/bots/$bot/suggestions': typeof ApiBotsBotSuggestionsRoute
   '/api/bots/$bot/turns': typeof ApiBotsBotTurnsRoute
+  '/api/bots/$bot/work': typeof ApiBotsBotWorkRoute
   '/api/bots/$bot/ws-ticket': typeof ApiBotsBotWsTicketRoute
   '/api/channels/$channel/state': typeof ApiChannelsChannelStateRoute
   '/api/channels/$channel/threads': typeof ApiChannelsChannelThreadsRouteWithChildren
@@ -1019,6 +1035,7 @@ export interface FileRoutesByTo {
   '/api/bots/$bot/coding-runs/$id/stop': typeof ApiBotsBotCodingRunsIdStopRoute
   '/api/bots/$bot/memory/long-term/$id': typeof ApiBotsBotMemoryLongTermIdRoute
   '/api/bots/$bot/memory/proposals/$id': typeof ApiBotsBotMemoryProposalsIdRoute
+  '/api/bots/$bot/messages/$id/reaction': typeof ApiBotsBotMessagesIdReactionRoute
   '/api/bots/$bot/routines/$id/run': typeof ApiBotsBotRoutinesIdRunRoute
   '/api/bots/$bot/runs/$runId/stop': typeof ApiBotsBotRunsRunIdStopRoute
   '/api/channels/$channel/members/$member/subscriptions': typeof ApiChannelsChannelMembersMemberSubscriptionsRoute
@@ -1094,13 +1111,14 @@ export interface FileRoutesById {
   '/api/bots/$bot/coding-runs': typeof ApiBotsBotCodingRunsRouteWithChildren
   '/api/bots/$bot/delegations': typeof ApiBotsBotDelegationsRouteWithChildren
   '/api/bots/$bot/memory': typeof ApiBotsBotMemoryRouteWithChildren
-  '/api/bots/$bot/messages': typeof ApiBotsBotMessagesRoute
+  '/api/bots/$bot/messages': typeof ApiBotsBotMessagesRouteWithChildren
   '/api/bots/$bot/pause': typeof ApiBotsBotPauseRoute
   '/api/bots/$bot/policy': typeof ApiBotsBotPolicyRoute
   '/api/bots/$bot/runs': typeof ApiBotsBotRunsRouteWithChildren
   '/api/bots/$bot/settings': typeof ApiBotsBotSettingsRoute
   '/api/bots/$bot/suggestions': typeof ApiBotsBotSuggestionsRoute
   '/api/bots/$bot/turns': typeof ApiBotsBotTurnsRoute
+  '/api/bots/$bot/work': typeof ApiBotsBotWorkRoute
   '/api/bots/$bot/ws-ticket': typeof ApiBotsBotWsTicketRoute
   '/api/channels/$channel/state': typeof ApiChannelsChannelStateRoute
   '/api/channels/$channel/threads': typeof ApiChannelsChannelThreadsRouteWithChildren
@@ -1145,6 +1163,7 @@ export interface FileRoutesById {
   '/api/bots/$bot/coding-runs/$id/stop': typeof ApiBotsBotCodingRunsIdStopRoute
   '/api/bots/$bot/memory/long-term/$id': typeof ApiBotsBotMemoryLongTermIdRoute
   '/api/bots/$bot/memory/proposals/$id': typeof ApiBotsBotMemoryProposalsIdRoute
+  '/api/bots/$bot/messages/$id/reaction': typeof ApiBotsBotMessagesIdReactionRoute
   '/api/bots/$bot/routines/$id/run': typeof ApiBotsBotRoutinesIdRunRoute
   '/api/bots/$bot/runs/$runId/stop': typeof ApiBotsBotRunsRunIdStopRoute
   '/api/channels/$channel/members/$member/subscriptions': typeof ApiChannelsChannelMembersMemberSubscriptionsRoute
@@ -1228,6 +1247,7 @@ export interface FileRouteTypes {
     | '/api/bots/$bot/settings'
     | '/api/bots/$bot/suggestions'
     | '/api/bots/$bot/turns'
+    | '/api/bots/$bot/work'
     | '/api/bots/$bot/ws-ticket'
     | '/api/channels/$channel/state'
     | '/api/channels/$channel/threads'
@@ -1272,6 +1292,7 @@ export interface FileRouteTypes {
     | '/api/bots/$bot/coding-runs/$id/stop'
     | '/api/bots/$bot/memory/long-term/$id'
     | '/api/bots/$bot/memory/proposals/$id'
+    | '/api/bots/$bot/messages/$id/reaction'
     | '/api/bots/$bot/routines/$id/run'
     | '/api/bots/$bot/runs/$runId/stop'
     | '/api/channels/$channel/members/$member/subscriptions'
@@ -1353,6 +1374,7 @@ export interface FileRouteTypes {
     | '/api/bots/$bot/settings'
     | '/api/bots/$bot/suggestions'
     | '/api/bots/$bot/turns'
+    | '/api/bots/$bot/work'
     | '/api/bots/$bot/ws-ticket'
     | '/api/channels/$channel/state'
     | '/api/channels/$channel/threads'
@@ -1397,6 +1419,7 @@ export interface FileRouteTypes {
     | '/api/bots/$bot/coding-runs/$id/stop'
     | '/api/bots/$bot/memory/long-term/$id'
     | '/api/bots/$bot/memory/proposals/$id'
+    | '/api/bots/$bot/messages/$id/reaction'
     | '/api/bots/$bot/routines/$id/run'
     | '/api/bots/$bot/runs/$runId/stop'
     | '/api/channels/$channel/members/$member/subscriptions'
@@ -1478,6 +1501,7 @@ export interface FileRouteTypes {
     | '/api/bots/$bot/settings'
     | '/api/bots/$bot/suggestions'
     | '/api/bots/$bot/turns'
+    | '/api/bots/$bot/work'
     | '/api/bots/$bot/ws-ticket'
     | '/api/channels/$channel/state'
     | '/api/channels/$channel/threads'
@@ -1522,6 +1546,7 @@ export interface FileRouteTypes {
     | '/api/bots/$bot/coding-runs/$id/stop'
     | '/api/bots/$bot/memory/long-term/$id'
     | '/api/bots/$bot/memory/proposals/$id'
+    | '/api/bots/$bot/messages/$id/reaction'
     | '/api/bots/$bot/routines/$id/run'
     | '/api/bots/$bot/runs/$runId/stop'
     | '/api/channels/$channel/members/$member/subscriptions'
@@ -2086,6 +2111,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiBotsBotTurnsRouteImport
       parentRoute: typeof ApiBotsBotRoute
     }
+    '/api/bots/$bot/work': {
+      id: '/api/bots/$bot/work'
+      path: '/work'
+      fullPath: '/api/bots/$bot/work'
+      preLoaderRoute: typeof ApiBotsBotWorkRouteImport
+      parentRoute: typeof ApiBotsBotRoute
+    }
     '/api/bots/$bot/ws-ticket': {
       id: '/api/bots/$bot/ws-ticket'
       path: '/ws-ticket'
@@ -2394,6 +2426,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiBotsBotMemoryProposalsIdRouteImport
       parentRoute: typeof ApiBotsBotMemoryProposalsRoute
     }
+    '/api/bots/$bot/messages/$id/reaction': {
+      id: '/api/bots/$bot/messages/$id/reaction'
+      path: '/$id/reaction'
+      fullPath: '/api/bots/$bot/messages/$id/reaction'
+      preLoaderRoute: typeof ApiBotsBotMessagesIdReactionRouteImport
+      parentRoute: typeof ApiBotsBotMessagesRoute
+    }
     '/api/bots/$bot/routines/$id/run': {
       id: '/api/bots/$bot/routines/$id/run'
       path: '/run'
@@ -2589,6 +2628,17 @@ const ApiBotsBotMemoryRouteChildren: ApiBotsBotMemoryRouteChildren = {
 const ApiBotsBotMemoryRouteWithChildren =
   ApiBotsBotMemoryRoute._addFileChildren(ApiBotsBotMemoryRouteChildren)
 
+interface ApiBotsBotMessagesRouteChildren {
+  ApiBotsBotMessagesIdReactionRoute: typeof ApiBotsBotMessagesIdReactionRoute
+}
+
+const ApiBotsBotMessagesRouteChildren: ApiBotsBotMessagesRouteChildren = {
+  ApiBotsBotMessagesIdReactionRoute: ApiBotsBotMessagesIdReactionRoute,
+}
+
+const ApiBotsBotMessagesRouteWithChildren =
+  ApiBotsBotMessagesRoute._addFileChildren(ApiBotsBotMessagesRouteChildren)
+
 interface ApiBotsBotRunsRouteChildren {
   ApiBotsBotRunsRunIdStopRoute: typeof ApiBotsBotRunsRunIdStopRoute
 }
@@ -2619,13 +2669,14 @@ interface ApiBotsBotRouteChildren {
   ApiBotsBotCodingRunsRoute: typeof ApiBotsBotCodingRunsRouteWithChildren
   ApiBotsBotDelegationsRoute: typeof ApiBotsBotDelegationsRouteWithChildren
   ApiBotsBotMemoryRoute: typeof ApiBotsBotMemoryRouteWithChildren
-  ApiBotsBotMessagesRoute: typeof ApiBotsBotMessagesRoute
+  ApiBotsBotMessagesRoute: typeof ApiBotsBotMessagesRouteWithChildren
   ApiBotsBotPauseRoute: typeof ApiBotsBotPauseRoute
   ApiBotsBotPolicyRoute: typeof ApiBotsBotPolicyRoute
   ApiBotsBotRunsRoute: typeof ApiBotsBotRunsRouteWithChildren
   ApiBotsBotSettingsRoute: typeof ApiBotsBotSettingsRoute
   ApiBotsBotSuggestionsRoute: typeof ApiBotsBotSuggestionsRoute
   ApiBotsBotTurnsRoute: typeof ApiBotsBotTurnsRoute
+  ApiBotsBotWorkRoute: typeof ApiBotsBotWorkRoute
   ApiBotsBotWsTicketRoute: typeof ApiBotsBotWsTicketRoute
   ApiBotsBotMissedRunsIdRoute: typeof ApiBotsBotMissedRunsIdRoute
   ApiBotsBotRoutinesIdRoute: typeof ApiBotsBotRoutinesIdRouteWithChildren
@@ -2638,13 +2689,14 @@ const ApiBotsBotRouteChildren: ApiBotsBotRouteChildren = {
   ApiBotsBotCodingRunsRoute: ApiBotsBotCodingRunsRouteWithChildren,
   ApiBotsBotDelegationsRoute: ApiBotsBotDelegationsRouteWithChildren,
   ApiBotsBotMemoryRoute: ApiBotsBotMemoryRouteWithChildren,
-  ApiBotsBotMessagesRoute: ApiBotsBotMessagesRoute,
+  ApiBotsBotMessagesRoute: ApiBotsBotMessagesRouteWithChildren,
   ApiBotsBotPauseRoute: ApiBotsBotPauseRoute,
   ApiBotsBotPolicyRoute: ApiBotsBotPolicyRoute,
   ApiBotsBotRunsRoute: ApiBotsBotRunsRouteWithChildren,
   ApiBotsBotSettingsRoute: ApiBotsBotSettingsRoute,
   ApiBotsBotSuggestionsRoute: ApiBotsBotSuggestionsRoute,
   ApiBotsBotTurnsRoute: ApiBotsBotTurnsRoute,
+  ApiBotsBotWorkRoute: ApiBotsBotWorkRoute,
   ApiBotsBotWsTicketRoute: ApiBotsBotWsTicketRoute,
   ApiBotsBotMissedRunsIdRoute: ApiBotsBotMissedRunsIdRoute,
   ApiBotsBotRoutinesIdRoute: ApiBotsBotRoutinesIdRouteWithChildren,

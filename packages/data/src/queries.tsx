@@ -3,19 +3,21 @@ import {
   hashKey,
   notifyManager,
   useMutation,
+  useMutationState,
   useQuery,
   useQueryClient,
   type QueryClient,
   type QueryKey,
   type UseQueryOptions,
 } from "@tanstack/react-query";
-import type { Approval, ConversationKind, TaskView } from "@duckbot/domain";
+import type { Approval, ConversationKind, TaskStatus, TaskView } from "@duckbot/domain";
 import { DUCKBOT_EVENTS, parseDuckbotEvent } from "./ws";
 import {
   createContext,
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -53,6 +55,7 @@ export const queryKeys = {
   secretRequest: (id: string) => ["vault", "requests", id] as const,
   modelSlots: ["settings", "models"] as const,
   turns: (bot: string, thread = "main") => ["bots", bot, "turns", thread] as const,
+  work: (bot: string) => ["bots", bot, "work"] as const,
   botSettings: (bot: string) => ["bots", bot, "settings"] as const,
   suggestions: (bot: string, trigger: string, q: string) => ["bots", bot, "suggestions", trigger, q] as const,
   desk: (bot?: string, type?: string) => ["desk", bot ?? "all", type ?? "all"] as const,
@@ -454,7 +457,40 @@ export function useTurns(bot: string, thread?: string) {
 
 export function useStopRun(bot: string) {
   const api = useApiClient();
-  return useMutation({ mutationFn: (runId: string) => api.stopRun(bot, runId) });
+  return useMutation({
+    mutationFn: (runId: string) => api.stopRun(bot, runId),
+    // Offline, fail now. A stop that waits would go out later without a click.
+    networkMode: "always",
+  });
+}
+
+/**
+ * What the Bot does now, in all threads, from the server. A change on the socket of the chat loads it
+ * again. `refreshMs` finds the changes that the socket did not send.
+ */
+export function useActiveWork(bot: string, store: LiveStore, refreshMs: number) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  const live = useLiveState(store);
+  const changes = [
+    live.approvalVersion ?? 0,
+    ...Object.values(live.turns).map((t) => `${t.runId}:${t.status}:${t.step}`),
+    ...Object.values(live.codingRuns ?? {}).map((r) => `${r.id}:${r.status}`),
+  ].join();
+  const first = useRef(changes);
+  useEffect(() => {
+    if (first.current === changes) return;
+    first.current = changes;
+    refreshLive(qc, { queryKey: queryKeys.work(bot) });
+    refreshLive(qc, { queryKey: ["bots", bot, "memory", "activity"] });
+  }, [qc, bot, changes]);
+  return useAuthQuery({
+    queryKey: queryKeys.work(bot),
+    queryFn: () => api.activeWork(bot),
+    refetchInterval: refreshMs,
+    // An old answer can say that work still runs.
+    staleTime: 0,
+  });
 }
 
 /** Kill switch: stop every active turn and Run of the User now. */
@@ -997,11 +1033,16 @@ export function useUndoMemoryChange(bot: string) {
   return useMemoryMutation(bot, (id: string) => api.undoMemoryChange(bot, id));
 }
 
-export function useActivityLog(bot: string, query: { day?: string; q?: string } = {}) {
+export function useActivityLog(
+  bot: string,
+  query: { day?: string; q?: string } = {},
+  options: { refreshMs?: number } = {},
+) {
   const api = useApiClient();
   return useAuthQuery({
     queryKey: queryKeys.activity(bot, query.day, query.q),
     queryFn: () => api.activityLog(bot, query),
+    ...(options.refreshMs ? { refetchInterval: options.refreshMs } : {}),
   });
 }
 
@@ -1078,23 +1119,55 @@ export function useTasks(
   options: { refetchInterval?: number } = {},
 ) {
   const api = useApiClient();
+  const shown = useShownTask();
   return useAuthQuery({
     queryKey: queryKeys.tasks(query.bot, query.status, query.label),
     queryFn: () => api.listTasks(query),
+    select: useCallback((tasks: TaskView[]) => tasks.map(shown), [shown]),
     ...(options.refetchInterval ? { refetchInterval: options.refetchInterval } : {}),
   });
 }
 
 // ---------------------------------------------------- Kanban and Task detail (M7)
 
+interface TaskMove {
+  task: string;
+  status: TaskStatus;
+}
+const TASK_MOVE = ["tasks", "move"];
+
+/**
+ * A Task with the newest move that waits for the server. The cache keeps only what the server said, so
+ * a refused move goes back by itself, and an older answer or a refresh never hides a newer choice.
+ */
+function useShownTask(): (task: TaskView) => TaskView {
+  const moves = useMutationState({
+    filters: { mutationKey: TASK_MOVE, status: "pending" },
+    select: (mutation) => mutation.state.variables as TaskMove,
+  });
+  return useCallback(
+    (task) => {
+      const move = moves.filter((m) => m.task === task.id).at(-1);
+      return move ? { ...task, status: move.status } : task;
+    },
+    [moves],
+  );
+}
+
 /** One Task (Task detail panel). `null` turns it off. */
 export function useTask(task: string | null, options: { refetchInterval?: number } = {}) {
   const api = useApiClient();
+  const shown = useShownTask();
   return useAuthQuery({
     queryKey: queryKeys.task(task ?? ""),
     queryFn: () => api.getTask(task!),
+    select: shown,
     enabled: !!task,
-    ...(options.refetchInterval ? { refetchInterval: options.refetchInterval } : {}),
+    // A removed Task does not come back.
+    refetchInterval: ({ state }) =>
+      state.error instanceof ApiError && [401, 404].includes(state.error.status)
+        ? false
+        : (options.refetchInterval ?? false),
   });
 }
 
@@ -1111,29 +1184,37 @@ export function useCreateTask() {
   return useTaskMutation((api, body: RouteBody<"createTask">) => api.createTask(body));
 }
 
-/** Kanban drag: moves the card at once (optimistic) and rolls back when the server refuses. */
-export function useMoveTask() {
+/**
+ * Moves a Task. `useTasks` and `useTask` show the new status at once. `onRefused` runs only for the
+ * newest move of a Task, also when the User already moved another Task.
+ */
+export function useMoveTask(onRefused?: (error: Error) => void) {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (vars: { task: string; status: RouteBody<"moveTask">["status"] }) =>
-      api.moveTask(vars.task, { status: vars.status }),
-    onMutate: async (vars) => {
-      await qc.cancelQueries({ queryKey: ["tasks"] });
-      const before = qc.getQueriesData<Array<{ id: string; status: string }>>({ queryKey: ["tasks"] });
-      for (const [key, data] of before) {
-        if (Array.isArray(data))
-          qc.setQueryData(
-            key,
-            data.map((t) => (t.id === vars.task ? { ...t, status: vars.status } : t)),
-          );
-      }
-      return { before };
+    mutationKey: TASK_MOVE,
+    // One move at a time: the server gets the moves in the order of the User.
+    scope: { id: TASK_MOVE.join("/") },
+    // Offline, fail now. A move that waits would run later without a click.
+    networkMode: "always",
+    retry: false,
+    mutationFn: (vars: TaskMove) => api.moveTask(vars.task, { status: vars.status }),
+    onSuccess: (saved) => {
+      qc.setQueriesData<TaskView | TaskView[]>({ queryKey: ["tasks"] }, (data) => {
+        if (Array.isArray(data)) return data.map((t) => (t.id === saved.id ? saved : t));
+        return data?.id === saved.id ? saved : data;
+      });
     },
-    onError: (_error, _vars, context) => {
-      for (const [key, data] of context?.before ?? []) qc.setQueryData(key, data);
+    onError: (error, { task }) => {
+      const waiting = qc.getMutationCache().findAll({
+        mutationKey: TASK_MOVE,
+        status: "pending",
+        predicate: (m) => (m.state.variables as TaskMove).task === task,
+      });
+      if (waiting.length === 1) onRefused?.(error);
     },
-    onSettled: () => qc.invalidateQueries({ queryKey: ["tasks"] }),
+    // Not awaited: the next move must not wait for the refresh.
+    onSettled: () => void qc.invalidateQueries({ queryKey: ["tasks"] }),
   });
 }
 

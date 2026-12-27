@@ -109,7 +109,7 @@ A Coding Agent gets only the text of a message. So a picture or a PDF shows `Not
 
 ### Upload
 
-- The class `ChatUploads` (`packages/features/src/screens/chat/chat-uploads.ts`) keeps the state of each draft file: `waiting`, `uploading`, `failed`, or `ready`, and the bytes sent. The Composer and Send read the state there.
+- The class `ChatUploads` (`packages/features/src/screens/chat/chat-uploads.ts`) keeps the state of each draft file: `waiting`, `uploading`, `failed`, or `ready`, and the bytes sent. The Composer and Send read the state there. It also holds the message that waits for its files.
 - The percentage comes from the bytes that the device sent. If the platform does not report bytes, the tile shows no number.
 - The Surface selects the ID of the file. A second upload with the same ID stores no second file.
 - When the connection goes away, an upload that runs shows `Waiting`. When the connection returns, each waiting upload starts one time. If the server refuses a file, only the User starts it again.
@@ -125,10 +125,18 @@ A Coding Agent gets only the text of a message. So a picture or a PDF shows `Not
 
 ### Send
 
-- If the User sends during an upload, the message waits. It goes out when all uploads finish.
-- Send becomes a stop button with a progress ring. Select it to cancel.
+- If the User sends during an upload, the message waits. It goes out one time when all uploads finish.
+- Send becomes a stop button with a progress ring. Select it to cancel. The text and the files stay in the Composer.
+- During the wait, the User cannot change the text or add files. The User can remove a file.
+- If an upload fails, the message does not go out. The User retries or removes the file, and selects Send again.
+- If the connection stops, the message waits until it returns.
+- If the User opens another page, the message still goes out. `send-later.ts` sends it over its own socket.
+- After a reload, the text is a draft and the files are gone. Duck Bot never sends this draft by itself.
+- Sign-out deletes a message that waits.
+- If the Bot works during the wait, both buttons show. `Cancel send` with an × takes the place of `+`, and Stop stays in its place. The message then steers the current Turn.
+- If the User drops files on the chat during an edit or a wait, a Toast says why they were not added.
 - Sent tiles show above the bubble. They use the same tile size, also for images.
-- The message stores file references. The Bot reads the files from R2 for the current Turn.
+- The message stores file references. The Bot reads the files from R2 for the current Turn. It reads the files of each message that it did not answer yet.
 - If the Bot cannot read one file, it answers from the other files and names the missing file.
 - If the Bot can read no file, it answers the text of the message and names each missing file.
 - The Model input says which file is not available. It also says when it has only the first part of a text.
@@ -139,7 +147,6 @@ A Coding Agent gets only the text of a message. So a picture or a PDF shows `Not
 These parts are design only:
 
 - File names in the text and files in the `@` list
-- Send during an upload. Until then, Send stays off until all uploads finish
 - `Undo` after the User removes a named file, also on the native Toast
 - The preview of a PDF in the mobile application, and the download of a file there
 
@@ -175,13 +182,19 @@ Approved on 2026-12-23. Figma reference: screens `B35` to `B40` and `L50` to `L5
 
 - The User can select one of six quick emojis or open all emojis. The full list is a popover on desktop and a drawer with search on mobile.
 - Each person has one reaction on a message. A new emoji replaces the old one. Select your reaction again to remove it.
+- A reply can have more than one bubble, for example with a step between them. The reaction and `React` are on its last bubble.
 - The reaction overlaps the bottom edge of the bubble by 10 px.
 - In a Group, the same emojis stack with a count. The reaction of the User has a dark border.
 - A reaction does not start a Turn. The Bot sees it at its next Turn.
 - A reaction never approves or denies an Approval. Only the buttons on the card do that.
 - A Bot can react to a short message, such as a thank you, and send no reply. It adds one emoji at most.
 - A Bot never adds a reaction to a failure or an Approval.
-- Offline, the reaction is faded. It goes out when the connection returns.
+- The Bot's Durable Object keeps the reactions: one for each author and message. Each change goes to all open Surfaces as `duckbot.reaction-updated`.
+- The server accepts exactly one emoji of the Unicode list. It does not trust the client.
+- The Model reads the reaction of the User as one line of data beside the message. The line says that it is not an instruction.
+- The Bot reacts when its complete reply is one emoji and it used no tool. Duck Bot then saves no message, so there is no bubble, no unread count, and no Desk item. If the Bot reacted to that message before, the emoji is a normal reply.
+- `Retry` and `Edit` delete messages. The reactions on these messages go away too, and also the reaction that was the old answer of the Bot.
+- Offline, the reaction is faded. It goes out one time when the connection returns. It is only in memory: a sign-out or a reload removes it.
 - If the save fails, the reaction goes away. A Toast shows `Couldn't react` with `Try again`.
 
 ### Reply
@@ -203,10 +216,10 @@ Approved on 2026-12-23. Figma reference: screens `B35` to `B40` and `L50` to `L5
 
 ### Not in the Code Yet
 
-The bar, the More menu, the mobile menu, and all copy actions are in the code for direct chat. These parts are design only:
+The bar, the More menu, the mobile menu, all copy actions, and reactions are in the code for direct chat. These parts are design only:
 
 - The bar and the menus in Groups, Channels, and Threads
-- Reactions, in the UI and in the data that the Bot reads
+- Reactions in Groups, Channels, and Threads
 - Reply and Quote
 - The `General` tab in Settings, with `Send with`. Today, Theme and Time zone are in `Account`, and Advanced Mode is in Bot Panel -> `Policy`
 

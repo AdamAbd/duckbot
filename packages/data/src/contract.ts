@@ -1,4 +1,5 @@
 import {
+  ActiveWork,
   ChatFile,
   UploadChatFile,
   AutoPairResponse,
@@ -41,6 +42,7 @@ import {
   MemoryExportFile,
   MemoryExportFormat,
   MemorySummary,
+  MessageReactions,
   MissedRun,
   MissedRunAction,
   NotificationSettings,
@@ -56,6 +58,7 @@ import {
   RunNowStatus,
   RunRecord,
   SetProfileEntryInput,
+  SetReactionInput,
   TaskStatus,
   TaskView,
   UpdateNotificationSettingsInput,
@@ -354,6 +357,13 @@ export const API = {
     response: z.array(ChatMessage),
     summary: "Persisted messages of a chat thread (`?thread=`, default `main`).",
   }),
+  setReaction: route({
+    method: "PUT",
+    path: "/api/bots/:bot/messages/:id/reaction",
+    body: SetReactionInput,
+    response: MessageReactions,
+    summary: "The one Reaction of the User on a message of the direct chat. `null` removes it. It starts no Turn.",
+  }),
   wsTicket: route({
     method: "POST",
     path: "/api/bots/:bot/ws-ticket",
@@ -382,6 +392,13 @@ export const API = {
     body: undefined,
     response: z.array(TurnState),
     summary: "Worked Traces (one per turn, with steps) of a chat thread (`?thread=`, default `main`).",
+  }),
+  activeWork: route({
+    method: "GET",
+    path: "/api/bots/:bot/work",
+    body: undefined,
+    response: z.array(ActiveWork),
+    summary: "Work that did not end yet, in all threads of a Bot, newest first (Work Panel).",
   }),
   stopRun: route({
     method: "POST",

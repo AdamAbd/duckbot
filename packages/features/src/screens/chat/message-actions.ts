@@ -1,4 +1,4 @@
-import { copyMarkdown, copyRichText, copyText, toast, type MessageAction } from "@duckbot/ui";
+import { copyMarkdown, copyRichText, copyText, toast, type MessageAction, type ReactionPicker } from "@duckbot/ui";
 
 function tell(copied: Promise<boolean>) {
   void copied.then((ok) => (ok ? toast("Copied") : toast.error("Couldn't copy. Try again.")));
@@ -24,12 +24,15 @@ export function emailActions(text: string): MessageAction[] {
  * Add a new action here, and its icon in `message-actions.web.tsx` and `message-actions.native.tsx` of `@duckbot/ui`.
  */
 export function messageActions({
+  react,
   text,
   onlyFiles = false,
   onEdit,
   steps,
   onRetry,
 }: {
+  /** Not for a message that the server does not have yet. */
+  react?: ReactionPicker | undefined;
   /** The full message as Markdown. Leave it out while the reply streams. */
   text?: string | undefined;
   /** The text is the file names, because the message has no words. It has no paragraph to copy or select. */
@@ -42,6 +45,9 @@ export function messageActions({
   onRetry?: (() => void) | undefined;
 }): MessageAction[] {
   return [
+    ...(react
+      ? ([{ id: "react", label: "React", places: ["bar"], shortcut: "e", picker: react }] satisfies MessageAction[])
+      : []),
     ...(text
       ? ([
           {

@@ -42,7 +42,6 @@ import {
   ErrorCard,
   ExportFormat,
   FilterMenu,
-  FilterSelect,
   FormCard,
   GroupBar,
   GroupHeader,
@@ -79,7 +78,7 @@ import {
   SurfaceOutput,
   Switch,
   TaskCard,
-  TasksToolbar,
+  TasksViewTabs,
   Trace,
   TraceCollapsible,
   TraceCollapsibleContent,
@@ -495,10 +494,10 @@ export const featureSections: GallerySection[] = [
   },
   {
     id: "tasks",
-    title: "Tasks: Toolbar, Board Column, Task Card",
+    title: "Tasks: View Tabs, Board Column, Task Card",
     render: () => (
       <>
-        <TasksToolbar view="board" filter={<FilterSelect label="Bot" options={bots} value="all" />} />
+        <TasksViewTabs view="board" />
         <ScrollView horizontal className="grow-0" contentContainerClassName="gap-3">
           <BoardColumn label="To do" count={2}>
             <TaskCard

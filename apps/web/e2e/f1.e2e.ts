@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { openBrowser, type Browser } from "./f1-browser";
 import { startServers, type Servers } from "./servers";
 
@@ -256,6 +256,56 @@ describe("F1 web app", () => {
     a.waitFor(`!document.querySelector('[data-slot="message-selection-bar"]')`);
   });
 
+  it("reacts with the keyboard, keeps the reaction after a reload, and tells the Bot", () => {
+    const own = `document.querySelector('[data-slot="message-reactions"] button')`;
+    const saved = (emoji: string | null) =>
+      `fetch("/api/bots/chief-of-staff/messages").then((r) => r.json()).then((m) => (m.filter((x) => x.role === "assistant").at(-1).reactions?.[0]?.emoji ?? null) === ${JSON.stringify(emoji)})`;
+    const turns = `fetch("/api/bots/chief-of-staff/turns").then((r) => r.json()).then((t) => t.length)`;
+    const before = a.js<number>(turns);
+    a.js(`document.querySelector("[data-e2e-message]").focus() ?? true`);
+    a.press("e");
+    a.waitFor(`document.activeElement?.getAttribute("aria-label") === "React 👍"`);
+    shot(a, "B36-quick-reactions");
+    a.press("ArrowRight");
+    a.waitFor(`document.activeElement?.getAttribute("aria-label") === "React 👎"`);
+    a.press("Enter");
+    a.waitFor(`${own}?.textContent === "👎"`);
+    a.waitFor(saved("👎"));
+
+    // All emojis are in the same popover. A new emoji replaces the old one.
+    a.press("e");
+    a.waitFor(`document.activeElement?.getAttribute("aria-label") === "React 👎"`);
+    a.clickButton("All emojis");
+    a.waitFor(`!!document.querySelector('section[aria-label="Smileys"] button')`);
+    a.fill('input[aria-label="Search emojis"]', "party popper");
+    a.waitFor(`document.querySelectorAll('[aria-label="Emojis"] button').length === 1`);
+    shot(a, "B36-all-emojis");
+    a.press("Enter");
+    a.waitFor(`${own}?.textContent === "🎉"`);
+    a.waitFor(saved("🎉"));
+    a.open(`${servers.webUrl}/chat/chief-of-staff`);
+    a.waitFor(`${own}?.textContent === "🎉"`, 30_000);
+    expect(a.js<number>(turns)).toBe(before);
+
+    // The Bot reads it in the next Turn, and can answer with an emoji and no message.
+    send(a, "What did I do?");
+    a.waitText("the User added the reaction 🎉 to your message above", 30_000);
+    a.waitFor(`!document.querySelector('button[aria-label="Stop"]')`, 30_000);
+    const bubbles = a.js<number>(
+      `document.querySelectorAll('[data-sender="bot"] [data-slot="bubble-content"]').length`,
+    );
+    send(a, "/emoji 👀");
+    a.waitFor(`!!document.querySelector('[data-sender="user"] [data-slot="message-reactions"] [role="img"]')`, 30_000);
+    expect(a.js<number>(`document.querySelectorAll('[data-sender="bot"] [data-slot="bubble-content"]').length`)).toBe(
+      bubbles,
+    );
+
+    a.js(`${own}.click() ?? true`);
+    a.waitFor(`!${own}`);
+    // A message that comes before the end of the Turn goes into the same Turn.
+    a.waitFor(`!document.querySelector('button[aria-label="Stop"]')`, 30_000);
+  });
+
   it("retries and edits the last message", () => {
     send(a, "retry me");
     a.waitFor(`${LAST_REPLY}?.textContent.includes("Echo: retry me") === true`, 30_000);
@@ -391,6 +441,17 @@ describe("F1 web app", () => {
     // The sidebar can show the reply before the thread does.
     b.waitFor(`${countText("Echo: from tab one")} > 0`, 30_000);
     expect(b.js<number>(countText("Echo: from tab one"))).toBe(1);
+    // So is a reaction.
+    const react = (emoji: string | null) =>
+      a.js(
+        `fetch("/api/bots/chief-of-staff/messages").then((r) => r.json()).then((m) => fetch("/api/bots/chief-of-staff/messages/" + m.at(-1).id + "/reaction", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ emoji: ${JSON.stringify(emoji)} }) })).then((r) => r.ok)`,
+      );
+    const reacted = `!!document.querySelector('button[aria-label="You reacted 👍. Remove"]')`;
+    react("👍");
+    for (const tab of [a, b]) tab.waitFor(reacted);
+    // The Bot reads a reaction, so the Echo Model would repeat it in the replies of the next tests.
+    react(null);
+    for (const tab of [a, b]) tab.waitFor(`!(${reacted})`);
     // An answer in one tab closes the card in the other tab.
     send(a, "/secret E2E_TWO_TABS api.linear.app");
     b.waitText("Used only with api.linear.app", 30_000);
@@ -424,29 +485,77 @@ describe("F1 web app", () => {
     a.waitText("Echo: cmd enter", 30_000);
   });
 
-  it("shows a Trigger only after Approval and lists it in Routines", () => {
+  it("asks before a Trigger starts or resumes, also with Act freely, and shows it in Routines (#120)", async () => {
     const title = "Track label changes";
+    const status = `fetch("/api/routines").then((r) => r.json()).then((r) => r.triggers.find((t) => t.title === ${JSON.stringify(title)})?.status ?? "none")`;
+    const pending = `fetch("/api/bots/chief-of-staff/approvals").then((r) => r.json()).then((list) => list.filter((x) => x.status === "pending").map((x) => x.summary).join())`;
+    const request = (method: string, path: string, body?: object) =>
+      a.js<number>(
+        `fetch(${JSON.stringify(path)}, { method: "${method}", headers: { "content-type": "application/json" }, ${body ? `body: ${JSON.stringify(JSON.stringify(body))}` : ""} }).then((r) => r.status)`,
+      );
+    // From the server: the page can show the answer before it shows that the Turn works.
+    const idle = () =>
+      a.waitFor(
+        `fetch("/api/bots/chief-of-staff/turns").then((r) => r.json()).then((list) => list.every((t) => t.status !== "working")) && !document.querySelector('button[aria-label="Stop"]')`,
+        30_000,
+      );
+    expect(request("PATCH", "/api/bots/chief-of-staff/policy", { preset: "act-freely" })).toBe(200);
     send(
       a,
       "/tool create_trigger " +
         JSON.stringify({ app: "github", event: "label_change", title, prompt: "Check the new label" }),
     );
-    a.waitText(title);
-    a.waitFor(`[...document.querySelectorAll("button")].some((b) => b.textContent.trim() === "Approve")`);
+    // The message of the User has the title too, and older cards have the same words.
+    a.waitText(`Add a Trigger: ${title}`);
+    a.waitText("What the Bot does");
+    a.waitFor(`${pending}.then((p) => p === ${JSON.stringify(`Add a Trigger: ${title}`)})`);
+    expect(a.js<string>(status)).toBe("none");
     shot(a, "E7-trigger-approval");
-    a.clickButton("Approve");
-    // The older Approval in this chat already shows "You approved" and "Done:", so wait for this Trigger.
-    a.waitFor(
-      `fetch("/api/routines").then((r) => r.json()).then((r) => r.triggers.some((t) => t.title === ${JSON.stringify(title)}))`,
-      30_000,
+
+    // The App is not connected: the card says so and stays open.
+    a.clickButton("Approve", { last: true });
+    a.waitText("GitHub is not connected.");
+    expect(a.js<string>(status)).toBe("none");
+    shot(a, "E7-trigger-not-connected");
+    const host = new URL(servers.fakeUrl).host;
+    const key = { name: "COMPOSIO_API_KEY", kind: "composio-key", vendor: null, value: "ck-e2e-fake-composio-0002" };
+    const binding = { host, header: "x-api-key", scheme: "" };
+    expect(request("POST", "/api/vault/secrets", { ...key, binding })).toBe(201);
+    await fetch(`${servers.fakeUrl}/__fake/composio/connect`, {
+      method: "POST",
+      body: JSON.stringify({ toolkit: "github" }),
+    });
+    // The fake Composio runs in this process, and a browser call blocks it. So do not wait in the page.
+    a.js(`(fetch("/api/apps/refresh", { method: "POST" }).then((r) => { window.__refresh = r.status; }), true)`);
+    await vi.waitFor(() => expect(a.js("window.__refresh ?? null")).toBe(200), { timeout: 30_000, interval: 300 });
+    a.clickButton("Approve", { last: true });
+    await vi.waitFor(() => expect(a.js(status)).toBe("active"), { timeout: 30_000, interval: 300 });
+    a.waitText(`You approved · Add a Trigger: ${title}`);
+    idle();
+
+    const triggerId = a.js<string>(
+      `fetch("/api/routines").then((r) => r.json()).then((r) => r.triggers.find((t) => t.title === ${JSON.stringify(title)}).id)`,
     );
-    a.waitFor(`!document.querySelector('button[aria-label="Stop"]')`, 30_000);
+    // A pause in chat asks no question. A resume asks.
+    send(a, `/tool pause_trigger ${JSON.stringify({ triggerId })}`);
+    a.waitFor(`${status}.then((s) => s === "paused")`, 30_000);
+    idle();
+    send(a, `/tool resume_trigger ${JSON.stringify({ triggerId })}`);
+    a.waitText(`Resume a Trigger: ${title}`);
+    a.waitFor(`${pending}.then((p) => p === ${JSON.stringify(`Resume a Trigger: ${title}`)})`);
+    expect(a.js<string>(status)).toBe("paused");
+    a.clickButton("Approve", { last: true });
+    a.waitFor(`${status}.then((s) => s === "active")`, 30_000);
+    a.waitText(`You approved · Resume a Trigger: ${title}`);
+    idle();
+    expect(request("PATCH", "/api/bots/chief-of-staff/policy", { preset: "ask-for-changes" })).toBe(200);
+
     a.open(servers.webUrl + "/routines");
     a.waitText(title);
     shot(a, "E8-trigger-list");
     a.open(servers.webUrl + "/chat/chief-of-staff");
     // A recent message: the browser does not lay out messages far above the screen.
-    a.waitText("Echo: cmd enter");
+    a.waitText(`Resume a Trigger: ${title}`);
   });
 
   it("answers a docked question and a plan through chat, then opens a choice and a form", () => {

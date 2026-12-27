@@ -19,7 +19,8 @@ import { useChat } from "@tanstack/ai-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "@duckbot/ui";
-import { BotSocket, type SocketStatus } from "./bot-socket";
+import type { MessageProject } from "./chat-uploads";
+import { BotSocket, projectProps, type SocketStatus } from "./bot-socket";
 import type { OverlayMessage, PendingUserMessage, ThreadInput } from "./thread-model";
 
 /**
@@ -51,6 +52,10 @@ export function useBotChat(bot: string, threadId = "main") {
       if (s === "open") {
         // After a reconnect, refetch what may have changed while the socket was down.
         if (wasOpen.current) void qc.invalidateQueries({ queryKey: ["bots", bot] });
+        // The first time, only the thread: the cache can be older than the socket, which sends only new events.
+        else
+          for (const queryKey of [queryKeys.messages(bot, threadId), queryKeys.turns(bot, threadId)])
+            void qc.invalidateQueries({ queryKey });
         wasOpen.current = true;
       }
     });
@@ -79,7 +84,7 @@ export function useBotChat(bot: string, threadId = "main") {
       offChunk();
       socket.stop();
     };
-  }, [socket, store, qc, bot]);
+  }, [socket, store, qc, bot, threadId]);
 
   // Desk changes the Bot reports while this thread is open: a toast on web and mobile, a native
   // notification on Desktop (Phase 1: no action buttons; a click focuses the app).
@@ -168,11 +173,11 @@ export function useBotChat(bot: string, threadId = "main") {
   }, [mergedTurns, stopping]);
 
   const send = useCallback(
-    (text: string, project?: { desktopId: string; folder: string; readOnly: boolean }) => {
+    (text: string, project?: MessageProject) => {
       const runId = socket.sendText({
         text,
         threadId,
-        forwardedProps: project ? { duckbot: { action: "project", ...project } } : undefined,
+        forwardedProps: projectProps(project),
       });
       setPending((list) => [...list, { runId, text, createdAt: Date.now() }]);
       return runId;
@@ -227,6 +232,7 @@ export function useBotChat(bot: string, threadId = "main") {
       pending,
       readIds,
       liveSecrets,
+      liveReactions: live.reactions,
       stopping,
       runErrors,
       codingRuns,
