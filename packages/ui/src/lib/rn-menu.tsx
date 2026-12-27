@@ -1,4 +1,4 @@
-/** Shared native menu rows for DropdownMenu, ContextMenu and Menubar (same look as web). */
+/** Shared native menu rows for DropdownMenu (same look as web). */
 import { Check, ChevronRight, Circle } from "lucide-react-native";
 import * as React from "react";
 import { Pressable, View } from "react-native";

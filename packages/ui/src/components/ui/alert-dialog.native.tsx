@@ -37,7 +37,7 @@ type ActionProps = BoxProps & {
   onPress?: unknown;
 };
 
-/** Closes the dialog after a press, unless the handler calls `preventDefault` (like Radix on web). */
+/** Closes the dialog after a press, unless the handler calls `preventDefault` (like the web component). */
 function AlertDialogAction({
   className,
   children,
