@@ -1544,7 +1544,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     const tools: HarnessTool[] = [
       requestSecretTool(port),
       ...memoryTools(this.memory(ledger ? ledger.redact.bind(ledger) : undefined)),
-      ...proactivityTools(engine),
+      ...proactivityTools(engine, { background }),
       ...taskTools(this.taskStore(), engine, this.ids.botId, {
         board: () => this.taskBoard(),
         self: await this.selfHolder(),

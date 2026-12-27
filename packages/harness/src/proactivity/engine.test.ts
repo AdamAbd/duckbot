@@ -36,6 +36,7 @@ function setup(options: {
   start: string;
   settings?: Record<string, unknown>;
   connectedApps?: () => Promise<string[]>;
+  fetch?: typeof fetch;
 }) {
   const clock = fakeClock(options.start);
   const db = testDoDb(schema, schema.migrations);
@@ -73,6 +74,8 @@ function setup(options: {
       if (item) desk.set(`${type}:${refId}`, { ...item, state });
     },
     memory,
+    resolveHost: async () => ["93.184.215.14"],
+    ...(options.fetch ? { fetch: options.fetch } : {}),
     dreamPlanner: async () => async (input) => parseDreamPlan(echoDreamPlan(dreamPrompt(input))),
     ...(options.connectedApps ? { connectedApps: options.connectedApps } : {}),
   });
@@ -169,6 +172,42 @@ describe("Routine at 07:00 User time across DST", () => {
     await t.engine.updateRoutine(r.id, { status: "paused" });
     await t.advanceTo("2026-12-10T05:00:00Z");
     expect(t.turns).toHaveLength(0);
+  });
+});
+
+describe("Watch-before-wake", () => {
+  const routine = { title: "Watch", prompt: "Read it", schedule: "0 * * * *", watchUrl: "https://example.org/news" };
+
+  it("wakes the Model only when the page changes", async () => {
+    let page = "one";
+    const t = setup({ tz: "UTC", start: "2026-12-10T00:30:00Z", fetch: async () => new Response(page) });
+    await t.engine.createRoutine(routine);
+    await t.advanceTo("2026-12-10T02:30:00Z");
+    expect(t.turns).toHaveLength(1);
+    page = "two";
+    await t.advanceTo("2026-12-10T03:30:00Z");
+    expect(t.turns).toHaveLength(2);
+  });
+
+  it("keeps an old Routine running, but never requests its private address", async () => {
+    const send = vi.fn(async () => new Response("secret"));
+    const t = setup({ tz: "UTC", start: "2026-12-10T00:30:00Z", fetch: send as typeof fetch });
+    const r = await t.engine.createRoutine(routine);
+    t.db
+      .update(schema.routines)
+      .set({ watch: { kind: "url-hash", target: "http://169.254.169.254/latest", lastHash: null } })
+      .run();
+    await t.advanceTo("2026-12-10T01:30:00Z");
+    expect(send).not.toHaveBeenCalled();
+    expect(t.turns).toHaveLength(1);
+    expect(t.engine.getRoutine(r.id)?.status).toBe("active");
+  });
+
+  it("refuses a private address in the engine too", async () => {
+    const t = setup({ tz: "UTC", start: "2026-12-10T00:30:00Z" });
+    await expect(t.engine.createRoutine({ ...routine, watchUrl: "https://10.0.0.1/" })).rejects.toThrow();
+    const r = await t.engine.createRoutine(routine);
+    await expect(t.engine.updateRoutine(r.id, { watchUrl: "http://example.org/" })).rejects.toThrow();
   });
 });
 

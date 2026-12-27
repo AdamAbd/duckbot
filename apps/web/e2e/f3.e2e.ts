@@ -106,6 +106,20 @@ async function turnDone(runId: string) {
   });
 }
 
+/** Ask for a Routine change by chat, check that it waits, then approve it. */
+async function approveRoutine(text: string) {
+  const count = (await api.listRoutines()).routines.length;
+  const runId = send(text);
+  const approval = await until(async () =>
+    (await api.listApprovals(BOT, "pending")).find((a) => a.runId === runId && a.toolName.endsWith("_routine")),
+  );
+  expect((await api.listRoutines()).routines).toHaveLength(count);
+  await api.resolveApproval(BOT, approval.id, { approved: true });
+  await turnDone(runId);
+  await until(async () => ((await api.listRoutines()).routines.length !== count ? true : undefined));
+  return approval;
+}
+
 function shot(name: string) {
   if (!SHOTS || !browser) return;
   mkdirSync(SHOTS, { recursive: true });
@@ -116,10 +130,10 @@ let routineId = "";
 
 describe("F3 server: Proactivity, Tasks, Memory, Notifications", () => {
   it("creates a Routine by chat and shows it in the week agenda", async () => {
-    const runId = send(
+    const approval = await approveRoutine(
       `/tool create_routine {"title":"Morning brief","prompt":"Write my morning brief","schedule":"0 7 * * 1-5"}`,
     );
-    expect((await turnDone(runId)).status).toBe("done");
+    expect(approval.input).toMatchObject({ prompt: "Write my morning brief", timezone: "Asia/Jakarta" });
     const view = await api.listRoutines();
     const routine = view.routines.find((r) => r.title === "Morning brief");
     expect(routine?.timezone).toBe("Asia/Jakarta");
@@ -138,10 +152,9 @@ describe("F3 server: Proactivity, Tasks, Memory, Notifications", () => {
   });
 
   it("a background send waits in Desk and runs exactly once after approval", async () => {
-    const create = send(
+    await approveRoutine(
       `/tool create_routine {"title":"Reply to Dana","prompt":"/send dana@example.com Launch moves to Friday","schedule":"0 9 * * *"}`,
     );
-    await turnDone(create);
     const routine = (await api.listRoutines()).routines.find((r) => r.title === "Reply to Dana")!;
     const started = await api.runRoutineNow(BOT, routine.id);
     expect(started.status).toBe("started");
@@ -300,10 +313,9 @@ describe("F3 screens (headless Chrome)", () => {
 
   it("approves a background send from Desk: exactly one action runs", async () => {
     const b = browser!;
-    const create = send(
+    await approveRoutine(
       `/tool create_routine {"title":"Ping Sam","prompt":"/send sam@example.com Offsite dates","schedule":"0 10 * * *"}`,
     );
-    await turnDone(create);
     const routine = (await api.listRoutines()).routines.find((r) => r.title === "Ping Sam")!;
     const run = await api.runRoutineNow(BOT, routine.id);
     await until(async () => (await api.listDesk()).needsYou.find((d) => d.type === "approval"));
@@ -327,6 +339,32 @@ describe("F3 screens (headless Chrome)", () => {
     expect(after - before).toBe(1);
     b.open(`${servers.webUrl}/desk?type=approval`);
     b.waitFor(`!document.body.innerText.includes("Waiting since")`);
+  });
+
+  it("shows all values of a Routine change from a background Run in Desk, and saves it after Approve (#20)", async () => {
+    const b = browser!;
+    const wanted = {
+      title: "Price watch",
+      prompt: "Tell me about new prices",
+      schedule: "0 11 * * 1-5",
+      watchUrl: "https://example.org/prices?view=full",
+    };
+    const prompt = `/tool create_routine ${JSON.stringify(wanted)}`;
+    await approveRoutine(`/tool create_routine ${JSON.stringify({ title: "Maker", prompt, schedule: "0 12 * * *" })}`);
+    const maker = (await api.listRoutines()).routines.find((r) => r.title === "Maker")!;
+    await api.runRoutineNow(BOT, maker.id);
+    await until(async () => (await api.listDesk()).needsYou.find((d) => d.meta["toolName"] === "create_routine"));
+    b.open(`${servers.webUrl}/desk?type=approval`);
+    for (const text of [wanted.prompt, "Every weekday at 11:00", "Asia/Jakarta", wanted.watchUrl]) b.waitText(text);
+    shot("D1-desk-routine-approval");
+    expect((await api.listRoutines()).routines.some((r) => r.title === wanted.title)).toBe(false);
+    b.clickButton("Approve");
+    const saved = await until(async () => (await api.listRoutines()).routines.find((r) => r.title === wanted.title));
+    expect(saved).toMatchObject({
+      prompt: wanted.prompt,
+      timezone: "Asia/Jakarta",
+      watch: { target: wanted.watchUrl },
+    });
   });
 
   it("undoes a Dreaming change from the Desk Dreaming card", async () => {

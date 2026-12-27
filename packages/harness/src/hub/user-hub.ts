@@ -36,6 +36,7 @@ import {
   VaultBackend,
   VENDOR_LABELS,
   bindingAllows,
+  notificationApproval,
   canApplyOnboardingAction,
   secretHint,
   suggestMcpActionClass,
@@ -1183,7 +1184,7 @@ export class UserHub extends Agent<HarnessEnv> {
       ...text,
       url: "/desk",
       deskItemId: item.id,
-      ...(item.type === "approval" ? { approval: { bot: bot.slug, id: item.refId } } : {}),
+      ...notificationApproval(item, bot.slug),
     };
     const androidAuth = androidCredentials(this.env);
     if (androidAuth) {

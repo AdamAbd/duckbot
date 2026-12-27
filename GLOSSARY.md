@@ -279,7 +279,7 @@ The complete record of every change to Long-term Memory. The User can inspect an
 ## Proactivity
 
 **Routine**
-A scheduled work item owned by a Bot. A Routine runs according to the local clock of the User and is created, edited, or paused in chat. The User confirms each change (planned).
+A scheduled work item owned by a Bot. A Routine runs according to the local clock of the User and is created, edited, or paused in chat. The User confirms each create, change, resume, and delete.
 *Do not use*: Cron, scheduled task, job
 
 **Watch-before-wake**

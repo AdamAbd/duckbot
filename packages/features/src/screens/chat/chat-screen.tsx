@@ -8,7 +8,7 @@ import {
   useSuggestions,
 } from "@duckbot/data";
 import { useChatFiles } from "./use-chat-files";
-import { interactiveBrain, splitChatFiles, withChatFiles } from "@duckbot/domain";
+import { interactiveBrain, isRoutineChange, splitChatFiles, withChatFiles } from "@duckbot/domain";
 import { ProjectPicker } from "../computer/project-picker";
 import { useIsMutating } from "@tanstack/react-query";
 import {
@@ -459,7 +459,12 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
       description={dockedDescription(docked.approval)}
       status={approvals.busy[docked.approval.id] ?? "pending"}
       onShow={() => listRef.current?.scrollToItem(docked.itemId)}
-      onApprove={() => approvals.answer(docked.approval.id, true)}
+      // The dock does not show the values of a Routine change: the User answers on the card.
+      onApprove={() =>
+        isRoutineChange(docked.approval.toolName)
+          ? listRef.current?.scrollToItem(docked.itemId)
+          : approvals.answer(docked.approval.id, true)
+      }
       onDeny={() => approvals.answer(docked.approval.id, false)}
     />
   ) : projectPrompt && settings.data && agent ? (
