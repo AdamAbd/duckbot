@@ -498,7 +498,7 @@ describe("Missed Run: at most one Run", () => {
     expect(t.turns).toHaveLength(saved() === "caught-up" ? 1 : 0);
   });
 
-  it("stays open after a refusal, and starts nothing later by itself", async () => {
+  it("stays open after a refusal", async () => {
     const { t, id, saved } = await missedOne();
     t.setSettings({ runLimit: { runsPerDay: 1 } });
     await t.engine.startRun({ origin: "trigger", prompt: "x" });

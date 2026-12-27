@@ -45,7 +45,7 @@ import { ApprovalBlock, useApprovalActions } from "../chat/approval-block";
 import { approvalDescription, approvalResult, approvalRows, emailPreview } from "../chat/thread-model";
 import { SecretRequestBlock } from "../chat/secret-card";
 import { showError } from "../settings/parts";
-import { deskFilterOf } from "./desk-filter";
+import { deskFilterOf, useRememberDeskFilter } from "./desk-filter";
 import { LoadFailure } from "./load-failure";
 import { useNavigation, useSearchUpdater } from "../../navigation";
 import { characterOf, dayKey, hm, shortDay, useBotIndex, useTimezone } from "./shared";
@@ -74,6 +74,7 @@ const TYPE_OPTIONS = [
 
 export function DeskScreen() {
   useDocumentTitle("Desk");
+  useRememberDeskFilter();
   const nav = useNavigation();
   const setSearch = useSearchUpdater();
   const bots = useBotIndex();

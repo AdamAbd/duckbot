@@ -288,6 +288,8 @@ export function useSaveSecret() {
   return useMutation({
     gcTime: 0,
     mutationFn: (body: RouteBody<"saveSecret">) => api.saveSecret(body),
+    // Offline, fail now. An answer that waits would go out later without a click.
+    networkMode: "always",
     onSuccess: async (_saved, { requestId }) => {
       if (requestId) await qc.invalidateQueries({ queryKey: queryKeys.secretRequest(requestId) });
       await qc.invalidateQueries({ queryKey: queryKeys.secrets });
@@ -540,6 +542,8 @@ export function useCancelSecretRequest() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.cancelSecretRequest(id),
+    // Offline, fail now. An answer that waits would go out later without a click.
+    networkMode: "always",
     onSuccess: (data) => {
       qc.setQueryData(queryKeys.secretRequest(data.id), data);
       void qc.invalidateQueries({ queryKey: ["desk"] });

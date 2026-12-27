@@ -133,9 +133,9 @@ function noExecutorReason(execution: ExecutionTarget) {
   return execution === "computer" ? "computer-unavailable" : "no-executor";
 }
 
-/** `url` passed `WatchUrl`. The saved address is the normalized one that the Approval shows. */
 const MISSED_HANDLED = "[conflict] This Missed Run is already handled";
 
+/** `url` passed `WatchUrl`. The saved address is the normalized one that the Approval shows. */
 const urlWatch = (url: string): WatchBeforeWake => ({
   kind: "url-hash",
   target: publicHttpsAddress(url)!,

@@ -22,14 +22,19 @@ export function deskFilterOf(search: Readonly<Record<string, string>>): DeskFilt
  */
 const lastFilters = new WeakMap<UserText, DeskFilter>();
 
-/** Opens Desk from the sidebar with the last filters, for example after a visit to chat or to a Task. */
-export function useOpenDesk(): () => void {
-  const nav = useNavigation();
+/** The Desk page remembers its filters. On mobile, the sidebar is not mounted while it is closed. */
+export function useRememberDeskFilter(): void {
+  const { pathname, search } = useNavigation();
   const user = useUserText();
-  const { pathname, search } = nav;
   useEffect(() => {
     // A link to one item (`?item=`) has no filters and does not change them.
     if (pathname === "/desk" && !search["item"] && user.isOpen) lastFilters.set(user, deskFilterOf(search));
   }, [pathname, search, user]);
+}
+
+/** Opens Desk from the sidebar with the last filters, for example after a visit to chat or to a Task. */
+export function useOpenDesk(): () => void {
+  const nav = useNavigation();
+  const user = useUserText();
   return () => nav.navigate({ pathname: "/desk", search: { ...lastFilters.get(user) } });
 }
