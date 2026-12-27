@@ -1,5 +1,5 @@
 import type { MeasuredApp } from "./app";
-import type { Surface } from "./surface";
+import type { SurfaceDriver } from "./surface";
 
 /**
  * The five tasks. The steps for a person are in docs/baseline/phase-3/measurements.md: keep them equal.
@@ -13,7 +13,7 @@ export interface TaskResult {
   /** Fields filled, messages sent, and controls selected. */
   actions: number;
   /** Actions that the application lost, so the script had to do them again. */
-  repeated: number;
+  retried: number;
   /** Error messages on the screen at the end. */
   errors: number;
   /** From the first action to the result. It includes the speed of the script, not of a person. */
@@ -34,7 +34,7 @@ const control = (names: string[]) => `[...document.querySelectorAll("button, a")
   e.getClientRects().length > 0 && !e.disabled && ${JSON.stringify(names)}.includes((e.getAttribute("aria-label") || e.textContent).trim()))`;
 
 /** Wait until an expression is true. Returns the time of the first frame in which it is true. */
-export async function until(surface: Surface, expression: string, timeoutMs = 60_000): Promise<number> {
+export async function until(surface: SurfaceDriver, expression: string, timeoutMs = 60_000): Promise<number> {
   const end = Date.now() + timeoutMs;
   let last = "";
   while (Date.now() < end) {
@@ -64,12 +64,12 @@ export async function until(surface: Surface, expression: string, timeoutMs = 60
 
 class Attempt {
   actions = 0;
-  repeated = 0;
+  retried = 0;
   waitMs = 0;
   readonly parts: Record<string, number> = {};
   readonly start = Date.now();
   end = this.start;
-  constructor(readonly surface: Surface) {}
+  constructor(readonly surface: SurfaceDriver) {}
 
   async type(selector: string, text: string): Promise<void> {
     this.actions++;
@@ -77,7 +77,7 @@ class Attempt {
     for (let i = 0; i < 3; i++) {
       await this.surface.type(selector, text);
       if (await this.surface.js<boolean>(kept)) return;
-      this.repeated++;
+      this.retried++;
       await this.surface.js(
         `(document.querySelector(${JSON.stringify(selector)}).focus(), document.execCommand("selectAll"), document.execCommand("delete"))`,
       );
@@ -113,7 +113,7 @@ export interface User {
 }
 
 /** Show the start screen of a task. This time is not in the result. */
-async function prepare(surface: Surface, task: TaskName): Promise<void> {
+async function prepare(surface: SurfaceDriver, task: TaskName): Promise<void> {
   if (task === "Sign-in") {
     await surface.signOut();
     await until(surface, `!!document.querySelector("input[type=password]") && !!${control(["Sign in"])}`);
@@ -138,10 +138,11 @@ const STEPS: Record<TaskName, (a: Attempt, round: number, app: MeasuredApp, user
   },
   async Approval(a, round) {
     const before = await a.surface.js<number>(count("You approved ·"));
+    const done = await a.surface.js<number>(count("Done:"));
     await a.send(`/send dana@example.com Launch note ${round}`);
     await a.see(`!!${control(["Approve"])}`, "Request shows");
     await a.select("Approve");
-    await a.see(`${count("You approved ·")} > ${before} && ${IDLE}`, "Result shows");
+    await a.see(`${count("You approved ·")} > ${before} && ${count("Done:")} > ${done} && ${IDLE}`, "Result shows");
   },
   async Routine(a, round) {
     const title = `Morning brief ${round}`;
@@ -156,7 +157,8 @@ const STEPS: Record<TaskName, (a: Attempt, round: number, app: MeasuredApp, user
       await a.see(`!${ask} && ${IDLE}`);
     }
     await a.select("Routines");
-    await a.see(`${PATH} === "/routines" && ${has(title)}`);
+    // The chat contains the title too, and the path changes before the page.
+    await a.see(`${PATH} === "/routines" && !document.querySelector('${COMPOSER}') && ${has(title)}`);
   },
   async "Failed connection"(a, round, app) {
     const notice = has("Connection lost");
@@ -174,7 +176,7 @@ const STEPS: Record<TaskName, (a: Attempt, round: number, app: MeasuredApp, user
 export const TASKS = Object.keys(STEPS) as TaskName[];
 
 export async function runTask(
-  surface: Surface,
+  surface: SurfaceDriver,
   app: MeasuredApp,
   user: User,
   task: TaskName,
@@ -197,7 +199,7 @@ export async function runTask(
     round,
     completed: problem === undefined,
     actions: a.actions,
-    repeated: a.repeated,
+    retried: a.retried,
     errors,
     totalMs: a.end - a.start,
     waitMs: a.waitMs,

@@ -5,8 +5,9 @@ import { join, resolve } from "node:path";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 import { PASSWORD, Studio } from "../screens/studio";
 import { SAMPLE } from "../screens/sample";
+import type { Servers } from "../servers";
 import { PAGE_URL, SERVER_URL, build, startApp, webDir } from "./app";
-import { LONG_CHAT_EXCHANGES, REPEATS, WINDOW, exchange, longReply } from "./data";
+import { LONG_CHAT_EXCHANGES, ROUNDS, SCROLL, WINDOW, exchange, longReply } from "./data";
 import { scroll, stillPage, streamedReply, type FrameResult } from "./frames";
 import { report } from "./report";
 import { openChrome, openDesktopWindow } from "./surface";
@@ -46,7 +47,7 @@ describe.each(SURFACES)("$name", ({ name, build: buildName, open }) => {
   it("measures the five tasks and the frame times", async () => {
     const app = await startApp();
     // Only the sample data part of Studio: the measurement has its own browser.
-    const studio = new Studio({ webUrl: SERVER_URL, stop: () => app.stop() } as never, []);
+    const studio = new Studio({ webUrl: SERVER_URL, stop: () => app.stop() } as Servers, []);
     const tasks: TaskResult[] = [];
     const frames: FrameResult[] = [];
     try {
@@ -57,7 +58,7 @@ describe.each(SURFACES)("$name", ({ name, build: buildName, open }) => {
       const surface = await open();
       try {
         const user = { email: SAMPLE.email, password: PASSWORD };
-        for (let round = 1; round <= REPEATS; round++) {
+        for (let round = 1; round <= ROUNDS; round++) {
           for (const task of TASKS) tasks.push(await runTask(surface, app, user, task, round));
         }
         const chat = async (bot: string, text: string) => {
@@ -68,7 +69,7 @@ describe.each(SURFACES)("$name", ({ name, build: buildName, open }) => {
           );
           await new Promise((r) => setTimeout(r, 1_500));
         };
-        for (let n = 1; n <= REPEATS; n++) {
+        for (let n = 1; n <= ROUNDS; n++) {
           await chat("code-bot", `Echo: Note ${LONG_CHAT_EXCHANGES}.`);
           frames.push(await stillPage(surface, n));
           frames.push(await scroll(surface, n));
@@ -100,5 +101,8 @@ describe.each(SURFACES)("$name", ({ name, build: buildName, open }) => {
       studio.close();
     }
     expect(tasks.filter((t) => !t.completed)).toEqual([]);
+    // A blocked scroll has good frame times too.
+    const planned = 2 * SCROLL.speed * SCROLL.seconds;
+    expect(frames.filter((f) => f.moved !== undefined && f.moved < planned * 0.9)).toEqual([]);
   });
 });

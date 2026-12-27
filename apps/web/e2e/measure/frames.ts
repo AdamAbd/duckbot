@@ -1,6 +1,6 @@
 import { SCROLL, STREAM_END } from "./data";
 import { frameStats, type FrameStats } from "./stats";
-import type { Surface } from "./surface";
+import type { SurfaceDriver } from "./surface";
 
 export type FrameTest = "Still page" | "Streamed reply" | "Scroll";
 export interface FrameResult extends FrameStats {
@@ -30,7 +30,7 @@ const result = (test: FrameTest, round: number, sample: Sample): FrameResult => 
 });
 
 /** The page has no work here. This shows the noise of the machine. */
-export async function stillPage(surface: Surface, round: number): Promise<FrameResult> {
+export async function stillPage(surface: SurfaceDriver, round: number): Promise<FrameResult> {
   const sample = await surface.js<Sample>(
     `new Promise((resolve) => {
     const frames = [];
@@ -51,7 +51,7 @@ export async function stillPage(surface: Surface, round: number): Promise<FrameR
  * different lengths of the text on the screen: 1 means that the full text appeared at one time.
  */
 export async function streamedReply(
-  surface: Surface,
+  surface: SurfaceDriver,
   round: number,
   send: () => Promise<unknown>,
 ): Promise<FrameResult> {
@@ -89,7 +89,7 @@ export async function streamedReply(
 }
 
 /** Up from the newest message, then down again, at a fixed speed. */
-export async function scroll(surface: Surface, round: number): Promise<FrameResult> {
+export async function scroll(surface: SurfaceDriver, round: number): Promise<FrameResult> {
   const sample = await surface.js<Sample>(
     `new Promise((resolve) => {
     const view = document.querySelector('[data-slot="message-scroller-viewport"]');

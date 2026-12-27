@@ -47,6 +47,22 @@ export interface MeasuredApp {
   stop(): void;
 }
 
+/** The server of the last Surface can need some seconds to stop. */
+async function portsFree(): Promise<void> {
+  for (const port of [WEB_PORT, PROXY_PORT, EMULATE_PORT]) {
+    const until = Date.now() + 20_000;
+    const used = () =>
+      fetch(`http://localhost:${port}/`).then(
+        () => true,
+        () => false,
+      );
+    while (await used()) {
+      if (Date.now() > until) throw new Error(`Port ${port} is in use`);
+      await new Promise((r) => setTimeout(r, 300));
+    }
+  }
+}
+
 async function answers(url: string, logs: () => string): Promise<void> {
   const until = Date.now() + 90_000;
   while (Date.now() < until) {
@@ -62,6 +78,7 @@ async function answers(url: string, logs: () => string): Promise<void> {
 
 /** The built application with an empty database, `emulate`, and a proxy in front of the server. */
 export async function startApp(): Promise<MeasuredApp> {
+  await portsFree();
   const state = mkdtempSync(join(tmpdir(), "duckbot-measure-"));
   const env = { ...ENV, DUCKBOT_E2E_STATE: state };
   run(process.execPath, ["scripts/db-migrate.ts"], env);

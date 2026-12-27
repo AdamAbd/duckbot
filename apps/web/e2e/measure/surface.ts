@@ -1,11 +1,12 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import WebSocket from "ws";
+import type { WINDOW } from "./data";
 
 /**
  * One page that the measurement controls. Every call is asynchronous, because the proxy of the
  * failed-connection task runs in this process (`openBrowser` blocks the process).
  */
-export interface Surface {
+export interface SurfaceDriver {
   /** Go to an application path, for example `/routines`. */
   go(path: string): Promise<void>;
   /** End the session, then show the sign-in page. */
@@ -24,7 +25,7 @@ const focus = (selector: string) =>
   `(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.focus(); return document.activeElement === e; })()`;
 
 /** Chrome through the DevTools protocol. `agent-browser` finds and starts the browser. */
-export async function openChrome(origin: string, size: { width: number; height: number }): Promise<Surface> {
+export async function openChrome(origin: string, size: typeof WINDOW): Promise<SurfaceDriver> {
   const session = `measure-${process.pid}`;
   const agent = (...args: string[]) =>
     execFileSync("agent-browser", ["--session", session, ...args], { encoding: "utf8", timeout: 60_000 }).trim();
@@ -106,8 +107,8 @@ export async function openChrome(origin: string, size: { width: number; height: 
 export async function openDesktopWindow(
   application: string,
   apiUrl: string,
-  size: { width: number; height: number },
-): Promise<Surface> {
+  size: typeof WINDOW,
+): Promise<SurfaceDriver> {
   const port = 4790;
   const driver: ChildProcess = spawn("WebKitWebDriver", [`--port=${port}`], {
     // Without this output, a crash of the application only shows as a lost session.

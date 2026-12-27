@@ -90,9 +90,11 @@ The command is not part of `vp test`, `web#e2e`, or CI, because the result depen
 
 Set `MEASURE_OUT` to an absolute path to select the output folder. The default is `apps/web/test-results/measure`. Each Surface gets one JSON file with each repeat and one Markdown file with the tables.
 
-- The command makes a production build of the web application and starts it with an empty database. It takes about three minutes for each Surface.
+- The command makes a production build of the web application and starts it with an empty database. It takes about four minutes for each Surface.
 - The Echo Model answers. `emulate` receives all other Model calls. Addresses of other services point to a closed port.
 - A proxy between the application and the server cuts the connection for the failed-connection task.
+- `Actions` counts filled fields, sent messages, and selected controls. `Retried actions` counts typed text that the application lost. `Error messages` counts the errors on the screen at the end of a task.
+- A script does not select a wrong control. Its times are not the times of a person.
 - The [fixed data](../apps/web/e2e/measure/data.ts) and the [tasks](../apps/web/e2e/measure/tasks.ts) must not change before M24. If a control gets a new name, change only the name in the script.
 
 ### Run the measurement on a Linux box
@@ -100,7 +102,12 @@ Set `MEASURE_OUT` to an absolute path to select the output folder. The default i
 Compare numbers only between boxes of the same type. The baseline uses an Instabox box with 4 CPU cores, 8 GB of memory, and no GPU. Run no other work on the box.
 
 1. Prepare the box as for the [pictures](#run-on-a-linux-box). Check out the commit that you measure.
-2. If the commit is older than the command, copy these files from `main` on top of it: `apps/web/e2e/measure`, `apps/web/e2e/screens`, and `apps/web/vitest.measure.config.ts`. Then use `vp test run --config vitest.measure.config.ts` in `apps/web` instead of `vp run web#measure`.
+2. The commit can be older than the command. In that case, copy these files from `main`:
+
+   ```sh
+   git checkout origin/main -- apps/web/e2e/measure apps/web/e2e/screens apps/web/vitest.measure.config.ts
+   ```
+
 3. For Desktop, install the [Linux build packages](https://v2.tauri.app/start/prerequisites/#linux) and Rust. Then install the test packages:
 
    ```sh
@@ -115,11 +122,12 @@ Compare numbers only between boxes of the same type. The baseline uses an Instab
    cd ../..
    ```
 
-5. Save these lines as `/tmp/measure.sh`. They open an empty Secret Service, because Desktop keeps its session there:
+5. Save these lines as `/tmp/measure.sh`. They open an empty Secret Service, because Desktop keeps its session there. They also work on a commit without the `measure` script:
 
    ```sh
    printf '\n' | gnome-keyring-daemon --unlock --components=secrets
-   vp run web#measure
+   cd apps/web
+   vp test run --config vitest.measure.config.ts
    ```
 
 6. Measure both Surfaces:

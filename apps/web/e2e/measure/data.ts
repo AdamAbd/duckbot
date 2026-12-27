@@ -1,7 +1,7 @@
 /** The fixed data of the measurement. Do not change it: M24 compares its numbers with the baseline. */
 
 /** Each task and each frame test runs this many times on each Surface. */
-export const REPEATS = 5;
+export const ROUNDS = 5;
 export const WINDOW = { width: 1440, height: 900 };
 /** One exchange is a User message and the Bot reply that repeats it. */
 export const LONG_CHAT_EXCHANGES = 40;
@@ -32,8 +32,8 @@ const SECTION = [
   "Tool B is the best choice for a team of ten persons. The price stays the same for one year.",
 ].join("\n");
 
-/** About 800 characters of Markdown. */
+/** About 700 characters of Markdown. */
 export const exchange = (n: number) => `Note ${n}. ${SECTION}`;
-/** About 8,000 characters of Markdown. The Echo Model sends 4 characters each 2.5 ms, or slower. */
+/** About 6,600 characters of Markdown. The Echo Model sends 4 characters each 2.5 ms, or slower. */
 export const longReply = (n: number) =>
   `Sample ${n}. ${Array.from({ length: 10 }, () => SECTION).join("\n\n")}\n\n${STREAM_END}`;

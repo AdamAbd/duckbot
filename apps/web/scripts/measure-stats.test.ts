@@ -14,7 +14,7 @@ it("takes a percentile that is one of the values", () => {
 
 it("counts the frames that missed a refresh of a 60 Hz screen", () => {
   const stats = frameStats(timestamps([...Array.from({ length: 96 }, () => 16), 24, 26, 50, 51]));
-  expect(stats).toEqual({ frames: 100, median: 16, p95: 16, p99: 50, max: 51, long: 3, over50: 1 });
+  expect(stats).toEqual({ frames: 100, median: 16, p95: 16, p99: 50, max: 51, over25: 3, over50: 1 });
 });
 
 it("shows the median of the repeats with the lowest and the highest value", () => {
