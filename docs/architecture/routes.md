@@ -5,7 +5,7 @@ Duck Bot uses one canonical route map across web, Desktop (Tauri), and mobile (E
 ## Error pages
 
 Web and Desktop share the [404 and 500 screens](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2238-235796).
-An unknown page keeps its address and shows `404`. Select `Go home` to open the default chat or sign in.
+An unknown page keeps its address and shows `404`. Select `Go home` to open the Chief of Staff or sign in.
 A server failure shows `500`. Select `Try again` to reload the page.
 The web Worker returns HTML for page errors. Unknown API routes return JSON.
 A Group or Channel address that returns `404` from the API shows the same `404` screen, without `Retry`.
@@ -16,7 +16,7 @@ Use `/404` and `/500` to check the pages.
 
 | Route | Surface / View | Phase |
 |---|---|---|
-| `/` | Welcome entry screen (mobile auth) | 2 (M4) |
+| `/` | The [last conversation](#start-of-the-application) of a signed-in User. A guest goes to `/sign-in`; on mobile, to the Welcome entry screen | 1 (M1) |
 | `/desktop/signed-in` | The browser opens Desktop after social sign-in. The User can select `Open Duck Bot` to retry. | 1 (M1) |
 | `/sign-up` | Sign up with Google, GitHub, or email | 1 (M1) |
 | `/sign-in` | Sign in with Google, GitHub, or email | 1 (M1) |
@@ -80,13 +80,25 @@ Planned for [M48](../roadmap/phase-3-admin.md). Only the owner of the service ca
 
 Trigger and Heartbeat results and Policy Gate skip notices use the `routine` type. Dreaming summaries use `dreaming`, never `routine`.
 
+## Start of the application
+
+`/` is the start address of web and Desktop, and the page after sign-in. On web, `/chat` opens the same page.
+
+- It opens the last conversation of the User on this device: a Bot, a Group, or a Channel. It keeps the query, for example `/?settings=account`.
+- If no conversation is saved, or if it is archived or no longer exists, `/chat/chief-of-staff` opens. Thus the first run opens the Chief of Staff.
+- `/` shows only a loading indicator until it knows the address. It never shows a different conversation first. The Worker does not render this route, because only the device has the saved address.
+- A link to a different page opens that page. `/sign-in?redirect=<path>` opens `<path>` after sign-in.
+- The device saves one address for each User, with the drafts. Sign-out deletes it. If a session ends without sign-out, the same User gets it back. A different User never gets it.
+- `Go home` on the `404` and `500` screens opens the Chief of Staff, not `/`. The last conversation can be the page that failed. The error page of the Worker links to `/`.
+- Mobile keeps the saved address in memory only. After a restart, `/` opens the Chief of Staff.
+
 ## Sidebar
 
 Web and Desktop have one 300 px Sidebar on each signed-in route. It has no route of its own.
 
 | Item | Opens |
 |---|---|
-| `Chat` | The last conversation of the User on this device: `/chat/<bot>`, `/groups/<id>`, or `/channels/<slug>`. If it is archived or no longer exists, `/chat/chief-of-staff`. On mobile, `/chat` |
+| `Chat` | The same conversation as the [start of the application](#start-of-the-application). On mobile, `/chat` |
 | `Desk` | `/desk`, with the last [filters](#desk-type-filters). A neutral badge shows the number of items under `Needs you`. At zero, there is no badge |
 | `Tasks` | `/tasks` |
 | `Routines` | `/routines` |
@@ -97,8 +109,6 @@ Web and Desktop have one 300 px Sidebar on each signed-in route. It has no route
 | `Connect apps` | `?settings=apps` on the current route |
 | User Menu, Usage Ring, and Settings | See [User Menu](#user-menu). The Usage Ring opens a popover, and Settings opens `?settings=account` (on mobile, `?settings`) |
 
-- `/` and `Go home` open the Chief of Staff, not the last conversation. The Chief of Staff is then the last conversation.
-- Sign-out deletes the last conversation from the device. Another User of the same browser never gets it.
 - The User can hide the Sidebar. The device remembers the choice.
 - In a window below 768 px, the Sidebar starts hidden and opens over the page. A choice, `Esc`, or a click on the page closes it. This does not change the remembered choice.
 

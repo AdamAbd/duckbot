@@ -18,7 +18,7 @@ describe("Page recovery", () => {
     expect(screen.getByRole("heading", { name: /404.*Page not found/ })).toBeTruthy();
     expect(screen.queryByText("Try again")).toBeNull();
     fireEvent.click(screen.getByText("Go home"));
-    expect(navigation.navigate).toHaveBeenCalledWith("/", { replace: true });
+    expect(navigation.navigate).toHaveBeenCalledWith("/chat/chief-of-staff", { replace: true });
   });
 
   it("retries the failed operation without navigating", () => {
@@ -34,6 +34,6 @@ describe("Page recovery", () => {
     expect(retry).toHaveBeenCalledOnce();
     expect(navigate).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText("Go home"));
-    expect(navigate).toHaveBeenCalledWith("/", { replace: true });
+    expect(navigate).toHaveBeenCalledWith("/chat/chief-of-staff", { replace: true });
   });
 });

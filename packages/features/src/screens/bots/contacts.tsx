@@ -105,25 +105,57 @@ export function useSeenMessages(
 
 const LAST_CONVERSATION = "last-conversation";
 
+/** The conversations that this User can open. Without a loaded list, `exists` answers `undefined`. */
+function useKnownConversations() {
+  const session = useSession();
+  const bots = useBots();
+  const groups = useGroups();
+  const channels = useChannels();
+  const inGroups = (path: string, list = groups.data) => list?.some((g) => isLive(g) && path === `/groups/${g.id}`);
+  const inChannels = (path: string, list = channels.data) =>
+    list?.some((c) => isLive(c) && path === `/channels/${c.slug}`);
+  return {
+    home: homePath(session.me),
+    exists: (path: string): boolean | undefined => {
+      if (path.startsWith("/groups/")) return inGroups(path);
+      if (path.startsWith("/channels/")) return inChannels(path);
+      // The session has the Bots, so this list is always there.
+      return (bots.data ?? session.me?.bots ?? []).some((b) => path === `/chat/${b.slug}`);
+    },
+    isLoading: (path: string) =>
+      path.startsWith("/groups/") ? groups.isPending : path.startsWith("/channels/") && channels.isPending,
+    /** Loads the list again, then answers as `exists`. */
+    reload: async (path: string): Promise<boolean | undefined> =>
+      path.startsWith("/groups/")
+        ? inGroups(path, (await groups.refetch()).data)
+        : inChannels(path, (await channels.refetch()).data),
+  };
+}
+
+/**
+ * The address that `/` opens: the last conversation of this User on this device, or the Chief of Staff
+ * if it does not exist. `null` while its list loads. If the list cannot load, the page shows the error.
+ */
+export function useStartPath(): string | null {
+  const { home, exists, isLoading } = useKnownConversations();
+  const last = useUserText().get(LAST_CONVERSATION);
+  if (!last) return home;
+  if (isLoading(last)) return null;
+  return exists(last) === false ? home : last;
+}
+
 /**
  * Remembers the open Bot, Group or Channel of this User on this device, and returns the function that
  * opens it again. It is in `UserText`, so sign-out deletes it and no other User reads it.
  */
 export function useLastConversation(): () => Promise<void> {
   const nav = useNavigation();
-  const session = useSession();
   const text = useUserText();
-  const bots = useBots();
-  const groups = useGroups();
-  const channels = useChannels();
-  const hasBot = (path: string) => (bots.data ?? session.me?.bots ?? []).some((b) => path === `/chat/${b.slug}`);
-  const hasGroup = (path: string, list = groups.data) => list?.some((g) => isLive(g) && path === `/groups/${g.id}`);
-  const hasChannel = (path: string, list = channels.data) =>
-    list?.some((c) => isLive(c) && path === `/channels/${c.slug}`);
+  const { home, exists, reload } = useKnownConversations();
 
   // Only a conversation that exists: a wrong address must not replace the last one.
   const here = nav.pathname;
-  const known = Boolean(hasBot(here) || hasGroup(here) || hasChannel(here));
+  const known = Boolean(exists(here));
   useEffect(() => {
     if (known) text.set(LAST_CONVERSATION, here);
   }, [here, known, text]);
@@ -139,13 +171,9 @@ export function useLastConversation(): () => Promise<void> {
 
   return async () => {
     const started = visit.current;
-    const last = text.get(LAST_CONVERSATION) ?? homePath(session.me);
+    const last = text.get(LAST_CONVERSATION) ?? home;
     // Directly after the start, a list can still load. If it cannot load, the page shows the error.
-    let exists: boolean | undefined;
-    if (last.startsWith("/groups/")) exists = hasGroup(last) ?? hasGroup(last, (await groups.refetch()).data);
-    else if (last.startsWith("/channels/"))
-      exists = hasChannel(last) ?? hasChannel(last, (await channels.refetch()).data);
-    else exists = hasBot(last);
-    if (visit.current === started) nav.navigate(exists === false ? homePath(session.me) : last);
+    const found = exists(last) ?? (await reload(last));
+    if (visit.current === started) nav.navigate(found === false ? home : last);
   };
 }

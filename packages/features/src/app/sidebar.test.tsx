@@ -111,11 +111,13 @@ function openApp(href: string) {
   const platform = createBrowserPlatform();
   const config = { storage: fakeStorage(values) };
   const nav = { current: null as unknown as Navigation };
+  const visited: string[] = [];
   function App() {
     const [at, setAt] = useState(href);
     nav.current = useMemo(() => {
       const url = new URL(at, "http://test");
       const state = { pathname: url.pathname, search: parseSearch(url.search), hash: url.hash.slice(1) };
+      if (visited.at(-1) !== state.pathname) visited.push(state.pathname);
       return { ...state, navigate: (to) => setAt(resolveHref(state, to)), back: () => {} };
     }, [at]);
     return (
@@ -136,6 +138,8 @@ function openApp(href: string) {
   return {
     close: () => view.unmount(),
     path: () => nav.current.pathname,
+    /** Every address since the start, in order. */
+    visited: () => visited,
     search: () => nav.current.search,
     go: (to: string) => act(async () => nav.current.navigate(to)),
     click: async (name: string) => {
@@ -189,6 +193,69 @@ it("Chat opens the Chief of Staff when the last conversation does not exist, and
   const fresh = openApp("/tasks");
   await fresh.click("Chat");
   await waitFor(() => expect(fresh.path()).toBe("/chat/chief-of-staff"));
+});
+
+it.each(["/channels/pricing-desk", "/groups/grp_1", "/chat/research-bot"])(
+  "the start opens %s again and no other conversation first",
+  async (path) => {
+    const first = openApp(path);
+    await waitFor(() => expect([...values.values()]).toContain(path));
+    first.close();
+    const next = openApp("/?settings=account");
+    await waitFor(() => expect(next.path()).toBe(path));
+    expect(next.search()).toEqual({ settings: "account" });
+    expect(next.visited()).toEqual(["/", path]);
+  },
+);
+
+it("the start waits for the list, and shows no conversation until then", async () => {
+  const first = openApp("/groups/grp_1");
+  await waitFor(() => expect([...values.values()]).toContain("/groups/grp_1"));
+  first.close();
+  let load!: () => void;
+  server.groups = () => new Promise((resolve) => (load = () => resolve([GROUP])));
+  const next = openApp("/");
+  await waitFor(() => expect(load).toBeTruthy());
+  expect(next.visited()).toEqual(["/"]);
+  expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
+  await act(async () => load());
+  await waitFor(() => expect(next.visited()).toEqual(["/", "/groups/grp_1"]));
+});
+
+it.each([
+  ["an archived Channel", "/channels/pricing-desk", () => (server.channels = [{ ...CHANNEL, archived: true }])],
+  ["a deleted Channel", "/channels/pricing-desk", () => (server.channels = [])],
+  ["a deleted Group", "/groups/grp_1", () => (server.groups = async () => [])],
+  // The server lists no Bot in deletion.
+  ["a deleted Bot", "/chat/research-bot", () => (server.bots = [BOT])],
+  ["a conversation of another User", "/chat/research-bot", () => (server.user = { ...USER, id: "u_2" })],
+  ["no saved conversation", "/chat/research-bot", () => values.clear()],
+])("the start opens the Chief of Staff for %s", async (_name, path, change) => {
+  const first = openApp(path);
+  await waitFor(() => expect([...values.values()]).toContain(path));
+  first.close();
+  change();
+  const next = openApp("/");
+  await waitFor(() => expect(next.path()).toBe("/chat/chief-of-staff"));
+  expect(next.visited()).toEqual(["/", "/chat/chief-of-staff"]);
+});
+
+it("the start opens the last conversation when its list cannot load, so its page shows the error", async () => {
+  const first = openApp("/groups/grp_1");
+  await waitFor(() => expect([...values.values()]).toContain("/groups/grp_1"));
+  first.close();
+  server.groups = () => Promise.reject(new Error("network"));
+  const next = openApp("/");
+  await waitFor(() => expect(next.path()).toBe("/groups/grp_1"));
+});
+
+it("a link to another page opens that page", async () => {
+  const first = openApp("/chat/research-bot");
+  await waitFor(() => expect([...values.values()]).toContain("/chat/research-bot"));
+  first.close();
+  const next = openApp("/tasks");
+  await row("Tasks");
+  expect(next.visited()).toEqual(["/tasks"]);
 });
 
 it("a list that loads late does not move the User away from the next page", async () => {
