@@ -41,17 +41,7 @@ function HandoffCard({ bot, delegation }: { bot: string; delegation: Delegation 
       title={delegation.kind === "message" ? `Message to ${delegation.toName}` : `Handed to ${delegation.toName}`}
       description={firstLine(delegation.task)}
       footer={
-        <Box className="flex flex-row justify-end gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={action.isPending}
-            loading={waits === "pause"}
-            loadingLabel="Pausing…"
-            onClick={() => action.mutate({ id: delegation.id, action: "pause" }, { onError })}
-          >
-            Pause
-          </Button>
+        <Box className="flex flex-row gap-2">
           {others.length > 0 ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild disabled={action.isPending}>
@@ -64,7 +54,7 @@ function HandoffCard({ bot, delegation }: { bot: string; delegation: Delegation 
                   Reassign
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
+              <DropdownMenuContent align="start">
                 {others.map((b) => (
                   <DropdownMenuItem
                     key={b.slug}
@@ -76,6 +66,16 @@ function HandoffCard({ bot, delegation }: { bot: string; delegation: Delegation 
               </DropdownMenuContent>
             </DropdownMenu>
           ) : null}
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={action.isPending}
+            loading={waits === "pause"}
+            loadingLabel="Pausing…"
+            onClick={() => action.mutate({ id: delegation.id, action: "pause" }, { onError })}
+          >
+            Pause
+          </Button>
         </Box>
       }
     />

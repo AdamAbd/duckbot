@@ -1,9 +1,9 @@
 import { useBots, useUsage, useNotificationSettings, useUpdateNotificationSettings } from "@duckbot/data";
 import { checkedLabel, ModelVendor, type BotUsage, type UsageView } from "@duckbot/domain";
-import { Box, ListSection, Switch, Text } from "@duckbot/ui";
+import { Box, ListSection, Switch, Text, SectionHeader } from "@duckbot/ui";
 import { useTimezone } from "../../desk/shared";
 import { vendorLabel } from "../catalog";
-import { ErrorState, Legend, LoadingRows } from "../parts";
+import { ErrorState, LoadingRows } from "../parts";
 
 function compact(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
@@ -122,15 +122,14 @@ export function UsagePage() {
   return (
     <Box className="flex flex-col gap-6">
       <Box className="flex flex-col gap-1.5">
-        <Legend
+        <SectionHeader
+          title="Bots"
           action={
             <Text as="span" className="text-sm text-muted-foreground">
               Updated {hhmm(new Date(usage.dataUpdatedAt))}
             </Text>
           }
-        >
-          Bots
-        </Legend>
+        />
         <ListSection
           items={
             items.length > 0

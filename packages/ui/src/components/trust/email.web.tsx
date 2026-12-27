@@ -18,7 +18,7 @@ export function EmailCard({ meta, subject, route, preview, onShowEmail, classNam
 }
 
 /**
- * The one 3-action card (documented exception): `Edit` (ghost, left), `Deny` and `Send` (right).
+ * The one 3-action card (documented exception): `Send`, `Deny`, then `Edit` (ghost).
  */
 export function EmailSendPreview({
   title,
@@ -63,30 +63,28 @@ export function EmailSendPreview({
       </div>
       {state === "limit" ? <p className="text-destructive">Daily email limit reached. Send again tomorrow.</p> : null}
       {editing ? (
-        <div className="flex items-center gap-2">
-          <span className="flex-1 text-muted-foreground">{edited ? "Edited by you" : null}</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button onClick={onSave}>Save</Button>
           <Button variant="outline" onClick={onCancel}>
             Cancel
           </Button>
-          <Button onClick={onSave}>Save</Button>
+          {edited ? <span className="text-muted-foreground">Edited by you</span> : null}
         </div>
       ) : busy ? (
-        <div role="status" className="flex items-center justify-end gap-2 text-muted-foreground">
+        <div role="status" className="flex items-center gap-2 text-muted-foreground">
           <Spinner className="size-4" aria-hidden />
           {status === "denying" ? "Denying…" : "Sending…"}
         </div>
       ) : (
-        <div className="flex items-center gap-2">
-          <div className="flex-1">
-            <Button variant="ghost" onClick={onEdit}>
-              Edit
-            </Button>
-          </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button onClick={onSend} disabled={state === "limit"}>
+            Send
+          </Button>
           <Button variant="outline" onClick={onDeny}>
             Deny
           </Button>
-          <Button onClick={onSend} disabled={state === "limit"}>
-            Send
+          <Button variant="ghost" onClick={onEdit}>
+            Edit
           </Button>
         </div>
       )}

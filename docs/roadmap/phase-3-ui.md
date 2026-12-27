@@ -172,6 +172,21 @@ All 21 feature pages in Figma use these rules. The [Solid Layers samples](https:
 - **Routines and Tasks lists:** one card for each day or status.
 - **Skills:** no icon or logo on a Skill. The catalog and the details page show the name, a short description, and the publisher (`By acme`). The installed list and Bot settings show only the name and the publisher. A topic card has an icon. Apps keep their logos.
 
+Use these parts from `packages/ui`. Each part has one contract for web and native. Do not draw a card, a row, or an empty state in a screen.
+
+| Part | Use it for |
+| --- | --- |
+| `ListCard` with `ListRow` | Related rows in one card. A row has an icon, a title, a description, a value, and one control at the end: none, `chevron`, or a Switch, a Button, or a Select in `actions`. `valueTone="warning"` is the orange text |
+| `ListSection` | The same card from a list of data, with a title |
+| `SectionHeader` | The title above a card or a grid, with a quiet number and one small action |
+| `GroupHeader` | The title of a group of cards on a page. `size="lg"` (18 px) is only for Desk |
+| `CountBadge` | A number of items that wait or are new. For a quiet total, use `count` of `SectionHeader` |
+| `ThreadCard`, `CardActions` | A card in a chat or in Desk, and its buttons. The main action is first, at the left |
+| `Alert` | A message in a page. `warning` and `destructive` color only the icon and the title |
+| `InlineEmpty` | Nothing here, no match, or a load failure, with one action. Use `Empty` only for a different layout |
+| `DetailHeader` with `LogoTile` | The top of a details page |
+| `ActionBar` | The bar at the bottom of a mobile page |
+
 ### Figma components
 
 - **Global component:** no single feature owns it. It is on a `Global · *` page. Examples: `Dialog / Action`, `List / Row`, `Settings / Modal`, `Settings / Sheet`, `Settings / Search`, `Brand / Mark`, and `Page / Recovery`.

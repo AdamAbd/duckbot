@@ -33,13 +33,15 @@ export function DeskCard({
     <ThreadCard
       className={cn(viewport === "mobile" ? "max-w-mobile-content" : "max-w-chat-column", className)}
       meta={
-        <span className="mb-2 flex items-center gap-2">
-          <DuckAvatar character={character} size={16} />
-          <span className="font-medium text-foreground">{bot}</span>
-          <span className="truncate">{source}</span>
+        <span className="mb-2 flex min-h-6 items-center gap-2">
+          <DuckAvatar character={character} size={24} />
+          <span className="max-w-1/2 shrink-0 truncate font-semibold text-foreground">{bot}</span>
+          <span className="min-w-0 flex-1 text-right">{source}</span>
+          {kind === "expired" ? <Badge variant="secondary">Expired</Badge> : null}
         </span>
       }
-      headerAside={kind === "expired" ? <Badge variant="secondary">Expired</Badge> : undefined}
+      titleSize="lg"
+      quietActions={kind === "done" || kind === "expired"}
       title={title}
       description={kind === "proposal" ? undefined : body}
       secondaryAction={{ label: secondaryLabel, ...secondaryAction }}
