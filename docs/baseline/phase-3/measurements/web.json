@@ -1,0 +1,497 @@
+{
+  "surface": "web",
+  "commit": "462677d3b3907ee09dea4f0382c2e677dfdf7850",
+  "date": "2026-12-27T14:49:58.908Z",
+  "build": "vp build --mode e2e (production React), vp preview",
+  "browser": "Chrome/154.0.8037.57 (headless)",
+  "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+  "window": "1440 × 900 px, scale 1",
+  "device": "AMD EPYC, 4 cores, 8 GB, linux x64 6.18.60-instabox",
+  "stolenCpu": "35%",
+  "node": "v26.15.1",
+  "data": "Alex Doe, Chief of Staff, Research Bot, Code Bot, duckbot-echo (Echo Model), 40 exchanges in the long chat",
+  "tasks": [
+    {
+      "task": "Sign-in",
+      "round": 1,
+      "completed": true,
+      "actions": 3,
+      "retried": 0,
+      "errors": 0,
+      "totalMs": 414,
+      "waitMs": 362
+    },
+    {
+      "task": "Reply",
+      "round": 1,
+      "completed": true,
+      "actions": 2,
+      "retried": 0,
+      "errors": 0,
+      "totalMs": 241,
+      "waitMs": 130
+    },
+    {
+      "task": "Approval",
+      "round": 1,
+      "completed": true,
+      "actions": 3,
+      "retried": 0,
+      "errors": 0,
+      "totalMs": 682,
+      "waitMs": 586,
+      "parts": {
+        "Request shows": 309,
+        "Result shows": 277
+      }
+    },
+    {
+      "task": "Routine",
+      "round": 1,
+      "completed": true,
+      "actions": 3,
+      "retried": 0,
+      "errors": 0,
+      "totalMs": 860,
+      "waitMs": 697
+    },
+    {
+      "task": "Failed connection",
+      "round": 1,
+      "completed": true,
+      "actions": 2,
+      "retried": 0,
+      "errors": 0,
+      "totalMs": 2128,
+      "waitMs": 2045,
+      "parts": {
+        "Notice shows": 1547,
+        "Connection returns": 279
+      }
+    },
+    {
+      "task": "Sign-in",
+      "round": 2,
+      "completed": true,
+      "actions": 3,
+      "retried": 0,
+      "errors": 0,
+      "totalMs": 298,
+      "waitMs": 245
+    },
+    {
+      "task": "Reply",
+      "round": 2,
+      "completed": true,
+      "actions": 2,
+      "retried": 0,
+      "errors": 0,
+      "totalMs": 264,
+      "waitMs": 195
+    },
+    {
+      "task": "Approval",
+      "round": 2,
+      "completed": true,
+      "actions": 3,
+      "retried": 0,
+      "errors": 0,
+      "totalMs": 667,
+      "waitMs": 579,
+      "parts": {
+        "Request shows": 304,
+        "Result shows": 275
+      }
+    },
+    {
+      "task": "Routine",
+      "round": 2,
+      "completed": true,
+      "actions": 3,
+      "retried": 0,
+      "errors": 0,
+      "totalMs": 662,
+      "waitMs": 486
+    },
+    {
+      "task": "Failed connection",
+      "round": 2,
+      "completed": true,
+      "actions": 2,
+      "retried": 0,
+      "errors": 0,
+      "totalMs": 2115,
+      "waitMs": 2034,
+      "parts": {
+        "Notice shows": 1566,
+        "Connection returns": 287
+      }
+    },
+    {
+      "task": "Sign-in",
+      "round": 3,
+      "completed": true,
+      "actions": 3,
+      "retried": 0,
+      "errors": 0,
+      "totalMs": 295,
+      "waitMs": 256
+    },
+    {
+      "task": "Reply",
+      "round": 3,
+      "completed": true,
+      "actions": 2,
+      "retried": 0,
+      "errors": 0,
+      "totalMs": 301,
+      "waitMs": 238
+    },
+    {
+      "task": "Approval",
+      "round": 3,
+      "completed": true,
+      "actions": 3,
+      "retried": 0,
+      "errors": 0,
+      "totalMs": 822,
+      "waitMs": 696,
+      "parts": {
+        "Request shows": 356,
+        "Result shows": 340
+      }
+    },
+    {
+      "task": "Routine",
+      "round": 3,
+      "completed": true,
+      "actions": 3,
+      "retried": 0,
+      "errors": 0,
+      "totalMs": 760,
+      "waitMs": 544
+    },
+    {
+      "task": "Failed connection",
+      "round": 3,
+      "completed": true,
+      "actions": 2,
+      "retried": 0,
+      "errors": 0,
+      "totalMs": 3164,
+      "waitMs": 2572,
+      "parts": {
+        "Notice shows": 1580,
+        "Connection returns": 442
+      }
+    },
+    {
+      "task": "Sign-in",
+      "round": 4,
+      "completed": true,
+      "actions": 3,
+      "retried": 0,
+      "errors": 0,
+      "totalMs": 355,
+      "waitMs": 299
+    },
+    {
+      "task": "Reply",
+      "round": 4,
+      "completed": true,
+      "actions": 2,
+      "retried": 0,
+      "errors": 0,
+      "totalMs": 402,
+      "waitMs": 302
+    },
+    {
+      "task": "Approval",
+      "round": 4,
+      "completed": true,
+      "actions": 3,
+      "retried": 0,
+      "errors": 0,
+      "totalMs": 1001,
+      "waitMs": 866,
+      "parts": {
+        "Request shows": 473,
+        "Result shows": 393
+      }
+    },
+    {
+      "task": "Routine",
+      "round": 4,
+      "completed": true,
+      "actions": 3,
+      "retried": 0,
+      "errors": 0,
+      "totalMs": 751,
+      "waitMs": 562
+    },
+    {
+      "task": "Failed connection",
+      "round": 4,
+      "completed": true,
+      "actions": 2,
+      "retried": 0,
+      "errors": 0,
+      "totalMs": 2153,
+      "waitMs": 2051,
+      "parts": {
+        "Notice shows": 1589,
+        "Connection returns": 287
+      }
+    },
+    {
+      "task": "Sign-in",
+      "round": 5,
+      "completed": true,
+      "actions": 3,
+      "retried": 0,
+      "errors": 0,
+      "totalMs": 258,
+      "waitMs": 223
+    },
+    {
+      "task": "Reply",
+      "round": 5,
+      "completed": true,
+      "actions": 2,
+      "retried": 0,
+      "errors": 0,
+      "totalMs": 338,
+      "waitMs": 239
+    },
+    {
+      "task": "Approval",
+      "round": 5,
+      "completed": true,
+      "actions": 3,
+      "retried": 0,
+      "errors": 0,
+      "totalMs": 967,
+      "waitMs": 841,
+      "parts": {
+        "Request shows": 442,
+        "Result shows": 399
+      }
+    },
+    {
+      "task": "Routine",
+      "round": 5,
+      "completed": true,
+      "actions": 3,
+      "retried": 0,
+      "errors": 0,
+      "totalMs": 647,
+      "waitMs": 376
+    },
+    {
+      "task": "Failed connection",
+      "round": 5,
+      "completed": true,
+      "actions": 2,
+      "retried": 0,
+      "errors": 0,
+      "totalMs": 2189,
+      "waitMs": 2085,
+      "parts": {
+        "Notice shows": 1626,
+        "Connection returns": 295
+      }
+    }
+  ],
+  "frames": [
+    {
+      "test": "Still page",
+      "round": 1,
+      "frames": 181,
+      "median": 16.7,
+      "p95": 16.7,
+      "p99": 16.8,
+      "max": 16.8,
+      "over25": 0,
+      "over50": 0,
+      "seconds": 3
+    },
+    {
+      "test": "Scroll",
+      "round": 1,
+      "frames": 390,
+      "median": 16.7,
+      "p95": 33.4,
+      "p99": 100,
+      "max": 116.6,
+      "over25": 48,
+      "over50": 11,
+      "seconds": 8,
+      "moved": 23999
+    },
+    {
+      "test": "Streamed reply",
+      "round": 1,
+      "frames": 382,
+      "median": 16.7,
+      "p95": 16.8,
+      "p99": 33.4,
+      "max": 50,
+      "over25": 6,
+      "over50": 0,
+      "seconds": 6.5,
+      "textSteps": 1
+    },
+    {
+      "test": "Still page",
+      "round": 2,
+      "frames": 181,
+      "median": 16.7,
+      "p95": 16.7,
+      "p99": 16.8,
+      "max": 16.8,
+      "over25": 0,
+      "over50": 0,
+      "seconds": 3
+    },
+    {
+      "test": "Scroll",
+      "round": 2,
+      "frames": 392,
+      "median": 16.7,
+      "p95": 33.4,
+      "p99": 100.1,
+      "max": 166.6,
+      "over25": 43,
+      "over50": 10,
+      "seconds": 8,
+      "moved": 23997
+    },
+    {
+      "test": "Streamed reply",
+      "round": 2,
+      "frames": 384,
+      "median": 16.7,
+      "p95": 16.8,
+      "p99": 50,
+      "max": 83.3,
+      "over25": 15,
+      "over50": 2,
+      "seconds": 6.8,
+      "textSteps": 1
+    },
+    {
+      "test": "Still page",
+      "round": 3,
+      "frames": 181,
+      "median": 16.7,
+      "p95": 16.8,
+      "p99": 16.8,
+      "max": 16.8,
+      "over25": 0,
+      "over50": 0,
+      "seconds": 3
+    },
+    {
+      "test": "Scroll",
+      "round": 3,
+      "frames": 319,
+      "median": 16.7,
+      "p95": 50,
+      "p99": 133.3,
+      "max": 316.7,
+      "over25": 73,
+      "over50": 14,
+      "seconds": 8,
+      "moved": 23999
+    },
+    {
+      "test": "Streamed reply",
+      "round": 3,
+      "frames": 415,
+      "median": 16.7,
+      "p95": 16.8,
+      "p99": 66.7,
+      "max": 133.4,
+      "over25": 14,
+      "over50": 5,
+      "seconds": 7.5,
+      "textSteps": 1
+    },
+    {
+      "test": "Still page",
+      "round": 4,
+      "frames": 181,
+      "median": 16.7,
+      "p95": 16.7,
+      "p99": 16.8,
+      "max": 16.8,
+      "over25": 0,
+      "over50": 0,
+      "seconds": 3
+    },
+    {
+      "test": "Scroll",
+      "round": 4,
+      "frames": 374,
+      "median": 16.7,
+      "p95": 33.4,
+      "p99": 116.6,
+      "max": 166.5,
+      "over25": 54,
+      "over50": 13,
+      "seconds": 8,
+      "moved": 23996
+    },
+    {
+      "test": "Streamed reply",
+      "round": 4,
+      "frames": 376,
+      "median": 16.7,
+      "p95": 16.8,
+      "p99": 83.4,
+      "max": 100,
+      "over25": 14,
+      "over50": 9,
+      "seconds": 6.9,
+      "textSteps": 1
+    },
+    {
+      "test": "Still page",
+      "round": 5,
+      "frames": 181,
+      "median": 16.7,
+      "p95": 16.7,
+      "p99": 16.8,
+      "max": 16.8,
+      "over25": 0,
+      "over50": 0,
+      "seconds": 3
+    },
+    {
+      "test": "Scroll",
+      "round": 5,
+      "frames": 389,
+      "median": 16.7,
+      "p95": 33.4,
+      "p99": 116.7,
+      "max": 133.3,
+      "over25": 40,
+      "over50": 10,
+      "seconds": 8,
+      "moved": 23997
+    },
+    {
+      "test": "Streamed reply",
+      "round": 5,
+      "frames": 329,
+      "median": 16.7,
+      "p95": 16.8,
+      "p99": 100,
+      "max": 116.6,
+      "over25": 15,
+      "over50": 9,
+      "seconds": 6.3,
+      "textSteps": 1
+    }
+  ]
+}

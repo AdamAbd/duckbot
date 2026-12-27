@@ -101,7 +101,7 @@ Set `MEASURE_OUT` to an absolute path to select the output folder. The default i
 
 Compare numbers only between boxes of the same type. The baseline uses an Instabox box with 4 CPU cores, 8 GB of memory, and no GPU. Run no other work on the box.
 
-Look at `stolenCpu` in each result. It is the part of the wanted CPU time that the host did not give to the box. Compare only runs with a value near the baseline value. If the value is high, wait and measure again. On 2026-12-27, the same commit was three to four times slower in `Reply` and `Approval` when the host limited the CPU, but `Still page` did not change.
+Look at `stolenCpu` in each result. It is the part of the wanted CPU time that the host did not give to the box. Compare only runs with a value near the baseline value. The baseline has about 35%. In a slow period, the value was about 60%. If the value is high, wait and measure again. On 2026-12-27, the same commit was three to four times slower in `Reply` and `Approval` when the host limited the CPU, but `Still page` did not change.
 
 1. Prepare the box as for the [pictures](#run-on-a-linux-box). Check out the commit that you measure.
 2. The commit can be older than the command. In that case, copy these files from `main`:
