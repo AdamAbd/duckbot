@@ -9,7 +9,6 @@ import { expect, it } from "vite-plus/test";
  */
 const STILL_ON_RADIX = [
   "accordion",
-  "alert-dialog",
   "aspect-ratio",
   "attachment",
   "avatar",
