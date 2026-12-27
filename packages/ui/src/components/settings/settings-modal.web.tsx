@@ -1,7 +1,7 @@
 import { cn } from "../../lib/cn";
 import { BookOpen, BrainCircuit, ChevronLeft, Gauge, KeyRound, Link2, Monitor, User } from "lucide-react";
 import { Button } from "../ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/base-dialog";
 import { SETTINGS_TABS, type SettingsModalProps, type SettingsTab } from "./settings-modal.types";
 
 const ICONS = {
