@@ -242,6 +242,7 @@ describe("Settings (lanes G, H)", () => {
     click("button", "Back");
     waitText("Main model");
     openSelect("Main model");
+    ab("wait", "--fn", `!!document.querySelector('${OPEN_LIST} [role="option"] img')`);
     checkVercelLogo(`${OPEN_LIST} [role="option"]`);
     choose("Main model", "Anthropic Sonnet 5.5");
     await until(() => {
