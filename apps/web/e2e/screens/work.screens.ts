@@ -8,6 +8,18 @@ import { SAMPLE } from "./sample";
 let s: Studio;
 const dialog = (text: string) => `!!document.querySelector('[role="dialog"]') && ${hasText(text)}`;
 
+/** Create a Routine by chat. Duck Bot asks the User first, so approve it. */
+async function createRoutine(routine: { title: string; prompt: string; schedule: string }) {
+  const runId = await s.send(COS, `/tool create_routine ${JSON.stringify(routine)}`);
+  const approval = await until(async () =>
+    (await s.api.listApprovals(COS, "pending")).find((a) => a.runId === runId && a.toolName === "create_routine"),
+  );
+  await s.api.resolveApproval(COS, approval.id, { approved: true });
+  // The answer starts a follow-up turn. A message sent before that one ends steers it.
+  await until(async () => (await s.api.listTurns(COS)).every((t) => t.status !== "working"));
+  return until(async () => (await s.api.listRoutines()).routines.find((r) => r.title === routine.title));
+}
+
 beforeAll(async () => {
   const servers = await startServers({ webPort: 3202, emulatePort: 4202, fakePort: 4302 });
   s = new Studio(servers, [
@@ -27,13 +39,13 @@ describe("Routines", () => {
   it("saves the empty agenda, the agenda, and one Routine", async () => {
     await s.shoot("05-routines", "agenda-empty", { path: "/routines", ready: hasText("No routines yet") });
     // Daily Routines only: the agenda has the same rows on each day of the week.
-    const routines = [
-      { title: "Morning brief", prompt: "Write my morning brief", schedule: "0 7 * * *" },
-      { title: "Check open invoices", prompt: "Check the open invoices", schedule: "0 13 * * *" },
-      { title: "Plan tomorrow", prompt: "Plan tomorrow", schedule: "30 18 * * *" },
-    ];
-    for (const routine of routines) await s.ask(COS, `/tool create_routine ${JSON.stringify(routine)}`);
-    const routine = (await s.api.listRoutines()).routines.find((r) => r.title === "Morning brief")!;
+    const routine = await createRoutine({
+      title: "Morning brief",
+      prompt: "Write my morning brief",
+      schedule: "0 7 * * *",
+    });
+    await createRoutine({ title: "Check open invoices", prompt: "Check the open invoices", schedule: "0 13 * * *" });
+    await createRoutine({ title: "Plan tomorrow", prompt: "Plan tomorrow", schedule: "30 18 * * *" });
     await s.shoot("05-routines", "agenda", { path: "/routines", ready: hasText("Morning brief"), keepClock: true });
     await s.shoot("05-routines", "routine-details", {
       path: `/routines?routine=${routine.id}&rbot=${COS}`,
@@ -57,15 +69,11 @@ describe("Desk and Memory", () => {
     await s.send("research-bot", "/send dana@example.com The launch moves to Friday");
     await until(async () => (await s.api.listApprovals("research-bot", "pending"))[0]);
     // A chat Approval stays in the chat. A Routine puts its Approval on Desk.
-    await s.ask(
-      COS,
-      `/tool create_routine ${JSON.stringify({
-        title: "Reply to Dana",
-        prompt: "/send dana@example.com The launch moves to Friday",
-        schedule: "0 9 * * *",
-      })}`,
-    );
-    const routine = (await s.api.listRoutines()).routines.find((r) => r.title === "Reply to Dana")!;
+    const routine = await createRoutine({
+      title: "Reply to Dana",
+      prompt: "/send dana@example.com The launch moves to Friday",
+      schedule: "0 9 * * *",
+    });
     await s.api.runRoutineNow(COS, routine.id);
     await until(async () => (await s.api.listDesk()).needsYou.find((d) => d.type === "approval"));
     await s.shoot("04-desk-and-memory", "desk", {
