@@ -167,6 +167,19 @@ describe("F1 web app", () => {
     check();
   });
 
+  it("opens and closes the Worked Trace with the keyboard", () => {
+    // Only a finished trace has a button.
+    const trace = `document.querySelector('[data-slot="worked-trace"] [data-slot="collapsible-trigger"]')`;
+    a.waitFor(`(() => { ${trace}?.focus(); return !!${trace} && document.activeElement === ${trace}; })()`);
+    a.press("Enter");
+    a.waitFor(`${trace}.getAttribute("aria-expanded") === "true"`);
+    a.waitFor(
+      `!!document.getElementById(${trace}.getAttribute("aria-controls"))?.querySelector('[data-slot="work-row"]')`,
+    );
+    a.press("Space");
+    a.waitFor(`${trace}.getAttribute("aria-expanded") === "false"`);
+  });
+
   it("steers while working (Waiting…)", () => {
     send(a, "/slowstep 4");
     a.waitFor(`!!document.querySelector('[aria-label="Add to this while it works"]')`);

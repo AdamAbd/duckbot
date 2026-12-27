@@ -3,6 +3,7 @@ import { Select as SelectPrimitive } from "@base-ui/react/select";
 import { ChevronDownIcon, CheckIcon, ChevronUpIcon } from "lucide-react";
 import { COLLISION, type Styled } from "../../lib/base-ui";
 import { cn } from "../../lib/cn";
+import { useFormValue } from "../../lib/form-reset";
 import { useLayerContainer } from "../../lib/layers";
 
 interface Item {
@@ -34,27 +35,7 @@ type SelectProps = Omit<
 };
 
 function Select({ children, value, defaultValue, onValueChange, ...props }: SelectProps) {
-  const [ownValue, setOwnValue] = React.useState(defaultValue);
-  const current = value ?? ownValue ?? "";
-  const change = (next: string) => {
-    setOwnValue(next);
-    onValueChange?.(next);
-  };
-  // Base UI does not follow the reset of a form.
-  const input = React.useRef<HTMLInputElement>(null);
-  const initial = React.useRef(current);
-  const onReset = React.useRef(() => {});
-  React.useLayoutEffect(() => {
-    onReset.current = () => {
-      if (current !== initial.current) change(initial.current);
-    };
-  });
-  React.useEffect(() => {
-    const form = input.current?.form;
-    const reset = () => onReset.current();
-    form?.addEventListener("reset", reset);
-    return () => form?.removeEventListener("reset", reset);
-  }, []);
+  const { current, change, ref } = useFormValue(value, defaultValue ?? "", onValueChange);
   return (
     <SelectPrimitive.Root
       items={findItems(children)}
@@ -62,7 +43,7 @@ function Select({ children, value, defaultValue, onValueChange, ...props }: Sele
       onValueChange={(next) => {
         if (next !== null) change(next);
       }}
-      inputRef={input}
+      inputRef={ref}
       {...props}
     >
       {children}
