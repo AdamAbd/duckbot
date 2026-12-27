@@ -30,7 +30,7 @@ export function SettingsModal({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="flex h-[min(828px,calc(100vh-2rem))] w-[880px] max-w-[calc(100%-2rem)] gap-0 overflow-hidden max-md:flex-col bg-background p-0 shadow-lg sm:max-w-[880px]"
+        className="flex h-[min(828px,calc(100vh-2rem))] w-[880px] max-w-[calc(100%-2rem)] gap-0 overflow-hidden max-md:flex-col bg-background p-0 shadow-lg sm:max-w-[min(880px,calc(100%-2rem))]"
         showCloseButton
       >
         <nav

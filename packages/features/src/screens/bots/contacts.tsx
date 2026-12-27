@@ -90,7 +90,12 @@ export function useLastConversation(): () => Promise<void> {
 
   // The User can open another page while a list loads. Then the answer comes too late.
   const visit = useRef(0);
-  useEffect(() => () => void visit.current++, [here]);
+  useEffect(
+    () => () => {
+      visit.current += 1;
+    },
+    [here],
+  );
 
   return async () => {
     const started = visit.current;
