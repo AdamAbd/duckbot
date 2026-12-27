@@ -281,7 +281,9 @@ export class BotSocket {
       const value = chunk.value as { runId?: string; seq?: number; chunk?: Chunk } | undefined;
       if (!value?.runId || typeof value.seq !== "number" || !value.chunk) return;
       const last = this.seen.get(value.runId) ?? 0;
-      if (value.seq <= last) return;
+      // Take only the next chunk. An older one is a duplicate. A newer one came before the replay that
+      // `duckbot.hello` starts, and that replay has it too: taking it now would drop the chunks between.
+      if (value.seq !== last + 1) return;
       this.seen.set(value.runId, value.seq);
       this.emit(value.chunk, value.runId);
       return;

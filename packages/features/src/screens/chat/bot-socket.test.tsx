@@ -110,6 +110,33 @@ describe("BotSocket", () => {
     s.stop();
   });
 
+  // The page loads during a reply: live chunks can arrive before the replay of the first part (#141).
+  it.each(["before", "after"])("shows the full reply when a live chunk arrives %s hello", async (order) => {
+    const s = socket();
+    const seqs: number[] = [];
+    s.onChunk((chunk) => {
+      if (chunk.type === "TEXT_MESSAGE_CONTENT") seqs.push(Number(chunk.delta));
+    });
+    s.start();
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    const ws = FakeWebSocket.instances[0]!;
+    ws.open();
+    const send = (seq: number) =>
+      ws.push({
+        type: "CUSTOM",
+        name: "duckbot.run-chunk",
+        value: { runId: "r1", seq, chunk: { type: "TEXT_MESSAGE_CONTENT", messageId: "m1", delta: String(seq) } },
+      });
+    if (order === "before") send(3);
+    ws.push({ type: "CUSTOM", name: "duckbot.hello", value: { activeTurns: [{ runId: "r1", status: "working" }] } });
+    expect(JSON.parse(ws.sent.at(-1)!)).toEqual({ type: "duckbot.sync", runId: "r1", afterSeq: 0 });
+    send(4);
+    // The replay has each saved chunk. Then the live chunks continue.
+    for (const seq of [1, 2, 3, 4, 5]) send(seq);
+    expect(seqs).toEqual([1, 2, 3, 4, 5]);
+    s.stop();
+  });
+
   it("delays the warning and sends a queued message once across repeated reconnects", async () => {
     vi.useFakeTimers();
     const s = socket();
