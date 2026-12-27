@@ -41,11 +41,12 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
   const local = useBridge();
   const [draft, setDraft] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
-  /** The button that waits. The choices on this page save in the background. */
-  const [waiting, setWaiting] = useState<"start" | "folder" | null>(null);
+  /** The button that started the last request. The choices on this page save in the background. */
+  const [started, setStarted] = useState<"start" | "folder" | null>(null);
+  const waiting = update.isPending ? started : null;
   if (settings.isLoading || computers.isLoading) return <LoadingRows />;
-  if (settings.error) return <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />;
-  if (computers.error) return <ErrorState error={computers.error} onRetry={() => void computers.refetch()} />;
+  if (settings.error) return <ErrorState error={settings.error} onRetry={() => settings.refetch()} />;
+  if (computers.error) return <ErrorState error={computers.error} onRetry={() => computers.refetch()} />;
   const desktops = computers.data!.desktops;
   const chosen = settings.data!;
   const desktop = chosen.desktopId
@@ -66,6 +67,7 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
       const folder = await here.addFolder();
       if (!folder) return;
       await computers.refetch();
+      setStarted(null);
       await update.mutateAsync({ desktopId: desktop.id, workingFolder: folder.path });
     } catch {
       setFailed(true);
@@ -96,6 +98,7 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
         onValueChange={(v) => {
           setDraft(null);
           const [target, id] = v.split(":");
+          setStarted(null);
           update.mutate({
             execution: target as ExecutionTarget,
             desktopId: target === "desktop" ? id : null,
@@ -135,11 +138,11 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
               actions: (
                 <Select
                   value={chosen.workingFolder ?? "@private"}
-                  onValueChange={(v: string) =>
-                    v === "@choose"
-                      ? void chooseFolder()
-                      : update.mutate({ desktopId: desktop.id, workingFolder: v === "@private" ? null : v })
-                  }
+                  onValueChange={(v: string) => {
+                    if (v === "@choose") return void chooseFolder();
+                    setStarted(null);
+                    update.mutate({ desktopId: desktop.id, workingFolder: v === "@private" ? null : v });
+                  }}
                 >
                   <SelectTrigger
                     size="sm"
@@ -175,11 +178,8 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
           loading={waiting === "start"}
           loadingLabel="Starting…"
           onClick={() => {
-            setWaiting("start");
-            update.mutate(
-              { desktopId: desktop.id, workingFolder: chosen.workingFolder },
-              { onSettled: () => setWaiting(null) },
-            );
+            setStarted("start");
+            update.mutate({ desktopId: desktop.id, workingFolder: chosen.workingFolder });
           }}
         >
           Start a new coding task
@@ -207,10 +207,10 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
             loading={waiting === "folder"}
             loadingLabel="Saving…"
             onClick={() => {
-              setWaiting("folder");
+              setStarted("folder");
               update.mutate(
                 { sandboxAccount: account, sandboxFolder: sandboxFolder || null },
-                { onSuccess: () => setDraft(null), onSettled: () => setWaiting(null) },
+                { onSuccess: () => setDraft(null) },
               );
             }}
           >

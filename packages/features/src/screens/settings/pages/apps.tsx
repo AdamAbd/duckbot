@@ -241,7 +241,7 @@ export function AppsPage({
   const [confirm, setConfirm] = useState<Tile | null>(null);
 
   if (apps.isPending) return <LoadingRows rows={5} />;
-  if (apps.isError) return <ErrorState error={apps.error} onRetry={() => void apps.refetch()} />;
+  if (apps.isError) return <ErrorState error={apps.error} onRetry={() => apps.refetch()} />;
 
   const byToolkit = new Map(apps.data.connections.map((c) => [c.toolkit, c]));
   const toTile = (item: AppCatalogItem): Tile => ({

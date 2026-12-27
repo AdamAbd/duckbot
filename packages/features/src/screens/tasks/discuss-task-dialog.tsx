@@ -71,7 +71,7 @@ export function DiscussTaskDialog({
         ) : channels.data ? (
           <Text className="text-sm text-muted-foreground">You have no open Channel. Create one first.</Text>
         ) : channels.isError || channels.isPaused ? (
-          <LoadFailure subject="Channels" onRetry={() => void channels.refetch()} />
+          <LoadFailure subject="Channels" onRetry={() => channels.refetch()} />
         ) : (
           <Spinner />
         )}

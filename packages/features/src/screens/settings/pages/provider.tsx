@@ -70,7 +70,7 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
   const key = useSaveModelKey((entry?.vendor ?? "openai") as ModelVendor);
 
   if (vendors.isPending) return <LoadingRows rows={4} />;
-  if (vendors.isError) return <ErrorState error={vendors.error} onRetry={() => void vendors.refetch()} />;
+  if (vendors.isError) return <ErrorState error={vendors.error} onRetry={() => vendors.refetch()} />;
   if (!entry)
     return (
       <EmptyState title="This provider is not added" description="Go back and add it first.">

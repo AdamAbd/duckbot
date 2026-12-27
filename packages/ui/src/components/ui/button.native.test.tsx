@@ -56,3 +56,17 @@ it("gives the 44 px dialog button its tones", () => {
   expect(button.className).toContain("h-11");
   expect(button.className).toContain("bg-destructive");
 });
+
+it("tells an iOS screen reader about the new label", async () => {
+  const rn = await import("react-native");
+  const announce = vi.spyOn(rn.AccessibilityInfo, "announceForAccessibility");
+  const platform = rn.Platform as { OS: string };
+  platform.OS = "ios";
+  render(
+    <Button loading loadingLabel="Saving…">
+      Save
+    </Button>,
+  );
+  platform.OS = "android";
+  expect(announce).toHaveBeenCalledWith("Saving…");
+});

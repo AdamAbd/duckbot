@@ -111,7 +111,7 @@ function PairThisDesktop({
     }
   }, [online, pending, registered, devices.isFetching, devices.error, qc, onDone]);
 
-  if (id && devices.error) return <ErrorState error={devices.error} onRetry={() => void devices.refetch()} />;
+  if (id && devices.error) return <ErrorState error={devices.error} onRetry={() => devices.refetch()} />;
   if (id && (devices.isPending || devices.isFetching)) return <LoadingRows />;
   if (id && !registered) {
     return (

@@ -60,7 +60,7 @@ function reviewError(error: unknown) {
 function useStartReview(onReady: (slug: string) => void) {
   const qc = useQueryClient();
   const review = useReviewSkill();
-  const [link, setLink] = useState("");
+  const [from, setFrom] = useState<string | null>(null);
   const update = useReviewSkillUpdate();
   const keep = (r: SkillReview) => {
     qc.setQueryData(skillReviewKey(r.slug), r);
@@ -71,17 +71,22 @@ function useStartReview(onReady: (slug: string) => void) {
       review.reset();
       update.reset();
     },
-    fromLink: (next: string) => {
+    /** `example`: the name on an example button. */
+    fromLink: (next: string, example: string | null = null) => {
       const input = parseSkillLink(next);
-      if (!input || review.isPending) return false;
-      setLink(next);
+      if (!input || review.isPending || update.isPending) return false;
+      setFrom(example);
       review.mutate(input, { onSuccess: keep });
       return true;
     },
-    forUpdate: (slug: string) => update.mutate(slug, { onSuccess: keep }),
+    forUpdate: (slug: string) => {
+      if (!review.isPending && !update.isPending) update.mutate(slug, { onSuccess: keep });
+    },
     pending: review.isPending || update.isPending,
-    /** The link that the server checks now. */
-    checking: review.isPending ? link : null,
+    /** The server checks the link in the field. */
+    checkingLink: review.isPending && from === null,
+    /** The example that the server checks now. */
+    checkingExample: review.isPending ? from : null,
     error: review.error ?? update.error,
   };
 }
@@ -118,7 +123,7 @@ export function SkillsPage({ onAdd, onReview }: { onAdd: (link?: string) => void
   const [confirm, setConfirm] = useState<Skill | null>(null);
 
   if (skills.isPending) return <LoadingRows rows={4} />;
-  if (skills.isError) return <ErrorState error={skills.error} onRetry={() => void skills.refetch()} />;
+  if (skills.isError) return <ErrorState error={skills.error} onRetry={() => skills.refetch()} />;
   const query = q.trim().toLowerCase();
   const isLink = looksLikeLink(q) && parseSkillLink(q) !== null;
   const shown = skills.data.filter(
@@ -154,7 +159,7 @@ export function SkillsPage({ onAdd, onReview }: { onAdd: (link?: string) => void
                   variant="outline"
                   size="sm"
                   disabled={start.pending}
-                  loading={start.checking !== null}
+                  loading={start.checkingLink}
                   loadingLabel="Checking…"
                   onClick={() => start.fromLink(q)}
                 >
@@ -252,7 +257,7 @@ export function AddSkillPage({ onReview }: { onReview: (slug: string) => void })
                 <Button
                   onClick={() => void form.handleSubmit()}
                   disabled={!field.state.value || field.state.meta.errors.length > 0 || start.pending}
-                  loading={start.checking !== null && !EXAMPLES.includes(start.checking)}
+                  loading={start.checkingLink}
                   loadingLabel="Checking…"
                 >
                   Install
@@ -271,9 +276,9 @@ export function AddSkillPage({ onReview }: { onReview: (slug: string) => void })
               variant="outline"
               size="sm"
               disabled={start.pending}
-              loading={start.checking === name}
+              loading={start.checkingExample === name}
               loadingLabel="Checking…"
-              onClick={() => start.fromLink(name)}
+              onClick={() => start.fromLink(name, name)}
             >
               Review {name}
             </Button>

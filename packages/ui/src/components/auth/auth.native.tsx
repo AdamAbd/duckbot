@@ -222,23 +222,39 @@ export function AuthEmailForm({ mode, className, ...form }: AuthEmailFormProps) 
   );
 }
 
-export function WelcomeActions({ onGoogle, onGitHub, onEmail, className }: WelcomeActionsProps) {
+export function WelcomeActions({ onGoogle, onGitHub, onEmail, pendingProvider, className }: WelcomeActionsProps) {
   return (
     <View className={cn("w-full flex-col gap-3 p-4", className)}>
       {/* A provider shows only when the server enables it (the app passes a handler). */}
       {onGoogle ? (
-        <Button variant="outline" size="lg" onPress={onGoogle} className="h-9 bg-background">
+        <Button
+          variant="outline"
+          size="lg"
+          onPress={onGoogle}
+          disabled={pendingProvider !== undefined}
+          loading={pendingProvider === "google"}
+          loadingLabel="Opening Google…"
+          className="h-9 bg-background"
+        >
           <AppLogo app="google" />
           Continue with Google
         </Button>
       ) : null}
       {onGitHub ? (
-        <Button variant="outline" size="lg" onPress={onGitHub} className="h-9 bg-background">
+        <Button
+          variant="outline"
+          size="lg"
+          onPress={onGitHub}
+          disabled={pendingProvider !== undefined}
+          loading={pendingProvider === "github"}
+          loadingLabel="Opening GitHub…"
+          className="h-9 bg-background"
+        >
           <AppLogo app="github" />
           Continue with GitHub
         </Button>
       ) : null}
-      <Button variant="ghost" size="lg" onPress={onEmail} className="h-9">
+      <Button variant="ghost" size="lg" onPress={onEmail} disabled={pendingProvider !== undefined} className="h-9">
         <Icon as={Mail} />
         Continue with email
       </Button>

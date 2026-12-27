@@ -43,6 +43,7 @@ import {
 } from "@duckbot/ui";
 import { useState } from "react";
 import { characterOf, dayKey, hm, shortDay, useBotIndex, useTimezone } from "../desk/shared";
+import { showError } from "../settings/parts";
 
 /**
  * Memory screens (lane D: D5 drills, D9, D10, D11). Self-contained bodies that the Bot Panel host
@@ -140,14 +141,14 @@ export function ProfileView({ bot }: { bot: string }) {
             disabled: resolve.isPending,
             loading: resolve.isPending && resolve.variables.id === p.id && !resolve.variables.approved,
             loadingLabel: "Denying…",
-            onAction: () => resolve.mutate({ id: p.id, approved: false }),
+            onAction: () => resolve.mutate({ id: p.id, approved: false }, { onError: showError }),
           }}
           primaryAction={{
             label: "Approve",
             disabled: resolve.isPending,
             loading: resolve.isPending && resolve.variables.id === p.id && resolve.variables.approved,
             loadingLabel: "Approving…",
-            onAction: () => resolve.mutate({ id: p.id, approved: true }),
+            onAction: () => resolve.mutate({ id: p.id, approved: true }, { onError: showError }),
           }}
         />
       ))}
@@ -167,7 +168,7 @@ export function ProfileView({ bot }: { bot: string }) {
                 disabled={setEntry.isPending}
                 loading={setEntry.isPending && setEntry.variables.key === e.key}
                 loadingLabel="Removing…"
-                onClick={() => setEntry.mutate({ key: e.key, value: null })}
+                onClick={() => setEntry.mutate({ key: e.key, value: null }, { onError: showError })}
               >
                 Remove
               </Button>
@@ -217,7 +218,7 @@ export function LongTermView({ bot }: { bot: string }) {
                 disabled={forget.isPending}
                 loading={forget.isPending && forget.variables === m.id}
                 loadingLabel="Forgetting…"
-                onClick={() => forget.mutate(m.id)}
+                onClick={() => forget.mutate(m.id, { onError: showError })}
               >
                 Forget
               </Button>

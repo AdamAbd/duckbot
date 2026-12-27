@@ -208,18 +208,32 @@ export function AuthEmailForm({ mode, className, ...form }: AuthEmailFormProps) 
   );
 }
 
-export function WelcomeActions({ onGoogle, onGitHub, onEmail, className }: WelcomeActionsProps) {
+export function WelcomeActions({ onGoogle, onGitHub, onEmail, pendingProvider, className }: WelcomeActionsProps) {
   return (
     <div data-slot="welcome-actions" className={cn("flex w-full flex-col gap-3 p-4", className)}>
-      <Button variant="outline" size="lg" onClick={onGoogle}>
+      <Button
+        variant="outline"
+        size="lg"
+        onClick={onGoogle}
+        disabled={pendingProvider !== undefined}
+        loading={pendingProvider === "google"}
+        loadingLabel="Opening Google…"
+      >
         <AppLogo app="google" />
         Continue with Google
       </Button>
-      <Button variant="outline" size="lg" onClick={onGitHub}>
+      <Button
+        variant="outline"
+        size="lg"
+        onClick={onGitHub}
+        disabled={pendingProvider !== undefined}
+        loading={pendingProvider === "github"}
+        loadingLabel="Opening GitHub…"
+      >
         <AppLogo app="github" />
         Continue with GitHub
       </Button>
-      <Button variant="ghost" size="lg" onClick={onEmail}>
+      <Button variant="ghost" size="lg" onClick={onEmail} disabled={pendingProvider !== undefined}>
         <Mail aria-hidden />
         Continue with email
       </Button>

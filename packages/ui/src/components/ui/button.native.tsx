@@ -1,7 +1,7 @@
 import { cva } from "class-variance-authority";
 import { LucideProvider } from "lucide-react-native";
-import { useRef } from "react";
-import { Pressable, type PressableProps, type ViewStyle } from "react-native";
+import { useEffect, type ReactNode } from "react";
+import { AccessibilityInfo, Platform, Pressable, View, type PressableProps } from "react-native";
 import { useButtonLoading } from "../../hooks/use-button-loading";
 import { COLOR, TextClassContext, cn, pressHandler, textChildren } from "../../lib/rn";
 import {
@@ -83,6 +83,19 @@ function touchArea(size: ButtonSize) {
   return { top: extra, bottom: extra, left: side, right: side };
 }
 
+/** Both labels in one place: the hidden one only keeps the width of the button. */
+function LabelStack({ showing, rest, waiting }: { showing: boolean; rest: ReactNode; waiting: ReactNode }) {
+  const row = "flex-row items-center justify-center gap-1.5";
+  return (
+    <View className="items-center justify-center">
+      <View className={row}>{showing ? waiting : rest}</View>
+      <View aria-hidden className={cn(row, "h-0 overflow-hidden opacity-0")}>
+        {showing ? rest : waiting}
+      </View>
+    </View>
+  );
+}
+
 /** Same variants, sizes and Loading state as web. Accepts `onClick` (shared screens) and `onPress`. */
 function Button({
   className,
@@ -97,12 +110,39 @@ function Button({
   ...props
 }: ButtonProps) {
   const { showing, press } = useButtonLoading(loading);
-  const width = useRef(0);
   const label = showing && loadingLabel ? loadingLabel : props["aria-label"];
   const dimmed = disabled && !loading;
   const grey = dimmed && size === "action";
   const run = pressHandler({ onClick, onPress });
   const icon = size.startsWith("icon");
+  const announced = showing ? (loadingLabel ?? "Loading") : null;
+  useEffect(() => {
+    // A live region works only on Android.
+    if (announced && Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(announced);
+  }, [announced]);
+  const spinner = <Spinner color={ICON_COLOR[variant]} />;
+  let content = textChildren(children);
+  if (icon) content = showing ? spinner : content;
+  else if (loadingLabel)
+    content = (
+      <LabelStack
+        showing={showing}
+        rest={content}
+        waiting={
+          <>
+            {spinner}
+            {textChildren(loadingLabel)}
+          </>
+        }
+      />
+    );
+  else if (showing)
+    content = (
+      <>
+        {spinner}
+        {content}
+      </>
+    );
   return (
     <TextClassContext.Provider value={cn(buttonTextVariants({ variant }), grey && "text-muted-foreground")}>
       <LucideProvider size={ICON_SIZE[size] ?? 16} color={ICON_COLOR[variant]} strokeWidth={2}>
@@ -111,9 +151,6 @@ function Button({
           disabled={disabled || loading}
           onPress={run ? (event) => void press(() => run(event)) : undefined}
           hitSlop={touchArea(size)}
-          onLayout={(event) => {
-            if (!showing) width.current = event.nativeEvent.layout.width;
-          }}
           className={cn(
             buttonVariants({ variant, size }),
             dimmed && (grey ? "border-transparent bg-track shadow-none" : "opacity-50"),
@@ -122,12 +159,8 @@ function Button({
           {...(props as PressableProps)}
           accessibilityLabel={label}
           {...(loading === undefined ? {} : { "aria-busy": loading, accessibilityLiveRegion: "polite" as const })}
-          {...(showing
-            ? { style: [{ minWidth: width.current }, props.style as PressableProps["style"] as ViewStyle] }
-            : {})}
         >
-          {showing ? <Spinner color={ICON_COLOR[variant]} /> : null}
-          {showing && icon ? null : textChildren(showing ? (loadingLabel ?? children) : children)}
+          {content}
         </Pressable>
       </LucideProvider>
     </TextClassContext.Provider>

@@ -27,6 +27,7 @@ import {
   SelectValue,
   Switch,
   Text,
+  toast,
   PLATFORM,
 } from "@duckbot/ui";
 import { useForm } from "@tanstack/react-form";
@@ -157,8 +158,7 @@ export function NotificationsSection({ focus, standalone = false }: { focus: boo
     if (focus && (PLATFORM as string) === "web") ref.current?.scrollIntoView?.({ block: "start" });
   }, [focus, n.preferences.isLoading]);
   if (n.preferences.isLoading) return <LoadingRows />;
-  if (!n.preferences.data)
-    return <ErrorState error={n.preferences.error} onRetry={() => void n.preferences.refetch()} />;
+  if (!n.preferences.data) return <ErrorState error={n.preferences.error} onRetry={() => n.preferences.refetch()} />;
   return (
     <Box ref={ref} id="notifications" className="flex scroll-mt-4 flex-col gap-3">
       <ListSection
@@ -209,8 +209,7 @@ export function NotificationsSection({ focus, standalone = false }: { focus: boo
             variant="outline"
             size="sm"
             aria-label="Retry saving preferences"
-            loading={n.save.isPending}
-            loadingLabel="Retrying…"
+            disabled={n.save.isPending}
             onClick={() => {
               if (n.save.variables) n.save.mutate(n.save.variables);
             }}
@@ -274,7 +273,7 @@ export function AccountPage({ section, onSignedOut }: { section?: "notifications
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   if (me.isPending) return <LoadingRows rows={4} />;
-  if (me.isError) return <ErrorState error={me.error} onRetry={() => void me.refetch()} />;
+  if (me.isError) return <ErrorState error={me.error} onRetry={() => me.refetch()} />;
   const user = me.data.user;
 
   return (
@@ -329,7 +328,12 @@ export function AccountPage({ section, onSignedOut }: { section?: "notifications
                 size="sm"
                 loading={signOut.isPending}
                 loadingLabel="Logging out…"
-                onClick={() => signOut.mutate(undefined, { onSuccess: onSignedOut })}
+                onClick={() =>
+                  signOut.mutate(undefined, {
+                    onSuccess: onSignedOut,
+                    onError: () => toast.error("Could not log out. Try again."),
+                  })
+                }
               >
                 Log out
               </Button>
@@ -407,7 +411,7 @@ function SignInMethods({ userId, email }: { userId: string; email: string }) {
   const [selected, select] = useState<{ id: string; title: string; remaining: string[] } | null>(null);
   const [unlinkError, setUnlinkError] = useState("");
   if (accounts.isPending) return <LoadingRows rows={3} />;
-  if (accounts.isError) return <ErrorState error={accounts.error} onRetry={() => void accounts.refetch()} />;
+  if (accounts.isError) return <ErrorState error={accounts.error} onRetry={() => accounts.refetch()} />;
   const methods = [
     { id: "credential", title: "Email and password" },
     { id: "google", title: "Google" },

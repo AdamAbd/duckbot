@@ -31,7 +31,8 @@ export function SurfaceMenu({
   onArchive,
   onDelete,
   renameError,
-  pending,
+  savingName,
+  removing,
   error,
 }: {
   kind: "Group" | "Channel";
@@ -42,7 +43,10 @@ export function SurfaceMenu({
   renameError: unknown;
   onArchive: (archived: boolean) => void;
   onDelete: () => void;
-  pending: boolean;
+  /** The server saves the new name. */
+  savingName: boolean;
+  /** The server deletes it. */
+  removing: boolean;
   error: unknown;
 }) {
   const [renaming, setRenaming] = useState(false);
@@ -73,7 +77,7 @@ export function SurfaceMenu({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <Dialog open={renaming} onOpenChange={(open: boolean) => (pending && !open ? undefined : setRenaming(open))}>
+      <Dialog open={renaming} onOpenChange={(open: boolean) => (savingName && !open ? undefined : setRenaming(open))}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{`Rename ${kind.toLowerCase()}`}</DialogTitle>
@@ -88,12 +92,12 @@ export function SurfaceMenu({
             {renameError ? <FieldError>{errorMessage(renameError)}</FieldError> : null}
           </Field>
           <DialogFooter>
-            <Button variant="outline" disabled={pending} onClick={() => setRenaming(false)}>
+            <Button variant="outline" disabled={savingName} onClick={() => setRenaming(false)}>
               Cancel
             </Button>
             <Button
               disabled={!draft.trim()}
-              loading={pending}
+              loading={savingName}
               loadingLabel="Saving…"
               onClick={() => onRename(draft.trim(), () => setRenaming(false))}
             >
@@ -109,7 +113,7 @@ export function SurfaceMenu({
         description={`This deletes the ${kind.toLowerCase()} and its messages. The Bots stay.`}
         confirmLabel="Delete"
         pendingLabel="Deleting…"
-        pending={pending}
+        pending={removing}
         error={error ? errorMessage(error) : null}
         onConfirm={onDelete}
       />

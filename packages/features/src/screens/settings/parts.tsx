@@ -23,6 +23,7 @@ import {
   Icon,
   PLATFORM,
   Text,
+  toast,
   type AppLogoName,
 } from "@duckbot/ui";
 import { ChevronRight, Search } from "lucide-react";
@@ -49,6 +50,9 @@ export function errorMessage(error: unknown, fallback = "Something went wrong. T
   if (error instanceof Error && error.message) return error.message;
   return fallback;
 }
+
+/** A failed action that has no field: the error shows in a Toast. */
+export const showError = (error: unknown) => toast.error(errorMessage(error));
 
 export function isConflict(error: unknown): boolean {
   return error instanceof ApiError && error.status === 409;
@@ -179,7 +183,7 @@ export function ConfirmDialog({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
-            variant="destructive"
+            variant="danger"
             disabled={disabled}
             loading={pending}
             loadingLabel={pendingLabel}
@@ -287,18 +291,34 @@ export function LoadingRows({ rows = 3 }: { rows?: number }) {
   );
 }
 
-export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
+/** Loads again. `onRetry` returns its promise, so the button can show Loading. */
+export function RetryButton({ label = "Try again", onRetry }: { label?: string; onRetry: () => unknown }) {
+  const [waiting, setWaiting] = useState(false);
+  return (
+    <Button
+      variant="outline"
+      loading={waiting}
+      loadingLabel="Loading…"
+      onClick={() => {
+        setWaiting(true);
+        void Promise.resolve(onRetry())
+          .catch(() => undefined)
+          .finally(() => setWaiting(false));
+      }}
+    >
+      {label}
+    </Button>
+  );
+}
+
+export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => unknown }) {
   return (
     <Empty className="border border-border">
       <EmptyHeader>
         <EmptyTitle>Could not load this page</EmptyTitle>
         <EmptyDescription>{errorMessage(error)}</EmptyDescription>
       </EmptyHeader>
-      {onRetry ? (
-        <Button variant="outline" onClick={onRetry}>
-          Try again
-        </Button>
-      ) : null}
+      {onRetry ? <RetryButton onRetry={onRetry} /> : null}
     </Empty>
   );
 }

@@ -31,7 +31,7 @@ const AlertDialogDescription = createText("text-sm text-muted-foreground");
 const AlertDialogMedia = createBox("mb-2 size-10 items-center justify-center rounded-control bg-muted");
 
 type ActionProps = BoxProps & {
-  variant?: "default" | "destructive" | "outline";
+  variant?: "default" | "destructive" | "danger" | "outline";
   disabled?: boolean;
   onClick?: unknown;
   onPress?: unknown;

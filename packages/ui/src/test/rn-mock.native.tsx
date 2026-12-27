@@ -128,5 +128,6 @@ export const Easing = {
 };
 export const AccessibilityInfo = {
   isReduceMotionEnabled: async () => true,
+  announceForAccessibility: () => {},
   addEventListener: () => ({ remove: () => {} }),
 };

@@ -51,6 +51,7 @@ export function ProjectPicker({ bot, desktopId, codex, onCancel, onSend }: Props
           variant="outline"
           disabled={busy}
           loading={opening === f.path}
+          loadingLabel="Opening…"
           onClick={() => void choose(f.path)}
         >
           {displayPath(f.path)}

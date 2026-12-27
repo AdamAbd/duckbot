@@ -79,9 +79,8 @@ export function ModelsPage({
   const setSlots = useSetModelSlots();
 
   if (slotsQuery.isPending || vendorsQuery.isPending) return <LoadingRows rows={5} />;
-  if (slotsQuery.isError) return <ErrorState error={slotsQuery.error} onRetry={() => void slotsQuery.refetch()} />;
-  if (vendorsQuery.isError)
-    return <ErrorState error={vendorsQuery.error} onRetry={() => void vendorsQuery.refetch()} />;
+  if (slotsQuery.isError) return <ErrorState error={slotsQuery.error} onRetry={() => slotsQuery.refetch()} />;
+  if (vendorsQuery.isError) return <ErrorState error={vendorsQuery.error} onRetry={() => vendorsQuery.refetch()} />;
   const slots = slotsQuery.data;
   const vendors = vendorsQuery.data;
 

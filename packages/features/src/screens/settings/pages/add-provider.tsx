@@ -61,7 +61,7 @@ export function AddProviderPage() {
   const [open, setOpen] = useState<ModelVendor | null>(null);
 
   if (vendors.isPending) return <LoadingRows rows={4} />;
-  if (vendors.isError) return <ErrorState error={vendors.error} onRetry={() => void vendors.refetch()} />;
+  if (vendors.isError) return <ErrorState error={vendors.error} onRetry={() => vendors.refetch()} />;
 
   return (
     <Box className="flex flex-col gap-3">

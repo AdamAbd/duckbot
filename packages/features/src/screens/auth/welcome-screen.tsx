@@ -29,7 +29,12 @@ export function WelcomeScreen({ auth }: { auth: AuthController }) {
   }, [open, auth.error]);
   return (
     <AuthLayout viewport="mobile">
-      <WelcomeActions onGoogle={auth.onGoogle} onGitHub={auth.onGitHub} onEmail={() => setOpen(true)} />
+      <WelcomeActions
+        onGoogle={auth.onGoogle}
+        onGitHub={auth.onGitHub}
+        onEmail={() => setOpen(true)}
+        pendingProvider={auth.pendingProvider}
+      />
       <Drawer open={open} onOpenChange={setOpen}>
         <DrawerContent>
           <DrawerHeader>

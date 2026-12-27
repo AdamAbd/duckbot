@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { Toaster } from "@duckbot/ui";
 import { NavigationProvider } from "../navigation";
 import { ConsentScreen } from "./control-plane/consent-screen";
-import { ConfirmDialog, SecretInput } from "./settings/parts";
+import { ConfirmDialog, ErrorState, SecretInput } from "./settings/parts";
 import { AccountPage } from "./settings/pages/account";
+import { EmailSection } from "./settings/pages/email";
 import { BOT, Providers, USER, fakeClient, stubDom } from "./settings/test-utils";
 import { NewTaskDialog } from "./tasks/new-task-dialog";
 
@@ -104,4 +106,40 @@ it("a Secret field shows Loading and locks Cancel", () => {
   render(<SecretInput label="Key" pending onCancel={onCancel} onSubmit={() => {}} />);
   expect(button("Saving…").getAttribute("aria-busy")).toBe("true");
   expect(button("Cancel").disabled).toBe(true);
+});
+
+it("a retry shows Loading, then the button comes back", async () => {
+  let answer!: () => void;
+  const onRetry = vi.fn(() => new Promise<void>((resolve) => (answer = resolve)));
+  render(<ErrorState error={new Error("Offline")} onRetry={onRetry} />);
+  fireEvent.click(button("Try again"));
+  expect(await screen.findByRole("button", { name: "Loading…" })).toBeTruthy();
+  fireEvent.click(button("Loading…"));
+  expect(onRetry).toHaveBeenCalledOnce();
+  answer();
+  await waitFor(() => expect(button("Try again").hasAttribute("aria-busy")).toBe(false));
+});
+
+it("a failed Remove in Email comes back after the User adds a sender, and shows the error", async () => {
+  const settings = {
+    configured: true,
+    accountEmail: "me@example.test",
+    allowedSenders: ["me@example.test", "a@example.test"],
+    addresses: [],
+    dailyLimitReached: false,
+  };
+  let fail!: (error: Error) => void;
+  const updateEmailSettings = vi.fn(() => new Promise((_, reject) => (fail = reject)));
+  render(
+    <Providers client={fakeClient({ getEmailSettings: async () => settings, updateEmailSettings })}>
+      <EmailSection />
+      <Toaster />
+    </Providers>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
+  expect(await screen.findByRole("button", { name: "Removing…" })).toBeTruthy();
+  expect(button("Add sender").disabled).toBe(true);
+  fail(new Error("The server did not answer."));
+  expect(await screen.findByText("The server did not answer.")).toBeTruthy();
+  expect(button("Remove").hasAttribute("aria-busy")).toBe(false);
 });

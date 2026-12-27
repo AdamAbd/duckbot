@@ -32,6 +32,7 @@ import { pairOf } from "../bots/contacts";
 import { ArchivedComposer, SurfaceComposer } from "../bots/surface-composer";
 import { SurfaceLoadError, SurfaceRefreshError, surfaceLoad } from "../bots/surface-load";
 import { SurfaceMenu } from "../bots/surface-menu";
+import { showError } from "../settings/parts";
 import { SurfaceCards, WorkingLines, authorHeader, memberIndex, useSurfaceTime } from "../bots/surface-parts";
 
 /**
@@ -69,7 +70,7 @@ function GroupPage({ id }: { id: string }) {
   const deliver = useDeliver(id);
   if (!id || load === "missing") return <NotFoundScreen />;
   const group = state.data?.group ?? known;
-  const retry = () => void state.refetch();
+  const retry = () => state.refetch();
   return (
     <AppPage
       active="chats"
@@ -127,7 +128,8 @@ function GroupTopBar({ group }: { group: GroupView }) {
             renameError={update.variables?.name ? update.error : null}
             onArchive={(archived) => update.mutate({ archived })}
             onDelete={() => remove.mutate(id, { onSuccess: () => nav.navigate("/desk", { replace: true }) })}
-            pending={update.isPending || remove.isPending}
+            savingName={update.isPending && update.variables.name !== undefined}
+            removing={remove.isPending}
             error={remove.error}
           />
         </Box>
@@ -188,8 +190,14 @@ function GroupThread({ id, state, notice }: { id: string; state: GroupState; not
           pending={
             rounds.continueRounds.isPending ? "continue" : rounds.requestSummary.isPending ? "summary" : undefined
           }
-          onContinue={() => (rounds.continueRounds.isPending ? undefined : rounds.continueRounds.mutate(3))}
-          onSummary={() => (rounds.requestSummary.isPending ? undefined : rounds.requestSummary.mutate())}
+          onContinue={() =>
+            rounds.continueRounds.isPending ? undefined : rounds.continueRounds.mutate(3, { onError: showError })
+          }
+          onSummary={() =>
+            rounds.requestSummary.isPending
+              ? undefined
+              : rounds.requestSummary.mutate(undefined, { onError: showError })
+          }
         />
       ),
     });

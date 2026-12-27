@@ -414,8 +414,8 @@ export function VaultPage() {
   useHeaderAction({ label: "Add secret", onAction: () => setAdding(true) });
 
   if (secrets.isPending || status.isPending) return <LoadingRows rows={4} />;
-  if (secrets.isError) return <ErrorState error={secrets.error} onRetry={() => void secrets.refetch()} />;
-  if (status.isError) return <ErrorState error={status.error} onRetry={() => void status.refetch()} />;
+  if (secrets.isError) return <ErrorState error={secrets.error} onRetry={() => secrets.refetch()} />;
+  if (status.isError) return <ErrorState error={status.error} onRetry={() => status.refetch()} />;
   const query = q.trim().toLowerCase();
   const shown = secrets.data.filter(
     (s) => !query || `${secretLabel(s)} ${s.name} ${secretKindLabel(s.kind)}`.toLowerCase().includes(query),

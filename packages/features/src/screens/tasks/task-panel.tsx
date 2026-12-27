@@ -46,7 +46,7 @@ export function TaskPanelHost({ taskId, onClose }: { taskId: string; onClose: ()
         detail.isLoading ? (
           <Spinner />
         ) : !missing && (detail.isError || detail.isPending) ? (
-          <LoadFailure subject="this task" onRetry={() => void detail.refetch()} />
+          <LoadFailure subject="this task" onRetry={() => detail.refetch()} />
         ) : (
           <Text className="text-sm text-muted-foreground">This task is gone.</Text>
         )

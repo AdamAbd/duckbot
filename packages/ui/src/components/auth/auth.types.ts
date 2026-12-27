@@ -51,6 +51,8 @@ export interface WelcomeActionsProps {
   onGoogle?: () => void;
   onGitHub?: () => void;
   onEmail?: () => void;
+  /** Google or GitHub sign-in waits for the server. */
+  pendingProvider?: "google" | "github";
   className?: string;
 }
 

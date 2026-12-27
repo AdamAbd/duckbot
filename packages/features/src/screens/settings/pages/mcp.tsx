@@ -184,7 +184,7 @@ export function McpReviewPage({ id, onDone }: { id: string; onDone: () => void }
   );
 
   if (servers.isPending) return <LoadingRows rows={4} />;
-  if (servers.isError) return <ErrorState error={servers.error} onRetry={() => void servers.refetch()} />;
+  if (servers.isError) return <ErrorState error={servers.error} onRetry={() => servers.refetch()} />;
   if (!server)
     return (
       <EmptyState title="This server is gone">

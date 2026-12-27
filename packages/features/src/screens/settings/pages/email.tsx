@@ -15,6 +15,7 @@ import {
   Input,
   ListSection,
   Text,
+  toast,
 } from "@duckbot/ui";
 import { useState } from "react";
 import { errorMessage, submitOnEnter } from "../parts";
@@ -33,7 +34,10 @@ export function EmailSection() {
   const extra = data.allowedSenders.filter((a) => a !== data.accountEmail);
   const remove = (address: string) => {
     setRemoving(address);
-    update.mutate({ allowedSenders: extra.filter((a) => a !== address) }, { onSettled: () => setRemoving(null) });
+    update.mutate(
+      { allowedSenders: extra.filter((a) => a !== address) },
+      { onError: (e) => toast.error(errorMessage(e, "Could not remove this sender. Try again.")) },
+    );
   };
 
   return (
@@ -65,7 +69,7 @@ export function EmailSection() {
                 variant="outline"
                 size="sm"
                 disabled={update.isPending}
-                loading={removing === address}
+                loading={update.isPending && removing === address}
                 loadingLabel="Removing…"
                 onClick={() => remove(address)}
               >
@@ -78,7 +82,16 @@ export function EmailSection() {
             title: "Allowed senders",
             description: "Mail from these addresses can give your Bots work.",
             actions: (
-              <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
+              <Button
+                variant="outline"
+                size="sm"
+                // Each request sends the full list, so only one can wait.
+                disabled={update.isPending}
+                onClick={() => {
+                  setRemoving(null);
+                  setAdding(true);
+                }}
+              >
                 Add sender
               </Button>
             ),
