@@ -10,20 +10,11 @@ import { expect, it } from "vite-plus/test";
 const STILL_ON_RADIX = [
   "accordion",
   "aspect-ratio",
-  "attachment",
-  "badge",
-  "breadcrumb",
-  "bubble",
-  "button",
-  "button-group",
   "context-menu",
   "hover-card",
-  "item",
-  "marker",
   "menubar",
   "navigation-menu",
   "scroll-area",
-  "sidebar",
   "slider",
 ].map((name) => `packages/ui/src/components/ui/${name}.web.tsx`);
 

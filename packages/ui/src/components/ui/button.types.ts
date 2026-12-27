@@ -17,7 +17,7 @@ export interface ButtonProps {
   /**
    * The User waits for a server. The button keeps its color, is never narrower, shows a spinner, and ignores
    * each click. It is not dimmed, also when `disabled` is set. Pass `false` when nothing waits, so
-   * that a fast second click is also ignored. Not for a button with `asChild`.
+   * that a fast second click is also ignored. Not for a button with `render`.
    */
   loading?: boolean;
   /** Short label for this state, for example `Connecting…`. Default: the normal label. */

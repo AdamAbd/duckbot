@@ -34,6 +34,26 @@ describe("Worker error pages", () => {
     }
   });
 
+  it("gives real links, because no client script can handle a button", async () => {
+    const links = async (path: string) => {
+      const response = await servePage(
+        new Request(`https://duckbot.example${path}`),
+        () => new Response("", { status: 404 }),
+      );
+      const html = await response.text();
+      expect(html).not.toMatch(/<button|role="button"/);
+      return [...html.matchAll(/<a [^>]*?href="([^"]*)"[^>]*>(.*?)<\/a>/g)].map(([, href, inner]) => [
+        href,
+        inner!.replace(/<svg.*?<\/svg>/g, ""),
+      ]);
+    };
+    expect(await links("/missing/page")).toEqual([["/", "Go home"]]);
+    expect(await links("/500")).toEqual([
+      ["", "Try again"],
+      ["/", "Go home"],
+    ]);
+  });
+
   it("leaves API responses and redirects intact", async () => {
     const json = Response.json({ ok: false }, { status: 500 });
     const run = vi.fn(() => json);
