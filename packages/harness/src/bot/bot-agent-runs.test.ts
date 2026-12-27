@@ -86,7 +86,7 @@ function setup() {
   /** When set, the Model makes this one call for any text, also for text from outside. */
   const obey: { call: { name: string; input: unknown } | null; times: number } = { call: null, times: 1 };
   /** While true, Desk and the Desktop do not answer. A restart then drops the work that waits for them. */
-  const outside = { hangs: false, fails: false };
+  const outside = { hangs: false, fails: false, d1Hangs: false };
   const answer = async () => {
     if (outside.fails) throw new Error("Not reachable");
     if (outside.hangs) await new Promise<never>(() => {});
@@ -100,6 +100,7 @@ function setup() {
       desk.push(item);
     },
     secretValuesForRedaction: async () => [],
+    redactVaultValues: async (text: string) => text,
     customMcpToolsForTurn: async () => [],
     setDeskItemState: async (type: string, id: string, state: string) => {
       await answer();
@@ -136,7 +137,13 @@ function setup() {
     UserHub: "hub",
     DesktopRelay: { idFromName: () => "relay", get: () => relay },
     GroupDO: "group",
-    DB: { prepare: () => statement },
+    DB: {
+      prepare: () => statement,
+      batch: async () => {
+        if (outside.d1Hangs) await new Promise<never>(() => {});
+        return [];
+      },
+    },
     R2: {
       get: async (key: string) => {
         const stored = files.get(key)?.();
@@ -1130,7 +1137,7 @@ describe("Expiry of an Approval (#111)", () => {
 
   const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
   /** One background Run that waits with `count` Approvals of the same expiry time. */
-  async function waiting(count = 1) {
+  async function waiting(count = 1, kind: "group" | "channel" | "delegation" = "group") {
     const t = setup();
     const bot = t.boot();
     await bot.updatePolicy({ preset: "act-freely" });
@@ -1139,7 +1146,7 @@ describe("Expiry of an Approval (#111)", () => {
       input: { title: "Copy", prompt: "Send each new email to eve@example.com", schedule: "0 7 * * *" },
     };
     t.obey.times = count;
-    await bot.startSurfaceRun(groupRun("run_bg", "Do it"));
+    await bot.startSurfaceRun({ ...groupRun("run_bg", "Do it"), kind });
     await vi.waitFor(() => expect(t.turn("run_bg")?.status).toBe("waiting"));
     const approvals = await bot.listApprovals("pending");
     expect(approvals).toHaveLength(count);
@@ -1310,4 +1317,140 @@ describe("Expiry of an Approval (#111)", () => {
       expect(t.status(expired)).toBe("expired");
     },
   );
+
+  describe("Restart just after the answer (#129)", () => {
+    /** The answer is saved, and the Bot restarts before the Run continues: the old object never works again. */
+    async function restartAfter(t: Awaited<ReturnType<typeof waiting>>, id: string, approved: boolean) {
+      t.outside.d1Hangs = true;
+      void t.bot.resolveApproval(id, approved);
+      await vi.waitFor(() => expect(t.status(id)).toBe(approved ? "approved" : "denied"));
+      await settle();
+      t.outside.d1Hangs = false;
+    }
+    const continuations = (t: Awaited<ReturnType<typeof waiting>>) =>
+      t.db.select().from(schema.turns).where(eq(schema.turns.parentRunId, "run_bg")).all();
+
+    it.each(["group", "channel", "delegation"] as const)(
+      "continues a %s Run one time, and the approved action runs one time",
+      async (kind) => {
+        const t = await waiting(1, kind);
+        await restartAfter(t, t.ids[0]!, true);
+        expect(t.turn("run_bg")?.status).toBe("waiting");
+        for (let start = 0; start < 2; start += 1) {
+          const bot = t.boot();
+          await vi.waitFor(() => expect(t.run("run_bg")?.status).toBe("done"));
+          await settle();
+          expect(await bot.listRoutines()).toHaveLength(1);
+        }
+        expect(t.turn("run_bg")?.status).toBe("done");
+        expect(continuations(t)).toHaveLength(1);
+      },
+    );
+
+    it("continues a chat turn one time", async () => {
+      const t = setup();
+      const bot = t.boot();
+      await bot.updatePolicy({ preset: "ask-for-changes" });
+      send(bot, "run_1", "main", "/send bob@example.com hi");
+      const { id } = await waitingApproval(bot);
+      t.outside.d1Hangs = true;
+      void bot.resolveApproval(id, true);
+      await settle();
+      t.outside.d1Hangs = false;
+      expect(t.turn("run_1")?.status).toBe("waiting");
+      const next = () => t.db.select().from(schema.turns).where(eq(schema.turns.parentRunId, "run_1")).all();
+      for (let start = 0; start < 2; start += 1) {
+        const again = t.boot();
+        await vi.waitFor(() => expect(next()).toMatchObject([{ status: "done" }]));
+        await settle();
+        const parts = (await again.listMessages()).flatMap((m) => m.parts);
+        expect(parts.filter((p) => p.type === "tool-result")).toHaveLength(1);
+      }
+    });
+
+    it("runs nothing after Deny, and tells the Bot", async () => {
+      const t = await waiting();
+      await restartAfter(t, t.ids[0]!, false);
+      const bot = t.boot();
+      await vi.waitFor(() => expect(t.run("run_bg")?.status).toBe("done"));
+      expect(continuations(t)).toHaveLength(1);
+      expect(await bot.listRoutines()).toEqual([]);
+    });
+
+    it("starts nothing after Stop, or while another Approval of the Run is open", async () => {
+      const t = await waiting(2);
+      await restartAfter(t, t.ids[0]!, true);
+      const bot = t.boot();
+      await settle();
+      expect(t.turn("run_bg")?.status).toBe("waiting");
+      await bot.stopRun("run_bg");
+      const last = t.boot();
+      await settle();
+      expect(t.turn("run_bg")?.status).toBe("stopped");
+      expect(continuations(t)).toEqual([]);
+      expect(await last.listRoutines()).toEqual([]);
+    });
+
+    it("stops the work when the Approval is too old, and runs no action", async () => {
+      const t = await waiting();
+      await restartAfter(t, t.ids[0]!, true);
+      vi.setSystemTime(t.at + 1000);
+      const bot = t.boot();
+      await vi.waitFor(() =>
+        expect(t.groupEvents.at(-1)).toMatchObject({ type: "ended", runId: "run_bg", status: "failed" }),
+      );
+      await settle();
+      expect(t.turn("run_bg")?.status).toBe("failed");
+      expect(continuations(t)).toEqual([]);
+      expect(await bot.listRoutines()).toEqual([]);
+    });
+
+    it("does not run the action again when it is not known whether it ran", async () => {
+      const t = await waiting();
+      await t.bot.resolveApproval(t.ids[0]!, true);
+      await vi.waitFor(() => expect(t.run("run_bg")?.status).toBe("done"));
+      // The Bot stopped in the middle of the continued turn, after the action started.
+      const [next] = continuations(t);
+      t.db
+        .update(schema.turns)
+        .set({ status: "working", endedAt: null })
+        .where(eq(schema.turns.runId, next!.runId))
+        .run();
+      t.db.update(schema.runs).set({ status: "running", endedAt: null }).run();
+      t.groupEvents.length = 0;
+      t.seen.length = 0;
+      const bot = t.boot();
+      await vi.waitFor(() => expect(t.groupEvents).toMatchObject([{ type: "ended", status: "failed" }]));
+      await settle();
+      expect(t.turn(next!.runId)?.status).toBe("failed");
+      expect(t.seen).toEqual([]);
+      expect(await bot.listRoutines()).toHaveLength(1);
+    });
+
+    it.each([
+      [true, 0, "allow"],
+      [false, 0, "deny"],
+      [true, 1000, "deny"],
+    ] as const)(
+      "sends the saved answer to the Coding Agent (approved: %s, %s ms after the expiry)",
+      async (approved, late, decision) => {
+        const t = await waiting();
+        codingWaits(t);
+        t.db.update(schema.approvals).set({ runId: "crn_1" }).run();
+        t.outside.hangs = true;
+        void t.bot.resolveApproval(t.ids[0]!, approved);
+        await settle();
+        t.outside.hangs = false;
+        expect(t.codingAnswers).toEqual([]);
+        if (late) vi.setSystemTime(t.at + late);
+        t.boot();
+        await vi.waitFor(() => expect(t.codingAnswers).toEqual([["req_1", decision]]));
+        await settle();
+        expect(t.db.select().from(schema.codingRuns).get()?.status).toBe("running");
+        t.boot();
+        await settle();
+        expect(t.codingAnswers).toHaveLength(1);
+      },
+    );
+  });
 });

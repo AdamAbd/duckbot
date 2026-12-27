@@ -159,6 +159,8 @@ const APPROVAL_DESK_RETRY_SECONDS = 30;
 const EXPIRY_REPAIRED_KEY = "approval-expiry-repaired";
 /** Wait before a failed expiry is tried again. */
 const EXPIRY_RETRY_MS = 5 * 60_000;
+/** Wait before a saved answer goes to a Coding Agent again. */
+const ANSWER_RETRY_SECONDS = 30;
 /** Longest wait for running work to end. After it the deletion step fails and runs again later. */
 const STOP_WAIT_MS = 10_000;
 /** Ids per Vectorize delete call. */
@@ -225,9 +227,11 @@ export class BotAgent extends Agent<HarnessEnv> {
         .ensureSchedules()
         .catch((error: unknown) => logEvent("warn", "proactivity.schedule_failed", errorFields(error)));
     }
-    // A restart can stop the work of an expiry, and a copy to Desk.
+    // A restart can stop the work of an answer or an expiry, and a copy to Desk.
     if (!this.deletion) {
       this.repairExpired();
+      this.continueAnswered();
+      void this.sendSavedAnswers();
       void this.finishExpired().catch((error: unknown) =>
         logEvent("warn", "approval.expiry_failed", { botId: this.ids.botId, ...errorFields(error) }),
       );
@@ -1491,6 +1495,52 @@ export class BotAgent extends Agent<HarnessEnv> {
     return true;
   }
 
+  /**
+   * At each start: a restart can come after the last answer of a Run is saved, and before the Run
+   * continues (#129). `maybeContinue()` saves the claim, the end of this turn, and the new turn in one
+   * write. So a turn that still waits did not run its approved action. After that write, a restart
+   * fails the new turn, and the action does not run again. An Approval past its time starts nothing.
+   */
+  private continueAnswered(): void {
+    const store = this.approvals();
+    for (const { runId } of this.db.select().from(schema.turns).where(eq(schema.turns.status, "waiting")).all()) {
+      const rows = store.rowsForRun(runId);
+      // No rows: the trace of a Handoff. Its Approvals are in the store of the other Bot.
+      if (rows.length === 0 || rows.some((r) => r.status === "pending")) continue;
+      const late = rows.some((r) => r.expiresAt <= Date.now());
+      if (late) this.closeWaitingTurn(runId, "failed");
+      else void this.maybeContinue(runId, null);
+      logEvent("warn", "approval.continue_repaired", {
+        botId: this.ids.botId,
+        runId,
+        status: late ? "closed" : "continued",
+      });
+    }
+  }
+
+  /**
+   * The same repair for Coding Agents: send each saved answer that did not arrive. The Desktop takes one
+   * answer for each request, so an approved action runs at most one time. A late Approve becomes Deny.
+   */
+  private sendSavedAnswers(): Promise<void> {
+    const store = this.approvals();
+    const send = async () => {
+      for (const id of this.coding().unsentApprovals()) {
+        const row = store.getRow(id);
+        // `finishExpiry()` sends the Deny of an open Approval past its time.
+        if (row?.status !== "approved" && row?.status !== "denied") continue;
+        const status = row.expiresAt > Date.now() ? row.status : "denied";
+        try {
+          await this.coding().onApprovalResolved(id, status, true);
+        } catch (error) {
+          logEvent("warn", "approval.answer_failed", { botId: this.ids.botId, approvalId: id, ...errorFields(error) });
+          await this.schedule(ANSWER_RETRY_SECONDS, "expireApproval", { approvalId: id });
+        }
+      }
+    };
+    return this.track(this.keepAliveWhile(send));
+  }
+
   /** Close the pending Approvals of a waiting turn and the turn itself (Stop, or a new message). */
   private closeWaitingTurn(
     runId: string,
@@ -2332,6 +2382,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   /** Scheduled at the expiry of every Approval. New callback name; never rename the three below. */
   async expireApproval(payload: { approvalId: string }): Promise<void> {
     if (this.deletion) return;
+    await this.sendSavedAnswers();
     await this.finishExpired();
     const row = this.approvals().getRow(payload.approvalId);
     // An alarm of an earlier version comes before the expiry.

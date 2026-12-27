@@ -674,6 +674,8 @@ export class CodingRunManager implements ExecutorSink {
       await exec.input(run.id, { type: "permission", requestId, decision });
       return true;
     } catch (error) {
+      // The Desktop takes one answer for each request: it already has one, for example from before a restart.
+      if (error instanceof ExecutorError && error.code === "request_not_found") return true;
       logEvent("warn", "coding.permission_forward_failed", { runId: run.id, ...errorFields(error) });
       return false;
     }
@@ -739,8 +741,25 @@ export class CodingRunManager implements ExecutorSink {
     await this.d.onApproval(approval, background);
   }
 
-  /** An Approval was answered (any Surface). True when it belonged to a Coding Agent prompt. */
-  async onApprovalResolved(approvalId: string, status: Approval["status"]): Promise<boolean> {
+  /** Approvals whose answer is not sent to the Coding Agent yet. */
+  unsentApprovals(): string[] {
+    return this.d.db
+      .select({ id: schema.codingPermissions.approvalId })
+      .from(schema.codingPermissions)
+      .where(isNull(schema.codingPermissions.answeredAt))
+      .all()
+      .map((p) => p.id);
+  }
+
+  /**
+   * An Approval was answered (any Surface). True when it belonged to a Coding Agent prompt.
+   * `mustArrive`: throw when the Coding Agent did not get the answer, so the caller tries again.
+   */
+  async onApprovalResolved(
+    approvalId: string,
+    status: Approval["status"],
+    mustArrive = status === "expired",
+  ): Promise<boolean> {
     const perm = this.d.db
       .select()
       .from(schema.codingPermissions)
@@ -752,10 +771,10 @@ export class CodingRunManager implements ExecutorSink {
     if (run && isActive()) {
       // One call only: Allow never means "allow for session".
       const sent = await this.answerPermission(run, perm.requestId, status === "approved" ? "allow" : "deny");
-      // An expiry is tried again until the Coding Agent gets it or its Run ends.
-      if (!sent && status === "expired" && isActive()) throw new Error("The Coding Agent did not get the answer");
+      // Tried again until the Coding Agent gets it or its Run ends.
+      if (!sent && mustArrive && isActive()) throw new Error("The Coding Agent did not get the answer");
     }
-    // Saved after the answer: a restart before this line sends the Deny of an expiry again.
+    // Saved after the answer: a restart before this line sends the answer again.
     this.d.db
       .update(schema.codingPermissions)
       .set({ answeredAt: this.d.now() })

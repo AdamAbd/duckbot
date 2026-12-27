@@ -404,6 +404,10 @@ Users manage notifications in Settings -> `Notifications`. This tab is in the `Y
   - A read reports an Approval past its time as expired, and writes nothing. The server refuses a late answer from this time.
   - Only `BotAgent.finishExpiry` saves an expiry. First it sends Deny to the Coding Agent and changes the Desk item. Then it saves the expiry and continues the Run in one write. The alarm starts this work one second after the expiry time, because the scheduler drops the milliseconds. Each start of the Bot also starts it, so a restart loses nothing. If a step fails, a new alarm tries it again after five minutes.
   - On its first start with this version, a Bot closes each Run that still waits only because of an expired Approval. It does not continue this Run, so no old action runs. A Run with another open Approval continues to wait for it.
+- **Restart after an answer:** The server saves the answer first, and then the Run continues. If the Bot restarts between these steps, its next start continues the Run one time.
+  - The claim of the continuation and the new turn are one write. A restart after this write fails the new turn, because it is not known whether the action ran. The action does not run again, and the User sees that the work stopped.
+  - If the Approval is past its 24 hours at this start, the Run closes as failed and no action runs.
+  - A Coding Agent gets a saved answer again until it arrives or its Run ends. The Desktop takes one answer for each request. An `Approve` past its 24 hours arrives as Deny.
 - **One-call Coding Agent Approvals:** Duck Bot never offers Coding Agent "approve for session" choices. `Approve` always authorizes one call.
 - **Values of a Coding Agent Approval:** The card shows the full command or task, each other value of the tool call, the computer, the folder, the branch, and the account.
   - The values come from the server and the Desktop, never from the text of a Coding Agent or a Model. A value that is not known shows `Not known`.
