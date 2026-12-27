@@ -76,6 +76,73 @@ vp run web#screens:compare /tmp/baseline/screens /tmp/screens/after
 
 The command sets fixed times, durations, and random IDs in the pictures. Dates in Desk, Memory, and Routines change with the day. Two runs on the same commit give the same files, but about 20 pictures can differ by some pixels. Examine each picture that the comparison lists.
 
+## Task times and frame times
+
+One command completes five tasks and records the frame times. The tasks are sign-in, a reply, an Approval, a Routine, and a failed connection. M24 repeats the same command and compares the result with the [baseline numbers](./baseline/phase-3/measurements.md). That page also has the steps for a person.
+
+The command is not part of `vp test`, `web#e2e`, or CI, because the result depends on the machine.
+
+| Command | Result |
+|---|---|
+| `vp run web#measure` | Measures web. |
+| `MEASURE_DESKTOP_APP=<application> vp run web#measure` | Measures web, then the real Desktop window on Linux. |
+| `vp run web#measure -t desktop-linux` | Measures only one Surface. Desktop also needs `MEASURE_DESKTOP_APP`. |
+
+Set `MEASURE_OUT` to an absolute path to select the output folder. The default is `apps/web/test-results/measure`. Each Surface gets one JSON file with each repeat and one Markdown file with the tables.
+
+- The command makes a production build of the web application and starts it with an empty database. It takes about four minutes for each Surface.
+- The Echo Model answers. `emulate` receives all other Model calls. Addresses of other services point to a closed port.
+- A proxy between the application and the server cuts the connection for the failed-connection task.
+- `Actions` counts filled fields, sent messages, and selected controls. `Retried actions` counts typed text that the application lost. `Error messages` counts the errors on the screen at the end of a task.
+- A script does not select a wrong control. Its times are not the times of a person.
+- The [fixed data](../apps/web/e2e/measure/data.ts) and the [tasks](../apps/web/e2e/measure/tasks.ts) must not change before M24. If a control gets a new name, change only the name in the script.
+
+### Run the measurement on a Linux box
+
+Compare numbers only between boxes of the same type. The baseline uses an Instabox box with 4 CPU cores, 8 GB of memory, and no GPU. Run no other work on the box.
+
+Look at `stolenCpu` in each result. It is the part of the wanted CPU time that the host did not give to the box. Compare only runs with a value near the baseline value. The baseline has about 20%. If the value is more than 35%, wait and measure again. On 2026-12-27, a run with 67% had a `Streamed reply` median that was six times longer than a run of the same commit with 17%, but `Still page` did not change.
+
+1. Prepare the box as for the [pictures](#run-on-a-linux-box). Check out the commit that you measure.
+2. The commit can be older than the command. In that case, copy these files from `main`:
+
+   ```sh
+   git checkout origin/main -- apps/web/e2e/measure apps/web/e2e/screens apps/web/vitest.measure.config.ts
+   ```
+
+3. For Desktop, install the [Linux build packages](https://v2.tauri.app/start/prerequisites/#linux) and Rust. Then install the test packages:
+
+   ```sh
+   sudo apt-get install -y webkit2gtk-driver gnome-keyring xvfb dbus
+   ```
+
+4. Build the Desktop application:
+
+   ```sh
+   cd apps/desktop
+   CI=true bunx tauri build --debug --no-bundle
+   cd ../..
+   ```
+
+5. Save these lines as `/tmp/measure.sh`. They open an empty Secret Service, because Desktop keeps its session there. They also work on a commit without the `measure` script:
+
+   ```sh
+   printf '\n' | gnome-keyring-daemon --unlock --components=secrets
+   cd apps/web
+   vp test run --config vitest.measure.config.ts
+   ```
+
+6. Measure both Surfaces:
+
+   ```sh
+   export AGENT_BROWSER_ARGS=--no-sandbox,--disable-dev-shm-usage
+   export MEASURE_OUT=/tmp/measure
+   export MEASURE_DESKTOP_APP="$PWD/apps/desktop/src-tauri/target/debug/duckbot-desktop"
+   xvfb-run -a -s "-screen 0 1600x1000x24" dbus-run-session -- bash /tmp/measure.sh
+   ```
+
+7. Copy `/tmp/measure` to your computer. Delete the box, unless other tests use it.
+
 ## Mobile test workflow
 
 1. Run `vp run mobile#typecheck` to check the mobile application and shared native components.
