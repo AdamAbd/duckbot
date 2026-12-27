@@ -26,7 +26,6 @@ const STILL_ON_RADIX = [
   "marker",
   "menubar",
   "navigation-menu",
-  "popover",
   "progress",
   "radio-group",
   "scroll-area",

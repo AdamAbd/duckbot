@@ -132,7 +132,7 @@ export function WeekStrip({
       <div className="flex items-center gap-2">
         {rangePopover ? (
           <Popover>
-            <PopoverTrigger asChild>{rangeButton}</PopoverTrigger>
+            <PopoverTrigger render={rangeButton} />
             <PopoverContent align="start" className="w-popover p-3">
               {rangePopover}
             </PopoverContent>
