@@ -1,7 +1,7 @@
 //! The Desktop owns vendor RPC. Only display events and single-use permissions cross the relay.
 use super::limits::{self, Limits};
 use super::protocol::{truncate, Agent, Decision};
-use super::vendors::Parsed;
+use super::vendors::{split_input, Parsed};
 use serde_json::{json, Value};
 
 pub fn init(agent: Agent) -> String {
@@ -74,16 +74,22 @@ pub fn receive(
                 return vec![Write(json!({"jsonrpc":"2.0","id":id,"result":{"decision":"decline"}}))];
             }
             let raw = &p["toolCall"]["rawInput"];
-            let text = |v: &Value| v.as_str().map(str::to_string);
-            let (command, action_cwd) = match (agent, tool) {
+            let (command, action_cwd, rest) = match (agent, tool) {
                 // Other kinds, for example input for a running command, do not run `command`.
                 (Agent::Codex, "command") if p["kind"].is_null() || p["kind"] == "command" => {
-                    (text(&p["command"]), text(&p["cwd"]))
+                    let network = &p["networkApprovalContext"];
+                    (
+                        p["command"].as_str().map(str::to_string),
+                        p["cwd"].as_str().map(str::to_string),
+                        (!network.is_null()).then(|| json!({ "networkApprovalContext": network })),
+                    )
                 }
+                // A folder in `rawInput` is a value of the Model, so it stays in `rest`.
                 (Agent::Agy, _) if !raw.is_null() => {
-                    (text(&raw["command"]).or_else(|| Some(raw.to_string())), text(&raw["cwd"]))
+                    let (command, rest) = split_input(raw, &["command"], false);
+                    (Some(command), None, rest)
                 }
-                _ => (None, None),
+                _ => (None, None, None),
             };
             return vec![Event(Parsed::Permission {
                 vendor_id: id.to_string(),
@@ -92,6 +98,7 @@ pub fn receive(
                 detail: command.as_deref().map(|c| truncate(c, 4000)),
                 command,
                 cwd: action_cwd,
+                rest,
                 input: p.clone(),
             })];
         }
@@ -244,7 +251,7 @@ mod tests {
         let agy = "session/request_permission";
         assert_eq!(
             asked(Agent::Agy, agy, json!({"toolCall":{"title":"Run","rawInput":{"command":"ls","cwd":"/tmp"}}})),
-            (Some("ls".into()), Some("/tmp".into()))
+            (Some("ls".into()), None)
         );
         assert_eq!(asked(Agent::Agy, agy, json!({"toolCall":{"title":"Run"}})), (None, None));
     }

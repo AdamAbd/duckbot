@@ -30,6 +30,8 @@ pub enum Parsed {
         command: Option<String>,
         /// Folder of the action, as the vendor reports it.
         cwd: Option<String>,
+        /// The other values of the tool call (an object), so that the User sees all of it.
+        rest: Option<Value>,
         input: Value,
     },
     /// The vendor finished one turn. `summary` is its final text. `error` marks a failed turn.
@@ -186,6 +188,17 @@ fn short_json(v: &Value, max: usize) -> String {
     truncate(&v.to_string(), max)
 }
 
+/// The main text of a tool call (the first of `keys`, or all of the input) and its other values.
+/// `described`: the description is already the summary.
+pub fn split_input(input: &Value, keys: &[&str], described: bool) -> (String, Option<Value>) {
+    let Some((key, text)) = keys.iter().find_map(|k| str_at(input, &[k]).map(|t| (*k, t))) else {
+        return (input.to_string(), None);
+    };
+    let mut rest = input.as_object().cloned().unwrap_or_default();
+    rest.retain(|k, _| k != key && !(described && k == "description"));
+    (text.to_string(), (!rest.is_empty()).then(|| Value::Object(rest)))
+}
+
 fn str_at<'a>(v: &'a Value, path: &[&str]) -> Option<&'a str> {
     let mut cur = v;
     for p in path {
@@ -286,11 +299,7 @@ fn parse_claude(v: &Value) -> Vec<Parsed> {
             let summary = str_at(&input, &["description"])
                 .map(str::to_string)
                 .unwrap_or_else(|| format!("Use {tool}"));
-            let detail = str_at(&input, &["command"])
-                .or_else(|| str_at(&input, &["file_path"]))
-                .or_else(|| str_at(&input, &["url"]))
-                .map(str::to_string)
-                .unwrap_or_else(|| input.to_string());
+            let (detail, rest) = split_input(&input, &["command", "file_path", "url"], tool == "Bash");
             vec![Parsed::Permission {
                 vendor_id: vendor_id.to_string(),
                 tool: truncate(&tool, 100),
@@ -298,6 +307,7 @@ fn parse_claude(v: &Value) -> Vec<Parsed> {
                 detail: Some(truncate(&detail, 4000)),
                 command: Some(detail),
                 cwd: None,
+                rest,
                 input,
             }]
         }
@@ -454,6 +464,13 @@ mod tests {
         assert!(
             matches!(&perm[0], Parsed::Permission { vendor_id, summary, detail: Some(d), .. } if vendor_id == "abc" && summary == "Install" && d == "pnpm i")
         );
+        // Each value that is not the main text is in `rest`.
+        let input = json!({"command":"ls","description":"List","dangerouslyDisableSandbox":true});
+        assert_eq!(
+            split_input(&input, &["command"], true),
+            ("ls".into(), Some(json!({"dangerouslyDisableSandbox":true})))
+        );
+        assert_eq!(split_input(&json!({"command":"ls","description":"List"}), &["command"], true), ("ls".into(), None));
         // A long command is whole in `command`, and cut in `detail`.
         let long = format!("echo {} && echo end", "x".repeat(9000));
         let line = json!({"type":"control_request","request_id":"abc","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":long}}});

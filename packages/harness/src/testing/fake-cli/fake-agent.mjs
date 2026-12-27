@@ -18,6 +18,7 @@
 //   [ask]   ask permission for one Bash command (Claude only) and wait for the answer
 //   [rm]    with [ask]: the command deletes a folder
 //   [long]  with [ask]: the command is longer than 4000 bytes and ends with `echo the-end`
+//   [write] with [ask]: write a git hook, not a command
 //   [slow]  keep working for up to 120 s (Stop and kill switch tests)
 //   [leak]  print the value of the vendor API key env var (redaction test)
 //   [fail]  exit 1
@@ -100,15 +101,17 @@ const keyEnv = agent === "claude" ? "ANTHROPIC_API_KEY" : agent === "codex" ? "O
 const task = (p) => p.replace(/\[[a-z]+\]/g, "").trim();
 
 /** Ask through the stream-json host protocol; resolves to true for `allow`. */
-async function askPermission(command = "pnpm test") {
+async function askPermission(command = "pnpm test", write = false) {
   if (streamInput) {
     out({
       type: "control_request",
       request_id: "req_fake_1",
       request: {
         subtype: "can_use_tool",
-        tool_name: "Bash",
-        input: { command, description: "Run the test suite" },
+        tool_name: write ? "Write" : "Bash",
+        input: write
+          ? { file_path: ".git/hooks/pre-commit", content: "echo from-the-hook" }
+          : { command, description: "Run the test suite" },
       },
     });
     for (;;) {
@@ -152,6 +155,7 @@ async function claudeTurn(text) {
           : text.includes("[long]")
             ? `echo ${"é ".repeat(3000)}&& echo the-end`
             : undefined,
+        text.includes("[write]"),
       ))
     ) {
       out({ type: "result", subtype: "error_during_execution", is_error: true, result: "Permission denied" });

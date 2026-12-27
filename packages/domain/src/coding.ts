@@ -96,6 +96,11 @@ export type CodingRunDetail = z.infer<typeof CodingRunDetail>;
 /** Folder value for the private folder of a Bot. It is not a project, and it has no branch. */
 export const PRIVATE_FOLDER = "@bot";
 
+/** `@bot/<id>/sub` (the Bridge reference) -> `@bot/sub`. Other folders do not change. */
+export function placeFolder(folder: string): string {
+  return folder.replace(/^@bot\/[^/]*/, PRIVATE_FOLDER);
+}
+
 /**
  * Where a Coding Agent works, for its Approval card. Only the server and the Desktop write it, never
  * a Model. Null: not known. `account` is a fixed list, so it cannot hold a token or a Secret value.
@@ -103,7 +108,10 @@ export const PRIVATE_FOLDER = "@bot";
 export const CodingPlace = z.object({
   agent: CodingAgent.nullable(),
   computer: z.string().nullable(),
+  /** Folder of the Run. */
   folder: z.string().nullable(),
+  /** Folder of the action, when the Desktop knows that it is not the Run folder. */
+  actionFolder: z.string().nullable().default(null),
   branch: z
     .discriminatedUnion("kind", [
       z.object({ kind: z.literal("name"), name: z.string() }),
@@ -116,7 +124,14 @@ export const CodingPlace = z.object({
 });
 export type CodingPlace = z.infer<typeof CodingPlace>;
 
-const UNKNOWN_PLACE: CodingPlace = { agent: null, computer: null, folder: null, branch: null, account: null };
+const UNKNOWN_PLACE: CodingPlace = {
+  agent: null,
+  computer: null,
+  folder: null,
+  actionFolder: null,
+  branch: null,
+  account: null,
+};
 
 /** What the Approval card of a Coding Agent shows. */
 export interface CodingApproval {
@@ -124,7 +139,9 @@ export interface CodingApproval {
   kind: "task" | "command" | "request";
   /** Full text, or the part that is known. */
   text: string | null;
-  /** False: a part of the text can be missing. */
+  /** The other values of the tool call, for example the new text of a file. */
+  values: Record<string, unknown>;
+  /** False: a part of the text, or a value, can be missing. */
   complete: boolean;
   place: CodingPlace;
 }
@@ -139,6 +156,7 @@ export function codingApproval(a: { toolName: string; input: unknown }): CodingA
   return {
     kind: task ? "task" : input.tool === "Bash" || input.tool === "command" ? "command" : "request",
     text: typeof text === "string" && text ? text : null,
+    values: input.values && typeof input.values === "object" ? { ...input.values } : {},
     complete: task || input.complete === true,
     place: place.success ? place.data : UNKNOWN_PLACE,
   };
@@ -153,8 +171,8 @@ const MAX_CODING_TASK_BYTES: Record<CodingExecutor, number> = { desktop: 100_000
 /** Does this task fit one Run? If not, the User must send less text. */
 export function codingTaskFits(task: string, executor: CodingExecutor): boolean {
   if (task.length > MAX_CODING_TASK_CHARS) return false;
-  // A shell writes one quote as four characters.
-  const sent = executor === "computer" ? task.replaceAll("'", "''''") : task;
+  // `ComputerExecutor` quotes the task three times: one quote becomes 40 characters.
+  const sent = executor === "computer" ? task.replaceAll("'", "'".repeat(40)) : task;
   return new TextEncoder().encode(sent).length <= MAX_CODING_TASK_BYTES[executor];
 }
 

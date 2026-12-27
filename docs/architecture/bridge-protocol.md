@@ -313,8 +313,6 @@ Every event frame: `{ "v": 1, "kind": "event", "name": "…", "payload": {…}, 
 
 The relay turns this into a Duck Bot Approval (Action Class `execute`, one call only). The Run waits. The answer comes as `session.input` with `type: "permission"`. If the Run stops first, the Approval closes.
 
-`detail` has a maximum of 4000 bytes. The optional fields `command` and `folder` hold the full values. See [the change of 2026-12-27](#2026-12-27--full-command-and-folder-of-a-permission-prompt).
-
 ### 7.3 `session.done`
 
 ```json
@@ -496,17 +494,19 @@ Codex: the daemon sends `account/rateLimits/read` after sign-in and reads each `
 Antigravity has no official interface, so the daemon sends nothing for it.
 See [ADR 0009](../adr/0009-usage-official-interfaces-only.md#interfaces) for the sources.
 
-## 2026-12-27 — Full command and folder of a permission prompt
+## 2026-12-27 — Full action of a permission prompt
 
-`session.permission` has two new optional fields. This change is additive.
+`session.permission` has three new optional fields. This change is additive.
 
 | Field | Rule |
 |---|---|
-| `command` | Full text of the action, never cut. Absent when the vendor does not report it, or when it is larger than 200,000 bytes as JSON |
-| `folder` | Folder of the action, only when it is not the Run folder. Maximum 4096 bytes. A folder in the worktree of the Run is shown as the same folder of the project |
+| `command` | Main text of the action, never cut: a command, a file, or an address. If the tool has none of these, it is the full input. Absent when the vendor does not report it, or when `command` and `input` together are larger than 200,000 bytes as JSON |
+| `input` | JSON object with the other values of the tool call, for example the new text of a file. Sent only together with `command` |
+| `folder` | Folder of the action, only when the vendor reports it and it is not the Run folder. Maximum 4096 bytes. A folder in the worktree of the Run is shown as the same folder of the project. `@bot/<sha256>/…` is a folder in the private folder of the Bot |
 
-- Claude Code: `command` is the command, the file, or the address of the tool call. For other tools it is the full input.
-- Codex: `command` and `cwd` of the request. A request that is not a new command, for example `writeStdin` or a file change, has no `command`.
+- Claude Code: the values come from the tool call. Claude Code does not report the folder of a command.
+- Codex: `command`, `cwd`, and `networkApprovalContext` of the request. A request that is not a new command, for example `writeStdin` or a file change, has no `command`.
 - Antigravity: `rawInput` of the ACP tool call, when the vendor sends it.
 
-`detail` does not change, so an older server still works. An older Desktop app sends no `command`. The server then uses `detail`, and the Approval says when a part of the command can be missing.
+`detail` keeps its maximum of 4000 bytes, so an older server still works. Codex and Antigravity prompts now have it too.
+An older Desktop app sends no `command`. The server then uses `detail`, and the Approval says when a part of the action can be missing.

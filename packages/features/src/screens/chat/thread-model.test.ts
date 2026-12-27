@@ -520,7 +520,7 @@ describe("Coding Agent Approval", () => {
       { label: "Command", value: command, code: true },
       { label: "Length", value: "6,020 characters" },
       { label: "Computer", value: "MacBook Pro" },
-      { label: "Folder", value: "/Users/sam/Code/duckbot" },
+      { label: "Run folder", value: "/Users/sam/Code/duckbot" },
       { label: "Branch", value: "duckbot/run_1" },
       { label: "Account", value: "Your Claude Code sign-in on this computer" },
     ]);
@@ -533,11 +533,30 @@ describe("Coding Agent Approval", () => {
       Command: "pnpm test",
       "Rest of the command": "Not known",
       Computer: "Not known",
-      Folder: "Not known",
+      "Run folder": "Not known",
       Branch: "Not known",
       Account: "Not known",
     });
     expect(rows({ tool: "edit", complete: false, place }).Request).toBe("Not known");
+  });
+
+  it("shows each other value of the call, and the folder of the command", () => {
+    const values = { content: "line 1\nline 2", Computer: "Fake PC", flags: { force: true } };
+    const shown = rows({
+      tool: "Write",
+      detail: "a.ts",
+      values,
+      complete: true,
+      place: { ...place, actionFolder: "@bot/sub" },
+    });
+    expect(shown).toMatchObject({
+      Request: "a.ts",
+      "Input content": "line 1\nline 2",
+      "Input Computer": "Fake PC",
+      Computer: "MacBook Pro",
+      "Request folder": "Private folder of this Bot/sub",
+    });
+    expect(shown["Input flags"]).toContain('"force": true');
   });
 
   it("shows where a new Run will start", () => {

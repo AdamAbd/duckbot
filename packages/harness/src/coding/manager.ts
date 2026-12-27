@@ -17,6 +17,8 @@ import {
   type CodingAuthSource,
   type CodingExecutor as ExecutorKind,
   type CodingPlace,
+  codingTaskFits,
+  placeFolder,
   type CodingOutputChunk,
   type CodingRun,
   type CodingRunDetail,
@@ -104,6 +106,8 @@ export interface PermissionPrompt {
   detail?: string;
   /** Full text of the action. Absent: `detail` can be cut. */
   command?: string;
+  /** The other values of the tool call. */
+  input?: Record<string, unknown>;
   /** Folder of the action, when it is not the Run folder. */
   folder?: string;
   /** The Desktop checked that the action stays in the Run folder. */
@@ -307,19 +311,31 @@ export class CodingRunManager implements ExecutorSink {
     return c;
   }
 
-  /** Choose where a Run executes: an online Desktop, else the Computer (when allowed). */
-  private async place(input: StartInput): Promise<{ executor: ExecutorKind; desktop: DesktopView | null }> {
-    const wantsDesktop = input.executor !== "computer" && input.kind === "coding-agent";
-    if (wantsDesktop) {
+  /**
+   * Choose where a Run executes: an online Desktop, else the Computer (when allowed). A Desktop that
+   * the User selected stays the choice while it is offline. `executor` is null when none can take it.
+   */
+  private async choose(
+    input: StartInput,
+  ): Promise<{ executor: ExecutorKind | null; desktop: DesktopView | null; online: boolean }> {
+    let desktop: DesktopView | null = null;
+    if (input.executor !== "computer" && input.kind === "coding-agent") {
       const relay = await this.d.relay();
       const desktopId = input.desktopId ?? (await relay.pickDesktop());
-      const desktop = desktopId ? await relay.getDesktop(desktopId) : null;
-      if (desktop?.presence === "online") return { executor: "desktop", desktop };
-      if (input.executor === "desktop" && !input.allowFallback) {
-        throw new ExecutorError("offline", desktop ? `${desktop.name} is ${desktop.presence}` : "No Desktop is paired");
-      }
+      desktop = desktopId ? await relay.getDesktop(desktopId) : null;
+      const online = desktop?.presence === "online";
+      if (online || (input.executor === "desktop" && !input.allowFallback))
+        return { executor: "desktop", desktop, online };
     }
-    if (await this.d.computer.available()) return { executor: "computer", desktop: null };
+    if (await this.d.computer.available()) return { executor: "computer", desktop: null, online: true };
+    return { executor: null, desktop, online: false };
+  }
+
+  private async place(input: StartInput): Promise<{ executor: ExecutorKind; desktop: DesktopView | null }> {
+    const { executor, desktop, online } = await this.choose(input);
+    if (executor && online) return { executor, desktop };
+    if (executor)
+      throw new ExecutorError("offline", desktop ? `${desktop.name} is ${desktop.presence}` : "No Desktop is paired");
     throw new ExecutorError("no_executor", "No Desktop is online and no Computer is set up");
   }
 
@@ -342,20 +358,14 @@ export class CodingRunManager implements ExecutorSink {
   /** Where `start(input)` would work, for the Approval that comes before the Run. Starts nothing. */
   async placeOf(input: StartInput): Promise<CodingPlace> {
     const agent = input.agent;
-    // The same choice as `place()`: an offline Desktop is still the one that the User selected.
-    const relay = await this.d.relay();
-    const desktopId = input.executor === "computer" ? null : (input.desktopId ?? (await relay.pickDesktop()));
-    const desktop = desktopId ? await relay.getDesktop(desktopId) : null;
-    const canMove = input.executor !== "desktop" || input.allowFallback;
-    if (
-      input.executor === "computer" ||
-      (desktop?.presence !== "online" && canMove && (await this.d.computer.available()))
-    ) {
+    const { executor, desktop } = await this.choose(input);
+    if (executor === "computer" || input.executor === "computer") {
       const computer = await this.d.computer.describe();
       return {
         agent,
         computer: computer?.name ?? null,
         folder: computer && computerFolder(this.d.botId, computer.folder, input.projectDir ?? null),
+        actionFolder: null,
         branch: { kind: isolatedOnComputer(input, computer?.folder ?? null) ? "new" : "none" },
         account: (agent && (await this.d.computerEnv(agent).catch(() => null))?.authSource) || null,
       };
@@ -365,6 +375,7 @@ export class CodingRunManager implements ExecutorSink {
       agent,
       computer: desktop?.name ?? null,
       folder: project ?? PRIVATE_FOLDER,
+      actionFolder: null,
       branch:
         !project || input.readOnly
           ? { kind: "none" }
@@ -383,6 +394,9 @@ export class CodingRunManager implements ExecutorSink {
     const { executor, desktop } = await this.place(input);
     const agent = input.kind === "coding-agent" ? input.agent : null;
     if (input.kind === "coding-agent" && !agent) throw new ExecutorError("invalid_payload", "Choose a Coding Agent");
+
+    if (agent && !codingTaskFits(input.prompt, executor))
+      throw new ExecutorError("invalid_payload", "This task is too long for a Coding Agent. Send less text.");
 
     // Auth and vendor policy (KV, checked before every Run: `blocked` stops new Runs at once).
     let auth: "api_key" | "local_login" = agent ? (input.auth ?? defaultCodingAuth(agent)) : "api_key";
@@ -457,7 +471,7 @@ export class CodingRunManager implements ExecutorSink {
         desktopId: desktop?.id ?? null,
         computerId: null,
         computerName: desktop?.name ?? null,
-        folder: desktop ? (projectDir?.startsWith("@bot/") ? PRIVATE_FOLDER : projectDir) : null,
+        folder: desktop && projectDir ? placeFolder(projectDir) : null,
         authSource,
         mode: input.mode,
         turnRunId: input.turnRunId ?? null,
@@ -681,22 +695,17 @@ export class CodingRunManager implements ExecutorSink {
     }
     const label = run.agent ? CODING_AGENT_LABELS[run.agent] : "Run";
     const text = req.command ?? req.detail;
+    // An older Desktop app sends no `command`: a long text is cut, and other tools have more values.
     const complete =
       req.command !== undefined ||
-      (req.detail !== undefined && new TextEncoder().encode(req.detail).length < CUT_DETAIL_BYTES);
-    // No folder in the event is the Run folder, but an older Desktop app does not report the folder
-    // of Codex, and Antigravity does not always report its own.
-    const sameFolder = run.agent === "claude-code" || (run.agent === "codex" && req.command !== undefined);
+      (req.tool === "Bash" &&
+        req.detail !== undefined &&
+        new TextEncoder().encode(req.detail).length < CUT_DETAIL_BYTES);
     const place: CodingPlace = {
       agent: run.agent,
       computer: run.computerName,
-      folder: req.folder
-        ? req.folder.startsWith("@bot/")
-          ? PRIVATE_FOLDER
-          : req.folder
-        : sameFolder
-          ? run.folder
-          : null,
+      folder: run.folder,
+      actionFolder: req.folder ? placeFolder(req.folder) : null,
       branch: run.branch ? { kind: "name", name: run.branch } : { kind: "none" },
       account: run.authSource,
     };
@@ -714,6 +723,7 @@ export class CodingRunManager implements ExecutorSink {
         requestId: req.requestId,
         tool: req.tool,
         ...(text ? { detail: this.redact(runId, text) } : {}),
+        ...(req.input ? { values: this.ledgers.get(runId)?.redactValue(req.input) ?? req.input } : {}),
         complete,
         place,
       },
@@ -830,6 +840,7 @@ export class CodingRunManager implements ExecutorSink {
         summary: String(p.summary ?? ""),
         ...(typeof p.detail === "string" ? { detail: p.detail } : {}),
         ...(typeof p.command === "string" ? { command: p.command } : {}),
+        ...(p.input && typeof p.input === "object" ? { input: p.input as Record<string, unknown> } : {}),
         ...(typeof p.folder === "string" ? { folder: p.folder } : {}),
         ...(p.contained === true ? { contained: true } : {}),
       });

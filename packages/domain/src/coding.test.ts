@@ -58,8 +58,8 @@ it("accepts a full text file as a task, and refuses a task that the computer can
   expect(codingTaskFits("a".repeat(40_000), "desktop")).toBe(true);
   expect(codingTaskFits("a".repeat(40_000), "computer")).toBe(true);
   expect(codingTaskFits("a".repeat(64_001), "desktop")).toBe(false);
-  // 3 bytes for each character, and 4 characters for each quote in a shell argument.
+  // 3 bytes for each character, and 40 characters for each quote on a Computer.
   expect(codingTaskFits("字".repeat(33_400), "desktop")).toBe(false);
   expect(codingTaskFits("'".repeat(31_000), "desktop")).toBe(true);
-  expect(codingTaskFits("'".repeat(31_000), "computer")).toBe(false);
+  expect(codingTaskFits("'".repeat(3100), "computer")).toBe(false);
 });

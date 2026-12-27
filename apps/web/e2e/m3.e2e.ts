@@ -304,6 +304,7 @@ describe("M3 Coding Agents on a paired Desktop", () => {
         agent: "claude-code",
         computer: "MacBook Pro",
         folder: repo,
+        actionFolder: null,
         branch: { kind: "name", name: run.branch },
         account: "api_key",
       },

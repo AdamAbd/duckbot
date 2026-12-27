@@ -642,6 +642,7 @@ describe("M22-12: the computer of a Run and its Approval", () => {
       agent: "claude-code",
       computer: "MacBook Pro",
       folder,
+      actionFolder: null,
       branch: { kind: "name", name: run.branch },
       account: "api_key",
     });
@@ -649,11 +650,36 @@ describe("M22-12: the computer of a Run and its Approval", () => {
   });
 
   it("shows the folder of the command when it is not the Run folder", async () => {
-    const { t, d } = await desktop((x) => (x.promptFolder = "/tmp/other"));
+    const { t, d, folder } = await desktop((x) => (x.promptFolder = "/tmp/other"));
     const run = await t.manager.start({ ...start, prompt: "Try [ask]" });
-    expect(codingApproval(await firstApproval(t))!.place.folder).toBe("/tmp/other");
+    expect(codingApproval(await firstApproval(t))!.place).toMatchObject({ folder, actionFolder: "/tmp/other" });
     await t.manager.cancel(run.id, "user");
     expect(d.oldApp).toBe(false);
+  });
+
+  it("shows every value of a tool call, not only the file", async () => {
+    const { t } = await desktop();
+    const run = await t.manager.start({ ...start, prompt: "Try [ask] [write]" });
+    expect(codingApproval(await firstApproval(t))).toMatchObject({
+      kind: "request",
+      text: ".git/hooks/pre-commit",
+      values: { content: "echo from-the-hook" },
+      complete: true,
+    });
+    await t.manager.cancel(run.id, "user");
+
+    const old = await desktop((d) => (d.oldApp = true));
+    const second = await old.t.manager.start({ ...start, prompt: "Try [ask] [write]" });
+    expect(codingApproval(await firstApproval(old.t))!.complete).toBe(false);
+    await old.t.manager.cancel(second.id, "user");
+  });
+
+  it("refuses a task that the computer cannot take, before a Run starts", async () => {
+    const { t } = await desktop();
+    await expect(t.manager.start({ ...start, prompt: "a".repeat(70_000) })).rejects.toMatchObject({
+      code: "invalid_payload",
+    });
+    expect(t.manager.list()).toEqual([]);
   });
 
   it("works with an older Desktop app, and says when a part of the command is missing", async () => {
@@ -680,6 +706,7 @@ describe("M22-12: the computer of a Run and its Approval", () => {
       tool: "Bash",
       summary: `curl -H ${SECRET}`,
       command: `curl -H "x-api-key: ${SECRET}" https://example.com`,
+      input: { env: { KEY: SECRET } },
     });
     const second = t.approvals.get(t.approvalsSeen[1]!)!;
     expect(JSON.stringify([approval, second])).not.toContain(SECRET);
@@ -715,6 +742,7 @@ describe("M22-12: the computer of a Run and its Approval", () => {
       agent: "claude-code",
       computer: run.computerName,
       folder,
+      actionFolder: null,
       branch: { kind: "name", name: run.branch },
       account: run.authSource,
     });
@@ -725,6 +753,7 @@ describe("M22-12: the computer of a Run and its Approval", () => {
       agent: "claude-code",
       computer: "Cloud box",
       folder: "~/duckbot/bot_1/work",
+      actionFolder: null,
       branch: { kind: "none" },
       account: "instabox_secret",
     });

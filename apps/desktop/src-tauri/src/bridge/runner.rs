@@ -84,7 +84,7 @@ enum EndCause {
     TimedOut,
 }
 
-/// Largest command in one `session.permission`, as JSON (the frame limit is 256 KiB).
+/// Largest command and its other values in one `session.permission`, as JSON (the frame limit is 256 KiB).
 const MAX_COMMAND_JSON: usize = 200_000;
 
 /// Folder of an action, for the Approval. `None`: the Run folder. A folder in the worktree of the Run
@@ -582,6 +582,7 @@ impl Runner {
                 detail,
                 command,
                 cwd,
+                rest,
                 input,
             } => {
                 let contained = s.agent == Agent::ClaudeCode && vendors::contained(&tool, &input, &s.cwd);
@@ -596,8 +597,12 @@ impl Runner {
                     payload["detail"] = json!(d);
                 }
                 // The relay refuses a larger frame, and then the User gets no question at all.
-                if let Some(c) = command.filter(|c| json!(c).to_string().len() <= MAX_COMMAND_JSON) {
+                // All or nothing: the server must not take a part for the full action.
+                if let Some(c) = command.filter(|c| json!([c, rest]).to_string().len() <= MAX_COMMAND_JSON) {
                     payload["command"] = json!(c);
+                    if let Some(rest) = rest {
+                        payload["input"] = rest;
+                    }
                 }
                 if let Some(folder) = cwd.and_then(|c| action_folder(&s.project, &s.cwd, &c)) {
                     payload["folder"] = json!(folder);

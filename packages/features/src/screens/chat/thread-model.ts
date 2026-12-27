@@ -1,6 +1,5 @@
 import {
   CODING_AGENT_LABELS,
-  PRIVATE_FOLDER,
   codingApproval,
   describeSchedule,
   isRoutineChange,
@@ -544,6 +543,10 @@ export function visibleText(text: string): string {
   );
 }
 
+function folderText(folder: string | null): string {
+  return folder ? visibleText(folder.replace(/^@bot(?=\/|$)/, "Private folder of this Bot")) : NOT_KNOWN;
+}
+
 function accountText({ account, agent }: CodingPlace): string {
   switch (account) {
     case "api_key":
@@ -563,7 +566,7 @@ function accountText({ account, agent }: CodingPlace): string {
 export function codingDetails(a: Pick<ApprovalView, "toolName" | "input">): ApprovalDetail[] {
   const coding = codingApproval(a);
   if (!coding) return [];
-  const { kind, text, complete, place } = coding;
+  const { kind, text, values, complete, place } = coding;
   const label = kind === "task" ? "Task" : kind === "command" ? "Command" : "Request";
   const readOnly = kind === "task" && (a.input as { readOnly?: unknown }).readOnly === true;
   return [
@@ -572,17 +575,17 @@ export function codingDetails(a: Pick<ApprovalView, "toolName" | "input">): Appr
     ...(text && text.length > 1000
       ? [{ label: "Length", value: `${text.length.toLocaleString("en")} characters` }]
       : []),
+    // The names come from the tool call too: `Input` keeps them apart from the rows of the server.
+    ...Object.entries(values).map(([key, value]) => ({
+      label: `Input ${visibleText(key)}`,
+      value: visibleText(typeof value === "string" ? value : JSON.stringify(value, null, 2)),
+      code: true,
+    })),
     ...(readOnly ? [{ label: "Access", value: "Read only" }] : []),
     { label: "Computer", value: place.computer ? visibleText(place.computer) : NOT_KNOWN },
-    {
-      label: "Folder",
-      value:
-        place.folder === PRIVATE_FOLDER
-          ? "Private folder of this Bot"
-          : place.folder
-            ? visibleText(place.folder)
-            : NOT_KNOWN,
-    },
+    // The Coding Agent can change its folder during the Run: the label says which folder this is.
+    { label: kind === "task" ? "Folder" : "Run folder", value: folderText(place.folder) },
+    ...(place.actionFolder ? [{ label: `${label} folder`, value: folderText(place.actionFolder) }] : []),
     {
       label: "Branch",
       value: !place.branch

@@ -243,7 +243,9 @@ export const SessionPermissionPayload = z.object({
   detail: z.string().max(4000).optional(),
   /** Full text of the action. Absent: an older Desktop app, a text that is too long, or not known. */
   command: z.string().max(200_000).optional(),
-  /** Folder of the action when it is not the Run folder. `@bot/<id>` is the private folder of the Bot. */
+  /** The other values of the tool call. Sent only together with `command`. */
+  input: z.record(z.string(), z.unknown()).optional(),
+  /** Folder of the action when it is not the Run folder. `@bot/<id>/…` is in the private folder of the Bot. */
   folder: z.string().max(4096).optional(),
   /**
    * The daemon checked that the action cannot change anything outside the Run folder (sandboxed

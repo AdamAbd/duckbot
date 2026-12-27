@@ -100,7 +100,14 @@ export interface ParsedLine {
   /** Final result line: summary text and success flag. */
   result?: { ok: boolean; summary: string };
   /** A permission prompt (fake CLIs and interactive vendors). */
-  permission?: { requestId: string; tool: string; summary: string; detail?: string; command?: string };
+  permission?: {
+    requestId: string;
+    tool: string;
+    summary: string;
+    detail?: string;
+    command?: string;
+    input?: Record<string, unknown>;
+  };
   /** Claude Code `control_request` (`can_use_tool`): the vendor request id and tool input to echo back. */
   vendorRequest?: { id: string; input: unknown };
 }
@@ -132,13 +139,21 @@ export function parseVendorLine(agent: CodingAgent, line: string): ParsedLine[] 
     const tool = String(request.tool_name ?? "tool").slice(0, 100);
     const input = (request.input ?? {}) as Record<string, unknown>;
     const summary = typeof input.description === "string" ? input.description : `Use ${tool}`;
-    const detail =
-      [input.command, input.file_path, input.url].find((v): v is string => typeof v === "string") ??
-      JSON.stringify(input);
+    const shown = ["command", "file_path", "url"].find((k) => typeof input[k] === "string");
+    const detail = shown ? String(input[shown]) : JSON.stringify(input);
+    // The description of a shell command is the summary.
+    const rest = Object.entries(input).filter(([k]) => k !== shown && !(tool === "Bash" && k === "description"));
     return [
       {
         type: "status",
-        permission: { requestId: id, tool, summary: clip(summary, 500), detail: clip(detail, 3999), command: detail },
+        permission: {
+          requestId: id,
+          tool,
+          summary: clip(summary, 500),
+          detail: clip(detail, 3999),
+          command: detail,
+          ...(shown && rest.length > 0 ? { input: Object.fromEntries(rest) } : {}),
+        },
         vendorRequest: { id, input },
       },
     ];

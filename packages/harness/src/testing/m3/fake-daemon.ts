@@ -520,6 +520,7 @@ export class FakeDaemon {
           summary: ev.permission.summary,
           ...(ev.permission.detail ? { detail: ev.permission.detail } : {}),
           ...(!this.oldApp && ev.permission.command ? { command: ev.permission.command } : {}),
+          ...(!this.oldApp && ev.permission.input ? { input: ev.permission.input } : {}),
           ...(!this.oldApp && this.promptFolder ? { folder: this.promptFolder } : {}),
           ...(this.contained ? { contained: true } : {}),
         });

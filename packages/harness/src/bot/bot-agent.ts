@@ -402,6 +402,11 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (this.codingManager) return this.codingManager;
     const { userId, botId } = this.ids;
 
+    /** Folder that this Bot uses on the selected Computer. */
+    const botFolder = () => {
+      const { sandboxFolders, sandboxAccount } = this.settings();
+      return sandboxFolders?.[sandboxAccount ?? "PRIMARY"];
+    };
     this.codingManager = new CodingRunManager({
       db: this.db,
       botId,
@@ -415,17 +420,13 @@ export class BotAgent extends Agent<HarnessEnv> {
       computer: {
         available: () => this.computerService().available(),
         describe: async () => {
-          const config = this.settings();
           const found = await this.computerService().describe();
-          return (
-            found && { ...found, folder: config.sandboxFolders?.[config.sandboxAccount ?? "PRIMARY"] ?? found.folder }
-          );
+          return found && { ...found, folder: botFolder() ?? found.folder };
         },
         executor: async () => {
-          const config = this.settings();
           const running = await this.computerService().ensureRunning();
           if (!running) return null;
-          const folder = config.sandboxFolders?.[config.sandboxAccount ?? "PRIMARY"] ?? running.folder;
+          const folder = botFolder() ?? running.folder;
           return {
             computerId: running.computerId,
             name: running.name,
