@@ -18,6 +18,7 @@ import {
   UpdateRoutineInput,
   usageWarningDue,
   type AgendaItem,
+  DAY_MS,
   type BotSettings,
   type Clock,
   type ExecutionTarget,
@@ -27,6 +28,7 @@ import {
   type RoutineSnapshot,
   type RoutineView,
   type RunOrigin,
+  type RunNowStatus,
   type RunRecord,
   type TriggerEventInput,
   type TriggerView,
@@ -118,6 +120,17 @@ export class ProactivityLimitError extends Error {
   }
 }
 
+export interface RunNowResult {
+  /** The Run that started or already works. Empty when nothing can run the Routine. */
+  runId: string;
+  status: RunNowStatus;
+}
+
+function noExecutorReason(execution: ExecutionTarget) {
+  if (execution === "desktop") return "desktop-offline";
+  return execution === "computer" ? "computer-unavailable" : "no-executor";
+}
+
 /** `url` passed `WatchUrl`. The saved address is the normalized one that the Approval shows. */
 const urlWatch = (url: string): WatchBeforeWake => ({
   kind: "url-hash",
@@ -197,9 +210,16 @@ export class Proactivity {
    * The work turn runs through `startTurn` (Dreaming runs inside the engine instead).
    */
   async startRun(request: BackgroundRunRequest & { execution?: ExecutionTarget }): Promise<BackgroundRunResult> {
+    return this.startRunIn(await this.p.timezone(), request);
+  }
+
+  /** The body of `startRun`. It has no `await` before the Run row, so a check just before it stays true. */
+  private async startRunIn(
+    timezone: string,
+    request: BackgroundRunRequest & { execution?: ExecutionTarget },
+  ): Promise<BackgroundRunResult> {
     const runId = request.runId ?? `run_${crypto.randomUUID()}`;
     const settings = this.p.settings();
-    const timezone = await this.p.timezone();
     const today = localDayKey(this.now(), timezone);
     const count = this.runsToday(timezone);
     if (!canStartRun(count, settings.runLimit)) {
@@ -258,6 +278,11 @@ export class Proactivity {
 
   setRunWaiting(runId: string): void {
     this.db.update(schema.runs).set({ status: "waiting" }).where(eq(schema.runs.id, runId)).run();
+  }
+
+  /** The User answered the Approval: the same Run works again. */
+  setRunWorking(runId: string): void {
+    this.db.update(schema.runs).set({ status: "running" }).where(eq(schema.runs.id, runId)).run();
   }
 
   /**
@@ -524,30 +549,13 @@ export class Proactivity {
       .where(eq(schema.routines.id, row.id))
       .run();
 
-    let execution: ExecutionTarget = row.execution;
-    {
-      const resolved =
-        execution !== "cloud" && this.p.resolveExecution
-          ? await this.p.resolveExecution(execution)
-          : (await executorAvailable(execution, { botId: this.p.botId }))
-            ? execution
-            : null;
-      if (!resolved) {
-        await this.recordMissed(
-          row.id,
-          scheduledFor,
-          row.execution === "desktop"
-            ? "desktop-offline"
-            : row.execution === "computer"
-              ? "computer-unavailable"
-              : "no-executor",
-        );
-        return "missed";
-      }
-      if (resolved !== execution)
-        logEvent("info", "routine.fallback", { botId: this.p.botId, routineId: row.id, kind: resolved });
-      execution = resolved;
+    const execution = await this.pickExecution(row);
+    if (!execution) {
+      await this.recordMissed(row.id, scheduledFor, noExecutorReason(row.execution));
+      return "missed";
     }
+    if (execution !== row.execution)
+      logEvent("info", "routine.fallback", { botId: this.p.botId, routineId: row.id, kind: execution });
     if (row.watch && !(await this.watchChanged(row.id, row.watch as WatchBeforeWake))) {
       this.p.memory.logActivity({
         kind: "routine",
@@ -570,22 +578,48 @@ export class Proactivity {
     return "started";
   }
 
-  /** Start a Routine now (Missed Run `Run now`, or the API). Does not move its schedule. */
-  async runRoutineNow(id: string): Promise<BackgroundRunResult> {
+  /** Where this Routine can run now (a Desktop Routine can fall back to the Computer), or null. */
+  private async pickExecution(row: { execution: ExecutionTarget }): Promise<ExecutionTarget | null> {
+    if (row.execution !== "cloud" && this.p.resolveExecution) return this.p.resolveExecution(row.execution);
+    return (await executorAvailable(row.execution, { botId: this.p.botId })) ? row.execution : null;
+  }
+
+  /**
+   * `Run now` in the Routine details. Does not move the schedule. A second request starts no
+   * second Run while the first one works.
+   */
+  async runRoutineNow(id: string): Promise<RunNowResult> {
+    return this.startRoutine(id, { onlyIfIdle: true });
+  }
+
+  /** Start a Routine outside its schedule: `Run now`, or the Catch-up of a Missed Run. */
+  private async startRoutine(id: string, options: { onlyIfIdle?: boolean } = {}): Promise<RunNowResult> {
     const row = this.routineRow(id);
     if (!row) throw new Error("[not_found] Routine not found");
-    let execution: ExecutionTarget = row.execution;
-    if (execution !== "cloud" && this.p.resolveExecution) {
-      const resolved = await this.p.resolveExecution(execution);
-      if (!resolved) throw new Error("[conflict] No Desktop or Computer is available");
-      execution = resolved;
+    const execution = await this.pickExecution(row);
+    if (!execution) return { runId: "", status: noExecutorReason(row.execution) };
+    const timezone = await this.p.timezone();
+    // No `await` from here to the Run row in `startRunIn`: two clicks at the same time start one Run.
+    if (options.onlyIfIdle && canStartRun(this.runsToday(timezone), this.p.settings().runLimit)) {
+      const working = this.workingRun(id);
+      if (working) return { runId: working.id, status: "already-running" };
     }
-    return this.startRun({
-      origin: "routine",
-      prompt: row.prompt,
-      routineId: row.id,
-      execution,
-    });
+    return this.startRunIn(timezone, { origin: "routine", prompt: row.prompt, routineId: row.id, execution });
+  }
+
+  /** The Run of a Routine that works now. A Run older than one day is stuck and does not count. */
+  private workingRun(routineId: string) {
+    return this.db
+      .select({ id: schema.runs.id })
+      .from(schema.runs)
+      .where(
+        and(
+          eq(schema.runs.routineId, routineId),
+          eq(schema.runs.status, "running"),
+          gte(schema.runs.startedAt, this.now().getTime() - DAY_MS),
+        ),
+      )
+      .get();
   }
 
   /** Watch-before-wake: a deterministic URL hash decides if the Model wakes up. */
@@ -672,8 +706,9 @@ export class Proactivity {
     if (!row) throw new Error("[not_found] Missed Run not found");
     if (row.resolution !== "pending") throw new Error("[conflict] This Missed Run is already handled");
     if (action === "run") {
-      const result = await this.runRoutineNow(row.routineId);
+      const result = await this.startRoutine(row.routineId);
       if (result.status === "run-limit") throw new Error("[conflict] Today's Run limit is reached");
+      if (result.status !== "started") throw new Error("[conflict] No Desktop or Computer is available");
     }
     this.db
       .update(schema.missedRuns)
@@ -702,7 +737,7 @@ export class Proactivity {
         this.now(),
       );
       if (plan.runId) {
-        const result = routine ? await this.runRoutineNow(routineId) : null;
+        const result = routine ? await this.startRoutine(routineId) : null;
         if (result?.status === "started") {
           this.db
             .update(schema.missedRuns)

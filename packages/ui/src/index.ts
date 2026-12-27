@@ -46,6 +46,8 @@ export * from "./components/memory/memory";
 export * from "./components/memory/memory.types";
 export * from "./components/notification/notification";
 export * from "./components/notification/notification.types";
+export * from "./components/page/detail-dialog";
+export * from "./components/page/detail-dialog.types";
 export * from "./components/page/page";
 export * from "./components/page/page.types";
 export * from "./components/routines/routines";

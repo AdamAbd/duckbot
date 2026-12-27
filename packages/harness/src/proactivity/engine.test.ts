@@ -4,6 +4,7 @@ import {
   fakeClock,
   HOUR_MS,
   isInQuietHours,
+  lastRoutineRun,
   NEW_BOT_POLICY,
   parseDreamPlan,
   type PutDeskItemInput,
@@ -37,6 +38,7 @@ function setup(options: {
   settings?: Record<string, unknown>;
   connectedApps?: () => Promise<string[]>;
   fetch?: typeof fetch;
+  resolveExecution?: () => Promise<"desktop" | "computer" | null>;
 }) {
   const clock = fakeClock(options.start);
   const db = testDoDb(schema, schema.migrations);
@@ -78,6 +80,7 @@ function setup(options: {
     ...(options.fetch ? { fetch: options.fetch } : {}),
     dreamPlanner: async () => async (input) => parseDreamPlan(echoDreamPlan(dreamPrompt(input))),
     ...(options.connectedApps ? { connectedApps: options.connectedApps } : {}),
+    ...(options.resolveExecution ? { resolveExecution: options.resolveExecution } : {}),
   });
 
   /** Fire every due alarm in time order, moving the fake clock to each alarm. */
@@ -428,6 +431,82 @@ describe("Missed Run and Catch-up", () => {
         .map((m) => m.resolution)
         .sort(),
     ).toEqual(["caught-up", "skipped"]);
+  });
+});
+
+describe("Run now", () => {
+  const start = "2026-12-10T08:00:00Z";
+  const brief = { title: "Brief", prompt: "Brief", schedule: "0 7 * * *" };
+
+  it("starts one Run for two clicks at the same time, and again after the Run ended", async () => {
+    const t = setup({ tz: "UTC", start });
+    const r = await t.engine.createRoutine(brief);
+    const [first, second] = await Promise.all([t.engine.runRoutineNow(r.id), t.engine.runRoutineNow(r.id)]);
+    expect([first.status, second.status]).toEqual(["started", "already-running"]);
+    expect(second.runId).toBe(first.runId);
+    expect(t.turns).toHaveLength(1);
+    t.engine.finishRun(first.runId, "done");
+    expect((await t.engine.runRoutineNow(r.id)).status).toBe("started");
+    expect(t.turns).toHaveLength(2);
+  });
+
+  it("a Run of one Routine does not block another Routine", async () => {
+    const t = setup({ tz: "UTC", start });
+    const a = await t.engine.createRoutine(brief);
+    const b = await t.engine.createRoutine({ ...brief, title: "Digest" });
+    await t.engine.runRoutineNow(a.id);
+    expect((await t.engine.runRoutineNow(b.id)).status).toBe("started");
+  });
+
+  it("refuses with `run-limit` at the daily Run limit, also while a Run works", async () => {
+    const t = setup({ tz: "UTC", start, settings: { runLimit: { runsPerDay: 1 } } });
+    const r = await t.engine.createRoutine(brief);
+    expect((await t.engine.runRoutineNow(r.id)).status).toBe("started");
+    expect((await t.engine.runRoutineNow(r.id)).status).toBe("run-limit");
+    expect(t.turns).toHaveLength(1);
+    expect(t.engine.missedRuns(r.id)).toEqual([]);
+  });
+
+  it.each([
+    ["desktop", "desktop-offline"],
+    ["computer", "computer-unavailable"],
+  ] as const)("refuses a %s Routine with `%s` when nothing can run it", async (execution, status) => {
+    const t = setup({ tz: "UTC", start, resolveExecution: async () => null });
+    const r = await t.engine.createRoutine({ ...brief, execution });
+    expect((await t.engine.runRoutineNow(r.id)).status).toBe(status);
+    expect(t.turns).toEqual([]);
+    expect(t.engine.runs()).toEqual([]);
+  });
+});
+
+describe("Routine details", () => {
+  it("shows the next local time across DST, and no next time for a paused Routine", async () => {
+    const tz = "America/New_York";
+    const t = setup({ tz, start: "2026-03-07T11:00:00Z" });
+    const r = await t.engine.createRoutine({ title: "Brief", prompt: "Brief", schedule: "0 7 * * *" });
+    const next = () => t.engine.routineDetail(r.id)!.routine.nextRunAt;
+    expect(next()).toBe("2026-03-07T12:00:00.000Z"); // 07:00 EST
+    await t.advanceTo("2026-03-07T12:00:00Z");
+    expect(next()).toBe("2026-03-08T11:00:00.000Z"); // 07:00 EDT, 23 hours later
+    await t.engine.updateRoutine(r.id, { status: "paused" });
+    expect(next()).toBeNull();
+  });
+
+  it("the last Run is the newest of the started and the Missed Runs", async () => {
+    const t = setup({ tz: "UTC", start: "2026-12-10T06:00:00Z" });
+    const r = await t.engine.createRoutine({ title: "Brief", prompt: "Brief", schedule: "0 7 * * *" });
+    const last = () => lastRoutineRun(t.engine.routineDetail(r.id)!);
+    expect(last()).toBeNull();
+    await t.advanceTo("2026-12-10T07:30:00Z");
+    expect(last()).toEqual({ at: "2026-12-10T07:00:00.000Z", status: "running" });
+    t.engine.finishRun(t.turns[0]!.runId, "failed");
+    expect(last()?.status).toBe("failed");
+    registerExecutorProbe(async () => false);
+    await t.advanceTo("2026-12-11T07:30:00Z");
+    expect(last()).toEqual({ at: "2026-12-11T07:00:00.000Z", status: "missed" });
+    registerExecutorProbe(async () => true);
+    await t.engine.catchUp();
+    expect(last()).toEqual({ at: "2026-12-11T07:30:00.000Z", status: "running" });
   });
 });
 
