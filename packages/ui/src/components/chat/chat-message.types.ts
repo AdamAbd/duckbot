@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { DuckCharacter, Viewport } from "../../lib/types";
 import type { MessageAction, MessageReaction } from "./message-actions.types";
-import type { ChatAttachmentData, MessageSender } from "./model";
+import type { MessageSender } from "./model";
 
 export interface BotMarkdownProps {
   /** Markdown source. */
@@ -31,15 +31,6 @@ export interface ChatMessageProps {
 export interface ChatMessageFooterProps {
   type: "waiting";
   status?: string;
-  className?: string;
-}
-
-export interface MessageAttachmentProps {
-  attachment: ChatAttachmentData;
-  /** User files align to the end, Bot files to the start. */
-  align?: "start" | "end";
-  onRetry?: () => void;
-  onRemove?: () => void;
   className?: string;
 }
 

@@ -500,6 +500,49 @@ describe("M6 Reports", () => {
   });
 });
 
+describe("M21 attached files", () => {
+  it("stores one file for one id, and gives the bytes only to its User, as a download", async () => {
+    const id = crypto.randomUUID();
+    const body = { id, name: "note.txt", mime: "text/plain" as const, size: 5, data: btoa("hello") };
+    expect((await api.uploadChatFile(COS, body)).id).toBe(id);
+    expect((await api.uploadChatFile(COS, body)).id).toBe(id);
+    await expect(api.uploadChatFile(COS, { ...body, size: 6, data: btoa("hello!") })).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(await (await api.chatFile(COS, id)).text()).toBe("hello");
+    await expect(api.chatFile(COS, crypto.randomUUID())).rejects.toMatchObject({ status: 404 });
+
+    let token: string | null = null;
+    const other = createApiClient({
+      baseUrl: servers.webUrl,
+      auth: { kind: "bearer", getToken: () => token, onToken: (t) => void (token = t) },
+      fetch: (input, init) => {
+        const headers = new Headers(init?.headers);
+        headers.set("origin", servers.webUrl);
+        return fetch(input, { ...init, headers });
+      },
+    });
+    const url = `${servers.webUrl}/api/bots/${COS}/attachments?id=${id}`;
+    expect((await fetch(url)).status).toBe(401);
+    await other.signUpEmail({
+      name: "Sam Roe",
+      email: `p2a-other-${crypto.randomUUID()}@example.test`,
+      password: "password-e2e-1",
+    });
+    await expect(other.chatFile(COS, id)).rejects.toMatchObject({ status: 404 });
+    // The second upload with the same id is a file of the other User.
+    await other.uploadChatFile(COS, { ...body, data: btoa("other") });
+    expect(await (await api.chatFile(COS, id)).text()).toBe("hello");
+
+    const res = await fetch(url, { headers: { authorization: `Bearer ${token}`, origin: servers.webUrl } });
+    expect(res.headers.get("content-disposition")).toBe("attachment");
+    expect(res.headers.get("content-security-policy")).toContain("sandbox");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    await api.removeChatFile(COS, id);
+    await expect(api.chatFile(COS, id)).rejects.toMatchObject({ status: 404 });
+  });
+});
+
 describe("M23 Delete Bot", () => {
   const BOT = "research-bot";
 

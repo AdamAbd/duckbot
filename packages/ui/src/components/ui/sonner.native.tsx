@@ -15,15 +15,16 @@ function KindIcon({ kind }: { kind: ToastItem["kind"] }) {
 }
 
 /** Toast host. Mount once near the root; `toast()` from `sonner` works the same on native. */
-function Toaster({ className }: BoxProps) {
+function Toaster({ className, position }: BoxProps & { position?: string }) {
   const list = useToasts();
   const insets = useSafeAreaInsets();
+  const bottom = position?.startsWith("bottom");
   if (list.length === 0) return null;
   return (
     <View
       pointerEvents="box-none"
-      className={cn("absolute inset-x-0 top-0 items-center gap-2 px-4", className)}
-      style={{ paddingTop: insets.top + 8 }}
+      className={cn("absolute inset-x-0 items-center gap-2 px-4", bottom ? "bottom-0" : "top-0", className)}
+      style={bottom ? { paddingBottom: insets.bottom + 8 } : { paddingTop: insets.top + 8 }}
     >
       {list.map((t) => (
         <Pressable

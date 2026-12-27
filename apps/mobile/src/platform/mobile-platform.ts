@@ -1,7 +1,13 @@
-import type { AppInfo, Platform } from "@duckbot/data";
+import { PickPermissionError, type AppInfo, type PickedChatFile, type Platform } from "@duckbot/data";
 import { getDocumentAsync } from "expo-document-picker";
 import Constants from "expo-constants";
 import { getInfoAsync } from "expo-file-system/legacy";
+import {
+  launchCameraAsync,
+  launchImageLibraryAsync,
+  requestCameraPermissionsAsync,
+  type ImagePickerOptions,
+} from "expo-image-picker";
 import * as Linking from "expo-linking";
 import * as Notifications from "expo-notifications";
 import { createPhonePush } from "./phone-push";
@@ -29,80 +35,110 @@ function ensureForegroundHandler() {
 
 const isDuckBotLink = (url: string) => url.startsWith(`${SCHEME}://`);
 
+interface PickedAsset {
+  uri: string;
+  name: string;
+  size?: number | null;
+  mimeType?: string | null;
+}
+
+async function toChatFile(asset: PickedAsset): Promise<PickedChatFile> {
+  // Read only local picker results. Expo Go can scope its File API to a different cache directory.
+  if (!/^(file|content):\/\//.test(asset.uri)) throw new Error("Select a local file.");
+  let size = asset.size;
+  if (size == null) {
+    try {
+      const info = await getInfoAsync(asset.uri);
+      if (info.exists && "size" in info && typeof info.size === "number") size = info.size;
+    } catch {
+      // Fall back to reading the blob size below.
+    }
+  }
+  let cachedBlob: Blob | null = null;
+  const loadBlob = async () => {
+    if (!cachedBlob) cachedBlob = await (await fetch(asset.uri)).blob();
+    return cachedBlob;
+  };
+  if (size == null) {
+    try {
+      size = (await loadBlob()).size;
+    } catch {
+      size = 0;
+    }
+  }
+  const readBase64 = async () => {
+    const blob = await loadBlob();
+    return new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("Cannot read this file."));
+      reader.onload = () => {
+        const value = reader.result;
+        if (typeof value !== "string" || !value.includes(",")) reject(new Error("Cannot read this file."));
+        else resolve(value.slice(value.indexOf(",") + 1));
+      };
+      reader.readAsDataURL(blob);
+    });
+  };
+  return {
+    name: asset.name,
+    size,
+    type: asset.mimeType ?? "",
+    previewUri: asset.uri,
+    readBase64,
+  };
+}
+
+async function pickDocuments(): Promise<PickedAsset[]> {
+  const picked = await getDocumentAsync({
+    multiple: true,
+    copyToCacheDirectory: true,
+    // Android SAF greys out `.md` and `.csv` with narrow MIME filters; `use-chat-files.ts`
+    // validates the extension, MIME type, and 5 MB size cap after selection.
+    type: [
+      "text/*",
+      "text/markdown",
+      "text/csv",
+      "text/comma-separated-values",
+      "image/png",
+      "image/jpeg",
+      "image/webp",
+      "application/pdf",
+      "application/json",
+      "application/octet-stream",
+    ],
+  });
+  return picked.canceled ? [] : picked.assets;
+}
+
+const PICTURES = { mediaTypes: ["images"], quality: 0.8 } satisfies ImagePickerOptions;
+
+/** The photo picker of the phone needs no permission. The camera does. */
+async function pickPictures(from: "photos" | "camera"): Promise<PickedAsset[]> {
+  if (from === "camera" && !(await requestCameraPermissionsAsync()).granted) throw new PickPermissionError(from);
+  const picked =
+    from === "camera"
+      ? await launchCameraAsync(PICTURES)
+      : await launchImageLibraryAsync({
+          ...PICTURES,
+          allowsMultipleSelection: true,
+        });
+  if (picked.canceled) return [];
+  return picked.assets.map(({ uri, fileName, fileSize, mimeType }, i) => ({
+    uri,
+    name: fileName ?? `photo-${i + 1}.${uri.split(".").pop() ?? "jpg"}`,
+    size: fileSize,
+    mimeType,
+  }));
+}
+
 /** Mobile (Expo) implementation of the `Platform` seam from @duckbot/data. */
 export function createMobilePlatform(): Platform {
   const noop = async () => () => {};
   return {
     kind: "mobile",
     saveFile,
-    async pickChatFiles() {
-      const picked = await getDocumentAsync({
-        multiple: true,
-        copyToCacheDirectory: true,
-        // Android SAF greys out `.md` and `.csv` with narrow MIME filters; `use-chat-files.ts`
-        // validates the extension, MIME type, and 5 MB size cap after selection.
-        type: [
-          "text/*",
-          "text/markdown",
-          "text/csv",
-          "text/comma-separated-values",
-          "image/png",
-          "image/jpeg",
-          "image/webp",
-          "application/pdf",
-          "application/json",
-          "application/octet-stream",
-        ],
-      });
-      if (picked.canceled) return [];
-      return Promise.all(
-        picked.assets.map(async (asset) => {
-          // Read only local picker results. Expo Go can scope its File API to a different cache directory.
-          if (!/^(file|content):\/\//.test(asset.uri)) throw new Error("Select a local file.");
-          let size = asset.size;
-          if (size == null) {
-            try {
-              const info = await getInfoAsync(asset.uri);
-              if (info.exists && "size" in info && typeof info.size === "number") size = info.size;
-            } catch {
-              // Fall back to reading the blob size below.
-            }
-          }
-          let cachedBlob: Blob | null = null;
-          const loadBlob = async () => {
-            if (!cachedBlob) cachedBlob = await (await fetch(asset.uri)).blob();
-            return cachedBlob;
-          };
-          if (size == null) {
-            try {
-              size = (await loadBlob()).size;
-            } catch {
-              size = 0;
-            }
-          }
-          const readBase64 = async () => {
-            const blob = await loadBlob();
-            return new Promise<string>((resolve, reject) => {
-              const reader = new FileReader();
-              reader.onerror = () => reject(new Error("Cannot read this file."));
-              reader.onload = () => {
-                const value = reader.result;
-                if (typeof value !== "string" || !value.includes(",")) reject(new Error("Cannot read this file."));
-                else resolve(value.slice(value.indexOf(",") + 1));
-              };
-              reader.readAsDataURL(blob);
-            });
-          };
-          return {
-            name: asset.name,
-            size,
-            type: asset.mimeType ?? "",
-            previewUri: asset.uri,
-            readBase64,
-          };
-        }),
-      );
-    },
+    pickChatFiles: async (from) =>
+      Promise.all((from === "files" ? await pickDocuments() : await pickPictures(from)).map(toChatFile)),
     phonePush: createPhonePush(),
     tokens: createSecureTokenStore(),
     async notify(input) {

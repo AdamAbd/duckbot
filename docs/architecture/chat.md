@@ -105,6 +105,24 @@ An ongoing state stays on the tile. A one-time event shows as a Toast. The Compo
 
 Desktop Toasts show at the top right, below the Top Bar. Mobile Toasts show at the top of the screen. In Settings, Toasts show at the bottom, so that they do not cover Close.
 
+A Coding Agent gets only the text of a message. So a picture or a PDF shows `Not available` when a Coding Agent answers. If the message is too long for the Coding Agent, it gets no file, and each tile shows `Not available`.
+
+### Upload
+
+- The class `ChatUploads` (`packages/features/src/screens/chat/chat-uploads.ts`) keeps the state of each draft file: `waiting`, `uploading`, `failed`, or `ready`, and the bytes sent. The Composer and Send read the state there.
+- The percentage comes from the bytes that the device sent. If the platform does not report bytes, the tile shows no number.
+- The Surface selects the ID of the file. A second upload with the same ID stores no second file.
+- When the connection goes away, an upload that runs shows `Waiting`. When the connection returns, each waiting upload starts one time. If the server refuses a file, only the User starts it again.
+- Sign-out stops the uploads and deletes the waiting files from memory.
+
+### Preview
+
+- `GET /api/bots/:bot/attachments?id=` returns the bytes of a file of the signed-in User. The response is a download with a CSP sandbox, so a browser never opens it as a page.
+- The preview runs no content of the file. An image is an image element. Text, also HTML and Markdown, shows as plain text. PDF.js draws a PDF on canvases, without its scripts, forms, and links.
+- The User can open a file that the Bot could not read, while the file is in storage.
+- The preview shows the first 200,000 characters of a text and the first 20 pages of a PDF.
+- `Esc`, Back on Android, and Close close the preview.
+
 ### Send
 
 - If the User sends during an upload, the message waits. It goes out when all uploads finish.
@@ -118,12 +136,12 @@ Desktop Toasts show at the top right, below the Top Bar. Mobile Toasts show at t
 
 ### Not in the Code Yet
 
-The code has the limits, the upload, Retry, Remove, paste, and a simple drop overlay. A sent file already shows `Not available` and `Read in part`, but not on a tile. Send stays off until all uploads finish. These parts are design only:
+These parts are design only:
 
-- The new tiles, the preview, the new drop overlay, and the mobile drawer
 - File names in the text and files in the `@` list
-- Upload progress and Send during an upload
-- `Undo` on the native Toast, and the new Toast positions
+- Send during an upload. Until then, Send stays off until all uploads finish
+- `Undo` after the User removes a named file, also on the native Toast
+- The preview of a PDF in the mobile application, and the download of a file there
 
 ## Message Actions
 

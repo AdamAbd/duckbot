@@ -8,6 +8,7 @@ import {
   usePlatform,
   useSuggestions,
 } from "@duckbot/data";
+import { ChatFilePreview, SentFiles, draftPreview, type PreviewFile } from "./file-tiles";
 import { useChatFiles } from "./use-chat-files";
 import { interactiveBrain, mustReadApproval, splitChatFiles, withChatFiles } from "@duckbot/domain";
 import { ProjectPicker } from "../computer/project-picker";
@@ -25,18 +26,17 @@ import {
   splitGenUi,
   DockedApproval,
   ErrorCard,
+  FileDropOverlay,
   FieldDescription,
   PLATFORM,
   JumpButton,
   MessageList,
   ModelError,
   SuggestionChips,
-  Text,
   TopBar,
   WorkedTrace,
   toast,
   MessageActions,
-  MessageAttachment,
   MessageSelection,
   type ComposerSubmit,
   type MessageListHandle,
@@ -148,7 +148,8 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   const listRef = useRef<MessageListHandle>(null);
   const [view, setView] = useState<MessageListView>({ visibleIds: [], atEnd: true });
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
-  const uploads = useChatFiles(bot);
+  const uploads = useChatFiles(bot, chat.status !== "reconnecting");
+  const [preview, setPreview] = useState<PreviewFile | null>(null);
   const draftStore = useComposerDraft(`bot.${bot}`);
   const [newReply, setNewReply] = useState(false);
   /** Items with open steps after `Show steps`. Only this screen knows it. */
@@ -266,7 +267,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   };
 
   const onSubmit = (message: ComposerSubmit) => {
-    if (!editing && uploads.files.some((a) => !a.uploaded)) {
+    if (!editing && uploads.uploads.some((u) => u.status !== "ready")) {
       toast.error("Wait for uploads or retry failed files.");
       return;
     }
@@ -462,18 +463,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
             }
           : undefined,
     });
-    const attachments = files.map((file) => (
-      <MessageAttachment
-        key={file.id}
-        attachment={{
-          id: file.id,
-          name: file.name,
-          kind: "file",
-          meta: Math.ceil(file.size / 1024) + " KB",
-          state: item.fileStates?.[file.id],
-        }}
-      />
-    ));
+    const attachments = <SentFiles bot={bot} files={files} states={item.fileStates} onOpen={setPreview} />;
     return (
       <ChatTurn>
         {text ? (
@@ -483,7 +473,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
           </>
         ) : (
           <MessageActions sender="user" actions={actions} reactions={react?.reactions} className="self-end">
-            <ChatTurn>{attachments}</ChatTurn>
+            {attachments}
           </MessageActions>
         )}
         {item.waiting ? <ChatMessageFooter type="waiting" status="Waiting…" /> : null}
@@ -642,6 +632,10 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
           skillItems={skillItems}
           attachments={editing ? undefined : uploads.files}
           onAttach={editing ? undefined : uploads.attach}
+          onOpenAttachment={(id) => {
+            const upload = uploads.uploads.find((u) => u.id === id);
+            if (upload) setPreview(draftPreview(upload));
+          }}
           onAttachPress={editing ? undefined : uploads.pick}
           onRetryAttachment={uploads.retry}
           onRemoveAttachment={uploads.remove}
@@ -677,15 +671,9 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
             />
           </MessageSelection>
         )}
-        {dragging ? (
-          <Box
-            role="status"
-            className="pointer-events-none absolute inset-4 z-30 flex items-center justify-center rounded-surface border-2 border-dashed border-primary/50 bg-background"
-          >
-            <Text className="text-sm font-medium text-foreground">Drop files to attach</Text>
-          </Box>
-        ) : null}
       </Box>
+      {dragging ? <FileDropOverlay /> : null}
+      {preview ? <ChatFilePreview key={preview.id} bot={bot} file={preview} onClose={() => setPreview(null)} /> : null}
     </AppPage>
   );
 }

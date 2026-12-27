@@ -909,6 +909,17 @@ export class BotAgent extends Agent<HarnessEnv> {
     /** A reply of one emoji. It becomes a reaction only when the turn ends well. */
     let emojiReply: { id: string; parts: MessagePart[]; emoji: string } | null = null;
     const canReact = direct && !input.resume && !input.note;
+    // The tile of a file says what the Bot really got. A Coding Agent gets text only, and nothing of a
+    // message that is too long.
+    const codingAgent = models[0]?.adapter instanceof AgentChat ? models[0].adapter : null;
+    let fileStates: ChatFileStates = {};
+    if (codingAgent)
+      codingAgent.onTooLong = () =>
+        this.saveFileStates(
+          active.threadId,
+          Object.fromEntries(Object.keys(fileStates).map((id) => [id, "missing" as const])),
+        );
+
     let deferredHeartbeatAssistant: { id: string; parts: MessagePart[] } | null = null;
     const result = await runTurn(
       {
@@ -927,11 +938,15 @@ export class BotAgent extends Agent<HarnessEnv> {
           ? {
               redactFile: (text) => redactLikelySecrets(redactSecrets(text, this.vaultValues)),
               readChatFile: async (file) => {
+                if (codingAgent && (file.mime.startsWith("image/") || file.mime === "application/pdf")) return null;
                 const obj = await this.env.R2.get(chatFileKey(userId, botId, file.id));
                 if (!obj || obj.httpMetadata?.contentType !== file.mime || obj.size !== file.size) return null;
                 return obj.arrayBuffer();
               },
-              onChatFiles: (states) => this.saveFileStates(active.threadId, states),
+              onChatFiles: (states) => {
+                fileStates = { ...fileStates, ...states };
+                this.saveFileStates(active.threadId, states);
+              },
             }
           : {}),
         systemPrompts,

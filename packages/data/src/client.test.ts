@@ -246,3 +246,77 @@ describe("platform seam", () => {
     expect(saved).toBeNull();
   });
 });
+
+describe("chat files", () => {
+  const FILE = { id: "00000000-0000-4000-8000-000000000001", name: "a.txt", mime: "text/plain" as const, size: 2 };
+  class FakeXhr {
+    static last: FakeXhr;
+    upload: { onprogress?: (event: object) => void } = {};
+    onload?: () => void;
+    onerror?: () => void;
+    onabort?: () => void;
+    withCredentials = false;
+    status = 200;
+    responseText = JSON.stringify(FILE);
+    readonly headers: Record<string, string> = {};
+    readonly open = vi.fn();
+    readonly send = vi.fn();
+    readonly abort = vi.fn(() => this.onabort?.());
+    constructor() {
+      FakeXhr.last = this;
+    }
+    setRequestHeader(name: string, value: string) {
+      this.headers[name] = value;
+    }
+  }
+  const client = () =>
+    createApiClient({
+      baseUrl: "https://api.test",
+      auth: { kind: "cookie" },
+      XMLHttpRequestImpl: FakeXhr as unknown as typeof XMLHttpRequest,
+    });
+
+  it("tells the bytes sent, and gives the stored file or the error of the server", async () => {
+    const api = client();
+    const onProgress = vi.fn();
+    const upload = api.uploadChatFile("cos", { ...FILE, data: "b2s=" }, { onProgress });
+    await vi.waitFor(() => expect(FakeXhr.last?.send).toHaveBeenCalledOnce());
+    const xhr = FakeXhr.last;
+    expect(xhr.open).toHaveBeenCalledWith("POST", "https://api.test/api/bots/cos/attachments");
+    expect(xhr.withCredentials).toBe(true);
+    xhr.upload.onprogress!({ lengthComputable: true, loaded: 31, total: 50 });
+    xhr.upload.onprogress!({ lengthComputable: false, loaded: 40, total: 0 });
+    expect(onProgress.mock.calls).toEqual([[31, 50]]);
+    xhr.onload!();
+    expect(await upload).toEqual(FILE);
+
+    const refused = api.uploadChatFile("cos", { ...FILE, data: "b2s=" });
+    await vi.waitFor(() => expect(FakeXhr.last).not.toBe(xhr));
+    await vi.waitFor(() => expect(FakeXhr.last.send).toHaveBeenCalledOnce());
+    Object.assign(FakeXhr.last, {
+      status: 409,
+      responseText: JSON.stringify({ error: { code: "conflict", message: "Used" } }),
+    });
+    FakeXhr.last.onload!();
+    await expect(refused).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("stops an upload, and gives no ApiError when the connection is lost", async () => {
+    const api = client();
+    const controller = new AbortController();
+    const stopped = api.uploadChatFile("cos", { ...FILE, data: "b2s=" }, { signal: controller.signal });
+    const first = FakeXhr.last;
+    await vi.waitFor(() => expect(FakeXhr.last).not.toBe(first));
+    await vi.waitFor(() => expect(FakeXhr.last.send).toHaveBeenCalledOnce());
+    controller.abort();
+    await expect(stopped).rejects.toBeInstanceOf(TypeError);
+    expect(FakeXhr.last.abort).toHaveBeenCalledOnce();
+  });
+
+  it("reads the bytes of a file with the session", async () => {
+    const fetch = mockFetch(() => new Response("hello", { headers: { "content-type": "text/plain" } }));
+    const api = createApiClient({ baseUrl: "https://api.test", auth: { kind: "cookie" }, fetch });
+    expect(await (await api.chatFile("cos", FILE.id)).text()).toBe("hello");
+    expect(fetch.mock.calls[0]![0]).toBe(`https://api.test/api/bots/cos/attachments?id=${FILE.id}`);
+  });
+});

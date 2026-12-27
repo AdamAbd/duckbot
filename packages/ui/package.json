@@ -61,6 +61,7 @@
     "input-otp": "catalog:",
     "lucide-react": "catalog:",
     "lucide-react-native": "1.93.0",
+    "pdfjs-dist": "catalog:",
     "radix-ui": "catalog:",
     "react-day-picker": "catalog:",
     "react-resizable-panels": "catalog:",

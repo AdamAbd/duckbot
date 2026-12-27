@@ -1,7 +1,41 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { withChatFiles, type ChatFile } from "@duckbot/domain";
 import { afterAll, beforeAll, describe, it } from "vite-plus/test";
 import { startServers } from "../servers";
 import { COS, PASSWORD, Studio, hasText, until } from "./studio";
 import { SAMPLE } from "./sample";
+
+/** A PDF of one page with one line of text. */
+const PDF = `%PDF-1.4
+1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
+2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj
+3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj
+4 0 obj<</Length 44>>stream
+BT /F1 28 Tf 72 700 Td (Launch plan) Tj ET
+endstream endobj
+5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj
+trailer<</Root 1 0 R>>
+%%EOF`;
+
+/** The browser drags files over the chat panel, and drops them. */
+const dragFiles = (drop: boolean, big = false) => `(async () => {
+  const canvas = Object.assign(document.createElement("canvas"), { width: 160, height: 160 });
+  const pen = canvas.getContext("2d");
+  pen.fillStyle = "#e8b931"; pen.fillRect(0, 0, 160, 160);
+  pen.fillStyle = "#0b4eb6"; pen.fillRect(40, 40, 80, 80);
+  const photo = await new Promise((r) => canvas.toBlob(r, "image/png"));
+  const dataTransfer = new DataTransfer();
+  const files = ${big}
+    ? [new File([new Uint8Array(5 * 1024 * 1024 + 1)], "deck-final.pdf", { type: "application/pdf" }), new File(["x"], "demo.mov", { type: "video/quicktime" })]
+    : [new File([photo], "photo.png", { type: "image/png" }), new File([${JSON.stringify(PDF)}], "launch-plan.pdf", { type: "application/pdf" })];
+  for (const file of files) dataTransfer.items.add(file);
+  const target = document.querySelector("main");
+  for (const type of ${drop} ? ["dragenter", "dragover", "drop"] : ["dragenter", "dragover"])
+    target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+  return true;
+})()`;
+const READY_FILES = `document.querySelectorAll('[data-slot="attachment-tile"][data-file-state="idle"]').length`;
 
 /** Account access, Page recovery, Chat and replies, Approvals and Secrets. */
 
@@ -137,6 +171,71 @@ describe("Chat and replies", () => {
     await s.shoot("02-chat-and-replies", "failed-step", { path: chat(COS), ready: hasText("/fail") });
     await s.ask(COS, "/openui question");
     await s.shoot("02-chat-and-replies", "question", { path: chat(COS), ready: hasText("Which report?") });
+  });
+});
+
+describe("Attached files", () => {
+  const bot = "code-bot";
+  const empty = { path: chat(bot), ready: `!!document.querySelector('[contenteditable="true"]')` };
+  const attach = () => {
+    s.browser.js(dragFiles(true));
+    s.browser.waitFor(`${READY_FILES} === 2`);
+  };
+
+  it("saves the tiles, the preview, the drop area and the refused files", async () => {
+    await s.shoot("02-chat-and-replies", "draft-files", { ...empty, prepare: attach });
+    await s.shoot("02-chat-and-replies", "file-preview", {
+      ...empty,
+      prepare: () => {
+        attach();
+        s.browser.js(`(document.querySelector('button[aria-label="Open launch-plan.pdf"]').click(), true)`);
+        s.browser.waitFor(`!!document.querySelector('[data-slot="pdf-pages"] canvas')`);
+      },
+    });
+    await s.shoot("02-chat-and-replies", "file-drop", {
+      ...empty,
+      prepare: () => {
+        s.browser.js(dragFiles(false));
+        s.browser.waitText("Drop up to 4 files");
+      },
+    });
+    await s.shoot("02-chat-and-replies", "file-refused", {
+      ...empty,
+      prepare: () => {
+        s.browser.js(dragFiles(true, true));
+        s.browser.waitText("2 files weren't added");
+        // The pointer on a Toast keeps it on the page.
+        s.browser.js(
+          `(document.querySelector("[data-sonner-toast]").dispatchEvent(new MouseEvent("mousemove", { bubbles: true })), true)`,
+        );
+      },
+    });
+  });
+
+  it("saves the files of a sent message", async () => {
+    const upload = (name: string, mime: ChatFile["mime"], body: Buffer) =>
+      s.api.uploadChatFile(bot, { name, mime, size: body.length, data: body.toString("base64") });
+    const photo = await upload(
+      "duck.png",
+      "image/png",
+      readFileSync(join(import.meta.dirname, "../../../desktop/src-tauri/icons/128x128.png")),
+    );
+    const plan = await upload("launch-plan.pdf", "application/pdf", Buffer.from(PDF));
+    const lost = await upload("old-notes.txt", "text/plain", Buffer.from("gone"));
+    await s.api.removeChatFile(bot, lost.id);
+    await s.ask(bot, withChatFiles("/identity", [photo, plan, lost]));
+    await s.shoot("02-chat-and-replies", "sent-files", {
+      path: chat(bot),
+      ready: `${READY_FILES} === 2 && ${hasText("Not available")}`,
+    });
+    // A message with files and no text also has React and its reaction.
+    await s.ask(bot, withChatFiles("", [photo, plan]));
+    const question = (await s.api.listMessages(bot)).filter((m) => m.role === "user").at(-1)!;
+    await s.api.setReaction(bot, question.id, "😀");
+    await s.shoot("02-chat-and-replies", "files-reaction", {
+      path: chat(bot),
+      ready: `${READY_FILES} === 4 && !!document.querySelector('[data-slot="message-reactions"]')`,
+    });
   });
 });
 

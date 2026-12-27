@@ -103,7 +103,7 @@ The single-line quiet pill input bar (`Rich Chat Composer`). Use `+` to attach f
 *Do not use*: Input box, prompt box
 
 **Attachment Tile**
-The small tile that shows one file in the Composer or above a sent message. It shows the file preview and the state of the file: ready, uploading, failed, waiting, loading, or not available. Planned for M21.
+The small tile that shows one file in the Composer or above a sent message. It shows the file preview and the state of the file: ready, uploading, failed, waiting, loading, or not available.
 *Do not use*: File chip, attachment card
 
 **File Name**

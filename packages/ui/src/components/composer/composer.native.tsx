@@ -9,8 +9,9 @@ import { TextInput, View } from "react-native";
 import { tokens } from "@duckbot/tokens";
 import { useUniwind } from "uniwind";
 import { COLOR, Icon, Text, cn } from "../../lib/rn";
-import { MessageAttachment } from "../chat/chat-message.native";
+import { AttachmentTile, AttachmentTiles } from "../chat/attachment-tile.native";
 import { Button } from "../ui/button.native";
+import { AddFilesDrawer } from "./add-files-drawer.native";
 import ComposerEditor, { type ComposerEditorRef, type EditorStatus, type EditorTrigger } from "./composer-editor.dom";
 import type { ComposerMention, ComposerProps } from "./composer.types";
 import { filterPickerItems } from "./filter";
@@ -59,6 +60,7 @@ export function Composer({
   onStop,
   onAttachPress,
   attachments = [],
+  onOpenAttachment,
   onRemoveAttachment,
   onRetryAttachment,
   mentionItems = [],
@@ -73,6 +75,7 @@ export function Composer({
   className,
 }: ComposerProps) {
   const editor = React.useRef<ComposerEditorRef>(null);
+  const [adding, setAdding] = React.useState(false);
   const [ready, setReady] = React.useState(false);
   const readyOnce = React.useRef(false);
   const [fallback, setFallback] = React.useState(false);
@@ -156,6 +159,7 @@ export function Composer({
       )}
     >
       {docked}
+      {onAttachPress ? <AddFilesDrawer open={adding} onOpenChange={setAdding} onPick={onAttachPress} /> : null}
       {/* In flow above the pill, not `absolute bottom-full`: Android delivers no touches outside a
           parent's bounds, so a floating picker could be seen but not tapped. Docked at the bottom of
           the chat it still reads as a popover; the message list above just gets shorter. */}
@@ -171,17 +175,17 @@ export function Composer({
           )}
         >
           {attachments.length > 0 ? (
-            <View className="flex-row flex-wrap gap-2 px-0.5 pt-0.5">
+            <AttachmentTiles>
               {attachments.map((a) => (
-                <MessageAttachment
+                <AttachmentTile
                   key={a.id}
                   attachment={a}
-                  align="start"
+                  onOpen={onOpenAttachment ? () => onOpenAttachment(a.id) : undefined}
                   onRetry={onRetryAttachment ? () => onRetryAttachment(a.id) : undefined}
                   onRemove={onRemoveAttachment ? () => onRemoveAttachment(a.id) : undefined}
                 />
               ))}
-            </View>
+            </AttachmentTiles>
           ) : null}
           <View className={cn("flex-row gap-1", expanded ? "items-end" : "items-center")}>
             <Button
@@ -189,7 +193,7 @@ export function Composer({
               size="icon"
               aria-label="Add files"
               disabled={disabled || !onAttachPress}
-              onPress={onAttachPress}
+              onPress={() => setAdding(true)}
             >
               <Icon as={Plus} className="size-5" />
             </Button>

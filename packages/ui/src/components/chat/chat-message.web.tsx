@@ -1,29 +1,11 @@
 import { Markdown } from "@tanstack/markdown/react";
 import { streamingMarkdownExtension } from "@tanstack/markdown/extensions/streaming";
 import { cn } from "../../lib/cn";
-import { File, X } from "lucide-react";
 import { DuckAvatar } from "../brand/duck-avatar";
-import {
-  Attachment,
-  AttachmentAction,
-  AttachmentActions,
-  AttachmentContent,
-  AttachmentDescription,
-  AttachmentMedia,
-  AttachmentTitle,
-} from "../ui/attachment";
 import { Bubble, BubbleContent } from "../ui/bubble";
-import { Button } from "../ui/button";
 import { Message, MessageContent, MessageHeader } from "../ui/message";
-import type {
-  BotMarkdownProps,
-  ChatMessageProps,
-  ChatTurnProps,
-  MessageAttachmentProps,
-  ChatMessageFooterProps,
-} from "./chat-message.types";
+import type { BotMarkdownProps, ChatMessageProps, ChatTurnProps, ChatMessageFooterProps } from "./chat-message.types";
 import { MessageActions } from "./message-actions";
-import { attachmentNote } from "./model";
 
 const STREAMING = [streamingMarkdownExtension()];
 
@@ -111,63 +93,6 @@ export function ChatMessageFooter({ status = "Waiting…", className }: ChatMess
       className={cn("flex h-7 items-center justify-end text-sm text-muted-foreground", className)}
     >
       {status}
-    </div>
-  );
-}
-
-/** A file in a sent message (above the bubble) or a chip in the Composer. */
-export function MessageAttachment({ attachment, align = "end", onRetry, onRemove, className }: MessageAttachmentProps) {
-  if (attachment.kind === "image" && attachment.src && !onRemove) {
-    return (
-      <div
-        data-slot="message-attachment"
-        className={cn("flex", align === "end" ? "justify-end" : "justify-start", className)}
-      >
-        <img
-          src={attachment.src}
-          alt={attachment.name}
-          className="h-[150px] w-[200px] rounded-surface border border-border bg-muted object-cover"
-        />
-      </div>
-    );
-  }
-  const error = attachment.state === "error";
-  const note = attachmentNote(attachment);
-  return (
-    <div
-      data-slot="message-attachment"
-      className={cn("flex", align === "end" ? "justify-end" : "justify-start", className)}
-    >
-      <Attachment
-        size="sm"
-        state={attachment.state === "uploading" ? "uploading" : error ? "error" : "done"}
-        className="rounded-control pr-1"
-      >
-        <AttachmentMedia
-          variant={attachment.kind === "image" && attachment.src ? "image" : "icon"}
-          className="rounded-control"
-        >
-          {attachment.kind === "image" && attachment.src ? <img src={attachment.src} alt="" /> : <File />}
-        </AttachmentMedia>
-        <AttachmentContent>
-          <AttachmentTitle className="text-sm">{attachment.name}</AttachmentTitle>
-          {note ? (
-            <AttachmentDescription className={cn("text-sm", error && "text-destructive")}>{note}</AttachmentDescription>
-          ) : null}
-        </AttachmentContent>
-        {error && onRetry ? (
-          <Button size="sm" variant="outline" aria-label={`Retry ${attachment.name}`} onClick={onRetry}>
-            Retry
-          </Button>
-        ) : null}
-        {onRemove ? (
-          <AttachmentActions>
-            <AttachmentAction aria-label={`Remove ${attachment.name}`} onClick={onRemove}>
-              <X />
-            </AttachmentAction>
-          </AttachmentActions>
-        ) : null}
-      </Attachment>
     </div>
   );
 }

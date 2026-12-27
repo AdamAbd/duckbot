@@ -289,6 +289,13 @@ export const API = {
     response: ChatFile,
     summary: "Upload a file for a Bot.",
   }),
+  chatFile: route({
+    method: "GET",
+    path: "/api/bots/:bot/attachments",
+    body: undefined,
+    response: z.instanceof(Blob),
+    summary: "The bytes of one file (`?id=`), not JSON. Use `ApiClient.chatFile`.",
+  }),
   removeChatFile: route({
     method: "DELETE",
     path: "/api/bots/:bot/attachments",
