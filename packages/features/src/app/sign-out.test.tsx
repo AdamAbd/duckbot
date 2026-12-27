@@ -2,6 +2,7 @@
 import { ApiClientProvider, ApiError, PlatformProvider, createBrowserPlatform, type SignInInput } from "@duckbot/data";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
+import type { SettingsModalProps } from "@duckbot/ui";
 import { useMemo, useState } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { NavigationProvider, parseSearch, resolveHref, type Navigation } from "../navigation";
@@ -9,6 +10,22 @@ import { RegistryOutlet } from "../routes";
 import { BOT, NOW, USER, fakeClient, fakeStorage, stubDom } from "../screens/settings/test-utils";
 import { FeaturesRoot } from "./config";
 import { deleteUserText, userTextFor, type UiStorage } from "./user-text";
+
+// Only the mobile Settings show `onLogOut` of the Settings host. This button stands in for it.
+vi.mock("@duckbot/ui", async (original) => {
+  const ui = await original<typeof import("@duckbot/ui")>();
+  return {
+    ...ui,
+    SettingsModal: (props: SettingsModalProps) => (
+      <>
+        <ui.SettingsModal {...props} />
+        <button type="button" onClick={props.onLogOut}>
+          Settings log out
+        </button>
+      </>
+    ),
+  };
+});
 
 beforeAll(() => {
   stubDom();
@@ -170,6 +187,12 @@ function fakeBrowser() {
         const button = await within(document.body).findByRole("button", { name: "Log out" });
         await act(async () => void fireEvent.click(button));
       },
+      /** The first page of the mobile Settings. */
+      async signOutFromSettings() {
+        await tab.go(`${CHANNEL}?settings=account`);
+        const button = await page.findByText("Settings log out");
+        await act(async () => void fireEvent.click(button));
+      },
     };
     return tab;
   }
@@ -187,7 +210,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe.each(["signOutFromMenu", "signOutFromAccount"] as const)("%s", (signOut) => {
+describe.each(["signOutFromMenu", "signOutFromAccount", "signOutFromSettings"] as const)("%s", (signOut) => {
   it("deletes the draft and the unsent message, and keeps the browser settings", async () => {
     browser.values.set("duckbot.theme", "dark");
     browser.post = () => Promise.reject(new Error("network"));
@@ -220,7 +243,7 @@ describe.each(["signOutFromMenu", "signOutFromAccount"] as const)("%s", (signOut
   it("deletes text that the User typed directly before", async () => {
     const tab = browser.openTab();
     await tab.composer();
-    if (signOut === "signOutFromAccount") await tab.go(`${CHANNEL}?settings=account`);
+    if (signOut !== "signOutFromMenu") await tab.go(`${CHANNEL}?settings=account`);
     await tab.type("Alex draft");
     await tab[signOut]();
     await waitFor(() => expect(tab.path()).toBe("/sign-in"));
@@ -339,11 +362,20 @@ describe("a second open tab", () => {
   it("goes to the new User when the session ended without sign-out", async () => {
     const second = browser.openTab();
     await second.type("Alex draft");
+    await debounce();
     browser.session = null;
     const first = browser.openTab();
     await first.signIn("sam@example.com");
     await waitFor(() => expect(second.text()).toBe(""));
-    // The text of Alex waits for Alex.
+    await second.composer();
+    // The text of Alex waits for Alex, also after Sam signs out.
     expect(stored()).toContain("Alex draft");
+    await first.signOutFromMenu();
+    await waitFor(() => expect(second.path()).toBe("/sign-in"));
+    await second.signIn("alex@example.com");
+    expect(await second.composer()).toBe("Alex draft");
+    await second.type("Newer ");
+    await debounce();
+    expect(stored()).toContain("Newer ");
   });
 });

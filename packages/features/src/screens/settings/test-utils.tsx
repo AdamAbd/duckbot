@@ -2,6 +2,7 @@ import { ApiClientProvider, PlatformProvider, createBrowserPlatform, type ApiCli
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useMemo, useState, type ReactNode } from "react";
 import { vi } from "vite-plus/test";
+import { useSession } from "../../app/session";
 import type { UiStorage } from "../../app/user-text";
 import { OverlayNavigationProvider, applyParams, type OverlayNavigation } from "./navigation";
 
@@ -94,6 +95,11 @@ export const USER = {
   timezone: "Asia/Jakarta",
   createdAt: NOW,
 };
+
+/** Renders the children after the session loads, as the route guard does. */
+export function Signed({ children }: { children: ReactNode }) {
+  return useSession().me ? children : null;
+}
 
 /** App storage over a `Map`. Give one `Map` to more windows to test more tabs of one browser. */
 export function fakeStorage(values = new Map<string, string>()): UiStorage {

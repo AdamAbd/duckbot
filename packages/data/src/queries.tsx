@@ -311,7 +311,9 @@ export function useOnSignOut(listener: (userId: string) => void) {
 }
 
 /** Forget the session in this window: `me` becomes 401 and all other cached data goes away. */
-export function clearSession(qc: QueryClient) {
+export function clearSessionCache(qc: QueryClient) {
+  // A late answer must not bring the User back.
+  void qc.cancelQueries({ queryKey: queryKeys.me }, { revert: false, silent: true });
   // Seed `me` with 401 first, then remove all other cached queries in one batch so mounted
   // background screens stay gated (`isAuthAllowed === false`) instead of firing a 401 burst.
   notifyManager.batch(() => {
@@ -346,7 +348,7 @@ export function useSignOut() {
     },
     onSuccess: (userId) => {
       if (userId) for (const listener of signOutListeners.get(qc) ?? []) listener(userId);
-      clearSession(qc);
+      clearSessionCache(qc);
     },
   });
 }

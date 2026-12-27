@@ -229,6 +229,36 @@ describe("401 query gating", () => {
   });
 });
 
+it("a late `me` answer does not bring the User back after sign-out", async () => {
+  const user = { user: { id: "u_1" }, bots: [] };
+  let answer!: (value: unknown) => void;
+  const me = vi
+    .fn()
+    .mockResolvedValueOnce(user)
+    .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  function App() {
+    const out = useSignOut();
+    return (
+      <button type="button" onClick={() => out.mutate()}>
+        {useMe().data ? "signed-in" : "signed-out"}
+      </button>
+    );
+  }
+  render(
+    <Wrapper client={makeClient({ me, signOut: vi.fn().mockResolvedValue(undefined) })} queryClient={qc}>
+      <App />
+    </Wrapper>,
+  );
+  await screen.findByText("signed-in");
+  act(() => void qc.invalidateQueries({ queryKey: queryKeys.me }));
+  await waitFor(() => expect(me).toHaveBeenCalledTimes(2));
+  fireEvent.click(screen.getByRole("button"));
+  await screen.findByText("signed-out");
+  await act(async () => answer(user));
+  expect(screen.getByText("signed-out")).toBeTruthy();
+});
+
 describe("useLiveInvalidation", () => {
   it("invalidates queryKeys.bots on live thread updates and turn status changes", async () => {
     const store = createLiveStore();

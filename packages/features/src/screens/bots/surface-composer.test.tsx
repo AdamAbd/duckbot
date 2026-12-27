@@ -1,11 +1,9 @@
 // @vitest-environment jsdom
 import type { ComposerProps } from "@duckbot/ui";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
-import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { FeaturesRoot } from "../../app/config";
-import { useSession } from "../../app/session";
-import { Providers, USER, fakeClient, fakeStorage } from "../settings/test-utils";
+import { Providers, Signed, USER, fakeClient, fakeStorage } from "../settings/test-utils";
 import { SurfaceComposer } from "./surface-composer";
 
 /** The native editor is in a WebView: its reports come late, also after a new mount. */
@@ -26,10 +24,6 @@ afterEach(() => {
   cleanup();
   mounts.length = 0;
 });
-
-function Signed({ children }: { children: ReactNode }) {
-  return useSession().me ? children : null;
-}
 
 async function setup() {
   let fail!: (error: Error) => void;

@@ -1,10 +1,11 @@
-import { clearSession, queryKeys, useMe, useOnSignOut, usePlatform } from "@duckbot/data";
+import { clearSessionCache, useMe, useOnSignOut, usePlatform } from "@duckbot/data";
 import { effectiveThemeChoice } from "@duckbot/domain";
 import { Toaster } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from "react";
 import {
   NO_USER_TEXT,
+  closeOtherUserTexts,
   closeUserText,
   deleteOldText,
   deleteUserText,
@@ -100,25 +101,27 @@ export function useUserText(): UserText {
 /** The User of the newest tab. The tabs of a browser share one session. */
 const SESSION_USER_KEY = "duckbot.sessionUser";
 
-/** The one place that deletes the text of the User at sign-out, from this tab and from other tabs. */
+/**
+ * Keeps the text of the User with the session. Sign-out deletes the text here and only here. When
+ * the User of the browser changes in another tab, this tab forgets the session and its text too.
+ */
 function UserTextSync({ storage }: { storage: UiStorage }) {
   const qc = useQueryClient();
   const userId = useMe().data?.user.id;
   useOnSignOut(useCallback((id: string) => deleteUserText(storage, id), [storage]));
   useEffect(() => deleteOldText(storage), [storage]);
   useEffect(() => {
-    if (!userId || !storage.onChange) return;
+    if (!userId) return;
+    closeOtherUserTexts(storage, userId);
+    if (!storage.onChange) return;
     const text = userTextFor(storage, userId);
     storage.set(SESSION_USER_KEY, userId);
     return storage.onChange(() => {
-      if (!text.isOpen) {
-        // The User signed out in another tab.
-        closeUserText(storage, userId);
-        clearSession(qc);
-      } else if (storage.get(SESSION_USER_KEY) !== userId) {
-        // Another User signed in there after this session ended. The drafts of this User stay.
-        void qc.invalidateQueries({ queryKey: queryKeys.me });
-      }
+      // Signed out there, or the session ended and another User signed in there. In the second case
+      // the stored text stays for its User. The sign-in screen loads the new session.
+      if (text.isOpen && storage.get(SESSION_USER_KEY) === userId) return;
+      closeUserText(storage, userId);
+      clearSessionCache(qc);
     });
   }, [qc, storage, userId]);
   return null;

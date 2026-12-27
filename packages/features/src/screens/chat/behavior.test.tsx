@@ -5,8 +5,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@t
 import { afterEach, it, expect, vi } from "vite-plus/test";
 import { splitChatFiles } from "@duckbot/domain";
 import { FeaturesRoot } from "../../app/config";
-import { useSession } from "../../app/session";
-import { Providers, USER, fakeClient, fakeStorage } from "../settings/test-utils";
+import { Providers, Signed, USER, fakeClient, fakeStorage } from "../settings/test-utils";
 import { NotificationsSection } from "../settings/pages/account";
 import { routineClosePatch } from "../routines/routines-screen";
 import { isNothingToReportMessage } from "./thread-model";
@@ -17,9 +16,6 @@ import type { ReactNode } from "react";
 
 afterEach(cleanup);
 
-function Signed({ children }: { children: ReactNode }) {
-  return useSession().me ? children : null;
-}
 const file = { id: "00000000-0000-4000-8000-000000000001", name: "test.txt", size: 2, mime: "text/plain" };
 const source = {
   ...file,

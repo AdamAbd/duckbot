@@ -3,7 +3,7 @@ export interface UiStorage {
   get(key: string): string | null;
   /** An empty value deletes the key. */
   set(key: string, value: string): void;
-  /** All `duckbot.draft.*` keys. Sign-out uses it to find the text of the User. */
+  /** All `duckbot.draft.*` keys, and possibly other keys. Sign-out finds the text of the User here. */
   keys(): string[];
   /** Web and Desktop: another tab changed the storage. */
   onChange?(listener: () => void): () => void;
@@ -21,7 +21,7 @@ const signOutKey = (userId: string) => `${PREFIX}sign-out.${userId}`;
  * late timer or a late answer cannot put the text back.
  */
 export class UserText {
-  private readonly signOut: string | null;
+  private readonly markAtStart: string | null;
   /** Closes this tab also when the browser has no storage for the mark. */
   private closed = false;
   private readonly closeListeners = new Set<() => void>();
@@ -30,12 +30,12 @@ export class UserText {
     private readonly storage: UiStorage,
     private readonly userId: string,
   ) {
-    this.signOut = storage.get(signOutKey(userId));
+    this.markAtStart = storage.get(signOutKey(userId));
   }
 
   /** Reads the sign-out mark each time: the event from another tab can come late. */
   get isOpen(): boolean {
-    return !this.closed && this.storage.get(signOutKey(this.userId)) === this.signOut;
+    return !this.closed && this.storage.get(signOutKey(this.userId)) === this.markAtStart;
   }
 
   get(name: string): string | null {
@@ -76,6 +76,11 @@ export function closeUserText(storage: UiStorage, userId: string): void {
   const byUser = texts.get(storage);
   byUser?.get(userId)?.close();
   byUser?.delete(userId);
+}
+
+/** Another User has the session now. The text of the Users before stays in the storage only. */
+export function closeOtherUserTexts(storage: UiStorage, userId: string): void {
+  for (const other of texts.get(storage)?.keys() ?? []) if (other !== userId) closeUserText(storage, other);
 }
 
 /** Sign-out: delete all text of this User from the storage and from memory. */
