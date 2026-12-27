@@ -18,8 +18,7 @@ export function usageRows(rows: BotUsage[], botNames: Map<string, string>) {
   for (const r of rows) {
     // A Coding Agent has no BYOK Key, so its Runs count for the Bot only.
     const vendor = ModelVendor.safeParse(r.vendor);
-    if (vendor.success)
-      vendors.set(vendor.data, (vendors.get(vendor.data) ?? 0) + r.inputTokens + r.outputTokens);
+    if (vendor.success) vendors.set(vendor.data, (vendors.get(vendor.data) ?? 0) + r.inputTokens + r.outputTokens);
     bots.set(r.botId, (bots.get(r.botId) ?? 0) + r.runs);
   }
   return {
