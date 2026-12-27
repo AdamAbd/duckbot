@@ -62,20 +62,6 @@ export function policyRows(policy: Policy): { actionClass: ActionClass; level: P
   });
 }
 
-/** One-line summary under the Bot name (`Asks before making changes`). */
-export function policySummary(policy: Policy): string {
-  switch (policy.preset) {
-    case "ask-for-changes":
-      return "Asks before making changes";
-    case "act-freely":
-      return "Acts on its own";
-    case "ask-everything":
-      return "Asks before every action";
-    case "read-only":
-      return "Read-only for now";
-  }
-}
-
 /** The preset radio value. A read-only Bot has none picked yet. */
 export function presetValue(policy: Policy): OfferedPreset | undefined {
   return policy.preset === "read-only" ? undefined : policy.preset;

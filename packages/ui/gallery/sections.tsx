@@ -211,18 +211,17 @@ function BotPanelDemo() {
       <BotPanel
         bot="Chief of Staff"
         character="chief-of-staff"
-        status="Asks before making changes"
         view={view}
         onViewChange={setView}
         onClose={() => {}}
-        drillIn={drill ? { title: "Brain", onBack: () => setDrill(false) } : undefined}
+        drillIn={drill ? { title: "Models", onBack: () => setDrill(false) } : undefined}
       >
         {drill ? (
           <ListSection items={[{ id: "m", title: "Model", description: "Claude Sonnet 5.5" }]} />
         ) : (
           <ListSection
             items={[
-              { id: "brain", title: "Brain", description: "Model and keys", onSelect: () => setDrill(true) },
+              { id: "models", title: "Models", description: "Default models", onSelect: () => setDrill(true) },
               { id: "apps", title: "Apps", description: "Gmail, Google Calendar" },
             ]}
           />

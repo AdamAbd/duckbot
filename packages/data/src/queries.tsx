@@ -9,7 +9,7 @@ import {
   type QueryKey,
   type UseQueryOptions,
 } from "@tanstack/react-query";
-import type { Approval, ConversationKind, TaskView } from "@duckbot/domain";
+import type { Approval, Bot, BotSettings, ConversationKind, TaskView } from "@duckbot/domain";
 import { DUCKBOT_EVENTS, parseDuckbotEvent } from "./ws";
 import {
   createContext,
@@ -1444,7 +1444,11 @@ export function useUpdateBot(bot: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: RouteBody<"updateBot">) => api.updateBot(bot, body),
-    onSuccess: async () => {
+    onSuccess: async (saved, { instructions }) => {
+      // The screens show the saved text also when the reads below fail.
+      qc.setQueryData<Bot[]>(queryKeys.bots, (all) => all?.map((b) => (b.id === saved.id ? saved : b)));
+      if (instructions !== undefined)
+        qc.setQueryData<BotSettings>(queryKeys.botSettings(bot), (s) => s && { ...s, instructions });
       await invalidate();
       await qc.invalidateQueries({ queryKey: queryKeys.botSettings(bot) });
     },
