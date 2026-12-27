@@ -157,6 +157,29 @@ describe("contract", () => {
 });
 
 describe("live state", () => {
+  it("refetches messages after a reaction, keeps the one of a streaming reply, and survives unknown reactions", async () => {
+    const { createLiveStore } = await import("./live");
+    const { ChatMessage } = await import("@duckbot/domain");
+    const store = createLiveStore();
+    const reactions = [{ author: "user", emoji: "👍" }];
+    const event = { threadId: "main", messageId: "m1", reactions };
+    expect(store.dispatch("duckbot.reaction-updated", event)).not.toBeNull();
+    expect(store.getState()).toMatchObject({ reactions: { m1: reactions } });
+    expect(store.dispatch("duckbot.from-a-newer-server", event)).toBeNull();
+    const message = {
+      id: "m1",
+      threadId: "main",
+      role: "user",
+      parts: [],
+      kind: "normal",
+      runId: null,
+      delivery: "sent",
+      createdAt: "2026-12-11T00:00:00.000Z",
+    };
+    expect(ChatMessage.parse({ ...message, reactions }).reactions).toEqual(reactions);
+    expect(ChatMessage.parse({ ...message, reactions: [{ author: "team", count: 2 }] }).reactions).toBeUndefined();
+  });
+
   it("tracks turns, steps, steer, and confirmed Approvals from CUSTOM events", async () => {
     const { createLiveStore, activeTurn } = await import("./live");
     const store = createLiveStore();

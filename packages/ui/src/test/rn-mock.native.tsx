@@ -71,6 +71,16 @@ export const ScrollView = React.forwardRef(function ScrollView(
     children: dom("div")({ className: contentContainerClassName, children }),
   });
 });
+export const FlatList = (props: Props) => {
+  const { data, renderItem, keyExtractor, ListEmptyComponent } = props as unknown as {
+    data: unknown[];
+    renderItem: (row: { item: unknown }) => React.ReactNode;
+    keyExtractor: (item: unknown) => string;
+    ListEmptyComponent?: React.ReactNode;
+  };
+  if (data.length === 0) return <>{ListEmptyComponent}</>;
+  return data.map((item) => <React.Fragment key={keyExtractor(item)}>{renderItem({ item })}</React.Fragment>);
+};
 export const KeyboardAvoidingView = View;
 export const Image = dom("img", (p) => ({ ...p, "aria-label": p.accessibilityLabel }));
 export const ActivityIndicator = dom("span", (p) => ({ ...p, role: "progressbar" }));
