@@ -20,6 +20,7 @@ import {
   fileNamesExtension,
   isFileNameChange,
   syncFileNames,
+  type PickCommand,
 } from "./file-mention";
 import { keepKnownFileNames } from "./file-names";
 import { filterPickerItems, knownFiles } from "./filter";
@@ -27,7 +28,6 @@ import { useOnePress } from "./one-press";
 import type { PickerItem } from "./picker.types";
 
 type Trigger = "@" | "/";
-type PickCommand = (item: { id: string; label: string; file: boolean }) => void;
 
 interface PickerState {
   trigger: Trigger;
@@ -226,13 +226,14 @@ export function Composer({
       },
       handleDrop: (view, event) => {
         const { dragged } = live.current;
-        if (dragged) {
+        live.current.dragged = null;
+        const files = Array.from(event.dataTransfer?.files ?? []);
+        // Files of the device win: a tile that went away during its drag sends no `dragend`.
+        if (dragged && files.length === 0) {
           event.preventDefault();
-          live.current.dragged = null;
           if (!live.current.locked) dropFileName(view, event, dragged);
           return true;
         }
-        const files = Array.from(event.dataTransfer?.files ?? []);
         if (files.length === 0 || !live.current.onAttach) return false;
         event.preventDefault();
         event.stopPropagation();

@@ -8,7 +8,7 @@ import {
 import { ChatFile, MAX_CHAT_BYTES, MAX_CHAT_FILES, withFileNames } from "@duckbot/domain";
 import { splitFileNames, toast, type ChatAttachmentData } from "@duckbot/ui";
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useUserText } from "../../app/config";
 import {
   ChatUploads,
@@ -142,7 +142,7 @@ export function useChatFiles(bot: string, { connected = true, open = true, draft
     // A picture URL lives as long as its tile.
     let urls = new Set<string>();
     const release = () => {
-      const now = new Set(uploads.all().flatMap((i) => (i.previewUrl ? [i.previewUrl] : [])));
+      const now = new Set(uploads.allWithRemoved().flatMap((i) => (i.previewUrl ? [i.previewUrl] : [])));
       for (const url of urls) if (!now.has(url)) revokeObjectUrl(url);
       urls = now;
       // Undo is not possible anymore, for example because the message went out.
@@ -242,6 +242,14 @@ export function useChatFiles(bot: string, { connected = true, open = true, draft
     undos.current.set(id, shown);
   }
 
+  /** The text left its Composer, which knows the position of a removed name: Undo is not possible anymore. */
+  const endUndo = useCallback(() => {
+    const shown = [...undos.current.values()];
+    undos.current.clear();
+    uploads.forgetRemoved();
+    for (const id of shown) toast.dismiss(id);
+  }, [uploads]);
+
   const pick = platform.pickChatFiles;
   return {
     uploads: items,
@@ -261,6 +269,7 @@ export function useChatFiles(bot: string, { connected = true, open = true, draft
       : undefined,
     retry: (id: string) => uploads.retry(id),
     remove,
+    endUndo,
     /** A message waits for its files. */
     sending,
     /** Percent of all files together, for the wait. */

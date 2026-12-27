@@ -99,7 +99,7 @@ The brand-blue (`#0B4EB6`) panel with the yellow `duckvatar` shown beside sign-u
 *Do not use*: Hero panel, auth banner
 
 **Composer**
-The single-line quiet pill input bar (`Rich Chat Composer`). Use `+` to attach files, `@` to name an attached file or to mention Bots or Apps, and `/` to invoke Skills. While the Bot works, a round Stop icon button replaces Send, and a new message steers the current turn. While a message waits for its files, a stop button with a progress ring replaces Send.
+The single-line quiet pill input bar (`Rich Chat Composer`). Use `+` to attach files and `/` to invoke Skills. Use `@` to name an attached file, or to mention Bots or Apps. While the Bot works, a round Stop icon button replaces Send, and a new message steers the current turn. While a message waits for its files, a stop button with a progress ring replaces Send.
 *Do not use*: Input box, prompt box
 
 **Attachment Tile**

@@ -13,6 +13,9 @@ interface MentionAttrs {
   file?: boolean;
 }
 
+/** Puts the selected row of the picker in the text. */
+export type PickCommand = (item: { id: string; label: string; file: boolean }) => void;
+
 const SVG = "http://www.w3.org/2000/svg";
 /** `FileText` of lucide. */
 const FILE_ICON = [

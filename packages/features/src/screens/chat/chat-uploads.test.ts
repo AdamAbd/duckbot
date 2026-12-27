@@ -302,6 +302,16 @@ it("gives a removed file back one time, at its place, and deletes it only after 
   expect(t.uploads.canRestore(ID)).toBe(false);
 });
 
+it("puts two removed files back at their places, for each order of Undo", () => {
+  const ids = [1, 2, 3].map((n) => ID.replace(/1$/, String(n)));
+  const t = setup();
+  for (const id of ids) t.uploads.add({ id, source });
+  for (const id of ids.slice(0, 2)) t.uploads.removeForNow(id);
+  for (const id of ids.slice(0, 2)) t.uploads.restore(id);
+  expect(t.uploads.getItems().map((i) => i.id)).toEqual(ids);
+  t.uploads.close();
+});
+
 it("goes on with the upload of a removed file, also after a lost connection", async () => {
   const t = setup();
   t.uploads.add({ id: ID, source });

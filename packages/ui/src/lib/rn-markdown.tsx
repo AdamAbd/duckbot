@@ -81,6 +81,7 @@ function inline(nodes: readonly InlineNode[], key = "i", inverted = false): Reac
             {(open) => (
               <Text
                 className={cn("font-medium", inverted ? "bg-primary-foreground/20" : "bg-card", fg)}
+                accessibilityRole={open && "button"}
                 onPress={open && (() => open(id))}
               >
                 {inline(node.children, k, inverted)}

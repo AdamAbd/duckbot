@@ -26,11 +26,11 @@ import {
   fileNamesExtension,
   isFileNameChange,
   syncFileNames,
+  type PickCommand,
 } from "./file-mention";
 import { keepKnownFileNames } from "./file-names";
 
 export type EditorTrigger = "@" | "/";
-type PickCommand = (item: { id: string; label: string; file: boolean }) => void;
 
 export interface EditorMention {
   trigger: EditorTrigger;

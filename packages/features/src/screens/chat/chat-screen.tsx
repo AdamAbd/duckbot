@@ -10,7 +10,14 @@ import {
 } from "@duckbot/data";
 import { ChatFilePreview, SentFiles, draftPreview, filePickerItem, type PreviewFile } from "./file-tiles";
 import { useChatFiles } from "./use-chat-files";
-import { fileNameParts, interactiveBrain, mustReadApproval, splitChatFiles, withFileNames } from "@duckbot/domain";
+import {
+  fileNameParts,
+  interactiveBrain,
+  keepFileNames,
+  mustReadApproval,
+  splitChatFiles,
+  withFileNames,
+} from "@duckbot/domain";
 import { ProjectPicker } from "../computer/project-picker";
 import { useIsMutating } from "@tanstack/react-query";
 import {
@@ -26,6 +33,7 @@ import {
   splitGenUi,
   escapeMarkdown,
   fileNameToken,
+  type FileNameRef,
   splitFileNames,
   DockedApproval,
   ErrorCard,
@@ -105,6 +113,9 @@ export function useReconnectWarning(value: boolean): boolean {
 }
 
 const withoutProject = (text: string) => text.replace(/^\/project\s+/i, "");
+/** The Composer shows each File Name as a token. */
+const withTokens = (parts: readonly (string | FileNameRef)[]) =>
+  parts.map((p) => (typeof p === "string" ? p : fileNameToken(p))).join("");
 
 const SELECTION_ACTIONS = [copySelection];
 
@@ -158,8 +169,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   const original = useMemo(() => {
     if (!editing) return null;
     const { text, files } = splitChatFiles(editing.text);
-    const parts = fileNameParts(text, files);
-    return { files, text: parts.map((p) => (typeof p === "string" ? p : fileNameToken(p))).join("") };
+    return { files, text: withTokens(fileNameParts(text, files)) };
   }, [editing]);
   const uploads = useChatFiles(bot, {
     connected: chat.status !== "reconnecting",
@@ -288,6 +298,11 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
 
   const [draft, setDraft] = useState<string | null>(null);
   const [projectPrompt, setProjectPrompt] = useState<{ text: string; kept?: boolean } | null>(null);
+  const composerKey = editing ? `edit-${editing.id}` : draft !== null ? "restored" : "compose";
+  const { endUndo } = uploads;
+  useEffect(() => endUndo(), [endUndo, composerKey, projectPrompt]);
+  /** The text of the project picker for the Composer. The User can remove a file while the picker is open. */
+  const promptText = (text: string) => withTokens(keepFileNames(splitFileNames(text), uploads.uploads)).trim();
   const slots = useModelSlots();
   const agent =
     settings.data && slots.data ? interactiveBrain(slots.data, settings.data.brain).agent : settings.data?.brain?.agent;
@@ -555,8 +570,9 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
       codex={agent === "codex"}
       onCancel={() => {
         if (!projectPrompt.kept) {
-          draftStore.onChange(projectPrompt.text);
-          setDraft(projectPrompt.text);
+          const text = promptText(projectPrompt.text);
+          draftStore.onChange(text);
+          setDraft(text);
         }
         setProjectPrompt(null);
       }}
@@ -574,7 +590,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
           return;
         }
         // The User added files after Send: the text goes back to the Composer, and waits with them.
-        const draftText = [text, current].filter(Boolean).join("\n\n");
+        const draftText = [promptText(text), current].filter(Boolean).join("\n\n");
         draftStore.onChange(draftText);
         draftStore.flush();
         setDraft(draftText);
@@ -675,7 +691,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
       }
       composer={
         <Composer
-          key={editing ? `edit-${editing.id}` : draft !== null ? "restored" : "compose"}
+          key={composerKey}
           placeholder={placeholder}
           state={working ? "running" : "idle"}
           onSubmit={onSubmit}
@@ -707,7 +723,9 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
           onRemoveAttachment={(id) =>
             uploads.remove(
               id,
-              splitFileNames(draftStore.getCurrent()).some((part) => typeof part !== "string" && part.id === id),
+              [projectPrompt?.text ?? "", draftStore.getCurrent()]
+                .flatMap(splitFileNames)
+                .some((part) => typeof part !== "string" && part.id === id),
             )
           }
           onEditLast={

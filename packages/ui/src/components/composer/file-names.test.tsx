@@ -23,15 +23,17 @@ beforeAll(() => {
 });
 afterEach(cleanup);
 
-const file = (id: string, label = `${id}.pdf`): PickerItem => ({
-  id,
+/** A UUID for a short name. */
+const uuid = (key: string) => `00000000-0000-4000-8000-00000000000${key}`;
+const file = (key: string, label = `${key}.pdf`): PickerItem => ({
+  id: uuid(key),
   label,
   description: "PDF · 1 KB",
   group: "Files in this message",
   file: "file",
 });
 const bot: PickerItem = { id: "research", label: "Research Bot", group: "Bots" };
-const token = (id: string, name = `${id}.pdf`) => fileNameToken({ id, name });
+const token = (key: string, name = `${key}.pdf`) => fileNameToken({ id: uuid(key), name });
 const tiles = (items: readonly PickerItem[]) =>
   items.flatMap((i) => (i.file ? [{ id: i.id, kind: "file" as const, name: i.label }] : []));
 
@@ -132,7 +134,7 @@ describe("File Names in the Composer", () => {
     const same = [file("a", "plan.pdf"), file("b", "plan.pdf")];
     const c = await setup(same, { defaultValue: `${token("a", "plan.pdf")} or ${token("b", "plan.pdf")}` });
     c.show([same[1]!]);
-    expect(splitFileNames(c.markdown())).toEqual(["or ", { id: "b", name: "plan.pdf" }]);
+    expect(splitFileNames(c.markdown())).toEqual(["or ", { id: uuid("b"), name: "plan.pdf" }]);
   });
 
   it("also changes the locked text of a message that waits", async () => {
@@ -165,9 +167,28 @@ describe("File Names in the Composer", () => {
       const c = await setup([file("a", name)], { defaultValue: `**See** ${token("a", name)}, ok` });
       expect(c.dom.querySelector(".db-mention")!.textContent).toBe(name);
       expect(c.dom.querySelector("img,a,em,code")).toBeNull();
-      expect(splitFileNames(c.markdown())).toEqual(["**See** ", { id: "a", name }, ", ok"]);
+      expect(splitFileNames(c.markdown())).toEqual(["**See** ", { id: uuid("a"), name }, ", ok"]);
     },
   );
+
+  it("keeps text of the User that looks like a File Name", async () => {
+    const c = await setup([file("a")], { defaultValue: "Use [[file:abc:notes]] now" });
+    expect(c.text()).toBe("Use [[file:abc:notes]] now");
+    expect(splitFileNames("Use [[file:abc:notes]] now")).toEqual(["Use [[file:abc:notes]] now"]);
+  });
+
+  it("adds files of the device also after a tile went away during its drag", async () => {
+    const onAttach = vi.fn();
+    const c = await setup([file("a")], { onAttach });
+    const tile = document.querySelector('[data-slot="attachment-tile"]')!;
+    fireEvent.dragStart(tile, { dataTransfer: { setData: vi.fn(), effectAllowed: "" } });
+    c.show([]);
+    c.editor.view.posAtCoords = () => ({ pos: 1, inside: 0, affinity: 1 });
+    const dropped = new File(["x"], "x.txt");
+    const dataTransfer = { files: [dropped], types: ["Files"], getData: () => "" };
+    act(() => void fireEvent(c.dom, createEvent.drop(c.dom, { dataTransfer })));
+    expect(onAttach).toHaveBeenCalledExactlyOnceWith([dropped]);
+  });
 
   it("a code block has no `@` list", async () => {
     const c = await setup([file("a")]);

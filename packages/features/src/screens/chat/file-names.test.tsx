@@ -4,7 +4,7 @@ import { fileNameParts, splitChatFiles, withFileNames, type ChatFile } from "@du
 import { toast } from "@duckbot/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { FeaturesRoot } from "../../app/config";
 import { deleteUserText } from "../../app/user-text";
 import { NavigationProvider, parseSearch, type Navigation } from "../../navigation";
@@ -67,7 +67,7 @@ afterEach(async () => {
 const pick = (name: string) => new File([name], name, { type: "text/plain" });
 
 /** Each upload waits for `resolve`. */
-async function openChat(history: string[] = []) {
+async function openChat(history: string[] = [], methods: Parameters<typeof fakeClient>[0] = {}) {
   const uploads: { id: string; resolve: () => Promise<void> }[] = [];
   const removeChatFile = vi.fn(async (_bot: string, _id: string) => ({ ok: true }));
   const messages = history.map((content, i) => ({
@@ -93,6 +93,7 @@ async function openChat(history: string[] = []) {
       new Promise((resolve) => {
         uploads.push({ id, resolve: () => act(async () => resolve({ id, name, mime, size })) });
       }),
+    ...methods,
   } as never);
   const url = new URL("http://test/chat/chief-of-staff");
   const nav: Navigation = {
@@ -241,4 +242,72 @@ it("Edit keeps the File Names of a sent message, and tells why a pasted file is 
   expect(c.uploads).toHaveLength(0);
   await c.enter();
   await waitFor(() => expect(c.sent().at(-1)).toEqual(["Is ", file(2).id, " newer than ", file(1).id, "?"]));
+});
+
+it("ends Undo when an edit starts, because the Composer with the position is gone", async () => {
+  const sent: ChatFile = { id: "00000000-0000-4000-8000-000000000001", name: "s.txt", mime: "text/plain", size: 2 };
+  const c = await openChat([withFileNames(["Old ", { id: sent.id }], [sent])]);
+  await screen.findByRole("button", { name: "s.txt" });
+  await c.paste(pick("a.txt"));
+  await waitFor(() => expect(c.uploads).toHaveLength(1));
+  await c.uploads[0]!.resolve();
+  await c.name(0);
+  await c.click("Remove a.txt");
+  await screen.findByRole("button", { name: "Undo" });
+  await act(async () => void fireEvent.keyDown(c.view.container.querySelector(".tiptap")!, { key: "ArrowUp" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Undo" })).toBeNull());
+  expect(c.text()).toBe("Old s.txt");
+  expect(c.removeChatFile).toHaveBeenCalledExactlyOnceWith("chief-of-staff", c.uploads[0]!.id);
+});
+
+describe("with the project picker open", () => {
+  const desktop = {
+    getBotSettings: async () => ({
+      execution: "desktop",
+      desktopId: null,
+      workingFolder: null,
+      mode: "simple",
+      brain: { agent: "codex" },
+    }),
+    getModelSlots: async () => ({}),
+  };
+  async function openPicker() {
+    const c = await openChat([], desktop as never);
+    await c.paste(pick("a.txt"));
+    await waitFor(() => expect(c.uploads).toHaveLength(1));
+    await c.uploads[0]!.resolve();
+    c.type("Fix the bug in ");
+    await c.name(0);
+    c.type("now");
+    await c.enter();
+    await screen.findByRole("button", { name: "Cancel" });
+    expect(c.text()).toBe("");
+    await c.click("Remove a.txt");
+    await screen.findByRole("button", { name: "Undo" });
+    return c;
+  }
+
+  it("Undo keeps the file and its name", async () => {
+    const c = await openPicker();
+    await c.click("Undo");
+    await c.click("Cancel");
+    await waitFor(() => expect(c.text()).toBe("Fix the bug in a.txt now"));
+    expect(c.view.container.querySelector(".db-mention")?.textContent).toBe("a.txt");
+    expect(c.removeChatFile).not.toHaveBeenCalled();
+  });
+
+  it("without Undo, the text comes back without the name", async () => {
+    const c = await openPicker();
+    await c.click("Cancel");
+    await waitFor(() => expect(c.text()).toBe("Fix the bug in now"));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Undo" })).toBeNull());
+    expect(c.removeChatFile).toHaveBeenCalledOnce();
+  });
+});
+
+it("sends text of the User that looks like a File Name", async () => {
+  const c = await openChat();
+  c.type("Use [[file:abc:notes]] now");
+  await c.enter();
+  await waitFor(() => expect(c.sent()).toEqual([["Use [[file:abc:notes]] now"]]));
 });

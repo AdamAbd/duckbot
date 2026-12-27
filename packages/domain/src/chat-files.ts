@@ -91,25 +91,39 @@ export function fileNameParts(text: string, files: readonly SentChatFile[]): (st
   return parts;
 }
 
+/** The parts without the names of files that are not in `files`. */
+export function keepFileNames<Name extends { id: string }>(
+  parts: readonly (string | Name)[],
+  files: readonly { id: string }[],
+): (string | Name)[] {
+  const kept: (string | Name)[] = [];
+  let removed = false;
+  for (const part of parts) {
+    if (typeof part !== "string") {
+      removed = !files.some((f) => f.id === part.id);
+      if (!removed) kept.push(part);
+      continue;
+    }
+    // One space stays where the name was between two spaces.
+    const before = kept.at(-1) ?? " ";
+    const next = removed && typeof before === "string" && /\s$/.test(before) ? part.replace(/^ /, "") : part;
+    if (next) kept.push(next);
+    removed = false;
+  }
+  return kept;
+}
+
 /** The message to save. A part with an `id` is a File Name. The name of a file that is not in `files` goes away. */
 export function withFileNames(parts: readonly (string | { id: string })[], files: readonly ChatFile[]): string {
   const at = new Map<string, number[]>();
   let text = "";
-  let gone = false;
-  for (const part of parts) {
-    if (typeof part !== "string") {
-      const file = files.find((f) => f.id === part.id);
-      if (file) {
-        at.set(file.id, [...(at.get(file.id) ?? []), text.length]);
-        text += file.name;
-      }
-      gone = !file;
+  for (const part of keepFileNames(parts, files)) {
+    if (typeof part === "string") {
+      text += text ? part : part.trimStart();
       continue;
     }
-    // One space stays where the name was between two spaces.
-    const next = gone && /(^|\s)$/.test(text) ? part.replace(/^ /, "") : part;
-    text += text ? next : next.trimStart();
-    gone = false;
+    at.set(part.id, [...(at.get(part.id) ?? []), text.length]);
+    text += files.find((f) => f.id === part.id)!.name;
   }
   return withChatFiles(
     text.trimEnd(),

@@ -52,13 +52,9 @@ export async function fileContent(
   const parts: ContentPart[] = [];
   const states: ChatFileStates = {};
   const names = files.map((f) => oneLine(redact(f.name)));
-  /** Two files with the same name get a number, so the Model knows which file the text names. */
-  const labels = new Map(
-    files.map((f, i) => {
-      const name = names[i]!;
-      return [f.id, names.indexOf(name) === names.lastIndexOf(name) ? name : `${name} (file ${i + 1})`] as const;
-    }),
-  );
+  /** With two equal names, each file gets a number, so the Model knows which file the text names. */
+  const numbered = new Set(names).size < names.length;
+  const labels = new Map(files.map((f, i) => [f.id, numbered ? `${names[i]!} (file ${i + 1})` : names[i]!] as const));
   // The name is User content: quotes show where it ends.
   const named = fileNameParts(text, files)
     .map((part) => (typeof part === "string" ? part : `[attached file ${JSON.stringify(labels.get(part.id))}]`))

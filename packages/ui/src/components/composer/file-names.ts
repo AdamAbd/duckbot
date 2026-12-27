@@ -1,8 +1,9 @@
 /**
  * A File Name in the Markdown of the Composer: `[[file:<id>:<name>]]`. Only letters, digits and `%` are in the
  * name, so no file name can become Markdown. The app changes it into the plain name before it saves a message.
+ * The id is a UUID, so text such as `[[file:a:b]]` that the User writes stays text.
  */
-const TOKEN = String.raw`\[\[file:([\w-]+):((?:[A-Za-z0-9]|%[0-9A-F]{2})+)\]\]`;
+const TOKEN = String.raw`\[\[file:([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}):((?:[A-Za-z0-9]|%[0-9A-F]{2})+)\]\]`;
 
 export interface FileNameRef {
   id: string;

@@ -73,8 +73,10 @@ type Api = Pick<ApiClient, "uploadChatFile" | "removeChatFile">;
  */
 export class ChatUploads {
   private items: readonly ChatUpload[] = [];
-  /** Files that the User can still get back with Undo, and their places. The server deletes them later. */
-  private readonly removed = new Map<string, { item: ChatUpload; index: number }>();
+  /** Files that the User can still get back with Undo. The server deletes them later. */
+  private readonly removed = new Map<string, ChatUpload>();
+  /** Each file that was here, in the order of the tiles. */
+  private readonly order: string[] = [];
   private readonly listeners = new Set<() => void>();
   private readonly running = new Map<string, AbortController>();
   /** Failed because no answer came, with the time. The server did not refuse these files. */
@@ -152,6 +154,7 @@ export class ChatUploads {
   add(upload: NewChatUpload): void {
     if (this.closed) return;
     this.touch();
+    this.order.push(upload.id);
     this.publish([...this.items, { ...upload, status: "waiting", ...NOT_SENT }]);
     if (this.connected) void this.start(upload.id);
   }
@@ -175,11 +178,10 @@ export class ChatUploads {
 
   /** As `remove`, but the file stays until `restore` or `forgetRemoved`. Its upload goes on. */
   removeForNow(id: string): void {
-    const index = this.items.findIndex((i) => i.id === id);
-    const item = this.items[index];
+    const item = this.items.find((i) => i.id === id);
     if (!item) return;
     this.touch();
-    this.removed.set(id, { item, index });
+    this.removed.set(id, item);
     this.publish(this.items.filter((i) => i.id !== id));
   }
 
@@ -192,13 +194,13 @@ export class ChatUploads {
     if (!found) return;
     this.removed.delete(id);
     this.touch();
-    this.publish([...this.items.slice(0, found.index), found.item, ...this.items.slice(found.index)]);
+    this.publish([...this.items, found].sort((a, b) => this.order.indexOf(a.id) - this.order.indexOf(b.id)));
     if (this.connected && this.find(id)?.status === "waiting") void this.start(id);
   }
 
   /** The User cannot get this file back, or none of them without an `id`. */
   forgetRemoved(id?: string): void {
-    for (const [key, { item }] of this.removed) {
+    for (const [key, item] of this.removed) {
       if (id !== undefined && key !== id) continue;
       this.removed.delete(key);
       this.forget(item);
@@ -214,7 +216,7 @@ export class ChatUploads {
     if (connected === this.connected) return;
     this.connected = connected;
     if (!connected) {
-      for (const { id, status } of this.all()) {
+      for (const { id, status } of this.allWithRemoved()) {
         const failedAt = this.noAnswer.get(id);
         const late = failedAt !== undefined && Date.now() - failedAt < LATE_SIGNAL_MS;
         if (status !== "uploading" && !(status === "failed" && late)) continue;
@@ -228,7 +230,7 @@ export class ChatUploads {
       if (message && !this.held) this.send(message);
       return;
     }
-    for (const item of this.all()) if (item.status === "waiting") void this.start(item.id);
+    for (const item of this.allWithRemoved()) if (item.status === "waiting") void this.start(item.id);
     this.check();
   }
 
@@ -254,12 +256,12 @@ export class ChatUploads {
   }
 
   private find(id: string) {
-    return this.items.find((i) => i.id === id) ?? this.removed.get(id)?.item;
+    return this.items.find((i) => i.id === id) ?? this.removed.get(id);
   }
 
   /** Also the files that the User can get back. */
-  all(): ChatUpload[] {
-    return [...this.items, ...[...this.removed.values()].map((r) => r.item)];
+  allWithRemoved(): ChatUpload[] {
+    return [...this.items, ...this.removed.values()];
   }
 
   private allReady(): boolean {
@@ -287,7 +289,7 @@ export class ChatUploads {
 
   private patch(id: string, change: Partial<ChatUpload>): void {
     const removed = this.removed.get(id);
-    if (removed) removed.item = { ...removed.item, ...change };
+    if (removed) this.removed.set(id, { ...removed, ...change });
     else if (this.find(id)) this.publish(this.items.map((i) => (i.id === id ? { ...i, ...change } : i)));
   }
 
