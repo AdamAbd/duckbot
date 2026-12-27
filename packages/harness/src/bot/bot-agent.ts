@@ -1263,6 +1263,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       .where(eq(schema.turns.runId, runId))
       .run();
     this.broadcastTurnStatus(runId);
+    if (turn.origin !== "user") this.proactivity().setRunWorking(this.rootRunId(runId));
     this.startTurn({
       threadId: turn.threadId,
       runId: `run_${crypto.randomUUID()}`,

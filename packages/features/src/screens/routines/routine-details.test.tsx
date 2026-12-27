@@ -69,6 +69,12 @@ describe("Routine details", () => {
     expect(screen.getByText("None yet")).toBeTruthy();
   });
 
+  it("says that a time is in the time zone of the User when the Routine has a different one", async () => {
+    show({ routine: { ...ROUTINE, timezone: "Asia/Jakarta", nextRunAt: "2026-03-08T00:00:00.000Z" } });
+    expect(await screen.findByText("Every day at 07:00 · Asia/Jakarta")).toBeTruthy();
+    expect(await screen.findByText("Saturday, 19:00 your time")).toBeTruthy();
+  });
+
   it("shows that a paused Routine is paused", async () => {
     show({ routine: { ...ROUTINE, status: "paused", nextRunAt: null } });
     expect(await screen.findByText("Paused")).toBeTruthy();
@@ -103,7 +109,7 @@ describe("Routine details", () => {
 
 describe("Run now", () => {
   it.each([
-    ["run-limit", /reached its Run limit for today/],
+    ["run-limit", /reached its Run Limit for today/],
     ["already-running", /already running/],
     ["desktop-offline", /Desktop is offline/],
     ["computer-unavailable", /Computer is not available/],
@@ -123,7 +129,7 @@ describe("Run now", () => {
       .mockResolvedValue({ runId: "run_1", status: "started" });
     const navigate = show({}, { runRoutineNow });
     fireEvent.click(await runNow());
-    expect((await screen.findByRole("alert")).textContent).toMatch(/Try again/);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/before you try again/);
     expect(navigate).not.toHaveBeenCalled();
     fireEvent.click(await runNow());
     await waitFor(() => expect(navigate).toHaveBeenCalledOnce());

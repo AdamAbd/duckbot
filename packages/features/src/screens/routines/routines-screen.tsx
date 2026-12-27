@@ -324,7 +324,7 @@ const RUN_RESULTS: Record<RunStatus, string> = {
 
 const REFUSALS: Record<Exclude<RunNowStatus, "started">, string> = {
   "already-running": "This Routine is already running.",
-  "run-limit": "This Bot reached its Run limit for today. It can run again after midnight.",
+  "run-limit": "This Bot reached its Run Limit for today. It can run again after midnight.",
   "desktop-offline": "Your Desktop is offline and no Computer is available.",
   "computer-unavailable": "Your Computer is not available.",
   "no-executor": "No Desktop or Computer is available.",
@@ -361,17 +361,20 @@ function RoutineDetails({ id, bot, detail }: { id: string; bot: string; detail: 
     sending.current = true;
     runNow.mutate(id, {
       onSuccess: ({ status }) => (status === "started" ? close() : undefined),
-      onError: (error) => (isMissing(error) ? void detail.refetch() : undefined),
+      // The answer can be lost after the Run started, or the Routine can be gone: load both again.
+      onError: () => void detail.refetch(),
       onSettled: () => {
         sending.current = false;
       },
     });
   };
   const r = detail.data?.routine;
+  // The schedule line has the time zone of the Routine. Runs show the local time of the User.
+  const local = (iso: string) => `${runTime(iso, tz)}${r && r.timezone !== tz ? " your time" : ""}`;
   const last = detail.data ? lastRoutineRun(detail.data) : null;
   const answer = runNow.data?.status;
   const problem = runNow.isError
-    ? "Could not start the Run. Try again."
+    ? "Could not confirm that the Run started. Check Last Run before you try again."
     : answer && answer !== "started"
       ? REFUSALS[answer]
       : null;
@@ -407,12 +410,12 @@ function RoutineDetails({ id, bot, detail }: { id: string; bot: string; detail: 
               {
                 id: "next",
                 title: "Next Run",
-                description: r.status === "paused" ? "Paused" : r.nextRunAt ? runTime(r.nextRunAt, tz) : "None",
+                description: r.status === "paused" ? "Paused" : r.nextRunAt ? local(r.nextRunAt) : "None",
               },
               {
                 id: "last",
                 title: "Last Run",
-                description: last ? `${runTime(last.at, tz)} · ${RUN_RESULTS[last.status]}` : "None yet",
+                description: last ? `${local(last.at)} · ${RUN_RESULTS[last.status]}` : "None yet",
               },
             ]}
           />

@@ -325,7 +325,7 @@ describe("F3 screens (headless Chrome)", () => {
     b.waitText("Every weekday at 07:00 · Asia/Jakarta");
     b.waitFor(`/\\d\\d:\\d\\d · (Done|Failed|Stopped)/.test(document.querySelector("[role=dialog]").innerText)`);
     b.clickButton("Run now");
-    b.waitText("reached its Run limit for today");
+    b.waitText("reached its Run Limit for today");
     shot("D0501A-run-limit");
     b.resize(390, 844);
     b.waitFor(`!!document.querySelector("[data-slot=drawer-content]")`);

@@ -468,6 +468,17 @@ describe("Routine changes need the User (#20)", () => {
     await vi.waitFor(async () => t.expectChanged(await t.bot.listRoutines()));
   });
 
+  it("a Run that continues after the Approval works again, so Run now starts no second Run (#58)", async () => {
+    const t = await withRoutines("pause_routine");
+    const first = await t.bot.runRoutineNow(t.active.id);
+    const approval = await waitingApproval(t.bot);
+    await vi.waitFor(() => expect(t.run(first.runId)?.status).toBe("waiting"));
+    await t.bot.resolveApproval(approval.id, true);
+    expect(t.run(first.runId)?.status).toBe("running");
+    expect(await t.bot.runRoutineNow(t.active.id)).toEqual({ runId: first.runId, status: "already-running" });
+    await vi.waitFor(() => expect(t.run(first.runId)?.status).toBe("done"));
+  });
+
   it("knows every tool that changes a Routine", async () => {
     const { engine } = await withRoutines("create_routine");
     const names = proactivityTools(engine, { background: true }).flatMap((t) => (t.alwaysAsk ? [t.name] : []));

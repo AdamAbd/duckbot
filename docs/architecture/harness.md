@@ -283,7 +283,7 @@ Every trigger produces a **Run** counted against a daily per-Bot budget because 
 
 **Routine details and `Run now`:** The details show the schedule, the next local time, and one `Last Run` with its result. The last Run is the newest of the Runs and the Missed Runs. On a phone, the details open as a drawer.
 
-- `Run now` counts against the daily Run limit and does not move the schedule.
+- `Run now` counts against the daily Run Limit and does not move the schedule.
 - The server answers with a `status`. Only `started` means that a Run started, and only then the details close.
 - Each refusal has a stable code: `already-running`, `run-limit`, `desktop-offline`, `computer-unavailable`, or `no-executor`. The Surface turns the code into text. A refusal records no Missed Run.
 - While a Run of the Routine works, a second `Run now` starts no second Run. A Run that waits for an Approval does not block `Run now`.

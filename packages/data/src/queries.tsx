@@ -840,6 +840,8 @@ export function useRoutine(bot: string, id: string) {
     queryKey: queryKeys.routine(bot, id),
     queryFn: () => api.getRoutine(bot, id),
     enabled: Boolean(bot && id),
+    // Follow a working Run until it has a result.
+    refetchInterval: ({ state }) => (state.data?.runs[0]?.status === "running" && !state.error ? 5_000 : false),
   });
 }
 

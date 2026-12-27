@@ -15,8 +15,8 @@ export function DetailDialog({
     <Drawer open={open} onOpenChange={onOpenChange}>
       <DrawerContent>
         <DrawerHeader className="items-start">
-          <DrawerTitle>{title}</DrawerTitle>
-          {description ? <DrawerDescription>{description}</DrawerDescription> : null}
+          <DrawerTitle className="text-left">{title}</DrawerTitle>
+          {description ? <DrawerDescription className="text-left">{description}</DrawerDescription> : null}
         </DrawerHeader>
         <View className="gap-4 px-4">{children}</View>
         <DrawerFooter>

@@ -280,6 +280,11 @@ export class Proactivity {
     this.db.update(schema.runs).set({ status: "waiting" }).where(eq(schema.runs.id, runId)).run();
   }
 
+  /** The User answered the Approval: the same Run works again. */
+  setRunWorking(runId: string): void {
+    this.db.update(schema.runs).set({ status: "running" }).where(eq(schema.runs.id, runId)).run();
+  }
+
   /**
    * A background Run ended: write `Done while you were away` (Routine, Trigger, Heartbeat with
    * something to report) and one Activity Milestone. Nothing-to-report Heartbeats stay silent.
