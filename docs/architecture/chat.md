@@ -221,8 +221,11 @@ Composer drafts and unsent messages stay on the device. Each storage key contain
 ## Sidebar Rows
 
 - Rows have no status dots.
-- Rows keep the numeric unread badge.
-- The description line shows the status in plain words: needs an Approval, the current step, failed, or the last message.
+- Rows keep the numeric unread badge. Above 99 it shows `99+`. The open conversation has no badge while its page is visible.
+- The description line shows the first of these: `Needs your Approval` (orange), `Paused`, or the last message. A message of the User starts with `You:`. Without a message, it shows the description or the members.
+- The time of the last message is on the right, in the timezone of the User: `09:41` today, `Mon` in the six days before, and `8 Dec` for an older day.
+- `Recent` has the newest last message first. A conversation without a message uses its creation time.
+- The server supplies the data. See [Conversation Summary](cloudflare.md#conversation-summary). The open conversation updates over its socket. For the others, the list refreshes every 15 seconds while the page is visible.
 
 ## Implementation Notes
 
