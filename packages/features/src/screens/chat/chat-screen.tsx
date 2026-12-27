@@ -2,7 +2,6 @@ import {
   useApplyOnboarding,
   useBotSettings,
   useBots,
-  useMarkConversationRead,
   useModelSlots,
   useNotificationPrompt,
   useOnboarding,
@@ -67,7 +66,7 @@ import {
   type ThreadItem,
 } from "./thread-model";
 import { composerText } from "./composer-text";
-import { newestAt } from "../bots/contacts";
+import { useSeenMessages } from "../bots/contacts";
 import { useBotChat } from "./use-bot-chat";
 import { useComposerDraft } from "./use-composer-draft";
 import { HandoffDock, useOpenHandoffs } from "../bots/handoff";
@@ -120,7 +119,11 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   const { storage } = useFeaturesConfig();
   const chat = useBotChat(bot);
   const botId = useBots().data?.find((b) => b.slug === bot)?.id;
-  useMarkConversationRead("bot", botId, newestAt(chat.input.messages.map((m) => m.createdAt)));
+  useSeenMessages(
+    "bot",
+    botId,
+    chat.input.messages.map((m) => m.createdAt),
+  );
   const platform = usePlatform();
   const settings = useBotSettings(bot);
   const onboarding = useOnboarding();

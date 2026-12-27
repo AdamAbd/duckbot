@@ -152,7 +152,7 @@ describe("the sidebar", () => {
     const { id: channelId } = await api.getChannel("pricing-desk");
     const { threads } = await api.channelState("pricing-desk");
     go("/tasks", text("Ship the price page"));
-    await api.postReply("pricing-desk", threads.at(-1)!.id, "One more question");
+    await api.postReply("pricing-desk", threads.at(-1)!.id, { markdown: "One more question" });
     await until(async () => (await channel()).unread > 0);
     expect(await channel()).toMatchObject({ id: channelId, lastMessage: { text: expect.stringContaining("Echo:") } });
     const row = `[...document.querySelectorAll('[data-slot="sidebar-row"]')].find((r) => r.innerText.includes("pricing-desk"))`;
@@ -164,15 +164,15 @@ describe("the sidebar", () => {
   });
 
   it("shows Needs your Approval until the answer", async () => {
-    await api.updatePolicy(COS, { preset: "ask-for-changes" });
-    go(`/chat/${COS}`, `!!document.querySelector('[contenteditable="true"]')`);
+    await api.updatePolicy("research-bot", { preset: "ask-for-changes" });
+    go("/chat/research-bot", `!!document.querySelector('[contenteditable="true"]')`);
     a.typeInComposer("/send lina@example.com Hello");
     a.press("Enter");
     const waiting = `document.querySelector('[data-slot="app-sidebar"]').innerText.includes("Needs your Approval")`;
     a.waitFor(waiting, 30_000);
     shot("approval-1440");
-    const [approval] = await api.listApprovals(COS, "pending");
-    await api.resolveApproval(COS, approval!.id, { approved: false });
+    const [approval] = await api.listApprovals("research-bot", "pending");
+    await api.resolveApproval("research-bot", approval!.id, { approved: false });
     a.waitFor(`!${waiting}`, 30_000);
     expect((await api.listConversations()).some((c) => c.needsApproval)).toBe(false);
   });

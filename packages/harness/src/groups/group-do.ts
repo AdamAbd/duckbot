@@ -1,4 +1,4 @@
-import { botAgentName, type GroupView, type MemberBot, type SurfaceCard } from "@duckbot/domain";
+import { botAgentName, userHubName, type GroupView, type MemberBot, type SurfaceCard } from "@duckbot/domain";
 import { migrateDurableObject } from "@duckbot/db";
 import * as schema from "@duckbot/db/group";
 import { Agent, getAgentByName, type Connection } from "agents";
@@ -7,8 +7,9 @@ import { drizzle } from "drizzle-orm/durable-sqlite";
 import type { BotAgent } from "../bot/bot-agent";
 import type { HarnessEnv } from "../env";
 import { rpc } from "../hub/errors";
+import type { UserHub } from "../hub/user-hub";
 import { errorFields, logEvent } from "../observability/log";
-import { Conversation, CONVERSATION_RETRY_SECONDS, messageLine } from "../surfaces/conversation";
+import { cardLine, Conversation, CONVERSATION_RETRY_SECONDS } from "../surfaces/conversation";
 import { encodeSyncEvent, SYNC_EVENTS } from "../surfaces/ws-hub";
 import type { StartSurfaceRunInput, SurfaceRunEvent } from "../team/surface";
 import { GroupEngine, type GroupConfig } from "./group-engine";
@@ -64,7 +65,7 @@ export class GroupDO extends Agent<HarnessEnv> {
       table: "groups",
       userId: this.ids.userId,
       id: this.ids.groupId,
-      recent: (limit, redact) =>
+      recent: (limit) =>
         drizzle(this.ctx.storage, { schema })
           .select()
           .from(schema.messages)
@@ -74,8 +75,16 @@ export class GroupDO extends Agent<HarnessEnv> {
           .map((r) => ({
             at: r.createdAt,
             from: r.authorKind,
-            text: messageLine(r.authorKind, r.text, r.cards as SurfaceCard[], redact),
+            text: r.text,
+            other: cardLine((r.cards as SurfaceCard[])[0]),
           })),
+      redact: async (text) => {
+        const hub = await getAgentByName(
+          this.env.UserHub as unknown as DurableObjectNamespace<UserHub>,
+          userHubName(this.ids.userId),
+        );
+        return hub.redactVaultValues(text);
+      },
       announce: () =>
         this.broadcast(encodeSyncEvent(SYNC_EVENTS.conversationUpdated, { kind: "group", id: this.ids.groupId })),
       retry: () => this.schedule(CONVERSATION_RETRY_SECONDS, "syncConversation"),
@@ -123,7 +132,7 @@ export class GroupDO extends Agent<HarnessEnv> {
 
   /** Alarm after a failed D1 write, and the first copy of a conversation from an earlier version. */
   async syncConversation(): Promise<void> {
-    await this.conversation().changed();
+    await this.conversation().synchronize();
   }
 
   /** The User sees the messages up to this time (ms). */

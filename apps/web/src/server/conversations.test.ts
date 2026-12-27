@@ -92,15 +92,15 @@ it("lists only the conversations of the User and wakes no Durable Object", async
   expect(h.calls).toEqual([]);
 });
 
-it("shows an open Approval where its card is, until it expires", async () => {
+it("shows an open Approval at the Bot and where its card is, until it expires", async () => {
   const waiting = async (user: string) =>
     (await listConversations(user)).filter((c) => c.needsApproval).map((c) => c.id);
   approval("apr_1", 1, "grp_1", Date.now() + 60_000);
   approval("apr_2", 1, "chn_1", Date.now() - 1);
-  expect(await waiting("user_1")).toEqual(["grp_1"]);
-  expect(await waiting("user_2")).toEqual([]);
-  approval("apr_3", 1, null, Date.now() + 60_000);
   expect(await waiting("user_1")).toEqual(["bot_1", "grp_1"]);
+  expect(await waiting("user_2")).toEqual([]);
+  approval("apr_3", 2, null, Date.now() + 60_000);
+  expect(await waiting("user_2")).toEqual(["bot_2"]);
   d1.exec("UPDATE bots SET deleting_at = 1 WHERE id = 'bot_1'");
   expect(await waiting("user_1")).toEqual([]);
 });

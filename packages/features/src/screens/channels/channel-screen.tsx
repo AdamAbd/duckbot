@@ -3,7 +3,6 @@ import {
   useChannels,
   useContinueThread,
   useDeleteChannel,
-  useMarkConversationRead,
   usePostReply,
   usePostThread,
   useSurfaceLive,
@@ -35,7 +34,7 @@ import { useNavigation, useSearchUpdater } from "../../navigation";
 import { useOutbox, type Deliver } from "../chat/outbox";
 import { isNothingToReportMessage } from "../chat/thread-model";
 import { splitLabels } from "./labels";
-import { botCharacter, newestAt } from "../bots/contacts";
+import { botCharacter, useSeenMessages } from "../bots/contacts";
 import { ArchivedComposer, SurfaceComposer } from "../bots/surface-composer";
 import { SurfaceLoadError, SurfaceRefreshError, surfaceLoad } from "../bots/surface-load";
 import { SurfaceMenu } from "../bots/surface-menu";
@@ -77,10 +76,10 @@ function ChannelPage({ slug }: { slug: string }) {
   const setSearch = useSearchUpdater();
   const { mutateAsync: postThread } = usePostThread(slug);
   // The Channel view shows the replies of a Thread as `Last reply`. That counts as read.
-  useMarkConversationRead(
+  useSeenMessages(
     "channel",
     state.data?.channel.id,
-    newestAt(state.data?.threads.flatMap((t) => [t.opening.createdAt, t.replies.lastReplyAt]) ?? []),
+    state.data?.threads.flatMap((t) => [t.opening.createdAt, t.replies.lastReplyAt]),
   );
   if (!slug || load === "missing") return <NotFoundScreen />;
   const channel = state.data?.channel ?? known;

@@ -27,6 +27,7 @@ async function readRows(userId: string) {
       .where(and(eq(bots.userId, userId), isNull(bots.deletingAt))),
     db.select(summaryColumns(groups)).from(groups).where(eq(groups.userId, userId)),
     db.select(summaryColumns(channels)).from(channels).where(eq(channels.userId, userId)),
+    // The Bot that asks waits, and so does the conversation that shows the card.
     // A Bot in deletion does not update its Approvals anymore.
     db
       .select({ botId: openApprovals.botId, shownIn: openApprovals.shownIn })
@@ -39,7 +40,7 @@ async function readRows(userId: string) {
     ...group.map((r) => ({ ...r, kind: "group" as const })),
     ...channel.map((r) => ({ ...r, kind: "channel" as const })),
   ];
-  return { rows, waiting: new Set(approvals.map((a) => a.shownIn ?? a.botId)) };
+  return { rows, waiting: new Set(approvals.flatMap((a) => [a.botId, a.shownIn])) };
 }
 
 function owner(userId: string, kind: ConversationKind, id: string) {
@@ -55,7 +56,11 @@ export async function listConversations(userId: string): Promise<ConversationSum
     await Promise.allSettled(missing.map(async (r) => (await owner(userId, r.kind, r.id)).syncConversation()));
     found = await readRows(userId);
   }
-  return found.rows.map((r) => ({
+  return toSummaries(found);
+}
+
+const toSummaries = ({ rows, waiting }: Awaited<ReturnType<typeof readRows>>): ConversationSummary[] =>
+  rows.map((r) => ({
     kind: r.kind,
     id: r.id,
     lastMessage:
@@ -64,9 +69,8 @@ export async function listConversations(userId: string): Promise<ConversationSum
         : null,
     readAt: r.readAt?.getTime() ? r.readAt.toISOString() : null,
     unread: r.unread,
-    needsApproval: found.waiting.has(r.id),
+    needsApproval: waiting.has(r.id),
   }));
-}
 
 /** `id` is only a lookup key inside the rows of this User. */
 export async function readConversation(
@@ -78,7 +82,7 @@ export async function readConversation(
   const mine = (await readRows(userId)).rows.find((r) => r.kind === kind && r.id === id);
   if (!mine) throw new NotFoundError("Conversation not found");
   await (await owner(userId, mine.kind, mine.id)).readConversation(new Date(upTo).getTime());
-  const summary = (await listConversations(userId)).find((c) => c.kind === kind && c.id === id);
+  const summary = toSummaries(await readRows(userId)).find((c) => c.kind === kind && c.id === id);
   if (!summary) throw new NotFoundError("Conversation not found");
   return summary;
 }

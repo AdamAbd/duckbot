@@ -18,15 +18,16 @@ const READ_KEY = "conversation-read-at";
 const SYNCED_KEY = "conversation-synced";
 /** Messages for a normal pass. A conversation with more unread messages loads `MAX_UNREAD`. */
 const RECENT = 20;
-/** Wait before a failed D1 write is tried again. */
+/** Wait before a failed write is tried again. */
 export const CONVERSATION_RETRY_SECONDS = 60;
 
 export interface ConversationMessage {
   /** Creation time in ms. */
   at: number;
   from: "user" | "bot" | "system";
-  /** One line for the row. Null: the User sees no message (for example only tool calls). */
-  text: string | null;
+  text: string;
+  /** For a message without visible text: its card or its files. */
+  other: string | null;
 }
 
 export interface OpenApprovalCopy {
@@ -36,44 +37,47 @@ export interface OpenApprovalCopy {
   expiresAt: number;
 }
 
-type Redact = (text: string) => string;
-
 export interface ConversationPorts {
   kv: Pick<DurableObjectStorage["kv"], "get" | "put">;
   db: HarnessEnv["DB"];
   table: "bots" | "groups" | "channels";
   userId: string;
   id: string;
-  /** The newest messages first. */
-  recent(limit: number, redact: Redact): ConversationMessage[];
+  /** The newest messages first. A message that the Bot read late can have an earlier time. */
+  recent(limit: number): ConversationMessage[];
   /** `BotAgent` only: the open Approvals of its `ApprovalStore`. */
   approvals?(): OpenApprovalCopy[];
-  /** `BotAgent` only: loads the Vault values that must not enter D1. */
-  redactor?(): Promise<Redact>;
+  /** Removes the Vault values of the User (`UserHub`). When it fails, nothing is written. */
+  redact(text: string): Promise<string>;
   /** After the D1 write: open Surfaces read the list again. */
   announce(): void;
-  /** After a failed D1 write: call `changed()` later. */
+  /** After a failed write: call `synchronize()` after `CONVERSATION_RETRY_SECONDS`. */
   retry(): Promise<unknown>;
   /** False: the conversation is deleted. */
   active(): boolean;
 }
 
-/** One line for a message with text, or for its first card. */
-export function messageLine(from: ConversationMessage["from"], text: string, cards: SurfaceCard[], redact: Redact) {
-  const line = formatReplyPreview(text, (t) => redactLikelySecrets(redact(t))) ?? cardLine(cards[0], redact);
-  return line && from === "user" ? `You: ${line}` : line;
+export const APPROVAL_LINE = "Asked for your Approval";
+
+/** What a card says in the list. */
+export function cardLine(card: SurfaceCard | undefined): string | null {
+  if (!card) return null;
+  if (card.type === "approval") return APPROVAL_LINE;
+  return card.type === "round-limit" ? "Round limit reached" : card.title;
 }
 
-function cardLine(card: SurfaceCard | undefined, redact: Redact): string | null {
-  if (!card) return null;
-  if (card.type === "approval") return "Asked for your Approval";
-  if (card.type === "round-limit") return "Round limit reached";
-  return formatReplyPreview(card.title, (t) => redactLikelySecrets(redact(t)));
+/** The part of a message that the list shows. Null: the User sees no message (for example only tool calls). */
+function shownText(m: ConversationMessage): string | null {
+  if (formatReplyPreview(m.text)) return m.text;
+  return m.other && formatReplyPreview(m.other) ? m.other : null;
 }
+
+const newestTime = (messages: ConversationMessage[]) => Math.max(0, ...messages.map((m) => m.at));
 
 export class Conversation {
   private dirty = false;
   private running: Promise<void> | null = null;
+  private retryWaits = false;
 
   constructor(private readonly ports: ConversationPorts) {}
 
@@ -84,7 +88,7 @@ export class Conversation {
   start(): void {
     if (!this.ports.active()) return;
     if (this.ports.kv.get<number>(READ_KEY) === undefined) {
-      this.ports.kv.put(READ_KEY, this.ports.recent(1, (t) => t)[0]?.at ?? 0);
+      this.ports.kv.put(READ_KEY, newestTime(this.ports.recent(RECENT)));
     }
     void this.changed();
   }
@@ -96,10 +100,16 @@ export class Conversation {
     return this.running;
   }
 
+  /** The alarm of `retry()`, and the first copy of a conversation from an earlier version. */
+  synchronize(): Promise<void> {
+    this.retryWaits = false;
+    return this.ports.active() ? this.changed() : Promise.resolve();
+  }
+
   /** The User sees all messages up to `upTo`. The position never moves back or past the newest message. */
   read(upTo: number): Promise<void> {
     if (!this.ports.active()) return Promise.resolve();
-    const newest = this.ports.recent(1, (t) => t)[0]?.at ?? 0;
+    const newest = newestTime(this.ports.recent(RECENT));
     const before = this.readAt();
     const next = Math.max(before, Math.min(upTo, newest));
     if (next !== before) this.ports.kv.put(READ_KEY, next);
@@ -110,16 +120,22 @@ export class Conversation {
     return this.ports.kv.get<number>(READ_KEY) ?? 0;
   }
 
-  private summary(redact: Redact) {
+  private summary() {
     const readAt = this.readAt();
-    let messages = this.ports.recent(RECENT, redact);
-    const complete = messages.length < RECENT || (messages.some((m) => m.text) && messages.at(-1)!.at <= readAt);
-    if (!complete) messages = this.ports.recent(MAX_UNREAD, redact);
-    const last = messages.find((m) => m.text);
+    let messages = this.ports.recent(RECENT);
+    const complete =
+      messages.length < RECENT || (messages.some((m) => m.at <= readAt) && messages.some((m) => shownText(m)));
+    if (!complete) messages = this.ports.recent(MAX_UNREAD);
+    const shown = messages.filter((m) => shownText(m));
+    const last = shown.reduce<ConversationMessage | undefined>(
+      (max, m) => (max && max.at >= m.at ? max : m),
+      undefined,
+    );
     return {
-      text: last?.text ?? null,
+      text: last ? shownText(last) : null,
+      from: last?.from ?? null,
       at: last?.at ?? null,
-      unread: messages.filter((m) => m.from === "bot" && m.text && m.at > readAt).length,
+      unread: shown.filter((m) => m.from === "bot" && m.at > readAt).length,
       readAt,
       approvals: this.ports.approvals?.() ?? [],
     };
@@ -131,21 +147,22 @@ export class Conversation {
     try {
       while (this.dirty && this.ports.active()) {
         this.dirty = false;
-        const key = JSON.stringify(this.summary((t) => t));
+        const summary = this.summary();
+        const key = JSON.stringify({ ...summary, text: summary.text && formatReplyPreview(summary.text) });
         if (this.ports.kv.get<string>(SYNCED_KEY) === key) continue;
-        const redact = (await this.ports.redactor?.()) ?? ((t: string) => t);
+        const clean = summary.text && formatReplyPreview(await this.ports.redact(summary.text), redactLikelySecrets);
         if (!this.ports.active()) return;
-        // The messages can change while the Vault values load.
-        const summary = this.summary(redact);
-        const written = JSON.stringify(this.summary((t) => t));
-        await this.ports.db.batch(this.statements(summary));
+        const line = clean && summary.from === "user" ? `You: ${clean}` : clean || null;
+        await this.ports.db.batch(this.statements(line, summary));
         if (!this.ports.active()) return;
-        this.ports.kv.put(SYNCED_KEY, written);
+        this.ports.kv.put(SYNCED_KEY, key);
         this.ports.announce();
       }
     } catch (error) {
       logEvent("warn", "conversation.sync_failed", { kind: this.ports.table, ...errorFields(error) });
-      if (this.ports.active()) {
+      // One alarm is enough: it writes the newest state.
+      if (this.ports.active() && !this.retryWaits) {
+        this.retryWaits = true;
         await this.ports
           .retry()
           .catch((e: unknown) => logEvent("warn", "conversation.retry_failed", { ...errorFields(e) }));
@@ -155,7 +172,7 @@ export class Conversation {
     }
   }
 
-  private statements(s: ReturnType<Conversation["summary"]>): D1PreparedStatement[] {
+  private statements(line: string | null, s: ReturnType<Conversation["summary"]>): D1PreparedStatement[] {
     const { db, table, id, userId } = this.ports;
     // `table` is one of three constants. Each statement names the User and touches only existing rows.
     const list = [
@@ -163,7 +180,7 @@ export class Conversation {
         .prepare(
           `UPDATE ${table} SET last_message_text = ?1, last_message_at = ?2, unread_count = ?3, read_at = ?4 WHERE id = ?5 AND user_id = ?6`,
         )
-        .bind(s.text, s.at, s.unread, s.readAt, id, userId),
+        .bind(line, s.at, s.unread, s.readAt, id, userId),
     ];
     if (table !== "bots") return list;
     list.push(db.prepare("DELETE FROM open_approvals WHERE bot_id = ?1 AND user_id = ?2").bind(id, userId));

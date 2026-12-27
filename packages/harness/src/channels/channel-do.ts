@@ -16,7 +16,7 @@ import type { HarnessEnv } from "../env";
 import { rpc } from "../hub/errors";
 import type { UserHub } from "../hub/user-hub";
 import { errorFields, logEvent } from "../observability/log";
-import { Conversation, CONVERSATION_RETRY_SECONDS, messageLine } from "../surfaces/conversation";
+import { cardLine, Conversation, CONVERSATION_RETRY_SECONDS } from "../surfaces/conversation";
 import { encodeSyncEvent, SYNC_EVENTS } from "../surfaces/ws-hub";
 import type { SurfaceRunEvent } from "../team/surface";
 import { ChannelEngine, type LinkTaskInput, type ReplyInput } from "./channel-engine";
@@ -59,11 +59,7 @@ export class ChannelDO extends Agent<HarnessEnv> {
             )
           ).startSurfaceRun(input),
         putDesk: async (item) => {
-          const hub = await getAgentByName(
-            this.env.UserHub as unknown as DurableObjectNamespace<UserHub>,
-            userHubName(this.ids.userId),
-          );
-          await hub.putDeskItem(item);
+          await (await this.hub()).putDeskItem(item);
         },
         changed: (threadId) => {
           this.broadcast(encodeSyncEvent(SYNC_EVENTS.channelUpdated, { channelId: this.ids.channelId, threadId }));
@@ -75,6 +71,10 @@ export class ChannelDO extends Agent<HarnessEnv> {
     return this.engineInstance;
   }
 
+  private hub(): Promise<DurableObjectStub<UserHub>> {
+    return getAgentByName(this.env.UserHub as unknown as DurableObjectNamespace<UserHub>, userHubName(this.ids.userId));
+  }
+
   /** This Channel in the sidebar: the posts of all its Threads together. */
   private conversation(): Conversation {
     return (this.conversationInstance ??= new Conversation({
@@ -83,7 +83,7 @@ export class ChannelDO extends Agent<HarnessEnv> {
       table: "channels",
       userId: this.ids.userId,
       id: this.ids.channelId,
-      recent: (limit, redact) =>
+      recent: (limit) =>
         drizzle(this.ctx.storage, { schema })
           .select()
           .from(schema.posts)
@@ -94,8 +94,10 @@ export class ChannelDO extends Agent<HarnessEnv> {
           .map((r) => ({
             at: r.createdAt,
             from: r.authorKind,
-            text: messageLine(r.authorKind, r.markdown, r.cards as SurfaceCard[], redact),
+            text: r.markdown,
+            other: cardLine((r.cards as SurfaceCard[])[0]),
           })),
+      redact: async (text) => (await this.hub()).redactVaultValues(text),
       announce: () =>
         this.broadcast(encodeSyncEvent(SYNC_EVENTS.conversationUpdated, { kind: "channel", id: this.ids.channelId })),
       retry: () => this.schedule(CONVERSATION_RETRY_SECONDS, "syncConversation"),
@@ -133,7 +135,7 @@ export class ChannelDO extends Agent<HarnessEnv> {
 
   /** Alarm after a failed D1 write, and the first copy of a conversation from an earlier version. */
   async syncConversation(): Promise<void> {
-    await this.conversation().changed();
+    await this.conversation().synchronize();
   }
 
   /** The User sees the posts up to this time (ms). */

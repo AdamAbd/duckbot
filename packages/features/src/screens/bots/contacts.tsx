@@ -1,4 +1,11 @@
-import { useBots, useChannels, useConversations, useGroups, usePageVisible } from "@duckbot/data";
+import {
+  useBots,
+  useChannels,
+  useConversations,
+  useGroups,
+  useMarkConversationRead,
+  usePageVisible,
+} from "@duckbot/data";
 import { messageTime, type Bot, type ConversationKind, type MemberBot } from "@duckbot/domain";
 import type { DuckCharacter, SidebarItem } from "@duckbot/ui";
 import { useEffect, useRef } from "react";
@@ -85,9 +92,15 @@ export function useSidebarRows(): { pinned: SidebarItem[]; recent: SidebarItem[]
   return { pinned, recent: recent.map(({ at: _, ...item }) => item) };
 }
 
-/** Time of the newest message on the screen, for `useMarkConversationRead`. */
-export function newestAt(times: ReadonlyArray<string | null>): string | undefined {
-  return times.reduce<string | undefined>((max, at) => (at && (!max || at > max) ? at : max), undefined);
+/** The User sees the messages with these times on this screen, so they are read. */
+export function useSeenMessages(
+  kind: ConversationKind,
+  id: string | undefined,
+  times: ReadonlyArray<string | null> = [],
+): void {
+  const covered = useNavigation().focused === false;
+  const newest = times.reduce<string | undefined>((max, at) => (at && (!max || at > max) ? at : max), undefined);
+  useMarkConversationRead(kind, id, covered ? undefined : newest);
 }
 
 const LAST_CONVERSATION = "last-conversation";

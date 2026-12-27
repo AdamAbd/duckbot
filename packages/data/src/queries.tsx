@@ -212,12 +212,13 @@ export function useMarkConversationRead(kind: ConversationKind, id: string | und
   const api = useApiClient();
   const qc = useQueryClient();
   const visible = usePageVisible();
-  const { data, dataUpdatedAt } = useConversations();
+  const { data } = useConversations();
   const row = data?.find((c) => c.kind === kind && c.id === id);
   const due = visible && !!seenAt && !!row && row.unread > 0 && (!row.readAt || row.readAt < seenAt);
   const { mutate } = useMutation({
     mutationFn: (args: { id: string; upTo: string }) => api.readConversation(kind, args.id, args.upTo),
     networkMode: "always",
+    retry: shouldRetryQuery,
     onSuccess: async (next) => {
       // A list request from before this write would show the old count again.
       await qc.cancelQueries({ queryKey: queryKeys.conversations });
@@ -226,10 +227,10 @@ export function useMarkConversationRead(kind: ConversationKind, id: string | und
       );
     },
   });
-  // `dataUpdatedAt`: after an error, the next refresh of the list tries again.
+  // One request for each new message. The answer or a refresh of the list must not start another one.
   useEffect(() => {
     if (due && id && seenAt) mutate({ id, upTo: seenAt });
-  }, [due, id, seenAt, dataUpdatedAt, mutate]);
+  }, [due, id, seenAt, mutate]);
 }
 
 export function useMessages(bot: string, thread?: string) {

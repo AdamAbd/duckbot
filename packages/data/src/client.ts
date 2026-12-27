@@ -395,11 +395,12 @@ export function createApiClient(options: ApiClientOptions) {
     delegationAction: (bot: string, id: string, body: RouteBody<"delegationAction">) =>
       call("delegationAction", { params: { bot, id }, body }),
 
-    // ---- M6 Groups ----
+    // ---- M20 Conversation list ----
     listConversations: () => call("listConversations"),
     readConversation: (kind: ConversationKind, id: string, upTo: string) =>
       call("readConversation", { params: { kind, id }, body: { upTo } }),
 
+    // ---- M6 Groups ----
     listGroups: () => call("listGroups"),
     createGroup: (body: RouteBody<"createGroup">) => call("createGroup", { body }),
     getGroup: (group: string) => call("getGroup", { params: { group } }),

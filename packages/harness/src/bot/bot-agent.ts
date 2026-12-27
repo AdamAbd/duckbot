@@ -51,15 +51,9 @@ import { migrateDurableObject } from "@duckbot/db";
 import * as schema from "@duckbot/db/bot-agent";
 import { chat, EventType, type StreamChunk } from "@tanstack/ai";
 import { Agent, getAgentByName, type Connection, type WSMessage } from "agents";
-import { and, asc, desc, eq, gt, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lte, ne, sql } from "drizzle-orm";
 import { drizzle, type DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
-import {
-  DEFAULT_SETTINGS_INPUT,
-  defaultBotSettings,
-  extractTextParts,
-  formatReplyPreview,
-  partsLine,
-} from "./bot-helpers";
+import { DEFAULT_SETTINGS_INPUT, defaultBotSettings, extractTextParts, formatReplyPreview } from "./bot-helpers";
 import type { HarnessEnv } from "../env";
 import type { UserHub } from "../hub/user-hub";
 import { codedError, rpc } from "../hub/errors";
@@ -71,7 +65,7 @@ import { modelAutoReviewer, type AutoReviewer, type ReviewAction } from "../perm
 import { SecretLedger } from "../permissions/redaction";
 import { proactivityHooks, type BackgroundRunRequest, type BackgroundRunResult, type BotHandle } from "../seams";
 import { skillInvocation } from "../skills/github";
-import { Conversation, CONVERSATION_RETRY_SECONDS } from "../surfaces/conversation";
+import { APPROVAL_LINE, Conversation, CONVERSATION_RETRY_SECONDS } from "../surfaces/conversation";
 import { encodeChunk, encodeSyncEvent, parseClientFrame, SYNC_EVENTS, type ResumeFrameItem } from "../surfaces/ws-hub";
 import { collectTools } from "../tools";
 import {
@@ -172,7 +166,6 @@ export class BotAgent extends Agent<HarnessEnv> {
   private memoryIndex: MemoryIndex | null = null;
   /** The User's Vault values, in memory only, to scrub every Memory write (ADR 0008, D4). */
   private vaultValues: string[] = [];
-  private vaultValuesLoaded = false;
   private conversationInstance: Conversation | null = null;
   /** Prompt of each active background Run (by root Run), for Auto-Review. */
   private readonly backgroundRequests = new Map<string, string>();
@@ -283,7 +276,6 @@ export class BotAgent extends Agent<HarnessEnv> {
   protected async refreshVaultRedaction(): Promise<void> {
     try {
       this.vaultValues = await (await this.hub()).secretValuesForRedaction();
-      this.vaultValuesLoaded = true;
     } catch (error) {
       logEvent("warn", "memory.vault_redaction_failed", { botId: this.ids.botId, ...errorFields(error) });
     }
@@ -2142,28 +2134,27 @@ export class BotAgent extends Agent<HarnessEnv> {
       table: "bots",
       userId: this.ids.userId,
       id: this.ids.botId,
-      recent: (limit, redact) =>
+      recent: (limit) =>
         this.db
           .select({ role: schema.messages.role, parts: schema.messages.parts, at: schema.messages.createdAt })
           .from(schema.messages)
-          .where(eq(schema.messages.threadId, DEFAULT_THREAD_ID))
+          .where(and(eq(schema.messages.threadId, DEFAULT_THREAD_ID), ne(schema.messages.role, "system")))
           .orderBy(desc(schema.messages.seq))
           .limit(limit)
           .all()
-          .map((r) => ({
-            at: r.at,
-            from: r.role === "assistant" ? "bot" : r.role,
-            text: r.role === "system" ? null : partsLine(r.role, r.parts as MessagePart[], redact),
-          })),
+          .map((r) => {
+            const parts = r.parts as MessagePart[];
+            const { text, files } = splitChatFiles(extractTextParts(parts));
+            if (r.role === "user") return { at: r.at, from: "user", text, other: files.map((f) => f.name).join(", ") };
+            const asks = parts.some((p) => p.type === "secret-request") ? "Asked for a Secret" : null;
+            const other = parts.some((p) => p.type === "approval") ? APPROVAL_LINE : asks;
+            return { at: r.at, from: "bot", text: extractTextParts(parts), other };
+          }),
       approvals: () =>
         this.approvals()
           .open()
           .map((a) => ({ id: a.id, shownIn: this.approvalShownIn(a.threadId), expiresAt: a.expiresAt })),
-      redactor: async () => {
-        // A turn loads the values again. After a restart, none are in memory.
-        if (!this.vaultValuesLoaded) await this.refreshVaultRedaction();
-        return (text) => redactSecrets(text, this.vaultValues);
-      },
+      redact: async (text) => (await this.hub()).redactVaultValues(text),
       announce: () =>
         this.broadcast(encodeSyncEvent(SYNC_EVENTS.conversationUpdated, { kind: "bot", id: this.ids.botId })),
       retry: () => this.schedule(CONVERSATION_RETRY_SECONDS, "syncConversation"),
@@ -2192,7 +2183,7 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   /** Alarm after a failed D1 write, and the first copy of a conversation from an earlier version. */
   async syncConversation(): Promise<void> {
-    if (!this.deletion) await this.conversationChanged();
+    if (!this.deletion) await this.track(this.conversation().synchronize());
   }
 
   /** The User sees the messages of this chat up to this time (ms). */

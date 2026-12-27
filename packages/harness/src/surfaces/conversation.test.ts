@@ -77,7 +77,7 @@ function world() {
     if (file.endsWith(".sql")) d1.exec(readFileSync(join(D1_MIGRATIONS, file), "utf8"));
   }
   d1.exec("PRAGMA foreign_keys = ON");
-  const state = { d1Down: false, writes: 0 };
+  const state = { d1Down: false, hubDown: false, writes: 0 };
   const statement = (query: string, values: unknown[] = []) => {
     const all = () => d1.prepare(query).all(...(values as string[]));
     return {
@@ -92,6 +92,10 @@ function world() {
     {
       getTimezone: async () => "UTC",
       secretValuesForRedaction: async () => [SECRET],
+      redactVaultValues: async (text: string) => {
+        if (state.hubDown) throw new Error(`The hub refused: ${text}`);
+        return text.replaceAll(SECRET, "[secret]");
+      },
       customMcpToolsForTurn: async () => [],
     },
     { get: (t, k) => (k === "then" ? undefined : (Reflect.get(t, k) ?? (async () => undefined))) },
@@ -282,6 +286,46 @@ describe("Conversation summary of a Bot", () => {
     expect(events.map((f) => (JSON.parse(f) as { value: unknown }).value)).toEqual([{ kind: "bot", id: "bot_1" }]);
   });
 
+  it("writes nothing when the Vault values are not available, and tries again", async () => {
+    const w = world();
+    w.state.hubDown = true;
+    await w.reply("bot_1", `the key is ${SECRET}`);
+    expect(w.row("bots", "bot_1").last_message_text).toBeNull();
+    expect(w.bot("bot_1").alarms).toContain("syncConversation");
+    w.state.hubDown = false;
+    await w.bot("bot_1").syncConversation();
+    expect(w.row("bots", "bot_1").last_message_text).toContain("[secret]");
+    expect(logs.join("\n")).not.toContain(SECRET);
+  });
+
+  it("reads a reply that is newer than a message that the Bot read late", async () => {
+    const w = world();
+    const name = botAgentName("user_1", "bot_1");
+    await w.reply("bot_1", "one");
+    const at = Date.now();
+    // `takeSteer` moves a waiting message to the end and keeps its time.
+    drizzle(w.storage("BotAgent", name) as never, { schema })
+      .insert(schema.messages)
+      .values({
+        id: "msg_steer",
+        threadId: "main",
+        role: "user",
+        parts: [{ type: "text", content: "Sent before the reply" }],
+        kind: "normal",
+        runId: null,
+        seq: 99,
+        createdAt: at - 1,
+        delivery: "sent",
+      })
+      .run();
+    await w.bot("bot_1").readConversation(at);
+    expect(w.row("bots", "bot_1")).toMatchObject({
+      unread_count: 0,
+      last_message_at: at,
+      last_message_text: expect.stringContaining("Echo:"),
+    });
+  });
+
   it("tries a failed write again and never logs the text", async () => {
     const w = world();
     w.bot("bot_1");
@@ -405,10 +449,10 @@ describe("Conversation summary of a Group and a Channel", () => {
       last_message_text: expect.stringMatching(/bot_2/),
     });
     later();
-    await g.postMessage("Hello team");
+    await g.postMessage(`Hello ${SECRET}`);
     await g.readConversation(Date.now());
     expect(w.row("groups", "grp_1")).toEqual({
-      last_message_text: "You: Hello team",
+      last_message_text: "You: Hello [secret]",
       last_message_at: Date.now(),
       unread_count: 0,
       read_at: Date.now(),

@@ -464,6 +464,9 @@ async function seeded(): Promise<World> {
   await w.channel().configure(channel, true);
   seed(w.storage("GroupDO", "user_1:grp_1").db, "group_work", VICTIM, { bot_id: VICTIM, status: "waiting" });
   seed(w.storage("ChannelDO", "user_1:chn_1").db, "channel_work", VICTIM, { bot_id: VICTIM, status: "waiting" });
+  // The conversation summaries are in D1 before a test takes its copy.
+  for (const owner of [...Object.keys(OWNERS).map((id) => w.bot(id)), w.group(), w.channel()])
+    await owner.syncConversation();
   return w;
 }
 
