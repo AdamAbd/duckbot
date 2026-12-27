@@ -7,7 +7,7 @@ export interface FrameResult extends FrameStats {
   test: FrameTest;
   repeat: number;
   seconds: number;
-  /** Distance of the scroll in px. */
+  /** Real distance of the scroll in px. */
   moved?: number;
   /** Different text lengths of the reply on the screen, read four times each second. */
   textSteps?: number;
@@ -91,16 +91,18 @@ export async function scroll(surface: Surface, repeat: number): Promise<FrameRes
     const view = document.querySelector('[data-slot="message-scroller-viewport"]');
     const frames = [];
     let position = view.scrollTop;
+    let shown = position;
     let moved = 0;
     const next = (t) => {
       const last = frames.at(-1) ?? t;
       frames.push(t);
       const seconds = (t - frames[0]) / 1000;
+      // The real position of the last frame, before this frame changes it.
+      moved += Math.abs(view.scrollTop - shown);
+      shown = view.scrollTop;
       if (seconds >= ${2 * SCROLL.seconds}) return resolve({ frames, moved });
-      const before = position;
       position += (seconds < ${SCROLL.seconds} ? -1 : 1) * ${SCROLL.speed} * ((t - last) / 1000);
       view.scrollTop = position;
-      moved += Math.abs(position - before);
       requestAnimationFrame(next);
     };
     requestAnimationFrame(next);

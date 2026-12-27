@@ -110,10 +110,12 @@ export async function openDesktopWindow(
 ): Promise<Surface> {
   const port = 4790;
   const driver: ChildProcess = spawn("WebKitWebDriver", [`--port=${port}`], {
-    stdio: "ignore",
+    // Without this output, a crash of the application only shows as a lost session.
+    stdio: ["ignore", "ignore", "inherit"],
     env: { ...process.env, DUCKBOT_API_URL: apiUrl, TAURI_AUTOMATION: "true", TAURI_WEBVIEW_AUTOMATION: "true" },
   });
-  let base = `http://127.0.0.1:${port}`;
+  const server = `http://127.0.0.1:${port}`;
+  let base = server;
   const call = async <T>(method: "GET" | "POST" | "DELETE", path: string, body?: object): Promise<T> => {
     const response = await fetch(`${base}${path}`, {
       method,
@@ -132,16 +134,35 @@ export async function openDesktopWindow(
       await pause(200);
     }
   }
-  const created = await call<{
-    sessionId: string;
-    capabilities: { browserVersion: string };
-  }>("POST", "/session", {
-    capabilities: { alwaysMatch: { "webkitgtk:browserOptions": { binary: application, args: [] } } },
-  });
-  base += `/session/${created.sessionId}`;
-  await call("POST", "/window/rect", { x: 0, y: 0, ...size });
-
   let limit = 0;
+  let pid = 0;
+  /** Start the application. Returns the version of wry, the WebView library of Tauri. */
+  const launch = async (): Promise<string> => {
+    base = server;
+    limit = 0;
+    const created = await call<{
+      sessionId: string;
+      capabilities: { browserVersion: string; "webkit:processID": number };
+    }>("POST", "/session", {
+      capabilities: { alwaysMatch: { "webkitgtk:browserOptions": { binary: application, args: [] } } },
+    });
+    base = `${server}/session/${created.sessionId}`;
+    pid = created.capabilities["webkit:processID"];
+    await call("POST", "/window/rect", { x: 0, y: 0, ...size });
+    return created.capabilities.browserVersion;
+  };
+  /** A closed window keeps the application in the tray, and only one can run. So end the process. */
+  const quit = async () => {
+    await call("DELETE", "").catch(() => undefined);
+    try {
+      process.kill(pid);
+    } catch {
+      // already gone
+    }
+    await pause(1_000);
+  };
+  const wry = await launch();
+
   const js = async <T>(expression: string, timeoutMs = 5_000): Promise<T> => {
     // A page that loads again never answers. Then only this limit ends the call.
     if (timeoutMs !== limit) await call("POST", "/timeouts", { script: (limit = timeoutMs) });
@@ -160,15 +181,21 @@ export async function openDesktopWindow(
   // The build of the application needs `pkg-config` too.
   const webkit = execFileSync("pkg-config", ["--modversion", "webkit2gtk-4.1"], { encoding: "utf8" }).trim();
   return {
-    browser: `WebKitGTK ${webkit}, wry ${created.capabilities.browserVersion} (Tauri window)`,
+    browser: `WebKitGTK ${webkit}, wry ${wry} (Tauri window)`,
     js,
     async go(path) {
       await js(`(location.hash = ${JSON.stringify(`#${path}`)}, true)`);
     },
     async signOut() {
+      // WebKitGTK 2.54.5 can crash when the page leaves a chat for the sign-in page. So start again.
       await js(`window.__TAURI_INTERNALS__.invoke("auth_clear_token").then(() => true)`);
-      await js(`(location.hash = "#/sign-in", setTimeout(() => location.reload(), 50), true)`);
-      await pause(1_000);
+      await quit();
+      await launch();
+      await js(`new Promise((resolve) => {
+        const look = () => (document.body?.innerText.trim() ? resolve(true) : setTimeout(look, 50));
+        look();
+      })`);
+      await js(`(location.hash = "#/sign-in", true)`);
     },
     async type(selector, text) {
       await js(focus(selector));
@@ -176,7 +203,7 @@ export async function openDesktopWindow(
     },
     enter: () => keys("\uE007"),
     async close() {
-      await call("DELETE", "").catch(() => undefined);
+      await quit();
       driver.kill();
     },
   };
