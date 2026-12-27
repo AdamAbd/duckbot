@@ -71,7 +71,7 @@ export function ListCard({ children, className }: ListCardProps) {
 
 export function SectionHeader({ title, count, action, id, className }: SectionHeaderProps) {
   return (
-    <View className={cn("w-full flex-row items-center justify-between gap-2", className)}>
+    <View className={cn("w-full flex-row flex-wrap items-center justify-between gap-x-2", className)}>
       <Text role="heading" nativeID={id} className="min-w-0 shrink font-medium">
         {title}
         {count === undefined ? null : <Text className="text-muted-foreground">{` ${count}`}</Text>}

@@ -78,7 +78,10 @@ export function ListCard({ children, className }: ListCardProps) {
 
 export function SectionHeader({ title, count, action, id, className }: SectionHeaderProps) {
   return (
-    <div data-slot="section-header" className={cn("flex w-full items-center justify-between gap-2", className)}>
+    <div
+      data-slot="section-header"
+      className={cn("flex w-full flex-wrap items-center justify-between gap-x-2", className)}
+    >
       <h3 id={id} className="min-w-0 text-sm font-medium text-foreground">
         {title}
         {count === undefined ? null : <span className="font-normal text-muted-foreground">{` ${count}`}</span>}
