@@ -1,13 +1,13 @@
 {
   "surface": "desktop-linux",
   "commit": "462677d3b3907ee09dea4f0382c2e677dfdf7850",
-  "date": "2026-12-27T14:53:27.246Z",
+  "date": "2026-12-27T15:45:16.061Z",
   "build": "tauri build --debug --no-bundle (production React, debug Rust)",
   "browser": "WebKitGTK 2.54.5, wry 0.58.2 (Tauri window)",
   "renderer": "Apple GPU",
   "window": "1440 × 900 px, scale 1",
   "device": "AMD EPYC, 4 cores, 8 GB, linux x64 6.18.60-instabox",
-  "stolenCpu": "34.3%",
+  "stolenCpu": "18.7%",
   "node": "v26.15.1",
   "data": "Alex Doe, Chief of Staff, Research Bot, Code Bot, duckbot-echo (Echo Model), 40 exchanges in the long chat",
   "tasks": [
@@ -18,8 +18,8 @@
       "actions": 3,
       "retried": 0,
       "errors": 0,
-      "totalMs": 410,
-      "waitMs": 226
+      "totalMs": 283,
+      "waitMs": 170
     },
     {
       "task": "Reply",
@@ -28,8 +28,8 @@
       "actions": 2,
       "retried": 0,
       "errors": 0,
-      "totalMs": 294,
-      "waitMs": 142
+      "totalMs": 222,
+      "waitMs": 110
     },
     {
       "task": "Approval",
@@ -38,11 +38,11 @@
       "actions": 3,
       "retried": 0,
       "errors": 0,
-      "totalMs": 742,
-      "waitMs": 501,
+      "totalMs": 575,
+      "waitMs": 397,
       "parts": {
-        "Request shows": 195,
-        "Result shows": 306
+        "Request shows": 166,
+        "Result shows": 231
       }
     },
     {
@@ -52,8 +52,8 @@
       "actions": 3,
       "retried": 0,
       "errors": 0,
-      "totalMs": 878,
-      "waitMs": 468
+      "totalMs": 725,
+      "waitMs": 365
     },
     {
       "task": "Failed connection",
@@ -62,11 +62,11 @@
       "actions": 2,
       "retried": 0,
       "errors": 0,
-      "totalMs": 2132,
-      "waitMs": 1988,
+      "totalMs": 2070,
+      "waitMs": 1934,
       "parts": {
-        "Notice shows": 1515,
-        "Connection returns": 291
+        "Notice shows": 1512,
+        "Connection returns": 309
       }
     },
     {
@@ -76,8 +76,8 @@
       "actions": 3,
       "retried": 0,
       "errors": 0,
-      "totalMs": 381,
-      "waitMs": 205
+      "totalMs": 286,
+      "waitMs": 169
     },
     {
       "task": "Reply",
@@ -86,8 +86,8 @@
       "actions": 2,
       "retried": 0,
       "errors": 0,
-      "totalMs": 323,
-      "waitMs": 97
+      "totalMs": 273,
+      "waitMs": 109
     },
     {
       "task": "Approval",
@@ -96,11 +96,11 @@
       "actions": 3,
       "retried": 0,
       "errors": 0,
-      "totalMs": 753,
-      "waitMs": 451,
+      "totalMs": 589,
+      "waitMs": 400,
       "parts": {
-        "Request shows": 159,
-        "Result shows": 292
+        "Request shows": 139,
+        "Result shows": 261
       }
     },
     {
@@ -110,8 +110,8 @@
       "actions": 3,
       "retried": 0,
       "errors": 0,
-      "totalMs": 897,
-      "waitMs": 403
+      "totalMs": 781,
+      "waitMs": 383
     },
     {
       "task": "Failed connection",
@@ -120,69 +120,69 @@
       "actions": 2,
       "retried": 0,
       "errors": 0,
-      "totalMs": 2100,
-      "waitMs": 1904,
-      "parts": {
-        "Notice shows": 1517,
-        "Connection returns": 308
-      }
-    },
-    {
-      "task": "Sign-in",
-      "round": 3,
-      "completed": true,
-      "actions": 3,
-      "retried": 0,
-      "errors": 0,
-      "totalMs": 355,
-      "waitMs": 183
-    },
-    {
-      "task": "Reply",
-      "round": 3,
-      "completed": true,
-      "actions": 2,
-      "retried": 0,
-      "errors": 0,
-      "totalMs": 321,
-      "waitMs": 161
-    },
-    {
-      "task": "Approval",
-      "round": 3,
-      "completed": true,
-      "actions": 3,
-      "retried": 0,
-      "errors": 0,
-      "totalMs": 670,
-      "waitMs": 430,
-      "parts": {
-        "Request shows": 163,
-        "Result shows": 267
-      }
-    },
-    {
-      "task": "Routine",
-      "round": 3,
-      "completed": true,
-      "actions": 3,
-      "retried": 0,
-      "errors": 0,
-      "totalMs": 937,
-      "waitMs": 424
-    },
-    {
-      "task": "Failed connection",
-      "round": 3,
-      "completed": true,
-      "actions": 2,
-      "retried": 0,
-      "errors": 0,
-      "totalMs": 2074,
-      "waitMs": 1896,
+      "totalMs": 2049,
+      "waitMs": 1924,
       "parts": {
         "Notice shows": 1516,
-        "Connection returns": 286
+        "Connection returns": 287
+      }
+    },
+    {
+      "task": "Sign-in",
+      "round": 3,
+      "completed": true,
+      "actions": 3,
+      "retried": 0,
+      "errors": 0,
+      "totalMs": 409,
+      "waitMs": 201
+    },
+    {
+      "task": "Reply",
+      "round": 3,
+      "completed": true,
+      "actions": 2,
+      "retried": 0,
+      "errors": 0,
+      "totalMs": 275,
+      "waitMs": 132
+    },
+    {
+      "task": "Approval",
+      "round": 3,
+      "completed": true,
+      "actions": 3,
+      "retried": 0,
+      "errors": 0,
+      "totalMs": 699,
+      "waitMs": 499,
+      "parts": {
+        "Request shows": 209,
+        "Result shows": 290
+      }
+    },
+    {
+      "task": "Routine",
+      "round": 3,
+      "completed": true,
+      "actions": 3,
+      "retried": 0,
+      "errors": 0,
+      "totalMs": 884,
+      "waitMs": 419
+    },
+    {
+      "task": "Failed connection",
+      "round": 3,
+      "completed": true,
+      "actions": 2,
+      "retried": 0,
+      "errors": 0,
+      "totalMs": 2054,
+      "waitMs": 1892,
+      "parts": {
+        "Notice shows": 1522,
+        "Connection returns": 294
       }
     },
     {
@@ -192,8 +192,8 @@
       "actions": 3,
       "retried": 0,
       "errors": 0,
-      "totalMs": 307,
-      "waitMs": 174
+      "totalMs": 327,
+      "waitMs": 187
     },
     {
       "task": "Reply",
@@ -202,8 +202,8 @@
       "actions": 2,
       "retried": 0,
       "errors": 0,
-      "totalMs": 319,
-      "waitMs": 133
+      "totalMs": 331,
+      "waitMs": 138
     },
     {
       "task": "Approval",
@@ -212,11 +212,11 @@
       "actions": 3,
       "retried": 0,
       "errors": 0,
-      "totalMs": 785,
-      "waitMs": 478,
+      "totalMs": 819,
+      "waitMs": 549,
       "parts": {
-        "Request shows": 184,
-        "Result shows": 294
+        "Request shows": 219,
+        "Result shows": 330
       }
     },
     {
@@ -226,8 +226,8 @@
       "actions": 3,
       "retried": 0,
       "errors": 0,
-      "totalMs": 1046,
-      "waitMs": 516
+      "totalMs": 1033,
+      "waitMs": 446
     },
     {
       "task": "Failed connection",
@@ -236,11 +236,11 @@
       "actions": 2,
       "retried": 0,
       "errors": 0,
-      "totalMs": 2220,
-      "waitMs": 1982,
+      "totalMs": 2079,
+      "waitMs": 1926,
       "parts": {
-        "Notice shows": 1518,
-        "Connection returns": 305
+        "Notice shows": 1517,
+        "Connection returns": 292
       }
     },
     {
@@ -250,8 +250,8 @@
       "actions": 3,
       "retried": 0,
       "errors": 0,
-      "totalMs": 1241,
-      "waitMs": 331
+      "totalMs": 311,
+      "waitMs": 175
     },
     {
       "task": "Reply",
@@ -260,8 +260,8 @@
       "actions": 2,
       "retried": 0,
       "errors": 0,
-      "totalMs": 334,
-      "waitMs": 136
+      "totalMs": 317,
+      "waitMs": 90
     },
     {
       "task": "Approval",
@@ -270,11 +270,11 @@
       "actions": 3,
       "retried": 0,
       "errors": 0,
-      "totalMs": 859,
-      "waitMs": 527,
+      "totalMs": 725,
+      "waitMs": 484,
       "parts": {
-        "Request shows": 223,
-        "Result shows": 304
+        "Request shows": 177,
+        "Result shows": 307
       }
     },
     {
@@ -284,8 +284,8 @@
       "actions": 3,
       "retried": 0,
       "errors": 0,
-      "totalMs": 1133,
-      "waitMs": 523
+      "totalMs": 967,
+      "waitMs": 454
     },
     {
       "task": "Failed connection",
@@ -294,11 +294,11 @@
       "actions": 2,
       "retried": 0,
       "errors": 0,
-      "totalMs": 2181,
-      "waitMs": 1986,
+      "totalMs": 2088,
+      "waitMs": 1882,
       "parts": {
-        "Notice shows": 1528,
-        "Connection returns": 303
+        "Notice shows": 1517,
+        "Connection returns": 294
       }
     }
   ],
@@ -306,11 +306,11 @@
     {
       "test": "Still page",
       "round": 1,
-      "frames": 185,
+      "frames": 186,
       "median": 16,
       "p95": 17,
-      "p99": 19,
-      "max": 19,
+      "p99": 18,
+      "max": 25,
       "over25": 0,
       "over50": 0,
       "seconds": 3
@@ -318,37 +318,37 @@
     {
       "test": "Scroll",
       "round": 1,
-      "frames": 428,
+      "frames": 467,
       "median": 17,
-      "p95": 31,
-      "p99": 37,
-      "max": 54,
-      "over25": 60,
-      "over50": 1,
+      "p95": 26,
+      "p99": 31,
+      "max": 35,
+      "over25": 27,
+      "over50": 0,
       "seconds": 8,
-      "moved": 23982
+      "moved": 23964
     },
     {
       "test": "Streamed reply",
       "round": 1,
-      "frames": 137,
-      "median": 50,
-      "p95": 72,
-      "p99": 88,
-      "max": 104,
-      "over25": 125,
-      "over50": 67,
-      "seconds": 6.9,
-      "textSteps": 27
+      "frames": 154,
+      "median": 41,
+      "p95": 58,
+      "p99": 62,
+      "max": 78,
+      "over25": 137,
+      "over50": 30,
+      "seconds": 6.1,
+      "textSteps": 25
     },
     {
       "test": "Still page",
       "round": 2,
-      "frames": 185,
+      "frames": 186,
       "median": 16,
       "p95": 17,
-      "p99": 19,
-      "max": 19,
+      "p99": 17,
+      "max": 17,
       "over25": 0,
       "over50": 0,
       "seconds": 3
@@ -356,142 +356,142 @@
     {
       "test": "Scroll",
       "round": 2,
-      "frames": 405,
-      "median": 18,
-      "p95": 33,
-      "p99": 46,
-      "max": 52,
-      "over25": 77,
-      "over50": 2,
+      "frames": 478,
+      "median": 16,
+      "p95": 24,
+      "p99": 26,
+      "max": 33,
+      "over25": 8,
+      "over50": 0,
+      "seconds": 8,
+      "moved": 23973
+    },
+    {
+      "test": "Streamed reply",
+      "round": 2,
+      "frames": 157,
+      "median": 41,
+      "p95": 54,
+      "p99": 64,
+      "max": 68,
+      "over25": 139,
+      "over50": 21,
+      "seconds": 6.2,
+      "textSteps": 24
+    },
+    {
+      "test": "Still page",
+      "round": 3,
+      "frames": 186,
+      "median": 16,
+      "p95": 17,
+      "p99": 18,
+      "max": 19,
+      "over25": 0,
+      "over50": 0,
+      "seconds": 3
+    },
+    {
+      "test": "Scroll",
+      "round": 3,
+      "frames": 450,
+      "median": 16,
+      "p95": 29,
+      "p99": 37,
+      "max": 42,
+      "over25": 44,
+      "over50": 0,
+      "seconds": 8,
+      "moved": 23985
+    },
+    {
+      "test": "Streamed reply",
+      "round": 3,
+      "frames": 133,
+      "median": 48,
+      "p95": 72,
+      "p99": 103,
+      "max": 136,
+      "over25": 128,
+      "over50": 55,
+      "seconds": 6.6,
+      "textSteps": 25
+    },
+    {
+      "test": "Still page",
+      "round": 4,
+      "frames": 157,
+      "median": 17,
+      "p95": 30,
+      "p99": 36,
+      "max": 37,
+      "over25": 22,
+      "over50": 0,
+      "seconds": 3
+    },
+    {
+      "test": "Scroll",
+      "round": 4,
+      "frames": 398,
+      "median": 17,
+      "p95": 37,
+      "p99": 54,
+      "max": 72,
+      "over25": 70,
+      "over50": 6,
       "seconds": 8,
       "moved": 23961
     },
     {
       "test": "Streamed reply",
-      "round": 2,
-      "frames": 130,
-      "median": 49,
-      "p95": 72,
-      "p99": 77,
-      "max": 79,
-      "over25": 128,
-      "over50": 58,
-      "seconds": 6.5,
-      "textSteps": 26
-    },
-    {
-      "test": "Still page",
-      "round": 3,
-      "frames": 178,
-      "median": 16,
-      "p95": 24,
-      "p99": 28,
-      "max": 28,
-      "over25": 6,
-      "over50": 0,
-      "seconds": 3
-    },
-    {
-      "test": "Scroll",
-      "round": 3,
-      "frames": 272,
-      "median": 24,
-      "p95": 59,
-      "p99": 105,
-      "max": 146,
-      "over25": 125,
-      "over50": 26,
-      "seconds": 8,
-      "moved": 23958
-    },
-    {
-      "test": "Streamed reply",
-      "round": 3,
-      "frames": 125,
-      "median": 56,
-      "p95": 93,
-      "p99": 107,
-      "max": 112,
-      "over25": 121,
-      "over50": 82,
-      "seconds": 7.3,
-      "textSteps": 29
-    },
-    {
-      "test": "Still page",
       "round": 4,
+      "frames": 133,
+      "median": 49,
+      "p95": 65,
+      "p99": 79,
+      "max": 92,
+      "over25": 127,
+      "over50": 55,
+      "seconds": 6.2,
+      "textSteps": 25
+    },
+    {
+      "test": "Still page",
+      "round": 5,
       "frames": 185,
       "median": 16,
       "p95": 18,
-      "p99": 23,
-      "max": 23,
+      "p99": 19,
+      "max": 20,
       "over25": 0,
       "over50": 0,
       "seconds": 3
     },
     {
       "test": "Scroll",
-      "round": 4,
-      "frames": 295,
-      "median": 24,
-      "p95": 49,
-      "p99": 64,
-      "max": 72,
-      "over25": 133,
-      "over50": 12,
+      "round": 5,
+      "frames": 429,
+      "median": 17,
+      "p95": 31,
+      "p99": 40,
+      "max": 61,
+      "over25": 60,
+      "over50": 2,
       "seconds": 8,
-      "moved": 23892
+      "moved": 23991
     },
     {
       "test": "Streamed reply",
-      "round": 4,
-      "frames": 123,
+      "round": 5,
+      "frames": 115,
       "median": 55,
-      "p95": 101,
-      "p99": 141,
-      "max": 177,
-      "over25": 115,
-      "over50": 79,
-      "seconds": 7.3,
-      "textSteps": 27
-    },
-    {
-      "test": "Still page",
-      "round": 5,
-      "frames": 183,
-      "median": 16,
-      "p95": 19,
-      "p99": 20,
-      "max": 24,
-      "over25": 0,
-      "over50": 0,
-      "seconds": 3
-    },
-    {
-      "test": "Scroll",
-      "round": 5,
-      "frames": 251,
-      "median": 26,
-      "p95": 64,
-      "p99": 89,
-      "max": 144,
-      "over25": 129,
-      "over50": 34,
-      "seconds": 8,
-      "moved": 23934
-    },
-    {
-      "test": "Streamed reply",
-      "round": 5,
-      "frames": 118,
-      "median": 70,
-      "p95": 126,
-      "p99": 165,
-      "max": 196,
-      "over25": 108,
-      "over50": 93,
-      "seconds": 8.5,
-      "textSteps": 32
+      "p95": 86,
+      "p99": 111,
+      "max": 125,
+      "over25": 113,
+      "over50": 67,
+      "seconds": 6.6,
+      "textSteps": 26
     }
   ]
 }
