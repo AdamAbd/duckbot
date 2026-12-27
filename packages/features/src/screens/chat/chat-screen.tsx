@@ -52,7 +52,7 @@ import { useSession } from "../../app/session";
 import { useNavigation, useSearchUpdater } from "../../navigation";
 import { appLogo } from "../settings/catalog";
 import { CodingRunCard } from "../computer/coding-run-card";
-import { activeModel } from "./active-model";
+import { activeModel, isWork } from "./active-model";
 import { ApprovalBlock, useApprovalActions } from "./approval-block";
 import { A4_CHIP_LABELS, useOnboardingItems } from "./onboarding";
 import { SecretRequestBlock } from "./secret-card";
@@ -577,7 +577,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
             // M8 animated duckvatar: thinking, working (a step runs), or waiting (Approval).
             state: duckStateFor({
               status: chat.active?.status ?? null,
-              step: chat.active && "steps" in chat.active && chat.active.steps.length > 0 ? "step" : null,
+              step: chat.active && "steps" in chat.active && chat.active.steps.some(isWork) ? "step" : null,
             }),
             onSelect: () => setSearch({ panel: "profile" }),
           }}

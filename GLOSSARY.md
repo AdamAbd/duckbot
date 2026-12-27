@@ -87,7 +87,7 @@ The bar at the top of each page. In a conversation, it shows the Bot Identity an
 *Do not use*: Quiet-pill Top Bar, chat header bar
 
 **Bot Identity**
-The raised pill in the Top Bar of a conversation. It shows the avatar, the name, and the active Model of the Bot. It opens the Bot Panel. It does not change the Model. If the Backup Model answers, the pill shows that Model and `Backup`. A Group shows its number of Bots, and a Channel shows only its name. These two pills do not open a panel. On mobile, the pill is beside Back.
+The raised pill in the Top Bar of a conversation. It shows the avatar, the name, and the active Model of the Bot. It opens the Bot Panel. It does not change the Model. If the Backup Model answers, the pill shows that Model and `Backup`. A Group shows its number of Bots, and a Channel shows `#` and its name. These two pills do not open a panel. On mobile, the pill is beside Back.
 *Do not use*: Model selector pill, chat title
 
 **Work Panel**

@@ -170,6 +170,7 @@ function ChatScreen() {
             logo: "claude",
             onSelect: () => setPanel(true),
           }}
+          onBack={() => undefined}
           onMore={() => undefined}
         />
       }
