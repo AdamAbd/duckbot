@@ -69,6 +69,8 @@ export interface ThreadInput {
   overlay: readonly OverlayMessage[];
   /** Message ids that were ever persisted (a retry deletes them; never resurrect from the overlay). */
   everPersisted: ReadonlySet<string>;
+  /** Message ids and run ids that Retry or Edit deleted on the server (live event). */
+  removedIds?: readonly string[];
   pending: readonly PendingUserMessage[];
   /** Steer messages the Bot read (live `steer-read`), before the refetch lands. */
   readIds: ReadonlySet<string>;
@@ -178,7 +180,14 @@ function placeShowSteps(items: readonly ThreadItem[]): void {
   }
 }
 
-export function buildThread(input: ThreadInput): ThreadItem[] {
+export function buildThread(source: ThreadInput): ThreadItem[] {
+  // The reads of messages and Turns can still have what Retry or Edit deleted.
+  const removed = new Set(source.removedIds);
+  const input: ThreadInput = {
+    ...source,
+    messages: source.messages.filter((m) => !removed.has(m.id)),
+    turns: source.turns.filter((t) => !removed.has(t.runId)),
+  };
   const hiddenHeartbeatRuns = new Set<string>(input.turns.filter((t) => t.origin === "heartbeat").map((t) => t.runId));
   const visibleTurns = input.turns.filter((t) => !hiddenHeartbeatRuns.has(t.runId));
   const turns = new Map<string, AnyTurn>(visibleTurns.map((t) => [t.runId, t]));
@@ -284,19 +293,16 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
 
   // Live overlay: assistant messages still streaming, or done while the saved message still loads.
   const savedReplies = new Set(input.messages.map((m) => (m.role === "assistant" ? m.runId : null)));
-  const askedRuns = new Set([...input.messages.filter((m) => m.role === "user"), ...input.pending].map((m) => m.runId));
-  /** Retry and Edit answer an old User message again, so their Turn has no User message of its own. */
-  const replaced = (turn: AnyTurn) =>
-    visibleTurns.some(
-      (t) =>
-        t.origin === "user" && !t.parentRunId && !askedRuns.has(t.runId) && time(t.startedAt) > time(turn.startedAt),
-    );
+  /** The list has a newer message than the end of this Turn, so it has no saved reply: it was removed. */
+  const isGone = (turn: AnyTurn) =>
+    !!turn.endedAt && input.messages.some((m) => time(m.createdAt) > time(turn.endedAt));
   for (const o of input.overlay) {
     if (o.role !== "assistant" || persistedIds.has(o.id) || input.everPersisted.has(o.id) || !o.runId) continue;
+    if (removed.has(o.id) || removed.has(o.runId)) continue;
     if (hiddenHeartbeatRuns.has(o.runId) || isNothingToReportMessage(o.parts)) continue;
     const turn = turns.get(o.runId);
     const ended = turn !== undefined && !ACTIVE.has(turn.status);
-    if (ended && (turn.status !== "done" || savedReplies.has(o.runId) || replaced(turn))) continue;
+    if (ended && (turn.status !== "done" || savedReplies.has(o.runId) || isGone(turn))) continue;
     const item = replyItemFor(o.runId, input.now, o.id);
     pushSegments(item, o.runId, textOf(o, !ended));
   }
