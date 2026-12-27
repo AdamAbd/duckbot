@@ -3,6 +3,7 @@ import {
   isRoutineChange,
   isNothingToReport,
   type Approval,
+  type ChatFileState,
   type ChatMessage,
   type CodingRun,
   type TurnState,
@@ -76,6 +77,8 @@ export interface UserItem {
   kind: "user";
   id: string;
   text: string;
+  /** Files that the Bot could not read in full, by file id (server truth). */
+  fileStates?: Readonly<Record<string, ChatFileState>>;
   waiting: boolean;
   /** Not persisted yet. */
   pending: boolean;
@@ -216,6 +219,7 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
         kind: "user",
         id: m.id,
         text: m.parts.map((p) => (p.type === "text" ? p.content : "")).join(""),
+        fileStates: Object.assign({}, ...m.parts.map((p) => (p.type === "text" ? p.fileStates : undefined))),
         waiting: m.delivery === "waiting" && !input.readIds.has(m.id),
         pending: false,
         createdAt: created,

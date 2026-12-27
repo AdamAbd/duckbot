@@ -2,6 +2,8 @@ import { z } from "zod";
 
 export const MAX_CHAT_BYTES = 5 * 1024 * 1024;
 export const MAX_CHAT_FILES = 4;
+/** The Bot reads this many characters of a text file. */
+export const MAX_CHAT_FILE_CHARS = 32_000;
 export const ChatFile = z.object({
   id: z.uuid(),
   name: z
@@ -23,6 +25,9 @@ export const ChatFile = z.object({
   size: z.number().int().positive().max(MAX_CHAT_BYTES),
 });
 export type ChatFile = z.infer<typeof ChatFile>;
+/** `missing`: the Bot cannot read the file (not in storage, changed, or a storage error). `partial`: the text is longer than `MAX_CHAT_FILE_CHARS`. */
+export const ChatFileState = z.enum(["missing", "partial"]);
+export type ChatFileState = z.infer<typeof ChatFileState>;
 export const UploadChatFile = ChatFile.omit({ id: true }).extend({
   data: z
     .base64()

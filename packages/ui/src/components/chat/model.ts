@@ -47,7 +47,16 @@ export interface ChatAttachmentData {
   meta?: string;
   /** Image thumbnail URL. */
   src?: string;
-  state?: "idle" | "uploading" | "error";
+  /** Sent files only: `missing` = the Bot could not read the file, `partial` = the Bot read only the start of the text. */
+  state?: "idle" | "uploading" | "error" | "missing" | "partial";
+}
+
+/** Second line of a file: its state, or its type and size. */
+export function attachmentNote({ state, meta }: ChatAttachmentData): string | undefined {
+  if (state === "error") return "Couldn't upload";
+  if (state === "missing") return "Not available";
+  if (state === "partial") return "Read in part";
+  return meta;
 }
 
 export interface ChatMessageData {

@@ -413,7 +413,13 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         {files.map((file) => (
           <MessageAttachment
             key={file.id}
-            attachment={{ id: file.id, name: file.name, kind: "file", meta: Math.ceil(file.size / 1024) + " KB" }}
+            attachment={{
+              id: file.id,
+              name: file.name,
+              kind: "file",
+              meta: Math.ceil(file.size / 1024) + " KB",
+              state: item.fileStates?.[file.id],
+            }}
           />
         ))}
         {text ? <ChatMessage sender="user" text={text} /> : null}
