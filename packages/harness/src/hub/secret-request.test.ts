@@ -615,3 +615,88 @@ describe("An Approval on Desk (#55)", () => {
     expect(notify).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("Workers AI in the first run (#37)", () => {
+  const ACCOUNT = "a".repeat(32);
+  const choose = (w: World, extra: object = {}) =>
+    w.hub.applyOnboarding(
+      { action: "choose-model", vendor: "workers-ai", model: "@cf/openai/gpt-oss-120b", ...extra },
+      "bot_1",
+    );
+  const baseUrl = `https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/ai/v1`;
+
+  it("asks with one card, then saves the account ID and the token together", async () => {
+    const w = world();
+    const state = await choose(w);
+    expect(state).toMatchObject({ step: "a3-enter-key", secretRequestId: expect.any(String) });
+    expect(w.requests()).toHaveLength(1);
+    expect(await w.hub.getSecretRequest(state.secretRequestId!)).toMatchObject({
+      vendor: "workers-ai",
+      binding: { host: "api.cloudflare.com" },
+    });
+    expect(await w.hub.listVendors()).toEqual([]);
+
+    await w.hub.saveSecret({ ...saveBody(state.secretRequestId!), accountId: ACCOUNT });
+    expect(await w.hub.getOnboarding()).toMatchObject({ step: "a4-key-saved", secretRequestId: null });
+    expect(await w.hub.listVendors()).toMatchObject([{ vendor: "workers-ai", baseUrl, hasKey: true }]);
+    expect((await w.hub.getModelSlots()).main?.model.vendor).toBe("workers-ai");
+    expect(w.turns()).toHaveLength(0);
+    for (const place of [dump(w.hubDb), dump(w.botDb), logged.join(), w.hub.sent.join(), w.bot.sent.join()]) {
+      expect(place).not.toContain(FAKE_VALUE);
+    }
+  });
+
+  it.each([
+    ["no account ID", {}],
+    ["a wrong account ID", { accountId: "not-an-account" }],
+    ["a wrong token", { accountId: ACCOUNT, value: "short" }],
+  ])("saves nothing with %s, and the card stays open", async (_name, wrong) => {
+    const w = world();
+    const { secretRequestId } = await choose(w);
+    await expect(w.hub.saveSecret({ ...saveBody(secretRequestId!), ...wrong })).rejects.toThrow(/^\[bad_request\]/);
+    expect(await w.hub.listSecrets()).toEqual([]);
+    expect(await w.hub.listVendors()).toEqual([]);
+    expect(await w.hub.getOnboarding()).toMatchObject({ step: "a3-enter-key", secretRequestId });
+  });
+
+  it("saves nothing when a write fails", async () => {
+    const w = world();
+    const { secretRequestId } = await choose(w);
+    w.hubDb.exec("CREATE TRIGGER broken BEFORE INSERT ON secrets BEGIN SELECT RAISE(ABORT, 'broken'); END");
+    await expect(w.hub.saveSecret({ ...saveBody(secretRequestId!), accountId: ACCOUNT })).rejects.toThrow();
+    expect(await w.hub.listVendors()).toEqual([]);
+    expect(await w.hub.getOnboarding()).toMatchObject({ step: "a3-enter-key", secretRequestId });
+  });
+
+  it("Not now goes back to A2 and keeps nothing", async () => {
+    const w = world();
+    const { secretRequestId } = await choose(w);
+    await w.hub.cancelSecretRequest(secretRequestId!);
+    expect(await w.hub.getOnboarding()).toMatchObject({ step: "a2-choose-model", secretRequestId: null });
+    expect(await w.hub.listVendors()).toEqual([]);
+  });
+
+  it("asks for the account ID again when Vault has the token without it", async () => {
+    const w = world();
+    const { requestId: _none, ...body } = saveBody("");
+    await w.hub.saveSecret({ ...body, name: "WORKERS_AI_TOKEN", kind: "model-key", vendor: "workers-ai" });
+    const { secretRequestId, step } = await choose(w);
+    expect(step).toBe("a3-enter-key");
+    await w.hub.saveSecret({ ...saveBody(secretRequestId!), accountId: ACCOUNT });
+    expect(await w.hub.listVendors()).toMatchObject([{ vendor: "workers-ai", baseUrl }]);
+  });
+
+  it("accepts an older app, which sends the account ID with the Model", async () => {
+    const w = world();
+    const { secretRequestId } = await choose(w, { accountId: ACCOUNT });
+    await w.hub.saveSecret(saveBody(secretRequestId!));
+    expect(await w.hub.listVendors()).toMatchObject([{ baseUrl, hasKey: true }]);
+  });
+
+  it("other vendors save without an account ID", async () => {
+    const w = world();
+    const { secretRequestId } = await pendingModelKey(w);
+    await w.hub.saveSecret({ ...saveBody(secretRequestId!), accountId: ACCOUNT });
+    expect(await w.hub.listVendors()).toMatchObject([{ vendor: "anthropic", baseUrl: null, hasKey: true }]);
+  });
+});

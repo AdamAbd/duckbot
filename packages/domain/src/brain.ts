@@ -33,7 +33,7 @@ export const ModelVendor = z.enum([
 ]);
 export type ModelVendor = z.infer<typeof ModelVendor>;
 
-export const CloudflareAccountId = z.string().regex(/^[a-f0-9]{32}$/);
+export const CloudflareAccountId = z.string().regex(/^[a-f0-9]{32}$/, "Enter the 32-character account ID.");
 export function workersAIBaseURL(accountId: string) {
   return `https://api.cloudflare.com/client/v4/accounts/${CloudflareAccountId.parse(accountId)}/ai/v1`;
 }

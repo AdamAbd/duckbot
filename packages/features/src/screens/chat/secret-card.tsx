@@ -1,4 +1,5 @@
 import { KeyHelp } from "../settings/key-guide";
+import { CloudflareAccountId, SaveSecretInput } from "@duckbot/domain";
 import { ApiError, useCancelSecretRequest, useSaveSecret, useSecretRequest } from "@duckbot/data";
 import {
   Item,
@@ -29,6 +30,22 @@ export function SavedRow({ title, description }: { title: string; description?: 
       </ItemContent>
     </Item>
   );
+}
+
+/** Workers AI needs two values (D0102B). The card accepts a pasted value with spaces around it. */
+const cleanAccountId = (text: string) => text.trim().toLowerCase();
+function checkWorkersAI(value: string, accountId: string) {
+  const token = value.trim();
+  return {
+    ...(CloudflareAccountId.safeParse(cleanAccountId(accountId)).success
+      ? {}
+      : { extra: "Enter the 32-character account ID." }),
+    ...(!token
+      ? { value: "Paste the API token." }
+      : /\s/.test(token) || !SaveSecretInput.shape.value.safeParse(token).success
+        ? { value: "Check the API token and paste it again." }
+        : {}),
+  };
 }
 
 /**
@@ -83,6 +100,7 @@ export function SecretRequestBlock({
   }
   if (req.status === "cancelled") return <SavedRow title={req.name} description="Not added" />;
   const service = req.kind === "composio-key" ? "composio" : req.kind === "instabox-key" ? "instabox" : req.vendor;
+  const workersAI = req.kind === "model-key" && req.vendor === "workers-ai";
   const failed = save.isError ? save.error : cancel.isError ? cancel.error : null;
   return (
     <>
@@ -92,6 +110,7 @@ export function SecretRequestBlock({
         title={title ?? `Add ${req.name}`}
         {...(description ? { description } : {})}
         host={req.binding.host}
+        {...(workersAI ? { extraField: { label: "Account ID" }, placeholder: "API token", check: checkWorkersAI } : {})}
         status={save.isPending ? "saving" : cancel.isPending ? "cancelling" : failed ? "error" : "idle"}
         {...(failed
           ? {
@@ -107,10 +126,18 @@ export function SecretRequestBlock({
           save.reset();
           cancel.mutate(req.id, { onSuccess: onAnswered });
         }}
-        onSave={(value) => {
+        onSave={(value, accountId) => {
           cancel.reset();
           save.mutate(
-            { name: req.name, kind: req.kind, vendor: req.vendor, binding: req.binding, value, requestId: req.id },
+            {
+              name: req.name,
+              kind: req.kind,
+              vendor: req.vendor,
+              binding: req.binding,
+              requestId: req.id,
+              value: workersAI ? value.trim() : value,
+              ...(workersAI ? { accountId: cleanAccountId(accountId) } : {}),
+            },
             {
               onSuccess: () => {
                 if (!savedTitle) toast("Saved to your Vault");

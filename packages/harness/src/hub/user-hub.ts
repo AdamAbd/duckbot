@@ -401,6 +401,17 @@ export class UserHub extends Agent<HarnessEnv> {
       if (!request || request.status !== "pending") throw new HubConflictError("This request is no longer open");
       input = { ...input, name: request.name, kind: request.kind, vendor: request.vendor, binding: request.binding };
     }
+    // One answer has both values of Workers AI. Check the account ID before anything is saved.
+    const workersAI = request?.kind === "model-key" && request.vendor === "workers-ai";
+    if (workersAI && !input.accountId && !this.hasWorkersAccount()) {
+      throw codedError("bad_request", "Enter the 32-character account ID.");
+    }
+    const accountId = workersAI ? input.accountId : undefined;
+    const write = (row: () => void) =>
+      this.ctx.storage.transactionSync(() => {
+        if (accountId) this.setWorkersAccount(accountId);
+        row();
+      });
     const backend: VaultBackend =
       input.kind === "infisical" ? "built-in" : (input.backend ?? (await this.vaultStatus()).defaultBackend);
     const nowMs = Date.now();
@@ -408,8 +419,6 @@ export class UserHub extends Agent<HarnessEnv> {
     if (backend === "infisical") {
       const client = await this.infisicalClient();
       await client.setSecretValue(input.name, input.value);
-      // One name, one backend: drop a built-in copy.
-      this.db.delete(schema.secrets).where(eq(schema.secrets.name, input.name)).run();
       const existing = this.db
         .select()
         .from(schema.externalSecrets)
@@ -426,11 +435,15 @@ export class UserHub extends Agent<HarnessEnv> {
         createdAt: existing?.createdAt ?? nowMs,
         updatedAt: nowMs,
       };
-      if (existing) this.db.update(schema.externalSecrets).set(row).where(eq(schema.externalSecrets.id, row.id)).run();
-      else this.db.insert(schema.externalSecrets).values(row).run();
+      write(() => {
+        // One name, one backend: drop a built-in copy.
+        this.db.delete(schema.secrets).where(eq(schema.secrets.name, input.name)).run();
+        if (existing)
+          this.db.update(schema.externalSecrets).set(row).where(eq(schema.externalSecrets.id, row.id)).run();
+        else this.db.insert(schema.externalSecrets).values(row).run();
+      });
       meta = this.toExternalMetadata(row);
     } else {
-      this.db.delete(schema.externalSecrets).where(eq(schema.externalSecrets.name, input.name)).run();
       const existing = this.db.select().from(schema.secrets).where(eq(schema.secrets.name, input.name)).get();
       const id = existing?.id ?? `sec_${crypto.randomUUID()}`;
       const master = await resolveMasterKey(this.env);
@@ -447,8 +460,11 @@ export class UserHub extends Agent<HarnessEnv> {
         createdAt: existing?.createdAt ?? nowMs,
         updatedAt: nowMs,
       };
-      if (existing) this.db.update(schema.secrets).set(row).where(eq(schema.secrets.id, id)).run();
-      else this.db.insert(schema.secrets).values(row).run();
+      write(() => {
+        this.db.delete(schema.externalSecrets).where(eq(schema.externalSecrets.name, input.name)).run();
+        if (existing) this.db.update(schema.secrets).set(row).where(eq(schema.secrets.id, id)).run();
+        else this.db.insert(schema.secrets).values(row).run();
+      });
       meta = this.toMetadata(row);
     }
     if (request) {
@@ -854,6 +870,22 @@ export class UserHub extends Agent<HarnessEnv> {
       .run();
   }
 
+  /** The account ID of Workers AI is in its base URL. */
+  private setWorkersAccount(accountId: string): void {
+    const baseUrl = workersAIBaseURL(accountId);
+    this.ensureVendor("workers-ai", baseUrl);
+    this.db
+      .update(schema.vendors)
+      .set({ baseUrl, updatedAt: Date.now() })
+      .where(eq(schema.vendors.vendor, "workers-ai"))
+      .run();
+  }
+
+  private hasWorkersAccount(): boolean {
+    const row = this.db.select().from(schema.vendors).where(eq(schema.vendors.vendor, "workers-ai")).get();
+    return Boolean(row?.baseUrl);
+  }
+
   async listVendors(): Promise<VendorEntry[]> {
     const slots = await this.getModelSlots();
     const rows = this.db.select().from(schema.vendors).all();
@@ -1039,11 +1071,13 @@ export class UserHub extends Agent<HarnessEnv> {
     switch (action.action) {
       case "choose-model": {
         const model: ModelRef = { vendor: action.vendor, model: action.model };
-        if (action.vendor === "workers-ai" && !action.accountId)
-          throw new HubConflictError("Enter your Cloudflare account ID.");
-        const baseUrl = action.vendor === "workers-ai" && action.accountId ? workersAIBaseURL(action.accountId) : null;
-        this.ensureVendor(action.vendor, baseUrl, [action.model]);
-        if (this.modelKeyRow(action.vendor)) {
+        const workersAI = action.vendor === "workers-ai";
+        // Older apps send the account ID here. Now the A3 card asks for it together with the token.
+        if (workersAI && action.accountId) this.setWorkersAccount(action.accountId);
+        const ready = !workersAI || this.hasWorkersAccount();
+        // Without the account ID, Workers AI gets its vendor row when the User saves the card.
+        if (ready) this.ensureVendor(action.vendor, null, [action.model]);
+        if (ready && this.modelKeyRow(action.vendor)) {
           // The key already exists: set Main Model now (A3 is skipped).
           const slots = await this.getModelSlots();
           this.writeModelSlots({ ...slots, main: { model, effort: slots.main?.effort ?? "medium" } });
