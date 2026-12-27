@@ -367,11 +367,15 @@ describe("M3 Computer (Instabox, BYOK) fallback", () => {
     const paused = await api.computerAction("pause");
     expect(paused.status).toBe("paused");
 
+    const limits = (await api.getUsage()).codingAgents;
+    expect(limits.snapshots).toMatchObject([{ agent: "claude-code", fiveHourPercent: 82, sevenDayPercent: 20 }]);
     daemon.close();
     await until(async () => {
       const v = await api.getComputers();
       return v.desktops.every((d) => d.presence !== "online") ? true : undefined;
     });
+    // Usage keeps the last limits and their check time.
+    expect((await api.getUsage()).codingAgents).toEqual(limits);
 
     await api.updateBotSettings(BOT, { execution: "desktop", workingFolder: repo });
     await api.setBotBrain(BOT, {

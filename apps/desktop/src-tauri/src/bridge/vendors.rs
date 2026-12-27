@@ -147,6 +147,9 @@ pub fn claude_user_message(text: &str) -> String {
     json!({ "type": "user", "message": { "role": "user", "content": [{ "type": "text", "text": text }] } }).to_string()
 }
 
+/// Asks a Claude Code session for its limits. The answer has a `usage_report` (see `limits`).
+pub const CLAUDE_USAGE_LINE: &str = "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"/usage\"}}\n";
+
 /// A follow-up message line, if this vendor mode takes one.
 pub fn user_message(agent: Agent, text: &str) -> Option<String> {
     match agent {
