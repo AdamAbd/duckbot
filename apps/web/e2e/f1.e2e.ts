@@ -412,8 +412,12 @@ describe("F1 web app", () => {
     a.waitFor(`[...document.querySelectorAll("button")].some((b) => b.textContent.trim() === "Approve")`);
     shot(a, "E7-trigger-approval");
     a.clickButton("Approve");
-    a.waitText("You approved ·");
-    a.waitText("Done:");
+    // The older Approval in this chat already shows "You approved" and "Done:", so wait for this Trigger.
+    a.waitFor(
+      `fetch("/api/routines").then((r) => r.json()).then((r) => r.triggers.some((t) => t.title === ${JSON.stringify(title)}))`,
+      30_000,
+    );
+    a.waitFor(`!document.querySelector('button[aria-label="Stop"]')`, 30_000);
     a.open(servers.webUrl + "/routines");
     a.waitText(title);
     shot(a, "E8-trigger-list");
