@@ -214,7 +214,7 @@ export class ApprovalStore {
    */
   async consume(id: string, input: unknown): Promise<boolean> {
     const row = this.db.select().from(approvals).where(eq(approvals.id, id)).get();
-    if (!row || row.status !== "approved" || row.consumedAt !== null) return false;
+    if (!row || row.status !== "approved" || row.closedBy || row.consumedAt !== null) return false;
     if (row.inputHash !== (await hashInput(input))) return false;
     this.db.update(approvals).set({ consumedAt: this.now().getTime() }).where(eq(approvals.id, id)).run();
     return true;
@@ -276,12 +276,12 @@ export class ApprovalStore {
   }
 
   /**
-   * `markNotRun()` for each approved call of a run that closes before it continues. Not for the Routine
-   * card in chat: its answer already saved the Routine.
+   * `markNotRun()` for each approved call of a run that did not run. `past`: only the calls past their
+   * time. Not for the Routine card in chat: its answer already saved the Routine.
    */
-  markRunNotRun(runId: string, closedBy: ApprovalClosedBy): string[] {
+  markCallsNotRun(runId: string, closedBy: ApprovalClosedBy, { past = false } = {}): string[] {
     return this.rowsForRun(runId)
-      .filter((r) => r.continuedAt === null && !routineCard(this.toDomain(r)))
+      .filter((r) => !routineCard(this.toDomain(r)) && (!past || r.expiresAt <= this.now().getTime()))
       .filter((r) => this.markNotRun(r.id, closedBy))
       .map((r) => r.id);
   }

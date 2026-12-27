@@ -3,7 +3,14 @@ import { effectiveApprovalStatus, routineCard } from "@duckbot/domain";
 import { ApprovalCard, ApprovalPending, ApprovalResult, EmailSendPreview } from "@duckbot/ui";
 import { useRef, useState, type ReactNode } from "react";
 import { CreatedRoutineCard, NewRoutineCard } from "./routine-card";
-import { approvalDescription, approvalResult, approvalRows, emailPreview, type ApprovalView } from "./thread-model";
+import {
+  approvalDescription,
+  approvalResult,
+  approvalRows,
+  emailPreview,
+  type ApprovalView,
+  visibleText,
+} from "./thread-model";
 
 type Busy = "approving" | "denying" | null;
 /** `choice`: the selected time of a Routine card. */
@@ -114,7 +121,8 @@ export function ApprovalBlock({
         description={description}
         to={email.to}
         subject={email.subject}
-        body={body}
+        // Like every value on the card, hidden characters show as codes. The editor has the real text.
+        body={editing ? body : visibleText(body.replace(/\r\n/g, "\n"))}
         details={email.details}
         state={editing ? "edit" : emailSettings.data?.dailyLimitReached ? "limit" : "preview"}
         edited={draft !== null && draft !== email.body}

@@ -1,4 +1,5 @@
 import {
+  APP_APPROVAL_TOOL,
   CODING_AGENT_LABELS,
   codingApproval,
   describeSchedule,
@@ -306,7 +307,8 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
   const placeApproval = (a: ApprovalView, runId: string) => {
     const item = lineageOf.get(runId);
     if (!item) return;
-    const status = input.approvalStatus[a.id] ?? a.status;
+    // A saved answer is final. The live status can be older, for example after a lost connection.
+    const status = a.status === "pending" ? (input.approvalStatus[a.id] ?? a.status) : a.status;
     const reasonLoads = status === "denied" && a.status === "pending";
     pushSegments(item, runId, [
       { kind: "approval", approval: { ...a, status, ...(reasonLoads ? { closedBy: "loading" as const } : {}) } },
@@ -540,7 +542,7 @@ function appName(a: Pick<ApprovalView, "toolName" | "input">): string | null {
 
 /** An App tool runs through one Duck Bot tool: the real tool and its values are inside the input. */
 function appCall({ toolName, input }: Pick<ApprovalView, "toolName" | "input">) {
-  if (toolName !== "use_app_tool_with_approval" && toolName !== "use_app_tool") return null;
+  if (toolName !== APP_APPROVAL_TOOL && toolName !== "use_app_tool") return null;
   if (!input || typeof input !== "object") return null;
   const { slug, arguments: values, ...others } = input as Record<string, unknown>;
   return typeof slug === "string" ? { slug, values, others } : null;
@@ -682,7 +684,7 @@ const NOT_RUN: Record<NonNullable<ApprovalView["closedBy"]>, string> = {
   message: "you sent a new message",
   stop: "you stopped the work",
   ended: "the work ended first",
-  late: "the answer arrived after 24 hours",
+  late: "the work could not continue in 24 hours",
   loading: "the action did not run",
 };
 
@@ -700,9 +702,10 @@ export function approvalResult(
   if (a.status === "approved") {
     if (newRoutine) return "Routine created";
     if (!a.closedBy) return `You approved · ${a.summary}`;
-    // The Coding Agent can have the answer when its Run ends before it confirms.
-    const effect = a.closedBy === "ended" && a.toolName === "coding_agent" ? "The action may not have run" : sentence;
-    return `You approved, but ${NOT_RUN[a.closedBy]} · ${effect}`;
+    // A Coding Agent can have the answer and not confirm it.
+    if (a.closedBy === "ended" && a.toolName === "coding_agent")
+      return "You approved, but the Coding Agent did not confirm it · The action may not have run";
+    return `You approved, but ${NOT_RUN[a.closedBy]} · ${sentence}`;
   }
   if (a.status === "expired") return `No answer in 24 hours, so ${outcome}.`;
   switch (a.closedBy) {

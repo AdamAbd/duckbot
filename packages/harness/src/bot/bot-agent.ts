@@ -224,6 +224,7 @@ export class BotAgent extends Agent<HarnessEnv> {
           .where(eq(schema.turns.runId, t.runId))
           .run();
         this.db.delete(schema.turnChunks).where(eq(schema.turnChunks.runId, t.runId)).run();
+        this.markNotRun(t.parentRunId, "ended");
         this.reportStaleRun(t);
       }
       if (stale.length > 0) logEvent("warn", "turn.stale_failed", { botId: this.ids.botId, count: stale.length });
@@ -522,6 +523,13 @@ export class BotAgent extends Agent<HarnessEnv> {
         to: proposal.proposedValue ?? "",
       },
     });
+  }
+
+  private parentOf(runId: string): string | null {
+    return (
+      this.db.select({ id: schema.turns.parentRunId }).from(schema.turns).where(eq(schema.turns.runId, runId)).get()
+        ?.id ?? null
+    );
   }
 
   /** The first Run of a turn chain (continuations after Approvals have their own runIds). */
@@ -1041,6 +1049,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       .where(eq(schema.turns.runId, active.runId))
       .run();
     this.db.delete(schema.turnChunks).where(eq(schema.turnChunks.runId, active.runId)).run();
+    this.markNotRun(this.parentOf(active.runId), result.status === "stopped" ? "stop" : "ended");
     this.broadcastTurnStatus(active.runId);
     if (active.origin !== "user") {
       const rootRunId = this.rootRunId(active.runId);
@@ -1410,9 +1419,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     try {
       await this.coding().onApprovalResolved(id, approval.status, true);
     } catch (error) {
-      // The answer is saved. The alarm sends it until the Coding Agent has it or its Run ends.
-      logEvent("warn", "approval.answer_failed", { botId: this.ids.botId, approvalId: id, ...errorFields(error) });
-      await this.retryAnswers(id);
+      await this.sendAnswerLater(id, error);
     }
     logEvent("info", "approval.resolved", { botId: this.ids.botId, approvalId: id, decision: approval.status });
     if (approval.runId) {
@@ -1474,7 +1481,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     const items: ResumeItem[] = rows
       .filter((r) => r.interruptId)
       .map((r) => {
-        const approved = r.status === "approved";
+        const approved = r.status === "approved" && !r.closedBy;
         const original = callArgs.get(r.toolCallId ?? "");
         let edited: unknown;
         if (approved && original !== undefined) {
@@ -1555,8 +1562,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         try {
           await this.coding().onApprovalResolved(id, status, true);
         } catch (error) {
-          logEvent("warn", "approval.answer_failed", { botId: this.ids.botId, approvalId: id, ...errorFields(error) });
-          await this.retryAnswers(id);
+          await this.sendAnswerLater(id, error);
         }
       }
     };
@@ -1572,6 +1578,19 @@ export class BotAgent extends Agent<HarnessEnv> {
     await this.schedule(ANSWER_RETRY_SECONDS, "expireApproval", { approvalId });
   }
 
+  /** The cards of approved actions that did not run say why. */
+  private markNotRun(runId: string | null | undefined, closedBy: ApprovalClosedBy, options?: { past: boolean }): void {
+    if (!runId) return;
+    for (const id of this.approvals().markCallsNotRun(runId, closedBy, options))
+      this.broadcastApproval(id, "approved", runId);
+  }
+
+  /** The answer is saved. The alarm sends it until the Coding Agent has it or its Run ends. */
+  private async sendAnswerLater(approvalId: string, error: unknown): Promise<void> {
+    logEvent("warn", "approval.answer_failed", { botId: this.ids.botId, approvalId, ...errorFields(error) });
+    await this.retryAnswers(approvalId);
+  }
+
   /** Close the pending Approvals of a waiting turn and the turn itself (Stop, or a new message). */
   private closeWaitingTurn(
     runId: string,
@@ -1584,7 +1603,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       void this.syncDesk(id);
     }
     // The User approved one of several actions, and the turn closes before it runs any of them.
-    for (const id of store.markRunNotRun(runId, closedBy)) this.broadcastApproval(id, "approved", runId);
+    this.markNotRun(runId, closedBy);
     this.db
       .update(schema.turns)
       .set({ status, step: null, endedAt: Date.now() })
@@ -2462,6 +2481,8 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (!store.expire(id)) return;
     const runId = store.getRow(id)?.runId ?? null;
     this.broadcastApproval(id, "expired", runId);
+    // Another action of this Run can have an `Approve` from the last 24 hours. It is too old to run now.
+    this.markNotRun(runId, "late", { past: true });
     if (runId) await this.maybeContinue(runId, null);
   }
 

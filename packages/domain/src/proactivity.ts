@@ -307,9 +307,13 @@ export function isRoutineChange(toolName: string | undefined): boolean {
   return toolName !== undefined && ROUTINE_CHANGE_TOOLS.has(toolName);
 }
 
+/** Tool that runs an App tool after an Approval. The real tool and its values are inside the input. */
+export const APP_APPROVAL_TOOL = "use_app_tool_with_approval";
+export const SEND_EMAIL_TOOL = "send_email";
+
 /** The User must read the values on the card first: no `Approve` in a notification, the dock, or a short card. */
 export function mustReadApproval(toolName: string | undefined): boolean {
-  return isRoutineChange(toolName) || toolName === "coding_agent" || toolName === "send_email";
+  return isRoutineChange(toolName) || toolName === "coding_agent" || toolName === SEND_EMAIL_TOOL;
 }
 
 /** Saved values of a Routine that an Approval shows. */

@@ -418,12 +418,13 @@ Users manage notifications in Settings -> `Notifications`. This tab is in the `Y
   - The claim of the continuation and the new turn are one write. A restart after this write fails the new turn, because it is not known whether the action ran. The action does not run again, and the User sees that the work stopped.
   - If the Approval is past its 24 hours at this start, the Run closes as failed and no action runs.
   - If a restart or a connection failure stops the answer to a Coding Agent, the server sends it again. An alarm tries again each 30 seconds until it arrives or the Run ends. The Desktop takes one answer for each request.
-  - An `Approve` past its 24 hours arrives as Deny. The card then shows `You approved, but the answer arrived after 24 hours · Nothing ran`. If the Run ends before the answer is confirmed, the card says that the action may not have run.
+  - An `Approve` past its 24 hours arrives as Deny. The card then shows `You approved, but the work could not continue in 24 hours · Nothing ran`. If the Coding Agent does not confirm the answer, the card says so.
+  - If two Approvals of one Run wait, and one expires, the Run continues without the approved action of the other one. That `Approve` is also older than 24 hours.
 - **One-call Coding Agent Approvals:** Duck Bot never offers Coding Agent "approve for session" choices. `Approve` always authorizes one call.
 - **Values of a Coding Agent Approval:** The card shows the full command or task, each other value of the tool call, the computer, the folder, the branch, and the account.
   - The values come from the server and the Desktop, never from the text of a Coding Agent or a Model. A value that is not known shows `Not known`.
   - The account is one of four fixed texts, for example `Your API key`. It never contains a token, a key, or an account name.
-  - A notification and the docked card have no `Approve` button. The User answers on the full card, in chat or on Desk. The same rule applies to a Routine change and to `send_email`.
+  - A notification and the docked card have no `Approve` button. The User answers on the full card, in chat or on Desk. The same rule applies to a Routine change and to `send_email`. A notification also has no `Approve` button for an App tool.
   - If the computer, the folder, the branch, or the account changes before the answer, the Run does not start.
   - `Run folder` is the folder where the Run started. If the Desktop knows that the command uses another folder, the card shows that folder too.
 - **Task length:** A task for a Coding Agent has a maximum of 64,000 characters. The computer can set a lower limit, because it counts bytes. In a direct chat, the Bot replies that a longer message is too long, and no Run starts.

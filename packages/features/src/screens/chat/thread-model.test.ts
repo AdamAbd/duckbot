@@ -204,6 +204,29 @@ describe("buildThread", () => {
     expect(bot.after[1]).toMatchObject({ kind: "approval", approval: { status: "denied" } });
   });
 
+  it("keeps the saved answer when the live status is older (#46)", () => {
+    const saved = {
+      id: "ap1",
+      runId: "r1",
+      toolName: "echo_send",
+      actionClass: "send" as const,
+      summary: "Send",
+      input: {},
+      status: "approved" as const,
+      createdAt: T(2),
+      expiresAt: T(59),
+    };
+    const items = buildThread(
+      input({
+        messages: [msg("u1", "user", "/send a", "r1", 1), msg("a1", "assistant", "Approve?", "r1", 2)],
+        turns: [turn("r1", "done", 1)],
+        approvals: [saved],
+        approvalStatus: { ap1: "pending" },
+      }),
+    );
+    expect(items[1]).toMatchObject({ after: [{ kind: "text" }, { approval: { status: "approved" } }] });
+  });
+
   it("names the computer of a terminal command", () => {
     const terminal = { id: "run_t1", agent: null, turnRunId: "r1", toolCallId: "call_1", computerName: "Cloud box" };
     const items = buildThread(
@@ -677,8 +700,8 @@ describe("One presenter for chat and Desk (#55)", () => {
     ]).toEqual([
       "You approved, but you sent a new message · Nothing was sent",
       "You approved, but you stopped the work · Nothing was sent",
-      "You approved, but the answer arrived after 24 hours · Nothing ran",
-      "You approved, but the work ended first · The action may not have run",
+      "You approved, but the work could not continue in 24 hours · Nothing ran",
+      "You approved, but the Coding Agent did not confirm it · The action may not have run",
     ]);
   });
 

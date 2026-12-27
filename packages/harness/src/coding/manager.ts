@@ -781,9 +781,9 @@ export class CodingRunManager implements ExecutorSink {
       // Tried again until the Coding Agent gets it or its Run ends.
       if (sent === "failed" && mustArrive && isActive()) throw new Error("The Coding Agent did not get the answer");
       if (sent === "failed") notRun = "ended";
-      else if (sent === "sent" && status !== "approved") notRun = "late";
+      else if (status !== "approved") notRun = sent === "sent" ? "late" : "ended";
     }
-    // The User approved, but the Coding Agent did not get `Approve`: the card must say so.
+    // The User approved, but the Coding Agent got Deny, or it is not known what it got: the card says so.
     if (notRun && this.d.approvals().markNotRun(approvalId, notRun))
       this.d.broadcast("duckbot.approval-updated", { approvalId, status: "approved", runId: perm.runId });
     // Saved after the answer: a restart before this line sends the answer again.

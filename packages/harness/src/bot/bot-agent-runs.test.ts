@@ -402,6 +402,31 @@ describe("Each Approval on Desk (#55)", () => {
     expect(await saved(stop)).toMatchObject({ status: "denied", closedBy: "stop" });
   });
 
+  it("says why an approved action did not run, and says nothing when it ran", async () => {
+    const ran = await asked();
+    await ran.bot.resolveApproval(ran.approval.id, true);
+    await vi.waitFor(() => expect(ran.turn("run_1")?.status).toBe("done"));
+    const next = (t: typeof ran) =>
+      t.db.select().from(schema.turns).where(eq(schema.turns.parentRunId, "run_1")).get()?.status;
+    await vi.waitFor(() => expect(next(ran)).toBe("done"));
+    expect(await saved(ran)).toMatchObject({ status: "approved" });
+    expect((await saved(ran))?.closedBy).toBeUndefined();
+
+    // The Policy changes while the Approval waits: the approved call does not run.
+    const blocked = await asked();
+    await blocked.bot.updatePolicy({ levels: { send: "deny" } });
+    await blocked.bot.resolveApproval(blocked.approval.id, true);
+    await vi.waitFor(() => expect(next(blocked)).toBe("failed"));
+    expect(await saved(blocked)).toMatchObject({ status: "approved", closedBy: "ended" });
+
+    // It can also allow the call: the action runs, so the card shows a normal result.
+    const allowed = await asked();
+    await allowed.bot.updatePolicy({ preset: "act-freely" });
+    await allowed.bot.resolveApproval(allowed.approval.id, true);
+    await vi.waitFor(() => expect(next(allowed)).toBe("done"));
+    expect((await saved(allowed))?.closedBy).toBeUndefined();
+  });
+
   it("keeps the Approval in chat when Desk fails, and copies it later", async () => {
     const t = setup();
     const bot = t.boot();
@@ -1208,6 +1233,20 @@ describe("Expiry of an Approval (#111)", () => {
     await Promise.all(t.ids.map((approvalId) => t.bot.expireApproval({ approvalId })));
     for (const approvalId of t.ids) await t.bot.expireApproval({ approvalId });
     await t.finished();
+  });
+
+  it("does not run an approved action after its 24 hours when a second Approval of the Run expires", async () => {
+    const t = await waiting(2);
+    const [first, second] = t.ids as [string, string];
+    await t.bot.resolveApproval(first, true);
+    vi.setSystemTime(t.at + 1000);
+    await t.bot.expireApproval({ approvalId: second });
+    await vi.waitFor(() => expect(t.groupEvents.at(-1)).toMatchObject({ type: "ended", status: "done" }));
+    expect(await t.bot.listRoutines()).toEqual([]);
+    expect((await t.bot.listApprovals()).find((a) => a.id === first)).toMatchObject({
+      status: "approved",
+      closedBy: "late",
+    });
   });
 
   it("refuses a late answer before the alarm runs", async () => {
