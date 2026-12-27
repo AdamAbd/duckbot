@@ -68,6 +68,13 @@ const until = async (fn: () => Promise<boolean>) => {
   throw new Error("Timed out waiting for the sample data");
 };
 
+const signIn = () => {
+  a.waitText("Sign in to Duck Bot", 90_000);
+  a.fill("input[type=email]", email);
+  a.fill("input[type=password]", password);
+  a.clickButton("Sign in");
+};
+
 beforeAll(async () => {
   servers = await startServers({ webPort: 3131, emulatePort: 4131, fakePort: 4231 });
   a = openBrowser(`sidebar-${process.pid}`);
@@ -122,10 +129,7 @@ beforeAll(async () => {
     { name: "settings", path: "/desk?settings=account", ready: `!!document.querySelector('[role="dialog"]')` },
   ];
   a.open(`${servers.webUrl}/sign-in`);
-  a.waitText("Sign in to Duck Bot", 90_000);
-  a.fill("input[type=email]", email);
-  a.fill("input[type=password]", password);
-  a.clickButton("Sign in");
+  signIn();
   a.waitFor(`location.pathname === "/chat/${COS}"`, 60_000);
 }, 180_000);
 
@@ -298,5 +302,25 @@ describe("the sidebar", () => {
     a.clickButton("Tasks");
     a.waitFor(`location.pathname === "/tasks" && !document.querySelector('nav[aria-label="Main"]')`);
     a.viewport(1440, 900);
+  });
+
+  it("the start and the page after sign-in open the last conversation, or the Chief of Staff", async () => {
+    const composer = `!!document.querySelector('[contenteditable="true"]')`;
+    const channel = await api.createChannel({ name: "old-news", description: "", bots: [COS, "research-bot"] });
+    go("/channels/old-news", composer);
+    a.waitFor(`Object.values(localStorage).includes("/channels/old-news")`);
+    // Leave the page first, so that the wait does not match the old address.
+    go("/desk", DESK_READY);
+    a.open(`${servers.webUrl}/`);
+    a.waitFor(`location.pathname === "/channels/old-news" && ${composer}`, 60_000);
+    // The session ends, but the User does not sign out.
+    a.js(`fetch("/api/auth/sign-out", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })
+      .then((r) => { if (!r.ok) throw new Error("sign-out " + r.status); return true; })`);
+    a.open(`${servers.webUrl}/`);
+    signIn();
+    a.waitFor(`location.pathname === "/channels/old-news" && ${composer}`, 60_000);
+    await api.updateChannel(channel.slug, { archived: true });
+    a.open(`${servers.webUrl}/`);
+    a.waitFor(`location.pathname === "/chat/${COS}" && ${composer}`, 60_000);
   });
 });

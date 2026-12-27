@@ -6,7 +6,14 @@ import {
   useMarkConversationRead,
   usePageVisible,
 } from "@duckbot/data";
-import { messageTime, type Bot, type ConversationKind, type MemberBot } from "@duckbot/domain";
+import {
+  messageTime,
+  type Bot,
+  type ChannelView,
+  type ConversationKind,
+  type GroupView,
+  type MemberBot,
+} from "@duckbot/domain";
 import type { DuckCharacter, SidebarItem } from "@duckbot/ui";
 import { useEffect, useRef } from "react";
 import { useUserText } from "../../app/config";
@@ -105,25 +112,63 @@ export function useSeenMessages(
 
 const LAST_CONVERSATION = "last-conversation";
 
+const groupPaths = (groups?: readonly GroupView[]) => groups?.filter(isLive).map((g) => `/groups/${g.id}`);
+const channelPaths = (channels?: readonly ChannelView[]) => channels?.filter(isLive).map((c) => `/channels/${c.slug}`);
+
+/** The saved address, and the list that tells if a conversation exists. */
+function useSavedConversation() {
+  const session = useSession();
+  const text = useUserText();
+  const bots = useBots();
+  const groups = useGroups();
+  const channels = useChannels();
+  const home = homePath(session.me);
+  // The session has the Bots, so this list is always there.
+  const botPaths = (bots.data ?? session.me?.bots ?? []).map((b) => `/chat/${b.slug}`);
+  return {
+    text,
+    saved: () => text.get(LAST_CONVERSATION) ?? home,
+    /** The addresses in the list of this kind of conversation. `undefined`: the list did not load. */
+    listOf: (path: string): { paths?: string[]; isPending: boolean; load: () => Promise<string[] | undefined> } => {
+      if (path.startsWith("/groups/"))
+        return {
+          paths: groupPaths(groups.data),
+          isPending: groups.isPending,
+          load: async () => groupPaths((await groups.refetch()).data),
+        };
+      if (path.startsWith("/channels/"))
+        return {
+          paths: channelPaths(channels.data),
+          isPending: channels.isPending,
+          load: async () => channelPaths((await channels.refetch()).data),
+        };
+      return { paths: botPaths, isPending: false, load: async () => botPaths };
+    },
+    /** The saved address, or the Chief of Staff if it does not exist. If the list cannot load, the page shows the error. */
+    openable: (path: string, paths: string[] | undefined) => (!paths || paths.includes(path) ? path : home),
+  };
+}
+
+/** The address that `/` opens. `null` while the list of the saved conversation loads. */
+export function useStartPath(): string | null {
+  const conversation = useSavedConversation();
+  const saved = conversation.saved();
+  const list = conversation.listOf(saved);
+  return list.isPending ? null : conversation.openable(saved, list.paths);
+}
+
 /**
  * Remembers the open Bot, Group or Channel of this User on this device, and returns the function that
  * opens it again. It is in `UserText`, so sign-out deletes it and no other User reads it.
  */
 export function useLastConversation(): () => Promise<void> {
   const nav = useNavigation();
-  const session = useSession();
-  const text = useUserText();
-  const bots = useBots();
-  const groups = useGroups();
-  const channels = useChannels();
-  const hasBot = (path: string) => (bots.data ?? session.me?.bots ?? []).some((b) => path === `/chat/${b.slug}`);
-  const hasGroup = (path: string, list = groups.data) => list?.some((g) => isLive(g) && path === `/groups/${g.id}`);
-  const hasChannel = (path: string, list = channels.data) =>
-    list?.some((c) => isLive(c) && path === `/channels/${c.slug}`);
+  const conversation = useSavedConversation();
+  const { text } = conversation;
 
   // Only a conversation that exists: a wrong address must not replace the last one.
   const here = nav.pathname;
-  const known = Boolean(hasBot(here) || hasGroup(here) || hasChannel(here));
+  const known = Boolean(conversation.listOf(here).paths?.includes(here));
   useEffect(() => {
     if (known) text.set(LAST_CONVERSATION, here);
   }, [here, known, text]);
@@ -139,13 +184,10 @@ export function useLastConversation(): () => Promise<void> {
 
   return async () => {
     const started = visit.current;
-    const last = text.get(LAST_CONVERSATION) ?? homePath(session.me);
-    // Directly after the start, a list can still load. If it cannot load, the page shows the error.
-    let exists: boolean | undefined;
-    if (last.startsWith("/groups/")) exists = hasGroup(last) ?? hasGroup(last, (await groups.refetch()).data);
-    else if (last.startsWith("/channels/"))
-      exists = hasChannel(last) ?? hasChannel(last, (await channels.refetch()).data);
-    else exists = hasBot(last);
-    if (visit.current === started) nav.navigate(exists === false ? homePath(session.me) : last);
+    const saved = conversation.saved();
+    const list = conversation.listOf(saved);
+    // Directly after the start, the list can still load.
+    const target = conversation.openable(saved, list.paths ?? (await list.load()));
+    if (visit.current === started) nav.navigate(target);
   };
 }

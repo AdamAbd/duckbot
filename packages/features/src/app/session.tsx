@@ -15,7 +15,7 @@ export function useSession() {
   return { status, me: me.data ?? null, error: me.error, refetch: me.refetch };
 }
 
-/** The Bot a signed-in User lands on (Phase 1: the Chief of Staff). */
+/** The chat with the Chief of Staff: `Go home`, and `/` when there is no last conversation. */
 export function homePath(me: { bots: ReadonlyArray<{ slug: string; role: string }> } | null): string {
   const bot = me?.bots.find((b) => b.role === "chief-of-staff") ?? me?.bots[0];
   return `/chat/${bot?.slug ?? "chief-of-staff"}`;
