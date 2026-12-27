@@ -58,7 +58,7 @@ describe("BotPanelHost · Policy", () => {
     );
     const overlay = document.querySelector('[data-slot="sheet-overlay"]');
     expect(overlay).toBeTruthy();
-    expect(overlay?.className).not.toMatch(/bg-black/);
+    expect(overlay?.className).not.toMatch(/bg-alpha-black-10/);
   });
 
   it("keeps the backdrop inside the chat when the sidebar changes width", () => {
@@ -70,7 +70,7 @@ describe("BotPanelHost · Policy", () => {
     const { container, rerender } = render(shell(320, true));
     const backdrop = () => container.querySelector('[data-slot="main-backdrop"]');
     expect(backdrop()?.parentElement?.tagName).toBe("MAIN");
-    expect(backdrop()?.className).toMatch(/bg-black/);
+    expect(backdrop()?.className).toMatch(/bg-alpha-black-10/);
     rerender(shell(52, true));
     expect(backdrop()?.parentElement?.tagName).toBe("MAIN");
     rerender(shell(52, false));

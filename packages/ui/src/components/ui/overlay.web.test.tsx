@@ -22,6 +22,6 @@ it.each([
     </Root>,
   );
   const overlay = document.querySelector(`[data-slot="${slot}-overlay"]`);
-  expect(overlay?.className).toMatch(/bg-black/);
+  expect(overlay?.className).toMatch(/bg-alpha-black-10/);
   expect(overlay?.className).not.toMatch(/blur/);
 });

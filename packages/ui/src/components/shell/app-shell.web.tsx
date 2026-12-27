@@ -75,7 +75,7 @@ export function AppShell({ sidebar, topBar, children, composer, rightPanel, dimM
             <div
               aria-hidden="true"
               data-slot="main-backdrop"
-              className="pointer-events-none absolute inset-0 z-40 bg-black/10"
+              className="pointer-events-none absolute inset-0 z-40 bg-alpha-black-10"
             />
           ) : null}
         </main>

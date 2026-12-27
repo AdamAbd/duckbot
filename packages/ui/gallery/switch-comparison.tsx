@@ -35,7 +35,7 @@ export function SwitchComparison({ disabled = false }: { disabled?: boolean }) {
           ],
         ] as const
       ).map(([name, control]) => (
-        <div key={name} className="rounded-3xl border border-border bg-card p-4">
+        <div key={name} className="rounded-surface border border-border bg-card p-4 shadow-sm">
           <p className="mb-4 font-semibold">{name}</p>
           <label className="flex items-center justify-between gap-2 text-sm">
             <span>
