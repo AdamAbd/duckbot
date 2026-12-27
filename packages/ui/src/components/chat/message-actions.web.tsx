@@ -203,7 +203,11 @@ export function MessageActions({ sender, actions, children, className }: Message
         className,
       )}
     >
-      <div ref={bubble} onPointerOver={(e) => e.pointerType !== "touch" && canPick && !menu && markUnder(e.target)}>
+      <div
+        ref={bubble}
+        className={lifted ? "opacity-0" : undefined}
+        onPointerOver={(e) => e.pointerType !== "touch" && canPick && !menu && markUnder(e.target)}
+      >
         {children}
       </div>
       {active ? (

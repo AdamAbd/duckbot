@@ -49,6 +49,7 @@ export function MessageActions({ sender, actions, children, className, text = ""
   return (
     <View ref={bubble} collapsable={false} className={cn("max-w-full", bot ? "self-start" : "self-end", className)}>
       <Pressable
+        className={rect ? "opacity-0" : undefined}
         onLongPress={lift}
         accessibilityActions={[{ name: "longpress", label: "Message actions" }]}
         onAccessibilityAction={lift}
