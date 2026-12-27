@@ -49,7 +49,7 @@ describe("Routines", () => {
     await s.shoot("05-routines", "agenda", { path: "/routines", ready: hasText("Morning brief"), keepClock: true });
     await s.shoot("05-routines", "routine-details", {
       path: `/routines?routine=${routine.id}&rbot=${COS}`,
-      ready: dialog("Recent runs"),
+      ready: dialog("Last Run"),
       keepClock: true,
     });
   });
