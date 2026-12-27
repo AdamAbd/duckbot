@@ -1,7 +1,7 @@
 import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "../../lib/cn";
-import { Slot } from "radix-ui";
+import { useRender } from "@base-ui/react/use-render";
 import { useButtonLoading } from "../../hooks/use-button-loading";
 import { ACTION_VARIANT, type ButtonProps as SharedButtonProps, type ButtonTone } from "./button.types";
 import { Spinner } from "./spinner";
@@ -46,10 +46,17 @@ const buttonVariants = cva(
   },
 );
 
-type ButtonProps = React.ComponentProps<"button"> &
-  VariantProps<typeof buttonVariants> & {
-    asChild?: boolean;
-  } & Pick<SharedButtonProps, "loading" | "loadingLabel">;
+type ButtonProps = useRender.ComponentProps<"button"> &
+  VariantProps<typeof buttonVariants> &
+  Pick<SharedButtonProps, "loading" | "loadingLabel">;
+
+/**
+ * The look of a button on another element, for example a link. The Base UI `Button` is not used: it gives
+ * each element `role="button"` and button keys, which are wrong for a link.
+ */
+function ButtonLook({ render, ...props }: useRender.ComponentProps<"button">) {
+  return useRender({ render, props });
+}
 
 /**
  * While it waits, both labels share one grid cell: the button is never narrower than at rest, and
@@ -75,7 +82,7 @@ function Button({
   className,
   variant = "default",
   size = "default",
-  asChild = false,
+  render,
   loading,
   loadingLabel,
   ...props
@@ -87,7 +94,7 @@ function Button({
     "data-size": size,
     className: cn(buttonVariants({ variant, size, className })),
   };
-  if (asChild) return <Slot.Root {...shared} {...props} />;
+  if (render) return <ButtonLook render={render} {...shared} {...props} />;
 
   const { children, disabled, onClick, ...rest } = props;
   let content = children;

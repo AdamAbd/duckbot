@@ -53,17 +53,15 @@ export function StatusLayout({ status, title, description, onHome, onRetry }: St
                 {retry}
               </Button>
             ) : (
-              <Button asChild>
-                <a href="">{retry}</a>
-              </Button>
+              <Button render={<a href="" />}>{retry}</Button>
             ))}
           {onHome ? (
             <Button variant={variant} onClick={onHome}>
               {home}
             </Button>
           ) : (
-            <Button variant={variant} asChild>
-              <a href="/">{home}</a>
+            <Button variant={variant} render={<a href="/" />}>
+              {home}
             </Button>
           )}
         </div>
