@@ -238,7 +238,7 @@ These rules apply to all groups today:
 
 [Gap brief](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2255-421897)
 
-- **Routes:** `/chat/<bot>?panel=profile`, `/chat/<bot>?panel=policy`, `/chat/<bot>?panel=policy&view=runs`, `/chat/<bot>?panel=profile&view=apps`, `/chat/<bot>?panel=profile&view=skills`. `/chat/<bot>?panel=profile&view=models`, `/chat/<bot>?panel=profile&view=computers`. The code also has `mode=advanced`. The old links `view=brain` and `view=computer` open `Models` and `Computers`.
+- **Routes:** `/chat/<bot>?panel=profile`, `/chat/<bot>?panel=policy`, `/chat/<bot>?panel=policy&view=runs`, `/chat/<bot>?panel=profile&view=apps`, `/chat/<bot>?panel=profile&view=skills`, `/chat/<bot>?panel=profile&view=models`, `/chat/<bot>?panel=profile&view=computers`. The code also has `mode=advanced`. The old links `view=brain` and `view=computer` open `Models` and `Computers`.
 - **Planned routes:**
   - M23: `/chat/<bot>?panel=policy&mode=custom` ([#82]), `/chat/<bot>?panel=profile&delete=1` ([#86]).
   - M35: `/chat/<bot>?panel=profile&view=apps&app=<id>`.
