@@ -77,7 +77,7 @@ describe("SecretRequestBlock", () => {
     fireEvent.click(button("Save"));
     expect(input.value).toBe("");
     const busy = await screen.findByRole<HTMLButtonElement>("button", { name: "Saving…" });
-    expect(busy.disabled).toBe(true);
+    expect(busy.getAttribute("aria-busy")).toBe("true");
     expect(button("Not now").disabled).toBe(true);
     fireEvent.click(busy);
     fireEvent.submit(input.closest("form")!);

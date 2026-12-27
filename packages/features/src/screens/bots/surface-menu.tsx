@@ -10,6 +10,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   Field,
+  FieldError,
   FieldLabel,
   Icon,
   Input,
@@ -29,13 +30,16 @@ export function SurfaceMenu({
   onRename,
   onArchive,
   onDelete,
+  renameError,
   pending,
   error,
 }: {
   kind: "Group" | "Channel";
   name: string;
   archived: boolean;
-  onRename: (name: string) => void;
+  /** Call `done` after the server saved the name: it closes the dialog. */
+  onRename: (name: string, done: () => void) => void;
+  renameError: unknown;
   onArchive: (archived: boolean) => void;
   onDelete: () => void;
   pending: boolean;
@@ -69,7 +73,7 @@ export function SurfaceMenu({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <Dialog open={renaming} onOpenChange={setRenaming}>
+      <Dialog open={renaming} onOpenChange={(open: boolean) => (pending && !open ? undefined : setRenaming(open))}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{`Rename ${kind.toLowerCase()}`}</DialogTitle>
@@ -81,17 +85,17 @@ export function SurfaceMenu({
               value={draft}
               onChange={(e: { target: { value: string } }) => setDraft(e.target.value)}
             />
+            {renameError ? <FieldError>{errorMessage(renameError)}</FieldError> : null}
           </Field>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setRenaming(false)}>
+            <Button variant="outline" disabled={pending} onClick={() => setRenaming(false)}>
               Cancel
             </Button>
             <Button
-              disabled={!draft.trim() || pending}
-              onClick={() => {
-                onRename(draft.trim());
-                setRenaming(false);
-              }}
+              disabled={!draft.trim()}
+              loading={pending}
+              loadingLabel="Saving…"
+              onClick={() => onRename(draft.trim(), () => setRenaming(false))}
             >
               Save
             </Button>
@@ -104,6 +108,7 @@ export function SurfaceMenu({
         title={`Delete ${name}?`}
         description={`This deletes the ${kind.toLowerCase()} and its messages. The Bots stay.`}
         confirmLabel="Delete"
+        pendingLabel="Deleting…"
         pending={pending}
         error={error ? errorMessage(error) : null}
         onConfirm={onDelete}

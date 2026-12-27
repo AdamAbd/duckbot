@@ -145,7 +145,7 @@ describe("Run now", () => {
       button.click();
       button.click();
     });
-    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(true));
+    await waitFor(() => expect(button.getAttribute("aria-busy")).toBe("true"));
     expect(runRoutineNow).toHaveBeenCalledOnce();
     expect(navigate).not.toHaveBeenCalled();
     await act(async () => answer({ runId: "run_1", status: "started" }));

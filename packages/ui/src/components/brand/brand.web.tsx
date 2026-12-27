@@ -1,4 +1,4 @@
-import { cn } from "cn";
+import { cn } from "../../lib/cn";
 import { BRAND_SRC } from "../../assets/brand.gen";
 import type { BrandDuckProps, BrandMarkProps } from "./brand.types";
 

@@ -108,7 +108,8 @@ function TaskBody({
             <Button
               variant="outline"
               size="sm"
-              disabled={release.isPending}
+              loading={release.isPending}
+              loadingLabel="Releasing…"
               onClick={() =>
                 release.mutate(task.id, {
                   onError: (e) => toast.error(taskActionError(e, "Couldn't release this task. Try again.")),
@@ -199,7 +200,7 @@ function LabelsRow({
           onChange={(e: { target: { value: string } }) => setDraft(e.target.value)}
         />
         {changed ? (
-          <Button variant="outline" size="sm" disabled={pending} onClick={() => onSave(parsed)}>
+          <Button variant="outline" size="sm" loading={pending} loadingLabel="Saving…" onClick={() => onSave(parsed)}>
             Save
           </Button>
         ) : null}
@@ -225,7 +226,8 @@ function ThreadRow({ task, onOpen }: { task: TaskData; onOpen: (slug: string, th
             <Button
               variant="ghost"
               size="sm"
-              disabled={unlink.isPending}
+              loading={unlink.isPending}
+              loadingLabel="Unlinking…"
               onClick={() =>
                 unlink.mutate(task.id, { onError: (e) => toast.error(errorMessage(e, "Couldn't unlink the thread.")) })
               }

@@ -123,7 +123,8 @@ function GroupTopBar({ group }: { group: GroupView }) {
             kind="Group"
             name={group.name}
             archived={group.archived}
-            onRename={(name) => update.mutate({ name })}
+            onRename={(name, done) => update.mutate({ name }, { onSuccess: done })}
+            renameError={update.variables?.name ? update.error : null}
             onArchive={(archived) => update.mutate({ archived })}
             onDelete={() => remove.mutate(id, { onSuccess: () => nav.navigate("/desk", { replace: true }) })}
             pending={update.isPending || remove.isPending}
@@ -184,6 +185,9 @@ function GroupThread({ id, state, notice }: { id: string; state: GroupState; not
       id: "round-limit",
       node: (
         <RoundLimit
+          pending={
+            rounds.continueRounds.isPending ? "continue" : rounds.requestSummary.isPending ? "summary" : undefined
+          }
           onContinue={() => (rounds.continueRounds.isPending ? undefined : rounds.continueRounds.mutate(3))}
           onSummary={() => (rounds.requestSummary.isPending ? undefined : rounds.requestSummary.mutate())}
         />

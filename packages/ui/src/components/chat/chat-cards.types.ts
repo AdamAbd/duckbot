@@ -33,6 +33,8 @@ export interface PlanCardProps {
 export interface RoundLimitProps {
   onContinue?: () => void;
   onSummary?: () => void;
+  /** The action that waits for the server. */
+  pending?: "continue" | "summary";
   className?: string;
 }
 

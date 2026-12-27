@@ -1,4 +1,4 @@
-import { cn } from "cn";
+import { cn } from "../../lib/cn";
 import { Eye, EyeOff, Mail } from "lucide-react";
 import { useId, useState, type SubmitEvent } from "react";
 import { AppLogo } from "../brand/app-logo";
@@ -7,7 +7,6 @@ import { Button } from "../ui/button";
 import { Field, FieldError, FieldGroup, FieldLabel, FieldSeparator } from "../ui/field";
 import { Input } from "../ui/input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "../ui/input-group";
-import { Spinner } from "../ui/spinner";
 import {
   BRAND_PROMISE,
   type AuthCardProps,
@@ -75,7 +74,8 @@ function EmailForm({
   fieldErrors,
   onSubmit,
   onSwitch,
-}: AuthFormProps & { mode: "sign-in" | "sign-up" }) {
+  locked = false,
+}: AuthFormProps & { mode: "sign-in" | "sign-up"; locked?: boolean }) {
   const id = useId();
   const submitting = status === "submitting";
   const signUp = mode === "sign-up";
@@ -127,8 +127,13 @@ function EmailForm({
             {error}
           </p>
         ) : null}
-        <Button type="submit" disabled={submitting} className="w-full">
-          {submitting ? <Spinner aria-hidden /> : null}
+        <Button
+          type="submit"
+          disabled={locked}
+          loading={submitting}
+          loadingLabel={signUp ? "Creating account…" : "Signing in…"}
+          className="w-full"
+        >
           {signUp ? "Create account" : "Sign in"}
         </Button>
         {onSwitch ? (
@@ -147,6 +152,7 @@ function EmailForm({
 export function AuthCard({ mode, onGoogle, onGitHub, pendingProvider, className, ...form }: AuthCardProps) {
   // Social buttons show only for providers the server enables (the app passes a handler).
   const social = Boolean(onGoogle ?? onGitHub);
+  const locked = Boolean(pendingProvider) || form.status === "submitting";
   return (
     <div
       data-slot="auth-card"
@@ -162,14 +168,26 @@ export function AuthCard({ mode, onGoogle, onGitHub, pendingProvider, className,
         <>
           <div className={cn("grid gap-3", onGoogle && onGitHub ? "grid-cols-2" : "grid-cols-1")}>
             {onGoogle ? (
-              <Button variant="outline" onClick={onGoogle} disabled={Boolean(pendingProvider)}>
-                {pendingProvider === "google" ? <Spinner aria-hidden /> : <AppLogo app="google" />}
+              <Button
+                variant="outline"
+                onClick={onGoogle}
+                disabled={locked}
+                loading={pendingProvider === "google"}
+                loadingLabel="Opening…"
+              >
+                <AppLogo app="google" />
                 Google
               </Button>
             ) : null}
             {onGitHub ? (
-              <Button variant="outline" onClick={onGitHub} disabled={Boolean(pendingProvider)}>
-                {pendingProvider === "github" ? <Spinner aria-hidden /> : <AppLogo app="github" />}
+              <Button
+                variant="outline"
+                onClick={onGitHub}
+                disabled={locked}
+                loading={pendingProvider === "github"}
+                loadingLabel="Opening…"
+              >
+                <AppLogo app="github" />
                 GitHub
               </Button>
             ) : null}
@@ -177,7 +195,7 @@ export function AuthCard({ mode, onGoogle, onGitHub, pendingProvider, className,
           <FieldSeparator className="my-0">or</FieldSeparator>
         </>
       ) : null}
-      <EmailForm mode={mode} {...form} />
+      <EmailForm mode={mode} {...form} locked={Boolean(pendingProvider)} />
     </div>
   );
 }

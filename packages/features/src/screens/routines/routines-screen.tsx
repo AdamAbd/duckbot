@@ -387,7 +387,7 @@ function RoutineDetails({ id, bot, detail }: { id: string; bot: string; detail: 
       {...(r
         ? {
             primaryAction: (
-              <Button disabled={runNow.isPending} onClick={start}>
+              <Button loading={runNow.isPending} loadingLabel="Starting…" onClick={start}>
                 Run now
               </Button>
             ),

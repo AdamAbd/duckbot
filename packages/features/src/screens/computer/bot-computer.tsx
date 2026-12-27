@@ -41,6 +41,8 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
   const local = useBridge();
   const [draft, setDraft] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  /** The button that waits. The choices on this page save in the background. */
+  const [waiting, setWaiting] = useState<"start" | "folder" | null>(null);
   if (settings.isLoading || computers.isLoading) return <LoadingRows />;
   if (settings.error) return <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />;
   if (computers.error) return <ErrorState error={computers.error} onRetry={() => void computers.refetch()} />;
@@ -170,7 +172,15 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
           variant="outline"
           size="sm"
           disabled={update.isPending}
-          onClick={() => update.mutate({ desktopId: desktop.id, workingFolder: chosen.workingFolder })}
+          loading={waiting === "start"}
+          loadingLabel="Starting…"
+          onClick={() => {
+            setWaiting("start");
+            update.mutate(
+              { desktopId: desktop.id, workingFolder: chosen.workingFolder },
+              { onSettled: () => setWaiting(null) },
+            );
+          }}
         >
           Start a new coding task
         </Button>
@@ -194,12 +204,15 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
               sandboxFolder === currentFolder ||
               (!!sandboxFolder && !SandboxFolder.safeParse(sandboxFolder).success)
             }
-            onClick={() =>
+            loading={waiting === "folder"}
+            loadingLabel="Saving…"
+            onClick={() => {
+              setWaiting("folder");
               update.mutate(
                 { sandboxAccount: account, sandboxFolder: sandboxFolder || null },
-                { onSuccess: () => setDraft(null) },
-              )
-            }
+                { onSuccess: () => setDraft(null), onSettled: () => setWaiting(null) },
+              );
+            }}
           >
             Save folder
           </Button>

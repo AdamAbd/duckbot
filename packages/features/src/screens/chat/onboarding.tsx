@@ -76,7 +76,9 @@ function ChooseModel({ onChosen }: { onChosen: () => void }) {
         onValueChange={setValue}
         primaryAction={{
           label: "Continue",
-          disabled: !value || apply.isPending || (workers && !CloudflareAccountId.safeParse(accountId).success),
+          loading: apply.isPending,
+          loadingLabel: "Saving…",
+          disabled: !value || (workers && !CloudflareAccountId.safeParse(accountId).success),
           onAction: () => {
             const vendor = VENDORS.find((v) => v.id === value);
             if (!vendor) return;
@@ -100,7 +102,8 @@ function GoogleSignIn({ state }: { state: OnboardingState }) {
       description="Google asks you to sign in. Duck Bot never sees your password."
       primaryAction={{
         label: "Sign in",
-        disabled: apply.isPending,
+        loading: apply.isPending,
+        loadingLabel: "Opening…",
         onAction: () =>
           apply.mutate(
             { action: "google-sign-in" },

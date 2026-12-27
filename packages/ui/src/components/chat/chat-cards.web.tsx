@@ -1,4 +1,4 @@
-import { cn } from "cn";
+import { cn } from "../../lib/cn";
 import { ChevronDown, ChevronUp, CircleAlert, TriangleAlert } from "lucide-react";
 import { ThreadCard } from "../card/thread-card";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
@@ -81,7 +81,7 @@ export function PlanCard({ title, description, steps, onChange, onGo, className,
 }
 
 /** Group hit its round limit: `Continue` then `Request summary`. */
-export function RoundLimit({ onContinue, onSummary, className }: RoundLimitProps) {
+export function RoundLimit({ onContinue, onSummary, pending, className }: RoundLimitProps) {
   return (
     <ThreadCard
       className={className}
@@ -92,8 +92,20 @@ export function RoundLimit({ onContinue, onSummary, className }: RoundLimitProps
         </span>
       }
       description="Bots stopped replying. Ask for a summary or let them continue."
-      secondaryAction={{ label: "Continue", onAction: onContinue }}
-      primaryAction={{ label: "Request summary", onAction: onSummary }}
+      secondaryAction={{
+        label: "Continue",
+        onAction: onContinue,
+        disabled: Boolean(pending),
+        loading: pending === "continue",
+        loadingLabel: "Continuing…",
+      }}
+      primaryAction={{
+        label: "Request summary",
+        onAction: onSummary,
+        disabled: Boolean(pending),
+        loading: pending === "summary",
+        loadingLabel: "Requesting…",
+      }}
     />
   );
 }

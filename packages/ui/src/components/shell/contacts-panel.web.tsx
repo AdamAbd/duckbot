@@ -1,4 +1,4 @@
-import { cn } from "cn";
+import { cn } from "../../lib/cn";
 import { Hash, PanelLeft, Plus, Search } from "lucide-react";
 import { AppLogo } from "../brand/app-logo";
 import { DuckAvatar, DuckAvatarPair } from "../brand/duck-avatar";

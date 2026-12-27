@@ -3,7 +3,6 @@ import { useState } from "react";
 import { ThreadCard } from "../card/thread-card";
 import { Button } from "../ui/button";
 import { InputGroup, InputGroupInput } from "../ui/input-group";
-import { Spinner } from "../ui/spinner";
 import type { RequestSecretCardProps } from "./request-secret.types";
 
 /**
@@ -84,13 +83,18 @@ export function RequestSecretCard({
             </p>
           ) : null}
         </div>
-        <Button type="submit" disabled={!value || busy}>
-          {status === "saving" ? <Spinner data-icon="inline-start" aria-hidden /> : null}
-          {status === "saving" ? "Saving…" : "Save"}
+        <Button type="submit" disabled={!value || busy} loading={status === "saving"} loadingLabel="Saving…">
+          Save
         </Button>
         {onCancel ? (
-          <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>
-            {status === "cancelling" ? <Spinner data-icon="inline-start" aria-hidden /> : null}
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onCancel}
+            disabled={busy}
+            loading={status === "cancelling"}
+            loadingLabel="Closing…"
+          >
             Not now
           </Button>
         ) : null}

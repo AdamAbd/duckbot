@@ -84,7 +84,7 @@ export function DiscussTaskDialog({
           <Button variant="outline" disabled={link.isPending} onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={!chosen || link.isPending} onClick={submit}>
+          <Button disabled={!chosen} loading={link.isPending} loadingLabel="Starting…" onClick={submit}>
             Discuss
           </Button>
         </DialogFooter>

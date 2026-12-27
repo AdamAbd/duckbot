@@ -1,4 +1,4 @@
-import { cn } from "cn";
+import { cn } from "../../lib/cn";
 import { Clock, Ellipsis } from "lucide-react";
 import { DuckAvatar, DuckAvatarPair } from "../brand/duck-avatar";
 import { Button } from "../ui/button";

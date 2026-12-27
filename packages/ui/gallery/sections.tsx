@@ -1,7 +1,7 @@
 import { SolidLayers } from "./solid-layers";
 import { SwitchComparison } from "./switch-comparison";
 import { Bell, Check, Plus } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
   ActivityLogRow,
@@ -20,6 +20,7 @@ import {
   BrandPanel,
   BrowserPermissionPrompt,
   Button,
+  ButtonAction,
   ChatDivider,
   ChatMessage,
   ChatMessageFooter,
@@ -253,6 +254,42 @@ export const sections: Section[] = [
             <Plus />
           </Button>
           <Button disabled>Disabled</Button>
+        </Row>
+        <Row label="Button Loading: the same width as at rest">
+          {(["default", "outline", "secondary", "ghost", "destructive"] as const).map((variant) => (
+            <div key={variant} className="flex flex-col items-start gap-2">
+              <Button variant={variant} loadingLabel="Connecting…">
+                Connect
+              </Button>
+              <Button variant={variant} loading loadingLabel="Connecting…">
+                Connect
+              </Button>
+              <Button variant={variant} disabled>
+                Connect
+              </Button>
+            </div>
+          ))}
+          <Button size="sm" variant="outline" loading loadingLabel="Saving…">
+            Save
+          </Button>
+          <Button size="icon" loading loadingLabel="Adding…" aria-label="Add">
+            <Plus />
+          </Button>
+        </Row>
+        <Row label="Button / Action (44): Primary, Secondary, Danger">
+          <div className="grid w-[640px] grid-cols-3 gap-3">
+            {(["primary", "secondary", "danger"] as const).map((tone) => (
+              <Fragment key={tone}>
+                <ButtonAction tone={tone}>Save</ButtonAction>
+                <ButtonAction tone={tone} loading loadingLabel="Saving…">
+                  Save
+                </ButtonAction>
+                <ButtonAction tone={tone} disabled>
+                  Save
+                </ButtonAction>
+              </Fragment>
+            ))}
+          </div>
         </Row>
         <Row label="Badge">
           <Badge>Default</Badge>

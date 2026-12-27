@@ -1,6 +1,6 @@
 import { Markdown } from "@tanstack/markdown/react";
 import { streamingMarkdownExtension } from "@tanstack/markdown/extensions/streaming";
-import { cn } from "cn";
+import { cn } from "../../lib/cn";
 import { Copy, File, Pencil, RefreshCw, X } from "lucide-react";
 import { DuckAvatar } from "../brand/duck-avatar";
 import {

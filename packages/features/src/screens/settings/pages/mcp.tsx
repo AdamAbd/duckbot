@@ -59,9 +59,21 @@ export function AddMcpPage({ onAdded }: { onAdded: (id: string) => void }) {
       onAdded(server.id);
     },
   });
-  const canSubmit = useSelector(form.store, (s) => s.canSubmit && s.isDirty && !s.isSubmitting);
-  const submit = useCallback(() => void form.handleSubmit(), [form]);
-  useHeaderAction({ label: "Connect", variant: "default", disabled: !canSubmit, onAction: submit });
+  const canSubmit = useSelector(form.store, (s) => s.canSubmit && s.isDirty);
+  const submitting = useSelector(form.store, (s) => s.isSubmitting);
+  const submit = useCallback(() => {
+    if (form.state.isSubmitting) return;
+    // The page shows the error of the mutation.
+    form.handleSubmit().catch(() => undefined);
+  }, [form]);
+  useHeaderAction({
+    label: "Connect",
+    variant: "default",
+    disabled: !canSubmit,
+    loading: submitting,
+    loadingLabel: "Connecting…",
+    onAction: submit,
+  });
   const keyNames = (secrets.data ?? []).filter((s) => s.kind === "tool" || s.kind === "app").map((s) => s.name);
 
   return (
@@ -163,7 +175,9 @@ export function McpReviewPage({ id, onDone }: { id: string; onDone: () => void }
       ? {
           label: needsConfirm ? "Add" : "Save",
           variant: "default",
-          disabled: confirm.isPending || (!needsConfirm && !dirty),
+          disabled: !needsConfirm && !dirty,
+          loading: confirm.isPending,
+          loadingLabel: needsConfirm ? "Adding…" : "Saving…",
           onAction: save,
         }
       : null,
@@ -242,6 +256,7 @@ export function McpReviewPage({ id, onDone }: { id: string; onDone: () => void }
         title={`Remove ${server.name}?`}
         description="Bots lose its tools right away."
         confirmLabel="Remove"
+        pendingLabel="Removing…"
         pending={remove.isPending}
         error={remove.error ? errorMessage(remove.error) : null}
         onConfirm={() => remove.mutate(server.id, { onSuccess: onDone })}

@@ -25,7 +25,6 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Spinner,
   Switch,
   Text,
   PLATFORM,
@@ -49,8 +48,14 @@ function NameDialog({ open, onOpenChange, name }: { open: boolean; onOpenChange:
       onOpenChange(false);
     },
   });
+  const submit = () => {
+    if (form.state.isSubmitting) return;
+    // The page shows the error of the mutation.
+    form.handleSubmit().catch(() => undefined);
+  };
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    // A request that started cannot stop, so the dialog waits for its answer.
+    <Dialog open={open} onOpenChange={(next: boolean) => (update.isPending && !next ? undefined : onOpenChange(next))}>
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
           <DialogTitle>Name</DialogTitle>
@@ -66,7 +71,7 @@ function NameDialog({ open, onOpenChange, name }: { open: boolean; onOpenChange:
                   autoFocus
                   value={field.state.value}
                   onChange={(e: { target: { value: string } }) => field.handleChange(e.target.value)}
-                  {...submitOnEnter(() => void form.handleSubmit())}
+                  {...submitOnEnter(submit)}
                   onBlur={field.handleBlur}
                 />
                 {field.state.meta.errors.length > 0 ? <FieldError>Enter your name.</FieldError> : null}
@@ -75,13 +80,12 @@ function NameDialog({ open, onOpenChange, name }: { open: boolean; onOpenChange:
           </form.Field>
           {update.error ? <Text className="text-sm text-destructive">{errorMessage(update.error)}</Text> : null}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            <Button type="button" variant="outline" disabled={update.isPending} onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
             <form.Subscribe selector={(s) => [s.canSubmit, s.isSubmitting] as const}>
               {([canSubmit, submitting]) => (
-                <Button onClick={() => void form.handleSubmit()} disabled={!canSubmit || submitting}>
-                  {submitting ? <Spinner data-icon="inline-start" aria-hidden /> : null}
+                <Button onClick={submit} disabled={!canSubmit} loading={submitting} loadingLabel="Saving…">
                   Save
                 </Button>
               )}
@@ -190,7 +194,8 @@ export function NotificationsSection({ focus, standalone = false }: { focus: boo
             variant="outline"
             size="sm"
             aria-label="Retry device update"
-            disabled={n.pending}
+            loading={n.pending}
+            loadingLabel="Retrying…"
             onClick={() => void n.retryDevice()}
           >
             Retry
@@ -204,7 +209,8 @@ export function NotificationsSection({ focus, standalone = false }: { focus: boo
             variant="outline"
             size="sm"
             aria-label="Retry saving preferences"
-            disabled={n.save.isPending}
+            loading={n.save.isPending}
+            loadingLabel="Retrying…"
             onClick={() => {
               if (n.save.variables) n.save.mutate(n.save.variables);
             }}
@@ -321,7 +327,8 @@ export function AccountPage({ section, onSignedOut }: { section?: "notifications
               <Button
                 variant="outline"
                 size="sm"
-                disabled={signOut.isPending}
+                loading={signOut.isPending}
+                loadingLabel="Logging out…"
                 onClick={() => signOut.mutate(undefined, { onSuccess: onSignedOut })}
               >
                 Log out
@@ -348,9 +355,10 @@ export function AccountPage({ section, onSignedOut }: { section?: "notifications
         title="Delete your account?"
         description="This removes all Bots, Memory and Secrets. You can't undo it."
         confirmLabel="Delete account"
+        pendingLabel="Deleting…"
         // No delete-account API yet: the dialog says so instead of pretending.
         error="Account delete is not available yet."
-        pending
+        disabled
         onConfirm={() => undefined}
       />
     </Box>
@@ -392,6 +400,7 @@ function SignInMethods({ userId, email }: { userId: string; email: string }) {
   const accounts = useQuery({ queryKey: ["sign-in-methods", userId], queryFn: () => api.listAccounts() });
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [linking, setLinking] = useState<string | null>(null);
   const [error, setError] = useState(
     nav.search.get("linkFailed") ? "Could not link this account. Check that the email matches." : "",
   );
@@ -422,11 +431,13 @@ function SignInMethods({ userId, email }: { userId: string; email: string }) {
   }
   async function link(provider: "google" | "github") {
     setBusy(true);
+    setLinking(provider);
     setError("");
     try {
       if (config.openWebAccount) {
         await config.openWebAccount();
         setBusy(false);
+        setLinking(null);
         return;
       }
       const result = await api.linkSocial(provider, nav.pathname + "?settings=account");
@@ -435,6 +446,7 @@ function SignInMethods({ userId, email }: { userId: string; email: string }) {
     } catch {
       setError("Could not link this account. Sign in again and retry.");
       setBusy(false);
+      setLinking(null);
     }
   }
   async function save(value: string) {
@@ -490,6 +502,8 @@ function SignInMethods({ userId, email }: { userId: string; email: string }) {
                 variant="outline"
                 aria-label={label + " · " + title}
                 disabled={busy || (linked ? !remaining.length : !available)}
+                loading={linking === id}
+                loadingLabel="Opening…"
                 onClick={() => {
                   if (linked) {
                     setEditing(false);
@@ -519,6 +533,7 @@ function SignInMethods({ userId, email }: { userId: string; email: string }) {
           title={`Unlink ${selected.title}?`}
           description={`You can still sign in with ${selected.remaining.join(" or ")}.`}
           confirmLabel="Unlink"
+          pendingLabel="Unlinking…"
           pending={busy}
           error={unlinkError || null}
           onConfirm={() => void unlink()}

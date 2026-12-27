@@ -143,9 +143,18 @@ function ChannelTopBar({ channel }: { channel: ChannelView }) {
           kind="Channel"
           name={`#${channel.slug}`}
           archived={channel.archived}
-          onRename={(name) =>
-            update.mutate({ name }, { onSuccess: (c) => nav.navigate(`/channels/${c.slug}`, { replace: true }) })
+          onRename={(name, done) =>
+            update.mutate(
+              { name },
+              {
+                onSuccess: (c) => {
+                  done();
+                  nav.navigate(`/channels/${c.slug}`, { replace: true });
+                },
+              },
+            )
           }
+          renameError={update.variables?.name ? update.error : null}
           onArchive={(archived) => update.mutate({ archived })}
           onDelete={() => remove.mutate(slug, { onSuccess: () => nav.navigate("/desk", { replace: true }) })}
           pending={update.isPending || remove.isPending}
@@ -309,6 +318,7 @@ function ThreadPanelHost({
           ))}
           {d.roundLimitReached ? (
             <RoundLimit
+              pending={more.isPending ? "continue" : undefined}
               onContinue={() => (more.isPending ? undefined : more.mutate(3))}
               onSummary={() => sendOnce(SUMMARY_REQUEST, deliver)}
             />

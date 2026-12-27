@@ -33,6 +33,7 @@ function HandoffCard({ bot, delegation }: { bot: string; delegation: Delegation 
   const bots = useBots();
   const action = useDelegationAction(bot);
   const others = (bots.data ?? []).filter((b) => b.id !== delegation.toBotId && b.slug !== bot);
+  const waits = action.isPending ? action.variables.action : null;
   const onError = () => toast.error("Couldn't change this handoff. Try again.");
   return (
     <ThreadCard
@@ -45,14 +46,21 @@ function HandoffCard({ bot, delegation }: { bot: string; delegation: Delegation 
             variant="outline"
             size="sm"
             disabled={action.isPending}
+            loading={waits === "pause"}
+            loadingLabel="Pausing…"
             onClick={() => action.mutate({ id: delegation.id, action: "pause" }, { onError })}
           >
             Pause
           </Button>
           {others.length > 0 ? (
             <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button size="sm" disabled={action.isPending}>
+              <DropdownMenuTrigger asChild disabled={action.isPending}>
+                <Button
+                  size="sm"
+                  disabled={action.isPending}
+                  loading={waits === "reassign"}
+                  loadingLabel="Reassigning…"
+                >
                   Reassign
                 </Button>
               </DropdownMenuTrigger>

@@ -22,7 +22,6 @@ import {
   Skeleton,
   Icon,
   PLATFORM,
-  Spinner,
   Text,
   type AppLogoName,
 } from "@duckbot/ui";
@@ -132,8 +131,7 @@ export function SecretInput({
             Cancel
           </Button>
         ) : null}
-        <Button disabled={!ready || pending || blocked} onClick={submit}>
-          {pending ? <Spinner data-icon="inline-start" aria-hidden /> : null}
+        <Button disabled={!ready || blocked} loading={pending} loadingLabel="Saving…" onClick={submit}>
           {submitLabel}
         </Button>
       </Box>
@@ -141,14 +139,19 @@ export function SecretInput({
   );
 }
 
-/** Confirm a destructive action (Delete, Remove, Disconnect). The confirm button is red. */
+/**
+ * Confirm a destructive action (Delete, Remove, Disconnect). The confirm button is red. A request
+ * that started cannot stop, so `Cancel` and Esc wait for its answer.
+ */
 export function ConfirmDialog({
   open,
   onOpenChange,
   title,
   description,
   confirmLabel,
-  pending,
+  pendingLabel,
+  pending = false,
+  disabled,
   error,
   onConfirm,
 }: {
@@ -157,12 +160,16 @@ export function ConfirmDialog({
   title: string;
   description: string;
   confirmLabel: string;
+  /** For example `Removing…`. */
+  pendingLabel: string;
   pending?: boolean;
+  /** The action is not available. */
+  disabled?: boolean;
   error?: string | null;
   onConfirm: () => void;
 }) {
   return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
+    <AlertDialog open={open} onOpenChange={(next: boolean) => (pending && !next ? undefined : onOpenChange(next))}>
       <AlertDialogContent size="sm">
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
@@ -170,16 +177,17 @@ export function ConfirmDialog({
         </AlertDialogHeader>
         {error ? <Text className="text-sm text-destructive">{error}</Text> : null}
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
             variant="destructive"
-            disabled={pending}
+            disabled={disabled}
+            loading={pending}
+            loadingLabel={pendingLabel}
             onClick={(e?: { preventDefault?: () => void }) => {
               e?.preventDefault?.();
               onConfirm();
             }}
           >
-            {pending ? <Spinner data-icon="inline-start" aria-hidden /> : null}
             {confirmLabel}
           </AlertDialogAction>
         </AlertDialogFooter>

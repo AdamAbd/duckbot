@@ -138,11 +138,15 @@ export function ProfileView({ bot }: { bot: string }) {
           secondaryAction={{
             label: "Deny",
             disabled: resolve.isPending,
+            loading: resolve.isPending && resolve.variables.id === p.id && !resolve.variables.approved,
+            loadingLabel: "Denying…",
             onAction: () => resolve.mutate({ id: p.id, approved: false }),
           }}
           primaryAction={{
             label: "Approve",
             disabled: resolve.isPending,
+            loading: resolve.isPending && resolve.variables.id === p.id && resolve.variables.approved,
+            loadingLabel: "Approving…",
             onAction: () => resolve.mutate({ id: p.id, approved: true }),
           }}
         />
@@ -161,6 +165,8 @@ export function ProfileView({ bot }: { bot: string }) {
                 variant="ghost"
                 size="sm"
                 disabled={setEntry.isPending}
+                loading={setEntry.isPending && setEntry.variables.key === e.key}
+                loadingLabel="Removing…"
                 onClick={() => setEntry.mutate({ key: e.key, value: null })}
               >
                 Remove
@@ -205,7 +211,14 @@ export function LongTermView({ bot }: { bot: string }) {
             title: m.content,
             description: `${SOURCE_LABEL[m.source]} · ${shortDay(dayKey(m.updatedAt, tz))}`,
             actions: (
-              <Button variant="ghost" size="sm" disabled={forget.isPending} onClick={() => forget.mutate(m.id)}>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={forget.isPending}
+                loading={forget.isPending && forget.variables === m.id}
+                loadingLabel="Forgetting…"
+                onClick={() => forget.mutate(m.id)}
+              >
                 Forget
               </Button>
             ),
@@ -245,6 +258,8 @@ export function ChangesView({ bot }: { bot: string }) {
                 variant="ghost"
                 size="sm"
                 disabled={undo.isPending}
+                loading={undo.isPending && undo.variables === c.id}
+                loadingLabel="Undoing…"
                 onClick={() => {
                   setError(null);
                   undo.mutate(c.id, { onError: (e) => setError(e instanceof Error ? e.message : "Try again") });
@@ -361,7 +376,8 @@ export function MemoryExportDialog({
   const bots = useBotIndex();
   const name = bots.bySlug.get(bot)?.name ?? "Your Bot";
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    // The export cannot stop after it starts, so the dialog waits for it.
+    <Dialog open={open} onOpenChange={(next: boolean) => (saving && !next ? undefined : onOpenChange(next))}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Export memory</DialogTitle>
@@ -370,11 +386,12 @@ export function MemoryExportDialog({
         {failed ? <Text className="text-destructive">Could not save the file. Try again.</Text> : null}
         <ExportFormat value={format} onValueChange={setFormat} />
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" disabled={saving} onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
           <Button
-            disabled={saving}
+            loading={saving}
+            loadingLabel="Exporting…"
             onClick={async () => {
               setSaving(true);
               setFailed(false);

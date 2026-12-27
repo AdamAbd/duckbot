@@ -190,7 +190,13 @@ function DeskItemCard({ item, bot }: { item: DeskItem; bot: Bot | undefined }) {
     ...(item.body ? { body: item.body } : {}),
   };
   const openChat = { label: "Open chat", onAction: () => nav.navigate(`/chat/${slug}`), disabled: !slug };
-  const gotIt = { label: "Got it", onAction: () => dismiss.mutate(item.id), disabled: busy };
+  const gotIt = {
+    label: "Got it",
+    onAction: () => dismiss.mutate(item.id),
+    disabled: busy,
+    loading: dismiss.isPending,
+    loadingLabel: "Closing…",
+  };
   let props: DeskCardProps;
 
   switch (item.type) {
@@ -205,11 +211,15 @@ function DeskItemCard({ item, bot }: { item: DeskItem; bot: Bot | undefined }) {
             secondaryAction: {
               label: "Deny",
               disabled: busy,
+              loading: approval.isPending && !approval.variables.approved,
+              loadingLabel: "Denying…",
               onAction: () => approval.mutate({ bot: slug, id: item.refId, approved: false }),
             },
             primaryAction: {
               label: "Approve",
               disabled: busy,
+              loading: approval.isPending && approval.variables.approved,
+              loadingLabel: "Approving…",
               onAction: () => approval.mutate({ bot: slug, id: item.refId, approved: true }),
             },
           }
@@ -249,11 +259,15 @@ function DeskItemCard({ item, bot }: { item: DeskItem; bot: Bot | undefined }) {
             secondaryAction: {
               label: "Skip",
               disabled: busy,
+              loading: missed.isPending && missed.variables.action === "skip",
+              loadingLabel: "Skipping…",
               onAction: () => missed.mutate({ bot: slug, id: item.refId, action: "skip" }),
             },
             primaryAction: {
               label: "Run now",
               disabled: busy,
+              loading: missed.isPending && missed.variables.action === "run",
+              loadingLabel: "Starting…",
               onAction: () => missed.mutate({ bot: slug, id: item.refId, action: "run" }),
             },
           }
@@ -276,11 +290,15 @@ function DeskItemCard({ item, bot }: { item: DeskItem; bot: Bot | undefined }) {
             secondaryAction: {
               label: "Deny",
               disabled: busy,
+              loading: proposal.isPending && !proposal.variables.approved,
+              loadingLabel: "Denying…",
               onAction: () => proposal.mutate({ id: item.refId, approved: false }),
             },
             primaryAction: {
               label: "Approve",
               disabled: busy,
+              loading: proposal.isPending && proposal.variables.approved,
+              loadingLabel: "Approving…",
               onAction: () => proposal.mutate({ id: item.refId, approved: true }),
             },
           }
