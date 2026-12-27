@@ -10,7 +10,7 @@ function Card({ className, size = "default", children, ...props }: BoxProps & { 
     <TextClassContext.Provider value="text-card-foreground">
       <View
         className={cn(
-          "overflow-hidden rounded-surface border border-border bg-card",
+          "overflow-hidden rounded-surface border border-border bg-card shadow-solid-card",
           size === "sm" ? "gap-3 py-3" : "gap-4 py-4",
           hasFooter && "pb-0",
           className,

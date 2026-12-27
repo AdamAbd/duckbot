@@ -112,7 +112,10 @@ const Buttons = defineComponent({
   props: z.object({ buttons: children }),
   component: ({ props }) => {
     const render = useRenderNode();
-    return <Box className="flex flex-row justify-end gap-2">{render(props.buttons.slice(0, 2))}</Box>;
+    // The main action is first, in each order that the Model writes.
+    const outline = (b: { props?: { variant?: string } } | null) => Number(b?.props?.variant === "outline");
+    const buttons = props.buttons.slice(0, 2).sort((a, b) => outline(a) - outline(b));
+    return <Box className="flex flex-row flex-wrap gap-2">{render(buttons)}</Box>;
   },
 });
 

@@ -110,13 +110,13 @@ describe("native WorkedTrace", () => {
 });
 
 describe("native trust and desk cards", () => {
-  it("Approval Card: Deny then Approve, busy state hides both", () => {
+  it("Approval Card: Approve then Deny, busy state hides both", () => {
     const onApprove = vi.fn();
     const { rerender } = render(
       <ApprovalCard title="Send reply" description="From Gmail" status="pending" onApprove={onApprove} />,
     );
     const buttons = screen.getAllByRole("button").map((b) => b.textContent);
-    expect(buttons).toEqual(["Deny", "Approve"]);
+    expect(buttons).toEqual(["Approve", "Deny"]);
     fireEvent.click(screen.getByText("Approve"));
     expect(onApprove).toHaveBeenCalledOnce();
     rerender(<ApprovalCard title="Send reply" description="From Gmail" status="approving" />);
@@ -135,6 +135,6 @@ describe("native trust and desk cards", () => {
         body="Offline"
       />,
     );
-    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Skip", "Run now"]);
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Run now", "Skip"]);
   });
 });

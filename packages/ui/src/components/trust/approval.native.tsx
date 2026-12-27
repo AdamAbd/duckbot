@@ -11,7 +11,7 @@ const EXPIRED_DESCRIPTION = "No answer in 24 hours, so nothing was sent.";
 
 function Sending({ status }: { status: ApprovalStatus }) {
   return (
-    <View role="status" className="flex-row items-center justify-end gap-2">
+    <View role="status" className="flex-row items-center gap-2">
       <Spinner className="size-4" />
       <Text className="text-muted-foreground">{status === "denying" ? "Denying…" : "Approving…"}</Text>
     </View>
@@ -19,7 +19,7 @@ function Sending({ status }: { status: ApprovalStatus }) {
 }
 
 /**
- * Approval request rendered from server data: what, where it goes, `Deny` and `Approve`.
+ * Approval request rendered from server data: what, where it goes, `Approve` and `Deny`.
  * It never shows itself approved: after a tap the parent sets `approving`/`denying` and,
  * once `ApprovalStore` answers, replaces the card with `ApprovalResult`.
  */
@@ -84,7 +84,10 @@ export function DockedApproval({
   const busy = status === "approving" || status === "denying";
   return (
     <View
-      className={cn("w-full flex-row items-center gap-3 rounded-surface border border-border bg-card p-4", className)}
+      className={cn(
+        "w-full flex-row items-center gap-3 rounded-surface border border-border bg-card shadow-solid-card p-4",
+        className,
+      )}
     >
       <View className="min-w-0 flex-1 flex-col">
         <Text numberOfLines={1} className="text-muted-foreground">
@@ -103,10 +106,10 @@ export function DockedApproval({
         <Sending status={status} />
       ) : (
         <View className="shrink-0 flex-row gap-2">
+          {onApprove ? <Button onPress={onApprove}>Approve</Button> : <Button onPress={onShow}>Show</Button>}
           <Button variant="outline" onPress={onDeny}>
             Deny
           </Button>
-          {onApprove ? <Button onPress={onApprove}>Approve</Button> : <Button onPress={onShow}>Show</Button>}
         </View>
       )}
     </View>

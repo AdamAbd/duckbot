@@ -1,6 +1,7 @@
 import { FileCode } from "lucide-react-native";
 import { View } from "react-native";
 import { Icon, Text, cn } from "../../lib/rn";
+import { CardActions } from "../card/thread-card.native";
 import { WorkedTrace } from "../chat/worked-trace.native";
 import { Badge } from "../ui/badge.native";
 import { Button } from "../ui/button.native";
@@ -81,7 +82,7 @@ export function SurfaceOutput({ metrics, items, secondaryAction, primaryAction, 
         {metrics.map((m) => (
           <View
             key={m.label}
-            className="min-w-0 flex-1 flex-col gap-1 rounded-surface border border-border bg-card p-4"
+            className="min-w-0 flex-1 flex-col gap-1 rounded-surface border border-border bg-card shadow-solid-card p-4"
           >
             <Text numberOfLines={1} className="text-muted-foreground">
               {m.label}
@@ -91,7 +92,7 @@ export function SurfaceOutput({ metrics, items, secondaryAction, primaryAction, 
         ))}
       </View>
       {items && items.length > 0 ? (
-        <View className="flex-col rounded-surface border border-border bg-card px-4 py-1.5">
+        <View className="flex-col rounded-surface border border-border bg-card shadow-solid-card px-4 py-1.5">
           {items.map((item, i) => (
             <View key={item.id}>
               {i > 0 ? <Separator /> : null}
@@ -105,31 +106,7 @@ export function SurfaceOutput({ metrics, items, secondaryAction, primaryAction, 
           ))}
         </View>
       ) : null}
-      {secondaryAction || primaryAction ? (
-        <View className="flex-row justify-end gap-2">
-          {secondaryAction ? (
-            <Button
-              variant="outline"
-              onPress={secondaryAction.onAction}
-              disabled={secondaryAction.disabled}
-              loading={secondaryAction.loading}
-              loadingLabel={secondaryAction.loadingLabel}
-            >
-              {secondaryAction.label}
-            </Button>
-          ) : null}
-          {primaryAction ? (
-            <Button
-              onPress={primaryAction.onAction}
-              disabled={primaryAction.disabled}
-              loading={primaryAction.loading}
-              loadingLabel={primaryAction.loadingLabel}
-            >
-              {primaryAction.label}
-            </Button>
-          ) : null}
-        </View>
-      ) : null}
+      <CardActions primaryAction={primaryAction} secondaryAction={secondaryAction} />
     </View>
   );
 }

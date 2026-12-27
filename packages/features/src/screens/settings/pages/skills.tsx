@@ -29,22 +29,15 @@ import {
   ItemTitle,
   ListSection,
   Text,
+  InlineEmpty,
+  SectionHeader,
 } from "@duckbot/ui";
 import { useForm } from "@tanstack/react-form";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, Ellipsis, Plus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useHeaderAction } from "../header";
-import {
-  ConfirmDialog,
-  EmptyState,
-  ErrorState,
-  Legend,
-  LoadingRows,
-  SearchField,
-  errorMessage,
-  submitOnEnter,
-} from "../parts";
+import { ConfirmDialog, ErrorState, LoadingRows, SearchField, errorMessage, submitOnEnter } from "../parts";
 import { looksLikeLink, parseSkillLink } from "../skill-link";
 
 /** A review lives in the query cache between `Add a skill` and the review page (1 hour). */
@@ -172,7 +165,7 @@ export function SkillsPage({ onAdd, onReview }: { onAdd: (link?: string) => void
       ) : null}
       {start.error ? <Text className="text-sm text-destructive">{reviewError(start.error)}</Text> : null}
       <Box className="flex flex-col gap-2">
-        <Legend count={skills.data.length}>Installed</Legend>
+        <SectionHeader title="Installed" count={skills.data.length} />
         {shown.length === 0 ? (
           <Text className="text-sm text-muted-foreground">
             {skills.data.length === 0 ? "No skills yet. Add one from GitHub or skills.sh." : "No skills match."}
@@ -364,11 +357,11 @@ export function SkillReviewPage({
 
   if (!review || expired) {
     return (
-      <EmptyState title="This review ended" description="Add the Skill again to check its files.">
+      <InlineEmpty title="This review ended" description="Add the Skill again to check its files.">
         <Button variant="outline" onClick={onRestart}>
           Add Skill
         </Button>
-      </EmptyState>
+      </InlineEmpty>
     );
   }
   const where = review.source === "github" ? `github.com/${review.repo}` : `skills.sh/${review.repo}`;
