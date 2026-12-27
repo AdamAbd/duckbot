@@ -1,4 +1,4 @@
-import { cn } from "cn";
+import { cn } from "../../lib/cn";
 import { BookOpen, BrainCircuit, ChevronLeft, Gauge, KeyRound, Link2, Monitor, User } from "lucide-react";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/base-dialog";
@@ -72,7 +72,14 @@ export function SettingsModal({
               </DialogDescription>
             </div>
             {action ? (
-              <Button variant={actionVariant} size="sm" onClick={action.onAction} disabled={action.disabled}>
+              <Button
+                variant={actionVariant}
+                size="sm"
+                onClick={action.onAction}
+                disabled={action.disabled}
+                loading={action.loading}
+                loadingLabel={action.loadingLabel}
+              >
                 {action.label}
               </Button>
             ) : null}

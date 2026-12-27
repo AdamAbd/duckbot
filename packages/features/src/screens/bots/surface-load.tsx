@@ -1,5 +1,6 @@
 import { ApiError } from "@duckbot/data";
-import { Box, Button, Empty, EmptyDescription, EmptyHeader, EmptyTitle, ErrorCard } from "@duckbot/ui";
+import { Box, Empty, EmptyDescription, EmptyHeader, EmptyTitle, ThreadCard } from "@duckbot/ui";
+import { RetryButton } from "../settings/parts";
 
 const CHECK = "Check your connection and try again.";
 
@@ -21,25 +22,31 @@ export function surfaceLoad(query: LoadQuery): "missing" | "failed" | "loading" 
 }
 
 /** Nothing loaded: the error is in the center of the conversation (Figma D0703A, D0703C). */
-export function SurfaceLoadError({ subject, onRetry }: { subject: string; onRetry: () => void }) {
+export function SurfaceLoadError({ subject, onRetry }: { subject: string; onRetry: () => unknown }) {
   return (
     <Empty role="alert" className="h-full">
       <EmptyHeader>
         <EmptyTitle>{`Could not load this ${subject}`}</EmptyTitle>
         <EmptyDescription>{CHECK}</EmptyDescription>
       </EmptyHeader>
-      <Button variant="outline" onClick={onRetry}>
-        Retry
-      </Button>
+      <RetryButton label="Retry" onRetry={onRetry} />
     </Empty>
   );
 }
 
 /** A refresh failed: the saved messages stay below this card. */
-export function SurfaceRefreshError({ onRetry, className }: { onRetry: () => void; className?: string }) {
+export function SurfaceRefreshError({ onRetry, className }: { onRetry: () => unknown; className?: string }) {
   return (
     <Box role="alert" className={className}>
-      <ErrorCard title="Could not load new messages" description={CHECK} retryLabel="Retry" onRetry={onRetry} />
+      <ThreadCard
+        title="Could not load new messages"
+        description={CHECK}
+        footer={
+          <Box className="flex flex-row justify-end">
+            <RetryButton label="Retry" onRetry={onRetry} />
+          </Box>
+        }
+      />
     </Box>
   );
 }

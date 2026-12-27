@@ -1,4 +1,4 @@
-import { cn } from "cn";
+import { cn } from "../../lib/cn";
 import { Minus, Pencil, Plus } from "lucide-react";
 import { ThreadCard } from "../card/thread-card";
 import { ChoiceSection } from "../page/page";
@@ -52,7 +52,13 @@ export function DreamingDiffCard({
               <div className="flex items-center gap-3 py-2">
                 <Icon className="size-4 shrink-0 text-muted-foreground" aria-label={KIND_LABEL[c.kind]} />
                 <span className="min-w-0 flex-1">{c.text}</span>
-                <Button variant="ghost" size="sm" disabled={pendingIds.includes(c.id)} onClick={() => onUndo?.(c.id)}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  loading={pendingIds.includes(c.id)}
+                  loadingLabel="Undoing…"
+                  onClick={() => onUndo?.(c.id)}
+                >
                   Undo
                 </Button>
               </div>

@@ -1,4 +1,4 @@
-import { cn } from "cn";
+import { cn } from "../../lib/cn";
 import { FileCode } from "lucide-react";
 import { WorkedTrace } from "../chat/worked-trace";
 import { Badge } from "../ui/badge";
@@ -99,12 +99,23 @@ export function SurfaceOutput({ metrics, items, secondaryAction, primaryAction, 
       {secondaryAction || primaryAction ? (
         <div className="flex justify-end gap-2">
           {secondaryAction ? (
-            <Button variant="outline" onClick={secondaryAction.onAction} disabled={secondaryAction.disabled}>
+            <Button
+              variant="outline"
+              onClick={secondaryAction.onAction}
+              disabled={secondaryAction.disabled}
+              loading={secondaryAction.loading}
+              loadingLabel={secondaryAction.loadingLabel}
+            >
               {secondaryAction.label}
             </Button>
           ) : null}
           {primaryAction ? (
-            <Button onClick={primaryAction.onAction} disabled={primaryAction.disabled}>
+            <Button
+              onClick={primaryAction.onAction}
+              disabled={primaryAction.disabled}
+              loading={primaryAction.loading}
+              loadingLabel={primaryAction.loadingLabel}
+            >
               {primaryAction.label}
             </Button>
           ) : null}

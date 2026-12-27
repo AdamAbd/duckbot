@@ -20,13 +20,15 @@ export function useHeaderAction(action: PageHeaderAction | null): void {
   const label = action?.label;
   const disabled = action?.disabled;
   const variant = action?.variant;
+  const loading = action?.loading;
+  const loadingLabel = action?.loadingLabel;
   const latest = useRef(action?.onAction);
   useEffect(() => {
     latest.current = action?.onAction;
   });
   const onAction = useCallback(() => latest.current?.(), []);
   useEffect(() => {
-    set(label ? { label, disabled, variant, onAction } : null);
-  }, [set, label, disabled, variant, onAction]);
+    set(label ? { label, disabled, variant, loading, loadingLabel, onAction } : null);
+  }, [set, label, disabled, variant, loading, loadingLabel, onAction]);
   useEffect(() => () => set(null), [set]);
 }

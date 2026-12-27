@@ -13,8 +13,9 @@ function KeyForm({ vendor, exists, onDone }: { vendor: ModelVendor; exists: bool
   const [account, setAccount] = useState("");
   const cloudflare = vendor === "workers-ai" && !exists;
   const valid = CloudflareAccountId.safeParse(account).success;
+  const pending = add.isPending || key.pending;
   return (
-    <>
+    <KeyDialog service={vendor} onClose={onDone} locked={pending}>
       {cloudflare ? (
         <Input
           aria-label="Cloudflare account ID"
@@ -28,7 +29,7 @@ function KeyForm({ vendor, exists, onDone }: { vendor: ModelVendor; exists: bool
         autoFocus={!cloudflare}
         onCancel={onDone}
         blocked={cloudflare && !valid}
-        pending={add.isPending || key.pending}
+        pending={pending}
         placeholder={cloudflare ? "Paste API token" : "Paste API key"}
         error={
           cloudflare && account && !valid
@@ -51,7 +52,7 @@ function KeyForm({ vendor, exists, onDone }: { vendor: ModelVendor; exists: bool
           })().catch(() => undefined);
         }}
       />
-    </>
+    </KeyDialog>
   );
 }
 
@@ -60,7 +61,7 @@ export function AddProviderPage() {
   const [open, setOpen] = useState<ModelVendor | null>(null);
 
   if (vendors.isPending) return <LoadingRows rows={4} />;
-  if (vendors.isError) return <ErrorState error={vendors.error} onRetry={() => void vendors.refetch()} />;
+  if (vendors.isError) return <ErrorState error={vendors.error} onRetry={() => vendors.refetch()} />;
 
   return (
     <Box className="flex flex-col gap-3">
@@ -102,14 +103,12 @@ export function AddProviderPage() {
         })}
       />
       {open ? (
-        <KeyDialog service={open} onClose={() => setOpen(null)}>
-          <KeyForm
-            key={open}
-            vendor={open}
-            exists={vendors.data.some((v) => v.vendor === open)}
-            onDone={() => setOpen(null)}
-          />
-        </KeyDialog>
+        <KeyForm
+          key={open}
+          vendor={open}
+          exists={vendors.data.some((v) => v.vendor === open)}
+          onDone={() => setOpen(null)}
+        />
       ) : null}
     </Box>
   );

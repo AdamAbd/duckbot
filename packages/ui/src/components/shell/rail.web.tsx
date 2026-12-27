@@ -1,4 +1,4 @@
-import { cn } from "cn";
+import { cn } from "../../lib/cn";
 import { PanelLeftOpen, Calendar, Inbox, ListChecks, MessageSquare, Settings } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import type { RailDestination, RailItemProps, RailProps } from "./rail.types";

@@ -3,7 +3,7 @@
  * Class names stay static strings so the Uniwind scanner keeps them (docs/architecture/monorepo.md).
  */
 import { tokens } from "@duckbot/tokens";
-import { cn as baseCn } from "cn";
+import { cn as baseCn } from "./cn";
 import type { LucideIcon, LucideProps } from "lucide-react-native";
 import * as React from "react";
 import {

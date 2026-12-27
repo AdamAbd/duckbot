@@ -1,4 +1,4 @@
-import { cn } from "cn";
+import { cn } from "../../lib/cn";
 import { useState, type ReactNode, type DragEvent } from "react";
 import { DuckAvatar } from "../brand/duck-avatar";
 import { RightPanel } from "../shell/app-shell";

@@ -1,4 +1,4 @@
-import { cn } from "cn";
+import { cn } from "../../lib/cn";
 import { AppLogo } from "../brand/app-logo";
 import { DuckAvatar } from "../brand/duck-avatar";
 import type { PickerItem, PickerProps } from "./picker.types";

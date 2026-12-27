@@ -1,5 +1,5 @@
 import * as React from "react";
-import { cn } from "cn";
+import { cn } from "../../lib/cn";
 import { AlertDialog as AlertDialogPrimitive } from "radix-ui";
 
 import { Button } from "./button";
@@ -120,17 +120,12 @@ function AlertDialogDescription({
   );
 }
 
-function AlertDialogAction({
-  className,
-  variant = "default",
-  size = "default",
-  ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Action> &
-  Pick<React.ComponentProps<typeof Button>, "variant" | "size">) {
+/** `Button` is the inner element, so that `loading` also stops the click that closes the dialog. */
+function AlertDialogAction(props: React.ComponentProps<typeof Button>) {
   return (
-    <Button variant={variant} size={size} asChild>
-      <AlertDialogPrimitive.Action data-slot="alert-dialog-action" className={cn(className)} {...props} />
-    </Button>
+    <AlertDialogPrimitive.Action data-slot="alert-dialog-action" asChild>
+      <Button {...props} />
+    </AlertDialogPrimitive.Action>
   );
 }
 
