@@ -255,7 +255,11 @@ it("a late `me` answer does not bring the User back after sign-out", async () =>
   await waitFor(() => expect(me).toHaveBeenCalledTimes(2));
   fireEvent.click(screen.getByRole("button"));
   await screen.findByText("signed-out");
-  await act(async () => answer(user));
+  await act(async () => {
+    answer(user);
+    // React Query tells the page about the answer in a later task.
+    await new Promise((done) => setTimeout(done, 20));
+  });
   expect(screen.getByText("signed-out")).toBeTruthy();
 });
 
