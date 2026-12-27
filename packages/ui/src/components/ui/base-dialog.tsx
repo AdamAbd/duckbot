@@ -7,7 +7,8 @@ import { isUnderRadixLayer, useRadixLayers } from "../../lib/radix-layers";
 
 /**
  * The web Dialog on Base UI, with the props and the look of `dialog.web.tsx` (ADR 0014). Only the Settings Modal
- * uses it. All other dialogs stay on Radix UI until #88 replaces `dialog.web.tsx` with this file.
+ * uses it. All other dialogs stay on Radix UI until #88 replaces `dialog.web.tsx` with this file. The name has no
+ * `.web`, because only `settings-modal.web.tsx` imports it and it must not get a native twin or a public export.
  */
 interface DialogProps {
   open?: boolean;
@@ -53,7 +54,7 @@ function DialogContent({
 }: Omit<DialogPrimitive.Popup.Props, "className"> & { className?: string; showCloseButton?: boolean }) {
   const layers = React.use(LayersContext);
   const [portal, setPortal] = React.useState<HTMLElement | null>(null);
-  const menuTrigger = useRadixLayers(portal, {
+  const opener = useRadixLayers(portal, {
     onPress: () => {
       if (layers && portal) layers.pressedUnderLayer.current = isUnderRadixLayer(portal);
     },
@@ -67,7 +68,7 @@ function DialogContent({
       />
       <DialogPrimitive.Popup
         data-slot="dialog-content"
-        finalFocus={() => (menuTrigger.current?.isConnected ? menuTrigger.current : true)}
+        finalFocus={() => (opener.current?.isConnected ? opener.current : true)}
         className={cn(
           "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-surface bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           className,

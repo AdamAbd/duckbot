@@ -21,7 +21,7 @@ export function isUnderRadixLayer(portal: HTMLElement): boolean {
   return openLayers(portal).above.length > 0;
 }
 
-/** Returns the menu trigger that opened the dialog, if a menu did. The focus goes back to it. */
+/** Returns the control that must get the focus when the dialog closes, if a closing menu gave the focus to it. */
 export function useRadixLayers(portal: HTMLElement | null, handlers: { onPress: () => void; close: () => void }) {
   const latest = React.useRef(handlers);
   const opener = React.useRef<HTMLElement | null>(null);
@@ -88,7 +88,9 @@ export function useRadixLayers(portal: HTMLElement | null, handlers: { onPress: 
     view.addEventListener(
       "keydown",
       (event) => {
-        if (event.key !== "Escape" || event.isComposing || isUnderRadixLayer(portal)) return;
+        // 229: Safari ends the composition before the Escape that cancels it.
+        const composing = event.isComposing || event.keyCode === 229;
+        if (event.key !== "Escape" || composing || isUnderRadixLayer(portal)) return;
         event.preventDefault();
         event.stopPropagation();
         latest.current.close();

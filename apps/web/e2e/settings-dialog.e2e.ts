@@ -68,8 +68,12 @@ afterAll(() => {
 });
 
 it("hydrates, keeps the focus inside, and gives it back to the control that opened it", () => {
+  const log = (...args: string[]) =>
+    execFileSync("agent-browser", ["--session", SESSION, ...args], { encoding: "utf8" });
+  log("console", "--clear");
+  log("errors", "--clear");
   openSettings("settings=account", "Time zone");
-  expect(b.js(`document.documentElement.outerHTML.includes("Hydration failed")`)).toBe(false);
+  expect(log("console") + log("errors")).not.toMatch(/hydrat|did not match|didn't match/i);
   for (const key of ["Shift+Tab", "Shift+Tab", ...Array<string>(20).fill("Tab")]) pressInside(key);
   b.press("Escape");
   b.waitFor(`!${SETTINGS}`);
@@ -158,7 +162,7 @@ it("works above the Bot Panel, which stays open", () => {
       `(() => { const row = [...${panel}.querySelectorAll("button,[role=button]")].find((e) => e.textContent.includes("More apps")); row.focus(); return true; })()`,
     );
     b.press("Enter");
-    b.waitFor(`!!${SETTINGS} && ${SETTINGS}.contains(document.activeElement)`);
+    b.waitFor(FOCUS_INSIDE);
     settle();
   };
   openFromPanel();
