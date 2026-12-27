@@ -460,11 +460,9 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
       status={approvals.busy[docked.approval.id] ?? "pending"}
       onShow={() => listRef.current?.scrollToItem(docked.itemId)}
       // The dock does not show the values of a Routine change: the User answers on the card.
-      onApprove={() =>
-        isRoutineChange(docked.approval.toolName)
-          ? listRef.current?.scrollToItem(docked.itemId)
-          : approvals.answer(docked.approval.id, true)
-      }
+      {...(isRoutineChange(docked.approval.toolName)
+        ? {}
+        : { onApprove: () => approvals.answer(docked.approval.id, true) })}
       onDeny={() => approvals.answer(docked.approval.id, false)}
     />
   ) : projectPrompt && settings.data && agent ? (

@@ -38,6 +38,7 @@ export interface DockedApprovalProps {
   status?: ApprovalStatus;
   /** Click on the title scrolls to the inline card. */
   onShow?: () => void;
+  /** Without it, the button is `Show`: the User must read the inline card before an answer. */
   onApprove?: () => void;
   onDeny?: () => void;
   className?: string;

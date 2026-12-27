@@ -8,7 +8,7 @@ import { publicHttpsAddress } from "@duckbot/domain";
  * - One time limit covers DNS, all redirects, and the body. The body has a size limit.
  *
  * DNS on Workers: `node:dns` has `resolve4` and `resolve6` (DNS over HTTPS to 1.1.1.1), but no
- * `lookup`. `fetch` resolves the name again, and a Worker cannot fix the IP address of a request.
+ * `lookup`. `fetch` resolves the name again, and a Worker cannot select the IP address of a request.
  * A host that changes its DNS answer between the two steps can thus pass the check (DNS rebinding).
  */
 

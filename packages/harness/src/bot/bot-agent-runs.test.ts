@@ -1,6 +1,7 @@
 import * as schema from "@duckbot/db/bot-agent";
 import {
   botAgentName,
+  isRoutineChange,
   parseDreamPlan,
   type Approval,
   type PutDeskItemInput,
@@ -17,6 +18,7 @@ import type { HarnessEnv } from "../env";
 import type { DreamPlanner } from "../memory/dreaming";
 import type { AutoReviewer } from "../permissions/auto-review";
 import type { Proactivity } from "../proactivity/engine";
+import { proactivityTools } from "../proactivity/tools";
 import type { SurfaceRunEvent } from "../team/surface";
 import { fakeDoStorage } from "../testing/do-sqlite";
 import { echoModel } from "../turn/echo-model";
@@ -466,6 +468,13 @@ describe("Routine changes need the User (#20)", () => {
     await vi.waitFor(async () => t.expectChanged(await t.bot.listRoutines()));
   });
 
+  it("knows every tool that changes a Routine", async () => {
+    const { engine } = await withRoutines("create_routine");
+    const names = proactivityTools(engine, { background: true }).flatMap((t) => (t.alwaysAsk ? [t.name] : []));
+    expect(names.sort()).toEqual([...TOOLS].sort());
+    expect(TOOLS.every((name) => isRoutineChange(name))).toBe(true);
+  });
+
   it("Dreaming cannot change a Routine", async () => {
     const t = await withRoutines("create_routine");
     t.db
@@ -543,6 +552,7 @@ describe("Routine changes need the User (#20)", () => {
       "a watchUrl with a password",
       { name: "create_routine", input: { ...wanted, watchUrl: "https://a:b@example.org/" } },
     ],
+    ["a blank title", { name: "create_routine", input: { ...wanted, title: "  " } }],
     ["an unknown Routine", { name: "delete_routine", input: { routineId: "rtn_none" } }],
   ])("refuses %s before it asks the User", async (_name, call) => {
     const t = await withRoutines("create_routine");

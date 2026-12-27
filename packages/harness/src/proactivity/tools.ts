@@ -27,8 +27,8 @@ import type { Proactivity } from "./engine";
  */
 
 const CreateRoutine = z.object({
-  title: z.string().min(1).max(120).describe("Short name, for example 'Morning brief'"),
-  prompt: z.string().min(1).max(4000).describe("What to do on each Run, in plain words"),
+  title: z.string().trim().min(1).max(120).describe("Short name, for example 'Morning brief'"),
+  prompt: z.string().trim().min(1).max(4000).describe("What to do on each Run, in plain words"),
   schedule: ScheduleExpression.describe(
     "5-field cron in the User's local time, hourly or slower. Examples: '0 7 * * *' every day 07:00, '0 8 * * 1-5' weekdays 08:00",
   ),
@@ -94,8 +94,8 @@ export function proactivityTools(engine: Proactivity, { background }: { backgrou
       .refine((id) => engine.routineSnapshot(id) !== null, { error: "Routine not found. Call list_routines." }),
   });
   const UpdateRoutine = RoutineId.extend({
-    title: z.string().min(1).max(120).optional(),
-    prompt: z.string().min(1).max(4000).optional(),
+    title: z.string().trim().min(1).max(120).optional(),
+    prompt: z.string().trim().min(1).max(4000).optional(),
     schedule: ScheduleExpression.optional(),
     timezone: TimeZone.optional(),
   });

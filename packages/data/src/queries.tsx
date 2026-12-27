@@ -650,7 +650,13 @@ export function useLiveInvalidation(bot: string, store: LiveStore, threadId = "m
  */
 export function useLiveNotifications(
   store: LiveStore,
-  onNotify: (n: { kind: string; title: string; body: string; deskItemId: string }) => void,
+  onNotify: (n: {
+    kind: string;
+    title: string;
+    body: string;
+    deskItemId: string;
+    openOnly?: boolean | undefined;
+  }) => void,
 ) {
   const n = useLiveState(store).notification;
   const seq = n?.seq ?? 0;

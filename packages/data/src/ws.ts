@@ -148,6 +148,8 @@ export const NotificationValue = z.object({
   title: z.string(),
   body: z.string(),
   deskItemId: z.string(),
+  /** The notification must have no answer buttons: the User must see the values in Desk first. */
+  openOnly: z.boolean().optional(),
   botId: z.string(),
 });
 export type NotificationValue = z.infer<typeof NotificationValue>;

@@ -118,6 +118,13 @@ export class ProactivityLimitError extends Error {
   }
 }
 
+/** `url` passed `WatchUrl`. The saved address is the normalized one that the Approval shows. */
+const urlWatch = (url: string): WatchBeforeWake => ({
+  kind: "url-hash",
+  target: publicHttpsAddress(url)!,
+  lastHash: null,
+});
+
 export class Proactivity {
   constructor(private readonly p: ProactivityPorts) {}
 
@@ -414,9 +421,7 @@ export class Proactivity {
         execution: input.execution ?? "cloud",
         codingAgent: null,
         status: "active",
-        watch: input.watchUrl
-          ? { kind: "url-hash", target: publicHttpsAddress(input.watchUrl)!, lastHash: null }
-          : null,
+        watch: input.watchUrl ? urlWatch(input.watchUrl) : null,
         targetChannelId,
         scheduleId: null,
         nextRunAt: null,
@@ -433,12 +438,7 @@ export class Proactivity {
     const input = UpdateRoutineInput.parse(raw);
     const row = this.routineRow(id);
     if (!row) throw new Error("[not_found] Routine not found");
-    const watch =
-      input.watchUrl === undefined
-        ? row.watch
-        : input.watchUrl === null
-          ? null
-          : { kind: "url-hash", target: publicHttpsAddress(input.watchUrl)!, lastHash: null };
+    const watch = input.watchUrl === undefined ? row.watch : input.watchUrl === null ? null : urlWatch(input.watchUrl);
     const targetChannelId =
       input.channel === undefined
         ? row.targetChannelId

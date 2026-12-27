@@ -2124,7 +2124,13 @@ export class BotAgent extends Agent<HarnessEnv> {
   // --------------------------------------------- M2 RPC (Memory, Routines, Tasks)
 
   /** UserHub tells open sockets about Desk changes (toast, Desktop native notification). */
-  async broadcastDeskEvent(value: { deskItemId: string; kind: string | null; title?: string; body?: string }) {
+  async broadcastDeskEvent(value: {
+    deskItemId: string;
+    kind: string | null;
+    title?: string;
+    body?: string;
+    openOnly?: boolean;
+  }) {
     this.broadcast(encodeSyncEvent(SYNC_EVENTS.deskUpdated, { deskItemId: value.deskItemId }));
     if (value.kind && value.title) {
       this.broadcast(
@@ -2133,6 +2139,7 @@ export class BotAgent extends Agent<HarnessEnv> {
           title: value.title,
           body: value.body ?? "",
           deskItemId: value.deskItemId,
+          ...(value.openOnly ? { openOnly: true } : {}),
           botId: this.ids.botId,
         }),
       );

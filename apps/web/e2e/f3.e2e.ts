@@ -115,8 +115,9 @@ async function approveRoutine(text: string) {
   );
   expect((await api.listRoutines()).routines).toHaveLength(count);
   await api.resolveApproval(BOT, approval.id, { approved: true });
-  await turnDone(runId);
-  await until(async () => ((await api.listRoutines()).routines.length !== count ? true : undefined));
+  // The answer ends this turn and starts a follow-up turn. A message sent before that one ends steers it.
+  await until(async () => ((await api.listTurns(BOT)).every((t) => t.status !== "working") ? true : undefined));
+  expect((await api.listRoutines()).routines).toHaveLength(count + 1);
   return approval;
 }
 

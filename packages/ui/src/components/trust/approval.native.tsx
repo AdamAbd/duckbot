@@ -97,7 +97,7 @@ export function DockedApproval({
           <Button variant="outline" onPress={onDeny}>
             Deny
           </Button>
-          <Button onPress={onApprove}>Approve</Button>
+          {onApprove ? <Button onPress={onApprove}>Approve</Button> : <Button onPress={onShow}>Show</Button>}
         </View>
       )}
     </View>
