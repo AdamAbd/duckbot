@@ -104,6 +104,10 @@ export class BotSocket {
     if (!this.ws) void this.connect();
   }
 
+  /**
+   * Close the socket. `start()` can open it again, so the subscribers stay: only their own abort
+   * signal ends them. `useChat` does not subscribe again after React repeats the effects (StrictMode).
+   */
   stop(): void {
     this.stopped = true;
     if (this.timer) clearTimeout(this.timer);
@@ -112,8 +116,6 @@ export class BotSocket {
     this.ws = null;
     ws?.close();
     this.setStatus("closed");
-    for (const s of this.sinks) s.end();
-    this.sinks.clear();
   }
 
   /** Every AG-UI chunk after unwrapping, with its run id when known. */
