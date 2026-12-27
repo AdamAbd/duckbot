@@ -159,6 +159,7 @@ export class GroupEngine {
     cards?: SurfaceCard[];
     chips?: string[];
     runId?: string | null;
+    idempotencyKey?: string;
   }): string {
     const id = `gmsg_${crypto.randomUUID()}`;
     const seq =
@@ -179,6 +180,7 @@ export class GroupEngine {
         chips: input.chips ?? [],
         runId: input.runId ?? null,
         createdAt: this.ports.now(),
+        idempotencyKey: input.idempotencyKey ?? null,
       })
       .run();
     return id;
@@ -237,15 +239,36 @@ export class GroupEngine {
 
   // ------------------------------------------------------------ User input
 
-  async userMessage(text: string): Promise<void> {
+  async userMessage(text: string, idempotencyKey?: string): Promise<void> {
+    if (this.saveUserMessage(text, idempotencyKey)) await this.answerUser(text);
+  }
+
+  /**
+   * Save the message before the server answers. False: a message with this key exists, so this is
+   * a retry after a lost answer and no Bot must reply again.
+   */
+  saveUserMessage(text: string, idempotencyKey?: string): boolean {
     const config = this.requireConfig();
+    const saved = idempotencyKey
+      ? this.db.select().from(schema.messages).where(eq(schema.messages.idempotencyKey, idempotencyKey)).get()
+      : undefined;
+    if (saved) {
+      if (saved.text !== text) throw new Error("[conflict] This key belongs to another message");
+      return false;
+    }
     if (config.group.archived) throw new Error("[conflict] This Group is archived");
-    this.append({ author: { kind: "user" }, text, kind: "normal" });
+    this.append({ author: { kind: "user" }, text, kind: "normal", idempotencyKey });
     this.set(STATE.count, 0);
     this.set(STATE.extra, 0);
     this.set(STATE.reached, false);
     this.db.delete(schema.queue).run();
+    this.ports.changed();
+    return true;
+  }
 
+  /** Wake the Bots that the Responder Mode selects for a saved User message. */
+  async answerUser(text: string): Promise<void> {
+    const config = this.requireConfig();
     const { group } = config;
     const members = group.members;
     const mentioned = parseMentions(text, members);

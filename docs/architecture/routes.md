@@ -8,6 +8,8 @@ Web and Desktop share the [404 and 500 screens](https://www.figma.com/design/ACF
 An unknown page keeps its address and shows `404`. Select `Go home` to open the default chat or sign in.
 A server failure shows `500`. Select `Try again` to reload the page.
 The web Worker returns HTML for page errors. Unknown API routes return JSON.
+A Group or Channel address that returns `404` from the API shows the same `404` screen, without `Retry`.
+All other load errors keep the page and show `Retry`. An error or a lost connection is not a `404`.
 Use `/404` and `/500` to check the pages.
 
 ## Top-Level Routes
