@@ -1,0 +1,479 @@
+{
+  "commit": "422ff2448edc7466cf0645e9d190d69a9d6ee483",
+  "uncommittedChanges": false,
+  "takenAt": "2026-12-27T10:31:22.234Z",
+  "build": {
+    "application": "web, `vp dev --mode e2e`",
+    "browser": "Chrome/159.0.0.0",
+    "system": "linux x64",
+    "node": "v26.15.1"
+  },
+  "sampleData": {
+    "user": "Alex Doe",
+    "email": "alex@example.test",
+    "timezone": "Asia/Jakarta",
+    "bots": [
+      "Chief of Staff",
+      "Research Bot",
+      "Code Bot"
+    ],
+    "model": "duckbot-echo (Echo Model)",
+    "services": "Local fakes of the Model API, Composio, Infisical, GitHub, MCP, Instabox, email, and a Desktop",
+    "clock": "Clock times show 09:41, but Routine times and quiet hours stay. Durations show 3s. Dates are the real dates of the run."
+  },
+  "groups": [
+    {
+      "id": "01-account-access",
+      "name": "Account access",
+      "inCode": true,
+      "source": {
+        "390": "web application in a narrow window",
+        "1440": "web application"
+      },
+      "files": {
+        "01-account-access/sign-in.390.light.png": "44ac0cb11e5f209ff5e54b92a9a166d6762c9ceeb4a0da06717c4cc5c9a649f8",
+        "01-account-access/sign-in.390.dark.png": "e1770368d0e8f73092c7a35af081d1504456bf73f2c1c4116065eee45cff0542",
+        "01-account-access/sign-in.1440.light.png": "b93c4325aca0e121c58e69b47367a42b43a12886d828b72c62b56ce3d14eb29a",
+        "01-account-access/sign-in.1440.dark.png": "2daef712f2fd1dfbdf52566700eb15a1dae7a795cb9ceed31f3d27600f6c918d",
+        "01-account-access/sign-up.390.light.png": "1bd8189721742bb010cecfad4e00ea29508d0dc1beb9add482eaf3b59cbba19e",
+        "01-account-access/sign-up.390.dark.png": "3448b9f61e2d6acabdf0d3748cdfe2665d0e97a5906b7889ab21d61bf8f9ead6",
+        "01-account-access/sign-up.1440.light.png": "dc27f5baf8f1ad2f07a8a05104e737136e00882b1e6e59ab541cba59a412d501",
+        "01-account-access/sign-up.1440.dark.png": "72aa9c789bca7a91fa12c4c03f3d08f31ee9ddfd047f9db13856d3a004658b92",
+        "01-account-access/sign-in-error.390.light.png": "c92387493840dfa368e8f8fa071d9f372a52bc4aaefb6043cfb31aa5aeb48df9",
+        "01-account-access/sign-in-error.390.dark.png": "9c87cabc7ca970d46d60828bcd9d8583a7d52ed7ae92b2fa7ae7f2d80f943c81",
+        "01-account-access/sign-in-error.1440.light.png": "cc98bb3ba62bbad884ad6e862b1efac462bff843f19654c36dfded812ea6939f",
+        "01-account-access/sign-in-error.1440.dark.png": "399c55e516b15bb0e13164b2f444a294d08d9a4562474a0fd129a7522cf118ee"
+      }
+    },
+    {
+      "id": "02-chat-and-replies",
+      "name": "Chat and replies",
+      "inCode": true,
+      "source": {
+        "390": "web application in a narrow window",
+        "1440": "web application"
+      },
+      "files": {
+        "02-chat-and-replies/first-model-key.390.light.png": "00cceebe2105986f148ba1e1041f58c001072edb89d4f1d4697da1df59b5f2eb",
+        "02-chat-and-replies/first-model-key.390.dark.png": "771e67fea075865790c1eb7c25184882dd7bcb84ecf43cb853352f4fa616f51a",
+        "02-chat-and-replies/first-model-key.1440.light.png": "0cbc8c45ffbe0034aca3675379f96d6c652ad74a06cf97c91edb2079f26ba6c4",
+        "02-chat-and-replies/first-model-key.1440.dark.png": "0b596f6d77ae46f636c15df828e6d1a75e6b6478fbfb84d317840b155e724a38",
+        "02-chat-and-replies/conversation.390.light.png": "a13f64fdbd0f74f6838f413c8ed5810fa2b98e4cd5b0fbf7acd6232fc2f6b4df",
+        "02-chat-and-replies/conversation.390.dark.png": "4f041e14e47d7eed331055481d9defaf82c6c5a8d33cf665acb3abf7b9f129e6",
+        "02-chat-and-replies/conversation.1440.light.png": "852943b781195c3e471a15fc6e09eac9b15a37ea30ce62f55d0ca7e38916dd1d",
+        "02-chat-and-replies/conversation.1440.dark.png": "c3b080d55af582929907fae44755ff9c265fd0628096273835a5ed19d6ac748a",
+        "02-chat-and-replies/sidebar-open.390.light.png": "5fb42a5d4b1d4a9aa08fcf16b9005e9bc6d79faaa46de42d6ceaede097d016a4",
+        "02-chat-and-replies/sidebar-open.390.dark.png": "a454936c20500a1d41d72d869c887bf01903e891b35fc61aad7236b96b924ce6",
+        "02-chat-and-replies/failed-step.390.light.png": "02691d9a0b13ae2f0b2b9e29933af0c3e66a487111b5670788307056aca6eb63",
+        "02-chat-and-replies/failed-step.390.dark.png": "ab4299ef7fdfaa0e2c108fc1707404208a43f79641e87e24ab5d64637f817ed5",
+        "02-chat-and-replies/failed-step.1440.light.png": "347ce6d498060b276b6261c82c91e59b46b0b3fa72028d62be569df7eb2fd801",
+        "02-chat-and-replies/failed-step.1440.dark.png": "2389ac78cb8fe29f3de43f854c6a5d3e3b0e35f9e42bb6c1c13d3454d927ee66",
+        "02-chat-and-replies/question.390.light.png": "e8082772e42ee8dc99225604d7449dbdb7bbb87802ddd045d21e61a390ca1df7",
+        "02-chat-and-replies/question.390.dark.png": "5f37eb7992f24efb44258744cf2abc130a8a4b81c5d927e7fb21586f23b880f7",
+        "02-chat-and-replies/question.1440.light.png": "2fb9a222c25c425d0a2dbc451c680a05c5a5fd4de505a918a25e85f857e93ffd",
+        "02-chat-and-replies/question.1440.dark.png": "582f1f247bfa686f59cbb4527838756b1d3f4b57e63e78f0ddf6e4b498ff6790",
+        "02-chat-and-replies/mention-menu.390.light.png": "13ca1651c6f9815a14eac19e8ba1dac9067897f696893e064d67d2177fc33cfd",
+        "02-chat-and-replies/mention-menu.390.dark.png": "b537816a2bee0a25a593903c89d0d1ba9f34bf0451f18c99db8545d7323fbcdc",
+        "02-chat-and-replies/mention-menu.1440.light.png": "1847158239e91a4d04078e0000d8bc4fee2a44bae68e5c66164610310b1e5294",
+        "02-chat-and-replies/mention-menu.1440.dark.png": "c4193caa31572406e2bce45bfd5be9f23ed8e25a0ef91a6020ed410e3fbea5a2",
+        "02-chat-and-replies/working.390.light.png": "795450bd1631e6b401579803994495c31e8b8714d6d57ca53414b48744ef9877",
+        "02-chat-and-replies/working.390.dark.png": "6b4a490471b149e07db2623faaa13f7e767b36cf45a6ef012a404b19646184ad",
+        "02-chat-and-replies/working.1440.light.png": "b38f120c8f4fdaef2b7e7530ab869883c30ba0c0683ac479e5751589c3dab16d",
+        "02-chat-and-replies/working.1440.dark.png": "c0d07f3553724e3288fb16750fd031b2ef3817e9e62156af4c3dc89381bacf6c"
+      }
+    },
+    {
+      "id": "03-approvals-and-secrets",
+      "name": "Approvals and Secrets",
+      "inCode": true,
+      "source": {
+        "390": "web application in a narrow window",
+        "1440": "web application"
+      },
+      "files": {
+        "03-approvals-and-secrets/approval.390.light.png": "ee3b4dab020fbbebe68d76f4153503ba861c4c5cfb9f0e8e855391ea7c18fbea",
+        "03-approvals-and-secrets/approval.390.dark.png": "9662161ae620b3e889ef414e2969bde77869f9107940b6696d6f90ddd587b879",
+        "03-approvals-and-secrets/approval.1440.light.png": "736d5622a7029cbd478649701ec740f108ff8886ef9a42a259902c92660e918a",
+        "03-approvals-and-secrets/approval.1440.dark.png": "d93b982fe3a771c5422e25cc7eb9c157de053ad9293c568f70b988d7e30c4bac",
+        "03-approvals-and-secrets/denied.390.light.png": "9192188782272eee25cc374476bedaf2aefe55cc83bdb88ed14d949bca5cc7c3",
+        "03-approvals-and-secrets/denied.390.dark.png": "988c2ef6815d68d5732cff4fe984a51813583a3714fc2c0389cfee5efee0d87f",
+        "03-approvals-and-secrets/denied.1440.light.png": "0e9dcfb4e035cdc1b7563e00674363ae4013b0b560d41463fff2802d955a8aa6",
+        "03-approvals-and-secrets/denied.1440.dark.png": "b9af5bbc291804c967bf7752b10c4ae83b5c94c539dfb96b9e7fe1ae1369b8d5",
+        "03-approvals-and-secrets/secret-request.390.light.png": "5cab3ff8c724a213b34cf61def2a8e60b351fed2755a50affbf9cf333a8aeaf8",
+        "03-approvals-and-secrets/secret-request.390.dark.png": "3193913f03f25ab694ffdaa24a4e52cd750c1d1756b99e03d885aa64494e955d",
+        "03-approvals-and-secrets/secret-request.1440.light.png": "4f4023aad04192dc435143dca3444057a9f8ebd464479da06a109cdcea310fb9",
+        "03-approvals-and-secrets/secret-request.1440.dark.png": "7e573771d1839b776ab4935b2b6d1b78f7816b26740402ff146bbb3dd0a7119f"
+      }
+    },
+    {
+      "id": "04-desk-and-memory",
+      "name": "Desk and Memory",
+      "inCode": true,
+      "source": {
+        "390": "web application in a narrow window",
+        "1440": "web application"
+      },
+      "files": {
+        "04-desk-and-memory/desk.390.light.png": "690476a15af30b1b29e882c26a68fe6085f97e2bc1f9c02d807611aa718b4ce5",
+        "04-desk-and-memory/desk.390.dark.png": "a620cead96b5d29cee208b6d8d29be6270d1077f04b4a8f9366c22c84242ef1f",
+        "04-desk-and-memory/desk.1440.light.png": "9437bc5e820bac4d7ef8cec5bbff868435402ac19cd5a24bd9e6a535671c9669",
+        "04-desk-and-memory/desk.1440.dark.png": "c660d717f90d8ee5a355d4489c04f58763c8638f0b49206ab2d12981c8d97887",
+        "04-desk-and-memory/desk-empty.390.light.png": "fd4db232b7fd7448b3b0b7d0f4ef6ef0252ef6e8291e671305b157ad4c2f415e",
+        "04-desk-and-memory/desk-empty.390.dark.png": "72fa8cf6cea7cc5a18c95d449507f4060c5f398019a9cc9e8cdf2e24c148491a",
+        "04-desk-and-memory/desk-empty.1440.light.png": "e4020bcc04877be83d39482bcb51b48ba16f0d1cd4e02166b546331df926d8e4",
+        "04-desk-and-memory/desk-empty.1440.dark.png": "05c1d76d6591ff36536b0a9cfdb1834ed8f03f414c18145279a880844fd6aff8",
+        "04-desk-and-memory/memory.390.light.png": "58e107c9e1db454cfc0c2991e87516542717db4d332374dce1e730d615b30d91",
+        "04-desk-and-memory/memory.390.dark.png": "a22caed95d2fddc3db3253188ac877505e991ebf02690de92a4cb7bf4e577e55",
+        "04-desk-and-memory/memory.1440.light.png": "68c07fcf4cc4a1e4a46f8c88ab2b1dab80be0384f031cee682da7377b2698b7b",
+        "04-desk-and-memory/memory.1440.dark.png": "c9d314095c1963ebfb9a9822b60c84a93644f7b74f0071d173847a9c4a3ad7c2",
+        "04-desk-and-memory/long-term-memory.390.light.png": "66329b3544c26c1c8c4435c92969f14356e879843eda38720511a92cc6b1ed58",
+        "04-desk-and-memory/long-term-memory.390.dark.png": "99819ea33cbe06b7e25f78dd0e4b1bc5a082a90a29d2ffac6c1b10efc2046bec",
+        "04-desk-and-memory/long-term-memory.1440.light.png": "ddbdecbf4283d966e4be2cc4fde830f50ab9072e3f8a3e2a8e70840383eff5c7",
+        "04-desk-and-memory/long-term-memory.1440.dark.png": "959b94e501dccbe8ec50e8029891ff9698bff3e83eeddde37837fa2734f60207",
+        "04-desk-and-memory/memory-changes.390.light.png": "dd68c19a7c0fbca203d6e6bb928841bc4049019f0ab1842f2f6c9917806d87a0",
+        "04-desk-and-memory/memory-changes.390.dark.png": "e9fd0d9a762a44409f944f767ddec79dc05c6051e7f3c5529557f00619801b97",
+        "04-desk-and-memory/memory-changes.1440.light.png": "51dac5de73a2eb1f45fbe4834624c0106e49d8a55dcc2cd3e526a43b83bef72c",
+        "04-desk-and-memory/memory-changes.1440.dark.png": "263f7c2cc341cf94d87d57812877e4833f24e22d719b27f9af4fdedc760749a3"
+      }
+    },
+    {
+      "id": "05-routines",
+      "name": "Routines",
+      "inCode": true,
+      "source": {
+        "390": "web application in a narrow window",
+        "1440": "web application"
+      },
+      "files": {
+        "05-routines/agenda-empty.390.light.png": "c137b5638874c9550aef8a32edd71be59dea8058318fbb672e320d4ce1dd696e",
+        "05-routines/agenda-empty.390.dark.png": "dce12520fa37cbda47324bb681054ad2db4355ed7c3abbab3200d6b9e5553bba",
+        "05-routines/agenda-empty.1440.light.png": "04e898100fd2cbb5ef2775d5047bc8fe71b48b895ada8ec033e85f3439df9c1b",
+        "05-routines/agenda-empty.1440.dark.png": "a7696f4c80657b9bd7b4df04c2ef2a7c2ce88ea861922966a5d7f7d0fe098678",
+        "05-routines/agenda.390.light.png": "fc91732dc3ec61466ad8186707e22139dd74834ab219ae4090eaff4f4b86855b",
+        "05-routines/agenda.390.dark.png": "661cfde5b7a0ab0bab5018af7d5e259d4c20391ad92aca6e9b31961120dec1a0",
+        "05-routines/agenda.1440.light.png": "d436bbff77758314cb43a73e84a6487dceaf8f35bf9b5249c92a3e858839b3fd",
+        "05-routines/agenda.1440.dark.png": "19a4ad73c39a80d99af3f3b00454a63d38dea109edad9b83b98b0c1d4d512b05",
+        "05-routines/routine-details.390.light.png": "6b5d6812f81b005e61ac7aefa67ac5549bbf6c79af2d94224ae7ad52e3d66404",
+        "05-routines/routine-details.390.dark.png": "7c8f39117b994285cd89f8296953079fe926e124acb3787be592792687a24073",
+        "05-routines/routine-details.1440.light.png": "5da27c858d8bcfc2aa36d818e0fc2f09af1ba96f01d763ed45fed71524563848",
+        "05-routines/routine-details.1440.dark.png": "ba2250a1a075d46c88801b759e722eb47a37666ba15c8fb2286c5ef5f247eeb9"
+      }
+    },
+    {
+      "id": "06-computers-and-coding-agents",
+      "name": "Computers and Coding Agents",
+      "inCode": true,
+      "source": {
+        "390": "web application in a narrow window",
+        "1440": "web application"
+      },
+      "files": {
+        "06-computers-and-coding-agents/computers-empty.390.light.png": "6f35309a778a392d23cc1babb6af33a3ebf4387e589394bab07de350be8f9244",
+        "06-computers-and-coding-agents/computers-empty.390.dark.png": "6ad729fe28b1719946c0db56874f9092b7f2dfd5169409e8b1a52a7df9052533",
+        "06-computers-and-coding-agents/computers-empty.1440.light.png": "f8cd265cb554d224a4b7a99b77ec1af0dc343dc0fec6aaf4f3261d0a4a107191",
+        "06-computers-and-coding-agents/computers-empty.1440.dark.png": "ff7e96b6b9b420a827acb4ed96e9b2e09ab8a3cde3391ed3a3695bf8301bcef2",
+        "06-computers-and-coding-agents/computers.390.light.png": "4f31fed9f77310a0d80e016a0f6314600a0d71535327e5c11e739223f35cf42e",
+        "06-computers-and-coding-agents/computers.390.dark.png": "2d8b2d72cad60078bb2c5c4c8332fc1dab1b021e02f93cfb3f771ac85c15d5ec",
+        "06-computers-and-coding-agents/computers.1440.light.png": "9797fe1f7cbf4f010aca11b69fffdfb2df23a6995fd3928851192e02a3c91f83",
+        "06-computers-and-coding-agents/computers.1440.dark.png": "0752d93a11fe5accd0d5a9bb419628fe0a71ee18c9854538f8f41de3ed7189ad",
+        "06-computers-and-coding-agents/pair-desktop.390.light.png": "3999bd0439aeba293aaa865bc99431a3d3994c938f11a1e721ad8b5d41522603",
+        "06-computers-and-coding-agents/pair-desktop.390.dark.png": "a0683206b2b660a6e09b1f0201e32e6295c39a5eb5ae92e4753db7debd1fbedd",
+        "06-computers-and-coding-agents/pair-desktop.1440.light.png": "c5574edcd92cf18ac821985a4b61ae13f1ce49567481c43bf3267a6c9f370fd1",
+        "06-computers-and-coding-agents/pair-desktop.1440.dark.png": "016eeafad41f3731ecad0bf894f8671bf79c6f949d21a318c1495f81d55f85e6",
+        "06-computers-and-coding-agents/coding-run.390.light.png": "5773565b9b7c86215433be26a0933db20b7e82356d732be6617217cbef525605",
+        "06-computers-and-coding-agents/coding-run.390.dark.png": "c553c1adf606ae2b8eb3ae51f850bf05f148bf5bbdc22a95f37c3f52f44557da",
+        "06-computers-and-coding-agents/coding-run.1440.light.png": "402a9cf3a8f04586a82e77a69adfacaf56a7482246699ea1add84204cbcfb5a1",
+        "06-computers-and-coding-agents/coding-run.1440.dark.png": "0d33b01566b4895c122ab8dc19c00307f8229345a5d948d26e3ba27b078e162e"
+      }
+    },
+    {
+      "id": "07-groups-and-channels",
+      "name": "Groups and Channels",
+      "inCode": true,
+      "source": {
+        "390": "web application in a narrow window",
+        "1440": "web application"
+      },
+      "files": {
+        "07-groups-and-channels/new-group.390.light.png": "53d9468e66e97d621956a52e73d0fab2d0d1d91163a2076ab6d27fc024afe2c4",
+        "07-groups-and-channels/new-group.390.dark.png": "05bbee0d4ed74cb51574a134d46a3582d1847fcd50a9e9bf82cb35c079aa6ee6",
+        "07-groups-and-channels/new-group.1440.light.png": "c85e1b044bcd76c60d968db0d32406f697691df13204de412d1989f166611118",
+        "07-groups-and-channels/new-group.1440.dark.png": "0d81be1441639421f0c2a3cb409c94d4df3a16c4ccef9ea0f2711b4fab429692",
+        "07-groups-and-channels/group.390.light.png": "ced615609ca28bfea9920cdbd07d5910102bee68aa572988998dd7282f575959",
+        "07-groups-and-channels/group.390.dark.png": "1306c8fc82e76d80dcbee0382e73a52a8fb54e78550e9fecff7fb518efbb2300",
+        "07-groups-and-channels/group.1440.light.png": "0d217bf19c643523e6b55fd02038cef3b9df215f61b0bb6ba01a8359dcdbcaa2",
+        "07-groups-and-channels/group.1440.dark.png": "28264aa58496a05ad9e0d39e51e18c1505b7ade6566df84dfbf73de7a9081d41",
+        "07-groups-and-channels/channel.390.light.png": "236c202f7fd4fc58e8870e6ad9b9cf21be9eb2d4c7b837d52739bf77de00606a",
+        "07-groups-and-channels/channel.390.dark.png": "8aa0f5d7011cb5246d6448ba7685e63a4863d4e574a54754f069c2e0784ea129",
+        "07-groups-and-channels/channel.1440.light.png": "2175f7bfdfaa306ee5997f2c2afe6763da37c004e5e4ec5cb75bc756cd9f4105",
+        "07-groups-and-channels/channel.1440.dark.png": "6196bfc240796eaf3d06b93020c7754b2ac777ae1e2b08a4616a50448488bed9",
+        "07-groups-and-channels/thread.390.light.png": "d4b8877cf7993cc90881848da92cdef7fb52644c6d0227cd3743cd1db2235509",
+        "07-groups-and-channels/thread.390.dark.png": "c551e19029d0d030eaf7da5dda36d448256ced240342f4a88ce19bef9a0bdff3",
+        "07-groups-and-channels/thread.1440.light.png": "aa78cff252fdfd0c11e258f3f10053a46ac6576181b37feacb62d06da5fd0ab8",
+        "07-groups-and-channels/thread.1440.dark.png": "f14ec9e8be13f3e9dd9202522a15fda49678d1166aad46927024ff2caa72a92a",
+        "07-groups-and-channels/handoff.390.light.png": "36604d7b0d2075d18b658ae1819a33b8cffd6b14538638f0e4c0c81960fc50cc",
+        "07-groups-and-channels/handoff.390.dark.png": "9986c303fb0aafd4d0ba2e85f783502ea6d4d7fea4c424e15c07c1ac2f69152c",
+        "07-groups-and-channels/handoff.1440.light.png": "2a009c54c24884504d61555da637e38fac4adf793c7ad8b28b11396ebbcb1399",
+        "07-groups-and-channels/handoff.1440.dark.png": "98071f4e9215416c2b326c06ef8c2cfc6e25a74d5845f8ca5d457d39e85e7bbf"
+      }
+    },
+    {
+      "id": "08-tasks",
+      "name": "Tasks",
+      "inCode": true,
+      "source": {
+        "390": "web application in a narrow window",
+        "1440": "web application"
+      },
+      "files": {
+        "08-tasks/list.390.light.png": "947c3231c830f6cfe5169b72829d49e9bcd4eac1e890bccd0a7314e9eb0fc3c5",
+        "08-tasks/list.390.dark.png": "af1816dfec84f5237bffa6f489fdfdbaf4d7f6b34fbb2167c3dbf630d42d63dd",
+        "08-tasks/list.1440.light.png": "595ae90f48fd0af558105c1af76a906e06d6034c03342615db4ea9c73921e956",
+        "08-tasks/list.1440.dark.png": "d22b3aa7c1883227e566af6143ea22c95d5e9aa06a85ca210195b79c118a16eb",
+        "08-tasks/board.390.light.png": "c59b4467bdb4ca4e0b50bfcfbdb054a704ef6c5f62a8cb13f90f06306ea12c8f",
+        "08-tasks/board.390.dark.png": "4523bd996536b19829353836224f85fe1da3dc443ef5dc44bf25cf7747709043",
+        "08-tasks/board.1440.light.png": "b92f06c27a24e9df5bd68649295624360df32c8bef417ee01efe3a6a808cdb59",
+        "08-tasks/board.1440.dark.png": "8e36524abdcdba0196f6c90ea0f111100bd279b3bf427b9e424a30e1666fcd39",
+        "08-tasks/task-details.390.light.png": "78d61c068499504c98d90ed330487ec1ddc8aa4a4cf776e943dbc57ca9519e8d",
+        "08-tasks/task-details.390.dark.png": "fb2bd339340516221e1d6ba13ebee158ca07cc6dc6371bb89cb467e2ce1b226b",
+        "08-tasks/task-details.1440.light.png": "7a1b975c1860c4686b5db2746413062265495449622b629172e73fc0b96c117a",
+        "08-tasks/task-details.1440.dark.png": "eb1127686d567fc89c1c421380f55776a27661f89427909f1ddfaf95ffc94734",
+        "08-tasks/new-task.390.light.png": "da9bebd1fd86b2b892132a1df9b48629136dc0485f26d7f1280676a821ef4b6d",
+        "08-tasks/new-task.390.dark.png": "898cd92117e869699c7246707a2a0ca3b413758857c7012b271ef72bfabce6e8",
+        "08-tasks/new-task.1440.light.png": "45501fe00c3dd58639c6d12700256bb5b28b70ce4d9ab4004315fc873cf0dd42",
+        "08-tasks/new-task.1440.dark.png": "06fece4675539b8e34731126cde7f831b8303a1b5af47876b734881489f07961"
+      }
+    },
+    {
+      "id": "09-account-settings",
+      "name": "Account settings",
+      "inCode": true,
+      "source": {
+        "390": "web application in a narrow window",
+        "1440": "web application"
+      },
+      "files": {
+        "09-account-settings/account.390.light.png": "9f375e1a934f62a198d5844fc004e067864edfe776d2a8f5896b6fd3f07a7a7a",
+        "09-account-settings/account.390.dark.png": "697b2d15ed10c8d2c0cc71b379928c7cfa94a730fedd2eb476c2445549029ffd",
+        "09-account-settings/account.1440.light.png": "e57418bc72a373884afa5ab2e6841b93ac52ed6a1ad087462efee42924435e02",
+        "09-account-settings/account.1440.dark.png": "aebcef371f10ca198e8963ef764f9d8a16af35fe0f48bd285bc50827d0cd8f35",
+        "09-account-settings/agent-consent.390.light.png": "0f4fb311e726a9c6a2fb031dd69bee3ec23b6413ec0002903f308e4dfc2c1cf8",
+        "09-account-settings/agent-consent.390.dark.png": "3a43f19f0c2764ba0a2158fe11784483074cfaa7e4ee4b0e24455bdaabfbeb03",
+        "09-account-settings/agent-consent.1440.light.png": "229b235f94959859e8073f087156491add39d0cd273e8fc6638ff711f1bdd612",
+        "09-account-settings/agent-consent.1440.dark.png": "5fe1c524c59531152d6dde240c2ed25777261168fa0b99c95afaf86c83037dfe"
+      }
+    },
+    {
+      "id": "10-models-and-providers",
+      "name": "Models and providers",
+      "inCode": true,
+      "source": {
+        "390": "web application in a narrow window",
+        "1440": "web application"
+      },
+      "files": {
+        "10-models-and-providers/models.390.light.png": "67b642fa487d66ef2f9c5a1c207c55d487c6843b6f130b4e42f7f7c00d3c3076",
+        "10-models-and-providers/models.390.dark.png": "7aec8c7c0160b41112bd8a04c801438e8fa7a8e03d0ad5cafc23e227e85255b4",
+        "10-models-and-providers/models.1440.light.png": "98434d476481b58f8b4fe64ff42497218def73e269ea9811fa98d37c43af9c75",
+        "10-models-and-providers/models.1440.dark.png": "f7a1bc5dc5971f27cc9b50551c97cbaf99486106d9ec34bb65688ab9929c5b64",
+        "10-models-and-providers/provider.390.light.png": "31fb8cc373cc244b2e4340335331bd16006506f683bedbb7ab305a1594f37b3e",
+        "10-models-and-providers/provider.390.dark.png": "365a1cc716ba64f1495474c8060c397bb26682d5341d28d2fb62a298ed58f56c",
+        "10-models-and-providers/provider.1440.light.png": "8e90b1aa2c3f70f9ee81825e7aa5c0270fc41de8b4e9558263f0f04c0c83c114",
+        "10-models-and-providers/provider.1440.dark.png": "47f31e21d678c9961dcf1a9d3703e9303afb2b150fb7550b36e978f4249c8980",
+        "10-models-and-providers/add-provider.390.light.png": "617ebf92a6702e1d83247d2c56e65455a3c05aa44b77fb2cc0c3abae63ed1688",
+        "10-models-and-providers/add-provider.390.dark.png": "398b7133b250dc16c7f2e33854d49e1b8b2c5b74c1f4ff01a4a2a470787c943b",
+        "10-models-and-providers/add-provider.1440.light.png": "089309f6c841b735c82a2c3dc2dbf33650fe00ac8674e8ce87416e13ff2688f0",
+        "10-models-and-providers/add-provider.1440.dark.png": "cdbadd940202bee949733c36551ea2c5c83d0c7ccbd1630e41b2930b1a8bb985"
+      }
+    },
+    {
+      "id": "11-apps-and-vault",
+      "name": "Apps and Vault",
+      "inCode": true,
+      "source": {
+        "390": "web application in a narrow window",
+        "1440": "web application"
+      },
+      "files": {
+        "11-apps-and-vault/apps.390.light.png": "ca5ddedd2eb4283e8ce3e6f5cb491d45992e6c5476fb1e165ede2bf3d115fcbe",
+        "11-apps-and-vault/apps.390.dark.png": "e5ad09c0fadfe20b7b6450bb084a691e7b86907a2719a853a4a0c284f599407f",
+        "11-apps-and-vault/apps.1440.light.png": "6829bc3fbda77330d65935e8484be58f1a5da76036a1d0ed9d530d84ec646b83",
+        "11-apps-and-vault/apps.1440.dark.png": "93761f2fcae2c0bb1ad8bdf4f2cb3914b6c9967e894154385a1b59b09352f455",
+        "11-apps-and-vault/app-search.390.light.png": "690a5264c342cf84fdf32913c8dc82a4f347c4e0ea6c3315e035771a5a591a6a",
+        "11-apps-and-vault/app-search.390.dark.png": "d680795d27941b51bb2ca7dc7de73ab33a0c65db63857f1eed6cb830c9c950bb",
+        "11-apps-and-vault/app-search.1440.light.png": "4e16ee59403324371990eb3231ad7d43df4a000fa932b26645b666e189827e0c",
+        "11-apps-and-vault/app-search.1440.dark.png": "a108709c4e937217b31fa18fd51a63a9d2515cdaafb211d0765402cb1126d906",
+        "11-apps-and-vault/add-mcp.390.light.png": "55f65fb2ee8a9613b5f7da5f8172da6ebfd9549dc395125f86cdb5dc5c1232e8",
+        "11-apps-and-vault/add-mcp.390.dark.png": "7bd45e24b6881882b115f644c06f0a0c2656cf8016ad6ef351efaf79b7bd9cec",
+        "11-apps-and-vault/add-mcp.1440.light.png": "2b88eede9c96335b54754deeb2f60939a7c6f1e0124f1dfe03434f7ed65d7ca0",
+        "11-apps-and-vault/add-mcp.1440.dark.png": "6ce5e6fc53e75ed630f178387d1c89bcf660fe8eafe1878e04b651f2f6e216ad",
+        "11-apps-and-vault/review-mcp-tools.390.light.png": "3036098072b2fbff4cf168f796b54546617f677d6e3f7a4822a8e376073b6cd0",
+        "11-apps-and-vault/review-mcp-tools.390.dark.png": "57037de05471edca10fd08f4a02effee45800c4507fb27d56abd6b1d27056a33",
+        "11-apps-and-vault/review-mcp-tools.1440.light.png": "5d817af618cd9046b5fd9fe70584ec2c0bfc72c07a71a6fff3c24bb5095083bf",
+        "11-apps-and-vault/review-mcp-tools.1440.dark.png": "4e8d9340fbd3add0a28423ca4036959cf4610d9ebf2a3006631ef7e8889fd0ab",
+        "11-apps-and-vault/vault.390.light.png": "fff98654e385ba5d07eaf24b2c4923091738bf75940710e341a0c10a0c91950e",
+        "11-apps-and-vault/vault.390.dark.png": "f191a584ad76db669d96365dbeed75615a929ddf93021aae28809daa2d104441",
+        "11-apps-and-vault/vault.1440.light.png": "38987ccdb062a9b6fded2a7de5ba87fd42c939a8f9dc85c2c915d935fed20788",
+        "11-apps-and-vault/vault.1440.dark.png": "dd02048cc10632105fa946520ff34dfb193a75ed5da7e2ca9bb2a409dad5109c"
+      }
+    },
+    {
+      "id": "12-bot-settings",
+      "name": "Bot settings",
+      "inCode": true,
+      "source": {
+        "390": "web application in a narrow window",
+        "1440": "web application"
+      },
+      "files": {
+        "12-bot-settings/new-bot.390.light.png": "1d63a5dc9fcc46a593b3872453301fe594debe766fdd8849926c71d389e38700",
+        "12-bot-settings/new-bot.390.dark.png": "7a43fd4138a7de3939968762c8ef27d06b066d4fe59ccb911b1ff32869e05316",
+        "12-bot-settings/new-bot.1440.light.png": "5fe00b43c5cc311076e5fa28cebf4463d9e544dc99263c577f0680680dbf7b46",
+        "12-bot-settings/new-bot.1440.dark.png": "2a853aa42b7e96502475de312eaed66a2101b031d4d21d7b35aebbbb282b47ee",
+        "12-bot-settings/profile.390.light.png": "931c535940845ab05ff18863a836368a774262a7824499a5b2d915886723f703",
+        "12-bot-settings/profile.390.dark.png": "9cb1ca208f9e39c147488d2ae4306e6fd7e062010882c8dca0214a7c2b354db7",
+        "12-bot-settings/profile.1440.light.png": "258d5a5a7b990a543ca4eeb4a76fc47df9d80569c2defff0f8e83fc6e0c5d50f",
+        "12-bot-settings/profile.1440.dark.png": "71c3b8c174905d4f37285ac5930b279e694ad8fe2a43c6a52af08eb1939ebdf0",
+        "12-bot-settings/models.390.light.png": "74cec2cf794ca785cef0bbfc90d475a74e4e26bffacc51d22ad07a8fc11b735e",
+        "12-bot-settings/models.390.dark.png": "5a6818b552e7e178595015300e7449f64e6f2860b6318f9d92b072620bcd1e62",
+        "12-bot-settings/models.1440.light.png": "f617287106a97bb6f45bd97f794a3a1b66d71f2bd3f0e49fee4b549f345bec65",
+        "12-bot-settings/models.1440.dark.png": "6d98a7d6716931e5f48b4eb8224aeaa2a356ace7ee19bad4929ebd3f02b392bb",
+        "12-bot-settings/policy-simple.390.light.png": "c77dcf160b8e6af3dd0221477b4b627448a0decc4117e60dc5aba19600b82feb",
+        "12-bot-settings/policy-simple.390.dark.png": "92ac996f74323ab2e6d25b83f665b5bc1ccb2b426a3ef63bb42af3949f077ca4",
+        "12-bot-settings/policy-simple.1440.light.png": "2ed85095911fa321d23f8580fc34569a0a7690d4f164fb06ed62df1e839d7d04",
+        "12-bot-settings/policy-simple.1440.dark.png": "169f0a7aed4756664e7a2e6ced67931b7b375d97abc4ab45248010fbde262b73",
+        "12-bot-settings/policy-advanced.390.light.png": "af9f5571a0cab87cddcd8c0d323ad55a451770d18450a44fb08a842af73b6a91",
+        "12-bot-settings/policy-advanced.390.dark.png": "99265703b676c27a47aafdeb05a1408837206bec5c5b38aa9b539840848f8d80",
+        "12-bot-settings/policy-advanced.1440.light.png": "01f02c33635646fd4dca8c09d312893b9d9c9404474749137f5924401b9d74be",
+        "12-bot-settings/policy-advanced.1440.dark.png": "db2edb8bae030e264763d1d531c02dbf41cf1710a6337d4d2fdf9bcbf3545f18",
+        "12-bot-settings/runs.390.light.png": "482d24978de1751934e0bb006a9dafa03da0323a39f45465b8dc3306c7c2bb75",
+        "12-bot-settings/runs.390.dark.png": "6557475329556caca622b42755015853a81b76926e40e83c08b54d644386534e",
+        "12-bot-settings/runs.1440.light.png": "3f083b5db06c4cd53119f61b7da65ecdca14635cf6ae1f4d2de9d1ec8025205b",
+        "12-bot-settings/runs.1440.dark.png": "7c472287f6ac77011448350453a2d4a51261f4969b18921b42e2b9c423750f9c"
+      }
+    },
+    {
+      "id": "13-notifications",
+      "name": "Notifications",
+      "inCode": true,
+      "source": {
+        "390": "web application in a narrow window",
+        "1440": "web application"
+      },
+      "files": {
+        "13-notifications/notifications.390.light.png": "d2b9a352bacc7bdc5c31e55c50251855ab17c28176eaa4f2564c05fa8c72fc1b",
+        "13-notifications/notifications.390.dark.png": "fdff245b320075094a7fb48cb54599adf9ace2f1d2552393aeca8f12ac6fe951",
+        "13-notifications/notifications.1440.light.png": "382874ebf2be871aa2350923593843249e12778fab810085924d0e7b61be9add",
+        "13-notifications/notifications.1440.dark.png": "6956e51eeaab1a7c3de02a31347caa4710d8d1f92a6bbd483480ab9203c48256"
+      }
+    },
+    {
+      "id": "14-page-recovery",
+      "name": "Page recovery",
+      "inCode": true,
+      "source": {
+        "390": "web application in a narrow window",
+        "1440": "web application"
+      },
+      "files": {
+        "14-page-recovery/not-found.390.light.png": "9721548f1c05fd9a6380a9feb7e108778fc808779629ef1dcdc7a8b403a069dc",
+        "14-page-recovery/not-found.390.dark.png": "9721548f1c05fd9a6380a9feb7e108778fc808779629ef1dcdc7a8b403a069dc",
+        "14-page-recovery/not-found.1440.light.png": "e32e740d6ad1f8a10a13f7e9d968981ccf86355c46a15e897411824af15f97c4",
+        "14-page-recovery/not-found.1440.dark.png": "e32e740d6ad1f8a10a13f7e9d968981ccf86355c46a15e897411824af15f97c4",
+        "14-page-recovery/server-error.390.light.png": "fde48589f9872582689d1c6495e7ba56c1e0ef40255a7cfaa3772f2d48bd9388",
+        "14-page-recovery/server-error.390.dark.png": "fde48589f9872582689d1c6495e7ba56c1e0ef40255a7cfaa3772f2d48bd9388",
+        "14-page-recovery/server-error.1440.light.png": "6d91e99694f58b16ee84cda5ffa3249968425dff71a4f922c81a705899740c94",
+        "14-page-recovery/server-error.1440.dark.png": "6d91e99694f58b16ee84cda5ffa3249968425dff71a4f922c81a705899740c94"
+      }
+    },
+    {
+      "id": "15-admin",
+      "name": "Admin",
+      "inCode": false,
+      "reason": "The code has no owner account, no /admin route, and no Admin page. M48 adds the group.",
+      "files": {}
+    },
+    {
+      "id": "16-view-and-control",
+      "name": "View and control",
+      "inCode": false,
+      "reason": "The code cannot show or control the screen of a Computer or a Desktop. M15 adds the group.",
+      "files": {}
+    },
+    {
+      "id": "17-email-for-bots",
+      "name": "Email for Bots",
+      "inCode": true,
+      "source": {
+        "390": "web application in a narrow window",
+        "1440": "web application"
+      },
+      "files": {
+        "17-email-for-bots/email-approval.390.light.png": "1d1bff555aa457a99ccbe00dd7ba99d53d49ece185a34e8256a65e83753366a9",
+        "17-email-for-bots/email-approval.390.dark.png": "2daf7d3fbee4314d3bdf22c3a370cccdb926b590dc6201d540b84c833bc62d40",
+        "17-email-for-bots/email-approval.1440.light.png": "c150bb455269aa767e2d09a72dbeffb0a0b937119ccee58d2fc5fbc51c6ef5f4",
+        "17-email-for-bots/email-approval.1440.dark.png": "53b61c94c8a39000b38e2acd7fe239c1567620380bbd6abd0697496e42518ed8",
+        "17-email-for-bots/email-settings.390.light.png": "814b54016e45b51b7f195bd1c72f2858473456f2d55b54bcaeb24db8b30573c2",
+        "17-email-for-bots/email-settings.390.dark.png": "bbfa82eec99f7bc03b39aa8b0dc5c8f8f2f9f95a92167aabda82ed16976e2fbd",
+        "17-email-for-bots/email-settings.1440.light.png": "ffda09ab83e10768f8ea3b961a8b73eb2ec9665ca2ee0e73bba114e00d64d4ff",
+        "17-email-for-bots/email-settings.1440.dark.png": "b19e70de493ec17e681e210957c9adb297aa9215213e63faa7f7c58119514278"
+      }
+    },
+    {
+      "id": "18-usage",
+      "name": "Usage",
+      "inCode": true,
+      "source": {
+        "390": "web application in a narrow window",
+        "1440": "web application"
+      },
+      "files": {
+        "18-usage/usage.390.light.png": "e3ce3de06e5531df3a5ab67e3675e1ba3f93e16735de9fcf874ce47df7113e81",
+        "18-usage/usage.390.dark.png": "350258c184d79e49b9665e5f5754c09f1d723575e83a1ad443d51ff177df93e6",
+        "18-usage/usage.1440.light.png": "a16ecbb466c744319b1c1de91341e8392212cc66416db3532a1c627c1b45b2af",
+        "18-usage/usage.1440.dark.png": "d48456d6b7793e730e50729937cb058a97acba7de4cc8304a2c14003e056e202"
+      }
+    },
+    {
+      "id": "19-skills",
+      "name": "Skills",
+      "inCode": true,
+      "source": {
+        "390": "web application in a narrow window",
+        "1440": "web application"
+      },
+      "files": {
+        "19-skills/skills-empty.390.light.png": "243c0dfbc840c98fd3c7fd29c22e869ba21f5df3f8b4e20a96e9dc1e23abb79b",
+        "19-skills/skills-empty.390.dark.png": "9d67a943aa0dff87773a8872a67a31b0b28644f651862a28238a1ff2765e4d9f",
+        "19-skills/skills-empty.1440.light.png": "ced41bad1395d957faeb5242b4336fa3933bfab21d77d16374438ad47280ee8c",
+        "19-skills/skills-empty.1440.dark.png": "83f675e85aa27bf7a1d4db05a01044e816e6017fedc29d881f3b4a39bf82af87",
+        "19-skills/installed.390.light.png": "eaa226fd501f73c5b0ac24842e2d509f61a4081c22ccff834e9383ca88037c4e",
+        "19-skills/installed.390.dark.png": "45bdbff6686eadcec16bb33cc2e38a3367dd3f671d24a3ff695fae3e87ff4bef",
+        "19-skills/installed.1440.light.png": "c9a1144157728877644249bf449b45ff5f3e5ecb44a72476a918b150662a6f68",
+        "19-skills/installed.1440.dark.png": "31170dc09ab40fa7d59782d00f9d45c0584a60e67ee20466f499aac3178d30e6",
+        "19-skills/add-skill.390.light.png": "5b485e913d5696b120b4503b5d05a20b7e58f92e48b46202fb13d87f1b3a1eab",
+        "19-skills/add-skill.390.dark.png": "74854aca0f487ae8909119ad7f2f2e3429812d1426e164a93eea6372f7fd6df4",
+        "19-skills/add-skill.1440.light.png": "6d49d7f88fa0483a486fae8be2cf401bb67173e676f2991e7921ebdeeac753e9",
+        "19-skills/add-skill.1440.dark.png": "2a7617ac8d9a6fe5138a6fde863f5e52f859432cd2bdf1266ddbdf551f4c718a",
+        "19-skills/skill-review.390.light.png": "912c61cc53bfc9c0a7643f24119476746cb63d2e57f248a80897f1670c2f5da0",
+        "19-skills/skill-review.390.dark.png": "555e3ac4e2f0223312f1eaf6c1d726ef2a33e32964f568cccf02dbf25cafb74b",
+        "19-skills/skill-review.1440.light.png": "d11eb4f08c3dde64e58eaf5e331b46e6527bfebc2c6b1e06f307c9e63e3d4d11",
+        "19-skills/skill-review.1440.dark.png": "b7e7137fdcf748fd4ed7893a18ca05dae53af3eaf83b22b1ef7c9b92a0802460"
+      }
+    },
+    {
+      "id": "20-bots-and-sharing",
+      "name": "Bots and sharing",
+      "inCode": false,
+      "reason": "Settings has no Bots tab, and a User cannot share a Bot. M28 and M46 add the group.",
+      "files": {}
+    },
+    {
+      "id": "21-images-and-voice",
+      "name": "Images and voice",
+      "inCode": false,
+      "reason": "A Bot cannot make pictures, and the Composer has no voice. M37 and M44 add the group.",
+      "files": {}
+    }
+  ]
+}

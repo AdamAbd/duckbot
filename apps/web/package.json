@@ -17,6 +17,8 @@
     "deploy": "cf deploy",
     "emulate": "emulate start --service ai --port 4014",
     "e2e": "vp test run --config vitest.e2e.config.ts",
+    "screens": "vp test run --config vitest.screens.config.ts",
+    "screens:compare": "node e2e/screens/compare.ts",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
