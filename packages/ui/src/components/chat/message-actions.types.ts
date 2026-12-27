@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { MessageSender } from "./model";
 
-export type MessageActionId = "copy" | "copy-part" | "select-text" | "edit" | "retry";
+export type MessageActionId = "copy" | "copy-part" | "select-text" | "edit" | "steps" | "retry";
 
 /**
  * Where an action shows. `bar`: the icons beside the bubble. `more`: the More menu of the bar.

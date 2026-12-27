@@ -102,8 +102,9 @@ export function WorkedTrace({
   onOpenChange,
   className,
 }: WorkedTraceProps) {
-  const [innerOpen, setInnerOpen] = useState(defaultOpen ?? state === "failed");
-  const isOpen = open ?? innerOpen;
+  const [innerOpen, setInnerOpen] = useState<boolean>();
+  // The same row works first and can fail later, so the state decides until the User does.
+  const isOpen = open ?? innerOpen ?? defaultOpen ?? state === "failed";
   const setOpen = (next: boolean) => {
     setInnerOpen(next);
     onOpenChange?.(next);

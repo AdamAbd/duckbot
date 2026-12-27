@@ -121,6 +121,82 @@ describe("buildThread", () => {
     expect(bot.after[0]).toMatchObject({ kind: "text", message: { text: "Echo: hi" } });
   });
 
+  describe("steps on request", () => {
+    const botItems = (over: Partial<ThreadInput>) => buildThread(input(over)).filter((i) => i.kind === "bot");
+    const work = (extra: Partial<TurnState> = {}, status: TurnState["status"] = "done", reply = "Ready.") => ({
+      messages: [msg("u1", "user", "hi", "r1", 1), msg("a1", "assistant", reply, "r1", 3)],
+      turns: [turn("r1", status, 1, { steps: [step("s1", "r1", "Checked Gmail")], ...extra })],
+    });
+
+    it("hides the steps after a good result, also for a Routine", () => {
+      expect(botItems(work())[0]).toMatchObject({ stepsOnRequest: true, stepsOf: "r1" });
+      expect(botItems(work({ origin: "routine" }))[0]).toMatchObject({ stepsOnRequest: true, stepsOf: "r1" });
+    });
+
+    it.each([
+      ["Advanced Mode", { ...work(), mode: "advanced" as const }],
+      ["work", work({}, "working")],
+      ["a stop", work({}, "stopped")],
+      ["a failure after the last step", work({}, "failed")],
+      ["a failed step with a good reply", work({ steps: [step("s1", "r1", "Couldn't reach Notion", "error")] })],
+    ])("keeps the row in or after %s", (_name, over) => {
+      const [bot] = botItems(over);
+      expect(bot!.trace).not.toBeNull();
+      expect(bot!.stepsOnRequest).toBe(false);
+      expect(bot!.stepsOf).toBeUndefined();
+    });
+
+    it("has nothing to show for a reply without steps", () => {
+      expect(botItems(work({ steps: [] }))[0]!.stepsOf).toBeUndefined();
+    });
+
+    it("hides the row of a retried Turn that lost its reply", () => {
+      const { messages, turns } = work();
+      const [bot] = botItems({ messages: messages.slice(0, 1), turns });
+      expect(bot).toMatchObject({ stepsOnRequest: true });
+      expect(bot!.stepsOf).toBeUndefined();
+    });
+
+    it("hides the row above a reply that is only a card, which has no actions", () => {
+      const [bot] = botItems(work({}, "done", '```openui\nroot = Question("Which report?")\n```'));
+      expect(bot).toMatchObject({ stepsOnRequest: true });
+      expect(bot!.stepsOf).toBeUndefined();
+    });
+
+    it("gives the action to the reply below a steer message", () => {
+      const [first, reply] = botItems({
+        messages: [
+          msg("u1", "user", "hi", "r1", 1),
+          msg("u2", "user", "also this", null, 2),
+          msg("a1", "assistant", "Read: also this", "r1", 3),
+        ],
+        turns: [turn("r1", "done", 1, { steps: [step("s1", "r1", "Checked Gmail")] })],
+      });
+      expect(first).toMatchObject({ stepsOnRequest: true });
+      expect(first!.stepsOf).toBeUndefined();
+      expect(reply).toMatchObject({ continuation: true, stepsOf: "r1" });
+    });
+
+    it.each([
+      ["succeeded", true],
+      ["running", false],
+      ["failed", false],
+    ] as const)("follows the Coding Agent Run: %s", (status, hidden) => {
+      const run = {
+        id: "c1",
+        turnRunId: "r1",
+        toolCallId: null,
+        agent: "codex",
+        title: "Fix",
+        startedAt: T(2),
+        status,
+      };
+      const [bot] = botItems({ ...work(), codingRuns: [run as unknown as CodingRun] });
+      expect(bot!.agentTrace?.run.id).toBe("c1");
+      expect(bot!.stepsOnRequest).toBe(hidden);
+    });
+  });
+
   it("merges an Approval continuation into its parent: text, approval, then one trace and the reply", () => {
     const approval = {
       id: "ap1",

@@ -16,6 +16,7 @@ const LINE_VARIANT = { context: "default", added: "added", removed: "removed" } 
 export function CodingAgentRun({
   agent,
   mode,
+  traceDisplay = "auto",
   state,
   steps,
   elapsedMs,
@@ -28,23 +29,26 @@ export function CodingAgentRun({
 }: CodingAgentRunProps) {
   return (
     <div data-slot="coding-agent-run" className={cn("flex w-full flex-col gap-3", className)}>
-      <WorkedTrace
-        state={state}
-        steps={steps}
-        elapsedMs={elapsedMs}
-        actor={{ kind: "agent", name: agent.name, logo: agent.logo }}
-        mode={mode}
-      >
-        {!diff?.length && output && output.length > 0 ? (
-          <CodeBlock aria-label={`${agent.name} output`}>
-            <CodeBlockContent>
-              {output.map((line, i) => (
-                <CodeBlockLine key={i}>{line}</CodeBlockLine>
-              ))}
-            </CodeBlockContent>
-          </CodeBlock>
-        ) : null}
-      </WorkedTrace>
+      {traceDisplay === "hidden" ? null : (
+        <WorkedTrace
+          defaultOpen={traceDisplay === "open" || undefined}
+          state={state}
+          steps={steps}
+          elapsedMs={elapsedMs}
+          actor={{ kind: "agent", name: agent.name, logo: agent.logo }}
+          mode={mode}
+        >
+          {!diff?.length && output && output.length > 0 ? (
+            <CodeBlock aria-label={`${agent.name} output`}>
+              <CodeBlockContent>
+                {output.map((line, i) => (
+                  <CodeBlockLine key={i}>{line}</CodeBlockLine>
+                ))}
+              </CodeBlockContent>
+            </CodeBlock>
+          ) : null}
+        </WorkedTrace>
+      )}
       {place ? <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{place}</p> : null}
       {diff && diff.length > 0 ? (
         <CodeBlock>

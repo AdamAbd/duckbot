@@ -16,6 +16,7 @@ import {
 } from "@duckbot/domain";
 import {
   mapAssistantMessage,
+  splitGenUi,
   type ApprovalDetail,
   type ChatMessageData,
   type SourceMessage,
@@ -114,6 +115,10 @@ export interface BotItem {
   before: BotSegment[];
   agentTrace?: { run: CodingRun; steps: WorkStep[] };
   trace: (WorkedTraceData & { label?: string }) | null;
+  /** The steps show only after `Show steps` (`stepsOnRequest`). */
+  stepsOnRequest?: boolean;
+  /** The last bubble of this item has `Show steps` for the steps of the item with this id. */
+  stepsOf?: string;
   /** Segments of the last turn (after the trace). */
   after: BotSegment[];
   status: TurnState["status"] | null;
@@ -143,6 +148,34 @@ export function isNothingToReportMessage(input: string | ReadonlyArray<{ type: s
 }
 
 type AnyTurn = ThreadInput["turns"][number];
+
+/** The one rule of each Surface: after a good result, Simple Mode shows the steps only on request. */
+export function stepsOnRequest(state: WorkedTraceState, mode: ThreadInput["mode"]): boolean {
+  return state === "done" && mode === "simple";
+}
+
+/** The Markdown of a Bot message, without the source of its Generative UI card. */
+export function messageText(text: string): string {
+  const { source, before, after } = splitGenUi(text);
+  return source === null ? text : [before, after].filter(Boolean).join("\n\n");
+}
+
+/** The last bubble of an item. A message that is only a card has no bubble. */
+export function lastBubble(item: BotItem): BotSegment | undefined {
+  return [...item.before, ...item.after].filter((s) => s.kind === "text" && messageText(s.message.text)).at(-1);
+}
+
+/** Gives `Show steps` to the last bubble of each reply with hidden steps. */
+function placeShowSteps(items: readonly ThreadItem[]): void {
+  const bots = items.filter((i) => i.kind === "bot");
+  for (const item of bots) {
+    if (!item.stepsOnRequest) continue;
+    // After a steer message, the reply continues in a later item.
+    const reply = [item, ...bots.filter((b) => b.continuation && item.runIds.includes(b.runIds[0]!))];
+    const last = reply.filter(lastBubble).at(-1);
+    if (last) last.stepsOf = item.id;
+  }
+}
 
 export function buildThread(input: ThreadInput): ThreadItem[] {
   const hiddenHeartbeatRuns = new Set<string>(input.turns.filter((t) => t.origin === "heartbeat").map((t) => t.runId));
@@ -400,6 +433,8 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
         : steps.some((s) => s.status === "error") || lineage.some((t) => t.failedSteps > 0)
           ? "failed"
           : "done";
+    // A Turn can fail after its last step: then it has no failed step, and its row stays.
+    const onRequest = last.status === "done" && stepsOnRequest(state, input.mode);
     // Hidden while the lineage waits on an Approval (C1), and when there was no work at all.
     // A resumed Approval and its original turn share a single disclosure.
     if (agents) {
@@ -419,6 +454,8 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
                   : "running",
         });
       item.agentTrace = { run, steps: uiSteps };
+      item.stepsOnRequest =
+        onRequest && run.status === "succeeded" && uiSteps.every((s) => s.status !== "error" && s.status !== "running");
       continue;
     }
     if (waiting || (uiSteps.length === 0 && !anyWorking && state !== "stopped")) continue;
@@ -429,7 +466,9 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
       elapsedMs: Math.max(0, end - start),
       ...(stopping ? { label: "Stopping…" } : {}),
     };
+    item.stepsOnRequest = onRequest;
   }
+  placeShowSteps(items);
   return items;
 }
 
