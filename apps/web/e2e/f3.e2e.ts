@@ -459,7 +459,18 @@ describe("F3 screens (headless Chrome)", () => {
     );
     b.open(`${servers.webUrl}/chat/${BOT}`);
     for (const text of ["Every weekday at 08:00", "Asia/Jakarta (GMT+7)", watchUrl]) b.waitText(text);
-    b.click('[role="radio"][aria-label*="Europe/London"]');
+    // The thread still moves while the page loads, so a pointer click can land next to the radio.
+    const london = `document.querySelector('[role="radio"][aria-label*="Europe/London"]')`;
+    await until(async () => {
+      b.waitFor(`(async () => {
+        const top = () => ${london}?.getBoundingClientRect().top;
+        const before = top();
+        await new Promise((done) => setTimeout(done, 300));
+        return before !== undefined && before === top();
+      })()`);
+      b.click('[role="radio"][aria-label*="Europe/London"]');
+      return b.js<boolean>(`${london}?.getAttribute("aria-checked") === "true"`) || undefined;
+    });
     b.waitText("Europe/London (GMT");
     shot("E2-routine-card");
     expect(await named()).toEqual([]);
