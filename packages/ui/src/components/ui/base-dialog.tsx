@@ -1,7 +1,7 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
-import { cn } from "cn";
 import { XIcon } from "lucide-react";
 import * as React from "react";
+import { cn } from "../../lib/cn";
 import { Button } from "./button";
 import { isUnderRadixLayer, useRadixLayers } from "../../lib/radix-layers";
 
