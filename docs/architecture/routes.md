@@ -91,7 +91,7 @@ Web and Desktop have one 300 px Sidebar on each signed-in route. It has no route
 | `Search or ask` | Nothing yet on web and Desktop. On mobile, the field is `Search chats` and filters the rows |
 | `+` | `?new=bot` on the current route |
 | `Pinned` | `/chat/chief-of-staff`. Only the Chief of Staff is pinned |
-| `Recent` | All other Bots, Groups, and Channels |
+| `Recent` | All other Bots, Groups, and Channels, with the newest last message first |
 | `Connect apps` | `?settings=apps` on the current route |
 | User Menu, Usage Ring, and Settings | See [User Menu](#user-menu). The Usage Ring opens a popover, and Settings opens `?settings=account` (on mobile, `?settings`) |
 
@@ -188,6 +188,19 @@ Select the User avatar and name at the bottom of the Sidebar. This opens the **U
 - `Account` — Opens `?settings=account` (uses `Account` because [GLOSSARY.md](../../GLOSSARY.md#memory) reserves `Profile` for Memory)
 - `Notifications` — Opens `?settings=notifications`
 - `Log out` — Ends the session and shows `/sign-in`
+
+### Top Bar
+
+- **Bot chat:** The Bot Identity shows the avatar, the name, and the active Model. It opens `?panel=profile`. The avatar shows when the Bot thinks, works, or waits.
+- **Active Model:** The Main Model of the Bot, or its Coding Agent. If a different Model answers, the pill shows that Model and its role, for example `Gemini 3 Pro · Backup`. The server records this Model in the steps of the turn.
+- **Actions in a Bot chat:** `History` opens `?panel=memory&view=activity` (the Activity Log). `More` opens `?panel=profile`.
+- **Group:** The pill shows two avatars, the name, and the number of Bots. The selector `Who replies` and the menu of the Group are at the right.
+- **Channel:** The pill shows `#` and the name. The menu of the Channel is at the right.
+- **Other pages:** A centered title and the actions of the page.
+- **Mobile:** Back is at the left of the pill and opens `/chat`. Pages without a conversation show the Sidebar button.
+- **Small width:** The pill shortens a long name. It does not cover an action.
+
+Planned for M22: the `Work` button opens the Work Panel. This panel shows the Computer screen and the activity, and it is separate from the Bot Panel. The current code does not have the button or the panel.
 
 ### Bot Panel
 

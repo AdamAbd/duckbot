@@ -44,6 +44,11 @@ describe("native AppShell", () => {
       fireEvent.click(screen.getByLabelText(name));
     expect(go.mock.calls.flat()).toEqual(["chats", "desk", "tasks", "routines"]);
   });
+  it("a row shows its status, time, and unread count", () => {
+    render(<SidebarRow kind="bot" name="A" preview="Needs your Approval" status="approval" time="Mon" unread={120} />);
+    for (const text of ["Needs your Approval", "Mon", "99+"]) expect(screen.getByText(text)).toBeTruthy();
+    expect(screen.getByLabelText("More than 99 unread messages")).toBeTruthy();
+  });
   it("exposes both History and More", () => {
     const history = vi.fn(),
       more = vi.fn();
@@ -52,6 +57,38 @@ describe("native AppShell", () => {
     fireEvent.click(screen.getByLabelText("More"));
     expect(history).toHaveBeenCalledOnce();
     expect(more).toHaveBeenCalledOnce();
+  });
+  it("puts Back beside the pill, which shows the Model and opens the Bot Panel", () => {
+    const back = vi.fn(),
+      panel = vi.fn();
+    render(
+      <AppShell
+        sidebar={null}
+        topBar={
+          <TopBar
+            onBack={back}
+            identity={{ name: "Chief of Staff", characters: ["chief-of-staff"], detail: "Opus 5.5", onSelect: panel }}
+          />
+        }
+      >
+        <span>Thread</span>
+      </AppShell>,
+    );
+    expect(screen.queryByLabelText("Menu")).toBeNull();
+    fireEvent.click(screen.getByLabelText("Back"));
+    fireEvent.click(screen.getByLabelText("Chief of Staff, Opus 5.5"));
+    expect(back).toHaveBeenCalledOnce();
+    expect(panel).toHaveBeenCalledOnce();
+  });
+  it("a Group and a Channel show their name, and their pill is not a button", () => {
+    render(
+      <>
+        <TopBar identity={{ name: "Launch team", characters: ["research-bot", "code-bot"], detail: "3 Bots" }} />
+        <TopBar identity={{ name: "pricing-desk" }} />
+      </>,
+    );
+    for (const text of ["Launch team", "3 Bots", "pricing-desk"]) expect(screen.getByText(text)).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
   });
   it("the Top Bar hamburger opens the sidebar drawer; picking a chat closes it", () => {
     const onSelect = vi.fn();

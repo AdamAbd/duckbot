@@ -111,13 +111,22 @@ export function TasksScreen() {
   return (
     <AppPage
       active="tasks"
-      topBar={<TopBar />}
+      topBar={
+        <TopBar
+          title="Tasks"
+          actions={
+            <Button variant="outline" size="sm" onClick={() => setCreating(true)}>
+              New task
+            </Button>
+          }
+        />
+      }
       rightPanel={
         selected ? <TaskPanelHost taskId={selected} onClose={() => setSearch({ task: undefined })} /> : undefined
       }
     >
       <PageContent className={view === "board" ? "max-w-none" : undefined}>
-        <PageHeader title="Tasks" description="What your Bots and agents are working on." />
+        <PageHeader description="What your Bots and agents are working on." />
         <TasksToolbar
           view={view}
           onViewChange={(v) => setSearch({ view: v === "board" ? "board" : undefined })}
@@ -143,9 +152,6 @@ export function TasksScreen() {
                   onValueChange={(v) => setSearch({ label: v === "all" ? undefined : v })}
                 />
               ) : null}
-              <Button variant="outline" size="sm" onClick={() => setCreating(true)}>
-                New task
-              </Button>
             </>
           }
         />

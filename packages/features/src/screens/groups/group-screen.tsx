@@ -28,7 +28,7 @@ import { NotFoundScreen, useDocumentTitle, useRouteParams } from "../../app/rout
 import { useNavigation } from "../../navigation";
 import { useOutbox, type Deliver } from "../chat/outbox";
 import { isNothingToReportMessage } from "../chat/thread-model";
-import { pairOf } from "../bots/contacts";
+import { pairOf, useSeenMessages } from "../bots/contacts";
 import { ArchivedComposer, SurfaceComposer } from "../bots/surface-composer";
 import { SurfaceLoadError, SurfaceRefreshError, surfaceLoad } from "../bots/surface-load";
 import { SurfaceMenu } from "../bots/surface-menu";
@@ -111,7 +111,12 @@ function GroupTopBar({ group }: { group: GroupView }) {
   const remove = useDeleteGroup();
   return (
     <TopBar
-      identity={{ name: group.name, characters: pairOf(group.members) }}
+      identity={{
+        name: group.name,
+        characters: pairOf(group.members),
+        detail: `${group.members.length} ${group.members.length === 1 ? "Bot" : "Bots"}`,
+      }}
+      onBack={() => nav.navigate("/chat")}
       actions={
         <Box className="flex flex-row items-center gap-1">
           <FilterSelect
@@ -141,6 +146,11 @@ function GroupTopBar({ group }: { group: GroupView }) {
 function GroupThread({ id, state, notice }: { id: string; state: GroupState; notice: ReactNode }) {
   const { group } = state;
   useDocumentTitle(group.name);
+  useSeenMessages(
+    "group",
+    id,
+    state.messages.map((m) => m.createdAt),
+  );
   const time = useSurfaceTime();
   const rounds = useGroupRoundActions(id);
   const { sendOnce } = useOutbox(draftKeyOf(id));

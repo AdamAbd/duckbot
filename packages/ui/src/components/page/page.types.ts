@@ -4,7 +4,8 @@ import type { ListRowProps } from "../list/list.types";
 
 /** Page title (24, the one place for 24 px text) + muted description + right-aligned actions. */
 export interface PageHeaderProps {
-  title: string;
+  /** Leave it out when the Top Bar shows the title. */
+  title?: string;
   description?: string;
   /** At most two actions. Page headers use Outline, Size=sm style buttons. */
   actions?: ReactNode;

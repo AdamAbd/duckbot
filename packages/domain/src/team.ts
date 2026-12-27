@@ -13,9 +13,6 @@ import { Id, Slug, Timestamp } from "./ids";
 export const BotCharacter = z.enum(["chief-of-staff", "code-bot", "research-bot"]);
 export type BotCharacter = z.infer<typeof BotCharacter>;
 
-/** Maximum Bots per User (Phase 2). Each Bot has its own `BotAgent` Durable Object. */
-export const MAX_BOTS_PER_USER = 20;
-
 /** Default character for a new specialist: alternate the two specialist ducks. */
 export function defaultCharacter(existingSpecialists: number): BotCharacter {
   return existingSpecialists % 2 === 0 ? "research-bot" : "code-bot";

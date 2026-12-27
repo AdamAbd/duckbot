@@ -113,7 +113,7 @@ export function ChatListScreen() {
 }
 
 /**
- * Signed-in page shell for every Surface: sidebar, Quiet-pill Top Bar, content, Composer area, the
+ * Signed-in page shell for every Surface: sidebar, Top Bar, content, Composer area, the
  * 400 px right panel (Bot Panel host), and the Settings Modal host. Desk, Tasks and Routines use it too.
  */
 export function AppPage({ active, topBar, composer, rightPanel, children }: AppPageProps) {

@@ -276,6 +276,8 @@ describe("M8 Theme", () => {
     expect(call<{ user: { theme: string } }>("/api/me").body.user.theme).toBe("dark");
     a.open(`${servers.webUrl}/chat/${COS}?settings=account`);
     a.waitText("Theme", 30_000);
+    // The parts that load move the select, and the click then misses it.
+    a.waitText(address, 30_000);
     a.click(`[aria-label="Theme"]`);
     a.waitFor(`[...document.querySelectorAll("[role=option]")].some((o) => o.textContent.trim() === "Light")`, 10_000);
     a.js(`[...document.querySelectorAll("[role=option]")].find((o) => o.textContent.trim() === "Light").click()`);

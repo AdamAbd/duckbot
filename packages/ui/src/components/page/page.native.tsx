@@ -19,9 +19,11 @@ export function PageHeader({ title, description, actions, className }: PageHeade
   return (
     <View className={cn("w-full flex-row items-start justify-between gap-4", className)}>
       <View className="min-w-0 flex-1 flex-col gap-1">
-        <Text role="heading" className="text-2xl font-semibold tracking-tight">
-          {title}
-        </Text>
+        {title ? (
+          <Text role="heading" className="text-2xl font-semibold tracking-tight">
+            {title}
+          </Text>
+        ) : null}
         {description ? <Text className="text-muted-foreground">{description}</Text> : null}
       </View>
       {actions ? <View className="shrink-0 flex-row items-center gap-2">{actions}</View> : null}

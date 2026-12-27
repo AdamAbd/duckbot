@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApiClient, type ApiClient } from "@duckbot/data";
-import { codingApproval, type CodingRun } from "@duckbot/domain";
+import { codingApproval, standInModel, type CodingRun } from "@duckbot/domain";
 import { FakeDaemon, makeGitRepo } from "@duckbot/harness/testing";
 import WebSocket from "ws";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
@@ -408,7 +408,11 @@ describe("M3 Computer (Instabox, BYOK) fallback", () => {
     });
     try {
       const fallback = send("/identity");
-      await until(async () => (await api.listTurns(BOT)).find((t) => t.runId === fallback && t.status === "done"));
+      const turn = await until(async () =>
+        (await api.listTurns(BOT)).find((t) => t.runId === fallback && t.status === "done"),
+      );
+      // The Top Bar shows this Model.
+      expect(standInModel(turn.steps)).toMatchObject({ slot: "backup", model: "duckbot-echo", instead: "codex" });
       const messages = JSON.stringify((await api.listMessages(BOT)).filter((m) => m.runId === fallback));
       expect(messages).toContain("backup");
       expect((await api.listCodingRuns(BOT)).runs.some((r) => r.turnRunId === fallback)).toBe(false);

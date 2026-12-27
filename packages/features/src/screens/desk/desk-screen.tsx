@@ -85,9 +85,9 @@ export function DeskScreen() {
   ];
 
   return (
-    <AppPage active="desk" topBar={<TopBar />}>
+    <AppPage active="desk" topBar={<TopBar title="Desk" />}>
       <PageContent>
-        <PageHeader title="Desk" description="What your Bots finished and what needs you." />
+        <PageHeader description="What your Bots finished and what needs you." />
         <FilterBar>
           <FilterSelect
             label="Bot"

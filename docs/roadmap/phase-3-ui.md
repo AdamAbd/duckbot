@@ -62,6 +62,7 @@ The owner closed the open questions of 21 tickets. The code has only the changes
 | Jump button | The button shows only `New reply`. The docked Approval already asks the User. | [#53](https://github.com/AdamAbd/duckbot/issues/53) |
 | Error actions | A Model key error opens its provider. An App with an expired sign-in shows `Reconnect <App>`. All other errors show `Try again`. | [#53](https://github.com/AdamAbd/duckbot/issues/53) |
 | Sources | Not in this phase. No server data supplies them. A later ticket can add them. | [#53](https://github.com/AdamAbd/duckbot/issues/53) |
+| Number of Bots | A User can have any number of Bots. Copies of shared and ready-made Bots have no limit. Done on the server. | M28, M46 |
 | Bot tint | The palette has eight tints. The server gives a new Bot the tint that the Bots of the User use least, and saves it. A User with more than eight Bots sees a tint two times. The User cannot change the tint in M21. | [#49](https://github.com/AdamAbd/duckbot/issues/49) |
 | Handoff Card | One progress row is the new look of the Handoff Card. `Pause` and `Reassign` are in the `…` menu of the row. | [#49](https://github.com/AdamAbd/duckbot/issues/49) |
 | Group and Channel menu | A Group has `Rename`, `Who replies`, `Archive`, and `Delete`. A Channel has `Rename`, `Archive`, and `Delete`. `Who replies` opens one dialog with the Responder Modes and the Round Limit. | [#50](https://github.com/AdamAbd/duckbot/issues/50) |
@@ -80,6 +81,11 @@ The owner closed the open questions of 21 tickets. The code has only the changes
 | App catalog | Duck Bot has its own catalog file. The owner updates it with a script that reads the Composio list, and examines it before a release. `Most used` uses the Composio order. The number of Apps comes from the file. | [#77](https://github.com/AdamAbd/duckbot/issues/77) |
 | Disconnect Infisical | Duck Bot does not refuse. The dialog names the Secrets that stop. Their values stay in Infisical, and their rows show `Not available`. They work again after the User connects the same project. The User can remove a row without a change in Infisical. | [#80](https://github.com/AdamAbd/duckbot/issues/80) |
 | Action Class labels (OD-10.8) | `execute` is `Run code`, and `destructive` is `Delete`. The description of `Delete` also names a force-push and the cancellation of a subscription. | [#82](https://github.com/AdamAbd/duckbot/issues/82) |
+| Trigger changes | A Bot always asks before it adds or resumes a Trigger, also with *Act freely*. A pause asks only in a background Run. This is the rule for Routines. | [#120](https://github.com/AdamAbd/duckbot/issues/120) |
+| Link of a Report | The Report card has `Turn off link`. | [#121](https://github.com/AdamAbd/duckbot/issues/121) |
+| Webhook address of an App Trigger | It shows on the App page. | [#78](https://github.com/AdamAbd/duckbot/issues/78) |
+| `Pause all Runs` | It is on the Computers page of web, Desktop, and mobile, not only in the Desktop tray. | [#66](https://github.com/AdamAbd/duckbot/issues/66) |
+| Start of the application | `/` opens the last conversation of the User on this device. If it does not exist, the Chief of Staff opens. | [#122](https://github.com/AdamAbd/duckbot/issues/122) |
 | Unused components | Delete the eight shared components that no screen uses, on web and native: Accordion, Aspect Ratio, Context Menu, Hover Card, Menubar, Navigation Menu, Scroll Area, and Slider. | [#91](https://github.com/AdamAbd/duckbot/issues/91) |
 
 ### Design reference

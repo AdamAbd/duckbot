@@ -11,6 +11,7 @@ import { startServers, type Servers } from "./servers";
  */
 
 const COS = "chief-of-staff";
+const LONG_NAME = "Quarterly finance reporter for the whole international team";
 const SHOTS = process.env["SIDEBAR_SHOTS"];
 const email = `sidebar-${Date.now()}@example.com`;
 const password = "password-e2e-1234";
@@ -89,6 +90,8 @@ beforeAll(async () => {
     value: "sample-openai-key-0001",
   });
   await api.applyOnboarding({ action: "skip" });
+  // The longest name, for the Top Bar.
+  const longBot = await api.createBot({ name: LONG_NAME, character: "code-bot", description: "Reports the numbers." });
   await api.createBot({ name: "Research Bot", character: "research-bot", description: "Finds sources." });
   const bots = [COS, "research-bot"];
   const group = await api.createGroup({ name: "Launch team for the spring release", bots });
@@ -102,6 +105,7 @@ beforeAll(async () => {
   const composer = `!!document.querySelector('[contenteditable="true"]')`;
   pages = [
     { name: "chat", path: `/chat/${COS}`, ready: composer },
+    { name: "chat-long-name", path: `/chat/${longBot.slug}`, ready: composer },
     { name: "group", path: `/groups/${group.id}`, ready: composer },
     { name: "channel", path: "/channels/pricing-desk", ready: text("Pro plan") },
     { name: "thread", path: `/channels/pricing-desk?thread=${threadId}`, ready: text("Echo:") },
@@ -146,6 +150,59 @@ describe("the sidebar", () => {
     a.waitFor(`document.querySelector('[contenteditable="true"]')?.innerText.includes("Draft for the channel")`);
   });
 
+  it("shows the last message and unread count, and an open page makes the count zero on every Surface", async () => {
+    // `api` is a second Surface of the same User.
+    const channel = async () => (await api.listConversations()).find((c) => c.kind === "channel")!;
+    const { id: channelId } = await api.getChannel("pricing-desk");
+    const { threads } = await api.channelState("pricing-desk");
+    go("/tasks", text("Ship the price page"));
+    await api.postReply("pricing-desk", threads.at(-1)!.id, { markdown: "One more question" });
+    await until(async () => (await channel()).unread > 0);
+    expect(await channel()).toMatchObject({ id: channelId, lastMessage: { text: expect.stringContaining("Echo:") } });
+    const row = `[...document.querySelectorAll('[data-slot="sidebar-row"]')].find((r) => r.innerText.includes("pricing-desk"))`;
+    a.waitFor(`/\\d\\d:\\d\\d/.test(${row}?.innerText) && !!${row}.querySelector('[data-slot="count-badge"]')`, 30_000);
+    shot("unread-1440");
+    go("/channels/pricing-desk", text("Pro plan"));
+    await until(async () => (await channel()).unread === 0);
+    a.waitFor(`!${row}.querySelector('[data-slot="count-badge"]')`);
+  });
+
+  it("shows Needs your Approval until the answer", async () => {
+    await api.updatePolicy("research-bot", { preset: "ask-for-changes" });
+    go("/chat/research-bot", `!!document.querySelector('[contenteditable="true"]')`);
+    a.typeInComposer("/send lina@example.com Hello");
+    a.press("Enter");
+    const waiting = `document.querySelector('[data-slot="app-sidebar"]').innerText.includes("Needs your Approval")`;
+    a.waitFor(waiting, 30_000);
+    shot("approval-1440");
+    const [approval] = await api.listApprovals("research-bot", "pending");
+    await api.resolveApproval("research-bot", approval!.id, { approved: false });
+    a.waitFor(`!${waiting}`, 30_000);
+    expect((await api.listConversations()).some((c) => c.needsApproval)).toBe(false);
+  });
+
+  it("gives a second User only the conversations of that User", async () => {
+    let token: string | null = null;
+    const other = createApiClient({
+      baseUrl: servers.webUrl,
+      auth: { kind: "bearer", getToken: () => token, onToken: (next) => void (token = next) },
+      fetch: (input, init) => {
+        const headers = new Headers(init?.headers);
+        headers.set("origin", servers.webUrl);
+        return fetch(input, { ...init, headers });
+      },
+    });
+    await other.signUpEmail({ name: "Sam", email: `other-${email}`, password });
+    const mine = await api.listConversations();
+    const theirs = await other.listConversations();
+    expect(theirs.map((c) => [c.kind, c.unread, c.needsApproval])).toEqual([["bot", 0, false]]);
+    expect(mine.map((c) => c.id)).not.toContain(theirs[0]!.id);
+    for (const c of mine)
+      await expect(other.readConversation(c.kind, c.id, new Date().toISOString())).rejects.toMatchObject({
+        status: 404,
+      });
+  });
+
   it("remembers that the User hid it, and the keyboard shows it again", () => {
     go("/tasks", text("Ship the price page"));
     a.clickButton("Hide sidebar");
@@ -169,6 +226,57 @@ describe("the sidebar", () => {
     }
     a.viewport(1440, 900);
     expect(found).toEqual({});
+  });
+
+  it.each([390, 1440])("the Top Bar shows the Bot and its Model, or the page title, at %i px", (width) => {
+    a.viewport(width, width === 390 ? 844 : 900);
+    const box = (selector: string) =>
+      a.js<{ left: number; right: number }>(
+        `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { left: r.left, right: r.right }; })()`,
+      );
+    const pill = '[data-slot="top-bar"] [data-slot="bot-identity"]';
+    const pillText = (value: string) =>
+      `document.querySelector('${pill}')?.innerText.includes(${JSON.stringify(value)})`;
+    const page = (name: string) => pages.find((p) => p.name === name)!;
+
+    go(page("chat-long-name").path, pillText("Echo"));
+    // History is the first action: the pill ends before it.
+    expect(box(pill).right).toBeLessThan(box('button[aria-label="History"]').left);
+    if (width === 390) expect(box('button[aria-label="Show sidebar"]').right).toBeLessThanOrEqual(box(pill).left);
+    a.click('button[aria-label="History"]');
+    a.waitFor(`location.search.includes("view=activity")`);
+    go(page("chat").path, pillText("Echo"));
+    a.click(pill);
+    a.waitFor(`location.search.includes("panel=profile")`);
+
+    go(page("group").path, pillText("2 Bots"));
+    expect(box(pill).right).toBeLessThan(box('[data-slot="top-bar-actions"] > *').left);
+    go(page("channel").path, pillText("pricing-desk"));
+    for (const [name, title] of [
+      ["desk", "Desk"],
+      ["tasks", "Tasks"],
+      ["routines", "Routines"],
+    ] as const) {
+      go(page(name).path, page(name).ready);
+      expect(a.js<string>(`document.querySelector('[data-slot="top-bar"] h1').textContent`)).toBe(title);
+    }
+    a.viewport(1440, 900);
+  });
+
+  it("the Top Bar shows the Backup Model when it answers", async () => {
+    const backup = { model: { vendor: "openai", model: "duckbot-echo" }, effort: "medium" } as const;
+    await api.setBotBrain("research-bot", { agent: "codex", backup });
+    const detail = `document.querySelector('[data-slot="bot-detail"]')?.textContent`;
+    go("/chat/research-bot", `${detail} === "Codex"`);
+    // No computer has Codex, so the Backup Model answers.
+    a.typeInComposer("Hello");
+    a.press("Enter");
+    a.waitFor(`${detail} === "Echo · Backup"`);
+    a.waitFor(`document.querySelector('[data-slot="top-bar"] [data-slot="duck-avatar"]').dataset.state === "idle"`);
+    shot("backup-1440");
+    go("/chat/research-bot", `${detail} === "Echo · Backup"`);
+    await api.setBotBrain("research-bot", {});
+    go("/chat/research-bot", `${detail} === "Echo"`);
   });
 
   it("starts hidden in a narrow window, opens over the page, and closes after a choice", () => {

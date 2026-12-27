@@ -1,6 +1,7 @@
 import {
   useApplyOnboarding,
   useBotSettings,
+  useBots,
   useModelSlots,
   useNotificationPrompt,
   useOnboarding,
@@ -49,9 +50,10 @@ import { BotTextWithGenUi, useGenUiFormSubmit } from "./genui-block";
 import { useFeaturesConfig } from "../../app/config";
 import { NotFoundScreen, useDocumentTitle, useRouteParams } from "../../app/route-frame";
 import { useSession } from "../../app/session";
-import { useSearchUpdater } from "../../navigation";
+import { useNavigation, useSearchUpdater } from "../../navigation";
 import { appLogo } from "../settings/catalog";
 import { CodingRunCard } from "../computer/coding-run-card";
+import { activeModel, isWork } from "./active-model";
 import { ApprovalBlock, useApprovalActions } from "./approval-block";
 import { A4_CHIP_LABELS, useOnboardingItems } from "./onboarding";
 import { SecretRequestBlock } from "./secret-card";
@@ -65,6 +67,7 @@ import {
   type ThreadItem,
 } from "./thread-model";
 import { composerText } from "./composer-text";
+import { useSeenMessages } from "../bots/contacts";
 import { useBotChat } from "./use-bot-chat";
 import { useComposerDraft } from "./use-composer-draft";
 import { HandoffDock, useOpenHandoffs } from "../bots/handoff";
@@ -113,9 +116,16 @@ export function ChatScreen() {
 function ChatThread({ bot, botName, character }: { bot: string; botName: string; character: DuckCharacter }) {
   useDocumentTitle(botName);
   const session = useSession();
+  const nav = useNavigation();
   const setSearch = useSearchUpdater();
   const { storage } = useFeaturesConfig();
   const chat = useBotChat(bot);
+  const botId = useBots().data?.find((b) => b.slug === bot)?.id;
+  useSeenMessages(
+    "bot",
+    botId,
+    chat.input.messages.map((m) => m.createdAt),
+  );
   const platform = usePlatform();
   const settings = useBotSettings(bot);
   const onboarding = useOnboarding();
@@ -571,13 +581,15 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
           identity={{
             name: botName,
             characters: [character],
+            ...activeModel(slots.data, settings.data?.brain, chat.input.turns),
             // M8 animated duckvatar: thinking, working (a step runs), or waiting (Approval).
             state: duckStateFor({
               status: chat.active?.status ?? null,
-              step: chat.active && "steps" in chat.active && chat.active.steps.length > 0 ? "step" : null,
+              step: chat.active && "steps" in chat.active && chat.active.steps.some(isWork) ? "step" : null,
             }),
             onSelect: () => setSearch({ panel: "profile" }),
           }}
+          onBack={() => nav.navigate("/chat")}
           onHistory={() => setSearch({ panel: "memory", view: "activity" })}
           onMore={() => setSearch({ panel: "profile" })}
         />
