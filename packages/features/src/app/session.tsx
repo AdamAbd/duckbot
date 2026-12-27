@@ -21,8 +21,15 @@ export function homePath(me: { bots: ReadonlyArray<{ slug: string; role: string 
   return `/chat/${bot?.slug ?? "chief-of-staff"}`;
 }
 
+const SAME_APP = "https://app.invalid";
+
 /** Only same-app paths are allowed as a redirect target (no open redirects). */
 export function safeRedirect(value: string | undefined): string | null {
-  if (!value || !value.startsWith("/") || value.startsWith("//") || value.includes("\\")) return null;
-  return value;
+  if (!value?.startsWith("/")) return null;
+  try {
+    // The parser reads `/\evil` and `/<tab>/evil` as another host, as a browser does.
+    return new URL(value, SAME_APP).origin === SAME_APP && !value.includes("\\") ? value : null;
+  } catch {
+    return null;
+  }
 }

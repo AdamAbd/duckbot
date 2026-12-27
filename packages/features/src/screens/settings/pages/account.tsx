@@ -263,7 +263,8 @@ export function AccountPage({ section, onSignedOut }: { section?: "notifications
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   if (me.isPending) return <LoadingRows rows={4} />;
-  if (me.isError) return <ErrorState error={me.error} onRetry={() => me.refetch()} />;
+  // A failed refresh, for example without a network, keeps the page.
+  if (!me.data) return <ErrorState error={me.error} onRetry={() => me.refetch()} />;
   const user = me.data.user;
 
   return (

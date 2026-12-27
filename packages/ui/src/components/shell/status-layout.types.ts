@@ -3,5 +3,6 @@ export interface StatusLayoutProps {
   description: string;
   status: 404 | 500;
   onHome?: () => void;
-  onRetry?: () => void;
+  /** Returns its promise, so `Try again` shows `Loading…` and starts no second check. */
+  onRetry?: () => unknown;
 }
