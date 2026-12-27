@@ -9,12 +9,13 @@ import type { ActionBarProps } from "../components/page/action-bar.types";
 import type { DetailHeaderProps, LogoTileProps } from "../components/page/detail-header.types";
 import type { InlineEmptyProps } from "../components/page/inline-empty.types";
 import type { GroupHeaderProps, ListSectionProps } from "../components/page/page.types";
+import type { AlertProps } from "../components/ui/alert.types";
 import type { CountBadgeProps } from "../components/ui/count-badge.types";
 import type { ListCardProps, ListRowProps, SectionHeaderProps } from "../components/list/list.types";
 
 export interface SharedParts {
   ActionBar: ComponentType<ActionBarProps>;
-  Alert: ComponentType<{ variant?: "default" | "destructive" | "warning"; children?: ReactNode }>;
+  Alert: ComponentType<AlertProps>;
   AlertDescription: ComponentType<{ children?: ReactNode }>;
   AlertTitle: ComponentType<{ children?: ReactNode }>;
   Card: ComponentType<{ children?: ReactNode }>;
@@ -86,7 +87,10 @@ export function sharedPartsSuite(platform: string, p: SharedParts) {
     it("opens from the full row, and orange shows only for `warning`", () => {
       const onSelect = vi.fn();
       const { rerender } = render(<p.ListRow title="OpenAI" value="3 on" chevron onSelect={onSelect} />);
-      fireEvent.click(screen.getByRole("button"));
+      const row = screen.getByRole("button");
+      // The mock draws each Pressable as a <button>, so check the role that Android reads.
+      if (platform === "native") expect(row.getAttribute("role")).toBe("button");
+      fireEvent.click(row);
       expect(onSelect).toHaveBeenCalledOnce();
       expect(document.querySelector(".text-warning")).toBeNull();
       rerender(<p.ListRow title="OpenAI" value="Needs your Approval" valueTone="warning" />);

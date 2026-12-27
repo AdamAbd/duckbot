@@ -26,7 +26,7 @@ export interface ThreadCardProps {
   primaryAction?: ActionProps;
   /** See `quiet` of `CardActions`. */
   quietActions?: boolean;
-  /** `lg` is 16 px. Only Desk uses it (OD-10.5). */
+  /** `lg` is 16 px. Only the Desk Card uses it (OD-10.5). */
   titleSize?: "default" | "lg";
   /** Replaces the action row (for example a spinner while the server answers). */
   footer?: ReactNode;

@@ -176,10 +176,12 @@ Use these parts from `packages/ui`. Each part has one contract for web and nativ
 
 | Part | Use it for |
 | --- | --- |
-| `ListCard` with `ListRow` | Related rows in one card. A row has an icon, a title, a description, a value, and one control at the end: none, `chevron`, or a Switch, a Button, or a Select in `actions`. `valueTone="warning"` is the orange text |
+| `ListCard` with `ListRow` | Related rows in one card. A row has an icon, a title, a description, and a value. At the end it can have a `chevron`, or one Switch, Button, or Select in `actions`. `valueTone="warning"` is the orange text |
 | `ListSection` | The same card from a list of data, with a title |
 | `SectionHeader` | The title above a card or a grid, with a quiet number and one small action |
 | `GroupHeader` | The title of a group of cards on a page. `size="lg"` (18 px) is only for Desk |
+| `Card` | One free block of content that is not a row |
+| `Badge` | A short word about a state, for example `Expired` |
 | `CountBadge` | A number of items that wait or are new. For a quiet total, use `count` of `SectionHeader` |
 | `ThreadCard`, `CardActions` | A card in a chat or in Desk, and its buttons. The main action is first, at the left |
 | `Alert` | A message in a page. `warning` and `destructive` color only the icon and the title |

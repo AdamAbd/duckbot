@@ -12,13 +12,13 @@ export interface ListRowProps {
   media?: ReactNode;
   title: ReactNode;
   description?: ReactNode;
-  /** Short text before the control, for example `3 of 4 on`. */
+  /** Short text before the control, for example `3 of 4 on`. Any other node keeps its own color. */
   value?: ReactNode;
   /** `warning` (orange) only for something that needs the User, and for warnings. Default `muted`. */
   valueTone?: ListValueTone;
   /** The one control: a Switch, a Button, or a Select. Not together with `onSelect`. */
   actions?: ReactNode;
-  /** Place a wide control below the text on phones. */
+  /** Place a wide control below the text. Only the mobile app does this. */
   stackActionsOnMobile?: boolean;
   /** The row opens something else: a chevron at the end. */
   chevron?: boolean;

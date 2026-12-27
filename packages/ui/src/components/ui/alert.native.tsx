@@ -1,10 +1,10 @@
 import * as React from "react";
 import { View } from "react-native";
 import { Text, TextClassContext, cn, createBox, textChildren, type BoxProps } from "../../lib/rn";
+import type { AlertVariant } from "./alert.types";
 
-type Variant = "default" | "destructive" | "warning";
 /** Only the status text and its icon have a color. */
-const TONE: Record<Variant, string> = {
+const TONE: Record<AlertVariant, string> = {
   default: "text-card-foreground",
   destructive: "text-destructive",
   warning: "text-warning",
@@ -25,7 +25,7 @@ const AlertAction = createBox("absolute right-2 top-2");
  * (`grid-cols-[auto_1fr]`), the icon sits in its own column and title + description stack beside
  * it, so long copy wraps instead of running out of the card.
  */
-function Alert({ className, variant = "default", children }: BoxProps & { variant?: Variant }) {
+function Alert({ className, variant = "default", children }: BoxProps & { variant?: AlertVariant }) {
   const text: React.ReactNode[] = [];
   const other: React.ReactNode[] = [];
   React.Children.forEach(children, (child) => {

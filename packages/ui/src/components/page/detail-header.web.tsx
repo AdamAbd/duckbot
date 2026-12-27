@@ -16,7 +16,9 @@ export function LogoTile({ app, name, size = 60, children, className }: LogoTile
         <AppLogo app={app} size={size / 2} label={name} />
       ) : (
         (children ?? (
-          <span className="text-sm font-medium text-muted-foreground">{name.slice(0, 1).toUpperCase()}</span>
+          <span aria-hidden className="text-sm font-medium text-muted-foreground">
+            {name.slice(0, 1).toUpperCase()}
+          </span>
         ))
       )}
     </span>

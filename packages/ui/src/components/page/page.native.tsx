@@ -46,7 +46,11 @@ export function GroupHeader({ label, meta, count, size = "default", action, clas
 /** Section Header + one List Card (Settings, Memory, Bot, Computer, App pages). */
 export function ListSection({ legend, action, items, children, className }: ListSectionProps) {
   return (
-    <View className={cn("w-full flex-col gap-2", className)}>
+    <View
+      role="group"
+      aria-label={typeof legend === "string" ? legend : undefined}
+      className={cn("w-full flex-col gap-2", className)}
+    >
       {legend ? <SectionHeader title={legend} action={action} /> : null}
       {children ? (
         <View className="overflow-hidden rounded-surface border border-border bg-card shadow-solid-card">

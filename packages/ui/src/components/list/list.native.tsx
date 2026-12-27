@@ -38,7 +38,7 @@ export function ListRow({
       </ItemContent>
       {value || control || chevron ? (
         <ItemActions className={value ? "max-w-[60%]" : undefined}>
-          {typeof value === "string" ? (
+          {typeof value === "string" || typeof value === "number" ? (
             <Text numberOfLines={1} className={cn("shrink", VALUE_TONE[valueTone])}>
               {value}
             </Text>
