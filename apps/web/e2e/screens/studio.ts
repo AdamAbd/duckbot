@@ -20,7 +20,7 @@ export interface Shot {
   prepare?: () => void | Promise<void>;
   /** Keep the clock times: they are part of the sample data (Routines, quiet hours). */
   keepClock?: boolean;
-  /** Keep the sidebar open in the narrow window, as a new User sees it. */
+  /** Open the sidebar over the page in the narrow window. */
   sidebar?: "open";
   /** A page of the Worker without scripts. It does not follow the theme, so do not wait for it. */
   withoutScripts?: boolean;
@@ -209,14 +209,12 @@ export class Studio {
     for (const width of widthsOf(group, screen)) {
       b.viewport(width, SIZES[width]);
       b.colorScheme("light");
-      const collapsed = width === 390 && shot.sidebar !== "open";
-      b.js(
-        `(() => { try { localStorage.clear(); localStorage.setItem("sidebar.collapsed", "${collapsed ? 1 : 0}"); } catch {} return true; })()`,
-      );
+      b.js(`(() => { try { localStorage.clear(); } catch {} return true; })()`);
       // A path with only a new `#` part does not load the page again, so leave the page first.
       b.open("about:blank");
       b.open(shot.path.startsWith("http") ? shot.path : `${this.servers.webUrl}${shot.path}`);
       await this.see(shot.ready);
+      if (shot.sidebar === "open") b.clickButton("Show sidebar");
       if (shot.prepare) {
         // A click or a key during the first load can get lost.
         this.browser.js(SETTLED);

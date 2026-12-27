@@ -4,11 +4,11 @@ import { TextClassContext, cn, textChildren } from "../../lib/rn";
 import type { BadgeProps } from "./badge.types";
 
 const badgeVariants = cva(
-  "h-5 shrink-0 flex-row items-center justify-center gap-1 self-start overflow-hidden rounded-control border border-transparent px-2",
+  "h-5 shrink-0 flex-row items-center justify-center gap-1 self-start overflow-hidden rounded-control border border-transparent px-1.5",
   {
     variants: {
       variant: {
-        default: "bg-primary",
+        default: "bg-count",
         secondary: "bg-secondary",
         destructive: "bg-alpha-destructive-10",
         outline: "border-border",
@@ -23,7 +23,7 @@ const badgeVariants = cva(
 const badgeTextVariants = cva("text-xs font-medium", {
   variants: {
     variant: {
-      default: "text-primary-foreground",
+      default: "text-count-foreground",
       secondary: "text-secondary-foreground",
       destructive: "text-destructive",
       outline: "text-foreground",

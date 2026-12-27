@@ -1,7 +1,8 @@
 import { Pressable, View } from "react-native";
 import { Text, cn, textChildren } from "../../lib/rn";
 import { DuckAvatar } from "../brand/duck-avatar.native";
-import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "../ui/item.native";
+import { ListCard, ListRow, SectionHeader } from "../list/list.native";
+import { CountBadge } from "../ui/count-badge.native";
 import { RadioGroup, RadioGroupItem } from "../ui/radio-group.native";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select.native";
 import type {
@@ -9,7 +10,6 @@ import type {
   FilterBarProps,
   FilterSelectProps,
   GroupHeaderProps,
-  ListSectionItem,
   ListSectionProps,
   PageHeaderProps,
 } from "./page.types";
@@ -29,45 +29,40 @@ export function PageHeader({ title, description, actions, className }: PageHeade
   );
 }
 
-export function GroupHeader({ label, meta, action, className }: GroupHeaderProps) {
+export function GroupHeader({ label, meta, count, size = "default", action, className }: GroupHeaderProps) {
+  const large = size === "lg";
   return (
-    <View className={cn("w-full flex-row items-baseline gap-2", className)}>
-      <Text className="font-medium">{label}</Text>
+    <View className={cn("w-full flex-row gap-2", large ? "items-center" : "items-baseline", className)}>
+      <Text role="heading" className={large ? "text-lg font-semibold" : "font-medium"}>
+        {label}
+      </Text>
+      {count ? <CountBadge count={count} /> : null}
       {meta ? <Text className="text-muted-foreground">{meta}</Text> : null}
       {action ? <View className="ml-auto">{action}</View> : null}
     </View>
   );
 }
 
-function ListRow({ item, first }: { item: ListSectionItem; first: boolean }) {
+/** Section Header + one List Card (Settings, Memory, Bot, Computer, App pages). */
+export function ListSection({ legend, action, items, children, className }: ListSectionProps) {
   return (
-    <Item
-      size="sm"
-      onPress={item.onSelect}
-      // `border-0` first: Item's own 1 px border on every side would otherwise take the separator colour.
-      className={cn("rounded-none border-0 px-4 py-3", !first && "border-t border-border")}
+    <View
+      role="group"
+      aria-label={typeof legend === "string" ? legend : undefined}
+      className={cn("w-full flex-col gap-2", className)}
     >
-      {item.media ? <ItemMedia>{item.media}</ItemMedia> : null}
-      <ItemContent>
-        <ItemTitle>{item.title}</ItemTitle>
-        {item.description ? <ItemDescription>{item.description}</ItemDescription> : null}
-        {item.stackActionsOnMobile ? item.actions : null}
-      </ItemContent>
-      {!item.stackActionsOnMobile && item.actions ? <ItemActions>{item.actions}</ItemActions> : null}
-    </Item>
-  );
-}
-
-/** Legend + one card of rows with separators (Settings, Memory, Bot, Computer, App pages). */
-export function ListSection({ legend, items, children, className }: ListSectionProps) {
-  return (
-    <View className={cn("w-full flex-col gap-1.5", className)}>
-      {legend ? <Text className="font-medium">{legend}</Text> : null}
-      <View className="overflow-hidden rounded-surface border border-border bg-card">
-        {children
-          ? textChildren(children)
-          : items?.map((item, i) => <ListRow key={item.id} item={item} first={i === 0} />)}
-      </View>
+      {legend ? <SectionHeader title={legend} action={action} /> : null}
+      {children ? (
+        <View className="overflow-hidden rounded-surface border border-border bg-card shadow-solid-card">
+          {textChildren(children)}
+        </View>
+      ) : (
+        <ListCard>
+          {items?.map(({ id, ...row }) => (
+            <ListRow key={id} {...row} />
+          ))}
+        </ListCard>
+      )}
     </View>
   );
 }
@@ -84,7 +79,7 @@ export function ChoiceSection({ legend, options, value, onValueChange, className
             aria-checked={value === o.value}
             onPress={() => onValueChange?.(o.value)}
             className={cn(
-              "flex-row items-start gap-3 rounded-surface border bg-card p-4",
+              "flex-row items-start gap-3 rounded-surface border bg-card p-4 shadow-solid-card",
               value === o.value ? "border-foreground" : "border-border",
             )}
           >

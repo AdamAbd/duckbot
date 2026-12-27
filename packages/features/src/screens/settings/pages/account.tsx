@@ -35,7 +35,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { allTimeZones, timeZoneLabel } from "../catalog";
 import { useNotificationSettings } from "../notifications";
 import { EmailSection } from "./email";
-import { SecretInput, ConfirmDialog, Drill, ErrorState, LoadingRows, errorMessage, submitOnEnter } from "../parts";
+import { SecretInput, ConfirmDialog, ErrorState, LoadingRows, errorMessage, submitOnEnter } from "../parts";
 
 const NameSchema = UpdateAccountInput.required({ name: true }).pick({ name: true });
 
@@ -284,17 +284,14 @@ export function AccountPage({ section, onSignedOut }: { section?: "notifications
           {
             id: "name",
             title: "Name",
-            actions: <Drill>{user.name}</Drill>,
+            value: user.name,
+            chevron: true,
             onSelect: () => setEditName(true),
           },
           {
             id: "email",
             title: "Email",
-            actions: (
-              <Text as="span" className="text-muted-foreground">
-                {user.email}
-              </Text>
-            ),
+            value: user.email,
           },
         ]}
       />

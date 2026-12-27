@@ -85,7 +85,7 @@ export function UsagePopoverBody({ botLines, codingAgents, className }: UsagePop
   );
 }
 
-/** Rail button with the Usage Ring that opens the Usage popover. */
+/** Sidebar button with the Usage Ring that opens the Usage popover. */
 export function UsageRingButton({ ringLimits, ...popover }: UsageRingButtonProps) {
   return (
     <Popover>

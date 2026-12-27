@@ -382,7 +382,7 @@ These rules apply to all groups today:
 These parts of the shell are on each page. M20 changes them.
 
 - **User Menu:** `Account`, `Notifications`, and `Log out`. M48 adds `Admin` for the owner. The menu has no own route.
-- **Rail and Contacts Panel:** Open each main page and each conversation, hide the panel, connect Apps, and open the `+` menu. Tickets: [#31], [#32], [#33], and [#34].
+- **Sidebar:** Open each main page and each conversation, hide the Sidebar, connect Apps, and open the `+` menu. Tickets: [#31], [#32], [#33], and [#34].
 - **Development only:** `/dev/gallery` on mobile.
 
 ## Differences from the Gap briefs

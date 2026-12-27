@@ -6,7 +6,7 @@ import { openBrowser, type Browser } from "./f1-browser";
 import { startServers, type Servers } from "./servers";
 
 /**
- * Phase 2 Wave A screens (lane I) in a real browser against real workerd: Contacts Panel sections,
+ * Phase 2 Wave A screens (lane I) in a real browser against real workerd: the sidebar rows,
  * the `?new=` dialog, Group (intros, Round Limit), Channel (Reply Summary, Thread Panel), the Desk
  * `channel-reply` card, and the Handoff dock. The Echo Model answers every Bot. Screenshots go to
  * `P2A_SHOTS` (default: a temp folder) at 1440×900.
@@ -75,7 +75,7 @@ describe("P2A screens", () => {
     expect(status[0]).toBe(200);
   });
 
-  it("creates a Bot from the new dialog and lists it under Bots (I1)", () => {
+  it("creates a Bot from the new dialog and lists it under Recent (I1)", () => {
     a.clickButton("New group or channel");
     a.waitText("New Bot");
     a.fill("#new-name", "Research Bot");
@@ -83,8 +83,8 @@ describe("P2A screens", () => {
     shot("I1-new-bot");
     a.clickButton("Create");
     a.waitFor(`location.pathname === "/chat/research-bot"`, 30_000);
-    a.waitFor(`!!document.querySelector('section[aria-label="Bots"]')`);
-    expect(a.js<string>(`document.querySelector('section[aria-label="Bots"]').innerText`)).toContain("Research Bot");
+    a.waitFor(`!!document.querySelector('section[aria-label="Recent"]')`);
+    expect(a.js<string>(`document.querySelector('section[aria-label="Recent"]').innerText`)).toContain("Research Bot");
     expect(a.js<number>(post("/api/bots", "POST", { name: "Code Bot", character: "code-bot" }))).toBeLessThan(300);
   });
 
@@ -115,7 +115,7 @@ describe("P2A screens", () => {
     a.clickButton("Create");
     a.waitFor(`location.pathname.startsWith("/groups/")`, 30_000);
     a.waitText("I lead this Group", 30_000);
-    expect(a.js<string>(`document.querySelector('section[aria-label="Groups"]')?.innerText ?? ""`)).toContain(
+    expect(a.js<string>(`document.querySelector('section[aria-label="Recent"]')?.innerText ?? ""`)).toContain(
       "Launch team",
     );
     shot("I3-group");

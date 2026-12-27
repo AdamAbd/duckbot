@@ -1,4 +1,5 @@
 import { Fields } from "./fields";
+import { Lists } from "./lists";
 import { SolidLayers } from "./solid-layers";
 import { SwitchComparison } from "./switch-comparison";
 import { Bell, Check, Plus } from "lucide-react";
@@ -33,7 +34,7 @@ import {
   CodingAgentRun,
   Composer,
   ConnectionNotice,
-  ContactsPanel,
+  AppSidebar,
   DateRangePopover,
   DeskCard,
   DockedApproval,
@@ -66,7 +67,6 @@ import {
   Picker,
   PlanCard,
   Progress,
-  Rail,
   RepliesDivider,
   ReplySummary,
   RequestSecretCard,
@@ -108,7 +108,7 @@ import {
   type SettingsTab,
   type TasksView,
 } from "../src/index";
-import { failedSteps, mentionItems, skillItems, steps, turn, week } from "./data";
+import { failedSteps, mentionItems, sidebarPinned, sidebarRecent, skillItems, steps, turn, week } from "./data";
 
 export interface Section {
   id: string;
@@ -238,6 +238,7 @@ function ToolbarDemo() {
 export const sections: Section[] = [
   { id: "solid-layers", title: "Solid Layers", render: () => <SolidLayers /> },
   { id: "fields", title: "Fields and choices", render: () => <Fields /> },
+  { id: "lists", title: "Cards, list rows, badges, empty states", render: () => <Lists /> },
   { id: "switch-comparison", title: "Switch comparison", render: () => <SwitchComparison /> },
   {
     id: "primitives",
@@ -404,13 +405,14 @@ export const sections: Section[] = [
   },
   {
     id: "shell",
-    title: "Shell: Rail, Contacts Panel, Top Bar, Usage, User Menu",
+    title: "Shell: Sidebar, Top Bar, Usage, User Menu",
     render: () => (
       <TooltipProvider>
         <Row>
           <div className="flex h-[700px] border border-border">
-            <Rail
+            <AppSidebar
               active="chats"
+              deskCount={3}
               usage={
                 <UsageRingButton
                   ringLimits={[0.3, 0.7]}
@@ -427,55 +429,8 @@ export const sections: Section[] = [
                 />
               }
               user={<UserMenu name="Alex Adams" email="alex@example.com" initials="AA" />}
-            />
-            <ContactsPanel
-              pinned={[
-                { id: "1", label: "Chief of Staff", characters: ["chief-of-staff"], active: true },
-                { id: "2", label: "Launch team", characters: ["research-bot", "code-bot"] },
-                { id: "3", label: "Code Bot", characters: ["code-bot"], badge: 1 },
-              ]}
-              sections={[
-                {
-                  label: "Bots",
-                  rows: [
-                    {
-                      id: "r",
-                      kind: "bot",
-                      name: "Research Bot",
-                      preview: "3 new sources on pricing",
-                      characters: ["research-bot"],
-                      unread: true,
-                    },
-                    {
-                      id: "f",
-                      kind: "bot",
-                      name: "Code Bot",
-                      preview: "Couldn't finish",
-                      status: "failed",
-                      characters: ["code-bot"],
-                    },
-                  ],
-                },
-                {
-                  label: "Groups",
-                  rows: [
-                    {
-                      id: "g",
-                      kind: "group",
-                      name: "Weekly review",
-                      preview: "Chief of Staff: Summary is ready",
-                      characters: ["chief-of-staff", "research-bot"],
-                    },
-                  ],
-                },
-                {
-                  label: "Channels",
-                  rows: [
-                    { id: "c1", kind: "channel", name: "pricing-desk", badge: 2, unread: true },
-                    { id: "c2", kind: "channel", name: "inbox-triage" },
-                  ],
-                },
-              ]}
+              pinned={[{ ...sidebarPinned, active: true }]}
+              recent={sidebarRecent}
             />
           </div>
           <div className="flex flex-col gap-6">
@@ -730,7 +685,7 @@ export const sections: Section[] = [
           <FilterSelect label="Bot" options={bots} value="all" />
           <FilterSelect label="Type" options={types} value="all" />
         </FilterBar>
-        <GroupHeader label="Needs you" />
+        <GroupHeader label="Needs you" count={3} size="lg" />
         <DeskCard
           kind="needs-you"
           bot="Chief of Staff"
@@ -757,7 +712,7 @@ export const sections: Section[] = [
           change={{ from: "09:00–17:00", to: "08:00–16:00" }}
           body="You started at 08:00 on 4 of the last 5 days."
         />
-        <GroupHeader label="Done while you were away" />
+        <GroupHeader label="Done while you were away" size="lg" />
         <DeskCard
           kind="done"
           bot="Chief of Staff"

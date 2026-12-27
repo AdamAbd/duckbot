@@ -4,10 +4,11 @@ import { KeyboardAvoidingView, Pressable, ScrollView, Text, View } from "react-n
 import { SafeAreaView } from "../../../../packages/ui/src/lib/rn";
 import { featureSections } from "./features";
 import type { GallerySection } from "./frame";
+import { listSections } from "./lists";
 import { primitiveSections } from "./primitives";
 import { screenSections } from "./screens";
 
-const SECTIONS: GallerySection[] = [...screenSections, ...featureSections, ...primitiveSections];
+const SECTIONS: GallerySection[] = [...screenSections, ...featureSections, ...listSections, ...primitiveSections];
 
 /**
  * Component gallery: every native component in its variants, plus the mobile-only screens.

@@ -566,7 +566,6 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   return (
     <AppPage
       active="chats"
-      activeBot={bot}
       topBar={
         <TopBar
           identity={{

@@ -5,7 +5,7 @@
 - **Updated:** 2026-12-27 (official interface of each vendor, see [Interfaces](#interfaces))
 - **Updated:** 2026-12-23 (percent left, `Limits` and `Bots` tabs, Refresh, and a warning for each limit). The updated screen is planned for M23. The current code shows the percent used, without tabs or Refresh, and has one 80% warning
 
-The **Usage** Settings tab and Rail **Usage Ring** display quota information in two strictly separate parts:
+The **Usage** Settings tab and Sidebar **Usage Ring** display quota information in two strictly separate parts:
 
 1. **`Bots` tab:** Duck Bot data showing per-vendor BYOK Model usage and Runs per Bot. Routines and Heartbeats appear only in this section.
 2. **`Limits` tab:** Vendor 5-hour and weekly limits of each Coding Agent, from interactive Desktop sessions.

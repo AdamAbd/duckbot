@@ -3,7 +3,6 @@ import {
   BookOpen,
   BrainCircuit,
   ChevronLeft,
-  ChevronRight,
   Gauge,
   KeyRound,
   Link2,
@@ -15,7 +14,8 @@ import {
 import * as React from "react";
 import { Modal, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Icon, Text, cn } from "../../lib/rn";
+import { Icon, Text } from "../../lib/rn";
+import { ListCard, ListRow } from "../list/list.native";
 import { Button } from "../ui/button.native";
 import { SETTINGS_TABS, type SettingsModalProps, type SettingsTab } from "./settings-modal.types";
 
@@ -28,32 +28,6 @@ const ICONS = {
   computers: Monitor,
   usage: Gauge,
 } as const satisfies Record<SettingsTab, typeof User>;
-
-function Row({
-  icon,
-  label,
-  onPress,
-  chevron = true,
-  first,
-}: {
-  icon: typeof User;
-  label: string;
-  onPress?: () => void;
-  chevron?: boolean;
-  first: boolean;
-}) {
-  return (
-    <Pressable
-      role="button"
-      onPress={onPress}
-      className={cn("h-[51px] flex-row items-center gap-3 px-4 active:bg-muted", !first && "border-t border-border")}
-    >
-      <Icon as={icon} />
-      <Text className="flex-1">{label}</Text>
-      {chevron ? <Icon as={ChevronRight} /> : null}
-    </Pressable>
-  );
-}
 
 /**
  * Mobile Settings Sheet (Figma M1–M9): a bottom sheet with a grabber. It opens on the list
@@ -137,32 +111,32 @@ export function SettingsModal({
               </>
             ) : (
               <>
-                <View className="overflow-hidden rounded-surface border border-border bg-card">
-                  {SETTINGS_TABS.map((t, i) => (
-                    <Row
+                <ListCard>
+                  {SETTINGS_TABS.map((t) => (
+                    <ListRow
                       key={t.value}
-                      first={i === 0}
-                      icon={ICONS[t.value]}
-                      label={t.label}
-                      onPress={() => {
+                      media={<Icon as={ICONS[t.value]} />}
+                      title={t.label}
+                      chevron
+                      onSelect={() => {
                         onTabChange(t.value);
                         setPage(true);
                       }}
                     />
                   ))}
-                </View>
-                <View className="overflow-hidden rounded-surface border border-border bg-card">
-                  <Row
-                    first
-                    icon={Bell}
-                    label="Notifications"
-                    onPress={() => {
+                </ListCard>
+                <ListCard>
+                  <ListRow
+                    media={<Icon as={Bell} />}
+                    title="Notifications"
+                    chevron
+                    onSelect={() => {
                       onNotifications?.();
                       setPage(true);
                     }}
                   />
-                  <Row first={false} icon={LogOut} label="Log out" chevron={false} onPress={onLogOut} />
-                </View>
+                  <ListRow media={<Icon as={LogOut} />} title="Log out" onSelect={() => onLogOut?.()} />
+                </ListCard>
               </>
             )}
           </ScrollView>

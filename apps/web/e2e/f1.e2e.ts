@@ -52,7 +52,9 @@ function clearComposer(browser: Browser) {
   browser.waitFor(empty, 5_000);
 }
 
-const countText = (text: string) => `document.body.innerText.split(${JSON.stringify(text)}).length - 1`;
+/** In the thread only: the sidebar also shows the last reply of each Bot. */
+const countText = (text: string) =>
+  `document.querySelector("main").innerText.split(${JSON.stringify(text)}).length - 1`;
 
 beforeAll(async () => {
   servers = await startServers({
@@ -122,9 +124,9 @@ describe("F1 web app", () => {
       `document.querySelectorAll('[data-slot="bubble-content"]').length >= 2 && [...document.querySelectorAll('[data-slot="bubble-content"]')].every(el=>getComputedStyle(el).borderRadius==="24px")`,
     );
     a.click('button[aria-label="Hide sidebar"]');
-    a.waitFor(`document.querySelector('[data-slot="app-sidebar"]').clientWidth < 60`);
+    a.waitFor(`document.querySelector('[data-slot="app-sidebar"]').clientWidth === 0`);
     a.click('button[aria-label="Show sidebar"]');
-    a.waitFor(`document.querySelector('[data-slot="app-sidebar"]').clientWidth > 300`);
+    a.waitFor(`document.querySelector('[data-slot="app-sidebar"]').clientWidth === 300`);
     shot(a, "B4-work-done");
   });
 
