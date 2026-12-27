@@ -248,14 +248,23 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
     pushSegments(item, runId, segments);
   }
 
-  // Live overlay: assistant messages still streaming (not persisted yet).
+  // Live overlay: assistant messages still streaming, or done while the saved message still loads.
+  const savedReplies = new Set(input.messages.map((m) => (m.role === "assistant" ? m.runId : null)));
+  const askedRuns = new Set([...input.messages.filter((m) => m.role === "user"), ...input.pending].map((m) => m.runId));
+  /** Retry and Edit answer an old User message again, so their Turn has no User message of its own. */
+  const replaced = (turn: AnyTurn) =>
+    visibleTurns.some(
+      (t) =>
+        t.origin === "user" && !t.parentRunId && !askedRuns.has(t.runId) && time(t.startedAt) > time(turn.startedAt),
+    );
   for (const o of input.overlay) {
     if (o.role !== "assistant" || persistedIds.has(o.id) || input.everPersisted.has(o.id) || !o.runId) continue;
     if (hiddenHeartbeatRuns.has(o.runId) || isNothingToReportMessage(o.parts)) continue;
     const turn = turns.get(o.runId);
-    if (turn && !ACTIVE.has(turn.status)) continue;
+    const ended = turn !== undefined && !ACTIVE.has(turn.status);
+    if (ended && (turn.status !== "done" || savedReplies.has(o.runId) || replaced(turn))) continue;
     const item = replyItemFor(o.runId, input.now, o.id);
-    pushSegments(item, o.runId, textOf(o, true));
+    pushSegments(item, o.runId, textOf(o, !ended));
   }
 
   // Active turns nobody placed yet (background Runs, continuations after a later message), and

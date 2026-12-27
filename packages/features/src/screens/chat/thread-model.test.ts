@@ -378,6 +378,53 @@ describe("buildThread", () => {
     expect(lastUserMessage(items)).toBeNull();
   });
 
+  describe("a reply that ended, before its saved message is loaded", () => {
+    const user = msg("u1", "user", "hi", "r1", 1);
+    const reply = { id: "a1", role: "assistant" as const, runId: "r1", parts: [{ type: "text", content: "Echo: hi" }] };
+    const texts = (over: Partial<ThreadInput>) =>
+      buildThread(input({ messages: [user], turns: [turn("r1", "done", 1)], overlay: [reply], ...over })).flatMap((i) =>
+        i.kind === "bot"
+          ? [...i.before, ...i.after].map((s) => s.kind === "text" && [s.message.text, s.message.streaming])
+          : [],
+      );
+
+    it("keeps the live reply, which no longer streams", () => {
+      expect(texts({})).toEqual([["Echo: hi", false]]);
+    });
+
+    it("shows the reply one time when the saved message is there, also with a different id", () => {
+      expect(texts({ messages: [user, msg("a1", "assistant", "Echo: hi", "r1", 2)] })).toEqual([["Echo: hi", false]]);
+      expect(texts({ messages: [user, msg("msg_r1", "assistant", "Echo: hi", "r1", 2)] })).toEqual([
+        ["Echo: hi", false],
+      ]);
+    });
+
+    it("drops the reply after Retry or Edit, also when its saved message was never loaded", () => {
+      // The new Turn has no User message of its own: it answers u1 again.
+      expect(texts({ turns: [turn("r1", "done", 1), turn("r2", "working", 9)] })).toEqual([]);
+      expect(texts({ everPersisted: new Set(["a1"]) })).toEqual([]);
+    });
+
+    it("keeps the reply when the User sends the next message, or another Turn starts", () => {
+      const next = { runId: "r2", text: "next", createdAt: Date.parse(T(9)) };
+      for (const over of [
+        { turns: [turn("r1", "done", 1), turn("r2", "working", 9)], pending: [next] },
+        { turns: [turn("r1", "done", 1), turn("r2", "working", 9, { parentRunId: "r1" })] },
+        { turns: [turn("r1", "done", 1), turn("r2", "working", 9, { origin: "routine" })] },
+      ])
+        expect(texts(over)).toEqual([["Echo: hi", false]]);
+    });
+
+    it.each(["stopped", "failed"] as const)("does not keep the reply of a %s Turn", (status) => {
+      expect(texts({ turns: [turn("r1", status, 1)] })).toEqual([]);
+    });
+
+    it("does not show a heartbeat or NOTHING_TO_REPORT", () => {
+      expect(texts({ turns: [turn("r1", "done", 1, { origin: "heartbeat" })] })).toEqual([]);
+      expect(texts({ overlay: [{ ...reply, parts: [{ type: "text", content: "NOTHING_TO_REPORT" }] }] })).toEqual([]);
+    });
+  });
+
   it.each(["model_access", "model_request"])("offers provider settings for %s", (code) => {
     const items = buildThread(
       input({
