@@ -21,8 +21,10 @@ export function isUnderRadixLayer(portal: HTMLElement): boolean {
   return openLayers(portal).above.length > 0;
 }
 
+/** Returns the menu trigger that opened the dialog, if a menu did. The focus goes back to it. */
 export function useRadixLayers(portal: HTMLElement | null, handlers: { onPress: () => void; close: () => void }) {
   const latest = React.useRef(handlers);
+  const opener = React.useRef<HTMLElement | null>(null);
   React.useLayoutEffect(() => {
     latest.current = handlers;
   });
@@ -31,19 +33,26 @@ export function useRadixLayers(portal: HTMLElement | null, handlers: { onPress: 
     const view = portal.ownerDocument.defaultView ?? window;
     const listeners = new AbortController();
     const { signal } = listeners;
+    let pressed = false;
+    const onPress = () => {
+      pressed = true;
+      latest.current.onPress();
+    };
     // `window` runs before the capture listeners of Radix UI, which close the layer above.
-    view.addEventListener("pointerdown", () => latest.current.onPress(), { capture: true, signal });
-    view.addEventListener("keydown", () => latest.current.onPress(), { capture: true, signal });
+    view.addEventListener("pointerdown", onPress, { capture: true, signal });
+    view.addEventListener("keydown", onPress, { capture: true, signal });
 
     // Radix UI moves the focus outside when a layer above closes: a menu gives it to its trigger on the page, and a
     // dialog without a trigger leaves it on `<body>`. Base UI does not bring it back, so do it here.
     let lastFocused: HTMLElement | null = null;
+    opener.current = null;
     portal.ownerDocument.addEventListener(
       "focusin",
       ({ target }) => {
         if (!(target instanceof HTMLElement)) return;
         if (portal.contains(target)) lastFocused = target;
         else if (!isUnderRadixLayer(portal)) {
+          if (!pressed) opener.current ??= target;
           const back = lastFocused?.isConnected ? lastFocused : portal.querySelector<HTMLElement>('[role="dialog"]');
           back?.focus({ preventScroll: true });
         }
@@ -89,4 +98,5 @@ export function useRadixLayers(portal: HTMLElement | null, handlers: { onPress: 
       for (const layer of paused) layer.inert = false;
     };
   }, [portal]);
+  return opener;
 }
