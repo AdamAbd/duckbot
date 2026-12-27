@@ -1,10 +1,10 @@
-# Settings Dialog on Base UI: comparison with Radix UI
+# Settings Modal on Base UI: comparison with Radix UI
 
 - **Date:** 27 December 2026
 - **Ticket:** [#24](https://github.com/AdamAbd/duckbot/issues/24) (M19-4)
 - **Decision:** [ADR 0014](../adr/0014-shadcn-base-ui.md)
 
-**Result: continue the migration.** No problem stops it. The Settings Modal uses the Base UI Dialog, and it looks and works the same. Focus return is better than before. Follow the [three rules](#rules-for-the-next-tickets) while the two libraries are together in the application. A person must still [listen with VoiceOver](#needs-a-person).
+**Result: continue the migration.** No problem stops it. The Settings Modal uses the Base UI Dialog, and it looks and works the same. Focus return is better than before. Follow the [four rules](#rules-for-the-next-tickets) while the two libraries are together in the application. A person must still [listen with VoiceOver](#needs-a-person).
 
 ## What was compared
 
@@ -13,7 +13,7 @@
 | Radix UI (`radix-ui`) | 1.9.0, with `@radix-ui/react-dialog` 1.3.5 | 1.10.1 |
 | Base UI (`@base-ui/react`) | 1.9.0 | 1.10.0 |
 
-All values are from the versions in the code, except where the text says something else. The Base UI version of Settings also passes all its tests with the newest versions. The code does not use them yet.
+All values are from the versions in the code, except where the text says something else. The browser tests give the same results for both libraries with the newest versions. The code does not use them yet.
 
 Both sides ran the same steps in the web application, in headless Chrome on Linux at 1440 × 900. Only the import in `settings-modal.web.tsx` was different. The steps used real keys and mouse presses. The wheel check sent the event from a script.
 
@@ -24,7 +24,9 @@ Both sides ran the same steps in the web application, in headless Chrome on Linu
 | Look | Reference | Same size, position, radius, shadow and color. 35 of 1,296,000 pixels are different, by at most 27 of 255 levels. |
 | First focus | First control in Settings | Same |
 | Tab and Shift+Tab | Stay in Settings | Same |
-| Focus after a menu, list or dialog above Settings closes | Stays in Settings | Goes to the page behind. The [shared layer](#how-the-two-libraries-work-together) corrects this. |
+| Focus after the menu that opened Settings closes | Comes back to Settings | Stays on the page behind. The [shared layer](#how-the-two-libraries-work-together) corrects this. |
+| Focus after a menu or list in Settings closes | Goes to its button | Same |
+| Focus after `Add secret` closes | On `<body>`. The next Tab goes to `Add secret`. | On `<body>`. The next Tab goes to the page behind. The shared layer corrects the Tab. |
 | Focus return to the `Account menu` button | Lost: goes to `<body>` | Goes to the button (needs the shared layer) |
 | Focus return to `More apps` in Bot Panel | Lost: goes to `<body>` | Goes to the button |
 | Form reset | A reset button gives the first values. A closed dialog starts again. | Same |
@@ -32,7 +34,7 @@ Both sides ran the same steps in the web application, in headless Chrome on Linu
 | Press outside a menu or list | Closes only the menu or list | Closes both layers. The shared layer corrects this. |
 | Settings above Bot Panel | Works | The panel keeps the focus, and a press in Settings closes the panel. The shared layer corrects this. |
 | Hydration | No error or warning | Same |
-| Accessibility tree | Reference | Same roles, names, description, order and hidden page |
+| Accessibility tree | Reference | [Same tree](#accessibility-tree) |
 
 Each problem that the shared layer corrects occurred in the browser with this layer off. All five browser tests fail without it. With the Radix UI Dialog, three of the five tests pass. The other two fail only at the focus return.
 
@@ -60,11 +62,133 @@ Each library keeps its own list of open layers. Neither library knows that the o
 
 ## Rules for the next tickets
 
-1. Replace `dialog.web.tsx` with [`base-dialog.tsx`](../../packages/ui/src/components/ui/base-dialog.tsx) in [#88](https://github.com/AdamAbd/duckbot/issues/88). Add the parts that Settings does not use: Trigger, Close, Header and Footer.
+1. Replace `dialog.web.tsx` with [`base-dialog.tsx`](../../packages/ui/src/components/ui/base-dialog.tsx) in [#88](https://github.com/AdamAbd/duckbot/issues/88). Add the parts and props that Settings does not use, for example Trigger, Footer and `onEscapeKeyDown`. Make it a `.web.tsx` file again.
 2. Keep `radix-layers.ts` while a Radix UI layer can open above or below a Base UI dialog. Drawer and Command install Radix UI themselves, so check them before you delete the file.
-3. Run `vp run web#e2e e2e/settings-dialog.e2e.ts` after each component. jsdom cannot find these problems, because it has no `inert` and no real mouse.
+3. Before Settings contains a Base UI menu or list, change the Escape handler in `radix-layers.ts`. Above Bot Panel, it does not know Base UI layers and closes Settings first.
+4. Run `vp run web#e2e e2e/settings-dialog.e2e.ts` after each component. jsdom cannot find these problems, because it has no `inert` and no real mouse.
 
 The [import check](../../scripts/radix-imports.test.ts) permits `radix-ui` only in the 35 components that still use it. Remove a name from its list when you migrate that component.
+
+## Accessibility tree
+
+Both libraries give this tree for `?settings=account`. Chrome hides the page behind the dialog from the tree. Neither library sets `aria-modal`.
+
+<details>
+<summary>Full tree</summary>
+
+```text
+- generic
+  - region "Notifications alt+T"
+  - dialog "Account"
+    - navigation "Settings"
+      - paragraph
+        - StaticText "Settings"
+      - button "Account"
+      - button "Models"
+      - button "Apps"
+      - button "Skills"
+      - button "Vault"
+      - button "Computers"
+      - button "Usage"
+    - generic
+      - sectionheader
+        - heading "Account" [level=2]
+        - paragraph
+          - StaticText "Your sign-in and how Duck Bot shows time."
+      - group "You"
+        - Legend
+          - StaticText "You"
+        - list
+          - button "Name Alex Adams"
+            - StaticText "Name"
+            - StaticText "Alex Adams"
+          - StaticText "Email"
+          - StaticText "sample@example.test"
+      - group "Sign-in methods"
+        - Legend
+          - StaticText "Sign-in methods"
+        - list
+          - StaticText "Email and password"
+          - paragraph
+            - StaticText "sample@example.test"
+          - button "Linked · Email and password" [disabled]
+            - StaticText "Linked"
+          - StaticText "Google"
+          - button "Unavailable · Google" [disabled]
+            - StaticText "Unavailable"
+          - StaticText "GitHub"
+          - button "Unavailable · GitHub" [disabled]
+            - StaticText "Unavailable"
+      - group "Preferences"
+        - Legend
+          - StaticText "Preferences"
+        - list
+          - StaticText "Time zone"
+          - paragraph
+            - StaticText "Routines run on this clock"
+          - combobox "Time zone" [expanded=false]: UTC (GMT+0)
+            - StaticText "UTC (GMT+0)"
+          - StaticText "Theme"
+          - paragraph
+            - StaticText "Applies on web, Desktop, and phone"
+          - combobox "Theme" [expanded=false]: System
+            - StaticText "System"
+      - group "Email"
+        - Legend
+          - StaticText "Email"
+        - list
+          - StaticText "Chief of Staff"
+          - paragraph
+            - StaticText "chief-of-staff.sample@duckbot.test"
+      - group
+        - list
+          - StaticText "sample@example.test"
+          - paragraph
+            - StaticText "Your account email. Always allowed."
+          - StaticText "Allowed senders"
+          - paragraph
+            - StaticText "Mail from these addresses can give your Bots work."
+          - button "Add sender"
+      - group
+        - list
+          - StaticText "Log out"
+          - button "Log out"
+          - StaticText "Delete account"
+          - paragraph
+            - StaticText "Removes all Bots and data"
+          - button "Delete"
+      - generic
+        - group "Notifications"
+          - Legend
+            - StaticText "Notifications"
+          - list
+            - StaticText "This browser"
+            - paragraph
+              - StaticText "Show notifications in this browser."
+            - switch "This browser" [checked=false]
+        - paragraph
+          - StaticText "These events apply to your account. You can change them even when notifications are off on this device."
+        - group "Account events"
+          - Legend
+            - StaticText "Account events"
+          - list
+            - StaticText "Needs you"
+            - paragraph
+              - StaticText "Approvals, Secret requests, and Missed Runs."
+            - switch "Needs you" [checked=true]
+            - StaticText "Done while you were away"
+            - paragraph
+              - StaticText "Results from Routines and Channels."
+            - switch "Done while you were away" [checked=false]
+            - StaticText "Run started on a Desktop"
+            - paragraph
+              - StaticText "Always on. Every remote-started Run is announced on that Desktop."
+            - switch "Run started on a Desktop" [checked=true, disabled]
+    - button "Close"
+      - StaticText "Close"
+```
+
+</details>
 
 ## Needs a person
 
@@ -79,3 +203,7 @@ The accessibility tree is the same in both libraries. It does not prove what a s
 7. Press Escape one time. Expect the list to close, and VoiceOver to say `Theme`. Settings must stay open.
 8. Press Escape again. Expect Settings to close, and VoiceOver to say `Account menu`.
 9. Record the macOS version, the browser and each difference in issue #24.
+
+## Result
+
+Continue the migration with [#88](https://github.com/AdamAbd/duckbot/issues/88). No problem stops it.

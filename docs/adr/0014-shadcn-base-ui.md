@@ -30,7 +30,7 @@ The owner prefers Base UI because its maintenance is more active. This decision 
 
 The migration started on 27 December 2026. The Settings Modal uses Base UI. The [comparison](../analysis/settings-dialog-base-ui.md) found no problem that stops the migration.
 
-35 files in `packages/ui` still import `radix-ui`. A [test](../../scripts/radix-imports.test.ts) stops new imports. On 22 December, 77 lines used `asChild`, 14 of them outside `packages/ui`.
+35 files in `packages/ui` still import `radix-ui`. Until it replaces `dialog.web.tsx`, `base-dialog.tsx` has no `.web` suffix and no native twin. A [test](../../scripts/radix-imports.test.ts) stops new imports. On 22 December, 77 lines used `asChild`, 14 of them outside `packages/ui`.
 
 ## Consequences
 
