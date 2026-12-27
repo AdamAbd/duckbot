@@ -626,16 +626,19 @@ export class BotAgent extends Agent<HarnessEnv> {
       return;
     }
     if (frame.action) {
+      const paused = this.settings().paused;
       const ok =
-        frame.action.action === "retry"
+        // A paused Bot cannot answer, so its last reply must stay.
+        !paused &&
+        (frame.action.action === "retry"
           ? this.prepareRetry(threadId)
-          : this.prepareEdit(threadId, frame.action.messageId, frame.text);
+          : this.prepareEdit(threadId, frame.action.messageId, frame.text));
       if (!ok) {
         connection.send(
           encodeSyncEvent(SYNC_EVENTS.error, {
             runId: frame.runId,
             code: "conflict",
-            message: "This message cannot change now.",
+            message: paused ? "This Bot is paused. Resume it in the Bot Panel." : "This message cannot change now.",
           }),
         );
         return;
@@ -1717,8 +1720,15 @@ export class BotAgent extends Agent<HarnessEnv> {
     return [...this.active.values()].some((a) => a.threadId === threadId);
   }
 
-  /** `messageId`: the User message that gets a new answer. The old answer can be a reaction of the Bot on it. */
-  private deleteMessagesAfter(threadId: string, seq: number, messageId: string): void {
+  /**
+   * `messageId`: the User message that gets a new answer. The old answer can be a reaction of the Bot on it.
+   * Returns what it deleted, so that each Surface hides it before it loads the messages again.
+   */
+  private deleteMessagesAfter(
+    threadId: string,
+    seq: number,
+    messageId: string,
+  ): { messageIds: string[]; runIds: string[] } {
     this.reactions.delete(messageId, "bot");
     const later = this.db
       .select()
@@ -1736,6 +1746,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       this.db.delete(schema.messages).where(eq(schema.messages.id, id)).run();
     }
     void this.conversationChanged();
+    return { messageIds: later.map((m) => m.id), runIds };
   }
 
   private closeWaitingTurnIfAny(runId: string): void {
@@ -1748,8 +1759,8 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (this.isBusy(threadId)) return false;
     const lastUser = this.lastMessages(threadId).find((m) => m.role === "user");
     if (!lastUser) return false;
-    this.deleteMessagesAfter(threadId, lastUser.seq, lastUser.id);
-    this.broadcast(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId, messageId: lastUser.id }));
+    const removed = this.deleteMessagesAfter(threadId, lastUser.seq, lastUser.id);
+    this.broadcast(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId, messageId: lastUser.id, removed }));
     return true;
   }
 
@@ -1763,8 +1774,8 @@ export class BotAgent extends Agent<HarnessEnv> {
       .set({ parts: [{ type: "text", content: text }] })
       .where(eq(schema.messages.id, messageId))
       .run();
-    this.deleteMessagesAfter(threadId, lastUser.seq, lastUser.id);
-    this.broadcast(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId, messageId }));
+    const removed = this.deleteMessagesAfter(threadId, lastUser.seq, lastUser.id);
+    this.broadcast(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId, messageId, removed }));
     return true;
   }
 

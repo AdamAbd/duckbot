@@ -223,6 +223,7 @@ export function useBotChat(bot: string, threadId = "main") {
       approvalStatus: live.approvals,
       overlay,
       everPersisted: everPersisted.current,
+      removedIds: live.removedIds,
       pending,
       readIds,
       liveSecrets,

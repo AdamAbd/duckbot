@@ -315,9 +315,27 @@ describe("F1 web app", () => {
         `fetch("/api/bots/chief-of-staff/messages").then((r) => r.json()).then((m) => m.filter((x) => x.role === "assistant").at(-1)?.id ?? "")`,
       );
     const before = lastReplyId();
+    // Load the messages slowly, and keep the highest number of replies that the User saw at one time.
+    a.js(`(() => {
+      const load = (window.__fetch = window.fetch);
+      window.__slowReads = 0;
+      window.fetch = async (...args) => {
+        const response = await load(...args);
+        if (/\\/messages(\\?|$)/.test(args[0]?.url ?? String(args[0]))) {
+          window.__slowReads++;
+          await new Promise((done) => setTimeout(done, 1500));
+        }
+        return response;
+      };
+      const count = () => document.querySelector("main").innerText.split(/Echo: (?:retry me|edited text)/).length - 1;
+      window.__mostReplies = count();
+      new MutationObserver(() => (window.__mostReplies = Math.max(window.__mostReplies, count()))).observe(
+        document.querySelector("main"), { childList: true, subtree: true, characterData: true });
+      return true;
+    })()`);
     a.messageAction("bot", "Retry");
     a.waitFor(
-      `fetch("/api/bots/chief-of-staff/messages").then((r) => r.json()).then((m) => { const last = m.filter((x) => x.role === "assistant").at(-1); return !!last && last.id !== ${JSON.stringify(before)} && JSON.stringify(last.parts).includes("Echo: retry me"); })`,
+      `__fetch("/api/bots/chief-of-staff/messages").then((r) => r.json()).then((m) => { const last = m.filter((x) => x.role === "assistant").at(-1); return !!last && last.id !== ${JSON.stringify(before)} && JSON.stringify(last.parts).includes("Echo: retry me"); })`,
       30_000,
     );
     a.waitFor(`!document.querySelector('button[aria-label="Stop"]')`, 30_000);
@@ -335,6 +353,10 @@ describe("F1 web app", () => {
     a.press("Enter");
     a.waitText("Echo: edited text", 30_000);
     a.waitFor(`!document.body.innerText.includes("Echo: retry me")`, 30_000);
+    a.waitFor(`!document.querySelector('button[aria-label="Stop"]')`, 30_000);
+    expect(a.js<number>("window.__slowReads")).toBeGreaterThan(2);
+    expect(a.js<number>("window.__mostReplies")).toBe(1);
+    a.js(`(window.fetch = window.__fetch) && true`);
   });
 
   it("asks for Approval, approves once, and denies another", () => {

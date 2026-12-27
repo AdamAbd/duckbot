@@ -264,6 +264,16 @@ it("a late `me` answer does not bring the User back after sign-out", async () =>
   expect(screen.getByText("signed-out")).toBeTruthy();
 });
 
+it("keeps the ids that Retry or Edit removed, and accepts an old server that does not send them", () => {
+  const store = createLiveStore();
+  const update = { threadId: "main", messageId: "u1" };
+  expect(store.dispatch(DUCKBOT_EVENTS.threadUpdated, update)).not.toBeNull();
+  expect(store.getState().removedIds).toBeUndefined();
+  store.dispatch(DUCKBOT_EVENTS.threadUpdated, { ...update, removed: { messageIds: ["a1"], runIds: ["r1"] } });
+  store.dispatch(DUCKBOT_EVENTS.threadUpdated, { ...update, removed: { messageIds: ["a2"], runIds: ["r2"] } });
+  expect(store.getState().removedIds).toEqual(["a1", "r1", "a2", "r2"]);
+});
+
 describe("useLiveInvalidation", () => {
   it("invalidates queryKeys.bots on live thread updates and turn status changes", async () => {
     const store = createLiveStore();

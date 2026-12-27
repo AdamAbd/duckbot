@@ -483,6 +483,121 @@ describe("buildThread", () => {
     expect(lastUserMessage(items)).toBeNull();
   });
 
+  describe("a reply that ended, before its saved message is loaded", () => {
+    const user = msg("u1", "user", "hi", "r1", 1);
+    const reply = { id: "a1", role: "assistant" as const, runId: "r1", parts: [{ type: "text", content: "Echo: hi" }] };
+    const texts = (over: Partial<ThreadInput>) =>
+      buildThread(input({ messages: [user], turns: [turn("r1", "done", 1)], overlay: [reply], ...over })).flatMap((i) =>
+        i.kind === "bot"
+          ? [...i.before, ...i.after].map((s) => s.kind === "text" && [s.message.text, s.message.streaming])
+          : [],
+      );
+
+    it("keeps the live reply, which no longer streams", () => {
+      expect(texts({})).toEqual([["Echo: hi", false]]);
+    });
+
+    it("shows the reply one time when the saved message is there, also with a different id", () => {
+      expect(texts({ messages: [user, msg("a1", "assistant", "Echo: hi", "r1", 2)] })).toEqual([["Echo: hi", false]]);
+      expect(texts({ messages: [user, msg("msg_r1", "assistant", "Echo: hi", "r1", 2)] })).toEqual([
+        ["Echo: hi", false],
+      ]);
+    });
+
+    it("drops the reply when a newer list of messages does not have it (an old server, or a missed event)", () => {
+      expect(texts({ messages: [user, msg("a2", "assistant", "Echo: again", "r2", 9)] })).toEqual([
+        ["Echo: again", false],
+      ]);
+      expect(texts({ everPersisted: new Set(["a1"]) })).toEqual([]);
+    });
+
+    it("keeps the reply when the User sends the next message, or another Turn starts", () => {
+      const next = { runId: "r2", text: "next", createdAt: Date.parse(T(9)) };
+      for (const over of [
+        { turns: [turn("r1", "done", 1), turn("r2", "working", 9)], pending: [next] },
+        { turns: [turn("r1", "done", 1), turn("r2", "working", 9, { parentRunId: "r1" })] },
+        { turns: [turn("r1", "done", 1), turn("r2", "working", 9, { origin: "routine" })] },
+        // A Turn after a Secret answer has no User message and no parent.
+        { turns: [turn("r1", "done", 1), turn("r2", "working", 9)] },
+      ])
+        expect(texts(over)).toEqual([["Echo: hi", false]]);
+    });
+
+    it.each(["stopped", "failed"] as const)("does not keep the reply of a %s Turn", (status) => {
+      expect(texts({ turns: [turn("r1", status, 1)] })).toEqual([]);
+    });
+
+    it("does not show a heartbeat or NOTHING_TO_REPORT", () => {
+      expect(texts({ turns: [turn("r1", "done", 1, { origin: "heartbeat" })] })).toEqual([]);
+      expect(texts({ overlay: [{ ...reply, parts: [{ type: "text", content: "NOTHING_TO_REPORT" }] }] })).toEqual([]);
+    });
+  });
+
+  describe("Retry and Edit show one reply, for each order of the reads", () => {
+    const user = msg("u1", "user", "hi", "r1", 1);
+    const older = [msg("u0", "user", "before", "r0", 0), msg("a0", "assistant", "Older", "r0", 0)];
+    const oldSaved = msg("a1", "assistant", "Old", "r1", 2);
+    const newSaved = msg("a2", "assistant", "New", "r2", 12);
+    const live = (id: string, runId: string, content: string) => ({
+      id,
+      runId,
+      role: "assistant" as const,
+      parts: [{ type: "text", content }],
+    });
+    const oldLive = live("a1", "r1", "Old");
+    const newLive = live("a2", "r2", "New");
+    const oldTurn = turn("r1", "done", 1);
+    const working = turn("r2", "working", 9);
+    const done = turn("r2", "done", 9);
+    const removedIds = ["a1", "r1"];
+    const list = { old: [user, oldSaved], none: [user], new: [user, newSaved] };
+
+    it.each<[string, Partial<ThreadInput> & { messages: ChatMessage[] }, string[]]>([
+      ["click, no event yet", { messages: list.old, turns: [oldTurn], overlay: [oldLive] }, ["Old"]],
+      ["the server refuses", { messages: list.old, turns: [oldTurn], overlay: [oldLive] }, ["Old"]],
+      ["removed, old list", { messages: list.old, turns: [oldTurn], overlay: [oldLive], removedIds }, []],
+      ["working, old list", { messages: list.old, turns: [oldTurn, working], overlay: [oldLive], removedIds }, []],
+      [
+        "streams, old list",
+        { messages: list.old, turns: [oldTurn, working], overlay: [oldLive, newLive], removedIds },
+        ["New"],
+      ],
+      [
+        "streams, never loaded",
+        { messages: list.none, turns: [oldTurn, working], overlay: [oldLive, newLive], removedIds },
+        ["New"],
+      ],
+      [
+        "saved, still working",
+        { messages: list.new, turns: [working], overlay: [oldLive, newLive], removedIds },
+        ["New"],
+      ],
+      [
+        "done, old list",
+        { messages: list.old, turns: [oldTurn, done], overlay: [oldLive, newLive], removedIds },
+        ["New"],
+      ],
+      [
+        "done, list without a reply",
+        { messages: list.none, turns: [done], overlay: [oldLive, newLive], removedIds },
+        ["New"],
+      ],
+      [
+        "done, new list, old Turns",
+        { messages: list.new, turns: [oldTurn, done], overlay: [oldLive, newLive], removedIds },
+        ["New"],
+      ],
+      ["done, all loaded", { messages: list.new, turns: [done], overlay: [oldLive, newLive], removedIds }, ["New"]],
+    ])("%s", (_name, over, expected) => {
+      const items = buildThread(input({ ...over, messages: [...older, ...over.messages] }));
+      const bots = items.filter((i) => i.kind === "bot").slice(1);
+      const texts = bots.flatMap((i) => [...i.before, ...i.after].map((s) => s.kind === "text" && s.message.text));
+      expect(texts).toEqual(expected);
+      expect(bots.length).toBeLessThanOrEqual(1);
+      expect(JSON.stringify(items)).toContain("Older");
+    });
+  });
+
   it.each(["model_access", "model_request"])("offers provider settings for %s", (code) => {
     const items = buildThread(
       input({
@@ -871,5 +986,23 @@ describe("Reactions", () => {
     const reactions = [{ author: "bot" as const, emoji: "🎉" }];
     const done = buildThread(input({ messages: [{ ...user, reactions }], turns: [turn("r1", "done", 1)] }));
     expect(done.map((i) => i.kind)).toEqual(["user"]);
+  });
+
+  it("never shows the emoji as a bubble, while the saved reaction still loads", () => {
+    const user = msg("u1", "user", "Thanks", "r1", 1);
+    const reacted = { ...user, reactions: [{ author: "bot" as const, emoji: "🎉" }] };
+    const overlay = [{ id: "m1", role: "assistant" as const, runId: "r1", parts: parts("🎉") }];
+    const working = turn("r1", "working", 1);
+    const done = turn("r1", "done", 1);
+    // The overlay stays after the Turn, and the reads of Turns and messages can end in each order.
+    const steps = [
+      { messages: [user], turns: [working] },
+      { messages: [user], turns: [done] },
+      { messages: [reacted], turns: [working] },
+      { messages: [reacted], turns: [done] },
+    ].map((step) => buildThread(input({ ...step, overlay })));
+    for (const items of steps) expect(reactOf(items)).toHaveLength(1);
+    expect(steps[1]!.map((i) => i.kind)).toEqual(["user"]);
+    expect(reactOf(steps[3]!)).toEqual([["Thanks", reacted.reactions]]);
   });
 });
