@@ -36,7 +36,7 @@ export { readVendorPolicy, vendorBlocked, vendorGate } from "./coding/vendor-gat
 export { detectScript, parseDetect, parseVendorLine, vendorCommand } from "./coding/vendors";
 export { ComputerExecutor, safeComputerDir } from "./computer/computer-executor";
 export { ComputerService } from "./computer/computer-service";
-export { computerStatusOf, InstaboxClient, InstaboxError } from "./computer/instabox";
+export { computerStatusOf, InstaboxClient, InstaboxError, isKeyRejected } from "./computer/instabox";
 export type { HarnessEnv } from "./env";
 export { codedError, RPC_ERROR, type RpcErrorCode } from "./hub/errors";
 export { errorFields, logEvent, redactSecrets, scrubFields } from "./observability/log";

@@ -175,10 +175,11 @@ async fn pair_detect_start_stream_permission_cancel_stop_all() {
     // --- tray "Pause all Runs": local stop + sessions.stopped + POST /api/runs/pause-all ---
     assert_eq!(relay.command("session.start", start_payload("run_t1", "codex", &fx.repo), T).await.unwrap()["ok"], true);
     let t0 = Instant::now();
-    let (stopped, server) = bridge.pause_all_local().await;
+    let (stopped, server, missed) = bridge.pause_all_local().await;
     assert!(t0.elapsed() < Duration::from_secs(5));
     assert_eq!(stopped, vec!["run_t1".to_string()]);
     assert_eq!(server, "ok");
+    assert_eq!(missed.computers_not_answered, vec!["Mac mini".to_string()]);
     assert_eq!(relay.pause_all_calls(), 1);
     let ev = relay.wait_event(T, |e| e["name"] == "sessions.stopped").await.unwrap();
     assert_eq!(ev["payload"], json!({"runIds": ["run_t1"], "by": "tray"}));

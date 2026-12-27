@@ -30,10 +30,10 @@ flowchart LR
 ## Pairing Flow
 
 1. The User signs in on the Desktop app. The Rust daemon generates an **Ed25519 key pair** and stores the private key in the macOS Keychain via the Rust `keyring` crate.
-2. The daemon requests a short-lived, single-use **8-character Pairing code** (valid for 10 minutes, rate-limited per User).
+2. The daemon requests a short-lived, single-use **8-character Pairing code** (valid for 10 minutes; 5 wrong codes per User in 10 minutes).
 3. The User confirms the code on web. The server binds `desktopId` and the public key to the User and stores only hashes in D1.
 4. Every subsequent WebSocket connection authenticates by signing a server challenge nonce with the device private key.
-5. If the User revokes a Desktop on web, `DesktopRelay` drops the connection immediately and rejects reconnects. An active Run never delays this ([OD-16.6](../roadmap/phase-3-cli.md#decisions)).
+5. If the User revokes a Desktop on web, `DesktopRelay` drops the connection immediately and rejects reconnects. The old device key gives no access. An active Run never delays this ([OD-16.6](../roadmap/phase-3-cli.md#decisions)).
 
 Signing in on Desktop already proves User identity. Steps 2 and 3 can complete automatically for the current machine, keeping the 8-character code as fallback.
 
@@ -74,7 +74,8 @@ Only direct chat can use a Coding Agent as the Main model. Routines use BYOK Mod
   - Every Coding Agent runs with its native sandbox mode enabled.
   - Child processes never inherit the User shell environment; Secrets inject per Run from Vault.
 - **Output rules:** Output is always a branch or pull request. The daemon blocks pushes to the default branch.
-- **Kill switch:** Available on web (`session.cancel`) and locally in the tray menu ("Stop all"). Target stop time: 5 seconds or less.
+- **Kill switch:** Available on web (`session.cancel`) and locally in the tray menu (`Pause all Runs`). Target stop time: 5 seconds or less.
+- **`Pause all Runs`:** It is also on Settings → `Computers` of each Surface. The answer names each computer and Bot that did not answer. If a Desktop does not answer, the server ends its Run, and the Desktop stops the process when it connects again. If the Desktop app is signed out or the server does not answer, only the local Runs stop. The message then says that cloud Runs were not paused. Stopped work does not start again.
 - **User awareness:** The tray icon shows active sessions. Native Desktop notifications announce every remote-started Run. The User cannot turn off this notification in Settings (`Account` today, `Notifications` after M43).
 - **Tauri capabilities:** Restricted in `src-tauri/capabilities/*.json` to explicit commands only. Shell permissions allow only approved Coding Agent binaries and `git` with strict argument validation.
 

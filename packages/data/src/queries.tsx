@@ -21,7 +21,7 @@ import {
   type ReactNode,
 } from "react";
 import { ApiError, type ApiClient, type SignInInput, type SignUpInput } from "./client";
-import type { RouteBody } from "./contract";
+import type { PauseAllResponse, RouteBody } from "./contract";
 import { activeTurn, type LiveState, type LiveStore } from "./live";
 import { usePlatform, type PushPermission } from "./platform";
 
@@ -458,12 +458,21 @@ export function useStopRun(bot: string) {
 }
 
 /** Kill switch: stop every active turn and Run of the User now. */
-export function usePauseAll() {
+/** `onDone` also runs when the page that sent the request is closed. */
+export function usePauseAll(onDone?: (result: PauseAllResponse) => void) {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => api.pauseAll(),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["bots"] }),
+    // Offline, fail now. A stop that waits would go out later without a click.
+    networkMode: "always",
+    onSuccess: (result) => {
+      onDone?.(result);
+      return Promise.all([
+        qc.invalidateQueries({ queryKey: ["bots"] }),
+        qc.invalidateQueries({ queryKey: queryKeys.computers }),
+      ]);
+    },
   });
 }
 
@@ -1303,6 +1312,9 @@ export function useComputers(options: { refreshMs?: number } = {}) {
   return useAuthQuery({
     queryKey: queryKeys.computers,
     queryFn: () => api.getComputers(true),
+    // Without a network, the page shows the error and does not load forever.
+    networkMode: "always",
+    refetchOnReconnect: true,
     refetchInterval: options.refreshMs ?? 15_000,
   });
 }
@@ -1312,6 +1324,7 @@ export function useComputerAction() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (action: Parameters<typeof api.computerAction>[0]) => api.computerAction(action),
+    networkMode: "always",
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.computers }),
   });
 }
@@ -1322,6 +1335,7 @@ export function useConfirmPairing() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (code: string) => api.confirmDesktopPairing(code),
+    networkMode: "always",
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.computers }),
   });
 }
@@ -1331,6 +1345,7 @@ export function useRevokeDesktop() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (desktopId: string) => api.revokeDesktop(desktopId),
+    networkMode: "always",
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.computers }),
   });
 }
@@ -1340,6 +1355,7 @@ export function useDetectDesktopAgents() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (desktopId: string) => api.detectDesktopAgents(desktopId),
+    networkMode: "always",
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.computers }),
   });
 }

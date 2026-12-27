@@ -2614,9 +2614,11 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   /** Kill switch: stop every working and waiting turn and Run of this Bot now. M3 Runs plug in here. */
-  async pauseAll(): Promise<{ stopped: number }> {
-    // Coding Agent Runs first: the Desktop or Computer stops them within 5 seconds.
-    let stopped = await this.coding().cancelAll("pause_all");
+  async pauseAll(): Promise<{ stopped: number; unanswered: string[] }> {
+    // The Desktop or Computer stops its Coding Agent Runs within 5 seconds. The turns stop now, so
+    // that no turn starts new work after its Run stopped.
+    const coding = this.coding().cancelAll("pause_all");
+    let stopped = 0;
     for (const a of this.active.values()) {
       a.abort.abort();
       stopped += 1;
@@ -2626,8 +2628,10 @@ export class BotAgent extends Agent<HarnessEnv> {
       this.closeWaitingTurn(w.runId, "stopped");
       stopped += 1;
     }
+    const runs = await coding;
+    stopped += runs.stopped;
     logEvent("warn", "runs.pause_all", { botId: this.ids.botId, count: stopped });
-    return { stopped };
+    return { stopped, unanswered: runs.unanswered };
   }
 
   /** Usage Part 1 (ADR 0009): tokens and Runs per local day and vendor. Never money. */
