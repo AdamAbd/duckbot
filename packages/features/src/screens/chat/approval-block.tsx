@@ -4,7 +4,14 @@ import { ApprovalCard, ApprovalResult, EmailSendPreview } from "@duckbot/ui";
 import { useRef, useState } from "react";
 import { toast } from "@duckbot/ui";
 import { CreatedRoutineCard, NewRoutineCard } from "./routine-card";
-import { approvalDescription, approvalDetails, emailPreview, routineDetails, type ApprovalView } from "./thread-model";
+import {
+  approvalDescription,
+  approvalDetails,
+  codingDetails,
+  emailPreview,
+  routineDetails,
+  type ApprovalView,
+} from "./thread-model";
 
 type Busy = "approving" | "denying" | null;
 /** `choice`: the selected time of a Routine card. */
@@ -132,7 +139,13 @@ export function ApprovalBlock({
     <ApprovalCard
       title={approval.summary}
       description={description}
-      details={routine ? routineDetails(approval.input) : approvalDetails(approval.input)}
+      details={
+        routine
+          ? routineDetails(approval.input)
+          : approval.toolName === "coding_agent"
+            ? codingDetails(approval)
+            : approvalDetails(approval.input)
+      }
       status={status === "expired" ? "expired" : (busy ?? "pending")}
       onApprove={() => onAnswer(true)}
       onDeny={() => onAnswer(false)}

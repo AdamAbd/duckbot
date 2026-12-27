@@ -361,6 +361,10 @@ export const codingRuns = sqliteTable(
     executor: text("executor", { enum: ["desktop", "computer"] }).notNull(),
     desktopId: text("desktop_id"),
     computerId: text("computer_id"),
+    /** Name of the Desktop or Computer at the start: it stays after a rename or a removal. */
+    computerName: text("computer_name"),
+    /** Full path of the Run folder, or `@bot` for the private folder of the Bot. */
+    folder: text("folder"),
     authSource: text("auth_source", { enum: ["api_key", "local_login", "instabox_secret", "agent_vault"] }),
     mode: text("mode", { enum: ["interactive", "scheduled"] }).notNull(),
     turnRunId: text("turn_run_id"),

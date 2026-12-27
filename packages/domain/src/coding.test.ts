@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { deletesData } from "./coding";
+import { codingTaskFits, deletesData } from "./coding";
 
 describe("deletesData", () => {
   it.each([
@@ -52,4 +52,14 @@ describe("deletesData", () => {
   ])("does not ask for: %s", (command) => {
     expect(deletesData(command)).toBe(false);
   });
+});
+
+it("accepts a full text file as a task, and refuses a task that the computer cannot take", () => {
+  expect(codingTaskFits("a".repeat(40_000), "desktop")).toBe(true);
+  expect(codingTaskFits("a".repeat(40_000), "computer")).toBe(true);
+  expect(codingTaskFits("a".repeat(64_001), "desktop")).toBe(false);
+  // 3 bytes for each character, and 40 characters for each quote on a Computer.
+  expect(codingTaskFits("字".repeat(33_400), "desktop")).toBe(false);
+  expect(codingTaskFits("'".repeat(31_000), "desktop")).toBe(true);
+  expect(codingTaskFits("'".repeat(3100), "computer")).toBe(false);
 });

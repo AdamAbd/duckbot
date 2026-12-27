@@ -19,6 +19,7 @@ export function CodingAgentRun({
   state,
   steps,
   elapsedMs,
+  place,
   file,
   diff,
   output,
@@ -34,23 +35,7 @@ export function CodingAgentRun({
         actor={{ kind: "agent", name: agent.name, logo: agent.logo }}
         mode={mode}
       >
-        {diff && diff.length > 0 ? (
-          <CodeBlock>
-            {file ? (
-              <CodeBlockHeader>
-                <Icon as={FileCode} className="text-muted-foreground" />
-                <CodeBlockTitle>{file}</CodeBlockTitle>
-              </CodeBlockHeader>
-            ) : null}
-            <CodeBlockContent>
-              {diff.map((line, i) => (
-                <CodeBlockLine key={i} variant={LINE_VARIANT[line.kind]}>
-                  {line.text}
-                </CodeBlockLine>
-              ))}
-            </CodeBlockContent>
-          </CodeBlock>
-        ) : output && output.length > 0 ? (
+        {!diff?.length && output && output.length > 0 ? (
           <CodeBlock accessibilityLabel={`${agent.name} output`}>
             <CodeBlockContent>
               {output.map((line, i) => (
@@ -60,6 +45,24 @@ export function CodingAgentRun({
           </CodeBlock>
         ) : null}
       </WorkedTrace>
+      {place ? <Text className="text-muted-foreground">{place}</Text> : null}
+      {diff && diff.length > 0 ? (
+        <CodeBlock>
+          {file ? (
+            <CodeBlockHeader>
+              <Icon as={FileCode} className="text-muted-foreground" />
+              <CodeBlockTitle>{file}</CodeBlockTitle>
+            </CodeBlockHeader>
+          ) : null}
+          <CodeBlockContent>
+            {diff.map((line, i) => (
+              <CodeBlockLine key={i} variant={LINE_VARIANT[line.kind]}>
+                {line.text}
+              </CodeBlockLine>
+            ))}
+          </CodeBlockContent>
+        </CodeBlock>
+      ) : null}
       {onOpenRun ? (
         <View className="flex-row">
           <Button variant="outline" onPress={onOpenRun}>

@@ -433,7 +433,7 @@ describe("Rust daemon interoperability (frames exactly as the daemon emits them)
       socket,
       rust.event(
         "session.permission",
-        `{"detail":"pnpm test","requestId":"perm_1","runId":"${runId}","seq":3,"summary":"Run the test suite","tool":"Bash"}`,
+        `{"command":"pnpm test","detail":"pnpm test","folder":"/Users/sam/Code/duckbot/app","requestId":"perm_1","runId":"${runId}","seq":3,"summary":"Run the test suite","tool":"Bash"}`,
       ),
     );
     await t.relay.onMessage(
@@ -449,6 +449,8 @@ describe("Rust daemon interoperability (frames exactly as the daemon emits them)
       ["session.permission", 3],
       ["session.done", 4],
     ]);
+
+    expect(t.delivered[2]!.payload).toMatchObject({ command: "pnpm test", folder: "/Users/sam/Code/duckbot/app" });
 
     // session.input permission: the daemon answers `{"accepted":true}`.
     const input = t.relay.sessionInput(desktopId, {

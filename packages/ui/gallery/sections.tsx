@@ -859,6 +859,7 @@ export const sections: Section[] = [
           agent={{ name: "Claude Code", logo: "claude-code" }}
           state="working"
           elapsedMs={64_000}
+          place="MacBook Pro · ~/Code/duckbot"
           steps={[{ id: "1", label: "Re-running tests", status: "running" }]}
           file="src/auth/session.ts"
           diff={[

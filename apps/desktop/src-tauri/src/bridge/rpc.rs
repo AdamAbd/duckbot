@@ -1,7 +1,7 @@
 //! The Desktop owns vendor RPC. Only display events and single-use permissions cross the relay.
 use super::limits::{self, Limits};
 use super::protocol::{truncate, Agent, Decision};
-use super::vendors::Parsed;
+use super::vendors::{split_input, Parsed};
 use serde_json::{json, Value};
 
 pub fn init(agent: Agent) -> String {
@@ -73,11 +73,32 @@ pub fn receive(
             if read_only {
                 return vec![Write(json!({"jsonrpc":"2.0","id":id,"result":{"decision":"decline"}}))];
             }
+            let raw = &p["toolCall"]["rawInput"];
+            let (command, action_cwd, rest) = match (agent, tool) {
+                // Other kinds, for example input for a running command, do not run `command`.
+                (Agent::Codex, "command") if p["kind"].is_null() || p["kind"] == "command" => {
+                    let network = &p["networkApprovalContext"];
+                    (
+                        p["command"].as_str().map(str::to_string),
+                        p["cwd"].as_str().map(str::to_string),
+                        (!network.is_null()).then(|| json!({ "networkApprovalContext": network })),
+                    )
+                }
+                // A folder in `rawInput` is a value of the Model, so it stays in `rest`.
+                (Agent::Agy, _) if !raw.is_null() => {
+                    let (command, rest) = split_input(raw, &["command"], false);
+                    (Some(command), None, rest)
+                }
+                _ => (None, None, None),
+            };
             return vec![Event(Parsed::Permission {
                 vendor_id: id.to_string(),
                 tool: tool.into(),
                 summary: truncate(detail.unwrap_or("Allow this action?"), 400),
-                detail: None,
+                detail: command.as_deref().map(|c| truncate(c, 4000)),
+                command,
+                cwd: action_cwd,
+                rest,
                 input: p.clone(),
             })];
         }
@@ -203,5 +224,35 @@ mod tests {
         let p = json!({"options":[{"kind":"allow_always","optionId":"always"},{"kind":"allow_once","optionId":"once"}]});
         let reply = permission(Agent::Agy, "42", &p, Decision::Allow).unwrap();
         assert!(reply.contains("once") && !reply.contains("always"));
+        // Codex: `acceptForSession` would approve later commands too.
+        let reply = permission(Agent::Codex, "42", &json!({}), Decision::Allow).unwrap();
+        assert!(reply.contains(r#""decision":"accept""#));
+    }
+
+    fn asked(agent: Agent, method: &str, params: Value) -> (Option<String>, Option<String>) {
+        let line = json!({"jsonrpc":"2.0","id":7,"method":method,"params":params}).to_string();
+        match receive(agent, &line, "/work", "private", None, None, false).remove(0) {
+            Event(Parsed::Permission { command, cwd, .. }) => (command, cwd),
+            _ => panic!("no permission"),
+        }
+    }
+
+    #[test]
+    fn reports_the_full_command_and_its_folder() {
+        let codex = "item/commandExecution/requestApproval";
+        let long = format!("echo {} && echo end", "x".repeat(9000));
+        assert_eq!(
+            asked(Agent::Codex, codex, json!({"command":long,"cwd":"/work/app"})),
+            (Some(long), Some("/work/app".into()))
+        );
+        // Text for a running command is not this command: say nothing instead of a wrong value.
+        assert_eq!(asked(Agent::Codex, codex, json!({"kind":"writeStdin","command":"ls","cwd":"/work"})), (None, None));
+        assert_eq!(asked(Agent::Codex, "item/fileChange/requestApproval", json!({"reason":"Edit"})), (None, None));
+        let agy = "session/request_permission";
+        assert_eq!(
+            asked(Agent::Agy, agy, json!({"toolCall":{"title":"Run","rawInput":{"command":"ls","cwd":"/tmp"}}})),
+            (Some("ls".into()), None)
+        );
+        assert_eq!(asked(Agent::Agy, agy, json!({"toolCall":{"title":"Run"}})), (None, None));
     }
 }

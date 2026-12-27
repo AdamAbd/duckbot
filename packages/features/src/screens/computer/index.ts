@@ -5,6 +5,7 @@ export { PairDesktop, type PairDesktopProps } from "./pair-desktop";
 export { DesktopFolders } from "./desktop-folders";
 export {
   CodingRunCard,
+  codingPlace,
   codingSteps,
   codingTraceState,
   lastDiff,

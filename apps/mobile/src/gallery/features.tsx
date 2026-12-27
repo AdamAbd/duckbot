@@ -326,6 +326,7 @@ export const featureSections: GallerySection[] = [
             { id: "r2", label: "Ran tests", status: "done" },
           ]}
           elapsedMs={95_000}
+          place="MacBook Pro · ~/Code/duckbot"
           file="src/price.ts"
           diff={[
             { kind: "context", text: "export function price(plan: Plan) {" },

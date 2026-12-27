@@ -10,7 +10,7 @@ export interface DiffLine {
 
 /**
  * Coding Agent Run inside chat: one Worked Trace row (agent logo + `Claude Code · <step> · <time>`),
- * then the diff and `Open Run`. Stop lives in the Composer.
+ * then the computer and folder, the diff, and `Open Run`. Stop lives in the Composer.
  */
 export interface CodingAgentRunProps {
   agent: { name: string; logo: AppLogoName };
@@ -18,6 +18,8 @@ export interface CodingAgentRunProps {
   state: WorkedTraceState;
   steps: readonly WorkStep[];
   elapsedMs: number;
+  /** Computer and folder, for example `MacBook Pro · ~/Code/duckbot`. Always visible. */
+  place?: string;
   /** File path of the diff, for example `src/auth/session.ts`. */
   file?: string;
   diff?: DiffLine[];

@@ -224,6 +224,7 @@ export class ComputerService {
     machineId: string;
     computerId: string;
     folder: string;
+    name: string;
   } | null> {
     const client = await this.client();
     const row = await this.row();
@@ -237,7 +238,13 @@ export class ComputerService {
     }
     if (status !== row.status) await this.setStatus(row.id, status);
     if (status !== "running") return null;
-    return { client, machineId: row.external_id, computerId: row.id, folder: row.folder ?? "work" };
+    return { client, machineId: row.external_id, computerId: row.id, folder: row.folder ?? "work", name: row.name };
+  }
+
+  /** Name and folder of the Computer (no network call, no wake). */
+  async describe(): Promise<{ name: string; folder: string } | null> {
+    const row = await this.row();
+    return row && { name: row.name, folder: row.folder ?? "work" };
   }
 
   /** A Computer exists and the key is saved (no network call, no wake). */
