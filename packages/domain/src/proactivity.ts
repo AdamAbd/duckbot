@@ -231,6 +231,20 @@ export const MissedRun = z.object({
 });
 export type MissedRun = z.infer<typeof MissedRun>;
 
+/**
+ * Answer to `Run now`. Only `started` means that a Run started. Every other value is a stable
+ * refusal code: the Surface turns it into text.
+ */
+export const RunNowStatus = z.enum([
+  "started",
+  "already-running",
+  "run-limit",
+  "desktop-offline",
+  "computer-unavailable",
+  "no-executor",
+]);
+export type RunNowStatus = z.infer<typeof RunNowStatus>;
+
 /** A Catch-up runs only inside this window after the scheduled time (no mass backfill). */
 export const CATCH_UP_WINDOW_MS = 12 * HOUR_MS;
 
@@ -417,6 +431,17 @@ export const RoutineDetail = z.object({
   missed: z.array(MissedRun),
 });
 export type RoutineDetail = z.infer<typeof RoutineDetail>;
+
+/** The last Run of a Routine: the newest of its Runs and Missed Runs (a Missed Run has no Run record). */
+export function lastRoutineRun(
+  detail: Pick<RoutineDetail, "runs" | "missed">,
+): { at: string; status: RunStatus } | null {
+  const all = [
+    ...detail.runs.map((r) => ({ at: r.startedAt, status: r.status })),
+    ...detail.missed.map((m) => ({ at: m.scheduledFor, status: "missed" as const })),
+  ];
+  return all.reduce<(typeof all)[number] | null>((last, r) => (last && last.at >= r.at ? last : r), null);
+}
 
 /** Matching tolerance between a planned Routine time and the Run it started. */
 const AGENDA_MATCH_MS = 30 * 60_000;

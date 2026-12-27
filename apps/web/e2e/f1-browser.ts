@@ -6,6 +6,8 @@ import { execFileSync } from "node:child_process";
  */
 export interface Browser {
   open(url: string): void;
+  /** Change the window size of the open page (`open` sets it back to 1440 × 900). */
+  resize(width: number, height: number): void;
   /** Run JS in the page and return its (JSON) result. Promises are awaited. */
   js<T = unknown>(expression: string): T;
   /** Wait until a JS expression is truthy. */
@@ -59,6 +61,7 @@ export function openBrowser(session: string): Browser {
       run(["set", "viewport", "1440", "900"]);
       run(["open", url]);
     },
+    resize: (width, height) => void run(["set", "viewport", String(width), String(height)]),
     js,
     waitFor,
     waitText: (text, timeoutMs) => waitFor(`document.body.innerText.includes(${JSON.stringify(text)})`, timeoutMs),
