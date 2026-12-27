@@ -425,9 +425,9 @@ describe("F3 screens (headless Chrome)", () => {
     );
     b.open(`${servers.webUrl}/chat/${BOT}`);
     for (const text of ["Every weekday at 08:00", "Asia/Jakarta (GMT+7)", watchUrl]) b.waitText(text);
-    shot("E2-routine-card");
     b.click('[role="radio"][value="1"]');
     b.waitText("Europe/London (GMT");
+    shot("E2-routine-card");
     expect(await named()).toEqual([]);
     b.clickButton("Create routine");
     b.waitText("Routine created");
