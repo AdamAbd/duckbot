@@ -1,7 +1,7 @@
 import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "../../lib/cn";
-import { Slot } from "radix-ui";
+import { useRender } from "@base-ui/react/use-render";
 
 import { Button } from "./button";
 
@@ -141,24 +141,16 @@ function AttachmentAction({ className, variant, size = "icon-xs", ...props }: Re
   );
 }
 
-function AttachmentTrigger({
-  className,
-  asChild = false,
-  type,
-  ...props
-}: React.ComponentProps<"button"> & {
-  asChild?: boolean;
-}) {
-  const Comp = asChild ? Slot.Root : "button";
-
-  return (
-    <Comp
-      data-slot="attachment-trigger"
-      type={asChild ? undefined : (type ?? "button")}
-      className={cn("absolute inset-0 z-10 outline-none", className)}
-      {...props}
-    />
-  );
+function AttachmentTrigger({ className, render, ...props }: useRender.ComponentProps<"button">) {
+  return useRender({
+    defaultTagName: "button",
+    render,
+    props: {
+      "data-slot": "attachment-trigger",
+      className: cn("absolute inset-0 z-10 outline-none", className),
+      ...props,
+    },
+  });
 }
 
 function AttachmentGroup({ className, ...props }: React.ComponentProps<"div">) {
