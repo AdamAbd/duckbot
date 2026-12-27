@@ -61,7 +61,7 @@ it.each([
 
 it.each([
   ["getTask", TasksScreen, { task: "gone" }, "This task is gone."],
-  ["getRoutine", RoutinesScreen, { routine: "gone", rbot: BOT.slug }, "This Routine is no longer available."],
+  ["getRoutine", RoutinesScreen, { routine: "gone", rbot: BOT.slug }, "Routine no longer available"],
 ] as const)("distinguishes a failed request from a missing detail for %s", async (method, Page, search, missing) => {
   const load = vi
     .fn()
@@ -75,7 +75,7 @@ it.each([
 });
 
 it("returns to the selected week and day after the server accepts Run now", async () => {
-  const runRoutineNow = vi.fn().mockResolvedValue({ ok: true });
+  const runRoutineNow = vi.fn().mockResolvedValue({ runId: "run_1", status: "started" });
   const filters = { week: "2025-01-06", day: "2025-01-07", bot: BOT.slug };
   const navigate = show(
     <RoutinesScreen />,
@@ -84,6 +84,7 @@ it("returns to the selected week and day after the server accepts Run now", asyn
       getRoutine: async () => ({
         routine: { title: "Morning brief", cadence: "Daily", timezone: "UTC", status: "paused" },
         runs: [],
+        missed: [],
       }),
       runRoutineNow,
     },

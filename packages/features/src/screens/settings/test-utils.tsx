@@ -62,6 +62,11 @@ export function stubDom(): void {
   proto["hasPointerCapture"] ??= () => false;
   proto["releasePointerCapture"] ??= () => {};
   proto["scrollIntoView"] ??= () => {};
+  window.matchMedia ??= (() => ({
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  })) as unknown as typeof window.matchMedia;
   (globalThis as unknown as { ResizeObserver?: unknown }).ResizeObserver ??= class {
     observe() {}
     unobserve() {}

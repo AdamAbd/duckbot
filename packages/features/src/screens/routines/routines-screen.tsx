@@ -1,18 +1,24 @@
 import { ApiError, useRoutine, useRoutines, useRunRoutineNow } from "@duckbot/data";
-import type { AgendaItem, Bot, TriggerView } from "@duckbot/domain";
+import {
+  lastRoutineRun,
+  type AgendaItem,
+  type Bot,
+  type RoutineView,
+  type RunNowStatus,
+  type RunStatus,
+  type TriggerView,
+} from "@duckbot/domain";
 import {
   AgendaRow,
+  Alert,
+  AlertDescription,
   Badge,
   Box,
   Button,
   DateRangePopover,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
+  DetailDialog,
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -34,8 +40,8 @@ import {
   TopBar,
   WeekStrip,
 } from "@duckbot/ui";
-import { CalendarDays } from "lucide-react";
-import { Fragment, useMemo } from "react";
+import { CalendarDays, CircleAlert } from "lucide-react";
+import { Fragment, useMemo, useRef } from "react";
 import { AppPage } from "../../app/app-page";
 import { useDocumentTitle } from "../../app/route-frame";
 import { LoadFailure } from "../desk/load-failure";
@@ -56,7 +62,7 @@ import {
 /**
  * `/routines` (lane E): a read-only week agenda (no create button: Routines and Triggers are made
  * and changed only by asking a Bot in chat), the now line, a date range popover, Triggers, and a
- * Routine detail (`?routine=<id>&bot=<slug>`). Query: `?bot=&week=YYYY-MM-DD` (Monday).
+ * Routine detail (`?routine=<id>&rbot=<slug>`; a removed Routine opens its own page). Query: `?bot=&week=YYYY-MM-DD` (Monday).
  */
 
 const APP_NAMES: Record<string, string> = {
@@ -68,6 +74,10 @@ const APP_NAMES: Record<string, string> = {
 
 function appName(app: string): string {
   return APP_NAMES[app.toLowerCase()] ?? app.charAt(0).toUpperCase() + app.slice(1);
+}
+
+function isMissing(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 404;
 }
 
 export function RoutinesScreen() {
@@ -116,7 +126,20 @@ export function RoutinesScreen() {
     { value: "all", label: "All bots" },
     ...bots.list.map((b) => ({ value: b.slug, label: b.name, character: characterOf(b) })),
   ];
+  const routineId = nav.search.routine ?? "";
+  const routineBot = nav.search.rbot ?? "";
+  const detail = useRoutine(routineBot, routineId);
   const empty = !data.isLoading && routines.length === 0 && triggers.length === 0;
+
+  if (isMissing(detail.error))
+    return (
+      <AppPage active="routines" topBar={<TopBar />}>
+        <PageContent>
+          <PageHeader title="Routines" />
+          <RoutineRemoved />
+        </PageContent>
+      </AppPage>
+    );
 
   return (
     <AppPage active="routines" topBar={<TopBar />}>
@@ -174,7 +197,9 @@ export function RoutinesScreen() {
           </>
         )}
       </PageContent>
-      <RoutineDetailDialog />
+      {routineId && routineBot ? (
+        <RoutineDetails key={`${routineBot}/${routineId}`} id={routineId} bot={routineBot} detail={detail} />
+      ) : null}
     </AppPage>
   );
 }
@@ -263,90 +288,144 @@ function TriggerList({ triggers, bots }: { triggers: TriggerView[]; bots: Map<st
   );
 }
 
-// ------------------------------------------------------------ Routine detail
-
-function RoutineDetailDialog() {
-  const nav = useNavigation();
-  const id = nav.search.routine;
-  const bot = nav.search.rbot;
-  if (!id || !bot) return null;
-  return <RoutineDetailBody id={id} bot={bot} />;
-}
+// ------------------------------------------------------------ Routine details
 
 export function routineClosePatch(missing: boolean) {
   return { routine: undefined, rbot: undefined, ...(missing ? { week: undefined, day: undefined } : {}) };
 }
 
-function RoutineDetailBody({ id, bot }: { id: string; bot: string }) {
+/** `Every weekday at 09:00 · Asia/Jakarta`. The time is left out when the Routine has more than one. */
+function scheduleLine(r: RoutineView): string {
+  const [, minute, hour] = /^(\d+)\s+(\d+)\s/.exec(r.schedule) ?? [];
+  const at = minute && hour ? ` at ${hour.padStart(2, "0")}:${minute.padStart(2, "0")}` : "";
+  return `${r.cadence}${at} · ${r.timezone}`;
+}
+
+/** `Wednesday, 09:00` when the day is less than a week away, else `Wed 16 Dec, 09:00`. */
+function runTime(iso: string, tz: string): string {
+  const day = dayKey(iso, tz);
+  const today = dayKey(new Date(), tz);
+  const near = day > addDays(today, -7) && day < addDays(today, 7);
+  const label = near
+    ? new Intl.DateTimeFormat("en-GB", { timeZone: tz, weekday: "long" }).format(new Date(iso))
+    : shortDay(day);
+  return `${label}, ${hm(iso, tz)}`;
+}
+
+const RUN_RESULTS: Record<RunStatus, string> = {
+  queued: "Waiting to start",
+  running: "Running",
+  waiting: "Needs your Approval",
+  done: "Done",
+  failed: "Failed",
+  stopped: "Stopped",
+  missed: "Missed",
+};
+
+const REFUSALS: Record<Exclude<RunNowStatus, "started">, string> = {
+  "already-running": "This Routine is already running.",
+  "run-limit": "This Bot reached its Run Limit for today. It can run again after midnight.",
+  "desktop-offline": "Your Desktop is offline and no Computer is available.",
+  "computer-unavailable": "Your Computer is not available.",
+  "no-executor": "No Desktop or Computer is available.",
+};
+
+function RoutineRemoved() {
+  const setSearch = useSearchUpdater();
+  return (
+    <Empty>
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <Icon as={CircleAlert} />
+        </EmptyMedia>
+        <EmptyTitle>Routine no longer available</EmptyTitle>
+        <EmptyDescription>This Routine is no longer on your schedule.</EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button onClick={() => setSearch(routineClosePatch(true))}>Back to routines</Button>
+      </EmptyContent>
+    </Empty>
+  );
+}
+
+function RoutineDetails({ id, bot, detail }: { id: string; bot: string; detail: ReturnType<typeof useRoutine> }) {
   const nav = useNavigation();
   const setSearch = useSearchUpdater();
   const tz = useTimezone();
-  const detail = useRoutine(bot, id);
   const runNow = useRunRoutineNow(bot);
-  const missing = detail.error instanceof ApiError && detail.error.status === 404;
-  const close = () => setSearch(routineClosePatch(missing));
-  const r = missing ? undefined : detail.data?.routine;
-  const runs = detail.data?.runs ?? [];
+  // `isPending` arrives after a render. The ref also stops a second click before that render.
+  const sending = useRef(false);
+  const close = () => setSearch(routineClosePatch(false));
+  const start = () => {
+    if (sending.current) return;
+    sending.current = true;
+    runNow.mutate(id, {
+      onSuccess: ({ status }) => (status === "started" ? close() : undefined),
+      // The answer can be lost after the Run started, or the Routine can be gone: load both again.
+      onError: () => void detail.refetch(),
+      onSettled: () => {
+        sending.current = false;
+      },
+    });
+  };
+  const r = detail.data?.routine;
+  // The schedule line has the time zone of the Routine. Runs show the local time of the User.
+  const local = (iso: string) => `${runTime(iso, tz)}${r && r.timezone !== tz ? " your time" : ""}`;
+  const last = detail.data ? lastRoutineRun(detail.data) : null;
+  const answer = runNow.data?.status;
+  const problem = runNow.isError
+    ? "Could not confirm that the Run started. Check Last Run before you try again."
+    : answer && answer !== "started"
+      ? REFUSALS[answer]
+      : null;
   return (
-    <Dialog open onOpenChange={(open) => (!open ? close() : undefined)}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{r?.title ?? "Routine"}</DialogTitle>
-          <DialogDescription>
-            {r ? "To change this Routine, ask its Bot in chat." : "Routine details"}
-          </DialogDescription>
-        </DialogHeader>
-        {detail.isLoading ? (
-          <Spinner />
-        ) : missing ? (
-          <Text className="text-sm text-muted-foreground">This Routine is no longer available.</Text>
-        ) : !r ? (
-          <LoadFailure subject="this Routine" onRetry={() => void detail.refetch()} />
-        ) : (
-          <ListSection
-            items={[
-              { id: "when", title: "When", description: `${r.cadence} · ${r.timezone}` },
-              {
-                id: "next",
-                title: "Next run",
-                description:
-                  r.status === "paused"
-                    ? "Paused"
-                    : r.nextRunAt
-                      ? `${shortDay(dayKey(r.nextRunAt, tz))} ${hm(r.nextRunAt, tz)}`
-                      : "None",
-              },
-              {
-                id: "last",
-                title: "Recent runs",
-                description:
-                  runs.length === 0
-                    ? "None yet"
-                    : runs
-                        .slice(0, 3)
-                        .map((run) => `${shortDay(dayKey(run.startedAt, tz))} ${hm(run.startedAt, tz)}`)
-                        .join(" · "),
-              },
-            ]}
-          />
-        )}
-        <DialogFooter>
-          {r ? (
-            <>
+    <DetailDialog
+      open
+      onOpenChange={(open) => (!open ? close() : undefined)}
+      title={r?.title ?? "Routine"}
+      {...(r ? { description: scheduleLine(r) } : {})}
+      {...(r
+        ? {
+            primaryAction: (
+              <Button disabled={runNow.isPending} onClick={start}>
+                Run now
+              </Button>
+            ),
+            secondaryAction: (
               <Button variant="outline" onClick={() => nav.navigate(`/chat/${bot}`)}>
                 Open chat
               </Button>
-              <Button disabled={runNow.isPending} onClick={() => runNow.mutate(id, { onSuccess: close })}>
-                Run now
-              </Button>
-            </>
-          ) : (
-            <Button variant="outline" onClick={close}>
-              Close
-            </Button>
-          )}
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+            ),
+          }
+        : {})}
+    >
+      {detail.isLoading ? (
+        <Spinner />
+      ) : !r ? (
+        <LoadFailure subject="this Routine" onRetry={() => void detail.refetch()} />
+      ) : (
+        <>
+          <ListSection
+            items={[
+              {
+                id: "next",
+                title: "Next Run",
+                description: r.status === "paused" ? "Paused" : r.nextRunAt ? local(r.nextRunAt) : "None",
+              },
+              {
+                id: "last",
+                title: "Last Run",
+                description: last ? `${local(last.at)} · ${RUN_RESULTS[last.status]}` : "None yet",
+              },
+            ]}
+          />
+          {problem ? (
+            <Alert>
+              <AlertDescription>{problem}</AlertDescription>
+            </Alert>
+          ) : null}
+        </>
+      )}
+    </DetailDialog>
   );
 }

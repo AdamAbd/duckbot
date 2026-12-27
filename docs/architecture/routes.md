@@ -35,6 +35,7 @@ Use `/404` and `/500` to check the pages.
 | `/oauth/consent` | Consent screen for an external Coding Agent (MCP Control Plane, OAuth 2.1). Better Auth adds a signed query | 2 (M7) |
 | `/routines` | Read-only week-strip Routine agenda and Triggers section | 1 (M2) |
 | `/routines?bot=<bot>` | Routine agenda filtered by one Bot | 1 (M2) |
+| `/routines?routine=<id>&rbot=<bot>` | Routine details above the agenda. A removed Routine shows its own page | 3 (M22) |
 | `/groups/<id>` | Synchronous Group conversation with multiple Bots | 2 (M6) |
 | `/channels/<slug>` | Asynchronous Channel view. The path uses the Channel slug (the name without `#`) | 2 (M6) |
 | `/channels/<slug>?thread=<id>` | Channel with 400 px Thread Panel open (full-screen on mobile) | 2 (M6) |
