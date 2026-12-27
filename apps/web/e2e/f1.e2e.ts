@@ -40,6 +40,18 @@ function send(browser: Browser, text: string) {
   browser.press("Enter");
 }
 
+/** Deleting the text can leave an empty list, and `↑` and the next message then fail. Backspace removes it. */
+function clearComposer(browser: Browser) {
+  const clear = `(() => { const ed = document.querySelector('[contenteditable="true"]'); ed.focus(); document.execCommand("selectAll"); document.execCommand("delete"); return true; })()`;
+  const empty = `(() => { const ed = document.querySelector('[contenteditable="true"]'); return !ed.innerText.trim() && !ed.querySelector("li, strong"); })()`;
+  browser.js(clear);
+  for (let i = 0; i < 10 && !browser.js<boolean>(empty); i++) {
+    browser.press("Backspace");
+    browser.js(clear);
+  }
+  browser.waitFor(empty, 5_000);
+}
+
 const countText = (text: string) => `document.body.innerText.split(${JSON.stringify(text)}).length - 1`;
 
 beforeAll(async () => {
@@ -263,21 +275,15 @@ describe("F1 web app", () => {
   it("Composer: markdown, @ picker, ↑ edits the last message, ⌘↵ sends", () => {
     a.typeInComposer("- first item");
     a.waitFor(`!!document.querySelector('[contenteditable="true"] ul li')`);
-    a.js(
-      `(() => { const ed = document.querySelector('[contenteditable="true"]'); ed.focus(); document.execCommand("selectAll"); document.execCommand("delete"); return true; })()`,
-    );
+    clearComposer(a);
     a.typeInComposer("**bold** ");
     a.waitFor(`!!document.querySelector('[contenteditable="true"] strong')`);
-    a.js(
-      `(() => { const ed = document.querySelector('[contenteditable="true"]'); ed.focus(); document.execCommand("selectAll"); document.execCommand("delete"); return true; })()`,
-    );
+    clearComposer(a);
     a.typeInComposer("@gma");
     a.waitText("Gmail", 10_000);
     shot(a, "B21-mention-a-bot-or-app");
     a.press("Escape");
-    a.js(
-      `(() => { const ed = document.querySelector('[contenteditable="true"]'); ed.focus(); document.execCommand("selectAll"); document.execCommand("delete"); return true; })()`,
-    );
+    clearComposer(a);
     a.press("ArrowUp");
     a.waitFor(`!!document.querySelector('[aria-label="Edit your message"]')`, 10_000);
     a.js(

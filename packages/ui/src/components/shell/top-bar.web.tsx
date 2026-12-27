@@ -20,7 +20,7 @@ export function BotIdentity({ name, characters, onSelect, state }: BotIdentityPr
       )}
       <span
         data-slot="bot-name"
-        className="-mt-1.5 flex h-7 items-center rounded-control border border-border bg-background px-3 text-sm font-medium text-foreground transition-colors group-hover/identity:bg-muted group-focus-visible/identity:ring-3 group-focus-visible/identity:ring-ring/50"
+        className="-mt-1.5 flex h-7 items-center rounded-control border border-border bg-background px-3 text-sm font-medium text-foreground transition-colors group-hover/identity:bg-muted"
       >
         {name}
       </span>
