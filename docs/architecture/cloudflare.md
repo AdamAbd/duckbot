@@ -93,8 +93,8 @@ Mandatory DO rules:
 | Step | Place | Data |
 |---|---|---|
 | `block` | D1 `bots.deleting_at` | Mark only. From now on no request, Trigger, email, or Bot finds this Bot |
-| `stop` | Memory and alarms of `BotAgent` | Active turns, Coding Agent Runs, Routines, Heartbeat, Dreaming, and open sockets |
-| `surfaces` | `GroupDO`, `ChannelDO`, D1 `group_members`, `channel_members`, `groups.lead_bot_id` | Memberships, queued replies, and active replies |
+| `stop` | Active work and alarms of `BotAgent` | Active turns, Coding Agent Runs, Routines, Heartbeat, Dreaming, and open sockets. If a Computer does not confirm the stop, the step fails |
+| `surfaces` | `GroupDO`, `ChannelDO`, D1 `group_members`, `channel_members`, `groups.lead_bot_id` | Memberships, queued replies, and active replies. If the Bot was the lead, the Chief of Staff or the oldest member becomes the lead |
 | `memory-index` | Vectorize | Vectors of Long-term Memory. The ids are in the `BotAgent`, so this step is before `object` |
 | `object` | `BotAgent` SQLite and alarms | Chats, Memory, Activity Log, Tasks, Routines, Triggers, Runs, Approvals, Usage, Coding Agent Runs, and settings |
 | `files` | R2 `attachments/<user>/<bot>/`, `archive/<user>/<bot>/`, `reports/<id>.html` | Attachments, archived Activity Logs, and reports. The report keys are in D1, so this step is before `directory` |
@@ -106,7 +106,7 @@ Mandatory DO rules:
 Rules:
 
 - The `UserHub` stores the next step in `bot_deletions` and sets an alarm before each step. After a crash or a failed step, the work continues from that step. The wait between attempts starts at 5 seconds and doubles to a maximum of 1 hour.
-- Each step is safe to repeat. Each statement uses the User id and the exact Bot id.
+- Each step is safe to repeat. Each statement uses the exact Bot id and the User id, or an id from such a query.
 - The API answers `200 {"status":"deleted"}` when all steps are complete, and `202 {"status":"deleting"}` when a step failed. A second request reports the same state. After the deletion the answer is `404`.
 - The Worker refuses the Chief of Staff. `UserHub.deleteBot` does not, because account deletion ([M42](../roadmap/phase-3-account.md#m42-download-and-delete)) uses the same function for every Bot.
 - A new place for Bot data needs a line in this table, a step, and a test in `bot-deletion.test.ts`.

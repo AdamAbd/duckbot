@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { fakeDoStorage } from "../testing/do-sqlite";
 import {
   bytesToBase64Url,
@@ -311,6 +311,36 @@ describe("Rust daemon interoperability (frames exactly as the daemon emits them)
     const { socket } = await handshake(t, { activeRuns: ["run_deleted"] });
     const cancel = await socket.next((f) => f.kind === "command" && f.name === "session.cancel");
     expect(cancel).toMatchObject({ payload: { runId: "run_deleted", reason: "revoked" } });
+  });
+
+  it("forgets a deleted Bot only after an online Desktop answers", async () => {
+    const t = setup();
+    const { socket, desktopId } = await handshake(t);
+    for (const [bot, runId] of [
+      ["user_1:bot_1", "run_a"],
+      ["user_1:bot_10", "run_b"],
+    ] as const) {
+      const begun = t.relay.startSession(bot, desktopId, { runId });
+      await answer(socket, t, "session.start", `{"branch":"b","runId":"${runId}","worktree":"/w"}`);
+      expect(await begun).toMatchObject({ ok: true });
+    }
+
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    const silent = t.relay.forgetBot("user_1:bot_1");
+    vi.advanceTimersByTime(60_000);
+    vi.useRealTimers();
+    await expect(silent).rejects.toThrow("did not answer");
+
+    socket.frames.length = 0;
+    const forgotten = t.relay.forgetBot("user_1:bot_1");
+    const cancel = await answer(socket, t, "session.cancel", '{"stopped":["run_a"]}');
+    expect(cancel).toMatchObject({ payload: { runId: "run_a", reason: "revoked" } });
+    await forgotten;
+    expect(await t.relay.cancelRun("run_a", "user")).toEqual({ ok: true, payload: { stopped: [] } });
+    // The Run of a different Bot is still there.
+    const other = t.relay.cancelRun("run_b", "user");
+    await answer(socket, t, "session.cancel", '{"stopped":["run_b"]}');
+    expect(await other).toMatchObject({ ok: true });
   });
 
   it("agents.detect result as agents.rs serializes it (no `version` when not installed)", async () => {

@@ -118,12 +118,13 @@ export class GroupEngine {
   }
 
   /** Delete Bot: the Bot leaves the Group. Its messages stay; its queued and active replies go. */
-  async removeMember(botId: string, leadBotId: string | null): Promise<void> {
+  async removeMember(botId: string, nextLeadBotId: string | null): Promise<void> {
     const config = this.config();
     if (!config) return;
     this.db.delete(schema.queue).where(eq(schema.queue.botId, botId)).run();
     this.db.delete(schema.work).where(eq(schema.work.botId, botId)).run();
     const members = config.group.members.filter((m) => m.id !== botId);
+    const leadBotId = config.group.leadBotId === botId ? nextLeadBotId : config.group.leadBotId;
     this.configure({ ...config, group: { ...config.group, members, leadBotId } });
     await this.pump();
   }

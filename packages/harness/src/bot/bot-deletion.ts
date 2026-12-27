@@ -1,5 +1,5 @@
 import * as schema from "@duckbot/db/user-hub";
-import { botAgentName, type BotDeletion } from "@duckbot/domain";
+import { botAgentName, chatFileKey, type BotDeletion } from "@duckbot/domain";
 import { eq, isNull } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import type { ChannelDO } from "../channels/channel-do";
@@ -154,7 +154,7 @@ export class BotDeletions {
   }
 
   // ------------------------------------------------------------------ steps
-  // Every statement has the User id and the exact Bot id.
+  // Every statement uses the exact Bot id and the User id, or an id from such a query.
 
   private sql(query: string, ...values: unknown[]): D1PreparedStatement {
     return this.p.env.DB.prepare(query).bind(this.p.userId, ...values);
@@ -173,23 +173,25 @@ export class BotDeletions {
 
     surfaces: async (botId) => {
       const groups = await this.sql(
-        "SELECT g.id AS id, g.lead_bot_id AS lead FROM groups g JOIN group_members m ON m.group_id = g.id WHERE g.user_id = ?1 AND m.bot_id = ?2",
+        "SELECT g.id AS id FROM groups g JOIN group_members m ON m.group_id = g.id WHERE g.user_id = ?1 AND m.bot_id = ?2",
         botId,
-      ).all<{ id: string; lead: string | null }>();
-      for (const group of groups.results) {
-        let lead = group.lead;
-        if (lead === botId) {
-          // The same rule as a new Group: the Chief of Staff, else the oldest member.
-          const next = await this.sql(
-            "SELECT b.id AS id FROM group_members m JOIN bots b ON b.id = m.bot_id WHERE b.user_id = ?1 AND m.group_id = ?2 AND b.deleting_at IS NULL ORDER BY b.role = 'chief-of-staff' DESC, b.created_at LIMIT 1",
-            group.id,
-          ).first<{ id: string }>();
-          lead = next?.id ?? null;
-        }
-        await (await this.p.group(group.id)).removeMember(botId, lead);
+      ).all<{ id: string }>();
+      for (const { id } of groups.results) {
+        // The same rule as a new Group: the Chief of Staff, else the oldest member.
+        const next = await this.sql(
+          "SELECT b.id AS id FROM group_members m JOIN bots b ON b.id = m.bot_id WHERE b.user_id = ?1 AND m.group_id = ?2 AND b.deleting_at IS NULL ORDER BY b.role = 'chief-of-staff' DESC, b.created_at LIMIT 1",
+          id,
+        ).first<{ id: string }>();
+        const lead = next?.id ?? null;
+        await (await this.p.group(id)).removeMember(botId, lead);
         await this.p.env.DB.batch([
-          this.sql("UPDATE groups SET lead_bot_id = ?3 WHERE user_id = ?1 AND id = ?2", group.id, lead),
-          this.p.env.DB.prepare("DELETE FROM group_members WHERE group_id = ?1 AND bot_id = ?2").bind(group.id, botId),
+          this.sql(
+            "UPDATE groups SET lead_bot_id = ?4 WHERE user_id = ?1 AND id = ?2 AND lead_bot_id = ?3",
+            id,
+            botId,
+            lead,
+          ),
+          this.p.env.DB.prepare("DELETE FROM group_members WHERE group_id = ?1 AND bot_id = ?2").bind(id, botId),
         ]);
       }
       const channels = await this.sql(
@@ -212,10 +214,7 @@ export class BotDeletions {
       const { R2 } = this.p.env;
       const { userId } = this.p;
       // The trailing slash keeps `bot_1` apart from `bot_10`.
-      for (const prefix of [
-        `attachments/${encodeURIComponent(userId)}/${encodeURIComponent(botId)}/`,
-        `archive/${userId}/${botId}/`,
-      ]) {
+      for (const prefix of [chatFileKey(userId, botId, ""), `archive/${userId}/${botId}/`]) {
         for (;;) {
           // No cursor: each pass deletes what it listed, so the first page is always the rest.
           const { objects } = await R2.list({ prefix });

@@ -152,7 +152,7 @@ export class BotAgent extends Agent<HarnessEnv> {
    * this marker stays, so a late call cannot start the Bot again.
    */
   private deletion: "deleting" | "deleted" | null = null;
-  /** Work outside a turn that a deletion must wait for (Dreaming, Memory writes, Surface events). */
+  /** Work outside a turn that a deletion must wait for (Dreaming, Memory writes, Surface events, Coding Agent starts). */
   private readonly tracked = new Set<Promise<unknown>>();
   /** Real time; tests drive the engines with fake clocks directly. */
   protected readonly clock: Clock = { now: () => new Date() };
@@ -1679,14 +1679,16 @@ export class BotAgent extends Agent<HarnessEnv> {
   // ------------------------------------------------------------ persistence
 
   private settings(): BotSettings {
-    // A Bot in deletion is paused and has no Run budget, so every start path refuses.
-    if (this.deletion) {
-      const closed = BotSettings.parse(DEFAULT_SETTINGS_INPUT);
-      return { ...closed, paused: true, runLimit: { ...closed.runLimit, runsPerDay: 0 } };
-    }
-    const row = this.db.select().from(schema.settings).where(eq(schema.settings.key, "botSettings")).get();
+    const row =
+      this.deletion === "deleted"
+        ? undefined
+        : this.db.select().from(schema.settings).where(eq(schema.settings.key, "botSettings")).get();
     const parsed = BotSettings.safeParse(row?.value ?? DEFAULT_SETTINGS_INPUT);
-    return parsed.success ? parsed.data : BotSettings.parse(DEFAULT_SETTINGS_INPUT);
+    const settings = parsed.success ? parsed.data : BotSettings.parse(DEFAULT_SETTINGS_INPUT);
+    if (!this.deletion) return settings;
+    // A Bot in deletion is paused and has no Run budget, so every start path refuses. The other
+    // settings stay: the stop of a Computer Run needs the sandbox account.
+    return { ...settings, paused: true, runLimit: { ...settings.runLimit, runsPerDay: 0 } };
   }
 
   private saveSettings(settings: BotSettings): BotSettings {
@@ -2476,17 +2478,19 @@ export class BotAgent extends Agent<HarnessEnv> {
       const input = StartCodingRunInput.parse(raw);
       if (this.settings().policy.levels.execute === "deny") throw codedError("forbidden", "This Bot cannot run code");
       try {
-        return await this.coding().start({
-          kind: "coding-agent",
-          agent: input.agent,
-          prompt: input.prompt,
-          mode: "interactive",
-          ...(input.executor ? { executor: input.executor } : {}),
-          ...(input.desktopId ? { desktopId: input.desktopId } : {}),
-          ...(input.projectDir ? { projectDir: input.projectDir } : {}),
-          ...(input.auth ? { auth: input.auth } : {}),
-          ...(input.budgetSeconds ? { budgetSeconds: input.budgetSeconds } : {}),
-        });
+        return await this.track(
+          this.coding().start({
+            kind: "coding-agent",
+            agent: input.agent,
+            prompt: input.prompt,
+            mode: "interactive",
+            ...(input.executor ? { executor: input.executor } : {}),
+            ...(input.desktopId ? { desktopId: input.desktopId } : {}),
+            ...(input.projectDir ? { projectDir: input.projectDir } : {}),
+            ...(input.auth ? { auth: input.auth } : {}),
+            ...(input.budgetSeconds ? { budgetSeconds: input.budgetSeconds } : {}),
+          }),
+        );
       } catch (error) {
         if (error instanceof ExecutorError) throw codedError("conflict", error.message);
         throw error;
@@ -2759,6 +2763,8 @@ export class BotAgent extends Agent<HarnessEnv> {
       ...(input.runId ? { runId: input.runId } : {}),
       surface: { kind: input.kind, targetId: input.targetId, systemPrompt: input.systemPrompt, meta: input.meta },
     });
+    // A deletion that began meanwhile refused the turn: the caller must not wait for its end.
+    if (this.deletion) return { status: "paused", runId: result.runId };
     return { status: result.status, runId: result.runId };
   }
 
@@ -2839,12 +2845,19 @@ export class BotAgent extends Agent<HarnessEnv> {
     this.deletion = "deleting";
     for (const s of await this.listSchedules()) await this.cancelSchedule(s.id);
     for (const connection of this.getConnections()) connection.close(1000, "Bot deleted");
+    await this.coding().stopAll();
     await this.pauseAll();
     const end = Date.now() + STOP_WAIT_MS;
-    while (this.active.size > 0 || this.tracked.size > 0 || this.coding().hasActive()) {
-      if (Date.now() > end) throw new Error("The Bot still works");
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
+    const ended = async (working: () => boolean) => {
+      while (working()) {
+        if (Date.now() > end) throw new Error("The Bot still works");
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    };
+    await ended(() => this.active.size > 0 || this.tracked.size > 0);
+    // Work that was already in progress can have started one more Coding Agent Run.
+    await this.coding().stopAll();
+    await ended(() => this.coding().hasActive());
   }
 
   /** Memory index: every id this Bot ever indexed, also ids whose earlier removal failed. */

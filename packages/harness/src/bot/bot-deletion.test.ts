@@ -78,6 +78,18 @@ const { GroupDO } = await import("../groups/group-do");
 const { ChannelDO } = await import("../channels/channel-do");
 
 class EchoBot extends BotAgent {
+  /** The Computer of the Bot. Null: it cannot be reached. */
+  static computer: { cancel(runId: string): Promise<void> } | null = null;
+  protected override coding() {
+    const manager = super.coding();
+    Object.assign(manager, {
+      computer: async () => {
+        if (!EchoBot.computer) throw new Error("The Computer is not reachable");
+        return { executor: EchoBot.computer, computerId: "cmp_1" };
+      },
+    });
+    return manager;
+  }
   protected override async createModels(): Promise<TurnModel[]> {
     return [{ adapter: echoModel(), vendor: "openai", modelId: "echo" }];
   }
@@ -619,8 +631,35 @@ describe("A Bot in deletion", () => {
     });
     w.fault = { match: FAILURES["memory-index"] };
     expect(await w.hub().deleteBot(VICTIM)).toEqual(DELETING);
-    expect(w.cancelledRuns).toEqual(["run_code"]);
+    expect(new Set(w.cancelledRuns)).toEqual(new Set(["run_code"]));
     expect(rows(w.botDb(VICTIM), "coding_runs").find((r) => r.id === "run_code")?.status).toBe("cancelled");
+  });
+
+  it("fails the step while a Computer does not confirm the stop, until the time budget ends", async () => {
+    const run = { kind: "coding-agent", agent: "codex", executor: "computer", mode: "interactive", status: "running" };
+    const w = await seeded();
+    seed(w.botDb(VICTIM), "coding_runs", VICTIM, {
+      ...run,
+      id: "run_code",
+      started_at: Date.now(),
+      budget_seconds: 3600,
+    });
+    const status = () => rows(w.botDb(VICTIM), "coding_runs").find((r) => r.id === "run_code")?.status;
+    EchoBot.computer = null;
+    expect(await w.hub().deleteBot(VICTIM)).toEqual(DELETING);
+    expect(w.step()).toBe("stop");
+    expect(status()).toBe("running");
+
+    const stopped: string[] = [];
+    EchoBot.computer = { cancel: async (id) => void stopped.push(id) };
+    expect(await w.hub().deleteBot(VICTIM)).toEqual(DELETED);
+    expect(stopped).toContain("run_code");
+
+    // The Computer ended this Run itself: a Computer that is gone does not block the deletion.
+    const late = await seeded();
+    seed(late.botDb(VICTIM), "coding_runs", VICTIM, { ...run, id: "run_old", started_at: 1, budget_seconds: 60 });
+    EchoBot.computer = null;
+    expect(await late.hub().deleteBot(VICTIM)).toEqual(DELETED);
   });
 
   it.each(["memory-index", "files"] as const)("starts no Run and gets no Trigger while `%s` waits", async (step) => {

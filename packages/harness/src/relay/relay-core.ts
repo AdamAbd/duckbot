@@ -650,7 +650,10 @@ export class RelayCore {
 
   /** Delete Bot: stop its Runs and drop every row about it. */
   async forgetBot(botName: string): Promise<void> {
-    await this.cancelAll(botName, "revoked");
+    const active = this.p.sql.exec("SELECT run_id FROM runs WHERE bot_name = ? AND ended_at IS NULL", botName);
+    const results = await Promise.all(active.toArray().map((r) => this.cancelRun(String(r.run_id), "revoked")));
+    // Online but silent: keep the rows and try again. An offline Desktop stops them on `hello.auth`.
+    if (results.some((r) => !r.ok && r.error.code === "timeout")) throw new Error("The Desktop did not answer");
     this.p.sql.exec("DELETE FROM runs WHERE bot_name = ?", botName);
     this.p.sql.exec("DELETE FROM bots WHERE bot_name = ?", botName);
   }

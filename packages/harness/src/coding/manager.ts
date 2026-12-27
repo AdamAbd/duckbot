@@ -801,6 +801,23 @@ export class CodingRunManager implements ExecutorSink {
     return true;
   }
 
+  /**
+   * Delete Bot: stop every active Run. Unlike `cancelAll`, it throws when a Computer does not confirm
+   * the stop, so the deletion tries again. The Computer itself ends a Run after its time budget. An
+   * offline Desktop stops the Run when it connects again (`RelayCore`).
+   */
+  async stopAll(): Promise<void> {
+    await Promise.all(
+      this.active().map(async ({ id }) => {
+        const row = this.row(id)!;
+        if (row.executor === "computer" && this.d.now() < row.startedAt + row.budgetSeconds * 1000) {
+          await (await this.executorFor(this.toRun(row))).cancel(id, "revoked");
+        }
+        await this.cancel(id, "revoked");
+      }),
+    );
+  }
+
   hasActive(): boolean {
     return this.active().length > 0;
   }
