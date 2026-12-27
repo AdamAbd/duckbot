@@ -64,6 +64,13 @@
       "when": 1798377449164,
       "tag": "0008_approval_desk",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1798388585254,
+      "tag": "0009_lovely_stryfe",
+      "breakpoints": true
     }
   ]
 }

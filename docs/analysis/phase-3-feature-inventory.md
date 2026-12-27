@@ -166,12 +166,11 @@ These rules apply to all groups today:
 - **Routes:** `/tasks`, `/tasks?view=board`, `/tasks?view=board&bot=<bot>&status=<status>&label=<label>`, `/tasks?task=<id>`.
 - **Actions:** Select List or Board, filter, create a Task, drag a card on web and Desktop. In the panel: change the status and the labels, Release, open the link, Discuss, open or unlink the Thread, open the Approval of the Task ([#61]). `Waits on` and notes are text only.
 - **Recovery today:**
-  - `Retry`: the Task list and one Task. A failed change shows a Toast, and the card returns to its column.
+  - `Try again`: the Task list and one Task. A failed change shows a Toast. After a refused move, the card returns, and the Toast says that the Task stays in its original column.
   - A failed Release shows a Toast. A failed Discuss shows its message in the dialog, and `Discuss` tries again. The Task keeps its state ([#62]).
   - `Offline`: `Could not load tasks` with `Try again`. The last result stays when it exists.
-  - A missing Task shows `This task is gone.`
+  - A removed Task opens the page `Task no longer available`. `Back to tasks` keeps the view and the filters.
 - **Missing states:**
-  - New design for loading, empty, no match, offline, failed move, and removed Task: [#60].
   - Move without a drag on a phone: [#63].
 
 ### 09 · Account settings

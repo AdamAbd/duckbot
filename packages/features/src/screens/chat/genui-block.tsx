@@ -1,5 +1,13 @@
 import { API, ApiError, useApiClient, type GenUiFormResult } from "@duckbot/data";
-import { ChatMessage, GenUi, splitGenUi, toast, type GenUiFormPayload, type MessageAction } from "@duckbot/ui";
+import {
+  ChatMessage,
+  GenUi,
+  splitGenUi,
+  toast,
+  type GenUiFormPayload,
+  type MessageAction,
+  type MessageReaction,
+} from "@duckbot/ui";
 import { useCallback, type ReactNode } from "react";
 
 /**
@@ -34,6 +42,7 @@ export function BotTextWithGenUi({
   onReply,
   onSubmitForm,
   actions,
+  reactions,
 }: {
   text: string;
   streaming?: boolean;
@@ -41,12 +50,22 @@ export function BotTextWithGenUi({
   onReply: (text: string) => void;
   onSubmitForm: (payload: GenUiFormPayload) => void;
   actions?: readonly MessageAction[];
+  /** Below the last text of the message. */
+  reactions?: readonly MessageReaction[];
 }): ReactNode {
   const parts = splitGenUi(text);
-  if (parts.source === null) return <ChatMessage sender="bot" text={text} streaming={streaming} actions={actions} />;
+  if (parts.source === null)
+    return <ChatMessage sender="bot" text={text} streaming={streaming} actions={actions} reactions={reactions} />;
   return (
     <>
-      {parts.before ? <ChatMessage sender="bot" text={parts.before} actions={actions} /> : null}
+      {parts.before ? (
+        <ChatMessage
+          sender="bot"
+          text={parts.before}
+          actions={actions}
+          reactions={parts.after ? undefined : reactions}
+        />
+      ) : null}
       <GenUi
         source={parts.source}
         pastTurn={pastTurn}
@@ -54,7 +73,9 @@ export function BotTextWithGenUi({
         onReply={onReply}
         onSubmitForm={onSubmitForm}
       />
-      {parts.after ? <ChatMessage sender="bot" text={parts.after} streaming={streaming} actions={actions} /> : null}
+      {parts.after ? (
+        <ChatMessage sender="bot" text={parts.after} streaming={streaming} actions={actions} reactions={reactions} />
+      ) : null}
     </>
   );
 }

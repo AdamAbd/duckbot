@@ -306,9 +306,9 @@ describe("F3 screens (headless Chrome)", () => {
     shot("E3-routines");
 
     b.open(`${servers.webUrl}/tasks`);
-    b.waitText("What your Bots and agents are working on.");
-    b.waitText("Draft launch post");
-    b.waitText("From you");
+    b.waitFor(
+      `[...document.querySelectorAll('[role="region"][aria-label="To do"] [role="listitem"]')].some((r) => r.innerText.includes("Draft launch post") && r.innerText.includes("From you"))`,
+    );
     shot("I8-tasks-list");
   });
 

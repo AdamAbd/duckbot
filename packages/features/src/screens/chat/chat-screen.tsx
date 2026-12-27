@@ -71,6 +71,7 @@ import {
   type ThreadItem,
 } from "./thread-model";
 import { copySelection, messageActions } from "./message-actions";
+import { useReactions } from "./reaction-outbox";
 import { composerText } from "./composer-text";
 import { useSeenMessages } from "../bots/contacts";
 import { useBotChat } from "./use-bot-chat";
@@ -121,6 +122,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   const setSearch = useSearchUpdater();
   const { storage } = useFeaturesConfig();
   const chat = useBotChat(bot);
+  const reactionsOf = useReactions(bot, botName, chat.status);
   const botId = useBots().data?.find((b) => b.slug === bot)?.id;
   useSeenMessages(
     "bot",
@@ -338,8 +340,9 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
     more?: Pick<Parameters<typeof messageActions>[0], "steps" | "onRetry">,
   ): ReactNode => {
     switch (segment.kind) {
-      case "text":
+      case "text": {
         if (onlyQuestion(segment)) return null;
+        const react = segment.react && reactionsOf(segment.react.messageId, segment.react.reactions);
         return (
           <BotTextWithGenUi
             key={key}
@@ -352,12 +355,15 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
             streaming={segment.message.streaming}
             onReply={sendText}
             onSubmitForm={submitGenUiForm}
+            reactions={react?.reactions}
             actions={messageActions({
+              react: react?.picker,
               text: segment.message.streaming ? undefined : messageText(segment.message.text),
               ...more,
             })}
           />
         );
+      }
       case "approval":
         return (
           <ApprovalBlock
@@ -447,7 +453,9 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
     if (item.kind === "bot") return renderBot(item, index === lastBotIndex, Boolean(editing) && index > editIndex);
     const { text, files } = splitChatFiles(item.text);
     const isLast = lastUser?.id === item.id;
+    const react = item.pending ? undefined : reactionsOf(item.id, item.reactions);
     const actions = messageActions({
+      react: react?.picker,
       text: text || files.map((f) => f.name).join(", "),
       onlyFiles: !text,
       onEdit:
@@ -464,10 +472,10 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         {text ? (
           <>
             {attachments}
-            <ChatMessage sender="user" text={text} actions={actions} />
+            <ChatMessage sender="user" text={text} actions={actions} reactions={react?.reactions} />
           </>
         ) : (
-          <MessageActions sender="user" actions={actions} className="self-end">
+          <MessageActions sender="user" actions={actions} reactions={react?.reactions} className="self-end">
             {attachments}
           </MessageActions>
         )}
@@ -476,10 +484,8 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
     );
   };
   const editIndex = editing ? items.findIndex((i) => i.id === editing.id) : -1;
-  let lastBotIndex = -1;
-  items.forEach((it, i) => {
-    if (it.kind === "bot") lastBotIndex = i;
-  });
+  // Retry repeats the newest message, so an older reply never has it. The Bot can answer with only a reaction.
+  const lastBotIndex = items.at(-1)?.kind === "bot" ? items.length - 1 : -1;
 
   const showIntro = step === "done" && items.length === 0 && !chat.loading;
   const firstName = session.me?.user.name.split(/\s+/)[0] ?? "";

@@ -1,4 +1,4 @@
-import { Copy, Ellipsis, ListChecks, Pencil, RefreshCw, TextCursor, X, type LucideIcon } from "lucide-react";
+import { Copy, Ellipsis, ListChecks, Pencil, RefreshCw, SmilePlus, TextCursor, X, type LucideIcon } from "lucide-react";
 import {
   useEffect,
   useLayoutEffect,
@@ -9,21 +9,29 @@ import {
   type SyntheticEvent,
 } from "react";
 import { cn } from "../../lib/cn";
+import { EMOJI_FONT } from "../../lib/emojis";
+import { moveFocus } from "../../lib/roving-focus";
 import { messageParts, partAt, readPart, readSelection } from "../../lib/message-parts";
 import { Button } from "../ui/button";
+import { Drawer, DrawerContent, DrawerTitle } from "../ui/drawer";
 import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu";
+import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
+import { EmojiPicker } from "./emoji-picker.web";
 import type {
   MessageAction,
   MessageActionId,
   MessageActionPlace,
   MessageActionsProps,
   MessagePart,
+  MessageReaction,
   MessageSelectionProps,
+  ReactionPicker,
 } from "./message-actions.types";
 
 const ICONS: Record<MessageActionId, LucideIcon> = {
+  react: SmilePlus,
   copy: Copy,
   "copy-part": TextCursor,
   "select-text": TextCursor,
@@ -39,6 +47,8 @@ const HOLD_SLOP = 10;
 const PART_REST_MS = 120;
 const LIFTED_HEIGHT = 300;
 const ROW_HEIGHT = 44;
+/** The quick emojis above the lifted message, with their gap. */
+const QUICK_HEIGHT = 60;
 
 const inPlace = (actions: readonly MessageAction[], place: MessageActionPlace) =>
   actions.filter((action) => action.places.includes(place));
@@ -47,7 +57,7 @@ const inPlace = (actions: readonly MessageAction[], place: MessageActionPlace) =
  * The bubble with its actions: a bar beside it on hover and keyboard focus, and a menu after press and hold. The bar
  * is outside the flow, so the thread does not move. The bar is not in the page until it shows, because a thread is long.
  */
-export function MessageActions({ sender, actions, children, className }: MessageActionsProps) {
+export function MessageActions({ sender, actions, reactions = [], children, className }: MessageActionsProps) {
   const root = useRef<HTMLDivElement>(null);
   const bubble = useRef<HTMLDivElement>(null);
   const [hovered, setHovered] = useState(false);
@@ -57,6 +67,12 @@ export function MessageActions({ sender, actions, children, className }: Message
   /** The User selected the part with the arrow keys, so its mark shows before the menu opens. */
   const [picked, setPicked] = useState(false);
   const [lifted, setLifted] = useState<DOMRect | null>(null);
+  /** `quick`: the six emojis at the bar. `all`: the full list in the same popover. `drawer`: the full list on touch. */
+  const [reacting, setReacting] = useState<"quick" | "all" | "drawer" | null>(null);
+  /** A long thread has many messages, so the drawer mounts at its first use. */
+  const drawer = useRef(false);
+  /** The key `E` opened the emojis, so the focus goes back to the message. */
+  const reactByKey = useRef(false);
   const rest = useRef<ReturnType<typeof setTimeout>>(undefined);
   const hold = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
   const touched = useRef(false);
@@ -65,11 +81,12 @@ export function MessageActions({ sender, actions, children, className }: Message
   const bar = inPlace(actions, "bar");
   const more = inPlace(actions, "more");
   const touch = inPlace(actions, "touch");
+  const picker = actions.find((action) => action.picker)?.picker;
   const canPick = more.some((action) => action.id === "copy-part");
   // Beside the bubble. When the column has no room there, as far out as the column permits.
   const barWidth = (bar.length + (more.length > 0 ? 1 : 0)) * 30 + 16;
   const beside = `min(100%, calc(100cqw - ${barWidth}px))`;
-  const active = actions.length > 0 && (hovered || focused || menu);
+  const active = actions.length > 0 && (hovered || focused || menu || reacting === "quick" || reacting === "all");
 
   useEffect(() => {
     if (!part || !canPick || !(menu || picked)) return;
@@ -114,6 +131,18 @@ export function MessageActions({ sender, actions, children, className }: Message
     if (keepFocus.current) setFocused(true);
   };
 
+  const openReactions = (open: boolean) => {
+    setReacting(open ? "quick" : null);
+    if (open) return;
+    // As for the More menu: the focus goes back, so the bar stays for it.
+    setHovered(false);
+    setFocused(true);
+  };
+  const react = (emoji: string) => {
+    picker?.onPick(emoji);
+    openReactions(false);
+  };
+
   const run = (action: MessageAction) => {
     if (action.movesFocus) keepFocus.current = false;
     if (action.id !== "copy-part") return action.onAction?.();
@@ -142,14 +171,17 @@ export function MessageActions({ sender, actions, children, className }: Message
     const action = actions.find((a) => a.shortcut === event.key.toLowerCase());
     if (!action || event.repeat) return;
     event.preventDefault();
-    action.onAction?.();
+    if (action.picker) {
+      reactByKey.current = true;
+      openReactions(true);
+    } else action.onAction?.();
   };
 
   const onPointerDown = (event: PointerEvent) => {
     if (!own(event)) return;
     touched.current = event.pointerType === "touch";
     stopHold();
-    if (!touched.current || touch.length === 0) return;
+    if (!touched.current || (touch.length === 0 && !picker)) return;
     const timer = setTimeout(() => {
       hold.current = null;
       if (bubble.current) setLifted(bubble.current.getBoundingClientRect());
@@ -195,11 +227,13 @@ export function MessageActions({ sender, actions, children, className }: Message
       }}
       onContextMenu={(event) => {
         // The browser menu of a long press covers the message menu.
-        if (own(event) && touched.current && touch.length > 0) event.preventDefault();
+        if (own(event) && touched.current && (touch.length > 0 || picker)) event.preventDefault();
       }}
       className={cn(
         "relative w-fit max-w-full min-w-0 outline-none pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]",
         "[&:focus-visible_[data-slot=bubble-content]]:shadow-[inset_0_0_0_2px_var(--ring)]",
+        // The room for the reactions. The scroller clips each item, so they cannot hang out of it.
+        reactions.length > 0 && "mb-4",
         "[&_[data-marked]]:rounded-control [&_[data-marked]]:bg-[color-mix(in_oklab,currentColor_12%,transparent)] [&_[data-marked]]:shadow-[0_0_0_6px_color-mix(in_oklab,currentColor_12%,transparent)]",
         className,
       )}
@@ -211,6 +245,7 @@ export function MessageActions({ sender, actions, children, className }: Message
       >
         {children}
       </div>
+      {reactions.length > 0 ? <Reactions sender={sender} reactions={reactions} onPick={picker?.onPick} /> : null}
       {active ? (
         <div
           data-slot="message-actions-bar"
@@ -229,6 +264,47 @@ export function MessageActions({ sender, actions, children, className }: Message
             >
               {bar.map((action) => {
                 const Icon = ICONS[action.id];
+                if (action.picker)
+                  return (
+                    <Popover
+                      key={action.id}
+                      open={reacting === "quick" || reacting === "all"}
+                      onOpenChange={openReactions}
+                    >
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <PopoverTrigger
+                              render={<Button variant="ghost" size="icon-sm" aria-label={action.label} />}
+                              onClick={() => (reactByKey.current = false)}
+                            />
+                          }
+                        >
+                          <Icon />
+                        </TooltipTrigger>
+                        <TooltipContent>{action.label}</TooltipContent>
+                      </Tooltip>
+                      <PopoverContent
+                        aria-label={action.label}
+                        side="top"
+                        align="start"
+                        sideOffset={9}
+                        alignOffset={-5}
+                        // The emoji that is on, or the first one. The full list focuses its search.
+                        initialFocus={(type) => type !== "touch"}
+                        finalFocus={() => (reactByKey.current ? root.current : true)}
+                        className={
+                          reacting === "all" ? "h-90 max-h-(--available-height) w-73 p-2" : "w-auto rounded-full p-1"
+                        }
+                      >
+                        {reacting === "all" ? (
+                          <EmojiPicker {...action.picker} onPick={react} autoFocus className="flex-1" />
+                        ) : (
+                          <QuickEmojis {...action.picker} onPick={react} onAll={() => setReacting("all")} />
+                        )}
+                      </PopoverContent>
+                    </Popover>
+                  );
                 return (
                   <Tooltip key={action.id}>
                     <TooltipTrigger
@@ -270,10 +346,134 @@ export function MessageActions({ sender, actions, children, className }: Message
         </div>
       ) : null}
       {lifted ? (
-        <LiftedMessage sender={sender} rect={lifted} actions={actions} onClose={() => setLifted(null)}>
+        <LiftedMessage
+          sender={sender}
+          rect={lifted}
+          actions={actions}
+          onClose={() => setLifted(null)}
+          onAllEmojis={() => {
+            drawer.current = true;
+            setLifted(null);
+            setReacting("drawer");
+          }}
+        >
           {children}
         </LiftedMessage>
       ) : null}
+      {picker && drawer.current ? (
+        <Drawer open={reacting === "drawer"} onOpenChange={(open) => !open && setReacting(null)}>
+          <DrawerContent aria-describedby={undefined}>
+            <DrawerTitle className="sr-only">All emojis</DrawerTitle>
+            <EmojiPicker
+              {...picker}
+              onPick={(emoji) => {
+                picker.onPick(emoji);
+                setReacting(null);
+              }}
+              className="h-[60dvh] px-4 pt-3 pb-2"
+            />
+          </DrawerContent>
+        </Drawer>
+      ) : null}
+    </div>
+  );
+}
+
+const QUICK_KEYS = {
+  ArrowLeft: (index: number, count: number) => (index - 1 + count) % count,
+  ArrowRight: (index: number, count: number) => (index + 1) % count,
+  Home: () => 0,
+  End: (_: number, count: number) => count - 1,
+};
+
+/** Six emojis and the way to all emojis. One Tab stop; the arrow keys move in it. */
+function QuickEmojis({
+  quick,
+  selected,
+  onPick,
+  onAll,
+  touch = false,
+}: ReactionPicker & { onAll: () => void; touch?: boolean }) {
+  const size = touch ? "size-11 text-2xl" : "size-8 text-lg";
+  const stop = Math.max(0, quick.indexOf(selected ?? ""));
+  return (
+    <div
+      role="toolbar"
+      aria-label="Quick reactions"
+      className="flex"
+      onKeyDown={(event) => moveFocus(event, QUICK_KEYS)}
+    >
+      {quick.map((emoji, index) => (
+        <button
+          key={emoji}
+          type="button"
+          aria-label={`React ${emoji}`}
+          aria-pressed={emoji === selected}
+          tabIndex={index === stop ? 0 : -1}
+          onClick={() => onPick(emoji)}
+          className={cn(
+            "focus-line flex items-center justify-center rounded-full leading-none outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent aria-pressed:bg-accent",
+            EMOJI_FONT,
+            size,
+          )}
+        >
+          {emoji}
+        </button>
+      ))}
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label="All emojis"
+        tabIndex={-1}
+        onClick={onAll}
+        className={cn("rounded-full text-muted-foreground", touch ? "size-11 [&_svg]:size-5" : "size-8")}
+      >
+        <SmilePlus />
+      </Button>
+    </div>
+  );
+}
+
+/** The reactions on the bottom edge of the bubble. The one of the User is a button that removes it. */
+function Reactions({
+  sender,
+  reactions,
+  onPick,
+}: {
+  sender: MessageActionsProps["sender"];
+  reactions: readonly MessageReaction[];
+  onPick: ReactionPicker["onPick"] | undefined;
+}) {
+  return (
+    <div
+      data-slot="message-reactions"
+      className={cn("absolute top-full -mt-2.5 flex gap-1 select-none", sender === "bot" ? "left-3" : "right-3.5")}
+    >
+      {reactions.map(({ emoji, label, mine, waiting }) => {
+        const chip = cn(
+          "flex h-5.75 items-center rounded-full border border-border bg-popover px-2 text-sm leading-none shadow-solid-raised",
+          EMOJI_FONT,
+          waiting && "opacity-50",
+        );
+        return mine && onPick ? (
+          <button
+            key="mine"
+            type="button"
+            aria-label={`${label}. Remove`}
+            onClick={() => onPick(emoji)}
+            className={cn(
+              chip,
+              "focus-line relative outline-none after:absolute after:-inset-1.5 hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50",
+            )}
+          >
+            {emoji}
+          </button>
+        ) : (
+          <span key={mine ? "mine" : "bot"} role="img" aria-label={label} className={chip}>
+            {emoji}
+          </span>
+        );
+      })}
     </div>
   );
 }
@@ -284,14 +484,17 @@ function LiftedMessage({
   rect,
   actions,
   onClose,
+  onAllEmojis,
   children,
-}: MessageActionsProps & { rect: DOMRect; onClose: () => void }) {
+}: MessageActionsProps & { rect: DOMRect; onClose: () => void; onAllEmojis: () => void }) {
   const [selecting, setSelecting] = useState(false);
   const text = useRef<HTMLDivElement>(null);
   const selected = useRef<MessagePart | undefined>(undefined);
   const pressed = useRef(false);
   const rows = inPlace(actions, selecting ? "selection" : "touch");
   const long = rect.height > LIFTED_HEIGHT;
+  const picker = selecting ? undefined : actions.find((action) => action.picker)?.picker;
+  const above = picker ? QUICK_HEIGHT : 0;
 
   useLayoutEffect(() => {
     if (!selecting || !text.current) return;
@@ -305,8 +508,8 @@ function LiftedMessage({
     return () => document.removeEventListener("selectionchange", read);
   }, [selecting]);
 
-  const height = Math.min(rect.height, LIFTED_HEIGHT) + 16 + rows.length * ROW_HEIGHT;
-  const top = selecting ? 72 : Math.max(16, Math.min(rect.top, window.innerHeight - height - 16));
+  const height = above + Math.min(rect.height, LIFTED_HEIGHT) + 16 + rows.length * ROW_HEIGHT;
+  const top = selecting ? 72 : Math.max(16, Math.min(rect.top - above, window.innerHeight - height - 16));
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -336,6 +539,19 @@ function LiftedMessage({
           className={cn("absolute flex flex-col gap-2", sender === "bot" ? "items-start" : "items-end")}
           style={{ top, ...(sender === "bot" ? { left: rect.left } : { right: window.innerWidth - rect.right }) }}
         >
+          {picker ? (
+            <div className="rounded-full bg-popover p-1 shadow-solid-menu ring-1 ring-border">
+              <QuickEmojis
+                {...picker}
+                touch
+                onPick={(emoji) => {
+                  picker.onPick(emoji);
+                  onClose();
+                }}
+                onAll={onAllEmojis}
+              />
+            </div>
+          ) : null}
           <div
             ref={text}
             data-slot="lifted-message"
@@ -355,7 +571,7 @@ function LiftedMessage({
               />
             ) : null}
           </div>
-          <div className="w-55 rounded-surface bg-popover p-1 shadow-solid-menu ring-1 ring-border">
+          <div className="w-55 rounded-surface bg-popover p-1 shadow-solid-menu ring-1 ring-border empty:hidden">
             {rows.map((action) => {
               const Icon = ICONS[action.id];
               return (
