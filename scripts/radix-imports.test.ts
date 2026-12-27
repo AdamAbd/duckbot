@@ -32,7 +32,6 @@ const STILL_ON_RADIX = [
   "scroll-area",
   "select",
   "separator",
-  "sheet",
   "sidebar",
   "slider",
   "switch",

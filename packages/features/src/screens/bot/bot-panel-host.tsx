@@ -1,6 +1,6 @@
 import { useBotSettings, useBots, useMe } from "@duckbot/data";
 import { BotPanel, Box, PLATFORM, Text, Sheet, SheetContent, SheetTitle, type BotPanelView } from "@duckbot/ui";
-import { useCallback, useRef, type ReactNode } from "react";
+import { useCallback, type ReactNode } from "react";
 import { useOverlayNavigation } from "../settings/navigation";
 import { settingsParams } from "../settings/settings-route";
 import { BotComputer } from "../computer/bot-computer";
@@ -56,7 +56,6 @@ function OpenPanel({ slug, renderMemory }: { slug: string; renderMemory?: BotPan
   const me = useMe();
   const settings = useBotSettings(slug);
   const bot = bots.data?.find((b) => b.slug === slug);
-  const opener = useRef<HTMLElement | null>(null);
 
   const set = useCallback((update: Record<string, string | null>) => nav.setParams(update), [nav]);
   const close = useCallback(() => nav.setParams(closedBotPanelParams()), [nav]);
@@ -163,15 +162,6 @@ function OpenPanel({ slug, renderMemory }: { slug: string; renderMemory?: BotPan
         aria-describedby={undefined}
         showCloseButton={false}
         className="w-panel! max-w-full! gap-0 p-0"
-        onOpenAutoFocus={() => {
-          opener.current = document.activeElement as HTMLElement | null;
-        }}
-        onCloseAutoFocus={(event: { preventDefault(): void }) => {
-          if (opener.current?.isConnected) {
-            event.preventDefault();
-            opener.current.focus();
-          }
-        }}
         onEscapeKeyDown={(event: { preventDefault(): void }) => {
           if (drillTitle) {
             event.preventDefault();

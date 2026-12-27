@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu.web";
+import { Drawer, DrawerContent, DrawerTitle } from "../ui/drawer.web";
 import { Sheet, SheetContent, SheetTitle } from "../ui/sheet.web";
 import { SettingsModal } from "./settings-modal.web";
 
@@ -71,31 +72,37 @@ it("brings the focus back when it moves to the page behind", async () => {
   expect(document.activeElement?.textContent).toBe("Account");
 });
 
-// jsdom has no `inert`, so apps/web/e2e/settings-dialog.e2e.ts checks the focus of this case in a browser.
-it("closes above a Sheet and leaves the Sheet open", async () => {
-  const onSheetClose = vi.fn();
+// The Sheet is a Base UI dialog beside Settings. The Drawer is a Radix UI layer, so Settings pauses it with `inert`.
+// jsdom has no `inert`: apps/web/e2e/settings-dialog.e2e.ts checks the focus in a browser.
+it.each([
+  ["Sheet", Sheet, SheetContent, SheetTitle, false],
+  ["Drawer", Drawer, DrawerContent, DrawerTitle, true],
+] as const)("closes above a %s and leaves it open", async (_, Root, Content, Title, inert) => {
+  const onLowerClose = vi.fn();
   const onClose = vi.fn();
   const page = (settings: boolean) => (
     <>
-      <Sheet open onOpenChange={onSheetClose}>
-        <SheetContent aria-describedby={undefined}>
-          <SheetTitle>Bot settings</SheetTitle>
-        </SheetContent>
-      </Sheet>
+      <Root open onOpenChange={onLowerClose}>
+        <Content aria-describedby={undefined}>
+          <Title>Bot settings</Title>
+        </Content>
+      </Root>
       {settings ? <Settings onClose={onClose} /> : null}
     </>
   );
   const { rerender } = render(page(false));
-  const sheet = screen.getByRole("dialog", { name: "Bot settings" });
+  const lower = await screen.findByRole("dialog", { name: "Bot settings" });
   rerender(page(true));
   await screen.findByRole("dialog", { name: "Account" });
-  expect(sheet.inert).toBe(true);
+  expect(Boolean(lower.inert)).toBe(inert);
   const models = screen.getByRole("button", { name: "Models" });
   fireEvent.pointerDown(models);
   fireEvent.click(models);
   escape();
   expect(onClose).toHaveBeenCalledTimes(1);
-  expect(onSheetClose).not.toHaveBeenCalled();
+  expect(onLowerClose).not.toHaveBeenCalled();
   rerender(page(false));
-  expect(sheet.inert).toBe(false);
+  expect(Boolean(lower.inert)).toBe(false);
+  escape();
+  expect(onLowerClose).toHaveBeenCalledTimes(1);
 });
