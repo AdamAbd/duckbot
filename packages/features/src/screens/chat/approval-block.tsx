@@ -1,17 +1,10 @@
 import { ApiError, useEmailSettings, useResolveApproval } from "@duckbot/data";
-import { effectiveApprovalStatus, isRoutineChange, routineCard } from "@duckbot/domain";
+import { effectiveApprovalStatus, routineCard } from "@duckbot/domain";
 import { ApprovalCard, ApprovalResult, EmailSendPreview } from "@duckbot/ui";
 import { useRef, useState } from "react";
 import { toast } from "@duckbot/ui";
 import { CreatedRoutineCard, NewRoutineCard } from "./routine-card";
-import {
-  approvalDescription,
-  approvalDetails,
-  codingDetails,
-  emailPreview,
-  routineDetails,
-  type ApprovalView,
-} from "./thread-model";
+import { approvalDescription, approvalResult, approvalRows, emailPreview, type ApprovalView } from "./thread-model";
 
 type Busy = "approving" | "denying" | null;
 /** `choice`: the selected time of a Routine card. */
@@ -85,7 +78,7 @@ export function ApprovalBlock({
   const emailSettings = useEmailSettings({ enabled: maybeEmail });
   const card = routineCard(approval);
   if (card && status === "approved") return <CreatedRoutineCard bot={bot} approvalId={approval.id} card={card} />;
-  if (card && status === "denied") return <ApprovalResult result="denied" label="No Routine was created" />;
+  if (status === "denied") return <ApprovalResult result="denied" label={approvalResult(approval)} />;
   if (card)
     return (
       <NewRoutineCard
@@ -98,10 +91,7 @@ export function ApprovalBlock({
         onCancel={() => onAnswer(false)}
       />
     );
-  if (status === "approved") return <ApprovalResult result="approved" label={`You approved · ${approval.summary}`} />;
-  const routine = isRoutineChange(approval.toolName);
-  if (status === "denied")
-    return <ApprovalResult result="denied" {...(routine ? { label: "You denied · Nothing changed" } : {})} />;
+  if (status === "approved") return <ApprovalResult result="approved" label={approvalResult(approval)} />;
   const description = approvalDescription(botName, approval);
   const email = status === "pending" ? emailPreview(approval) : null;
   if (email) {
@@ -113,6 +103,7 @@ export function ApprovalBlock({
         to={email.to}
         subject={email.subject}
         body={body}
+        details={email.details}
         state={editing ? "edit" : emailSettings.data?.dailyLimitReached ? "limit" : "preview"}
         edited={draft !== null && draft !== email.body}
         status={busy === "approving" ? "sending" : busy === "denying" ? "denying" : "pending"}
@@ -139,13 +130,8 @@ export function ApprovalBlock({
     <ApprovalCard
       title={approval.summary}
       description={description}
-      details={
-        routine
-          ? routineDetails(approval.input)
-          : approval.toolName === "coding_agent"
-            ? codingDetails(approval)
-            : approvalDetails(approval.input)
-      }
+      details={approvalRows(approval)}
+      expiredDescription={approvalResult({ ...approval, status: "expired" })}
       status={status === "expired" ? "expired" : (busy ?? "pending")}
       onApprove={() => onAnswer(true)}
       onDeny={() => onAnswer(false)}

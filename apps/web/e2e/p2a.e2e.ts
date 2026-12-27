@@ -197,8 +197,11 @@ describe("M5 Multi-Bot", () => {
     // The card's Bot owns the Approval; Desk lists it too.
     const [pending] = await api.listApprovals("research-bot", "pending");
     expect(pending?.id).toBe(card.approvalId);
-    const desk = await api.listDesk({ type: "approval" });
-    expect(desk.needsYou.some((d) => d.refId === card.approvalId)).toBe(true);
+    await until(
+      async () => (await api.listDesk({ type: "approval" })).needsYou.find((d) => d.refId === card.approvalId),
+      10_000,
+      "approval on Desk",
+    );
     // Answer from the originating thread (CoS): forwarded to Research Bot's ApprovalStore.
     const approved = await api.resolveApproval(COS, card.approvalId, { approved: true });
     expect(approved.status).toBe("approved");

@@ -800,7 +800,7 @@ export class CodingRunManager implements ExecutorSink {
     });
     // Open Coding Agent prompts of this Run close (= Deny).
     const store = this.d.approvals();
-    for (const id of store.denyPendingForRun(runId))
+    for (const id of store.denyPendingForRun(runId, done.status === "cancelled" ? "stop" : "ended"))
       this.d.broadcast("duckbot.approval-updated", { approvalId: id, status: "denied", runId });
     this.ledgers.delete(runId);
     this.prompts.delete(runId);

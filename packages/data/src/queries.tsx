@@ -260,6 +260,7 @@ export function useResolveApproval(bot: string) {
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: ["tasks"] });
       void qc.invalidateQueries({ queryKey: queryKeys.conversations });
+      void qc.invalidateQueries({ queryKey: ["desk"] });
       return qc.invalidateQueries({ queryKey: ["bots", bot, "approvals"] });
     },
   });
@@ -487,9 +488,22 @@ export function useSuggestions(bot: string, trigger: "@" | "/" | null, q = "") {
 
 // ---------------------------------------------------------- Desk, Usage, onboarding
 
-export function useDesk(filter: { bot?: string; type?: string } = {}) {
+/** Desk has no socket: while the page is visible, it looks for answers from other Surfaces. */
+const DESK_REFRESH_MS = 10_000;
+
+/** `live`: for the Desk page. */
+export function useDesk(filter: { bot?: string; type?: string } = {}, { live = false }: { live?: boolean } = {}) {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.desk(filter.bot, filter.type), queryFn: () => api.listDesk(filter) });
+  return useAuthQuery({
+    queryKey: queryKeys.desk(filter.bot, filter.type),
+    queryFn: () => api.listDesk(filter),
+    ...(live
+      ? {
+          refetchInterval: DESK_REFRESH_MS,
+          refetchOnWindowFocus: true,
+        }
+      : {}),
+  });
 }
 
 export function useUsage(days = 7) {
@@ -797,26 +811,6 @@ export function useDismissDeskItem() {
   return useMutation({
     mutationFn: (id: string) => api.dismissDeskItem(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["desk"] }),
-  });
-}
-
-/** Approve or deny from Desk: runs exactly that one action (server ApprovalStore decides). */
-export function useResolveDeskApproval() {
-  const api = useApiClient();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (args: { bot: string; id: string } & RouteBody<"resolveApproval">) =>
-      api.resolveApproval(args.bot, args.id, {
-        approved: args.approved,
-        editedArgs: args.editedArgs,
-        ...(args.choice === undefined ? {} : { choice: args.choice }),
-      }),
-    onSuccess: async (_d, args) => {
-      void qc.invalidateQueries({ queryKey: ["tasks"] });
-      void qc.invalidateQueries({ queryKey: queryKeys.conversations });
-      await qc.invalidateQueries({ queryKey: ["desk"] });
-      await qc.invalidateQueries({ queryKey: ["bots", args.bot, "approvals"] });
-    },
   });
 }
 
@@ -1629,6 +1623,8 @@ export function useSurfaceLive(kind: "group" | "channel", key: string | null) {
     let closed = false;
     let retry: ReturnType<typeof setTimeout> | null = null;
     const refresh = (threadId: string | null) => {
+      // The cards here come from the Approvals of each Bot. Desk or another Surface can answer them.
+      void qc.invalidateQueries({ predicate: ({ queryKey: k }) => k[0] === "bots" && k[2] === "approvals" });
       if (kind === "group") void qc.invalidateQueries({ queryKey: queryKeys.groupState(key) });
       else {
         void qc.invalidateQueries({ queryKey: queryKeys.channelState(key) });

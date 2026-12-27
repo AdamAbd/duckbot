@@ -30,6 +30,28 @@ it("keeps each Desk action, with the main action first", async () => {
     me: async () => ({ user: USER, bots: [BOT] }),
     listBots: async () => [BOT],
     dismissDeskItem,
+    listApprovals: async () => [
+      {
+        id: "ref_Approval",
+        toolName: "calendar_create",
+        actionClass: "write",
+        summary: "Approval",
+        input: {},
+        status: "pending",
+        createdAt: NOW,
+        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+      },
+      {
+        id: "ref_Old approval",
+        toolName: "calendar_create",
+        actionClass: "write",
+        summary: "Old approval",
+        input: {},
+        status: "expired",
+        createdAt: NOW,
+        expiresAt: NOW,
+      },
+    ],
     listDesk: async () => ({
       needsYou: [
         item("approval", "open", "Approval", { toolName: "calendar_create" }),
