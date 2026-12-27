@@ -157,6 +157,7 @@ Approved on 2026-12-23. Figma reference: screens `B35` to `B40` and `L50` to `L5
 
 - The User can select one of six quick emojis or open all emojis. The full list is a popover on desktop and a drawer with search on mobile.
 - Each person has one reaction on a message. A new emoji replaces the old one. Select your reaction again to remove it.
+- A reply can have more than one bubble, for example with a step between them. The reaction and `React` are on its last bubble.
 - The reaction overlaps the bottom edge of the bubble by 10 px.
 - In a Group, the same emojis stack with a count. The reaction of the User has a dark border.
 - A reaction does not start a Turn. The Bot sees it at its next Turn.

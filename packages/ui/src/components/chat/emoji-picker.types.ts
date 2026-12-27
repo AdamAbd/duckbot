@@ -4,5 +4,7 @@ export interface EmojiPickerProps {
   /** The emoji that is on now. */
   selected: string | null;
   onPick: (emoji: string) => void;
+  /** Focus the search. Not in a drawer, because the keyboard then covers the emojis. */
+  autoFocus?: boolean;
   className?: string;
 }

@@ -31,7 +31,7 @@ export interface LiveState {
   approvalVersion?: number;
   /** Bumps when a message was persisted: refetch `useMessages`. */
   threadVersion: Record<string, number>;
-  /** Reactions on the reply of a run while it streams. A saved message has its reactions in `useMessages`. */
+  /** Reactions by message id, for a reply that still streams. A saved message has them in `useMessages`. */
   reactions?: Record<string, Reaction[]>;
   /** Bumps when a Desk item was added or changed: refetch `useDesk`. */
   deskVersion: number;
@@ -117,13 +117,17 @@ export function reduceLive(state: LiveState, event: DuckbotEvent): LiveState {
         approvalVersion: (state.approvalVersion ?? 0) + 1,
         approvals: { ...state.approvals, [event.value.approvalId]: event.value.status },
       };
-    case DUCKBOT_EVENTS.reactionUpdated:
+    case DUCKBOT_EVENTS.reactionUpdated: {
+      const { threadId, messageId, reactions } = event.value;
+      return {
+        ...state,
+        reactions: { ...state.reactions, [messageId]: reactions },
+        threadVersion: { ...state.threadVersion, [threadId]: (state.threadVersion[threadId] ?? 0) + 1 },
+      };
+    }
     case DUCKBOT_EVENTS.threadUpdated:
       return {
         ...state,
-        ...("reactions" in event.value && event.value.runId
-          ? { reactions: { ...state.reactions, [event.value.runId]: event.value.reactions } }
-          : {}),
         threadVersion: {
           ...state.threadVersion,
           [event.value.threadId]: (state.threadVersion[event.value.threadId] ?? 0) + 1,

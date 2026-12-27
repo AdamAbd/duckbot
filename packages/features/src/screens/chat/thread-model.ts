@@ -81,7 +81,7 @@ export interface ThreadInput {
   stopping: ReadonlySet<string>;
   /** Error codes from RUN_ERROR chunks by run id (this session only). */
   runErrors: Readonly<Record<string, string>>;
-  /** Reactions on the reply of a run that still streams (LiveStore). */
+  /** Reactions by message id, for a reply that still streams (LiveStore). */
   liveReactions?: Readonly<Record<string, readonly Reaction[]>> | undefined;
   /** Coding Agent Runs delegated from this thread (M3): shown under the turn that started them. */
   codingRuns?: readonly CodingRun[];
@@ -306,6 +306,10 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
 
   // Live overlay: assistant messages still streaming (not persisted yet).
   const reactable = new Map<string, BotSegment>();
+  // A reply can stream as more messages. The server saves them as one, with the id of the first.
+  const replyIds = new Map<string, string>();
+  for (const o of input.overlay)
+    if (o.role === "assistant" && o.runId && !replyIds.has(o.runId)) replyIds.set(o.runId, o.id);
   for (const o of input.overlay) {
     if (o.role !== "assistant" || persistedIds.has(o.id) || input.everPersisted.has(o.id) || !o.runId) continue;
     if (hiddenHeartbeatRuns.has(o.runId) || isNothingToReportMessage(o.parts) || isReactionReply(o.parts)) continue;
@@ -313,7 +317,8 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
     if (turn && !ACTIVE.has(turn.status)) continue;
     const item = replyItemFor(o.runId, input.now, o.id);
     const segments = textOf(o, true);
-    const bubble = addReactions(segments, o.id, input.liveReactions?.[o.runId]);
+    const replyId = replyIds.get(o.runId) ?? o.id;
+    const bubble = addReactions(segments, replyId, input.liveReactions?.[replyId]);
     const before = reactable.get(o.runId);
     if (bubble && before?.kind === "text") delete before.react;
     if (bubble) reactable.set(o.runId, bubble);

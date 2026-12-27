@@ -849,13 +849,14 @@ describe("Reactions", () => {
       runId: "r1",
       parts: parts(text),
     }));
-    const liveReactions = { r1: up };
+    // `u1`: the message of the User in the same run has its own reaction.
+    const liveReactions = { m0: up, u1: [{ author: "user" as const, emoji: "👀" }] };
     const streaming = buildThread(
       input({ messages: [user], turns: [turn("r1", "working", 1)], overlay, liveReactions }),
     );
     expect(reactOf(streaming).slice(1)).toEqual([
       ["One", undefined],
-      ["Two", { messageId: "m1", reactions: up }],
+      ["Two", { messageId: "m0", reactions: up }],
     ]);
     const saved = msg("m0", "assistant", "One", "r1", 2);
     const after = buildThread(input({ messages: [user, saved], turns: [turn("r1", "done", 1)], liveReactions }));

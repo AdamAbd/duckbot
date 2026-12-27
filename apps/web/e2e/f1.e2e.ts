@@ -302,6 +302,8 @@ describe("F1 web app", () => {
 
     a.js(`${own}.click() ?? true`);
     a.waitFor(`!${own}`);
+    // A message that comes before the end of the Turn goes into the same Turn.
+    a.waitFor(`!document.querySelector('button[aria-label="Stop"]')`, 30_000);
   });
 
   it("retries and edits the last message", () => {

@@ -162,9 +162,9 @@ describe("live state", () => {
     const { ChatMessage } = await import("@duckbot/domain");
     const store = createLiveStore();
     const reactions = [{ author: "user", emoji: "👍" }];
-    const event = { threadId: "main", runId: "r1", messageId: "m1", reactions };
+    const event = { threadId: "main", messageId: "m1", reactions };
     expect(store.dispatch("duckbot.reaction-updated", event)).not.toBeNull();
-    expect(store.getState()).toMatchObject({ reactions: { r1: reactions } });
+    expect(store.getState()).toMatchObject({ reactions: { m1: reactions } });
     expect(store.dispatch("duckbot.from-a-newer-server", event)).toBeNull();
     const message = {
       id: "m1",

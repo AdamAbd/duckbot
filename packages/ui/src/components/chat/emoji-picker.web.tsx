@@ -1,37 +1,18 @@
 import { Search } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { cn } from "../../lib/cn";
-import { EMOJI_FONT, loadEmojis, pickerGroups, type EmojiGroup } from "../../lib/emojis";
+import { EMOJI_FONT, pickerGroups, useEmojiGroups } from "../../lib/emojis";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import type { EmojiPickerProps } from "./emoji-picker.types";
 
 const COLUMNS = 7;
 
 /** All emojis with a search. One Tab stop for the grid; the arrow keys move in it. */
-export function EmojiPicker({
-  recent,
-  selected,
-  onPick,
-  autoFocus,
-  className,
-}: EmojiPickerProps & {
-  /** Focus the search. Not in a drawer, because the keyboard then covers the emojis. */
-  autoFocus?: boolean;
-}) {
-  const [groups, setGroups] = useState<EmojiGroup[] | "failed" | null>(null);
+export function EmojiPicker({ recent, selected, onPick, autoFocus, className }: EmojiPickerProps) {
+  const groups = useEmojiGroups();
   const [query, setQuery] = useState("");
   const grid = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    let open = true;
-    loadEmojis().then(
-      (loaded) => open && setGroups(loaded),
-      () => open && setGroups("failed"),
-    );
-    return () => {
-      open = false;
-    };
-  }, []);
   const shown = useMemo(
     () => (Array.isArray(groups) ? pickerGroups(groups, query, recent) : []),
     [groups, query, recent],

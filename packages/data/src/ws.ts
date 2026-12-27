@@ -92,7 +92,7 @@ export const DUCKBOT_EVENTS = {
   runChunk: "duckbot.run-chunk",
   /** `{ activeTurns: TurnState[] }` — sent once on connect. */
   hello: "duckbot.hello",
-  /** `{ threadId, runId, messageId, reactions }` — the reactions of one message changed; refetch messages. */
+  /** `{ threadId, messageId, reactions }` — the reactions of one message changed; refetch messages. */
   reactionUpdated: "duckbot.reaction-updated",
   /** `{ threadId, runId, messageId, delivery: "waiting" }` — a message sent while the Bot works. */
   steer: "duckbot.steer",
@@ -149,7 +149,7 @@ export const RunChunkValue = z.object({
   chunk: z.record(z.string(), z.unknown()),
 });
 export const HelloValue = z.object({ activeTurns: z.array(TurnState) });
-export const ReactionUpdatedValue = MessageReactions.extend({ threadId: z.string(), runId: z.string().nullable() });
+export const ReactionUpdatedValue = MessageReactions.extend({ threadId: z.string() });
 export const SteerValue = z.object({
   threadId: z.string(),
   runId: z.string(),

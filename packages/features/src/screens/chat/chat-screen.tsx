@@ -121,7 +121,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   const setSearch = useSearchUpdater();
   const { storage } = useFeaturesConfig();
   const chat = useBotChat(bot);
-  const reactionsOf = useReactions(bot, botName, "main", chat.status);
+  const reactionsOf = useReactions(bot, botName, chat.status);
   const botId = useBots().data?.find((b) => b.slug === bot)?.id;
   useSeenMessages(
     "bot",

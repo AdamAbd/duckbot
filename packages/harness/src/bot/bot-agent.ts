@@ -39,7 +39,6 @@ import {
   type ChatMessage,
   type MessagePart,
   type MessageReactions,
-  type Reaction,
   type ResolveApprovalInput,
   type RoutineCard,
   type RunOrigin,
@@ -93,6 +92,7 @@ import {
   secretRequestIdOf,
   type SecretAnswer,
 } from "../turn/messages";
+import { ReactionStore } from "./reaction-store";
 import { oneEmoji, REACTION_PROMPT, reactionReply } from "../turn/reactions";
 import { modelDreamPlanner, recallPrompt, type DreamPlanner } from "../memory/dreaming";
 import { MemoryConflictError, MemoryStore, redactLikelySecrets } from "../memory/memory-store";
@@ -146,8 +146,8 @@ interface ActiveTurn {
   abort: AbortController;
   originConnectionId: string | null;
   seq: number;
-  /** Message ids of the streamed reply. The first one is the id of the saved message. */
-  replyIds: string[];
+  /** Id of the first streamed reply message. The saved message gets it too. */
+  replyId: string | null;
   ledger: SecretLedger;
   /** `request_secret` cards of this turn, and the ones that the User answered while it works. */
   secretRequests: Set<string>;
@@ -704,9 +704,9 @@ export class BotAgent extends Agent<HarnessEnv> {
     const turn = this.db.select().from(schema.turns).where(eq(schema.turns.runId, runId)).get();
     if (turn) connection.send(encodeSyncEvent(SYNC_EVENTS.turnStatus, this.turnStatusValue(turn)));
     // The list of messages does not have a reply that still streams, so its reaction comes here.
-    const replyId = this.active.get(runId)?.replyIds[0];
-    if (turn && replyId && this.reactionsOf(replyId).size > 0)
-      connection.send(this.reactionEvent({ id: replyId, threadId: turn.threadId, runId }));
+    // It also goes without a reaction, because another Surface can have removed it.
+    const replyId = this.active.get(runId)?.replyId;
+    if (turn && replyId) connection.send(this.reactionEvent(turn.threadId, replyId));
   }
 
   // ------------------------------------------------------------------ turns
@@ -749,7 +749,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       abort: new AbortController(),
       originConnectionId: input.originConnectionId,
       seq: 0,
-      replyIds: [],
+      replyId: null,
       ledger: new SecretLedger(),
       secretRequests: new Set(),
       answeredSecrets: new Map(),
@@ -778,7 +778,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   /** Send one chunk: raw to the origin Surface, mirrored to the others, buffered for replay. */
   private emit(active: ActiveTurn, chunk: StreamChunk): void {
     if (active.origin === "heartbeat") return;
-    if (chunk.type === EventType.TEXT_MESSAGE_START) active.replyIds.push(chunk.messageId);
+    if (chunk.type === EventType.TEXT_MESSAGE_START) active.replyId ??= chunk.messageId;
     active.seq += 1;
     const redacted = active.ledger.redact(JSON.stringify(chunk));
     this.db.insert(schema.turnChunks).values({ runId: active.runId, seq: active.seq, chunk: redacted }).run();
@@ -1001,7 +1001,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       const { id, parts, emoji } = emojiReply as { id: string; parts: MessagePart[]; emoji: string };
       if (result.status === "done" && this.reactAsBot(emoji)) {
         // There is no message, so there is no bubble, no unread count and no line in the sidebar.
-        this.db.delete(schema.reactions).where(eq(schema.reactions.messageId, id)).run();
+        this.reactions.delete(id);
         result.assistantMessageId = null;
       } else this.saveReply(active, id, parts);
     }
@@ -1646,23 +1646,13 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   // --------------------------------------------------------------- Reactions
 
-  private reactionsOf(messageId?: string): Map<string, Reaction[]> {
-    const byMessage = new Map<string, Reaction[]>();
-    const rows = this.db
-      .select()
-      .from(schema.reactions)
-      .where(messageId ? eq(schema.reactions.messageId, messageId) : undefined)
-      .orderBy(desc(schema.reactions.author))
-      .all();
-    for (const { messageId: id, author, emoji } of rows)
-      byMessage.set(id, [...(byMessage.get(id) ?? []), { author, emoji }]);
-    return byMessage;
+  private get reactions(): ReactionStore {
+    return new ReactionStore(this.db);
   }
 
-  private reactionEvent(message: { id: string; threadId: string; runId: string | null }): string {
-    const { id: messageId, threadId, runId } = message;
-    const reactions = this.reactionsOf(messageId).get(messageId) ?? [];
-    return encodeSyncEvent(SYNC_EVENTS.reactionUpdated, { threadId, runId, messageId, reactions });
+  private reactionEvent(threadId: string, messageId: string): string {
+    const reactions = this.reactions.of(messageId);
+    return encodeSyncEvent(SYNC_EVENTS.reactionUpdated, { threadId, messageId, reactions });
   }
 
   /**
@@ -1674,38 +1664,15 @@ export class BotAgent extends Agent<HarnessEnv> {
       const { emoji: sent } = SetReactionInput.parse(raw);
       const emoji = sent === null ? null : oneEmoji(sent);
       if (sent !== null && emoji === null) throw codedError("bad_request", "Send one emoji");
-      const streaming = [...this.active.values()].find((a) => a.replyIds.includes(messageId));
-      const id = streaming?.replyIds[0] ?? messageId;
-      const saved = this.deletion
-        ? undefined
-        : this.db.select().from(schema.messages).where(eq(schema.messages.id, id)).get();
-      const message = saved ?? (this.deletion || !streaming ? null : { ...streaming, id, role: "assistant" });
-      if (!message || message.threadId !== DEFAULT_THREAD_ID || message.role === "system")
-        throw codedError("not_found", "Message not found");
-      this.saveReaction({ id, threadId: message.threadId, runId: message.runId }, "user", emoji);
-      return { messageId: id, reactions: this.reactionsOf(id).get(id) ?? [] };
+      const message = this.db.select().from(schema.messages).where(eq(schema.messages.id, messageId)).get();
+      const threadId =
+        message?.role === "system"
+          ? undefined
+          : (message ?? [...this.active.values()].find((a) => a.replyId === messageId))?.threadId;
+      if (this.deletion || threadId !== DEFAULT_THREAD_ID) throw codedError("not_found", "Message not found");
+      if (this.reactions.set(messageId, "user", emoji)) this.broadcast(this.reactionEvent(threadId, messageId));
+      return { messageId, reactions: this.reactions.of(messageId) };
     });
-  }
-
-  private saveReaction(
-    message: { id: string; threadId: string; runId: string | null },
-    author: Reaction["author"],
-    emoji: string | null,
-  ): void {
-    const own = and(eq(schema.reactions.messageId, message.id), eq(schema.reactions.author, author));
-    const before = this.db.select().from(schema.reactions).where(own).get()?.emoji ?? null;
-    if (before === emoji) return;
-    if (emoji === null) this.db.delete(schema.reactions).where(own).run();
-    else
-      this.db
-        .insert(schema.reactions)
-        .values({ messageId: message.id, author, emoji, createdAt: Date.now() })
-        .onConflictDoUpdate({
-          target: [schema.reactions.messageId, schema.reactions.author],
-          set: { emoji, createdAt: Date.now() },
-        })
-        .run();
-    this.broadcast(this.reactionEvent(message));
   }
 
   /**
@@ -1714,14 +1681,9 @@ export class BotAgent extends Agent<HarnessEnv> {
    */
   private reactAsBot(emoji: string): boolean {
     const message = this.lastMessages(DEFAULT_THREAD_ID).find((m) => m.role === "user" && m.delivery === "sent");
-    if (!message) return false;
-    if (
-      this.reactionsOf(message.id)
-        .get(message.id)
-        ?.some((r) => r.author === "bot")
-    )
-      return false;
-    this.saveReaction(message, "bot", emoji);
+    if (!message || this.reactions.of(message.id).some((r) => r.author === "bot")) return false;
+    this.reactions.set(message.id, "bot", emoji);
+    this.broadcast(this.reactionEvent(DEFAULT_THREAD_ID, message.id));
     return true;
   }
 
@@ -1742,10 +1704,7 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   /** `messageId`: the User message that gets a new answer. The old answer can be a reaction of the Bot on it. */
   private deleteMessagesAfter(threadId: string, seq: number, messageId: string): void {
-    this.db
-      .delete(schema.reactions)
-      .where(and(eq(schema.reactions.messageId, messageId), eq(schema.reactions.author, "bot")))
-      .run();
+    this.reactions.delete(messageId, "bot");
     const later = this.db
       .select()
       .from(schema.messages)
@@ -1758,7 +1717,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       this.db.delete(schema.turns).where(eq(schema.turns.runId, runId)).run();
     }
     for (const { id } of later) {
-      this.db.delete(schema.reactions).where(eq(schema.reactions.messageId, id)).run();
+      this.reactions.delete(id);
       this.db.delete(schema.messages).where(eq(schema.messages.id, id)).run();
     }
     void this.conversationChanged();
@@ -2174,7 +2133,7 @@ export class BotAgent extends Agent<HarnessEnv> {
           .where(eq(schema.turns.runId, resumedRunId))
           .get()
       : undefined;
-    const reactions = this.reactionsOf();
+    const reactions = this.reactions.all();
     return this.db
       .select({ id: schema.messages.id, role: schema.messages.role, parts: schema.messages.parts })
       .from(schema.messages)
@@ -2396,7 +2355,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   async listMessages(threadId: string = DEFAULT_THREAD_ID): Promise<ChatMessage[]> {
-    const reactions = this.reactionsOf();
+    const reactions = this.reactions.all();
     return this.db
       .select()
       .from(schema.messages)

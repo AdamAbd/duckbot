@@ -256,7 +256,7 @@ describe("selected text", () => {
 });
 
 describe("React", () => {
-  function reactSetup(selected: string | null = null, pointer: "bot" | "user" = "bot") {
+  function reactSetup(selected: string | null = null, sender: "bot" | "user" = "bot") {
     const onPick = vi.fn();
     const actions: MessageAction[] = [
       {
@@ -272,10 +272,10 @@ describe("React", () => {
       { emoji: "👀", label: "Chief reacted 👀", mine: false },
       ...(selected ? [{ emoji: selected, label: `You reacted ${selected}`, mine: true, waiting: true }] : []),
     ];
-    render(<ChatMessage sender={pointer} text="Hello" actions={actions} reactions={reactions} />);
+    render(<ChatMessage sender={sender} text="Hello" actions={actions} reactions={reactions} />);
     return {
       onPick,
-      message: screen.getByRole("group", { name: pointer === "bot" ? "Reply" : "Your message" }),
+      message: screen.getByRole("group", { name: sender === "bot" ? "Reply" : "Your message" }),
       user: userEvent.setup(),
     };
   }

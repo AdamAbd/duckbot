@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+
 /** Web: the font of the app has black outlines for many emojis, so the emoji font of the system must come first. */
 export const EMOJI_FONT =
   "[font-family:'Apple_Color_Emoji','Segoe_UI_Emoji','Noto_Color_Emoji',sans-serif] [font-variant-emoji:emoji]";
@@ -23,6 +25,22 @@ export function loadEmojis(): Promise<EmojiGroup[]> {
   // The next open tries again.
   list.catch(() => (list = undefined));
   return list;
+}
+
+/** The full list. `null`: it still loads. */
+export function useEmojiGroups(): EmojiGroup[] | "failed" | null {
+  const [groups, setGroups] = useState<EmojiGroup[] | "failed" | null>(null);
+  useEffect(() => {
+    let open = true;
+    loadEmojis().then(
+      (loaded) => open && setGroups(loaded),
+      () => open && setGroups("failed"),
+    );
+    return () => {
+      open = false;
+    };
+  }, []);
+  return groups;
 }
 
 /** The groups that the picker shows: the recent emojis first, or one group with the results. */

@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { FlatList, Pressable, View } from "react-native";
-import { loadEmojis, pickerGroups, type EmojiGroup } from "../../lib/emojis";
+import { pickerGroups, useEmojiGroups, type EmojiGroup } from "../../lib/emojis";
 import { Text, cn } from "../../lib/rn";
 import { Input } from "../ui/input.native";
 import type { EmojiPickerProps } from "./emoji-picker.types";
@@ -9,19 +9,9 @@ const COLUMNS = 7;
 type Row = { key: string; label: string } | { key: string; emojis: EmojiGroup["emojis"] };
 
 /** All emojis with a search. The list draws only the rows on the screen. */
-export function EmojiPicker({ recent, selected, onPick, className }: EmojiPickerProps) {
-  const [groups, setGroups] = useState<EmojiGroup[] | "failed" | null>(null);
+export function EmojiPicker({ recent, selected, onPick, autoFocus, className }: EmojiPickerProps) {
+  const groups = useEmojiGroups();
   const [query, setQuery] = useState("");
-  useEffect(() => {
-    let open = true;
-    loadEmojis().then(
-      (loaded) => open && setGroups(loaded),
-      () => open && setGroups("failed"),
-    );
-    return () => {
-      open = false;
-    };
-  }, []);
   const rows = useMemo(
     () =>
       (Array.isArray(groups) ? pickerGroups(groups, query, recent) : []).flatMap(({ label, emojis }): Row[] => [
@@ -35,7 +25,13 @@ export function EmojiPicker({ recent, selected, onPick, className }: EmojiPicker
   );
   return (
     <View className={cn("gap-2", className)}>
-      <Input value={query} onValueChange={setQuery} placeholder="Search emojis" aria-label="Search emojis" />
+      <Input
+        autoFocus={autoFocus}
+        value={query}
+        onValueChange={setQuery}
+        placeholder="Search emojis"
+        aria-label="Search emojis"
+      />
       <FlatList
         data={rows}
         keyExtractor={(row) => row.key}

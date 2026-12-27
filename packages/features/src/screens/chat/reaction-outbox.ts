@@ -117,8 +117,8 @@ function outboxFor(userText: UserText, bot: string): ReactionOutbox {
 const RECENT_KEY = "emojis";
 const RECENT_COUNT = 14;
 
-/** Reactions of one Bot thread: what each message shows, and what the emoji controls need. */
-export function useReactions(bot: string, botName: string, threadId: string, connection: string) {
+/** Reactions of the direct chat with one Bot: what each message shows, and what the emoji controls need. */
+export function useReactions(bot: string, botName: string, connection: string) {
   const api = useApiClient();
   const qc = useQueryClient();
   const userText = useUserText();
@@ -131,7 +131,7 @@ export function useReactions(bot: string, botName: string, threadId: string, con
     outbox.connect({
       send: (messageId, emoji) => api.setReaction(bot, messageId, emoji),
       onSaved: ({ messageId, reactions }) => {
-        const queryKey = queryKeys.messages(bot, threadId);
+        const queryKey = queryKeys.messages(bot);
         qc.setQueryData<ChatMessage[]>(queryKey, (list) =>
           list?.map((m) => (m.id === messageId ? { ...m, reactions } : m)),
         );
@@ -143,7 +143,7 @@ export function useReactions(bot: string, botName: string, threadId: string, con
           action: { label: "Try again", onClick: () => outbox.choose(messageId, emoji) },
         }),
     });
-  }, [api, bot, outbox, qc, threadId]);
+  }, [api, bot, outbox, qc]);
   useEffect(() => {
     if (connection === "open") outbox.flush();
   }, [connection, outbox]);

@@ -204,7 +204,12 @@ export function MessageActions({
                   {children}
                 </View>
               )}
-              <View className="w-55 rounded-surface border border-border bg-popover p-1 shadow-solid-menu">
+              <View
+                className={cn(
+                  "w-55 rounded-surface border border-border bg-popover p-1 shadow-solid-menu",
+                  rows.length === 0 && "hidden",
+                )}
+              >
                 {rows.map((action) => (
                   <Pressable
                     key={action.id}
