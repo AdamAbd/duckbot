@@ -41,6 +41,10 @@ export interface ActionProps {
   label: string;
   onAction?: () => void;
   disabled?: boolean;
+  /** The User waits for a server: see `loading` of `Button`. */
+  loading?: boolean;
+  /** For example `Connecting…`. */
+  loadingLabel?: string;
 }
 
 export type Slot = ReactNode;

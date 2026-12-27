@@ -25,7 +25,6 @@ import {
   ItemMedia,
   ItemTitle,
   ListSection,
-  Spinner,
   Text,
 } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
@@ -90,7 +89,7 @@ function useAppConnect() {
       setError(errorMessage(e));
     }
   };
-  return { start, waiting, pending: connect.isPending, error };
+  return { start, waiting, connecting: connect.isPending ? connect.variables : null, error };
 }
 
 function ComposioKey() {
@@ -107,7 +106,7 @@ function ComposioKey() {
           Connect Composio
         </Button>
         {open ? (
-          <KeyDialog service="composio" onClose={() => setOpen(false)}>
+          <KeyDialog service="composio" onClose={() => setOpen(false)} locked={save.isPending}>
             <SecretInput
               autoFocus
               label="Composio key"
@@ -136,12 +135,14 @@ function ComposioKey() {
 function AppTile({
   tile,
   waiting,
+  connecting,
   busy,
   onConnect,
   onDisconnect,
 }: {
   tile: Tile;
   waiting: boolean;
+  connecting: boolean;
   busy: boolean;
   onConnect: () => void;
   onDisconnect: () => void;
@@ -151,14 +152,21 @@ function AppTile({
   let action;
   if (waiting) {
     action = (
-      <Button variant="outline" size="sm" disabled>
-        <Spinner data-icon="inline-start" aria-hidden />
-        Waiting
+      <Button variant="outline" size="sm" loading loadingLabel="Waiting…">
+        Connect
       </Button>
     );
   } else if (c && c.status !== "connected") {
     action = (
-      <Button variant="outline" size="sm" disabled={busy} aria-label={`Reconnect ${tile.name}`} onClick={onConnect}>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={busy}
+        loading={connecting}
+        loadingLabel="Connecting…"
+        aria-label={`Reconnect ${tile.name}`}
+        onClick={onConnect}
+      >
         Reconnect
       </Button>
     );
@@ -180,7 +188,15 @@ function AppTile({
     );
   } else {
     action = (
-      <Button variant="outline" size="sm" disabled={busy} aria-label={`Connect ${tile.name}`} onClick={onConnect}>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={busy}
+        loading={connecting}
+        loadingLabel="Connecting…"
+        aria-label={`Connect ${tile.name}`}
+        onClick={onConnect}
+      >
         <Icon as={Plus} />
         Connect
       </Button>
@@ -225,7 +241,7 @@ export function AppsPage({
   const [confirm, setConfirm] = useState<Tile | null>(null);
 
   if (apps.isPending) return <LoadingRows rows={5} />;
-  if (apps.isError) return <ErrorState error={apps.error} onRetry={() => void apps.refetch()} />;
+  if (apps.isError) return <ErrorState error={apps.error} onRetry={() => apps.refetch()} />;
 
   const byToolkit = new Map(apps.data.connections.map((c) => [c.toolkit, c]));
   const toTile = (item: AppCatalogItem): Tile => ({
@@ -251,7 +267,8 @@ export function AppsPage({
       key={t.toolkit}
       tile={t}
       waiting={connector.waiting === t.toolkit}
-      busy={connector.pending}
+      connecting={connector.connecting === t.toolkit}
+      busy={connector.connecting !== null}
       onConnect={() => void connector.start(t.toolkit)}
       onDisconnect={() => setConfirm(t)}
     />
@@ -279,7 +296,7 @@ export function AppsPage({
         {APP_CATEGORIES.map((cat) => (
           <Button
             key={cat}
-            variant={category === cat ? "default" : "secondary"}
+            variant="secondary"
             size="sm"
             aria-pressed={category === cat}
             onClick={() => setCategory(category === cat ? null : cat)}
@@ -345,6 +362,7 @@ export function AppsPage({
         title={`Disconnect ${confirm?.name ?? ""}?`}
         description="Bots can't use this app until you connect it again."
         confirmLabel="Disconnect"
+        pendingLabel="Disconnecting…"
         pending={disconnect.isPending}
         error={disconnect.error ? errorMessage(disconnect.error) : null}
         onConfirm={() => confirm && disconnect.mutate(confirm.toolkit, { onSuccess: () => setConfirm(null) })}

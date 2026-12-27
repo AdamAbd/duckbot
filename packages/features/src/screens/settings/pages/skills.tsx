@@ -28,7 +28,6 @@ import {
   ItemDescription,
   ItemTitle,
   ListSection,
-  Spinner,
   Text,
 } from "@duckbot/ui";
 import { useForm } from "@tanstack/react-form";
@@ -61,6 +60,7 @@ function reviewError(error: unknown) {
 function useStartReview(onReady: (slug: string) => void) {
   const qc = useQueryClient();
   const review = useReviewSkill();
+  const [from, setFrom] = useState<string | null>(null);
   const update = useReviewSkillUpdate();
   const keep = (r: SkillReview) => {
     qc.setQueryData(skillReviewKey(r.slug), r);
@@ -71,14 +71,22 @@ function useStartReview(onReady: (slug: string) => void) {
       review.reset();
       update.reset();
     },
-    fromLink: (link: string) => {
-      const input = parseSkillLink(link);
-      if (!input) return false;
+    /** `example`: the name on an example button. */
+    fromLink: (next: string, example: string | null = null) => {
+      const input = parseSkillLink(next);
+      if (!input || review.isPending || update.isPending) return false;
+      setFrom(example);
       review.mutate(input, { onSuccess: keep });
       return true;
     },
-    forUpdate: (slug: string) => update.mutate(slug, { onSuccess: keep }),
+    forUpdate: (slug: string) => {
+      if (!review.isPending && !update.isPending) update.mutate(slug, { onSuccess: keep });
+    },
     pending: review.isPending || update.isPending,
+    /** The server checks the link in the field. */
+    checkingLink: review.isPending && from === null,
+    /** The example that the server checks now. */
+    checkingExample: review.isPending ? from : null,
     error: review.error ?? update.error,
   };
 }
@@ -115,7 +123,7 @@ export function SkillsPage({ onAdd, onReview }: { onAdd: (link?: string) => void
   const [confirm, setConfirm] = useState<Skill | null>(null);
 
   if (skills.isPending) return <LoadingRows rows={4} />;
-  if (skills.isError) return <ErrorState error={skills.error} onRetry={() => void skills.refetch()} />;
+  if (skills.isError) return <ErrorState error={skills.error} onRetry={() => skills.refetch()} />;
   const query = q.trim().toLowerCase();
   const isLink = looksLikeLink(q) && parseSkillLink(q) !== null;
   const shown = skills.data.filter(
@@ -147,8 +155,14 @@ export function SkillsPage({ onAdd, onReview }: { onAdd: (link?: string) => void
               title: q.trim(),
               description: "Check every file before it installs",
               actions: (
-                <Button variant="outline" size="sm" disabled={start.pending} onClick={() => start.fromLink(q)}>
-                  {start.pending ? <Spinner data-icon="inline-start" aria-hidden /> : null}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={start.pending}
+                  loading={start.checkingLink}
+                  loadingLabel="Checking…"
+                  onClick={() => start.fromLink(q)}
+                >
                   Review
                 </Button>
               ),
@@ -197,6 +211,7 @@ export function SkillsPage({ onAdd, onReview }: { onAdd: (link?: string) => void
         title={`Remove ${confirm?.name ?? ""}?`}
         description="Its files leave Duck Bot and no Bot can use it."
         confirmLabel="Remove"
+        pendingLabel="Removing…"
         pending={remove.isPending}
         error={remove.error ? errorMessage(remove.error) : null}
         onConfirm={() => confirm && remove.mutate(confirm.slug, { onSuccess: () => setConfirm(null) })}
@@ -204,6 +219,8 @@ export function SkillsPage({ onAdd, onReview }: { onAdd: (link?: string) => void
     </Box>
   );
 }
+
+const EXAMPLES = ["ponytail", "grill-me"];
 
 export function AddSkillPage({ onReview }: { onReview: (slug: string) => void }) {
   const start = useStartReview(onReview);
@@ -238,10 +255,12 @@ export function AddSkillPage({ onReview }: { onReview: (slug: string) => void })
                   onBlur={field.handleBlur}
                 />
                 <Button
+                  className="my-1"
                   onClick={() => void form.handleSubmit()}
                   disabled={!field.state.value || field.state.meta.errors.length > 0 || start.pending}
+                  loading={start.checkingLink}
+                  loadingLabel="Checking…"
                 >
-                  {start.pending ? <Spinner data-icon="inline-start" aria-hidden /> : null}
                   Install
                 </Button>
               </Box>
@@ -252,13 +271,15 @@ export function AddSkillPage({ onReview }: { onReview: (slug: string) => void })
           )}
         </form.Field>
         <Box className="flex flex-row gap-2">
-          {["ponytail", "grill-me"].map((name) => (
+          {EXAMPLES.map((name) => (
             <Button
               key={name}
               variant="outline"
               size="sm"
               disabled={start.pending}
-              onClick={() => start.fromLink(name)}
+              loading={start.checkingExample === name}
+              loadingLabel="Checking…"
+              onClick={() => start.fromLink(name, name)}
             >
               Review {name}
             </Button>
@@ -334,7 +355,8 @@ export function SkillReviewPage({
       ? {
           label: review.updatesCommitSha ? "Update" : "Install",
           variant: "default",
-          disabled: install.isPending,
+          loading: install.isPending,
+          loadingLabel: review.updatesCommitSha ? "Updating…" : "Installing…",
           onAction: submit,
         }
       : null,

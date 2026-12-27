@@ -70,7 +70,7 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
   const key = useSaveModelKey((entry?.vendor ?? "openai") as ModelVendor);
 
   if (vendors.isPending) return <LoadingRows rows={4} />;
-  if (vendors.isError) return <ErrorState error={vendors.error} onRetry={() => void vendors.refetch()} />;
+  if (vendors.isError) return <ErrorState error={vendors.error} onRetry={() => vendors.refetch()} />;
   if (!entry)
     return (
       <EmptyState title="This provider is not added" description="Go back and add it first.">
@@ -130,6 +130,8 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
             size="sm"
             variant="outline"
             disabled={update.isPending}
+            loading={update.isPending && Boolean(update.variables?.refresh)}
+            loadingLabel="Refreshing…"
             onClick={() =>
               update.mutate(
                 { vendor: entry.vendor, refresh: true },
@@ -137,7 +139,7 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
               )
             }
           >
-            {update.isPending && update.variables?.refresh ? "Refreshing…" : "Refresh models"}
+            Refresh models
           </Button>
         </Box>
       ) : null}
@@ -252,7 +254,7 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
         ]}
       />
       {replacing ? (
-        <KeyDialog service={entry.vendor} onClose={() => setReplacing(false)}>
+        <KeyDialog service={entry.vendor} onClose={() => setReplacing(false)} locked={key.pending}>
           <SecretInput
             label={`${entry.label} key`}
             autoFocus={replacing}
@@ -274,6 +276,7 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
         title={`Remove ${entry.label}?`}
         description="Its key leaves the Vault and its models leave every picker."
         confirmLabel="Remove"
+        pendingLabel="Removing…"
         pending={remove.isPending}
         error={remove.error ? errorMessage(remove.error) : null}
         onConfirm={() =>

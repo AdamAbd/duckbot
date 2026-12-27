@@ -1,0 +1,145 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { Toaster } from "@duckbot/ui";
+import { NavigationProvider } from "../navigation";
+import { ConsentScreen } from "./control-plane/consent-screen";
+import { ConfirmDialog, ErrorState, SecretInput } from "./settings/parts";
+import { AccountPage } from "./settings/pages/account";
+import { EmailSection } from "./settings/pages/email";
+import { BOT, Providers, USER, fakeClient, stubDom } from "./settings/test-utils";
+import { NewTaskDialog } from "./tasks/new-task-dialog";
+
+beforeAll(stubDom);
+afterEach(cleanup);
+
+const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
+const never = () => new Promise<never>(() => {});
+
+describe("a dialog whose request cannot stop", () => {
+  it("shows Loading, locks Cancel and Esc, and confirms one time", () => {
+    const onConfirm = vi.fn();
+    const onOpenChange = vi.fn();
+    const props = { title: "Remove?", description: "", confirmLabel: "Remove", pendingLabel: "Removing…" };
+    render(<ConfirmDialog open pending onConfirm={onConfirm} onOpenChange={onOpenChange} {...props} />);
+    fireEvent.click(button("Removing…"));
+    fireEvent.click(button("Cancel"));
+    fireEvent.keyDown(screen.getByRole("alertdialog"), { key: "Escape" });
+    expect(button("Cancel").disabled).toBe(true);
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it("New task sends one request for a click and a second Enter", async () => {
+    const createTask = vi.fn(never);
+    const onOpenChange = vi.fn();
+    render(
+      <Providers client={fakeClient({ listBots: async () => [BOT], createTask })}>
+        <NewTaskDialog open onOpenChange={onOpenChange} defaultBot={BOT.slug} />
+      </Providers>,
+    );
+    const title = screen.getByRole("textbox", { name: "Title" });
+    fireEvent.change(title, { target: { value: "Write the plan" } });
+    fireEvent.keyDown(title, { key: "Enter" });
+    expect(await screen.findByRole("button", { name: "Adding…" })).toBeTruthy();
+    fireEvent.keyDown(title, { key: "Enter" });
+    fireEvent.click(button("Adding…"));
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(createTask).toHaveBeenCalledOnce();
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+});
+
+it("a form that failed sends one request for a second Enter, then the button comes back", async () => {
+  let fail!: (error: Error) => void;
+  const updateMe = vi.fn(() => new Promise((_, reject) => (fail = reject)));
+  render(
+    <Providers client={fakeClient({ me: async () => ({ user: USER, bots: [BOT] }), updateMe })}>
+      <NavigationProvider value={{ pathname: "/", search: {}, hash: "", navigate: vi.fn(), back: vi.fn() }}>
+        <AccountPage onSignedOut={() => {}} />
+      </NavigationProvider>
+    </Providers>,
+  );
+  fireEvent.click(await screen.findByText(USER.name));
+  const name = await screen.findByRole("textbox", { name: "Name" });
+  fireEvent.change(name, { target: { value: "Ada" } });
+  for (const calls of [1, 2]) {
+    fireEvent.keyDown(name, { key: "Enter" });
+    await waitFor(() => expect(updateMe).toHaveBeenCalledTimes(calls));
+    expect(await screen.findByRole("button", { name: "Saving…" })).toBeTruthy();
+    fireEvent.keyDown(name, { key: "Enter" });
+    fail(new Error("The server did not answer."));
+    expect(await screen.findByText("The server did not answer.")).toBeTruthy();
+    await waitFor(() => expect(button("Save").hasAttribute("aria-busy")).toBe(false));
+    expect(updateMe).toHaveBeenCalledTimes(calls);
+  }
+});
+
+it("Allow stays locked after the answer, until the browser leaves the page", async () => {
+  const decideConsent = vi.fn(async () => ({ url: "https://agent.example/callback" }));
+  const openInPlace = vi.fn();
+  const search = { client_id: "agent", ba_param: "client_id", sig: "signed" };
+  render(
+    <Providers
+      client={fakeClient({
+        consentInfo: async () => ({ name: "Codex", never: "It never reads Secrets.", scopes: [] }),
+        decideConsent,
+      })}
+    >
+      <NavigationProvider
+        value={{ pathname: "/oauth/consent", search, hash: "", navigate: openInPlace, back: vi.fn() }}
+      >
+        <ConsentScreen />
+      </NavigationProvider>
+    </Providers>,
+  );
+  expect(await screen.findByText("Allow Codex to use Duck Bot?")).toBeTruthy();
+  fireEvent.click(button("Deny"));
+  expect(await screen.findByRole("button", { name: "Denying…" })).toBeTruthy();
+  fireEvent.click(button("Denying…"));
+  expect(button("Allow").disabled).toBe(true);
+  expect(decideConsent).toHaveBeenCalledOnce();
+});
+
+it("a Secret field shows Loading and locks Cancel", () => {
+  const onCancel = vi.fn();
+  render(<SecretInput label="Key" pending onCancel={onCancel} onSubmit={() => {}} />);
+  expect(button("Saving…").getAttribute("aria-busy")).toBe("true");
+  expect(button("Cancel").disabled).toBe(true);
+});
+
+it("a retry shows Loading, then the button comes back", async () => {
+  let answer!: () => void;
+  const onRetry = vi.fn(() => new Promise<void>((resolve) => (answer = resolve)));
+  render(<ErrorState error={new Error("Offline")} onRetry={onRetry} />);
+  fireEvent.click(button("Try again"));
+  expect(await screen.findByRole("button", { name: "Loading…" })).toBeTruthy();
+  fireEvent.click(button("Loading…"));
+  expect(onRetry).toHaveBeenCalledOnce();
+  answer();
+  await waitFor(() => expect(button("Try again").hasAttribute("aria-busy")).toBe(false));
+});
+
+it("a failed Remove in Email comes back after the User adds a sender, and shows the error", async () => {
+  const settings = {
+    configured: true,
+    accountEmail: "me@example.test",
+    allowedSenders: ["me@example.test", "a@example.test"],
+    addresses: [],
+    dailyLimitReached: false,
+  };
+  let fail!: (error: Error) => void;
+  const updateEmailSettings = vi.fn(() => new Promise((_, reject) => (fail = reject)));
+  render(
+    <Providers client={fakeClient({ getEmailSettings: async () => settings, updateEmailSettings })}>
+      <EmailSection />
+      <Toaster />
+    </Providers>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
+  expect(await screen.findByRole("button", { name: "Removing…" })).toBeTruthy();
+  expect(button("Add sender").disabled).toBe(true);
+  fail(new Error("The server did not answer."));
+  expect(await screen.findByText("The server did not answer.")).toBeTruthy();
+  expect(button("Remove").hasAttribute("aria-busy")).toBe(false);
+});

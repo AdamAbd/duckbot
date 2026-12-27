@@ -114,6 +114,8 @@ export function SettingsModal({
                 size="sm"
                 onPress={action.onAction}
                 disabled={action.disabled}
+                loading={action.loading}
+                loadingLabel={action.loadingLabel}
               >
                 {action.label}
               </Button>

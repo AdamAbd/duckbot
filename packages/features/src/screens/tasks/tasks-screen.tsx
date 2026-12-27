@@ -156,7 +156,7 @@ export function TasksScreen() {
             <Spinner />
           </Empty>
         ) : (all.isError || all.isPaused) && everything.length === 0 ? (
-          <LoadFailure subject="tasks" onRetry={() => void all.refetch()} />
+          <LoadFailure subject="tasks" onRetry={() => all.refetch()} />
         ) : everything.length === 0 ? (
           <Empty className="border border-border">
             <EmptyHeader>

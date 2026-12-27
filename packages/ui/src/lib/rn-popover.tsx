@@ -5,7 +5,7 @@
  * when there is no room), aligned start / center / end, clamped to the screen with 8 px margins.
  */
 import * as React from "react";
-import { Modal, Pressable, View, useWindowDimensions, type LayoutRectangle } from "react-native";
+import { Modal, Pressable, View, useWindowDimensions, type LayoutRectangle, type PressableProps } from "react-native";
 import { call, cn, type BoxProps } from "./rn";
 
 interface AnchorState {
@@ -72,7 +72,13 @@ export function AnchorRoot({ open, defaultOpen, onOpenChange, children }: Anchor
 }
 
 /** Measured trigger. A single element child (Button) gets the toggle as `onPress`. */
-export function AnchorTrigger({ children, className, mode = "toggle" }: BoxProps & { mode?: "toggle" | "long-press" }) {
+export function AnchorTrigger({
+  children,
+  className,
+  mode = "toggle",
+  disabled,
+  hitSlop,
+}: BoxProps & { mode?: "toggle" | "long-press"; disabled?: boolean; hitSlop?: PressableProps["hitSlop"] }) {
   const { open, setOpen, triggerRef } = useAnchor();
   const toggle = () => setOpen(!open);
   let content: React.ReactNode = children;
@@ -96,6 +102,8 @@ export function AnchorTrigger({ children, className, mode = "toggle" }: BoxProps
     <Pressable
       ref={triggerRef}
       collapsable={false}
+      disabled={disabled}
+      hitSlop={hitSlop}
       className={className}
       onPress={mode === "toggle" ? toggle : undefined}
       onLongPress={mode === "long-press" ? () => setOpen(true) : undefined}

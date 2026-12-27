@@ -220,7 +220,7 @@ export function SettingsHost({ onSignedOut }: SettingsHostProps) {
               ? () => nav.setParams({ ...closedSettingsParams(), settings: "" }, { hash: null })
               : undefined
         }
-        action={action ? { label: action.label, onAction: action.onAction, disabled: action.disabled } : undefined}
+        action={action ?? undefined}
         actionVariant={action?.variant}
         onNotifications={() => nav.setParams({ ...closedSettingsParams(), settings: "notifications" }, { hash: null })}
         onLogOut={() => {

@@ -1,4 +1,4 @@
-import { cn } from "cn";
+import { cn } from "../../lib/cn";
 import { DuckAvatar } from "../brand/duck-avatar";
 import { FieldLegend, FieldSet } from "../ui/field";
 import {

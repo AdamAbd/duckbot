@@ -1,4 +1,4 @@
-import { cn } from "cn";
+import { cn } from "../../lib/cn";
 import { LOGO_SRC } from "../../assets/logos.gen";
 import type { AppLogoProps } from "./app-logo.types";
 

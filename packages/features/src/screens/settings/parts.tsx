@@ -22,8 +22,8 @@ import {
   Skeleton,
   Icon,
   PLATFORM,
-  Spinner,
   Text,
+  toast,
   type AppLogoName,
 } from "@duckbot/ui";
 import { ChevronRight, Search } from "lucide-react";
@@ -50,6 +50,9 @@ export function errorMessage(error: unknown, fallback = "Something went wrong. T
   if (error instanceof Error && error.message) return error.message;
   return fallback;
 }
+
+/** A failed action that has no field: the error shows in a Toast. */
+export const showError = (error: unknown) => toast.error(errorMessage(error));
 
 export function isConflict(error: unknown): boolean {
   return error instanceof ApiError && error.status === 409;
@@ -126,14 +129,13 @@ export function SecretInput({
           </Text>
         ) : null}
       </Box>
-      <Box className="flex flex-row justify-end gap-2">
+      <Box className={onCancel ? "flex flex-row justify-end gap-2" : "my-1 flex flex-row gap-2"}>
         {onCancel ? (
           <Button variant="outline" disabled={pending} onClick={onCancel}>
             Cancel
           </Button>
         ) : null}
-        <Button disabled={!ready || pending || blocked} onClick={submit}>
-          {pending ? <Spinner data-icon="inline-start" aria-hidden /> : null}
+        <Button disabled={!ready || blocked} loading={pending} loadingLabel="Saving…" onClick={submit}>
           {submitLabel}
         </Button>
       </Box>
@@ -141,14 +143,19 @@ export function SecretInput({
   );
 }
 
-/** Confirm a destructive action (Delete, Remove, Disconnect). The confirm button is red. */
+/**
+ * Confirm a destructive action (Delete, Remove, Disconnect). The confirm button is red. A request
+ * that started cannot stop, so `Cancel` and Esc wait for its answer.
+ */
 export function ConfirmDialog({
   open,
   onOpenChange,
   title,
   description,
   confirmLabel,
-  pending,
+  pendingLabel,
+  pending = false,
+  disabled,
   error,
   onConfirm,
 }: {
@@ -157,12 +164,16 @@ export function ConfirmDialog({
   title: string;
   description: string;
   confirmLabel: string;
+  /** For example `Removing…`. */
+  pendingLabel: string;
   pending?: boolean;
+  /** The action is not available. */
+  disabled?: boolean;
   error?: string | null;
   onConfirm: () => void;
 }) {
   return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
+    <AlertDialog open={open} onOpenChange={(next: boolean) => (pending && !next ? undefined : onOpenChange(next))}>
       <AlertDialogContent size="sm">
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
@@ -170,16 +181,17 @@ export function ConfirmDialog({
         </AlertDialogHeader>
         {error ? <Text className="text-sm text-destructive">{error}</Text> : null}
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
-            variant="destructive"
-            disabled={pending}
+            variant="danger"
+            disabled={disabled}
+            loading={pending}
+            loadingLabel={pendingLabel}
             onClick={(e?: { preventDefault?: () => void }) => {
               e?.preventDefault?.();
               onConfirm();
             }}
           >
-            {pending ? <Spinner data-icon="inline-start" aria-hidden /> : null}
             {confirmLabel}
           </AlertDialogAction>
         </AlertDialogFooter>
@@ -279,18 +291,34 @@ export function LoadingRows({ rows = 3 }: { rows?: number }) {
   );
 }
 
-export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
+/** Loads again. `onRetry` returns its promise, so the button can show Loading. */
+export function RetryButton({ label = "Try again", onRetry }: { label?: string; onRetry: () => unknown }) {
+  const [waiting, setWaiting] = useState(false);
+  return (
+    <Button
+      variant="outline"
+      loading={waiting}
+      loadingLabel="Loading…"
+      onClick={() => {
+        setWaiting(true);
+        void Promise.resolve(onRetry())
+          .catch(() => undefined)
+          .finally(() => setWaiting(false));
+      }}
+    >
+      {label}
+    </Button>
+  );
+}
+
+export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => unknown }) {
   return (
     <Empty className="border border-border">
       <EmptyHeader>
         <EmptyTitle>Could not load this page</EmptyTitle>
         <EmptyDescription>{errorMessage(error)}</EmptyDescription>
       </EmptyHeader>
-      {onRetry ? (
-        <Button variant="outline" onClick={onRetry}>
-          Try again
-        </Button>
-      ) : null}
+      {onRetry ? <RetryButton onRetry={onRetry} /> : null}
     </Empty>
   );
 }

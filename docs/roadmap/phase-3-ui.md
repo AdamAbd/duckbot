@@ -96,7 +96,9 @@ These changes are part of OD-10.10.
 - Make the line of each input darker, in light and dark. Its contrast with the surface must be at least 3:1.
 - The token `input` is this line: `#80807b` in light and `#8a8a85` in dark. It has more contrast than the Figma value.
 - The token `input-fill` keeps the Figma value for the fill of a control.
-- Keep the visible size of each control. An input stays 40 px high, and a dialog button stays 44 px high.
+- Keep the visible size of each control. An input is 40 px high, and a dialog button is 44 px high. A Select stays 32 px high, or 28 px in a row.
+- The search field in a menu stays 32 px high. The line of a switch that is off is also `input`.
+- With forced colors or increased contrast, a solid outline shows the focus. Use the class `focus-line` on a control, or `focus-line-within` on the box around it.
 - Make the touch area larger than the control where necessary. The touch area must be at least 48 dp on Android and 44 pt on iOS.
 
 ## Changes to Phase 1 and Phase 2 features
@@ -142,6 +144,9 @@ The library has a `Loading` state for [Button](https://www.figma.com/design/ACFt
 
 - Use it when one click starts work on a server and the User must wait for the answer. Examples: sign in, connect, install, check a key, and delete.
 - The button keeps its color and width. It shows a spinner and a label such as `Connecting…`. A second click does nothing.
+- The button locks at once. The spinner and the label appear after 0.3 seconds, so a fast answer does not flash.
+- The size at rest does not change. While the button waits, it becomes wider only when the label does not fit.
+- In the code, set `loading` and `loadingLabel` on `Button`, `ButtonAction` (44 px), or the action of a card. Do not put a `Spinner` in a button.
 - Lock the other buttons that would start the same work. Keep `Cancel` and × active if the work can stop. If it cannot stop, lock them too.
 - If the work fails, the button comes back and the error appears beside the field or in a Toast.
 - Do not use it for a switch, a tab, a choice that Duck Bot saves in the background, or a refresh icon. A refresh icon turns. A long download or a Coding Agent installation shows its progress in the row.
@@ -151,6 +156,7 @@ The library has a `Loading` state for [Button](https://www.figma.com/design/ACFt
 - Tabs on one page use one [grey track with a white active tab](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2435-860507). Examples: `Limits` / `Bots` and `Simple` / `Custom`.
 - The active category filter in a catalog is grey.
 - Black is only for the main action of a page.
+- In the code, use `Tabs`, or a `ToggleGroup` with `variant="track"`. A `Button` with `aria-pressed` is grey.
 
 ### Shared surfaces
 
