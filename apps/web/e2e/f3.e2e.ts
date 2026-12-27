@@ -403,6 +403,48 @@ describe("F3 screens (headless Chrome)", () => {
     });
   });
 
+  it("creates the selected time of a Routine card in chat, also after a reload (#59)", async () => {
+    const b = browser!;
+    const title = "Rates check";
+    const watchUrl = `https://example.org/rates?${"page=1&".repeat(40)}end`;
+    const named = async () => (await api.listRoutines()).routines.filter((r) => r.title === title);
+    send(
+      `/tool create_routine ${JSON.stringify({
+        title,
+        prompt: "Tell me about new rates",
+        schedule: "0 8 * * 1-5",
+        watchUrl,
+        choices: [
+          { schedule: "0 8 * * 1-5", note: "Before your first meeting" },
+          { schedule: "0 7 * * *", timezone: "Europe/London", note: "Includes weekends" },
+        ],
+      })}`,
+    );
+    const card = await until(async () =>
+      (await api.listApprovals(BOT, "pending")).find((a) => a.summary.endsWith(title)),
+    );
+    b.open(`${servers.webUrl}/chat/${BOT}`);
+    for (const text of ["Every weekday at 08:00", "Asia/Jakarta (GMT+7)", watchUrl]) b.waitText(text);
+    shot("E2-routine-card");
+    b.click('[role="radio"][value="1"]');
+    b.waitText("Europe/London (GMT");
+    expect(await named()).toEqual([]);
+    b.clickButton("Create routine");
+    b.waitText("Routine created");
+    expect(await named()).toMatchObject([
+      { schedule: "0 7 * * *", timezone: "Europe/London", watch: { target: watchUrl } },
+    ]);
+    // A second Surface that answers later gets the first answer.
+    const second = await api.resolveApproval(BOT, card.id, { approved: true, choice: 0 });
+    expect(second).toMatchObject({ status: "approved", input: { timezone: "Europe/London" } });
+    expect(await named()).toHaveLength(1);
+    b.open(`${servers.webUrl}/chat/${BOT}`);
+    b.waitText("Routine created");
+    b.waitText("Every day at 07:00 · Europe/London");
+    shot("E2-routine-created");
+    await until(async () => ((await api.listTurns(BOT)).every((t) => t.status !== "working") ? true : undefined));
+  });
+
   it("undoes a Dreaming change from the Desk Dreaming card", async () => {
     const b = browser!;
     b.open(`${servers.webUrl}/desk?type=dreaming`);

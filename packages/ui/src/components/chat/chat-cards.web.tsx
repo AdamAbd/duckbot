@@ -7,6 +7,7 @@ import { Checkbox } from "../ui/checkbox";
 import { Field, FieldError, FieldLabel } from "../ui/field";
 import { Input } from "../ui/input";
 import { RadioGroup, RadioGroupItem } from "../ui/radio-group";
+import { Spinner } from "../ui/spinner";
 import type {
   Choice,
   ChoiceListCardProps,
@@ -122,19 +123,35 @@ export function ChoiceListCard({
   choices,
   value,
   onValueChange,
+  children,
+  busyLabel,
   primaryAction,
   secondaryAction,
   className,
 }: ChoiceListCardProps) {
   return (
     <ThreadCard
-      className={className}
+      className={cn("[overflow-wrap:anywhere]", className)}
       title={title}
       description={description}
       primaryAction={{ ...primaryAction, disabled: primaryAction.disabled ?? !value }}
       secondaryAction={secondaryAction}
+      footer={
+        busyLabel ? (
+          <div role="status" className="flex items-center justify-end gap-2 text-muted-foreground">
+            <Spinner className="size-4" aria-hidden />
+            {busyLabel}
+          </div>
+        ) : undefined
+      }
     >
-      <RadioGroup value={value} onValueChange={onValueChange} className="flex flex-col gap-2">
+      <RadioGroup
+        aria-label={title}
+        value={value}
+        onValueChange={onValueChange}
+        disabled={Boolean(busyLabel)}
+        className="flex flex-col gap-2"
+      >
         {choices.map((choice) => (
           <ChoiceRow
             key={choice.id}
@@ -144,6 +161,7 @@ export function ChoiceListCard({
           />
         ))}
       </RadioGroup>
+      {children}
     </ThreadCard>
   );
 }

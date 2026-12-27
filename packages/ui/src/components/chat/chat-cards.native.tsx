@@ -9,6 +9,7 @@ import { Checkbox } from "../ui/checkbox.native";
 import { Field, FieldError, FieldLabel } from "../ui/field.native";
 import { Input } from "../ui/input.native";
 import { RadioGroup, RadioGroupItem } from "../ui/radio-group.native";
+import { Spinner } from "../ui/spinner.native";
 import type {
   Choice,
   ChoiceListCardProps,
@@ -139,6 +140,8 @@ export function ChoiceListCard({
   choices,
   value,
   onValueChange,
+  children,
+  busyLabel,
   primaryAction,
   secondaryAction,
   className,
@@ -150,18 +153,27 @@ export function ChoiceListCard({
       description={description}
       primaryAction={{ ...primaryAction, disabled: primaryAction.disabled ?? !value }}
       secondaryAction={secondaryAction}
+      footer={
+        busyLabel ? (
+          <View role="status" className="flex-row items-center justify-end gap-2">
+            <Spinner className="size-4" />
+            <Text className="text-muted-foreground">{busyLabel}</Text>
+          </View>
+        ) : undefined
+      }
     >
-      <RadioGroup value={value} onValueChange={onValueChange} className="flex-col gap-2">
+      <RadioGroup value={value} onValueChange={onValueChange} disabled={Boolean(busyLabel)} className="flex-col gap-2">
         {choices.map((choice) => (
           <ChoiceRow
             key={choice.id}
             choice={choice}
             checked={value === choice.id}
-            onPress={() => onValueChange?.(choice.id)}
+            onPress={() => (busyLabel ? undefined : onValueChange?.(choice.id))}
             control={<RadioGroupItem value={choice.id} aria-label={choice.label} />}
           />
         ))}
       </RadioGroup>
+      {children}
     </ThreadCard>
   );
 }

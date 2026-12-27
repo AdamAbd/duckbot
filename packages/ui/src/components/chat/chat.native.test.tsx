@@ -7,10 +7,17 @@ vi.mock("uniwind", () => import("../../test/native-mocks").then((m) => m.uniwind
 vi.mock("lucide-react-native", () => import("../../test/native-mocks").then((m) => m.lucide));
 vi.mock("react-native-svg", () => import("../../test/native-mocks").then((m) => m.svg));
 vi.mock("react-native-safe-area-context", () => import("../../test/native-mocks").then((m) => m.safeArea));
+// The ES modules of these two do not load in Node. The rows of a Choice List handle the tap.
+vi.mock("@rn-primitives/checkbox", () => ({}));
+vi.mock("@rn-primitives/radio-group", async () => {
+  const { View } = await import("../../test/rn-mock.native");
+  return { Root: View, Item: View, Indicator: () => null };
+});
 vi.mock("expo-clipboard", () => import("../../test/native-mocks").then((m) => m.clipboard));
 
 const { ChatMessage, ChatMessageFooter, MessageAttachment } = await import("./chat-message.native");
 const { WorkedTrace } = await import("./worked-trace.native");
+const { ChoiceListCard } = await import("./chat-cards.native");
 const { ApprovalCard } = await import("../trust/approval.native");
 const { DeskCard } = await import("../desk/desk-card.native");
 
@@ -49,6 +56,31 @@ describe("native ChatMessage", () => {
     expect(onCopy).toHaveBeenCalledOnce();
     expect(onRetry).toHaveBeenCalledOnce();
   });
+});
+
+it("native ChoiceListCard shows its values, and stops while the server works", () => {
+  const onValueChange = vi.fn();
+  const card = (busyLabel?: string) => (
+    <ChoiceListCard
+      title="Morning brief"
+      choices={[{ id: "0", label: "Every day at 07:00" }]}
+      value="0"
+      onValueChange={onValueChange}
+      primaryAction={{ label: "Create routine" }}
+      {...(busyLabel ? { busyLabel } : {})}
+    >
+      Next Run
+    </ChoiceListCard>
+  );
+  const { rerender } = render(card());
+  expect(document.body.textContent).toContain("Next Run");
+  fireEvent.click(screen.getByText("Every day at 07:00"));
+  expect(onValueChange).toHaveBeenCalledTimes(1);
+  rerender(card("Creating…"));
+  expect(screen.getByText("Creating…")).toBeTruthy();
+  expect(screen.queryByText("Create routine")).toBeNull();
+  fireEvent.click(screen.getByText("Every day at 07:00"));
+  expect(onValueChange).toHaveBeenCalledTimes(1);
 });
 
 describe("native MessageAttachment", () => {

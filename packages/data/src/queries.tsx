@@ -192,9 +192,16 @@ export function useResolveApproval(bot: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (args: { id: string } & RouteBody<"resolveApproval">) =>
-      api.resolveApproval(bot, args.id, { approved: args.approved, editedArgs: args.editedArgs }),
-    // The card shows "Approved" only from this server-confirmed state.
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["bots", bot, "approvals"] }),
+      api.resolveApproval(bot, args.id, {
+        approved: args.approved,
+        editedArgs: args.editedArgs,
+        ...(args.choice === undefined ? {} : { choice: args.choice }),
+      }),
+    // Offline, fail now. An answer that waits would run the action later without a click.
+    networkMode: "always",
+    // The card shows "Approved" only from this server-confirmed state. After an error the server can
+    // have the answer too: another Surface was first, or the reply was lost.
+    onSettled: () => qc.invalidateQueries({ queryKey: ["bots", bot, "approvals"] }),
   });
 }
 
@@ -652,6 +659,7 @@ export function useLiveInvalidation(bot: string, store: LiveStore, threadId = "m
     void qc.invalidateQueries({ queryKey: queryKeys.bots, exact: true });
     // Bot tools change Routines, Tasks, and Memory during turns.
     void qc.invalidateQueries({ queryKey: ["routines"] });
+    void qc.invalidateQueries({ queryKey: ["bots", bot, "routines"] });
     void qc.invalidateQueries({ queryKey: ["tasks"] });
     void qc.invalidateQueries({ queryKey: queryKeys.memory(bot) });
   }, [qc, bot, threadId, statuses]);

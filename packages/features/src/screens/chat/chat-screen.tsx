@@ -337,10 +337,12 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         return (
           <ApprovalBlock
             key={key}
+            bot={bot}
             approval={segment.approval}
             botName={botName}
             busy={approvals.busy[segment.approval.id] ?? null}
-            onAnswer={(approved, editedArgs) => approvals.answer(segment.approval.id, approved, editedArgs)}
+            error={approvals.errors[segment.approval.id] ?? null}
+            onAnswer={(approved, answer) => approvals.answer(segment.approval.id, approved, answer)}
             now={now}
           />
         );

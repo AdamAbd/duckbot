@@ -41,6 +41,8 @@ export const ResolveApprovalInput = z.object({
   approved: z.boolean(),
   /** Edited arguments (for example, email send-preview `Edit`). Re-hashed on the server. */
   editedArgs: z.unknown().optional(),
+  /** Routine card in chat: index of the selected time in `choices` of the card. Default: the first proposal. */
+  choice: z.number().int().min(0).max(2).optional(),
 });
 export type ResolveApprovalInput = z.infer<typeof ResolveApprovalInput>;
 
