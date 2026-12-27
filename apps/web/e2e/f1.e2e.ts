@@ -441,10 +441,16 @@ describe("F1 web app", () => {
     b.waitText("Echo: from tab one", 30_000);
     expect(b.js<number>(countText("Echo: from tab one"))).toBe(1);
     // So is a reaction.
-    a.js(
-      `fetch("/api/bots/chief-of-staff/messages").then((r) => r.json()).then((m) => fetch("/api/bots/chief-of-staff/messages/" + m.at(-1).id + "/reaction", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ emoji: "👍" }) })).then((r) => r.ok)`,
-    );
-    for (const tab of [a, b]) tab.waitFor(`!!document.querySelector('button[aria-label="You reacted 👍. Remove"]')`);
+    const react = (emoji: string | null) =>
+      a.js(
+        `fetch("/api/bots/chief-of-staff/messages").then((r) => r.json()).then((m) => fetch("/api/bots/chief-of-staff/messages/" + m.at(-1).id + "/reaction", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ emoji: ${JSON.stringify(emoji)} }) })).then((r) => r.ok)`,
+      );
+    const reacted = `!!document.querySelector('button[aria-label="You reacted 👍. Remove"]')`;
+    react("👍");
+    for (const tab of [a, b]) tab.waitFor(reacted);
+    // The Bot reads a reaction, so the Echo Model would repeat it in the replies of the next tests.
+    react(null);
+    for (const tab of [a, b]) tab.waitFor(`!(${reacted})`);
     // An answer in one tab closes the card in the other tab.
     send(a, "/secret E2E_TWO_TABS api.linear.app");
     b.waitText("Used only with api.linear.app", 30_000);
