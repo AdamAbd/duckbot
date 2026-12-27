@@ -39,6 +39,9 @@ export const Route = createFileRoute("/api/routines")({
               agenda.push(...a);
             }),
           );
+          // The Bots answer in any order.
+          routines.sort((x, y) => x.createdAt.localeCompare(y.createdAt));
+          triggers.sort((x, y) => x.createdAt.localeCompare(y.createdAt));
           agenda.sort((x, y) => x.at.localeCompare(y.at));
           return json({ routines, triggers, agenda });
         }),

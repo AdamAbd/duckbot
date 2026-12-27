@@ -1,16 +1,22 @@
 import {
+  CODING_AGENT_LABELS,
+  codingApproval,
   describeSchedule,
   isRoutineChange,
+  mustReadApproval,
+  routineCard,
   isNothingToReport,
   type Approval,
   type ChatFileState,
   type ChatMessage,
+  type CodingPlace,
   type CodingRun,
   type TurnState,
   type WorkStep as DomainStep,
 } from "@duckbot/domain";
 import {
   mapAssistantMessage,
+  type ApprovalDetail,
   type ChatMessageData,
   type SourceMessage,
   type WorkStep,
@@ -33,7 +39,10 @@ import {
 export type ApprovalView = Pick<
   Approval,
   "id" | "runId" | "toolName" | "actionClass" | "summary" | "input" | "status" | "expiresAt" | "createdAt"
->;
+> & {
+  /** `loading`: the live event said `denied`, and the saved reason is not here yet. */
+  closedBy?: Approval["closedBy"] | "loading";
+};
 
 export interface PendingUserMessage {
   /** Run id the client chose for the frame. */
@@ -298,12 +307,17 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
     const item = lineageOf.get(runId);
     if (!item) return;
     const status = input.approvalStatus[a.id] ?? a.status;
-    pushSegments(item, runId, [{ kind: "approval", approval: { ...a, status } }]);
+    const reasonLoads = status === "denied" && a.status === "pending";
+    pushSegments(item, runId, [
+      { kind: "approval", approval: { ...a, status, ...(reasonLoads ? { closedBy: "loading" as const } : {}) } },
+    ]);
   };
   for (const a of sortedApprovals) {
     if (a.runId && !codingRunIds.has(a.runId)) placeApproval(a, a.runId);
   }
   const agentsByItem = new Map<BotItem, CodingRun[]>();
+  /** Computer of a terminal command or a Skill script, by tool call. */
+  const computerByCall = new Map<string, string>();
   for (const r of input.codingRuns ?? []) {
     const turnRunId = r.turnRunId ? placedTurn(r.turnRunId) : undefined;
     if (!turnRunId) continue;
@@ -312,7 +326,7 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
       const group = agentsByItem.get(item) ?? [];
       group.push(r);
       agentsByItem.set(item, group);
-    }
+    } else if (r.toolCallId && r.computerName) computerByCall.set(r.toolCallId, r.computerName);
     for (const a of sortedApprovals) if (a.runId === r.id) placeApproval(a, turnRunId);
   }
   for (const [requestId, runId] of Object.entries(input.liveSecrets)) {
@@ -363,7 +377,7 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
       .filter((s) => s.kind !== "failover" && s.kind !== "notice")
       .map((s) => ({
         id: s.id,
-        label: s.label,
+        label: computerByCall.has(s.toolCallId ?? "") ? `${s.label} on ${computerByCall.get(s.toolCallId!)}` : s.label,
         status: s.status,
         ...(input.mode === "advanced"
           ? {
@@ -394,7 +408,7 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
       for (const previous of agents)
         uiSteps.push({
           id: previous.id,
-          label: previous.title,
+          label: previous.computerName ? `${previous.title} · ${previous.computerName}` : previous.title,
           status:
             previous.status === "succeeded"
               ? "done"
@@ -460,7 +474,18 @@ export function firstNewIndex(items: readonly ThreadItem[], lastSeen: number | n
 }
 
 /** Approval card copy (Figma C1): `<Bot> wants to send this from your Gmail.` */
-export function approvalDescription(botName: string, a: Pick<ApprovalView, "actionClass" | "toolName">): string {
+export function approvalDescription(
+  botName: string,
+  a: Pick<ApprovalView, "actionClass" | "toolName" | "input">,
+): string {
+  const coding = codingApproval(a);
+  if (coding) {
+    const agent = coding.place.agent ? CODING_AGENT_LABELS[coding.place.agent] : "The Coding Agent";
+    const on = coding.place.computer ? ` on ${visibleText(coding.place.computer)}` : "";
+    if (coding.kind === "task")
+      return `${botName} wants to start ${coding.place.agent ? agent : "a Coding Agent"}${on}.`;
+    return `${agent} wants to ${coding.kind === "command" ? "run this command" : "do this"}${on}.`;
+  }
   const app = appName(a.toolName);
   if (isRoutineChange(a.toolName)) return `${botName} wants to make this change.`;
   switch (a.actionClass) {
@@ -482,7 +507,7 @@ export function approvalDescription(botName: string, a: Pick<ApprovalView, "acti
 /** Docked Approval copy (Figma C7): `Send from your Gmail.` */
 export function dockedDescription(a: Pick<ApprovalView, "actionClass" | "toolName">): string {
   const app = appName(a.toolName);
-  if (isRoutineChange(a.toolName)) return "Open the card to see all values.";
+  if (mustReadApproval(a.toolName)) return "Open the card to see all values.";
   switch (a.actionClass) {
     case "send":
       return app ? `Send from your ${app}.` : "Send this.";
@@ -513,27 +538,144 @@ function appName(toolName: string): string | null {
   return APP_NAMES[slug] ?? null;
 }
 
-/** Exact inputs shown on the card (`To`, `Subject`, …), redacted server-side. */
-export function approvalDetails(input: unknown): { label: string; value: string }[] {
-  if (!input || typeof input !== "object") return [];
-  const out: { label: string; value: string }[] = [];
-  for (const [key, value] of Object.entries(input as Record<string, unknown>)) {
-    if (value === null || value === undefined || value === "") continue;
-    const text = typeof value === "string" ? value : JSON.stringify(value);
-    out.push({
-      label: key.charAt(0).toUpperCase() + key.slice(1).replace(/_/g, " "),
-      value: text.length > 200 ? `${text.slice(0, 200)}…` : text,
-    });
-    if (out.length === 4) break;
+const NOT_KNOWN = "Not known";
+
+/**
+ * Shows characters that hide or reorder text (control, zero-width, right-to-left) as codes, so the
+ * card shows the same command that runs.
+ */
+export function visibleText(text: string): string {
+  return text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (c) =>
+    c === "\n" || c === "\t" ? c : `\\u{${c.codePointAt(0)!.toString(16)}}`,
+  );
+}
+
+function folderText(folder: string | null): string {
+  return folder ? visibleText(folder.replace(/^@bot(?=\/|$)/, "Private folder of this Bot")) : NOT_KNOWN;
+}
+
+function accountText({ account, agent }: CodingPlace): string {
+  switch (account) {
+    case "api_key":
+      return "Your API key";
+    case "local_login":
+      return `Your ${agent ? CODING_AGENT_LABELS[agent] : "Coding Agent"} sign-in on this computer`;
+    case "instabox_secret":
+      return "Your API key in Instabox";
+    case "agent_vault":
+      return "Your key in Agent Vault";
+    default:
+      return NOT_KNOWN;
   }
-  return out;
+}
+
+/** Every value of a Coding Agent Approval, never cut. A value that the server does not know says so. */
+export function codingDetails(a: Pick<ApprovalView, "toolName" | "input">): ApprovalDetail[] {
+  const coding = codingApproval(a);
+  if (!coding) return [];
+  const { kind, text, values, complete, place } = coding;
+  const label = kind === "task" ? "Task" : kind === "command" ? "Command" : "Request";
+  const readOnly = kind === "task" && (a.input as { readOnly?: unknown }).readOnly === true;
+  return [
+    text ? { label, value: visibleText(text), code: true } : { label, value: NOT_KNOWN },
+    ...(text && !complete ? [{ label: `Rest of the ${label.toLowerCase()}`, value: NOT_KNOWN }] : []),
+    ...(text && text.length > 1000
+      ? [{ label: "Length", value: `${text.length.toLocaleString("en")} characters` }]
+      : []),
+    // The names come from the tool call too: `Input` keeps them apart from the rows of the server.
+    ...Object.entries(values).map(([key, value]) => ({
+      label: `Input ${visibleText(key)}`,
+      value: visibleText(typeof value === "string" ? value : JSON.stringify(value, null, 2)),
+      code: true,
+    })),
+    ...(readOnly ? [{ label: "Access", value: "Read only" }] : []),
+    { label: "Computer", value: place.computer ? visibleText(place.computer) : NOT_KNOWN },
+    // The Coding Agent can change its folder during the Run: the label says which folder this is.
+    { label: kind === "task" ? "Folder" : "Run folder", value: folderText(place.folder) },
+    ...(place.actionFolder ? [{ label: `${label} folder`, value: folderText(place.actionFolder) }] : []),
+    {
+      label: "Branch",
+      value: !place.branch
+        ? NOT_KNOWN
+        : place.branch.kind === "name"
+          ? visibleText(place.branch.name)
+          : place.branch.kind === "new"
+            ? "A new branch for this Run"
+            : "No branch",
+    },
+    { label: "Account", value: accountText(place) },
+  ];
+}
+
+/** Every value of a request, never cut, redacted on the server. The same rows in chat and on Desk. */
+export function approvalRows(a: Pick<ApprovalView, "toolName" | "input">): ApprovalDetail[] {
+  if (isRoutineChange(a.toolName)) return routineDetails(a.input);
+  return a.toolName === "coding_agent" ? codingDetails(a) : approvalDetails(a.input);
+}
+
+/** `emailThreadId` and `email_thread_id` → `Email thread id`. */
+function fieldLabel(key: string): string {
+  const words = visibleText(key)
+    .replace(/_/g, " ")
+    .replace(/([a-z0-9])([A-Z])/g, (_m, before: string, next: string) => `${before} ${next.toLowerCase()}`);
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** Each input field of a tool with no labels of its own. An empty value also shows. */
+export function approvalDetails(input: unknown): ApprovalDetail[] {
+  if (input === null || input === undefined) return [];
+  const fields = typeof input === "object" && !Array.isArray(input) ? Object.entries(input) : [["value", input]];
+  return (fields as Array<[string, unknown]>).map(([key, value]) => {
+    const label = fieldLabel(key);
+    if (value === null) return { label, value: "None" };
+    if (value === "") return { label, value: "Empty" };
+    const text = visibleText(typeof value === "object" ? JSON.stringify(value, null, 2) : String(value));
+    return { label, value: text, ...(typeof value === "object" || /\n/.test(text) ? { code: true } : {}) };
+  });
+}
+
+const NO_ACTION: Record<Approval["actionClass"], string> = {
+  read: "nothing was read",
+  write: "nothing changed",
+  send: "nothing was sent",
+  execute: "nothing ran",
+  spend: "nothing was spent",
+  destructive: "nothing was deleted",
+};
+
+/** What the server saved for an answered or expired Approval. One text for chat, Desk, and mobile. */
+export function approvalResult(
+  a: Pick<ApprovalView, "status" | "toolName" | "actionClass" | "summary" | "input" | "closedBy">,
+): string {
+  const newRoutine = routineCard(a) !== null;
+  const outcome = newRoutine
+    ? "no Routine was created"
+    : isRoutineChange(a.toolName)
+      ? "nothing changed"
+      : NO_ACTION[a.actionClass];
+  if (a.status === "approved") return newRoutine ? "Routine created" : `You approved · ${a.summary}`;
+  if (a.status === "expired") return `No answer in 24 hours, so ${outcome}.`;
+  switch (a.closedBy) {
+    case "message":
+      return "Not approved · You sent a new message";
+    case "stop":
+      return "Not approved · You stopped the work";
+    case "ended":
+      return "Not approved · The work ended";
+    case "loading":
+      return "Not approved";
+    default:
+      return newRoutine
+        ? "No Routine was created"
+        : `You denied · ${outcome.charAt(0).toUpperCase()}${outcome.slice(1)}`;
+  }
 }
 
 /**
  * Every value of a Routine change, never cut: the instructions, the schedule, the timezone, and
  * the full address of Watch-before-wake. A changed value has the label `New …`.
  */
-export function routineDetails(input: unknown): { label: string; value: string }[] {
+export function routineDetails(input: unknown): ApprovalDetail[] {
   if (!input || typeof input !== "object") return [];
   const { routine, ...changes } = input as Record<string, unknown>;
   const saved = (routine && typeof routine === "object" ? routine : null) as Record<string, unknown> | null;
@@ -560,7 +702,9 @@ export function routineDetails(input: unknown): { label: string; value: string }
             : value,
     });
   }
-  return out;
+  const labelled = new Set(rows.map(([key]) => key));
+  const others = Object.entries({ ...saved, ...changes }).filter(([key, value]) => !labelled.has(key) && value != null);
+  return [...out, ...approvalDetails(Object.fromEntries(others))];
 }
 
 /** `Every weekday at 07:00`. A schedule that these words cannot fully describe shows its exact text. */
@@ -576,15 +720,17 @@ export function scheduleText(expression: string): string {
 /** Email send preview fields, when the Approval is an email send. */
 export function emailPreview(
   a: Pick<ApprovalView, "actionClass" | "input" | "toolName">,
-): { to: string; subject: string; body: string; bodyKey: string } | null {
+): { to: string; subject: string; body: string; bodyKey: string; details: ApprovalDetail[] } | null {
   if (a.actionClass !== "send" || !/mail/i.test(a.toolName) || !a.input || typeof a.input !== "object") return null;
   const i = a.input as Record<string, unknown>;
   const bodyKey = ["body", "text", "message"].find((k) => typeof i[k] === "string");
   if (typeof i["to"] !== "string" || !bodyKey) return null;
+  const { to: _to, subject, [bodyKey]: _body, ...others } = i;
   return {
     to: i["to"],
-    subject: typeof i["subject"] === "string" ? i["subject"] : "",
+    subject: typeof subject === "string" ? subject : "",
     body: i[bodyKey] as string,
     bodyKey,
+    details: approvalDetails(others),
   };
 }

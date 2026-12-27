@@ -1,6 +1,6 @@
-import { cn } from "cn";
+import { cn } from "../../lib/cn";
 import { ChevronDown, ChevronUp, CircleAlert, TriangleAlert } from "lucide-react";
-import { ThreadCard } from "../card/thread-card";
+import { CardActions, ThreadCard } from "../card/thread-card";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
@@ -19,25 +19,19 @@ import type {
   RoundLimitProps,
 } from "./chat-cards.types";
 
-/** A turn or Routine run failed: one card, one Outline button. */
+/** A turn or Routine run failed: one card, a red status text, one Outline button. */
 export function ErrorCard({ title, description, onRetry, retryLabel = "Try again", className }: ErrorCardProps) {
   return (
     <ThreadCard
       className={className}
-      title={title}
+      title={<span className="text-destructive">{title}</span>}
       description={description}
-      footer={
-        <div className="flex justify-end">
-          <Button variant="outline" onClick={onRetry}>
-            {retryLabel}
-          </Button>
-        </div>
-      }
+      secondaryAction={{ label: retryLabel, onAction: onRetry }}
     />
   );
 }
 
-/** Model call failed: Alert, then `Try again` (Outline) and `Update key`. */
+/** Model call failed: Alert, then `Update key` and `Try again` (Outline). */
 export function ModelError({
   title = "Your model key was rejected",
   description = "Update it in Settings. Your message is saved.",
@@ -47,22 +41,20 @@ export function ModelError({
 }: ModelErrorProps) {
   return (
     <div data-slot="model-error" className={cn("flex w-full flex-col gap-3", className)}>
-      <Alert variant="destructive" className="bg-card">
+      <Alert variant="destructive">
         <CircleAlert />
         <AlertTitle>{title}</AlertTitle>
         <AlertDescription>{description}</AlertDescription>
       </Alert>
-      <div className="flex justify-end gap-2">
-        <Button variant="outline" onClick={onRetry}>
-          Try again
-        </Button>
-        <Button onClick={onUpdateKey}>Update key</Button>
-      </div>
+      <CardActions
+        primaryAction={{ label: "Update key", onAction: onUpdateKey }}
+        secondaryAction={{ label: "Try again", onAction: onRetry }}
+      />
     </div>
   );
 }
 
-/** Before a big job the Bot shows its plan and waits: `Change` then `Go ahead`. */
+/** Before a big job the Bot shows its plan and waits: `Go ahead` then `Change`. */
 export function PlanCard({ title, description, steps, onChange, onGo, className, disabled }: PlanCardProps) {
   return (
     <ThreadCard
@@ -81,8 +73,8 @@ export function PlanCard({ title, description, steps, onChange, onGo, className,
   );
 }
 
-/** Group hit its round limit: `Continue` then `Request summary`. */
-export function RoundLimit({ onContinue, onSummary, className }: RoundLimitProps) {
+/** Group hit its round limit: `Request summary` then `Continue`. */
+export function RoundLimit({ onContinue, onSummary, pending, className }: RoundLimitProps) {
   return (
     <ThreadCard
       className={className}
@@ -93,8 +85,20 @@ export function RoundLimit({ onContinue, onSummary, className }: RoundLimitProps
         </span>
       }
       description="Bots stopped replying. Ask for a summary or let them continue."
-      secondaryAction={{ label: "Continue", onAction: onContinue }}
-      primaryAction={{ label: "Request summary", onAction: onSummary }}
+      secondaryAction={{
+        label: "Continue",
+        onAction: onContinue,
+        disabled: Boolean(pending),
+        loading: pending === "continue",
+        loadingLabel: "Continuing…",
+      }}
+      primaryAction={{
+        label: "Request summary",
+        onAction: onSummary,
+        disabled: Boolean(pending),
+        loading: pending === "summary",
+        loadingLabel: "Requesting…",
+      }}
     />
   );
 }
@@ -118,6 +122,7 @@ function ChoiceRow({ choice, control, checked }: { choice: Choice; control: Reac
 
 /** Hand-coded Choice List card (Generative UI look; OpenUI ships in Phase 2). */
 export function ChoiceListCard({
+  meta,
   title,
   description,
   choices,
@@ -132,13 +137,14 @@ export function ChoiceListCard({
   return (
     <ThreadCard
       className={cn("[overflow-wrap:anywhere]", className)}
+      meta={meta}
       title={title}
       description={description}
       primaryAction={{ ...primaryAction, disabled: primaryAction.disabled ?? !value }}
       secondaryAction={secondaryAction}
       footer={
         busyLabel ? (
-          <div role="status" className="flex items-center justify-end gap-2 text-muted-foreground">
+          <div role="status" className="flex items-center gap-2 text-muted-foreground">
             <Spinner className="size-4" aria-hidden />
             {busyLabel}
           </div>

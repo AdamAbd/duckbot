@@ -1,9 +1,9 @@
 import { useBots, useUsage, useNotificationSettings, useUpdateNotificationSettings } from "@duckbot/data";
 import { checkedLabel, ModelVendor, type BotUsage, type UsageView } from "@duckbot/domain";
-import { Box, ListSection, Switch, Text } from "@duckbot/ui";
+import { Box, ListSection, Switch, Text, SectionHeader } from "@duckbot/ui";
 import { useTimezone } from "../../desk/shared";
 import { vendorLabel } from "../catalog";
-import { ErrorState, Legend, LoadingRows } from "../parts";
+import { ErrorState, LoadingRows } from "../parts";
 
 function compact(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
@@ -43,7 +43,7 @@ function WarningPreference() {
   const settings = useNotificationSettings();
   const update = useUpdateNotificationSettings();
   if (settings.isPending) return <LoadingRows rows={1} />;
-  if (!settings.data) return <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />;
+  if (!settings.data) return <ErrorState error={settings.error} onRetry={() => settings.refetch()} />;
   const title = "Warn me at 80%";
   return (
     <>
@@ -115,22 +115,21 @@ export function UsagePage() {
   const bots = useBots();
   const timezone = useTimezone();
   if (usage.isPending) return <LoadingRows rows={4} />;
-  if (usage.isError) return <ErrorState error={usage.error} onRetry={() => void usage.refetch()} />;
+  if (usage.isError) return <ErrorState error={usage.error} onRetry={() => usage.refetch()} />;
   const names = new Map((bots.data ?? []).map((b) => [b.id, b.name]));
   const rows = usageRows(usage.data.bots.rows, names);
   const items = [...rows.vendors, ...rows.bots];
   return (
     <Box className="flex flex-col gap-6">
       <Box className="flex flex-col gap-1.5">
-        <Legend
+        <SectionHeader
+          title="Bots"
           action={
             <Text as="span" className="text-sm text-muted-foreground">
               Updated {hhmm(new Date(usage.dataUpdatedAt))}
             </Text>
           }
-        >
-          Bots
-        </Legend>
+        />
         <ListSection
           items={
             items.length > 0

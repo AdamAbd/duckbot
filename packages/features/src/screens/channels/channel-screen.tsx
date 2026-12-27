@@ -34,10 +34,11 @@ import { useNavigation, useSearchUpdater } from "../../navigation";
 import { useOutbox, type Deliver } from "../chat/outbox";
 import { isNothingToReportMessage } from "../chat/thread-model";
 import { splitLabels } from "./labels";
-import { botCharacter } from "../bots/contacts";
+import { botCharacter, useSeenMessages } from "../bots/contacts";
 import { ArchivedComposer, SurfaceComposer } from "../bots/surface-composer";
 import { SurfaceLoadError, SurfaceRefreshError, surfaceLoad } from "../bots/surface-load";
 import { SurfaceMenu } from "../bots/surface-menu";
+import { showError } from "../settings/parts";
 import {
   SurfaceCards,
   WorkingLines,
@@ -69,15 +70,21 @@ function ChannelPage({ slug }: { slug: string }) {
   const state = useChannelState(slug);
   const load = surfaceLoad(state);
   useSurfaceLive("channel", slug && load !== "missing" ? slug : null);
-  // Before the Threads load, the Contacts Panel can already know the Channel.
+  // Before the Threads load, the sidebar can already know the Channel.
   const known = useChannels().data?.find((c) => c.slug === slug);
   const nav = useNavigation();
   const setSearch = useSearchUpdater();
   const { mutateAsync: postThread } = usePostThread(slug);
+  // The Channel view shows the replies of a Thread as `Last reply`. That counts as read.
+  useSeenMessages(
+    "channel",
+    state.data?.channel.id,
+    state.data?.threads.flatMap((t) => [t.opening.createdAt, t.replies.lastReplyAt]),
+  );
   if (!slug || load === "missing") return <NotFoundScreen />;
   const channel = state.data?.channel ?? known;
   const openThread = nav.search.thread ?? null;
-  const retry = () => void state.refetch();
+  const retry = () => state.refetch();
   const deliver: Deliver = (text, idempotencyKey) => {
     const { labels, markdown } = splitLabels(text);
     // A message with only labels has no text to post: send it as the User wrote it.
@@ -134,17 +141,29 @@ function ChannelTopBar({ channel }: { channel: ChannelView }) {
   const remove = useDeleteChannel();
   return (
     <TopBar
+      identity={{ name: channel.slug }}
+      onBack={() => nav.navigate("/chat")}
       actions={
         <SurfaceMenu
           kind="Channel"
           name={`#${channel.slug}`}
           archived={channel.archived}
-          onRename={(name) =>
-            update.mutate({ name }, { onSuccess: (c) => nav.navigate(`/channels/${c.slug}`, { replace: true }) })
+          onRename={(name, done) =>
+            update.mutate(
+              { name },
+              {
+                onSuccess: (c) => {
+                  done();
+                  nav.navigate(`/channels/${c.slug}`, { replace: true });
+                },
+              },
+            )
           }
+          renameError={update.variables?.name ? update.error : null}
           onArchive={(archived) => update.mutate({ archived })}
           onDelete={() => remove.mutate(slug, { onSuccess: () => nav.navigate("/desk", { replace: true }) })}
-          pending={update.isPending || remove.isPending}
+          savingName={update.isPending && update.variables.name !== undefined}
+          removing={remove.isPending}
           error={remove.error}
         />
       }
@@ -262,11 +281,12 @@ function ThreadPanelHost({
   const { mutateAsync: postReply } = usePostReply(slug, thread);
   const more = useContinueThread(slug, thread);
   const draftKey = `thread.${slug}.${thread}`;
-  const { sendOnce } = useOutbox(draftKey);
+  const { items: outbox, sendOnce } = useOutbox(draftKey);
+  const summarySending = outbox.some((i) => i.status === "sending" && i.text === SUMMARY_REQUEST);
   const members = useMemo(() => memberIndex(channel.members), [channel.members]);
   const time = useSurfaceTime();
   const d = load === "missing" ? undefined : detail.data;
-  const retry = () => void detail.refetch();
+  const retry = () => detail.refetch();
   const deliver: Deliver = (markdown, idempotencyKey) => postReply({ markdown, idempotencyKey });
   const visibleReplies = (d?.replies ?? []).filter((r) => !isHiddenChannelPost(r));
   const count = visibleReplies.length;
@@ -305,7 +325,8 @@ function ThreadPanelHost({
           ))}
           {d.roundLimitReached ? (
             <RoundLimit
-              onContinue={() => (more.isPending ? undefined : more.mutate(3))}
+              pending={more.isPending ? "continue" : summarySending ? "summary" : undefined}
+              onContinue={() => (more.isPending ? undefined : more.mutate(3, { onError: showError }))}
               onSummary={() => sendOnce(SUMMARY_REQUEST, deliver)}
             />
           ) : null}

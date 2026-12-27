@@ -1,15 +1,12 @@
 import {
+  ActionDialog,
   Button,
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
   Field,
+  FieldError,
   FieldLabel,
   Icon,
   Input,
@@ -29,16 +26,23 @@ export function SurfaceMenu({
   onRename,
   onArchive,
   onDelete,
-  pending,
+  renameError,
+  savingName,
+  removing,
   error,
 }: {
   kind: "Group" | "Channel";
   name: string;
   archived: boolean;
-  onRename: (name: string) => void;
+  /** Call `done` after the server saved the name: it closes the dialog. */
+  onRename: (name: string, done: () => void) => void;
+  renameError: unknown;
   onArchive: (archived: boolean) => void;
   onDelete: () => void;
-  pending: boolean;
+  /** The server saves the new name. */
+  savingName: boolean;
+  /** The server deletes it. */
+  removing: boolean;
   error: unknown;
 }) {
   const [renaming, setRenaming] = useState(false);
@@ -47,11 +51,13 @@ export function SurfaceMenu({
   return (
     <>
       <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-sm" aria-label={`${kind} options`}>
-            <Icon as={Ellipsis} />
-          </Button>
-        </DropdownMenuTrigger>
+        <DropdownMenuTrigger
+          render={
+            <Button variant="ghost" size="icon-sm" aria-label={`${kind} options`}>
+              <Icon as={Ellipsis} />
+            </Button>
+          }
+        />
         <DropdownMenuContent align="end">
           <DropdownMenuItem
             onSelect={() => {
@@ -69,42 +75,36 @@ export function SurfaceMenu({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <Dialog open={renaming} onOpenChange={setRenaming}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{`Rename ${kind.toLowerCase()}`}</DialogTitle>
-          </DialogHeader>
-          <Field>
-            <FieldLabel htmlFor="surface-name">Name</FieldLabel>
-            <Input
-              id="surface-name"
-              value={draft}
-              onChange={(e: { target: { value: string } }) => setDraft(e.target.value)}
-            />
-          </Field>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setRenaming(false)}>
-              Cancel
-            </Button>
-            <Button
-              disabled={!draft.trim() || pending}
-              onClick={() => {
-                onRename(draft.trim());
-                setRenaming(false);
-              }}
-            >
-              Save
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ActionDialog
+        open={renaming}
+        onOpenChange={setRenaming}
+        title={`Rename ${kind.toLowerCase()}`}
+        primaryAction={{
+          label: "Save",
+          disabled: !draft.trim(),
+          loading: savingName,
+          loadingLabel: "Saving…",
+          onAction: () => onRename(draft.trim(), () => setRenaming(false)),
+        }}
+      >
+        <Field>
+          <FieldLabel htmlFor="surface-name">Name</FieldLabel>
+          <Input
+            id="surface-name"
+            value={draft}
+            onChange={(e: { target: { value: string } }) => setDraft(e.target.value)}
+          />
+          {renameError ? <FieldError>{errorMessage(renameError)}</FieldError> : null}
+        </Field>
+      </ActionDialog>
       <ConfirmDialog
         open={deleting}
         onOpenChange={setDeleting}
         title={`Delete ${name}?`}
         description={`This deletes the ${kind.toLowerCase()} and its messages. The Bots stay.`}
         confirmLabel="Delete"
-        pending={pending}
+        pendingLabel="Deleting…"
+        pending={removing}
         error={error ? errorMessage(error) : null}
         onConfirm={onDelete}
       />

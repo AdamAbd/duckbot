@@ -1,38 +1,42 @@
 import type { ReactNode } from "react";
 import type { DuckCharacter } from "../../lib/types";
+import type { ListRowProps } from "../list/list.types";
 
 /** Page title (24, the one place for 24 px text) + muted description + right-aligned actions. */
 export interface PageHeaderProps {
-  title: string;
+  /** Leave it out when the Top Bar shows the title. */
+  title?: string;
   description?: string;
   /** At most two actions. Page headers use Outline, Size=sm style buttons. */
   actions?: ReactNode;
   className?: string;
 }
 
-/** Group header in a page list: `Today` + `Tue 8 Dec`, optional action on the right. */
+/**
+ * Header of one part of a page feed: `Today` + `Tue 8 Dec`, optional action on the right.
+ * Above a List Card, use `SectionHeader`.
+ */
 export interface GroupHeaderProps {
   label: string;
   meta?: string;
+  /** A Count Badge, for items that need the User. Zero shows nothing. */
+  count?: number;
+  /** `lg` is 18 px. Only Desk uses it (OD-10.5). */
+  size?: "default" | "lg";
   action?: ReactNode;
   className?: string;
 }
 
-export interface ListSectionItem {
+/** One row of a `ListSection`: the props of `ListRow` and a key. */
+export interface ListSectionItem extends ListRowProps {
   id: string;
-  title: ReactNode;
-  description?: ReactNode;
-  media?: ReactNode;
-  /** Right side: a Switch, a Badge or a button. */
-  actions?: ReactNode;
-  /** Place wide controls below the label on phones. */
-  stackActionsOnMobile?: boolean;
-  onSelect?: () => void;
 }
 
-/** Field Legend + one Card of Items with separators (Settings, Memory, Bot, Computer, App pages). */
+/** Section Header + one List Card of rows (Settings, Memory, Bot, Computer, App pages). */
 export interface ListSectionProps {
   legend?: string;
+  /** Right side of the header. It shows only with a `legend`. */
+  action?: ReactNode;
   items?: ListSectionItem[];
   /** Free content in place of `items`. */
   children?: ReactNode;
@@ -70,11 +74,5 @@ export interface FilterSelectProps {
   onValueChange?: (value: string) => void;
   /** Accessible name, for example `Bot`. */
   label: string;
-  className?: string;
-}
-
-/** Desk filter bar: Bot filter + Type filter, left-aligned. */
-export interface FilterBarProps {
-  children: ReactNode;
   className?: string;
 }

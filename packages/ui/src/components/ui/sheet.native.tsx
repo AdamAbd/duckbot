@@ -14,16 +14,16 @@ function SheetClose({ children }: BoxProps) {
   return <ModalToggle to={false}>{children}</ModalToggle>;
 }
 
-/** `side="bottom"` is the mobile default look (rounded top, grabber); left/right are full height. */
+/** `side="bottom"` is the mobile default look (rounded top, a grabber, no ×); left/right are full height. */
 function SheetContent({
   className,
   children,
   side = "right",
-  showCloseButton = true,
+  showCloseButton = side !== "bottom",
 }: BoxProps & { side?: "top" | "right" | "bottom" | "left"; showCloseButton?: boolean }) {
   return (
     <ModalSurface placement={side as "top" | "right" | "bottom" | "left"} className={className}>
-      {side === "bottom" ? <View className="mx-auto mt-2 h-1 w-10 rounded-full bg-muted" /> : null}
+      {side === "bottom" ? <View className="mx-auto mt-2 h-1 w-9 rounded-full bg-border" /> : null}
       {textChildren(children)}
       {showCloseButton ? (
         <View className="absolute right-3 top-3">
@@ -39,7 +39,7 @@ function SheetContent({
 }
 const SheetHeader = createBox("gap-0.5 p-4");
 const SheetFooter = createBox("mt-auto gap-2 p-4");
-const SheetTitle = createText("text-sm font-medium");
+const SheetTitle = createText("text-base font-medium");
 const SheetDescription = createText("text-sm text-muted-foreground");
 
 export { Sheet, SheetTrigger, SheetClose, SheetContent, SheetHeader, SheetFooter, SheetTitle, SheetDescription };

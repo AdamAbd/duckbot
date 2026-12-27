@@ -18,21 +18,13 @@ import {
   ListSection,
   Switch,
   Text,
+  InlineEmpty,
 } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { Ellipsis, KeyRound } from "lucide-react";
 import { useState } from "react";
 import { SUGGESTED_MODELS, MODEL_LOGOS, modelLabel, modelNote } from "../catalog";
-import {
-  ConfirmDialog,
-  EmptyState,
-  ErrorState,
-  LoadingRows,
-  Logo,
-  SearchField,
-  SecretInput,
-  errorMessage,
-} from "../parts";
+import { ConfirmDialog, ErrorState, LoadingRows, Logo, SearchField, errorMessage } from "../parts";
 
 /** Save a Model BYOK Key straight to Vault (write-only). */
 export function useSaveModelKey(vendor: ModelVendor) {
@@ -70,14 +62,14 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
   const key = useSaveModelKey((entry?.vendor ?? "openai") as ModelVendor);
 
   if (vendors.isPending) return <LoadingRows rows={4} />;
-  if (vendors.isError) return <ErrorState error={vendors.error} onRetry={() => void vendors.refetch()} />;
+  if (vendors.isError) return <ErrorState error={vendors.error} onRetry={() => vendors.refetch()} />;
   if (!entry)
     return (
-      <EmptyState title="This provider is not added" description="Go back and add it first.">
+      <InlineEmpty title="This provider is not added" description="Go back and add it first.">
         <Button variant="outline" onClick={onRemoved}>
           Back to Models
         </Button>
-      </EmptyState>
+      </InlineEmpty>
     );
 
   const mainModel = slots.data?.main?.model.vendor === entry.vendor ? slots.data.main.model.model : null;
@@ -130,6 +122,8 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
             size="sm"
             variant="outline"
             disabled={update.isPending}
+            loading={update.isPending && Boolean(update.variables?.refresh)}
+            loadingLabel="Refreshing…"
             onClick={() =>
               update.mutate(
                 { vendor: entry.vendor, refresh: true },
@@ -137,7 +131,7 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
               )
             }
           >
-            {update.isPending && update.variables?.refresh ? "Refreshing…" : "Refresh models"}
+            Refresh models
           </Button>
         </Box>
       ) : null}
@@ -232,11 +226,13 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
                   </Button>
                 ) : null}
                 <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon-sm" aria-label={`${entry.label} key options`}>
-                      <Icon as={Ellipsis} />
-                    </Button>
-                  </DropdownMenuTrigger>
+                  <DropdownMenuTrigger
+                    render={
+                      <Button variant="ghost" size="icon-sm" aria-label={`${entry.label} key options`}>
+                        <Icon as={Ellipsis} />
+                      </Button>
+                    }
+                  />
                   <DropdownMenuContent align="end">
                     <DropdownMenuItem onSelect={() => setReplacing(true)}>
                       {entry.hasKey ? "Replace key" : "Add key"}
@@ -252,21 +248,19 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
         ]}
       />
       {replacing ? (
-        <KeyDialog service={entry.vendor} onClose={() => setReplacing(false)}>
-          <SecretInput
-            label={`${entry.label} key`}
-            autoFocus={replacing}
-            onCancel={() => setReplacing(false)}
-            pending={key.pending}
-            error={key.error}
-            onSubmit={(value) => {
-              void key
-                .saveAsync(value)
-                .then(() => setReplacing(false))
-                .catch(() => undefined);
-            }}
-          />
-        </KeyDialog>
+        <KeyDialog
+          service={entry.vendor}
+          onClose={() => setReplacing(false)}
+          label={`${entry.label} key`}
+          pending={key.pending}
+          error={key.error}
+          onSubmit={(value) => {
+            void key
+              .saveAsync(value)
+              .then(() => setReplacing(false))
+              .catch(() => undefined);
+          }}
+        />
       ) : null}
       <ConfirmDialog
         open={confirmRemove}
@@ -274,6 +268,7 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
         title={`Remove ${entry.label}?`}
         description="Its key leaves the Vault and its models leave every picker."
         confirmLabel="Remove"
+        pendingLabel="Removing…"
         pending={remove.isPending}
         error={remove.error ? errorMessage(remove.error) : null}
         onConfirm={() =>

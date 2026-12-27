@@ -176,7 +176,7 @@ function SettingsBody({
 /**
  * Global Settings Modal (lanes G and H). Self-contained: it reads `?settings=<tab>` and the
  * drill-in params from the current route (routes.md) and renders nothing when closed. Mount it
- * once in the app shell. Radix Dialog handles Esc, the focus trap, and focus return.
+ * once in the app shell. The Base UI Dialog handles Esc, the focus trap, and focus return.
  */
 export function SettingsHost({ onSignedOut }: SettingsHostProps) {
   const nav = useOverlayNavigation();
@@ -220,7 +220,7 @@ export function SettingsHost({ onSignedOut }: SettingsHostProps) {
               ? () => nav.setParams({ ...closedSettingsParams(), settings: "" }, { hash: null })
               : undefined
         }
-        action={action ? { label: action.label, onAction: action.onAction, disabled: action.disabled } : undefined}
+        action={action ?? undefined}
         actionVariant={action?.variant}
         onNotifications={() => nav.setParams({ ...closedSettingsParams(), settings: "notifications" }, { hash: null })}
         onLogOut={() => {

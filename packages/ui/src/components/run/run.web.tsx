@@ -1,5 +1,6 @@
-import { cn } from "cn";
+import { cn } from "../../lib/cn";
 import { FileCode } from "lucide-react";
+import { CardActions } from "../card/thread-card";
 import { WorkedTrace } from "../chat/worked-trace";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -18,6 +19,7 @@ export function CodingAgentRun({
   state,
   steps,
   elapsedMs,
+  place,
   file,
   diff,
   output,
@@ -33,25 +35,7 @@ export function CodingAgentRun({
         actor={{ kind: "agent", name: agent.name, logo: agent.logo }}
         mode={mode}
       >
-        {diff && diff.length > 0 ? (
-          <CodeBlock>
-            {file ? (
-              <CodeBlockHeader>
-                <CodeBlockTitle>
-                  <FileCode className="size-4" aria-hidden />
-                  {file}
-                </CodeBlockTitle>
-              </CodeBlockHeader>
-            ) : null}
-            <CodeBlockContent>
-              {diff.map((line, i) => (
-                <CodeBlockLine key={i} variant={LINE_VARIANT[line.kind]}>
-                  {line.text}
-                </CodeBlockLine>
-              ))}
-            </CodeBlockContent>
-          </CodeBlock>
-        ) : output && output.length > 0 ? (
+        {!diff?.length && output && output.length > 0 ? (
           <CodeBlock aria-label={`${agent.name} output`}>
             <CodeBlockContent>
               {output.map((line, i) => (
@@ -61,6 +45,26 @@ export function CodingAgentRun({
           </CodeBlock>
         ) : null}
       </WorkedTrace>
+      {place ? <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{place}</p> : null}
+      {diff && diff.length > 0 ? (
+        <CodeBlock>
+          {file ? (
+            <CodeBlockHeader>
+              <CodeBlockTitle>
+                <FileCode className="size-4" aria-hidden />
+                {file}
+              </CodeBlockTitle>
+            </CodeBlockHeader>
+          ) : null}
+          <CodeBlockContent>
+            {diff.map((line, i) => (
+              <CodeBlockLine key={i} variant={LINE_VARIANT[line.kind]}>
+                {line.text}
+              </CodeBlockLine>
+            ))}
+          </CodeBlockContent>
+        </CodeBlock>
+      ) : null}
       {onOpenRun ? (
         <div>
           <Button variant="outline" onClick={onOpenRun}>
@@ -77,14 +81,17 @@ export function SurfaceOutput({ metrics, items, secondaryAction, primaryAction, 
     <div data-slot="surface-output" className={cn("flex w-full flex-col gap-3 text-sm", className)}>
       <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(${metrics.length}, minmax(0, 1fr))` }}>
         {metrics.map((m) => (
-          <div key={m.label} className="flex flex-col gap-1 rounded-surface border border-border bg-card p-4">
+          <div
+            key={m.label}
+            className="flex flex-col gap-1 rounded-surface border border-border bg-card shadow-solid-card p-4"
+          >
             <span className="text-muted-foreground">{m.label}</span>
             <span className="text-2xl font-semibold tracking-tight">{m.value}</span>
           </div>
         ))}
       </div>
       {items && items.length > 0 ? (
-        <div className="flex flex-col rounded-surface border border-border bg-card px-4 py-1.5">
+        <div className="flex flex-col rounded-surface border border-border bg-card shadow-solid-card px-4 py-1.5">
           {items.map((item, i) => (
             <div key={item.id}>
               {i > 0 ? <Separator /> : null}
@@ -96,20 +103,7 @@ export function SurfaceOutput({ metrics, items, secondaryAction, primaryAction, 
           ))}
         </div>
       ) : null}
-      {secondaryAction || primaryAction ? (
-        <div className="flex justify-end gap-2">
-          {secondaryAction ? (
-            <Button variant="outline" onClick={secondaryAction.onAction} disabled={secondaryAction.disabled}>
-              {secondaryAction.label}
-            </Button>
-          ) : null}
-          {primaryAction ? (
-            <Button onClick={primaryAction.onAction} disabled={primaryAction.disabled}>
-              {primaryAction.label}
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
+      <CardActions primaryAction={primaryAction} secondaryAction={secondaryAction} />
     </div>
   );
 }

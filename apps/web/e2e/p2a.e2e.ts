@@ -197,8 +197,11 @@ describe("M5 Multi-Bot", () => {
     // The card's Bot owns the Approval; Desk lists it too.
     const [pending] = await api.listApprovals("research-bot", "pending");
     expect(pending?.id).toBe(card.approvalId);
-    const desk = await api.listDesk({ type: "approval" });
-    expect(desk.needsYou.some((d) => d.refId === card.approvalId)).toBe(true);
+    await until(
+      async () => (await api.listDesk({ type: "approval" })).needsYou.find((d) => d.refId === card.approvalId),
+      10_000,
+      "approval on Desk",
+    );
     // Answer from the originating thread (CoS): forwarded to Research Bot's ApprovalStore.
     const approved = await api.resolveApproval(COS, card.approvalId, { approved: true });
     expect(approved.status).toBe("approved");
@@ -446,8 +449,10 @@ describe("M6 Channels", () => {
       120_000,
       "thread round limit",
     );
-    expect(done.replies.at(-1)!.cards).toEqual([{ type: "round-limit" }]);
-    const count = done.replies.length;
+    expect(done.replies.flatMap((r) => r.cards)).toContainEqual({ type: "round-limit" });
+    // Both Bots work at the same time, so the reply of the second Bot can come just after the card.
+    await new Promise((r) => setTimeout(r, 2000));
+    const count = (await thread(threadId)).replies.length;
     await new Promise((r) => setTimeout(r, 2000));
     expect((await thread(threadId)).replies.length).toBe(count);
   });

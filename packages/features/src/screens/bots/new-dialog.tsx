@@ -1,22 +1,15 @@
 import { useBots, useCreateBot, useCreateChannel, useCreateGroup } from "@duckbot/data";
 import type { BotCharacter } from "@duckbot/domain";
 import {
+  ActionDialog,
   Box,
-  Button,
   Checkbox,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
   DuckAvatar,
   Field,
   FieldDescription,
   FieldLabel,
   Input,
   Label,
-  Text,
   ToggleGroup,
   ToggleGroupItem,
 } from "@duckbot/ui";
@@ -93,96 +86,101 @@ export function NewDialog({ kind }: { kind: NewKind }) {
     setMembers((m) => (on ? [...m.filter((s) => s !== slug), slug] : m.filter((s) => s !== slug)));
 
   return (
-    <Dialog open onOpenChange={(open: boolean) => (!open ? close() : undefined)}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{TITLES[kind].title}</DialogTitle>
-          <DialogDescription>{TITLES[kind].description}</DialogDescription>
-        </DialogHeader>
-        <Box className="flex flex-col gap-5">
-          <ToggleGroup
-            type="single"
-            size="sm"
-            value={kind}
-            onValueChange={(v: string) => (newKindOf(v) ? setSearch({ new: v }, { replace: true }) : undefined)}
-            aria-label="What to create"
-          >
-            <ToggleGroupItem value="bot">Bot</ToggleGroupItem>
-            <ToggleGroupItem value="group">Group</ToggleGroupItem>
-            <ToggleGroupItem value="channel">Channel</ToggleGroupItem>
-          </ToggleGroup>
+    <ActionDialog
+      open
+      onOpenChange={(open) => (open ? undefined : close())}
+      title={TITLES[kind].title}
+      description={TITLES[kind].description}
+      error={error ? errorMessage(error) : null}
+      primaryAction={{
+        label: "Create",
+        disabled: !ready,
+        loading: pending,
+        loadingLabel: "Creating…",
+        onAction: submit,
+      }}
+    >
+      <Box className="flex flex-col gap-5">
+        <ToggleGroup
+          type="single"
+          variant="track"
+          size="sm"
+          value={kind}
+          disabled={pending}
+          onValueChange={(v: string) => {
+            // A reset would forget the request that waits. The native ToggleGroup ignores `disabled`.
+            if (pending || !newKindOf(v)) return;
+            for (const request of [createBot, createGroup, createChannel]) request.reset();
+            setSearch({ new: v }, { replace: true });
+          }}
+          aria-label="What to create"
+        >
+          <ToggleGroupItem value="bot">Bot</ToggleGroupItem>
+          <ToggleGroupItem value="group">Group</ToggleGroupItem>
+          <ToggleGroupItem value="channel">Channel</ToggleGroupItem>
+        </ToggleGroup>
+        <Field>
+          <FieldLabel htmlFor="new-name">Name</FieldLabel>
+          <Input
+            id="new-name"
+            placeholder={kind === "bot" ? "Research Bot" : kind === "group" ? "Launch team" : "pricing-desk"}
+            value={name}
+            onChange={(e: ChangeEvent) => setName(e.target.value)}
+          />
+        </Field>
+        {kind !== "group" ? (
           <Field>
-            <FieldLabel htmlFor="new-name">Name</FieldLabel>
+            <FieldLabel htmlFor="new-description">Description</FieldLabel>
             <Input
-              id="new-name"
-              placeholder={kind === "bot" ? "Research Bot" : kind === "group" ? "Launch team" : "pricing-desk"}
-              value={name}
-              onChange={(e: ChangeEvent) => setName(e.target.value)}
+              id="new-description"
+              placeholder={kind === "bot" ? "Finds sources and checks facts." : "What this Channel is for."}
+              value={description}
+              onChange={(e: ChangeEvent) => setDescription(e.target.value)}
             />
           </Field>
-          {kind !== "group" ? (
-            <Field>
-              <FieldLabel htmlFor="new-description">Description</FieldLabel>
-              <Input
-                id="new-description"
-                placeholder={kind === "bot" ? "Finds sources and checks facts." : "What this Channel is for."}
-                value={description}
-                onChange={(e: ChangeEvent) => setDescription(e.target.value)}
-              />
-            </Field>
-          ) : null}
-          {kind === "bot" ? (
-            <Field>
-              <FieldLabel>Duck</FieldLabel>
-              <ToggleGroup
-                type="single"
-                size="sm"
-                value={character}
-                onValueChange={(v: string) => (v ? setCharacter(v as BotCharacter) : undefined)}
-                aria-label="Duck"
-              >
-                {CHARACTERS.map((c) => (
-                  <ToggleGroupItem key={c} value={c} aria-label={DUCK_LABELS[c]}>
-                    <DuckAvatar character={c} size={20} />
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-            </Field>
-          ) : (
-            <Field>
-              <FieldLabel>Bots</FieldLabel>
-              <Box className="flex flex-col gap-2">
-                {list.map((b) => (
-                  <Box key={b.slug} className="flex flex-row items-center gap-2">
-                    <Checkbox
-                      id={`member-${b.slug}`}
-                      checked={members.includes(b.slug)}
-                      onCheckedChange={(on: boolean) => toggle(b.slug, on === true)}
-                    />
-                    <DuckAvatar character={botCharacter(b)} size={20} />
-                    <Label htmlFor={`member-${b.slug}`} className="text-sm font-normal">
-                      {b.name}
-                    </Label>
-                  </Box>
-                ))}
-              </Box>
-              <FieldDescription>
-                {kind === "group" ? "Pick at least two Bots." : "The Chief of Staff posts the welcome."}
-              </FieldDescription>
-            </Field>
-          )}
-          {error ? <Text className="text-sm text-destructive">{errorMessage(error)}</Text> : null}
-        </Box>
-        <DialogFooter>
-          <Button variant="outline" onClick={close}>
-            Cancel
-          </Button>
-          <Button disabled={!ready || pending} onClick={submit}>
-            Create
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        ) : null}
+        {kind === "bot" ? (
+          <Field>
+            <FieldLabel>Duck</FieldLabel>
+            <ToggleGroup
+              type="single"
+              size="sm"
+              value={character}
+              onValueChange={(v: string) => (v ? setCharacter(v as BotCharacter) : undefined)}
+              aria-label="Duck"
+            >
+              {CHARACTERS.map((c) => (
+                <ToggleGroupItem key={c} value={c} aria-label={DUCK_LABELS[c]}>
+                  <DuckAvatar character={c} size={20} />
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+          </Field>
+        ) : (
+          <Field>
+            <FieldLabel>Bots</FieldLabel>
+            <Box className="flex flex-col gap-2">
+              {list.map((b) => (
+                <Box key={b.slug} className="flex flex-row items-center gap-2">
+                  <Checkbox
+                    id={`member-${b.slug}`}
+                    checked={members.includes(b.slug)}
+                    onCheckedChange={(on: boolean) => toggle(b.slug, on === true)}
+                  />
+                  <DuckAvatar character={botCharacter(b)} size={20} />
+                  <Label htmlFor={`member-${b.slug}`} className="text-sm font-normal">
+                    {b.name}
+                  </Label>
+                </Box>
+              ))}
+            </Box>
+            <FieldDescription>
+              {kind === "group" ? "Pick at least two Bots." : "The Chief of Staff posts the welcome."}
+            </FieldDescription>
+          </Field>
+        )}
+      </Box>
+    </ActionDialog>
   );
 }
 
@@ -190,5 +188,6 @@ export function NewDialog({ kind }: { kind: NewKind }) {
 export function NewOverlay() {
   const nav = useNavigation();
   const kind = newKindOf(nav.search.new);
-  return kind ? <NewDialog key={kind} kind={kind} /> : null;
+  // No `key`: one dialog stays open for all three, so it can give the focus back when it closes.
+  return kind ? <NewDialog kind={kind} /> : null;
 }

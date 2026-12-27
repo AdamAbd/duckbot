@@ -1,20 +1,10 @@
 import { usePlatform } from "@duckbot/data";
 import type { ModelVendor } from "@duckbot/domain";
-import {
-  Box,
-  Button,
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  DialogDescription,
-  DialogHeader,
-  Icon,
-  Text,
-  AppLogo,
-} from "@duckbot/ui";
+import { ActionDialog, Box, Button, Icon, Text, AppLogo } from "@duckbot/ui";
 import { ExternalLink } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { VENDOR_LOGOS, vendorLabel } from "./catalog";
+import { MaskedField, useMaskedValue } from "./parts";
 
 type Service = ModelVendor | "composio" | "instabox" | "infisical";
 const guides: Record<Service, [string, string, string, string]> = {
@@ -106,39 +96,73 @@ export function KeyGuide({ service }: { service: Service }) {
     </Box>
   );
 }
+/** How to get a key. With `onSubmit`, it also has the field that saves the key in Vault. */
 export function KeyDialog({
   service,
   onClose,
+  label = "",
+  placeholder = "Paste key",
+  pending = false,
+  blocked = false,
+  error,
+  onSubmit,
   children,
 }: {
   service: Service;
   onClose: () => void;
+  /** Label of the key field. */
+  label?: string;
+  placeholder?: string;
+  pending?: boolean;
+  /** Another field is not valid. */
+  blocked?: boolean;
+  error?: string | null;
+  onSubmit?: (value: string) => void;
+  /** Fields before the key. The first one gets the focus. */
   children?: ReactNode;
 }) {
+  const masked = useMaskedValue();
   const logo =
     service === "composio" || service === "instabox" || service === "infisical" ? null : VENDOR_LOGOS[service];
+  const submit = () => {
+    if (pending || blocked) return;
+    const value = masked.take();
+    if (value) onSubmit?.(value);
+  };
   return (
-    <Dialog
+    <ActionDialog
       open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
+      onOpenChange={(open) => (open ? undefined : onClose())}
+      media={logo ? <AppLogo app={logo} /> : null}
+      title={`Connect ${serviceName(service)}`}
+      description="Duck Bot saves your key in Vault. Bots never see it."
+      {...(onSubmit
+        ? {
+            primaryAction: {
+              label: "Save",
+              disabled: blocked || !masked.ready,
+              loading: pending,
+              loadingLabel: "Saving…",
+              onAction: submit,
+            },
+          }
+        : { secondaryAction: { label: "Done", onAction: onClose } })}
     >
-      <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            {logo ? <AppLogo app={logo} /> : null}Connect {serviceName(service)}
-          </DialogTitle>
-          <DialogDescription>Duck Bot saves your key in Vault. Bots never see it.</DialogDescription>
-        </DialogHeader>
-        <KeyGuide service={service} />
-        {children ?? (
-          <Button className="self-end justify-self-end" variant="outline" size="sm" onClick={onClose}>
-            Done
-          </Button>
-        )}
-      </DialogContent>
-    </Dialog>
+      <KeyGuide service={service} />
+      {children}
+      {onSubmit ? (
+        <MaskedField
+          id="service-key"
+          label={label}
+          placeholder={placeholder}
+          autoFocus={!children}
+          masked={masked}
+          disabled={pending}
+          error={error ?? null}
+          onEnter={submit}
+        />
+      ) : null}
+    </ActionDialog>
   );
 }
 export function KeyHelp({ service }: { service: Service }) {

@@ -29,7 +29,7 @@ flowchart LR
 | Component | Phase 1 | Phase 2 | Phase 3+ |
 |---|---|---|---|
 | **Tools** | Apps (Composio BYOK), custom MCP, Skills (`/`), Coding Agents on Desktop/Computer, terminal on Computer | Inter-Bot tools (Handoff Cards, Channel posting, Task claiming), MCP Control Plane, send email | Managed browser automation |
-| **Surface** | Web, Desktop (macOS), Rail + Contacts Panel, Quiet-pill Top Bar & Composer, Settings Modal, Bot Panel, Usage | Android (Expo), Email, Desktop (Windows/Linux), Groups (Responder Modes), Channels & Thread Panel | Telegram, WhatsApp, iMessage, iOS |
+| **Surface** | Web, Desktop (macOS), Sidebar, Top Bar & Quiet-pill Composer, Settings Modal, Bot Panel, Usage | Android (Expo), Email, Desktop (Windows/Linux), Groups (Responder Modes), Channels & Thread Panel | Telegram, WhatsApp, iMessage, iOS |
 | **Memory** | Profile, Profile Proposals, Activity Log, Long-term Memory, Dreaming, Memory Changelog | Shared User Memory across Bots, per-Channel Memory, Cross-Bot Dreaming digest | — |
 | **Proactivity** | Routine (chat-only creation + week-strip agenda), Trigger (Composio), Heartbeat, Task (list), Desk | Kanban, multi-Bot Task Leases, inbound email & Channel Triggers | — |
 | **Permissions** | Action Class, Policy, Policy Gate, Approval, Vault (built-in + Infisical), execution isolation | Per-Bot Policy in Group/Channel, inter-Bot delegation limits | — |
@@ -85,9 +85,8 @@ Duck Bot names the interaction component **Surface** to prevent naming collision
 
 Desktop and web Surfaces use one calm shell:
 
-- **Rail:** Vertical icon rail with `Chats`, `Desk`, `Tasks`, `Routines`, the **Usage Ring**, **Settings**, and the User avatar (**User Menu**).
-- **Contacts Panel:** Lists `Pinned`, `Bots`, `Groups`, `Channels`, and a `Connect apps` pill. Phase 1 accounts have one Chief of Staff (no Groups or Channels).
-- **Quiet-pill Top Bar:** Centred Bot Identity pill with `History` and `More` actions on chat pages only.
+- **Sidebar:** One 300 px column. It has the main items, the search field, the lists `Pinned` and `Recent`, `Connect apps`, the **User Menu**, the **Usage Ring**, and **Settings**. See [routes.md](./routes.md#sidebar).
+- **Top Bar:** One raised pill, the **Bot Identity**, with `History` and `More` on chat pages. See [routes.md](./routes.md#top-bar).
 - **Quiet-pill Composer:** Single 48 px line (`+`, placeholder, mic, send). While the Bot works, a round, neutral Stop icon button replaces send. A message sent while the Bot works steers the current turn (no queue).
 - **Worked Trace:** One row per Bot work turn. It shows the current step and elapsed time while the Bot works, then goes away. `Show steps` in the More menu opens the steps again. The row stays if a tool fails (with a deterministic error badge), if the User stops the turn, or in Advanced Mode. The current code always keeps the folded row (M21 changes it). Never display money amounts in the UI. See [chat.md](./chat.md) for all chat UX rules.
 - **Settings Modal:** Global modal with eleven tabs in two groups. `You` has `Account`, `General` (Theme, chat, and time settings), `Notifications`, and `Usage`. `Bots` has `Bots` (planned for [M28](../roadmap/phase-3-expansion.md#m28-shared-bots) and M46), `Models`, `Apps`, `Skills`, `Email` (M47), `Vault`, and `Computers` (grouped into `Desktops` and `Cloud computers`). On desktop, `Search settings` is the first item above the groups, and there is no `Settings` title. The `/` key moves the focus to the search field, except when the User types in a field. The field shows this key. Close (×) is at the right of the page header, after the page button. A detail page also has Back at the left. An amber dot shows a tab that needs attention, for example an App with an expired sign-in. The content is a rounded panel, the same as the main panel of the app. Search finds a setting by name on all tabs. The results replace the tabs, and each result shows its tab. `Esc` clears the search first, then closes the modal. On mobile, the settings list has the same two groups, then `Log out`. A row can show a short value, for example `4 installed`. Close (×) is at the left of the list header. The pages in the list have Back in the same position. The `Search settings` bar is at the bottom of the list. It opens a separate search page with the field above the keyboard. Back returns to the settings list.
@@ -170,7 +169,7 @@ Desktop and web Surfaces use one calm shell:
 
 ### Usage
 
-The **Usage** Settings tab and Rail **Usage Ring** strictly separate two data sources ([ADR 0009](../adr/0009-usage-official-interfaces-only.md)).
+The **Usage** Settings tab and Sidebar **Usage Ring** strictly separate two data sources ([ADR 0009](../adr/0009-usage-official-interfaces-only.md)).
 
 **Planned (M23):** The current code shows the percent used in two sections on one page, with one `Warn me at 80%` switch. It has no tabs, no pace mark, and no `Refresh`. The design is:
 
@@ -220,6 +219,8 @@ The Composer uses Tiptap (ProseMirror, `@tiptap/react` 3.x) and serializes to Ma
 | **Long-term Memory** | Durable facts and insights | Vector recall per work turn | SQLite in `BotAgent` DO plus Vectorize |
 
 The User reads the Activity Log in Bot Panel `Memory` -> `Activity log`, one day at a time, with search across archived days. Each event is one row in a card: an icon for its type, a title, one line of detail, and the time. An event that waits for an Approval is orange. The new layout is planned for M23.
+
+A Memory list that does not load shows `Try again`, never an empty list. The Dreaming card on Desk uses the same rule. `Remove` and `Forget` ask the User first. If a change fails, a message shows and the entry stays.
 
 A Bot writes to Long-term Memory in two ways:
 
@@ -279,7 +280,9 @@ This improves on `twibbot/app`, which only kept append-only `memory_revisions` w
 
 Every trigger produces a **Run** counted against a daily per-Bot budget because the User pays BYOK Model usage. Each Bot has a daily Run limit (default 50) and a Coding Agent time limit (default 30 minutes). Limits use counts and time, never money. The User changes both in Bot Panel `Policy` -> `Runs`. A Heartbeat with nothing to report ends silently with no notification.
 
-**Chat-only Routines and Week Agenda:** Users create, edit, and pause Routines in chat only (no "New routine" form button). Phase 1 includes a read-only week-strip Routine agenda (`/routines`) with date range and Bot filter. M22 adds a section `Paused` below the agenda. The User resumes a Routine in chat.
+**Chat-only Routines and Week Agenda:** Users create, edit, and pause Routines in chat only (no "New routine" form button). Phase 1 includes a read-only week-strip Routine agenda (`/routines`) with date range and Bot filter. Each day is one card. The section `Paused` below the agenda lists paused Routines, and the User resumes them in chat. The Bot filter in the Top Bar applies to the agenda, `Paused`, and `Triggers`, and stays in the URL.
+
+If the week does not load, or the User is offline, the page says that the Routines can still run and offers `Try again`. The week, the day, and the filter stay.
 
 **Routine details and `Run now`:** The details show the schedule, the next local time, and one `Last Run` with its result. The last Run is the newest of the Runs and the Missed Runs. On a phone, the details open as a drawer.
 
@@ -306,7 +309,7 @@ Every trigger produces a **Run** counted against a daily per-Bot budget because 
 - A notification does not show these values. It has no `Approve` button for a Routine change and opens Desk.
 - The Routine tools keep the Action Class `read`, so a Bot with the read-only first look can still propose a Routine. The Approval does not depend on the Action Class.
 
-**Chat-only Triggers:** Users create, edit, and pause Triggers in chat only. Creating a Trigger is a `write` action and asks for Approval because it changes the User's App account. `/routines` lists Triggers in a `Triggers` section. Polled Composio Triggers (such as Gmail) can arrive minutes late (Composio docs).
+**Chat-only Triggers:** Users create, edit, and pause Triggers in chat only. Creating a Trigger is a `write` action and asks for Approval because it changes the User's App account. `/routines` lists the active and paused Triggers of all Bots in a `Triggers` section. Polled Composio Triggers (such as Gmail) can arrive minutes late (Composio docs).
 
 **Correct timezone handling:** `twibbot/app` ran Routines in UTC only. In Duck Bot:
 
@@ -324,7 +327,11 @@ Every trigger produces a **Run** counted against a daily per-Bot budget because 
 - If a check or the request fails, the server does not read the page. The Routine wakes the Model on each Run. This also applies to a Routine saved earlier with an address that is not public HTTPS.
 - **Remaining risk:** Workers has `resolve4` and `resolve6` from `node:dns` (DNS over HTTPS to 1.1.1.1), but no `lookup`. `fetch` resolves the name again, and a Worker cannot select the IP address of a request. A host that changes its DNS answer between the two steps can pass the check (DNS rebinding). In production, the request starts from the Cloudflare network, not from the network of the User.
 
-**Desk** is the single proactive view on desktop and mobile (`/desk`). Desk shows two sections in one list with Bot and Type filters and no tabs. **Needs you** holds all pending Approvals (the current code adds only the ones from background work; M22 adds the ones from chat), `request_secret` cards, Missed Runs, Profile Proposals, and Usage warnings. **Done while you were away** holds expired Approvals, Routine results, Channel replies, and Dreaming summaries. Important `Needs you` items trigger notifications.
+**Desk** is the single proactive view on desktop and mobile (`/desk`). Desk shows two sections in one list and no tabs. One menu in the Top Bar has the Bot and Type filters. **Needs you** holds all pending Approvals, from background work and from chat, `request_secret` cards, Missed Runs, Profile Proposals, and Usage warnings. **Done while you were away** holds answered and expired Approvals, Routine results, Channel replies, and Dreaming summaries. Important `Needs you` items trigger notifications.
+
+- **Filters:** They are in the URL. The page shows each active filter as a pill that the User can close. When the User comes back to Desk from the sidebar, the last filters are active again. A new start of the application shows all of Desk.
+- **Failed answer:** The item stays, and the card shows why the answer failed. Duck Bot never sends an answer again by itself, also not when the device is online again. After each error, Desk loads again. If another Surface was first, the card shows the saved result.
+- **Missed Run:** One Missed Run starts at most one Run. The server saves the answer and the Run in one step. A second `Run now`, a `Skip`, or a Catch-up at the same time starts nothing.
 
 ### Notifications
 
@@ -394,11 +401,28 @@ Users manage notifications in Settings -> `Notifications`. This tab is in the `Y
 - **TanStack AI interrupt narrowing:** Use `useChat` (`threadId` required) with `interrupts` and `resolveInterrupts`, and call per-item `resolveInterrupt(approved, { editedArgs? })`. Server-only tools without `approvalSchema` emit `kind: 'server-tool-approval'`. Server tools with `approvalSchema` emit `kind: 'generic'`. Client-registered tools emit `kind: 'tool-approval'`. Model-generated Generative UI events count as ordinary User input and must pass server Zod validation.
 - **When the User is online:** Approval appears as an inline chat card. Approving authorizes exactly one call with the exact same inputs. When the inline Approval card is out of view, a docked Approval card shows above the Composer.
 - **During a background Run:** Approval enters Desk (`Needs you`) and sends a push notification. The Bot can continue other work while the Run stays in `waiting` state until resolved.
+- **Desk copy:** `ApprovalDesk` (`permissions/approval-desk.ts`) copies the saved status of each Approval to Desk. It never decides. If Desk does not answer, chat continues and an alarm tries again after 30 seconds. The store keeps the last status that Desk got, so the next start of the Bot finishes a copy that a restart stopped.
+  - An Approval from chat sends no push while a Surface has the chat of this Bot open. A chat in a hidden tab or window is open too. An Approval from background work always sends one.
+  - Chat and Desk use one presenter (`approvalRows` and `approvalResult`). It shows every field with the same labels, and the same result text for each Action Class. Vault values stay redacted.
+  - The Approval saves why it closed without an answer: a new message, Stop, or the end of the Run. `You denied` shows only after the User selects `Deny`.
+  - Desk loads again every 10 seconds while the page is visible, and after each answer.
 - Unresolved Approvals expire after 24 hours. An expired Approval counts as Deny, and Desk moves it to `Done while you were away` (Cloudflare Agents HITL docs).
   - A read reports an Approval past its time as expired, and writes nothing. The server refuses a late answer from this time.
   - Only `BotAgent.finishExpiry` saves an expiry. First it sends Deny to the Coding Agent and changes the Desk item. Then it saves the expiry and continues the Run in one write. The alarm starts this work one second after the expiry time, because the scheduler drops the milliseconds. Each start of the Bot also starts it, so a restart loses nothing. If a step fails, a new alarm tries it again after five minutes.
   - On its first start with this version, a Bot closes each Run that still waits only because of an expired Approval. It does not continue this Run, so no old action runs. A Run with another open Approval continues to wait for it.
+- **Restart after an answer:** The server saves the answer first, and then the Run continues. If the Bot restarts between these steps, its next start continues the Run one time.
+  - The claim of the continuation and the new turn are one write. A restart after this write fails the new turn, because it is not known whether the action ran. The action does not run again, and the User sees that the work stopped.
+  - If the Approval is past its 24 hours at this start, the Run closes as failed and no action runs.
+  - If a restart stops the answer to a Coding Agent, the next start sends it. An alarm tries again each 30 seconds until it arrives or the Run ends. The Desktop takes one answer for each request. An `Approve` past its 24 hours arrives as Deny.
 - **One-call Coding Agent Approvals:** Duck Bot never offers Coding Agent "approve for session" choices. `Approve` always authorizes one call.
+- **Values of a Coding Agent Approval:** The card shows the full command or task, each other value of the tool call, the computer, the folder, the branch, and the account.
+  - The values come from the server and the Desktop, never from the text of a Coding Agent or a Model. A value that is not known shows `Not known`.
+  - The account is one of four fixed texts, for example `Your API key`. It never contains a token, a key, or an account name.
+  - A notification and the docked card have no `Approve` button. The User answers on the full card, in chat or on Desk.
+  - If the computer, the folder, the branch, or the account changes before the answer, the Run does not start.
+  - `Run folder` is the folder where the Run started. If the Desktop knows that the command uses another folder, the card shows that folder too.
+- **Task length:** A task for a Coding Agent has a maximum of 64,000 characters. The computer can set a lower limit, because it counts bytes. In a direct chat, the Bot replies that a longer message is too long, and no Run starts.
+- **Computer of a Run:** The server saves the name of the computer and the folder with each Run. An old Run keeps them after the User renames or removes the computer.
 - **Policy for Coding Agent prompts:** The server applies the Bot Policy to each prompt of a Coding Agent. `Deny` refuses it. `Ask` creates an Approval. `Allow` runs it only when the Desktop reports that the action stays in the Run folder. These prompts always ask the User:
   - a shell command that deletes data, for example `rm` (Action Class `destructive`)
   - a request to leave the vendor sandbox, or to change a file outside the Run folder
@@ -424,6 +448,7 @@ See [ADR 0008](../adr/0008-vault-secrets-never-in-context.md) for full details.
 - Vault supports two backends. Built-in Vault encrypts BYOK Keys in `UserHub` DO with a master key in Cloudflare Secrets Store. User-owned Infisical uses REST v4 plus Agent Vault proxy with per-Run session tokens. Keep HTTP session logs enabled because they record metadata only. Never route Database or SSH through Agent Vault.
 - If a Bot needs a missing Secret, it sends a host-plus-header bound masked `request_secret` card. The User writes the Secret directly into Vault without sending it through chat. The name, the host, and the status on the card come only from the server record. Model text cannot change them.
 - `Not now` cancels the request in chat and on Desk. The card then shows `Not added`. `UserHub` handles one answer at a time for each card, so the first answer wins. A later answer from another Surface shows the first result. An open chat updates through its socket. An open Desk looks for the answer each 10 seconds.
-- After `Not now`, the harness changes the stored tool result to `not_added`. A chat Bot then starts one new turn and continues without the Secret. If a turn already works in the thread, that turn reads the result. This is also true for a background Run that still works. A background Run that ended starts nothing, because a second Run could repeat its completed actions. A paused Bot and a turn that the User stopped also start nothing: the next turn reads the stored result. The system prompt of each Routine, Trigger, and Heartbeat Run gives the names that the User did not add, so the Bot does not ask again.
+- After `Save` or `Not now`, `UserHub` tells the Bot the name and the status, never the value. If the Bot does not answer, an alarm tries again after 30 seconds. After a restart, `UserHub` sends each answer that did not arrive. The harness changes the stored tool result to `saved` or `not_added`. A chat Bot then starts one new turn: it continues with the Secret or without it. A repeated report starts nothing. If a turn already works in the thread, that turn reads the result. This is also true for a background Run that still works. A background Run that ended starts nothing, because a second Run could repeat its completed actions. A paused Bot and a turn that the User stopped also start nothing: the next turn reads the stored result. The system prompt of each Routine, Trigger, and Heartbeat Run gives the names that the User did not add, so the Bot does not ask again.
+- In a Group and a Channel, the card shows below the message of the Bot when its Run ends or waits for an Approval. The message has only the id of the request. The card and Desk read the same record in `UserHub`, and look for an answer each 10 seconds. The Run does not wait for the answer, and the answer starts no second Run. The next reply of this Bot there reads the stored result.
 - `Not now` during onboarding goes back one step: from `A3` to `A2`, and from `A5` to the chips of `A4`.
 - M1 builds the masked `request_secret` card for the Model BYOK Key on `A3` only. In the flowchart, the "Connect email & calendar" Suggestion Chip on `A4` appears from M2 (hidden in M1). It opens an inline masked `request_secret` card in chat (`A5`) for the Composio BYOK Key. The value goes directly to Vault and never enters chat messages. After the key is saved, `A6` asks the User to sign in to Google. The App sign-in link expires in 10 minutes (Composio docs). Settings `Apps` manages Apps later.

@@ -294,9 +294,7 @@
   --spacing-mobile-content: 358px; /* Content width on a 390 mobile screen (16 gutters). */
   --spacing-panel: 400px; /* Width of right side panels (Thread Panel, Bot Panel) and auth panels. */
   --spacing-popover: 288px; /* Width of popovers and menus. */
-  --spacing-rail: 52px; /* Icon rail of the app sidebar (Chats, Desk, Routines, usage, settings). */
-  --spacing-sidebar: 256px; /*  */
-  --spacing-sidebar-panel: 268px; /* Contact panel next to the rail: pinned tiles, Bots, Groups, Connect apps. */
+  --spacing-sidebar: 300px; /* The one sidebar of web and Desktop. */
 
   /* Shadows (effect styles shadow/*) */
   --shadow-2xs: 0px 1px 2px 0px rgb(0 0 0 / 0.09);
@@ -309,7 +307,7 @@
   --shadow-2xl: 0px 1px 2px 0px rgb(0 0 0 / 0.45);
 
   /* Solid Layers shadows → utilities like shadow-solid-card. The values change with the Theme.
-     `cn` does not know these names: replace an old `shadow-*` class, do not add a second one. */
+     Use `cn` from `packages/ui/src/lib/cn.ts`: it knows these names, so the last shadow wins. */
   --shadow-solid-card: var(--solid-card);
   --shadow-solid-composer: var(--solid-composer);
   --shadow-solid-dialog: var(--solid-dialog);

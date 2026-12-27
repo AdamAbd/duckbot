@@ -42,7 +42,7 @@ Run these steps only when you are told to deploy. `cf` must be logged in.
 
 M7 notes:
 
-- D1 migration `0003_mcp_oauth` adds the OAuth tables of the MCP Control Plane. The `BotAgent` migrations `0005_task_thread` and `0006_run_task` run by themselves in each Durable Object.
+- D1 migration `0003_mcp_oauth` adds the OAuth tables of the MCP Control Plane. The `BotAgent` migrations `0005_task_thread`, `0006_run_task`, and `0008_approval_desk` run by themselves in each Durable Object.
 - `DUCKBOT_PUBLIC_URL` also sets the MCP Control Plane resource (`<origin>/mcp`) and token issuer (`<origin>/api/auth`). Access tokens are bound to these values. Do not change the origin after agents connect: they must connect again.
 - No new binding and no new secret. The token signing keys are in D1 (`jwks`), encrypted with `BETTER_AUTH_SECRET`.
 
@@ -56,6 +56,11 @@ M8 notes (Email Surface and Theme):
 M23 notes (Delete Bot):
 
 - D1 migration `0006_same_moonstone` adds `bots.deleting_at`. Each Bot lookup reads it, so apply it with `vp run web#db:migrate:remote` before the deploy that uses it.
+
+M20 notes (conversation list):
+
+- D1 migration `0007_narrow_riptide` adds the conversation summary to `bots`, `groups`, and `channels`, and the table `open_approvals`. Each Bot lookup reads the new columns, so apply it with `vp run web#db:migrate:remote` before the deploy that uses it. It only adds, so the earlier version continues to work.
+- The first list request of each User after the deploy wakes each conversation of this User one time. Old messages then count as read.
 
 Email go-live (owner steps; do them in the Cloudflare dashboard or with `cf`, not from an agent):
 

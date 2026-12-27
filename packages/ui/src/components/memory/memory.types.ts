@@ -18,9 +18,12 @@ export interface DreamingChange {
 /** Overnight Dreaming result: added / updated / removed memory, each with Undo. */
 export interface DreamingDiffCardProps {
   title?: string;
-  description?: string;
+  /** Shown at the right of the title, for example `3 changes`. */
+  count?: number;
   changes: DreamingChange[];
   onUndo?: (id: string) => void;
+  /** The last Undo failed. The change stays in the card. */
+  error?: string | undefined;
   /** Ids whose Undo is waiting for the server. */
   pendingIds?: string[];
   className?: string;

@@ -12,6 +12,7 @@ export * from "./clock";
 export * from "./coding";
 export * from "./control-plane";
 export * from "./collaboration";
+export * from "./conversation";
 export * from "./desk";
 export * from "./email";
 export * from "./ids";

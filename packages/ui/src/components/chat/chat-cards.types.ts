@@ -34,6 +34,8 @@ export interface PlanCardProps {
 export interface RoundLimitProps {
   onContinue?: () => void;
   onSummary?: () => void;
+  /** The action that waits for the server. */
+  pending?: "continue" | "summary";
   className?: string;
 }
 
@@ -44,6 +46,8 @@ export interface Choice {
 }
 
 export interface ChoiceListCardProps {
+  /** Line above the title, for example `DeskCardHeader`. */
+  meta?: ReactNode;
   title: string;
   description?: string;
   choices: readonly Choice[];

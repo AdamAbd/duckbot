@@ -25,15 +25,15 @@ import {
   ItemMedia,
   ItemTitle,
   ListSection,
-  Spinner,
   Text,
+  SectionHeader,
 } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, Plus, Server } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AgentsSection } from "../../control-plane/agents-section";
 import { APP_CATEGORIES, appCategory, appLogo, type AppCategory } from "../catalog";
-import { ConfirmDialog, ErrorState, Legend, LoadingRows, Logo, SearchField, SecretInput, errorMessage } from "../parts";
+import { ConfirmDialog, ErrorState, LoadingRows, Logo, SearchField, errorMessage } from "../parts";
 
 /** Composio's API host: the Composio key is only ever sent there. */
 const COMPOSIO_BINDING = { host: "backend.composio.dev", header: "x-api-key", scheme: "" };
@@ -90,7 +90,7 @@ function useAppConnect() {
       setError(errorMessage(e));
     }
   };
-  return { start, waiting, pending: connect.isPending, error };
+  return { start, waiting, connecting: connect.isPending ? connect.variables : null, error };
 }
 
 function ComposioKey() {
@@ -107,26 +107,24 @@ function ComposioKey() {
           Connect Composio
         </Button>
         {open ? (
-          <KeyDialog service="composio" onClose={() => setOpen(false)}>
-            <SecretInput
-              autoFocus
-              label="Composio key"
-              onCancel={() => setOpen(false)}
-              pending={save.isPending}
-              error={save.error ? errorMessage(save.error) : null}
-              onSubmit={(value) =>
-                save.mutate(
-                  { name: COMPOSIO_KEY_NAME, kind: "composio-key", vendor: null, binding: COMPOSIO_BINDING, value },
-                  {
-                    onSuccess: () => {
-                      setOpen(false);
-                      void qc.invalidateQueries({ queryKey: queryKeys.apps });
-                    },
+          <KeyDialog
+            service="composio"
+            onClose={() => setOpen(false)}
+            label="Composio key"
+            pending={save.isPending}
+            error={save.error ? errorMessage(save.error) : null}
+            onSubmit={(value) =>
+              save.mutate(
+                { name: COMPOSIO_KEY_NAME, kind: "composio-key", vendor: null, binding: COMPOSIO_BINDING, value },
+                {
+                  onSuccess: () => {
+                    setOpen(false);
+                    void qc.invalidateQueries({ queryKey: queryKeys.apps });
                   },
-                )
-              }
-            />
-          </KeyDialog>
+                },
+              )
+            }
+          />
         ) : null}
       </Box>
     </ListSection>
@@ -136,12 +134,14 @@ function ComposioKey() {
 function AppTile({
   tile,
   waiting,
+  connecting,
   busy,
   onConnect,
   onDisconnect,
 }: {
   tile: Tile;
   waiting: boolean;
+  connecting: boolean;
   busy: boolean;
   onConnect: () => void;
   onDisconnect: () => void;
@@ -151,25 +151,34 @@ function AppTile({
   let action;
   if (waiting) {
     action = (
-      <Button variant="outline" size="sm" disabled>
-        <Spinner data-icon="inline-start" aria-hidden />
-        Waiting
+      <Button variant="outline" size="sm" loading loadingLabel="Waiting…">
+        Connect
       </Button>
     );
   } else if (c && c.status !== "connected") {
     action = (
-      <Button variant="outline" size="sm" disabled={busy} aria-label={`Reconnect ${tile.name}`} onClick={onConnect}>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={busy}
+        loading={connecting}
+        loadingLabel="Connecting…"
+        aria-label={`Reconnect ${tile.name}`}
+        onClick={onConnect}
+      >
         Reconnect
       </Button>
     );
   } else if (c) {
     action = (
       <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-sm" aria-label={`${tile.name} options`}>
-            <Icon as={ChevronRight} />
-          </Button>
-        </DropdownMenuTrigger>
+        <DropdownMenuTrigger
+          render={
+            <Button variant="ghost" size="icon-sm" aria-label={`${tile.name} options`}>
+              <Icon as={ChevronRight} />
+            </Button>
+          }
+        />
         <DropdownMenuContent align="end">
           <DropdownMenuItem onSelect={onConnect}>Add another account</DropdownMenuItem>
           <DropdownMenuItem variant="destructive" onSelect={onDisconnect}>
@@ -180,7 +189,15 @@ function AppTile({
     );
   } else {
     action = (
-      <Button variant="outline" size="sm" disabled={busy} aria-label={`Connect ${tile.name}`} onClick={onConnect}>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={busy}
+        loading={connecting}
+        loadingLabel="Connecting…"
+        aria-label={`Connect ${tile.name}`}
+        onClick={onConnect}
+      >
         <Icon as={Plus} />
         Connect
       </Button>
@@ -225,7 +242,7 @@ export function AppsPage({
   const [confirm, setConfirm] = useState<Tile | null>(null);
 
   if (apps.isPending) return <LoadingRows rows={5} />;
-  if (apps.isError) return <ErrorState error={apps.error} onRetry={() => void apps.refetch()} />;
+  if (apps.isError) return <ErrorState error={apps.error} onRetry={() => apps.refetch()} />;
 
   const byToolkit = new Map(apps.data.connections.map((c) => [c.toolkit, c]));
   const toTile = (item: AppCatalogItem): Tile => ({
@@ -251,7 +268,8 @@ export function AppsPage({
       key={t.toolkit}
       tile={t}
       waiting={connector.waiting === t.toolkit}
-      busy={connector.pending}
+      connecting={connector.connecting === t.toolkit}
+      busy={connector.connecting !== null}
       onConnect={() => void connector.start(t.toolkit)}
       onDisconnect={() => setConfirm(t)}
     />
@@ -279,7 +297,7 @@ export function AppsPage({
         {APP_CATEGORIES.map((cat) => (
           <Button
             key={cat}
-            variant={category === cat ? "default" : "secondary"}
+            variant="secondary"
             size="sm"
             aria-pressed={category === cat}
             onClick={() => setCategory(category === cat ? null : cat)}
@@ -301,13 +319,13 @@ export function AppsPage({
         <>
           {connected.length > 0 ? (
             <Box className="flex flex-col gap-2">
-              <Legend count={connected.length}>Connected</Legend>
+              <SectionHeader title="Connected" count={connected.length} />
               <Grid>{connected.map(tile)}</Grid>
             </Box>
           ) : null}
           {groups.map((g) => (
             <Box key={g.cat} className="flex flex-col gap-2">
-              <Legend count={g.tiles.length}>{g.cat}</Legend>
+              <SectionHeader title={g.cat} count={g.tiles.length} />
               <Grid>{g.tiles.map(tile)}</Grid>
             </Box>
           ))}
@@ -332,7 +350,7 @@ export function AppsPage({
                 ) : (
                   `${s.tools.length} tools`
                 ),
-              actions: <Icon as={ChevronRight} className="size-4" />,
+              chevron: true,
               onSelect: () => onOpenMcp(s.id),
             };
           })}
@@ -345,6 +363,7 @@ export function AppsPage({
         title={`Disconnect ${confirm?.name ?? ""}?`}
         description="Bots can't use this app until you connect it again."
         confirmLabel="Disconnect"
+        pendingLabel="Disconnecting…"
         pending={disconnect.isPending}
         error={disconnect.error ? errorMessage(disconnect.error) : null}
         onConfirm={() => confirm && disconnect.mutate(confirm.toolkit, { onSuccess: () => setConfirm(null) })}

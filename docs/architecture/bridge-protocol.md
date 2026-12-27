@@ -493,3 +493,20 @@ During this wait, `session.input` returns `session_not_found`, as for a finished
 Codex: the daemon sends `account/rateLimits/read` after sign-in and reads each `account/rateLimits/updated`.
 Antigravity has no official interface, so the daemon sends nothing for it.
 See [ADR 0009](../adr/0009-usage-official-interfaces-only.md#interfaces) for the sources.
+
+## 2026-12-27 — Full action of a permission prompt
+
+`session.permission` has three new optional fields. This change is additive.
+
+| Field | Rule |
+|---|---|
+| `command` | Main text of the action, never cut: a command, a file, or an address. If the tool has none of these, it is the full input. Absent when the vendor does not report it, or when `command` and `input` together are larger than 200,000 bytes as JSON |
+| `input` | JSON object with the other values of the tool call, for example the new text of a file. Sent only together with `command` |
+| `folder` | Folder of the action, only when the vendor reports it and it is not the Run folder. Maximum 4096 bytes. A folder in the worktree of the Run is shown as the same folder of the project. `@bot/<sha256>/…` is a folder in the private folder of the Bot |
+
+- Claude Code: the values come from the tool call. Claude Code does not report the folder of a command.
+- Codex: `command`, `cwd`, and `networkApprovalContext` of the request. A request that is not a new command, for example `writeStdin` or a file change, has no `command`.
+- Antigravity: `rawInput` of the ACP tool call, when the vendor sends it.
+
+`detail` keeps its maximum of 4000 bytes, so an older server still works. Codex and Antigravity prompts now have it too.
+An older Desktop app sends no `command`. The server then uses `detail`, and the Approval says when a part of the action can be missing.

@@ -15,6 +15,18 @@ const userId = () =>
     .notNull()
     .references(() => user.id, { onDelete: "cascade" });
 
+/**
+ * Sidebar summary of one conversation. Only its owner (`BotAgent`, `GroupDO`, `ChannelDO`) writes it
+ * (packages/harness/src/surfaces/conversation.ts). The text is User content: never log it.
+ */
+const conversationSummary = () => ({
+  lastMessageText: text("last_message_text"),
+  lastMessageAt: integer("last_message_at", { mode: "timestamp_ms" }),
+  unreadCount: integer("unread_count").default(0).notNull(),
+  /** Read position of the User. Null: the owner did not write this summary yet. */
+  readAt: integer("read_at", { mode: "timestamp_ms" }),
+});
+
 export const bots = sqliteTable(
   "bots",
   {
@@ -33,6 +45,7 @@ export const bots = sqliteTable(
       .notNull(),
     /** Set when a deletion starts. Every lookup skips the Bot from then on; the row goes last. */
     deletingAt: integer("deleting_at", { mode: "timestamp_ms" }),
+    ...conversationSummary(),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).default(now).notNull(),
   },
   (t) => [uniqueIndex("bots_user_slug_uq").on(t.userId, t.slug), index("bots_user_idx").on(t.userId)],
@@ -124,9 +137,31 @@ export const groups = sqliteTable(
       .notNull(),
     roundLimit: integer("round_limit").default(6).notNull(),
     archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
+    ...conversationSummary(),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).default(now).notNull(),
   },
   (t) => [index("groups_user_idx").on(t.userId)],
+);
+
+/**
+ * Copy of the open Approvals of each Bot, so the sidebar can show `Needs your Approval` without a call
+ * to each Bot. The `ApprovalStore` is the truth: `BotAgent` replaces its rows after each change, and a
+ * reader ignores a row past `expires_at`. No Approval content.
+ */
+export const openApprovals = sqliteTable(
+  "open_approvals",
+  {
+    approvalId: text("approval_id").primaryKey(),
+    userId: userId(),
+    /** The Bot that asks. */
+    botId: text("bot_id")
+      .notNull()
+      .references(() => bots.id, { onDelete: "cascade" }),
+    /** Group, Channel, or other Bot that shows the card. Null: the chat of the Bot. */
+    shownIn: text("shown_in"),
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [index("open_approvals_user_idx").on(t.userId), index("open_approvals_bot_idx").on(t.botId)],
 );
 
 export const groupMembers = sqliteTable(
@@ -151,6 +186,7 @@ export const channels = sqliteTable(
     name: text("name").notNull(),
     description: text("description").default("").notNull(),
     archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
+    ...conversationSummary(),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).default(now).notNull(),
   },
   (t) => [uniqueIndex("channels_user_slug_uq").on(t.userId, t.slug)],

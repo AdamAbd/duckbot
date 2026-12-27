@@ -1,70 +1,30 @@
 import { useEffect, useRef, useState } from "react";
-import { cn } from "cn";
-import { ChevronLeft, PanelLeft, X } from "lucide-react";
+import { cn } from "../../lib/cn";
+import { ShellCoverContext } from "../../lib/shell-cover";
+import { ChevronLeft, X } from "lucide-react";
 import { Button } from "../ui/button";
 import { TooltipProvider } from "../ui/tooltip";
-import type { AppShellProps, AppSidebarProps, ColumnProps, RightPanelProps } from "./app-shell.types";
-
-/** Sidebar = Rail (52) + Contacts Panel (268), on the canvas. */
-export function AppSidebar({ rail, panel, className, desktop, onToggle }: AppSidebarProps) {
-  return (
-    <aside
-      data-slot="app-sidebar"
-      data-desktop={desktop}
-      data-collapsed={desktop && !panel ? "true" : undefined}
-      className={cn("peer flex h-full shrink-0 bg-sidebar", desktop && "flex-col", className)}
-    >
-      {desktop ? (
-        <>
-          <div
-            data-slot="desktop-titlebar"
-            data-tauri-drag-region=""
-            className={cn(
-              "flex h-13 shrink-0 select-none items-center gap-4 text-sm font-semibold",
-              desktop === "macos" ? "pl-[88px]" : "pl-4",
-              !panel && "absolute inset-x-0 top-0 z-10",
-            )}
-          >
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={panel ? "Hide sidebar" : "Show sidebar"}
-              aria-expanded={!!panel}
-              onClick={onToggle}
-            >
-              <PanelLeft />
-            </Button>
-            <span data-tauri-drag-region="">Duck Bot</span>
-          </div>
-          <div className={cn("flex min-h-0 flex-1", !panel && "mt-13")}>
-            {rail}
-            {panel}
-          </div>
-        </>
-      ) : (
-        <>
-          {rail}
-          {panel}
-        </>
-      )}
-    </aside>
-  );
-}
+import type { AppShellProps, ColumnProps, RightPanelProps } from "./app-shell.types";
 
 /**
  * App shell (Figma Solid Layers): a neutral canvas with the sidebar, one solid work panel (Top Bar,
  * content, Composer area) and at most one 400 px right panel. Narrow windows have no canvas margin.
+ * Below 1024 px there is no space for two panels, so the right panel covers the work panel.
  */
 export function AppShell({ sidebar, topBar, children, composer, rightPanel, dimMain, className }: AppShellProps) {
+  const [covered, setCovered] = useState(false);
   return (
     <TooltipProvider delayDuration={400}>
       <div
         data-slot="app-shell"
-        className={cn("flex h-dvh w-full overflow-hidden bg-sidebar text-foreground", className)}
+        className={cn("group/shell flex h-dvh w-full overflow-hidden bg-sidebar text-foreground", className)}
       >
-        {sidebar}
-        <div className="flex min-w-0 flex-1 peer-data-[collapsed=true]:pt-13 md:gap-2 md:pt-2 md:pr-2 md:pb-2 md:peer-data-[collapsed=true]:pt-13">
-          <main className="relative flex min-w-0 flex-1 flex-col overflow-clip bg-background md:rounded-2xl md:border">
+        <ShellCoverContext.Provider value={setCovered}>{sidebar}</ShellCoverContext.Provider>
+        <div
+          inert={covered}
+          className="group/work relative flex min-w-0 flex-1 peer-data-[collapsed=desktop]:pt-13 md:gap-2 md:pt-2 md:pr-2 md:pb-2 md:peer-data-[collapsed=desktop]:pt-13 md:peer-data-collapsed:pl-2"
+        >
+          <main className="relative flex min-w-0 flex-1 flex-col overflow-clip bg-background max-lg:group-has-[>[data-slot=right-panel]]/work:invisible max-lg:group-has-[>[data-slot=right-panel]]/work:absolute max-lg:group-has-[>[data-slot=right-panel]]/work:inset-0 md:rounded-2xl md:border">
             {topBar}
             <div className="flex min-h-0 flex-1 flex-col">{children}</div>
             {composer ? <div className="flex shrink-0 justify-center px-10 pt-2 pb-4">{composer}</div> : null}
@@ -126,7 +86,7 @@ export function RightPanel({
     <aside
       data-slot="right-panel"
       className={cn(
-        "flex h-full w-panel shrink-0 flex-col overflow-clip border-l bg-background md:rounded-2xl md:border",
+        "flex h-full w-panel shrink-0 flex-col overflow-clip bg-background max-lg:w-auto max-lg:min-w-0 max-lg:flex-1 md:rounded-2xl md:border",
         className,
       )}
     >

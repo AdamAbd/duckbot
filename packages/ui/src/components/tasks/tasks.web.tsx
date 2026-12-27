@@ -1,4 +1,4 @@
-import { cn } from "cn";
+import { cn } from "../../lib/cn";
 import { useState, type ReactNode, type DragEvent } from "react";
 import { DuckAvatar } from "../brand/duck-avatar";
 import { RightPanel } from "../shell/app-shell";
@@ -46,7 +46,7 @@ export function TaskCard({
       data-selected={selected || undefined}
       data-task-id={dragId}
       className={cn(
-        "flex w-full flex-col gap-2 rounded-surface border border-border bg-card p-3 text-left text-sm",
+        "flex w-full flex-col gap-2 rounded-surface border border-border bg-card shadow-solid-card p-3 text-left text-sm",
         selected && "border-foreground",
         dragId && "cursor-grab active:cursor-grabbing",
         className,

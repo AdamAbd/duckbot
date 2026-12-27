@@ -5,7 +5,7 @@ import { Markdown } from "@tiptap/markdown";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import type { SuggestionKeyDownProps, SuggestionProps } from "@tiptap/suggestion";
-import { cn } from "cn";
+import { cn } from "../../lib/cn";
 import { ArrowUp, Mic, Plus, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { MessageAttachment } from "../chat/chat-message";
@@ -254,7 +254,7 @@ export function Composer({
           data-slot="composer"
           data-state={running ? "running" : attachments.length > 0 ? "attachments" : "idle"}
           className={cn(
-            "db-composer flex w-full flex-col gap-2 border border-border bg-background p-2 shadow-md transition-[border-radius]",
+            "db-composer flex w-full flex-col gap-2 border border-input bg-background p-2 shadow-md transition-[border-radius]",
             expanded ? "rounded-surface" : "rounded-control",
           )}
           onClick={(e) => {

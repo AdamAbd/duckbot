@@ -9,10 +9,10 @@ import {
   SelectTrigger,
   SelectValue,
   Text,
+  InlineEmpty,
 } from "@duckbot/ui";
 import { Folder } from "lucide-react";
 import { useState } from "react";
-import { EmptyState } from "../settings/parts";
 import { displayPath, useBridge } from "./bridge";
 
 const READ_WRITE = "read-write";
@@ -48,7 +48,7 @@ export function DesktopFolders() {
         </Text>
       </Box>
       {folders.length === 0 ? (
-        <EmptyState
+        <InlineEmpty
           title="No access"
           description="Bots can chat in private folders. Allow a project to work on its files."
         />

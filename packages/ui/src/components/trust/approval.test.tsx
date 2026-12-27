@@ -12,6 +12,15 @@ const props = {
 };
 
 describe("ApprovalCard", () => {
+  it("shows a whole command, reachable by keyboard, and answers for one call only", () => {
+    const value = `echo ${"x".repeat(9000)}\necho the-end`;
+    render(<ApprovalCard {...props} details={[{ label: "Command", value, code: true }]} status="pending" />);
+    const code = screen.getByRole("region", { name: "Command" });
+    expect(code.textContent).toBe(value);
+    expect(code.tabIndex).toBe(0);
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Approve", "Deny"]);
+  });
+
   it("never shows `Approved` from a local click: status comes from props", () => {
     const onApprove = vi.fn();
     render(<ApprovalCard {...props} status="pending" onApprove={onApprove} onDeny={() => {}} />);

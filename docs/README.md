@@ -36,7 +36,8 @@ The design follows the Agent Harness framework from Sarah (Composio), ["I revers
 | 24 | [roadmap/phase-3-admin.md](./roadmap/phase-3-admin.md) | M48 proposal for the owner page with analytics and the catalogs of Skills and Bots ([ADR 0017](./adr/0017-admin-owner-only.md)) |
 | 25 | [analysis/phase-1-2-audit.md](./analysis/phase-1-2-audit.md) | Audit scores for Phase 1 and Phase 2, and the Entry Gate for Phase 3 |
 | 26 | [analysis/phase-3-feature-inventory.md](./analysis/phase-3-feature-inventory.md) | Routes, actions, recovery paths, and missing states of the 21 feature groups before the visual change |
-| 27 | [testing.md](./testing.md) | Test commands, mobile test environments, and browser runtime research |
+| 27 | [analysis/settings-dialog-base-ui.md](./analysis/settings-dialog-base-ui.md) | Comparison of the Settings Modal on Radix UI and Base UI, and the result for the migration |
+| 28 | [testing.md](./testing.md) | Test commands, mobile test environments, and browser runtime research |
 
 ## Core Principles
 
@@ -81,15 +82,15 @@ Duck Bot explicitly rejects these patterns from competitor research:
 - **Per-Bot spend or money amounts in the UI:** Conflicts with the calm UI rule (no costs shown on Kanban cards, Worked Trace, or Usage).
 - **Slack "Also send to Channel" and separate Threads view:** Creates duplicate noise; replies appear in Desk (`Done while you were away`).
 - **Per-Bot themes or identity colors:** Conflicts with the unified calm design system ([phase-2.md](./roadmap/phase-2.md#theme-and-avatars)).
-- **Model selector pill in the chat header:** Replaced by the Quiet-pill Top Bar; Models live in Settings and Bot Panel.
+- **Model selector pill in the chat header:** The Bot Identity in the Top Bar shows the active Model but does not change it. The User selects Models in Settings and Bot Panel.
 - **Free fallback Model.** The User must supply a BYOK Model for background work and failover.
 - **Indonesian-first UI copy:** Duck Bot UI copy is English only.
 - **Dynamic Workers / operator-paid sandbox:** Conflicts with [ADR 0001](./adr/0001-bot-durable-object-schedules-computer-executes.md) and [ADR 0007](./adr/0007-byok-everything.md).
 - **Drag-to-schedule Routine calendar:** Routines are created, edited, and paused in chat only; `/routines` is a read-only week agenda.
-- **OpenMausBot parallel lists (`X5`):** Duck Bot uses the Rail and Contacts Panel so navigation stays separate from active Bots, Groups, and Channels.
+- **OpenMausBot parallel lists (`X5`):** Duck Bot has one Sidebar. The main items are above the list of Bots, Groups, and Channels.
 - **Document-style or activity-first Bot turns (chat directions B and C):** Bot replies stay grey bubbles in every chat ([chat.md](./architecture/chat.md)).
 - **Queue or steer setting for messages sent while a Bot works:** A new message always steers the current turn.
-- **Status dots in the Contacts Panel:** Rows use the unread badge and a plain-words status line.
+- **Status dots in the Sidebar:** Rows use the unread badge and a plain-words status line.
 - **Empty chat layout (centred Composer, a prompt line, and buttons below the Composer):** A new chat is a normal thread that starts with an introduction from the Bot ([chat.md](./architecture/chat.md#new-chat)).
 - **Live thinking text:** The working Worked Trace shows the step name and elapsed time only. Thinking text shows only in Advanced Mode, in the open Worked Trace.
 - **Retry that keeps the earlier reply:** `Retry` replaces the earlier reply.

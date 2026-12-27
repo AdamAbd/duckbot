@@ -5,7 +5,7 @@ Duck Bot uses one canonical route map across web, Desktop (Tauri), and mobile (E
 ## Error pages
 
 Web and Desktop share the [404 and 500 screens](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2238-235796).
-An unknown page keeps its address and shows `404`. Select `Go home` to open the default chat or sign in.
+An unknown page keeps its address and shows `404`. Select `Go home` to open the Chief of Staff or sign in.
 A server failure shows `500`. Select `Try again` to reload the page.
 The web Worker returns HTML for page errors. Unknown API routes return JSON.
 A Group or Channel address that returns `404` from the API shows the same `404` screen, without `Retry`.
@@ -16,10 +16,10 @@ Use `/404` and `/500` to check the pages.
 
 | Route | Surface / View | Phase |
 |---|---|---|
-| `/` | Welcome entry screen (mobile auth) | 2 (M4) |
+| `/` | The [last conversation](#start-of-the-application) of a signed-in User. A guest goes to `/sign-in`; on mobile, to the Welcome entry screen | 1 (M1) |
 | `/desktop/signed-in` | The browser opens Desktop after social sign-in. The User can select `Open Duck Bot` to retry. | 1 (M1) |
 | `/sign-up` | Sign up with Google, GitHub, or email | 1 (M1) |
-| `/sign-in` | Sign in with Google, GitHub, or email | 1 (M1) |
+| `/sign-in` | Sign in with Google, GitHub, or email. During the request, all buttons are locked. A wrong password keeps the email. | 1 (M1) |
 | `/reset-password` | Ask for a reset link by email. With `?token=`, set a new password. | 3 (M41) |
 | `/setup` | Owner setup of a new server with the code from the terminal | 3 (M10) |
 | `/keep-account` | Keep an account or let the deletion continue, during the 7 days after deletion | 3 (M42) |
@@ -33,8 +33,9 @@ Use `/404` and `/500` to check the pages.
 | `/tasks?view=board&bot=<bot>&status=<status>&label=<label>` | Kanban filtered by Bot, status, and label (each filter is optional; the List view uses the same filters) | 2 (M7) |
 | `/tasks?task=<id>` | Tasks with the 400 px Task detail panel open (works with `view=board` and the filters) | 2 (M7) |
 | `/oauth/consent` | Consent screen for an external Coding Agent (MCP Control Plane, OAuth 2.1). Better Auth adds a signed query | 2 (M7) |
-| `/routines` | Read-only week-strip Routine agenda and Triggers section | 1 (M2) |
-| `/routines?bot=<bot>` | Routine agenda filtered by one Bot | 1 (M2) |
+| `/routines` | Read-only week-strip Routine agenda with one card for each day, and the sections `Paused` and `Triggers` | 1 (M2) |
+| `/routines?bot=<bot>` | Agenda, paused Routines, and Triggers of one Bot. The filter shows as a pill that the User can close | 1 (M2) |
+| `/routines?week=<date>&day=<date>` | The week of a date (`YYYY-MM-DD`), and one selected day. `day` without `week` shows its week. An invalid date shows the current week | 1 (M2) |
 | `/routines?routine=<id>&rbot=<bot>` | Routine details above the agenda. A removed Routine shows its own page | 3 (M22) |
 | `/groups/<id>` | Synchronous Group conversation with multiple Bots | 2 (M6) |
 | `/channels/<slug>` | Asynchronous Channel view. The path uses the Channel slug (the name without `#`) | 2 (M6) |
@@ -64,7 +65,7 @@ Planned for [M48](../roadmap/phase-3-admin.md). Only the owner of the service ca
 
 | Value | Desk Section | Item Kind | Phase |
 |---|---|---|---|
-| `approval` | Needs you (pending); Done while you were away (expired) | Pending and expired Approvals | 1 (M2) |
+| `approval` | Needs you (pending); Done while you were away (answered or expired) | Approvals from chat and background work, with every field | 1 (M2) |
 | `secret-request` | Needs you (pending); Done while you were away (answered) | `request_secret` cards, with Save and `Not now` | 1 (M2) |
 | `missed-run` | Needs you | Missed Runs | 1 (M3) |
 | `profile-proposal` | Needs you | Profile Proposals | 1 (M2) |
@@ -75,11 +76,47 @@ Planned for [M48](../roadmap/phase-3-admin.md). Only the owner of the service ca
 
 `/desk?item=<id>` opens Desk at one item. The id is a Desk item id, or the id of an Approval from the Task detail. Notifications use this route from M43. Until then they open `/desk`.
 
+`?bot=` and `?type=` can be active together. A value that is not in the table shows all types. The `Desk` button of the sidebar adds the last filters that the User selected since the application started.
+
 Trigger and Heartbeat results and Policy Gate skip notices use the `routine` type. Dreaming summaries use `dreaming`, never `routine`.
+
+## Start of the application
+
+`/` is the start address of web and Desktop, and the page after sign-in. On web and Desktop, `/chat` opens the same page.
+
+- It opens the last conversation of the User on this device: a Bot, a Group, or a Channel. It keeps the query, for example `/?settings=account`.
+- If no conversation is saved, or if it is archived or no longer exists, `/chat/chief-of-staff` opens. Thus the first run opens the Chief of Staff.
+- If the list of Groups or Channels cannot load, the saved address opens. Its page shows the error and `Retry`.
+- `/` shows only a loading indicator until it knows the address. It never shows a different conversation first. The Worker does not render this route, because only the device has the saved address.
+- A link to a different page opens that page. `/sign-in?redirect=<path>` opens `<path>` after sign-in.
+- The device saves one address for each User, with the drafts. Sign-out deletes it. If a session ends without sign-out, the same User gets it back. A different User never gets it.
+- `Go home` on the `404` and `500` screens opens the Chief of Staff, not `/`. The last conversation can be the page that failed. A guest goes to `/`. When the application itself cannot start, `Go home` links to `/`.
+- Mobile keeps the saved address in memory only. After a restart, `/` opens the Chief of Staff.
+
+## Sidebar
+
+Web and Desktop have one 300 px Sidebar on each signed-in route. It has no route of its own.
+
+| Item | Opens |
+|---|---|
+| `Chat` | The same conversation as the [start of the application](#start-of-the-application). On mobile, `/chat` |
+| `Desk` | `/desk`, with the last [filters](#desk-type-filters). A neutral badge shows the number of items under `Needs you`. At zero, there is no badge |
+| `Tasks` | `/tasks` |
+| `Routines` | `/routines` |
+| `Search or ask` | Nothing yet on web and Desktop. On mobile, the field is `Search chats` and filters the rows |
+| `+` | `?new=bot` on the current route |
+| `Pinned` | `/chat/chief-of-staff`. Only the Chief of Staff is pinned |
+| `Recent` | All other Bots, Groups, and Channels, with the newest last message first |
+| `Connect apps` | `?settings=apps` on the current route |
+| User Menu, Usage Ring, and Settings | See [User Menu](#user-menu). The Usage Ring opens a popover, and Settings opens `?settings=account` (on mobile, `?settings`) |
+
+- The User can hide the Sidebar. The device remembers the choice.
+- In a window below 768 px, the Sidebar starts hidden and opens over the page. A choice, `Esc`, or a click on the page closes it. This does not change the remembered choice.
 
 ## Overlays and Panels
 
 Overlays and right-side panels attach as query parameters on the current route so navigation preserves context.
+In a window below 1024 px, the right panel covers the page until the User closes it.
 
 ### Global Settings Modal
 
@@ -150,7 +187,7 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `
 
 ### New Bot, Group, or Channel
 
-The `+` button at the bottom of the Contacts Panel opens a dialog on any route (Phase 2, M5/M6):
+The `+` button next to the search field in the Sidebar opens a dialog on any route (Phase 2, M5/M6):
 
 - `?new=bot` — New Bot: name, description, and duck. A new Bot starts read-only
 - `?new=group` — New Group: name and two or more Bots
@@ -158,12 +195,25 @@ The `+` button at the bottom of the Contacts Panel opens a dialog on any route (
 
 ### User Menu
 
-Clicking the User avatar at the bottom of the Rail opens the **User Menu** popover on any route:
+Select the User avatar and name at the bottom of the Sidebar. This opens the **User Menu** on any route:
 
 - Header — User name and email
 - `Account` — Opens `?settings=account` (uses `Account` because [GLOSSARY.md](../../GLOSSARY.md#memory) reserves `Profile` for Memory)
 - `Notifications` — Opens `?settings=notifications`
 - `Log out` — Ends the session and shows `/sign-in`
+
+### Top Bar
+
+- **Bot chat:** The Bot Identity shows the avatar, the name, and the active Model. It opens `?panel=profile`. The avatar shows when the Bot thinks, works, or waits.
+- **Active Model:** The Main Model of the Bot, or its Coding Agent. If a different Model answers, the pill shows that Model and its role, for example `Gemini 3 Pro · Backup`. The server records this Model in the steps of the turn.
+- **Actions in a Bot chat:** `History` opens `?panel=memory&view=activity` (the Activity Log). `More` opens `?panel=profile`.
+- **Group:** The pill shows two avatars, the name, and the number of Bots. The selector `Who replies` and the menu of the Group are at the right.
+- **Channel:** The pill shows `#` and the name. The menu of the Channel is at the right.
+- **Other pages:** A centered title and the actions of the page.
+- **Mobile:** Back is at the left of the pill and opens `/chat`. Pages without a conversation show the Sidebar button.
+- **Small width:** The pill shortens a long name. It does not cover an action.
+
+Planned for M22: the `Work` button opens the Work Panel. This panel shows the Computer screen and the activity, and it is separate from the Bot Panel. The current code does not have the button or the panel.
 
 ### Bot Panel
 
@@ -181,7 +231,7 @@ The names below are planned for M23. M35 adds `app=<id>`. The current code uses 
 - `/chat/<bot>?panel=policy&mode=custom` — Policy `Custom` tab (per-Action-Class controls)
 - `/chat/<bot>?panel=memory` — Profile, Long-term Memory, Memory Changelog, Dreaming, and JSON/Markdown export
 
-Bot Panel drill-ins add `&view=<name>` (or `&export=memory` for export; full-screen or dialog on mobile):
+Bot Panel drill-ins add `&view=<name>` (or `&export=memory` for export). On a phone, each Memory page is a drawer over the `Memory` tab, and Back returns to that tab. The other drill-ins are full-screen on mobile:
 
 - `/chat/<bot>?panel=profile&view=models` — Per-Bot Model Slots (`Main Model`, `Background Model`, `Backup Model`), Effort overrides, and Advanced Models ([M37](../roadmap/phase-3-models.md))
 - `/chat/<bot>?panel=profile&view=apps` — Per-Bot App toggles
@@ -190,6 +240,9 @@ Bot Panel drill-ins add `&view=<name>` (or `&export=memory` for export; full-scr
 - `/chat/<bot>?panel=profile&view=computers` — Execution target (`Desktop` or `Computer`) and `Folders`: each allowed folder, and the one where the Bot starts
 - `/chat/<bot>?panel=profile&delete=1` — Delete Bot dialog. The Chief of Staff does not have it
 - `/chat/<bot>?panel=policy&view=runs` — Heartbeat (switch and quiet hours) and Run limits (Runs per day, Coding Agent time limit)
+- `/chat/<bot>?panel=memory&view=profile` — Profile facts with `Remove`, and Profile Proposals
+- `/chat/<bot>?panel=memory&view=long-term` — Long-term Memory with search and `Forget`
+- `/chat/<bot>?panel=memory&view=changes` — Memory Changelog with `Undo`
 - `/chat/<bot>?panel=memory&view=activity` — Activity Log for one day, with search across archived days
 - `/chat/<bot>?panel=memory&export=memory` — Export Memory dialog (Markdown or JSON)
 

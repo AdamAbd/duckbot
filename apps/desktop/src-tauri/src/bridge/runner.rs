@@ -11,7 +11,7 @@
 //! - Never reads vendor login tokens (ADR 0009, ADR 0010).
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -82,6 +82,22 @@ enum EndCause {
     Exited,
     Stopped(CancelReason),
     TimedOut,
+}
+
+/// Largest command and its other values in one `session.permission`, as JSON (the frame limit is 256 KiB).
+const MAX_COMMAND_JSON: usize = 200_000;
+
+/// Folder of an action, for the Approval. `None`: the Run folder. A folder in the worktree of the Run
+/// is shown as the same folder of the project.
+fn action_folder(project: &str, run: &Path, action: &str) -> Option<String> {
+    let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let path = real(&run.join(action));
+    match path.strip_prefix(real(run)) {
+        Ok(rel) if rel.as_os_str().is_empty() => None,
+        Ok(rel) => Some(Path::new(project).join(rel).to_string_lossy().into_owned()),
+        Err(_) => Some(path.to_string_lossy().into_owned()),
+    }
+    .map(|f| truncate(&f, 4096))
 }
 
 struct Pending {
@@ -564,6 +580,9 @@ impl Runner {
                 tool,
                 summary,
                 detail,
+                command,
+                cwd,
+                rest,
                 input,
             } => {
                 let contained = s.agent == Agent::ClaudeCode && vendors::contained(&tool, &input, &s.cwd);
@@ -576,6 +595,17 @@ impl Runner {
                 });
                 if let Some(d) = detail {
                     payload["detail"] = json!(d);
+                }
+                // The relay refuses a larger frame, and then the User gets no question at all.
+                // All or nothing: the server must not take a part for the full action.
+                if let Some(c) = command.filter(|c| json!([c, rest]).to_string().len() <= MAX_COMMAND_JSON) {
+                    payload["command"] = json!(c);
+                    if let Some(rest) = rest {
+                        payload["input"] = rest;
+                    }
+                }
+                if let Some(folder) = cwd.and_then(|c| action_folder(&s.project, &s.cwd, &c)) {
+                    payload["folder"] = json!(folder);
                 }
                 if contained {
                     payload["contained"] = json!(true);
@@ -821,7 +851,6 @@ pub(crate) mod tests {
     use super::*;
     use crate::bridge::agents::tests::write_script;
     use crate::bridge::worktree::tests::init_repo;
-    use std::path::Path;
 
     /// Fake `claude`: answers `--version`/`auth status`, then speaks stream-json: one text line,
     /// one permission request, waits for the decision on stdin, reports it, ends the turn and
@@ -909,14 +938,28 @@ while true; do sleep 1; done
         .unwrap()
     }
 
+    /// Waits up to 15 s. A Run that times out can need almost 5 s: its limit, `KILL_GRACE`, and the last output.
     async fn wait_for(seen: &Arc<Mutex<Vec<(String, Value)>>>, pred: impl Fn(&(String, Value)) -> bool) -> Value {
-        for _ in 0..200 {
+        for _ in 0..600 {
             if let Some(found) = seen.lock().unwrap().iter().find(|e| pred(e)) {
                 return found.1.clone();
             }
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
         panic!("event not seen: {:#?}", seen.lock().unwrap());
+    }
+
+    #[test]
+    fn names_the_folder_of_an_action() {
+        let dir = tempfile::tempdir().unwrap();
+        let run = dir.path().join("run");
+        std::fs::create_dir_all(run.join("app")).unwrap();
+        let at = |p: &Path| action_folder("/code/duckbot", &run, p.to_str().unwrap());
+        assert_eq!(at(&run), None);
+        assert_eq!(at(&run.join("app")).as_deref(), Some("/code/duckbot/app"));
+        // A folder outside the Run is never shown as a folder of the project.
+        let outside = dir.path().canonicalize().unwrap();
+        assert_eq!(at(&run.join("..")).as_deref(), outside.to_str());
     }
 
     #[tokio::test]
@@ -933,6 +976,8 @@ while true; do sleep 1; done
         assert_eq!(perm["requestId"], "perm_1");
         assert_eq!(perm["tool"], "Bash");
         assert_eq!(perm["detail"], "echo hi");
+        assert_eq!(perm["command"], "echo hi");
+        assert!(perm.get("folder").is_none());
         assert_eq!(perm["contained"] == true, cfg!(target_os = "macos"));
         assert_eq!(runner.list()[0].state, SessionState::Waiting);
         // Unknown request id.

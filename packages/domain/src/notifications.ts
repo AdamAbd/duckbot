@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isRoutineChange } from "./proactivity";
+import { mustReadApproval } from "./proactivity";
 import { Id } from "./ids";
 import { NotificationKind, NotificationPreferences } from "./user";
 
@@ -51,14 +51,14 @@ export const PushPayload = z.object({
 export type PushPayload = z.infer<typeof PushPayload>;
 
 /**
- * The `Approve` and `Deny` buttons of a push notification. A Routine change has none: the
- * notification does not show its values, so the User answers in Desk.
+ * The `Approve` and `Deny` buttons of a push notification. A Routine change and a Coding Agent have none: the
+ * notification does not show the values, so the User answers in Desk.
  */
 export function notificationApproval(
   item: { type: string; refId: string; meta: Record<string, string> },
   bot: string,
 ): Pick<PushPayload, "approval"> {
-  if (item.type !== "approval" || isRoutineChange(item.meta["toolName"])) return {};
+  if (item.type !== "approval" || mustReadApproval(item.meta["toolName"])) return {};
   return { approval: { bot, id: item.refId } };
 }
 

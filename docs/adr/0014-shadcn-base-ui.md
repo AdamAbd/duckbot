@@ -28,12 +28,14 @@ The owner prefers Base UI because its maintenance is more active. This decision 
 
 ## Current State
 
-The code is not migrated. 35 files in `packages/ui` import `radix-ui`, and only Combobox imports `@base-ui/react`. 77 lines use `asChild`, 14 of them outside `packages/ui`.
+The migration started on 27 December 2026. Dialog, Alert Dialog, Sheet, Dropdown Menu, Popover, Tooltip, Select and Combobox use Base UI. The [comparison](../analysis/settings-dialog-base-ui.md) has the results and the rules.
+
+28 files in `packages/ui` still import `radix-ui`. Drawer (`vaul`) and Command (`cmdk`) stay on their libraries. A [test](../../scripts/radix-imports.test.ts) stops new imports. On 22 December, 77 lines used `asChild`, 14 of them outside `packages/ui`.
 
 ## Consequences
 
 - Build each new shadcn component on Base UI. Do not add new `radix-ui` imports.
-- Migrate one component and its usage at a time. Start with the Settings Dialog. Radix and Base UI can coexist during the migration.
+- Migrate one component and its usage at a time. Radix and Base UI can coexist during the migration, with the [shared layer](../analysis/settings-dialog-base-ui.md#how-the-two-libraries-work-together).
 - Use the official [shadcn migration skill](https://ui.shadcn.com/docs/changelog/2026-07-base-ui-default#when-youre-ready-to-migrate). Base UI uses `render`, not `asChild`, and different state attributes and CSS variables.
 - Test focus, focus return, nested popups, form reset, hydration, and screen reader output for each component.
 - Keep the 14 / 12 / 24 text sizes, props, and look of each component ([ADR 0004](./0004-shared-ui-platform-files.md)).

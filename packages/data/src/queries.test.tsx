@@ -10,6 +10,7 @@ import {
   ApiClientProvider,
   queryKeys,
   shouldRetryQuery,
+  useApprovals,
   useBots,
   useDelegations,
   useLiveInvalidation,
@@ -309,5 +310,34 @@ describe("useLiveInvalidation", () => {
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.turns("chief-of-staff", "main") });
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.bots, exact: true });
     });
+  });
+
+  it("loads Approvals again after an event during the first load", async () => {
+    const store = createLiveStore();
+    let answerFirst: (rows: unknown[]) => void = () => {};
+    const listApprovals = vi
+      .fn()
+      .mockImplementationOnce(() => new Promise((resolve) => (answerFirst = resolve)))
+      .mockResolvedValue([{ id: "apr_1" }]);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    function Count() {
+      useLiveInvalidation("chief-of-staff", store, "main");
+      return <p>{useApprovals("chief-of-staff").data?.length ?? "loading"}</p>;
+    }
+
+    render(
+      <Wrapper client={makeClient({ listApprovals })} queryClient={qc}>
+        <Count />
+      </Wrapper>,
+    );
+    await waitFor(() => expect(listApprovals).toHaveBeenCalledTimes(1));
+    act(() => {
+      store.dispatch(DUCKBOT_EVENTS.approvalUpdated, { approvalId: "apr_1", status: "pending" });
+    });
+    // The server read the list before it saved the Approval.
+    await act(async () => answerFirst([]));
+    await waitFor(() => expect(screen.getByText("1")).toBeTruthy());
+    expect(listApprovals).toHaveBeenCalledTimes(2);
   });
 });

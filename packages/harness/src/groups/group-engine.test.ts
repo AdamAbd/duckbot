@@ -306,4 +306,47 @@ describe("GroupEngine Round Limit", () => {
     expect(engine.state().working).toEqual([]);
     expect(engine.state().messages.at(-1)!.text).toBe("Sent.");
   });
+
+  it("shows a Secret request as a card of the Bot, also when the Bot says nothing or fails (#128)", async () => {
+    const { engine, bots } = setup("lead");
+    const card = (requestId: string) => [{ type: "secret-request", requestId }];
+    const end = async (requestId: string, status: "done" | "failed", text: string) => {
+      await engine.userMessage("Check the issues");
+      const { runId } = bots.take()!;
+      const event = { runId, botId: COS.id, status, text, failedSteps: 0, secretRequestIds: [requestId] };
+      await engine.botEvent({ type: "ended", ...event });
+      return engine.state().messages;
+    };
+    expect((await end("sreq_1", "done", "I need a key.")).at(-1)).toMatchObject({
+      author: { kind: "bot", botId: COS.id },
+      text: "I need a key.",
+      cards: card("sreq_1"),
+    });
+    expect((await end("sreq_2", "done", "NOTHING_TO_REPORT")).at(-1)).toMatchObject({
+      text: "",
+      cards: card("sreq_2"),
+    });
+    const [asked, notice] = (await end("sreq_3", "failed", "")).slice(-2);
+    expect(asked).toMatchObject({ text: "", cards: card("sreq_3") });
+    expect(notice).toMatchObject({ kind: "notice", text: "Chief of Staff couldn't finish." });
+
+    // The Bot asked for a Secret, and then for an Approval.
+    await engine.userMessage("Again");
+    const { runId } = bots.take()!;
+    await engine.botEvent({
+      type: "waiting",
+      runId,
+      botId: COS.id,
+      botSlug: "chief-of-staff",
+      text: "",
+      approvalIds: ["apv_1"],
+      secretRequestIds: ["sreq_4"],
+    });
+    expect(
+      engine
+        .state()
+        .messages.at(-1)!
+        .cards.map((c) => c.type),
+    ).toEqual(["approval", "secret-request"]);
+  });
 });

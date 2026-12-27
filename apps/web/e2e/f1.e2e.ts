@@ -52,7 +52,9 @@ function clearComposer(browser: Browser) {
   browser.waitFor(empty, 5_000);
 }
 
-const countText = (text: string) => `document.body.innerText.split(${JSON.stringify(text)}).length - 1`;
+/** In the thread only: the sidebar also shows the last reply of each Bot. */
+const countText = (text: string) =>
+  `document.querySelector("main").innerText.split(${JSON.stringify(text)}).length - 1`;
 
 beforeAll(async () => {
   servers = await startServers({
@@ -122,16 +124,20 @@ describe("F1 web app", () => {
       `document.querySelectorAll('[data-slot="bubble-content"]').length >= 2 && [...document.querySelectorAll('[data-slot="bubble-content"]')].every(el=>getComputedStyle(el).borderRadius==="24px")`,
     );
     a.click('button[aria-label="Hide sidebar"]');
-    a.waitFor(`document.querySelector('[data-slot="app-sidebar"]').clientWidth < 60`);
+    a.waitFor(`document.querySelector('[data-slot="app-sidebar"]').clientWidth === 0`);
     a.click('button[aria-label="Show sidebar"]');
-    a.waitFor(`document.querySelector('[data-slot="app-sidebar"]').clientWidth > 300`);
+    a.waitFor(`document.querySelector('[data-slot="app-sidebar"]').clientWidth === 300`);
     shot(a, "B4-work-done");
   });
 
   it("shows model progress and the active assignment in separate bubbles before and after reload", () => {
     send(a, "/identity");
     const check = () => {
-      a.waitText("duckbot-echo", 30000);
+      // The sidebar row shows the same text, sometimes before the messages load. Wait for the bubble itself.
+      a.waitFor(
+        `[...document.querySelectorAll('[data-slot="bubble-content"]')].at(-1)?.textContent.includes("duckbot-echo") === true`,
+        30_000,
+      );
       const bubbles = a.js<string[]>(
         `[...document.querySelectorAll('[data-slot="bubble-content"]')].map(e=>e.textContent.trim()).slice(-2)`,
       );
@@ -219,6 +225,9 @@ describe("F1 web app", () => {
     a.clickButton("Deny");
     a.waitText("You denied · Nothing was sent", 30_000);
     shot(a, "C4-denied");
+    // The Turn continues after the answer. A message that comes before its end goes into the same Turn.
+    a.waitText("User declined tool execution", 30_000);
+    a.waitFor(`!document.querySelector('button[aria-label="Stop"]')`, 30_000);
   });
 
   it("saves a tool Secret through the masked card; the value never appears", () => {
@@ -229,6 +238,9 @@ describe("F1 web app", () => {
     a.clickButton("Save", { last: true });
     a.waitText("Saved to your Vault", 30_000);
     shot(a, "C6-key-saved");
+    // The Bot continues with the name only. The next test sends a message after this Turn.
+    a.waitText("the User saved E2E_TOOL_TOKEN in Vault", 30_000);
+    a.waitFor(`!document.querySelector('button[aria-label="Stop"]')`, 30_000);
     expect(a.js<boolean>(`document.documentElement.outerHTML.includes(${JSON.stringify(TOOL_CANARY)})`)).toBe(false);
     expect(threadJson(a)).not.toContain(TOOL_CANARY);
     for (const path of ["memory", "memory/profile", "memory/long-term", "memory/changelog"]) {
@@ -270,6 +282,9 @@ describe("F1 web app", () => {
     a.clickButton("Not now", { last: true });
     b.waitFor(`!document.body.innerText.includes("Used only with api.linear.app")`, 30_000);
     expect(b.js<number>(countText("Not added"))).toBe(2);
+    // The Bot answers `Not now`. The next test edits the last message, which works only after this Turn.
+    a.waitText("Not now for E2E_TWO_TABS", 30_000);
+    a.waitFor(`!document.querySelector('button[aria-label="Stop"]')`, 30_000);
   });
 
   it("Composer: markdown, @ picker, ↑ edits the last message, ⌘↵ sends", () => {
@@ -364,7 +379,7 @@ describe("F1 web app", () => {
     a.fill("input[type=password]", password);
     a.clickButton("Sign in");
     a.waitFor(`location.pathname === "/desk" && new URLSearchParams(location.search).get("type") === "usage-warning"`);
-    a.waitText("What your Bots finished");
+    a.waitFor(`!!document.querySelector('button[aria-label="Remove filter: Usage"]')`);
     shot(a, "ER1-protected-return");
   });
 });

@@ -4,6 +4,7 @@ import type { ModelMessage } from "@tanstack/ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { HarnessEnv } from "../env";
 import { DEV_VAULT_MASTER_KEY } from "../permissions/vault-crypto";
+import type { SurfaceRunEvent } from "../team/surface";
 import { fakeDoStorage, tableNames } from "../testing/do-sqlite";
 import { echoModel } from "../turn/echo-model";
 import type { TurnModel } from "../turn/run-turn";
@@ -68,6 +69,7 @@ function world() {
   const env = {
     UserHub: "hub",
     BotAgent: "bot",
+    GroupDO: "group",
     DB: { prepare: () => statement },
     ENVIRONMENT: "test",
     ECHO_MODEL: "on",
@@ -98,8 +100,10 @@ function world() {
   const hub = make(UserHub, "user_1");
   const bot = make(EchoBot, "user_1:bot_1");
   const link = { down: false };
+  const groupEvents: SurfaceRunEvent[] = [];
   objects.get = (kind) => {
     if (kind === "hub") return hub.object;
+    if (kind === "group") return { surfaceEvent: async (event: SurfaceRunEvent) => void groupEvents.push(event) };
     if (link.down) throw new Error("The Bot is not reachable");
     return bot.object;
   };
@@ -109,6 +113,7 @@ function world() {
     bot: bot.object,
     hubDb: hub.db,
     botDb: bot.db,
+    groupEvents,
     link,
     seen,
     system,
@@ -331,6 +336,155 @@ describe("Not now", () => {
   });
 });
 
+describe("Save", () => {
+  const read = (w: World) =>
+    w.seen.flat().filter((m) => m.role === "user" && JSON.stringify(m.content).includes("GITHUB_TOKEN in Vault"));
+
+  it("gives the name to the Bot, which continues in one new turn, and never the value", async () => {
+    const w = world();
+    const request = await asked(w);
+    w.seen.length = 0;
+    await w.hub.saveSecret(saveBody(request.id));
+    await vi.waitFor(() => expect(w.turns()).toHaveLength(2));
+    await w.idle();
+    expect(w.turns()[1]).toMatchObject({ origin: "user", status: "done", thread_id: "main" });
+    expect(w.seen[0]!.at(-1)).toMatchObject({
+      role: "user",
+      content: expect.stringContaining("the User saved GITHUB_TOKEN in Vault"),
+    });
+    expect(w.messages().filter((m) => m.role === "user")).toHaveLength(1);
+    const result = JSON.parse(String(w.seen[0]!.find((m) => m.role === "tool")!.content)) as unknown;
+    expect(result).toMatchObject({ status: "saved", name: "GITHUB_TOKEN", requestId: request.id });
+    expect(JSON.stringify(w.seen)).not.toContain(FAKE_VALUE);
+  });
+
+  it("continues one time after a second Save, a repeated report, and a restart", async () => {
+    const w = world();
+    const request = await asked(w);
+    const saves = await Promise.allSettled([
+      w.hub.saveSecret(saveBody(request.id)),
+      w.hub.saveSecret(saveBody(request.id)),
+    ]);
+    expect(saves.map((s) => s.status)).toEqual(["fulfilled", "rejected"]);
+    await vi.waitFor(() => expect(w.turns()).toHaveLength(2));
+    await w.idle();
+    await w.hub.retrySecretAnswer({ requestId: request.id });
+    w.bot.onStart();
+    await w.hub.retrySecretAnswer({ requestId: request.id });
+    await new Promise((done) => setTimeout(done, 50));
+    expect(w.turns()).toHaveLength(2);
+  });
+
+  it("tries again later when the Bot does not answer", async () => {
+    const w = world();
+    const request = await asked(w);
+    w.link.down = true;
+    expect(await w.hub.saveSecret(saveBody(request.id))).toMatchObject({ name: "GITHUB_TOKEN" });
+    expect(w.hub.alarms).toEqual([{ callback: "retrySecretAnswer", payload: { requestId: request.id } }]);
+    w.link.down = false;
+    await w.hub.retrySecretAnswer({ requestId: request.id });
+    await vi.waitFor(() => expect(w.turns()).toHaveLength(2));
+    await w.idle();
+  });
+
+  it.each(["saved", "cancelled"] as const)("tells the Bot after a restart of `UserHub` (%s)", async (status) => {
+    const w = world();
+    const request = await asked(w);
+    // The restart comes after the write, and before the report.
+    const report = vi
+      .spyOn(w.hub as unknown as { reportSecretAnswer(): Promise<void> }, "reportSecretAnswer")
+      .mockImplementation(() => new Promise<never>(() => {}));
+    void (status === "saved" ? w.hub.saveSecret(saveBody(request.id)) : w.hub.cancelSecretRequest(request.id));
+    await vi.waitFor(() => expect(report).toHaveBeenCalled());
+    report.mockRestore();
+    w.hub.onStart();
+    await vi.waitFor(() => expect(w.turns()).toHaveLength(2));
+    await w.idle();
+    w.hub.onStart();
+    await new Promise((done) => setTimeout(done, 50));
+    expect(w.turns()).toHaveLength(2);
+  });
+
+  it("reaches the turn that still works, and starts no other turn", async () => {
+    const w = world();
+    const bot = w.bot as unknown as { broadcast(message: string): void };
+    const broadcast = bot.broadcast.bind(bot);
+    let reported = false;
+    bot.broadcast = (message) => {
+      broadcast(message);
+      if (!message.includes("duckbot.secret-requested") || reported) return;
+      reported = true;
+      // The report of `UserHub` directly: a full save can end after the turn.
+      const answer = { requestId: String(w.requests()[0]!.id), name: "GITHUB_TOKEN", status: "saved" as const };
+      void w.bot.secretRequestAnswered(answer);
+      void w.bot.secretRequestAnswered(answer);
+    };
+    w.send("/secret GITHUB_TOKEN api.github.com", "run_ask");
+    await vi.waitFor(() => expect(w.turns()[0]).toMatchObject({ status: "done" }));
+    await w.idle();
+    expect(read(w).length).toBeGreaterThan(0);
+    expect(w.turns()).toHaveLength(1);
+  });
+
+  it("starts no work after Stop: the next turn reads the result", async () => {
+    const w = world();
+    const request = await asked(w);
+    w.botDb.exec("UPDATE turns SET status = 'stopped'");
+    w.seen.length = 0;
+    await w.hub.saveSecret(saveBody(request.id));
+    await new Promise((done) => setTimeout(done, 50));
+    expect(w.turns()).toHaveLength(1);
+    expect(w.seen).toEqual([]);
+    w.send("Hello again", "run_next");
+    await vi.waitFor(() => expect(w.seen.length).toBeGreaterThan(0));
+    await w.idle();
+    expect(JSON.stringify(w.seen[0])).toContain('\\"status\\":\\"saved\\"');
+  });
+
+  it("starts nothing after a background Run that ended", async () => {
+    const w = world();
+    await w.bot.startBackgroundRun({ origin: "routine", prompt: "/secret GITHUB_TOKEN api.github.com" });
+    await vi.waitFor(() => expect(w.turns()[0]).toMatchObject({ status: "done" }));
+    await w.hub.saveSecret(saveBody(String(w.requests()[0]!.id)));
+    await new Promise((done) => setTimeout(done, 50));
+    expect(w.turns()).toHaveLength(1);
+    expect(String(w.messages().at(-1)!.parts)).toContain("saved");
+  });
+});
+
+it("a Group gets the id of the card, and the answer starts no second Run (#128)", async () => {
+  const w = world();
+  await w.bot.startSurfaceRun({
+    kind: "group",
+    runId: "run_group",
+    targetId: "grp_1",
+    threadId: "group:grp_1",
+    prompt: "User: @chief-of-staff /secret GITHUB_TOKEN api.github.com",
+    systemPrompt: "You are in a Group.",
+    meta: {},
+  });
+  await vi.waitFor(() => expect(w.groupEvents.at(-1)).toMatchObject({ type: "ended", status: "done" }));
+  const requestId = String(w.requests()[0]!.id);
+  expect(w.groupEvents.at(-1)).toMatchObject({ runId: "run_group", secretRequestIds: [requestId] });
+  expect((await w.hub.listDesk({ type: "secret-request" })).needsYou.map((i) => i.refId)).toEqual([requestId]);
+
+  // A restart in the middle of the turn: the Group still gets the card.
+  w.botDb.exec("UPDATE turns SET status = 'working'");
+  w.bot.onStart();
+  await vi.waitFor(() =>
+    expect(w.groupEvents.at(-1)).toMatchObject({ status: "failed", secretRequestIds: [requestId] }),
+  );
+
+  await w.hub.saveSecret(saveBody(requestId));
+  await new Promise((done) => setTimeout(done, 50));
+  expect(w.turns()).toHaveLength(1);
+  // The next reply of the Bot in this Group reads the stored result.
+  expect(String(w.messages().at(-1)!.parts)).toContain("saved");
+  for (const place of [JSON.stringify(w.groupEvents), dump(w.botDb), logged.join()]) {
+    expect(place).not.toContain(FAKE_VALUE);
+  }
+});
+
 describe("Two different answers", () => {
   it("keeps Save when it is first", async () => {
     const w = world();
@@ -341,8 +495,10 @@ describe("Two different answers", () => {
     ]);
     expect(meta.name).toBe("GITHUB_TOKEN");
     expect(late).toMatchObject({ status: "saved" });
+    await vi.waitFor(() => expect(w.turns()).toHaveLength(2));
     await w.idle();
-    expect(w.turns()).toHaveLength(1);
+    expect(w.turns()).toHaveLength(2);
+    expect(JSON.stringify(w.seen)).not.toContain("Not now");
   });
 
   it("keeps Not now when it is first, and stores no value", async () => {
@@ -393,6 +549,8 @@ it("leaves no Secret value in messages, Memory, Desk, sockets, or logs after Sav
   const w = world();
   const request = await asked(w);
   await w.hub.saveSecret(saveBody(request.id));
+  await vi.waitFor(() => expect(w.turns()).toHaveLength(2));
+  await w.idle();
   // The User repeats the value by mistake: Memory still does not get it.
   await w.bot.addLongTerm(`The key is ${FAKE_VALUE}`).catch(() => undefined);
   w.send("/memory I like short answers", "run_memory");
@@ -419,4 +577,41 @@ it("does not move a Desk item when the same state comes again (#111)", async () 
   } finally {
     vi.useRealTimers();
   }
+});
+
+describe("An Approval on Desk (#55)", () => {
+  const put = (w: World, refId: string, notify: boolean) =>
+    w.hub.putDeskItem({
+      type: "approval",
+      botId: "bot_1",
+      refId,
+      title: "Send the reply",
+      body: "Approve or deny within 24 hours.",
+      state: "open",
+      meta: {},
+      notify,
+    });
+
+  it("is one item for each Approval, moves when it expires, and stays with its User", async () => {
+    const w = world();
+    const other = world();
+    await put(w, "apr_1", false);
+    await put(w, "apr_1", false);
+    expect((await w.hub.listDesk({})).needsYou.map((i) => i.refId)).toEqual(["apr_1"]);
+    expect((await other.hub.listDesk({})).needsYou).toEqual([]);
+    await w.hub.setDeskItemState("approval", "apr_1", "expired");
+    expect(await w.hub.listDesk({})).toMatchObject({
+      needsYou: [],
+      doneWhileAway: [{ refId: "apr_1", state: "expired" }],
+    });
+  });
+
+  it("sends no notification while the User reads the chat", async () => {
+    const w = world();
+    const notify = vi.spyOn(w.hub as unknown as { notify(item: unknown): Promise<void> }, "notify");
+    await put(w, "apr_1", false);
+    expect(notify).not.toHaveBeenCalled();
+    await put(w, "apr_2", true);
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
 });

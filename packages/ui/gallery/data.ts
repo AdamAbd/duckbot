@@ -1,4 +1,4 @@
-import type { BotTurnData, PickerItem, WorkStep } from "../src/index";
+import type { BotTurnData, PickerItem, SidebarItem, WorkStep } from "../src/index";
 
 export const steps: WorkStep[] = [
   {
@@ -53,4 +53,45 @@ export const week = [
   { date: "2026-12-11", weekday: "Fri", day: "11", hasRoutines: true },
   { date: "2026-12-12", weekday: "Sat", day: "12" },
   { date: "2026-12-13", weekday: "Sun", day: "13" },
+];
+
+export const sidebarPinned: SidebarItem = {
+  id: "chief-of-staff",
+  kind: "bot",
+  name: "Chief of Staff",
+  preview: "Needs your Approval",
+  status: "approval",
+  time: "09:41",
+  characters: ["chief-of-staff"],
+};
+
+export const sidebarRecent: SidebarItem[] = [
+  {
+    id: "r",
+    kind: "bot",
+    name: "Research Bot",
+    preview: "3 new sources on pricing",
+    time: "09:12",
+    unread: 2,
+    characters: ["research-bot"],
+  },
+  {
+    id: "c",
+    kind: "bot",
+    name: "Code Bot",
+    preview: "Couldn't finish",
+    status: "failed",
+    time: "Mon",
+    characters: ["code-bot"],
+  },
+  {
+    id: "g",
+    kind: "group",
+    name: "Weekly review",
+    preview: "Summary is ready",
+    time: "Sun",
+    characters: ["chief-of-staff", "research-bot"],
+  },
+  { id: "c1", kind: "channel", name: "pricing-desk", preview: "New renewal terms", time: "8 Dec", unread: 120 },
+  { id: "c2", kind: "channel", name: "inbox-triage" },
 ];

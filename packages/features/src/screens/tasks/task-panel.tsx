@@ -47,7 +47,7 @@ export function TaskPanelHost({ taskId, onClose }: { taskId: string; onClose: ()
         detail.isLoading ? (
           <Spinner />
         ) : !missing && (detail.isError || detail.isPending) ? (
-          <LoadFailure subject="this task" onRetry={() => void detail.refetch()} />
+          <LoadFailure subject="this task" onRetry={() => detail.refetch()} />
         ) : (
           <Text className="text-sm text-muted-foreground">This task is gone.</Text>
         )
@@ -131,7 +131,8 @@ function TaskBody({
             <Button
               variant="outline"
               size="sm"
-              disabled={release.isPending}
+              loading={release.isPending}
+              loadingLabel="Releasing…"
               onClick={() =>
                 release.mutate(task.id, {
                   onError: (e) => toast.error(taskActionError(e, "Couldn't release this task. Try again.")),
@@ -214,7 +215,7 @@ function LabelsRow({
           ))}
         </Box>
       ) : null}
-      <Box className="flex flex-row gap-2">
+      <Box className="flex flex-row items-center gap-2">
         <Input
           aria-label="Labels"
           value={draft}
@@ -222,7 +223,7 @@ function LabelsRow({
           onChange={(e: { target: { value: string } }) => setDraft(e.target.value)}
         />
         {changed ? (
-          <Button variant="outline" size="sm" disabled={pending} onClick={() => onSave(parsed)}>
+          <Button variant="outline" size="sm" loading={pending} loadingLabel="Saving…" onClick={() => onSave(parsed)}>
             Save
           </Button>
         ) : null}
@@ -248,7 +249,8 @@ function ThreadRow({ task, onOpen }: { task: TaskData; onOpen: (slug: string, th
             <Button
               variant="ghost"
               size="sm"
-              disabled={unlink.isPending}
+              loading={unlink.isPending}
+              loadingLabel="Unlinking…"
               onClick={() =>
                 unlink.mutate(task.id, { onError: (e) => toast.error(errorMessage(e, "Couldn't unlink the thread.")) })
               }

@@ -28,10 +28,11 @@ import { NotFoundScreen, useDocumentTitle, useRouteParams } from "../../app/rout
 import { useNavigation } from "../../navigation";
 import { useOutbox, type Deliver } from "../chat/outbox";
 import { isNothingToReportMessage } from "../chat/thread-model";
-import { pairOf } from "../bots/contacts";
+import { pairOf, useSeenMessages } from "../bots/contacts";
 import { ArchivedComposer, SurfaceComposer } from "../bots/surface-composer";
 import { SurfaceLoadError, SurfaceRefreshError, surfaceLoad } from "../bots/surface-load";
 import { SurfaceMenu } from "../bots/surface-menu";
+import { showError } from "../settings/parts";
 import { SurfaceCards, WorkingLines, authorHeader, memberIndex, useSurfaceTime } from "../bots/surface-parts";
 
 /**
@@ -64,12 +65,12 @@ function GroupPage({ id }: { id: string }) {
   const state = useGroupState(id);
   const load = surfaceLoad(state);
   useSurfaceLive("group", id && load !== "missing" ? id : null);
-  // Before the messages load, the Contacts Panel can already know the Group.
+  // Before the messages load, the sidebar can already know the Group.
   const known = useGroups().data?.find((g) => g.id === id);
   const deliver = useDeliver(id);
   if (!id || load === "missing") return <NotFoundScreen />;
   const group = state.data?.group ?? known;
-  const retry = () => void state.refetch();
+  const retry = () => state.refetch();
   return (
     <AppPage
       active="chats"
@@ -110,7 +111,12 @@ function GroupTopBar({ group }: { group: GroupView }) {
   const remove = useDeleteGroup();
   return (
     <TopBar
-      identity={{ name: group.name, characters: pairOf(group.members) }}
+      identity={{
+        name: group.name,
+        characters: pairOf(group.members),
+        detail: `${group.members.length} ${group.members.length === 1 ? "Bot" : "Bots"}`,
+      }}
+      onBack={() => nav.navigate("/chat")}
       actions={
         <Box className="flex flex-row items-center gap-1">
           <FilterSelect
@@ -123,10 +129,12 @@ function GroupTopBar({ group }: { group: GroupView }) {
             kind="Group"
             name={group.name}
             archived={group.archived}
-            onRename={(name) => update.mutate({ name })}
+            onRename={(name, done) => update.mutate({ name }, { onSuccess: done })}
+            renameError={update.variables?.name ? update.error : null}
             onArchive={(archived) => update.mutate({ archived })}
             onDelete={() => remove.mutate(id, { onSuccess: () => nav.navigate("/desk", { replace: true }) })}
-            pending={update.isPending || remove.isPending}
+            savingName={update.isPending && update.variables.name !== undefined}
+            removing={remove.isPending}
             error={remove.error}
           />
         </Box>
@@ -138,6 +146,11 @@ function GroupTopBar({ group }: { group: GroupView }) {
 function GroupThread({ id, state, notice }: { id: string; state: GroupState; notice: ReactNode }) {
   const { group } = state;
   useDocumentTitle(group.name);
+  useSeenMessages(
+    "group",
+    id,
+    state.messages.map((m) => m.createdAt),
+  );
   const time = useSurfaceTime();
   const rounds = useGroupRoundActions(id);
   const { sendOnce } = useOutbox(draftKeyOf(id));
@@ -184,8 +197,17 @@ function GroupThread({ id, state, notice }: { id: string; state: GroupState; not
       id: "round-limit",
       node: (
         <RoundLimit
-          onContinue={() => (rounds.continueRounds.isPending ? undefined : rounds.continueRounds.mutate(3))}
-          onSummary={() => (rounds.requestSummary.isPending ? undefined : rounds.requestSummary.mutate())}
+          pending={
+            rounds.continueRounds.isPending ? "continue" : rounds.requestSummary.isPending ? "summary" : undefined
+          }
+          onContinue={() =>
+            rounds.continueRounds.isPending ? undefined : rounds.continueRounds.mutate(3, { onError: showError })
+          }
+          onSummary={() =>
+            rounds.requestSummary.isPending
+              ? undefined
+              : rounds.requestSummary.mutate(undefined, { onError: showError })
+          }
         />
       ),
     });

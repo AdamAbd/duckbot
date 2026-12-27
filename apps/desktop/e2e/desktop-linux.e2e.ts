@@ -178,7 +178,7 @@ describe("Linux Desktop SPA E2E", () => {
 
     browser.js(`(location.hash = "#/desk", true)`);
     browser.waitFor(`location.hash.startsWith("#/desk")`, 15_000);
-    browser.waitText("What your Bots finished");
+    browser.waitFor(`!!document.querySelector('button[aria-label="Filter Desk"]')`);
 
     browser.js(`(location.hash = "#/chat/chief-of-staff", true)`);
     browser.waitFor(`location.hash.startsWith("#/chat/chief-of-staff")`, 15_000);

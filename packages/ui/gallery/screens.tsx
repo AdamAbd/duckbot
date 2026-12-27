@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import {
   AgendaRow,
+  AgendaSection,
   AppShell,
   AppSidebar,
   AuthCard,
@@ -10,78 +11,32 @@ import {
   ChatMessageFooter,
   ChatTurn,
   Composer,
-  ContactsPanel,
   DeskCard,
-  FilterBar,
-  FilterSelect,
+  FilterMenu,
   GroupHeader,
   MessageList,
   NowLine,
   PageContent,
   PageHeader,
-  Rail,
   SurfaceOutput,
   TopBar,
   UsageRingButton,
   UserMenu,
   WeekStrip,
   WorkedTrace,
-  type RailDestination,
+  type SidebarDestination,
 } from "../src/index";
-import { week } from "./data";
+import { sidebarPinned, sidebarRecent, week } from "./data";
 
-function Sidebar({ active }: { active: RailDestination }) {
+function Sidebar({ active }: { active: SidebarDestination }) {
   return (
     <AppSidebar
-      rail={
-        <Rail
-          active={active}
-          usage={<UsageRingButton ringLimits={[0.3, 0.7]} botLines={["Chief of Staff · 40 of 50 Runs today"]} />}
-          user={<UserMenu name="Alex Adams" email="alex@example.com" initials="AA" />}
-        />
-      }
-      panel={
-        <ContactsPanel
-          pinned={[
-            { id: "1", label: "Chief of Staff", characters: ["chief-of-staff"], active: active === "chats" },
-            { id: "2", label: "Launch team", characters: ["research-bot", "code-bot"] },
-            { id: "3", label: "Code Bot", characters: ["code-bot"], badge: 1 },
-          ]}
-          sections={[
-            {
-              label: "Bots",
-              rows: [
-                {
-                  id: "r",
-                  kind: "bot",
-                  name: "Research Bot",
-                  preview: "3 new sources on pricing",
-                  characters: ["research-bot"],
-                },
-              ],
-            },
-            {
-              label: "Groups",
-              rows: [
-                {
-                  id: "g",
-                  kind: "group",
-                  name: "Weekly review",
-                  preview: "Chief of Staff: Summary is ready",
-                  characters: ["chief-of-staff", "research-bot"],
-                },
-              ],
-            },
-            {
-              label: "Channels",
-              rows: [
-                { id: "c1", kind: "channel", name: "pricing-desk", badge: 2, unread: true },
-                { id: "c2", kind: "channel", name: "inbox-triage" },
-              ],
-            },
-          ]}
-        />
-      }
+      active={active}
+      deskCount={3}
+      usage={<UsageRingButton ringLimits={[0.3, 0.7]} botLines={["Chief of Staff · 40 of 50 Runs today"]} />}
+      user={<UserMenu name="Alex Adams" email="alex@example.com" initials="AA" />}
+      pinned={[{ ...sidebarPinned, active: active === "chats" }]}
+      recent={sidebarRecent}
     />
   );
 }
@@ -91,9 +46,9 @@ const bots = [
   { value: "cos", label: "Chief of Staff", character: "chief-of-staff" as const },
 ];
 
-function PageScreen({ active, children }: { active: RailDestination; children: ReactNode }) {
+function PageScreen({ active, title, children }: { active: SidebarDestination; title?: string; children: ReactNode }) {
   return (
-    <AppShell sidebar={<Sidebar active={active} />} topBar={<TopBar />}>
+    <AppShell sidebar={<Sidebar active={active} />} topBar={<TopBar title={title} />}>
       <PageContent>{children}</PageContent>
     </AppShell>
   );
@@ -106,7 +61,11 @@ export const screens: Record<string, { title: string; figma: string; render: () 
     render: () => (
       <AppShell
         sidebar={<Sidebar active="chats" />}
-        topBar={<TopBar identity={{ name: "Chief of Staff", characters: ["chief-of-staff"] }} />}
+        topBar={
+          <TopBar
+            identity={{ name: "Chief of Staff", characters: ["chief-of-staff"], detail: "Opus 5.5", logo: "claude" }}
+          />
+        }
         composer={<Composer placeholder="Message Chief of Staff" onMic={() => {}} onAttach={() => {}} />}
       >
         <MessageList
@@ -155,13 +114,16 @@ export const screens: Record<string, { title: string; figma: string; render: () 
     figma: "screens/D1-desk-needs-you.png",
     render: () => (
       <PageScreen active="desk">
-        <PageHeader title="Desk" description="What your Bots finished and what needs you." />
-        <FilterBar>
-          <FilterSelect label="Bot" options={bots} value="all" />
-          <FilterSelect label="Type" options={[{ value: "all", label: "All types" }]} value="all" />
-        </FilterBar>
+        <PageHeader description="What your Bots finished and what needs you." />
+        <FilterMenu
+          label="Filter Desk"
+          groups={[
+            { label: "Bot", options: bots, value: "all", onValueChange: () => {} },
+            { label: "Type", options: [{ value: "all", label: "All types" }], value: "all", onValueChange: () => {} },
+          ]}
+        />
         <div className="flex flex-col gap-3">
-          <GroupHeader label="Needs you" meta="2" />
+          <GroupHeader label="Needs you" count={2} size="lg" />
           <DeskCard
             kind="needs-you"
             secondaryAction={{ label: "Deny" }}
@@ -182,7 +144,7 @@ export const screens: Record<string, { title: string; figma: string; render: () 
           />
         </div>
         <div className="flex flex-col gap-3">
-          <GroupHeader label="Done while you were away" meta="3" />
+          <GroupHeader label="Done while you were away" size="lg" />
           <DeskCard
             kind="done"
             bot="Research Bot"
@@ -199,15 +161,9 @@ export const screens: Record<string, { title: string; figma: string; render: () 
     title: "E3 Routines",
     figma: "screens/E3-routines.png",
     render: () => (
-      <PageScreen active="routines">
-        <PageHeader title="Routines" description="Your Bots do these on a schedule." />
-        <WeekStrip
-          days={week}
-          rangeLabel="7 – 13 Dec 2026"
-          filter={<FilterSelect label="Bot" options={bots} value="all" />}
-        />
-        <div className="flex flex-col gap-3">
-          <GroupHeader label="Today" meta="Tue 8 Dec" />
+      <PageScreen active="routines" title="Routines">
+        <WeekStrip days={week} rangeLabel="7 – 13 Dec 2026" />
+        <AgendaSection label="Today" meta="Tue 8 Dec">
           <AgendaRow
             time="08:00"
             title="Morning brief"
@@ -224,9 +180,8 @@ export const screens: Record<string, { title: string; figma: string; render: () 
             character="code-bot"
             detail="Every day · Only wakes on changes"
           />
-        </div>
-        <div className="flex flex-col gap-3">
-          <GroupHeader label="Tomorrow" meta="Wed 9 Dec" />
+        </AgendaSection>
+        <AgendaSection label="Tomorrow" meta="Wed 9 Dec">
           <AgendaRow
             time="08:00"
             title="Morning brief"
@@ -235,13 +190,14 @@ export const screens: Record<string, { title: string; figma: string; render: () 
             detail="Every weekday"
           />
           <AgendaRow
+            separator
             time="14:00"
             title="Repo watcher"
             bot="Code Bot"
             character="code-bot"
             detail="Every day · Only wakes on changes"
           />
-        </div>
+        </AgendaSection>
       </PageScreen>
     ),
   },

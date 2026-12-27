@@ -53,7 +53,7 @@ These rules apply to all groups today:
   - Select a project folder, `Read only`, `Remember for this Bot`, and `Continue without a project`.
   - Answer a question card or a docked Approval. Pause or Reassign a handoff. Jump to the newest message.
   - [PR #97](https://github.com/AdamAbd/duckbot/pull/97) (merged later) removes `Approve` from the docked Approval of a Routine change.
-  - Open History (Activity Log) and More (Bot Panel). Each Bot keeps its own draft.
+  - Open History (Activity Log) and More (Bot Panel). The Bot Identity shows the active Model and also opens the Bot Panel. Each Bot keeps its own draft.
 - **Recovery today:**
   - `Retry`: chat history, a failed reply, a file upload. A BYOK Key error also has `Update key`. Failover shows a card.
   - `Offline`: a notice shows above the Composer after 1.5 seconds. Unsent messages wait and go out one time.
@@ -83,18 +83,18 @@ These rules apply to all groups today:
 
 [Gap brief](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2255-421641)
 
-- **Routes (Desk):** `/desk`, `/desk?bot=<bot>`, `/desk?type=<type>`, `/desk?item=<id>`. Types today: `approval`, `secret-request`, `missed-run`, `profile-proposal`, `usage-warning`, `routine`, `dreaming`. The type `channel-reply` shows all types ([#54]).
+- **Routes (Desk):** `/desk`, `/desk?bot=<bot>`, `/desk?type=<type>`, `/desk?item=<id>`. Types today: `approval`, `secret-request`, `missed-run`, `profile-proposal`, `usage-warning`, `routine`, `channel-reply`, `dreaming`.
 - **Routes (Memory):** `/chat/<bot>?panel=memory`, `/chat/<bot>?panel=memory&view=activity`, `/chat/<bot>?panel=memory&export=memory`. The code also has `view=profile`, `view=long-term`, and `view=changes`.
-- **Actions (Desk):** Approve, Deny, Run now, Skip, `Got it`, Open chat, View usage, Change limit, See changes, Undo. Filter by Bot and type.
+- **Actions (Desk):** Approve, Deny, Run now, Skip, `Got it`, Open chat, View usage, Change limit, See changes, Undo. Filter by Bot and type in one menu ([#54]).
 - **Actions (Memory):** Remove a Profile entry and answer a Profile Proposal. Search Long-term Memory and Forget an entry. Undo a change. Select a day and search the Activity Log. Export as Markdown or JSON.
 - **Recovery today:**
   - `Retry`: Desk load, the email preview on Desk, and Memory export. An Undo in Changes shows its error.
-  - `Offline`: Desk keeps the last result below the error.
+  - `Failed`: a failed Approve, Deny, Run now, Skip, or `Got it` shows its error on the card, and the item stays ([#54]).
+  - `Offline`: Desk keeps the last result below the error. The error tells the User to check the connection.
   - `Expired`: an expired Approval is in `Done while you were away`.
+  - `Answered`: after an answer from another session, Desk loads again and shows the first result ([#55]).
   - `Denied`: the User can deny a Profile Proposal.
 - **Missing states:**
-  - Message after a failed Approve, Deny, Run now, Skip, or `Got it`. Channel replies filter. Text that names the connection: [#54].
-  - Full Approval request on Desk: [#55].
   - Load error for the Profile, Long-term Memory, Changes, Activity Log, and the Dreaming card. Today they look empty: [#56].
   - Error after a failed Remove, Forget, or Dreaming Undo: [#56].
   - Memory counts, the Dreaming row, and the Activity Log timeline: [#84].
@@ -136,7 +136,7 @@ These rules apply to all groups today:
   - `Expired`: `That code expired. Get a new one in the Desktop app.` After too many tries, the User waits 10 minutes.
   - `Denied`: a folder shows `No access`. A Desktop that the User removed shows `Pair again`.
 - **Missing states:**
-  - Computer name of a Run, and a complete Coding Agent Approval: [#65]. Work panel: [#64].
+  - Work panel: [#64]. Mobile check of the computer name and the complete Coding Agent Approval: [#65].
   - One next action for each Pairing, cloud Computer, key, and quota problem, and the time since a Desktop is offline: [#66].
   - The Run list before Remove, a page for each computer, a folder request, and its expiry: M39.
   - Waiting for a new Desktop, and a server without the Desktop app: M38. Name, color, and agent control: M40.
@@ -155,7 +155,7 @@ These rules apply to all groups today:
 - **Recovery today:**
   - `Retry`: a Group or a Channel that does not load.
   - `Offline`: none. In the code, a first load without a network opens the 404 page, and a Thread says that it is gone.
-  - `Denied`: an archived conversation has no Composer. The create dialog shows a refused request beside the form, for example at 20 Bots.
+  - `Denied`: an archived conversation has no Composer. The create dialog shows a refused request beside the form.
 - **Missing states:**
   - Failed message that keeps the text, load error above saved messages, Not found page, loading, and offline: [#48].
   - Thread load error. Today each error shows `This thread is gone.`: [#48].
@@ -364,7 +364,6 @@ These rules apply to all groups today:
 - **Missing states:**
   - Catalog loading, error, no result, failed Add, and offline: M46.
   - Closed link, private text found, failed Add of a copy, and offline: M28.
-  - The limit of 20 Bots for a copy: M46 and M28, after [question 5](#new-questions-for-the-owner).
 
 ### 21 · Images and voice
 
@@ -382,7 +381,7 @@ These rules apply to all groups today:
 These parts of the shell are on each page. M20 changes them.
 
 - **User Menu:** `Account`, `Notifications`, and `Log out`. M48 adds `Admin` for the owner. The menu has no own route.
-- **Rail and Contacts Panel:** Open each main page and each conversation, hide the panel, connect Apps, and open the `+` menu. Tickets: [#31], [#32], [#33], and [#34].
+- **Sidebar:** Open each main page and each conversation, hide the Sidebar, connect Apps, and open the `+` menu. Tickets: [#31], [#32], [#33], and [#34].
 - **Development only:** `/dev/gallery` on mobile.
 
 ## Differences from the Gap briefs
@@ -413,7 +412,6 @@ The check found no other difference in the 21 briefs.
 | Route table | Code at `462677d` |
 |---|---|
 | `/` is the Welcome screen. | `/` opens the default chat, or sign-in for a guest. Welcome is part of `/sign-in` and `/sign-up` on mobile. |
-| `/desk?type=channel-reply` filters Desk. | The filter shows `All types` ([#54]). |
 | `/desk?item=<id>` opens `/desk`. | Desk finds the item and marks it for 4 seconds. Only Android sends this address. |
 | No row | The code also reads `week`, `day`, `routine`, and `rbot` on `/routines`, `redirect` on `/sign-in`, and three Memory views. |
 
@@ -438,7 +436,9 @@ The test did not confirm these points. They come only from the code:
 
 ## New questions for the owner
 
-These questions have no decision and no ticket. Open `OD` decisions and the open questions of later milestones are not here.
+The owner agreed with the recommended answers 1 to 4 on 27 December 2026 ([decisions](../roadmap/phase-3-ui.md#decisions-of-27-december-2026)). Tickets: 1 is [#121], 2 is [#120], 3 is [#78], and 4 is [#66]. The owner answered question 5 differently: the number of Bots has no limit, so copies need no rule.
+
+When the inventory was made, these questions had no decision and no ticket. Open `OD` decisions and the open questions of later milestones are not here.
 
 | # | Question | Recommended answer |
 |---|---|---|
@@ -446,7 +446,7 @@ These questions have no decision and no ticket. Open `OD` decisions and the open
 | 2 | Do `create_trigger` and `pause_trigger` always ask the User? *Act freely* permits `create_trigger` without a question. `pause_trigger` also resumes a Trigger, and it never asks. | Yes. Use the rule for Routines after PR #97: a pause asks only in a background Run. |
 | 3 | An App Trigger needs a webhook address in Composio and a signing Secret in the Vault. No screen shows the address. Where does it show? | M23, on the App page of [#78]. The API exists. |
 | 4 | `Pause all Runs` is only in the Desktop tray. Do web and mobile need it? | Yes, in M23, on the Computers page. The API exists. |
-| 5 | Do copies of shared and ready-made Bots count in the limit of 20 Bots? | Yes. `Add` shows the limit and a link to `Your Bots`. |
+| 5 | Do copies of shared and ready-made Bots count in the limit of 20 Bots? | Yes. `Add` shows the limit and a link to `Your Bots`. (Not accepted: there is no limit.) |
 
 [#31]: https://github.com/AdamAbd/duckbot/issues/31
 [#32]: https://github.com/AdamAbd/duckbot/issues/32
@@ -500,3 +500,5 @@ These questions have no decision and no ticket. Open `OD` decisions and the open
 [#85]: https://github.com/AdamAbd/duckbot/issues/85
 [#86]: https://github.com/AdamAbd/duckbot/issues/86
 [#87]: https://github.com/AdamAbd/duckbot/issues/87
+[#120]: https://github.com/AdamAbd/duckbot/issues/120
+[#121]: https://github.com/AdamAbd/duckbot/issues/121

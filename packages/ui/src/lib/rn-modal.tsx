@@ -94,9 +94,9 @@ export function ModalSurface({
         <Pressable accessibilityLabel="Close" className="absolute inset-0" onPress={close} />
         <View
           className={cn(
-            "bg-background",
-            center && "w-full max-w-[400px] gap-4 rounded-surface border border-border p-4",
-            placement === "bottom" && "max-h-[92%] w-full rounded-t-[24px]",
+            "bg-popover",
+            center && "w-full max-w-[400px] gap-4 rounded-2xl border border-border p-6 shadow-solid-dialog",
+            placement === "bottom" && "max-h-[92%] w-full rounded-t-4xl shadow-solid-drawer",
             placement === "top" && "w-full rounded-b-surface",
             (placement === "left" || placement === "right") && "h-full w-3/4 max-w-sm",
             className,

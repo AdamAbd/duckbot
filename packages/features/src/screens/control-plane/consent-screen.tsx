@@ -49,14 +49,29 @@ export function ConsentScreen() {
     body = <ThreadCard title="Unknown agent" description="Start again from the agent." />;
   } else {
     const d = info.data;
+    // After the answer the browser leaves the page: the buttons stay locked until then.
+    const waiting = decide.isPending || decide.isSuccess;
+    const accepts = decide.variables?.accept === true;
     const none = d.scopes.every((s) => off.has(s.scope));
     body = (
       <ThreadCard
         meta="Coding agent"
         title={`Allow ${d.name} to use Duck Bot?`}
         description={d.never}
-        secondaryAction={{ label: "Deny", onAction: () => answer(false), disabled: decide.isPending }}
-        primaryAction={{ label: "Allow", onAction: () => answer(true), disabled: decide.isPending || none }}
+        secondaryAction={{
+          label: "Deny",
+          onAction: () => answer(false),
+          disabled: waiting,
+          loading: waiting && !accepts,
+          loadingLabel: "Denying…",
+        }}
+        primaryAction={{
+          label: "Allow",
+          onAction: () => answer(true),
+          disabled: waiting || none,
+          loading: waiting && accepts,
+          loadingLabel: "Allowing…",
+        }}
       >
         <Box className="flex flex-col gap-2">
           {d.scopes.map((s) => (

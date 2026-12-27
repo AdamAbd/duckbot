@@ -1,58 +1,83 @@
-import { cn } from "cn";
-import { Clock, Ellipsis } from "lucide-react";
+import { cn } from "../../lib/cn";
+import { Clock, Ellipsis, Hash } from "lucide-react";
+import { AppLogo } from "../brand/app-logo";
 import { DuckAvatar, DuckAvatarPair } from "../brand/duck-avatar";
 import { Button } from "../ui/button";
 import type { BotIdentityProps, TopBarProps } from "./top-bar.types";
 
-/** Duck above a name pill, centred in the Top Bar. Click opens the Bot Panel. */
-export function BotIdentity({ name, characters, onSelect, state }: BotIdentityProps) {
-  return (
-    <button
-      type="button"
-      data-slot="bot-identity"
-      onClick={onSelect}
-      className="group/identity flex flex-col items-center rounded-control outline-none"
-    >
-      {characters.length === 2 ? (
+const PILL = "h-12 max-w-full min-w-0 shrink justify-start gap-2 pr-4.5 pl-2.5 text-left";
+
+/** One raised pill with the avatar, the name and the Model. Click opens the Bot Panel. */
+export function BotIdentity({ name, characters, detail, logo, onSelect, state }: BotIdentityProps) {
+  const content = (
+    <>
+      {!characters ? (
+        <Hash className="ml-1 size-5 shrink-0 text-muted-foreground" aria-hidden />
+      ) : characters.length === 2 ? (
         <DuckAvatarPair characters={[characters[0], characters[1]]} size={36} />
       ) : (
         <DuckAvatar character={characters[0]} size={36} state={state ?? "idle"} />
       )}
-      <span
-        data-slot="bot-name"
-        className="-mt-1.5 flex h-7 items-center rounded-control border border-border bg-background px-3 text-sm font-medium text-foreground transition-colors group-hover/identity:bg-muted"
-      >
-        {name}
+      <span className="flex min-w-0 flex-col">
+        <span data-slot="bot-name" title={name} className="truncate text-sm leading-5 font-semibold text-foreground">
+          {name}
+        </span>{" "}
+        {detail ? (
+          <span className="flex min-w-0 items-center gap-1.25 text-xs leading-4 font-normal text-muted-foreground">
+            {logo ? <AppLogo app={logo} size={12} /> : null}
+            <span data-slot="bot-detail" title={detail} className="truncate">
+              {detail}
+            </span>
+          </span>
+        ) : null}
       </span>
-    </button>
+    </>
+  );
+  if (!onSelect)
+    return (
+      <div
+        data-slot="bot-identity"
+        className={cn("flex items-center rounded-control border border-border bg-raised shadow-solid-raised", PILL)}
+      >
+        {content}
+      </div>
+    );
+  return (
+    <Button variant="outline" data-slot="bot-identity" onClick={onSelect} className={PILL}>
+      {content}
+    </Button>
   );
 }
 
-/** Quiet-pill Top Bar (64): centred identity, History and More on the right. No header band. */
-export function TopBar({ identity, onHistory, onMore, actions, className }: TopBarProps) {
-  const hasThreadActions = Boolean(onHistory ?? onMore);
+/**
+ * Top Bar (64): the pill or the title in the centre, the actions on the right. With little space the
+ * centre moves and gets shorter, so it never covers an action.
+ */
+export function TopBar({ identity, title, onHistory, onMore, actions, className }: TopBarProps) {
   return (
-    <header
-      data-slot="top-bar"
-      className={cn("relative flex h-header shrink-0 items-center justify-end px-4", className)}
-    >
+    <header data-slot="top-bar" className={cn("flex h-header shrink-0 items-center gap-2 px-4", className)}>
+      {/* As wide as `Show sidebar`, which is here when the sidebar is hidden. */}
+      <div aria-hidden="true" className="min-w-8 flex-1 basis-0" />
       {identity ? (
-        <div className="absolute inset-x-0 top-0 flex justify-center pt-1.5">
-          <BotIdentity {...identity} />
-        </div>
+        <BotIdentity {...identity} />
+      ) : title ? (
+        <h1 className="min-w-0 truncate text-base font-semibold">{title}</h1>
       ) : null}
-      <div data-slot="top-bar-actions" className="relative flex items-center gap-1">
-        {actions ??
-          (hasThreadActions ? (
-            <>
+      <div data-slot="top-bar-actions" className="flex flex-1 basis-0 items-center justify-end gap-1">
+        {actions ?? (
+          <>
+            {onHistory ? (
               <Button variant="ghost" size="icon" aria-label="History" onClick={onHistory}>
                 <Clock />
               </Button>
+            ) : null}
+            {onMore ? (
               <Button variant="ghost" size="icon" aria-label="More" onClick={onMore}>
                 <Ellipsis />
               </Button>
-            </>
-          ) : null)}
+            ) : null}
+          </>
+        )}
       </div>
     </header>
   );

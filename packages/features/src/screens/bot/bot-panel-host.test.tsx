@@ -112,7 +112,9 @@ describe("BotPanelHost · Policy", () => {
     });
     mount("/chat/chief-of-staff?panel=policy&mode=advanced", { getBotSettings, updatePolicy });
     fireEvent.click(await screen.findByRole("combobox", { name: "Execute level" }));
-    fireEvent.click(within(await screen.findByRole("listbox")).getByRole("option", { name: "Allow" }));
+    const allow = within(await screen.findByRole("listbox")).getByRole("option", { name: "Allow" });
+    fireEvent.pointerDown(allow);
+    fireEvent.click(allow);
     expect(await screen.findByText("Choose Ask or Deny for Spend and Destructive. Allow is unavailable.")).toBeTruthy();
     await waitFor(() => expect(getBotSettings.mock.calls.length).toBeGreaterThan(1));
   });
@@ -177,11 +179,13 @@ it("offers Coding Agents only in Main model and links to Computer setup", async 
     setBotBrain: save,
   });
   const trigger = await screen.findByRole("combobox", { name: "Main model" });
-  fireEvent.keyDown(trigger, { key: "ArrowDown" });
-  fireEvent.click(await screen.findByRole("option", { name: "Codex" }));
+  fireEvent.click(trigger);
+  const codex = await screen.findByRole("option", { name: "Codex" });
+  fireEvent.pointerDown(codex);
+  fireEvent.click(codex);
   await waitFor(() => expect(save).toHaveBeenCalledWith("chief-of-staff", { agent: "codex" }));
   expect(await screen.findByText(/Choose a Desktop or Instabox/)).toBeTruthy();
-  fireEvent.keyDown(screen.getByRole("combobox", { name: "Background model" }), { key: "ArrowDown" });
+  fireEvent.click(screen.getByRole("combobox", { name: "Background model" }));
   await screen.findByRole("listbox");
   expect(screen.queryByRole("option", { name: "Codex" })).toBeNull();
 });

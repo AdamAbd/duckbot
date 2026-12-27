@@ -1,12 +1,64 @@
-import { Button } from "@duckbot/ui";
-import { EmptyState } from "../settings/parts";
+import { Empty, InlineEmpty, Spinner } from "@duckbot/ui";
+import type { UseQueryResult } from "@tanstack/react-query";
+import type { ReactNode } from "react";
+import { RetryButton } from "../settings/parts";
 
-export function LoadFailure({ subject, onRetry }: { subject: string; onRetry: () => void }) {
+export function LoadFailure({
+  subject,
+  description,
+  icon,
+  onRetry,
+}: {
+  subject: string;
+  description?: string;
+  icon?: ReactNode;
+  onRetry: () => unknown;
+}) {
   return (
-    <EmptyState title={`Could not load ${subject}`}>
-      <Button variant="outline" onClick={onRetry}>
-        Try again
-      </Button>
-    </EmptyState>
+    <InlineEmpty
+      title={`Could not load ${subject}`}
+      {...(description ? { description } : {})}
+      icon={icon}
+      tile={Boolean(icon)}
+    >
+      <RetryButton onRetry={onRetry} />
+    </InlineEmpty>
+  );
+}
+
+/**
+ * Content from the server. A failed request is an error, never an empty list: `empty` shows only after a good answer.
+ * Old content stays below the error.
+ */
+export function Loaded({
+  queries,
+  subject,
+  empty,
+  children,
+}: {
+  queries: ReadonlyArray<Pick<UseQueryResult, "data" | "isError" | "isPaused" | "refetch">>;
+  subject: string;
+  empty?: ReactNode;
+  children?: ReactNode;
+}) {
+  const failed = queries.filter((q) => q.isError || q.isPaused);
+  const ready = queries.every((q) => q.data !== undefined);
+  return (
+    <>
+      {failed.length > 0 ? (
+        <LoadFailure
+          subject={subject}
+          description="Check your connection, then try again."
+          onRetry={() => Promise.all(failed.map((q) => q.refetch()))}
+        />
+      ) : ready ? (
+        empty
+      ) : (
+        <Empty>
+          <Spinner />
+        </Empty>
+      )}
+      {ready ? children : null}
+    </>
   );
 }

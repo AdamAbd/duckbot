@@ -5,46 +5,76 @@ import { ThreadCard } from "../card/thread-card.native";
 import { Badge } from "../ui/badge.native";
 import { Button } from "../ui/button.native";
 import { Spinner } from "../ui/spinner.native";
-import type { ApprovalCardProps, ApprovalResultProps, ApprovalStatus, DockedApprovalProps } from "./approval.types";
+import type {
+  ApprovalCardProps,
+  ApprovalDetailsProps,
+  ApprovalResultProps,
+  ApprovalStatus,
+  DockedApprovalProps,
+} from "./approval.types";
 
 const EXPIRED_DESCRIPTION = "No answer in 24 hours, so nothing was sent.";
 
 function Sending({ status }: { status: ApprovalStatus }) {
   return (
-    <View role="status" className="flex-row items-center justify-end gap-2">
+    <View role="status" className="flex-row items-center gap-2">
       <Spinner className="size-4" />
       <Text className="text-muted-foreground">{status === "denying" ? "Denying…" : "Approving…"}</Text>
     </View>
   );
 }
 
+/** Every value of a request, never cut. The same rows in chat and on Desk. */
+export function ApprovalDetails({ details }: ApprovalDetailsProps) {
+  if (details.length === 0) return null;
+  return (
+    <View className="flex-col gap-1 rounded-surface bg-muted px-3 py-3">
+      {details.map((d, i) =>
+        d.code ? (
+          <View key={`${i}:${d.label}`} className="flex-col gap-1">
+            <Text className="text-muted-foreground">{d.label}:</Text>
+            <Text selectable className="font-mono text-foreground">
+              {d.value}
+            </Text>
+          </View>
+        ) : (
+          <Text key={`${i}:${d.label}`} className={i === 0 ? "text-foreground" : "text-muted-foreground"}>
+            {d.label}: {d.value}
+          </Text>
+        ),
+      )}
+    </View>
+  );
+}
+
 /**
- * Approval request rendered from server data: what, where it goes, `Deny` and `Approve`.
+ * Approval request rendered from server data: what, where it goes, `Approve` and `Deny`.
  * It never shows itself approved: after a tap the parent sets `approving`/`denying` and,
  * once `ApprovalStore` answers, replaces the card with `ApprovalResult`.
  */
-export function ApprovalCard({ title, description, details, status, onApprove, onDeny, className }: ApprovalCardProps) {
+export function ApprovalCard({
+  title,
+  description,
+  details,
+  status,
+  expiredDescription = EXPIRED_DESCRIPTION,
+  onApprove,
+  onDeny,
+  className,
+}: ApprovalCardProps) {
   const expired = status === "expired";
   const busy = status === "approving" || status === "denying";
   return (
     <ThreadCard
       className={className}
       title={title}
-      description={expired ? EXPIRED_DESCRIPTION : description}
+      description={expired ? expiredDescription : description}
       headerAside={expired ? <Badge variant="secondary">Expired</Badge> : undefined}
       secondaryAction={!expired && !busy ? { label: "Deny", onAction: onDeny } : undefined}
       primaryAction={!expired && !busy ? { label: "Approve", onAction: onApprove } : undefined}
       footer={busy ? <Sending status={status} /> : undefined}
     >
-      {details && details.length > 0 ? (
-        <View className="flex-col gap-1 rounded-surface bg-muted px-3 py-3">
-          {details.map((d, i) => (
-            <Text key={d.label} className={i === 0 ? "text-foreground" : "text-muted-foreground"}>
-              {d.label}: {d.value}
-            </Text>
-          ))}
-        </View>
-      ) : null}
+      {details ? <ApprovalDetails details={details} /> : null}
     </ThreadCard>
   );
 }
@@ -75,7 +105,10 @@ export function DockedApproval({
   const busy = status === "approving" || status === "denying";
   return (
     <View
-      className={cn("w-full flex-row items-center gap-3 rounded-surface border border-border bg-card p-4", className)}
+      className={cn(
+        "w-full flex-row items-center gap-3 rounded-surface border border-border bg-card shadow-solid-card p-4",
+        className,
+      )}
     >
       <View className="min-w-0 flex-1 flex-col">
         <Text numberOfLines={1} className="text-muted-foreground">
@@ -94,10 +127,10 @@ export function DockedApproval({
         <Sending status={status} />
       ) : (
         <View className="shrink-0 flex-row gap-2">
+          {onApprove ? <Button onPress={onApprove}>Approve</Button> : <Button onPress={onShow}>Show</Button>}
           <Button variant="outline" onPress={onDeny}>
             Deny
           </Button>
-          {onApprove ? <Button onPress={onApprove}>Approve</Button> : <Button onPress={onShow}>Show</Button>}
         </View>
       )}
     </View>

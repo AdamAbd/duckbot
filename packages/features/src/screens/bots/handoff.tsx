@@ -33,6 +33,7 @@ function HandoffCard({ bot, delegation }: { bot: string; delegation: Delegation 
   const bots = useBots();
   const action = useDelegationAction(bot);
   const others = (bots.data ?? []).filter((b) => b.id !== delegation.toBotId && b.slug !== bot);
+  const waits = action.isPending ? action.variables.action : null;
   const onError = () => toast.error("Couldn't change this handoff. Try again.");
   return (
     <ThreadCard
@@ -40,23 +41,23 @@ function HandoffCard({ bot, delegation }: { bot: string; delegation: Delegation 
       title={delegation.kind === "message" ? `Message to ${delegation.toName}` : `Handed to ${delegation.toName}`}
       description={firstLine(delegation.task)}
       footer={
-        <Box className="flex flex-row justify-end gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={action.isPending}
-            onClick={() => action.mutate({ id: delegation.id, action: "pause" }, { onError })}
-          >
-            Pause
-          </Button>
+        <Box className="flex flex-row gap-2">
           {others.length > 0 ? (
             <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button size="sm" disabled={action.isPending}>
-                  Reassign
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
+              <DropdownMenuTrigger
+                disabled={action.isPending}
+                render={
+                  <Button
+                    size="sm"
+                    disabled={action.isPending}
+                    loading={waits === "reassign"}
+                    loadingLabel="Reassigning…"
+                  >
+                    Reassign
+                  </Button>
+                }
+              />
+              <DropdownMenuContent align="start">
                 {others.map((b) => (
                   <DropdownMenuItem
                     key={b.slug}
@@ -68,6 +69,16 @@ function HandoffCard({ bot, delegation }: { bot: string; delegation: Delegation 
               </DropdownMenuContent>
             </DropdownMenu>
           ) : null}
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={action.isPending}
+            loading={waits === "pause"}
+            loadingLabel="Pausing…"
+            onClick={() => action.mutate({ id: delegation.id, action: "pause" }, { onError })}
+          >
+            Pause
+          </Button>
         </Box>
       }
     />

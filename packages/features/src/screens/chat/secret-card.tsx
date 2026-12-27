@@ -11,6 +11,7 @@ import {
   ThreadCard,
 } from "@duckbot/ui";
 import { Check } from "lucide-react";
+import type { ReactNode } from "react";
 import { toast } from "@duckbot/ui";
 
 /** One quiet saved row (Figma A4 `Model key saved`, C6 `LINEAR_API_KEY · Saved to your Vault`). */
@@ -38,6 +39,7 @@ export function SavedRow({ title, description }: { title: string; description?: 
  */
 export function SecretRequestBlock({
   requestId,
+  meta,
   title,
   description,
   savedTitle,
@@ -45,6 +47,8 @@ export function SecretRequestBlock({
   onAnswered,
 }: {
   requestId: string;
+  /** Desk: the header of a Desk card. */
+  meta?: ReactNode;
   title?: string;
   description?: string;
   /** Compact saved row (onboarding). Default: the Secret name with `Saved to your Vault`. */
@@ -62,6 +66,7 @@ export function SecretRequestBlock({
     // `isPaused`: the device is offline, so the request does not start.
     return request.isError || request.isPaused ? (
       <ThreadCard
+        meta={meta}
         title="Could not load this Secret request"
         secondaryAction={{ label: "Try again", onAction: () => void request.refetch() }}
       />
@@ -83,6 +88,7 @@ export function SecretRequestBlock({
     <>
       {service ? <KeyHelp service={service} /> : null}
       <RequestSecretCard
+        meta={meta}
         title={title ?? `Add ${req.name}`}
         {...(description ? { description } : {})}
         host={req.binding.host}

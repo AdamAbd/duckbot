@@ -13,6 +13,7 @@ import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { errorFields, logEvent } from "../observability/log";
 import {
   firstLine,
+  secretCards,
   transcript,
   type StartSurfaceRunInput,
   type StartSurfaceRunResult,
@@ -457,11 +458,10 @@ export class GroupEngine {
         this.ports.changed();
         return;
       case "waiting": {
-        const cards: SurfaceCard[] = event.approvalIds.map((approvalId) => ({
-          type: "approval",
-          approvalId,
-          bot: event.botSlug,
-        }));
+        const cards: SurfaceCard[] = [
+          ...event.approvalIds.map((approvalId) => ({ type: "approval" as const, approvalId, bot: event.botSlug })),
+          ...secretCards(event),
+        ];
         const messageId = this.append({
           author: { kind: "bot", botId: event.botId },
           text: event.text,
@@ -482,14 +482,18 @@ export class GroupEngine {
         this.db.delete(schema.work).where(eq(schema.work.runId, event.runId)).run();
         const bot = config.group.members.find((m) => m.id === event.botId);
         const silent = !event.text.trim() || isNothingToReport(event.text);
-        if (event.status === "done" && !silent) {
+        const text = event.status === "done" && !silent ? event.text : "";
+        const cards = secretCards(event);
+        if (text || cards.length > 0) {
           this.append({
             author: { kind: "bot", botId: event.botId },
-            text: event.text,
+            text,
             kind: "normal",
+            cards,
             runId: event.runId,
           });
-        } else if (event.status === "failed") {
+        }
+        if (event.status === "failed") {
           this.append({ author: { kind: "system" }, text: `${bot?.name ?? "A Bot"} couldn't finish.`, kind: "notice" });
         }
         if (work.purpose === "reply") {

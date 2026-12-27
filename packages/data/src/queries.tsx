@@ -1,4 +1,5 @@
 import {
+  focusManager,
   hashKey,
   notifyManager,
   useMutation,
@@ -8,7 +9,7 @@ import {
   type QueryKey,
   type UseQueryOptions,
 } from "@tanstack/react-query";
-import type { TaskView } from "@duckbot/domain";
+import type { ConversationKind, TaskView } from "@duckbot/domain";
 import { DUCKBOT_EVENTS, parseDuckbotEvent } from "./ws";
 import {
   createContext,
@@ -44,6 +45,7 @@ export function useApiClient(): ApiClient {
 export const queryKeys = {
   me: ["me"] as const,
   bots: ["bots"] as const,
+  conversations: ["conversations"] as const,
   bot: (bot: string) => ["bots", bot] as const,
   messages: (bot: string, thread = "main") => ["bots", bot, "messages", thread] as const,
   approvals: (bot: string, status?: string) => ["bots", bot, "approvals", status ?? "all"] as const,
@@ -178,6 +180,59 @@ export function useBots() {
   return useAuthQuery({ queryKey: queryKeys.bots, queryFn: () => api.listBots() });
 }
 
+/** The open conversation gets live events on its socket. The others have no socket, so the list polls. */
+const CONVERSATIONS_REFRESH_MS = 15_000;
+
+/** Last message, unread count, and open Approval of each conversation. Polls only while the page is visible. */
+export function useConversations() {
+  const api = useApiClient();
+  return useAuthQuery({
+    queryKey: queryKeys.conversations,
+    queryFn: () => api.listConversations(),
+    refetchInterval: CONVERSATIONS_REFRESH_MS,
+    refetchOnWindowFocus: true,
+  });
+}
+
+/** False while the browser tab is hidden or the app is in the background. */
+export function usePageVisible(): boolean {
+  return useSyncExternalStore(
+    useCallback((onChange) => focusManager.subscribe(onChange), []),
+    () => focusManager.isFocused(),
+    () => false,
+  );
+}
+
+/**
+ * Move the read position of the open conversation, so its unread count is zero on every Surface.
+ * `seenAt`: time of the newest message on the screen. Nothing moves while the page is hidden, and
+ * nothing moves during a stream, because a message gets its time when the server saves it.
+ */
+export function useMarkConversationRead(kind: ConversationKind, id: string | undefined, seenAt: string | undefined) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  const visible = usePageVisible();
+  const { data } = useConversations();
+  const row = data?.find((c) => c.kind === kind && c.id === id);
+  const due = visible && !!seenAt && !!row && row.unread > 0 && (!row.readAt || row.readAt < seenAt);
+  const { mutate } = useMutation({
+    mutationFn: (args: { id: string; upTo: string }) => api.readConversation(kind, args.id, args.upTo),
+    networkMode: "always",
+    retry: shouldRetryQuery,
+    onSuccess: async (next) => {
+      // A list request from before this write would show the old count again.
+      await qc.cancelQueries({ queryKey: queryKeys.conversations });
+      qc.setQueryData<Array<typeof next>>(queryKeys.conversations, (list) =>
+        list?.map((c) => (c.kind === next.kind && c.id === next.id ? next : c)),
+      );
+    },
+  });
+  // One request for each new message. The answer or a refresh of the list must not start another one.
+  useEffect(() => {
+    if (due && id && seenAt) mutate({ id, upTo: seenAt });
+  }, [due, id, seenAt, mutate]);
+}
+
 export function useMessages(bot: string, thread?: string) {
   const api = useApiClient();
   return useAuthQuery({ queryKey: queryKeys.messages(bot, thread), queryFn: () => api.listMessages(bot, thread) });
@@ -204,6 +259,8 @@ export function useResolveApproval(bot: string) {
     // have the answer too: another Surface was first, or the reply was lost.
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: ["tasks"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.conversations });
+      void qc.invalidateQueries({ queryKey: ["desk"] });
       return qc.invalidateQueries({ queryKey: ["bots", bot, "approvals"] });
     },
   });
@@ -214,7 +271,7 @@ export function useSecrets() {
   return useAuthQuery({ queryKey: queryKeys.secrets, queryFn: () => api.listSecrets() });
 }
 
-/** `poll`: for a page without a Bot socket (Desk). It stops when any Surface answered the card. */
+/** `poll`: for a page without a Bot socket (Desk, a Group, a Channel). It stops when any Surface answered the card. */
 export function useSecretRequest(id: string, { poll = false }: { poll?: boolean } = {}) {
   const api = useApiClient();
   return useAuthQuery({
@@ -231,6 +288,8 @@ export function useSaveSecret() {
   return useMutation({
     gcTime: 0,
     mutationFn: (body: RouteBody<"saveSecret">) => api.saveSecret(body),
+    // Offline, fail now. An answer that waits would go out later without a click.
+    networkMode: "always",
     onSuccess: async (_saved, { requestId }) => {
       if (requestId) await qc.invalidateQueries({ queryKey: queryKeys.secretRequest(requestId) });
       await qc.invalidateQueries({ queryKey: queryKeys.secrets });
@@ -431,9 +490,22 @@ export function useSuggestions(bot: string, trigger: "@" | "/" | null, q = "") {
 
 // ---------------------------------------------------------- Desk, Usage, onboarding
 
-export function useDesk(filter: { bot?: string; type?: string } = {}) {
+/** Desk has no socket: while the page is visible, it looks for answers from other Surfaces. */
+const DESK_REFRESH_MS = 10_000;
+
+/** `live`: for the Desk page. */
+export function useDesk(filter: { bot?: string; type?: string } = {}, { live = false }: { live?: boolean } = {}) {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.desk(filter.bot, filter.type), queryFn: () => api.listDesk(filter) });
+  return useAuthQuery({
+    queryKey: queryKeys.desk(filter.bot, filter.type),
+    queryFn: () => api.listDesk(filter),
+    ...(live
+      ? {
+          refetchInterval: DESK_REFRESH_MS,
+          refetchOnWindowFocus: true,
+        }
+      : {}),
+  });
 }
 
 export function useUsage(days = 7) {
@@ -470,6 +542,8 @@ export function useCancelSecretRequest() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.cancelSecretRequest(id),
+    // Offline, fail now. An answer that waits would go out later without a click.
+    networkMode: "always",
     onSuccess: (data) => {
       qc.setQueryData(queryKeys.secretRequest(data.id), data);
       void qc.invalidateQueries({ queryKey: ["desk"] });
@@ -663,6 +737,19 @@ export function useActiveTurn(store: LiveStore, threadId = "main") {
 }
 
 /**
+ * Invalidate after a live event. React Query does not start a new request while the first one is still loading, and
+ * that request can be older than the event. So load these queries one more time after it.
+ */
+function refreshLive(qc: QueryClient, filters: { queryKey: readonly unknown[]; exact?: boolean }) {
+  const firstLoad = qc
+    .getQueryCache()
+    .findAll(filters)
+    .some((q) => q.state.data === undefined && q.state.fetchStatus !== "idle");
+  const done = qc.invalidateQueries(filters);
+  if (firstLoad) void done.then(() => qc.invalidateQueries(filters));
+}
+
+/**
  * Keep HTTP queries fresh from live events: refetch messages on `thread-updated`, Approvals on
  * `approval-updated`, and turns when a turn changes status.
  */
@@ -676,30 +763,34 @@ export function useLiveInvalidation(bot: string, store: LiveStore, threadId = "m
     .join(",");
   useEffect(() => {
     if (version > 0) {
-      void qc.invalidateQueries({ queryKey: queryKeys.messages(bot, threadId) });
-      void qc.invalidateQueries({ queryKey: queryKeys.bots, exact: true });
+      refreshLive(qc, { queryKey: queryKeys.messages(bot, threadId) });
+      refreshLive(qc, { queryKey: queryKeys.bots, exact: true });
     }
   }, [qc, bot, threadId, version]);
   useEffect(() => {
     if (approvals === "{}") return;
-    void qc.invalidateQueries({ queryKey: ["bots", bot, "approvals"] });
+    refreshLive(qc, { queryKey: ["bots", bot, "approvals"] });
     // A Task shows the open Approval of the Run that works on it.
-    void qc.invalidateQueries({ queryKey: ["tasks"] });
+    refreshLive(qc, { queryKey: ["tasks"] });
   }, [qc, bot, approvals]);
   useEffect(() => {
     if (!statuses) return;
-    void qc.invalidateQueries({ queryKey: queryKeys.turns(bot, threadId) });
-    void qc.invalidateQueries({ queryKey: queryKeys.bots, exact: true });
+    refreshLive(qc, { queryKey: queryKeys.turns(bot, threadId) });
+    refreshLive(qc, { queryKey: queryKeys.bots, exact: true });
     // Bot tools change Routines, Tasks, and Memory during turns.
-    void qc.invalidateQueries({ queryKey: ["routines"] });
-    void qc.invalidateQueries({ queryKey: ["bots", bot, "routines"] });
-    void qc.invalidateQueries({ queryKey: ["tasks"] });
-    void qc.invalidateQueries({ queryKey: queryKeys.memory(bot) });
+    refreshLive(qc, { queryKey: ["routines"] });
+    refreshLive(qc, { queryKey: ["bots", bot, "routines"] });
+    refreshLive(qc, { queryKey: ["tasks"] });
+    refreshLive(qc, { queryKey: queryKeys.memory(bot) });
   }, [qc, bot, threadId, statuses]);
   const deskVersion = state.deskVersion ?? 0;
   useEffect(() => {
-    if (deskVersion > 0) void qc.invalidateQueries({ queryKey: ["desk"] });
+    if (deskVersion > 0) refreshLive(qc, { queryKey: ["desk"] });
   }, [qc, deskVersion]);
+  const conversationVersion = state.conversationVersion ?? 0;
+  useEffect(() => {
+    if (conversationVersion > 0) refreshLive(qc, { queryKey: queryKeys.conversations });
+  }, [qc, conversationVersion]);
 }
 
 /**
@@ -736,25 +827,13 @@ export function useDismissDeskItem() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.dismissDeskItem(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["desk"] }),
-  });
-}
-
-/** Approve or deny from Desk: runs exactly that one action (server ApprovalStore decides). */
-export function useResolveDeskApproval() {
-  const api = useApiClient();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (args: { bot: string; id: string } & RouteBody<"resolveApproval">) =>
-      api.resolveApproval(args.bot, args.id, {
-        approved: args.approved,
-        editedArgs: args.editedArgs,
-        ...(args.choice === undefined ? {} : { choice: args.choice }),
-      }),
-    onSuccess: async (_d, args) => {
-      void qc.invalidateQueries({ queryKey: ["tasks"] });
-      await qc.invalidateQueries({ queryKey: ["desk"] });
-      await qc.invalidateQueries({ queryKey: ["bots", args.bot, "approvals"] });
+    // Offline, fail now. An answer that waits would run the action later without a click.
+    networkMode: "always",
+    // Also after an error: another Surface can have the first answer, or the reply was lost.
+    onSettled: (_data, error) => {
+      const loaded = qc.invalidateQueries({ queryKey: ["desk"] });
+      // The error shows at once.
+      return error ? undefined : loaded;
     },
   });
 }
@@ -765,9 +844,15 @@ export function useResolveMissedRun() {
   return useMutation({
     mutationFn: (args: { bot: string; id: string; action: "run" | "skip" }) =>
       api.resolveMissedRun(args.bot, args.id, args.action),
-    onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: ["desk"] });
-      await qc.invalidateQueries({ queryKey: ["routines"] });
+    // Offline, fail now. An answer that waits would run the action later without a click.
+    networkMode: "always",
+    // Also after an error: another Surface can have the first answer, or the reply was lost.
+    onSettled: (_data, error) => {
+      const loaded = Promise.all([
+        qc.invalidateQueries({ queryKey: ["desk"] }),
+        qc.invalidateQueries({ queryKey: ["routines"] }),
+      ]);
+      return error ? undefined : loaded;
     },
   });
 }
@@ -784,13 +869,24 @@ export function useProfile(bot: string) {
   return useAuthQuery({ queryKey: queryKeys.profile(bot), queryFn: () => api.getProfile(bot) });
 }
 
-export function useSetProfileEntry(bot: string) {
-  const api = useApiClient();
+/** One change of Memory by the User. */
+function useMemoryMutation<Args, Result>(bot: string, mutationFn: (args: Args) => Promise<Result>) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: RouteBody<"setProfileEntry">) => api.setProfileEntry(bot, body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.memory(bot) }),
+    mutationFn,
+    // Offline, fail now. A change that waits would run later without a click.
+    networkMode: "always",
+    // Also after an error: another Surface can have changed the entry, or the reply was lost.
+    onSettled: (_data, error) => {
+      const loaded = qc.invalidateQueries({ queryKey: queryKeys.memory(bot) });
+      return error ? undefined : loaded;
+    },
   });
+}
+
+export function useSetProfileEntry(bot: string) {
+  const api = useApiClient();
+  return useMemoryMutation(bot, (body: RouteBody<"setProfileEntry">) => api.setProfileEntry(bot, body));
 }
 
 export function useProfileProposals(bot: string, status?: string) {
@@ -803,9 +899,15 @@ export function useResolveProposal(bot: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (args: { id: string; approved: boolean }) => api.resolveProposal(bot, args.id, args.approved),
-    onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: queryKeys.memory(bot) });
-      await qc.invalidateQueries({ queryKey: ["desk"] });
+    // Offline, fail now. An answer that waits would run the action later without a click.
+    networkMode: "always",
+    // Also after an error: another Surface can have the first answer, or the reply was lost.
+    onSettled: (_data, error) => {
+      const loaded = Promise.all([
+        qc.invalidateQueries({ queryKey: queryKeys.memory(bot) }),
+        qc.invalidateQueries({ queryKey: ["desk"] }),
+      ]);
+      return error ? undefined : loaded;
     },
   });
 }
@@ -835,11 +937,7 @@ export function useUpdateLongTerm(bot: string) {
 
 export function useDeleteLongTerm(bot: string) {
   const api = useApiClient();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => api.deleteLongTerm(bot, id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.memory(bot) }),
-  });
+  return useMemoryMutation(bot, (id: string) => api.deleteLongTerm(bot, id));
 }
 
 export function useMemoryChangelog(bot: string, run?: string) {
@@ -852,11 +950,7 @@ export function useMemoryChangelog(bot: string, run?: string) {
 
 export function useUndoMemoryChange(bot: string) {
   const api = useApiClient();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => api.undoMemoryChange(bot, id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.memory(bot) }),
-  });
+  return useMemoryMutation(bot, (id: string) => api.undoMemoryChange(bot, id));
 }
 
 export function useActivityLog(bot: string, query: { day?: string; q?: string } = {}) {
@@ -870,7 +964,11 @@ export function useActivityLog(bot: string, query: { day?: string; q?: string } 
 /** Export: returns `{ filename, mimeType, content }`. The Surface saves it (download or share sheet). */
 export function useExportMemory(bot: string) {
   const api = useApiClient();
-  return useMutation({ mutationFn: (format: "markdown" | "json") => api.exportMemory(bot, format) });
+  return useMutation({
+    mutationFn: (format: "markdown" | "json") => api.exportMemory(bot, format),
+    // Offline, fail now, so the dialog can offer `Retry`.
+    networkMode: "always",
+  });
 }
 
 export function useDreamNow(bot: string) {
@@ -1277,6 +1375,7 @@ const noopSubscribe = () => () => undefined;
 function useInvalidateBots() {
   const qc = useQueryClient();
   return async () => {
+    void qc.invalidateQueries({ queryKey: queryKeys.conversations });
     await qc.invalidateQueries({ queryKey: queryKeys.bots });
     await qc.invalidateQueries({ queryKey: queryKeys.me });
   };
@@ -1379,7 +1478,10 @@ export function useCreateGroup() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: RouteBody<"createGroup">) => api.createGroup(body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.groups }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.conversations });
+      return qc.invalidateQueries({ queryKey: queryKeys.groups });
+    },
   });
 }
 
@@ -1461,7 +1563,10 @@ export function useCreateChannel() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: RouteBody<"createChannel">) => api.createChannel(body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.channels }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.conversations });
+      return qc.invalidateQueries({ queryKey: queryKeys.channels });
+    },
   });
 }
 
@@ -1561,6 +1666,8 @@ export function useSurfaceLive(kind: "group" | "channel", key: string | null) {
     let closed = false;
     let retry: ReturnType<typeof setTimeout> | null = null;
     const refresh = (threadId: string | null) => {
+      // The cards here come from the Approvals of each Bot. Desk or another Surface can answer them.
+      void qc.invalidateQueries({ predicate: ({ queryKey: k }) => k[0] === "bots" && k[2] === "approvals" });
       if (kind === "group") void qc.invalidateQueries({ queryKey: queryKeys.groupState(key) });
       else {
         void qc.invalidateQueries({ queryKey: queryKeys.channelState(key) });
@@ -1584,6 +1691,9 @@ export function useSurfaceLive(kind: "group" | "channel", key: string | null) {
         if (!event) return;
         if (event.name === DUCKBOT_EVENTS.groupUpdated) refresh(null);
         if (event.name === DUCKBOT_EVENTS.channelUpdated) refresh(event.value.threadId);
+        if (event.name === DUCKBOT_EVENTS.conversationUpdated) {
+          void qc.invalidateQueries({ queryKey: queryKeys.conversations });
+        }
       };
       socket.onclose = () => {
         setConnected(false);

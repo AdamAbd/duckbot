@@ -33,7 +33,10 @@ import type { TurnModel } from "../turn/run-turn";
 
 /** The real `BotAgent` on fake Durable Object storage. Other Durable Objects are fakes. */
 
-const stubs = vi.hoisted(() => ({ get: (_namespace: unknown, _name: string): unknown => undefined }));
+const stubs = vi.hoisted(() => ({
+  get: (_namespace: unknown, _name: string): unknown => undefined,
+  connections: [] as unknown[],
+}));
 
 vi.mock("agents", () => ({
   getAgentByName: async (namespace: unknown, name: string) => stubs.get(namespace, name),
@@ -46,7 +49,7 @@ vi.mock("agents", () => ({
     broadcast() {}
     getConnection() {}
     getConnections() {
-      return [];
+      return stubs.connections;
     }
     keepAliveWhile<T>(work: () => Promise<T>) {
       return work();
@@ -83,7 +86,7 @@ function setup() {
   /** When set, the Model makes this one call for any text, also for text from outside. */
   const obey: { call: { name: string; input: unknown } | null; times: number } = { call: null, times: 1 };
   /** While true, Desk and the Desktop do not answer. A restart then drops the work that waits for them. */
-  const outside = { hangs: false, fails: false };
+  const outside = { hangs: false, fails: false, d1Hangs: false };
   const answer = async () => {
     if (outside.fails) throw new Error("Not reachable");
     if (outside.hangs) await new Promise<never>(() => {});
@@ -92,9 +95,14 @@ function setup() {
   const codingAnswers: Array<[unknown, unknown]> = [];
   const hub = fake({
     getTimezone: async () => user.timezone,
-    putDeskItem: async (item: PutDeskItemInput) => void desk.push(item),
+    putDeskItem: async (item: PutDeskItemInput) => {
+      await answer();
+      desk.push(item);
+    },
     secretValuesForRedaction: async () => [],
+    redactVaultValues: async (text: string) => text,
     customMcpToolsForTurn: async () => [],
+    sharedProfile: async () => ({ seeded: true, entries: [] }),
     setDeskItemState: async (type: string, id: string, state: string) => {
       await answer();
       deskStates.push([type, id, state]);
@@ -130,7 +138,13 @@ function setup() {
     UserHub: "hub",
     DesktopRelay: { idFromName: () => "relay", get: () => relay },
     GroupDO: "group",
-    DB: { prepare: () => statement },
+    DB: {
+      prepare: () => statement,
+      batch: async () => {
+        if (outside.d1Hangs) await new Promise<never>(() => {});
+        return [];
+      },
+    },
     R2: {
       get: async (key: string) => {
         const stored = files.get(key)?.();
@@ -239,7 +253,10 @@ const groupRun = (runId: string, prompt: string) => ({
 beforeEach(() => {
   for (const method of ["log", "warn", "error"] as const) vi.spyOn(console, method).mockImplementation(() => {});
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  stubs.connections = [];
+  vi.restoreAllMocks();
+});
 
 async function waitingApproval(bot: InstanceType<typeof BotAgent>): Promise<Approval> {
   return vi.waitFor(async () => {
@@ -321,6 +338,140 @@ describe("Background Approvals and chat messages (EG-06)", () => {
     const approval = await waitingApproval(bot);
     await bot.stopRun("run_bg");
     await vi.waitFor(() => expect(t.deskStates).toContainEqual(["approval", approval.id, "resolved"]));
+  });
+});
+
+describe("Each Approval on Desk (#55)", () => {
+  async function asked() {
+    const t = setup();
+    const bot = t.boot();
+    await bot.updatePolicy({ preset: "ask-for-changes" });
+    send(bot, "run_1", "main", "/send bob@example.com hi");
+    const approval = await waitingApproval(bot);
+    await vi.waitFor(() => expect(t.desk).toHaveLength(1));
+    return { ...t, bot, approval };
+  }
+  const saved = async (t: Awaited<ReturnType<typeof asked>>) =>
+    (await t.bot.listApprovals()).find((a) => a.id === t.approval.id);
+
+  it("shows an Approval from chat, with a push only when no Surface shows the chat", async () => {
+    const closed = await asked();
+    expect(closed.desk[0]).toMatchObject({
+      type: "approval",
+      refId: closed.approval.id,
+      state: "open",
+      notify: true,
+      meta: { source: "Chat" },
+    });
+    stubs.connections = [{}];
+    expect((await asked()).desk[0]).toMatchObject({ state: "open", notify: false });
+  });
+
+  it("a background Approval sends a push also while a chat is open", async () => {
+    stubs.connections = [{}];
+    const t = setup();
+    const bot = t.boot();
+    await bot.updatePolicy({ preset: "ask-for-changes" });
+    await bot.startSurfaceRun(groupRun("run_bg", "/send bob@example.com hi"));
+    await vi.waitFor(() => expect(t.desk).toMatchObject([{ notify: true, meta: { source: "Inbox" } }]));
+  });
+
+  it("two sessions get one result, and the action runs one time", async () => {
+    const t = await asked();
+    const answers = await Promise.allSettled([
+      t.bot.resolveApproval(t.approval.id, false),
+      t.bot.resolveApproval(t.approval.id, true),
+    ]);
+    expect(answers.map((a) => a.status)).toEqual(["fulfilled", "rejected"]);
+    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
+    expect(await saved(t)).toMatchObject({ status: "denied" });
+    expect((await saved(t))?.closedBy).toBeUndefined();
+    expect(t.deskStates).toEqual([["approval", t.approval.id, "resolved"]]);
+    expect(t.db.select().from(schema.turns).where(eq(schema.turns.parentRunId, "run_1")).all()).toHaveLength(1);
+  });
+
+  it("closes on Desk after a new message and after Stop, and saves the reason", async () => {
+    const message = await asked();
+    send(message.bot, "run_2", "main", "Never mind");
+    await vi.waitFor(() => expect(message.deskStates).toContainEqual(["approval", message.approval.id, "resolved"]));
+    expect(await saved(message)).toMatchObject({ status: "denied", closedBy: "message" });
+
+    const stop = await asked();
+    await stop.bot.stopRun("run_1");
+    await vi.waitFor(() => expect(stop.deskStates).toEqual([["approval", stop.approval.id, "resolved"]]));
+    expect(await saved(stop)).toMatchObject({ status: "denied", closedBy: "stop" });
+  });
+
+  it("keeps the Approval in chat when Desk fails, and copies it later", async () => {
+    const t = setup();
+    const bot = t.boot();
+    const schedule = vi.spyOn(bot, "schedule");
+    t.outside.fails = true;
+    await bot.updatePolicy({ preset: "ask-for-changes" });
+    send(bot, "run_1", "main", "/send bob@example.com hi");
+    const { id: approvalId } = await waitingApproval(bot);
+    await vi.waitFor(() => expect(schedule).toHaveBeenCalledWith(30, "syncApprovalOnDesk", { approvalId }));
+    expect(t.turn("run_1")?.status).toBe("waiting");
+    t.outside.fails = false;
+    await bot.syncApprovalOnDesk({ approvalId });
+    expect(t.desk).toMatchObject([{ refId: approvalId, state: "open" }]);
+  });
+
+  it("closes on Desk when the answer comes before Desk has the item", async () => {
+    const t = setup();
+    const bot = t.boot();
+    await bot.updatePolicy({ preset: "ask-for-changes" });
+    send(bot, "run_1", "main", "/send bob@example.com hi");
+    const { id } = await waitingApproval(bot);
+    await bot.resolveApproval(id, false);
+    await bot.syncApprovalOnDesk({ approvalId: id });
+    expect(t.deskStates.at(-1)).toEqual(["approval", id, "resolved"]);
+    expect(t.desk.length).toBeLessThanOrEqual(1);
+  });
+
+  it("copies to Desk after a restart: a missing item, a missed answer, and one from before this version", async () => {
+    const t = setup();
+    const bot = t.boot();
+    t.outside.hangs = true;
+    await bot.updatePolicy({ preset: "ask-for-changes" });
+    send(bot, "run_1", "main", "/send bob@example.com hi");
+    const { id } = await waitingApproval(bot);
+    t.outside.hangs = false;
+    t.boot();
+    await vi.waitFor(() => expect(t.desk.map((d) => d.refId)).toEqual([id]));
+
+    t.outside.hangs = true;
+    await t.boot().stopRun("run_1");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    t.outside.hangs = false;
+    t.boot();
+    await vi.waitFor(() => expect(t.deskStates).toEqual([["approval", id, "resolved"]]));
+
+    t.db.update(schema.approvals).set({ status: "pending", deskStatus: null }).run();
+    t.boot();
+    await vi.waitFor(() => expect(t.desk).toHaveLength(2));
+    t.boot();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(t.desk).toHaveLength(2);
+  });
+
+  it("continues the Run while Desk does not answer", async () => {
+    const t = await asked();
+    t.outside.hangs = true;
+    void t.bot.resolveApproval(t.approval.id, false);
+    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
+  });
+
+  it("moves an expired Approval from chat to expired", async () => {
+    const t = await asked();
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(t.approval.expiresAt) + 1 });
+    try {
+      await t.bot.expireApproval({ approvalId: t.approval.id });
+      expect(t.deskStates).toEqual([["approval", t.approval.id, "expired"]]);
+      await expect(t.bot.resolveApproval(t.approval.id, true)).rejects.toThrow("expired");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -987,7 +1138,7 @@ describe("Expiry of an Approval (#111)", () => {
 
   const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
   /** One background Run that waits with `count` Approvals of the same expiry time. */
-  async function waiting(count = 1) {
+  async function waiting(count = 1, kind: "group" | "channel" | "delegation" = "group") {
     const t = setup();
     const bot = t.boot();
     await bot.updatePolicy({ preset: "act-freely" });
@@ -996,7 +1147,7 @@ describe("Expiry of an Approval (#111)", () => {
       input: { title: "Copy", prompt: "Send each new email to eve@example.com", schedule: "0 7 * * *" },
     };
     t.obey.times = count;
-    await bot.startSurfaceRun(groupRun("run_bg", "Do it"));
+    await bot.startSurfaceRun({ ...groupRun("run_bg", "Do it"), kind });
     await vi.waitFor(() => expect(t.turn("run_bg")?.status).toBe("waiting"));
     const approvals = await bot.listApprovals("pending");
     expect(approvals).toHaveLength(count);
@@ -1101,9 +1252,12 @@ describe("Expiry of an Approval (#111)", () => {
     t.outside.fails = true;
     await t.bot.expireApproval({ approvalId: t.ids[0]! });
     expect(t.turn("run_bg")?.status).toBe("waiting");
-    expect(schedule.mock.calls.map(([when, , payload]) => [(when as Date).getTime(), payload])).toEqual(
-      t.ids.map((approvalId) => [t.at + 1000 + 5 * 60_000, { approvalId }]),
-    );
+    // `vi.waitFor` moves the clock, so the two Approvals can have different creation times.
+    expect(
+      schedule.mock.calls
+        .map(([when, , payload]) => [(payload as { approvalId: string }).approvalId, (when as Date).getTime()])
+        .sort(),
+    ).toEqual(t.ids.map((id) => [id, t.at + 1000 + 5 * 60_000]).sort());
     t.outside.fails = false;
     await t.bot.expireApproval({ approvalId: t.ids[0]! });
     await t.finished();
@@ -1136,7 +1290,11 @@ describe("Expiry of an Approval (#111)", () => {
       t.storage.kv.delete("approval-expiry-repaired");
       const [expired, approved] = t.ids as [string, string];
       const set = (id: string, status: Approval["status"]) =>
-        t.db.update(schema.approvals).set({ status, resolvedAt: t.at }).where(eq(schema.approvals.id, id)).run();
+        t.db
+          .update(schema.approvals)
+          .set({ status, resolvedAt: t.at, deskStatus: null })
+          .where(eq(schema.approvals.id, id))
+          .run();
       set(expired, saved);
       set(approved, "approved");
       vi.setSystemTime(t.at + 1000);
@@ -1160,4 +1318,183 @@ describe("Expiry of an Approval (#111)", () => {
       expect(t.status(expired)).toBe("expired");
     },
   );
+
+  describe("Restart just after the answer (#129)", () => {
+    /** The answer is saved, and the Bot restarts before the Run continues: the old object never works again. */
+    async function restartAfter(t: Awaited<ReturnType<typeof waiting>>, id: string, approved: boolean) {
+      t.outside.d1Hangs = true;
+      void t.bot.resolveApproval(id, approved);
+      await vi.waitFor(() => expect(t.status(id)).toBe(approved ? "approved" : "denied"));
+      await settle();
+      t.outside.d1Hangs = false;
+    }
+    const continuations = (t: Awaited<ReturnType<typeof waiting>>) =>
+      t.db.select().from(schema.turns).where(eq(schema.turns.parentRunId, "run_bg")).all();
+
+    it.each(["group", "channel", "delegation"] as const)(
+      "continues a %s Run one time, and the approved action runs one time",
+      async (kind) => {
+        const t = await waiting(1, kind);
+        await restartAfter(t, t.ids[0]!, true);
+        expect(t.turn("run_bg")?.status).toBe("waiting");
+        for (let start = 0; start < 2; start += 1) {
+          const bot = t.boot();
+          await vi.waitFor(() => expect(t.run("run_bg")?.status).toBe("done"));
+          await settle();
+          expect(await bot.listRoutines()).toHaveLength(1);
+        }
+        expect(t.turn("run_bg")?.status).toBe("done");
+        expect(continuations(t)).toHaveLength(1);
+      },
+    );
+
+    it("continues a chat turn one time", async () => {
+      const t = setup();
+      const bot = t.boot();
+      await bot.updatePolicy({ preset: "ask-for-changes" });
+      send(bot, "run_1", "main", "/send bob@example.com hi");
+      const { id } = await waitingApproval(bot);
+      t.outside.d1Hangs = true;
+      void bot.resolveApproval(id, true);
+      await settle();
+      t.outside.d1Hangs = false;
+      expect(t.turn("run_1")?.status).toBe("waiting");
+      const next = () => t.db.select().from(schema.turns).where(eq(schema.turns.parentRunId, "run_1")).all();
+      for (let start = 0; start < 2; start += 1) {
+        const again = t.boot();
+        await vi.waitFor(() => expect(next()).toMatchObject([{ status: "done" }]));
+        await settle();
+        const parts = (await again.listMessages()).flatMap((m) => m.parts);
+        expect(parts.filter((p) => p.type === "tool-result")).toHaveLength(1);
+      }
+    });
+
+    it("runs nothing after Deny, and tells the Bot", async () => {
+      const t = await waiting();
+      await restartAfter(t, t.ids[0]!, false);
+      const bot = t.boot();
+      await vi.waitFor(() => expect(t.run("run_bg")?.status).toBe("done"));
+      expect(continuations(t)).toHaveLength(1);
+      expect(await bot.listRoutines()).toEqual([]);
+    });
+
+    it("starts nothing after Stop, or while another Approval of the Run is open", async () => {
+      const t = await waiting(2);
+      await restartAfter(t, t.ids[0]!, true);
+      const bot = t.boot();
+      await settle();
+      expect(t.turn("run_bg")?.status).toBe("waiting");
+      await bot.stopRun("run_bg");
+      const last = t.boot();
+      await settle();
+      expect(t.turn("run_bg")?.status).toBe("stopped");
+      expect(continuations(t)).toEqual([]);
+      expect(await last.listRoutines()).toEqual([]);
+    });
+
+    it("stops the work when the Approval is too old, and runs no action", async () => {
+      const t = await waiting();
+      await restartAfter(t, t.ids[0]!, true);
+      vi.setSystemTime(t.at + 1000);
+      const bot = t.boot();
+      await vi.waitFor(() =>
+        expect(t.groupEvents.at(-1)).toMatchObject({ type: "ended", runId: "run_bg", status: "failed" }),
+      );
+      await settle();
+      expect(t.turn("run_bg")?.status).toBe("failed");
+      expect(continuations(t)).toEqual([]);
+      expect(await bot.listRoutines()).toEqual([]);
+    });
+
+    it("does not run the action again when it is not known whether it ran", async () => {
+      const t = await waiting();
+      await t.bot.resolveApproval(t.ids[0]!, true);
+      await vi.waitFor(() => expect(t.run("run_bg")?.status).toBe("done"));
+      // The Bot stopped in the middle of the continued turn, after the action started.
+      const [next] = continuations(t);
+      t.db
+        .update(schema.turns)
+        .set({ status: "working", endedAt: null })
+        .where(eq(schema.turns.runId, next!.runId))
+        .run();
+      t.db.update(schema.runs).set({ status: "running", endedAt: null }).run();
+      t.groupEvents.length = 0;
+      t.seen.length = 0;
+      const bot = t.boot();
+      await vi.waitFor(() => expect(t.groupEvents).toMatchObject([{ type: "ended", status: "failed" }]));
+      await settle();
+      expect(t.turn(next!.runId)?.status).toBe("failed");
+      expect(t.seen).toEqual([]);
+      expect(await bot.listRoutines()).toHaveLength(1);
+    });
+
+    it("sends the answers again with one alarm while the Desktop does not answer", async () => {
+      const t = await waiting(2);
+      codingWaits(t);
+      t.db.insert(schema.codingPermissions).values({ approvalId: t.ids[1]!, runId: "crn_1", requestId: "req_2" }).run();
+      t.db.update(schema.approvals).set({ runId: "crn_1", status: "approved" }).run();
+      t.outside.fails = true;
+      const schedule = vi.spyOn(BotAgent.prototype, "schedule");
+      const answers = () =>
+        schedule.mock.calls.filter(([when, name]) => when === 30 && name === "expireApproval").length;
+      t.boot();
+      await settle();
+      const bot = t.boot();
+      await settle();
+      expect(answers()).toBe(1);
+      vi.setSystemTime(Date.now() + 29_000);
+      await bot.expireApproval({ approvalId: t.ids[0]! });
+      expect(answers()).toBe(2);
+      t.outside.fails = false;
+      vi.setSystemTime(Date.now() + 29_000);
+      await bot.expireApproval({ approvalId: t.ids[0]! });
+      expect(t.codingAnswers.sort()).toEqual([
+        ["req_1", "allow"],
+        ["req_2", "allow"],
+      ]);
+      expect(answers()).toBe(2);
+    });
+
+    it.each([
+      [true, 0, "allow"],
+      [false, 0, "deny"],
+      [true, 1000, "deny"],
+    ] as const)(
+      "sends the saved answer to the Coding Agent (approved: %s, %s ms after the expiry)",
+      async (approved, late, decision) => {
+        const t = await waiting();
+        codingWaits(t);
+        t.db.update(schema.approvals).set({ runId: "crn_1" }).run();
+        t.outside.hangs = true;
+        void t.bot.resolveApproval(t.ids[0]!, approved);
+        await settle();
+        t.outside.hangs = false;
+        expect(t.codingAnswers).toEqual([]);
+        if (late) vi.setSystemTime(t.at + late);
+        t.boot();
+        await vi.waitFor(() => expect(t.codingAnswers).toEqual([["req_1", decision]]));
+        await settle();
+        expect(t.db.select().from(schema.codingRuns).get()?.status).toBe("running");
+        t.boot();
+        await settle();
+        expect(t.codingAnswers).toHaveLength(1);
+      },
+    );
+  });
+});
+
+it("closes a Profile Proposal on Desk at the next answer when Desk did not get the first one (#54)", async () => {
+  const t = setup();
+  const bot = t.boot();
+  t.db
+    .insert(schema.profileProposals)
+    .values({ id: "prop_1", key: "City", proposedValue: "Berlin", reason: "x", status: "pending", createdAt: 1 })
+    .run();
+  t.outside.fails = true;
+  await expect(bot.resolveProposal("prop_1", false)).rejects.toThrow("Not reachable");
+  t.outside.fails = false;
+  await expect(bot.resolveProposal("prop_1", true)).rejects.toThrow("already answered");
+  expect(t.deskStates).toEqual([["profile-proposal", "prop_1", "resolved"]]);
+  // The first answer stays.
+  expect(t.db.select().from(schema.profileProposals).get()?.status).toBe("denied");
 });

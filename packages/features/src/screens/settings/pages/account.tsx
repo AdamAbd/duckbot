@@ -5,15 +5,10 @@ import { useApiClient, useMe, usePlatform, useSignOut, useUpdateMe } from "@duck
 import { ThemeChoice, UpdateAccountInput } from "@duckbot/domain";
 import { Mail } from "lucide-react";
 import {
+  ActionDialog,
   AppLogo,
   Box,
   Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
   Field,
   FieldError,
   FieldLabel,
@@ -25,9 +20,9 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Spinner,
   Switch,
   Text,
+  toast,
   PLATFORM,
 } from "@duckbot/ui";
 import { useForm } from "@tanstack/react-form";
@@ -35,7 +30,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { allTimeZones, timeZoneLabel } from "../catalog";
 import { useNotificationSettings } from "../notifications";
 import { EmailSection } from "./email";
-import { SecretInput, ConfirmDialog, Drill, ErrorState, LoadingRows, errorMessage, submitOnEnter } from "../parts";
+import { SecretInput, ConfirmDialog, ErrorState, LoadingRows, errorMessage, submitOnEnter } from "../parts";
 
 const NameSchema = UpdateAccountInput.required({ name: true }).pick({ name: true });
 
@@ -49,14 +44,28 @@ function NameDialog({ open, onOpenChange, name }: { open: boolean; onOpenChange:
       onOpenChange(false);
     },
   });
+  const submit = () => {
+    if (form.state.isSubmitting) return;
+    // The page shows the error of the mutation.
+    form.handleSubmit().catch(() => undefined);
+  };
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-sm">
-        <DialogHeader>
-          <DialogTitle>Name</DialogTitle>
-          <DialogDescription>Your Bots call you by this name.</DialogDescription>
-        </DialogHeader>
-        <Box className="flex flex-col gap-4">
+    <form.Subscribe selector={(s) => [s.canSubmit, s.isSubmitting] as const}>
+      {([canSubmit, submitting]) => (
+        <ActionDialog
+          open={open}
+          onOpenChange={onOpenChange}
+          title="Name"
+          description="Your Bots call you by this name."
+          error={update.error ? errorMessage(update.error) : null}
+          primaryAction={{
+            label: "Save",
+            disabled: !canSubmit,
+            loading: submitting,
+            loadingLabel: "Saving…",
+            onAction: submit,
+          }}
+        >
           <form.Field name="name">
             {(field) => (
               <Field data-invalid={field.state.meta.errors.length > 0 || undefined}>
@@ -66,30 +75,16 @@ function NameDialog({ open, onOpenChange, name }: { open: boolean; onOpenChange:
                   autoFocus
                   value={field.state.value}
                   onChange={(e: { target: { value: string } }) => field.handleChange(e.target.value)}
-                  {...submitOnEnter(() => void form.handleSubmit())}
+                  {...submitOnEnter(submit)}
                   onBlur={field.handleBlur}
                 />
                 {field.state.meta.errors.length > 0 ? <FieldError>Enter your name.</FieldError> : null}
               </Field>
             )}
           </form.Field>
-          {update.error ? <Text className="text-sm text-destructive">{errorMessage(update.error)}</Text> : null}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
-            <form.Subscribe selector={(s) => [s.canSubmit, s.isSubmitting] as const}>
-              {([canSubmit, submitting]) => (
-                <Button onClick={() => void form.handleSubmit()} disabled={!canSubmit || submitting}>
-                  {submitting ? <Spinner data-icon="inline-start" aria-hidden /> : null}
-                  Save
-                </Button>
-              )}
-            </form.Subscribe>
-          </DialogFooter>
-        </Box>
-      </DialogContent>
-    </Dialog>
+        </ActionDialog>
+      )}
+    </form.Subscribe>
   );
 }
 
@@ -153,8 +148,7 @@ export function NotificationsSection({ focus, standalone = false }: { focus: boo
     if (focus && (PLATFORM as string) === "web") ref.current?.scrollIntoView?.({ block: "start" });
   }, [focus, n.preferences.isLoading]);
   if (n.preferences.isLoading) return <LoadingRows />;
-  if (!n.preferences.data)
-    return <ErrorState error={n.preferences.error} onRetry={() => void n.preferences.refetch()} />;
+  if (!n.preferences.data) return <ErrorState error={n.preferences.error} onRetry={() => n.preferences.refetch()} />;
   return (
     <Box ref={ref} id="notifications" className="flex scroll-mt-4 flex-col gap-3">
       <ListSection
@@ -190,7 +184,8 @@ export function NotificationsSection({ focus, standalone = false }: { focus: boo
             variant="outline"
             size="sm"
             aria-label="Retry device update"
-            disabled={n.pending}
+            loading={n.pending}
+            loadingLabel="Retrying…"
             onClick={() => void n.retryDevice()}
           >
             Retry
@@ -268,7 +263,7 @@ export function AccountPage({ section, onSignedOut }: { section?: "notifications
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   if (me.isPending) return <LoadingRows rows={4} />;
-  if (me.isError) return <ErrorState error={me.error} onRetry={() => void me.refetch()} />;
+  if (me.isError) return <ErrorState error={me.error} onRetry={() => me.refetch()} />;
   const user = me.data.user;
 
   return (
@@ -279,17 +274,14 @@ export function AccountPage({ section, onSignedOut }: { section?: "notifications
           {
             id: "name",
             title: "Name",
-            actions: <Drill>{user.name}</Drill>,
+            value: user.name,
+            chevron: true,
             onSelect: () => setEditName(true),
           },
           {
             id: "email",
             title: "Email",
-            actions: (
-              <Text as="span" className="text-muted-foreground">
-                {user.email}
-              </Text>
-            ),
+            value: user.email,
           },
         ]}
       />
@@ -321,8 +313,14 @@ export function AccountPage({ section, onSignedOut }: { section?: "notifications
               <Button
                 variant="outline"
                 size="sm"
-                disabled={signOut.isPending}
-                onClick={() => signOut.mutate(undefined, { onSuccess: onSignedOut })}
+                loading={signOut.isPending}
+                loadingLabel="Logging out…"
+                onClick={() =>
+                  signOut.mutate(undefined, {
+                    onSuccess: onSignedOut,
+                    onError: () => toast.error("Could not log out. Try again."),
+                  })
+                }
               >
                 Log out
               </Button>
@@ -333,7 +331,7 @@ export function AccountPage({ section, onSignedOut }: { section?: "notifications
             title: "Delete account",
             description: "Removes all Bots and data",
             actions: (
-              <Button variant="destructive" size="sm" onClick={() => setConfirmDelete(true)}>
+              <Button variant="outline" size="sm" onClick={() => setConfirmDelete(true)}>
                 Delete
               </Button>
             ),
@@ -348,9 +346,10 @@ export function AccountPage({ section, onSignedOut }: { section?: "notifications
         title="Delete your account?"
         description="This removes all Bots, Memory and Secrets. You can't undo it."
         confirmLabel="Delete account"
+        pendingLabel="Deleting…"
         // No delete-account API yet: the dialog says so instead of pretending.
         error="Account delete is not available yet."
-        pending
+        disabled
         onConfirm={() => undefined}
       />
     </Box>
@@ -392,13 +391,14 @@ function SignInMethods({ userId, email }: { userId: string; email: string }) {
   const accounts = useQuery({ queryKey: ["sign-in-methods", userId], queryFn: () => api.listAccounts() });
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [linking, setLinking] = useState<string | null>(null);
   const [error, setError] = useState(
     nav.search.get("linkFailed") ? "Could not link this account. Check that the email matches." : "",
   );
   const [selected, select] = useState<{ id: string; title: string; remaining: string[] } | null>(null);
   const [unlinkError, setUnlinkError] = useState("");
   if (accounts.isPending) return <LoadingRows rows={3} />;
-  if (accounts.isError) return <ErrorState error={accounts.error} onRetry={() => void accounts.refetch()} />;
+  if (accounts.isError) return <ErrorState error={accounts.error} onRetry={() => accounts.refetch()} />;
   const methods = [
     { id: "credential", title: "Email and password" },
     { id: "google", title: "Google" },
@@ -422,11 +422,13 @@ function SignInMethods({ userId, email }: { userId: string; email: string }) {
   }
   async function link(provider: "google" | "github") {
     setBusy(true);
+    setLinking(provider);
     setError("");
     try {
       if (config.openWebAccount) {
         await config.openWebAccount();
         setBusy(false);
+        setLinking(null);
         return;
       }
       const result = await api.linkSocial(provider, nav.pathname + "?settings=account");
@@ -435,6 +437,7 @@ function SignInMethods({ userId, email }: { userId: string; email: string }) {
     } catch {
       setError("Could not link this account. Sign in again and retry.");
       setBusy(false);
+      setLinking(null);
     }
   }
   async function save(value: string) {
@@ -490,6 +493,8 @@ function SignInMethods({ userId, email }: { userId: string; email: string }) {
                 variant="outline"
                 aria-label={label + " · " + title}
                 disabled={busy || (linked ? !remaining.length : !available)}
+                loading={linking === id}
+                loadingLabel="Opening…"
                 onClick={() => {
                   if (linked) {
                     setEditing(false);
@@ -519,6 +524,7 @@ function SignInMethods({ userId, email }: { userId: string; email: string }) {
           title={`Unlink ${selected.title}?`}
           description={`You can still sign in with ${selected.remaining.join(" or ")}.`}
           confirmLabel="Unlink"
+          pendingLabel="Unlinking…"
           pending={busy}
           error={unlinkError || null}
           onConfirm={() => void unlink()}

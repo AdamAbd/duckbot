@@ -179,8 +179,14 @@ describe("M8 Email Surface", () => {
     approvalId = approval.id;
     expect(approval.input).toMatchObject({ to: email, body: "Draft report" });
     // Desk lists it as needs-you.
-    const desk = call<{ needsYou: { refId: string }[] }>("/api/desk?type=approval").body;
-    expect(desk.needsYou.some((d) => d.refId === approvalId)).toBe(true);
+    await until(
+      () =>
+        call<{ needsYou: { refId: string }[] }>("/api/desk?type=approval").body.needsYou.find(
+          (d) => d.refId === approvalId,
+        ),
+      10_000,
+      "approval on Desk",
+    );
     // The same Message-ID again is a duplicate: no second Approval.
     await deliver({ from: email, to: address, subject: "Weekly report", body: "again", messageId: firstMessageId });
     await new Promise((r) => setTimeout(r, 1500));
@@ -276,9 +282,16 @@ describe("M8 Theme", () => {
     expect(call<{ user: { theme: string } }>("/api/me").body.user.theme).toBe("dark");
     a.open(`${servers.webUrl}/chat/${COS}?settings=account`);
     a.waitText("Theme", 30_000);
+    // The parts that load move the select, and the click then misses it.
+    a.waitText(address, 30_000);
     a.click(`[aria-label="Theme"]`);
-    a.waitFor(`[...document.querySelectorAll("[role=option]")].some((o) => o.textContent.trim() === "Light")`, 10_000);
-    a.js(`[...document.querySelectorAll("[role=option]")].find((o) => o.textContent.trim() === "Light").click()`);
+    a.waitFor(
+      `[...document.querySelectorAll("[data-open] [role=option]")].some((o) => o.textContent.trim() === "Light")`,
+      10_000,
+    );
+    a.js(
+      `[...document.querySelectorAll("[data-open] [role=option]")].find((o) => o.textContent.trim() === "Light").click()`,
+    );
     a.waitFor(`!document.documentElement.classList.contains("dark")`, 10_000);
     await until(() => call<{ user: { theme: string } }>("/api/me").body.user.theme === "light", 15_000, "theme stored");
     a.open(`${servers.webUrl}/chat/${COS}`);

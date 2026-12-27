@@ -23,12 +23,14 @@ import {
   INSTABOX_DEFAULT_API,
   instaboxSecret,
   interactiveBrain,
+  modelKey,
   StartCodingRunInput,
   UpdateBotSettingsInput,
   UpdatePolicyInput,
   UsageVendor,
   type ActionClass,
   type Approval,
+  type ApprovalClosedBy,
   type BotUsage,
   type Clock,
   type MemoryExportFormat,
@@ -51,7 +53,7 @@ import { migrateDurableObject } from "@duckbot/db";
 import * as schema from "@duckbot/db/bot-agent";
 import { chat, EventType, type StreamChunk } from "@tanstack/ai";
 import { Agent, getAgentByName, type Connection, type WSMessage } from "agents";
-import { and, asc, desc, eq, gt, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lte, ne, sql } from "drizzle-orm";
 import { drizzle, type DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { DEFAULT_SETTINGS_INPUT, defaultBotSettings, extractTextParts, formatReplyPreview } from "./bot-helpers";
 import type { HarnessEnv } from "../env";
@@ -60,11 +62,13 @@ import { codedError, rpc } from "../hub/errors";
 import { ExecutorError } from "../coding/executors";
 import { chatFileKey, splitChatFiles } from "@duckbot/domain";
 import { errorFields, logEvent, redactSecrets } from "../observability/log";
+import { ApprovalDesk } from "../permissions/approval-desk";
 import { ApprovalStateError, ApprovalStore } from "../permissions/approval-store";
 import { modelAutoReviewer, type AutoReviewer, type ReviewAction } from "../permissions/auto-review";
 import { SecretLedger } from "../permissions/redaction";
 import { proactivityHooks, type BackgroundRunRequest, type BackgroundRunResult, type BotHandle } from "../seams";
 import { skillInvocation } from "../skills/github";
+import { APPROVAL_LINE, Conversation, CONVERSATION_RETRY_SECONDS, SECRET_LINE } from "../surfaces/conversation";
 import { encodeChunk, encodeSyncEvent, parseClientFrame, SYNC_EVENTS, type ResumeFrameItem } from "../surfaces/ws-hub";
 import { collectTools } from "../tools";
 import {
@@ -79,9 +83,15 @@ import {
 import type { HarnessTool } from "../tools/types";
 import { withFileStates, type ChatFileStates } from "../turn/chat-files";
 import { ECHO_MODEL_ID, echoModel, echoModelEnabled } from "../turn/echo-model";
-import { declineSecretRequest, notAddedNote } from "../turn/messages";
+import {
+  answerSecretRequest,
+  notAddedNote,
+  secretAnswersNote,
+  secretRequestIdOf,
+  type SecretAnswer,
+} from "../turn/messages";
 import { modelDreamPlanner, recallPrompt, type DreamPlanner } from "../memory/dreaming";
-import { MemoryStore, redactLikelySecrets } from "../memory/memory-store";
+import { MemoryConflictError, MemoryStore, redactLikelySecrets } from "../memory/memory-store";
 import { memoryTools } from "../memory/tools";
 import { SqliteMemoryIndex, VectorizeMemoryIndex, vectorNamespace, type MemoryIndex } from "../memory/vector-index";
 import { Proactivity, type ScheduledCallback } from "../proactivity/engine";
@@ -133,14 +143,13 @@ interface ActiveTurn {
   originConnectionId: string | null;
   seq: number;
   ledger: SecretLedger;
-  /** `request_secret` cards of this turn, and the ones that the User declined while it works. */
+  /** `request_secret` cards of this turn, and the ones that the User answered while it works. */
   secretRequests: Set<string>;
-  declinedSecrets: Set<string>;
+  answeredSecrets: Map<string, SecretAnswer>;
 }
 
-/** A `Not now` that the Bot did not read yet. `runId` is the first Run of the turn chain that asked. */
-interface DeclinedSecret {
-  name: string;
+/** An answer that the Bot did not read yet. `runId` is the first Run of the turn chain that asked. */
+interface UnreadSecretAnswer extends SecretAnswer {
   runId: string;
   threadId: string;
   origin: RunOrigin;
@@ -149,10 +158,16 @@ interface DeclinedSecret {
 export { defaultBotSettings, formatReplyPreview };
 
 const DELETION_KEY = "deletion";
+/** Wait before Desk gets the state of an Approval again. */
+const APPROVAL_DESK_RETRY_SECONDS = 30;
 /** Set after the one-time repair of Approvals that expired without their side effects (#111). */
 const EXPIRY_REPAIRED_KEY = "approval-expiry-repaired";
 /** Wait before a failed expiry is tried again. */
 const EXPIRY_RETRY_MS = 5 * 60_000;
+/** Wait before a saved answer goes to a Coding Agent again. */
+const ANSWER_RETRY_SECONDS = 30;
+/** Time (ms) before which no new alarm for these answers is needed. */
+const ANSWER_ALARM_KEY = "approval-answer-alarm";
 /** Longest wait for running work to end. After it the deletion step fails and runs again later. */
 const STOP_WAIT_MS = 10_000;
 /** Ids per Vectorize delete call. */
@@ -165,10 +180,11 @@ export class BotAgent extends Agent<HarnessEnv> {
   private memoryIndex: MemoryIndex | null = null;
   /** The User's Vault values, in memory only, to scrub every Memory write (ADR 0008, D4). */
   private vaultValues: string[] = [];
+  private conversationInstance: Conversation | null = null;
   /** Prompt of each active background Run (by root Run), for Auto-Review. */
   private readonly backgroundRequests = new Map<string, string>();
-  /** In memory only: the stored tool result already says `not_added` for each later turn. */
-  private unreadNotNow: DeclinedSecret[] = [];
+  /** In memory only: the stored tool result already has the answer for each later turn. */
+  private unreadAnswers: UnreadSecretAnswer[] = [];
   private proactivityEngine: Proactivity | null = null;
   private codingManager: CodingRunManager | null = null;
   private delegationEngine: Delegations | null = null;
@@ -191,6 +207,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (this.deletion === "deleted") return;
     migrateDurableObject(this.ctx.storage, schema.migrations);
     this.db = drizzle(this.ctx.storage, { schema });
+    this.conversation().start();
     // A turn left `working` by an evicted DO cannot continue: mark it failed (once).
     if (this.active.size === 0) {
       // Handoff traces (`dlg_`) are not turns of this Bot: the receiving Bot ends them.
@@ -217,12 +234,15 @@ export class BotAgent extends Agent<HarnessEnv> {
         .ensureSchedules()
         .catch((error: unknown) => logEvent("warn", "proactivity.schedule_failed", errorFields(error)));
     }
-    // A restart can stop the work of an expiry.
+    // A restart can stop the work of an answer or an expiry, and a copy to Desk.
     if (!this.deletion) {
       this.repairExpired();
+      this.continueAnswered();
+      void this.sendSavedAnswers();
       void this.finishExpired().catch((error: unknown) =>
         logEvent("warn", "approval.expiry_failed", { botId: this.ids.botId, ...errorFields(error) }),
       );
+      for (const id of this.approvals().notOnDesk()) void this.syncDesk(id);
     }
   }
 
@@ -402,6 +422,11 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (this.codingManager) return this.codingManager;
     const { userId, botId } = this.ids;
 
+    /** Folder that this Bot uses on the selected Computer. */
+    const botFolder = () => {
+      const { sandboxFolders, sandboxAccount } = this.settings();
+      return sandboxFolders?.[sandboxAccount ?? "PRIMARY"];
+    };
     this.codingManager = new CodingRunManager({
       db: this.db,
       botId,
@@ -414,16 +439,22 @@ export class BotAgent extends Agent<HarnessEnv> {
       relay: async () => this.relayStub(),
       computer: {
         available: () => this.computerService().available(),
+        describe: async () => {
+          const found = await this.computerService().describe();
+          return found && { ...found, folder: botFolder() ?? found.folder };
+        },
         executor: async () => {
-          const config = this.settings();
           const running = await this.computerService().ensureRunning();
           if (!running) return null;
+          const folder = botFolder() ?? running.folder;
           return {
             computerId: running.computerId,
+            name: running.name,
+            folder,
             executor: new ComputerExecutor({
               client: running.client,
               machineId: running.machineId,
-              folder: config.sandboxFolders?.[config.sandboxAccount ?? "PRIMARY"] ?? running.folder,
+              folder,
               botId,
               sink: this.coding(),
               keepAlive: (fn) => void this.keepAliveWhile(fn),
@@ -439,22 +470,18 @@ export class BotAgent extends Agent<HarnessEnv> {
       },
       computerEnv: async () => ({ env: {}, authSource: "instabox_secret" }),
       workingFolder: () => this.settings().workingFolder,
-      broadcast: (event, value) => this.broadcast(encodeSyncEvent(event, value as Record<string, unknown>)),
-      onApproval: async (approval, background) => {
+      broadcast: (event, value) => {
+        this.broadcast(encodeSyncEvent(event, value as Record<string, unknown>));
+        // The end of a Coding Agent Run denies its open Approvals.
+        if (event === SYNC_EVENTS.approvalUpdated) {
+          void this.conversationChanged();
+          void this.syncDesk((value as { approvalId: string }).approvalId);
+        }
+      },
+      onApproval: async (approval) => {
         await this.scheduleExpiry(approval.id, new Date(approval.expiresAt));
         this.broadcastApproval(approval.id, "pending", approval.runId);
-        if (background) {
-          await (
-            await this.hub()
-          ).putDeskItem({
-            type: "approval",
-            botId,
-            refId: approval.id,
-            title: approval.summary.slice(0, 200) || "A Coding Agent needs your approval",
-            body: "Approve or deny within 24 hours.",
-            meta: { source: "Coding Agent", waitingSince: approval.createdAt, threadId: approval.threadId ?? "" },
-          });
-        }
+        await this.syncDesk(approval.id);
       },
       onEnded: async (run) => {
         logEvent("info", "coding.activity", { userId, botId, runId: run.id, status: run.status });
@@ -640,7 +667,8 @@ export class BotAgent extends Agent<HarnessEnv> {
       .from(schema.turns)
       .where(and(eq(schema.turns.threadId, threadId), eq(schema.turns.status, "waiting")))
       .all();
-    for (const w of waiting) if (w.origin === "user" && !isTraceRun(w.runId)) this.closeWaitingTurn(w.runId, "stopped");
+    for (const w of waiting)
+      if (w.origin === "user" && !isTraceRun(w.runId)) this.closeWaitingTurn(w.runId, "stopped", "message");
 
     const msg = this.appendMessage(threadId, "user", [{ type: "text", content: text }], runId);
     this.broadcast(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId, messageId: msg.id }));
@@ -674,7 +702,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     resume?: { items: ResumeItem[]; pendingToolCallIds: ReadonlySet<string> };
     project?: { desktopId: string; folder: string; readOnly: boolean };
     backgroundPrompt?: string;
-    /** Server text for the Model after `Not now`. Not shown and not stored as a User message. */
+    /** Server text for the Model after an answer to a Secret request. Not shown and not stored as a User message. */
     note?: string;
   }): void {
     if (this.deletion) return;
@@ -705,7 +733,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       seq: 0,
       ledger: new SecretLedger(),
       secretRequests: new Set(),
-      declinedSecrets: new Set(),
+      answeredSecrets: new Map(),
     };
     this.active.set(input.runId, active);
     if (input.origin !== "heartbeat") this.broadcastTurnStatus(input.runId);
@@ -721,9 +749,9 @@ export class BotAgent extends Agent<HarnessEnv> {
         }
       } finally {
         this.active.delete(input.runId);
-        // Stop means stop: a `Not now` that this turn did not read starts no new turn.
-        if (active.abort.signal.aborted) this.takeDeclinedSecrets(active);
-        this.continueAfterNotNow(active.threadId);
+        // Stop means stop: an answer that this turn did not read starts no new turn.
+        if (active.abort.signal.aborted) this.takeSecretAnswers(active);
+        this.continueAfterSecretAnswer(active.threadId);
       }
     });
   }
@@ -893,8 +921,10 @@ export class BotAgent extends Agent<HarnessEnv> {
         ...(input.resume ? { resume: input.resume } : {}),
         takeSteer: () => {
           const steer = this.takeSteer(active);
-          const names = this.takeDeclinedSecrets(active);
-          return names.length > 0 ? [...steer, { id: `note_${active.runId}`, text: notAddedNote(names) }] : steer;
+          const answers = this.takeSecretAnswers(active);
+          return answers.length > 0
+            ? [...steer, { id: `note_${active.runId}`, text: secretAnswersNote(answers) }]
+            : steer;
         },
         onStep: (step) => this.saveStep(active, step),
         onSecretRequest: (requestId) => {
@@ -911,7 +941,7 @@ export class BotAgent extends Agent<HarnessEnv> {
           }
         },
         persistAssistant: ({ id, parts: stored }) => {
-          const parts = [...active.declinedSecrets].reduce(declineSecretRequest, stored);
+          const parts = [...active.answeredSecrets.values()].reduce(answerSecretRequest, stored);
           if (isHeartbeat) {
             deferredHeartbeatAssistant = { id, parts };
             return;
@@ -1037,6 +1067,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         status: result.status,
         text: reply,
         failedSteps: result.failedSteps,
+        secretRequestIds: [...active.secretRequests],
       });
     }
   }
@@ -1056,6 +1087,13 @@ export class BotAgent extends Agent<HarnessEnv> {
         .catch((error: unknown) =>
           logEvent("warn", "run.end_failed", { botId: this.ids.botId, ...errorFields(error) }),
         );
+    // The request is open on Desk, so the conversation shows it too.
+    const secretRequestIds = this.db
+      .select({ output: schema.workSteps.output })
+      .from(schema.workSteps)
+      .where(and(eq(schema.workSteps.runId, turn.runId), eq(schema.workSteps.toolName, "request_secret")))
+      .all()
+      .flatMap((s) => secretRequestIdOf(s.output ?? "") ?? []);
     this.notifySurface(turn.runId, {
       type: "ended",
       runId,
@@ -1063,6 +1101,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       status: "failed",
       text: "",
       failedSteps,
+      secretRequestIds,
     });
   }
 
@@ -1110,24 +1149,20 @@ export class BotAgent extends Agent<HarnessEnv> {
     }
   }
 
-  // ------------------------------------------------------ `Not now` on a Secret request
+  // ------------------------------------------------------ answers to a Secret request
 
   /**
    * `UserHub` closed a `request_secret` card (from chat or Desk). Every open Surface loads the card
-   * again. After `Not now`, the Bot also gets the result: in the working turn, or in a new chat turn.
+   * again. The Bot gets the result, `Save` or `Not now`: in the working turn, or in a new chat turn.
+   * A repeated report changes nothing.
    */
-  async secretRequestAnswered(answer: {
-    requestId: string;
-    name: string;
-    status: "saved" | "cancelled";
-  }): Promise<void> {
+  async secretRequestAnswered({ requestId, name, status }: SecretAnswer): Promise<void> {
     if (this.deletion) return;
-    const { requestId, name } = answer;
+    const answer = { requestId, name, status };
     this.broadcast(encodeSyncEvent(SYNC_EVENTS.secretUpdated, { requestId }));
-    if (answer.status !== "cancelled") return;
     const working = [...this.active.values()].find((a) => a.secretRequests.has(requestId));
-    if (working?.declinedSecrets.has(requestId)) return;
-    working?.declinedSecrets.add(requestId);
+    if (working?.answeredSecrets.has(requestId)) return;
+    working?.answeredSecrets.set(requestId, answer);
     const message = this.db
       .select()
       .from(schema.messages)
@@ -1136,7 +1171,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       .find((m) => (m.parts as MessagePart[]).some((p) => p.type === "secret-request" && p.requestId === requestId));
     if (message) {
       const before = message.parts as MessagePart[];
-      const parts = declineSecretRequest(before, requestId);
+      const parts = answerSecretRequest(before, answer);
       if (parts === before) return;
       this.db.update(schema.messages).set({ parts }).where(eq(schema.messages.id, message.id)).run();
     }
@@ -1148,35 +1183,36 @@ export class BotAgent extends Agent<HarnessEnv> {
     // Stop means stop: the stored result is enough for the next turn.
     const asking = this.db.select().from(schema.turns).where(eq(schema.turns.runId, askedIn)).get();
     if (asking?.status === "stopped") return;
-    this.unreadNotNow.push({ name, runId, threadId: turn.threadId, origin: turn.origin });
-    this.continueAfterNotNow(turn.threadId);
+    this.unreadAnswers.push({ ...answer, runId, threadId: turn.threadId, origin: turn.origin });
+    this.continueAfterSecretAnswer(turn.threadId);
   }
 
-  /** The names that this turn must read: its own requests, and in chat also the ones of earlier turns. */
-  private takeDeclinedSecrets(active: ActiveTurn): string[] {
+  /** The answers that this turn must read: its own requests, and in chat also the ones of earlier turns. */
+  private takeSecretAnswers(active: ActiveTurn): SecretAnswer[] {
     const root = this.rootRunId(active.runId);
-    return this.takeDeclined(
+    return this.takeAnswers(
       (d) => d.runId === root || (active.origin === "user" && d.origin === "user" && d.threadId === active.threadId),
     );
   }
 
-  private takeDeclined(match: (d: DeclinedSecret) => boolean): string[] {
-    const names = this.unreadNotNow.filter(match).map((d) => d.name);
-    this.unreadNotNow = this.unreadNotNow.filter((d) => !match(d));
-    return [...new Set(names)];
+  private takeAnswers(match: (d: UnreadSecretAnswer) => boolean): SecretAnswer[] {
+    const taken = this.unreadAnswers.filter(match);
+    this.unreadAnswers = this.unreadAnswers.filter((d) => !match(d));
+    return taken;
   }
 
   /**
-   * Start the chat turn that reads a `Not now`. A working turn in the thread reads it, or this runs
+   * Start the chat turn that reads an answer. A working turn in the thread reads it, or this runs
    * again when that turn ends. A turn that waits on an Approval reads the stored result when it
    * continues. Only chat continues: a background Run that ended starts nothing, because a second Run
-   * could repeat its completed actions. The next one gets the names from `UserHub`.
+   * could repeat its completed actions. The next one reads the stored result, and gets the names that
+   * are not added from `UserHub`.
    */
-  private continueAfterNotNow(threadId: string): void {
+  private continueAfterSecretAnswer(threadId: string): void {
     if (this.isBusy(threadId)) return;
-    const names = this.takeDeclined((d) => d.threadId === threadId && d.origin === "user");
-    this.takeDeclined((d) => d.threadId === threadId);
-    if (names.length === 0 || this.settings().paused) return;
+    const answers = this.takeAnswers((d) => d.threadId === threadId && d.origin === "user");
+    this.takeAnswers((d) => d.threadId === threadId);
+    if (answers.length === 0 || this.settings().paused) return;
     const waiting = this.db
       .select()
       .from(schema.turns)
@@ -1189,7 +1225,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       runId: `run_${crypto.randomUUID()}`,
       origin: "user",
       originConnectionId: null,
-      note: notAddedNote(names),
+      note: secretAnswersNote(answers),
     });
   }
 
@@ -1262,7 +1298,6 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   private async openApprovals(active: ActiveTurn, result: TurnResult, background: boolean): Promise<void> {
     const store = this.approvals();
-    const hub = await this.hub();
     const created: Approval[] = [];
     for (const i of result.interrupts) {
       const approval = await store.create({
@@ -1281,21 +1316,8 @@ export class BotAgent extends Agent<HarnessEnv> {
       created.push(approval);
       this.linkApprovalStep(active.runId, i.toolCallId, approval.id);
       await this.scheduleExpiry(approval.id, new Date(approval.expiresAt));
-      if (background) {
-        await hub.putDeskItem({
-          type: "approval",
-          botId: this.ids.botId,
-          refId: approval.id,
-          title: approval.summary.slice(0, 200) || "A Bot needs your approval",
-          body: "Approve or deny within 24 hours.",
-          meta: {
-            source: "Inbox",
-            waitingSince: approval.createdAt,
-            threadId: active.threadId,
-            toolName: approval.toolName,
-          },
-        });
-      }
+      // Not awaited: Stop and a new message must find a waiting turn, also when Desk is slow.
+      void this.syncDesk(approval.id);
       void this.logActivity("approval", `Asked to ${approval.summary.slice(0, 160)}`, "Approval · waiting").catch(
         () => undefined,
       );
@@ -1331,6 +1353,7 @@ export class BotAgent extends Agent<HarnessEnv> {
           botSlug,
           text,
           approvalIds: created.map((a) => a.id),
+          secretRequestIds: [...active.secretRequests],
         }),
       );
     }
@@ -1346,6 +1369,7 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   private broadcastApproval(approvalId: string, status: Approval["status"], runId: string | null): void {
     this.broadcast(encodeSyncEvent(SYNC_EVENTS.approvalUpdated, { approvalId, status, runId }));
+    void this.conversationChanged();
   }
 
   /** Answer interrupts from a WS resume frame (useChat `resolveInterrupts`). Store first, then continue. */
@@ -1368,19 +1392,22 @@ export class BotAgent extends Agent<HarnessEnv> {
     for (const runId of runs) await this.maybeContinue(runId, connectionId);
   }
 
-  private async resolveAndSync(id: string, approved: boolean, answer: ApprovalAnswer = {}): Promise<Approval> {
+  private async resolveAndSync(
+    id: string,
+    approved: boolean,
+    answer: ApprovalAnswer = {},
+  ): Promise<{ approval: Approval; desk: Promise<void> }> {
     const store = this.approvals();
     const asked = store.get(id);
     const card = approved && asked ? routineCard(asked) : null;
     // A retry, a second click, or a second Surface: the Routine exists, so show the first answer.
-    if (card && asked?.status === "approved") return asked;
+    if (card && asked?.status === "approved") return { approval: asked, desk: Promise.resolve() };
     const approval = card
       ? await this.createRoutineFromCard(id, card, answer.choice)
       : await store.resolve(id, approved, answer.editedArgs);
     this.broadcastApproval(id, approval.status, approval.runId);
+    const desk = this.syncDesk(id);
     await this.coding().onApprovalResolved(id, approval.status);
-    const row = store.getRow(id);
-    if (row?.background) await (await this.hub()).setDeskItemState("approval", id, "resolved");
     logEvent("info", "approval.resolved", { botId: this.ids.botId, approvalId: id, decision: approval.status });
     if (approval.runId) {
       this.notifySurface(approval.runId, {
@@ -1391,7 +1418,9 @@ export class BotAgent extends Agent<HarnessEnv> {
         status: approval.status,
       });
     }
-    return approval;
+    // The Surface that answered reads the conversation list next.
+    await this.conversationChanged();
+    return { approval, desk };
   }
 
   /**
@@ -1482,19 +1511,70 @@ export class BotAgent extends Agent<HarnessEnv> {
     return true;
   }
 
-  /** Deny the pending Approvals of a waiting turn and close it (Stop, or a new message). */
-  private closeWaitingTurn(runId: string, status: "stopped" | "failed"): void {
+  /**
+   * At each start: a restart can come after the last answer of a Run is saved, and before the Run
+   * continues (#129). `maybeContinue()` saves the claim, the end of this turn, and the new turn in one
+   * write. So a turn that still waits did not run its approved action. After that write, a restart
+   * fails the new turn, and the action does not run again. An Approval past its time starts nothing.
+   */
+  private continueAnswered(): void {
     const store = this.approvals();
-    const denied = store.denyPendingForRun(runId);
-    for (const id of denied) this.broadcastApproval(id, "denied", runId);
-    const onDesk = denied.filter((id) => store.getRow(id)?.background);
-    if (onDesk.length > 0) {
-      void (async () => {
-        const hub = await this.hub();
-        for (const id of onDesk) await hub.setDeskItemState("approval", id, "resolved");
-      })().catch((error: unknown) =>
-        logEvent("warn", "desk.resolve_failed", { botId: this.ids.botId, runId, ...errorFields(error) }),
-      );
+    for (const { runId } of this.db.select().from(schema.turns).where(eq(schema.turns.status, "waiting")).all()) {
+      const rows = store.rowsForRun(runId);
+      // No rows: the trace of a Handoff. Its Approvals are in the store of the other Bot.
+      if (rows.length === 0 || rows.some((r) => r.status === "pending")) continue;
+      const late = rows.some((r) => r.expiresAt <= Date.now());
+      if (late) this.closeWaitingTurn(runId, "failed");
+      else void this.maybeContinue(runId, null);
+      logEvent("warn", "approval.continue_repaired", {
+        botId: this.ids.botId,
+        runId,
+        status: late ? "closed" : "continued",
+      });
+    }
+  }
+
+  /**
+   * The same repair for Coding Agents: send each saved answer that did not arrive. The Desktop takes one
+   * answer for each request, so an approved action runs at most one time. A late Approve becomes Deny.
+   */
+  private sendSavedAnswers(): Promise<void> {
+    const store = this.approvals();
+    const send = async () => {
+      for (const id of this.coding().unsentApprovals()) {
+        const row = store.getRow(id);
+        // `finishExpiry()` sends the Deny of an open Approval past its time.
+        if (row?.status !== "approved" && row?.status !== "denied") continue;
+        const status = row.expiresAt > Date.now() ? row.status : "denied";
+        try {
+          await this.coding().onApprovalResolved(id, status, true);
+        } catch (error) {
+          logEvent("warn", "approval.answer_failed", { botId: this.ids.botId, approvalId: id, ...errorFields(error) });
+          await this.retryAnswers(id);
+        }
+      }
+    };
+    return this.track(this.keepAliveWhile(send));
+  }
+
+  /** One alarm at a time, also after a restart: it tries every answer that did not arrive. */
+  private async retryAnswers(approvalId: string): Promise<void> {
+    const { kv } = this.ctx.storage;
+    if ((kv.get<number>(ANSWER_ALARM_KEY) ?? 0) > Date.now()) return;
+    // Two seconds less: the scheduler drops the milliseconds, so the alarm can come early.
+    kv.put(ANSWER_ALARM_KEY, Date.now() + (ANSWER_RETRY_SECONDS - 2) * 1000);
+    await this.schedule(ANSWER_RETRY_SECONDS, "expireApproval", { approvalId });
+  }
+
+  /** Close the pending Approvals of a waiting turn and the turn itself (Stop, or a new message). */
+  private closeWaitingTurn(
+    runId: string,
+    status: "stopped" | "failed",
+    closedBy: ApprovalClosedBy = status === "stopped" ? "stop" : "ended",
+  ): void {
+    for (const id of this.approvals().denyPendingForRun(runId, closedBy)) {
+      this.broadcastApproval(id, "denied", runId);
+      void this.syncDesk(id);
     }
     this.db
       .update(schema.turns)
@@ -1555,11 +1635,12 @@ export class BotAgent extends Agent<HarnessEnv> {
         )
         .run();
     }
+    void this.conversationChanged();
   }
 
   private closeWaitingTurnIfAny(runId: string): void {
     const t = this.db.select().from(schema.turns).where(eq(schema.turns.runId, runId)).get();
-    if (t?.status === "waiting") this.closeWaitingTurn(runId, "stopped");
+    if (t?.status === "waiting") this.closeWaitingTurn(runId, "stopped", "message");
   }
 
   /** Retry: the new reply replaces the earlier one (chat.md "Message Actions"). */
@@ -1679,6 +1760,12 @@ export class BotAgent extends Agent<HarnessEnv> {
       }
     }
     if (!models.length) throw new Error("No Model key available");
+    // The Top Bar shows the Model that answers when the choice of the User is not available.
+    if (origin === "user" && (agent || models[0]!.slot !== "main")) {
+      const { vendor, model } = brain.main.model;
+      const instead = agent ?? modelKey({ vendor, model: canonicalModelId(vendor, model) });
+      return models.map((m) => ({ ...m, instead }));
+    }
     return models;
   }
 
@@ -1922,6 +2009,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       .get();
     if (existing) {
       this.db.update(schema.messages).set({ parts }).where(eq(schema.messages.id, id)).run();
+      if (threadId === DEFAULT_THREAD_ID) void this.conversationChanged();
       return { id };
     }
     const seqRow = this.db
@@ -1943,6 +2031,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         delivery,
       })
       .run();
+    if (threadId === DEFAULT_THREAD_ID) void this.conversationChanged();
     return { id };
   }
 
@@ -2078,6 +2167,23 @@ export class BotAgent extends Agent<HarnessEnv> {
     return new ApprovalStore(this.db, this.ids.botId, () => new Date());
   }
 
+  /** Never throws. Not awaited before the Run continues or closes: chat works when Desk is slow. */
+  private syncDesk(approvalId: string): Promise<void> {
+    const desk = new ApprovalDesk({
+      botId: this.ids.botId,
+      store: () => this.approvals(),
+      hub: () => this.hub(),
+      chatOpen: () => [...this.getConnections()].length > 0,
+      retry: (id) => this.schedule(APPROVAL_DESK_RETRY_SECONDS, "syncApprovalOnDesk", { approvalId: id }),
+    });
+    return this.track(this.keepAliveWhile(() => desk.sync(approvalId)));
+  }
+
+  /** Alarm after Desk did not answer. Never rename: stored alarms use this name. */
+  async syncApprovalOnDesk(payload: { approvalId: string }): Promise<void> {
+    if (!this.deletion) await this.syncDesk(payload.approvalId);
+  }
+
   private handle(): BotHandle {
     return { ...this.ids, startBackgroundRun: (r) => this.startBackgroundRun(r) };
   }
@@ -2095,22 +2201,71 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (!existing) this.saveSettings(defaultBotSettings(input.role));
   }
 
-  /** Lightweight sidebar subtitle: latest non-empty assistant reply in `main` (skipping NOTHING_TO_REPORT). */
-  async lastReplyPreview(): Promise<string | null> {
-    const rows = this.db
-      .select({ parts: schema.messages.parts })
-      .from(schema.messages)
-      .where(and(eq(schema.messages.threadId, DEFAULT_THREAD_ID), eq(schema.messages.role, "assistant")))
-      .orderBy(desc(schema.messages.seq))
-      .limit(20)
-      .all();
-    const redact = (t: string) => redactLikelySecrets(redactSecrets(t, this.vaultValues));
-    for (const row of rows) {
-      const raw = extractTextParts((row.parts as MessagePart[] | undefined) ?? []);
-      const preview = formatReplyPreview(raw, redact);
-      if (preview) return preview;
-    }
-    return null;
+  // ---------------------------------------------------------- conversation
+
+  /** The chat of this Bot in the sidebar: the `main` Thread, and the open Approvals of this Bot. */
+  private conversation(): Conversation {
+    return (this.conversationInstance ??= new Conversation({
+      kv: this.ctx.storage.kv,
+      db: this.env.DB,
+      table: "bots",
+      userId: this.ids.userId,
+      id: this.ids.botId,
+      recent: (limit) =>
+        this.db
+          .select({ role: schema.messages.role, parts: schema.messages.parts, at: schema.messages.createdAt })
+          .from(schema.messages)
+          .where(and(eq(schema.messages.threadId, DEFAULT_THREAD_ID), ne(schema.messages.role, "system")))
+          .orderBy(desc(schema.messages.seq))
+          .limit(limit)
+          .all()
+          .map((r) => {
+            const parts = r.parts as MessagePart[];
+            const { text, files } = splitChatFiles(extractTextParts(parts));
+            if (r.role === "user") return { at: r.at, from: "user", text, other: files.map((f) => f.name).join(", ") };
+            const asks = parts.some((p) => p.type === "secret-request") ? SECRET_LINE : null;
+            const other = parts.some((p) => p.type === "approval") ? APPROVAL_LINE : asks;
+            return { at: r.at, from: "bot", text: extractTextParts(parts), other };
+          }),
+      approvals: () =>
+        this.approvals()
+          .open()
+          .map((a) => ({ id: a.id, shownIn: this.approvalShownIn(a.threadId), expiresAt: a.expiresAt })),
+      redact: async (text) => (await this.hub()).redactVaultValues(text),
+      announce: () =>
+        this.broadcast(encodeSyncEvent(SYNC_EVENTS.conversationUpdated, { kind: "bot", id: this.ids.botId })),
+      retry: () => this.schedule(CONVERSATION_RETRY_SECONDS, "syncConversation"),
+      active: () => !this.deletion,
+    }));
+  }
+
+  private conversationChanged(): Promise<void> {
+    return this.track(this.conversation().changed());
+  }
+
+  /** Where the card of an Approval shows: a Group, a Channel, or the Bot that handed over the work. */
+  private approvalShownIn(threadId: string | null): string | null {
+    const [kind, id] = (threadId ?? "").split(":");
+    if (!id) return null;
+    if (kind === "group" || kind === "channel") return id;
+    if (kind !== "delegation") return null;
+    const row = this.db
+      .select({ meta: schema.surfaceRuns.meta })
+      .from(schema.surfaceRuns)
+      .where(and(eq(schema.surfaceRuns.kind, "delegation"), eq(schema.surfaceRuns.targetId, id)))
+      .get();
+    const from = (row?.meta as Partial<StoredSurface> | undefined)?.meta as { fromBotId?: unknown } | undefined;
+    return typeof from?.fromBotId === "string" ? from.fromBotId : null;
+  }
+
+  /** Alarm after a failed D1 write, and the first copy of a conversation from an earlier version. */
+  async syncConversation(): Promise<void> {
+    if (!this.deletion) await this.track(this.conversation().synchronize());
+  }
+
+  /** The User sees the messages of this chat up to this time (ms). */
+  async readConversation(upTo: number): Promise<void> {
+    if (!this.deletion) await this.track(this.conversation().read(upTo));
   }
 
   async listMessages(threadId: string = DEFAULT_THREAD_ID): Promise<ChatMessage[]> {
@@ -2237,8 +2392,10 @@ export class BotAgent extends Agent<HarnessEnv> {
       const mirrored = this.delegations().mirroredApproval(id);
       if (mirrored) return (await this.peerStub(mirrored.peerBotId)).resolveApproval(id, approved, answer);
     }
-    const approval = await this.resolveAndSync(id, approved, answer);
+    const { approval, desk } = await this.resolveAndSync(id, approved, answer);
     if (approval.runId) await this.maybeContinue(approval.runId, null);
+    // The Surface that answered reads Desk next.
+    await desk;
     return approval;
   }
 
@@ -2247,9 +2404,10 @@ export class BotAgent extends Agent<HarnessEnv> {
     await this.schedule(new Date(expiresAt.getTime() + 1_000), "expireApproval", { approvalId });
   }
 
-  /** Scheduled at the expiry of every Approval. New callback name; never rename the three below. */
+  /** Scheduled at the expiry of every Approval, and to send a saved answer again. New callback name; never rename the three below. */
   async expireApproval(payload: { approvalId: string }): Promise<void> {
     if (this.deletion) return;
+    await this.sendSavedAnswers();
     await this.finishExpired();
     const row = this.approvals().getRow(payload.approvalId);
     // An alarm of an earlier version comes before the expiry.
@@ -2290,7 +2448,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   private async finishExpiry(id: string): Promise<void> {
     const store = this.approvals();
     await this.coding().onApprovalResolved(id, "expired");
-    if (store.getRow(id)?.background) await (await this.hub()).setDeskItemState("approval", id, "expired");
+    await (await this.hub()).setDeskItemState("approval", id, "expired");
     // No `await` from this write to the new turn: a restart keeps all of it or nothing.
     if (!store.expire(id)) return;
     const runId = store.getRow(id)?.runId ?? null;
@@ -2481,9 +2639,17 @@ export class BotAgent extends Agent<HarnessEnv> {
     return rpc(async () => {
       await this.syncProfile();
       await this.refreshVaultRedaction();
-      const proposal = this.memory().resolveProposal(id, approved ? "approved" : "denied");
+      const closeOnDesk = async () => (await this.hub()).setDeskItemState("profile-proposal", id, "resolved");
+      let proposal: ProfileProposal;
+      try {
+        proposal = this.memory().resolveProposal(id, approved ? "approved" : "denied");
+      } catch (error) {
+        // Desk can still show the card if it did not get the first answer.
+        if (error instanceof MemoryConflictError) await closeOnDesk();
+        throw error;
+      }
       if (approved) await this.pushProfile();
-      await (await this.hub()).setDeskItemState("profile-proposal", id, "resolved");
+      await closeOnDesk();
       return proposal;
     });
   }

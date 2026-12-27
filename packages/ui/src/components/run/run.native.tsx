@@ -1,6 +1,7 @@
 import { FileCode } from "lucide-react-native";
 import { View } from "react-native";
 import { Icon, Text, cn } from "../../lib/rn";
+import { CardActions } from "../card/thread-card.native";
 import { WorkedTrace } from "../chat/worked-trace.native";
 import { Badge } from "../ui/badge.native";
 import { Button } from "../ui/button.native";
@@ -19,6 +20,7 @@ export function CodingAgentRun({
   state,
   steps,
   elapsedMs,
+  place,
   file,
   diff,
   output,
@@ -34,23 +36,7 @@ export function CodingAgentRun({
         actor={{ kind: "agent", name: agent.name, logo: agent.logo }}
         mode={mode}
       >
-        {diff && diff.length > 0 ? (
-          <CodeBlock>
-            {file ? (
-              <CodeBlockHeader>
-                <Icon as={FileCode} className="text-muted-foreground" />
-                <CodeBlockTitle>{file}</CodeBlockTitle>
-              </CodeBlockHeader>
-            ) : null}
-            <CodeBlockContent>
-              {diff.map((line, i) => (
-                <CodeBlockLine key={i} variant={LINE_VARIANT[line.kind]}>
-                  {line.text}
-                </CodeBlockLine>
-              ))}
-            </CodeBlockContent>
-          </CodeBlock>
-        ) : output && output.length > 0 ? (
+        {!diff?.length && output && output.length > 0 ? (
           <CodeBlock accessibilityLabel={`${agent.name} output`}>
             <CodeBlockContent>
               {output.map((line, i) => (
@@ -60,6 +46,24 @@ export function CodingAgentRun({
           </CodeBlock>
         ) : null}
       </WorkedTrace>
+      {place ? <Text className="text-muted-foreground">{place}</Text> : null}
+      {diff && diff.length > 0 ? (
+        <CodeBlock>
+          {file ? (
+            <CodeBlockHeader>
+              <Icon as={FileCode} className="text-muted-foreground" />
+              <CodeBlockTitle>{file}</CodeBlockTitle>
+            </CodeBlockHeader>
+          ) : null}
+          <CodeBlockContent>
+            {diff.map((line, i) => (
+              <CodeBlockLine key={i} variant={LINE_VARIANT[line.kind]}>
+                {line.text}
+              </CodeBlockLine>
+            ))}
+          </CodeBlockContent>
+        </CodeBlock>
+      ) : null}
       {onOpenRun ? (
         <View className="flex-row">
           <Button variant="outline" onPress={onOpenRun}>
@@ -78,7 +82,7 @@ export function SurfaceOutput({ metrics, items, secondaryAction, primaryAction, 
         {metrics.map((m) => (
           <View
             key={m.label}
-            className="min-w-0 flex-1 flex-col gap-1 rounded-surface border border-border bg-card p-4"
+            className="min-w-0 flex-1 flex-col gap-1 rounded-surface border border-border bg-card shadow-solid-card p-4"
           >
             <Text numberOfLines={1} className="text-muted-foreground">
               {m.label}
@@ -88,7 +92,7 @@ export function SurfaceOutput({ metrics, items, secondaryAction, primaryAction, 
         ))}
       </View>
       {items && items.length > 0 ? (
-        <View className="flex-col rounded-surface border border-border bg-card px-4 py-1.5">
+        <View className="flex-col rounded-surface border border-border bg-card shadow-solid-card px-4 py-1.5">
           {items.map((item, i) => (
             <View key={item.id}>
               {i > 0 ? <Separator /> : null}
@@ -102,20 +106,7 @@ export function SurfaceOutput({ metrics, items, secondaryAction, primaryAction, 
           ))}
         </View>
       ) : null}
-      {secondaryAction || primaryAction ? (
-        <View className="flex-row justify-end gap-2">
-          {secondaryAction ? (
-            <Button variant="outline" onPress={secondaryAction.onAction} disabled={secondaryAction.disabled}>
-              {secondaryAction.label}
-            </Button>
-          ) : null}
-          {primaryAction ? (
-            <Button onPress={primaryAction.onAction} disabled={primaryAction.disabled}>
-              {primaryAction.label}
-            </Button>
-          ) : null}
-        </View>
-      ) : null}
+      <CardActions primaryAction={primaryAction} secondaryAction={secondaryAction} />
     </View>
   );
 }

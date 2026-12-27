@@ -1,6 +1,6 @@
 import { Markdown } from "@tanstack/markdown/react";
 import { streamingMarkdownExtension } from "@tanstack/markdown/extensions/streaming";
-import { cn } from "cn";
+import { cn } from "../../lib/cn";
 import { Copy, File, Pencil, RefreshCw, X } from "lucide-react";
 import { DuckAvatar } from "../brand/duck-avatar";
 import {
@@ -49,6 +49,8 @@ export function ChatMessage({
   className,
 }: ChatMessageProps) {
   const bot = sender === "bot";
+  // Only cards follow, for example a Secret request: the header says who asked.
+  const empty = header !== undefined && text === "" && !children;
   return (
     <Message data-slot="chat-message" data-sender={sender} align={bot ? "start" : "end"} className={className}>
       <MessageContent className="gap-2">
@@ -59,24 +61,26 @@ export function ChatMessage({
             {header.meta ? <span className="text-muted-foreground">{header.meta}</span> : null}
           </MessageHeader>
         ) : null}
-        <Bubble
-          variant={bot ? "secondary" : "default"}
-          align={bot ? "start" : "end"}
-          className={viewport === "mobile" ? "max-w-[318px]" : "max-w-[478px]"}
-        >
-          {/* Long unbroken text (ids, JSON) wraps inside the bubble instead of being cut off. */}
-          <BubbleContent
-            style={{ borderRadius: "var(--radius-bubble, 24px)" }}
-            className="min-w-0 rounded-bubble px-3 py-2.5 text-sm leading-[22.75px] [overflow-wrap:anywhere]"
+        {empty ? null : (
+          <Bubble
+            variant={bot ? "secondary" : "default"}
+            align={bot ? "start" : "end"}
+            className={viewport === "mobile" ? "max-w-[318px]" : "max-w-[478px]"}
           >
-            {children ??
-              (bot ? (
-                <BotMarkdown streaming={streaming}>{text ?? ""}</BotMarkdown>
-              ) : (
-                <BotMarkdown className="typeset-chat-user">{text ?? ""}</BotMarkdown>
-              ))}
-          </BubbleContent>
-        </Bubble>
+            {/* Long unbroken text (ids, JSON) wraps inside the bubble instead of being cut off. */}
+            <BubbleContent
+              style={{ borderRadius: "var(--radius-bubble, 24px)" }}
+              className="min-w-0 rounded-bubble px-3 py-2.5 text-sm leading-[22.75px] [overflow-wrap:anywhere]"
+            >
+              {children ??
+                (bot ? (
+                  <BotMarkdown streaming={streaming}>{text ?? ""}</BotMarkdown>
+                ) : (
+                  <BotMarkdown className="typeset-chat-user">{text ?? ""}</BotMarkdown>
+                ))}
+            </BubbleContent>
+          </Bubble>
+        )}
       </MessageContent>
     </Message>
   );

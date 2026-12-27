@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { ApiError } from "@duckbot/data";
 import type { SecretRequest } from "@duckbot/domain";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { onlineManager } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { NavigationProvider } from "../../navigation";
+import { SurfaceCards, memberIndex } from "../bots/surface-parts";
 import { DeskScreen } from "../desk/desk-screen";
 import { BOT, NOW, Providers, USER, fakeClient, stubDom } from "../settings/test-utils";
 import { SecretRequestBlock } from "./secret-card";
@@ -77,7 +79,7 @@ describe("SecretRequestBlock", () => {
     fireEvent.click(button("Save"));
     expect(input.value).toBe("");
     const busy = await screen.findByRole<HTMLButtonElement>("button", { name: "Saving…" });
-    expect(busy.disabled).toBe(true);
+    expect(busy.getAttribute("aria-busy")).toBe("true");
     expect(button("Not now").disabled).toBe(true);
     fireEvent.click(busy);
     fireEvent.submit(input.closest("form")!);
@@ -113,6 +115,23 @@ describe("SecretRequestBlock", () => {
     expect(cancelSecretRequest).toHaveBeenLastCalledWith(REQUEST.id);
     expect(screen.queryByRole("button")).toBeNull();
   });
+
+  it.each(["Save", "Not now"])(
+    "fails now and sends nothing later when the device is offline at `%s`",
+    async (label) => {
+      const answer = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+      show({ getSecretRequest: async () => REQUEST, saveSecret: answer, cancelSecretRequest: answer });
+      fireEvent.change(await field(), { target: { value: FAKE_VALUE } });
+      act(() => onlineManager.setOnline(false));
+      try {
+        fireEvent.click(button(label));
+        expect(await screen.findByText(/^Couldn't (save|cancel)\./)).toBeTruthy();
+      } finally {
+        act(() => onlineManager.setOnline(true));
+      }
+      expect(answer).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("shows Not added after a reload", async () => {
     show({ getSecretRequest: async () => cancelled });
@@ -192,6 +211,24 @@ it("shows on an open Desk that another Surface answered", async () => {
     expect(await screen.findByText("Not added")).toBeTruthy();
     await vi.advanceTimersByTimeAsync(30_000);
     expect(getSecretRequest).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("shows the card in a Group and a Channel, and the answer from Desk (#128)", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const getSecretRequest = vi.fn().mockResolvedValueOnce(REQUEST).mockResolvedValue(saved);
+    render(
+      <Providers client={fakeClient({ getSecretRequest })}>
+        <SurfaceCards cards={[{ type: "secret-request", requestId: REQUEST.id }]} members={memberIndex([])} />
+      </Providers>,
+    );
+    expect(await field()).toBeTruthy();
+    expect(screen.getByText("Used only with api.github.com")).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await screen.findByText("Saved to your Vault")).toBeTruthy();
   } finally {
     vi.useRealTimers();
   }

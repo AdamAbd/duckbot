@@ -19,9 +19,17 @@ export const dialogs = [
 ] as const;
 
 export function makeDialog([, Dialog, Popup]: (typeof dialogs)[number]) {
-  return function Example({ title, children }: { title: string; children?: ReactNode }) {
+  return function Example({
+    title,
+    children,
+    defaultOpen,
+  }: {
+    title: string;
+    children?: ReactNode;
+    defaultOpen?: boolean;
+  }) {
     return (
-      <Dialog.Root>
+      <Dialog.Root defaultOpen={defaultOpen}>
         <Dialog.Trigger>{title}</Dialog.Trigger>
         <Dialog.Portal>
           <Popup>

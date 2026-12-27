@@ -58,10 +58,11 @@ The owner closed the open questions of 21 tickets. The code has only the changes
 | Approval closed without `Deny` | A new message or Stop closes a waiting chat Approval. The result says `Not approved · You sent a new message` or `Not approved · You stopped the work`. Send shows no warning. `You denied` shows only after the User selects `Deny`. | [#46](https://github.com/AdamAbd/duckbot/issues/46) |
 | Approval buttons | `Approve` is first and `Deny` is second on each card, also on the docked card. | [#46](https://github.com/AdamAbd/duckbot/issues/46) |
 | Approval status | The label is `Needs your Approval` on each screen. | [#46](https://github.com/AdamAbd/duckbot/issues/46), [#61](https://github.com/AdamAbd/duckbot/issues/61) |
-| Secret request | The card shows `Not now`, in chat and on Desk. It cancels the request and shows `Not added`. The Bot gets this result. The card also shows the host, for example `Used only with api.github.com`. Done on web and Desktop. | [#47](https://github.com/AdamAbd/duckbot/issues/47) |
+| Secret request | The card shows `Not now`, in chat and on Desk. It cancels the request and shows `Not added`. The Bot gets this result. The card also shows the host, for example `Used only with api.github.com`. After `Save`, the Bot also gets the result. A Group and a Channel show the card in the conversation. Done on web and Desktop. | [#47](https://github.com/AdamAbd/duckbot/issues/47), [#128](https://github.com/AdamAbd/duckbot/issues/128) |
 | Jump button | The button shows only `New reply`. The docked Approval already asks the User. | [#53](https://github.com/AdamAbd/duckbot/issues/53) |
 | Error actions | A Model key error opens its provider. An App with an expired sign-in shows `Reconnect <App>`. All other errors show `Try again`. | [#53](https://github.com/AdamAbd/duckbot/issues/53) |
 | Sources | Not in this phase. No server data supplies them. A later ticket can add them. | [#53](https://github.com/AdamAbd/duckbot/issues/53) |
+| Number of Bots | A User can have any number of Bots. Copies of shared and ready-made Bots have no limit. Done on the server. | M28, M46 |
 | Bot tint | The palette has eight tints. The server gives a new Bot the tint that the Bots of the User use least, and saves it. A User with more than eight Bots sees a tint two times. The User cannot change the tint in M21. | [#49](https://github.com/AdamAbd/duckbot/issues/49) |
 | Handoff Card | One progress row is the new look of the Handoff Card. `Pause` and `Reassign` are in the `…` menu of the row. | [#49](https://github.com/AdamAbd/duckbot/issues/49) |
 | Group and Channel menu | A Group has `Rename`, `Who replies`, `Archive`, and `Delete`. A Channel has `Rename`, `Archive`, and `Delete`. `Who replies` opens one dialog with the Responder Modes and the Round Limit. | [#50](https://github.com/AdamAbd/duckbot/issues/50) |
@@ -69,7 +70,7 @@ The owner closed the open questions of 21 tickets. The code has only the changes
 | Actions in Groups, Channels, and Threads | `Show steps` is available. `Retry` and `Edit` are not, because other Bots can have replied to the message. | [#52](https://github.com/AdamAbd/duckbot/issues/52) |
 | Approvals on Desk | Desk shows each pending Approval, also from an open chat. An answer or a cancellation closes it in both places. Duck Bot sends no push for a chat that is open. | [#55](https://github.com/AdamAbd/duckbot/issues/55) |
 | Profile Proposal store | The separate store on the server is correct ([ADR 0002](../adr/0002-agents-sdk-host-tanstack-ai-loop.md)). | [#55](https://github.com/AdamAbd/duckbot/issues/55), [#56](https://github.com/AdamAbd/duckbot/issues/56) |
-| Long-term Memory | The User cannot edit an entry directly. The User selects `Forget`, or tells the Bot the correction in chat. | [#56](https://github.com/AdamAbd/duckbot/issues/56) |
+| Long-term Memory | The User cannot edit an entry directly. The User selects `Forget`, or tells the Bot the correction in chat. Done. | [#56](https://github.com/AdamAbd/duckbot/issues/56) |
 | Paused Routines | They show in a section `Paused` below the agenda. The User resumes them in chat. | [#57](https://github.com/AdamAbd/duckbot/issues/57) |
 | Bot of a new Task | New Task keeps the Bot field. The default is the Bot of the active filter, or the Chief of Staff. | [#60](https://github.com/AdamAbd/duckbot/issues/60) |
 | Release of a Task | The Task goes to `To do`. | [#62](https://github.com/AdamAbd/duckbot/issues/62) |
@@ -80,6 +81,11 @@ The owner closed the open questions of 21 tickets. The code has only the changes
 | App catalog | Duck Bot has its own catalog file. The owner updates it with a script that reads the Composio list, and examines it before a release. `Most used` uses the Composio order. The number of Apps comes from the file. | [#77](https://github.com/AdamAbd/duckbot/issues/77) |
 | Disconnect Infisical | Duck Bot does not refuse. The dialog names the Secrets that stop. Their values stay in Infisical, and their rows show `Not available`. They work again after the User connects the same project. The User can remove a row without a change in Infisical. | [#80](https://github.com/AdamAbd/duckbot/issues/80) |
 | Action Class labels (OD-10.8) | `execute` is `Run code`, and `destructive` is `Delete`. The description of `Delete` also names a force-push and the cancellation of a subscription. | [#82](https://github.com/AdamAbd/duckbot/issues/82) |
+| Trigger changes | A Bot always asks before it adds or resumes a Trigger, also with *Act freely*. A pause asks only in a background Run. This is the rule for Routines. | [#120](https://github.com/AdamAbd/duckbot/issues/120) |
+| Link of a Report | The Report card has `Turn off link`. | [#121](https://github.com/AdamAbd/duckbot/issues/121) |
+| Webhook address of an App Trigger | It shows on the App page. | [#78](https://github.com/AdamAbd/duckbot/issues/78) |
+| `Pause all Runs` | It is on the Computers page of web, Desktop, and mobile, not only in the Desktop tray. | [#66](https://github.com/AdamAbd/duckbot/issues/66) |
+| Start of the application | `/` opens the last conversation of the User on this device. If it does not exist, the Chief of Staff opens. | [#122](https://github.com/AdamAbd/duckbot/issues/122) |
 | Unused components | Delete the eight shared components that no screen uses, on web and native: Accordion, Aspect Ratio, Context Menu, Hover Card, Menubar, Navigation Menu, Scroll Area, and Slider. | [#91](https://github.com/AdamAbd/duckbot/issues/91) |
 
 ### Design reference
@@ -96,7 +102,9 @@ These changes are part of OD-10.10.
 - Make the line of each input darker, in light and dark. Its contrast with the surface must be at least 3:1.
 - The token `input` is this line: `#80807b` in light and `#8a8a85` in dark. It has more contrast than the Figma value.
 - The token `input-fill` keeps the Figma value for the fill of a control.
-- Keep the visible size of each control. An input stays 40 px high, and a dialog button stays 44 px high.
+- Keep the visible size of each control. An input is 40 px high, and a dialog button is 44 px high. A Select stays 32 px high, or 28 px in a row.
+- The search field in a menu stays 32 px high. The line of a switch that is off is also `input`.
+- With forced colors or increased contrast, a solid outline shows the focus. Use the class `focus-line` on a control, or `focus-line-within` on the box around it.
 - Make the touch area larger than the control where necessary. The touch area must be at least 48 dp on Android and 44 pt on iOS.
 
 ## Changes to Phase 1 and Phase 2 features
@@ -142,6 +150,9 @@ The library has a `Loading` state for [Button](https://www.figma.com/design/ACFt
 
 - Use it when one click starts work on a server and the User must wait for the answer. Examples: sign in, connect, install, check a key, and delete.
 - The button keeps its color and width. It shows a spinner and a label such as `Connecting…`. A second click does nothing.
+- The button locks at once. The spinner and the label appear after 0.3 seconds, so a fast answer does not flash.
+- The size at rest does not change. While the button waits, it becomes wider only when the label does not fit.
+- In the code, set `loading` and `loadingLabel` on `Button`, `ButtonAction` (44 px), or the action of a card. Do not put a `Spinner` in a button.
 - Lock the other buttons that would start the same work. Keep `Cancel` and × active if the work can stop. If it cannot stop, lock them too.
 - If the work fails, the button comes back and the error appears beside the field or in a Toast.
 - Do not use it for a switch, a tab, a choice that Duck Bot saves in the background, or a refresh icon. A refresh icon turns. A long download or a Coding Agent installation shows its progress in the row.
@@ -151,6 +162,7 @@ The library has a `Loading` state for [Button](https://www.figma.com/design/ACFt
 - Tabs on one page use one [grey track with a white active tab](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2435-860507). Examples: `Limits` / `Bots` and `Simple` / `Custom`.
 - The active category filter in a catalog is grey.
 - Black is only for the main action of a page.
+- In the code, use `Tabs`, or a `ToggleGroup` with `variant="track"`. A `Button` with `aria-pressed` is grey.
 
 ### Shared surfaces
 
@@ -159,12 +171,33 @@ All 21 feature pages in Figma use these rules. The [Solid Layers samples](https:
 - **Card:** white, 12 px corners, one thin line, and a small shadow. Related rows share one card with lines between them. An error card has the same line. Only its status text is red.
 - **Dialog (web and Desktop):** 16 px corners, 24 px padding, a 16 px title, and × at the top right. Two buttons have the same width, with the main action on the right.
 - **Drawer (mobile):** starts at the bottom, with a grabber and no ×. Buttons are 44 px high and use the full width, with the main action first.
+- **Focus:** it starts inside the dialog or drawer. After closing, it goes back to the control that opened it.
+- **Menu, Popover, Tooltip and Toast:** solid, with the `solid-menu` shadow. A Menu, Popover and Toast also have one thin line.
 - **Card in a chat or in Desk:** buttons start at the left, with the main action first.
 - **Destructive action:** the last button that deletes, removes, or disconnects something is red. An action that the User can turn on again, such as `Turn off`, is not red. `Stop for everyone` in Admin is red, because it changes what all Users have.
 - **Orange text:** only for something that needs the User, such as `Needs your Approval`, and for warnings.
 - **Bot tint:** only in Groups and Channels. The palette has eight tints. The first tokens are `tint/chief-of-staff`, `tint/research-bot`, and `tint/code-bot`. M21 adds the other five. Bubbles in direct chat stay grey.
-- **Routines and Tasks lists:** one card for each day or status.
+- **Routines and Tasks lists:** one card for each day or status. On Routines, the title in the Top Bar is 16 px, and the week and section titles are 18 px (approved pages, OD-10.3).
 - **Skills:** no icon or logo on a Skill. The catalog and the details page show the name, a short description, and the publisher (`By acme`). The installed list and Bot settings show only the name and the publisher. A topic card has an icon. Apps keep their logos.
+
+Use these parts from `packages/ui`. Each part has one contract for web and native. Do not draw a card, a row, or an empty state in a screen.
+
+| Part | Use it for |
+| --- | --- |
+| `ListCard` with `ListRow` | Related rows in one card. A row has an icon, a title, a description, and a value. At the end it can have a `chevron`, or one Switch, Button, or Select in `actions`. `valueTone="warning"` is the orange text |
+| `ListSection` | The same card from a list of data, with a title |
+| `SectionHeader` | The title above a card or a grid, with a quiet number and one small action |
+| `GroupHeader` | The title of a group of cards on a page. `size="lg"` (18 px) is only for Desk |
+| `Card` | One free block of content that is not a row |
+| `Badge` | A short word about a state, for example `Expired` |
+| `CountBadge` | A number of items that wait or are new. For a quiet total, use `count` of `SectionHeader` |
+| `ThreadCard`, `CardActions` | A card in a chat or in Desk, and its buttons. The main action is first, at the left |
+| `Alert` | A message in a page. `warning` and `destructive` color only the icon and the title |
+| `FilterMenu` | All filters of a page in one menu. It is one icon button in the Top Bar |
+| `InlineEmpty` | Nothing here, no match, or a load failure, with one action. Use `Empty` only for a different layout |
+| `DetailHeader` with `LogoTile` | The top of a details page |
+| `ActionDialog` | Each question or short form (`Dialog / Action`). It is a dialog on web and Desktop, and a drawer on a phone. Give it a `primaryAction`. It adds `Cancel`, and locks `Cancel`, × and Escape while the action shows `Loading`. `danger` makes the main button red |
+| `ActionBar` | The bar at the bottom of a mobile page |
 
 ### Figma components
 
@@ -350,14 +383,15 @@ The counts include alternatives and repeated screens. The `Existing` lanes show 
 
 [ADR 0014](../adr/0014-shadcn-base-ui.md) selects Base UI. The migration changes component behavior, not the visual style. Start with the Settings Dialog.
 
-1. Build one Base UI Dialog in Settings with the current props.
-2. Compare focus, form reset, nested menus, hydration, bundle size and screen reader output with Radix UI.
-3. Record the results before you migrate the next component.
+1. Build one Base UI Dialog in Settings with the current props. Done.
+2. Compare focus, form reset, nested menus, hydration, bundle size and screen reader output with Radix UI. Done, but a person must listen with VoiceOver.
+3. Record the results before you migrate the next component. Done: [continue the migration](../analysis/settings-dialog-base-ui.md).
+4. Migrate the dialogs, menus and lists that open over a page. Done in [#88](https://github.com/AdamAbd/duckbot/issues/88). Drawer (`vaul`) and Command (`cmdk`) stay on their libraries.
 
 | Library | Evidence in the code | Proposed use |
 |---|---|---|
-| [Radix UI](https://www.radix-ui.com/primitives/docs/components/dialog) | 35 web files in `packages/ui/src` import `radix-ui`. | Replace it one component at a time. |
-| [Base UI](https://base-ui.com/react/components/dialog) | One file, `combobox.web.tsx`, imports `@base-ui/react`. | Use it for new web and Desktop controls. |
+| [Radix UI](https://www.radix-ui.com/primitives/docs/components/dialog) | 28 web files in `packages/ui/src` import `radix-ui`. | Replace it one component at a time. |
+| [Base UI](https://base-ui.com/react/components/dialog) | The seven components of #88 and `combobox.web.tsx` import `@base-ui/react`. | Use it for new web and Desktop controls. |
 | [UI SDK](https://github.com/vercel-labs/ui) | Only the gallery uses it, at `0.1.0-beta.25`. | Keep the beta out of the application. |
 | RN Primitives | Native files use `@rn-primitives` packages. | Keep native controls. Test them on devices. |
 
@@ -368,8 +402,8 @@ The [16 December gallery trial](../../packages/ui/gallery/dialog-comparison.test
 - All three libraries pass the same Switch test and nine Dialog tests in total.
 - The Dialog tests cover names, descriptions, initial focus, focus return and nested dialogs.
 - The jsdom test adds a display rule because jsdom has no `showPopover()`. A separate Chrome run passes without this rule.
-- The trial used `radix-ui` 1.8.4. The code uses 1.9.0, so the comparison needs a new run.
-- The trial does not cover screen readers, native devices, hydration or bundle size.
+- The trial used `radix-ui` 1.8.4. The [new comparison](../analysis/settings-dialog-base-ui.md) uses 1.9.0. It adds form reset, hydration and bundle size.
+- No trial covers native devices.
 - The Switch sample uses solid cards since M20. The trial results are from the older glass sample.
 
 ## Research

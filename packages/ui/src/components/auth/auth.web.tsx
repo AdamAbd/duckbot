@@ -1,4 +1,4 @@
-import { cn } from "cn";
+import { cn } from "../../lib/cn";
 import { Eye, EyeOff, Mail } from "lucide-react";
 import { useId, useState, type SubmitEvent } from "react";
 import { AppLogo } from "../brand/app-logo";
@@ -7,12 +7,14 @@ import { Button } from "../ui/button";
 import { Field, FieldError, FieldGroup, FieldLabel, FieldSeparator } from "../ui/field";
 import { Input } from "../ui/input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "../ui/input-group";
-import { Spinner } from "../ui/spinner";
 import {
   BRAND_PROMISE,
+  checkAuthForm,
   type AuthCardProps,
   type AuthEmailFormProps,
+  type AuthFieldErrors,
   type AuthFormProps,
+  type AuthFormValues,
   type AuthLayoutProps,
   type BrandPanelProps,
   type WelcomeActionsProps,
@@ -43,7 +45,11 @@ export function BrandPanel({ promise = BRAND_PROMISE, viewport = "desktop", clas
   );
 }
 
-function PasswordInput({ id, invalid, autoComplete }: { id: string; invalid: boolean; autoComplete: string }) {
+/** Input attributes that connect a field with its error. */
+const errorProps = (id: string, error: string | undefined) =>
+  error ? { "aria-invalid": true, "aria-describedby": `${id}-error` } : {};
+
+function PasswordInput({ id, error, signUp }: { id: string; error: string | undefined; signUp: boolean }) {
   const [visible, setVisible] = useState(false);
   return (
     <InputGroup>
@@ -51,9 +57,10 @@ function PasswordInput({ id, invalid, autoComplete }: { id: string; invalid: boo
         id={id}
         name="password"
         type={visible ? "text" : "password"}
-        autoComplete={autoComplete}
+        autoComplete={signUp ? "new-password" : "current-password"}
+        placeholder={signUp ? "At least 8 characters" : "••••••••"}
         required
-        aria-invalid={invalid || undefined}
+        {...errorProps(id, error)}
       />
       <InputGroupAddon align="inline-end">
         <InputGroupButton
@@ -75,30 +82,50 @@ function EmailForm({
   fieldErrors,
   onSubmit,
   onSwitch,
-}: AuthFormProps & { mode: "sign-in" | "sign-up" }) {
+  locked = false,
+}: AuthFormProps & { mode: "sign-in" | "sign-up"; locked?: boolean }) {
   const id = useId();
   const submitting = status === "submitting";
   const signUp = mode === "sign-up";
+  const [formErrors, setFormErrors] = useState<AuthFieldErrors>({});
+  const errors = { ...fieldErrors, ...formErrors };
   function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting || locked) return;
     const data = new FormData(event.currentTarget);
     const read = (key: string) => {
       const v = data.get(key);
       return typeof v === "string" ? v : "";
     };
-    onSubmit({ name: signUp ? read("name") : undefined, email: read("email"), password: read("password") });
+    const values: AuthFormValues = {
+      name: signUp ? read("name") : undefined,
+      email: read("email"),
+      password: read("password"),
+    };
+    const invalid = checkAuthForm(mode, values);
+    setFormErrors(invalid);
+    const first = (["name", "email", "password"] as const).find((key) => invalid[key]);
+    if (first) event.currentTarget.querySelector<HTMLInputElement>(`input[name=${first}]`)?.focus();
+    else onSubmit(values);
   }
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-6" noValidate={false}>
+    <form onSubmit={handleSubmit} className="flex flex-col gap-6" noValidate>
       <FieldGroup className="gap-4">
         {signUp ? (
-          <Field data-invalid={Boolean(fieldErrors?.name) || undefined}>
+          <Field data-invalid={Boolean(errors.name) || undefined}>
             <FieldLabel htmlFor={`${id}-name`}>Name</FieldLabel>
-            <Input id={`${id}-name`} name="name" autoComplete="name" required />
-            {fieldErrors?.name ? <FieldError>{fieldErrors.name}</FieldError> : null}
+            <Input
+              id={`${id}-name`}
+              name="name"
+              autoComplete="name"
+              placeholder="Full name"
+              required
+              {...errorProps(`${id}-name`, errors.name)}
+            />
+            {errors.name ? <FieldError id={`${id}-name-error`}>{errors.name}</FieldError> : null}
           </Field>
         ) : null}
-        <Field data-invalid={Boolean(fieldErrors?.email) || undefined}>
+        <Field data-invalid={Boolean(errors.email) || undefined}>
           <FieldLabel htmlFor={`${id}-email`}>Email</FieldLabel>
           <Input
             id={`${id}-email`}
@@ -107,18 +134,14 @@ function EmailForm({
             autoComplete="email"
             placeholder="name@email.com"
             required
-            aria-invalid={Boolean(fieldErrors?.email) || undefined}
+            {...errorProps(`${id}-email`, errors.email)}
           />
-          {fieldErrors?.email ? <FieldError>{fieldErrors.email}</FieldError> : null}
+          {errors.email ? <FieldError id={`${id}-email-error`}>{errors.email}</FieldError> : null}
         </Field>
-        <Field data-invalid={Boolean(fieldErrors?.password) || undefined}>
+        <Field data-invalid={Boolean(errors.password) || undefined}>
           <FieldLabel htmlFor={`${id}-password`}>Password</FieldLabel>
-          <PasswordInput
-            id={`${id}-password`}
-            invalid={Boolean(fieldErrors?.password)}
-            autoComplete={signUp ? "new-password" : "current-password"}
-          />
-          {fieldErrors?.password ? <FieldError>{fieldErrors.password}</FieldError> : null}
+          <PasswordInput id={`${id}-password`} error={errors.password} signUp={signUp} />
+          {errors.password ? <FieldError id={`${id}-password-error`}>{errors.password}</FieldError> : null}
         </Field>
       </FieldGroup>
       <div className="flex flex-col gap-3">
@@ -127,14 +150,24 @@ function EmailForm({
             {error}
           </p>
         ) : null}
-        <Button type="submit" disabled={submitting} className="w-full">
-          {submitting ? <Spinner aria-hidden /> : null}
+        <Button
+          type="submit"
+          disabled={locked}
+          loading={submitting}
+          loadingLabel={signUp ? "Creating…" : "Signing in…"}
+          className="h-10 w-full"
+        >
           {signUp ? "Create account" : "Sign in"}
         </Button>
         {onSwitch ? (
           <p className="text-center text-sm text-muted-foreground">
             {signUp ? "Already have an account? " : "Don't have an account? "}
-            <button type="button" onClick={onSwitch} className="hover:text-foreground hover:underline">
+            <button
+              type="button"
+              onClick={onSwitch}
+              disabled={submitting || locked}
+              className="focus-line rounded-sm outline-none enabled:hover:text-foreground enabled:hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"
+            >
               {signUp ? "Sign in" : "Sign up"}
             </button>
           </p>
@@ -147,13 +180,11 @@ function EmailForm({
 export function AuthCard({ mode, onGoogle, onGitHub, pendingProvider, className, ...form }: AuthCardProps) {
   // Social buttons show only for providers the server enables (the app passes a handler).
   const social = Boolean(onGoogle ?? onGitHub);
+  const locked = Boolean(pendingProvider) || form.status === "submitting";
   return (
     <div
       data-slot="auth-card"
-      className={cn(
-        "flex w-panel max-w-full flex-col gap-6 rounded-surface border border-border bg-card p-6 text-sm",
-        className,
-      )}
+      className={cn("flex w-panel max-w-full flex-col gap-6 rounded-surface bg-raised p-6 text-sm", className)}
     >
       <h1 className="text-2xl font-semibold tracking-tight">
         {mode === "sign-up" ? "Create your Duck Bot account" : "Sign in to Duck Bot"}
@@ -162,22 +193,36 @@ export function AuthCard({ mode, onGoogle, onGitHub, pendingProvider, className,
         <>
           <div className={cn("grid gap-3", onGoogle && onGitHub ? "grid-cols-2" : "grid-cols-1")}>
             {onGoogle ? (
-              <Button variant="outline" onClick={onGoogle} disabled={Boolean(pendingProvider)}>
-                {pendingProvider === "google" ? <Spinner aria-hidden /> : <AppLogo app="google" />}
+              <Button
+                variant="outline"
+                onClick={onGoogle}
+                disabled={locked}
+                loading={pendingProvider === "google"}
+                loadingLabel="Opening…"
+                className="h-10"
+              >
+                <AppLogo app="google" />
                 Google
               </Button>
             ) : null}
             {onGitHub ? (
-              <Button variant="outline" onClick={onGitHub} disabled={Boolean(pendingProvider)}>
-                {pendingProvider === "github" ? <Spinner aria-hidden /> : <AppLogo app="github" />}
+              <Button
+                variant="outline"
+                onClick={onGitHub}
+                disabled={locked}
+                loading={pendingProvider === "github"}
+                loadingLabel="Opening…"
+                className="h-10"
+              >
+                <AppLogo app="github" />
                 GitHub
               </Button>
             ) : null}
           </div>
-          <FieldSeparator className="my-0">or</FieldSeparator>
+          <FieldSeparator className="my-0 *:data-[slot=field-separator-content]:bg-raised">or</FieldSeparator>
         </>
       ) : null}
-      <EmailForm mode={mode} {...form} />
+      <EmailForm mode={mode} {...form} locked={Boolean(pendingProvider)} />
     </div>
   );
 }
@@ -190,18 +235,44 @@ export function AuthEmailForm({ mode, className, ...form }: AuthEmailFormProps) 
   );
 }
 
-export function WelcomeActions({ onGoogle, onGitHub, onEmail, className }: WelcomeActionsProps) {
+export function WelcomeActions({
+  onGoogle,
+  onGitHub,
+  onEmail,
+  pendingProvider,
+  locked = false,
+  className,
+}: WelcomeActionsProps) {
+  const disabled = locked || pendingProvider !== undefined;
   return (
     <div data-slot="welcome-actions" className={cn("flex w-full flex-col gap-3 p-4", className)}>
-      <Button variant="outline" size="lg" onClick={onGoogle}>
-        <AppLogo app="google" />
-        Continue with Google
-      </Button>
-      <Button variant="outline" size="lg" onClick={onGitHub}>
-        <AppLogo app="github" />
-        Continue with GitHub
-      </Button>
-      <Button variant="ghost" size="lg" onClick={onEmail}>
+      {onGoogle ? (
+        <Button
+          variant="outline"
+          size="lg"
+          onClick={onGoogle}
+          disabled={disabled}
+          loading={pendingProvider === "google"}
+          loadingLabel="Opening Google…"
+        >
+          <AppLogo app="google" />
+          Continue with Google
+        </Button>
+      ) : null}
+      {onGitHub ? (
+        <Button
+          variant="outline"
+          size="lg"
+          onClick={onGitHub}
+          disabled={disabled}
+          loading={pendingProvider === "github"}
+          loadingLabel="Opening GitHub…"
+        >
+          <AppLogo app="github" />
+          Continue with GitHub
+        </Button>
+      ) : null}
+      <Button variant="ghost" size="lg" onClick={onEmail} disabled={disabled}>
         <Mail aria-hidden />
         Continue with email
       </Button>
@@ -222,14 +293,18 @@ export function AuthLayout({ children, brand, viewport = "desktop", className }:
     );
   }
   return (
-    <div data-slot="auth-layout" className={cn("flex h-svh w-full bg-muted", className)}>
-      <div className="h-full w-1/2 max-w-[720px] shrink-0">{brand ?? <BrandPanel />}</div>
-      <div className="relative flex min-w-0 flex-1 flex-col">
-        <div className="absolute top-8 left-10 flex items-center gap-2 text-sm font-medium">
+    <div data-slot="auth-layout" className={cn("flex h-svh w-full gap-2 bg-sidebar p-2", className)}>
+      {/* A narrow window has no space for the two sides. */}
+      <div className="max-w-[720px] min-w-0 flex-1 overflow-hidden rounded-2xl max-md:hidden">
+        {brand ?? <BrandPanel />}
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col overflow-y-auto rounded-2xl bg-raised p-6 shadow-solid-card">
+        <div className="flex items-center gap-2 text-sm font-medium">
           <BrandMark size={32} />
           Duck Bot
         </div>
-        <div className="flex flex-1 items-center justify-center p-10">{children}</div>
+        {/* The bottom space has the height of the logo, so the form is in the center of the card. */}
+        <div className="m-auto flex w-full justify-center pb-8">{children}</div>
       </div>
     </div>
   );

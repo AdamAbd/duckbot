@@ -41,6 +41,7 @@ import {
   ToggleGroup,
   ToggleGroupItem,
   type ListSectionItem,
+  SectionHeader,
 } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -73,7 +74,7 @@ import type { ReactNode } from "react";
 import { appLogo, modelLabel } from "../settings/catalog";
 import { interactiveBrain } from "@duckbot/domain";
 import { CodexControls, ClaudeControls, DEFAULT_VALUE, EffortSelect, ModelPicker } from "../settings/model-picker";
-import { Drill, ErrorState, Legend, LoadingRows, Logo, errorMessage, isConflict } from "../settings/parts";
+import { ErrorState, LoadingRows, Logo, errorMessage, isConflict } from "../settings/parts";
 import {
   ACTION_CLASS_LABELS,
   LEVEL_LABELS,
@@ -87,7 +88,7 @@ import {
 function Cards({ legend, items, action }: { legend?: string; items: ListSectionItem[]; action?: ReactNode }) {
   return (
     <Box className="flex flex-col gap-2">
-      {legend || action ? <Legend action={action}>{legend}</Legend> : null}
+      {legend || action ? <SectionHeader title={legend} action={action} /> : null}
       {items.map((item) => (
         <ListSection key={item.id} items={[item]} />
       ))}
@@ -163,51 +164,49 @@ export function ProfileTab({
             id: "brain",
             media: <Icon as={BrainCircuit} className="size-4" />,
             title: "Brain",
-            actions: (
-              <Drill>
-                {overrides > 0 ? `${overrides} own ${overrides === 1 ? "model" : "models"}` : "Default models"}
-              </Drill>
-            ),
+            value: overrides > 0 ? `${overrides} own ${overrides === 1 ? "model" : "models"}` : "Default models",
+            chevron: true,
             onSelect: () => onDrill("brain"),
           },
           {
             id: "apps",
             media: <Icon as={Link2} className="size-4" />,
             title: "Apps",
-            actions: (
-              <Drill>
-                {onApps.length > 0 ? (
-                  <Text as="span" className="flex items-center gap-1">
-                    {onApps.slice(0, 3).map((c) => (
-                      <Logo key={c.toolkit} app={appLogo(c.toolkit)} name={c.name} />
-                    ))}
-                  </Text>
-                ) : (
-                  "None yet"
-                )}
-              </Drill>
-            ),
+            value:
+              onApps.length > 0 ? (
+                <Box className="flex flex-row items-center gap-1">
+                  {onApps.slice(0, 3).map((c) => (
+                    <Logo key={c.toolkit} app={appLogo(c.toolkit)} name={c.name} />
+                  ))}
+                </Box>
+              ) : (
+                "None yet"
+              ),
+            chevron: true,
             onSelect: () => onDrill("apps"),
           },
           {
             id: "skills",
             media: <Icon as={BookOpen} className="size-4" />,
             title: "Skills",
-            actions: <Drill>{`${onSkills} ${onSkills === 1 ? "skill" : "skills"}`}</Drill>,
+            value: `${onSkills} ${onSkills === 1 ? "skill" : "skills"}`,
+            chevron: true,
             onSelect: () => onDrill("skills"),
           },
           {
             id: "computer",
             media: <Icon as={Laptop} className="size-4" />,
             title: "Computer",
-            actions: <Drill>Cloud</Drill>,
+            value: "Cloud",
+            chevron: true,
             onSelect: () => onDrill("computer"),
           },
           {
             id: "routines",
             media: <Icon as={Calendar} className="size-4" />,
             title: "Routines",
-            actions: <Drill>See schedule</Drill>,
+            value: "See schedule",
+            chevron: true,
             onSelect: onOpenRoutines,
           },
         ]}
@@ -255,7 +254,7 @@ export function PolicyTab({
   const optimistic = useOptimisticSettings(bot);
   const qc = useQueryClient();
   if (settings.isPending) return <LoadingRows rows={4} />;
-  if (settings.isError) return <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />;
+  if (settings.isError) return <ErrorState error={settings.error} onRetry={() => settings.refetch()} />;
   const s = settings.data;
   const isAdvanced = advanced ?? s.mode === "advanced";
 
@@ -275,6 +274,7 @@ export function PolicyTab({
           </Text>
           <ToggleGroup
             type="single"
+            variant="track"
             size="sm"
             value={isAdvanced ? "advanced" : "simple"}
             onValueChange={(v: string) => {
@@ -390,7 +390,7 @@ export function PolicyTab({
                 media: <Icon as={Clock} className="size-4" />,
                 title: "Heartbeat",
                 description: heartbeatLine(s),
-                actions: <Drill />,
+                chevron: true,
                 onSelect: onRuns,
               },
           {
@@ -448,14 +448,14 @@ export function RunsView({ bot, timezone }: { bot: Bot; timezone: string }) {
   const update = useUpdateBotSettings(bot.slug);
   const optimistic = useOptimisticSettings(bot.slug);
   if (settings.isPending) return <LoadingRows rows={4} />;
-  if (settings.isError) return <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />;
+  if (settings.isError) return <ErrorState error={settings.error} onRetry={() => settings.refetch()} />;
   const s = settings.data;
   const quiet = s.heartbeat.quietHours;
   return (
     <Box className="flex flex-col gap-5">
       <Lead>When {bot.name} works on its own.</Lead>
       <Box className="flex flex-col gap-2">
-        <Legend>Heartbeat</Legend>
+        <SectionHeader title="Heartbeat" />
         <ListSection
           items={[
             {
@@ -508,7 +508,7 @@ export function RunsView({ bot, timezone }: { bot: Bot; timezone: string }) {
         <Lead>{timezone} · uses Background model</Lead>
       </Box>
       <Box className="flex flex-col gap-2">
-        <Legend>Limits</Legend>
+        <SectionHeader title="Limits" />
         <ListSection
           items={[
             {
@@ -604,8 +604,8 @@ export function BrainView({ bot, onComputer }: { bot: Bot; onComputer?: () => vo
   const slots = useModelSlots();
   const setBrain = useSetBotBrain(bot.slug);
   if (settings.isPending || vendors.isPending) return <LoadingRows rows={3} />;
-  if (settings.isError) return <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />;
-  if (vendors.isError) return <ErrorState error={vendors.error} onRetry={() => void vendors.refetch()} />;
+  if (settings.isError) return <ErrorState error={settings.error} onRetry={() => settings.refetch()} />;
+  if (vendors.isError) return <ErrorState error={vendors.error} onRetry={() => vendors.refetch()} />;
   const brain = settings.data.brain;
   const active = slots.data ? interactiveBrain(slots.data, brain) : brain;
   const change = (slot: ModelSlot, value: SlotAssignment | undefined) => {
@@ -638,7 +638,7 @@ export function BrainView({ bot, onComputer }: { bot: Bot; onComputer?: () => vo
         </Box>
       ) : null}
       <Box className="flex flex-col gap-2">
-        <Legend>Models</Legend>
+        <SectionHeader title="Models" />
         {BRAIN_ROWS.map((row) => {
           const selected = row.slot === "main" ? active.agent : undefined;
           const own = brain[row.slot];
@@ -731,8 +731,8 @@ export function BotAppsView({ bot, onMore }: { bot: Bot; onMore: () => void }) {
   const mcp = useMcpServers();
   const optimistic = useOptimisticSettings(bot.slug);
   if (settings.isPending || apps.isPending) return <LoadingRows rows={3} />;
-  if (settings.isError) return <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />;
-  if (apps.isError) return <ErrorState error={apps.error} onRetry={() => void apps.refetch()} />;
+  if (settings.isError) return <ErrorState error={settings.error} onRetry={() => settings.refetch()} />;
+  if (apps.isError) return <ErrorState error={apps.error} onRetry={() => apps.refetch()} />;
   const s = settings.data;
   const toggle = (key: "disabledApps" | "disabledMcpServers", id: string, on: boolean) => {
     const next = on ? s[key].filter((x) => x !== id) : [...new Set([...s[key], id])];
@@ -782,7 +782,7 @@ export function BotAppsView({ bot, onMore }: { bot: Bot; onMore: () => void }) {
       media: <Icon as={Plus} className="size-4" />,
       title: "More apps",
       description: "Connect in Settings",
-      actions: <Drill />,
+      chevron: true,
       onSelect: onMore,
     },
   ];
@@ -802,8 +802,8 @@ export function BotSkillsView({ bot, onMore }: { bot: Bot; onMore: () => void })
   const skills = useSkills();
   const optimistic = useOptimisticSettings(bot.slug);
   if (settings.isPending || skills.isPending) return <LoadingRows rows={3} />;
-  if (settings.isError) return <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />;
-  if (skills.isError) return <ErrorState error={skills.error} onRetry={() => void skills.refetch()} />;
+  if (settings.isError) return <ErrorState error={settings.error} onRetry={() => settings.refetch()} />;
+  if (skills.isError) return <ErrorState error={skills.error} onRetry={() => skills.refetch()} />;
   const s = settings.data;
   const items: ListSectionItem[] = [
     ...skills.data.map((k) => ({
@@ -829,7 +829,7 @@ export function BotSkillsView({ bot, onMore }: { bot: Bot; onMore: () => void })
       media: <Icon as={Plus} className="size-4" />,
       title: "More skills",
       description: "Add in Settings",
-      actions: <Drill />,
+      chevron: true,
       onSelect: onMore,
     },
   ];
@@ -870,11 +870,7 @@ export function BotComputerView({ bot }: { bot: Bot }) {
             media: <Icon as={Folder} className="size-4" />,
             title: "Working folder",
             description: "Only folders allowed in the Desktop app. Change them there.",
-            actions: (
-              <Text as="span" className="text-muted-foreground">
-                None
-              </Text>
-            ),
+            value: "None",
           },
         ]}
       />
@@ -899,7 +895,7 @@ export function MemoryTab({
             media: <Icon as={User} className="size-4" />,
             title: "About you",
             description: "Facts it always knows",
-            actions: <Drill />,
+            chevron: true,
             onSelect: () => onOpen("profile"),
           },
           {
@@ -907,7 +903,7 @@ export function MemoryTab({
             media: <Icon as={Bookmark} className="size-4" />,
             title: "Long-term memory",
             description: "Things it learned",
-            actions: <Drill />,
+            chevron: true,
             onSelect: () => onOpen("long-term"),
           },
           {
@@ -915,7 +911,7 @@ export function MemoryTab({
             media: <Icon as={RotateCcw} className="size-4" />,
             title: "Changes",
             description: "See and undo each change",
-            actions: <Drill />,
+            chevron: true,
             onSelect: () => onOpen("changes"),
           },
           {
@@ -923,7 +919,7 @@ export function MemoryTab({
             media: <Icon as={History} className="size-4" />,
             title: "Activity log",
             description: "What it did each day",
-            actions: <Drill />,
+            chevron: true,
             onSelect: () => onOpen("activity"),
           },
         ]}

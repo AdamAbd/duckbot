@@ -81,6 +81,8 @@ export const PutDeskItemInput = z.object({
   body: z.string().max(1000).default(""),
   state: DeskItemState.default("open"),
   meta: z.record(z.string(), z.string().max(500)).default({}),
+  /** False: the User sees the request now, for example in the open chat. No push and no toast. */
+  notify: z.boolean().optional(),
 });
 export type PutDeskItemInput = z.infer<typeof PutDeskItemInput>;
 

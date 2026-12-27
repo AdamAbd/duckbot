@@ -1,10 +1,15 @@
-import type { ChatMessage, TurnState } from "@duckbot/domain";
+import type { ChatMessage, CodingRun, TurnState } from "@duckbot/domain";
 import { describe, expect, it } from "vite-plus/test";
 import {
   buildThread,
-  dockedDescription,
   firstNewIndex,
   lastUserMessage,
+  approvalDescription,
+  approvalResult,
+  approvalRows,
+  codingDetails,
+  dockedDescription,
+  emailPreview,
   routineDetails,
   type ThreadInput,
 } from "./thread-model";
@@ -199,6 +204,18 @@ describe("buildThread", () => {
     expect(bot.after[1]).toMatchObject({ kind: "approval", approval: { status: "denied" } });
   });
 
+  it("names the computer of a terminal command", () => {
+    const terminal = { id: "run_t1", agent: null, turnRunId: "r1", toolCallId: "call_1", computerName: "Cloud box" };
+    const items = buildThread(
+      input({
+        messages: [msg("u1", "user", "list files", "r1", 1), msg("a1", "assistant", "Done.", "r1", 3)],
+        turns: [turn("r1", "done", 1, { steps: [step("s1", "r1", "Running a command", "done", "call_1")] })],
+        codingRuns: [terminal as unknown as CodingRun],
+      }),
+    );
+    expect(items[1]).toMatchObject({ trace: { steps: [{ label: "Running a command on Cloud box" }] } });
+  });
+
   it("puts a Coding Agent Run and its permission Approval under the turn that started it", () => {
     const items = buildThread(
       input({
@@ -214,6 +231,9 @@ describe("buildThread", () => {
         codingRuns: [
           {
             id: "run_c1",
+            toolCallId: null,
+            computerName: "MacBook Pro",
+            folder: "/Users/sam/Code/duckbot",
             turnRunId: "r2",
             agent: "claude-code",
             kind: "coding-agent",
@@ -481,6 +501,156 @@ describe("routineDetails", () => {
       "New schedule": "Every day (0 7,19 * * *)",
       "Only runs when this page changes": "https://example.org/a",
     });
-    expect(routineDetails({ routineId: "rtn_1", routine: saved })).toHaveLength(6);
+    expect(routineDetails({ routineId: "rtn_1", routine: saved })).toHaveLength(8);
+  });
+});
+
+describe("Coding Agent Approval", () => {
+  const command = `echo ${"long ".repeat(1200)}&& echo the-end`;
+  const place = {
+    agent: "claude-code",
+    computer: "MacBook Pro",
+    folder: "/Users/sam/Code/duckbot",
+    branch: { kind: "name", name: "duckbot/run_1" },
+    account: "local_login",
+  };
+  const approval = (input: unknown) => ({ toolName: "coding_agent", actionClass: "execute" as const, input });
+  const rows = (input: unknown) => Object.fromEntries(codingDetails(approval(input)).map((d) => [d.label, d.value]));
+
+  it("shows the full command, computer, folder, branch and account", () => {
+    const a = approval({ tool: "Bash", detail: command, complete: true, place });
+    expect(codingDetails(a)).toEqual([
+      { label: "Command", value: command, code: true },
+      { label: "Length", value: "6,020 characters" },
+      { label: "Computer", value: "MacBook Pro" },
+      { label: "Run folder", value: "/Users/sam/Code/duckbot" },
+      { label: "Branch", value: "duckbot/run_1" },
+      { label: "Account", value: "Your Claude Code sign-in on this computer" },
+    ]);
+    expect(approvalDescription("Chief", a)).toBe("Claude Code wants to run this command on MacBook Pro.");
+    expect(dockedDescription(a)).toBe("Open the card to see all values.");
+  });
+
+  it("says which values are not known", () => {
+    expect(rows({ tool: "Bash", detail: "pnpm test" })).toEqual({
+      Command: "pnpm test",
+      "Rest of the command": "Not known",
+      Computer: "Not known",
+      "Run folder": "Not known",
+      Branch: "Not known",
+      Account: "Not known",
+    });
+    expect(rows({ tool: "edit", complete: false, place }).Request).toBe("Not known");
+  });
+
+  it("shows each other value of the call, and the folder of the command", () => {
+    const values = { content: "line 1\nline 2", Computer: "Fake PC", flags: { force: true } };
+    const shown = rows({
+      tool: "Write",
+      detail: "a.ts",
+      values,
+      complete: true,
+      place: { ...place, actionFolder: "@bot/sub" },
+    });
+    expect(shown).toMatchObject({
+      Request: "a.ts",
+      "Input content": "line 1\nline 2",
+      "Input Computer": "Fake PC",
+      Computer: "MacBook Pro",
+      "Request folder": "Private folder of this Bot/sub",
+    });
+    expect(shown["Input flags"]).toContain('"force": true');
+  });
+
+  it("shows where a new Run will start", () => {
+    const input = {
+      agent: "claude-code",
+      task: "Fix it",
+      readOnly: true,
+      place: { ...place, folder: "@bot", branch: { kind: "new" } },
+    };
+    expect(approvalDescription("Chief", approval(input))).toBe("Chief wants to start Claude Code on MacBook Pro.");
+    expect(rows(input)).toMatchObject({
+      Task: "Fix it",
+      Access: "Read only",
+      Folder: "Private folder of this Bot",
+      Branch: "A new branch for this Run",
+    });
+  });
+
+  it("shows hidden characters, and never shows an account value that is not in the list", () => {
+    const text = "echo safe\u202e\u200b\r\nrm x";
+    const shown = rows({ tool: "Bash", detail: text, complete: true, place: { ...place, account: "sk-ant-canary" } });
+    expect(shown.Command).toBe("echo safe\\u{202e}\\u{200b}\\u{d}\nrm x");
+    expect(JSON.stringify(shown)).not.toContain("canary");
+  });
+});
+
+describe("One presenter for chat and Desk (#55)", () => {
+  it("shows every field in full, also empty ones", () => {
+    const long = "x".repeat(5000);
+    const input = {
+      to: "a@b.c",
+      emailThreadId: "t1",
+      start_time: "09:00",
+      note: "",
+      cc: null,
+      count: 0,
+      long,
+      tags: ["a"],
+    };
+    expect(approvalRows({ toolName: "calendar_create", input })).toEqual([
+      { label: "To", value: "a@b.c" },
+      { label: "Email thread id", value: "t1" },
+      { label: "Start time", value: "09:00" },
+      { label: "Note", value: "Empty" },
+      { label: "Cc", value: "None" },
+      { label: "Count", value: "0" },
+      { label: "Long", value: long },
+      { label: "Tags", value: '[\n  "a"\n]', code: true },
+    ]);
+  });
+
+  it("keeps the other values of an email", () => {
+    const input = { to: "a@b.c", subject: "Hi", body: "Text", cc: "d@e.f" };
+    expect(emailPreview({ actionClass: "send", toolName: "send_email", input })).toMatchObject({
+      body: "Text",
+      details: [{ label: "Cc", value: "d@e.f" }],
+    });
+  });
+
+  it("names the result for each Action Class", () => {
+    const a = { toolName: "x", summary: "Do it", input: {}, closedBy: undefined };
+    const texts = (["read", "write", "send", "execute", "spend", "destructive"] as const).map((actionClass) => [
+      approvalResult({ ...a, actionClass, status: "approved" }),
+      approvalResult({ ...a, actionClass, status: "denied" }),
+      approvalResult({ ...a, actionClass, status: "expired" }),
+    ]);
+    expect(texts).toEqual(
+      [
+        ["Nothing was read", "nothing was read"],
+        ["Nothing changed", "nothing changed"],
+        ["Nothing was sent", "nothing was sent"],
+        ["Nothing ran", "nothing ran"],
+        ["Nothing was spent", "nothing was spent"],
+        ["Nothing was deleted", "nothing was deleted"],
+      ].map(([denied, expired]) => [
+        "You approved · Do it",
+        `You denied · ${denied}`,
+        `No answer in 24 hours, so ${expired}.`,
+      ]),
+    );
+  });
+
+  it("says `You denied` only after `Deny`", () => {
+    const a = { toolName: "x", summary: "Do it", input: {}, actionClass: "send", status: "denied" } as const;
+    expect(
+      (["message", "stop", "ended", "loading"] as const).map((closedBy) => approvalResult({ ...a, closedBy })),
+    ).toEqual([
+      "Not approved · You sent a new message",
+      "Not approved · You stopped the work",
+      "Not approved · The work ended",
+      "Not approved",
+    ]);
   });
 });

@@ -1,6 +1,8 @@
-import { ModalRoot, ModalSurface, ModalToggle, type ModalRootProps } from "../../lib/rn-modal";
+import { useContext } from "react";
+import { ModalContext, ModalRoot, ModalSurface, ModalToggle, type ModalRootProps } from "../../lib/rn-modal";
 import { call, cn, createBox, createText, textChildren, type BoxProps } from "../../lib/rn";
 import { Button } from "./button.native";
+import type { ButtonProps } from "./button.types";
 
 function AlertDialog(props: ModalRootProps) {
   return <ModalRoot {...props} />;
@@ -23,26 +25,58 @@ function AlertDialogContent({ className, children }: BoxProps & { size?: "defaul
   );
 }
 const AlertDialogHeader = createBox("gap-1.5");
-const AlertDialogFooter = createBox("flex-row justify-end gap-2");
-const AlertDialogTitle = createText("text-sm font-medium");
+const AlertDialogFooter = createBox("flex-row gap-2");
+const AlertDialogTitle = createText("text-base font-medium");
 const AlertDialogDescription = createText("text-sm text-muted-foreground");
 const AlertDialogMedia = createBox("mb-2 size-10 items-center justify-center rounded-control bg-muted");
 
-type ActionProps = BoxProps & { variant?: "default" | "destructive" | "outline"; onClick?: unknown; onPress?: unknown };
+type ActionProps = BoxProps & {
+  variant?: "default" | "destructive" | "danger" | "outline";
+  disabled?: boolean;
+  onClick?: unknown;
+  onPress?: unknown;
+};
 
-function AlertDialogAction({ className, children, variant = "default", onClick, onPress }: ActionProps) {
+/** Closes the dialog after a press, unless the handler calls `preventDefault` (like Radix on web). */
+function AlertDialogAction({
+  className,
+  children,
+  variant = "default",
+  disabled,
+  loading,
+  loadingLabel,
+  onClick,
+  onPress,
+}: ActionProps & Pick<ButtonProps, "loading" | "loadingLabel">) {
+  const { setOpen } = useContext(ModalContext);
   return (
-    <ModalToggle to={false}>
-      <Button variant={variant} className={cn(className)} onPress={() => call(onPress ?? onClick)}>
-        {children}
-      </Button>
-    </ModalToggle>
+    <Button
+      variant={variant}
+      size="action"
+      className={cn("flex-1", className)}
+      disabled={disabled}
+      loading={loading}
+      loadingLabel={loadingLabel}
+      onPress={() => {
+        let stay = false;
+        call(onPress ?? onClick, { preventDefault: () => (stay = true) });
+        if (!stay) setOpen(false);
+      }}
+    >
+      {children}
+    </Button>
   );
 }
-function AlertDialogCancel({ className, children, onClick, onPress }: ActionProps) {
+function AlertDialogCancel({ className, children, disabled, onClick, onPress }: ActionProps) {
   return (
     <ModalToggle to={false}>
-      <Button variant="outline" className={cn(className)} onPress={() => call(onPress ?? onClick)}>
+      <Button
+        variant="outline"
+        size="action"
+        className={cn("flex-1", className)}
+        disabled={disabled}
+        onPress={() => call(onPress ?? onClick)}
+      >
         {children ?? "Cancel"}
       </Button>
     </ModalToggle>

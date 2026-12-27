@@ -1,8 +1,8 @@
 import { useLiveCodingRun, type LiveStore } from "@duckbot/data";
-import type { CodingOutputChunk, CodingRun } from "@duckbot/domain";
+import { PRIVATE_FOLDER, type CodingOutputChunk, type CodingRun } from "@duckbot/domain";
 import { Box, Button, Text, CodingAgentRun, type DiffLine, type WorkStep, type WorkedTraceState } from "@duckbot/ui";
 import { useEffect, useState } from "react";
-import { AGENT_LOGOS, AGENT_NAMES } from "./bridge";
+import { AGENT_LOGOS, AGENT_NAMES, displayPath } from "./bridge";
 
 export interface CodingRunCardProps {
   /** Bot slug. */
@@ -53,10 +53,39 @@ export function codingSteps(run: Pick<CodingRun, "status">, output: CodingOutput
   return steps;
 }
 
+/** `MacBook Pro · ~/Code/duckbot`, from the values that the server saved with the Run. */
+export function codingPlace(run: Pick<CodingRun, "computerName" | "folder">): string {
+  const folder = run.folder === PRIVATE_FOLDER ? "Private folder" : run.folder && displayPath(run.folder);
+  return [run.computerName ?? "Computer not known", folder].filter(Boolean).join(" · ");
+}
+
+/** Codex reports changed files as JSON, without the text of the change. */
+function changedFiles(text: string): DiffLine[] | null {
+  if (!/^[[{]/.test(text)) return null;
+  try {
+    const parsed = JSON.parse(text) as { changes?: unknown } | unknown[];
+    const changes = Array.isArray(parsed) ? parsed : parsed.changes;
+    if (!Array.isArray(changes)) return null;
+    return (changes as Array<{ path?: unknown; kind?: unknown } | null>).flatMap((c): DiffLine[] =>
+      typeof c?.path !== "string"
+        ? []
+        : c.kind === "add"
+          ? [{ kind: "added", text: `+ ${c.path}` }]
+          : c.kind === "delete"
+            ? [{ kind: "removed", text: `- ${c.path}` }]
+            : [{ kind: "context", text: `  ${c.path}` }],
+    );
+  } catch {
+    return null;
+  }
+}
+
 /** The last diff in the output (unified diff text) as one file and at most 12 lines. */
 export function lastDiff(output: CodingOutputChunk[]): { file?: string; lines: DiffLine[] } | null {
   const chunk = [...output].reverse().find((c) => c.type === "diff" && c.text);
   if (!chunk?.text) return null;
+  const files = changedFiles(chunk.text);
+  if (files) return files.length > 0 ? { lines: files.slice(-12) } : null;
   let file: string | undefined;
   const lines: DiffLine[] = [];
   for (const raw of chunk.text.split("\n")) {
@@ -102,8 +131,8 @@ function useNow(active: boolean): number {
 
 /**
  * Coding Agent Run in chat (F4 running, F5 stopped, F7 waiting for an Approval). One Worked Trace
- * row with the agent logo (`Claude Code · Re-running tests · 1m 4s`), the last diff, and `Open
- * Run`. Without a diff, the newest output lines show instead (live, and after a reload).
+ * row with the agent logo (`Claude Code · Re-running tests · 1m 4s`), the computer and folder, the
+ * last diff, and `Open Run`. Without a diff, the newest output lines show instead (live, and after a reload).
  * Stop lives in the Composer (`useStopCodingRun`); the Approval card is the normal
  * Approval in the thread. Output comes from HTTP, then live from the Thread WS.
  */
@@ -125,6 +154,7 @@ export function CodingRunCard({ bot, runId, store, onOpenRun, initialRun, steps 
         state={state === "done" && steps.some((s) => s.status === "error") ? "failed" : state}
         steps={[...steps, ...codingSteps(run, output)]}
         elapsedMs={Math.max(0, ended - started)}
+        place={codingPlace(run)}
         file={diff?.file}
         diff={diff?.lines}
         output={state === "done" ? [] : outputTail(output)}

@@ -1,5 +1,6 @@
 import {
   LOOP_GUARDS,
+  modelKey,
   type ActionClass,
   type ChatMessage,
   type MessagePart,
@@ -7,6 +8,7 @@ import {
   type CodingAgent,
   type ModelSlot,
   type Policy,
+  type StandInModel,
   type WorkStep,
 } from "@duckbot/domain";
 import {
@@ -24,7 +26,7 @@ import { SecretLedger, toolOutputText } from "../permissions/redaction";
 import { currentModelTool } from "../tools/builtin";
 import type { HarnessTool, ToolRuntime } from "../tools/types";
 import { fileContent, type ChatFileStates, type ReadChatFile } from "./chat-files";
-import { PartsBuilder, toModelMessages, toolResultPart } from "./messages";
+import { PartsBuilder, toModelMessages, toolResultPart, secretRequestIdOf } from "./messages";
 
 /**
  * One Bot work turn: TanStack AI `chat()` over the persisted history (ADR 0002). Everything
@@ -53,6 +55,8 @@ export interface TurnModel {
   vendor: ModelVendor | CodingAgent | "echo";
   modelId?: string;
   slot?: ModelSlot;
+  /** The choice of the User (`StandInModel.instead`), when it is not available and this Model answers. */
+  instead?: string;
   reasoning?: string;
   /** Vendor request fields for Effort that `reasoning` cannot give. */
   modelOptions?: Record<string, unknown>;
@@ -186,6 +190,25 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
     const step = steps.get(id);
     if (step) putStep({ ...step, endedAt: new Date(now()).toISOString(), ...patch });
   };
+
+  /** For the Top Bar: which Model answers in place of the selected one. */
+  const standIn = (model: TurnModel): string | null =>
+    model.slot && model.modelId
+      ? JSON.stringify({
+          slot: model.slot,
+          vendor: model.vendor,
+          model: model.modelId,
+          instead: model.instead ?? modelKey({ vendor: deps.models[0].vendor, model: deps.models[0].modelId ?? "" }),
+        } satisfies StandInModel)
+      : null;
+  if (current.instead)
+    newStep({
+      kind: "notice",
+      label: "Selected Model not available",
+      status: "done",
+      output: standIn(current),
+      endedAt: new Date(now()).toISOString(),
+    });
 
   // Tool calls an Approval continuation resumes: they have no TOOL_CALL_END in this run.
   const resumedCalls = new Map<string, { name: string; arguments: string }>();
@@ -356,7 +379,7 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
         // Only that tool: the output of another tool must not put a card in the chat.
         const call = builder.parts.find((p) => p.type === "tool-call" && p.id === part.toolCallId) ?? resumed;
         const asked = call !== undefined && "name" in call && call.name === "request_secret";
-        const requestId = asked ? /"requestId":"(sreq_[A-Za-z0-9-]+)"/.exec(part.content)?.[1] : undefined;
+        const requestId = asked ? secretRequestIdOf(part.content) : undefined;
         if (requestId) {
           builder.addSecretRequest(requestId);
           deps.onSecretRequest?.(requestId);
@@ -475,6 +498,7 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
         kind: "failover",
         label: "Switched to Backup Model",
         status: "done",
+        output: standIn(deps.models[attempt + 1]!),
         endedAt: new Date(now()).toISOString(),
       });
       continue;

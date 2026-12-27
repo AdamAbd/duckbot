@@ -10,21 +10,18 @@ import {
   ChatMessageFooter,
   ChatTurn,
   Composer,
-  ContactsPanel,
   DeskCard,
   DockedApproval,
   Drawer,
   DrawerContent,
   DrawerHeader,
   DrawerTitle,
-  FilterBar,
-  FilterSelect,
+  FilterMenu,
   GroupHeader,
   ListSection,
   MessageList,
   PageContent,
   PageHeader,
-  Rail,
   SettingsModal,
   ThreadPanel,
   TopBar,
@@ -33,13 +30,13 @@ import {
   WelcomeActions,
   WorkedTrace,
   type BotPanelView,
-  type RailDestination,
+  type SidebarDestination,
   type SettingsTab,
 } from "@duckbot/ui";
 import { useState, type ReactNode } from "react";
 import { Text, View } from "react-native";
 import { SafeAreaView } from "../../../../packages/ui/src/lib/rn";
-import { mentionItems, skillItems, steps } from "../../../../packages/ui/gallery/data";
+import { mentionItems, sidebarPinned, sidebarRecent, skillItems, steps } from "../../../../packages/ui/gallery/data";
 import type { GallerySection } from "./frame";
 
 function Sidebar({
@@ -47,75 +44,31 @@ function Sidebar({
   onNavigate,
   onOpenSettings,
 }: {
-  active: RailDestination;
-  onNavigate?: (d: RailDestination) => void;
+  active: SidebarDestination;
+  onNavigate?: (d: SidebarDestination) => void;
   onOpenSettings?: () => void;
 }) {
   return (
     <AppSidebar
-      rail={
-        <Rail
-          active={active}
-          onNavigate={onNavigate}
-          onOpenSettings={onOpenSettings}
-          usage={
-            <UsageRingButton
-              ringLimits={[0.45, 0.2]}
-              botLines={["450 requests · Updated 10:12"]}
-              codingAgents={{
-                desktopName: "Alex's MacBook",
-                agentName: "Claude Code",
-                limits: [{ label: "5-hour limit", used: 0.45, resets: "Resets at 14:30" }],
-                checked: "Checked 10:12",
-              }}
-            />
-          }
-          user={<UserMenu name="Alex Adams" email="alex@example.com" initials="AA" />}
+      active={active}
+      onNavigate={onNavigate}
+      onOpenSettings={onOpenSettings}
+      deskCount={3}
+      usage={
+        <UsageRingButton
+          ringLimits={[0.45, 0.2]}
+          botLines={["450 requests · Updated 10:12"]}
+          codingAgents={{
+            desktopName: "Alex's MacBook",
+            agentName: "Claude Code",
+            limits: [{ label: "5-hour limit", used: 0.45, resets: "Resets at 14:30" }],
+            checked: "Checked 10:12",
+          }}
         />
       }
-      panel={
-        <ContactsPanel
-          pinned={[
-            { id: "cos", label: "Chief of Staff", characters: ["chief-of-staff"], active: true },
-            { id: "launch", label: "Launch team", characters: ["code-bot", "research-bot"] },
-            { id: "code", label: "Code Bot", characters: ["code-bot"], badge: 1 },
-          ]}
-          sections={[
-            {
-              label: "Bots",
-              rows: [
-                {
-                  id: "r",
-                  kind: "bot",
-                  name: "Research Bot",
-                  preview: "3 new sources on pricing",
-                  characters: ["research-bot"],
-                },
-              ],
-            },
-            {
-              label: "Groups",
-              rows: [
-                {
-                  id: "w",
-                  kind: "group",
-                  name: "Weekly review",
-                  preview: "Chief of Staff: Summary is ready",
-                  characters: ["chief-of-staff", "code-bot"],
-                  unread: true,
-                },
-              ],
-            },
-            {
-              label: "Channels",
-              rows: [
-                { id: "p", kind: "channel", name: "pricing-desk", badge: 2, unread: true },
-                { id: "i", kind: "channel", name: "inbox-triage" },
-              ],
-            },
-          ]}
-        />
-      }
+      user={<UserMenu name="Alex Adams" email="alex@example.com" initials="AA" />}
+      pinned={[{ ...sidebarPinned, active: true }]}
+      recent={sidebarRecent}
     />
   );
 }
@@ -209,7 +162,14 @@ function ChatScreen() {
       sidebar={<Sidebar active="chats" onOpenSettings={() => setSettings(true)} />}
       topBar={
         <TopBar
-          identity={{ name: "Chief of Staff", characters: ["chief-of-staff"], onSelect: () => setPanel(true) }}
+          identity={{
+            name: "Chief of Staff",
+            characters: ["chief-of-staff"],
+            detail: "Opus 5.5",
+            logo: "claude",
+            onSelect: () => setPanel(true),
+          }}
+          onBack={() => undefined}
           onMore={() => undefined}
         />
       }
@@ -260,11 +220,14 @@ function DeskScreen() {
     <AppShell sidebar={<Sidebar active="desk" />}>
       <PageContent>
         <PageHeader title="Desk" description="What your Bots finished and what needs you." />
-        <FilterBar>
-          <FilterSelect label="Bot" options={[{ value: "all", label: "All bots" }]} value="all" />
-          <FilterSelect label="Type" options={[{ value: "all", label: "All types" }]} value="all" />
-        </FilterBar>
-        <GroupHeader label="Needs you" meta="2" />
+        <FilterMenu
+          label="Filter Desk"
+          groups={[
+            { label: "Bot", options: [{ value: "all", label: "All bots" }], value: "all", onValueChange: () => {} },
+            { label: "Type", options: [{ value: "all", label: "All types" }], value: "all", onValueChange: () => {} },
+          ]}
+        />
+        <GroupHeader label="Needs you" count={2} size="lg" />
         <DeskCard
           kind="proposal"
           bot="Chief of Staff"

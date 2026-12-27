@@ -2,6 +2,7 @@
 import {
   ActivityLogRow,
   AgendaRow,
+  AgendaSection,
   AppLogo,
   ApprovalCard,
   ApprovalResult,
@@ -39,7 +40,7 @@ import {
   EmailSendPreview,
   ErrorCard,
   ExportFormat,
-  FilterBar,
+  FilterMenu,
   FilterSelect,
   FormCard,
   GroupBar,
@@ -326,6 +327,7 @@ export const featureSections: GallerySection[] = [
             { id: "r2", label: "Ran tests", status: "done" },
           ]}
           elapsedMs={95_000}
+          place="MacBook Pro · ~/Code/duckbot"
           file="src/price.ts"
           diff={[
             { kind: "context", text: "export function price(plan: Plan) {" },
@@ -400,11 +402,14 @@ export const featureSections: GallerySection[] = [
     render: () => (
       <>
         <PageHeader title="Desk" description="What your Bots finished and what needs you." />
-        <FilterBar>
-          <FilterSelect label="Bot" options={bots} value="all" />
-          <FilterSelect label="Type" options={[{ value: "all", label: "All types" }]} value="all" />
-        </FilterBar>
-        <GroupHeader label="Needs you" meta="2" />
+        <FilterMenu
+          label="Filter Desk"
+          groups={[
+            { label: "Bot", options: bots, value: "all", onValueChange: () => {} },
+            { label: "Type", options: [{ value: "all", label: "All types" }], value: "all", onValueChange: () => {} },
+          ]}
+        />
+        <GroupHeader label="Needs you" count={2} size="lg" />
         <DeskCard
           kind="needs-you"
           bot="Code Bot"
@@ -423,7 +428,7 @@ export const featureSections: GallerySection[] = [
           change={{ from: "09:00–17:00", to: "10:00–18:00" }}
           body="You started later all week."
         />
-        <GroupHeader label="Done while you were away" meta="3" />
+        <GroupHeader label="Done while you were away" size="lg" />
         <DeskCard
           kind="done"
           bot="Research Bot"
@@ -456,29 +461,26 @@ export const featureSections: GallerySection[] = [
     title: "Routines: Week Strip, Agenda Row, Now Line, Date Range",
     render: () => (
       <>
-        <WeekStrip
-          days={week}
-          rangeLabel="7–13 Dec"
-          selectedDate="2026-12-09"
-          filter={<FilterSelect label="Bot" options={bots} value="all" />}
-        />
-        <AgendaRow
-          time="09:00"
-          title="Morning brief"
-          bot="Chief of Staff"
-          character="chief-of-staff"
-          detail="Daily"
-          state="done"
-        />
-        <NowLine label="10:12" />
-        <AgendaRow
-          time="13:00"
-          title="Pricing digest"
-          bot="Research Bot"
-          character="research-bot"
-          detail="Weekly"
-          onSelect={() => undefined}
-        />
+        <WeekStrip days={week} rangeLabel="7–13 Dec" selectedDate="2026-12-09" />
+        <AgendaSection label="Today" meta="Wed 9 Dec">
+          <AgendaRow
+            time="09:00"
+            title="Morning brief"
+            bot="Chief of Staff"
+            character="chief-of-staff"
+            detail="Daily"
+            state="done"
+          />
+          <NowLine label="10:12" />
+          <AgendaRow
+            time="13:00"
+            title="Pricing digest"
+            bot="Research Bot"
+            character="research-bot"
+            detail="Weekly"
+            onSelect={() => undefined}
+          />
+        </AgendaSection>
         <DateRangePopover from={new Date(2026, 11, 7)} to={new Date(2026, 11, 13)} />
       </>
     ),

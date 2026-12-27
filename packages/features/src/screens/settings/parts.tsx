@@ -1,20 +1,13 @@
 import { ApiError } from "@duckbot/data";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
+  ActionDialog,
   AppLogo,
   Box,
   Button,
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
+  Field,
+  FieldError,
+  FieldLabel,
+  InlineEmpty,
   InputGroup,
   InputGroupAddon,
   InputGroupInput,
@@ -22,12 +15,12 @@ import {
   Skeleton,
   Icon,
   PLATFORM,
-  Spinner,
   Text,
+  toast,
   type AppLogoName,
 } from "@duckbot/ui";
-import { ChevronRight, Search } from "lucide-react";
-import { useId, useRef, useState, type ReactNode } from "react";
+import { Search } from "lucide-react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 
 /**
  * Enter submits a single-line field: `onKeyDown` on web, `onSubmitEditing` on native. Spread on
@@ -51,8 +44,40 @@ export function errorMessage(error: unknown, fallback = "Something went wrong. T
   return fallback;
 }
 
+/** A failed action that has no field: the error shows in a Toast. */
+export const showError = (error: unknown) => toast.error(errorMessage(error));
+
 export function isConflict(error: unknown): boolean {
   return error instanceof ApiError && error.status === 409;
+}
+
+/** The shortest value that can be a key. */
+const MIN_SECRET = 8;
+
+/**
+ * Write-only Secret value for a form (ADR 0008): kept in a ref, never in React state. The input
+ * remounts empty after `take()`.
+ */
+export function useMaskedValue() {
+  const value = useRef("");
+  const [generation, setGeneration] = useState(0);
+  const [ready, setReady] = useState(false);
+  return {
+    ready,
+    generation,
+    onChange(next: string) {
+      value.current = next;
+      setReady(next.length >= MIN_SECRET);
+    },
+    take(): string | null {
+      const secret = value.current;
+      if (secret.length < MIN_SECRET) return null;
+      value.current = "";
+      setReady(false);
+      setGeneration((g) => g + 1);
+      return secret;
+    },
+  };
 }
 
 /**
@@ -67,9 +92,6 @@ export function SecretInput({
   pending = false,
   error,
   autoFocus,
-  minLength = 8,
-  onCancel,
-  blocked = false,
   onSubmit,
 }: {
   label: string;
@@ -78,30 +100,21 @@ export function SecretInput({
   pending?: boolean;
   error?: string | null;
   autoFocus?: boolean;
-  minLength?: number;
-  onCancel?: () => void;
-  blocked?: boolean;
   onSubmit: (value: string) => void;
 }) {
-  // The value lives in a ref (never React state) until submit, then the field remounts empty.
-  const value = useRef("");
-  const [generation, setGeneration] = useState(0);
-  const [ready, setReady] = useState(false);
+  const masked = useMaskedValue();
   const errorId = useId();
   const submit = () => {
-    if (blocked || pending || value.current.length < minLength) return;
-    const secret = value.current;
-    value.current = "";
-    setReady(false);
-    setGeneration((g) => g + 1);
-    onSubmit(secret);
+    if (pending) return;
+    const secret = masked.take();
+    if (secret) onSubmit(secret);
   };
   return (
-    <Box className={onCancel ? "flex w-full flex-col gap-4" : "flex w-full flex-row items-start gap-2"}>
+    <Box className="flex w-full flex-row items-start gap-2">
       <Box className="flex min-w-0 flex-1 flex-col gap-1.5">
         <InputGroup>
           <InputGroupInput
-            key={generation}
+            key={masked.generation}
             type="password"
             name="secret"
             autoComplete="off"
@@ -113,10 +126,7 @@ export function SecretInput({
             disabled={pending}
             aria-invalid={error ? true : undefined}
             aria-describedby={error ? errorId : undefined}
-            onChange={(e: { target: { value: string } }) => {
-              value.current = e.target.value;
-              setReady(e.target.value.length >= minLength);
-            }}
+            onChange={(e: { target: { value: string } }) => masked.onChange(e.target.value)}
             {...submitOnEnter(submit)}
           />
         </InputGroup>
@@ -126,14 +136,8 @@ export function SecretInput({
           </Text>
         ) : null}
       </Box>
-      <Box className="flex flex-row justify-end gap-2">
-        {onCancel ? (
-          <Button variant="outline" disabled={pending} onClick={onCancel}>
-            Cancel
-          </Button>
-        ) : null}
-        <Button disabled={!ready || pending || blocked} onClick={submit}>
-          {pending ? <Spinner data-icon="inline-start" aria-hidden /> : null}
+      <Box className="my-1 flex flex-row gap-2">
+        <Button disabled={!masked.ready} loading={pending} loadingLabel="Saving…" onClick={submit}>
           {submitLabel}
         </Button>
       </Box>
@@ -141,14 +145,64 @@ export function SecretInput({
   );
 }
 
-/** Confirm a destructive action (Delete, Remove, Disconnect). The confirm button is red. */
+/** The masked, uncontrolled input of `useMaskedValue`. */
+export function MaskedField({
+  id,
+  label,
+  placeholder = "Paste value",
+  masked,
+  autoFocus,
+  disabled,
+  error,
+  onEnter,
+}: {
+  id: string;
+  label: string;
+  placeholder?: string;
+  masked: ReturnType<typeof useMaskedValue>;
+  autoFocus?: boolean;
+  disabled?: boolean;
+  error?: string | null;
+  onEnter: () => void;
+}) {
+  // A new input is empty, so forget the value of the last one. For example, the dialog became a drawer.
+  const clear = useEffectEvent(() => masked.onChange(""));
+  useEffect(() => clear(), []);
+  return (
+    <Field data-invalid={error ? true : undefined}>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <InputGroup>
+        <InputGroupInput
+          key={masked.generation}
+          id={id}
+          type="password"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+          placeholder={placeholder}
+          autoFocus={autoFocus}
+          disabled={disabled}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? `${id}-error` : undefined}
+          onChange={(e: { target: { value: string } }) => masked.onChange(e.target.value)}
+          {...submitOnEnter(onEnter)}
+        />
+      </InputGroup>
+      {error ? <FieldError id={`${id}-error`}>{error}</FieldError> : null}
+    </Field>
+  );
+}
+
+/** Confirm an action that deletes, removes or disconnects something. Its button is red. */
 export function ConfirmDialog({
   open,
   onOpenChange,
   title,
   description,
   confirmLabel,
-  pending,
+  pendingLabel,
+  pending = false,
+  disabled,
   error,
   onConfirm,
 }: {
@@ -157,34 +211,30 @@ export function ConfirmDialog({
   title: string;
   description: string;
   confirmLabel: string;
+  /** For example `Removing…`. */
+  pendingLabel: string;
   pending?: boolean;
+  /** The action is not available. */
+  disabled?: boolean;
   error?: string | null;
   onConfirm: () => void;
 }) {
   return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent size="sm">
-        <AlertDialogHeader>
-          <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{description}</AlertDialogDescription>
-        </AlertDialogHeader>
-        {error ? <Text className="text-sm text-destructive">{error}</Text> : null}
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction
-            variant="destructive"
-            disabled={pending}
-            onClick={(e?: { preventDefault?: () => void }) => {
-              e?.preventDefault?.();
-              onConfirm();
-            }}
-          >
-            {pending ? <Spinner data-icon="inline-start" aria-hidden /> : null}
-            {confirmLabel}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ActionDialog
+      danger
+      open={open}
+      onOpenChange={onOpenChange}
+      title={title}
+      description={description}
+      error={error}
+      primaryAction={{
+        label: confirmLabel,
+        disabled,
+        loading: pending,
+        loadingLabel: pendingLabel,
+        onAction: onConfirm,
+      }}
+    />
   );
 }
 
@@ -223,25 +273,6 @@ export function SearchField({
   );
 }
 
-/** Right side of a drill row: muted text and a chevron. */
-export function Drill({ children, tone }: { children?: ReactNode; tone?: "destructive" }) {
-  return (
-    <Box className="flex flex-row items-center gap-1">
-      {typeof children === "string" ? (
-        <Text
-          as="span"
-          className={tone === "destructive" ? "text-sm text-destructive" : "text-sm text-muted-foreground"}
-        >
-          {children}
-        </Text>
-      ) : (
-        children
-      )}
-      <Icon as={ChevronRight} className="size-4 text-foreground" />
-    </Box>
-  );
-}
-
 /** Logo or a neutral initial tile. */
 export function Logo({ app, name, size = 16 }: { app: AppLogoName | null; name: string; size?: number }) {
   if (app) return <AppLogo app={app} size={size} label={name} />;
@@ -250,21 +281,6 @@ export function Logo({ app, name, size = 16 }: { app: AppLogoName | null; name: 
       <Text as="span" className="text-xs font-medium text-muted-foreground">
         {name.slice(0, 1).toUpperCase()}
       </Text>
-    </Box>
-  );
-}
-
-/** Section legend with an optional count (`Connected 4`) and a right-side action. */
-export function Legend({ children, count, action }: { children: ReactNode; count?: number; action?: ReactNode }) {
-  return (
-    <Box className="flex flex-row items-center justify-between gap-2">
-      <Text as="h3" className="text-sm font-medium">
-        {children}
-        {count !== undefined ? (
-          <Text as="span" className="font-normal text-muted-foreground">{` ${count}`}</Text>
-        ) : null}
-      </Text>
-      {action}
     </Box>
   );
 }
@@ -279,38 +295,30 @@ export function LoadingRows({ rows = 3 }: { rows?: number }) {
   );
 }
 
-export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
+/** Loads again. `onRetry` returns its promise, so the button can show Loading. */
+export function RetryButton({ label = "Try again", onRetry }: { label?: string; onRetry: () => unknown }) {
+  const [waiting, setWaiting] = useState(false);
   return (
-    <Empty className="border border-border">
-      <EmptyHeader>
-        <EmptyTitle>Could not load this page</EmptyTitle>
-        <EmptyDescription>{errorMessage(error)}</EmptyDescription>
-      </EmptyHeader>
-      {onRetry ? (
-        <Button variant="outline" onClick={onRetry}>
-          Try again
-        </Button>
-      ) : null}
-    </Empty>
+    <Button
+      variant="outline"
+      loading={waiting}
+      loadingLabel="Loading…"
+      onClick={() => {
+        setWaiting(true);
+        void Promise.resolve(onRetry())
+          .catch(() => undefined)
+          .finally(() => setWaiting(false));
+      }}
+    >
+      {label}
+    </Button>
   );
 }
 
-export function EmptyState({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description?: string;
-  children?: ReactNode;
-}) {
+export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => unknown }) {
   return (
-    <Empty className="border border-border">
-      <EmptyHeader>
-        <EmptyTitle>{title}</EmptyTitle>
-        {description ? <EmptyDescription>{description}</EmptyDescription> : null}
-      </EmptyHeader>
-      {children}
-    </Empty>
+    <InlineEmpty title="Could not load this page" description={errorMessage(error)}>
+      {onRetry ? <RetryButton onRetry={onRetry} /> : null}
+    </InlineEmpty>
   );
 }

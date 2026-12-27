@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { App } from "./app";
 import { PRODUCTION_API_URL } from "./config";
 import { createMemoryPlatform } from "./platform";
+import { Recovery, type RecoveryState } from "./recovery";
 
 afterEach(() => {
   cleanup();
@@ -108,6 +109,42 @@ describe("Desktop sign-in", () => {
     expect(lastHeaders.get("authorization")).toBeNull();
   });
 
+  it("rejects a callback with a wrong state", async () => {
+    window.history.replaceState(null, "", "#/sign-in");
+    const { fetchSpy, openExternal, send } = start(null);
+    fireEvent.click(await screen.findByText("GitHub"));
+    await waitFor(() => expect(openExternal).toHaveBeenCalledOnce());
+    send(`duckbot://auth/callback?code=${"a".repeat(43)}&state=wrong-state`);
+    await screen.findByText("Sign-in link expired");
+    expect(fetchSpy.mock.calls.some(([url]) => String(url).includes("/exchange"))).toBe(false);
+  });
+
+  it.each([
+    [401, "Sign-in link expired"],
+    [503, "Service error"],
+  ])("shows the cause when the server answers %s to the callback", async (status, title) => {
+    window.history.replaceState(null, "", "#/sign-in");
+    const { openExternal, send } = start(null, {
+      fetch: async (url) => {
+        if (url.endsWith("/providers")) return Response.json(["github"]);
+        return new Response(null, { status: url.includes("/exchange") ? status : 401 });
+      },
+    });
+    fireEvent.click(await screen.findByText("GitHub"));
+    await waitFor(() => expect(openExternal).toHaveBeenCalledOnce());
+    const state = new URL(openExternal.mock.calls[0]![0]).searchParams.get("state");
+    send(`duckbot://auth/callback?code=${"a".repeat(43)}&state=${state}`);
+    await screen.findByText(title);
+  });
+
+  it("keeps the form and the email after a wrong password", async () => {
+    window.history.replaceState(null, "", "#/sign-in");
+    const { container } = start(null);
+    await fillAndSignIn(container);
+    await screen.findByText("Incorrect email or password. Try again.");
+    expect(container.querySelector<HTMLInputElement>("input[type=email]")!.value).toBe("alex@example.com");
+  });
+
   it("prevents default file navigation on window dragover and drop", async () => {
     window.history.replaceState(null, "", "#/");
     const { unmount } = start(null);
@@ -129,6 +166,42 @@ describe("Desktop sign-in", () => {
   });
 });
 
+async function fillAndSignIn(container: HTMLElement) {
+  const button = await screen.findByRole("button", { name: "Sign in" });
+  const fill = (type: string, value: string) =>
+    fireEvent.change(container.querySelector(`input[type=${type}]`)!, { target: { value } });
+  fill("email", "alex@example.com");
+  fill("password", "password-1");
+  fireEvent.click(button);
+}
+
+describe("Desktop recovery", () => {
+  it("gives each state its own text and one action", () => {
+    const states: RecoveryState[] = ["startup", "keychain", "offline", "server", "expired", "cancelled", "session"];
+    const texts = states.map((state) => {
+      const { container, unmount } = render(<Recovery state={state} retry={() => {}} />);
+      expect(screen.getAllByRole("button")).toHaveLength(1);
+      const text = container.querySelector('[data-slot="empty-header"]')!.textContent;
+      unmount();
+      return text;
+    });
+    expect(new Set(texts).size).toBe(states.length);
+  });
+
+  it("shows a service error, and opens sign-in when the service answers again", async () => {
+    window.history.replaceState(null, "", "#/sign-in");
+    let status = 503;
+    start(null, {
+      fetch: async (url) => (url.endsWith("/providers") ? Response.json([]) : new Response(null, { status })),
+    });
+    const retry = await screen.findByRole("button", { name: "Try again" }, { timeout: 15_000 });
+    expect(screen.getByText("Service error")).toBeTruthy();
+    status = 401;
+    fireEvent.click(retry);
+    await screen.findByText("Sign in to Duck Bot");
+  }, 20_000);
+});
+
 describe("Desktop error routes", () => {
   it.each([
     ["/unknown/path", "404", "Page not found"],
@@ -139,5 +212,119 @@ describe("Desktop error routes", () => {
     await screen.findByRole("heading", { name: new RegExp(code + ".*" + title) });
     fireEvent.click(screen.getByRole("button", { name: "Go home" }));
     await screen.findByText("GitHub");
+  });
+});
+
+describe("the start of Desktop", () => {
+  const NOW = "2026-12-11T09:00:00.000Z";
+  const bot = {
+    id: "bot_1",
+    slug: "chief-of-staff",
+    name: "Chief of Staff",
+    role: "chief-of-staff",
+    description: "",
+    status: "active",
+    createdAt: NOW,
+  };
+  const group = {
+    id: "grp_1",
+    name: "Launch team",
+    members: [],
+    leadBotId: null,
+    responderMode: "lead",
+    roundLimit: 6,
+    archived: false,
+    createdAt: NOW,
+  };
+  const lastConversation = (user: string) => `duckbot.draft.user.${user}.last-conversation`;
+
+  /** One start at `hash`. The server knows one User for each token. */
+  function startAt(hash: string, token: string | null) {
+    window.history.replaceState(null, "", hash);
+    const hashes: string[] = [];
+    let current = token;
+    const user = () => ({
+      id: current,
+      name: "Alex Adams",
+      email: `${current}@example.com`,
+      timezone: "UTC",
+      createdAt: NOW,
+    });
+    const app = start(token, {
+      fetch: async (url, init) => {
+        hashes.push(window.location.hash);
+        const { pathname } = new URL(url);
+        if (pathname.endsWith("/providers")) return Response.json([]);
+        if (pathname === "/api/auth/sign-in/email") {
+          current = (JSON.parse(init!.body as string) as { email: string }).email.split("@")[0]!;
+          return Response.json({}, { headers: { "set-auth-token": current } });
+        }
+        if (pathname === "/api/auth/sign-out") {
+          current = null;
+          return Response.json({ success: true });
+        }
+        if (!current) return new Response(null, { status: 401 });
+        if (pathname === "/api/me") return Response.json({ user: user(), bots: [bot], hasModelKey: true });
+        if (pathname === "/api/bots") return Response.json([bot]);
+        if (pathname === "/api/groups") return Response.json(current === "alex" ? [group] : []);
+        if (pathname === "/api/channels" || pathname === "/api/conversations") return Response.json([]);
+        return new Response(null, { status: 404 });
+      },
+    });
+    return {
+      ...app,
+      hashes,
+      async signIn(name: string) {
+        await screen.findByRole("button", { name: "Sign in" });
+        const fill = (type: string, value: string) =>
+          fireEvent.change(app.container.querySelector(`input[type=${type}]`)!, { target: { value } });
+        fill("email", `${name}@example.com`);
+        fill("password", "password-1");
+        fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+      },
+    };
+  }
+  const opens = (hash: string) => waitFor(() => expect(window.location.hash).toBe(hash));
+
+  afterEach(() => localStorage.clear());
+
+  it("opens the last conversation, and the Chief of Staff without one", async () => {
+    localStorage.setItem(lastConversation("alex"), "/groups/grp_1");
+    const app = startAt("#/", "alex");
+    await opens("#/groups/grp_1");
+    expect(app.hashes).not.toContain("#/chat/chief-of-staff");
+    app.unmount();
+    localStorage.clear();
+    startAt("#/", "alex");
+    await opens("#/chat/chief-of-staff");
+  });
+
+  it("opens the last conversation of the User who signs in", async () => {
+    localStorage.setItem(lastConversation("alex"), "/groups/grp_1");
+    const sam = startAt("#/", null);
+    await sam.signIn("sam");
+    await opens("#/chat/chief-of-staff");
+    sam.unmount();
+    const alex = startAt("#/", null);
+    await alex.signIn("alex");
+    await opens("#/groups/grp_1");
+  });
+
+  it("keeps no address of the User who signed out", async () => {
+    const app = startAt("#/tasks", "alex");
+    fireEvent.keyDown(await screen.findByRole("button", { name: "Account menu" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Log out" }));
+    await opens("#/sign-in");
+    await app.signIn("sam");
+    await opens("#/chat/chief-of-staff");
+  });
+
+  it("opens the page of the redirect after sign-in", async () => {
+    localStorage.setItem(lastConversation("alex"), "/groups/grp_1");
+    const app = startAt("#/tasks", null);
+    await opens("#/sign-in?redirect=%2Ftasks");
+    await app.signIn("alex");
+    await screen.findByRole("heading", { name: "Tasks" });
+    expect(window.location.hash).toBe("#/tasks");
   });
 });

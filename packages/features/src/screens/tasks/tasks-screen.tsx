@@ -7,9 +7,7 @@ import {
   Box,
   Button,
   Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
+  InlineEmpty,
   FilterSelect,
   GroupHeader,
   PageContent,
@@ -113,13 +111,22 @@ export function TasksScreen() {
   return (
     <AppPage
       active="tasks"
-      topBar={<TopBar />}
+      topBar={
+        <TopBar
+          title="Tasks"
+          actions={
+            <Button variant="outline" size="sm" onClick={() => setCreating(true)}>
+              New task
+            </Button>
+          }
+        />
+      }
       rightPanel={
         selected ? <TaskPanelHost taskId={selected} onClose={() => setSearch({ task: undefined })} /> : undefined
       }
     >
       <PageContent className={view === "board" ? "max-w-none" : undefined}>
-        <PageHeader title="Tasks" description="What your Bots and agents are working on." />
+        <PageHeader description="What your Bots and agents are working on." />
         <TasksToolbar
           view={view}
           onViewChange={(v) => setSearch({ view: v === "board" ? "board" : undefined })}
@@ -145,9 +152,6 @@ export function TasksScreen() {
                   onValueChange={(v) => setSearch({ label: v === "all" ? undefined : v })}
                 />
               ) : null}
-              <Button variant="outline" size="sm" onClick={() => setCreating(true)}>
-                New task
-              </Button>
             </>
           }
         />
@@ -156,14 +160,12 @@ export function TasksScreen() {
             <Spinner />
           </Empty>
         ) : (all.isError || all.isPaused) && everything.length === 0 ? (
-          <LoadFailure subject="tasks" onRetry={() => void all.refetch()} />
+          <LoadFailure subject="tasks" onRetry={() => all.refetch()} />
         ) : everything.length === 0 ? (
-          <Empty className="border border-border">
-            <EmptyHeader>
-              <EmptyTitle>No tasks yet</EmptyTitle>
-              <EmptyDescription>Add one here, or ask any Bot in chat to keep track of something.</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
+          <InlineEmpty
+            title="No tasks yet"
+            description="Add one here, or ask any Bot in chat to keep track of something."
+          />
         ) : view === "board" ? (
           <TaskBoard>
             {columns.map((s) => {
@@ -176,12 +178,7 @@ export function TasksScreen() {
             })}
           </TaskBoard>
         ) : list.length === 0 ? (
-          <Empty className="border border-border">
-            <EmptyHeader>
-              <EmptyTitle>No tasks match</EmptyTitle>
-              <EmptyDescription>Change the filters to see more.</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
+          <InlineEmpty title="No tasks match" description="Change the filters to see more." />
         ) : (
           <Box className="flex flex-col gap-6">
             {STATUSES.map((s) => {

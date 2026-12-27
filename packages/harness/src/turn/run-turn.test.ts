@@ -1,8 +1,11 @@
 import { AgentChat } from "./agent-chat";
 import {
+  MAX_CHAT_FILE_CHARS,
   NEW_BOT_POLICY,
+  codingApproval,
   presetPolicy,
   setActionClassLevel,
+  standInModel,
   type ActionClass,
   type MessagePart,
   type Policy,
@@ -195,8 +198,8 @@ describe("Backup Model failover", () => {
     const usage: string[] = [];
     const { deps, chunks, steps } = base([user("hi")], {
       models: [
-        { adapter: main, vendor: "openai" },
-        { adapter: backup, vendor: "anthropic" },
+        { adapter: main, vendor: "openai", modelId: "gpt-5.5", slot: "main" },
+        { adapter: backup, vendor: "anthropic", modelId: "claude-opus-5-5", slot: "backup" },
       ],
       recordUsage: (u) => {
         usage.push(u.vendor);
@@ -208,6 +211,38 @@ describe("Backup Model failover", () => {
     expect(chunks.some((c) => c.type === EventType.RUN_ERROR)).toBe(false);
     expect([...steps.values()].some((s) => s.kind === "failover" && s.label === "Switched to Backup Model")).toBe(true);
     expect(usage).toContain("anthropic");
+    expect(standInModel([...steps.values()])).toEqual({
+      slot: "backup",
+      vendor: "anthropic",
+      model: "claude-opus-5-5",
+      instead: "openai/gpt-5.5",
+    });
+  });
+
+  it("records the Model that answers when the Coding Agent is not available", async () => {
+    spyConsole();
+    const backup = fakeText();
+    backup.setResponses([{ text: "from backup" }]);
+    const { deps, steps } = base([user("hi")], {
+      models: [
+        { adapter: backup, vendor: "anthropic", modelId: "claude-opus-5-5", slot: "backup", instead: "claude-code" },
+      ],
+    });
+    await runTurn(ctx("run_agent"), deps);
+    expect(standInModel([...steps.values()])).toMatchObject({ slot: "backup", instead: "claude-code" });
+    // The chat shows the failover card only after a failed Model call.
+    expect([...steps.values()].some((s) => s.kind === "failover")).toBe(false);
+  });
+
+  it("records nothing when the Main Model answers", async () => {
+    spyConsole();
+    const main = fakeText();
+    main.setResponses([{ text: "from main" }]);
+    const { deps, steps } = base([user("hi")], {
+      models: [{ adapter: main, vendor: "openai", modelId: "gpt-5.5", slot: "main" }],
+    });
+    await runTurn(ctx("run_main"), deps);
+    expect([...steps.values()]).toEqual([]);
   });
 
   it("does not fail over on a non-vendor error", async () => {
@@ -660,6 +695,78 @@ it("does not Auto-Review the chat message of the User to a Coding Agent", async 
   expect((await runTurn(ctx("a"), deps)).status).toBe("done");
   expect(execute).toHaveBeenCalledTimes(1);
   expect(review).not.toHaveBeenCalled();
+});
+
+it("sends a long text file to a Coding Agent, and says when the message is too long", async () => {
+  spyConsole();
+  const execute = vi.fn(async () => ({ status: "succeeded", output: "Done." }));
+  const tool = codingTools({} as Parameters<typeof codingTools>[0]).find((t) => t.name === "coding_agent")!;
+  const send = (text: string) =>
+    runTurn(
+      ctx("a"),
+      base([user(text)], {
+        models: [{ adapter: new AgentChat("codex", "desktop", "Be concise", new SecretLedger()), vendor: "codex" }],
+        tools: [{ ...tool, execute }],
+        policy: presetPolicy("act-freely"),
+      }).deps,
+    );
+  const file = "a".repeat(MAX_CHAT_FILE_CHARS);
+  expect((await send(file)).status).toBe("done");
+  expect(execute).toHaveBeenCalledTimes(1);
+  expect((execute.mock.calls[0] as unknown[])[0]).toMatchObject({ task: expect.stringContaining(file) });
+
+  const long = await send("a".repeat(70_000));
+  expect(execute).toHaveBeenCalledTimes(1);
+  expect(long.parts).toContainEqual(
+    expect.objectContaining({ content: expect.stringContaining("too long for a Coding Agent") }),
+  );
+});
+
+it("puts the place of the server on the Approval of a Coding Agent, and runs nothing after it changes", async () => {
+  spyConsole();
+  const execute = vi.fn(async () => ({ status: "succeeded", output: "Done." }));
+  let computer = "MacBook Pro";
+  const placeOf = async () => ({
+    agent: "codex",
+    computer,
+    folder: "/code/app",
+    branch: { kind: "new" },
+    account: "local_login",
+  });
+  const tool = codingTools({ manager: () => ({ placeOf }) } as unknown as Parameters<typeof codingTools>[0]).find(
+    (t) => t.name === "coding_agent",
+  )!;
+  const run = async (change: () => void) => {
+    const approvals = fakeApprovals();
+    const setup = () => ({
+      models: [
+        { adapter: new AgentChat("codex", "desktop", "Be concise", new SecretLedger()), vendor: "codex" },
+      ] as TurnDeps["models"],
+      tools: [{ ...tool, execute }],
+      policy: presetPolicy("ask-for-changes"),
+      consumeApproval: approvals.consume,
+    });
+    const request = user("Check this project");
+    const a = await runTurn(ctx("a"), base([request], setup()).deps);
+    const interrupt = a.interrupts[0]!;
+    await approvals.open(interrupt.toolCallId, interrupt.input);
+    await approvals.resolve(interrupt.toolCallId, true);
+    change();
+    const resumed = base([request, { role: "assistant", parts: a.parts }], {
+      ...setup(),
+      resume: {
+        items: [{ interruptId: interrupt.interruptId, status: "resolved", payload: { approved: true } }],
+        pendingToolCallIds: new Set([interrupt.toolCallId]),
+      },
+    });
+    await runTurn(ctx("b", "a"), resumed.deps);
+    return codingApproval(interrupt)!;
+  };
+  const card = await run(() => undefined);
+  expect(card).toMatchObject({ kind: "task", complete: true, place: { computer: "MacBook Pro", folder: "/code/app" } });
+  expect(execute).toHaveBeenCalledTimes(1);
+  await run(() => (computer = "Work PC"));
+  expect(execute).toHaveBeenCalledTimes(1);
 });
 
 describe("App tools follow the Bot Policy", () => {

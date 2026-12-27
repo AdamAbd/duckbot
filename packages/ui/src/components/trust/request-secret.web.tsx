@@ -3,7 +3,6 @@ import { useState } from "react";
 import { ThreadCard } from "../card/thread-card";
 import { Button } from "../ui/button";
 import { InputGroup, InputGroupInput } from "../ui/input-group";
-import { Spinner } from "../ui/spinner";
 import type { RequestSecretCardProps } from "./request-secret.types";
 
 /**
@@ -11,6 +10,7 @@ import type { RequestSecretCardProps } from "./request-secret.types";
  * `onSave` and the input is cleared. The component never renders a saved value back.
  */
 export function RequestSecretCard({
+  meta,
   title,
   description = "Saved to your Vault. Chat, Memory and logs never see the value.",
   placeholder = "Paste key",
@@ -32,6 +32,7 @@ export function RequestSecretCard({
     return (
       <ThreadCard
         className={className}
+        meta={meta}
         title={title}
         description={
           <span className="flex items-center gap-1.5">
@@ -45,6 +46,7 @@ export function RequestSecretCard({
   return (
     <ThreadCard
       className={className}
+      meta={meta}
       title={title}
       description={
         host ? (
@@ -58,7 +60,7 @@ export function RequestSecretCard({
       }
     >
       <form
-        className="flex flex-wrap items-start justify-end gap-2"
+        className="flex flex-wrap items-start gap-2"
         onSubmit={(e) => {
           e.preventDefault();
           submit();
@@ -84,13 +86,25 @@ export function RequestSecretCard({
             </p>
           ) : null}
         </div>
-        <Button type="submit" disabled={!value || busy}>
-          {status === "saving" ? <Spinner data-icon="inline-start" aria-hidden /> : null}
-          {status === "saving" ? "Saving…" : "Save"}
+        <Button
+          type="submit"
+          className="my-1"
+          disabled={!value || busy}
+          loading={status === "saving"}
+          loadingLabel="Saving…"
+        >
+          Save
         </Button>
         {onCancel ? (
-          <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>
-            {status === "cancelling" ? <Spinner data-icon="inline-start" aria-hidden /> : null}
+          <Button
+            type="button"
+            className="my-1"
+            variant="outline"
+            onClick={onCancel}
+            disabled={busy}
+            loading={status === "cancelling"}
+            loadingLabel="Closing…"
+          >
             Not now
           </Button>
         ) : null}

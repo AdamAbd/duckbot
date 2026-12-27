@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApiClient, type ApiClient } from "@duckbot/data";
-import type { CodingRun } from "@duckbot/domain";
+import { codingApproval, standInModel, type CodingRun } from "@duckbot/domain";
 import { FakeDaemon, makeGitRepo } from "@duckbot/harness/testing";
 import WebSocket from "ws";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
@@ -292,6 +292,30 @@ describe("M3 Coding Agents on a paired Desktop", () => {
     expect(servers.logs()).not.toContain(ANTHROPIC_KEY);
   });
 
+  it("shows the full command, computer, folder, branch and account on the Approval of a Coding Agent", async () => {
+    const run = await api.startCodingRun(BOT, { projectDir: repo, agent: "claude-code", prompt: "Try [ask] [long]" });
+    expect(run).toMatchObject({ computerName: "MacBook Pro", folder: repo });
+    const approval = await until(async () => (await api.listApprovals(BOT)).find((a) => a.runId === run.id));
+    const card = codingApproval(approval)!;
+    expect(card).toMatchObject({
+      kind: "command",
+      complete: true,
+      place: {
+        agent: "claude-code",
+        computer: "MacBook Pro",
+        folder: repo,
+        actionFolder: null,
+        branch: { kind: "name", name: run.branch },
+        account: "api_key",
+      },
+    });
+    expect(card.text!.length).toBeGreaterThan(6000);
+    expect(card.text!.endsWith("echo the-end")).toBe(true);
+    expect(JSON.stringify(approval)).not.toContain(ANTHROPIC_KEY);
+    await api.resolveApproval(BOT, approval.id, { approved: true });
+    expect((await ended(run.id)).status).toBe("succeeded");
+  });
+
   it("Stop ends a Run within 5 seconds", async () => {
     const run = await api.startCodingRun(BOT, { projectDir: repo, agent: "codex", prompt: "Long job [slow]" });
     expect(run.executor).toBe("desktop");
@@ -384,7 +408,11 @@ describe("M3 Computer (Instabox, BYOK) fallback", () => {
     });
     try {
       const fallback = send("/identity");
-      await until(async () => (await api.listTurns(BOT)).find((t) => t.runId === fallback && t.status === "done"));
+      const turn = await until(async () =>
+        (await api.listTurns(BOT)).find((t) => t.runId === fallback && t.status === "done"),
+      );
+      // The Top Bar shows this Model.
+      expect(standInModel(turn.steps)).toMatchObject({ slot: "backup", model: "duckbot-echo", instead: "codex" });
       const messages = JSON.stringify((await api.listMessages(BOT)).filter((m) => m.runId === fallback));
       expect(messages).toContain("backup");
       expect((await api.listCodingRuns(BOT)).runs.some((r) => r.turnRunId === fallback)).toBe(false);
@@ -393,7 +421,12 @@ describe("M3 Computer (Instabox, BYOK) fallback", () => {
       await api.updateBotSettings(BOT, { execution: "cloud", workingFolder: null });
     }
     const run = await api.startCodingRun(BOT, { agent: "claude-code", prompt: "Nightly cleanup" });
-    expect(run).toMatchObject({ executor: "computer", authSource: "instabox_secret" });
+    // The new Run names the cloud Computer. The old Runs keep the name of the Desktop.
+    const cloud = (await api.getComputers()).sandboxes!.find((b) => b.account === "PRIMARY")!.computer!;
+    expect(run).toMatchObject({ executor: "computer", authSource: "instabox_secret", computerName: cloud.name });
+    expect((await api.listCodingRuns(BOT)).runs.find((r) => r.executor === "desktop")?.computerName).toBe(
+      "MacBook Pro",
+    );
     const done = await ended(run.id, 30_000);
     expect(done.status).toBe("succeeded");
     expect(done.branch).toBe(`duckbot/${run.id}`);

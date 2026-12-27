@@ -2,7 +2,7 @@ import { Check, ChevronDown, X } from "lucide-react-native";
 import * as React from "react";
 import { Pressable, ScrollView, TextInput, View } from "react-native";
 import { AnchorContent, AnchorRoot, useAnchor, type AnchorContentProps } from "../../lib/rn-popover";
-import { COLOR, Text, call, cn, createBox, textChildren, type BoxProps } from "../../lib/rn";
+import { COLOR, Text, call, isInvalid, cn, createBox, textChildren, type BoxProps } from "../../lib/rn";
 
 interface ComboState {
   items: readonly unknown[];
@@ -92,15 +92,23 @@ function ComboboxInput({
   disabled,
   showTrigger = true,
   children,
+  ...props
 }: BoxProps & { placeholder?: string; disabled?: boolean; showTrigger?: boolean; showClear?: boolean }) {
   const ctx = useCombo();
   const anchor = useAnchor();
+  const invalid = isInvalid(props);
   const current = !ctx.multiple && ctx.selected[0] !== undefined ? ctx.label(ctx.selected[0]) : "";
   return (
     <View
       ref={anchor.triggerRef}
       collapsable={false}
-      className={cn("h-8 flex-row items-center rounded-control border border-input pl-2.5 pr-1", className)}
+      className={cn(
+        "h-10 flex-row items-center rounded-surface border border-input bg-card pl-2.5 pr-1",
+        anchor.open && "border-ring",
+        invalid && "border-destructive",
+        disabled && "opacity-50",
+        className,
+      )}
     >
       <TextInput
         editable={!disabled}
@@ -112,10 +120,16 @@ function ComboboxInput({
           ctx.setQuery(q);
           if (!anchor.open) anchor.setOpen(true);
         }}
+        hitSlop={5}
         className="h-full flex-1 py-0 font-sans text-[14px] text-foreground"
       />
       {showTrigger ? (
-        <Pressable onPress={() => anchor.setOpen(!anchor.open)} className="size-6 items-center justify-center">
+        <Pressable
+          disabled={Boolean(disabled)}
+          hitSlop={12}
+          onPress={() => anchor.setOpen(!anchor.open)}
+          className="size-6 items-center justify-center active:opacity-50"
+        >
           <ChevronDown size={16} color={COLOR.mutedForeground} />
         </Pressable>
       ) : null}
@@ -213,7 +227,7 @@ function ComboboxEmpty({ className, children }: BoxProps) {
 }
 const ComboboxSeparator = createBox("-mx-1 my-1 h-px bg-border");
 const ComboboxChips = createBox(
-  "min-h-8 flex-row flex-wrap items-center gap-1 rounded-control border border-input px-1 py-1",
+  "min-h-8 flex-row flex-wrap items-center gap-1 rounded-surface border border-input bg-card px-1 py-1",
 );
 function ComboboxChip({
   className,
@@ -226,7 +240,7 @@ function ComboboxChip({
     <View className={cn("h-[21px] flex-row items-center gap-1 rounded-control bg-muted px-1.5", className)}>
       {textChildren(children, "text-xs font-medium")}
       {showRemove && ctx && value !== undefined ? (
-        <Pressable accessibilityLabel="Remove" onPress={() => ctx.toggle(value)}>
+        <Pressable accessibilityLabel="Remove" hitSlop={6} onPress={() => ctx.toggle(value)}>
           <X size={12} color={COLOR.foreground} />
         </Pressable>
       ) : null}

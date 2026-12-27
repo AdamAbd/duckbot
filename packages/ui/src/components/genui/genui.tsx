@@ -24,7 +24,7 @@ import {
 } from "@openuidev/react-lang";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { z } from "zod/v4";
-import { cn } from "cn";
+import { cn } from "../../lib/cn";
 import { ThreadCard } from "../card/thread-card";
 import { ChoiceListCard, DockedQuestion, PlanCard } from "../chat/chat-cards";
 import { Box, Text } from "../ui/box";
@@ -112,7 +112,10 @@ const Buttons = defineComponent({
   props: z.object({ buttons: children }),
   component: ({ props }) => {
     const render = useRenderNode();
-    return <Box className="flex flex-row justify-end gap-2">{render(props.buttons.slice(0, 2))}</Box>;
+    // The main action is first, in each order that the Model writes.
+    const outline = (b: { props?: { variant?: string } } | null) => Number(b?.props?.variant === "outline");
+    const buttons = props.buttons.slice(0, 2).sort((a, b) => outline(a) - outline(b));
+    return <Box className="flex flex-row flex-wrap gap-2">{render(buttons)}</Box>;
   },
 });
 

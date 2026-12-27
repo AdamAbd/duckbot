@@ -226,6 +226,10 @@ export const approvals = sqliteTable(
     background: integer("background", { mode: "boolean" }).default(false).notNull(),
     /** Set when a continuation turn started for this Approval (one continuation only). */
     continuedAt: ms("continued_at"),
+    /** Why it is `denied` without a `Deny` of the User. */
+    closedBy: text("closed_by", { enum: ["message", "stop", "ended"] }),
+    /** The last status that Desk got. `none`: not on Desk yet. Null: from before this column. */
+    deskStatus: text("desk_status", { enum: ["none", "pending", "approved", "denied", "expired"] }),
   },
   (t) => [index("approvals_status_idx").on(t.status), uniqueIndex("approvals_interrupt_uq").on(t.interruptId)],
 );
@@ -361,6 +365,10 @@ export const codingRuns = sqliteTable(
     executor: text("executor", { enum: ["desktop", "computer"] }).notNull(),
     desktopId: text("desktop_id"),
     computerId: text("computer_id"),
+    /** Name of the Desktop or Computer at the start: it stays after a rename or a removal. */
+    computerName: text("computer_name"),
+    /** Full path of the Run folder, or `@bot` for the private folder of the Bot. */
+    folder: text("folder"),
     authSource: text("auth_source", { enum: ["api_key", "local_login", "instabox_secret", "agent_vault"] }),
     mode: text("mode", { enum: ["interactive", "scheduled"] }).notNull(),
     turnRunId: text("turn_run_id"),

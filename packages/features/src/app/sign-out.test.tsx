@@ -167,17 +167,21 @@ function fakeBrowser() {
       },
       send: () => act(async () => void fireEvent.click(page.getByRole("button", { name: "Send" }))),
       async signIn(email: Email) {
+        await tab.logIn(email);
+        await tab.go(CHANNEL);
+      },
+      /** Sign in and stay on the page that opens. */
+      async logIn(email: Email) {
         await page.findByRole("button", { name: "Sign in" });
         fireEvent.change(view.container.querySelector("input[type=email]")!, { target: { value: email } });
         fireEvent.change(view.container.querySelector("input[type=password]")!, { target: { value: "password-1" } });
         await act(async () => void fireEvent.click(page.getByRole("button", { name: "Sign in" })));
-        await waitFor(() => expect(tab.path()).not.toBe("/sign-in"));
-        await tab.go(CHANNEL);
+        await waitFor(() => expect(["/", "/sign-in"]).not.toContain(tab.path()));
       },
-      /** The User Menu in the Rail. */
+      /** The User Menu in the sidebar. */
       async signOutFromMenu() {
         const trigger = await page.findByRole("button", { name: "Account menu" });
-        fireEvent.keyDown(trigger, { key: "Enter" });
+        fireEvent.click(trigger);
         const item = await within(document.body).findByRole("menuitem", { name: "Log out" });
         await act(async () => void fireEvent.click(item));
       },
@@ -302,6 +306,50 @@ it("a session that ends without sign-out shows the text only to the same User", 
   await tab.signOutFromMenu();
   await tab.signIn("alex@example.com");
   expect(await tab.composer()).toBe("Alex unsent");
+});
+
+describe("the page after sign-in", () => {
+  const COS = "/chat/chief-of-staff";
+  /** Alex opens the Channel, and then the session ends without sign-out. */
+  async function endSession() {
+    const alex = browser.openTab();
+    await alex.composer();
+    await waitFor(() => expect([...browser.values.values()]).toContain(CHANNEL));
+    alex.close();
+    browser.session = null;
+  }
+
+  it.each(["/", "/sign-in"])("from %s is the last conversation of this User", async (start) => {
+    await endSession();
+    const tab = browser.openTab(start);
+    await tab.logIn("alex@example.com");
+    expect(tab.path()).toBe(CHANNEL);
+  });
+
+  it("is the Chief of Staff for another User", async () => {
+    await endSession();
+    const tab = browser.openTab("/");
+    await tab.logIn("sam@example.com");
+    expect(tab.path()).toBe(COS);
+  });
+
+  it("is the page of the redirect", async () => {
+    await endSession();
+    const tab = browser.openTab("/tasks");
+    await tab.logIn("alex@example.com");
+    expect(tab.path()).toBe("/tasks");
+  });
+
+  it.each(["signOutFromMenu", "signOutFromAccount", "signOutFromSettings"] as const)(
+    "is the Chief of Staff after %s, for each User",
+    async (signOut) => {
+      const tab = browser.openTab();
+      await tab.composer();
+      await tab[signOut]();
+      await tab.logIn("sam@example.com");
+      expect(tab.path()).toBe(COS);
+    },
+  );
 });
 
 it("deletes the text in memory also when the browser has no storage", () => {

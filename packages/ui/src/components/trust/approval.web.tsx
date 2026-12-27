@@ -1,52 +1,88 @@
-import { cn } from "cn";
+import { cn } from "../../lib/cn";
 import { Check, X } from "lucide-react";
 import { ThreadCard } from "../card/thread-card";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
-import type { ApprovalCardProps, ApprovalResultProps, ApprovalStatus, DockedApprovalProps } from "./approval.types";
+import type {
+  ApprovalCardProps,
+  ApprovalDetailsProps,
+  ApprovalResultProps,
+  ApprovalStatus,
+  DockedApprovalProps,
+} from "./approval.types";
 
 const EXPIRED_DESCRIPTION = "No answer in 24 hours, so nothing was sent.";
 
 function Sending({ status }: { status: ApprovalStatus }) {
   return (
-    <div role="status" className="flex items-center justify-end gap-2 text-muted-foreground">
+    <div role="status" className="flex items-center gap-2 text-muted-foreground">
       <Spinner className="size-4" aria-hidden />
       {status === "denying" ? "Denying…" : "Approving…"}
     </div>
   );
 }
 
+/** Every value of a request, never cut. The same rows in chat and on Desk. */
+export function ApprovalDetails({ details }: ApprovalDetailsProps) {
+  if (details.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-1 rounded-surface bg-muted px-3 py-3">
+      {details.map((d, i) =>
+        d.code ? (
+          <div key={`${i}:${d.label}`} className="flex flex-col gap-1">
+            <span className="text-muted-foreground">{d.label}:</span>
+            <pre
+              // A long command scrolls inside the card: the keyboard must reach it.
+              tabIndex={0}
+              role="region"
+              aria-label={d.label}
+              className="max-h-80 overflow-y-auto rounded-sm font-mono whitespace-pre-wrap text-foreground outline-none [overflow-wrap:anywhere] focus-visible:ring-3 focus-visible:ring-ring/30"
+            >
+              {d.value}
+            </pre>
+          </div>
+        ) : (
+          <p
+            key={`${i}:${d.label}`}
+            className={cn("[overflow-wrap:anywhere]", i === 0 ? "text-foreground" : "text-muted-foreground")}
+          >
+            {d.label}: {d.value}
+          </p>
+        ),
+      )}
+    </div>
+  );
+}
+
 /**
- * Approval request rendered from server data: what, where it goes, `Deny` and `Approve`.
+ * Approval request rendered from server data: what, where it goes, `Approve` and `Deny`.
  * It never shows itself approved: after a click the parent sets `approving`/`denying` and,
  * once `ApprovalStore` answers, replaces the card with `ApprovalResult`.
  */
-export function ApprovalCard({ title, description, details, status, onApprove, onDeny, className }: ApprovalCardProps) {
+export function ApprovalCard({
+  title,
+  description,
+  details,
+  status,
+  expiredDescription = EXPIRED_DESCRIPTION,
+  onApprove,
+  onDeny,
+  className,
+}: ApprovalCardProps) {
   const expired = status === "expired";
   const busy = status === "approving" || status === "denying";
   return (
     <ThreadCard
       className={className}
       title={title}
-      description={expired ? EXPIRED_DESCRIPTION : description}
+      description={expired ? expiredDescription : description}
       headerAside={expired ? <Badge variant="secondary">Expired</Badge> : undefined}
       secondaryAction={!expired && !busy ? { label: "Deny", onAction: onDeny } : undefined}
       primaryAction={!expired && !busy ? { label: "Approve", onAction: onApprove } : undefined}
       footer={busy ? <Sending status={status} /> : undefined}
     >
-      {details && details.length > 0 ? (
-        <div className="flex flex-col gap-1 rounded-surface bg-muted px-3 py-3">
-          {details.map((d, i) => (
-            <p
-              key={d.label}
-              className={cn("[overflow-wrap:anywhere]", i === 0 ? "text-foreground" : "text-muted-foreground")}
-            >
-              {d.label}: {d.value}
-            </p>
-          ))}
-        </div>
-      ) : null}
+      {details ? <ApprovalDetails details={details} /> : null}
     </ThreadCard>
   );
 }
@@ -87,7 +123,7 @@ export function DockedApproval({
     <div
       data-slot="docked-approval"
       className={cn(
-        "flex w-full items-center gap-3 rounded-surface border border-border bg-card p-4 text-sm",
+        "flex w-full items-center gap-3 rounded-surface border border-border bg-card shadow-solid-card p-4 text-sm",
         className,
       )}
     >
@@ -106,10 +142,10 @@ export function DockedApproval({
         <Sending status={status} />
       ) : (
         <div className="flex shrink-0 gap-2">
+          {onApprove ? <Button onClick={onApprove}>Approve</Button> : <Button onClick={onShow}>Show</Button>}
           <Button variant="outline" onClick={onDeny}>
             Deny
           </Button>
-          {onApprove ? <Button onClick={onApprove}>Approve</Button> : <Button onClick={onShow}>Show</Button>}
         </div>
       )}
     </div>

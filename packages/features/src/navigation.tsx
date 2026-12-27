@@ -22,6 +22,8 @@ export interface NavigationState {
   search: SearchParams;
   /** Without `#`. */
   hash: string;
+  /** False: another screen of the mobile stack is on top of this one. */
+  focused?: boolean;
 }
 
 export interface Navigation extends NavigationState {

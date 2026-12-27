@@ -304,6 +304,19 @@ describe.each(ALL)("a failed message (%s)", (place) => {
   });
 });
 
+it("the Top Bar shows a Group with its number of Bots, and a Channel with its name", async () => {
+  open("group");
+  const bar = await screen.findByRole("banner");
+  await waitFor(() => expect(bar.querySelector('[data-slot="bot-identity"]')?.textContent).toBe("Launch team 1 Bot"));
+  expect(within(bar).getByRole("combobox", { name: "Who replies" })).toBeTruthy();
+  expect(within(bar).getByRole("button", { name: "Group options" })).toBeTruthy();
+  cleanup();
+  open("channel");
+  await waitFor(() =>
+    expect(document.querySelector('header [data-slot="bot-identity"]')?.textContent?.trim()).toBe("pricing-desk"),
+  );
+});
+
 describe("the returned text", () => {
   it("becomes a new message with a new key after an edit", async () => {
     server.failures.push("refused");
@@ -396,7 +409,7 @@ it.each(["group", "channel"] as const)("opens Desk, not the 404 page, after the 
   await screen.findByText(PLACES[place].saved);
   server.methods[PLACES[place].state].mockRejectedValue(new ApiError(404, "not_found", "Not found"));
   const kind = place === "group" ? "Group" : "Channel";
-  fireEvent.keyDown(screen.getByRole("button", { name: `${kind} options` }), { key: "Enter" });
+  fireEvent.click(screen.getByRole("button", { name: `${kind} options` }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
   fireEvent.click(await screen.findByRole("button", { name: /^Delete/ }));
   await waitFor(() => expect(navigate).toHaveBeenCalledWith("/desk", { replace: true }));

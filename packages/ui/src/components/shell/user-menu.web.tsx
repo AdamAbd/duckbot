@@ -1,4 +1,4 @@
-import { Bell, LogOut, User } from "lucide-react";
+import { Bell, ChevronDown, LogOut, User } from "lucide-react";
 import { Avatar, AvatarFallback } from "../ui/avatar";
 import {
   DropdownMenu,
@@ -11,7 +11,7 @@ import {
 } from "../ui/dropdown-menu";
 import type { UserMenuProps } from "./user-menu.types";
 
-/** User avatar at the bottom of the Rail with the User Menu (288): Account, Notifications, Log out. */
+/** User avatar and name at the bottom of the sidebar with the User Menu (288): Account, Notifications, Log out. */
 export function UserMenu({
   name,
   email,
@@ -24,18 +24,22 @@ export function UserMenu({
 }: UserMenuProps) {
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange}>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          aria-label="Account menu"
-          className="flex size-9 items-center justify-center rounded-control outline-none hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50"
-        >
-          <Avatar className="size-7">
-            <AvatarFallback className="bg-transparent text-sm text-foreground">{initials}</AvatarFallback>
-          </Avatar>
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent side="right" align="end" className="w-popover">
+      <DropdownMenuTrigger
+        render={
+          <button
+            type="button"
+            aria-label="Account menu"
+            className="focus-line -ml-1 flex h-9 min-w-0 items-center gap-2 rounded-control px-1 text-sm font-medium text-sidebar-foreground outline-none hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            <Avatar className="size-7">
+              <AvatarFallback className="text-xs text-foreground">{initials}</AvatarFallback>
+            </Avatar>
+            <span className="truncate">{name}</span>
+            <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+          </button>
+        }
+      />
+      <DropdownMenuContent side="top" align="start" className="w-popover">
         <DropdownMenuLabel className="flex flex-col px-2 py-1.5 text-sm font-normal">
           <span className="font-medium text-foreground">{name}</span>
           <span className="text-muted-foreground">{email}</span>

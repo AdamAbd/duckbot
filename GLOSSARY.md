@@ -70,21 +70,29 @@ An API key owned by the User for a third-party service (Model vendor, Composio, 
 A place where the User interacts with a Bot: web, desktop, mobile, messaging app, or email.
 *Do not use*: Channel (for this concept), touchpoint, inbox
 
-**Rail**
-The vertical navigation bar on desktop with `Chats`, `Desk`, `Tasks`, `Routines`, the Usage Ring, Settings, and the User avatar.
-*Do not use*: Nav bar, left strip
+**Sidebar**
+The one 300 px column at the left on web and Desktop. At the top are `Chat`, `Desk`, `Tasks`, and `Routines`, then the search field and `+`. The lists `Pinned` and `Recent` are in the middle. At the bottom are `Connect apps`, the User Menu, the Usage Ring, and Settings. Only the active main item shows its name. Desk shows the number of items that need the User. Rows show a numeric unread badge and a plain-words status line, never status dots. The User can hide the Sidebar. Mobile shows the same Sidebar in a drawer.
+*Do not use*: Rail, Contacts Panel, nav bar, left strip, contact list
+
+**Recent**
+The part of the Sidebar with all Bots, Groups, and Channels that are not under `Pinned`.
+*Do not use*: History, all chats
 
 **User Menu**
-The small menu opened from the User avatar at the bottom of the Rail. It shows the User name, email, `Account`, `Notifications`, and `Log out`.
+The small menu opened from the User avatar and name at the bottom of the Sidebar. It shows the User name, email, `Account`, `Notifications`, and `Log out`.
 *Do not use*: Profile menu, Account popover
 
-**Contacts Panel**
-The sidebar column next to the Rail listing `Pinned`, `Bots`, `Groups`, `Channels`, and a `Connect apps` pill. Rows show a numeric unread badge and a plain-words status line, never status dots.
-*Do not use*: Contact list, chat sidebar
+**Top Bar**
+The bar at the top of each page. In a conversation, it shows the Bot Identity and the actions. On other pages, it shows a centered title and the actions of the page.
+*Do not use*: Quiet-pill Top Bar, chat header bar
 
-**Quiet-pill Top Bar**
-The minimal top bar displaying the centred Bot identity pill, with `History` and `More` actions on chat pages only.
-*Do not use*: Chat header bar, model selector pill
+**Bot Identity**
+The raised pill in the Top Bar of a conversation. It shows the avatar, the name, and the active Model of the Bot. It opens the Bot Panel. It does not change the Model. If the Backup Model answers, the pill shows that Model and `Backup`. A Group shows its number of Bots, and a Channel shows `#` and its name. These two pills do not open a panel. On mobile, the pill is beside Back.
+*Do not use*: Model selector pill, chat title
+
+**Work Panel**
+The 400 px right-side panel that shows the Computer screen and the activity of one Bot, with Stop. The `Work` button in the Top Bar opens it. A Group does not have this button. It is separate from the Bot Panel. On mobile, it is a drawer from the bottom. Planned for M22.
+*Do not use*: Activity drawer, computer panel
 
 **Brand Panel**
 The brand-blue (`#0B4EB6`) panel with the yellow `duckvatar` shown beside sign-up and sign-in forms on desktop.
@@ -151,7 +159,7 @@ The compact line under an opening message in a Channel showing repliers, reply c
 *Do not use*: Thread preview, reply footer
 
 **Desk**
-The single proactive view with **Needs you** and **Done while you were away** sections plus Bot and Type filters. Desk collects pending and expired Approvals, `request_secret` cards, Missed Runs, Profile Proposals, Usage warnings, Routine results, Channel replies, and Dreaming summaries.
+The single proactive view with **Needs you** and **Done while you were away** sections plus Bot and Type filters. Desk collects pending, answered, and expired Approvals, `request_secret` cards, Missed Runs, Profile Proposals, Usage warnings, Routine results, Channel replies, and Dreaming summaries.
 *Do not use*: Inbox, feed, notifications (for Desk), Updates
 
 **Generative UI**
@@ -183,7 +191,7 @@ The text above a message that shows which message, words, or file it replies to.
 *Do not use*: Citation, reference, mention
 
 **Usage**
-The Settings tab and Rail **Usage Ring** split into two parts. `Limits` shows what is left of the 5-hour and weekly limits of each Coding Agent. `Bots` shows Duck Bot BYOK data and Runs. Planned for M23. The current code shows the percent used, without tabs.
+The Settings tab and Sidebar **Usage Ring** split into two parts. `Limits` shows what is left of the 5-hour and weekly limits of each Coding Agent. `Bots` shows Duck Bot BYOK data and Runs. Planned for M23. The current code shows the percent used, without tabs.
 *Do not use*: Billing, spend meter
 
 ## Execution Locations

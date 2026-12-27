@@ -1,4 +1,4 @@
-import { cn } from "cn";
+import { cn } from "../../lib/cn";
 import { ArrowDown, FileText, Globe } from "lucide-react";
 import { DuckAvatar } from "../brand/duck-avatar";
 import { Badge } from "../ui/badge";
@@ -102,7 +102,7 @@ export function ConnectionNotice({ label = "Connection lost. Reconnecting…", c
 /** Floats 16 px above the Composer when the User scrolled up: `New reply` or `Needs you`. */
 export function JumpButton({ kind, onJump, className }: JumpButtonProps) {
   return (
-    <Button variant="outline" size="sm" onClick={onJump} className={cn("shadow-xs", className)}>
+    <Button variant="outline" size="sm" onClick={onJump} className={className}>
       <ArrowDown data-icon="inline-start" />
       {kind === "needs-you" ? "Needs you" : "New reply"}
     </Button>

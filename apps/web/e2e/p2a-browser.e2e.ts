@@ -6,7 +6,7 @@ import { openBrowser, type Browser } from "./f1-browser";
 import { startServers, type Servers } from "./servers";
 
 /**
- * Phase 2 Wave A screens (lane I) in a real browser against real workerd: Contacts Panel sections,
+ * Phase 2 Wave A screens (lane I) in a real browser against real workerd: the sidebar rows,
  * the `?new=` dialog, Group (intros, Round Limit), Channel (Reply Summary, Thread Panel), the Desk
  * `channel-reply` card, and the Handoff dock. The Echo Model answers every Bot. Screenshots go to
  * `P2A_SHOTS` (default: a temp folder) at 1440×900.
@@ -75,7 +75,7 @@ describe("P2A screens", () => {
     expect(status[0]).toBe(200);
   });
 
-  it("creates a Bot from the new dialog and lists it under Bots (I1)", () => {
+  it("creates a Bot from the new dialog and lists it under Recent (I1)", () => {
     a.clickButton("New group or channel");
     a.waitText("New Bot");
     a.fill("#new-name", "Research Bot");
@@ -83,8 +83,8 @@ describe("P2A screens", () => {
     shot("I1-new-bot");
     a.clickButton("Create");
     a.waitFor(`location.pathname === "/chat/research-bot"`, 30_000);
-    a.waitFor(`!!document.querySelector('section[aria-label="Bots"]')`);
-    expect(a.js<string>(`document.querySelector('section[aria-label="Bots"]').innerText`)).toContain("Research Bot");
+    a.waitFor(`!!document.querySelector('section[aria-label="Recent"]')`);
+    expect(a.js<string>(`document.querySelector('section[aria-label="Recent"]').innerText`)).toContain("Research Bot");
     expect(a.js<number>(post("/api/bots", "POST", { name: "Code Bot", character: "code-bot" }))).toBeLessThan(300);
   });
 
@@ -115,7 +115,7 @@ describe("P2A screens", () => {
     a.clickButton("Create");
     a.waitFor(`location.pathname.startsWith("/groups/")`, 30_000);
     a.waitText("I lead this Group", 30_000);
-    expect(a.js<string>(`document.querySelector('section[aria-label="Groups"]')?.innerText ?? ""`)).toContain(
+    expect(a.js<string>(`document.querySelector('section[aria-label="Recent"]')?.innerText ?? ""`)).toContain(
       "Launch team",
     );
     shot("I3-group");
@@ -143,7 +143,8 @@ describe("P2A screens", () => {
     shot("I4-channel");
     sendComposer("status=open Check the price of the Pro plan");
     a.waitText("status=open", 30_000);
-    a.waitFor(`!!document.querySelector('[data-slot="reply-summary"]')`, 60_000);
+    // The welcome has a summary too, and it can come first: wait for both, then open the last one.
+    a.waitFor(`document.querySelectorAll('[data-slot="reply-summary"]').length >= 2`, 60_000);
     shot("I11-reply-summary");
     a.js(`[...document.querySelectorAll('[data-slot="reply-summary"]')].at(-1).click()`);
     a.waitFor(`location.search.includes("thread=")`, 30_000);
@@ -151,12 +152,55 @@ describe("P2A screens", () => {
     shot("I5-thread-panel");
   });
 
+  it("shows a Secret request in a Channel and in a Group, with the same state as Desk (#128)", () => {
+    const VALUE = "fake-value-for-tests-only";
+    const openOnDesk = () =>
+      a.js<number>(`fetch("/api/desk?type=secret-request").then((r) => r.json()).then((d) => d.needsYou.length)`);
+    const send = (path: string, body: unknown) =>
+      `fetch(${JSON.stringify(path)}, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(${JSON.stringify(body)}) }).then((r) => r.json())`;
+    const thread = a.js<string>(
+      `${send("/api/channels/pricing-desk/threads", { markdown: "/secret CHANNEL_TOKEN api.linear.app" })}.then((r) => r.threadId)`,
+    );
+    a.open(`${servers.webUrl}/channels/pricing-desk?thread=${thread}`);
+    a.waitText("Used only with api.linear.app", 60_000);
+    expect(openOnDesk()).toBe(1);
+    shot("I5-secret-request");
+    a.fill('input[placeholder="Paste key"]', VALUE, { last: true });
+    a.clickButton("Save", { last: true });
+    a.waitText("Saved to your Vault", 30_000);
+    expect(openOnDesk()).toBe(0);
+
+    const group = a.js<string>(
+      `fetch("/api/groups").then((r) => r.json()).then((g) => g.find((x) => x.name === "Launch team").id)`,
+    );
+    a.open(`${servers.webUrl}/groups/${group}`);
+    a.waitText("Launch team", 30_000);
+    a.js(send(`/api/groups/${group}/messages`, { text: "/secret GROUP_TOKEN api.github.com" }));
+    a.waitText("Used only with api.github.com", 60_000);
+    expect(openOnDesk()).toBe(1);
+    shot("I3-secret-request");
+    a.clickButton("Not now", { last: true });
+    a.waitText("Not added", 30_000);
+    expect(openOnDesk()).toBe(0);
+    a.open(`${servers.webUrl}/groups/${group}`);
+    a.waitText("Not added", 30_000);
+
+    const states = a.js<string>(
+      `Promise.all(["/api/groups/${group}/state", "/api/channels/pricing-desk/threads/${thread}", "/api/bots/research-bot/memory"].map((p) => fetch(p).then((r) => r.text()))).then((t) => t.join())`,
+    );
+    expect(states).toContain('"type":"secret-request"');
+    expect(states).not.toContain(VALUE);
+    expect(servers.logs()).not.toContain(VALUE);
+  });
+
   it("shows Channel replies on Desk and opens the Thread (I6)", () => {
     a.open(`${servers.webUrl}/desk`);
     a.waitText("New replies in #pricing-desk", 60_000);
     shot("I6-desk-channel-reply");
-    a.js(
-      `[...document.querySelectorAll("button")].filter((b) => b.textContent.trim() === "Open chat").find((b) => b.closest("article, [data-slot]")?.innerText.includes("#pricing-desk"))?.click() ?? [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Open chat").click()`,
+    // Other cards on Desk also have `Open chat`: use the one of this Channel.
+    a.waitFor(
+      `(() => { const card = [...document.querySelectorAll('[data-slot="thread-card"]')].find((c) => c.innerText.includes("New replies in #pricing-desk")); const b = [...(card?.querySelectorAll("button") ?? [])].find((x) => x.textContent.trim() === "Open chat"); b?.click(); return !!b; })()`,
+      30_000,
     );
     a.waitFor(`location.pathname === "/channels/pricing-desk" && location.search.includes("thread=")`, 30_000);
   });

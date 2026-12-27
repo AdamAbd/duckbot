@@ -52,7 +52,7 @@ A new chat has no special empty layout. It is a normal thread, and the Composer 
 
 - A message that the User sends while the Bot works steers the current turn. The Bot reads it before its next step.
 - The message shows `Waiting…` under the bubble until the Bot reads it.
-- If a chat Approval waits, a new message closes it. The action does not run, and the card shows `Not approved · You sent a new message`. After Stop, the card shows `Not approved · You stopped the work` (planned for M21).
+- If a chat Approval waits, a new message closes it. The action does not run, and the card shows `Not approved · You sent a new message`. After Stop, the card shows `Not approved · You stopped the work`. Desk shows the same result.
 - Duck Bot has no queue and no queue setting.
 
 ## Composer
@@ -218,11 +218,15 @@ Composer drafts and unsent messages stay on the device. Each storage key contain
 - If the session ends without sign-out, the text stays on the device. Only the same User gets it back.
 - Browser settings, for example the Theme, stay.
 
-## Contacts Panel Rows
+## Sidebar Rows
 
 - Rows have no status dots.
-- Rows keep the numeric unread badge.
-- The description line shows the status in plain words: needs an Approval, the current step, failed, or the last message.
+- Rows keep the numeric unread badge. Above 99 it shows `99+`. The open conversation has no badge while its page is visible.
+- The description line shows the first of these: `Needs your Approval` (orange), `Paused`, or the last message. A message of the User starts with `You:`. Without a message, it shows the description or the members.
+- The list does not show the current step or a failed Run yet.
+- The time of the last message is on the right, in the timezone of the User: `09:41` today, `Mon` in the six days before, and `8 Dec` for an older day.
+- `Recent` has the newest last message first. A conversation without a message uses its creation time.
+- The server supplies the data. See [Conversation Summary](cloudflare.md#conversation-summary). The open conversation updates over its socket. For the others, the list refreshes every 15 seconds while the page is visible.
 
 ## Implementation Notes
 

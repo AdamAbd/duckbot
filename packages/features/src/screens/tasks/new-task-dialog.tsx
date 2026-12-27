@@ -1,18 +1,6 @@
 import { useCreateTask } from "@duckbot/data";
 import type { TaskView } from "@duckbot/domain";
-import {
-  Button,
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  Field,
-  FieldLabel,
-  FilterSelect,
-  Input,
-  Text,
-} from "@duckbot/ui";
+import { ActionDialog, Field, FieldLabel, FilterSelect, Input } from "@duckbot/ui";
 import { useState } from "react";
 import { characterOf, useBotIndex } from "../desk/shared";
 import { errorMessage } from "../settings/parts";
@@ -40,7 +28,7 @@ export function NewTaskDialog({
 
   const submit = () => {
     const value = title.trim();
-    if (!value || !chosen) return;
+    if (!value || !chosen || create.isPending) return;
     create.mutate(
       { bot: chosen, title: value },
       {
@@ -53,42 +41,40 @@ export function NewTaskDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>New task</DialogTitle>
-        </DialogHeader>
-        <Field>
-          <FieldLabel htmlFor="task-title">Title</FieldLabel>
-          <Input
-            id="task-title"
-            value={title}
-            placeholder="What needs doing?"
-            onChange={(e: { target: { value: string } }) => setTitle(e.target.value)}
-            onKeyDown={(e: { key: string }) => {
-              if (e.key === "Enter") submit();
-            }}
-          />
-        </Field>
-        <Field>
-          <FieldLabel>Bot</FieldLabel>
-          <FilterSelect
-            label="Bot"
-            options={bots.list.map((b) => ({ value: b.slug, label: b.name, character: characterOf(b) }))}
-            value={chosen}
-            onValueChange={setBot}
-          />
-        </Field>
-        {create.error ? <Text className="text-sm text-destructive">{errorMessage(create.error)}</Text> : null}
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button disabled={!title.trim() || !chosen || create.isPending} onClick={submit}>
-            Add task
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <ActionDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="New task"
+      error={create.error ? errorMessage(create.error) : null}
+      primaryAction={{
+        label: "Add task",
+        disabled: !title.trim() || !chosen,
+        loading: create.isPending,
+        loadingLabel: "Adding…",
+        onAction: submit,
+      }}
+    >
+      <Field>
+        <FieldLabel htmlFor="task-title">Title</FieldLabel>
+        <Input
+          id="task-title"
+          value={title}
+          placeholder="What needs doing?"
+          onChange={(e: { target: { value: string } }) => setTitle(e.target.value)}
+          onKeyDown={(e: { key: string }) => {
+            if (e.key === "Enter") submit();
+          }}
+        />
+      </Field>
+      <Field>
+        <FieldLabel>Bot</FieldLabel>
+        <FilterSelect
+          label="Bot"
+          options={bots.list.map((b) => ({ value: b.slug, label: b.name, character: characterOf(b) }))}
+          value={chosen}
+          onValueChange={setBot}
+        />
+      </Field>
+    </ActionDialog>
   );
 }

@@ -1,11 +1,10 @@
 import { CircleCheck } from "lucide-react-native";
 import { useState } from "react";
 import { View } from "react-native";
-import { COLOR, Icon, Text } from "../../lib/rn";
+import { Icon, Text } from "../../lib/rn";
 import { ThreadCard } from "../card/thread-card.native";
 import { Button } from "../ui/button.native";
 import { Input } from "../ui/input.native";
-import { Spinner } from "../ui/spinner.native";
 import type { RequestSecretCardProps } from "./request-secret.types";
 
 /**
@@ -13,6 +12,7 @@ import type { RequestSecretCardProps } from "./request-secret.types";
  * `onSave` and the input is cleared. The component never renders a saved value back.
  */
 export function RequestSecretCard({
+  meta,
   title,
   description = "Saved to your Vault. Chat, Memory and logs never see the value.",
   placeholder = "Paste key",
@@ -34,6 +34,7 @@ export function RequestSecretCard({
     return (
       <ThreadCard
         className={className}
+        meta={meta}
         title={title}
         description={
           <View className="flex-row items-center gap-1.5">
@@ -47,6 +48,7 @@ export function RequestSecretCard({
   return (
     <ThreadCard
       className={className}
+      meta={meta}
       title={title}
       description={
         host ? (
@@ -59,7 +61,7 @@ export function RequestSecretCard({
         )
       }
     >
-      <View className="flex-row flex-wrap items-start justify-end gap-2">
+      <View className="flex-row flex-wrap items-start gap-2">
         <View className="min-w-48 flex-1 flex-col gap-1.5">
           <Input
             type="password"
@@ -75,13 +77,24 @@ export function RequestSecretCard({
           />
           {status === "error" && message ? <Text className="text-destructive">{message}</Text> : null}
         </View>
-        <Button onPress={submit} disabled={!value || busy} className="h-9">
-          {status === "saving" ? <Spinner className="size-4" color={COLOR.primaryForeground} /> : null}
-          {status === "saving" ? "Saving…" : "Save"}
+        <Button
+          onPress={submit}
+          disabled={!value || busy}
+          loading={status === "saving"}
+          loadingLabel="Saving…"
+          className="h-9"
+        >
+          Save
         </Button>
         {onCancel ? (
-          <Button variant="outline" onPress={onCancel} disabled={busy} className="h-9">
-            {status === "cancelling" ? <Spinner className="size-4" /> : null}
+          <Button
+            variant="outline"
+            onPress={onCancel}
+            disabled={busy}
+            loading={status === "cancelling"}
+            loadingLabel="Closing…"
+            className="h-9"
+          >
             Not now
           </Button>
         ) : null}

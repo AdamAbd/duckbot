@@ -1,11 +1,15 @@
+import { Fields } from "./fields";
+import { Lists } from "./lists";
 import { SolidLayers } from "./solid-layers";
 import { SwitchComparison } from "./switch-comparison";
 import { Bell, Check, Plus } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
+  ActionDialog,
   ActivityLogRow,
   AgendaRow,
+  AgendaSection,
   ApprovalCard,
   ApprovalResult,
   AppLogo,
@@ -20,6 +24,7 @@ import {
   BrandPanel,
   BrowserPermissionPrompt,
   Button,
+  ButtonAction,
   ChatDivider,
   ChatMessage,
   ChatMessageFooter,
@@ -30,7 +35,7 @@ import {
   CodingAgentRun,
   Composer,
   ConnectionNotice,
-  ContactsPanel,
+  AppSidebar,
   DateRangePopover,
   DeskCard,
   DockedApproval,
@@ -46,7 +51,7 @@ import {
   EmailSendPreview,
   ErrorCard,
   ExportFormat,
-  FilterBar,
+  FilterMenu,
   FilterSelect,
   FormCard,
   GroupBar,
@@ -63,7 +68,6 @@ import {
   Picker,
   PlanCard,
   Progress,
-  Rail,
   RepliesDivider,
   ReplySummary,
   RequestSecretCard,
@@ -105,7 +109,7 @@ import {
   type SettingsTab,
   type TasksView,
 } from "../src/index";
-import { failedSteps, mentionItems, skillItems, steps, turn, week } from "./data";
+import { failedSteps, mentionItems, sidebarPinned, sidebarRecent, skillItems, steps, turn, week } from "./data";
 
 export interface Section {
   id: string;
@@ -232,8 +236,43 @@ function ToolbarDemo() {
   );
 }
 
+function DialogDemo() {
+  const [open, setOpen] = useState<"form" | "delete" | null>(null);
+  const [name, setName] = useState("Launch plan");
+  const onOpenChange = (next: boolean) => (next ? undefined : setOpen(null));
+  return (
+    <>
+      <Button variant="outline" onClick={() => setOpen("form")}>
+        Rename
+      </Button>
+      <Button variant="outline" onClick={() => setOpen("delete")}>
+        Delete
+      </Button>
+      <ActionDialog
+        open={open === "form"}
+        onOpenChange={onOpenChange}
+        title="Rename chat"
+        description="Only you see this name."
+        primaryAction={{ label: "Save", disabled: !name, onAction: () => setOpen(null) }}
+      >
+        <Input aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} />
+      </ActionDialog>
+      <ActionDialog
+        danger
+        open={open === "delete"}
+        onOpenChange={onOpenChange}
+        title="Delete Launch plan?"
+        description="You can't undo it."
+        primaryAction={{ label: "Delete", onAction: () => setOpen(null) }}
+      />
+    </>
+  );
+}
+
 export const sections: Section[] = [
   { id: "solid-layers", title: "Solid Layers", render: () => <SolidLayers /> },
+  { id: "fields", title: "Fields and choices", render: () => <Fields /> },
+  { id: "lists", title: "Cards, list rows, badges, empty states", render: () => <Lists /> },
   { id: "switch-comparison", title: "Switch comparison", render: () => <SwitchComparison /> },
   {
     id: "primitives",
@@ -253,6 +292,42 @@ export const sections: Section[] = [
             <Plus />
           </Button>
           <Button disabled>Disabled</Button>
+        </Row>
+        <Row label="Button Loading: never narrower than at rest">
+          {(["default", "outline", "secondary", "ghost", "destructive"] as const).map((variant) => (
+            <div key={variant} className="flex flex-col items-start gap-2">
+              <Button variant={variant} loadingLabel="Connecting…">
+                Connect
+              </Button>
+              <Button variant={variant} loading loadingLabel="Connecting…">
+                Connect
+              </Button>
+              <Button variant={variant} disabled>
+                Connect
+              </Button>
+            </div>
+          ))}
+          <Button size="sm" variant="outline" loading loadingLabel="Saving…">
+            Save
+          </Button>
+          <Button size="icon" loading loadingLabel="Adding…" aria-label="Add">
+            <Plus />
+          </Button>
+        </Row>
+        <Row label="Button / Action (44): Primary, Secondary, Danger">
+          <div className="grid w-[640px] grid-cols-3 gap-3">
+            {(["primary", "secondary", "danger"] as const).map((tone) => (
+              <Fragment key={tone}>
+                <ButtonAction tone={tone}>Save</ButtonAction>
+                <ButtonAction tone={tone} loading loadingLabel="Saving…">
+                  Save
+                </ButtonAction>
+                <ButtonAction tone={tone} disabled>
+                  Save
+                </ButtonAction>
+              </Fragment>
+            ))}
+          </div>
         </Row>
         <Row label="Badge">
           <Badge>Default</Badge>
@@ -276,6 +351,9 @@ export const sections: Section[] = [
           <Switch defaultChecked aria-label="Switch" />
           <Checkbox defaultChecked aria-label="Checkbox" />
         </Row>
+        <Row label="Dialog / Action (a drawer in a narrow window)">
+          <DialogDemo />
+        </Row>
         <Row label="Tabs, menus, tooltip, toast">
           <Tabs defaultValue="profile">
             <TabsList>
@@ -285,9 +363,7 @@ export const sections: Section[] = [
             </TabsList>
           </Tabs>
           <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline">Menu</Button>
-            </DropdownMenuTrigger>
+            <DropdownMenuTrigger render={<Button variant="outline">Menu</Button>} />
             <DropdownMenuContent className="w-popover">
               <DropdownMenuItem>
                 <Check /> Mark all read
@@ -298,9 +374,7 @@ export const sections: Section[] = [
             </DropdownMenuContent>
           </DropdownMenu>
           <Tooltip>
-            <TooltipTrigger asChild>
-              <Button variant="outline">Tooltip</Button>
-            </TooltipTrigger>
+            <TooltipTrigger render={<Button variant="outline">Tooltip</Button>} />
             <TooltipContent>Desk</TooltipContent>
           </Tooltip>
           <Button
@@ -364,13 +438,14 @@ export const sections: Section[] = [
   },
   {
     id: "shell",
-    title: "Shell: Rail, Contacts Panel, Top Bar, Usage, User Menu",
+    title: "Shell: Sidebar, Top Bar, Usage, User Menu",
     render: () => (
       <TooltipProvider>
         <Row>
           <div className="flex h-[700px] border border-border">
-            <Rail
+            <AppSidebar
               active="chats"
+              deskCount={3}
               usage={
                 <UsageRingButton
                   ringLimits={[0.3, 0.7]}
@@ -387,62 +462,26 @@ export const sections: Section[] = [
                 />
               }
               user={<UserMenu name="Alex Adams" email="alex@example.com" initials="AA" />}
-            />
-            <ContactsPanel
-              pinned={[
-                { id: "1", label: "Chief of Staff", characters: ["chief-of-staff"], active: true },
-                { id: "2", label: "Launch team", characters: ["research-bot", "code-bot"] },
-                { id: "3", label: "Code Bot", characters: ["code-bot"], badge: 1 },
-              ]}
-              sections={[
-                {
-                  label: "Bots",
-                  rows: [
-                    {
-                      id: "r",
-                      kind: "bot",
-                      name: "Research Bot",
-                      preview: "3 new sources on pricing",
-                      characters: ["research-bot"],
-                      unread: true,
-                    },
-                    {
-                      id: "f",
-                      kind: "bot",
-                      name: "Code Bot",
-                      preview: "Couldn't finish",
-                      status: "failed",
-                      characters: ["code-bot"],
-                    },
-                  ],
-                },
-                {
-                  label: "Groups",
-                  rows: [
-                    {
-                      id: "g",
-                      kind: "group",
-                      name: "Weekly review",
-                      preview: "Chief of Staff: Summary is ready",
-                      characters: ["chief-of-staff", "research-bot"],
-                    },
-                  ],
-                },
-                {
-                  label: "Channels",
-                  rows: [
-                    { id: "c1", kind: "channel", name: "pricing-desk", badge: 2, unread: true },
-                    { id: "c2", kind: "channel", name: "inbox-triage" },
-                  ],
-                },
-              ]}
+              pinned={[{ ...sidebarPinned, active: true }]}
+              recent={sidebarRecent}
             />
           </div>
           <div className="flex flex-col gap-6">
             <div className="w-[1120px] border border-border">
-              <TopBar identity={{ name: "Chief of Staff", characters: ["chief-of-staff"] }} />
+              <TopBar
+                identity={{
+                  name: "Quarterly finance reporter for the whole team",
+                  characters: ["chief-of-staff"],
+                  detail: "Gemini 3 Pro · Backup",
+                  logo: "gemini",
+                  onSelect: () => {},
+                }}
+                onHistory={() => {}}
+                onMore={() => {}}
+              />
             </div>
-            <BotIdentity name="Launch team" characters={["research-bot", "code-bot"]} />
+            <BotIdentity name="Launch team" characters={["research-bot", "code-bot"]} detail="3 Bots" />
+            <BotIdentity name="pricing-desk" />
             <Row label="Usage Ring + popover body">
               <UsageRing limits={[0.3, 0.7]} />
               <UsageRing limits={[0.95]} />
@@ -686,11 +725,14 @@ export const sections: Section[] = [
             </Button>
           }
         />
-        <FilterBar>
-          <FilterSelect label="Bot" options={bots} value="all" />
-          <FilterSelect label="Type" options={types} value="all" />
-        </FilterBar>
-        <GroupHeader label="Needs you" />
+        <FilterMenu
+          label="Filter Desk"
+          groups={[
+            { label: "Bot", options: bots, value: "all", onValueChange: () => {} },
+            { label: "Type", options: types, value: "all", onValueChange: () => {} },
+          ]}
+        />
+        <GroupHeader label="Needs you" count={3} size="lg" />
         <DeskCard
           kind="needs-you"
           bot="Chief of Staff"
@@ -717,7 +759,7 @@ export const sections: Section[] = [
           change={{ from: "09:00–17:00", to: "08:00–16:00" }}
           body="You started at 08:00 on 4 of the last 5 days."
         />
-        <GroupHeader label="Done while you were away" />
+        <GroupHeader label="Done while you were away" size="lg" />
         <DeskCard
           kind="done"
           bot="Chief of Staff"
@@ -755,26 +797,26 @@ export const sections: Section[] = [
           days={week}
           rangeLabel="7 – 13 Dec 2026"
           selectedDate="2026-12-08"
-          filter={<FilterSelect label="Bot" options={bots} value="all" />}
           rangePopover={<DateRangePopover from={new Date(2026, 11, 7)} to={new Date(2026, 11, 13)} />}
         />
-        <GroupHeader label="Today" meta="Tue 8 Dec" />
-        <AgendaRow
-          time="08:00"
-          title="Morning brief"
-          bot="Chief of Staff"
-          character="chief-of-staff"
-          detail="Every weekday · Done 08:02"
-          state="done"
-        />
-        <NowLine label="Now 10:30" />
-        <AgendaRow
-          time="14:00"
-          title="Repo watcher"
-          bot="Code Bot"
-          character="code-bot"
-          detail="Every day · Only wakes on changes"
-        />
+        <AgendaSection label="Today" meta="Tue 8 Dec">
+          <AgendaRow
+            time="08:00"
+            title="Morning brief"
+            bot="Chief of Staff"
+            character="chief-of-staff"
+            detail="Every weekday · Done 08:02"
+            state="done"
+          />
+          <NowLine label="Now 10:30" />
+          <AgendaRow
+            time="14:00"
+            title="Repo watcher"
+            bot="Code Bot"
+            character="code-bot"
+            detail="Every day · Only wakes on changes"
+          />
+        </AgendaSection>
         <div className="w-popover rounded-surface border border-border p-3 shadow-md">
           <DateRangePopover from={new Date(2026, 11, 7)} to={new Date(2026, 11, 13)} />
         </div>
@@ -859,6 +901,7 @@ export const sections: Section[] = [
           agent={{ name: "Claude Code", logo: "claude-code" }}
           state="working"
           elapsedMs={64_000}
+          place="MacBook Pro · ~/Code/duckbot"
           steps={[{ id: "1", label: "Re-running tests", status: "running" }]}
           file="src/auth/session.ts"
           diff={[
@@ -931,7 +974,7 @@ export const sections: Section[] = [
             onGitHub={() => {}}
             onSubmit={() => {}}
             onSwitch={() => {}}
-            error="That email already has an account."
+            fieldErrors={{ email: "That email already has an account." }}
           />
         </Row>
         <Row>
@@ -939,7 +982,7 @@ export const sections: Section[] = [
             <BrandPanel viewport="mobile" />
           </div>
           <div className="w-[390px] border border-border">
-            <WelcomeActions />
+            <WelcomeActions onGoogle={() => {}} onGitHub={() => {}} onEmail={() => {}} />
             <AuthEmailForm mode="sign-in" onSubmit={() => {}} onSwitch={() => {}} />
           </div>
         </Row>
