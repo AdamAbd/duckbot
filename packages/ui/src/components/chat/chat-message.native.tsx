@@ -1,29 +1,11 @@
-import { File, X } from "lucide-react-native";
-import { Image, View } from "react-native";
-import { Icon, Text, cn } from "../../lib/rn";
+import { View } from "react-native";
+import { Text, cn } from "../../lib/rn";
 import { NativeMarkdown } from "../../lib/rn-markdown";
 import { DuckAvatar } from "../brand/duck-avatar.native";
-import {
-  Attachment,
-  AttachmentAction,
-  AttachmentActions,
-  AttachmentContent,
-  AttachmentDescription,
-  AttachmentMedia,
-  AttachmentTitle,
-} from "../ui/attachment.native";
 import { Bubble, BubbleContent } from "../ui/bubble.native";
-import { Button } from "../ui/button.native";
 import { Message, MessageContent, MessageHeader } from "../ui/message.native";
-import type {
-  BotMarkdownProps,
-  ChatMessageFooterProps,
-  ChatMessageProps,
-  ChatTurnProps,
-  MessageAttachmentProps,
-} from "./chat-message.types";
+import type { BotMarkdownProps, ChatMessageFooterProps, ChatMessageProps, ChatTurnProps } from "./chat-message.types";
 import { MessageActions } from "./message-actions.native";
-import { attachmentNote } from "./model";
 
 /** Bot Markdown: same `@tanstack/markdown` parser as web, drawn with native text (typeset-chat look). */
 export function BotMarkdown({ children, streaming = false, className }: BotMarkdownProps) {
@@ -93,63 +75,6 @@ export function ChatMessageFooter({ status = "Waiting…", className }: ChatMess
   return (
     <View className={cn("h-7 flex-row items-center justify-end", className)}>
       <Text className="text-muted-foreground">{status}</Text>
-    </View>
-  );
-}
-
-/** A file in a sent message (above the bubble) or a chip in the Composer. */
-export function MessageAttachment({ attachment, align = "end", onRetry, onRemove, className }: MessageAttachmentProps) {
-  const row = cn("flex-row", align === "end" ? "justify-end" : "justify-start", className);
-  if (attachment.kind === "image" && attachment.src && !onRemove) {
-    return (
-      <View className={row}>
-        <Image
-          source={{ uri: attachment.src }}
-          accessibilityLabel={attachment.name}
-          className="h-[150px] w-[200px] rounded-surface border border-border bg-muted"
-          resizeMode="cover"
-        />
-      </View>
-    );
-  }
-  const error = attachment.state === "error";
-  const note = attachmentNote(attachment);
-  return (
-    <View className={row}>
-      <Attachment
-        size="sm"
-        state={attachment.state === "uploading" ? "uploading" : error ? "error" : "done"}
-        className="max-w-[260px] rounded-control pr-1"
-      >
-        <AttachmentMedia
-          variant={attachment.kind === "image" && attachment.src ? "image" : "icon"}
-          className="rounded-control"
-        >
-          {attachment.kind === "image" && attachment.src ? (
-            <Image source={{ uri: attachment.src }} className="size-full" resizeMode="cover" />
-          ) : (
-            <Icon as={File} />
-          )}
-        </AttachmentMedia>
-        <AttachmentContent>
-          <AttachmentTitle className="text-sm">{attachment.name}</AttachmentTitle>
-          {note ? (
-            <AttachmentDescription className={cn("text-sm", error && "text-destructive")}>{note}</AttachmentDescription>
-          ) : null}
-        </AttachmentContent>
-        {error && onRetry ? (
-          <Button size="sm" variant="outline" aria-label={`Retry ${attachment.name}`} onPress={onRetry}>
-            Retry
-          </Button>
-        ) : null}
-        {onRemove ? (
-          <AttachmentActions>
-            <AttachmentAction aria-label={`Remove ${attachment.name}`} onPress={onRemove}>
-              <Icon as={X} />
-            </AttachmentAction>
-          </AttachmentActions>
-        ) : null}
-      </Attachment>
     </View>
   );
 }

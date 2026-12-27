@@ -3,6 +3,8 @@ import type { Viewport } from "../../lib/types";
 import type { ChatAttachmentData } from "../chat/model";
 import type { PickerItem } from "./picker.types";
 
+export type AttachSource = "photos" | "camera" | "files";
+
 export interface ComposerMention {
   /** `@` for Bots and Apps, `/` for Skills. */
   trigger: "@" | "/";
@@ -28,12 +30,13 @@ export interface ComposerProps {
   /** `+` button and pasted images. */
   onAttach?: (files: File[]) => void;
   /**
-   * Mobile: the `+` button. React Native has no `File`, so the app opens its own picker
-   * (for example expo-document-picker) and passes the result back through `attachments`.
+   * Mobile: the User selected `Photos`, `Camera` or `Files` in the drawer of the `+` button. React Native
+   * has no `File`, so the app opens its own picker and passes the result back through `attachments`.
    * Web ignores it.
    */
-  onAttachPress?: () => void;
+  onAttachPress?: (from: AttachSource) => void;
   attachments?: readonly ChatAttachmentData[];
+  onOpenAttachment?: (id: string) => void;
   onRetryAttachment?: (id: string) => void;
   onRemoveAttachment?: (id: string) => void;
   /** `@` picker rows (Bots and Apps). Empty: `@` types a plain character. */

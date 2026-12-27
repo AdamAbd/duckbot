@@ -87,7 +87,12 @@ export function AppProviders({ children }: { children: ReactNode }) {
     applyTheme: (c: "light" | "dark" | "system") => Uniwind.setTheme(c),
   }));
   const [client] = useState(() =>
-    createApiClient({ baseUrl: API_URL, auth: createBearerAuth(platform.tokens!), fetch: mobileFetch }),
+    createApiClient({
+      baseUrl: API_URL,
+      auth: createBearerAuth(platform.tokens!),
+      fetch: mobileFetch,
+      XMLHttpRequestImpl: XMLHttpRequest,
+    }),
   );
   const [queryClient] = useState(
     () =>

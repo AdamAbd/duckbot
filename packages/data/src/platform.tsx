@@ -66,8 +66,21 @@ export interface PickedChatFile {
   /** Local preview URI for image thumbnails (Mobile: `file://` or `content://`). */
   previewUri?: string;
 }
+
+/** The three choices of the `Add files` drawer (mobile). */
+export type ChatFileSource = "photos" | "camera" | "files";
+
+/** The User refused the permission that this picker needs. */
+export class PickPermissionError extends Error {
+  constructor(readonly source: ChatFileSource) {
+    super(`No permission: ${source}`);
+    this.name = "PickPermissionError";
+  }
+}
+
 export interface Platform {
-  pickChatFiles?: () => Promise<PickedChatFile[]>;
+  /** Throws `PickPermissionError` after a refusal. No files: the User closed the picker. */
+  pickChatFiles?: (from: ChatFileSource) => Promise<PickedChatFile[]>;
   kind: PlatformKind;
   saveFile?: (file: { filename: string; mimeType: string; content: string }) => Promise<boolean>;
   /** `null` on web: web uses the same-origin session cookie. */
