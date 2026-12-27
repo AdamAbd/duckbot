@@ -106,3 +106,26 @@ it.each([
   escape();
   expect(onLowerClose).toHaveBeenCalledTimes(1);
 });
+
+// Settings takes the focus one frame after it opens. A fast Escape still starts in the Sheet.
+it("closes above a Sheet when the focus is still in the Sheet", async () => {
+  const onLowerClose = vi.fn();
+  const onClose = vi.fn();
+  const page = (settings: boolean) => (
+    <>
+      <Sheet open onOpenChange={onLowerClose}>
+        <SheetContent aria-describedby={undefined}>
+          <SheetTitle>Bot settings</SheetTitle>
+        </SheetContent>
+      </Sheet>
+      {settings ? <Settings onClose={onClose} /> : null}
+    </>
+  );
+  const { rerender } = render(page(false));
+  const lower = await screen.findByRole("dialog", { name: "Bot settings" });
+  rerender(page(true));
+  await screen.findByRole("dialog", { name: "Account" });
+  fireEvent.keyDown(lower, { key: "Escape", code: "Escape" });
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(onLowerClose).not.toHaveBeenCalled();
+});

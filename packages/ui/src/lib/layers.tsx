@@ -62,6 +62,7 @@ interface ChangeDetails {
   reason: string;
   event: Event;
   cancel: () => void;
+  allowPropagation: () => void;
 }
 
 /** Put it around the root of a Base UI dialog, and use `useDialogLayer` in its content. */
@@ -79,7 +80,11 @@ export function DialogLayer<Details extends ChangeDetails>({
   const layer = React.useMemo(() => ({ pressed, onEscape }), []);
   const change = (next: boolean, details: Details) => {
     const escape = details.reason === "escape-key";
-    if ((escape || details.reason === "outside-press") && pressed.current) return details.cancel();
+    if ((escape || details.reason === "outside-press") && pressed.current) {
+      // The focus can still be in this dialog just after another one opens above it. Let the key go to that one.
+      details.allowPropagation();
+      return details.cancel();
+    }
     if (escape && onEscape.current) {
       onEscape.current(details.event as KeyboardEvent);
       if (details.event.defaultPrevented) return details.cancel();
