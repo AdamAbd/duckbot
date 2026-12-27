@@ -1,10 +1,12 @@
-import type { ChatMessage, TurnState } from "@duckbot/domain";
+import type { ChatMessage, CodingRun, TurnState } from "@duckbot/domain";
 import { describe, expect, it } from "vite-plus/test";
 import {
   buildThread,
-  dockedDescription,
   firstNewIndex,
   lastUserMessage,
+  approvalDescription,
+  codingDetails,
+  dockedDescription,
   routineDetails,
   type ThreadInput,
 } from "./thread-model";
@@ -199,6 +201,18 @@ describe("buildThread", () => {
     expect(bot.after[1]).toMatchObject({ kind: "approval", approval: { status: "denied" } });
   });
 
+  it("names the computer of a terminal command", () => {
+    const terminal = { id: "run_t1", agent: null, turnRunId: "r1", toolCallId: "call_1", computerName: "Cloud box" };
+    const items = buildThread(
+      input({
+        messages: [msg("u1", "user", "list files", "r1", 1), msg("a1", "assistant", "Done.", "r1", 3)],
+        turns: [turn("r1", "done", 1, { steps: [step("s1", "r1", "Running a command", "done", "call_1")] })],
+        codingRuns: [terminal as unknown as CodingRun],
+      }),
+    );
+    expect(items[1]).toMatchObject({ trace: { steps: [{ label: "Running a command on Cloud box" }] } });
+  });
+
   it("puts a Coding Agent Run and its permission Approval under the turn that started it", () => {
     const items = buildThread(
       input({
@@ -214,6 +228,9 @@ describe("buildThread", () => {
         codingRuns: [
           {
             id: "run_c1",
+            toolCallId: null,
+            computerName: "MacBook Pro",
+            folder: "/Users/sam/Code/duckbot",
             turnRunId: "r2",
             agent: "claude-code",
             kind: "coding-agent",
@@ -482,5 +499,67 @@ describe("routineDetails", () => {
       "Only runs when this page changes": "https://example.org/a",
     });
     expect(routineDetails({ routineId: "rtn_1", routine: saved })).toHaveLength(6);
+  });
+});
+
+describe("Coding Agent Approval", () => {
+  const command = `echo ${"long ".repeat(1200)}&& echo the-end`;
+  const place = {
+    agent: "claude-code",
+    computer: "MacBook Pro",
+    folder: "/Users/sam/Code/duckbot",
+    branch: { kind: "name", name: "duckbot/run_1" },
+    account: "local_login",
+  };
+  const approval = (input: unknown) => ({ toolName: "coding_agent", actionClass: "execute" as const, input });
+  const rows = (input: unknown) => Object.fromEntries(codingDetails(approval(input)).map((d) => [d.label, d.value]));
+
+  it("shows the full command, computer, folder, branch and account", () => {
+    const a = approval({ tool: "Bash", detail: command, complete: true, place });
+    expect(codingDetails(a)).toEqual([
+      { label: "Command", value: command, code: true },
+      { label: "Length", value: "6,020 characters" },
+      { label: "Computer", value: "MacBook Pro" },
+      { label: "Folder", value: "/Users/sam/Code/duckbot" },
+      { label: "Branch", value: "duckbot/run_1" },
+      { label: "Account", value: "Your Claude Code sign-in on this computer" },
+    ]);
+    expect(approvalDescription("Chief", a)).toBe("Claude Code wants to run this command on MacBook Pro.");
+    expect(dockedDescription(a)).toBe("Open the card to see all values.");
+  });
+
+  it("says which values are not known", () => {
+    expect(rows({ tool: "Bash", detail: "pnpm test" })).toEqual({
+      Command: "pnpm test",
+      "Rest of the command": "Not known",
+      Computer: "Not known",
+      Folder: "Not known",
+      Branch: "Not known",
+      Account: "Not known",
+    });
+    expect(rows({ tool: "edit", complete: false, place }).Request).toBe("Not known");
+  });
+
+  it("shows where a new Run will start", () => {
+    const input = {
+      agent: "claude-code",
+      task: "Fix it",
+      readOnly: true,
+      place: { ...place, folder: "@bot", branch: { kind: "new" } },
+    };
+    expect(approvalDescription("Chief", approval(input))).toBe("Chief wants to start Claude Code on MacBook Pro.");
+    expect(rows(input)).toMatchObject({
+      Task: "Fix it",
+      Access: "Read only",
+      Folder: "Private folder of this Bot",
+      Branch: "A new branch for this Run",
+    });
+  });
+
+  it("shows hidden characters, and never shows an account value that is not in the list", () => {
+    const text = "echo safe\u202e\u200b\r\nrm x";
+    const shown = rows({ tool: "Bash", detail: text, complete: true, place: { ...place, account: "sk-ant-canary" } });
+    expect(shown.Command).toBe("echo safe\\u{202e}\\u{200b}\\u{d}\nrm x");
+    expect(JSON.stringify(shown)).not.toContain("canary");
   });
 });

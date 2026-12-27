@@ -1,16 +1,22 @@
 import {
+  CODING_AGENT_LABELS,
+  PRIVATE_FOLDER,
+  codingApproval,
   describeSchedule,
   isRoutineChange,
+  mustReadApproval,
   isNothingToReport,
   type Approval,
   type ChatFileState,
   type ChatMessage,
+  type CodingPlace,
   type CodingRun,
   type TurnState,
   type WorkStep as DomainStep,
 } from "@duckbot/domain";
 import {
   mapAssistantMessage,
+  type ApprovalDetail,
   type ChatMessageData,
   type SourceMessage,
   type WorkStep,
@@ -304,6 +310,8 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
     if (a.runId && !codingRunIds.has(a.runId)) placeApproval(a, a.runId);
   }
   const agentsByItem = new Map<BotItem, CodingRun[]>();
+  /** Computer of a terminal command or a Skill script, by tool call. */
+  const computerByCall = new Map<string, string>();
   for (const r of input.codingRuns ?? []) {
     const turnRunId = r.turnRunId ? placedTurn(r.turnRunId) : undefined;
     if (!turnRunId) continue;
@@ -312,7 +320,7 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
       const group = agentsByItem.get(item) ?? [];
       group.push(r);
       agentsByItem.set(item, group);
-    }
+    } else if (r.toolCallId && r.computerName) computerByCall.set(r.toolCallId, r.computerName);
     for (const a of sortedApprovals) if (a.runId === r.id) placeApproval(a, turnRunId);
   }
   for (const [requestId, runId] of Object.entries(input.liveSecrets)) {
@@ -363,7 +371,7 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
       .filter((s) => s.kind !== "failover" && s.kind !== "notice")
       .map((s) => ({
         id: s.id,
-        label: s.label,
+        label: computerByCall.has(s.toolCallId ?? "") ? `${s.label} on ${computerByCall.get(s.toolCallId!)}` : s.label,
         status: s.status,
         ...(input.mode === "advanced"
           ? {
@@ -394,7 +402,7 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
       for (const previous of agents)
         uiSteps.push({
           id: previous.id,
-          label: previous.title,
+          label: previous.computerName ? `${previous.title} · ${previous.computerName}` : previous.title,
           status:
             previous.status === "succeeded"
               ? "done"
@@ -460,7 +468,18 @@ export function firstNewIndex(items: readonly ThreadItem[], lastSeen: number | n
 }
 
 /** Approval card copy (Figma C1): `<Bot> wants to send this from your Gmail.` */
-export function approvalDescription(botName: string, a: Pick<ApprovalView, "actionClass" | "toolName">): string {
+export function approvalDescription(
+  botName: string,
+  a: Pick<ApprovalView, "actionClass" | "toolName" | "input">,
+): string {
+  const coding = codingApproval(a);
+  if (coding) {
+    const agent = coding.place.agent ? CODING_AGENT_LABELS[coding.place.agent] : "The Coding Agent";
+    const on = coding.place.computer ? ` on ${visibleText(coding.place.computer)}` : "";
+    if (coding.kind === "task")
+      return `${botName} wants to start ${coding.place.agent ? agent : "a Coding Agent"}${on}.`;
+    return `${agent} wants to ${coding.kind === "command" ? "run this command" : "do this"}${on}.`;
+  }
   const app = appName(a.toolName);
   if (isRoutineChange(a.toolName)) return `${botName} wants to make this change.`;
   switch (a.actionClass) {
@@ -482,7 +501,7 @@ export function approvalDescription(botName: string, a: Pick<ApprovalView, "acti
 /** Docked Approval copy (Figma C7): `Send from your Gmail.` */
 export function dockedDescription(a: Pick<ApprovalView, "actionClass" | "toolName">): string {
   const app = appName(a.toolName);
-  if (isRoutineChange(a.toolName)) return "Open the card to see all values.";
+  if (mustReadApproval(a.toolName)) return "Open the card to see all values.";
   switch (a.actionClass) {
     case "send":
       return app ? `Send from your ${app}.` : "Send this.";
@@ -511,6 +530,71 @@ const APP_NAMES: Record<string, string> = {
 function appName(toolName: string): string | null {
   const slug = toolName.toLowerCase().split(/[_.-]/)[0] ?? "";
   return APP_NAMES[slug] ?? null;
+}
+
+const NOT_KNOWN = "Not known";
+
+/**
+ * Shows characters that hide or reorder text (control, zero-width, right-to-left) as codes, so the
+ * card shows the same command that runs.
+ */
+export function visibleText(text: string): string {
+  return text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (c) =>
+    c === "\n" || c === "\t" ? c : `\\u{${c.codePointAt(0)!.toString(16)}}`,
+  );
+}
+
+function accountText({ account, agent }: CodingPlace): string {
+  switch (account) {
+    case "api_key":
+      return "Your API key";
+    case "local_login":
+      return `Your ${agent ? CODING_AGENT_LABELS[agent] : "Coding Agent"} sign-in on this computer`;
+    case "instabox_secret":
+      return "Your API key in Instabox";
+    case "agent_vault":
+      return "Your key in Agent Vault";
+    default:
+      return NOT_KNOWN;
+  }
+}
+
+/** Every value of a Coding Agent Approval, never cut. A value that the server does not know says so. */
+export function codingDetails(a: Pick<ApprovalView, "toolName" | "input">): ApprovalDetail[] {
+  const coding = codingApproval(a);
+  if (!coding) return [];
+  const { kind, text, complete, place } = coding;
+  const label = kind === "task" ? "Task" : kind === "command" ? "Command" : "Request";
+  const readOnly = kind === "task" && (a.input as { readOnly?: unknown }).readOnly === true;
+  return [
+    text ? { label, value: visibleText(text), code: true } : { label, value: NOT_KNOWN },
+    ...(text && !complete ? [{ label: `Rest of the ${label.toLowerCase()}`, value: NOT_KNOWN }] : []),
+    ...(text && text.length > 1000
+      ? [{ label: "Length", value: `${text.length.toLocaleString("en")} characters` }]
+      : []),
+    ...(readOnly ? [{ label: "Access", value: "Read only" }] : []),
+    { label: "Computer", value: place.computer ? visibleText(place.computer) : NOT_KNOWN },
+    {
+      label: "Folder",
+      value:
+        place.folder === PRIVATE_FOLDER
+          ? "Private folder of this Bot"
+          : place.folder
+            ? visibleText(place.folder)
+            : NOT_KNOWN,
+    },
+    {
+      label: "Branch",
+      value: !place.branch
+        ? NOT_KNOWN
+        : place.branch.kind === "name"
+          ? visibleText(place.branch.name)
+          : place.branch.kind === "new"
+            ? "A new branch for this Run"
+            : "No branch",
+    },
+    { label: "Account", value: accountText(place) },
+  ];
 }
 
 /** Exact inputs shown on the card (`To`, `Subject`, …), redacted server-side. */

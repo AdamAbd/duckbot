@@ -5,6 +5,7 @@ import {
   BotSettings,
   DEFAULT_VENDOR_POLICIES,
   NEW_BOT_POLICY,
+  codingApproval,
   fakeClock,
   presetPolicy,
   vendorPolicyKvKey,
@@ -162,6 +163,7 @@ function setup(options: { computer?: boolean; policy?: Policy; allow?: boolean }
   let machineId: string | null = null;
   let computerChecks = 0;
   let computerOn = options.computer ?? false;
+  let computerName = "Cloud box";
   const approvalsSeen: string[] = [];
   const review = vi.fn<CodingDeps["review"]>(async () => options.allow ?? false);
   const policy = options.policy ?? presetPolicy("ask-for-changes");
@@ -178,6 +180,7 @@ function setup(options: { computer?: boolean; policy?: Policy; allow?: boolean }
     relay: async () => relayPort,
     computer: {
       available: async () => computerOn,
+      describe: async () => (computerOn ? { name: computerName, folder: "work" } : null),
       executor: async () => {
         computerChecks++;
         if (!computerOn) return null;
@@ -191,6 +194,8 @@ function setup(options: { computer?: boolean; policy?: Policy; allow?: boolean }
           machineId = (await client.createMachine({ name: "duckbot-test", autoSuspendAfterSeconds: 1800 })).machineId;
         return {
           computerId: "cmp_1",
+          name: computerName,
+          folder: "work",
           executor: new ComputerExecutor({ client, machineId, botId: "bot_1", sink: manager, pollMs: 40 }),
         };
       },
@@ -223,6 +228,7 @@ function setup(options: { computer?: boolean; policy?: Policy; allow?: boolean }
     connect,
     pair,
     sockets,
+    renameComputer: (name: string) => (computerName = name),
     setComputer: (on: boolean) => (computerOn = on),
     instabox: () => instabox,
     computerChecks: () => computerChecks,
@@ -589,6 +595,154 @@ describe("M3 Coding Agents on a paired Desktop", () => {
   });
 });
 
+describe("M22-12: the computer of a Run and its Approval", () => {
+  const start = { kind: "coding-agent", agent: "claude-code", mode: "interactive" } as const;
+
+  async function desktop(change: (d: FakeDaemon) => void = () => undefined) {
+    const t = setup();
+    const folder = repo();
+    const d = newDaemon(folder);
+    change(d);
+    const id = await t.pair(d);
+    await t.connect(d);
+    await until(() => t.relay.listDesktops()[0]?.folders.length);
+    return { t, d, id, folder };
+  }
+  async function firstApproval(t: ReturnType<typeof setup>) {
+    await until(() => t.approvalsSeen.length === 1);
+    return t.approvals.get(t.approvalsSeen[0]!)!;
+  }
+
+  it("keeps the computer name of an old Run after the User removes the Desktop", async () => {
+    const { t, id, folder } = await desktop();
+    const run = await t.manager.start({ ...start, prompt: "Make a file" });
+    expect(run).toMatchObject({ computerName: "MacBook Pro", folder });
+    await t.manager.waitFor(run.id);
+    await t.relay.revoke(id);
+    expect(t.manager.get(run.id)).toMatchObject({ computerName: "MacBook Pro", folder });
+  });
+
+  it("keeps the computer name of an old Run after the User renames the Computer", async () => {
+    const t = setup({ computer: true });
+    const run = await t.manager.start({ ...start, prompt: "Make a file", executor: "computer" });
+    await t.manager.waitFor(run.id);
+    t.renameComputer("New name");
+    expect(t.manager.get(run.id)!.computerName).toBe("Cloud box");
+  });
+
+  it("shows the full command, computer, folder, branch and account", async () => {
+    const { t, folder } = await desktop();
+    const run = await t.manager.start({ ...start, prompt: "Try [ask] [long]" });
+    const card = codingApproval(await firstApproval(t))!;
+    expect(card.kind).toBe("command");
+    expect(card.complete).toBe(true);
+    expect(card.text!.length).toBeGreaterThan(6000);
+    expect(card.text!.endsWith("echo the-end")).toBe(true);
+    expect(card.place).toEqual({
+      agent: "claude-code",
+      computer: "MacBook Pro",
+      folder,
+      branch: { kind: "name", name: run.branch },
+      account: "api_key",
+    });
+    await t.manager.cancel(run.id, "user");
+  });
+
+  it("shows the folder of the command when it is not the Run folder", async () => {
+    const { t, d } = await desktop((x) => (x.promptFolder = "/tmp/other"));
+    const run = await t.manager.start({ ...start, prompt: "Try [ask]" });
+    expect(codingApproval(await firstApproval(t))!.place.folder).toBe("/tmp/other");
+    await t.manager.cancel(run.id, "user");
+    expect(d.oldApp).toBe(false);
+  });
+
+  it("works with an older Desktop app, and says when a part of the command is missing", async () => {
+    const short = await desktop((d) => (d.oldApp = true));
+    const run = await short.t.manager.start({ ...start, prompt: "Try [ask]" });
+    const approval = await firstApproval(short.t);
+    expect(codingApproval(approval)).toMatchObject({ text: "pnpm test", complete: true });
+    await short.t.approvals.resolve(approval.id, true);
+    await short.t.manager.onApprovalResolved(approval.id, "approved");
+    expect((await short.t.manager.waitFor(run.id)).status).toBe("succeeded");
+
+    const long = await desktop((d) => (d.oldApp = true));
+    const second = await long.t.manager.start({ ...start, prompt: "Try [ask] [long]" });
+    expect(codingApproval(await firstApproval(long.t))!.complete).toBe(false);
+    await long.t.manager.cancel(second.id, "user");
+  });
+
+  it("never puts a key in the Approval, and the account is one of a fixed list", async () => {
+    const { t } = await desktop();
+    const run = await t.manager.start({ ...start, prompt: "Try [ask]" });
+    const approval = await firstApproval(t);
+    await t.manager.permission(run.id, {
+      requestId: "perm_canary",
+      tool: "Bash",
+      summary: `curl -H ${SECRET}`,
+      command: `curl -H "x-api-key: ${SECRET}" https://example.com`,
+    });
+    const second = t.approvals.get(t.approvalsSeen[1]!)!;
+    expect(JSON.stringify([approval, second])).not.toContain(SECRET);
+    expect(codingApproval(second)!.text).toContain("[secret]");
+    // A value that is not in the list is "not known", never text on the card.
+    const forged = { ...(second.input as { place: object }).place, account: SECRET };
+    expect(codingApproval({ toolName: "coding_agent", input: { place: forged } })!.place.account).toBeNull();
+    await t.manager.cancel(run.id, "user");
+  });
+
+  it("asks again for the next command: an Approval is for one call", async () => {
+    const { t } = await desktop();
+    const run = await t.manager.start({ ...start, prompt: "Try [ask] [slow]" });
+    const first = await firstApproval(t);
+    await t.approvals.resolve(first.id, true);
+    await t.manager.onApprovalResolved(first.id, "approved");
+    await t.manager.permission(run.id, {
+      requestId: "perm_2",
+      tool: "Bash",
+      summary: "pnpm test",
+      command: "pnpm test",
+    });
+    expect(t.approvals.get(t.approvalsSeen[1]!)).toMatchObject({ status: "pending" });
+    await t.manager.cancel(run.id, "user");
+  });
+
+  it("names the place before the Run starts, and it is the place of the Run", async () => {
+    const { t, folder } = await desktop();
+    const input = { ...start, prompt: "Make a file", projectTask: "task-1" };
+    const place = await t.manager.placeOf(input);
+    const run = await t.manager.start(input);
+    expect(place).toEqual({
+      agent: "claude-code",
+      computer: run.computerName,
+      folder,
+      branch: { kind: "name", name: run.branch },
+      account: run.authSource,
+    });
+    await t.manager.waitFor(run.id);
+
+    const cloud = setup({ computer: true });
+    expect(await cloud.manager.placeOf({ ...start, prompt: "x", privateChat: true })).toEqual({
+      agent: "claude-code",
+      computer: "Cloud box",
+      folder: "~/duckbot/bot_1/work",
+      branch: { kind: "none" },
+      account: "instabox_secret",
+    });
+  });
+
+  it("reads nothing from the database after a cancelled Run is done", async () => {
+    const { t } = await desktop();
+    const run = await t.manager.start({ ...start, prompt: "Long job [slow]" });
+    await until(() => t.manager.outputOf(run.id).length > 1);
+    await t.manager.cancel(run.id, "user");
+    await t.manager.waitFor(run.id);
+    await new Promise((r) => setTimeout(r, 100));
+    const select = vi.spyOn(t.db, "select");
+    await new Promise((r) => setTimeout(r, 1200));
+    expect(select).not.toHaveBeenCalled();
+  });
+});
+
 describe("M3 vendor policy (KV) and scheduling", () => {
   it("a KV `blocked` flag stops new Runs at once, without a deploy", async () => {
     const t = setup();
@@ -671,7 +825,13 @@ describe("M3 vendor policy (KV) and scheduling", () => {
       allowFallback: true,
       routineId: "rtn_1",
     });
-    expect(run).toMatchObject({ executor: "computer", authSource: "instabox_secret", computerId: "cmp_1" });
+    expect(run).toMatchObject({
+      executor: "computer",
+      authSource: "instabox_secret",
+      computerId: "cmp_1",
+      computerName: "Cloud box",
+      folder: "~/duckbot/bot_1/work",
+    });
     const done = await t.manager.waitFor(run.id);
     expect(done.status).toBe("succeeded");
     expect(done.branch).toBe(`duckbot/${run.id}`);

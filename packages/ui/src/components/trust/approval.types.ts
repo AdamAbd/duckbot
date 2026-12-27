@@ -8,6 +8,8 @@ export interface ApprovalDetail {
   /** For example `To` → `product-team@company.com`. */
   label: string;
   value: string;
+  /** Monospaced text that keeps its lines, for example a command. All of it is on the card. */
+  code?: boolean;
 }
 
 export interface ApprovalCardProps {

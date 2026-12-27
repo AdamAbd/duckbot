@@ -105,6 +105,10 @@ export class FakeDaemon {
   forgeSignature = false;
   /** Report permission prompts as actions that stay in the Run folder. */
   contained = false;
+  /** Act as a Desktop app that does not send `command` and `folder`. */
+  oldApp = false;
+  /** Folder of the next permission prompts, when it is not the Run folder. */
+  promptFolder: string | null = null;
   /** `projects.list.updatedAt`: 0 until the folder list first changes (like the Rust daemon). */
   foldersUpdatedAt = 0;
 
@@ -515,6 +519,8 @@ export class FakeDaemon {
           tool: ev.permission.tool,
           summary: ev.permission.summary,
           ...(ev.permission.detail ? { detail: ev.permission.detail } : {}),
+          ...(!this.oldApp && ev.permission.command ? { command: ev.permission.command } : {}),
+          ...(!this.oldApp && this.promptFolder ? { folder: this.promptFolder } : {}),
           ...(this.contained ? { contained: true } : {}),
         });
       } else if (ev.text !== undefined || ev.tool) {

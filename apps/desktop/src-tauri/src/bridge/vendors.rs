@@ -24,7 +24,12 @@ pub enum Parsed {
         vendor_id: String,
         tool: String,
         summary: String,
+        /// At most 4000 bytes, for servers that do not know `command`.
         detail: Option<String>,
+        /// Full text of the action. `None`: not known.
+        command: Option<String>,
+        /// Folder of the action, as the vendor reports it.
+        cwd: Option<String>,
         input: Value,
     },
     /// The vendor finished one turn. `summary` is its final text. `error` marks a failed turn.
@@ -285,12 +290,14 @@ fn parse_claude(v: &Value) -> Vec<Parsed> {
                 .or_else(|| str_at(&input, &["file_path"]))
                 .or_else(|| str_at(&input, &["url"]))
                 .map(str::to_string)
-                .unwrap_or_else(|| short_json(&input, 4000));
+                .unwrap_or_else(|| input.to_string());
             vec![Parsed::Permission {
                 vendor_id: vendor_id.to_string(),
                 tool: truncate(&tool, 100),
                 summary: truncate(&summary, 500),
                 detail: Some(truncate(&detail, 4000)),
+                command: Some(detail),
+                cwd: None,
                 input,
             }]
         }
@@ -446,6 +453,13 @@ mod tests {
         );
         assert!(
             matches!(&perm[0], Parsed::Permission { vendor_id, summary, detail: Some(d), .. } if vendor_id == "abc" && summary == "Install" && d == "pnpm i")
+        );
+        // A long command is whole in `command`, and cut in `detail`.
+        let long = format!("echo {} && echo end", "x".repeat(9000));
+        let line = json!({"type":"control_request","request_id":"abc","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":long}}});
+        let perm = parse_line(Agent::ClaudeCode, &line.to_string());
+        assert!(
+            matches!(&perm[0], Parsed::Permission { command: Some(c), detail: Some(d), .. } if *c == long && d.len() == 4000)
         );
         let done = parse_line(
             Agent::ClaudeCode,

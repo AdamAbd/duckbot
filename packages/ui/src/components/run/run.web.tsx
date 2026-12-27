@@ -18,6 +18,7 @@ export function CodingAgentRun({
   state,
   steps,
   elapsedMs,
+  place,
   file,
   diff,
   output,
@@ -33,25 +34,7 @@ export function CodingAgentRun({
         actor={{ kind: "agent", name: agent.name, logo: agent.logo }}
         mode={mode}
       >
-        {diff && diff.length > 0 ? (
-          <CodeBlock>
-            {file ? (
-              <CodeBlockHeader>
-                <CodeBlockTitle>
-                  <FileCode className="size-4" aria-hidden />
-                  {file}
-                </CodeBlockTitle>
-              </CodeBlockHeader>
-            ) : null}
-            <CodeBlockContent>
-              {diff.map((line, i) => (
-                <CodeBlockLine key={i} variant={LINE_VARIANT[line.kind]}>
-                  {line.text}
-                </CodeBlockLine>
-              ))}
-            </CodeBlockContent>
-          </CodeBlock>
-        ) : output && output.length > 0 ? (
+        {!diff?.length && output && output.length > 0 ? (
           <CodeBlock aria-label={`${agent.name} output`}>
             <CodeBlockContent>
               {output.map((line, i) => (
@@ -61,6 +44,26 @@ export function CodingAgentRun({
           </CodeBlock>
         ) : null}
       </WorkedTrace>
+      {place ? <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{place}</p> : null}
+      {diff && diff.length > 0 ? (
+        <CodeBlock>
+          {file ? (
+            <CodeBlockHeader>
+              <CodeBlockTitle>
+                <FileCode className="size-4" aria-hidden />
+                {file}
+              </CodeBlockTitle>
+            </CodeBlockHeader>
+          ) : null}
+          <CodeBlockContent>
+            {diff.map((line, i) => (
+              <CodeBlockLine key={i} variant={LINE_VARIANT[line.kind]}>
+                {line.text}
+              </CodeBlockLine>
+            ))}
+          </CodeBlockContent>
+        </CodeBlock>
+      ) : null}
       {onOpenRun ? (
         <div>
           <Button variant="outline" onClick={onOpenRun}>

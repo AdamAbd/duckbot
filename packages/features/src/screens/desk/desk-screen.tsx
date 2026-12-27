@@ -10,7 +10,7 @@ import {
   useUndoMemoryChange,
 } from "@duckbot/data";
 import {
-  isRoutineChange,
+  mustReadApproval,
   type Bot,
   type DeskItem,
   type DeskItemType,
@@ -198,7 +198,7 @@ function DeskItemCard({ item, bot }: { item: DeskItem; bot: Bot | undefined }) {
 
   switch (item.type) {
     case "approval":
-      if (open && (item.meta.toolName === "send_email" || isRoutineChange(item.meta.toolName)))
+      if (open && (item.meta.toolName === "send_email" || mustReadApproval(item.meta.toolName)))
         return bot ? <DeskApproval bot={bot} id={item.refId} /> : <Spinner />;
       props = open
         ? {

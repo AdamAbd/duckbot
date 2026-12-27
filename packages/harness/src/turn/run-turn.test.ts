@@ -1,6 +1,8 @@
 import { AgentChat } from "./agent-chat";
 import {
+  MAX_CHAT_FILE_CHARS,
   NEW_BOT_POLICY,
+  codingApproval,
   presetPolicy,
   setActionClassLevel,
   type ActionClass,
@@ -660,6 +662,78 @@ it("does not Auto-Review the chat message of the User to a Coding Agent", async 
   expect((await runTurn(ctx("a"), deps)).status).toBe("done");
   expect(execute).toHaveBeenCalledTimes(1);
   expect(review).not.toHaveBeenCalled();
+});
+
+it("sends a long text file to a Coding Agent, and says when the message is too long", async () => {
+  spyConsole();
+  const execute = vi.fn(async () => ({ status: "succeeded", output: "Done." }));
+  const tool = codingTools({} as Parameters<typeof codingTools>[0]).find((t) => t.name === "coding_agent")!;
+  const send = (text: string) =>
+    runTurn(
+      ctx("a"),
+      base([user(text)], {
+        models: [{ adapter: new AgentChat("codex", "desktop", "Be concise", new SecretLedger()), vendor: "codex" }],
+        tools: [{ ...tool, execute }],
+        policy: presetPolicy("act-freely"),
+      }).deps,
+    );
+  const file = "a".repeat(MAX_CHAT_FILE_CHARS);
+  expect((await send(file)).status).toBe("done");
+  expect(execute).toHaveBeenCalledTimes(1);
+  expect((execute.mock.calls[0] as unknown[])[0]).toMatchObject({ task: expect.stringContaining(file) });
+
+  const long = await send("a".repeat(70_000));
+  expect(execute).toHaveBeenCalledTimes(1);
+  expect(long.parts).toContainEqual(
+    expect.objectContaining({ content: expect.stringContaining("too long for a Coding Agent") }),
+  );
+});
+
+it("puts the place of the server on the Approval of a Coding Agent, and runs nothing after it changes", async () => {
+  spyConsole();
+  const execute = vi.fn(async () => ({ status: "succeeded", output: "Done." }));
+  let computer = "MacBook Pro";
+  const placeOf = async () => ({
+    agent: "codex",
+    computer,
+    folder: "/code/app",
+    branch: { kind: "new" },
+    account: "local_login",
+  });
+  const tool = codingTools({ manager: () => ({ placeOf }) } as unknown as Parameters<typeof codingTools>[0]).find(
+    (t) => t.name === "coding_agent",
+  )!;
+  const run = async (change: () => void) => {
+    const approvals = fakeApprovals();
+    const setup = () => ({
+      models: [
+        { adapter: new AgentChat("codex", "desktop", "Be concise", new SecretLedger()), vendor: "codex" },
+      ] as TurnDeps["models"],
+      tools: [{ ...tool, execute }],
+      policy: presetPolicy("ask-for-changes"),
+      consumeApproval: approvals.consume,
+    });
+    const request = user("Check this project");
+    const a = await runTurn(ctx("a"), base([request], setup()).deps);
+    const interrupt = a.interrupts[0]!;
+    await approvals.open(interrupt.toolCallId, interrupt.input);
+    await approvals.resolve(interrupt.toolCallId, true);
+    change();
+    const resumed = base([request, { role: "assistant", parts: a.parts }], {
+      ...setup(),
+      resume: {
+        items: [{ interruptId: interrupt.interruptId, status: "resolved", payload: { approved: true } }],
+        pendingToolCallIds: new Set([interrupt.toolCallId]),
+      },
+    });
+    await runTurn(ctx("b", "a"), resumed.deps);
+    return codingApproval(interrupt)!;
+  };
+  const card = await run(() => undefined);
+  expect(card).toMatchObject({ kind: "task", complete: true, place: { computer: "MacBook Pro", folder: "/code/app" } });
+  expect(execute).toHaveBeenCalledTimes(1);
+  await run(() => (computer = "Work PC"));
+  expect(execute).toHaveBeenCalledTimes(1);
 });
 
 describe("App tools follow the Bot Policy", () => {

@@ -100,7 +100,7 @@ export interface ParsedLine {
   /** Final result line: summary text and success flag. */
   result?: { ok: boolean; summary: string };
   /** A permission prompt (fake CLIs and interactive vendors). */
-  permission?: { requestId: string; tool: string; summary: string; detail?: string };
+  permission?: { requestId: string; tool: string; summary: string; detail?: string; command?: string };
   /** Claude Code `control_request` (`can_use_tool`): the vendor request id and tool input to echo back. */
   vendorRequest?: { id: string; input: unknown };
 }
@@ -138,7 +138,7 @@ export function parseVendorLine(agent: CodingAgent, line: string): ParsedLine[] 
     return [
       {
         type: "status",
-        permission: { requestId: id, tool, summary: clip(summary, 500), detail: clip(detail, 4000) },
+        permission: { requestId: id, tool, summary: clip(summary, 500), detail: clip(detail, 3999), command: detail },
         vendorRequest: { id, input },
       },
     ];
@@ -152,7 +152,7 @@ export function parseVendorLine(agent: CodingAgent, line: string): ParsedLine[] 
           requestId: String(event.request_id ?? event.requestId ?? ""),
           tool: String(event.tool ?? "tool").slice(0, 100),
           summary: clip(String(event.summary ?? "Allow this action?"), 500),
-          ...(event.detail ? { detail: clip(String(event.detail), 4000) } : {}),
+          ...(event.detail ? { detail: clip(String(event.detail), 3999), command: String(event.detail) } : {}),
         },
       },
     ];

@@ -399,6 +399,12 @@ Users manage notifications in Settings -> `Notifications`. This tab is in the `Y
   - Only `BotAgent.finishExpiry` saves an expiry. First it sends Deny to the Coding Agent and changes the Desk item. Then it saves the expiry and continues the Run in one write. The alarm starts this work one second after the expiry time, because the scheduler drops the milliseconds. Each start of the Bot also starts it, so a restart loses nothing. If a step fails, a new alarm tries it again after five minutes.
   - On its first start with this version, a Bot closes each Run that still waits only because of an expired Approval. It does not continue this Run, so no old action runs. A Run with another open Approval continues to wait for it.
 - **One-call Coding Agent Approvals:** Duck Bot never offers Coding Agent "approve for session" choices. `Approve` always authorizes one call.
+- **Values of a Coding Agent Approval:** The card shows the full command or task, the computer, the folder, the branch, and the account.
+  - The values come from the server and the Desktop, never from the text of an Agent or a Model. A value that is not known shows `Not known`.
+  - The account is one of four fixed texts, for example `Your API key`. It never contains a token, a key, or an account name.
+  - A notification, the docked card, and the short Desk card have no `Approve` button. The User answers on the full card.
+  - If the computer, the folder, the branch, or the account changes before the answer, the Run does not start.
+- **Computer of a Run:** The server saves the name of the computer and the folder with each Run. An old Run keeps them after the User renames or removes the computer.
 - **Policy for Coding Agent prompts:** The server applies the Bot Policy to each prompt of a Coding Agent. `Deny` refuses it. `Ask` creates an Approval. `Allow` runs it only when the Desktop reports that the action stays in the Run folder. These prompts always ask the User:
   - a shell command that deletes data, for example `rm` (Action Class `destructive`)
   - a request to leave the vendor sandbox, or to change a file outside the Run folder

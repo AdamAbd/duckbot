@@ -239,7 +239,12 @@ export const SessionPermissionPayload = z.object({
   requestId: z.string().min(1).max(128),
   tool: z.string().max(100),
   summary: z.string().max(500),
+  /** At most 4000 bytes: the end can be missing. */
   detail: z.string().max(4000).optional(),
+  /** Full text of the action. Absent: an older Desktop app, a text that is too long, or not known. */
+  command: z.string().max(200_000).optional(),
+  /** Folder of the action when it is not the Run folder. `@bot/<id>` is the private folder of the Bot. */
+  folder: z.string().max(4096).optional(),
   /**
    * The daemon checked that the action cannot change anything outside the Run folder (sandboxed
    * command with its full text in `detail`, or a file edit in the folder). Absent = not checked.

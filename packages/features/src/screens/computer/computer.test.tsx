@@ -19,6 +19,7 @@ import {
   ComputersSettings,
   DesktopFolders,
   PairDesktop,
+  codingPlace,
   codingSteps,
   codingTraceState,
   lastDiff,
@@ -453,6 +454,29 @@ describe("Coding Agent Run card helpers (F4, F5, F7)", () => {
       });
     });
     expect(await screen.findByText("Working 1…")).toBeTruthy();
+  });
+
+  it("names the computer and folder of a Run, and says when the computer is not known", () => {
+    expect(codingPlace({ computerName: "MacBook Pro", folder: "/Users/sam/Code/duckbot" })).toBe(
+      "MacBook Pro · ~/Code/duckbot",
+    );
+    expect(codingPlace({ computerName: "Cloud box", folder: "@bot" })).toBe("Cloud box · Private folder");
+    expect(codingPlace({ computerName: null, folder: null })).toBe("Computer not known");
+  });
+
+  it("reads the changed files of Codex", () => {
+    const changes = [
+      { path: "a.ts", kind: "add" },
+      { path: "b.ts", kind: "delete" },
+      { path: "c.ts", kind: "update" },
+    ];
+    const lines = [
+      { kind: "added", text: "+ a.ts" },
+      { kind: "removed", text: "- b.ts" },
+      { kind: "context", text: "  c.ts" },
+    ];
+    expect(lastDiff([chunk(1, "diff", JSON.stringify(changes))])).toEqual({ lines });
+    expect(lastDiff([chunk(1, "diff", JSON.stringify({ type: "file_change", changes }))])).toEqual({ lines });
   });
 
   it("reads the last diff", () => {

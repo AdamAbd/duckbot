@@ -56,7 +56,7 @@ export interface ExecutorSink {
   output(runId: string, event: ExecutorOutput): Promise<void>;
   permission(
     runId: string,
-    request: { seq?: number; requestId: string; tool: string; summary: string; detail?: string },
+    request: { seq?: number; requestId: string; tool: string; summary: string; detail?: string; command?: string },
   ): Promise<void>;
   done(runId: string, done: ExecutorDone): Promise<void>;
 }

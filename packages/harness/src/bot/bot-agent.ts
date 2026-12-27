@@ -414,16 +414,26 @@ export class BotAgent extends Agent<HarnessEnv> {
       relay: async () => this.relayStub(),
       computer: {
         available: () => this.computerService().available(),
+        describe: async () => {
+          const config = this.settings();
+          const found = await this.computerService().describe();
+          return (
+            found && { ...found, folder: config.sandboxFolders?.[config.sandboxAccount ?? "PRIMARY"] ?? found.folder }
+          );
+        },
         executor: async () => {
           const config = this.settings();
           const running = await this.computerService().ensureRunning();
           if (!running) return null;
+          const folder = config.sandboxFolders?.[config.sandboxAccount ?? "PRIMARY"] ?? running.folder;
           return {
             computerId: running.computerId,
+            name: running.name,
+            folder,
             executor: new ComputerExecutor({
               client: running.client,
               machineId: running.machineId,
-              folder: config.sandboxFolders?.[config.sandboxAccount ?? "PRIMARY"] ?? running.folder,
+              folder,
               botId,
               sink: this.coding(),
               keepAlive: (fn) => void this.keepAliveWhile(fn),
@@ -452,7 +462,12 @@ export class BotAgent extends Agent<HarnessEnv> {
             refId: approval.id,
             title: approval.summary.slice(0, 200) || "A Coding Agent needs your approval",
             body: "Approve or deny within 24 hours.",
-            meta: { source: "Coding Agent", waitingSince: approval.createdAt, threadId: approval.threadId ?? "" },
+            meta: {
+              source: "Coding Agent",
+              waitingSince: approval.createdAt,
+              threadId: approval.threadId ?? "",
+              toolName: approval.toolName,
+            },
           });
         }
       },

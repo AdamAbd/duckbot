@@ -313,6 +313,8 @@ Every event frame: `{ "v": 1, "kind": "event", "name": "…", "payload": {…}, 
 
 The relay turns this into a Duck Bot Approval (Action Class `execute`, one call only). The Run waits. The answer comes as `session.input` with `type: "permission"`. If the Run stops first, the Approval closes.
 
+`detail` has a maximum of 4000 bytes. The optional fields `command` and `folder` hold the full values. See [the change of 2026-12-27](#2026-12-27--full-command-and-folder-of-a-permission-prompt).
+
 ### 7.3 `session.done`
 
 ```json
@@ -493,3 +495,18 @@ During this wait, `session.input` returns `session_not_found`, as for a finished
 Codex: the daemon sends `account/rateLimits/read` after sign-in and reads each `account/rateLimits/updated`.
 Antigravity has no official interface, so the daemon sends nothing for it.
 See [ADR 0009](../adr/0009-usage-official-interfaces-only.md#interfaces) for the sources.
+
+## 2026-12-27 — Full command and folder of a permission prompt
+
+`session.permission` has two new optional fields. This change is additive.
+
+| Field | Rule |
+|---|---|
+| `command` | Full text of the action, never cut. Absent when the vendor does not report it, or when it is larger than 200,000 bytes as JSON |
+| `folder` | Folder of the action, only when it is not the Run folder. Maximum 4096 bytes. A folder in the worktree of the Run is shown as the same folder of the project |
+
+- Claude Code: `command` is the command, the file, or the address of the tool call. For other tools it is the full input.
+- Codex: `command` and `cwd` of the request. A request that is not a new command, for example `writeStdin` or a file change, has no `command`.
+- Antigravity: `rawInput` of the ACP tool call, when the vendor sends it.
+
+`detail` does not change, so an older server still works. An older Desktop app sends no `command`. The server then uses `detail`, and the Approval says when a part of the command can be missing.

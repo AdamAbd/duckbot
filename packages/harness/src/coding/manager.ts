@@ -9,12 +9,14 @@ import {
   deletesData,
   isCodingRunActive,
   KILL_SWITCH_TARGET_MS,
+  PRIVATE_FOLDER,
   type ActionClass,
   type AllowedFolder,
   type Approval,
   type CodingAgent,
   type CodingAuthSource,
   type CodingExecutor as ExecutorKind,
+  type CodingPlace,
   type CodingOutputChunk,
   type CodingRun,
   type CodingRunDetail,
@@ -39,6 +41,7 @@ import {
   type ExecutorOutput,
   type ExecutorSink,
 } from "./executors";
+import { computerFolder, isolatedOnComputer } from "../computer/computer-executor";
 import { vendorGate } from "./vendor-gate";
 
 type Db = DrizzleSqliteDODatabase<typeof schema>;
@@ -59,7 +62,9 @@ export interface RelayPort {
 
 export interface ComputerPort {
   /** The Computer executor (Instabox machine running), or null when no Computer is set up. */
-  executor(): Promise<{ executor: CodingExecutor; computerId: string } | null>;
+  executor(): Promise<{ executor: CodingExecutor; computerId: string; name: string; folder: string | null } | null>;
+  /** Name and base folder of the selected Computer (no wake). */
+  describe(): Promise<{ name: string; folder: string | null } | null>;
   /** True when a Computer exists and the key is in Vault (no wake). */
   available(): Promise<boolean>;
 }
@@ -97,6 +102,10 @@ export interface PermissionPrompt {
   tool: string;
   summary: string;
   detail?: string;
+  /** Full text of the action. Absent: `detail` can be cut. */
+  command?: string;
+  /** Folder of the action, when it is not the Run folder. */
+  folder?: string;
   /** The Desktop checked that the action stays in the Run folder. */
   contained?: boolean;
 }
@@ -133,6 +142,8 @@ export const CODING_EVENTS = {
 } as const;
 
 const MAX_OUTPUT_ROWS = 2000;
+/** An older Desktop app cuts `detail` at 4000 bytes, on a character boundary. */
+const CUT_DETAIL_BYTES = 4000 - 3;
 
 /** Is `path` inside one of the allowed folders? (Server-side check; the daemon checks again.) */
 export function insideAllowedFolder(path: string, folders: ReadonlyArray<AllowedFolder>): boolean {
@@ -171,6 +182,9 @@ export class CodingRunManager implements ExecutorSink {
       executor: r.executor,
       desktopId: r.desktopId,
       computerId: r.computerId,
+      toolCallId: r.toolCallId,
+      computerName: r.computerName,
+      folder: r.folder ?? r.projectDir,
       authSource: r.authSource,
       mode: r.mode,
       turnRunId: r.turnRunId,
@@ -287,7 +301,7 @@ export class CodingRunManager implements ExecutorSink {
     };
   }
 
-  private async computer(): Promise<{ executor: CodingExecutor; computerId: string }> {
+  private async computer() {
     const c = await this.d.computer.executor();
     if (!c) throw new ExecutorError("no_executor", "Set up a Computer or pair a Desktop first");
     return c;
@@ -307,6 +321,58 @@ export class CodingRunManager implements ExecutorSink {
     }
     if (await this.d.computer.available()) return { executor: "computer", desktop: null };
     throw new ExecutorError("no_executor", "No Desktop is online and no Computer is set up");
+  }
+
+  /** Project folder that a Desktop Run asks for. Null: the private folder of the Bot. */
+  private desktopFolder(input: StartInput): string | null {
+    return input.projectDir ?? (input.pinnedFolder ? null : this.d.workingFolder());
+  }
+
+  /** Branch that all Runs of one coding task share. */
+  private async taskBranch(projectDir: string, projectTask: string): Promise<string> {
+    const digest = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(JSON.stringify([this.d.botName, projectDir, projectTask])),
+    );
+    return (
+      "duckbot/task_" + Array.from(new Uint8Array(digest).slice(0, 12), (b) => b.toString(16).padStart(2, "0")).join("")
+    );
+  }
+
+  /** Where `start(input)` would work, for the Approval that comes before the Run. Starts nothing. */
+  async placeOf(input: StartInput): Promise<CodingPlace> {
+    const agent = input.agent;
+    // The same choice as `place()`: an offline Desktop is still the one that the User selected.
+    const relay = await this.d.relay();
+    const desktopId = input.executor === "computer" ? null : (input.desktopId ?? (await relay.pickDesktop()));
+    const desktop = desktopId ? await relay.getDesktop(desktopId) : null;
+    const canMove = input.executor !== "desktop" || input.allowFallback;
+    if (
+      input.executor === "computer" ||
+      (desktop?.presence !== "online" && canMove && (await this.d.computer.available()))
+    ) {
+      const computer = await this.d.computer.describe();
+      return {
+        agent,
+        computer: computer?.name ?? null,
+        folder: computer && computerFolder(this.d.botId, computer.folder, input.projectDir ?? null),
+        branch: { kind: isolatedOnComputer(input, computer?.folder ?? null) ? "new" : "none" },
+        account: (agent && (await this.d.computerEnv(agent).catch(() => null))?.authSource) || null,
+      };
+    }
+    const project = this.desktopFolder(input);
+    return {
+      agent,
+      computer: desktop?.name ?? null,
+      folder: project ?? PRIVATE_FOLDER,
+      branch:
+        !project || input.readOnly
+          ? { kind: "none" }
+          : input.projectTask
+            ? { kind: "name", name: await this.taskBranch(project, input.projectTask) }
+            : { kind: "new" },
+      account: agent && (input.auth ?? defaultCodingAuth(agent)),
+    };
   }
 
   async start(input: StartInput): Promise<CodingRun> {
@@ -360,7 +426,7 @@ export class CodingRunManager implements ExecutorSink {
     let projectDir: string | null = input.projectDir ?? null;
     if (executor === "desktop") {
       const folders = desktop?.folders ?? [];
-      if (!input.pinnedFolder) projectDir ??= this.d.workingFolder();
+      projectDir = this.desktopFolder(input);
       if (!projectDir && input.privateChat && input.mode === "interactive" && agent) {
         const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(this.d.botName));
         projectDir = "@bot/" + Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -379,13 +445,7 @@ export class CodingRunManager implements ExecutorSink {
       !projectDir.startsWith("@bot/") &&
       !input.readOnly
     ) {
-      const digest = await crypto.subtle.digest(
-        "SHA-256",
-        new TextEncoder().encode(JSON.stringify([this.d.botName, projectDir, input.projectTask])),
-      );
-      branch =
-        "duckbot/task_" +
-        Array.from(new Uint8Array(digest).slice(0, 12), (b) => b.toString(16).padStart(2, "0")).join("");
+      branch = await this.taskBranch(projectDir, input.projectTask);
     }
     this.d.db
       .insert(schema.codingRuns)
@@ -396,6 +456,8 @@ export class CodingRunManager implements ExecutorSink {
         executor,
         desktopId: desktop?.id ?? null,
         computerId: null,
+        computerName: desktop?.name ?? null,
+        folder: desktop ? (projectDir?.startsWith("@bot/") ? PRIVATE_FOLDER : projectDir) : null,
         authSource,
         mode: input.mode,
         turnRunId: input.turnRunId ?? null,
@@ -420,6 +482,11 @@ export class CodingRunManager implements ExecutorSink {
       .run();
     this.ledgers.set(runId, ledger);
     this.prompts.set(runId, input.prompt);
+    if (executor === "computer") {
+      // Known before the Computer wakes. The wake then confirms it.
+      const c = await this.d.computer.describe().catch(() => null);
+      if (c) this.update(runId, { computerName: c.name, folder: computerFolder(this.d.botId, c.folder, projectDir) });
+    }
     this.broadcastRun(runId);
     logEvent("info", "coding.run_started", { botId: this.d.botId, runId, kind: input.kind, backend: executor });
 
@@ -430,7 +497,11 @@ export class CodingRunManager implements ExecutorSink {
         const c = await this.computer();
         exec = c.executor;
         this.computerExecutors.set(runId, exec);
-        this.update(runId, { computerId: c.computerId });
+        this.update(runId, {
+          computerId: c.computerId,
+          computerName: c.name,
+          folder: computerFolder(this.d.botId, c.folder, projectDir),
+        });
       }
       const started = await exec.start({
         privateChat: input.privateChat,
@@ -557,7 +628,7 @@ export class CodingRunManager implements ExecutorSink {
       run.projectDir ? { executeTarget: { kind: "directory", value: run.projectDir } } : {},
     );
     if (execute === "deny") return { level: "deny", actionClass: "execute" };
-    if (req.tool === "Bash" && deletesData(req.detail ?? req.summary)) {
+    if (req.tool === "Bash" && deletesData(req.command ?? req.detail ?? req.summary)) {
       return { level: decide(policy, "destructive"), actionClass: "destructive" };
     }
     if (execute !== "allow" || req.contained !== true) return { level: "ask", actionClass: "execute" };
@@ -572,7 +643,7 @@ export class CodingRunManager implements ExecutorSink {
           toolName: req.tool,
           actionClass: "execute",
           summary: this.redact(run.id, req.summary) ?? "",
-          input: { detail: this.redact(run.id, req.detail ?? "") },
+          input: { detail: this.redact(run.id, req.command ?? req.detail ?? "") },
         },
         this.redact(run.id, this.prompts.get(run.id) ?? run.title) ?? "",
       );
@@ -609,6 +680,26 @@ export class CodingRunManager implements ExecutorSink {
       return;
     }
     const label = run.agent ? CODING_AGENT_LABELS[run.agent] : "Run";
+    const text = req.command ?? req.detail;
+    const complete =
+      req.command !== undefined ||
+      (req.detail !== undefined && new TextEncoder().encode(req.detail).length < CUT_DETAIL_BYTES);
+    // No folder in the event is the Run folder, but an older Desktop app does not report the folder
+    // of Codex, and Antigravity does not always report its own.
+    const sameFolder = run.agent === "claude-code" || (run.agent === "codex" && req.command !== undefined);
+    const place: CodingPlace = {
+      agent: run.agent,
+      computer: run.computerName,
+      folder: req.folder
+        ? req.folder.startsWith("@bot/")
+          ? PRIVATE_FOLDER
+          : req.folder
+        : sameFolder
+          ? run.folder
+          : null,
+      branch: run.branch ? { kind: "name", name: run.branch } : { kind: "none" },
+      account: run.authSource,
+    };
     const background = run.mode === "scheduled";
     const approval = await this.d.approvals().create({
       botId: this.d.botId,
@@ -622,7 +713,9 @@ export class CodingRunManager implements ExecutorSink {
         runId,
         requestId: req.requestId,
         tool: req.tool,
-        ...(req.detail ? { detail: this.redact(runId, req.detail)?.slice(0, 2000) } : {}),
+        ...(text ? { detail: this.redact(runId, text) } : {}),
+        complete,
+        place,
       },
       kind: "generic",
       background,
@@ -736,6 +829,8 @@ export class CodingRunManager implements ExecutorSink {
         tool: String(p.tool ?? "tool"),
         summary: String(p.summary ?? ""),
         ...(typeof p.detail === "string" ? { detail: p.detail } : {}),
+        ...(typeof p.command === "string" ? { command: p.command } : {}),
+        ...(typeof p.folder === "string" ? { folder: p.folder } : {}),
         ...(p.contained === true ? { contained: true } : {}),
       });
     } else if (event.name === "session.done") {
@@ -804,8 +899,20 @@ export class CodingRunManager implements ExecutorSink {
     if (outcome !== "ok") stopNow();
     else {
       // The executor accepted the cancel: its `done` normally arrives at once. Close it anyway
-      // if it does not.
-      setTimeout(stopNow, 1000);
+      // if it does not. The timer replaces the budget timer, so the end of the Run clears it.
+      if (!isCodingRunActive(this.row(runId)?.status ?? "failed")) return true;
+      clearTimeout(this.timers.get(runId));
+      this.timers.set(
+        runId,
+        setTimeout(() => {
+          try {
+            stopNow();
+          } catch (error) {
+            // For example, the storage closed because the Bot stopped.
+            logEvent("warn", "coding.cancel_failed", { runId, ...errorFields(error) });
+          }
+        }, 1000),
+      );
     }
     return true;
   }

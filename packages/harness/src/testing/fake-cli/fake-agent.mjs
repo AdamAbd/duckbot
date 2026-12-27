@@ -17,6 +17,7 @@
 // Behavior from the prompt text:
 //   [ask]   ask permission for one Bash command (Claude only) and wait for the answer
 //   [rm]    with [ask]: the command deletes a folder
+//   [long]  with [ask]: the command is longer than 4000 bytes and ends with `echo the-end`
 //   [slow]  keep working for up to 120 s (Stop and kill switch tests)
 //   [leak]  print the value of the vendor API key env var (redaction test)
 //   [fail]  exit 1
@@ -144,7 +145,15 @@ async function claudeTurn(text) {
     out({ type: "assistant", message: { content: [{ type: "text", text: `key=${process.env[keyEnv] ?? ""}` }] } });
   }
   if (text.includes("[ask]")) {
-    if (!(await askPermission(text.includes("[rm]") ? "rm -rf dist" : undefined))) {
+    if (
+      !(await askPermission(
+        text.includes("[rm]")
+          ? "rm -rf dist"
+          : text.includes("[long]")
+            ? `echo ${"é ".repeat(3000)}&& echo the-end`
+            : undefined,
+      ))
+    ) {
       out({ type: "result", subtype: "error_during_execution", is_error: true, result: "Permission denied" });
       process.exit(1);
     }
