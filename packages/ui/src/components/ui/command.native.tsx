@@ -70,7 +70,7 @@ function CommandInput({
   const ctx = React.useContext(CommandContext);
   return (
     <View className="p-1 pb-0">
-      <View className="h-8 flex-row items-center gap-2 rounded-control bg-input/30 px-2">
+      <View className="h-8 flex-row items-center gap-2 rounded-control bg-input-fill/30 px-2">
         <Search size={16} color={COLOR.mutedForeground} />
         <TextInput
           value={value ?? ctx?.search}

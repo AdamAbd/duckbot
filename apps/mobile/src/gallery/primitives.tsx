@@ -154,7 +154,38 @@ function Controls() {
   );
 }
 
+const SOLID = [
+  ["card", "bg-raised shadow-solid-card"],
+  ["raised", "bg-raised shadow-solid-raised"],
+  ["primary", "bg-primary shadow-solid-primary"],
+  ["inset", "bg-track shadow-solid-inset"],
+  ["switch-on", "bg-primary shadow-solid-switch-on"],
+  ["switch-off", "bg-track shadow-solid-switch-off"],
+  ["thumb", "bg-switch-thumb shadow-solid-thumb"],
+  ["round", "bg-raised shadow-solid-round"],
+  ["composer", "bg-raised shadow-solid-composer"],
+  ["menu", "bg-popover shadow-solid-menu"],
+  ["dialog", "bg-popover shadow-solid-dialog"],
+  ["drawer", "bg-popover shadow-solid-drawer"],
+  ["tint/chief-of-staff", "bg-tint-chief-of-staff"],
+  ["tint/research-bot", "bg-tint-research-bot"],
+  ["tint/code-bot", "bg-tint-code-bot"],
+] as const;
+
 export const primitiveSections: GallerySection[] = [
+  {
+    id: "solid-layers",
+    title: "Solid Layers",
+    render: () => (
+      <View className="gap-6 rounded-surface bg-sidebar p-6">
+        {SOLID.map(([name, swatch]) => (
+          <Block key={name} label={name}>
+            <View className={`h-12 rounded-surface ${swatch}`} />
+          </Block>
+        ))}
+      </View>
+    ),
+  },
   {
     id: "buttons",
     title: "Button, Badge, Kbd, Toggle",
