@@ -114,6 +114,7 @@ Our components set most values again. The last two rows are the differences that
 
 - **Button does not use the Base UI `Button`.** That component gives each element `role="button"` and button keys. Its documentation says that a link must not use it.
 - **A Button without a `type` still submits its form.** `useRender` adds `type="button"` to its own `<button>`, so Button renders a plain `<button>`.
+- **The three buttons of Sidebar now have `type="button"`.** They do not submit a form. The application does not use them.
 
 ## Rules for the next tickets
 
