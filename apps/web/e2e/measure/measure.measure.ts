@@ -39,6 +39,15 @@ const SURFACES = [
 /** The CPU counters of Linux. Other systems do not have them. */
 const cpuCounters = () => (existsSync("/proc/stat") ? readFileSync("/proc/stat", "utf8") : null);
 
+/** Only development React adds `_debugOwner` to its nodes. `null` means that the page has no React yet. */
+const REACT_BUILD = `(() => {
+  for (const element of document.querySelectorAll("body *")) {
+    const key = Object.keys(element).find((k) => k.startsWith("__reactFiber$"));
+    if (key) return "_debugOwner" in element[key] ? "development" : "production";
+  }
+  return null;
+})()`;
+
 const RENDERER = `(() => {
   const gl = document.createElement("canvas").getContext("webgl");
   const info = gl?.getExtension("WEBGL_debug_renderer_info");
@@ -66,6 +75,9 @@ describe.each(SURFACES)("$name", ({ name, build: buildName, open }) => {
         for (let round = 1; round <= ROUNDS; round++) {
           for (const task of TASKS) tasks.push(await runTask(surface, app, user, task, round));
         }
+        // The Desktop application contains its own build of the interface, so check the page and not the files.
+        await until(surface, `!!${REACT_BUILD}`);
+        expect(await surface.js<string>(REACT_BUILD)).toBe("production");
         const chat = async (bot: string, text: string) => {
           await surface.go(`/chat/${bot}`);
           await until(

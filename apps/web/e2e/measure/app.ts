@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { globSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { connect, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -37,7 +37,15 @@ function run(command: string, args: string[], env: Record<string, string>): void
 
 /** Production build of the interface and the Worker. Mode `e2e` keeps the Echo Model on. */
 export function build(): void {
-  run("bunx", ["vp", "build", "--mode", "e2e"], ENV);
+  // Vitest sets `NODE_ENV=test`, and with that value the build contains development React.
+  run("bunx", ["vp", "build", "--mode", "e2e"], { ...ENV, NODE_ENV: "production" });
+  const files = globSync(".cloudflare/output/v1/workers/default/assets/**/*.js", { cwd: webDir });
+  if (files.length === 0) throw new Error("The build has no JavaScript for the browser");
+  // Only development React has this text.
+  const development = files.filter((file) =>
+    readFileSync(join(webDir, file), "utf8").includes("Download the React DevTools"),
+  );
+  if (development.length > 0) throw new Error(`Development React is in ${development.join(", ")}`);
 }
 
 export interface MeasuredApp {
