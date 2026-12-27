@@ -1,10 +1,12 @@
 import {
   APP_APPROVAL_TOOL,
+  PUBLISH_REPORT_TOOL,
   CODING_AGENT_LABELS,
   codingApproval,
   describeSchedule,
   isRoutineChange,
   mustReadApproval,
+  publishedReport,
   routineCard,
   isNothingToReport,
   type Approval,
@@ -101,7 +103,8 @@ export interface UserItem {
 export type BotSegment =
   | { kind: "text"; message: ChatMessageData }
   | { kind: "approval"; approval: ApprovalView & { status: Approval["status"] } }
-  | { kind: "secret"; requestId: string };
+  | { kind: "secret"; requestId: string }
+  | { kind: "report"; reportId: string; title: string; url: string };
 
 export type TurnProblem =
   | { kind: "model-key" }
@@ -263,6 +266,12 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
     return turn.messages.map((m) => ({ kind: "text" as const, message: m }));
   };
 
+  // After an Approval, the result of `publish_report` is in a later message than its call.
+  const reportCalls = new Set(
+    input.messages.flatMap((m) =>
+      m.parts.flatMap((p) => (p.type === "tool-call" && p.name === PUBLISH_REPORT_TOOL ? [p.id] : [])),
+    ),
+  );
   for (const m of input.messages) {
     if (m.runId && hiddenHeartbeatRuns.has(m.runId)) continue;
     const created = time(m.createdAt);
@@ -287,6 +296,8 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
     const segments = textOf(m as unknown as SourceMessage, false);
     for (const p of m.parts) {
       if (p.type === "secret-request") segments.push({ kind: "secret", requestId: p.requestId });
+      const report = p.type === "tool-result" && reportCalls.has(p.toolCallId) ? publishedReport(p.content) : null;
+      if (report) segments.push({ kind: "report", ...report });
     }
     pushSegments(item, runId, segments);
   }

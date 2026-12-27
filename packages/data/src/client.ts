@@ -506,6 +506,7 @@ export function createApiClient(options: ApiClientOptions) {
     consentInfo: (query: { client_id: string; scope?: string }) => call("consentInfo", { query }),
     decideConsent: (body: RouteBody<"decideConsent">) => call("decideConsent", { body }),
     listReports: () => call("listReports"),
+    getReport: (id: string) => call("getReport", { params: { id } }),
     revokeReport: (id: string) => call("revokeReport", { params: { id } }),
 
     /**

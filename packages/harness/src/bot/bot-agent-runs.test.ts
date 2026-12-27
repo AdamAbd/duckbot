@@ -148,6 +148,7 @@ function setup() {
       },
     },
     R2: {
+      put: async () => undefined,
       get: async (key: string) => {
         const stored = files.get(key)?.();
         if (!stored) return null;
@@ -344,6 +345,27 @@ describe("Background Approvals and chat messages (EG-06)", () => {
     const approval = await waitingApproval(bot);
     await bot.stopRun("run_bg");
     await vi.waitFor(() => expect(t.deskStates).toContainEqual(["approval", approval.id, "resolved"]));
+  });
+});
+
+it("a Group gets the card of a Report that the User approved (#121)", async () => {
+  const t = setup();
+  const bot = t.boot();
+  await bot.updatePolicy({ preset: "ask-for-changes" });
+  const input = { title: "Pricing", markdown: "# Plans" };
+  await bot.startSurfaceRun(groupRun("run_bg", `/tool publish_report ${JSON.stringify(input)}`));
+  const approval = await waitingApproval(bot);
+  await vi.waitFor(() => expect(t.groupEvents.at(-1)).toMatchObject({ type: "waiting", reports: [] }));
+  await bot.resolveApproval(approval.id, true);
+  await vi.waitFor(() => expect(t.groupEvents.at(-1)).toMatchObject({ type: "ended", status: "done" }));
+  expect(t.groupEvents.at(-1)).toMatchObject({
+    reports: [
+      {
+        reportId: expect.stringMatching(/^rpt_/),
+        title: "Pricing",
+        url: expect.stringMatching(/\/api\/r\/[A-Za-z0-9_-]{43}$/),
+      },
+    ],
   });
 });
 

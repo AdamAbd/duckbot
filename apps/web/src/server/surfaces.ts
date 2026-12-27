@@ -361,14 +361,23 @@ export async function listReports(userId: string): Promise<Report[]> {
   return rows.map(toReport);
 }
 
-/** Revoke: the R2 object is deleted and the link answers 404 from now on. */
-export async function revokeReport(userId: string, reportId: string): Promise<Report> {
+async function reportRow(userId: string, reportId: string) {
   const row = await db
     .select()
     .from(schema.reports)
     .where(and(eq(schema.reports.userId, userId), eq(schema.reports.id, reportId)))
     .get();
   if (!row) throw new NotFoundError("Report not found");
+  return row;
+}
+
+export async function findReport(userId: string, reportId: string): Promise<Report> {
+  return toReport(await reportRow(userId, reportId));
+}
+
+/** Revoke: the R2 object is deleted and the link answers 404 from now on. */
+export async function revokeReport(userId: string, reportId: string): Promise<Report> {
+  const row = await reportRow(userId, reportId);
   if (!row.revokedAt) {
     await env.R2.delete(row.r2Key);
     await db.update(schema.reports).set({ revokedAt: new Date() }).where(eq(schema.reports.id, row.id)).run();
