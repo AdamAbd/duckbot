@@ -1,6 +1,6 @@
 import * as RadioGroupPrimitive from "@rn-primitives/radio-group";
 import { useState } from "react";
-import { call, cn } from "../../lib/rn";
+import { call, isInvalid, cn } from "../../lib/rn";
 import type { RadioGroupItemProps, RadioGroupProps } from "./radio-group.types";
 
 function RadioGroup({ className, value, defaultValue, onValueChange, disabled, children }: RadioGroupProps) {
@@ -26,10 +26,11 @@ function RadioGroupItem({ className, value, disabled, ...props }: RadioGroupItem
     <RadioGroupPrimitive.Item
       value={String(value)}
       disabled={Boolean(disabled)}
-      hitSlop={12}
+      hitSlop={16}
       accessibilityLabel={typeof props["aria-label"] === "string" ? (props["aria-label"] as string) : undefined}
       className={cn(
-        "aspect-square size-4 shrink-0 items-center justify-center rounded-full border border-input",
+        "aspect-square size-4 shrink-0 items-center justify-center rounded-full border border-input bg-raised active:bg-accent",
+        isInvalid(props) && "border-destructive",
         Boolean(disabled) && "opacity-50",
         className,
       )}

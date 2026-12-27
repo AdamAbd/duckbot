@@ -43,6 +43,7 @@ import {
 } from "@duckbot/ui";
 import { useState } from "react";
 import { characterOf, dayKey, hm, shortDay, useBotIndex, useTimezone } from "../desk/shared";
+import { showError } from "../settings/parts";
 
 /**
  * Memory screens (lane D: D5 drills, D9, D10, D11). Self-contained bodies that the Bot Panel host
@@ -138,12 +139,16 @@ export function ProfileView({ bot }: { bot: string }) {
           secondaryAction={{
             label: "Deny",
             disabled: resolve.isPending,
-            onAction: () => resolve.mutate({ id: p.id, approved: false }),
+            loading: resolve.isPending && resolve.variables.id === p.id && !resolve.variables.approved,
+            loadingLabel: "Denying…",
+            onAction: () => resolve.mutate({ id: p.id, approved: false }, { onError: showError }),
           }}
           primaryAction={{
             label: "Approve",
             disabled: resolve.isPending,
-            onAction: () => resolve.mutate({ id: p.id, approved: true }),
+            loading: resolve.isPending && resolve.variables.id === p.id && resolve.variables.approved,
+            loadingLabel: "Approving…",
+            onAction: () => resolve.mutate({ id: p.id, approved: true }, { onError: showError }),
           }}
         />
       ))}
@@ -161,7 +166,9 @@ export function ProfileView({ bot }: { bot: string }) {
                 variant="ghost"
                 size="sm"
                 disabled={setEntry.isPending}
-                onClick={() => setEntry.mutate({ key: e.key, value: null })}
+                loading={setEntry.isPending && setEntry.variables.key === e.key}
+                loadingLabel="Removing…"
+                onClick={() => setEntry.mutate({ key: e.key, value: null }, { onError: showError })}
               >
                 Remove
               </Button>
@@ -205,7 +212,14 @@ export function LongTermView({ bot }: { bot: string }) {
             title: m.content,
             description: `${SOURCE_LABEL[m.source]} · ${shortDay(dayKey(m.updatedAt, tz))}`,
             actions: (
-              <Button variant="ghost" size="sm" disabled={forget.isPending} onClick={() => forget.mutate(m.id)}>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={forget.isPending}
+                loading={forget.isPending && forget.variables === m.id}
+                loadingLabel="Forgetting…"
+                onClick={() => forget.mutate(m.id, { onError: showError })}
+              >
                 Forget
               </Button>
             ),
@@ -245,6 +259,8 @@ export function ChangesView({ bot }: { bot: string }) {
                 variant="ghost"
                 size="sm"
                 disabled={undo.isPending}
+                loading={undo.isPending && undo.variables === c.id}
+                loadingLabel="Undoing…"
                 onClick={() => {
                   setError(null);
                   undo.mutate(c.id, { onError: (e) => setError(e instanceof Error ? e.message : "Try again") });
@@ -280,7 +296,7 @@ export function ActivityView({ bot }: { bot: string }) {
       <Text className="text-muted-foreground">
         {current === today ? `What ${name} did and saw today.` : `What ${name} did and saw on ${shortDay(current)}.`}
       </Text>
-      <Box className="flex flex-row gap-2">
+      <Box className="flex flex-row items-center gap-2">
         <Select value={current} onValueChange={(v: string) => setDay(v === today ? undefined : v)}>
           <SelectTrigger size="sm" aria-label="Day">
             <SelectValue />
@@ -361,7 +377,8 @@ export function MemoryExportDialog({
   const bots = useBotIndex();
   const name = bots.bySlug.get(bot)?.name ?? "Your Bot";
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    // The export cannot stop after it starts, so the dialog waits for it.
+    <Dialog open={open} onOpenChange={(next: boolean) => (saving && !next ? undefined : onOpenChange(next))}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Export memory</DialogTitle>
@@ -370,11 +387,12 @@ export function MemoryExportDialog({
         {failed ? <Text className="text-destructive">Could not save the file. Try again.</Text> : null}
         <ExportFormat value={format} onValueChange={setFormat} />
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" disabled={saving} onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
           <Button
-            disabled={saving}
+            loading={saving}
+            loadingLabel="Exporting…"
             onClick={async () => {
               setSaving(true);
               setFailed(false);

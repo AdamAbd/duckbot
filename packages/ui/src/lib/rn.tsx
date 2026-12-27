@@ -3,7 +3,7 @@
  * Class names stay static strings so the Uniwind scanner keeps them (docs/architecture/monorepo.md).
  */
 import { tokens } from "@duckbot/tokens";
-import { cn as baseCn } from "cn";
+import { cn as baseCn } from "./cn";
 import type { LucideIcon, LucideProps } from "lucide-react-native";
 import * as React from "react";
 import {
@@ -125,6 +125,11 @@ export function pressHandler({ onPress, onClick }: PressProps) {
 /** Calls a contract handler with one value (`onChange(event)` on web shape). */
 export function call(handler: unknown, ...args: unknown[]): void {
   if (typeof handler === "function") (handler as (...a: unknown[]) => void)(...args);
+}
+
+/** `aria-invalid` of a contract: a boolean, or the text `true`. */
+export function isInvalid(props: Record<string, unknown>): boolean {
+  return String(props["aria-invalid"]) === "true";
 }
 
 /** `{ target: { value } }` for web-style `onChange` handlers on native inputs. */

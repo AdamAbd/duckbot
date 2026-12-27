@@ -2,7 +2,7 @@ import { useComputerAction, useComputers, useDetectDesktopAgents, useRevokeDeskt
 import { SandboxFolder } from "@duckbot/domain";
 import { DesktopFolders } from "./desktop-folders";
 import type { CodingAgent, ComputerView, DesktopView, DetectedAgent } from "@duckbot/domain";
-import { Box, Button, Icon, Input, ListSection, Spinner, Text, type ListSectionItem } from "@duckbot/ui";
+import { Box, Button, Icon, Input, ListSection, Text, toast, type ListSectionItem } from "@duckbot/ui";
 import { Clock, Ellipsis, Laptop, Monitor } from "lucide-react";
 import { useState } from "react";
 import { ConfirmDialog, EmptyState, ErrorState, LoadingRows, Logo, errorMessage } from "../settings/parts";
@@ -35,7 +35,7 @@ export function ComputersSettings({ onPair, missedRuns = 0, onOpenDesk, onAddIns
   const local = useBridge();
   const sessions = useBridgeSessions(local?.bridge ?? null);
   if (computers.isLoading) return <LoadingRows />;
-  if (computers.error) return <ErrorState error={computers.error} onRetry={() => void computers.refetch()} />;
+  if (computers.error) return <ErrorState error={computers.error} onRetry={() => computers.refetch()} />;
   const desktops = computers.data?.desktops ?? [];
   const boxes = computers.data?.sandboxes ?? [computers.data!.computer];
   return (
@@ -112,7 +112,7 @@ export function ComputersSettings({ onPair, missedRuns = 0, onOpenDesk, onAddIns
         {boxes.map((view) => (
           <InstaboxSection
             key={view.account ?? "PRIMARY"}
-            retry={() => void computers.refetch()}
+            retry={() => computers.refetch()}
             view={view}
             onAddKey={() => onAddInstaboxKey?.(view.account ?? "PRIMARY")}
           />
@@ -135,13 +135,15 @@ function StopAllRow({ count, stopAll }: { count: number; stopAll: () => Promise<
             <Button
               variant="outline"
               size="sm"
-              disabled={pending}
+              loading={pending}
+              loadingLabel="Stopping…"
               onClick={() => {
                 setPending(true);
-                void stopAll().finally(() => setPending(false));
+                stopAll()
+                  .catch(() => toast.error("Could not stop all sessions. Try again."))
+                  .finally(() => setPending(false));
               }}
             >
-              {pending ? <Spinner data-icon="inline-start" aria-hidden /> : null}
               Stop all
             </Button>
           ),
@@ -158,6 +160,7 @@ function agentRow(
   found: DetectedAgent | undefined,
   detect: () => void,
   pending: boolean,
+  checking: boolean,
 ): ListSectionItem {
   const base = {
     id: `${desktopId}:${agent}`,
@@ -185,7 +188,14 @@ function agentRow(
       // Duck Bot never signs in for the User or reads vendor tokens: the User signs in on the
       // Desktop, then `Sign in` checks again.
       actions: (
-        <Button variant="outline" size="sm" disabled={pending} onClick={detect}>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={pending}
+          loading={checking}
+          loadingLabel="Checking…"
+          onClick={detect}
+        >
           Sign in
         </Button>
       ),
@@ -206,7 +216,7 @@ function DesktopSection({ desktop }: { desktop: DesktopView }) {
   const detect = useDetectDesktopAgents();
   const revoke = useRevokeDesktop();
   const [confirm, setConfirm] = useState(false);
-  const runDetect = () => detect.mutate(desktop.id);
+  const [checked, setChecked] = useState<CodingAgent | null>(null);
   const items: ListSectionItem[] = [
     {
       id: desktop.id,
@@ -226,8 +236,12 @@ function DesktopSection({ desktop }: { desktop: DesktopView }) {
         desktop.presence !== "online" ? PRESENCE[desktop.presence] : "Ready",
         a,
         desktop.agents.find((x) => x.agent === a),
-        runDetect,
+        () => {
+          setChecked(a);
+          detect.mutate(desktop.id);
+        },
         detect.isPending,
+        detect.isPending && checked === a,
       ),
     ),
   ];
@@ -255,6 +269,7 @@ function DesktopSection({ desktop }: { desktop: DesktopView }) {
         title={`Remove ${desktop.name}?`}
         description="Runs on this Desktop stop, and Bots can no longer use it. Pair it again in the Desktop app."
         confirmLabel="Remove"
+        pendingLabel="Removing…"
         pending={revoke.isPending}
         error={revoke.error ? errorMessage(revoke.error) : null}
         onConfirm={() => revoke.mutate(desktop.id, { onSuccess: () => setConfirm(false) })}
@@ -271,19 +286,42 @@ const COMPUTER_STATUS: Record<ComputerView["status"], string> = {
   error: "Could not reach Instabox",
 };
 
-function InstaboxSection({ view, onAddKey, retry }: { retry: () => void; view: ComputerView; onAddKey?: () => void }) {
+function InstaboxSection({
+  view,
+  onAddKey,
+  retry,
+}: {
+  retry: () => Promise<unknown>;
+  view: ComputerView;
+  onAddKey?: () => void;
+}) {
   const action = useComputerAction();
+  const [retrying, setRetrying] = useState(false);
   const [machine, setMachine] = useState("");
   const account = view.account ?? "PRIMARY";
   const [draft, setDraft] = useState<string | null>(null);
   const folder = draft ?? view.folder ?? "work";
   const run = (a: "create" | "wake" | "pause" | "detect") => action.mutate({ action: a, account });
-  let button: { label: string; onClick?: () => void } | null = null;
+  const sent = action.isPending ? action.variables : null;
+  /** The action that waits for the server. */
+  const running = typeof sent === "string" ? sent : sent?.action;
+  let button: { label: string; onClick?: () => void; waits?: string; loadingLabel?: string } | null = null;
   if (!view.hasKey) button = { label: "Connect", onClick: onAddKey };
-  else if (view.status === "error") button = { label: "Retry", onClick: retry };
-  else if (view.status === "none") button = { label: "Create Computer", onClick: () => run("create") };
-  else if (view.status === "paused") button = { label: "Wake", onClick: () => run("wake") };
-  else if (view.status === "running") button = { label: "Pause", onClick: () => run("pause") };
+  else if (view.status === "error")
+    button = {
+      label: "Retry",
+      onClick: () => {
+        setRetrying(true);
+        void retry().finally(() => setRetrying(false));
+      },
+      loadingLabel: "Checking…",
+    };
+  else if (view.status === "none")
+    button = { label: "Create Computer", onClick: () => run("create"), waits: "create", loadingLabel: "Creating…" };
+  else if (view.status === "paused")
+    button = { label: "Wake", onClick: () => run("wake"), waits: "wake", loadingLabel: "Waking…" };
+  else if (view.status === "running")
+    button = { label: "Pause", onClick: () => run("pause"), waits: "pause", loadingLabel: "Pausing…" };
   return (
     <Box className="flex flex-col gap-1.5">
       <ListSection
@@ -299,9 +337,10 @@ function InstaboxSection({ view, onAddKey, retry }: { retry: () => void; view: C
                 variant="outline"
                 size="sm"
                 disabled={action.isPending || !button.onClick}
+                loading={retrying || (running !== undefined && running === button.waits)}
+                loadingLabel={button.loadingLabel}
                 onClick={button.onClick}
               >
-                {action.isPending ? <Spinner data-icon="inline-start" aria-hidden /> : null}
                 {button.label}
               </Button>
             ) : undefined,
@@ -323,6 +362,8 @@ function InstaboxSection({ view, onAddKey, retry }: { retry: () => void; view: C
               disabled={
                 action.isPending || !SandboxFolder.safeParse(folder).success || folder === (view.folder ?? "work")
               }
+              loading={running === "folder"}
+              loadingLabel="Saving…"
               onClick={() => action.mutate({ action: "folder", account, folder }, { onSuccess: () => setDraft(null) })}
             >
               Save
@@ -352,6 +393,8 @@ function InstaboxSection({ view, onAddKey, retry }: { retry: () => void; view: C
               size="sm"
               variant="outline"
               disabled={action.isPending || !machine.trim()}
+              loading={running === "attach"}
+              loadingLabel="Linking…"
               onClick={() =>
                 action.mutate({ action: "attach", ...(view.account ? { account } : {}), machine: machine.trim() })
               }
@@ -369,7 +412,14 @@ function InstaboxSection({ view, onAddKey, retry }: { retry: () => void; view: C
               id: "detect",
               title: "Check Coding Agents on Instabox",
               actions: (
-                <Button variant="outline" size="sm" disabled={action.isPending} onClick={() => run("detect")}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={action.isPending}
+                  loading={running === "detect"}
+                  loadingLabel="Checking…"
+                  onClick={() => run("detect")}
+                >
                   Check now
                 </Button>
               ),

@@ -93,7 +93,8 @@ export function NewDialog({ kind }: { kind: NewKind }) {
     setMembers((m) => (on ? [...m.filter((s) => s !== slug), slug] : m.filter((s) => s !== slug)));
 
   return (
-    <Dialog open onOpenChange={(open: boolean) => (!open ? close() : undefined)}>
+    // A request that started cannot stop, so the dialog waits for its answer.
+    <Dialog open onOpenChange={(open: boolean) => (!open && !pending ? close() : undefined)}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{TITLES[kind].title}</DialogTitle>
@@ -102,6 +103,7 @@ export function NewDialog({ kind }: { kind: NewKind }) {
         <Box className="flex flex-col gap-5">
           <ToggleGroup
             type="single"
+            variant="track"
             size="sm"
             value={kind}
             onValueChange={(v: string) => (newKindOf(v) ? setSearch({ new: v }, { replace: true }) : undefined)}
@@ -174,10 +176,10 @@ export function NewDialog({ kind }: { kind: NewKind }) {
           {error ? <Text className="text-sm text-destructive">{errorMessage(error)}</Text> : null}
         </Box>
         <DialogFooter>
-          <Button variant="outline" onClick={close}>
+          <Button variant="outline" disabled={pending} onClick={close}>
             Cancel
           </Button>
-          <Button disabled={!ready || pending} onClick={submit}>
+          <Button disabled={!ready} loading={pending} loadingLabel="Creating…" onClick={submit}>
             Create
           </Button>
         </DialogFooter>

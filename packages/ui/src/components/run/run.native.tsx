@@ -108,12 +108,23 @@ export function SurfaceOutput({ metrics, items, secondaryAction, primaryAction, 
       {secondaryAction || primaryAction ? (
         <View className="flex-row justify-end gap-2">
           {secondaryAction ? (
-            <Button variant="outline" onPress={secondaryAction.onAction} disabled={secondaryAction.disabled}>
+            <Button
+              variant="outline"
+              onPress={secondaryAction.onAction}
+              disabled={secondaryAction.disabled}
+              loading={secondaryAction.loading}
+              loadingLabel={secondaryAction.loadingLabel}
+            >
               {secondaryAction.label}
             </Button>
           ) : null}
           {primaryAction ? (
-            <Button onPress={primaryAction.onAction} disabled={primaryAction.disabled}>
+            <Button
+              onPress={primaryAction.onAction}
+              disabled={primaryAction.disabled}
+              loading={primaryAction.loading}
+              loadingLabel={primaryAction.loadingLabel}
+            >
               {primaryAction.label}
             </Button>
           ) : null}

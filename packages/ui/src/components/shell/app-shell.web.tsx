@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { cn } from "cn";
+import { cn } from "../../lib/cn";
 import { ChevronLeft, PanelLeft, X } from "lucide-react";
 import { Button } from "../ui/button";
 import { TooltipProvider } from "../ui/tooltip";

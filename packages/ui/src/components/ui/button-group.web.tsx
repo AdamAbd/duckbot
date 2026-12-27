@@ -1,5 +1,5 @@
 import { cva, type VariantProps } from "class-variance-authority";
-import { cn } from "cn";
+import { cn } from "../../lib/cn";
 import { Slot } from "radix-ui";
 
 import { Separator } from "./separator";

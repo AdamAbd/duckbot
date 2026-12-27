@@ -1,6 +1,7 @@
-import { cn } from "cn";
+import { cn } from "../../lib/cn";
 import { Bell } from "lucide-react";
 import { BrandMark } from "../brand/brand";
+import type { ActionProps } from "../../lib/types";
 import { DuckAvatar } from "../brand/duck-avatar";
 import { Button } from "../ui/button";
 import type { BrowserPermissionPromptProps, NotificationKind, NotificationPreviewProps } from "./notification.types";
@@ -12,7 +13,7 @@ const DEFAULT_ACTIONS = {
   "run-started": ["Stop"],
 } as const satisfies Record<NotificationKind, readonly string[]>;
 
-function Actions({ actions }: { actions: { label: string; onAction?: () => void; disabled?: boolean }[] }) {
+function Actions({ actions }: { actions: ActionProps[] }) {
   if (actions.length === 0) return null;
   const single = actions.length === 1;
   return (
@@ -23,6 +24,8 @@ function Actions({ actions }: { actions: { label: string; onAction?: () => void;
           variant={i === 0 && !single ? "outline" : a.label === "Stop" ? "outline" : "default"}
           onClick={a.onAction}
           disabled={a.disabled}
+          loading={a.loading}
+          loadingLabel={a.loadingLabel}
         >
           {a.label}
         </Button>

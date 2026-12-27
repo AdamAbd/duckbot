@@ -1,4 +1,4 @@
-import { cn } from "cn";
+import { cn } from "../../lib/cn";
 import { BookOpen, BrainCircuit, ChevronLeft, Gauge, KeyRound, Link2, Monitor, User } from "lucide-react";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
@@ -48,8 +48,8 @@ export function SettingsModal({
                 aria-current={active ? "page" : undefined}
                 onClick={() => onTabChange(t.value)}
                 className={cn(
-                  "flex h-8 items-center gap-2 rounded-control px-2 text-left text-sm text-sidebar-foreground hover:bg-sidebar-accent",
-                  active && "bg-sidebar-accent font-medium",
+                  "flex h-8 items-center gap-2 focus-line rounded-control border border-transparent px-2 text-left text-sm text-sidebar-foreground hover:bg-sidebar-accent",
+                  active && "border-border bg-raised font-medium shadow-solid-raised hover:bg-raised",
                 )}
               >
                 <Icon className="size-4" aria-hidden />
@@ -72,7 +72,14 @@ export function SettingsModal({
               </DialogDescription>
             </div>
             {action ? (
-              <Button variant={actionVariant} size="sm" onClick={action.onAction} disabled={action.disabled}>
+              <Button
+                variant={actionVariant}
+                size="sm"
+                onClick={action.onAction}
+                disabled={action.disabled}
+                loading={action.loading}
+                loadingLabel={action.loadingLabel}
+              >
                 {action.label}
               </Button>
             ) : null}
