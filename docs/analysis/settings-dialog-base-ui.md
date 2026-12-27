@@ -75,6 +75,19 @@ Base UI knows only the layers in its own React tree. It does not know a dialog b
 
 Settings starts at its open tab, and the focus ring shows there after the keyboard.
 
+### Defaults that differ from Radix UI
+
+Our components set these values again, so the behavior does not change:
+
+| Subject | Base UI default | Our value |
+|---|---|---|
+| Overlay of a dialog above another dialog | Left out | `forceRender` |
+| Layer near the edge of the window | Goes to the other end of its control | `COLLISION` in [`base-ui.ts`](../../packages/ui/src/lib/base-ui.ts) moves it along the control |
+| Arrow keys at the last menu item | Go to the first item | `loopFocus={false}` |
+| Text of a tooltip | Not connected to its control | `aria-describedby` and `role="tooltip"` |
+| Select after a form reset | Keeps the new value | Goes back to the first value |
+| Closed Select | Its list stays in the page, hidden | No change. A browser test must look for `[data-open]`. |
+
 ## Rules for the next tickets
 
 1. Use `render`, not `asChild`, on the triggers of the seven components.
