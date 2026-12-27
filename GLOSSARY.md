@@ -83,7 +83,7 @@ The small menu opened from the User avatar and name at the bottom of the Sidebar
 *Do not use*: Profile menu, Account popover
 
 **Top Bar**
-The bar at the top of each page. In a conversation, it shows the Bot Identity and the actions. On other pages, it shows a centered title and the actions of the page.
+The bar at the top of each page. In a conversation, it shows the Bot Identity and the actions. On other pages, it shows a centered title and the actions of the page. A page with more than one view shows the view switch at the left.
 *Do not use*: Quiet-pill Top Bar, chat header bar
 
 **Bot Identity**
