@@ -50,7 +50,7 @@ export const GROUPS = [
   {
     id: "06-computers-and-coding-agents",
     name: "Computers and Coding Agents",
-    screens: ["computers-empty", "computers", "pair-desktop", "coding-run"],
+    screens: ["computers-empty", "computers", "computers-problems", "pair-desktop", "coding-run"],
   },
   {
     id: "07-groups-and-channels",

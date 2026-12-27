@@ -27,6 +27,10 @@ describe("Settings Modal address (routes.md)", () => {
     expect(view("settings=skills&add=skill").view).toEqual({ page: "add-skill" });
     expect(view("settings=skills&add=skill&review=weekly").view).toEqual({ page: "skill-review", skill: "weekly" });
     expect(view("settings=computers&pair=desktop").view).toEqual({ page: "computers", pair: true });
+    expect(view("settings=computers&add=cloud").view).toEqual({ page: "computers", pair: false, add: "cloud" });
+    expect(applyParams("", settingsParams({ page: "computers", pair: false, add: "cloud" }))).toBe(
+      "?settings=computers&add=cloud",
+    );
     expect(view("settings=unknown").tab).toBe("account");
   });
 

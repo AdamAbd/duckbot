@@ -16,7 +16,7 @@ export type SettingsView =
   | { page: "add-skill" }
   | { page: "skill-review"; skill: string }
   | { page: "vault" }
-  | { page: "computers"; pair: boolean }
+  | { page: "computers"; pair: boolean; add?: "cloud" }
   | { page: "usage" };
 
 /** Every query param the Settings Modal owns (removed on close). */
@@ -61,7 +61,8 @@ export function resolveSettingsView(search: URLSearchParams, hash = ""): { tab: 
     case "vault":
       return { tab, view: { page: "vault" } };
     case "computers":
-      return { tab, view: { page: "computers", pair: search.get("pair") === "desktop" } };
+      if (search.get("pair") === "desktop") return { tab, view: { page: "computers", pair: true } };
+      return { tab, view: { page: "computers", pair: false, ...(add === "cloud" ? { add } : {}) } };
     case "usage":
       return { tab, view: { page: "usage" } };
   }
@@ -94,7 +95,7 @@ export function settingsParams(view: SettingsView): Record<string, string | null
     case "vault":
       return { ...cleared, settings: "vault" };
     case "computers":
-      return { ...cleared, settings: "computers", pair: view.pair ? "desktop" : null };
+      return { ...cleared, settings: "computers", pair: view.pair ? "desktop" : null, add: view.add ?? null };
     case "usage":
       return { ...cleared, settings: "usage" };
   }

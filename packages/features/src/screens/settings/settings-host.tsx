@@ -166,6 +166,8 @@ function SettingsBody({
           pair={view.pair}
           onPair={() => go({ page: "computers", pair: true })}
           onPaired={() => go({ page: "computers", pair: false }, true)}
+          addCloud={view.add === "cloud"}
+          onAddCloud={(open) => go({ page: "computers", pair: false, ...(open ? { add: "cloud" } : {}) }, !open)}
         />
       );
     case "usage":
