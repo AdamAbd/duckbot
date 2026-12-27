@@ -194,3 +194,18 @@ export const sharedMemories = sqliteTable("shared_memories", {
   content: text("content").notNull(),
   updatedAt: integer("updated_at", { mode: "number" }).notNull(),
 });
+
+/**
+ * Bots in deletion (M23). One row until every step is done, so a crash or a failed step continues
+ * from `step` (packages/harness/src/bot/bot-deletion.ts). Ids only, no private data.
+ */
+export const botDeletions = sqliteTable("bot_deletions", {
+  botId: text("bot_id").primaryKey(),
+  /** The step to run next. */
+  step: text("step").notNull(),
+  /** Failed attempts of this step, for the retry delay. */
+  attempts: integer("attempts").default(0).notNull(),
+  /** `agents` schedule id of the alarm that continues the work. */
+  scheduleId: text("schedule_id"),
+  startedAt: ms("started_at").notNull(),
+});

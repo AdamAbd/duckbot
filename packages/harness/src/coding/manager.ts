@@ -801,6 +801,10 @@ export class CodingRunManager implements ExecutorSink {
     return true;
   }
 
+  hasActive(): boolean {
+    return this.active().length > 0;
+  }
+
   /** Kill switch for every active Run of this Bot, in parallel. */
   async cancelAll(reason: "pause_all" | "revoked" = "pause_all"): Promise<number> {
     const runs = this.active();

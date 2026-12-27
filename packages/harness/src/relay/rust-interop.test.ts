@@ -226,7 +226,7 @@ function setup() {
   return { relay, sockets, delivered };
 }
 
-async function handshake(t: ReturnType<typeof setup>, opts: { forge?: boolean } = {}) {
+async function handshake(t: ReturnType<typeof setup>, opts: { forge?: boolean; activeRuns?: string[] } = {}) {
   const key = await rustDeviceKey();
   const desktopId = newDesktopId();
   expect(isDesktopId(desktopId)).toBe(true);
@@ -247,7 +247,7 @@ async function handshake(t: ReturnType<typeof setup>, opts: { forge?: boolean } 
   const signer = opts.forge ? await rustDeviceKey() : key;
   const signature = await signer.sign(`duckbot-relay-v1\n${desktopId}\n${challenge.nonce}`);
   expect(signature).toMatch(/^[A-Za-z0-9_-]{86}$/);
-  await t.relay.onMessage(socket, rust.helloAuth(desktopId, signature));
+  await t.relay.onMessage(socket, rust.helloAuth(desktopId, signature, opts.activeRuns));
   return { socket, desktopId, key };
 }
 
@@ -304,6 +304,13 @@ describe("Rust daemon interoperability (frames exactly as the daemon emits them)
     const sig = await key.sign(`duckbot-relay-v1\n${id}\n${(c as { nonce: string }).nonce}`);
     await t2.relay.onMessage(s2, rust.helloAuth(id, sig).replace('"protocol":1', '"protocol":2'));
     expect(s2.closed?.code).toBe(4426);
+  });
+
+  it("stops an active Run of a Bot that was deleted while the Desktop was offline", async () => {
+    const t = setup();
+    const { socket } = await handshake(t, { activeRuns: ["run_deleted"] });
+    const cancel = await socket.next((f) => f.kind === "command" && f.name === "session.cancel");
+    expect(cancel).toMatchObject({ payload: { runId: "run_deleted", reason: "revoked" } });
   });
 
   it("agents.detect result as agents.rs serializes it (no `version` when not installed)", async () => {

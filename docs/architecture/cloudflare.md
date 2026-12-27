@@ -71,7 +71,7 @@ flowchart LR
 Mandatory DO rules:
 
 - **Derive every DO name from the authenticated session**, never from URL parameters (`twibbot/app` security rule).
-- **Never rename scheduler callback methods** (`fireRoutine`, `heartbeat`, `dream`) because stored alarms depend on exact method names.
+- **Never rename scheduler callback methods** (`fireRoutine`, `heartbeat`, `dream`, `continueBotDeletion`) because stored alarms depend on exact method names.
 - **WebSocket Hibernation is always active (~10s idle) and DOs evict after ~70–140s idle.** Never keep durable state in JavaScript memory. Persist state to SQLite or `connection.state`, and wrap long operations in `keepAliveWhile()`.
 - **Accept only HTTPS and WSS.** Reject plain HTTP and WS connections.
 - **DO alarms have a 15-minute wall-time limit.** Dispatch long tasks asynchronously to Computer or Desktop and receive results as messages.
@@ -85,6 +85,39 @@ Mandatory DO rules:
 | **KV** | Coding Agent vendor policy and feature flags | Fast global reads and instant updates without deploys |
 | **R2** | Skill file contents, attachments, Activity Log archives | Large objects read infrequently |
 | **Vectorize** | Long-term Memory embeddings | Vector similarity search |
+
+## Bot Deletion
+
+`DELETE /api/bots/:bot` calls `UserHub.deleteBot(botId)`. `BotDeletions` (`packages/harness/src/bot/bot-deletion.ts`) removes every place that keeps data of one Bot, in this order:
+
+| Step | Place | Data |
+|---|---|---|
+| `block` | D1 `bots.deleting_at` | Mark only. From now on no request, Trigger, email, or Bot finds this Bot |
+| `stop` | Memory and alarms of `BotAgent` | Active turns, Coding Agent Runs, Routines, Heartbeat, Dreaming, and open sockets |
+| `surfaces` | `GroupDO`, `ChannelDO`, D1 `group_members`, `channel_members`, `groups.lead_bot_id` | Memberships, queued replies, and active replies |
+| `memory-index` | Vectorize | Vectors of Long-term Memory. The ids are in the `BotAgent`, so this step is before `object` |
+| `object` | `BotAgent` SQLite and alarms | Chats, Memory, Activity Log, Tasks, Routines, Triggers, Runs, Approvals, Usage, Coding Agent Runs, and settings |
+| `files` | R2 `attachments/<user>/<bot>/`, `archive/<user>/<bot>/`, `reports/<id>.html` | Attachments, archived Activity Logs, and reports. The report keys are in D1, so this step is before `directory` |
+| `directory` | D1 `reports`, `email_threads`, `email_messages` | Report links and email threads |
+| `hub` | `UserHub` `desk_items`, `secret_requests`, `shared_memories`, `shared_profile.updated_by_bot_id` | Desk items, Secret requests, copies of shared Memories, and the id of the last writer of a Profile entry |
+| `relay` | `DesktopRelay` `runs`, `bots` | Run routes. A Desktop that was offline stops its Runs of this Bot when it connects |
+| `record` | D1 `bots` | The Bot itself |
+
+Rules:
+
+- The `UserHub` stores the next step in `bot_deletions` and sets an alarm before each step. After a crash or a failed step, the work continues from that step. The wait between attempts starts at 5 seconds and doubles to a maximum of 1 hour.
+- Each step is safe to repeat. Each statement uses the User id and the exact Bot id.
+- The API answers `200 {"status":"deleted"}` when all steps are complete, and `202 {"status":"deleting"}` when a step failed. A second request reports the same state. After the deletion the answer is `404`.
+- The Worker refuses the Chief of Staff. `UserHub.deleteBot` does not, because account deletion ([M42](../roadmap/phase-3-account.md#m42-download-and-delete)) uses the same function for every Bot.
+- A new place for Bot data needs a line in this table, a step, and a test in `bot-deletion.test.ts`.
+
+These items stay:
+
+- Messages in Groups and Channels, with the name of the Bot.
+- Profile and Secrets, because they belong to the User.
+- Work that the Bot gave to other Bots, with their copy of the text.
+- Work in Apps and on computers.
+- One `deleted` mark in the empty `BotAgent`. It has no private data and stops late calls.
 
 ## Routines and Timezones in `BotAgent` DO
 

@@ -166,7 +166,8 @@ export type SurfaceCard = z.infer<typeof SurfaceCard>;
 
 export const SurfaceAuthor = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("user") }),
-  z.object({ kind: z.literal("bot"), botId: Id }),
+  /** `name`: only for a Bot that is no longer a member (removed or deleted). */
+  z.object({ kind: z.literal("bot"), botId: Id, name: z.string().optional() }),
   z.object({ kind: z.literal("system") }),
 ]);
 export type SurfaceAuthor = z.infer<typeof SurfaceAuthor>;

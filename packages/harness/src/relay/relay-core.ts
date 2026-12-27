@@ -422,6 +422,11 @@ export class RelayCore {
     logEvent("info", "relay.online", { count: hello.activeRuns.length });
     // Runs this relay thinks are active but the daemon does not: they ended while offline.
     await this.failRuns(att.desktopId, new Set(hello.activeRuns), "offline");
+    // Runs of a Bot that was deleted while this Desktop was offline: nobody owns them, stop them.
+    for (const runId of hello.activeRuns) {
+      const known = this.p.sql.exec("SELECT 1 FROM runs WHERE run_id = ?", runId).toArray().length > 0;
+      if (!known) void this.command(att.desktopId, "session.cancel", { runId, reason: "revoked" });
+    }
     void this.command(att.desktopId, "projects.list", {}).then((r) => {
       if (r.ok) this.storeFolders(att.desktopId, r.payload);
     });
@@ -641,6 +646,13 @@ export class RelayCore {
     const run = this.p.sql.exec("SELECT desktop_id FROM runs WHERE run_id = ?", runId).toArray()[0];
     if (!run) return { ok: true, payload: { stopped: [] } };
     return this.command(String(run.desktop_id), "session.cancel", { runId, reason });
+  }
+
+  /** Delete Bot: stop its Runs and drop every row about it. */
+  async forgetBot(botName: string): Promise<void> {
+    await this.cancelAll(botName, "revoked");
+    this.p.sql.exec("DELETE FROM runs WHERE bot_name = ?", botName);
+    this.p.sql.exec("DELETE FROM bots WHERE bot_name = ?", botName);
   }
 
   /** Kill switch: every active Run of one Bot (or of every Bot), on every Desktop, in parallel. */

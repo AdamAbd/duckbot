@@ -31,6 +31,8 @@ export const bots = sqliteTable(
     character: text("character", { enum: ["chief-of-staff", "code-bot", "research-bot"] })
       .default("chief-of-staff")
       .notNull(),
+    /** Set when a deletion starts. Every lookup skips the Bot from then on; the row goes last. */
+    deletingAt: integer("deleting_at", { mode: "timestamp_ms" }),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).default(now).notNull(),
   },
   (t) => [uniqueIndex("bots_user_slug_uq").on(t.userId, t.slug), index("bots_user_idx").on(t.userId)],
