@@ -278,7 +278,7 @@ export function leaseHolderName(lease: Lease): string {
   return lease.holderName || (lease.holderKind === "agent" ? "A coding agent" : "A Bot");
 }
 
-/** Plain Lease line for a card or the Task detail: `Code Bot has it until 10:32`. */
+/** Plain Lease line for a card: `Code Bot has it until 10:32`. */
 export function leaseLine(lease: Lease | null, now: Date, formatTime: (d: Date) => string): string {
   if (!isLeaseActive(lease, now)) return "";
   return `${leaseHolderName(lease!)} has it until ${formatTime(new Date(lease!.expiresAt))}`;

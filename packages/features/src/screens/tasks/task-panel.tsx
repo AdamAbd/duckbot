@@ -244,7 +244,11 @@ function ThreadRow({ task, onOpen }: { task: TaskData; onOpen: (slug: string, th
         <DiscussTaskDialog
           task={task}
           onClose={() => setDiscussing(false)}
-          onLinked={(linked) => onOpen(linked.channelSlug, linked.threadId)}
+          onLinked={(linked) => {
+            // Mobile keeps this page mounted below the Channel: close the dialog first.
+            setDiscussing(false);
+            onOpen(linked.channelSlug, linked.threadId);
+          }}
         />
       ) : null}
     </TaskDetailRow>

@@ -620,7 +620,7 @@ export const API = {
     path: "/api/tasks/:task/thread",
     body: LinkTaskThreadInput,
     response: TaskView,
-    summary: "Link a Channel Thread (`threadId`), or open a new Thread about the Task (no `threadId`).",
+    summary: "Link a Channel Thread (`threadId`), or open a new Thread about the Task (no `threadId`; a linked Task keeps its Thread).",
   }),
   unlinkTaskThread: route({
     method: "DELETE",

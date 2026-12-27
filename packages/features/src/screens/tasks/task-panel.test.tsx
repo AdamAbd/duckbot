@@ -137,6 +137,7 @@ it("opens the linked Thread after Discuss", async () => {
   await waitFor(() =>
     expect(navigate).toHaveBeenCalledWith({ pathname: "/channels/launch", search: { thread: "cthr_1" } }),
   );
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
 it("keeps the dialog open with a message when Discuss fails, and a retry opens the Thread", async () => {
