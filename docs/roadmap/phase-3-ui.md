@@ -348,14 +348,14 @@ The counts include alternatives and repeated screens. The `Existing` lanes show 
 
 [ADR 0014](../adr/0014-shadcn-base-ui.md) selects Base UI. The migration changes component behavior, not the visual style. Start with the Settings Dialog.
 
-1. Build one Base UI Dialog in Settings with the current props.
-2. Compare focus, form reset, nested menus, hydration, bundle size and screen reader output with Radix UI.
-3. Record the results before you migrate the next component.
+1. Build one Base UI Dialog in Settings with the current props. Done.
+2. Compare focus, form reset, nested menus, hydration, bundle size and screen reader output with Radix UI. Done, but a person must listen with VoiceOver.
+3. Record the results before you migrate the next component. Done: [continue the migration](../analysis/settings-dialog-base-ui.md).
 
 | Library | Evidence in the code | Proposed use |
 |---|---|---|
 | [Radix UI](https://www.radix-ui.com/primitives/docs/components/dialog) | 35 web files in `packages/ui/src` import `radix-ui`. | Replace it one component at a time. |
-| [Base UI](https://base-ui.com/react/components/dialog) | One file, `combobox.web.tsx`, imports `@base-ui/react`. | Use it for new web and Desktop controls. |
+| [Base UI](https://base-ui.com/react/components/dialog) | `combobox.web.tsx` and `base-dialog.tsx` (Settings Modal) import `@base-ui/react`. | Use it for new web and Desktop controls. |
 | [UI SDK](https://github.com/vercel-labs/ui) | Only the gallery uses it, at `0.1.0-beta.25`. | Keep the beta out of the application. |
 | RN Primitives | Native files use `@rn-primitives` packages. | Keep native controls. Test them on devices. |
 
@@ -366,8 +366,8 @@ The [16 December gallery trial](../../packages/ui/gallery/dialog-comparison.test
 - All three libraries pass the same Switch test and nine Dialog tests in total.
 - The Dialog tests cover names, descriptions, initial focus, focus return and nested dialogs.
 - The jsdom test adds a display rule because jsdom has no `showPopover()`. A separate Chrome run passes without this rule.
-- The trial used `radix-ui` 1.8.4. The code uses 1.9.0, so the comparison needs a new run.
-- The trial does not cover screen readers, native devices, hydration or bundle size.
+- The trial used `radix-ui` 1.8.4. The [new comparison](../analysis/settings-dialog-base-ui.md) uses 1.9.0. It adds form reset, hydration and bundle size.
+- No trial covers native devices.
 - The Switch sample uses solid cards since M20. The trial results are from the older glass sample.
 
 ## Research
