@@ -52,6 +52,10 @@ export function useBotChat(bot: string, threadId = "main") {
       if (s === "open") {
         // After a reconnect, refetch what may have changed while the socket was down.
         if (wasOpen.current) void qc.invalidateQueries({ queryKey: ["bots", bot] });
+        // The first time, only the thread: the cache can be older than the socket, which sends only new events.
+        else
+          for (const queryKey of [queryKeys.messages(bot, threadId), queryKeys.turns(bot, threadId)])
+            void qc.invalidateQueries({ queryKey });
         wasOpen.current = true;
       }
     });
@@ -80,7 +84,7 @@ export function useBotChat(bot: string, threadId = "main") {
       offChunk();
       socket.stop();
     };
-  }, [socket, store, qc, bot]);
+  }, [socket, store, qc, bot, threadId]);
 
   // Desk changes the Bot reports while this thread is open: a toast on web and mobile, a native
   // notification on Desktop (Phase 1: no action buttons; a click focuses the app).
