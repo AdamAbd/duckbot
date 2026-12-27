@@ -72,7 +72,7 @@ The owner closed the open questions of 21 tickets. The code has only the changes
 | Profile Proposal store | The separate store on the server is correct ([ADR 0002](../adr/0002-agents-sdk-host-tanstack-ai-loop.md)). | [#55](https://github.com/AdamAbd/duckbot/issues/55), [#56](https://github.com/AdamAbd/duckbot/issues/56) |
 | Long-term Memory | The User cannot edit an entry directly. The User selects `Forget`, or tells the Bot the correction in chat. Done. | [#56](https://github.com/AdamAbd/duckbot/issues/56) |
 | Paused Routines | They show in a section `Paused` below the agenda. The User resumes them in chat. | [#57](https://github.com/AdamAbd/duckbot/issues/57) |
-| Bot of a new Task | New Task keeps the Bot field. The default is the Bot of the active filter, or the Chief of Staff. | [#60](https://github.com/AdamAbd/duckbot/issues/60) |
+| Bot of a new Task | New Task keeps the Bot field. The default is the Bot of the active filter, or the Chief of Staff. Done on web and Desktop. | [#60](https://github.com/AdamAbd/duckbot/issues/60) |
 | Release of a Task | The Task goes to `To do`. | [#62](https://github.com/AdamAbd/duckbot/issues/62) |
 | `Take control` before M15 | The button is hidden. | [#64](https://github.com/AdamAbd/duckbot/issues/64) |
 | `Remove` and `Disconnect` | `Remove` deletes a paired computer. `Disconnect` only ends a view session and keeps the device trust. Done for `Remove`. | [#66](https://github.com/AdamAbd/duckbot/issues/66) |
@@ -177,7 +177,8 @@ All 21 feature pages in Figma use these rules. The [Solid Layers samples](https:
 - **Destructive action:** the last button that deletes, removes, or disconnects something is red. An action that the User can turn on again, such as `Turn off`, is not red. `Stop for everyone` in Admin is red, because it changes what all Users have.
 - **Orange text:** only for something that needs the User, such as `Needs your Approval`, and for warnings.
 - **Bot tint:** only in Groups and Channels. The palette has eight tints. The first tokens are `tint/chief-of-staff`, `tint/research-bot`, and `tint/code-bot`. M21 adds the other five. Bubbles in direct chat stay grey.
-- **Routines and Tasks lists:** one card for each day or status. On Routines, the title in the Top Bar is 16 px, and the week and section titles are 18 px (approved pages, OD-10.3).
+- **Routines and Tasks lists:** one card for each day or status. The title in the Top Bar is 16 px. The week and section titles are 18 px (approved pages, OD-10.3).
+- **View switch of a page:** put it at the left in the Top Bar, for example `List` and `Board` of Tasks. In the code, use `leading` of `TopBar`.
 - **Skills:** no icon or logo on a Skill. The catalog and the details page show the name, a short description, and the publisher (`By acme`). The installed list and Bot settings show only the name and the publisher. A topic card has an icon. Apps keep their logos.
 
 Use these parts from `packages/ui`. Each part has one contract for web and native. Do not draw a card, a row, or an empty state in a screen.
@@ -187,10 +188,10 @@ Use these parts from `packages/ui`. Each part has one contract for web and nativ
 | `ListCard` with `ListRow` | Related rows in one card. A row has an icon, a title, a description, and a value. At the end it can have a `chevron`, or one Switch, Button, or Select in `actions`. `valueTone="warning"` is the orange text |
 | `ListSection` | The same card from a list of data, with a title |
 | `SectionHeader` | The title above a card or a grid, with a quiet number and one small action |
-| `GroupHeader` | The title of a group of cards on a page. `size="lg"` (18 px) is only for Desk |
+| `GroupHeader` | The title of a group of cards on a page. `size="lg"` (18 px) is only for Desk and Tasks |
 | `Card` | One free block of content that is not a row |
 | `Badge` | A short word about a state, for example `Expired` |
-| `CountBadge` | A number of items that wait or are new. For a quiet total, use `count` of `SectionHeader` |
+| `CountBadge` | A number of items that wait or are new, and the number of Tasks in each status (approved pages, OD-10.3). For a quiet total, use `count` of `SectionHeader` |
 | `ThreadCard`, `CardActions` | A card in a chat or in Desk, and its buttons. The main action is first, at the left |
 | `Alert` | A message in a page. `warning` and `destructive` color only the icon and the title |
 | `FilterMenu` | All filters of a page in one menu. It is one icon button in the Top Bar |

@@ -53,3 +53,9 @@ it("shows only the actions that the page gives", () => {
   expect(work).toHaveBeenCalledOnce();
   expect(screen.queryByRole("button", { name: "More" })).toBeNull();
 });
+
+it("shows the view switch of a page before the title", () => {
+  render(<TopBar title="Tasks" leading={<span>Views</span>} actions={<button type="button">New task</button>} />);
+  const title = screen.getByRole("heading", { level: 1 });
+  expect(screen.getByText("Views").compareDocumentPosition(title)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+});

@@ -142,7 +142,8 @@ describe("Email for Bots", () => {
 });
 
 describe("Tasks", () => {
-  it("saves the list, the board, one Task, and New task", async () => {
+  it("saves the list, the board, one Task, New task, and the empty and removed pages", async () => {
+    await s.shoot("08-tasks", "empty", { path: "/tasks", ready: hasText("No tasks yet") });
     const prices = await s.api.createTask({
       bot: "research-bot",
       title: "Collect competitor prices",
@@ -165,6 +166,22 @@ describe("Tasks", () => {
     const ready = hasText("Ship the price page");
     await s.shoot("08-tasks", "list", { path: "/tasks", ready });
     await s.shoot("08-tasks", "board", { path: "/tasks?view=board", ready });
+    await s.shoot("08-tasks", "filter", {
+      path: "/tasks?bot=chief-of-staff",
+      ready: hasText("Weekly summary"),
+      prepare: () => {
+        s.browser.click('button[aria-label="Filter Tasks"]');
+        s.browser.waitFor(`!!document.querySelector('[role="menu"][data-open]')`);
+      },
+    });
+    await s.shoot("08-tasks", "no-match", {
+      path: "/tasks?bot=code-bot&status=blocked",
+      ready: hasText("No matching Tasks"),
+    });
+    await s.shoot("08-tasks", "removed", {
+      path: "/tasks?task=task_missing",
+      ready: hasText("Task no longer available"),
+    });
     await s.shoot("08-tasks", "task-details", {
       path: `/tasks?task=${page.id}`,
       ready: `!!document.querySelector('[data-slot="task-panel"]') && ${hasText("Waits on")}`,

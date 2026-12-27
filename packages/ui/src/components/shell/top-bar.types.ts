@@ -34,6 +34,8 @@ export interface TopBarProps {
    * opens the sidebar by default; set this to override. Desktop ignores it.
    */
   onMenu?: () => void;
+  /** The view switch of a page (`TasksViewTabs`), on the left. On mobile after the hamburger. */
+  leading?: ReactNode;
   /** Extra right-side actions (replaces Work/More when given). */
   actions?: ReactNode;
   className?: string;

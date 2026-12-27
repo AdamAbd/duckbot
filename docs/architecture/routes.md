@@ -11,7 +11,7 @@ If the session check gets no answer from the server, the page shows `Could not l
 No page shows technical error details.
 The web Worker returns HTML for page errors. These documents have no client script. They use the theme of the cookie `duckbot-theme`: the theme (`light` or `dark`) that the web application showed last in this browser. Without the cookie, they are light.
 Unknown API routes return JSON.
-A failed part of Desk, Tasks, or Routines shows one shared recovery part with `Try again`, and the page stays. A removed Task or Routine shows the same part with `Back to tasks` or `Back to routines`.
+A failed part of Desk, Tasks, or Routines shows one shared recovery part with `Try again`, and the page stays. A removed Task or Routine shows the same part with `Back to tasks` or `Back to routines`. `Back to tasks` keeps the view and the filters.
 A Group or Channel address that returns `404` from the API shows the same `404` screen, without `Retry`.
 All other load errors of a Group or a Channel keep the page and show `Retry`. An error or a lost connection is not a `404`.
 Use `/404` and `/500` to check the pages.
@@ -213,7 +213,7 @@ Select the User avatar and name at the bottom of the Sidebar. This opens the **U
 - **Actions in a Bot chat:** `Work` opens and closes the Work Panel (`?panel=work`). `More` opens `?panel=profile`. On mobile, the two buttons share one pill.
 - **Group:** The pill shows two avatars, the name, and the number of Bots. The selector `Who replies` and the menu of the Group are at the right.
 - **Channel:** The pill shows `#` and the name. The menu of the Channel is at the right.
-- **Other pages:** A centered title and the actions of the page.
+- **Other pages:** A centered title and the actions of the page. Tasks also shows `List` and `Board` at the left.
 - **Mobile:** Back is at the left of the pill and opens `/chat`. Pages without a conversation show the Sidebar button.
 - **Small width:** The pill shortens a long name. It does not cover an action.
 

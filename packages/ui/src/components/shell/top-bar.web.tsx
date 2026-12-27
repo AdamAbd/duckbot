@@ -53,11 +53,15 @@ export function BotIdentity({ name, characters, detail, logo, onSelect, state }:
  * Top Bar (64): the pill or the title in the centre, the actions on the right. With little space the
  * centre moves and gets shorter, so it never covers an action.
  */
-export function TopBar({ identity, title, onWork, workOpen = false, onMore, actions, className }: TopBarProps) {
+export function TopBar({ identity, title, onWork, workOpen = false, onMore, leading, actions, className }: TopBarProps) {
   return (
     <header data-slot="top-bar" className={cn("flex h-header shrink-0 items-center gap-2 px-4", className)}>
       {/* As wide as `Show sidebar`, which is here when the sidebar is hidden. */}
-      <div aria-hidden="true" className="min-w-8 flex-1 basis-0" />
+      {leading ? (
+        <div className="flex flex-1 basis-0 items-center group-has-[[data-collapsed=web]]/shell:pl-10">{leading}</div>
+      ) : (
+        <div aria-hidden="true" className="min-w-8 flex-1 basis-0" />
+      )}
       {identity ? (
         <BotIdentity {...identity} />
       ) : title ? (
