@@ -166,7 +166,7 @@ All 21 feature pages in Figma use these rules. The [Solid Layers samples](https:
 - **Destructive action:** the last button that deletes, removes, or disconnects something is red. An action that the User can turn on again, such as `Turn off`, is not red. `Stop for everyone` in Admin is red, because it changes what all Users have.
 - **Orange text:** only for something that needs the User, such as `Needs your Approval`, and for warnings.
 - **Bot tint:** only in Groups and Channels. The palette has eight tints. The first tokens are `tint/chief-of-staff`, `tint/research-bot`, and `tint/code-bot`. M21 adds the other five. Bubbles in direct chat stay grey.
-- **Routines and Tasks lists:** one card for each day or status.
+- **Routines and Tasks lists:** one card for each day or status. On Routines, the title in the Top Bar is 16 px, and the week and section titles are 18 px (approved pages, OD-10.3).
 - **Skills:** no icon or logo on a Skill. The catalog and the details page show the name, a short description, and the publisher (`By acme`). The installed list and Bot settings show only the name and the publisher. A topic card has an icon. Apps keep their logos.
 
 ### Figma components

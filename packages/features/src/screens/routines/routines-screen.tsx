@@ -59,9 +59,10 @@ import {
 } from "../desk/shared";
 
 /**
- * `/routines` (lane E): a read-only week agenda (no create button: Routines and Triggers are made
- * and changed only by asking a Bot in chat) with one card for each day, the now line, a date range
- * popover, the sections `Paused` and `Triggers`, a Bot filter in the Top Bar, and a Routine detail (`?routine=<id>&rbot=<slug>`; a removed Routine opens its own page). Query: `?bot=&week=YYYY-MM-DD` (Monday).
+ * `/routines`: a read-only week agenda with one card for each day, then `Paused` and `Triggers`. The
+ * User makes and changes Routines and Triggers only in chat, so the page has no button for that.
+ * Query: `?bot=&week=YYYY-MM-DD&day=YYYY-MM-DD` (`week` is a Monday). `?routine=<id>&rbot=<slug>`
+ * opens the details, and a removed Routine opens its own page.
  */
 
 const APP_NAMES: Record<string, string> = {
@@ -128,8 +129,8 @@ export function RoutinesScreen() {
   const hasContent = routines.length > 0 || triggers.length > 0;
   const failed = data.isError || data.isPaused;
   const failure = <RoutinesFailure offline={data.isPaused} onRetry={() => data.refetch()} />;
-  // A week that does not load keeps the strip, so the User can go back. The first load has no strip.
-  const showStrip = hasContent || (!data.data && week !== mondayOf(today));
+  // A week or a day that the User selected stays on the page while it loads and after an error.
+  const showStrip = hasContent || (!data.data && Boolean(nav.search.week || selected));
 
   if (isMissing(detail.error))
     return (

@@ -19,7 +19,11 @@ export function AgendaSection({ label, meta, count, children, hint, className }:
       <div className="flex items-center gap-2">
         <h2 className="text-lg font-semibold text-foreground">{label}</h2>
         {meta ? <span className="text-sm text-muted-foreground">{meta}</span> : null}
-        {count === undefined ? null : <Badge className="min-w-5 px-1.5 tabular-nums">{count}</Badge>}
+        {count === undefined ? null : (
+          <Badge variant="secondary" className="min-w-5 px-1.5 tabular-nums">
+            {count}
+          </Badge>
+        )}
       </div>
       {children ? (
         <div

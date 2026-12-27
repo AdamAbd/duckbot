@@ -22,7 +22,11 @@ export function AgendaSection({ label, meta, count, children, hint, className }:
           {label}
         </Text>
         {meta ? <Text className="text-muted-foreground">{meta}</Text> : null}
-        {count === undefined ? null : <Badge>{String(count)}</Badge>}
+        {count === undefined ? null : (
+          <Badge variant="secondary" className="min-w-5 px-1.5">
+            {String(count)}
+          </Badge>
+        )}
       </View>
       {children ? (
         <View
@@ -138,7 +142,7 @@ export function WeekStrip({
           </Button>
         </View>
       </View>
-      <View className="flex-row rounded-surface bg-track p-1">
+      <View className="flex-row rounded-surface bg-track p-1 shadow-solid-inset">
         {days.map((d) => {
           // Without a selected day, the strip marks today.
           const marked = selectedDate ? d.date === selectedDate : d.today;
@@ -146,7 +150,7 @@ export function WeekStrip({
             <Pressable
               key={d.date}
               role="button"
-              aria-label={`${d.weekday} ${d.day}`}
+              aria-label={`${d.weekday} ${d.day}${d.today ? ", today" : ""}`}
               aria-selected={d.date === selectedDate}
               onPress={() => onSelectDate?.(d.date)}
               className={cn(

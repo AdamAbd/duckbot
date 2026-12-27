@@ -237,6 +237,12 @@ describe("Page states", () => {
     expect(load.mock.calls[1]).toEqual(load.mock.calls[0]);
   });
 
+  it("keeps a selected day of the current week after a failed load", async () => {
+    show(() => Promise.reject(new Error("network")), { day: "2026-12-10" });
+    expect(await screen.findByText("Could not load routines")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Thu 10" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
   it("says that the User is offline, and loads when the connection returns", async () => {
     const load = vi.fn(async (query: { from?: string }) => (query.from?.startsWith("2026-12-07") ? WEEK : NONE));
     show(load);
