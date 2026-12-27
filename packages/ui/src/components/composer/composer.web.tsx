@@ -76,6 +76,8 @@ export function Composer({
   const [multiline, setMultiline] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
+  const onePress = useOnePress();
+
   // Live values for the editor extensions, which are created once.
   const live = useRef({
     placeholder,
@@ -219,6 +221,7 @@ export function Composer({
       },
     },
     onUpdate: ({ editor: e }) => {
+      onePress.edited();
       setEmpty(e.isEmpty);
       setMultiline(e.view.dom.scrollHeight > 28);
       live.current.onChange?.(e.isEmpty ? "" : e.getMarkdown());
@@ -257,7 +260,6 @@ export function Composer({
     editor.commands.clearContent(true);
   }, [editor, clearKey]);
 
-  const onePress = useOnePress();
   const running = state === "running";
   const expanded = attachments.length > 0 || multiline;
   const pick = (item: PickerItem) => live.current.command?.({ id: item.id, label: item.label });
@@ -344,7 +346,7 @@ export function Composer({
               <Button
                 size="icon-sm"
                 aria-label="Stop"
-                onClick={() => onePress(() => onStop?.())}
+                onClick={() => onePress.press("stop", () => onStop?.())}
                 className="rounded-control"
               >
                 <Square className="size-3! fill-current" />
@@ -361,7 +363,15 @@ export function Composer({
                     size="icon-sm"
                     aria-label={locked ? "Cancel send" : "Send"}
                     disabled={!locked && !canSend}
-                    onClick={() => onePress(() => (locked ? onCancelSend?.() : live.current.submit()))}
+                    onClick={() =>
+                      locked
+                        ? onePress.press("cancel", () => onCancelSend?.())
+                        : onePress.press("send", () => live.current.submit())
+                    }
+                    // A key that stays down must not send and cancel again and again.
+                    onKeyDown={(e) => {
+                      if (e.repeat) e.preventDefault();
+                    }}
                     className="rounded-control"
                   >
                     {locked ? <Square className="size-2! fill-current" /> : <ArrowUp />}

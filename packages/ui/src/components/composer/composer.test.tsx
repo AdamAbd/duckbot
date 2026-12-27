@@ -157,6 +157,56 @@ describe("Composer", () => {
     expect(dom.textContent).toBe("");
   });
 
+  it("sends new text at once, and a double click sends one time without cancel or Stop", async () => {
+    const onSubmit = vi.fn();
+    const onStop = vi.fn();
+    const onCancelSend = vi.fn();
+    const props = { onSubmit, onStop, onCancelSend };
+    const view = render(<Composer {...props} />);
+    const dom = await waitFor(() => {
+      const el = view.container.querySelector<HTMLElement & { editor?: Editor }>(".tiptap");
+      if (!el?.editor) throw new Error("editor not ready");
+      return el;
+    });
+    const write = (text: string) => act(() => void dom.editor!.commands.insertContent(text));
+    const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+    const now = vi.spyOn(Date, "now").mockReturnValue(10_000);
+    try {
+      write("Hello");
+      click("Send");
+      write("Hello");
+      now.mockReturnValue(10_100);
+      click("Send");
+      expect(onSubmit).toHaveBeenCalledTimes(2);
+
+      // Send became Stop below the pointer. Ignored clicks do not make the time longer.
+      view.rerender(<Composer {...props} state="running" />);
+      for (const at of [10_200, 10_400, 10_590]) {
+        now.mockReturnValue(at);
+        click("Stop");
+      }
+      expect(onStop).not.toHaveBeenCalled();
+      now.mockReturnValue(10_600);
+      click("Stop");
+      click("Stop");
+      expect(onStop).toHaveBeenCalledTimes(2);
+
+      // A double click on the cancel button does not send again, but new text goes out.
+      now.mockReturnValue(20_000);
+      view.rerender(<Composer {...props} attachments={uploading} sending={{}} />);
+      click("Cancel send");
+      view.rerender(<Composer {...props} attachments={uploading} />);
+      click("Send");
+      expect(onCancelSend).toHaveBeenCalledOnce();
+      expect(onSubmit).toHaveBeenCalledTimes(2);
+      write("New");
+      click("Send");
+      expect(onSubmit).toHaveBeenCalledTimes(3);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it("turns Send off after a failed upload", async () => {
     await setup({ defaultValue: "Read", attachments: [{ ...uploading[0]!, state: "error" }] });
     expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);

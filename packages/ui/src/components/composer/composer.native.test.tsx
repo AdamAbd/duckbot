@@ -212,6 +212,30 @@ describe("native Composer", () => {
     expect(editor.clear).toHaveBeenCalledOnce();
   });
 
+  it("sends new text at once, and a double tap does not stop the Bot", async () => {
+    const onStop = vi.fn();
+    const now = vi.spyOn(Date, "now").mockReturnValue(10_000);
+    try {
+      const typed = () => editor.props!.onStatus({ empty: false, multiline: false, inCode: false });
+      render(<Composer state="running" onStop={onStop} />);
+      await act(typed);
+      fireEvent.click(screen.getByLabelText("Send"));
+      fireEvent.click(screen.getByLabelText("Send"));
+      expect(editor.submit).toHaveBeenCalledTimes(2);
+      await act(() => editor.props!.onStatus({ empty: true, multiline: false, inCode: false }));
+      for (const at of [10_100, 10_300, 10_490]) {
+        now.mockReturnValue(at);
+        fireEvent.click(screen.getByLabelText("Stop"));
+      }
+      expect(onStop).not.toHaveBeenCalled();
+      now.mockReturnValue(10_500);
+      fireEvent.click(screen.getByLabelText("Stop"));
+      expect(onStop).toHaveBeenCalledOnce();
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it("forwards onChange from both the DOM editor bridge and the TextInput fallback", async () => {
     const onChange = vi.fn();
     render(<Composer onChange={onChange} />);

@@ -155,6 +155,7 @@ export default function ComposerEditor({
 }: ComposerEditorProps) {
   const files = useRef({ uploadsReady, hasFiles, uploadFailed, locked });
   files.current = { uploadsReady, hasFiles, uploadFailed, locked };
+  const lastKept = useRef({ markdown: "", at: 0 });
   const root = useRef<HTMLDivElement>(null);
   const ready = useRef(false);
   const wasInCodeBlock = useRef(false);
@@ -298,6 +299,10 @@ export default function ComposerEditor({
     const { uploadsReady: allReady, uploadFailed: failed, locked: waits, hasFiles: some } = files.current;
     if (failed || waits || (markdown === "" && !some)) return;
     if (!allReady) {
+      // `locked` and `clear` come over the bridge later. A second tap must not send the same text again.
+      const quick = lastKept.current.markdown === markdown && Date.now() - lastKept.current.at < 500;
+      if (quick) return;
+      lastKept.current = { markdown, at: Date.now() };
       void onSubmitPayload({ markdown, mentions, json, kept: true });
       return;
     }
