@@ -196,7 +196,7 @@ The bar, the More menu, the mobile menu, and all copy actions are in the code fo
 
 These states have Figma screens. Each one uses the components in [ADR 0011](../adr/0011-chat-components-shadcn-ai-elements.md).
 
-- **Approval during a Turn**. Show one inline card. Dock it above the Composer only when the card leaves the visible area.
+- **Approval during a Turn**. Show one inline card. Dock it above the Composer only when the card leaves the visible area. The docked card shows `Approve`, `Deny`, and `Show all values`, which opens the inline card. If the User must read the values first, it shows `Show` and `Deny`.
 - **Question from the Bot:** The question attaches to the Composer, and the User answers there.
 - **Scroll position:** Chat opens at the latest message. New text stays above the Composer until the User scrolls up.
 - **Jump button:** When the User scrolls up, a button shows `New reply`. It has no text for an Approval, because the docked Approval card already asks the User.

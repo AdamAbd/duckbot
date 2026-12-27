@@ -1,4 +1,5 @@
 import {
+  APP_APPROVAL_TOOL,
   classifyAppTool,
   decide,
   DEFAULT_APP_CATALOG,
@@ -168,7 +169,7 @@ export function appTools(
     execute,
   };
   const useWithApproval: HarnessTool<z.infer<typeof UseAppToolInput>> = {
-    name: "use_app_tool_with_approval",
+    name: APP_APPROVAL_TOOL,
     description: "Run one App tool that find_app_tools gives the policy `ask`. The User approves first.",
     source: "app",
     inputSchema: UseAppToolInput,

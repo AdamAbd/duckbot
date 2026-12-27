@@ -27,6 +27,8 @@ export interface LiveState {
   secretRequestIds: string[];
   /** Server-confirmed Approval states (render cards only from these and `GET .../approvals`). */
   approvals: Record<string, "pending" | "approved" | "denied" | "expired">;
+  /** Bumps with each Approval event, also when only the saved result changed: refetch `useApprovals`. */
+  approvalVersion?: number;
   /** Bumps when a message was persisted: refetch `useMessages`. */
   threadVersion: Record<string, number>;
   /** Bumps when a Desk item was added or changed: refetch `useDesk`. */
@@ -108,7 +110,11 @@ export function reduceLive(state: LiveState, event: DuckbotEvent): LiveState {
         ? state
         : { ...state, secretRequestIds: [...state.secretRequestIds, event.value.requestId] };
     case DUCKBOT_EVENTS.approvalUpdated:
-      return { ...state, approvals: { ...state.approvals, [event.value.approvalId]: event.value.status } };
+      return {
+        ...state,
+        approvalVersion: (state.approvalVersion ?? 0) + 1,
+        approvals: { ...state.approvals, [event.value.approvalId]: event.value.status },
+      };
     case DUCKBOT_EVENTS.threadUpdated:
       return {
         ...state,

@@ -1,24 +1,29 @@
 import { ApiError, useEmailSettings, useResolveApproval } from "@duckbot/data";
 import { effectiveApprovalStatus, routineCard } from "@duckbot/domain";
-import { ApprovalCard, ApprovalResult, EmailSendPreview } from "@duckbot/ui";
+import { ApprovalCard, ApprovalPending, ApprovalResult, EmailSendPreview } from "@duckbot/ui";
 import { useRef, useState, type ReactNode } from "react";
-import { toast } from "@duckbot/ui";
 import { CreatedRoutineCard, NewRoutineCard } from "./routine-card";
-import { approvalDescription, approvalResult, approvalRows, emailPreview, type ApprovalView } from "./thread-model";
+import {
+  approvalDescription,
+  approvalResult,
+  approvalRows,
+  emailPreview,
+  type ApprovalView,
+  visibleText,
+} from "./thread-model";
 
 type Busy = "approving" | "denying" | null;
 /** `choice`: the selected time of a Routine card. */
 type Answer = { editedArgs?: unknown; choice?: number };
 
 /**
- * Resolve through REST; the card changes only when the server confirms (ADR 0011). `inline`: each
- * error is in `errors`, so the item itself shows it (Desk). Without it, most errors show in a Toast.
+ * Resolve through REST; the card changes only when the server confirms (ADR 0011). After an error the
+ * card stays open and shows the text from `errors`.
  */
-export function useApprovalActions(bot: string, { inline = false }: { inline?: boolean } = {}) {
+export function useApprovalActions(bot: string) {
   const resolve = useResolveApproval(bot);
   const pending = useRef(new Set<string>());
   const [busy, setBusy] = useState<Record<string, Busy>>({});
-  /** Errors that the card itself shows. */
   const [errors, setErrors] = useState<Record<string, string | null>>({});
   const answer = (id: string, approved: boolean, { editedArgs, choice }: Answer = {}) => {
     if (pending.current.has(id)) return;
@@ -45,8 +50,7 @@ export function useApprovalActions(bot: string, { inline = false }: { inline?: b
           error instanceof ApiError && error.status === 409
             ? "This was already answered."
             : "Couldn't send your answer. Try again.";
-        if (inline) setErrors((e) => ({ ...e, [id]: message }));
-        else toast.error(message);
+        setErrors((e) => ({ ...e, [id]: message }));
       })
       .finally(() => {
         pending.current.delete(id);
@@ -89,7 +93,12 @@ export function ApprovalBlock({
   if (card)
     return (
       <NewRoutineCard
-        meta={meta}
+        meta={
+          <>
+            {meta}
+            {busy ? null : <ApprovalPending />}
+          </>
+        }
         card={card}
         expired={status === "expired"}
         busy={busy}
@@ -99,7 +108,8 @@ export function ApprovalBlock({
         onCancel={() => onAnswer(false)}
       />
     );
-  if (status === "approved") return <ApprovalResult result="approved" label={approvalResult(approval)} />;
+  if (status === "approved")
+    return <ApprovalResult result={approval.closedBy ? "denied" : "approved"} label={approvalResult(approval)} />;
   const description = approvalDescription(botName, approval);
   const email = status === "pending" ? emailPreview(approval) : null;
   if (email) {
@@ -111,7 +121,8 @@ export function ApprovalBlock({
         description={description}
         to={email.to}
         subject={email.subject}
-        body={body}
+        // Like every value on the card, hidden characters show as codes. The editor has the real text.
+        body={editing ? body : visibleText(body.replace(/\r\n/g, "\n"))}
         details={email.details}
         state={editing ? "edit" : emailSettings.data?.dailyLimitReached ? "limit" : "preview"}
         edited={draft !== null && draft !== email.body}
@@ -143,6 +154,7 @@ export function ApprovalBlock({
       details={approvalRows(approval)}
       expiredDescription={approvalResult({ ...approval, status: "expired" })}
       status={status === "expired" ? "expired" : (busy ?? "pending")}
+      {...(error ? { error } : {})}
       onApprove={() => onAnswer(true)}
       onDeny={() => onAnswer(false)}
     />

@@ -1,0 +1,121 @@
+// @vitest-environment jsdom
+import { ApiError } from "@duckbot/data";
+import type { Approval, SurfaceCard } from "@duckbot/domain";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeAll, expect, it, vi } from "vite-plus/test";
+import { NavigationProvider } from "../../navigation";
+import { SurfaceCards, memberIndex } from "../bots/surface-parts";
+import { BOT, Providers, USER, fakeClient, stubDom } from "../settings/test-utils";
+
+beforeAll(stubDom);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+const CARD: SurfaceCard = { type: "approval", approvalId: "apr_1", bot: BOT.slug };
+
+/** The card in a Group or a Channel. It is the same `ApprovalBlock` as in chat. */
+function show(values: Partial<Approval> = {}) {
+  const row = {
+    id: "apr_1",
+    toolName: "echo_delete",
+    actionClass: "destructive",
+    summary: "Delete the report",
+    input: { id: "report-7" },
+    status: "pending",
+    createdAt: new Date().toISOString(),
+    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+    ...values,
+  } as Approval;
+  const server = { row, readFails: false };
+  const resolveApproval = vi.fn();
+  const client = fakeClient({
+    me: async () => ({ user: { ...USER, timezone: "UTC" }, bots: [BOT] }),
+    listBots: async () => [BOT],
+    getEmailSettings: async () => ({ dailyLimitReached: false }),
+    listApprovals: async () => {
+      if (server.readFails) throw new ApiError(500, "internal", "No");
+      return [{ ...server.row }];
+    },
+    resolveApproval,
+  });
+  render(
+    <Providers client={client}>
+      <NavigationProvider value={{ pathname: "/", search: {}, navigate: () => {} } as never}>
+        <SurfaceCards cards={[CARD]} members={memberIndex([])} />
+      </NavigationProvider>
+    </Providers>,
+  );
+  return { server, resolveApproval };
+}
+const labels = () => screen.queryAllByRole("button").map((b) => b.textContent);
+
+it("waits for the server, then shows the saved result, also when the next read fails", async () => {
+  const { server, resolveApproval } = show();
+  expect((await screen.findByText("Needs your Approval")).className).toContain("text-warning");
+  expect(labels()).toEqual(["Approve", "Deny"]);
+  let confirm!: (saved: Approval) => void;
+  resolveApproval.mockReturnValue(new Promise((resolve) => (confirm = resolve)));
+  fireEvent.click(screen.getByRole("button", { name: "Deny" }));
+  expect(await screen.findByText("Denying…")).toBeTruthy();
+  expect(labels()).toEqual([]);
+  expect(screen.queryByText(/You denied/)).toBeNull();
+  server.readFails = true;
+  await act(async () => confirm({ ...server.row, status: "denied" }));
+  expect(await screen.findByText("You denied · Nothing was deleted")).toBeTruthy();
+});
+
+it("stays open with a message when the answer does not reach the server", async () => {
+  const { resolveApproval } = show();
+  resolveApproval.mockRejectedValue(new TypeError("Failed to fetch"));
+  fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("Couldn't send your answer. Try again.");
+  expect(labels()).toEqual(["Approve", "Deny"]);
+  expect(resolveApproval).toHaveBeenCalledTimes(1);
+});
+
+it("shows the first answer of a second session", async () => {
+  const { server, resolveApproval } = show();
+  resolveApproval.mockImplementation(async () => {
+    server.row = { ...server.row, status: "denied", closedBy: "message" };
+    throw new ApiError(409, "conflict", "Approval is denied");
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+  expect(await screen.findByText("Not approved · You sent a new message")).toBeTruthy();
+  expect(labels()).toEqual([]);
+});
+
+it("reads an answer from a different Surface with no click", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const { server } = show();
+  await screen.findByRole("button", { name: "Approve" });
+  server.row = { ...server.row, status: "denied" };
+  await act(() => vi.advanceTimersByTimeAsync(10_500));
+  await waitFor(() => expect(screen.getByText("You denied · Nothing was deleted")).toBeTruthy());
+});
+
+it("loses its buttons at the expiry", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  show({ expiresAt: new Date(Date.now() + 5000).toISOString() });
+  await screen.findByRole("button", { name: "Approve" });
+  await act(() => vi.advanceTimersByTimeAsync(5200));
+  expect(screen.getByText("Expired")).toBeTruthy();
+  expect(screen.getByText("No answer in 24 hours, so nothing was deleted.")).toBeTruthy();
+  expect(labels()).toEqual([]);
+});
+
+it("sends the edited email only", async () => {
+  const input = { to: "a@b.c", subject: "Hi", body: "Old", emailThreadId: "t1" };
+  const { server, resolveApproval } = show({ toolName: "send_email", actionClass: "send", input });
+  resolveApproval.mockImplementation(async () => ({ ...server.row, status: "approved" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Email body" }), { target: { value: "New" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await waitFor(() => expect(resolveApproval).toHaveBeenCalledTimes(1));
+  expect(resolveApproval.mock.calls[0]!.slice(1)).toEqual([
+    "apr_1",
+    { approved: true, editedArgs: { ...input, body: "New" } },
+  ]);
+});

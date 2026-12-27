@@ -9,7 +9,7 @@ import {
   type QueryKey,
   type UseQueryOptions,
 } from "@tanstack/react-query";
-import type { ConversationKind, TaskView } from "@duckbot/domain";
+import type { Approval, ConversationKind, TaskView } from "@duckbot/domain";
 import { DUCKBOT_EVENTS, parseDuckbotEvent } from "./ws";
 import {
   createContext,
@@ -245,9 +245,19 @@ export function useMessages(bot: string, thread?: string) {
   return useAuthQuery({ queryKey: queryKeys.messages(bot, thread), queryFn: () => api.listMessages(bot, thread) });
 }
 
-export function useApprovals(bot: string, status?: string) {
+/** `pollId`: for a page without a Bot socket (a Group, a Channel). It stops when any Surface answered this Approval. */
+export function useApprovals(bot: string, status?: string, { pollId }: { pollId?: string } = {}) {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.approvals(bot, status), queryFn: () => api.listApprovals(bot, status) });
+  return useAuthQuery({
+    queryKey: queryKeys.approvals(bot, status),
+    queryFn: () => api.listApprovals(bot, status),
+    refetchInterval: (query) =>
+      pollId &&
+      query.state.data?.some((a) => a.id === pollId && a.status === "pending") &&
+      !isUnauthorizedError(query.state.error)
+        ? 10_000
+        : false,
+  });
 }
 
 export function useResolveApproval(bot: string) {
@@ -262,6 +272,11 @@ export function useResolveApproval(bot: string) {
       }),
     // Offline, fail now. An answer that waits would run the action later without a click.
     networkMode: "always",
+    // The confirmed answer shows also when the next read fails.
+    onSuccess: (saved) =>
+      qc.setQueryData<Approval[]>(queryKeys.approvals(bot), (list) =>
+        list?.map((a) => (a.id === saved.id ? saved : a)),
+      ),
     // The card shows "Approved" only from this server-confirmed state. After an error the server can
     // have the answer too: another Surface was first, or the reply was lost.
     onSettled: () => {
@@ -764,7 +779,7 @@ export function useLiveInvalidation(bot: string, store: LiveStore, threadId = "m
   const qc = useQueryClient();
   const state = useLiveState(store);
   const version = state.threadVersion[threadId] ?? 0;
-  const approvals = JSON.stringify(state.approvals);
+  const approvalVersion = state.approvalVersion ?? 0;
   const statuses = Object.values(state.turns)
     .map((t) => `${t.runId}:${t.status}`)
     .join(",");
@@ -775,11 +790,11 @@ export function useLiveInvalidation(bot: string, store: LiveStore, threadId = "m
     }
   }, [qc, bot, threadId, version]);
   useEffect(() => {
-    if (approvals === "{}") return;
+    if (approvalVersion === 0) return;
     refreshLive(qc, { queryKey: ["bots", bot, "approvals"] });
     // A Task shows the open Approval of the Run that works on it.
     refreshLive(qc, { queryKey: ["tasks"] });
-  }, [qc, bot, approvals]);
+  }, [qc, bot, approvalVersion]);
   useEffect(() => {
     if (!statuses) return;
     refreshLive(qc, { queryKey: queryKeys.turns(bot, threadId) });
