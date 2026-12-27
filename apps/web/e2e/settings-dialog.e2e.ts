@@ -183,6 +183,10 @@ it("works above the Bot Panel, which stays open", () => {
   b.waitFor(`!${SETTINGS}`);
   settle();
   expect(b.js(`!!${panel} && !${panel}.inert && ${panel}.contains(document.activeElement)`)).toBe(true);
+  // The panel works again: Escape leaves its page, then closes it.
+  b.press("Escape");
+  b.waitFor(`!location.search.includes("view=apps")`);
+  expect(b.js(`!!${panel}`)).toBe(true);
   b.press("Escape");
   b.waitFor(`!${panel}`);
 });
