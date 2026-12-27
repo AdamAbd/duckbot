@@ -54,13 +54,23 @@ export function BotIdentity({ name, characters, detail, logo, onSelect, state }:
  * Mobile Top Bar (64): Back with the pill beside it, or the hamburger with a centred title. The
  * actions are on the right. The pill gets shorter before it reaches them.
  */
-export function TopBar({ identity, title, onHistory, onMore, onBack, onMenu, actions, className }: TopBarProps) {
+export function TopBar({
+  identity,
+  title,
+  onHistory,
+  onMore,
+  onBack,
+  onMenu,
+  leading,
+  actions,
+  className,
+}: TopBarProps) {
   const shell = React.useContext(ShellContext);
   const menu = onMenu ?? shell?.openSidebar;
 
   return (
     <View className={cn("relative h-header shrink-0 flex-row items-center gap-2 px-4", className)}>
-      {title && !identity ? (
+      {title && !identity && !leading ? (
         <View pointerEvents="none" className="absolute inset-x-20 inset-y-0 items-center justify-center">
           <Text role="heading" numberOfLines={1} className="text-base font-semibold">
             {title}
@@ -76,7 +86,17 @@ export function TopBar({ identity, title, onHistory, onMore, onBack, onMenu, act
           <Icon as={Menu} className="size-5" />
         </Button>
       ) : null}
-      <View className="min-w-0 flex-1 flex-row">{identity ? <BotIdentity {...identity} /> : null}</View>
+      {leading}
+      <View className="min-w-0 flex-1 flex-row">
+        {identity ? (
+          <BotIdentity {...identity} />
+        ) : title && leading ? (
+          // The view switch takes the space of a centred title.
+          <Text role="heading" numberOfLines={1} className="flex-1 text-center text-base font-semibold">
+            {title}
+          </Text>
+        ) : null}
+      </View>
       <View
         className={cn(
           "shrink-0 flex-row items-center gap-1",

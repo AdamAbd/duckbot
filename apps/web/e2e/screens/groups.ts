@@ -28,6 +28,9 @@ export const GROUPS = [
       "steps-open",
       "message-actions",
       "message-menu",
+      "reactions",
+      "all-emojis",
+      "all-emojis-touch",
       "sidebar-open",
       "failed-step",
       "question",
@@ -37,6 +40,7 @@ export const GROUPS = [
       "draft-files",
       "send-waits",
       "sent-files",
+      "files-reaction",
       "file-preview",
       "file-drop",
       "file-refused",
@@ -52,14 +56,18 @@ export const GROUPS = [
   {
     id: "06-computers-and-coding-agents",
     name: "Computers and Coding Agents",
-    screens: ["computers-empty", "computers", "pair-desktop", "coding-run"],
+    screens: ["computers-empty", "computers", "computers-problems", "pair-desktop", "coding-run"],
   },
   {
     id: "07-groups-and-channels",
     name: "Groups and Channels",
     screens: ["new-group", "group", "channel", "thread", "handoff"],
   },
-  { id: "08-tasks", name: "Tasks", screens: ["list", "board", "task-details", "new-task"] },
+  {
+    id: "08-tasks",
+    name: "Tasks",
+    screens: ["empty", "list", "board", "filter", "no-match", "task-details", "removed", "new-task"],
+  },
   { id: "09-account-settings", name: "Account settings", screens: ["account", "agent-consent"] },
   { id: "10-models-and-providers", name: "Models and providers", screens: ["models", "provider", "add-provider"] },
   {

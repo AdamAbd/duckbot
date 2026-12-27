@@ -1,4 +1,4 @@
-import type { ApiErrorCode } from "@duckbot/data";
+import type { ApiErrorBody, ApiErrorCode } from "@duckbot/data";
 import { errorFields, logEvent, ModelKeyMissingError, RPC_ERROR, SkillSourceError } from "@duckbot/harness";
 import type { z } from "zod";
 import { getSession, type SessionInfo } from "./auth";
@@ -41,8 +41,12 @@ const STATUS: Record<ApiErrorCode, number> = {
   expired_code: 410,
 };
 
-export function apiError(code: ApiErrorCode, message: string): Response {
-  return json({ error: { code, message } }, STATUS[code]);
+export function apiError(
+  code: ApiErrorCode,
+  message: string,
+  details: Pick<ApiErrorBody["error"], "retryAfterSeconds" | "reason"> = {},
+): Response {
+  return json({ error: { code, message, ...details } }, STATUS[code]);
 }
 
 export async function parseBody<T>(request: Request, schema: z.ZodType<T>): Promise<T | Response> {

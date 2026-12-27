@@ -11,7 +11,7 @@ If the session check gets no answer from the server, the page shows `Could not l
 No page shows technical error details.
 The web Worker returns HTML for page errors. These documents have no client script. They use the theme of the cookie `duckbot-theme`: the theme (`light` or `dark`) that the web application showed last in this browser. Without the cookie, they are light.
 Unknown API routes return JSON.
-A failed part of Desk, Tasks, or Routines shows one shared recovery part with `Try again`, and the page stays. A removed Task or Routine shows the same part with `Back to tasks` or `Back to routines`.
+A failed part of Desk, Tasks, or Routines shows one shared recovery part with `Try again`, and the page stays. A removed Task or Routine shows the same part with `Back to tasks` or `Back to routines`. `Back to tasks` keeps the view and the filters.
 A Group or Channel address that returns `404` from the API shows the same `404` screen, without `Retry`.
 All other load errors of a Group or a Channel keep the page and show `Retry`. An error or a lost connection is not a `404`.
 Use `/404` and `/500` to check the pages.
@@ -126,7 +126,7 @@ In a window below 1024 px, the right panel covers the page until the User closes
 
 Open the Settings Modal on any route using `?settings=<tab>` (full-screen on mobile; `?settings` opens the mobile settings list). The text in `Search settings` is not in the URL.
 
-The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `add=skill`, `q` (Apps), `mcp`, `review`, and `pair`. It has no `general` tab. The other parameters below are planned for M11, M23, M27, M28, and M35 to M47:
+The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `add=skill`, `add=cloud`, `q` (Apps), `mcp`, `review`, and `pair`. It has no `general` tab. The other parameters below are planned for M11, M23, M27, M28, and M35 to M47:
 
 - `?settings` — Mobile settings index list
 - `?settings=account` — Account: name, picture, and email, then one row for each part, and log out
@@ -180,7 +180,7 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `
 - `?settings=computers` — Two groups: `Desktops` (paired local machines) and `Cloud computers` (Instabox)
 - `?settings=computers&add=desktop` — Add a Desktop: the app or the command line (M38). `&type=app` waits for the Desktop to sign in
 - `?settings=computers&pair=desktop` — Desktop Pairing code entry dialog
-- `?settings=computers&add=cloud` — Connect Instabox with a BYOK Key, or link an existing Computer
+- `?settings=computers&add=cloud` — Connect Instabox with a BYOK Key. The page itself links an existing Computer
 - `?settings=computers&desktop=<id>` — One Desktop: active Runs, folders, Coding Agents, and information
 - `?settings=computers&computer=<id>` — One Computer, with the same parts, power, and key. `&edit=folder` changes its folder
 - `?settings=computers&desktop=<id>&edit=name` — Name and color. It opens after Pairing and from the details. A Computer uses `&computer=<id>` ([M40](../roadmap/phase-3-cli.md))
@@ -213,7 +213,7 @@ Select the User avatar and name at the bottom of the Sidebar. This opens the **U
 - **Actions in a Bot chat:** `History` opens `?panel=memory&view=activity` (the Activity Log). `More` opens `?panel=profile`.
 - **Group:** The pill shows two avatars, the name, and the number of Bots. The selector `Who replies` and the menu of the Group are at the right.
 - **Channel:** The pill shows `#` and the name. The menu of the Channel is at the right.
-- **Other pages:** A centered title and the actions of the page.
+- **Other pages:** A centered title and the actions of the page. Tasks also shows `List` and `Board` at the left.
 - **Mobile:** Back is at the left of the pill and opens `/chat`. Pages without a conversation show the Sidebar button.
 - **Small width:** The pill shortens a long name. It does not cover an action.
 

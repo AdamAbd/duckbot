@@ -5,7 +5,7 @@ import {
   type DetectedAgent,
 } from "@duckbot/domain";
 import { logEvent } from "../observability/log";
-import { computerStatusOf, InstaboxClient, InstaboxError } from "./instabox";
+import { computerStatusOf, InstaboxClient, InstaboxError, isKeyRejected } from "./instabox";
 import { detectScript, parseDetect } from "../coding/vendors";
 
 /**
@@ -73,14 +73,16 @@ export class ComputerService {
     const client = await this.client();
     const row = await this.row();
     let status: ComputerStatus = row ? (row.status as ComputerStatus) : "none";
+    let problem: ComputerView["problem"];
     if (client && row && refresh) {
       try {
         const m = await client.getMachine(row.external_id);
         status = computerStatusOf(m.state);
         if (status !== row.status) await this.setStatus(row.id, status);
-      } catch {
+      } catch (error) {
         // Keep the last known state in D1 so a transient failure does not disable future Runs.
         status = "error";
+        problem = isKeyRejected(error) ? "key_rejected" : "unreachable";
       }
     }
     const cached = await this.d.kv
@@ -91,6 +93,7 @@ export class ComputerService {
       folder: row?.folder ?? "work",
       hasKey: client !== null,
       status,
+      ...(problem ? { problem } : {}),
       computer: row
         ? {
             id: row.id,

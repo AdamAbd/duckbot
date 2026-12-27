@@ -6,9 +6,8 @@ import {
   queryKeys,
   useApiClient,
   usePlatform,
-  type BridgePauseAllResult,
 } from "@duckbot/data";
-import { useNavigation } from "@duckbot/features";
+import { showPauseResult, useNavigation, type PauseResult } from "@duckbot/features";
 import { toast } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -16,16 +15,6 @@ import { KeychainError } from "./platform/bearer-auth";
 import { Recovery, type RecoveryState } from "./recovery";
 import { parseAuthCallback } from "./auth/desktop-oauth";
 import { useDesktopContext } from "./desktop-context";
-
-/** Fixed copy for the tray kill switch result (no server text, no Run ids). */
-export function pauseAllMessage(result: Partial<BridgePauseAllResult> | undefined): string {
-  const n = result?.stoppedRuns?.length ?? 0;
-  const local = n === 0 ? "No Runs on this Desktop" : n === 1 ? "1 Run stopped" : `${n} Runs stopped`;
-  if (result?.server === "ok") return `All Runs paused. ${local}.`;
-  if (result?.server === "signed_out") return `${local}. Sign in to pause cloud Runs.`;
-  if (result?.server === undefined) return "All Runs paused.";
-  return `${local}. Could not reach Duck Bot to pause cloud Runs.`;
-}
 
 /** The account did not load, or the server did not finish the sign-in. */
 function loadFailure(error: unknown): RecoveryState {
@@ -93,7 +82,7 @@ export function DesktopEffects({ children }: { children: ReactNode }) {
     let off: (() => void) | null = null;
     void platform
       .onPauseAllRuns((result?: unknown) => {
-        toast(pauseAllMessage(result as Partial<BridgePauseAllResult> | undefined));
+        showPauseResult(result as PauseResult | undefined);
         void qc.invalidateQueries({ predicate: (q) => q.queryKey.includes("coding-runs") });
         void qc.invalidateQueries({ queryKey: queryKeys.computers });
       })

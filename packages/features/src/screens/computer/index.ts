@@ -1,6 +1,7 @@
 // Wave 4-S (M3): Computers, Desktop pairing and Coding Agent Run screens. Platform-neutral:
 // `@duckbot/ui` only, data through `@duckbot/data`; the Desktop app adds `platform.bridge`.
 export { ComputersSettings, type ComputersSettingsProps } from "./computers-settings";
+export { pauseResultMessage, showPauseResult, type PauseResult } from "./pause-all";
 export { PairDesktop, type PairDesktopProps } from "./pair-desktop";
 export { DesktopFolders } from "./desktop-folders";
 export {

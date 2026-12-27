@@ -1,12 +1,14 @@
 import { useCreateTask } from "@duckbot/data";
-import type { TaskView } from "@duckbot/domain";
+import type { TaskStatus, TaskView } from "@duckbot/domain";
 import { ActionDialog, Field, FieldLabel, FilterSelect, Input } from "@duckbot/ui";
 import { useState } from "react";
 import { characterOf, useBotIndex } from "../desk/shared";
 import { errorMessage } from "../settings/parts";
+import { STATUS_LABELS, STATUSES } from "./task-lines";
 
 /**
- * `New task` on `/tasks` (M7): a title and the Bot that owns it. Labels come later in the detail.
+ * `New task` on `/tasks` (M7): a title, the Bot that owns it, and a status. Labels come later in the detail.
+ * The Bot is already selected: the Bot of the active filter, or the Chief of Staff.
  * The screen mounts it only while open, so each opening starts empty.
  */
 export function NewTaskDialog({
@@ -24,13 +26,16 @@ export function NewTaskDialog({
   const create = useCreateTask();
   const [title, setTitle] = useState("");
   const [bot, setBot] = useState("");
-  const chosen = bot || defaultBot || bots.list[0]?.slug || "";
+  const [status, setStatus] = useState<TaskStatus>("todo");
+  const wanted = bot || defaultBot || "";
+  const owner = bots.bySlug.get(wanted) ?? bots.list.find((b) => b.role === "chief-of-staff") ?? bots.list[0];
+  const chosen = owner?.slug ?? wanted;
 
   const submit = () => {
     const value = title.trim();
     if (!value || !chosen || create.isPending) return;
     create.mutate(
-      { bot: chosen, title: value },
+      { bot: chosen, title: value, status },
       {
         onSuccess: (task) => {
           onOpenChange(false);
@@ -47,10 +52,10 @@ export function NewTaskDialog({
       title="New task"
       error={create.error ? errorMessage(create.error) : null}
       primaryAction={{
-        label: "Add task",
+        label: "Create task",
         disabled: !title.trim() || !chosen,
         loading: create.isPending,
-        loadingLabel: "Adding…",
+        loadingLabel: "Creating…",
         onAction: submit,
       }}
     >
@@ -66,13 +71,22 @@ export function NewTaskDialog({
           }}
         />
       </Field>
-      <Field>
+      <Field orientation="horizontal">
         <FieldLabel>Bot</FieldLabel>
         <FilterSelect
           label="Bot"
           options={bots.list.map((b) => ({ value: b.slug, label: b.name, character: characterOf(b) }))}
           value={chosen}
           onValueChange={setBot}
+        />
+      </Field>
+      <Field orientation="horizontal">
+        <FieldLabel>Status</FieldLabel>
+        <FilterSelect
+          label="Status"
+          options={STATUSES.map((s) => ({ value: s, label: STATUS_LABELS[s] }))}
+          value={status}
+          onValueChange={(v) => setStatus(v as TaskStatus)}
         />
       </Field>
     </ActionDialog>

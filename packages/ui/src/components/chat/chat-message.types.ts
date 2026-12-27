@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { DuckCharacter, Viewport } from "../../lib/types";
-import type { MessageAction } from "./message-actions.types";
+import type { MessageAction, MessageReaction } from "./message-actions.types";
 import type { MessageSender } from "./model";
 
 export interface BotMarkdownProps {
@@ -23,6 +23,8 @@ export interface ChatMessageProps {
   viewport?: Viewport;
   /** The bar beside the bubble and the menu after press and hold. Without it, the message has no actions. */
   actions?: readonly MessageAction[];
+  /** Shows only on a message with `actions`. */
+  reactions?: readonly MessageReaction[] | undefined;
   className?: string;
 }
 

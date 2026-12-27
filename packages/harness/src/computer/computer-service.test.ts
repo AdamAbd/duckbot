@@ -92,8 +92,22 @@ describe("Computer lifecycle", () => {
 
   it("shows a refresh failure without disabling later Runs", async () => {
     const { service, row } = fixture([]);
-    await expect(service.view()).resolves.toMatchObject({ status: "error" });
+    await expect(service.view()).resolves.toMatchObject({ status: "error", problem: "unreachable" });
     expect(row.status).toBe("running");
+  });
+
+  it("checks the same machine again after a failure, and creates none", async () => {
+    const { service, calls } = fixture([
+      Response.json({}, { status: 503 }),
+      Response.json({}, { status: 401 }),
+      machine("running"),
+    ]);
+    await expect(service.view()).resolves.toMatchObject({ status: "error", problem: "unreachable" });
+    await expect(service.view()).resolves.toMatchObject({ status: "error", problem: "key_rejected" });
+    const again = await service.view();
+    expect(again).toMatchObject({ status: "running", computer: { id: "cmp_1" } });
+    expect(again.problem).toBeUndefined();
+    expect(calls).toEqual(["/v1/machines/m_1", "/v1/machines/m_1", "/v1/machines/m_1"]);
   });
 
   it.each([401, 403, 429])("preserves HTTP %i without a template retry", async (status) => {

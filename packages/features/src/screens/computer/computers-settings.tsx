@@ -1,12 +1,38 @@
-import { useComputerAction, useComputers, useDetectDesktopAgents, useRevokeDesktop } from "@duckbot/data";
+import {
+  ApiError,
+  useComputerAction,
+  useComputers,
+  useDetectDesktopAgents,
+  useMe,
+  useRevokeDesktop,
+} from "@duckbot/data";
 import { SandboxFolder } from "@duckbot/domain";
 import { DesktopFolders } from "./desktop-folders";
 import type { CodingAgent, ComputerView, DesktopView, DetectedAgent } from "@duckbot/domain";
-import { Box, Button, Icon, Input, ListSection, Text, toast, type ListSectionItem, InlineEmpty } from "@duckbot/ui";
-import { Clock, Ellipsis, Laptop, Monitor } from "lucide-react";
+import {
+  Alert,
+  AlertAction,
+  AlertDescription,
+  AlertTitle,
+  Box,
+  Button,
+  Icon,
+  InlineEmpty,
+  Input,
+  ListSection,
+  SectionHeader,
+  Text,
+  useRetry,
+  type ListSectionItem,
+} from "@duckbot/ui";
+import { Clock, Folder, Laptop, Monitor, TriangleAlert } from "lucide-react";
 import { useState } from "react";
-import { ConfirmDialog, ErrorState, LoadingRows, Logo, errorMessage } from "../settings/parts";
-import { AGENT_LOGOS, AGENT_NAMES, AGENT_ORDER, needsPairAgain, useBridge, useBridgeSessions } from "./bridge";
+import { hm } from "../desk/shared";
+import { useHeaderAction } from "../settings/header";
+import { ConfirmDialog, LoadingRows, Logo, RetryButton, errorMessage } from "../settings/parts";
+import { AGENT_LOGOS, AGENT_NAMES, AGENT_ORDER, needsPairAgain, useBridge } from "./bridge";
+import { useOneClick } from "./one-click";
+import { PauseAllRuns } from "./pause-all";
 
 export interface ComputersSettingsProps {
   /** `Pair a Desktop` / `Pair again`: open F2 (`?settings=computers&pair=desktop`). */
@@ -14,32 +40,94 @@ export interface ComputersSettingsProps {
   /** Missed Runs this week (Desk). The row shows only when more than 0. */
   missedRuns?: number;
   onOpenDesk?: () => void;
-  /** Instabox `Connect` when the Instabox API key is not in Vault yet (open Vault). */
-  onAddInstaboxKey?: (account: string) => void;
+  /** Connect Instabox, or one more account (`?settings=computers&add=cloud`). */
+  onAddCloud?: () => void;
+  /** This account has a Computer, but its key is missing or Instabox did not accept it. */
+  onFixKey?: (account: string) => void;
 }
 
-const PRESENCE: Record<DesktopView["presence"], string> = {
-  online: "Online now",
-  asleep: "Asleep",
-  offline: "Offline",
-};
+/** `Offline since 08:15`, or the date when that was not today. */
+export function presenceText(
+  desktop: Pick<DesktopView, "presence" | "lastSeenAt">,
+  timeZone: string,
+  now = new Date(),
+) {
+  if (desktop.presence === "online") return "Online now";
+  if (desktop.presence === "asleep") return "Asleep";
+  if (!desktop.lastSeenAt) return "Offline · Not connected yet";
+  const seen = new Date(desktop.lastSeenAt);
+  const day = (at: Date, year?: "numeric") =>
+    new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "short", year }).format(at);
+  if (day(seen, "numeric") === day(now, "numeric")) return `Offline since ${hm(seen, timeZone)}`;
+  const sameYear = day(seen, "numeric").slice(-4) === day(now, "numeric").slice(-4);
+  return `Offline since ${day(seen, sameYear ? undefined : "numeric")}`;
+}
 
 /**
- * Settings > Computers body (G6, F1 empty state). The page title, description and the header
- * action `Pair a Desktop` belong to the Settings host (F2 owns `settings/pages/computers.tsx`).
- * Web and mobile read `GET /api/desktops` (via `useComputers`); the Desktop app also reads the
- * local daemon (`platform.bridge`) for `Pair again` and the kill switch.
+ * Settings > Computers body (G6, F1 empty state). Web and mobile read `GET /api/computers`; the
+ * Desktop app also reads the local daemon (`platform.bridge`) for `Pair again` and its own Runs.
  */
-export function ComputersSettings({ onPair, missedRuns = 0, onOpenDesk, onAddInstaboxKey }: ComputersSettingsProps) {
+export function ComputersSettings({
+  onPair,
+  missedRuns = 0,
+  onOpenDesk,
+  onAddCloud,
+  onFixKey,
+}: ComputersSettingsProps) {
   const computers = useComputers();
   const local = useBridge();
-  const sessions = useBridgeSessions(local?.bridge ?? null);
-  if (computers.isLoading) return <LoadingRows />;
-  if (computers.error) return <ErrorState error={computers.error} onRetry={() => computers.refetch()} />;
-  const desktops = computers.data?.desktops ?? [];
-  const boxes = computers.data?.sandboxes ?? [computers.data!.computer];
+  const { waiting, retry } = useRetry(() => computers.refetch());
+  /** `Refresh` also forgets a failed action, for example a full Instabox plan. */
+  const [checks, setChecks] = useState(0);
+  const data = computers.data;
+  useHeaderAction(
+    data
+      ? {
+          label: "Refresh",
+          loading: waiting,
+          loadingLabel: "Checking…",
+          onAction: () => {
+            setChecks((n) => n + 1);
+            retry();
+          },
+        }
+      : null,
+  );
+  if (!data) {
+    // `Pause all Runs` stays: the Desktop app can stop its own Runs without the server. The `key` keeps
+    // an open dialog when the list arrives.
+    return (
+      <Box className="flex flex-col gap-6">
+        <PauseAllRuns key="pause-all" />
+        {computers.error ? (
+          <InlineEmpty title="Could not load your computers" description={loadProblem(computers.error)}>
+            <RetryButton onRetry={() => computers.refetch()} />
+          </InlineEmpty>
+        ) : (
+          <LoadingRows />
+        )}
+      </Box>
+    );
+  }
+  const desktops = data.desktops;
+  const boxes = data.sandboxes ?? [data.computer];
+  const pairButton = (
+    <Button variant="outline" size="sm" onClick={onPair}>
+      Pair a Desktop
+    </Button>
+  );
   return (
     <Box className="flex flex-col gap-6">
+      {computers.error ? (
+        <Alert>
+          <Icon as={TriangleAlert} className="size-4" />
+          <AlertTitle>Could not refresh</AlertTitle>
+          <AlertDescription>This is the last known state. Check your connection.</AlertDescription>
+          <AlertAction>
+            <RetryButton onRetry={() => computers.refetch()} />
+          </AlertAction>
+        </Alert>
+      ) : null}
       {missedRuns > 0 ? (
         <ListSection
           items={[
@@ -75,46 +163,40 @@ export function ComputersSettings({ onPair, missedRuns = 0, onOpenDesk, onAddIns
           ]}
         />
       ) : null}
-      {local && sessions.length > 0 ? (
-        <StopAllRow count={sessions.length} stopAll={() => local.bridge.stopAll()} />
-      ) : null}
-      <Box className="flex flex-col gap-2">
-        <Box className="flex flex-row items-center justify-between">
-          <Text as="h3" className="font-medium">
-            Computers
-          </Text>
-          <Button variant="ghost" size="sm" onClick={onPair}>
-            + Add Computers
-          </Button>
-        </Box>
+      <PauseAllRuns key="pause-all" />
+      <Box className="flex flex-col gap-3">
+        <SectionHeader title="Desktops" action={desktops.length > 0 ? pairButton : undefined} />
         {desktops.length === 0 ? (
-          <Box className="flex flex-col gap-1.5">
+          <>
             {local && !local.status?.desktopId ? <DesktopFolders /> : null}
-            <InlineEmpty title="No Desktop yet" description="Install the Duck Bot Desktop app, then pair it here." />
-          </Box>
+            <InlineEmpty
+              title="No Desktop yet"
+              description="Install the Duck Bot Desktop app on your computer and sign in. Then pair it here."
+            >
+              {pairButton}
+            </InlineEmpty>
+          </>
         ) : (
           desktops.map((d) => <DesktopSection key={d.id} desktop={d} />)
         )}
       </Box>
       <Box className="flex flex-col gap-3">
-        <Box className="flex flex-row items-center justify-between">
-          <Text as="h3" className="font-medium">
-            Sandboxes
-          </Text>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => onAddInstaboxKey?.(boxes[0]?.hasKey || boxes[0]?.computer ? "" : "PRIMARY")}
-          >
-            + Add Sandboxes
-          </Button>
-        </Box>
+        <SectionHeader
+          title="Cloud computers"
+          action={
+            data.computer.hasKey || data.computer.computer ? (
+              <Button variant="outline" size="sm" onClick={onAddCloud}>
+                Add account
+              </Button>
+            ) : undefined
+          }
+        />
         {boxes.map((view) => (
           <InstaboxSection
-            key={view.account ?? "PRIMARY"}
+            key={`${view.account ?? "PRIMARY"}:${checks}`}
             retry={() => computers.refetch()}
             view={view}
-            onAddKey={() => onAddInstaboxKey?.(view.account ?? "PRIMARY")}
+            onAddKey={view.computer || view.hasKey ? () => onFixKey?.(view.account ?? "PRIMARY") : onAddCloud}
           />
         ))}
       </Box>
@@ -122,35 +204,8 @@ export function ComputersSettings({ onPair, missedRuns = 0, onOpenDesk, onAddIns
   );
 }
 
-function StopAllRow({ count, stopAll }: { count: number; stopAll: () => Promise<unknown> }) {
-  const [pending, setPending] = useState(false);
-  return (
-    <ListSection
-      items={[
-        {
-          id: "stop-all",
-          media: <Icon as={Laptop} className="size-4" />,
-          title: count === 1 ? "1 Run on this Desktop" : `${count} Runs on this Desktop`,
-          actions: (
-            <Button
-              variant="outline"
-              size="sm"
-              loading={pending}
-              loadingLabel="Stopping…"
-              onClick={() => {
-                setPending(true);
-                stopAll()
-                  .catch(() => toast.error("Could not stop all sessions. Try again."))
-                  .finally(() => setPending(false));
-              }}
-            >
-              Stop all
-            </Button>
-          ),
-        },
-      ]}
-    />
-  );
+function loadProblem(error: unknown): string {
+  return error instanceof ApiError ? errorMessage(error) : "Check your connection and try again.";
 }
 
 function agentRow(
@@ -191,7 +246,7 @@ function agentRow(
         <Button
           variant="outline"
           size="sm"
-          disabled={pending}
+          disabled={pending || availability !== "Ready"}
           loading={checking}
           loadingLabel="Checking…"
           onClick={detect}
@@ -215,6 +270,10 @@ function DesktopSection({ desktop }: { desktop: DesktopView }) {
   const local = useBridge();
   const detect = useDetectDesktopAgents();
   const revoke = useRevokeDesktop();
+  const remove = useOneClick(revoke);
+  const timeZone = useMe().data?.user.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const presence = presenceText(desktop, timeZone);
+  const here = local?.status?.desktopId === desktop.id;
   const [confirm, setConfirm] = useState(false);
   const [checked, setChecked] = useState<CodingAgent | null>(null);
   const items: ListSectionItem[] = [
@@ -222,18 +281,28 @@ function DesktopSection({ desktop }: { desktop: DesktopView }) {
       id: desktop.id,
       media: <Icon as={Laptop} className="size-4" />,
       title: desktop.name,
-      description:
-        desktop.folders.length === 0 ? `${PRESENCE[desktop.presence]} · Bot folder only` : PRESENCE[desktop.presence],
+      description: presence,
       actions: (
-        <Button variant="ghost" size="icon-sm" aria-label={`Remove ${desktop.name}`} onClick={() => setConfirm(true)}>
-          <Icon as={Ellipsis} className="size-4" />
+        <Button variant="outline" size="sm" aria-label={`Remove ${desktop.name}`} onClick={() => setConfirm(true)}>
+          Remove
         </Button>
       ),
+    },
+    {
+      id: "folders",
+      media: <Icon as={Folder} className="size-4" />,
+      title: "Folder access",
+      description:
+        desktop.folders.map((f) => f.name).join(", ") ||
+        (here
+          ? "Bots use only their private folders."
+          : "Bots use only their private folders. Allow a project in the Desktop app."),
+      value: desktop.folders.length > 0 ? "Read and write" : "No access",
     },
     ...AGENT_ORDER.map((a) =>
       agentRow(
         desktop.id,
-        desktop.presence !== "online" ? PRESENCE[desktop.presence] : "Ready",
+        desktop.presence === "online" ? "Ready" : desktop.presence === "asleep" ? "Asleep" : "Offline",
         a,
         desktop.agents.find((x) => x.agent === a),
         () => {
@@ -248,31 +317,21 @@ function DesktopSection({ desktop }: { desktop: DesktopView }) {
   return (
     <>
       <ListSection items={items} />
-      {local?.status?.desktopId === desktop.id ? <DesktopFolders /> : null}
-      {local?.status?.desktopId !== desktop.id ? (
-        <ListSection
-          items={[
-            {
-              id: "folders",
-              title: "Folder access",
-              description:
-                desktop.folders.map((f) => f.name).join(", ") ||
-                "Allow project folders on this Computer. Chat uses a private Bot folder.",
-            },
-          ]}
-        />
-      ) : null}
+      {here ? <DesktopFolders /> : null}
       {detect.error ? <Text className="text-sm text-destructive">{errorMessage(detect.error)}</Text> : null}
       <ConfirmDialog
         open={confirm}
-        onOpenChange={setConfirm}
+        onOpenChange={(open) => {
+          revoke.reset();
+          setConfirm(open);
+        }}
         title={`Remove ${desktop.name}?`}
-        description="Runs on this Desktop stop, and Bots can no longer use it. Pair it again in the Desktop app."
+        description="Its Runs stop now, and Bots can no longer work on it. Your files stay there. You can pair it again later."
         confirmLabel="Remove"
         pendingLabel="Removing…"
         pending={revoke.isPending}
         error={revoke.error ? errorMessage(revoke.error) : null}
-        onConfirm={() => revoke.mutate(desktop.id, { onSuccess: () => setConfirm(false) })}
+        onConfirm={() => remove(desktop.id, () => setConfirm(false))}
       />
     </>
   );
@@ -283,7 +342,7 @@ const COMPUTER_STATUS: Record<ComputerView["status"], string> = {
   creating: "Starting",
   running: "Running",
   paused: "Paused",
-  error: "Could not reach Instabox",
+  error: "Could not connect",
 };
 
 function InstaboxSection({
@@ -301,27 +360,51 @@ function InstaboxSection({
   const account = view.account ?? "PRIMARY";
   const [draft, setDraft] = useState<string | null>(null);
   const folder = draft ?? view.folder ?? "work";
-  const run = (a: "create" | "wake" | "pause" | "detect") => action.mutate({ action: a, account });
+  const send = useOneClick(action);
+  const run = (a: "create" | "wake" | "pause" | "detect") => send({ action: a, account });
+  const reason = action.error instanceof ApiError ? action.error.details.reason : undefined;
+  /** Instabox refused one more Computer. It stays while the User links one that already exists. */
+  const [full, setFull] = useState(false);
+  if (reason === "quota_reached" && !full) setFull(true);
+  const rejected = view.problem === "key_rejected" || reason === "key_rejected";
   const sent = action.isPending ? action.variables : null;
   /** The action that waits for the server. */
   const running = typeof sent === "string" ? sent : sent?.action;
   let button: { label: string; onClick?: () => void; waits?: string; loadingLabel?: string } | null = null;
   if (!view.hasKey) button = { label: "Connect", onClick: onAddKey };
+  else if (rejected)
+    button = {
+      label: "Fix",
+      onClick: () => {
+        action.reset();
+        onAddKey?.();
+      },
+    };
   else if (view.status === "error")
     button = {
-      label: "Retry",
+      label: "Try again",
       onClick: () => {
         setRetrying(true);
         void retry().finally(() => setRetrying(false));
       },
       loadingLabel: "Checking…",
     };
-  else if (view.status === "none")
+  else if (view.status === "none" && !full)
     button = { label: "Create Computer", onClick: () => run("create"), waits: "create", loadingLabel: "Creating…" };
   else if (view.status === "paused")
     button = { label: "Wake", onClick: () => run("wake"), waits: "wake", loadingLabel: "Waking…" };
   else if (view.status === "running")
     button = { label: "Pause", onClick: () => run("pause"), waits: "pause", loadingLabel: "Pausing…" };
+  const problem = rejected ? "Key was rejected" : view.hasKey && view.status === "error" ? COMPUTER_STATUS.error : null;
+  const state = !view.hasKey
+    ? view.computer
+      ? "Add your Instabox key to use it again"
+      : "Works when your Desktops are off"
+    : full && view.status === "none"
+      ? "Your Instabox plan is full. Link a Computer that you already have."
+      : full && view.status === "paused"
+        ? "Your Instabox plan is full. Pause another box."
+        : COMPUTER_STATUS[view.status];
   return (
     <Box className="flex flex-col gap-1.5">
       <ListSection
@@ -330,8 +413,12 @@ function InstaboxSection({
           {
             id: "instabox",
             media: <Icon as={Monitor} className="size-4" />,
-            title: view.computer ? `Instabox · ${view.computer.name}` : "Instabox",
-            description: !view.hasKey ? "Add your Instabox API key to Vault" : COMPUTER_STATUS[view.status],
+            title: view.computer
+              ? `Instabox · ${view.computer.name}`
+              : view.hasKey
+                ? "Instabox"
+                : "No cloud computer yet",
+            description: problem ? <Text className="text-sm text-destructive">{problem}</Text> : state,
             actions: button ? (
               <Button
                 variant="outline"
@@ -364,14 +451,14 @@ function InstaboxSection({
               }
               loading={running === "folder"}
               loadingLabel="Saving…"
-              onClick={() => action.mutate({ action: "folder", account, folder }, { onSuccess: () => setDraft(null) })}
+              onClick={() => send({ action: "folder", account, folder }, () => setDraft(null))}
             >
               Save
             </Button>
           </Box>
           <Text className="text-sm text-muted-foreground">
             {SandboxFolder.safeParse(folder).success
-              ? "Relative to each Bot’s directory on this Sandbox."
+              ? "Relative to each Bot’s directory on this Computer."
               : "Use a relative folder such as projects/app. The runs directory is reserved."}
           </Text>
         </Box>
@@ -395,9 +482,7 @@ function InstaboxSection({
               disabled={action.isPending || !machine.trim()}
               loading={running === "attach"}
               loadingLabel="Linking…"
-              onClick={() =>
-                action.mutate({ action: "attach", ...(view.account ? { account } : {}), machine: machine.trim() })
-              }
+              onClick={() => send({ action: "attach", ...(view.account ? { account } : {}), machine: machine.trim() })}
             >
               Link Computer
             </Button>
@@ -438,19 +523,7 @@ function InstaboxSection({
           ]}
         />
       ) : null}
-      {action.error ? <Text className="text-sm text-destructive">{errorMessage(action.error)}</Text> : null}
-      {view.hasKey && onAddKey && (view.status === "error" || action.isError) ? (
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            action.reset();
-            onAddKey();
-          }}
-        >
-          Update Instabox key
-        </Button>
-      ) : null}
+      {action.error && !reason ? <Text className="text-sm text-destructive">{errorMessage(action.error)}</Text> : null}
     </Box>
   );
 }

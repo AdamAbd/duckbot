@@ -54,6 +54,7 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: ApiErrorCode,
     message: string,
+    readonly details: Pick<ApiErrorBody["error"], "retryAfterSeconds" | "reason"> = {},
   ) {
     super(message);
     this.name = "ApiError";
@@ -122,7 +123,10 @@ export function createApiClient(options: ApiClientOptions) {
 
   async function parseError(res: Response): Promise<ApiError> {
     const body = ApiErrorBody.safeParse(await res.json().catch(() => null));
-    if (body.success) return new ApiError(res.status, body.data.error.code, body.data.error.message);
+    if (body.success) {
+      const { code, message, ...details } = body.data.error;
+      return new ApiError(res.status, code, message, details);
+    }
     const code: ApiErrorCode = res.status === 401 ? "unauthorized" : res.status === 404 ? "not_found" : "internal";
     return new ApiError(res.status, code, `Request failed with ${res.status}`);
   }
@@ -293,6 +297,8 @@ export function createApiClient(options: ApiClientOptions) {
     updateMe: (body: RouteBody<"updateMe">) => call("updateMe", { body }),
     listBots: () => call("listBots"),
     getBot: (bot: string) => call("getBot", { params: { bot } }),
+    setReaction: (bot: string, id: string, emoji: string | null) =>
+      call("setReaction", { params: { bot, id }, body: { emoji } }),
     listMessages: (bot: string, thread?: string) => call("listMessages", { params: { bot }, query: { thread } }),
     wsTicket: (bot: string) => call("wsTicket", { params: { bot } }),
     listApprovals: (bot: string, status?: string) => call("listApprovals", { params: { bot }, query: { status } }),

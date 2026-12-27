@@ -41,6 +41,7 @@ import {
   MemoryExportFile,
   MemoryExportFormat,
   MemorySummary,
+  MessageReactions,
   MissedRun,
   MissedRunAction,
   NotificationSettings,
@@ -56,6 +57,7 @@ import {
   RunNowStatus,
   RunRecord,
   SetProfileEntryInput,
+  SetReactionInput,
   TaskStatus,
   TaskView,
   UpdateNotificationSettingsInput,
@@ -145,6 +147,10 @@ export const ApiErrorBody = z.object({
       "expired_code",
     ]),
     message: z.string(),
+    /** Seconds until the User can try again (`rate_limited`). */
+    retryAfterSeconds: z.number().int().min(0).optional(),
+    /** A more exact cause, for example `quota_reached` or `key_rejected`. An older app ignores it. */
+    reason: z.string().optional(),
   }),
 });
 export type ApiErrorBody = z.infer<typeof ApiErrorBody>;
@@ -228,7 +234,14 @@ export const AppsWebhookResponse = z.object({
 });
 
 export const StopRunResponse = z.object({ stopped: z.boolean() });
-export const PauseAllResponse = z.object({ stopped: z.number().int().min(0) });
+export const PauseAllResponse = z.object({
+  stopped: z.number().int().min(0),
+  /** Names of the computers that did not confirm the stop of their Runs. */
+  computersNotAnswered: z.array(z.string()).default([]),
+  /** Names of the Bots whose Runs were not paused, because the Bot did not answer. */
+  botsNotAnswered: z.array(z.string()).default([]),
+});
+export type PauseAllResponse = z.infer<typeof PauseAllResponse>;
 export const SetDefaultBackendInput = z.object({ backend: VaultBackend });
 export const DesktopExchangeInput = z.object({ code: z.string().regex(/^[A-Za-z0-9_-]{16,256}$/) });
 export const DesktopExchangeResponse = z.object({ ok: z.literal(true), userId: z.string() });
@@ -342,6 +355,13 @@ export const API = {
     body: undefined,
     response: z.array(ChatMessage),
     summary: "Persisted messages of a chat thread (`?thread=`, default `main`).",
+  }),
+  setReaction: route({
+    method: "PUT",
+    path: "/api/bots/:bot/messages/:id/reaction",
+    body: SetReactionInput,
+    response: MessageReactions,
+    summary: "The one Reaction of the User on a message of the direct chat. `null` removes it. It starts no Turn.",
   }),
   wsTicket: route({
     method: "POST",

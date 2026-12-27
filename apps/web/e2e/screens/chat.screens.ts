@@ -125,6 +125,40 @@ describe("Chat and replies", () => {
         s.browser.waitFor(`!!document.querySelector('[data-slot="lifted-message"]')`);
       },
     });
+    const [question, reply] = (await s.api.listMessages(COS)).slice(-2);
+    await s.api.setReaction(COS, question!.id, "👀");
+    await s.api.setReaction(COS, reply!.id, "👍");
+    const reactions = {
+      ...conversation,
+      ready: `document.querySelectorAll('[data-slot="message-reactions"]').length === 2`,
+    };
+    const last = `[...document.querySelectorAll('[data-sender="bot"] [data-slot="message-actions"]')].at(-1)`;
+    const openQuick = () => {
+      s.browser.js(`${last}.focus() ?? true`);
+      s.browser.press("e");
+      s.browser.waitFor(`document.activeElement?.getAttribute("aria-label") === "React 👍"`);
+    };
+    const smileys = `!!document.querySelector('section[aria-label="Smileys"] button')`;
+    await s.shoot("02-chat-and-replies", "reactions", { ...reactions, prepare: openQuick });
+    await s.shoot("02-chat-and-replies", "all-emojis", {
+      ...reactions,
+      prepare: () => {
+        openQuick();
+        s.browser.clickButton("All emojis");
+        s.browser.waitFor(smileys);
+      },
+    });
+    await s.shoot("02-chat-and-replies", "all-emojis-touch", {
+      ...reactions,
+      prepare: () => {
+        s.browser.js(
+          `(() => { ${last}.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" })); return true; })()`,
+        );
+        s.browser.waitFor(`!!document.querySelector('[data-slot="lifted-message"]')`);
+        s.browser.clickButton("All emojis");
+        s.browser.waitFor(`!!document.querySelector('[data-slot="drawer-content"]') && ${smileys}`);
+      },
+    });
     await s.shoot("02-chat-and-replies", "sidebar-open", { ...conversation, sidebar: "open" });
     await s.shoot("02-chat-and-replies", "mention-menu", {
       ...conversation,
@@ -214,6 +248,14 @@ describe("Attached files", () => {
     await s.shoot("02-chat-and-replies", "sent-files", {
       path: chat(bot),
       ready: `${READY_FILES} === 2 && ${hasText("Not available")}`,
+    });
+    // A message with files and no text also has React and its reaction.
+    await s.ask(bot, withChatFiles("", [photo, plan]));
+    const question = (await s.api.listMessages(bot)).filter((m) => m.role === "user").at(-1)!;
+    await s.api.setReaction(bot, question.id, "😀");
+    await s.shoot("02-chat-and-replies", "files-reaction", {
+      path: chat(bot),
+      ready: `${READY_FILES} === 4 && !!document.querySelector('[data-slot="message-reactions"]')`,
     });
   });
 });

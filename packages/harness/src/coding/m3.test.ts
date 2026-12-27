@@ -102,19 +102,26 @@ function setup(options: { computer?: boolean; policy?: Policy; allow?: boolean }
   const events: Array<{ event: string; value: Record<string, unknown> }> = [];
   const { kv, store } = fakeKv();
   let manager!: CodingRunManager;
+  let lastPing: number | null = null;
+  let later = 0;
+  let beforeVerified: (() => Promise<unknown>) | undefined;
 
   const relay = new RelayCore({
     sql: fakeDoStorage().sql,
     sockets: () => sockets.filter((s) => s.open),
-    lastPing: () => null,
-    now: () => Date.now(),
+    lastPing: () => lastPing,
+    now: () => Date.now() + later,
     deliverToBot: async (_bot, event) => {
       delivered.push(event);
       await manager.onRelayEvent(event);
     },
     recordUsage: async (s) => void usage.push(s),
     onDesktopOnline: async (bots) => void online.push(bots),
-    verify: verifyEd25519,
+    verify: async (...args) => {
+      const ok = await verifyEd25519(...args);
+      await beforeVerified?.();
+      return ok;
+    },
     randomNonce,
   });
 
@@ -228,7 +235,15 @@ function setup(options: { computer?: boolean; policy?: Policy; allow?: boolean }
     connect,
     pair,
     sockets,
+    /** The last ping was now, and the connection stays silent for this time. */
+    silentFor: (ms: number) => {
+      lastPing = Date.now();
+      later = ms;
+      return lastPing;
+    },
     renameComputer: (name: string) => (computerName = name),
+    /** Runs one time, after a correct signature and before the relay continues. */
+    duringVerify: (fn: () => Promise<unknown>) => (beforeVerified = fn),
     setComputer: (on: boolean) => (computerOn = on),
     instabox: () => instabox,
     computerChecks: () => computerChecks,
@@ -305,6 +320,66 @@ describe("M3 Bridge: Pairing and device auth", () => {
     expect(ok.received.some((f) => f.kind === "revoked")).toBe(true);
     expect(t.relay.isRevoked(id)).toBe(true);
     expect(t.relay.listDesktops().find((x) => x.id === id)).toBeUndefined();
+  });
+
+  it("Remove ends the access: no connection, command, or report with the old device key", async () => {
+    const t = setup();
+    const d = newDaemon(repo());
+    const id = await t.pair(d);
+    const socket = await t.connect(d);
+    await until(() => t.relay.listDesktops()[0]?.folders.length);
+    const run = await t.manager.start({
+      kind: "coding-agent",
+      agent: "claude-code",
+      prompt: "A [slow]",
+      mode: "interactive",
+    });
+    expect(await t.relay.revoke(id)).toBe(true);
+    expect((await t.manager.waitFor(run.id)).status).toBe("failed");
+    expect(await t.relay.command(id, "agents.detect", {})).toMatchObject({ ok: false, error: { code: "offline" } });
+    await expect(
+      t.manager.start({ kind: "coding-agent", agent: "codex", prompt: "B", mode: "interactive" }),
+    ).rejects.toThrow();
+    // A frame that was on its way on the old socket changes nothing.
+    socket.open = true;
+    const usage = { agent: "codex", source: "cli", limits: [{ name: "5h", usedPercent: 1, resetsAt: 1 }] };
+    await t.relay.onMessage(
+      socket,
+      JSON.stringify({ v: 1, kind: "event", name: "usage.snapshot", at: 1, payload: usage }),
+    );
+    expect(t.usage).toEqual([]);
+    // The same key signs a new challenge correctly, and the relay still refuses it.
+    d.closes.length = 0;
+    void t.connect(d).catch(() => undefined);
+    await until(() => d.closes.length > 0);
+    expect(d.closes[0]!.code).toBe(4403);
+    expect(t.relay.presenceOf(id)).toBe("offline");
+  });
+
+  it("refuses a Desktop that the User removes during the signature check", async () => {
+    const t = setup();
+    const d = newDaemon(repo());
+    const id = await t.pair(d);
+    t.duringVerify(() => t.relay.revoke(id));
+    void t.connect(d).catch(() => undefined);
+    await until(() => d.closes.length > 0);
+    expect(d.closes[0]!.code).toBe(4403);
+    expect(t.relay.presenceOf(id)).toBe("offline");
+  });
+
+  it("counts 5 Pairing tries in 10 minutes, and says how long to wait", () => {
+    let now = 1_000_000;
+    const relay = new RelayCore({ sql: fakeDoStorage().sql, now: () => now } as never);
+    const expired = relay.startPairingTry();
+    if (expired.ok) relay.forgetPairingTry(expired.id);
+    for (let i = 0; i < 5; i++) {
+      expect(relay.startPairingTry().ok).toBe(true);
+      now += 60_000;
+    }
+    expect(relay.startPairingTry()).toEqual({ ok: false, waitMs: 5 * 60_000 });
+    now += 5 * 60_000;
+    expect(relay.startPairingTry().ok).toBe(true);
+    expect(relay.startPairingTry()).toEqual({ ok: false, waitMs: 60_000 });
   });
 
   it("rejects unknown commands on the daemon side and keeps the closed list", async () => {
@@ -528,10 +603,63 @@ describe("M3 Coding Agents on a paired Desktop", () => {
     const b = await t.manager.start({ kind: "coding-agent", agent: "codex", prompt: "B [slow]", mode: "interactive" });
     d.cancelDelayMs = 7000; // The Desktop never answers in time: the server still closes the Runs.
     const started = Date.now();
-    expect(await t.manager.cancelAll("pause_all")).toBe(2);
+    // The server closes the Runs, but it does not say that this Desktop stopped them.
+    expect(await t.manager.cancelAll("pause_all")).toEqual({ stopped: 0, unanswered: ["MacBook Pro"] });
     const [da, db] = await Promise.all([t.manager.waitFor(a.id), t.manager.waitFor(b.id)]);
     expect(Date.now() - started).toBeLessThan(5000);
     expect([da.status, db.status]).toEqual(["cancelled", "cancelled"]);
+  });
+
+  it("names an offline Desktop, and stops its Run there when it connects again", async () => {
+    const t = setup();
+    const d = newDaemon(repo());
+    await t.pair(d);
+    const socket = await t.connect(d);
+    await until(() => t.relay.listDesktops()[0]?.folders.length);
+    const run = await t.manager.start({
+      kind: "coding-agent",
+      agent: "claude-code",
+      prompt: "A [slow]",
+      mode: "interactive",
+    });
+    socket.open = false; // The connection is lost. The agent still works on the Desktop.
+    expect(await t.manager.cancelAll("pause_all")).toEqual({ stopped: 0, unanswered: ["MacBook Pro"] });
+    expect(t.manager.get(run.id)!.status).toBe("cancelled");
+    expect(d.activeRuns()).toEqual([run.id]);
+    await t.connect(d);
+    await until(() => d.activeRuns().length === 0);
+    expect(t.manager.get(run.id)!.status).toBe("cancelled");
+  });
+
+  it("Pause all Runs also stops a Run that has no row yet, and a Run of a turn that already stopped", async () => {
+    const t = setup();
+    const d = newDaemon(repo());
+    await t.pair(d);
+    await t.connect(d);
+    await until(() => t.relay.listDesktops()[0]?.folders.length);
+    const input = { kind: "coding-agent", agent: "claude-code", prompt: "A [slow]", mode: "interactive" } as const;
+    const starting = t.manager.start(input);
+    expect(await t.manager.cancelAll("pause_all")).toEqual({ stopped: 0, unanswered: [] });
+    await expect(starting).rejects.toMatchObject({ code: "cancelled" });
+    expect(d.activeRuns()).toEqual([]);
+
+    const run = await t.manager.start(input);
+    expect((await t.manager.waitFor(run.id, AbortSignal.abort())).status).toBe("cancelled");
+  });
+
+  it("a lost connection keeps the time of the last ping, also when the close comes later", async () => {
+    const t = setup();
+    const d = newDaemon(repo());
+    const id = await t.pair(d);
+    const socket = await t.connect(d);
+    await until(() => t.relay.listDesktops()[0]?.folders.length);
+    const ping = t.silentFor(10 * 60_000);
+    const seen = () => Date.parse(t.relay.getDesktop(id)!.lastSeenAt!);
+    expect(t.relay.presenceOf(id)).toBe("offline");
+    expect(seen()).toBe(ping);
+    socket.open = false;
+    await t.relay.onClose(socket);
+    expect(seen()).toBe(ping);
   });
 
   it("tray Stop all ends Runs as cancelled", async () => {

@@ -4,7 +4,7 @@ import type { DuckCharacter } from "../../lib/types";
 export type TaskCardState = "default" | "done";
 
 /**
- * Tasks board card (240 in a column, full width in List view): title, detail line, plain meta
+ * Tasks board card. The List view uses `ListRow`. Title, detail line, plain meta
  * lines, labels, Bot. Never money.
  */
 export interface TaskCardProps {
@@ -33,7 +33,7 @@ export interface TaskCardProps {
   className?: string;
 }
 
-/** Board column (256): sidebar fill, label + count, then cards. */
+/** Board column (web: 240 or wider, mobile: 256): sidebar fill, label and Count Badge, then cards. */
 export interface BoardColumnProps {
   label: string;
   count?: number;
@@ -64,10 +64,9 @@ export interface TaskDetailRowProps {
 
 export type TasksView = "list" | "board";
 
-/** Tasks toolbar: Bot filter left, List | Board tabs right. */
-export interface TasksToolbarProps {
+/** `List` and `Board`, in the Top Bar. */
+export interface TasksViewTabsProps {
   view: TasksView;
   onViewChange?: (view: TasksView) => void;
-  filter?: ReactNode;
   className?: string;
 }

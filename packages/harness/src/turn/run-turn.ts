@@ -87,7 +87,7 @@ export interface TurnDeps {
   /** The Main Model or Background Model runs first. The Backup Model can take over before output starts. */
   models: [TurnModel, ...TurnModel[]];
   /** Persisted history, oldest first, including the new user message. */
-  history: ReadonlyArray<Pick<ChatMessage, "role" | "parts">>;
+  history: ReadonlyArray<Pick<ChatMessage, "role" | "parts" | "reactions">>;
   systemPrompts: string[];
   abortController: AbortController;
   /** Send one chunk to the Surfaces (the caller redacts and mirrors). */
