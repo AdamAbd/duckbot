@@ -14,7 +14,7 @@ vi.mock("@rn-primitives/separator", () => ({ Root: () => null }));
 
 const { AppShell } = await import("./app-shell.native");
 const { TopBar } = await import("./top-bar.native");
-const { ContactsPanel, SidebarRow } = await import("./contacts-panel.native");
+const { AppSidebar, SidebarRow } = await import("./app-sidebar.native");
 const { SettingsModal } = await import("../settings/settings-modal.native");
 
 afterEach(cleanup);
@@ -22,15 +22,10 @@ afterEach(cleanup);
 describe("native AppShell", () => {
   it("filters chats and restores the list on close", () => {
     render(
-      <ContactsPanel
-        sections={[
-          {
-            label: "Channels",
-            rows: [
-              { id: "1", kind: "channel", name: "Design" },
-              { id: "2", kind: "channel", name: "Updates" },
-            ],
-          },
+      <AppSidebar
+        recent={[
+          { id: "1", kind: "channel", name: "Design" },
+          { id: "2", kind: "channel", name: "Updates" },
         ]}
       />,
     );
@@ -41,6 +36,13 @@ describe("native AppShell", () => {
     expect(screen.getByText("Design")).toBeTruthy();
     fireEvent.click(screen.getByLabelText("Close search"));
     expect(screen.getByText("Updates")).toBeTruthy();
+  });
+  it("opens each destination, and Desk says how many items need the User", () => {
+    const go = vi.fn();
+    render(<AppSidebar active="chats" deskCount={2} onNavigate={go} />);
+    for (const name of ["Chat", "Desk, 2 items need you", "Tasks", "Routines"])
+      fireEvent.click(screen.getByLabelText(name));
+    expect(go.mock.calls.flat()).toEqual(["chats", "desk", "tasks", "routines"]);
   });
   it("exposes both History and More", () => {
     const history = vi.fn(),

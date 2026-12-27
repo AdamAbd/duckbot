@@ -32,15 +32,15 @@ export function SettingsModal({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="flex h-[min(828px,calc(100vh-2rem))] w-[880px] max-w-[calc(100%-2rem)] gap-0 overflow-hidden bg-background p-0 sm:max-w-[880px]"
+        className="flex h-[min(828px,calc(100vh-2rem))] w-[880px] max-w-[calc(100%-2rem)] gap-0 overflow-hidden max-md:flex-col bg-background p-0 sm:max-w-[min(880px,calc(100%-2rem))]"
         showCloseButton
         initialFocus={openTab}
       >
         <nav
           aria-label="Settings"
-          className="flex w-55 shrink-0 flex-col gap-0.5 border-r border-border bg-sidebar p-2"
+          className="flex w-55 shrink-0 flex-col gap-0.5 border-r border-border bg-sidebar p-2 max-md:w-full max-md:flex-row max-md:flex-wrap max-md:border-r-0 max-md:border-b max-md:pr-12"
         >
-          <p className="px-2 pt-2 pb-3 text-sm font-semibold">Settings</p>
+          <p className="px-2 pt-2 pb-3 text-sm font-semibold max-md:sr-only">Settings</p>
           {SETTINGS_TABS.map((t) => {
             const Icon = ICONS[t.value];
             const active = t.value === tab;
@@ -62,8 +62,8 @@ export function SettingsModal({
             );
           })}
         </nav>
-        <section className="flex min-w-0 flex-1 flex-col">
-          <header className="flex shrink-0 items-start gap-2 pt-6 pb-4 pr-14 pl-6">
+        <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <header className="flex shrink-0 items-start gap-2 pt-6 pb-4 pr-14 pl-6 max-md:px-4 max-md:pt-4">
             {onBack ? (
               <Button variant="ghost" size="icon-sm" aria-label="Back" onClick={onBack} className="-ml-2">
                 <ChevronLeft />
@@ -88,7 +88,7 @@ export function SettingsModal({
               </Button>
             ) : null}
           </header>
-          <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6">{children}</div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6 max-md:px-4">{children}</div>
         </section>
       </DialogContent>
     </Dialog>

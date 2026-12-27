@@ -1,6 +1,6 @@
 /**
  * Mobile app shell (Figma lanes L/M/N). One screen: Top Bar (hamburger, identity, More), content,
- * Composer. The desktop sidebar (Rail + Contacts Panel) becomes a full-screen drawer (L1 Chats)
+ * Composer. The sidebar becomes a full-screen drawer (L1 Chats)
  * opened from the hamburger. The right panel (Bot Panel, Thread Panel) covers the screen.
  */
 import { ChevronLeft, Menu, X } from "lucide-react-native";
@@ -9,17 +9,7 @@ import { KeyboardAvoidingView, Modal, ScrollView, View } from "react-native";
 import { Icon, SafeAreaView, Text, cn } from "../../lib/rn";
 import { ShellContext, type ShellState } from "../../lib/rn-shell";
 import { Button } from "../ui/button.native";
-import type { AppShellProps, AppSidebarProps, ColumnProps, RightPanelProps } from "./app-shell.types";
-
-/** Sidebar = Rail (52) + Contacts Panel, `sidebar` fill. On mobile it fills the drawer. */
-export function AppSidebar({ rail, panel, className }: AppSidebarProps) {
-  return (
-    <View className={cn("flex-1 flex-row bg-sidebar", className)}>
-      {rail}
-      {panel ? <View className="min-w-0 flex-1">{panel}</View> : null}
-    </View>
-  );
-}
+import type { AppShellProps, ColumnProps, RightPanelProps } from "./app-shell.types";
 
 function MenuBar() {
   const shell = React.useContext(ShellContext);

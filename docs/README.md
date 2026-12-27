@@ -87,10 +87,10 @@ Duck Bot explicitly rejects these patterns from competitor research:
 - **Indonesian-first UI copy:** Duck Bot UI copy is English only.
 - **Dynamic Workers / operator-paid sandbox:** Conflicts with [ADR 0001](./adr/0001-bot-durable-object-schedules-computer-executes.md) and [ADR 0007](./adr/0007-byok-everything.md).
 - **Drag-to-schedule Routine calendar:** Routines are created, edited, and paused in chat only; `/routines` is a read-only week agenda.
-- **OpenMausBot parallel lists (`X5`):** Duck Bot uses the Rail and Contacts Panel so navigation stays separate from active Bots, Groups, and Channels.
+- **OpenMausBot parallel lists (`X5`):** Duck Bot has one Sidebar. The main items are above the list of Bots, Groups, and Channels.
 - **Document-style or activity-first Bot turns (chat directions B and C):** Bot replies stay grey bubbles in every chat ([chat.md](./architecture/chat.md)).
 - **Queue or steer setting for messages sent while a Bot works:** A new message always steers the current turn.
-- **Status dots in the Contacts Panel:** Rows use the unread badge and a plain-words status line.
+- **Status dots in the Sidebar:** Rows use the unread badge and a plain-words status line.
 - **Empty chat layout (centred Composer, a prompt line, and buttons below the Composer):** A new chat is a normal thread that starts with an introduction from the Bot ([chat.md](./architecture/chat.md#new-chat)).
 - **Live thinking text:** The working Worked Trace shows the step name and elapsed time only. Thinking text shows only in Advanced Mode, in the open Worked Trace.
 - **Retry that keeps the earlier reply:** `Retry` replaces the earlier reply.

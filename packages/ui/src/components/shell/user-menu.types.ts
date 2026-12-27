@@ -1,7 +1,7 @@
 export interface UserMenuProps {
   name: string;
   email: string;
-  /** Initials in the rail avatar, for example `AA`. */
+  /** Initials in the avatar, for example `AA`. */
   initials: string;
   onAccount?: () => void;
   onNotifications?: () => void;

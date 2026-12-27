@@ -20,7 +20,6 @@ export const LAYOUT = {
   popover: tokens.size.popover,
   filterMenu: 200,
   mobileContent: tokens.size.mobileContent,
-  rail: tokens.size.rail,
-  sidebarPanel: tokens.size.sidebarPanel,
+  sidebar: tokens.size.sidebar,
   header: tokens.size.header,
 } as const;

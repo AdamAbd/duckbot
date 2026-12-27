@@ -11,7 +11,7 @@ export function BotIdentity({ name, characters, onSelect, state }: BotIdentityPr
       type="button"
       data-slot="bot-identity"
       onClick={onSelect}
-      className="group/identity flex flex-col items-center rounded-control outline-none"
+      className="group/identity flex max-w-full min-w-0 flex-col items-center rounded-control outline-none"
     >
       {characters.length === 2 ? (
         <DuckAvatarPair characters={[characters[0], characters[1]]} size={36} />
@@ -20,7 +20,7 @@ export function BotIdentity({ name, characters, onSelect, state }: BotIdentityPr
       )}
       <span
         data-slot="bot-name"
-        className="-mt-1.5 flex h-7 items-center rounded-control border border-border bg-background px-3 text-sm font-medium text-foreground transition-colors group-hover/identity:bg-muted"
+        className="-mt-1.5 h-7 max-w-full truncate rounded-control border border-border bg-background px-3 text-sm leading-6.5 font-medium text-foreground transition-colors group-hover/identity:bg-muted"
       >
         {name}
       </span>
@@ -37,7 +37,7 @@ export function TopBar({ identity, title, onHistory, onMore, actions, className 
       className={cn("relative flex h-header shrink-0 items-center justify-end px-4", className)}
     >
       {identity ? (
-        <div className="absolute inset-x-0 top-0 flex justify-center pt-1.5">
+        <div className="absolute inset-x-32 top-0 flex justify-center pt-1.5">
           <BotIdentity {...identity} />
         </div>
       ) : title ? (

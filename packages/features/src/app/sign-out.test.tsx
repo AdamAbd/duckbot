@@ -174,7 +174,7 @@ function fakeBrowser() {
         await waitFor(() => expect(tab.path()).not.toBe("/sign-in"));
         await tab.go(CHANNEL);
       },
-      /** The User Menu in the Rail. */
+      /** The User Menu in the sidebar. */
       async signOutFromMenu() {
         const trigger = await page.findByRole("button", { name: "Account menu" });
         fireEvent.keyDown(trigger, { key: "Enter" });

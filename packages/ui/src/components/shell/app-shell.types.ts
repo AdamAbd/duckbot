@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 export interface AppShellProps {
-  /** Rail + Contacts Panel (see `AppSidebar`). */
+  /** The one sidebar (see `AppSidebar`). */
   sidebar: ReactNode;
   /** Quiet-pill Top Bar. */
   topBar?: ReactNode;
@@ -13,15 +13,6 @@ export interface AppShellProps {
   rightPanel?: ReactNode;
   /** Web and Desktop: dims the main area under an open overlay panel. Mobile panels cover the screen. */
   dimMain?: boolean;
-  className?: string;
-}
-
-export interface AppSidebarProps {
-  desktop?: "macos" | "standard";
-  onToggle?: () => void;
-  rail: ReactNode;
-  /** Contacts Panel. Leave empty to show the rail only (panel collapsed). */
-  panel?: ReactNode;
   className?: string;
 }
 
