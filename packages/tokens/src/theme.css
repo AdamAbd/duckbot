@@ -1,8 +1,8 @@
 /*
  * @duckbot/tokens: the Tailwind CSS v4 theme of Duck Bot.
- * Values come from Figma "Duck Bot" (Theme, Theme · Dark, Dimensions; extracted 2026-12-11).
- * Do not edit values by hand: regenerate from Figma, then run `vp run tokens#generate`
- * to refresh `src/tokens.gen.ts` (the typed copy for React Native / Uniwind).
+ * Values come from Figma "Duck Bot" (Theme, Theme · Dark, Dimensions; colors and solid shadows read 2026-12-27).
+ * Copy a changed value from Figma, then run `vp run tokens#generate` and `vp run mobile#tokens`
+ * to refresh the TypeScript copy and the Uniwind copy. `src/tokens.test.ts` compares the copies.
  *
  * Import order for an app: `@import "@duckbot/ui/styles.css";` (it imports this file).
  */
@@ -14,112 +14,161 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  /* Theme · Light */
-  --accent: #ebebeb;
-  --accent-foreground: #000000;
+  /* Theme (Figma collection "Theme") */
+  --accent: #ececea;
+  --accent-foreground: #1c1c1c;
   --alpha-background-20: #ffffff33;
-  --alpha-black-10: #0000001a;
-  --alpha-border-50: #e4e4e480;
-  --alpha-destructive-10: #e54b4f1a;
-  --alpha-destructive-15: #e54b4f26;
-  --alpha-destructive-20: #e54b4f33;
-  --alpha-destructive-30: #e54b4f4d;
-  --alpha-foreground-10: #0000001a;
-  --alpha-foreground-5: #0000000d;
+  --alpha-black-10: #00000047;
+  --alpha-border-50: #14141212;
+  --alpha-destructive-10: #b4282e1a;
+  --alpha-destructive-15: #b4282e26;
+  --alpha-destructive-20: #b4282e33;
+  --alpha-destructive-30: #b4282e4d;
+  --alpha-foreground-10: #1c1c1c1a;
+  --alpha-foreground-5: #1c1c1c0d;
   --alpha-mark-40: #f4ce2366;
-  --alpha-muted-50: #f5f5f580;
-  --alpha-primary-30: #0000004d;
-  --alpha-primary-40: #00000066;
-  --alpha-primary-5: #0000000d;
-  --alpha-ring-50: #00000080;
+  --alpha-muted-50: #f0f0ee80;
+  --alpha-primary-30: #1a1a194d;
+  --alpha-primary-40: #1a1a1966;
+  --alpha-primary-5: #1a1a190d;
+  --alpha-ring-50: #1c1c1c80;
   --background: #ffffff;
-  --border: #e4e4e4;
+  --border: #14141217;
   --brand-duck-blue: #0b4eb6;
   --card: #ffffff;
-  --card-foreground: #000000;
+  --card-foreground: #1c1c1c;
   --chart-1: #ffae04;
   --chart-2: #2d62ef;
   --chart-3: #a4a4a4;
   --chart-4: #e4e4e4;
   --chart-5: #747474;
-  --destructive: #e54b4f;
+  --count: #363633;
+  --count-foreground: #ffffff;
+  --destructive: #b4282e;
   --destructive-foreground: #ffffff;
+  --divider: #14141212;
   --flow-column-research: #ede9fe;
-  --foreground: #000000;
-  --input: #ebebeb;
-  --mix-primary-tint: #e8e8e8;
-  --muted: #f5f5f5;
-  --muted-foreground: #525252;
+  --foreground: #1c1c1c;
+  /* More contrast than Figma `input`: 3:1 or more on each surface (OD-10.10). `input-fill` is the Figma value, for fills. */
+  --input: #80807b;
+  --input-fill: #d9d9d5;
+  --mix-primary-tint: #e7e7e4;
+  --muted: #f0f0ee;
+  --muted-foreground: #63635f;
   --popover: #ffffff;
-  --popover-foreground: #000000;
-  --primary: #000000;
+  --popover-foreground: #1c1c1c;
+  --primary: #1a1a19;
+  --primary-border: #121211;
   --primary-foreground: #ffffff;
-  --ring: #000000;
-  --secondary: #ebebeb;
-  --secondary-foreground: #000000;
-  --sidebar: #f7f7f7;
-  --sidebar-accent: #ebebeb;
-  --sidebar-accent-foreground: #000000;
-  --sidebar-border: #ebebeb;
-  --sidebar-foreground: #000000;
-  --sidebar-primary: #000000;
+  --primary-top: #3b3b39;
+  --raised: #ffffff;
+  --raised-active: #ffffff;
+  --ring: #1c1c1c;
+  --secondary: #ececea;
+  --secondary-foreground: #1c1c1c;
+  --sidebar: #f2f2f0;
+  --sidebar-accent: #ececea;
+  --sidebar-accent-foreground: #1c1c1c;
+  --sidebar-border: #14141212;
+  --sidebar-foreground: #1c1c1c;
+  --sidebar-primary: #1a1a19;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-ring: #000000;
+  --sidebar-ring: #1c1c1c;
+  --subtle: #f6f6f4;
+  --switch-thumb: #ffffff;
+  --tint-chief-of-staff: #f3ecdf;
+  --tint-code-bot: #dfeee6;
+  --tint-research-bot: #f5e7de;
+  --track: #e7e7e4;
+  --warning: #a95005;
+  /* Effect styles solid/* */
+  --solid-card: 0px 1px 2px 0px #14140f0d;
+  --solid-composer: 0px 2px 4px 0px #14140f0a, 0px 8px 20px -6px #14140f1f;
+  --solid-dialog: 0px 2px 6px 0px #14140f0d, 0px 20px 48px -12px #14140f38;
+  --solid-drawer: 0px -6px 30px 0px #14140f29;
+  --solid-inset: inset 0px 1px 1px 0px #00000012;
+  --solid-menu: 0px 8px 24px 0px #14140f24, 0px 1px 2px 0px #14140f14;
+  --solid-primary: inset 0px 2px 0px 0px #ffffff4d, 0px 1px 2px 0px #14140f2e;
+  --solid-raised: 0px 1px 2px 0px #14140f0f;
+  --solid-round: 0px 4px 14px 0px #14140f15, 0px 1px 2px 0px #14140f0f;
+  --solid-switch-off: inset 0px 1px 1px 0px #0000001f;
+  --solid-switch-on: inset 0px 1px 1px 0px #00000059;
+  --solid-thumb: 0px 1px 2px 0px #14140f33;
 }
 
 /* Dark (M8 Theme): `createDocumentTheme` (web, Desktop) adds `.dark` on <html>; mobile uses `Uniwind.setTheme`. */
 .dark {
-  /* Theme · Dark (Figma collection "Theme · Dark"; M8 only) */
-  --accent: #262626;
-  --accent-foreground: #fafafa;
-  --alpha-background-20: #0a0a0a33;
+  /* Theme · Dark (Figma collection "Theme · Dark") */
+  --accent: #363634;
+  --accent-foreground: #f3f3f0;
+  --alpha-background-20: #1a1a1933;
   --alpha-black-10: #00000080;
-  --alpha-border-50: #ffffff0d;
-  --alpha-destructive-10: #ff64671a;
-  --alpha-destructive-15: #ff646726;
-  --alpha-destructive-20: #ff646733;
-  --alpha-destructive-30: #ff64674d;
-  --alpha-foreground-10: #fafafa1a;
-  --alpha-foreground-5: #fafafa0d;
+  --alpha-border-50: #ffffff14;
+  --alpha-destructive-10: #ff8a8d1a;
+  --alpha-destructive-15: #ff8a8d26;
+  --alpha-destructive-20: #ff8a8d33;
+  --alpha-destructive-30: #ff8a8d4d;
+  --alpha-foreground-10: #f3f3f01a;
+  --alpha-foreground-5: #f3f3f00d;
   --alpha-mark-40: #f4ce2366;
-  --alpha-muted-50: #26262680;
-  --alpha-primary-30: #e5e5e54d;
-  --alpha-primary-40: #e5e5e566;
-  --alpha-primary-5: #e5e5e50d;
-  --alpha-ring-50: #73737380;
-  --background: #0a0a0a;
+  --alpha-muted-50: #2a2a2880;
+  --alpha-primary-30: #deded94d;
+  --alpha-primary-40: #deded966;
+  --alpha-primary-5: #deded90d;
+  --alpha-ring-50: #a1a1a180;
+  --background: #1a1a19;
   --border: #ffffff1a;
   --brand-duck-blue: #0b4eb6;
-  --card: #171717;
-  --card-foreground: #fafafa;
+  --card: #222221;
+  --card-foreground: #f3f3f0;
   --chart-1: #ffae04;
   --chart-2: #2d62ef;
   --chart-3: #a4a4a4;
   --chart-4: #e4e4e4;
   --chart-5: #747474;
-  --destructive: #ff6467;
-  --destructive-foreground: #fafafa;
+  --count: #e9e9e7;
+  --count-foreground: #1a1a19;
+  --destructive: #ff8a8d;
+  --destructive-foreground: #1a1a19;
+  --divider: #ffffff14;
   --flow-column-research: #ede9fe;
-  --foreground: #fafafa;
-  --input: #ffffff26;
-  --mix-primary-tint: #262626;
-  --muted: #262626;
+  --foreground: #f3f3f0;
+  /* More contrast than Figma `input`: 3:1 or more on each surface (OD-10.10). `input-fill` is the Figma value, for fills. */
+  --input: #8a8a85;
+  --input-fill: #3a3a37;
+  --mix-primary-tint: #363634;
+  --muted: #2a2a28;
   --muted-foreground: #a1a1a1;
-  --popover: #171717;
-  --popover-foreground: #fafafa;
-  --primary: #e5e5e5;
-  --primary-foreground: #171717;
-  --ring: #737373;
-  --secondary: #262626;
-  --secondary-foreground: #fafafa;
-  --sidebar: #171717;
-  --sidebar-accent: #262626;
-  --sidebar-accent-foreground: #fafafa;
-  --sidebar-border: #ffffff1a;
-  --sidebar-foreground: #fafafa;
-  --sidebar-primary: #e5e5e5;
-  --sidebar-primary-foreground: #171717;
-  --sidebar-ring: #737373;
+  --popover: #222221;
+  --popover-foreground: #f3f3f0;
+  --primary: #deded9;
+  --primary-border: #c9c9c4;
+  --primary-foreground: #1a1a19;
+  --primary-top: #f6f6f3;
+  --raised: #2a2a28;
+  --raised-active: #3d3d3a;
+  --ring: #a1a1a1;
+  --secondary: #363634;
+  --secondary-foreground: #f3f3f0;
+  --sidebar: #111110;
+  --sidebar-accent: #363634;
+  --sidebar-accent-foreground: #f3f3f0;
+  --sidebar-border: #ffffff14;
+  --sidebar-foreground: #f3f3f0;
+  --sidebar-primary: #deded9;
+  --sidebar-primary-foreground: #1a1a19;
+  --sidebar-ring: #a1a1a1;
+  --subtle: #232322;
+  --switch-thumb: #1a1a19;
+  --tint-chief-of-staff: #332c20;
+  --tint-code-bot: #1e3128;
+  --tint-research-bot: #38291f;
+  --track: #141413;
+  --warning: #f0a35e;
+  /* Effect styles solid-dark/*. The other solid shadows are the same in dark. */
+  --solid-menu: 0px 8px 24px 0px #14140f80, 0px 1px 2px 0px #14140f14;
+  --solid-primary: inset 0px 2px 0px 0px #ffffff, 0px 1px 2px 0px #14140f2e;
+  --solid-round: 0px 4px 14px 0px #14140f59, 0px 1px 2px 0px #14140f4d;
 }
 
 @theme inline {
@@ -152,18 +201,26 @@
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
+  --color-count: var(--count);
+  --color-count-foreground: var(--count-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-divider: var(--divider);
   --color-flow-column-research: var(--flow-column-research);
   --color-foreground: var(--foreground);
   --color-input: var(--input);
+  --color-input-fill: var(--input-fill);
   --color-mix-primary-tint: var(--mix-primary-tint);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
+  --color-primary-border: var(--primary-border);
   --color-primary-foreground: var(--primary-foreground);
+  --color-primary-top: var(--primary-top);
+  --color-raised: var(--raised);
+  --color-raised-active: var(--raised-active);
   --color-ring: var(--ring);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
@@ -175,6 +232,13 @@
   --color-sidebar-primary: var(--sidebar-primary);
   --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
   --color-sidebar-ring: var(--sidebar-ring);
+  --color-subtle: var(--subtle);
+  --color-switch-thumb: var(--switch-thumb);
+  --color-tint-chief-of-staff: var(--tint-chief-of-staff);
+  --color-tint-code-bot: var(--tint-code-bot);
+  --color-tint-research-bot: var(--tint-research-bot);
+  --color-track: var(--track);
+  --color-warning: var(--warning);
 
   /* Fonts (Dimensions › font/family) */
   --font-sans: "Geist Variable", "Geist", ui-sans-serif, system-ui, sans-serif;
@@ -243,6 +307,21 @@
   --shadow-lg: 0px 1px 2px 0px rgb(0 0 0 / 0.18), 0px 4px 6px -1px rgb(0 0 0 / 0.18);
   --shadow-xl: 0px 1px 2px 0px rgb(0 0 0 / 0.18), 0px 8px 10px -1px rgb(0 0 0 / 0.18);
   --shadow-2xl: 0px 1px 2px 0px rgb(0 0 0 / 0.45);
+
+  /* Solid Layers shadows → utilities like shadow-solid-card. The values change with the Theme.
+     `cn` does not know these names: replace an old `shadow-*` class, do not add a second one. */
+  --shadow-solid-card: var(--solid-card);
+  --shadow-solid-composer: var(--solid-composer);
+  --shadow-solid-dialog: var(--solid-dialog);
+  --shadow-solid-drawer: var(--solid-drawer);
+  --shadow-solid-inset: var(--solid-inset);
+  --shadow-solid-menu: var(--solid-menu);
+  --shadow-solid-primary: var(--solid-primary);
+  --shadow-solid-raised: var(--solid-raised);
+  --shadow-solid-round: var(--solid-round);
+  --shadow-solid-switch-off: var(--solid-switch-off);
+  --shadow-solid-switch-on: var(--solid-switch-on);
+  --shadow-solid-thumb: var(--solid-thumb);
 }
 
 @layer base {

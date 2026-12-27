@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vite-plus/test";
-import { AppShell, AppSidebar } from "./app-shell.web";
+import { AppShell, AppSidebar, RightPanel } from "./app-shell.web";
 import { ContactsPanel } from "./contacts-panel.web";
 
 afterEach(cleanup);
@@ -38,4 +38,18 @@ it("keeps the web toggle in the contacts panel", () => {
   render(<AppSidebar rail={<nav />} panel={<ContactsPanel sections={[]} onCollapse={vi.fn()} />} />);
   expect(screen.queryByText("Duck Bot")).toBeNull();
   expect(screen.getByRole("button", { name: "Hide sidebar" }).closest('[data-slot="contacts-panel"]')).toBeTruthy();
+});
+
+it("shows one solid work panel on the canvas, with the right panel as a second panel", () => {
+  render(
+    <AppShell sidebar={<AppSidebar rail={<nav />} />} rightPanel={<RightPanel title="Thread">Replies</RightPanel>}>
+      Chat
+    </AppShell>,
+  );
+  const work = screen.getByRole("main");
+  const thread = screen.getByRole("heading", { name: "Thread" }).closest("aside")!;
+  expect(work.closest('[data-slot="app-shell"]')?.classList).toContain("bg-sidebar");
+  expect(work.classList).toContain("bg-background");
+  expect(thread.classList).toContain("bg-background");
+  expect(thread.parentElement).toBe(work.parentElement);
 });
