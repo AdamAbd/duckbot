@@ -133,6 +133,8 @@ function noExecutorReason(execution: ExecutionTarget) {
   return execution === "computer" ? "computer-unavailable" : "no-executor";
 }
 
+const MISSED_HANDLED = "[conflict] This Missed Run is already handled";
+
 /** `url` passed `WatchUrl`. The saved address is the normalized one that the Approval shows. */
 const urlWatch = (url: string): WatchBeforeWake => ({
   kind: "url-hash",
@@ -219,6 +221,8 @@ export class Proactivity {
   private async startRunIn(
     timezone: string,
     request: BackgroundRunRequest & { execution?: ExecutionTarget },
+    /** Saved together with the Run row, before the first `await`. */
+    onSaved?: () => void,
   ): Promise<BackgroundRunResult> {
     const runId = request.runId ?? `run_${crypto.randomUUID()}`;
     const settings = this.p.settings();
@@ -243,6 +247,7 @@ export class Proactivity {
         endedAt: null,
       })
       .run();
+    onSaved?.();
     logEvent("info", "run.started", { botId: this.p.botId, runId, origin: request.origin });
     await this.maybeWarnUsage(count + 1, settings, today);
     if (request.origin !== "dreaming") this.p.startTurn(runId, request);
@@ -614,7 +619,10 @@ export class Proactivity {
   }
 
   /** Start a Routine outside its schedule: `Run now`, or the Catch-up of a Missed Run. */
-  private async startRoutine(id: string, options: { onlyIfIdle?: boolean } = {}): Promise<RunNowResult> {
+  private async startRoutine(
+    id: string,
+    options: { onlyIfIdle?: boolean; missedId?: string } = {},
+  ): Promise<RunNowResult> {
     const row = this.routineRow(id);
     if (!row) throw new Error("[not_found] Routine not found");
     const execution = await this.pickExecution(row);
@@ -625,7 +633,32 @@ export class Proactivity {
       const working = this.workingRun(id);
       if (working) return { runId: working.id, status: "already-running" };
     }
-    return this.startRunIn(timezone, { origin: "routine", prompt: row.prompt, routineId: row.id, execution });
+    const { missedId } = options;
+    // Another click, `Skip`, or the Catch-up can answer the same Missed Run during the `await`s above.
+    if (missedId && !this.isMissedPending(missedId)) throw new Error(MISSED_HANDLED);
+    return this.startRunIn(
+      timezone,
+      { origin: "routine", prompt: row.prompt, routineId: row.id, execution },
+      missedId ? () => this.saveMissed([missedId], "caught-up") : undefined,
+    );
+  }
+
+  private isMissedPending(id: string): boolean {
+    const row = this.db
+      .select({ resolution: schema.missedRuns.resolution })
+      .from(schema.missedRuns)
+      .where(eq(schema.missedRuns.id, id))
+      .get();
+    return row?.resolution === "pending";
+  }
+
+  /** The first answer stays: only a pending Missed Run changes. */
+  private saveMissed(ids: string[], resolution: "caught-up" | "skipped"): void {
+    this.db
+      .update(schema.missedRuns)
+      .set({ resolution })
+      .where(and(inArray(schema.missedRuns.id, ids), eq(schema.missedRuns.resolution, "pending")))
+      .run();
   }
 
   /** The Run of a Routine that works now. A Run older than one day is stuck and does not count. */
@@ -721,21 +754,20 @@ export class Proactivity {
     return this.toMissed(row);
   }
 
-  /** Missed Run card: `Run now` (Catch-up) or `Skip`. */
+  /** Missed Run card: `Run now` (Catch-up) or `Skip`. One Missed Run starts at most one Run. */
   async resolveMissed(id: string, action: "run" | "skip"): Promise<MissedRun> {
     const row = this.db.select().from(schema.missedRuns).where(eq(schema.missedRuns.id, id)).get();
     if (!row) throw new Error("[not_found] Missed Run not found");
-    if (row.resolution !== "pending") throw new Error("[conflict] This Missed Run is already handled");
+    if (row.resolution !== "pending") {
+      // Desk can still show the card if it did not get the first answer.
+      await this.p.setDeskState?.("missed-run", id, "resolved");
+      throw new Error(MISSED_HANDLED);
+    }
     if (action === "run") {
-      const result = await this.startRoutine(row.routineId);
+      const result = await this.startRoutine(row.routineId, { missedId: id });
       if (result.status === "run-limit") throw new Error("[conflict] Today's Run limit is reached");
       if (result.status !== "started") throw new Error("[conflict] No Desktop or Computer is available");
-    }
-    this.db
-      .update(schema.missedRuns)
-      .set({ resolution: action === "run" ? "caught-up" : "skipped" })
-      .where(eq(schema.missedRuns.id, id))
-      .run();
+    } else this.saveMissed([id], "skipped");
     await this.p.setDeskState?.("missed-run", id, "resolved");
     return this.toMissed(this.db.select().from(schema.missedRuns).where(eq(schema.missedRuns.id, id)).get()!);
   }
@@ -758,23 +790,21 @@ export class Proactivity {
         this.now(),
       );
       if (plan.runId) {
-        const result = routine ? await this.startRoutine(routineId) : null;
+        const missedId = plan.runId;
+        const result = routine
+          ? await this.startRoutine(routineId, { missedId }).catch((error: unknown) => {
+              // The User answered it at the same time.
+              if (this.isMissedPending(missedId)) throw error;
+              return null;
+            })
+          : null;
         if (result?.status === "started") {
-          this.db
-            .update(schema.missedRuns)
-            .set({ resolution: "caught-up" })
-            .where(eq(schema.missedRuns.id, plan.runId))
-            .run();
           await this.p.setDeskState?.("missed-run", plan.runId, "resolved");
           caughtUp.push(plan.runId);
         }
       }
       if (plan.skipIds.length > 0) {
-        this.db
-          .update(schema.missedRuns)
-          .set({ resolution: "skipped" })
-          .where(inArray(schema.missedRuns.id, plan.skipIds))
-          .run();
+        this.saveMissed(plan.skipIds, "skipped");
         for (const id of plan.skipIds) await this.p.setDeskState?.("missed-run", id, "resolved");
         skipped.push(...plan.skipIds);
       }

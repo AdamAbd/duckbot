@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { ApprovalDetail } from "./approval.types";
 
 export interface EmailCardProps {
@@ -13,6 +14,8 @@ export interface EmailCardProps {
 }
 
 export interface EmailSendPreviewProps {
+  /** Line above the title, for example `DeskCardHeader`. */
+  meta?: ReactNode;
   title: string;
   description: string;
   to: string;
@@ -26,6 +29,8 @@ export interface EmailSendPreviewProps {
   edited?: boolean;
   /** Status from the server, like the Approval Card. */
   status?: "pending" | "sending" | "denying";
+  /** The last answer failed. */
+  error?: string;
   onEdit?: () => void;
   onBodyChange?: (body: string) => void;
   onCancel?: () => void;

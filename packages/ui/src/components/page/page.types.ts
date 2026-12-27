@@ -76,9 +76,3 @@ export interface FilterSelectProps {
   label: string;
   className?: string;
 }
-
-/** Desk filter bar: Bot filter + Type filter, left-aligned. */
-export interface FilterBarProps {
-  children: ReactNode;
-  className?: string;
-}

@@ -10,6 +10,7 @@ import type { RequestSecretCardProps } from "./request-secret.types";
  * `onSave` and the input is cleared. The component never renders a saved value back.
  */
 export function RequestSecretCard({
+  meta,
   title,
   description = "Saved to your Vault. Chat, Memory and logs never see the value.",
   placeholder = "Paste key",
@@ -31,6 +32,7 @@ export function RequestSecretCard({
     return (
       <ThreadCard
         className={className}
+        meta={meta}
         title={title}
         description={
           <span className="flex items-center gap-1.5">
@@ -44,6 +46,7 @@ export function RequestSecretCard({
   return (
     <ThreadCard
       className={className}
+      meta={meta}
       title={title}
       description={
         host ? (

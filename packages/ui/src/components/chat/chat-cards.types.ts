@@ -46,6 +46,8 @@ export interface Choice {
 }
 
 export interface ChoiceListCardProps {
+  /** Line above the title, for example `DeskCardHeader`. */
+  meta?: ReactNode;
   title: string;
   description?: string;
   choices: readonly Choice[];

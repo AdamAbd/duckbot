@@ -101,6 +101,7 @@ function setup() {
     },
     secretValuesForRedaction: async () => [],
     customMcpToolsForTurn: async () => [],
+    sharedProfile: async () => ({ seeded: true, entries: [] }),
     setDeskItemState: async (type: string, id: string, state: string) => {
       await answer();
       deskStates.push([type, id, state]);
@@ -1310,4 +1311,20 @@ describe("Expiry of an Approval (#111)", () => {
       expect(t.status(expired)).toBe("expired");
     },
   );
+});
+
+it("closes a Profile Proposal on Desk at the next answer when Desk did not get the first one (#54)", async () => {
+  const t = setup();
+  const bot = t.boot();
+  t.db
+    .insert(schema.profileProposals)
+    .values({ id: "prop_1", key: "City", proposedValue: "Berlin", reason: "x", status: "pending", createdAt: 1 })
+    .run();
+  t.outside.fails = true;
+  await expect(bot.resolveProposal("prop_1", false)).rejects.toThrow("Not reachable");
+  t.outside.fails = false;
+  await expect(bot.resolveProposal("prop_1", true)).rejects.toThrow("already answered");
+  expect(t.deskStates).toEqual([["profile-proposal", "prop_1", "resolved"]]);
+  // The first answer stays.
+  expect(t.db.select().from(schema.profileProposals).get()?.status).toBe("denied");
 });

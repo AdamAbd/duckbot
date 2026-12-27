@@ -131,7 +131,8 @@ describe("a chat Approval on Desk", () => {
 
   it("closes on Desk after a new message in chat", async () => {
     const approval = await ask("Third");
-    a.typeInComposer("Never mind");
+    // A command: after plain text the Echo Model does the "/send" before it again.
+    a.typeInComposer("/read status");
     a.press("Enter");
     a.waitText("Not approved · You sent a new message", 30_000);
     await until(async () => (await api.listDesk()).doneWhileAway.find((d) => d.refId === approval.id));
@@ -149,5 +150,40 @@ describe("a chat Approval on Desk", () => {
     await expect(other.resolveApproval(COS, approval.id, { approved: true })).rejects.toMatchObject({ status: 404 });
     expect((await api.listApprovals(COS, "pending")).map((p) => p.id)).toEqual([approval.id]);
     expect(await sends()).toBe(1);
+  });
+
+  // Uses the open Approval of the test before.
+  it("keeps the filters after a visit to chat, a reload and Back, and the card after a failed answer (#54)", () => {
+    const search = (value: string) => `location.pathname === "/desk" && location.search === ${JSON.stringify(value)}`;
+    const nav = (name: string) => a.click(`nav[aria-label="Main"] button[aria-label^="${name}"]`);
+    a.open(`${servers.webUrl}/desk?type=channel-reply`);
+    a.waitFor(page("Nothing matches this filter"), 30_000);
+    shot("filter-no-result");
+    a.click('button[aria-label="Filter Desk"]');
+    a.waitFor(`document.querySelectorAll('[role="menuitemradio"]').length >= 10`);
+    shot("filter-menu");
+    a.js(
+      `[...document.querySelectorAll('[role="menuitemradio"]')].find((m) => m.textContent === "Approvals").click() ?? true`,
+    );
+    a.waitFor(`${search("?type=approval")} && ${buttons("Approve")} === 1`, 30_000);
+
+    nav("Chat");
+    a.waitFor(`location.pathname === "/chat/${COS}"`);
+    nav("Desk");
+    a.waitFor(`${search("?type=approval")} && ${buttons("Approve")} === 1`, 30_000);
+    nav("Tasks");
+    a.waitFor(`location.pathname === "/tasks"`);
+    a.js(`(history.back(), true)`);
+    a.waitFor(`${search("?type=approval")} && ${buttons("Approve")} === 1`, 30_000);
+
+    // The network fails for the answer only.
+    a.js(
+      `(() => { const real = window.fetch; window.fetch = (input, init) => (init?.method ?? "GET") === "GET" ? real(input, init) : Promise.reject(new TypeError("Failed to fetch")); return true; })()`,
+    );
+    a.clickButton("Approve");
+    a.waitFor(`${page("Couldn't send your answer. Try again.")} && ${buttons("Approve")} === 1`, 30_000);
+    shot("failed-answer");
+    a.open(`${servers.webUrl}/desk?type=approval`);
+    a.waitFor(`${search("?type=approval")} && ${buttons("Approve")} === 1`, 30_000);
   });
 });

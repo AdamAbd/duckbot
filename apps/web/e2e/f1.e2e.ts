@@ -279,6 +279,9 @@ describe("F1 web app", () => {
     a.clickButton("Not now", { last: true });
     b.waitFor(`!document.body.innerText.includes("Used only with api.linear.app")`, 30_000);
     expect(b.js<number>(countText("Not added"))).toBe(2);
+    // The Bot answers `Not now`. The next test edits the last message, which works only after this Turn.
+    a.waitText("Not now for E2E_TWO_TABS", 30_000);
+    a.waitFor(`!document.querySelector('button[aria-label="Stop"]')`, 30_000);
   });
 
   it("Composer: markdown, @ picker, ↑ edits the last message, ⌘↵ sends", () => {
@@ -373,7 +376,7 @@ describe("F1 web app", () => {
     a.fill("input[type=password]", password);
     a.clickButton("Sign in");
     a.waitFor(`location.pathname === "/desk" && new URLSearchParams(location.search).get("type") === "usage-warning"`);
-    a.waitText("What your Bots finished");
+    a.waitFor(`!!document.querySelector('button[aria-label="Remove filter: Usage"]')`);
     shot(a, "ER1-protected-return");
   });
 });

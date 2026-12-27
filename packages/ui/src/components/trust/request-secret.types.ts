@@ -1,4 +1,8 @@
+import type { ReactNode } from "react";
+
 export interface RequestSecretCardProps {
+  /** Line above the title, for example `DeskCardHeader`. */
+  meta?: ReactNode;
   /** For example `Add your Anthropic key` or `Add GITHUB_TOKEN`. */
   title: string;
   /** Default: `Saved to your Vault. Chat, Memory and logs never see the value.` */

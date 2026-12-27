@@ -54,6 +54,8 @@ export * from "./components/page/action-dialog";
 export * from "./components/page/action-dialog.types";
 export * from "./components/page/detail-header";
 export * from "./components/page/detail-header.types";
+export * from "./components/page/filter-menu";
+export * from "./components/page/filter-menu.types";
 export * from "./components/page/inline-empty";
 export * from "./components/page/inline-empty.types";
 export * from "./components/page/page";
