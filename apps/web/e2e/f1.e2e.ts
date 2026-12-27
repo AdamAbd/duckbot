@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { openBrowser, type Browser } from "./f1-browser";
 import { startServers, type Servers } from "./servers";
 
@@ -464,9 +464,11 @@ describe("F1 web app", () => {
       method: "POST",
       body: JSON.stringify({ toolkit: "github" }),
     });
-    expect(request("POST", "/api/apps/refresh")).toBe(200);
+    // The fake Composio runs in this process, and a browser call blocks it. So do not wait in the page.
+    a.js(`(fetch("/api/apps/refresh", { method: "POST" }).then((r) => { window.__refresh = r.status; }), true)`);
+    await vi.waitFor(() => expect(a.js("window.__refresh ?? null")).toBe(200), { timeout: 30_000, interval: 300 });
     a.clickButton("Approve", { last: true });
-    a.waitFor(`${status}.then((s) => s === "active")`, 30_000);
+    await vi.waitFor(() => expect(a.js(status)).toBe("active"), { timeout: 30_000, interval: 300 });
     a.waitText(`You approved · Add a Trigger: ${title}`);
     idle();
 
