@@ -18,6 +18,10 @@ import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
  * The Policy Gate calls `consumeForToolCall()` before every `ask` call; `BotAgent` creates rows
  * from TanStack AI interrupts (`interruptId`, `toolCallId`) and continues the run once every
  * Approval of the run is resolved (`claimContinuation()`, one continuation only).
+ *
+ * Expiry: a read reports an Approval past its time as `expired`, and writes nothing. Only
+ * `BotAgent.finishExpiry()` saves the expiry, with `expire()`, after its side effects. So a saved
+ * `pending` past its time means that the side effects are not done.
  */
 
 type Db = DrizzleSqliteDODatabase<Record<string, unknown>>;
@@ -107,17 +111,14 @@ export class ApprovalStore {
   }
 
   list(status?: Approval["status"]): Approval[] {
-    this.expireDue();
-    const rows = status
-      ? this.db.select().from(approvals).where(eq(approvals.status, status)).all()
-      : this.db.select().from(approvals).all();
-    return rows.map((r) => this.toDomain(r)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const rows = this.db.select().from(approvals).all();
+    return rows
+      .map((r) => this.toDomain(r))
+      .filter((a) => !status || a.status === status)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
-  /**
-   * Approvals that wait for the User now, oldest first. Changes nothing: only the `expireApproval`
-   * alarm can expire an Approval with its side effects.
-   */
+  /** Approvals that wait for the User now, oldest first. */
   open(): Array<Pick<typeof approvals.$inferSelect, "id" | "runId" | "background">> {
     return this.db
       .select({ id: approvals.id, runId: approvals.runId, background: approvals.background })
@@ -127,18 +128,31 @@ export class ApprovalStore {
       .all();
   }
 
-  /** Mark pending Approvals past expiry as `expired` (= Deny). Returns the expired ids. */
-  expireDue(): string[] {
-    const nowMs = this.now().getTime();
-    const due = this.db
+  /** Approvals past their time whose side effects are not done, oldest first. */
+  due(): string[] {
+    return this.db
       .select({ id: approvals.id })
       .from(approvals)
-      .where(and(eq(approvals.status, "pending"), lte(approvals.expiresAt, nowMs)))
-      .all();
-    for (const { id } of due) {
-      this.db.update(approvals).set({ status: "expired", resolvedAt: nowMs }).where(eq(approvals.id, id)).run();
-    }
-    return due.map((d) => d.id);
+      .where(and(eq(approvals.status, "pending"), lte(approvals.expiresAt, this.now().getTime())))
+      .orderBy(asc(approvals.createdAt))
+      .all()
+      .map((r) => r.id);
+  }
+
+  /** Save the expiry (= Deny) of an Approval past its time. True only for the first call. */
+  expire(id: string): boolean {
+    if (!this.due().includes(id)) return false;
+    this.db
+      .update(approvals)
+      .set({ status: "expired", resolvedAt: this.now().getTime() })
+      .where(eq(approvals.id, id))
+      .run();
+    return true;
+  }
+
+  /** Repair only: saved expiries become `due()` again, so their side effects run. Reads do not change. */
+  reopenExpired(): void {
+    this.db.update(approvals).set({ status: "pending", resolvedAt: null }).where(eq(approvals.status, "expired")).run();
   }
 
   /**
@@ -151,10 +165,9 @@ export class ApprovalStore {
         ? { input: canonicalJson(editedArgs), inputHash: await hashInput(editedArgs) }
         : {};
     // No `await` from this check to the update: two answers at the same time cannot both pass.
-    this.expireDue();
-    const row = this.db.select().from(approvals).where(eq(approvals.id, id)).get();
-    if (!row) throw new ApprovalNotFoundError(id);
-    if (row.status !== "pending") throw new ApprovalStateError(`Approval is ${row.status}`);
+    const current = this.get(id);
+    if (!current) throw new ApprovalNotFoundError(id);
+    if (current.status !== "pending") throw new ApprovalStateError(`Approval is ${current.status}`);
     commit?.();
     this.db
       .update(approvals)
@@ -195,13 +208,12 @@ export class ApprovalStore {
   }
 
   rowsForRun(runId: string): Array<typeof approvals.$inferSelect> {
-    this.expireDue();
     return this.db.select().from(approvals).where(eq(approvals.runId, runId)).all();
   }
 
   /**
    * Claim the one continuation of a run. True only once, and only when no Approval of the run
-   * is still pending.
+   * is still pending. An Approval past its time is pending until `expire()`.
    */
   claimContinuation(runId: string): boolean {
     const rows = this.rowsForRun(runId);
@@ -211,9 +223,12 @@ export class ApprovalStore {
     return true;
   }
 
-  /** Deny every pending Approval of a run (Stop, or a new message replaced the waiting turn). */
+  /**
+   * Deny every pending Approval of a run (Stop, or a new message replaced the waiting turn). An
+   * Approval past its time stays for `expire()`.
+   */
   denyPendingForRun(runId: string): string[] {
-    const rows = this.rowsForRun(runId).filter((r) => r.status === "pending");
+    const rows = this.rowsForRun(runId).filter((r) => this.toDomain(r).status === "pending");
     const at = this.now().getTime();
     for (const r of rows) {
       this.db.update(approvals).set({ status: "denied", resolvedAt: at }).where(eq(approvals.id, r.id)).run();

@@ -404,3 +404,19 @@ it("leaves no Secret value in messages, Memory, Desk, sockets, or logs after Sav
     expect(place.includes(FAKE_VALUE)).toBe(false);
   }
 });
+
+it("does not move a Desk item when the same state comes again (#111)", async () => {
+  const { hub } = world();
+  const item = { type: "approval", botId: "bot_1", refId: "apr_1", title: "Send mail", body: "" };
+  await hub.putDeskItem(item);
+  const state = async () => (await hub.listDesk()).doneWhileAway.map((i) => [i.state, i.updatedAt]);
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-01T00:00:00Z") });
+  try {
+    await hub.setDeskItemState("approval", "apr_1", "expired");
+    vi.setSystemTime(new Date("2027-01-02T00:00:00Z"));
+    await hub.setDeskItemState("approval", "apr_1", "expired");
+    expect(await state()).toEqual([["expired", "2027-01-01T00:00:00.000Z"]]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
