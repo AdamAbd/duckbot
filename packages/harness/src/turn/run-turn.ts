@@ -263,10 +263,10 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
     if (!data) logEvent("warn", "attachment.read_failed", { botId: ctx.botId, runId: ctx.runId, ...failure });
     return data;
   };
-  const expand = (text: string, latest = true) =>
+  const expand = (text: string, unread = true) =>
     fileContent(
       text,
-      latest && deps.readChatFile ? readFile : undefined,
+      unread && deps.readChatFile ? readFile : undefined,
       (t) => deps.redactFile?.(ledger.redact(t)) ?? ledger.redact(t),
       deps.onChatFiles,
     );
@@ -442,10 +442,12 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
       const messages = toModelMessages(deps.history, {
         pendingToolCallIds: deps.resume?.pendingToolCallIds ?? new Set(),
       });
-      const latest = messages.map((m) => m.role).lastIndexOf("user");
+      // The Bot did not answer the last User messages yet, so it reads the files of all of them.
+      let unread = messages.map((m) => m.role).lastIndexOf("user");
+      while (messages[unread - 1]?.role === "user") unread -= 1;
       for (const [i, m] of messages.entries())
         if (m.role === "user" && typeof m.content === "string" && m.content.includes("[duckbot-files:v1]"))
-          m.content = await expand(m.content, i === latest);
+          m.content = await expand(m.content, i >= unread);
       const stream = chat({
         adapter: model.adapter,
         messages,

@@ -16,6 +16,7 @@ import Mention from "@tiptap/extension-mention";
 import Placeholder from "@tiptap/extension-placeholder";
 import { Markdown } from "@tiptap/markdown";
 import { EditorContent, useEditor } from "@tiptap/react";
+import { Plugin } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import type { SuggestionProps } from "@tiptap/suggestion";
 import { useDOMImperativeHandle, type DOMImperativeFactory, type DOMProps } from "expo/dom";
@@ -34,6 +35,8 @@ export interface EditorPayload {
   markdown: string;
   mentions: EditorMention[];
   json: JSONContent;
+  /** Files are not ready: the editor keeps the text until `clear`. */
+  kept?: boolean;
 }
 
 export interface EditorStatus {
@@ -54,6 +57,7 @@ export interface EditorTheme {
 /** Native → editor commands. Arguments cross the bridge as JSON. */
 export interface ComposerEditorRef {
   submit(): void;
+  clear(): void;
   pick(id: string, label: string): void;
   exitCodeBlock(): void;
   focus(): void;
@@ -72,6 +76,10 @@ export interface ComposerEditorProps {
   hasSkills: boolean;
   uploadsReady?: boolean;
   hasFiles?: boolean;
+  /** An upload failed, so the message cannot go out. */
+  uploadFailed?: boolean;
+  /** A message waits for its files: the text does not change. */
+  locked?: boolean;
   theme: EditorTheme;
   onReady: () => Promise<void>;
   onHeight: (height: number) => Promise<void>;
@@ -134,6 +142,8 @@ export default function ComposerEditor({
   hasSkills,
   uploadsReady = true,
   hasFiles = false,
+  uploadFailed = false,
+  locked = false,
   theme,
   onReady,
   onHeight,
@@ -143,8 +153,8 @@ export default function ComposerEditor({
   onChange,
   onEditLast,
 }: ComposerEditorProps) {
-  const files = useRef({ uploadsReady, hasFiles });
-  files.current = { uploadsReady, hasFiles };
+  const files = useRef({ uploadsReady, hasFiles, uploadFailed, locked });
+  files.current = { uploadsReady, hasFiles, uploadFailed, locked };
   const root = useRef<HTMLDivElement>(null);
   const ready = useRef(false);
   const wasInCodeBlock = useRef(false);
@@ -236,6 +246,9 @@ export default function ComposerEditor({
             },
           };
         },
+        addProseMirrorPlugins: () => [
+          new Plugin({ filterTransaction: (tr) => !tr.docChanged || !files.current.locked }),
+        ],
       }),
     ],
     editorProps: {
@@ -282,13 +295,22 @@ export default function ComposerEditor({
     const markdown = editor.getMarkdown().trim();
     const mentions = collectMentions(editor);
     const json = editor.getJSON();
-    if (!files.current.uploadsReady || (markdown === "" && !files.current.hasFiles)) return;
+    const { uploadsReady: allReady, uploadFailed: failed, locked: waits, hasFiles: some } = files.current;
+    if (failed || waits || (markdown === "" && !some)) return;
+    if (!allReady) {
+      void onSubmitPayload({ markdown, mentions, json, kept: true });
+      return;
+    }
     void onSubmitPayload({ markdown, mentions, json });
     editor.commands.clearContent(true);
   }
 
   const commands: ComposerEditorRef = {
     submit,
+    clear: () => {
+      files.current.locked = false;
+      editor?.commands.clearContent(true);
+    },
     pick: (id, label) => {
       live.current.command?.({ id, label });
     },

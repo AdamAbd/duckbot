@@ -1,5 +1,6 @@
 import type { SubscribeConnectionAdapter } from "@tanstack/ai-client";
 import { DUCKBOT_EVENTS, editForwardedProps, retryForwardedProps, syncFrame, type ApiClient } from "@duckbot/data";
+import type { MessageProject } from "./chat-uploads";
 
 /**
  * One persistent chat socket to a Bot's `BotAgent` DO (packages/data/src/ws.ts).
@@ -65,6 +66,11 @@ export function runFrame(input: SendTextInput & { resume?: unknown[]; parentRunI
     state: {},
     forwardedProps: input.forwardedProps ?? {},
   });
+}
+
+/** Tells the Bot in which Project a Coding Agent works. */
+export function projectProps(project: MessageProject | undefined): Record<string, unknown> | undefined {
+  return project ? { duckbot: { action: "project", ...project } } : undefined;
 }
 
 function lastUserText(messages: ReadonlyArray<unknown>): string {

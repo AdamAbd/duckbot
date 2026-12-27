@@ -19,7 +19,8 @@ import { useChat } from "@tanstack/ai-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "@duckbot/ui";
-import { BotSocket, type SocketStatus } from "./bot-socket";
+import type { MessageProject } from "./chat-uploads";
+import { BotSocket, projectProps, type SocketStatus } from "./bot-socket";
 import type { OverlayMessage, PendingUserMessage, ThreadInput } from "./thread-model";
 
 /**
@@ -168,11 +169,11 @@ export function useBotChat(bot: string, threadId = "main") {
   }, [mergedTurns, stopping]);
 
   const send = useCallback(
-    (text: string, project?: { desktopId: string; folder: string; readOnly: boolean }) => {
+    (text: string, project?: MessageProject) => {
       const runId = socket.sendText({
         text,
         threadId,
-        forwardedProps: project ? { duckbot: { action: "project", ...project } } : undefined,
+        forwardedProps: projectProps(project),
       });
       setPending((list) => [...list, { runId, text, createdAt: Date.now() }]);
       return runId;

@@ -37,6 +37,14 @@ const dragFiles = (drop: boolean, big = false) => `(async () => {
 })()`;
 const READY_FILES = `document.querySelectorAll('[data-slot="attachment-tile"][data-file-state="idle"]').length`;
 
+/** The uploads stop at 62%, so a message waits for its files. */
+const STOP_UPLOADS = `(() => {
+  XMLHttpRequest.prototype.send = function () {
+    this.upload.dispatchEvent(new ProgressEvent("progress", { lengthComputable: true, loaded: 62, total: 100 }));
+  };
+  return true;
+})()`;
+
 /** Account access, Page recovery, Chat and replies, Approvals and Secrets. */
 
 let s: Studio;
@@ -140,6 +148,15 @@ describe("Chat and replies", () => {
   });
 });
 
+const sendDuringUpload = () => {
+  s.browser.js(STOP_UPLOADS);
+  s.browser.js(dragFiles(true));
+  s.browser.waitText("Uploading 62%");
+  s.browser.typeInComposer("Does the plan match the photo?");
+  s.browser.press("Enter");
+  s.browser.waitFor(`!!document.querySelector('button[aria-label="Cancel send"]')`);
+};
+
 describe("Attached files", () => {
   const bot = "code-bot";
   const empty = { path: chat(bot), ready: `!!document.querySelector('[contenteditable="true"]')` };
@@ -147,6 +164,10 @@ describe("Attached files", () => {
     s.browser.js(dragFiles(true));
     s.browser.waitFor(`${READY_FILES} === 2`);
   };
+
+  it("saves a message that waits for its files", async () => {
+    await s.shoot("02-chat-and-replies", "send-waits", { ...empty, prepare: sendDuringUpload });
+  });
 
   it("saves the tiles, the preview, the drop area and the refused files", async () => {
     await s.shoot("02-chat-and-replies", "draft-files", { ...empty, prepare: attach });
@@ -218,6 +239,11 @@ describe("Approvals and Secrets", () => {
     await s.shoot("02-chat-and-replies", "working", {
       path: chat(COS),
       ready: `!!document.querySelector('button[aria-label="Stop"]')`,
+    });
+    await s.shoot("02-chat-and-replies", "working-send-waits", {
+      path: chat(COS),
+      ready: `!!document.querySelector('button[aria-label="Stop"]')`,
+      prepare: sendDuringUpload,
     });
     s.expectComplete();
   });

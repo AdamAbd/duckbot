@@ -723,6 +723,11 @@ export const sections: Section[] = [
           onRemoveAttachment={() => {}}
           onAttach={() => {}}
         />
+        <Composer
+          defaultValue="Does the plan match?"
+          attachments={[{ id: "c", kind: "file", name: "plan.pdf", state: "uploading", progress: 62 }]}
+          sending={{ progress: 62 }}
+        />
         <Picker items={mentionItems} activeIndex={1} onPick={() => {}} />
       </div>
     ),
