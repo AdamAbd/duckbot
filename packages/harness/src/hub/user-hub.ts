@@ -450,14 +450,10 @@ export class UserHub extends Agent<HarnessEnv> {
     if (request) {
       this.closeSecretRequest(request, "saved");
       await this.afterSecretRequestSaved(request);
-      this.ctx.waitUntil(
-        this.reportSecretAnswer(request, "saved").catch((error: unknown) =>
-          logEvent("warn", "vault.answer_report_failed", { userId: this.userId, ...errorFields(error) }),
-        ),
-      );
     }
     if (input.kind === "model-key" && input.vendor) this.ensureVendor(input.vendor);
     logEvent("info", "vault.saved", { userId: this.userId, secretId: meta.id, kind: input.kind, backend });
+    if (request) await this.tellBot(request, "saved");
     return meta;
   }
 
@@ -716,12 +712,7 @@ export class UserHub extends Agent<HarnessEnv> {
         this.putSetting(ONBOARDING_KEY, { ...stored, step: null, secretRequestId: null });
       }
       logEvent("info", "vault.request_cancelled", { userId: this.userId, botId: request.botId, kind: request.kind });
-      try {
-        await this.reportSecretAnswer(request, "cancelled");
-      } catch (error) {
-        logEvent("warn", "vault.answer_report_failed", { userId: this.userId, ...errorFields(error) });
-        await this.schedule(30, "retrySecretAnswer", { requestId: id });
-      }
+      await this.tellBot(request, "cancelled");
       return this.getSecretRequest(id);
     });
   }
@@ -741,10 +732,22 @@ export class UserHub extends Agent<HarnessEnv> {
     return [...last].filter(([name, status]) => status === "cancelled" && !stored.has(name)).map(([name]) => name);
   }
 
-  /** Scheduled when the Bot did not get a `Not now`. Never rename: stored alarms use this name. */
+  /** Never throws: the answer is saved. An alarm tries again when the Bot does not answer. */
+  private async tellBot(request: SecretRequest, status: "saved" | "cancelled"): Promise<void> {
+    try {
+      await this.reportSecretAnswer(request, status);
+    } catch (error) {
+      logEvent("warn", "vault.answer_report_failed", { userId: this.userId, ...errorFields(error) });
+      await this.schedule(30, "retrySecretAnswer", { requestId: request.id }).catch((e: unknown) =>
+        logEvent("error", "vault.answer_retry_failed", { userId: this.userId, ...errorFields(e) }),
+      );
+    }
+  }
+
+  /** Scheduled when the Bot did not get an answer. Never rename: stored alarms use this name. */
   async retrySecretAnswer(payload: { requestId: string }): Promise<void> {
     const request = await this.getSecretRequest(payload.requestId);
-    if (request?.status === "cancelled") await this.reportSecretAnswer(request, "cancelled");
+    if (request && request.status !== "pending") await this.reportSecretAnswer(request, request.status);
   }
 
   /** One answer at a time for each card. Saving can take a moment, and `Not now` must not mix with it. */

@@ -84,16 +84,32 @@ export function toModelMessages(
   return out;
 }
 
+/** How the User answered a `request_secret` card. The name only: a Secret value never comes here (ADR 0008). */
+export interface SecretAnswer {
+  requestId: string;
+  name: string;
+  status: "saved" | "cancelled";
+}
+
 /**
- * The User selected `Not now` on a `request_secret` card: its stored tool result says so, and each
- * later turn reads it. Returns the same array when nothing changes.
+ * The User answered a `request_secret` card: its stored tool result says so, and each later turn
+ * reads it. Returns the same array when nothing changes.
  */
-export function declineSecretRequest(parts: MessagePart[], requestId: string): MessagePart[] {
-  const content = JSON.stringify({
-    status: "not_added",
-    requestId,
-    note: "The User selected Not now. Do not wait for this Secret, and do not ask again unless the User wants it.",
-  });
+export function answerSecretRequest(parts: MessagePart[], { requestId, name, status }: SecretAnswer): MessagePart[] {
+  const content = JSON.stringify(
+    status === "saved"
+      ? {
+          status: "saved",
+          requestId,
+          name,
+          note: "The Secret is in Vault. Use it by its name. You never see the value.",
+        }
+      : {
+          status: "not_added",
+          requestId,
+          note: "The User selected Not now. Do not wait for this Secret, and do not ask again unless the User wants it.",
+        },
+  );
   // After an Approval, the call is in an earlier message: read only the result.
   const asked = (p: MessagePart): p is ToolResultPart =>
     p.type === "tool-result" &&
@@ -105,6 +121,22 @@ export function declineSecretRequest(parts: MessagePart[], requestId: string): M
 /** Fixed sentence for the turn that continues after `Not now`. Secret names only. */
 export function notAddedNote(names: ReadonlyArray<string>): string {
   return `Duck Bot: the User selected Not now for ${names.join(", ")}. It is not in Vault. Continue without it, or say in one sentence what you cannot do. Do not ask for it again unless the User wants it.`;
+}
+
+/** Fixed sentences for the turn that continues after the User answered. The last answer for a name counts. */
+export function secretAnswersNote(answers: ReadonlyArray<Pick<SecretAnswer, "name" | "status">>): string {
+  const last = new Map(answers.map((a) => [a.name, a.status]));
+  const names = (status: SecretAnswer["status"]) => [...last].filter(([, s]) => s === status).map(([name]) => name);
+  const saved = names("saved");
+  const declined = names("cancelled");
+  return [
+    saved.length > 0
+      ? `Duck Bot: the User saved ${saved.join(", ")} in Vault. Continue the work that needed it. Do not repeat completed actions.`
+      : "",
+    declined.length > 0 ? notAddedNote(declined) : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 /** Builds the ordered parts of one assistant message from the AG-UI stream. */

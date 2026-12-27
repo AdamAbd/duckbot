@@ -152,6 +152,47 @@ describe("P2A screens", () => {
     shot("I5-thread-panel");
   });
 
+  it("shows a Secret request in a Channel and in a Group, with the same state as Desk (#128)", () => {
+    const VALUE = "fake-value-for-tests-only";
+    const openOnDesk = () =>
+      a.js<number>(`fetch("/api/desk?type=secret-request").then((r) => r.json()).then((d) => d.needsYou.length)`);
+    const send = (path: string, body: unknown) =>
+      `fetch(${JSON.stringify(path)}, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(${JSON.stringify(body)}) }).then((r) => r.json())`;
+    const thread = a.js<string>(
+      `${send("/api/channels/pricing-desk/threads", { markdown: "/secret CHANNEL_TOKEN api.linear.app" })}.then((r) => r.threadId)`,
+    );
+    a.open(`${servers.webUrl}/channels/pricing-desk?thread=${thread}`);
+    a.waitText("Used only with api.linear.app", 60_000);
+    expect(openOnDesk()).toBe(1);
+    shot("I5-secret-request");
+    a.fill('input[placeholder="Paste key"]', VALUE, { last: true });
+    a.clickButton("Save", { last: true });
+    a.waitText("Saved to your Vault", 30_000);
+    expect(openOnDesk()).toBe(0);
+
+    const group = a.js<string>(
+      `fetch("/api/groups").then((r) => r.json()).then((g) => g.find((x) => x.name === "Launch team").id)`,
+    );
+    a.open(`${servers.webUrl}/groups/${group}`);
+    a.waitText("Launch team", 30_000);
+    a.js(send(`/api/groups/${group}/messages`, { text: "/secret GROUP_TOKEN api.github.com" }));
+    a.waitText("Used only with api.github.com", 60_000);
+    expect(openOnDesk()).toBe(1);
+    shot("I3-secret-request");
+    a.clickButton("Not now", { last: true });
+    a.waitText("Not added", 30_000);
+    expect(openOnDesk()).toBe(0);
+    a.open(`${servers.webUrl}/groups/${group}`);
+    a.waitText("Not added", 30_000);
+
+    const states = a.js<string>(
+      `Promise.all(["/api/groups/${group}/state", "/api/channels/pricing-desk/threads/${thread}", "/api/bots/research-bot/memory"].map((p) => fetch(p).then((r) => r.text()))).then((t) => t.join())`,
+    );
+    expect(states).toContain('"type":"secret-request"');
+    expect(states).not.toContain(VALUE);
+    expect(servers.logs()).not.toContain(VALUE);
+  });
+
   it("shows Channel replies on Desk and opens the Thread (I6)", () => {
     a.open(`${servers.webUrl}/desk`);
     a.waitText("New replies in #pricing-desk", 60_000);
