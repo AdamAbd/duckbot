@@ -47,9 +47,12 @@ const open = (path: string) => ab("open", `${servers.webUrl}${path}`);
 const waitText = (text: string) => ab("wait", "--text", text);
 const click = (role: string, name: string) => retry(() => ab("find", "role", role, "click", "--name", name, "--exact"));
 const fill = (label: string, value: string) => retry(() => ab("find", "label", label, "fill", value));
-const openSelect = (name: string) => retry(() => ab("find", "role", "combobox", "click", "--name", name));
 /** Base UI keeps a closed list in the page. */
 const OPEN_LIST = '[data-slot="select-content"][data-open]';
+const openSelect = (name: string) => {
+  retry(() => ab("find", "role", "combobox", "click", "--name", name));
+  ab("wait", "--fn", `!!document.querySelector('${OPEN_LIST} [role="option"]')`);
+};
 /**
  * Choose one option of the Select `name`. The list moves to its place after it opens, so a mouse click at a
  * measured position can miss the option on a busy machine. This click goes to the element itself.
@@ -242,7 +245,6 @@ describe("Settings (lanes G, H)", () => {
     click("button", "Back");
     waitText("Main model");
     openSelect("Main model");
-    ab("wait", "--fn", `!!document.querySelector('${OPEN_LIST} [role="option"] img')`);
     checkVercelLogo(`${OPEN_LIST} [role="option"]`);
     choose("Main model", "Anthropic Sonnet 5.5");
     await until(() => {
