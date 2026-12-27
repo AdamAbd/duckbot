@@ -1,6 +1,6 @@
 /**
- * Native anchored overlay for Popover, DropdownMenu, Select, Tooltip, HoverCard, ContextMenu,
- * Menubar and Combobox. Content renders in a transparent `Modal`, so it sits above sheets and
+ * Native anchored overlay for Popover, DropdownMenu, Select, Tooltip and Combobox.
+ * Content renders in a transparent `Modal`, so it sits above sheets and
  * dialogs too, and the Android back button closes it. Position: below the trigger (flips above
  * when there is no room), aligned start / center / end, clamped to the screen with 8 px margins.
  */

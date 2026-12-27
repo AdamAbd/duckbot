@@ -459,15 +459,31 @@ describe("F3 screens (headless Chrome)", () => {
     );
     b.open(`${servers.webUrl}/chat/${BOT}`);
     for (const text of ["Every weekday at 08:00", "Asia/Jakarta (GMT+7)", watchUrl]) b.waitText(text);
-    b.click('[role="radio"][aria-label*="Europe/London"]');
+    // The thread still moves while the page loads, so a pointer click can land next to the radio.
+    const london = `document.querySelector('[role="radio"][aria-label*="Europe/London"]')`;
+    await until(async () => {
+      b.waitFor(`(async () => {
+        const top = () => ${london}?.getBoundingClientRect().top;
+        const before = top();
+        await new Promise((done) => setTimeout(done, 300));
+        return before !== undefined && before === top();
+      })()`);
+      b.click('[role="radio"][aria-label*="Europe/London"]');
+      return b.js<boolean>(`${london}?.getAttribute("aria-checked") === "true"`) || undefined;
+    });
     b.waitText("Europe/London (GMT");
     shot("E2-routine-card");
     expect(await named()).toEqual([]);
     b.clickButton("Create routine");
-    b.waitText("Routine created");
-    expect(await named()).toMatchObject([
-      { schedule: "0 7 * * *", timezone: "Europe/London", watch: { target: watchUrl } },
-    ]);
+    // An older card in this chat can also say "Routine created", so wait for this Routine and for its own card.
+    const created = await until(async () => {
+      const routines = await named();
+      return routines.length > 0 ? routines : undefined;
+    });
+    expect(created).toMatchObject([{ schedule: "0 7 * * *", timezone: "Europe/London", watch: { target: watchUrl } }]);
+    b.waitFor(
+      `[...document.querySelectorAll('[data-slot="thread-card"]')].some((c) => ["Routine created", ${JSON.stringify(title)}, "Every day at 07:00 · Europe/London"].every((t) => c.textContent.includes(t)))`,
+    );
     // A second Surface that answers later gets the first answer.
     const second = await api.resolveApproval(BOT, card.id, { approved: true, choice: 0 });
     expect(second).toMatchObject({ status: "approved", input: { timezone: "Europe/London" } });

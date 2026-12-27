@@ -1,6 +1,5 @@
 import { Dialog as Base } from "@base-ui/react/dialog";
 import * as SDK from "@ui-sdk/react/dialog";
-import { Dialog as Radix } from "radix-ui";
 import { Fragment, type ReactNode } from "react";
 
 const sdk = {
@@ -13,7 +12,6 @@ const sdk = {
 };
 
 export const dialogs = [
-  ["Radix UI", Radix, Radix.Content],
   ["Base UI", Base, Base.Popup],
   ["UI SDK", sdk, SDK.DialogContent],
 ] as const;

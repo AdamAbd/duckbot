@@ -1,10 +1,6 @@
 /** Gallery sections for the shadcn primitives (packages/ui/src/components/ui). */
 import {
   ActionDialog,
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
   Alert,
   AlertDescription,
   AlertTitle,
@@ -103,7 +99,6 @@ import {
   SheetTitle,
   SheetTrigger,
   Skeleton,
-  Slider,
   Spinner,
   Switch,
   Table,
@@ -223,7 +218,6 @@ function Controls() {
   const [on, setOn] = useState(true);
   const [checked, setChecked] = useState(true);
   const [radio, setRadio] = useState("a");
-  const [slider, setSlider] = useState([40]);
   return (
     <>
       <Block label="Switch, Checkbox, Radio">
@@ -236,9 +230,8 @@ function Controls() {
           </RadioGroup>
         </View>
       </Block>
-      <Block label="Slider, Progress">
-        <Slider value={slider} onValueChange={setSlider} max={100} />
-        <Progress value={slider[0]} />
+      <Block label="Progress">
+        <Progress value={40} />
       </Block>
     </>
   );
@@ -558,7 +551,7 @@ export const primitiveSections: GallerySection[] = [
   },
   {
     id: "navigation",
-    title: "Tabs, Accordion, Collapsible, Breadcrumb, Pagination, Command, Calendar",
+    title: "Tabs, Collapsible, Breadcrumb, Pagination, Command, Calendar",
     render: () => (
       <>
         <Tabs defaultValue="profile">
@@ -571,16 +564,6 @@ export const primitiveSections: GallerySection[] = [
             <Text className="pt-2 font-sans text-sm text-muted-foreground">Profile tab</Text>
           </TabsContent>
         </Tabs>
-        <Accordion type="single" collapsible defaultValue="a">
-          <AccordionItem value="a">
-            <AccordionTrigger>What can Bots do?</AccordionTrigger>
-            <AccordionContent>They work while you are away and ask before acting.</AccordionContent>
-          </AccordionItem>
-          <AccordionItem value="b">
-            <AccordionTrigger>Where do keys live?</AccordionTrigger>
-            <AccordionContent>In your Vault.</AccordionContent>
-          </AccordionItem>
-        </Accordion>
         <Collapsible>
           <CollapsibleTrigger asChild>
             <Button variant="ghost">Show more</Button>

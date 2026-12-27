@@ -1,17 +1,20 @@
-/* Vendored from shadcn@4.24.1 dist/tailwind.css (MIT): data-* variants, accordion keyframes, scroll-fade, shimmer. */
+/*
+ * Vendored from shadcn@4.24.1 dist/tailwind.css (MIT): data-* variants, accordion keyframes, scroll-fade, shimmer.
+ * Changed: the keyframes do not read the Radix UI height. The Worked Trace uses them.
+ */
 @theme inline {
   @keyframes accordion-down {
     from {
       height: 0;
     }
     to {
-      height: var(--radix-accordion-content-height, var(--accordion-panel-height, auto));
+      height: var(--accordion-panel-height, auto);
     }
   }
 
   @keyframes accordion-up {
     from {
-      height: var(--radix-accordion-content-height, var(--accordion-panel-height, auto));
+      height: var(--accordion-panel-height, auto);
     }
     to {
       height: 0;

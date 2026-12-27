@@ -12,6 +12,7 @@ import {
   shouldRetryQuery,
   useApprovals,
   useBots,
+  useBotSettings,
   useDelegations,
   useLiveInvalidation,
   useMcpServers,
@@ -20,6 +21,8 @@ import {
   useOnboarding,
   useSignIn,
   useSignOut,
+  useUpdateBotSettings,
+  useUpdatePolicy,
   useVendors,
 } from "./queries";
 import { DUCKBOT_EVENTS } from "./ws";
@@ -264,6 +267,16 @@ it("a late `me` answer does not bring the User back after sign-out", async () =>
   expect(screen.getByText("signed-out")).toBeTruthy();
 });
 
+it("keeps the ids that Retry or Edit removed, and accepts an old server that does not send them", () => {
+  const store = createLiveStore();
+  const update = { threadId: "main", messageId: "u1" };
+  expect(store.dispatch(DUCKBOT_EVENTS.threadUpdated, update)).not.toBeNull();
+  expect(store.getState().removedIds).toBeUndefined();
+  store.dispatch(DUCKBOT_EVENTS.threadUpdated, { ...update, removed: { messageIds: ["a1"], runIds: ["r1"] } });
+  store.dispatch(DUCKBOT_EVENTS.threadUpdated, { ...update, removed: { messageIds: ["a2"], runIds: ["r2"] } });
+  expect(store.getState().removedIds).toEqual(["a1", "r1", "a2", "r2"]);
+});
+
 describe("useLiveInvalidation", () => {
   it("invalidates queryKeys.bots on live thread updates and turn status changes", async () => {
     const store = createLiveStore();
@@ -339,5 +352,75 @@ describe("useLiveInvalidation", () => {
     await act(async () => answerFirst([]));
     await waitFor(() => expect(screen.getByText("1")).toBeTruthy());
     expect(listApprovals).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Bot settings saves", () => {
+  type Answer = { resolve: (value: unknown) => void; reject: (error: Error) => void };
+
+  function setup() {
+    const answers: Answer[] = [];
+    const save = () => new Promise((resolve, reject) => answers.push({ resolve, reject }));
+    const getBotSettings = vi.fn(async () => ({ mode: "advanced" }));
+    const client = makeClient({ getBotSettings, updateBotSettings: vi.fn(save), updatePolicy: vi.fn(save) });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(queryKeys.me, { user: { id: "u1" } });
+    const seen: unknown[] = [];
+
+    function Panel() {
+      const settings = useBotSettings("a");
+      const update = useUpdateBotSettings("a");
+      const policy = useUpdatePolicy("a");
+      seen.push((settings.data as { mode?: string } | undefined)?.mode);
+      const optimistic = (mode: "simple" | "advanced") => () => {
+        qc.setQueryData(queryKeys.botSettings("a"), { mode });
+        update.mutate({ mode });
+      };
+      return (
+        <>
+          <span>mode:{(settings.data as { mode?: string } | undefined)?.mode}</span>
+          <button onClick={optimistic("advanced")}>Advanced</button>
+          <button onClick={optimistic("simple")}>Simple</button>
+          <button onClick={() => policy.mutate({ preset: "act-freely" })}>Preset</button>
+        </>
+      );
+    }
+    render(
+      <Wrapper client={client} queryClient={qc}>
+        <Panel />
+      </Wrapper>,
+    );
+    return { answers, seen, getBotSettings };
+  }
+
+  it("keeps the newest choice when the answer to an older save arrives late", async () => {
+    const { answers, seen } = setup();
+    await screen.findByText("mode:advanced");
+    fireEvent.click(screen.getByText("Advanced"));
+    fireEvent.click(screen.getByText("Simple"));
+    await screen.findByText("mode:simple");
+    seen.length = 0;
+
+    // The second save waits for the first, so the server keeps the last choice too.
+    expect(answers).toHaveLength(1);
+    await act(async () => answers[0]!.resolve({ mode: "advanced" }));
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await act(async () => answers[1]!.resolve({ mode: "simple" }));
+    expect(screen.getByText("mode:simple")).toBeTruthy();
+    expect(seen).not.toContain("advanced");
+  });
+
+  it("orders a Mode save and a Policy save, and reads the settings again when the last one fails", async () => {
+    const { answers, getBotSettings } = setup();
+    await screen.findByText("mode:advanced");
+    fireEvent.click(screen.getByText("Simple"));
+    fireEvent.click(screen.getByText("Preset"));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    getBotSettings.mockResolvedValue({ mode: "from server" });
+    await act(async () => answers[0]!.resolve({ mode: "ignored" }));
+    await waitFor(() => expect(answers).toHaveLength(2));
+    expect(screen.getByText("mode:simple")).toBeTruthy();
+    await act(async () => answers[1]!.reject(new Error("refused")));
+    await screen.findByText("mode:from server");
   });
 });
