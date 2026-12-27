@@ -1,7 +1,7 @@
 /**
  * Native toast store behind `rn-sonner.ts` (Metro maps `sonner` there on Android and iOS). Same calls as web:
  * `toast()`, `toast.success/error/info/warning/loading/message`, `toast.dismiss`, `toast.promise`.
- * `Toaster` (from `@duckbot/ui`) renders the queue at the top: 14 px text, surface radius.
+ * `Toaster` (from `@duckbot/ui`) renders the queue at the top, or at the bottom in Settings: 14 px text, surface radius.
  */
 import * as React from "react";
 

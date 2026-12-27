@@ -8,7 +8,7 @@ import type { SuggestionKeyDownProps, SuggestionProps } from "@tiptap/suggestion
 import { cn } from "../../lib/cn";
 import { ArrowUp, Mic, Plus, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { MessageAttachment } from "../chat/chat-message";
+import { AttachmentTile, AttachmentTiles } from "../chat/attachment-tile";
 import { Button } from "../ui/button";
 import type { ComposerMention, ComposerProps } from "./composer.types";
 import { Picker } from "./picker";
@@ -50,6 +50,7 @@ export function Composer({
   onStop,
   onAttach,
   attachments = [],
+  onOpenAttachment,
   onRemoveAttachment,
   onRetryAttachment,
   mentionItems = [],
@@ -262,17 +263,17 @@ export function Composer({
           }}
         >
           {attachments.length > 0 ? (
-            <div className="flex flex-wrap gap-2">
+            <AttachmentTiles>
               {attachments.map((a) => (
-                <MessageAttachment
+                <AttachmentTile
                   key={a.id}
                   attachment={a}
-                  align="start"
+                  onOpen={onOpenAttachment ? () => onOpenAttachment(a.id) : undefined}
                   onRetry={onRetryAttachment ? () => onRetryAttachment(a.id) : undefined}
                   onRemove={onRemoveAttachment ? () => onRemoveAttachment(a.id) : undefined}
                 />
               ))}
-            </div>
+            </AttachmentTiles>
           ) : null}
           <div className={cn("flex gap-1", expanded ? "items-end" : "items-center")}>
             <Button

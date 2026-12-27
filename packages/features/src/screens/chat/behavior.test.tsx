@@ -1,10 +1,18 @@
 // @vitest-environment jsdom
-import { ApiClientProvider, PlatformProvider, createBrowserPlatform, type PickedChatFile } from "@duckbot/data";
+import {
+  ApiClientProvider,
+  PickPermissionError,
+  PlatformProvider,
+  createBrowserPlatform,
+  type PickedChatFile,
+} from "@duckbot/data";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, it, expect, vi } from "vite-plus/test";
 import { splitChatFiles } from "@duckbot/domain";
+import { toast } from "@duckbot/ui";
 import { FeaturesRoot } from "../../app/config";
+import { deleteUserText } from "../../app/user-text";
 import { Providers, Signed, USER, fakeClient, fakeStorage } from "../settings/test-utils";
 import { NotificationsSection } from "../settings/pages/account";
 import { routineClosePatch } from "../routines/routines-screen";
@@ -30,15 +38,14 @@ function wrapperFor(methods: Parameters<typeof fakeClient>[0]) {
 }
 it("retains the draft on failure and sends the uploaded reference only once after Retry", async () => {
   const call = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(file);
-  const { result } = renderHook(() => useChatFiles("bot"), { wrapper: wrapperFor({ call }) });
+  const { result } = renderHook(() => useChatFiles("bot"), { wrapper: wrapperFor({ uploadChatFile: call }) });
   await act(async () => result.current.attach([source]));
   expect(result.current.files[0]?.state).toBe("error");
   expect(result.current.consume("draft")).toBeNull();
-  await act(async () => result.current.retry("1"));
-  expect(call).toHaveBeenLastCalledWith(
-    "uploadChatFile",
-    expect.objectContaining({ body: expect.objectContaining({ data: "b2s=" }) }),
-  );
+  await act(async () => result.current.retry(result.current.files[0]!.id));
+  expect(call).toHaveBeenLastCalledWith("bot", expect.objectContaining({ data: "b2s=" }), expect.anything());
+  // The same id: the server stores one file.
+  expect(call.mock.calls[1]![1].id).toBe(call.mock.calls[0]![1].id);
   act(() => {
     expect(splitChatFiles(result.current.consume("")!)).toEqual({ text: "", files: [file] });
   });
@@ -49,13 +56,80 @@ it("deletes a late upload after removal", async () => {
   const promise = new Promise<typeof file>((r) => {
     resolve = r;
   });
-  const call = vi.fn().mockReturnValueOnce(promise).mockResolvedValue({ ok: true });
-  const { result } = renderHook(() => useChatFiles("bot"), { wrapper: wrapperFor({ call }) });
+  const removeChatFile = vi.fn().mockResolvedValue({ ok: true });
+  const { result } = renderHook(() => useChatFiles("bot"), {
+    wrapper: wrapperFor({ uploadChatFile: () => promise, removeChatFile }),
+  });
   await act(async () => result.current.attach([source]));
-  act(() => result.current.remove("1"));
+  const { id } = result.current.files[0]!;
+  act(() => result.current.remove(id));
+  expect(removeChatFile).not.toHaveBeenCalled();
   await act(async () => resolve(file));
   expect(result.current.files).toHaveLength(0);
-  expect(call).toHaveBeenLastCalledWith("removeChatFile", { params: { bot: "bot" }, body: { id: file.id } });
+  expect(removeChatFile).toHaveBeenCalledExactlyOnceWith("bot", id);
+});
+it("keeps the first four files and tells how many it did not add", async () => {
+  const error = vi.spyOn(toast, "error");
+  const { result } = renderHook(() => useChatFiles("bot"), {
+    wrapper: wrapperFor({ uploadChatFile: () => new Promise(() => {}) }),
+  });
+  const files = [1, 2, 3, 4, 5, 6].map(
+    (n) => ({ name: `${n}.txt`, size: 2, type: "text/plain", arrayBuffer: () => source.arrayBuffer() }) as File,
+  );
+  await act(async () => result.current.attach(files));
+  expect(result.current.files.map((f) => f.name)).toEqual(["1.txt", "2.txt", "3.txt", "4.txt"]);
+  expect(error).toHaveBeenCalledExactlyOnceWith("2 files weren't added", {
+    description: "A message takes up to 4 files.",
+  });
+  error.mockRestore();
+});
+it("keeps the draft files and tells the User when the camera is off", async () => {
+  const error = vi.spyOn(toast, "error");
+  const platform = {
+    ...createBrowserPlatform(),
+    kind: "mobile" as const,
+    pickChatFiles: () => Promise.reject(new PickPermissionError("camera")),
+  };
+  const Outer = wrapperFor({ uploadChatFile: async () => file });
+  const { result } = renderHook(() => useChatFiles("bot"), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <Outer>
+        <PlatformProvider platform={platform}>{children}</PlatformProvider>
+      </Outer>
+    ),
+  });
+  await act(async () => result.current.attach([source]));
+  await act(async () => result.current.pick?.("camera"));
+  expect(error).toHaveBeenCalledExactlyOnceWith("Camera access is off", expect.anything());
+  expect(result.current.files).toHaveLength(1);
+  error.mockRestore();
+});
+it("waits without a connection, starts one time when it returns, and stops at sign-out", async () => {
+  const uploadChatFile = vi.fn(
+    (_bot: string, _body: unknown, _options: { signal: AbortSignal }) => new Promise(() => {}),
+  );
+  const client = fakeClient({ me: async () => ({ user: USER, bots: [] }), uploadChatFile });
+  const storage = fakeStorage(new Map());
+  const { result, rerender } = renderHook(({ connected }) => useChatFiles("bot", connected), {
+    initialProps: { connected: false },
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <Providers client={client}>
+        <FeaturesRoot config={{ storage }}>
+          <Signed>{children}</Signed>
+        </FeaturesRoot>
+      </Providers>
+    ),
+  });
+  await waitFor(() => expect(result.current).not.toBeNull());
+  await act(async () => result.current.attach([source]));
+  expect(result.current.files[0]?.state).toBe("waiting");
+  expect(uploadChatFile).not.toHaveBeenCalled();
+  await act(async () => rerender({ connected: true }));
+  await act(async () => rerender({ connected: true }));
+  expect(uploadChatFile).toHaveBeenCalledOnce();
+  await act(async () => deleteUserText(storage, USER.id));
+  expect(uploadChatFile.mock.calls[0]![2].signal.aborted).toBe(true);
+  expect(result.current.files).toHaveLength(0);
 });
 it("sends only one decision for a double tap", async () => {
   const resolveApproval = vi.fn().mockResolvedValue({ status: "denied" });
@@ -93,7 +167,8 @@ it("keeps event choices available without device permission and locks Desktop Ru
 });
 it("accepts a text file without a MIME type and rejects empty or oversized files before reading them", async () => {
   const call = vi.fn().mockResolvedValue(file);
-  const { result } = renderHook(() => useChatFiles("bot"), { wrapper: wrapperFor({ call }) });
+  const { result } = renderHook(() => useChatFiles("bot"), { wrapper: wrapperFor({ uploadChatFile: call }) });
+  const error = vi.spyOn(toast, "error");
   const read = vi.fn();
   const empty = { name: "empty.txt", size: 0, type: "", arrayBuffer: read } as unknown as File;
   const large = { name: "large.txt", size: 5 * 1024 * 1024 + 1, type: "", arrayBuffer: read } as unknown as File;
@@ -106,12 +181,11 @@ it("accepts a text file without a MIME type and rejects empty or oversized files
   );
   expect(read).not.toHaveBeenCalled();
   expect(call).toHaveBeenCalledTimes(1);
-  expect(call).toHaveBeenCalledWith(
-    "uploadChatFile",
-    expect.objectContaining({
-      body: expect.objectContaining({ mime: "text/plain" }),
-    }),
-  );
+  expect(call).toHaveBeenCalledWith("bot", expect.objectContaining({ mime: "text/plain" }), expect.anything());
+  expect(error).toHaveBeenCalledExactlyOnceWith("2 files weren't added", {
+    description: "empty.txt is empty. large.txt is over 5 MB.",
+  });
+  error.mockRestore();
 });
 
 it("retries the same account event after a failed save without requesting device access", async () => {
@@ -142,12 +216,14 @@ it("creates blob preview URLs for draft images and revokes them on remove, consu
       arrayBuffer: async () => new Uint8Array([1, 2, 3, 4]).buffer,
     } as unknown as File;
     const call = vi.fn().mockResolvedValue(imgFile);
-    const { result, unmount } = renderHook(() => useChatFiles("bot"), { wrapper: wrapperFor({ call }) });
+    const { result, unmount } = renderHook(() => useChatFiles("bot"), {
+      wrapper: wrapperFor({ uploadChatFile: call, removeChatFile: async () => ({ ok: true }) }),
+    });
 
     // Remove revokes preview URL
     await act(async () => result.current.attach([imgSource]));
     expect(result.current.files[0]).toMatchObject({ kind: "image", src: "blob:test-1" });
-    act(() => result.current.remove("1"));
+    act(() => result.current.remove(result.current.files[0]!.id));
     expect(revokeSpy).toHaveBeenCalledWith("blob:test-1");
 
     // Consume revokes preview URL
@@ -190,8 +266,8 @@ it("uses Mobile previewUri for picked image thumbnails without revoking non-blob
         readBase64: async () => "bm90ZQ==",
       },
     ];
-    const call = vi.fn().mockResolvedValueOnce(imgFile).mockResolvedValueOnce(docFile).mockResolvedValue({ ok: true });
-    const client = fakeClient({ call });
+    const call = vi.fn().mockResolvedValueOnce(imgFile).mockResolvedValueOnce(docFile);
+    const client = fakeClient({ uploadChatFile: call, removeChatFile: async () => ({ ok: true }) });
     const platform = { ...createBrowserPlatform(), kind: "mobile" as const, pickChatFiles: async () => picked };
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const wrapper = ({ children }: { children: ReactNode }) => (
@@ -204,7 +280,7 @@ it("uses Mobile previewUri for picked image thumbnails without revoking non-blob
 
     const { result, unmount } = renderHook(() => useChatFiles("bot"), { wrapper });
     await act(async () => {
-      result.current.pick?.();
+      result.current.pick?.("files");
     });
     await waitFor(() => expect(result.current.files).toHaveLength(2));
     expect(result.current.files[0]).toMatchObject({ kind: "image", src: "file:///var/mobile/photo.jpg" });

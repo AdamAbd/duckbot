@@ -59,7 +59,7 @@ import {
   Input,
   JumpButton,
   ListSection,
-  MessageAttachment,
+  AttachmentTile,
   ModelError,
   NotificationPreview,
   NowLine,
@@ -530,14 +530,13 @@ export const sections: Section[] = [
           text="Three new sources on pricing."
         />
         <Row label="Attachments">
-          <MessageAttachment attachment={{ id: "a", kind: "file", name: "Q4-plan.pdf", meta: "PDF · 2 MB" }} />
-          <MessageAttachment attachment={{ id: "b", kind: "file", name: "notes.md", state: "uploading" }} />
-          <MessageAttachment
-            attachment={{ id: "c", kind: "file", name: "big.zip", state: "error" }}
-            onRemove={() => {}}
-          />
-          <MessageAttachment attachment={{ id: "d", kind: "file", name: "renewal.pdf", state: "missing" }} />
-          <MessageAttachment attachment={{ id: "e", kind: "file", name: "log.txt", state: "partial" }} />
+          <AttachmentTile attachment={{ id: "a", kind: "file", name: "Q4-plan.pdf", meta: "PDF · 2 MB" }} />
+          <AttachmentTile attachment={{ id: "b", kind: "file", name: "notes.md", state: "uploading", progress: 62 }} />
+          <AttachmentTile attachment={{ id: "w", kind: "file", name: "plan.csv", state: "waiting" }} />
+          <AttachmentTile attachment={{ id: "l", kind: "image", name: "photo.png", state: "loading" }} />
+          <AttachmentTile attachment={{ id: "c", kind: "file", name: "big.zip", state: "error" }} onRemove={() => {}} />
+          <AttachmentTile attachment={{ id: "d", kind: "file", name: "renewal.pdf", state: "missing" }} />
+          <AttachmentTile attachment={{ id: "e", kind: "file", name: "log.txt", state: "partial" }} />
         </Row>
         <ChatDivider kind="new" label="New since you left" />
         <ChatDivider kind="system" label="Research Bot joined" />

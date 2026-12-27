@@ -50,7 +50,7 @@ import {
   Marker,
   MarkerContent,
   Message,
-  MessageAttachment,
+  AttachmentTile,
   MessageContent,
   ModelError,
   NotificationPreview,
@@ -275,8 +275,9 @@ export const featureSections: GallerySection[] = [
           viewport="mobile"
         />
         <ChatMessageFooter type="waiting" />
-        <MessageAttachment attachment={{ id: "i", kind: "file", name: "Q4-plan.pdf", meta: "PDF · 1.2 MB" }} />
-        <MessageAttachment attachment={{ id: "e", kind: "file", name: "notes.md", state: "error" }} />
+        <AttachmentTile attachment={{ id: "i", kind: "file", name: "Q4-plan.pdf", meta: "PDF · 1.2 MB" }} />
+        <AttachmentTile attachment={{ id: "e", kind: "file", name: "notes.md", state: "error" }} />
+        <AttachmentTile attachment={{ id: "u", kind: "file", name: "plan.csv", state: "uploading", progress: 62 }} />
         <ChatDivider label="Code Bot joined" />
         <ChatDivider kind="new" />
         <RepliesDivider label="2 replies" />

@@ -51,6 +51,8 @@ export class AgentChat extends BaseTextAdapter<
 > {
   readonly name = "duckbot-agent";
   private dispatched = false;
+  /** The message is too long, so the Coding Agent gets nothing of it. */
+  onTooLong?: () => void;
   constructor(
     agent: CodingAgent,
     private readonly where: CodingExecutor,
@@ -102,6 +104,7 @@ export class AgentChat extends BaseTextAdapter<
       return;
     }
     if (!codingTaskFits(task, this.where)) {
+      this.onTooLong?.();
       const messageId = crypto.randomUUID();
       const delta = "This message is too long for a Coding Agent. Send less text or fewer files.";
       yield { type: EventType.TEXT_MESSAGE_START, model, messageId, role: "assistant", timestamp: Date.now() };

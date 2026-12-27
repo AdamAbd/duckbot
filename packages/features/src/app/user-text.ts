@@ -46,8 +46,9 @@ export class UserText {
     if (this.isOpen) this.storage.set(textPrefix(this.userId) + name, value);
   }
 
-  onClose(listener: () => void): void {
+  onClose(listener: () => void): () => void {
     this.closeListeners.add(listener);
+    return () => void this.closeListeners.delete(listener);
   }
 
   close(): void {

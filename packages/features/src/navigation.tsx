@@ -43,6 +43,11 @@ export function useNavigation(): Navigation {
   return nav;
 }
 
+/** The Settings Modal is open. False without a provider: the root of an app can be above it. */
+export function useSettingsOpen(): boolean {
+  return useContext(NavigationContext)?.search["settings"] !== undefined;
+}
+
 /** Build `pathname?query#hash`. Keys keep insertion order; empty values become `?key`. */
 export function buildHref(target: NavigateTarget & { pathname: string }): string {
   const parts = Object.entries(target.search ?? {}).filter((e): e is [string, string] => e[1] !== undefined);
