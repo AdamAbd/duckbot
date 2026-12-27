@@ -7,10 +7,10 @@ import { ACTION_VARIANT, type ButtonProps as SharedButtonProps, type ButtonTone 
 import { Spinner } from "./spinner";
 
 const RAISED =
-  "border-border bg-raised shadow-solid-raised hover:bg-muted active:bg-accent active:shadow-none aria-expanded:bg-muted dark:hover:bg-raised-active dark:active:bg-accent dark:aria-expanded:bg-raised-active";
+  "border-border bg-raised shadow-solid-raised hover:bg-muted active:bg-accent active:shadow-none aria-expanded:bg-muted aria-pressed:bg-accent aria-pressed:shadow-none dark:hover:bg-raised-active dark:active:bg-accent dark:aria-expanded:bg-raised-active dark:aria-pressed:bg-accent";
 
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center rounded-control border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-all outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-busy:pointer-events-none aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button focus-line inline-flex shrink-0 items-center justify-center rounded-control border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-all outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-busy:pointer-events-none aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {

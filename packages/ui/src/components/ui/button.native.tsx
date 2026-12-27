@@ -65,6 +65,8 @@ const ICON_COLOR: Record<ButtonVariant, string> = {
 };
 const ICON_SIZE: Partial<Record<ButtonSize, number>> = { xs: 12, "icon-xs": 12, sm: 14, "icon-sm": 14 };
 
+const RAISED = new Set<ButtonVariant>(["outline", "secondary", "destructive"]);
+
 /** Visible height. The touch area is 48 dp high, and also 48 dp wide for an icon button. */
 const HEIGHT: Record<ButtonSize, number> = {
   xs: 24,
@@ -152,6 +154,7 @@ function Button({
           hitSlop={touchArea(size)}
           className={cn(
             buttonVariants({ variant, size }),
+            props["aria-pressed"] === true && RAISED.has(variant) && "bg-accent shadow-none",
             dimmed && (grey ? "border-transparent bg-track shadow-none" : "opacity-50"),
             className,
           )}

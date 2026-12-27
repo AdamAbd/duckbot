@@ -1,3 +1,4 @@
+import { Fields } from "./fields";
 import { SolidLayers } from "./solid-layers";
 import { SwitchComparison } from "./switch-comparison";
 import { Bell, Check, Plus } from "lucide-react";
@@ -235,6 +236,7 @@ function ToolbarDemo() {
 
 export const sections: Section[] = [
   { id: "solid-layers", title: "Solid Layers", render: () => <SolidLayers /> },
+  { id: "fields", title: "Fields and choices", render: () => <Fields /> },
   { id: "switch-comparison", title: "Switch comparison", render: () => <SwitchComparison /> },
   {
     id: "primitives",

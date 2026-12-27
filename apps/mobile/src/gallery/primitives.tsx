@@ -39,6 +39,11 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
+  Combobox,
+  ComboboxContent,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
   Command,
   CommandEmpty,
   CommandGroup,
@@ -71,6 +76,9 @@ import {
   FieldDescription,
   FieldLabel,
   Input,
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
   InputOTP,
   InputOTPGroup,
   InputOTPSlot,
@@ -129,6 +137,67 @@ import { Bold, Italic, Plus } from "lucide-react-native";
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { Block, type GallerySection } from "./frame";
+
+/** Focus and press are live: touch a control. */
+function FieldStates() {
+  return (
+    <>
+      <Block label="Input Group, Combobox">
+        <InputGroup>
+          <InputGroupInput placeholder="Search chats" />
+          <InputGroupAddon align="inline-end">12 results</InputGroupAddon>
+        </InputGroup>
+        <InputGroup className="border-destructive">
+          <InputGroupInput defaultValue="Invalid" />
+        </InputGroup>
+        <Combobox items={["English", "Indonesian"]}>
+          <ComboboxInput placeholder="Language" />
+          <ComboboxContent>
+            <ComboboxList>
+              <ComboboxItem value="English">English</ComboboxItem>
+              <ComboboxItem value="Indonesian">Indonesian</ComboboxItem>
+            </ComboboxList>
+          </ComboboxContent>
+        </Combobox>
+      </Block>
+      <Block label="Invalid">
+        <Textarea defaultValue="Invalid" aria-invalid />
+        <View className="flex-row gap-6">
+          <Checkbox aria-label="Invalid" aria-invalid />
+          <RadioGroup>
+            <RadioGroupItem value="a" aria-label="Invalid" aria-invalid />
+          </RadioGroup>
+        </View>
+      </Block>
+      <Block label="Disabled">
+        <Input placeholder="Input" disabled />
+        <Textarea placeholder="Textarea" disabled />
+        <Combobox>
+          <ComboboxInput placeholder="Combobox" disabled />
+        </Combobox>
+        <View className="flex-row items-center gap-6">
+          <Switch disabled />
+          <Switch checked disabled />
+          <Checkbox disabled />
+          <Checkbox checked disabled />
+          <RadioGroup value="a" className="flex-row gap-4" disabled>
+            <RadioGroupItem value="a" disabled />
+            <RadioGroupItem value="b" disabled />
+          </RadioGroup>
+          <Toggle aria-label="Bold" disabled>
+            <Bold />
+          </Toggle>
+        </View>
+      </Block>
+      <Block label="Tabs on one page">
+        <ToggleGroup type="single" variant="track" size="sm" defaultValue="simple">
+          <ToggleGroupItem value="simple">Simple</ToggleGroupItem>
+          <ToggleGroupItem value="custom">Custom</ToggleGroupItem>
+        </ToggleGroup>
+      </Block>
+    </>
+  );
+}
 
 function Controls() {
   const [on, setOn] = useState(true);
@@ -289,7 +358,18 @@ export const primitiveSections: GallerySection[] = [
               <SelectItem value="lon">London (GMT+0)</SelectItem>
             </SelectContent>
           </Select>
+          <Select>
+            <SelectTrigger aria-invalid>
+              <SelectValue placeholder="Invalid" />
+            </SelectTrigger>
+          </Select>
+          <Select>
+            <SelectTrigger disabled>
+              <SelectValue placeholder="Disabled" />
+            </SelectTrigger>
+          </Select>
         </Block>
+        <FieldStates />
         <Block label="Input OTP">
           <InputOTP maxLength={4}>
             <InputOTPGroup>

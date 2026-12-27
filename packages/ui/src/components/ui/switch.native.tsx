@@ -25,16 +25,22 @@ function Switch({
         setInner(next);
         call(onCheckedChange, next);
       }}
-      hitSlop={12}
+      hitSlop={sm ? 17 : 14}
       className={cn(
-        "shrink-0 flex-row items-center rounded-full",
-        sm ? "h-3.5 w-6 px-px" : "h-5 w-8 px-0.5",
-        on ? "justify-end bg-primary" : "justify-start bg-input-fill",
+        "shrink-0 flex-row items-center rounded-full border active:opacity-80",
+        sm ? "h-3.5 w-6" : "h-5 w-8 px-px",
+        on ? "justify-end border-primary bg-primary" : "justify-start border-input bg-input-fill",
         Boolean(disabled) && "opacity-50",
         className,
       )}
     >
-      <SwitchPrimitives.Thumb className={cn("rounded-full bg-background", sm ? "size-3" : "size-4")} />
+      <SwitchPrimitives.Thumb
+        className={cn(
+          "rounded-full shadow-solid-thumb",
+          on ? "bg-switch-thumb" : "bg-switch-thumb dark:bg-foreground",
+          sm ? "size-3" : "size-4",
+        )}
+      />
     </SwitchPrimitives.Root>
   );
 }

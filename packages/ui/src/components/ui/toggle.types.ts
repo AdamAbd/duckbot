@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 
-export type ToggleVariant = "default" | "outline";
+export type ToggleVariant = "default" | "outline" | "track";
 export type ToggleSize = "default" | "sm" | "lg";
 
 /** Shared contract of `Toggle`. Platform props pass through. */

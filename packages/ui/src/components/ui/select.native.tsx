@@ -4,6 +4,9 @@ import { Pressable, ScrollView, View, useWindowDimensions } from "react-native";
 import { AnchorContent, AnchorRoot, AnchorTrigger, useAnchor, type AnchorContentProps } from "../../lib/rn-popover";
 import { COLOR, Text, TextClassContext, call, cn, createBox, textChildren, type BoxProps } from "../../lib/rn";
 
+const VERTICAL_8 = { top: 8, bottom: 8 };
+const VERTICAL_10 = { top: 10, bottom: 10 };
+
 interface SelectState {
   value: string;
   onValueChange: (value: string) => void;
@@ -70,13 +73,23 @@ function Select({
   );
 }
 
-function SelectTrigger({ className, children, size = "default" }: BoxProps & { size?: "default" | "sm" }) {
+function SelectTrigger({
+  className,
+  children,
+  size = "default",
+  disabled,
+  ...props
+}: BoxProps & { size?: "default" | "sm" }) {
+  const invalid = props["aria-invalid"] === true || props["aria-invalid"] === "true";
   return (
-    <AnchorTrigger>
+    // The touch area is 48 dp high.
+    <AnchorTrigger disabled={Boolean(disabled)} hitSlop={size === "sm" ? VERTICAL_10 : VERTICAL_8}>
       <View
         className={cn(
-          "flex-row items-center justify-between gap-1.5 rounded-control border border-input bg-transparent py-0 pl-2.5 pr-2",
+          "flex-row items-center justify-between gap-1.5 rounded-control border border-input bg-raised py-0 pl-2.5 pr-2 shadow-solid-raised",
           size === "sm" ? "min-h-7" : "min-h-8",
+          invalid && "border-destructive",
+          Boolean(disabled) && "opacity-50",
           className,
         )}
       >

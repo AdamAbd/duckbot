@@ -275,6 +275,7 @@ export function PolicyTab({
           </Text>
           <ToggleGroup
             type="single"
+            variant="track"
             size="sm"
             value={isAdvanced ? "advanced" : "simple"}
             onValueChange={(v: string) => {

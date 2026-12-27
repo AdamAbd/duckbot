@@ -296,7 +296,7 @@ export function AppsPage({
         {APP_CATEGORIES.map((cat) => (
           <Button
             key={cat}
-            variant={category === cat ? "default" : "secondary"}
+            variant="secondary"
             size="sm"
             aria-pressed={category === cat}
             onClick={() => setCategory(category === cat ? null : cat)}

@@ -16,7 +16,8 @@ function Textarea({ className, onChange, onValueChange, onChangeText, disabled, 
         call(onChange, changeEvent(value));
       }}
       className={cn(
-        "min-h-16 w-full rounded-surface border border-input bg-transparent px-3 py-2 font-sans text-sm text-foreground",
+        "min-h-16 w-full rounded-surface border border-input bg-card px-2.5 py-2 font-sans text-sm text-foreground focus:border-ring",
+        (props["aria-invalid"] === true || props["aria-invalid"] === "true") && "border-destructive",
         disabled && "opacity-50",
         className,
       )}

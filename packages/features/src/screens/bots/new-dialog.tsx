@@ -103,6 +103,7 @@ export function NewDialog({ kind }: { kind: NewKind }) {
         <Box className="flex flex-col gap-5">
           <ToggleGroup
             type="single"
+            variant="track"
             size="sm"
             value={kind}
             onValueChange={(v: string) => (newKindOf(v) ? setSearch({ new: v }, { replace: true }) : undefined)}

@@ -296,7 +296,7 @@ export function ActivityView({ bot }: { bot: string }) {
       <Text className="text-muted-foreground">
         {current === today ? `What ${name} did and saw today.` : `What ${name} did and saw on ${shortDay(current)}.`}
       </Text>
-      <Box className="flex flex-row gap-2">
+      <Box className="flex flex-row items-center gap-2">
         <Select value={current} onValueChange={(v: string) => setDay(v === today ? undefined : v)}>
           <SelectTrigger size="sm" aria-label="Day">
             <SelectValue />

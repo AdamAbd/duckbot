@@ -215,7 +215,7 @@ function LabelsRow({
           ))}
         </Box>
       ) : null}
-      <Box className="flex flex-row gap-2">
+      <Box className="flex flex-row items-center gap-2">
         <Input
           aria-label="Labels"
           value={draft}

@@ -26,10 +26,11 @@ function RadioGroupItem({ className, value, disabled, ...props }: RadioGroupItem
     <RadioGroupPrimitive.Item
       value={String(value)}
       disabled={Boolean(disabled)}
-      hitSlop={12}
+      hitSlop={16}
       accessibilityLabel={typeof props["aria-label"] === "string" ? (props["aria-label"] as string) : undefined}
       className={cn(
-        "aspect-square size-4 shrink-0 items-center justify-center rounded-full border border-input",
+        "aspect-square size-4 shrink-0 items-center justify-center rounded-full border border-input bg-raised active:bg-accent",
+        (props["aria-invalid"] === true || props["aria-invalid"] === "true") && "border-destructive",
         Boolean(disabled) && "opacity-50",
         className,
       )}

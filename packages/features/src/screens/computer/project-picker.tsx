@@ -68,7 +68,7 @@ export function ProjectPicker({ bot, desktopId, codex, onCancel, onSend }: Props
         {codex ? (
           <Button
             size="sm"
-            variant={readOnly ? "default" : "outline"}
+            variant="outline"
             aria-pressed={readOnly}
             onClick={() => {
               setReadOnly(!readOnly);
@@ -79,12 +79,7 @@ export function ProjectPicker({ bot, desktopId, codex, onCancel, onSend }: Props
           </Button>
         ) : null}
         {!readOnly ? (
-          <Button
-            size="sm"
-            variant={remember ? "default" : "outline"}
-            aria-pressed={remember}
-            onClick={() => setRemember(!remember)}
-          >
+          <Button size="sm" variant="outline" aria-pressed={remember} onClick={() => setRemember(!remember)}>
             Remember for this Bot
           </Button>
         ) : null}

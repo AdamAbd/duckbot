@@ -13,12 +13,12 @@ import {
 } from "../../lib/rn";
 import { Button } from "./button.native";
 
-/** Pill input with addons (icons, buttons, text) inside the border. */
+/** 40 px input with addons (icons, buttons, text) inside the border. */
 function InputGroup({ className, children }: BoxProps) {
   return (
     <View
       role="group"
-      className={cn("h-9 w-full min-w-0 flex-row items-center rounded-control border border-input", className)}
+      className={cn("h-10 w-full min-w-0 flex-row items-center rounded-surface border border-input bg-card", className)}
     >
       {children}
     </View>
@@ -94,6 +94,7 @@ function InputGroupInput({
       }
       autoCapitalize={type === "password" ? "none" : undefined}
       secureTextEntry={type === "password"}
+      hitSlop={5}
       placeholderTextColor={COLOR.mutedForeground}
       onChangeText={(v) => {
         call(onChangeText, v);

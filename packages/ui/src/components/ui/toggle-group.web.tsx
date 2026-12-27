@@ -40,6 +40,7 @@ function ToggleGroup({
       style={{ "--gap": spacing } as React.CSSProperties}
       className={cn(
         "group/toggle-group flex w-fit flex-row items-center gap-[--spacing(var(--gap))] rounded-control data-[size=sm]:rounded-control data-vertical:flex-col data-vertical:items-stretch",
+        variant === "track" && "h-8 gap-0 bg-track p-[3px] shadow-solid-inset",
         className,
       )}
       {...props}
@@ -72,6 +73,7 @@ function ToggleGroupItem({
           variant: context.variant || variant,
           size: context.size || size,
         }),
+        (context.variant || variant) === "track" && "h-full px-3",
         className,
       )}
       {...props}

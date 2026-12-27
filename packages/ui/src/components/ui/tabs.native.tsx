@@ -40,7 +40,7 @@ function Tabs({
   );
 }
 
-/** Pill segmented control (`control` radius, muted track). */
+/** Pill segmented control (`control` radius, grey track). */
 function TabsList({ className, children, variant = "default" }: BoxProps & { variant?: "default" | "line" }) {
   const parent = React.useContext(TabsContext);
   return (
@@ -49,7 +49,7 @@ function TabsList({ className, children, variant = "default" }: BoxProps & { var
         role="tablist"
         className={cn(
           "h-8 flex-row items-center self-start rounded-control p-[3px]",
-          variant === "default" ? "bg-muted" : "gap-1",
+          variant === "default" ? "bg-track shadow-solid-inset" : "gap-1",
           className,
         )}
       >
@@ -69,9 +69,11 @@ function TabsTrigger({ className, children, value, disabled }: BoxProps & { valu
         aria-selected={active}
         disabled={Boolean(disabled)}
         onPress={() => setValue(value)}
+        // 26 px in the track, 48 dp for the finger.
+        hitSlop={{ top: 11, bottom: 11 }}
         className={cn(
           "h-full flex-row items-center justify-center gap-1.5 rounded-control border border-transparent px-2.5",
-          active && variant === "default" && "bg-background shadow-sm",
+          active && variant === "default" && "border-border bg-raised-active shadow-solid-raised",
           active && variant === "line" && "border-b-foreground",
           Boolean(disabled) && "opacity-50",
           className,
