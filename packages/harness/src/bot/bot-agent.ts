@@ -127,6 +127,12 @@ interface ActiveTurn {
 
 export { defaultBotSettings, formatReplyPreview };
 
+const DELETION_KEY = "deletion";
+/** Longest wait for running work to end. After it the deletion step fails and runs again later. */
+const STOP_WAIT_MS = 10_000;
+/** Ids per Vectorize delete call. */
+const INDEX_BATCH = 100;
+
 export class BotAgent extends Agent<HarnessEnv> {
   private db!: DrizzleSqliteDODatabase<typeof schema>;
   /** Running turns by runId. In memory only; a hibernated DO has no running turn. */
@@ -141,10 +147,19 @@ export class BotAgent extends Agent<HarnessEnv> {
   private delegationEngine: Delegations | null = null;
   /** Executor of background Runs (Routine on a Desktop or Computer), by root turn run id. */
   private readonly runExecution = new Map<string, { executor?: "desktop" | "computer"; routineId?: string }>();
+  /**
+   * Delete Bot. `deleting`: the Bot starts no turn and no Run. `deleted`: its storage is empty, only
+   * this marker stays, so a late call cannot start the Bot again.
+   */
+  private deletion: "deleting" | "deleted" | null = null;
+  /** Work outside a turn that a deletion must wait for (Dreaming, Memory writes, Surface events, Coding Agent starts). */
+  private readonly tracked = new Set<Promise<unknown>>();
   /** Real time; tests drive the engines with fake clocks directly. */
   protected readonly clock: Clock = { now: () => new Date() };
 
   override onStart(): void {
+    this.deletion = this.ctx.storage.kv.get<"deleting" | "deleted">(DELETION_KEY) ?? null;
+    if (this.deletion === "deleted") return;
     migrateDurableObject(this.ctx.storage, schema.migrations);
     this.db = drizzle(this.ctx.storage, { schema });
     // A turn left `working` by an evicted DO cannot continue: mark it failed (once).
@@ -168,7 +183,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       if (stale.length > 0) logEvent("warn", "turn.stale_failed", { botId: this.ids.botId, count: stale.length });
     }
     // Heartbeat and Dreaming alarms exist for every configured Bot (idempotent).
-    if (this.db.select().from(schema.settings).where(eq(schema.settings.key, "name")).get()) {
+    if (!this.deletion && this.db.select().from(schema.settings).where(eq(schema.settings.key, "name")).get()) {
       void this.proactivity()
         .ensureSchedules()
         .catch((error: unknown) => logEvent("warn", "proactivity.schedule_failed", errorFields(error)));
@@ -488,6 +503,10 @@ export class BotAgent extends Agent<HarnessEnv> {
   // ----------------------------------------------------------- chat socket
 
   override onConnect(connection: Connection): void {
+    if (this.deletion) {
+      connection.close(1000, "Bot deleted");
+      return;
+    }
     const activeTurns = this.db
       .select()
       .from(schema.turns)
@@ -620,6 +639,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     project?: { desktopId: string; folder: string; readOnly: boolean };
     backgroundPrompt?: string;
   }): void {
+    if (this.deletion) return;
     const now = Date.now();
     this.db
       .insert(schema.turns)
@@ -1659,9 +1679,16 @@ export class BotAgent extends Agent<HarnessEnv> {
   // ------------------------------------------------------------ persistence
 
   private settings(): BotSettings {
-    const row = this.db.select().from(schema.settings).where(eq(schema.settings.key, "botSettings")).get();
+    const row =
+      this.deletion === "deleted"
+        ? undefined
+        : this.db.select().from(schema.settings).where(eq(schema.settings.key, "botSettings")).get();
     const parsed = BotSettings.safeParse(row?.value ?? DEFAULT_SETTINGS_INPUT);
-    return parsed.success ? parsed.data : BotSettings.parse(DEFAULT_SETTINGS_INPUT);
+    const settings = parsed.success ? parsed.data : BotSettings.parse(DEFAULT_SETTINGS_INPUT);
+    if (!this.deletion) return settings;
+    // A Bot in deletion is paused and has no Run budget, so every start path refuses. The other
+    // settings stay: the stop of a Computer Run needs the sandbox account.
+    return { ...settings, paused: true, runLimit: { ...settings.runLimit, runsPerDay: 0 } };
   }
 
   private saveSettings(settings: BotSettings): BotSettings {
@@ -2096,6 +2123,7 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   /** Composio Trigger seam: a verified event for this Bot. Proactivity decides what happens. */
   async receiveTriggerEvent(event: TriggerEventInput): Promise<void> {
+    if (this.deletion) return;
     logEvent("info", "trigger.received", { botId: this.ids.botId, eventId: event.eventId.slice(0, 64) });
     await this.proactivity().onTriggerEvent(event);
     const hook = proactivityHooks().onTriggerEvent;
@@ -2106,18 +2134,21 @@ export class BotAgent extends Agent<HarnessEnv> {
   // Names are fixed by the docs: never rename `fireRoutine`, `heartbeat`, or `dream`.
 
   async fireRoutine(payload: { routineId: string; scheduledFor?: string }): Promise<void> {
+    if (this.deletion) return;
     const outcome = await this.proactivity().fireRoutine(payload);
     logEvent("info", "routine.fired", { botId: this.ids.botId, routineId: payload.routineId, outcome });
   }
 
   async heartbeat(): Promise<void> {
+    if (this.deletion) return;
     const outcome = await this.proactivity().heartbeat();
     logEvent("info", "heartbeat.fired", { botId: this.ids.botId, outcome });
   }
 
   async dream(): Promise<void> {
+    if (this.deletion) return;
     await this.refreshVaultRedaction();
-    const outcome = await this.proactivity().dream();
+    const outcome = await this.track(this.proactivity().dream());
     logEvent("info", "dream.fired", { botId: this.ids.botId, outcome });
   }
 
@@ -2199,7 +2230,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   async addLongTerm(content: string) {
     return rpc(async () => {
       await this.refreshVaultRedaction();
-      const result = await this.memory().addMemory(content, "user", "Added by you");
+      const result = await this.track(this.memory().addMemory(content, "user", "Added by you"));
       if (!result) throw new Error("[conflict] Already remembered");
       return result.entry;
     });
@@ -2211,7 +2242,8 @@ export class BotAgent extends Agent<HarnessEnv> {
       const patch = typeof input === "string" ? { content: input } : input;
       await this.refreshVaultRedaction();
       const store = this.memory();
-      if (patch.content !== undefined) await store.updateMemory(id, patch.content, "user", "Changed by you");
+      if (patch.content !== undefined)
+        await this.track(store.updateMemory(id, patch.content, "user", "Changed by you"));
       if (patch.shared !== undefined) store.setShared(id, patch.shared);
       const entry = store.getMemory(id);
       if (entry && (patch.shared !== undefined || entry.shared)) {
@@ -2237,7 +2269,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   async undoMemoryChange(changeId: string) {
     return rpc(async () => {
       await this.syncProfile();
-      const change = await this.memory().undo(changeId);
+      const change = await this.track(this.memory().undo(changeId));
       if (change.layer === "profile") await this.pushProfile();
       return change;
     });
@@ -2264,7 +2296,8 @@ export class BotAgent extends Agent<HarnessEnv> {
   /** `Run now` for Dreaming (development and the Bot Panel). */
   async dreamNow() {
     await this.refreshVaultRedaction();
-    return this.proactivity().dream({ reschedule: false });
+    if (this.deletion) return "off" as const;
+    return this.track(this.proactivity().dream({ reschedule: false }));
   }
 
   async listRoutines() {
@@ -2406,7 +2439,9 @@ export class BotAgent extends Agent<HarnessEnv> {
     };
     return new TaskBoard({
       bots: async () => {
-        const rows = await this.env.DB.prepare("SELECT id, slug, name FROM bots WHERE user_id = ?1 ORDER BY created_at")
+        const rows = await this.env.DB.prepare(
+          "SELECT id, slug, name FROM bots WHERE user_id = ?1 AND deleting_at IS NULL ORDER BY created_at",
+        )
           .bind(this.ids.userId)
           .all<{ id: string; slug: string; name: string }>();
         return rows.results ?? [];
@@ -2424,11 +2459,13 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   /** `DesktopRelay` forwards Desktop events of this Bot's Runs here. */
   async codingRunEvent(event: RelayRunEvent): Promise<void> {
+    if (this.deletion === "deleted") return;
     await this.coding().onRelayEvent(event);
   }
 
   /** A Desktop came online (relay): run Catch-up for Missed Runs. */
   async onExecutorOnline(): Promise<{ caughtUp: number }> {
+    if (this.deletion) return { caughtUp: 0 };
     const result = await this.proactivity().catchUp();
     return { caughtUp: result.caughtUp.length };
   }
@@ -2444,20 +2481,23 @@ export class BotAgent extends Agent<HarnessEnv> {
   /** Start a Coding Agent Run directly (Run card `Run again`, API). Policy: `execute` must not be `deny`. */
   async startCodingRun(raw: unknown) {
     return rpc(async () => {
+      if (this.deletion) throw codedError("not_found", "Bot not found");
       const input = StartCodingRunInput.parse(raw);
       if (this.settings().policy.levels.execute === "deny") throw codedError("forbidden", "This Bot cannot run code");
       try {
-        return await this.coding().start({
-          kind: "coding-agent",
-          agent: input.agent,
-          prompt: input.prompt,
-          mode: "interactive",
-          ...(input.executor ? { executor: input.executor } : {}),
-          ...(input.desktopId ? { desktopId: input.desktopId } : {}),
-          ...(input.projectDir ? { projectDir: input.projectDir } : {}),
-          ...(input.auth ? { auth: input.auth } : {}),
-          ...(input.budgetSeconds ? { budgetSeconds: input.budgetSeconds } : {}),
-        });
+        return await this.track(
+          this.coding().start({
+            kind: "coding-agent",
+            agent: input.agent,
+            prompt: input.prompt,
+            mode: "interactive",
+            ...(input.executor ? { executor: input.executor } : {}),
+            ...(input.desktopId ? { desktopId: input.desktopId } : {}),
+            ...(input.projectDir ? { projectDir: input.projectDir } : {}),
+            ...(input.auth ? { auth: input.auth } : {}),
+            ...(input.budgetSeconds ? { budgetSeconds: input.budgetSeconds } : {}),
+          }),
+        );
       } catch (error) {
         if (error instanceof ExecutorError) throw codedError("conflict", error.message);
         throw error;
@@ -2581,7 +2621,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   private async peerBot(ref: string): Promise<PeerBot | null> {
     const clean = ref.trim().replace(/^@/, "");
     const row = await this.env.DB.prepare(
-      "SELECT id, slug, name, character, description, status FROM bots WHERE user_id = ?1 AND (slug = ?2 OR slug = ?3 OR lower(name) = lower(?2)) LIMIT 1",
+      "SELECT id, slug, name, character, description, status FROM bots WHERE user_id = ?1 AND deleting_at IS NULL AND (slug = ?2 OR slug = ?3 OR lower(name) = lower(?2)) LIMIT 1",
     )
       .bind(this.ids.userId, clean, slugify(clean))
       .first<{ id: string; slug: string; name: string; character: string; description: string; status: string }>();
@@ -2590,7 +2630,7 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   private async listPeers(): Promise<PeerBot[]> {
     const rows = await this.env.DB.prepare(
-      "SELECT id, slug, name, character, description, status FROM bots WHERE user_id = ?1 AND id != ?2 ORDER BY created_at",
+      "SELECT id, slug, name, character, description, status FROM bots WHERE user_id = ?1 AND id != ?2 AND deleting_at IS NULL ORDER BY created_at",
     )
       .bind(this.ids.userId, this.ids.botId)
       .all<{ id: string; slug: string; name: string; character: string; description: string; status: string }>();
@@ -2664,7 +2704,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         await (await this.channelStub(surface.targetId)).surfaceEvent(value);
       }
     };
-    void (async () => {
+    const delivery = (async () => {
       const delays = event.type === "ended" ? [500, 5000] : [];
       for (;;) {
         try {
@@ -2678,6 +2718,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     })().catch((error: unknown) =>
       logEvent("warn", "surface.notify_failed", { botId, kind: surface.kind, ...errorFields(error) }),
     );
+    void this.track(delivery);
   }
 
   private teamPort(): TeamPort {
@@ -2729,11 +2770,14 @@ export class BotAgent extends Agent<HarnessEnv> {
       ...(input.runId ? { runId: input.runId } : {}),
       surface: { kind: input.kind, targetId: input.targetId, systemPrompt: input.systemPrompt, meta: input.meta },
     });
+    // A deletion that began meanwhile refused the turn: the caller must not wait for its end.
+    if (this.deletion) return { status: "paused", runId: result.runId };
     return { status: result.status, runId: result.runId };
   }
 
   /** Progress of work this Bot handed to another Bot. */
   async delegationEvent(delegationId: string, event: SurfaceRunEvent): Promise<void> {
+    if (this.deletion) return;
     await this.delegations().onEvent(delegationId, event);
   }
 
@@ -2787,11 +2831,66 @@ export class BotAgent extends Agent<HarnessEnv> {
     }
   }
 
-  /** Delete this Bot (Worker deletes the D1 row): drop alarms and every stored row. */
+  // ----------------------------------------------------------- Delete Bot
+  // Steps of `BotDeletions` (bot-deletion.ts), called by the UserHub in this order. Each one is
+  // safe to repeat and throws when it is not complete.
+
+  private track<T>(work: Promise<T>): Promise<T> {
+    const settled = work.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.tracked.add(settled);
+    void settled.then(() => this.tracked.delete(settled));
+    return work;
+  }
+
+  /** Stop: no new work, no alarms, no sockets. Returns when all running work has ended. */
+  async prepareDeletion(): Promise<void> {
+    if (this.deletion === "deleted") return;
+    this.ctx.storage.kv.put(DELETION_KEY, "deleting");
+    this.deletion = "deleting";
+    for (const s of await this.listSchedules()) await this.cancelSchedule(s.id);
+    for (const connection of this.getConnections()) connection.close(1000, "Bot deleted");
+    await this.coding().stopAll();
+    await this.pauseAll();
+    const end = Date.now() + STOP_WAIT_MS;
+    const ended = async (working: () => boolean) => {
+      while (working()) {
+        if (Date.now() > end) throw new Error("The Bot still works");
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    };
+    await ended(() => this.active.size > 0 || this.tracked.size > 0);
+    // Work that was already in progress can have started one more Coding Agent Run.
+    await this.coding().stopAll();
+    await ended(() => this.coding().hasActive());
+  }
+
+  /** Memory index: every id this Bot ever indexed, also ids whose earlier removal failed. */
+  async clearMemoryIndex(): Promise<void> {
+    if (this.deletion === "deleted") return;
+    const kept = this.db.select({ id: schema.longTermMemory.id }).from(schema.longTermMemory).all();
+    const changed = this.db
+      .select({ id: schema.memoryChangelog.targetId })
+      .from(schema.memoryChangelog)
+      .where(eq(schema.memoryChangelog.layer, "long-term"))
+      .all();
+    const ids = [...new Set([...kept, ...changed].map((r) => r.id))];
+    for (let i = 0; i < ids.length; i += INDEX_BATCH) await this.index().remove(ids.slice(i, i + INDEX_BATCH));
+  }
+
+  /** Drop every stored row and alarm, then restart, so nothing in memory stays either. */
   async destroyBot(): Promise<void> {
+    if (this.deletion === "deleted") return;
     logEvent("warn", "bot.destroyed", { botId: this.ids.botId });
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
+    this.ctx.storage.kv.put(DELETION_KEY, "deleted");
+    this.deletion = "deleted";
+    // The marker must be stored before the abort, or this step would never end.
+    await this.ctx.storage.sync();
+    setTimeout(() => this.ctx.abort("Bot deleted"), 0);
   }
 
   /** Rename and the Profile line under the name (Bot Panel Profile). */

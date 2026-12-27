@@ -58,6 +58,8 @@ const STATE = {
   count: "roundCount",
   extra: "extraRounds",
   reached: "roundLimitReached",
+  /** Names of Bots that left, by id: their messages stay with the name. */
+  former: "formerNames",
 } as const;
 
 export const SUMMARY_PROMPT = "Summarize the discussion so far in a few short lines for the User.";
@@ -100,10 +102,31 @@ export class GroupEngine {
 
   /** Store the directory data (Worker writes it after each change). Intros once, on create. */
   configure(config: GroupConfig, options: { introduce?: boolean } = {}): void {
-    const isNew = this.config() === null;
+    const before = this.config();
+    const isNew = before === null;
+    const left = (before?.group.members ?? []).filter((m) => !config.group.members.some((n) => n.id === m.id));
+    if (left.length > 0) {
+      this.set(STATE.former, { ...this.former(), ...Object.fromEntries(left.map((m) => [m.id, m.name])) });
+    }
     this.set(STATE.config, config);
     if (isNew && options.introduce) this.introduce(config);
     this.ports.changed();
+  }
+
+  private former(): Record<string, string> {
+    return this.get<Record<string, string>>(STATE.former, {});
+  }
+
+  /** Delete Bot: the Bot leaves the Group. Its messages stay; its queued and active replies go. */
+  async removeMember(botId: string, nextLeadBotId: string | null): Promise<void> {
+    const config = this.config();
+    if (!config) return;
+    this.db.delete(schema.queue).where(eq(schema.queue.botId, botId)).run();
+    this.db.delete(schema.work).where(eq(schema.work.botId, botId)).run();
+    const members = config.group.members.filter((m) => m.id !== botId);
+    const leadBotId = config.group.leadBotId === botId ? nextLeadBotId : config.group.leadBotId;
+    this.configure({ ...config, group: { ...config.group, members, leadBotId } });
+    await this.pump();
   }
 
   /** I10: each Bot says one line; up to three Suggestion Chips under the last one (no Model call). */
@@ -163,6 +186,8 @@ export class GroupEngine {
 
   messages(): GroupMessage[] {
     const config = this.config();
+    const former = this.former();
+    const isMember = (id: string | null) => config?.group.members.some((m) => m.id === id) ?? false;
     return this.db
       .select()
       .from(schema.messages)
@@ -173,7 +198,11 @@ export class GroupEngine {
         groupId: config?.group.id ?? "",
         author:
           r.authorKind === "bot"
-            ? { kind: "bot" as const, botId: r.botId ?? "" }
+            ? {
+                kind: "bot" as const,
+                botId: r.botId ?? "",
+                ...(!isMember(r.botId) && former[r.botId ?? ""] ? { name: former[r.botId ?? ""] } : {}),
+              }
             : r.authorKind === "user"
               ? { kind: "user" as const }
               : { kind: "system" as const },
@@ -366,7 +395,7 @@ export class GroupEngine {
       m.author.kind === "user"
         ? "User"
         : m.author.kind === "bot"
-          ? (group.members.find((b) => b.id === (m.author as { botId: string }).botId)?.name ?? "Bot")
+          ? (group.members.find((b) => b.id === (m.author as { botId: string }).botId)?.name ?? m.author.name ?? "Bot")
           : "Group";
     const lines = all.slice(Math.max(from, all.length - 30)).map((m) => ({ speaker: name(m), text: m.text }));
     const others = group.members.filter((m) => m.id !== bot.id);

@@ -43,8 +43,8 @@ export class EmailStore {
     const row = await this.db
       .prepare(
         slugOrId.slug
-          ? "SELECT id, slug, name FROM bots WHERE user_id = ?1 AND slug = ?2"
-          : "SELECT id, slug, name FROM bots WHERE user_id = ?1 AND id = ?2",
+          ? "SELECT id, slug, name FROM bots WHERE user_id = ?1 AND slug = ?2 AND deleting_at IS NULL"
+          : "SELECT id, slug, name FROM bots WHERE user_id = ?1 AND id = ?2 AND deleting_at IS NULL",
       )
       .bind(userId, slugOrId.slug ?? slugOrId.id ?? "")
       .first<{ id: string; slug: string; name: string }>();

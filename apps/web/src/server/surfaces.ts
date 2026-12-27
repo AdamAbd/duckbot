@@ -16,7 +16,7 @@ import {
 } from "@duckbot/domain";
 import { codedError, hashReportToken, logEvent, REPORT_PATH, type ChannelDO, type GroupDO } from "@duckbot/harness";
 import { getAgentByName } from "agents";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { getSession } from "./auth";
 import { listBots, NotFoundError } from "./bots";
 import { db, schema } from "./db";
@@ -40,7 +40,7 @@ async function botsBySlugs(userId: string, slugs: ReadonlyArray<string>): Promis
   const rows = await db
     .select()
     .from(schema.bots)
-    .where(and(eq(schema.bots.userId, userId), inArray(schema.bots.slug, unique)))
+    .where(and(eq(schema.bots.userId, userId), inArray(schema.bots.slug, unique), isNull(schema.bots.deletingAt)))
     .all();
   if (rows.length !== unique.length) throw codedError("bad_request", "Pick Bots from your own list");
   return unique.map((s) => rows.find((r) => r.slug === s)!);
@@ -71,7 +71,7 @@ async function toGroupView(row: typeof schema.groups.$inferSelect): Promise<Grou
     .select({ bot: schema.bots })
     .from(schema.groupMembers)
     .innerJoin(schema.bots, eq(schema.groupMembers.botId, schema.bots.id))
-    .where(eq(schema.groupMembers.groupId, row.id))
+    .where(and(eq(schema.groupMembers.groupId, row.id), isNull(schema.bots.deletingAt)))
     .orderBy(asc(schema.bots.createdAt))
     .all();
   return {
@@ -202,7 +202,7 @@ async function toChannelView(row: typeof schema.channels.$inferSelect): Promise<
     .select({ bot: schema.bots, subscriptions: schema.channelMembers.subscriptions })
     .from(schema.channelMembers)
     .innerJoin(schema.bots, eq(schema.channelMembers.botId, schema.bots.id))
-    .where(eq(schema.channelMembers.channelId, row.id))
+    .where(and(eq(schema.channelMembers.channelId, row.id), isNull(schema.bots.deletingAt)))
     .orderBy(asc(schema.bots.createdAt))
     .all();
   return {

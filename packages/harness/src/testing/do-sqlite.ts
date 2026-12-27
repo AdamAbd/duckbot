@@ -33,6 +33,13 @@ class Cursor {
   }
 }
 
+export function tableNames(db: DatabaseSync): string[] {
+  return db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+    .all()
+    .map((r) => String(r.name));
+}
+
 export function fakeDoStorage(db = new DatabaseSync(":memory:")) {
   const exec = (query: string, ...bindings: unknown[]) => {
     const stmt = db.prepare(query);
@@ -42,8 +49,21 @@ export function fakeDoStorage(db = new DatabaseSync(":memory:")) {
     stmt.run(...params);
     return new Cursor([], []);
   };
+  const values = new Map<string, unknown>();
   return {
     sql: { exec },
+    kv: {
+      get: <T>(key: string) => structuredClone(values.get(key)) as T | undefined,
+      put: (key: string, value: unknown) => void values.set(key, structuredClone(value)),
+      delete: (key: string) => values.delete(key),
+      list: () => values.entries(),
+    },
+    async sync() {},
+    async deleteAlarm() {},
+    async deleteAll() {
+      for (const name of tableNames(db)) db.exec(`DROP TABLE "${name}"`);
+      values.clear();
+    },
     transactionSync<T>(fn: () => T): T {
       db.exec("SAVEPOINT tx");
       try {
