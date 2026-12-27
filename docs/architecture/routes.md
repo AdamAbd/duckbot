@@ -82,14 +82,15 @@ Trigger and Heartbeat results and Policy Gate skip notices use the `routine` typ
 
 ## Start of the application
 
-`/` is the start address of web and Desktop, and the page after sign-in. On web, `/chat` opens the same page.
+`/` is the start address of web and Desktop, and the page after sign-in. On web and Desktop, `/chat` opens the same page.
 
 - It opens the last conversation of the User on this device: a Bot, a Group, or a Channel. It keeps the query, for example `/?settings=account`.
 - If no conversation is saved, or if it is archived or no longer exists, `/chat/chief-of-staff` opens. Thus the first run opens the Chief of Staff.
+- If the list of Groups or Channels cannot load, the saved address opens. Its page shows the error and `Retry`.
 - `/` shows only a loading indicator until it knows the address. It never shows a different conversation first. The Worker does not render this route, because only the device has the saved address.
 - A link to a different page opens that page. `/sign-in?redirect=<path>` opens `<path>` after sign-in.
 - The device saves one address for each User, with the drafts. Sign-out deletes it. If a session ends without sign-out, the same User gets it back. A different User never gets it.
-- `Go home` on the `404` and `500` screens opens the Chief of Staff, not `/`. The last conversation can be the page that failed. The error page of the Worker links to `/`.
+- `Go home` on the `404` and `500` screens opens the Chief of Staff, not `/`. The last conversation can be the page that failed. A guest goes to `/`. When the application itself cannot start, `Go home` links to `/`.
 - Mobile keeps the saved address in memory only. After a restart, `/` opens the Chief of Staff.
 
 ## Sidebar

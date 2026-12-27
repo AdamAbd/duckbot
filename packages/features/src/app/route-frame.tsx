@@ -53,33 +53,34 @@ function CenterSpinner() {
  * False when the address is already the next page, and the router still shows this route. A redirect
  * from here would use the query of the next page, and would replace that page.
  */
-const CurrentRouteContext = createContext(true);
+const RouteMatchesAddressContext = createContext(true);
 
 function Redirect({ to }: { to: string }) {
   const nav = useNavigation();
-  const current = useContext(CurrentRouteContext);
+  const current = useContext(RouteMatchesAddressContext);
   useEffect(() => {
     if (current) nav.navigate(to, { replace: true });
   }, [nav, to, current]);
   return <CenterSpinner />;
 }
 
-/**
- * `Go home` opens the Chief of Staff, not `/`: the last conversation can be the page that failed.
- * The route guard sends a guest to sign in.
- */
-const HOME = homePath(null);
+/** `Go home` opens the Chief of Staff, not `/`: the last conversation can be the page that failed. */
+function useGoHome() {
+  const nav = useNavigation();
+  const { me } = useSession();
+  return () => nav.navigate(me ? homePath(me) : "/", { replace: true });
+}
 
 export function ErrorScreen({ onRetry }: { onRetry?: () => void }) {
-  const nav = useNavigation();
+  const goHome = useGoHome();
   useDocumentTitle("500 · Something went wrong");
-  return <StatusPage status={500} onRetry={onRetry} onHome={() => nav.navigate(HOME, { replace: true })} />;
+  return <StatusPage status={500} onRetry={onRetry} onHome={goHome} />;
 }
 
 export function NotFoundScreen() {
-  const nav = useNavigation();
+  const goHome = useGoHome();
   useDocumentTitle("404 · Page not found");
-  return <StatusPage status={404} onHome={() => nav.navigate(HOME, { replace: true })} />;
+  return <StatusPage status={404} onHome={goHome} />;
 }
 
 class ErrorBoundary extends Component<{ children: ReactNode; resetKey: string }, { error: unknown }> {
@@ -127,13 +128,13 @@ export function RouteFrame({ route }: { route: FeatureRoute }) {
   const Screen = route.component;
   return (
     <ParamsContext.Provider value={match ?? {}}>
-      <CurrentRouteContext.Provider value={match !== null}>
+      <RouteMatchesAddressContext.Provider value={match !== null}>
         <ErrorBoundary resetKey={nav.pathname}>
           <Guard route={route}>
             <Screen />
           </Guard>
         </ErrorBoundary>
-      </CurrentRouteContext.Provider>
+      </RouteMatchesAddressContext.Provider>
     </ParamsContext.Provider>
   );
 }
