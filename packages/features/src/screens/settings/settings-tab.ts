@@ -60,10 +60,12 @@ export interface SearchableSetting {
   params?: SettingsParams;
 }
 
+export const SETTINGS_GROUPS = ["You", "Bots"] as const;
+
 export interface SettingsTab {
   /** The value of `?settings=`. */
   id: string;
-  group: "You" | "Bots";
+  group: (typeof SETTINGS_GROUPS)[number];
   label: string;
   /** For a screen reader. */
   description: string;
@@ -72,7 +74,7 @@ export interface SettingsTab {
   mobileOnly?: true;
   /** The first page of the tab, then the detail pages. The first detail page that matches opens. */
   pages: readonly [SettingsPage, ...SettingsPage[]];
-  /** A hook. Use data that the app has already (`useCached`). Never add a poll here. */
+  /** A hook. Use data that the app has already (`useCached`), or one read when the dot needs it. Never add a poll here. */
   useStatus?: () => SettingsStatus;
   settings: readonly SearchableSetting[];
 }

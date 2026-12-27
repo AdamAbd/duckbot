@@ -196,9 +196,9 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `
 - **Tab:** `id` (the value of `?settings=`), `group`, `label`, `icon`, and `description` for a screen reader. The order in the list is the order on the screen.
 - **`pages`:** the first page, then the detail pages. `when` has the parameters that open a detail page, and the first match opens. `reads` has more parameters, for example `q`. A page gets them in `params` and opens another page with `open({ provider: "openai" })`. `back` is necessary only when Back does not go to the first page.
 - **Header action:** the page calls `useHeaderAction`.
-- **`useStatus`:** the short value and the text of the amber dot. Read data that the app has already, with `useCached`. Do not add a poll. The text says what the User must do, because a color alone is not sufficient.
+- **`useStatus`:** the short value and the text of the amber dot. Read data that the app has already, with `useCached`. `Apps` and `Models` read their list one time when Settings opens, because their dot must show before the User opens the tab. Do not add a poll. The text says what the User must do, because a color alone is not sufficient.
 - **`settings`:** the names that `Search settings` finds (#69).
-- **Notifications:** remove `mobileOnly` from its entry to show the tab on each Surface. Both current links then open it.
+- **Notifications:** remove `mobileOnly` from its entry to show the tab on each Surface, and remove `NotificationsSection` from the Account page. Both current links then open it.
 - **Parameter names:** Settings clears each parameter of its pages when it opens or closes. Planned names such as `view`, `bot`, and `app` also belong to the Bot Panel and to Tasks. The first ticket that adds one of them must keep the value of the page below.
 
 ### New Bot, Group, or Channel

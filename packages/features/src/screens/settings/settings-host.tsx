@@ -11,14 +11,18 @@ import {
   settingsTabs,
   type SettingsView,
 } from "./settings-route";
-import type { OpenSettingsOptions, SettingsParams, SettingsTab, SettingsText } from "./settings-tab";
+import {
+  SETTINGS_GROUPS,
+  type OpenSettingsOptions,
+  type SettingsParams,
+  type SettingsTab,
+  type SettingsText,
+} from "./settings-tab";
 
 export interface SettingsHostProps {
   /** Called after Log out. Default: go to `/sign-in`. */
   onSignedOut?: () => void;
 }
-
-const GROUPS = ["You", "Bots"] as const satisfies readonly SettingsTab["group"][];
 
 /** The list for `SettingsModal`. The tabs of one Surface never change, so the order of the hooks is fixed. */
 function useGroups(tabs: readonly SettingsTab[]): SettingsModalGroup[] {
@@ -35,7 +39,7 @@ function useGroups(tabs: readonly SettingsTab[]): SettingsModalGroup[] {
       attention: status?.attention,
     };
   });
-  return GROUPS.map((label) => ({ label, tabs: rows.filter((row) => row.group === label) }));
+  return SETTINGS_GROUPS.map((label) => ({ label, tabs: rows.filter((row) => row.group === label) }));
 }
 
 function text(value: SettingsText | undefined, params: SettingsParams) {

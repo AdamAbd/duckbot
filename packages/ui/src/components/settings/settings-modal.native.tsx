@@ -112,9 +112,11 @@ export function SettingsModal({
                   </ListCard>
                 </View>
               ))}
-              <ListCard>
-                <ListRow media={<Icon as={LogOut} />} title="Log out" onSelect={() => onLogOut?.()} />
-              </ListCard>
+              {onLogOut ? (
+                <ListCard>
+                  <ListRow media={<Icon as={LogOut} />} title="Log out" onSelect={onLogOut} />
+                </ListCard>
+              ) : null}
             </>
           )}
         </ScrollView>

@@ -148,7 +148,7 @@ export function NotificationsSection({ focus, standalone = false }: { focus: boo
   const openSettings = usePlatform().openNotificationSettings;
   const ref = useRef<HTMLDivElement>(null);
   const unblock = async () => {
-    if (openSettings) await openSettings();
+    if (openSettings) await openSettings().catch(() => toast.error("Could not open the phone settings. Try again."));
     else if (!n.checkPermission()) toast.error("Notifications are still blocked in this browser.");
   };
   useEffect(() => {

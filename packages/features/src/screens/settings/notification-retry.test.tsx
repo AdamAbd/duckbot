@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { createBrowserPlatform, PlatformProvider, type Platform } from "@duckbot/data";
+import { toast } from "@duckbot/ui";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { Providers, fakeClient } from "./test-utils";
@@ -40,6 +41,13 @@ it("opens the phone settings when notifications are blocked", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Open settings" }));
   expect(openNotificationSettings).toHaveBeenCalledTimes(1);
   expect(screen.getAllByRole("button")).toHaveLength(1);
+});
+
+it("tells the User when the phone settings do not open", async () => {
+  const error = vi.spyOn(toast, "error");
+  phone(async () => "denied", { openNotificationSettings: () => Promise.reject(new Error("no settings app")) });
+  fireEvent.click(await screen.findByRole("button", { name: "Open settings" }));
+  await waitFor(() => expect(error).toHaveBeenCalledWith("Could not open the phone settings. Try again."));
 });
 
 it("shows one action when the browser blocks notifications, and removes it after the User allows them", async () => {
