@@ -169,15 +169,15 @@ M7 (Kanban and MCP Control Plane). Tasks stay in the Durable Object of their Bot
 | `createTask` | `POST /api/tasks` | `{ bot, title, notes?, status?, detail?, labels?, dependsOn?, link? }`. `201`. Origin is the User. |
 | `getTask` / `updateTask` | `GET` / `PATCH /api/tasks/:task` | Task detail. `PATCH` changes title, notes, detail, link, labels, and dependencies (`dependsOn` can name Tasks of other Bots). |
 | `moveTask` | `POST /api/tasks/:task/move` | Kanban drag `{ status }`. The User can always move a Task. `todo` and `done` end the Lease. A wrong move (for example `done` to `in_progress`) is `409`. |
-| `releaseTask` | `POST /api/tasks/:task/release` | End the Lease. The Task goes back to `todo`. |
-| `linkTaskThread` / `unlinkTaskThread` | `PUT` / `DELETE /api/tasks/:task/thread` | `{ channel, threadId? }`. Without `threadId`, the server starts a Thread with a Task card. Linking wakes no Bot. |
+| `releaseTask` | `POST /api/tasks/:task/release` | End the Lease. The Task goes back to `todo`, also from `blocked`. |
+| `linkTaskThread` / `unlinkTaskThread` | `PUT` / `DELETE /api/tasks/:task/thread` | `{ channel, threadId? }`. Without `threadId`, the server starts a Thread with a Task card. If the Task has a Thread, the server returns the Task and starts no Thread. Linking wakes no Bot. |
 | `listAgents` / `revokeAgent` | `GET /api/control-plane/agents`, `DELETE /api/control-plane/agents/:clientId` | Coding Agents with access. Remove deletes the consent and tokens; `/mcp` refuses the agent at once. |
 | `consentInfo` / `decideConsent` | `GET` / `POST /api/control-plane/consent` | Consent screen (`/oauth/consent`): agent name, one line per scope, and the `never` line. `POST { accept, oauthQuery, scope? }` returns `{ url }` (the agent's redirect with a code or `error=access_denied`). `scope` narrows the grant. |
 
 Lease rules (`packages/domain/src/task.ts`):
 
 - A Bot or an agent that claims a Task holds a Lease for 1 to 240 minutes (default 30). The holder can claim again to renew. Another holder gets `409` ("Task is leased by …").
-- A Bot or an agent cannot claim a Task while its dependencies are not `done` (`409`).
+- A Bot or an agent cannot claim a Task while its dependencies are not `done` (`409`). A dependency that was deleted with its Bot blocks nothing.
 - When a Lease expires, the Task goes back to `todo`. The owning Bot sets an alarm at the expiry time.
 - When a Task goes back to `todo`, or its last dependency becomes `done`, the linked Channel Thread gets a `Task ready` post and fires the `task-ready` Channel Trigger.
 

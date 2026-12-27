@@ -30,6 +30,8 @@ export async function linkTaskThread(
 ): Promise<TaskView> {
   const board = taskBoard(userId);
   const { task, bot } = await board.find(taskId);
+  // A Task has one Thread: a retry after a lost answer returns it.
+  if (task.thread && !input.threadId) return task;
   const channel = await findChannel(userId, input.channel);
   const { threadId } = await (
     await channelStub(userId, channel.id)

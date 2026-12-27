@@ -1,7 +1,16 @@
+import { ApiError } from "@duckbot/data";
 import type { Bot, Task, TaskStatus, TaskView } from "@duckbot/domain";
-import { leaseLine } from "@duckbot/domain";
+import { isLeaseActive, leaseHolderName, leaseLine } from "@duckbot/domain";
 
 /** Plain lines of a Kanban card and the Task detail (M7). Never money. */
+
+/** Bots, agents, and expired claims change Tasks in the background. */
+export const REFRESH_MS = 10_000;
+
+/** The sentence of the server, or `fallback` when no answer came (no network, lost answer). */
+export function taskActionError(error: unknown, fallback: string): string {
+  return error instanceof ApiError ? error.message || fallback : fallback;
+}
 
 export const STATUS_LABELS: Record<TaskStatus, string> = {
   todo: "To do",
@@ -38,9 +47,15 @@ export function linkLabel(link: string): string {
   }
 }
 
-/** Dependencies that are not done yet. */
+/** Dependencies that are not done yet. A deleted Task (not in `byId`) blocks nothing. */
 export function openDependencies(task: Pick<Task, "dependsOn">, byId: ReadonlyMap<string, TaskView>): number {
-  return task.dependsOn.filter((id) => byId.get(id)?.status !== "done").length;
+  return task.dependsOn.filter((id) => (byId.get(id)?.status ?? "done") !== "done").length;
+}
+
+/** `Research Bot · until 10:32`, or `No one`. */
+export function claimLine(task: Pick<Task, "lease">, now: Date, hm: (d: Date) => string): string {
+  if (!task.lease || !isLeaseActive(task.lease, now)) return "No one";
+  return `${leaseHolderName(task.lease)} · until ${hm(new Date(task.lease.expiresAt))}`;
 }
 
 /** Muted meta lines of a card: waits on, Thread, PR. */

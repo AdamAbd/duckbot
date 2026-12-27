@@ -171,11 +171,12 @@ These rules apply to all groups today:
 - **Actions:** Select List or Board, filter, create a Task, drag a card on web and Desktop. In the panel: change the status and the labels, Release, open the link, Discuss, open or unlink the Thread. `Waits on` and notes are text only.
 - **Recovery today:**
   - `Retry`: the Task list and one Task. A failed change shows a Toast, and the card returns to its column.
+  - A failed Release shows a Toast. A failed Discuss shows its message in the dialog, and `Discuss` tries again. The Task keeps its state ([#62]).
   - `Offline`: `Could not load tasks` with `Try again`. The last result stays when it exists.
   - A missing Task shows `This task is gone.`
 - **Missing states:**
   - New design for loading, empty, no match, offline, failed move, and removed Task: [#60].
-  - `Needs your Approval` on a card: [#61]. Holder and Release text: [#62].
+  - `Needs your Approval` on a card: [#61].
   - Move without a drag on a phone: [#63].
 
 ### 09 · Account settings
