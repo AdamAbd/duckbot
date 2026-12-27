@@ -13,6 +13,7 @@ import { FakeTextAdapter, type FakeResponse } from "@tanstack/ai/testing";
  * | `/identity`               | Progress text, then a call to `get_current_model`.                |
  * | `/read [q]`               | `echo_read` (read).                                              |
  * | `/send <to> [text]`       | `echo_send` (send: asks under "Ask for changes").                |
+ * | `/tasksend <id> <to>`     | `claim_task`, then `echo_send` in the same Run.                  |
  * | `/delete <id>`            | `echo_delete` (destructive: always asks).                        |
  * | `/fail`                   | `echo_fail` (tool error: Worked Trace error badge).              |
  * | `/slowstep [seconds]`     | `slow_step` (default 3 s): use it to test steer and Stop.        |
@@ -82,6 +83,11 @@ export function echoResponse(messages: ReadonlyArray<ModelMessage>, callIndex: n
     if (firstUser.startsWith("/loop") && loopCount < 7) {
       return { toolCalls: [{ name: "echo_read", input: { q: "loop" } }] };
     }
+    const answered = messages.filter((m) => m.role === "assistant").at(-1)?.toolCalls?.[0]?.function.name;
+    if (firstUser.startsWith("/tasksend") && answered === "claim_task") {
+      const to = firstUser.split(/\s+/)[2] ?? "someone@example.com";
+      return { toolCalls: [{ name: "echo_send", input: { to, text: "Hello" } }] };
+    }
     let lastAssistant = 0;
     messages.forEach((m, i) => {
       if (m.role === "assistant") lastAssistant = i;
@@ -116,6 +122,8 @@ export function echoResponse(messages: ReadonlyArray<ModelMessage>, callIndex: n
       const [to = "someone@example.com", ...body] = rest;
       return call("echo_send", { to, text: body.join(" ") || "Hello" });
     }
+    case "/tasksend":
+      return call("claim_task", { taskId: rest[0] ?? "" });
     case "/delete":
       return call("echo_delete", { id: arg || "item-1" });
     case "/fail":

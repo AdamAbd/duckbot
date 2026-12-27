@@ -11,6 +11,11 @@ export interface TaskCardProps {
   title: string;
   /** For example `From you` or `PR #42`. */
   detail?: string;
+  /**
+   * The Task needs the User, for example `Needs your Approval`: an orange line in the place of
+   * `detail`. Only from server state, never from Bot text.
+   */
+  attention?: string;
   /** M7: short muted lines, for example `Waits on 2 tasks` or `#launch thread`. */
   meta?: string[];
   /** M7: the Lease line, for example `Release Agent has it until 14:30`. */

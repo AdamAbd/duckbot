@@ -1,6 +1,7 @@
 import { createApiClient, signedOAuthQuery, type ApiClient } from "@duckbot/data";
 import { CONTROL_PLANE_TOOLS, type TaskView } from "@duckbot/domain";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import WebSocket from "ws";
 import { connectAgent, type ConnectedAgent } from "./p2b-mcp-client";
 import { startServers, type Servers } from "./servers";
 
@@ -221,6 +222,39 @@ describe("M7 MCP Control Plane (OAuth 2.1)", () => {
     expect(String(refused.value)).toMatch(/waits on other Tasks/);
     await api.moveTask(first.id, { status: "done" });
     expect((await full.call("claim_task", { taskId: next.id })).isError).toBe(false);
+  });
+
+  it("shows the Approval of the Run on its Task until the User decides", async () => {
+    await api.updatePolicy("code-bot", { preset: "ask-for-changes" });
+    // Code Bot works on a Task of Research Bot.
+    const target = await api.createTask({ bot: "research-bot", title: "Renew domain", detail: "Waiting on you" });
+    const idle = await api.createTask({ bot: "code-bot", title: "Other work" });
+    expect((await api.getTask(target.id)).approval).toBeUndefined();
+    const { ticket } = await api.wsTicket("code-bot");
+    const socket = new WebSocket(api.chatSocketUrl("code-bot", ticket));
+    await new Promise<void>((resolve, reject) => {
+      socket.on("open", () => resolve());
+      socket.on("error", reject);
+    });
+    const content = `/tasksend ${target.id} bob@example.com`;
+    socket.send(
+      JSON.stringify({
+        threadId: "main",
+        runId: `run_${crypto.randomUUID()}`,
+        messages: [{ id: "msg_task_1", role: "user", content, parts: [{ type: "text", content }] }],
+        tools: [],
+        context: [],
+        state: {},
+        forwardedProps: {},
+      }),
+    );
+    const seen = await until(async () => (await api.getTask(target.id)).approval, 30_000, "Approval on the Task");
+    const [pending] = await api.listApprovals("code-bot", "pending");
+    expect(seen).toEqual({ id: pending!.id, botId: pending!.botId, background: false });
+    expect((await api.getTask(idle.id)).approval).toBeUndefined();
+    await api.resolveApproval("code-bot", pending!.id, { approved: false });
+    expect((await api.listTasks()).filter((t) => t.approval)).toEqual([]);
+    socket.close();
   });
 
   it("an expired Lease returns the Task to todo", async () => {

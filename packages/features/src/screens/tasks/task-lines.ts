@@ -12,6 +12,9 @@ export function taskActionError(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.message || fallback : fallback;
 }
 
+/** Shown only for an open Approval of the server (`task.approval`), never from Bot text. */
+export const NEEDS_APPROVAL = "Needs your Approval";
+
 export const STATUS_LABELS: Record<TaskStatus, string> = {
   todo: "To do",
   in_progress: "In progress",

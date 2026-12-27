@@ -284,13 +284,18 @@ export function proactivityTools(
 /**
  * Task tools. With a `board` (M7), status changes follow the Lease rules across all Bots of the
  * User, and `claim_task` / `release_task` hold a time-limited Lease so two Bots never work on the
- * same Task.
+ * same Task. `workOn` records that the Run works on a Task, or stopped (`working` is false), so
+ * an Approval of the Run shows on that Task.
  */
 export function taskTools(
   store: TaskStore,
   engine: Proactivity,
   botId: string,
-  board?: { board: () => TaskBoard; self: LeaseHolder },
+  board?: {
+    board: () => TaskBoard;
+    self: LeaseHolder;
+    workOn: (runId: string, taskId: string, working: boolean) => void;
+  },
 ): HarnessTool[] {
   const tools: Array<HarnessTool<any>> = [
     {
@@ -308,6 +313,7 @@ export function taskTools(
             ? { kind: "bot" as const, botId }
             : { kind: "user" as const };
         const t = store.create(input, origin);
+        if (t.status === "in_progress") board?.workOn(ctx.runId, t.id, true);
         return { id: t.id, title: t.title, status: t.status };
       },
     },
@@ -319,10 +325,12 @@ export function taskTools(
       inputSchema: UpdateTask,
       actionClass: "read",
       label: () => "Updating a task",
-      execute: async ({ taskId, ...rest }: z.infer<typeof UpdateTask>) => {
+      execute: async ({ taskId, ...rest }: z.infer<typeof UpdateTask>, ctx) => {
         const t = board
           ? await board.board().update(taskId, rest, board.self)
           : store.update(taskId, rest, { kind: "bot", id: botId, name: "" }).task;
+        if (rest.status === "in_progress") board?.workOn(ctx.runId, t.id, true);
+        if (rest.status === "todo" || rest.status === "done") board?.workOn(ctx.runId, t.id, false);
         return { id: t.id, title: t.title, status: t.status };
       },
     },
@@ -342,13 +350,14 @@ export function taskTools(
       {
         name: "claim_task",
         description:
-          "Claim a Task before you work on it: it moves to in_progress and you hold a Lease (default 30 minutes). Claim again to renew. It fails when another Bot or agent holds it.",
+          "Claim a Task before you work on it: it moves to in_progress and you hold a Lease (default 30 minutes). Claim again to renew, or to continue in a later turn. It fails when another Bot or agent holds it.",
         source: "builtin",
         inputSchema: ClaimTask,
         actionClass: "read",
         label: () => "Claiming a task",
-        execute: async ({ taskId, minutes }: z.infer<typeof ClaimTask>) => {
+        execute: async ({ taskId, minutes }: z.infer<typeof ClaimTask>, ctx) => {
           const t = await board.board().claim(taskId, board.self, minutes ? minutes * 60_000 : undefined);
+          board.workOn(ctx.runId, t.id, true);
           return { id: t.id, title: t.title, status: t.status, leaseUntil: t.lease?.expiresAt ?? null };
         },
       },
@@ -359,8 +368,9 @@ export function taskTools(
         inputSchema: z.object({ taskId: z.string().min(1) }),
         actionClass: "read",
         label: () => "Releasing a task",
-        execute: async ({ taskId }: { taskId: string }) => {
+        execute: async ({ taskId }: { taskId: string }, ctx) => {
           const t = await board.board().release(taskId, board.self);
+          board.workOn(ctx.runId, t.id, false);
           return { id: t.id, title: t.title, status: t.status };
         },
       },
