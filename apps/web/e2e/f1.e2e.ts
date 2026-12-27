@@ -305,7 +305,8 @@ describe("F1 web app", () => {
     a.waitText(title);
     shot(a, "E8-trigger-list");
     a.open(servers.webUrl + "/chat/chief-of-staff");
-    a.waitText("Echo: Hello there");
+    // A recent message: the browser does not lay out messages far above the screen.
+    a.waitText("Echo: cmd enter");
   });
 
   it("answers a docked question and a plan through chat, then opens a choice and a form", () => {

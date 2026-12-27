@@ -68,7 +68,7 @@ import {
 import { migrateDurableObject } from "@duckbot/db";
 import * as schema from "@duckbot/db/user-hub";
 import { Agent, getAgentByName } from "agents";
-import { and, eq, isNull, lt } from "drizzle-orm";
+import { and, asc, eq, isNull, lt } from "drizzle-orm";
 import { drizzle, type DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import {
   ComposioClient,
@@ -385,7 +385,7 @@ export class UserHub extends Agent<HarnessEnv> {
     return rpc(() => {
       const input = SaveSecretInput.parse(raw);
       const save = () => this.saveSecretImpl(input);
-      return input.requestId ? this.answerInTurn(input.requestId, save) : save();
+      return input.requestId ? this.answerOneAtATime(input.requestId, save) : save();
     });
   }
 
@@ -701,7 +701,7 @@ export class UserHub extends Agent<HarnessEnv> {
    * a card that another Surface already answered comes back with that answer.
    */
   async cancelSecretRequest(id: string): Promise<SecretRequest | null> {
-    return this.answerInTurn(id, async () => {
+    return this.answerOneAtATime(id, async () => {
       const request = await this.getSecretRequest(id);
       if (request?.status !== "pending") return request;
       this.closeSecretRequest(request, "cancelled");
@@ -721,6 +721,21 @@ export class UserHub extends Agent<HarnessEnv> {
     });
   }
 
+  /** Names that this Bot asked for, where the last answer was `Not now` and Vault has no such Secret. */
+  async declinedSecretNames(botId: string): Promise<string[]> {
+    const last = new Map(
+      this.db
+        .select()
+        .from(schema.secretRequests)
+        .where(eq(schema.secretRequests.botId, botId))
+        .orderBy(asc(schema.secretRequests.createdAt))
+        .all()
+        .map((r) => [r.name, r.status]),
+    );
+    const stored = new Set((await this.listSecrets()).map((s) => s.name));
+    return [...last].filter(([name, status]) => status === "cancelled" && !stored.has(name)).map(([name]) => name);
+  }
+
   /** Scheduled when the Bot did not get a `Not now`. Never rename: stored alarms use this name. */
   async retrySecretAnswer(payload: { requestId: string }): Promise<void> {
     const request = await this.getSecretRequest(payload.requestId);
@@ -728,7 +743,7 @@ export class UserHub extends Agent<HarnessEnv> {
   }
 
   /** One answer at a time for each card. Saving can take a moment, and `Not now` must not mix with it. */
-  private async answerInTurn<T>(requestId: string, answer: () => Promise<T>): Promise<T> {
+  private async answerOneAtATime<T>(requestId: string, answer: () => Promise<T>): Promise<T> {
     const before = this.answering.get(requestId) ?? Promise.resolve();
     const mine = before.catch(() => undefined).then(answer);
     this.answering.set(requestId, mine);

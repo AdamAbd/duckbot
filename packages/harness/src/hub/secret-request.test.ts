@@ -57,6 +57,7 @@ const dump = (db: DatabaseSync) =>
 
 function world() {
   const seen: ModelMessage[][] = [];
+  const system: string[] = [];
   const statement = {
     bind: () => statement,
     all: async () => ({ results: [] }),
@@ -78,6 +79,7 @@ function world() {
       const stream = adapter.chatStream.bind(adapter);
       adapter.chatStream = (options) => {
         seen.push(structuredClone(options.messages) as ModelMessage[]);
+        system.push(JSON.stringify(options.systemPrompts));
         return stream(options);
       };
       return [{ adapter, vendor: "openai", modelId: "echo" }];
@@ -109,6 +111,7 @@ function world() {
     botDb: bot.db,
     link,
     seen,
+    system,
     send: (text: string, runId: string) =>
       (
         bot.object as unknown as { handleUserMessage(c: null, thread: string, run: string, text: string): void }
@@ -239,6 +242,59 @@ describe("Not now", () => {
     await vi.waitFor(() => expect(w.turns()).toHaveLength(2));
     await w.idle();
     expect(w.turns()[1]).toMatchObject({ origin: "routine", status: "done" });
+  });
+
+  it("keeps the task of a Routine in the Run that continues", async () => {
+    const w = world();
+    const routine = await w.bot["proactivity"]().createRoutine({
+      title: "Check issues",
+      prompt: "/secret GITHUB_TOKEN api.github.com",
+      schedule: "0 7 * * *",
+    });
+    await w.bot.runRoutineNow(routine.id);
+    await vi.waitFor(() => expect(w.turns()[0]).toMatchObject({ status: "done" }));
+    w.seen.length = 0;
+    await w.hub.cancelSecretRequest(String(w.requests()[0]!.id));
+    await vi.waitFor(() => expect(w.turns()).toHaveLength(2));
+    await w.idle();
+    const prompt = JSON.stringify(w.seen[0]!.filter((m) => m.role === "user").at(-1)!.content);
+    expect(prompt).toContain("/secret GITHUB_TOKEN api.github.com");
+    expect(prompt).toContain("Not now for GITHUB_TOKEN");
+  });
+
+  it("starts no turn when the User stopped the turn that asked", async () => {
+    const w = world();
+    const request = await asked(w);
+    w.botDb.exec("UPDATE turns SET status = 'stopped'");
+    await w.hub.cancelSecretRequest(request.id);
+    await w.idle();
+    expect(w.turns()).toHaveLength(1);
+    expect(String(w.messages().at(-1)!.parts)).toContain("not_added");
+  });
+
+  it("gives a Heartbeat the names that are not added, until Vault has them", async () => {
+    const w = world();
+    const request = await asked(w);
+    expect(await w.hub.declinedSecretNames("bot_1")).toEqual([]);
+    await w.hub.cancelSecretRequest(request.id);
+    await vi.waitFor(() => expect(w.turns()).toHaveLength(2));
+    await w.idle();
+    expect(await w.hub.declinedSecretNames("bot_1")).toEqual(["GITHUB_TOKEN"]);
+    expect(await w.hub.declinedSecretNames("bot_2")).toEqual([]);
+
+    w.system.length = 0;
+    await w.bot.startBackgroundRun({ origin: "heartbeat", prompt: "Look for news" });
+    await vi.waitFor(() => expect(w.system.length).toBeGreaterThan(0));
+    await w.idle();
+    expect(w.system[0]).toContain("Not now for GITHUB_TOKEN");
+
+    const { requestId: _none, ...body } = saveBody("");
+    await w.hub.saveSecret({
+      ...body,
+      name: "GITHUB_TOKEN",
+      binding: { host: "api.github.com", header: "authorization", scheme: "Bearer " },
+    });
+    expect(await w.hub.declinedSecretNames("bot_1")).toEqual([]);
   });
 
   it("tries again later when the Bot does not answer", async () => {

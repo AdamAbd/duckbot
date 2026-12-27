@@ -41,6 +41,7 @@ export function SecretRequestBlock({
   title,
   description,
   savedTitle,
+  poll,
   onAnswered,
 }: {
   requestId: string;
@@ -48,10 +49,12 @@ export function SecretRequestBlock({
   description?: string;
   /** Compact saved row (onboarding). Default: the Secret name with `Saved to your Vault`. */
   savedTitle?: string;
+  /** Desk has no Bot socket: look for an answer from another Surface. */
+  poll?: boolean;
   /** After Save or `Not now`, when the server confirmed it. */
   onAnswered?: () => void;
 }) {
-  const request = useSecretRequest(requestId);
+  const request = useSecretRequest(requestId, { poll });
   const save = useSaveSecret();
   const cancel = useCancelSecretRequest();
   const req = request.data;

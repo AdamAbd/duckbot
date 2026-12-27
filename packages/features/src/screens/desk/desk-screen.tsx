@@ -226,6 +226,7 @@ function DeskItemCard({ item, bot }: { item: DeskItem; bot: Bot | undefined }) {
         return (
           <Box className="flex flex-col gap-3">
             <SecretRequestBlock
+              poll
               requestId={item.refId}
               description={`${common.bot} asked for it. Saved to your Vault. Chat, Memory and logs never see the value.`}
             />

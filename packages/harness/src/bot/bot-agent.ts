@@ -802,6 +802,11 @@ export class BotAgent extends Agent<HarnessEnv> {
       );
     }
     if (input.note) history.push({ role: "user", parts: [{ type: "text", content: input.note }] });
+    if (isHeartbeat) {
+      // A Heartbeat has no history, so it cannot read the stored result of a `Not now`.
+      const declined = (await hub.declinedSecretNames(botId).catch((): string[] => [])) ?? [];
+      if (declined.length > 0) systemPrompts.push(notAddedNote(declined));
+    }
     const timezone = await hub.getTimezone().catch(() => "UTC");
     const approvals = this.approvals();
     await this.syncProfile().catch((error: unknown) =>
@@ -1119,6 +1124,9 @@ export class BotAgent extends Agent<HarnessEnv> {
     const runId = this.rootRunId(askedIn);
     const turn = this.db.select().from(schema.turns).where(eq(schema.turns.runId, runId)).get();
     if (!turn) return;
+    // Stop means stop: the stored result is enough for the next turn.
+    const asking = this.db.select().from(schema.turns).where(eq(schema.turns.runId, askedIn)).get();
+    if (asking?.status === "stopped") return;
     this.unreadNotNow.push({ name, runId, threadId: turn.threadId, origin: turn.origin });
     this.continueAfterNotNow(turn.threadId);
   }
@@ -1140,8 +1148,8 @@ export class BotAgent extends Agent<HarnessEnv> {
   /**
    * Start the turn that reads a `Not now`. A working turn in the thread reads it, or this runs again
    * when that turn ends. A turn that waits on an Approval reads the stored result when it continues.
-   * Only chat, Routine, and Trigger Runs continue: a Heartbeat has no history, and a Surface Run
-   * already gave its reply to the Group, Channel, Bot, or email. Their next Run reads the result.
+   * Only chat, Routine, and Trigger Runs continue. A Surface Run already gave its reply to the Group,
+   * Channel, Bot, or email. The next Heartbeat gets the names from `UserHub`.
    */
   private continueAfterNotNow(threadId: string): void {
     const next = this.unreadNotNow.find((d) => d.threadId === threadId);
@@ -1162,10 +1170,16 @@ export class BotAgent extends Agent<HarnessEnv> {
         this.startTurn({ threadId, runId: `run_${crypto.randomUUID()}`, origin, originConnectionId: null, note });
       } else if (origin === "routine" || origin === "trigger") {
         const run = this.db.select().from(schema.runs).where(eq(schema.runs.id, runId)).get();
+        // The Run keeps its task, also for Auto-Review. The data of a Trigger event is not stored.
+        const task = run?.routineId
+          ? this.proactivity().getRoutine(run.routineId)?.prompt
+          : this.proactivity()
+              .listTriggers()
+              .find((t) => t.id === run?.triggerId)?.prompt;
         void this.proactivity()
           .startRun({
             origin,
-            prompt: note,
+            prompt: task ? `${task}\n\n${note}` : note,
             threadId,
             ...(run?.routineId ? { routineId: run.routineId } : {}),
             ...(run?.triggerId ? { triggerId: run.triggerId } : {}),

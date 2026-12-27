@@ -177,3 +177,22 @@ it("Desk shows the same card, and Not now moves it to the finished items", async
   await waitFor(() => expect(screen.getByText("Not added")).toBeTruthy());
   expect(cancelSecretRequest).toHaveBeenCalledWith(REQUEST.id);
 });
+
+it("shows on an open Desk that another Surface answered", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const getSecretRequest = vi.fn().mockResolvedValueOnce(REQUEST).mockResolvedValue(cancelled);
+    render(
+      <Providers client={fakeClient({ getSecretRequest })}>
+        <SecretRequestBlock requestId={REQUEST.id} poll />
+      </Providers>,
+    );
+    expect(await field()).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await screen.findByText("Not added")).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(getSecretRequest).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
