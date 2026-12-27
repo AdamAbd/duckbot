@@ -78,9 +78,32 @@ Planned for [M48](../roadmap/phase-3-admin.md). Only the owner of the service ca
 
 Trigger and Heartbeat results and Policy Gate skip notices use the `routine` type. Dreaming summaries use `dreaming`, never `routine`.
 
+## Sidebar
+
+Web and Desktop have one 300 px Sidebar on each signed-in route. It has no route of its own.
+
+| Item | Opens |
+|---|---|
+| `Chat` | The last conversation of the User on this device: `/chat/<bot>`, `/groups/<id>`, or `/channels/<slug>`. If it is archived or no longer exists, `/chat/chief-of-staff`. On mobile, `/chat` |
+| `Desk` | `/desk`. A neutral badge shows the number of items under `Needs you`. At zero, there is no badge |
+| `Tasks` | `/tasks` |
+| `Routines` | `/routines` |
+| `Search or ask` | Nothing yet on web and Desktop. On mobile, the field is `Search chats` and filters the rows |
+| `+` | `?new=bot` on the current route |
+| `Pinned` | `/chat/chief-of-staff`. Only the Chief of Staff is pinned |
+| `Recent` | All other Bots, Groups, and Channels |
+| `Connect apps` | `?settings=apps` on the current route |
+| User Menu, Usage Ring, and Settings | See [User Menu](#user-menu). The Usage Ring opens a popover, and Settings opens `?settings=account` (on mobile, `?settings`) |
+
+- `/` and `Go home` open the Chief of Staff, not the last conversation. The Chief of Staff is then the last conversation.
+- Sign-out deletes the last conversation from the device. Another User of the same browser never gets it.
+- The User can hide the Sidebar. The device remembers the choice.
+- In a window below 768 px, the Sidebar starts hidden and opens over the page. A choice, `Esc`, or a click on the page closes it. This does not change the remembered choice.
+
 ## Overlays and Panels
 
 Overlays and right-side panels attach as query parameters on the current route so navigation preserves context.
+In a window below 1024 px, the right panel covers the page until the User closes it.
 
 ### Global Settings Modal
 
@@ -151,7 +174,7 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `
 
 ### New Bot, Group, or Channel
 
-The `+` button at the bottom of the Contacts Panel opens a dialog on any route (Phase 2, M5/M6):
+The `+` button next to the search field in the Sidebar opens a dialog on any route (Phase 2, M5/M6):
 
 - `?new=bot` — New Bot: name, description, and duck. A new Bot starts read-only
 - `?new=group` — New Group: name and two or more Bots
@@ -159,7 +182,7 @@ The `+` button at the bottom of the Contacts Panel opens a dialog on any route (
 
 ### User Menu
 
-Clicking the User avatar at the bottom of the Rail opens the **User Menu** popover on any route:
+Select the User avatar and name at the bottom of the Sidebar. This opens the **User Menu** on any route:
 
 - Header — User name and email
 - `Account` — Opens `?settings=account` (uses `Account` because [GLOSSARY.md](../../GLOSSARY.md#memory) reserves `Profile` for Memory)

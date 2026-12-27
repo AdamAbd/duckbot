@@ -25,7 +25,7 @@ One command saves a light and a dark picture of each screen in the 21 feature gr
 | `vp run web#screens e2e/screens/chat.screens.ts` | Saves only the groups of one file. Pictures of another commit in the folder are removed first. |
 | `vp run web#screens:compare <before> <after>` | Compares two folders. Use absolute paths. It lists each different picture. It fails when a file is only in one folder. |
 
-Set `SCREENS_OUT` to an absolute path to select the output folder. The default is `apps/web/test-results/screens`, which Git ignores. The 390 px pictures come from the web application in a narrow window with the sidebar closed.
+Set `SCREENS_OUT` to an absolute path to select the output folder. The default is `apps/web/test-results/screens`, which Git ignores. The 390 px pictures come from the web application in a narrow window, where the sidebar starts hidden.
 
 The [screen list](../apps/web/e2e/screens/groups.ts) contains each picture and each group that is not in the code. Add a new screen there and in the applicable `*.screens.ts` file.
 

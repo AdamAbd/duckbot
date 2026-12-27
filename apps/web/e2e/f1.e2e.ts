@@ -52,7 +52,9 @@ function clearComposer(browser: Browser) {
   browser.waitFor(empty, 5_000);
 }
 
-const countText = (text: string) => `document.body.innerText.split(${JSON.stringify(text)}).length - 1`;
+/** In the thread only: the sidebar also shows the last reply of each Bot. */
+const countText = (text: string) =>
+  `document.querySelector("main").innerText.split(${JSON.stringify(text)}).length - 1`;
 
 beforeAll(async () => {
   servers = await startServers({
@@ -122,16 +124,20 @@ describe("F1 web app", () => {
       `document.querySelectorAll('[data-slot="bubble-content"]').length >= 2 && [...document.querySelectorAll('[data-slot="bubble-content"]')].every(el=>getComputedStyle(el).borderRadius==="24px")`,
     );
     a.click('button[aria-label="Hide sidebar"]');
-    a.waitFor(`document.querySelector('[data-slot="app-sidebar"]').clientWidth < 60`);
+    a.waitFor(`document.querySelector('[data-slot="app-sidebar"]').clientWidth === 0`);
     a.click('button[aria-label="Show sidebar"]');
-    a.waitFor(`document.querySelector('[data-slot="app-sidebar"]').clientWidth > 300`);
+    a.waitFor(`document.querySelector('[data-slot="app-sidebar"]').clientWidth === 300`);
     shot(a, "B4-work-done");
   });
 
   it("shows model progress and the active assignment in separate bubbles before and after reload", () => {
     send(a, "/identity");
     const check = () => {
-      a.waitText("duckbot-echo", 30000);
+      // The sidebar row shows the same text, sometimes before the messages load. Wait for the bubble itself.
+      a.waitFor(
+        `[...document.querySelectorAll('[data-slot="bubble-content"]')].at(-1)?.textContent.includes("duckbot-echo") === true`,
+        30_000,
+      );
       const bubbles = a.js<string[]>(
         `[...document.querySelectorAll('[data-slot="bubble-content"]')].map(e=>e.textContent.trim()).slice(-2)`,
       );

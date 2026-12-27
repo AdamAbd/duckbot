@@ -204,9 +204,7 @@
   --spacing-mobile-content: 358px;
   --spacing-panel: 400px;
   --spacing-popover: 288px;
-  --spacing-rail: 52px;
-  --spacing-sidebar: 256px;
-  --spacing-sidebar-panel: 268px;
+  --spacing-sidebar: 300px;
   --shadow-solid-card: var(--solid-card);
   --shadow-solid-composer: var(--solid-composer);
   --shadow-solid-dialog: var(--solid-dialog);

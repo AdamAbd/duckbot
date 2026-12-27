@@ -186,9 +186,7 @@ export const tokens = {
     "mobileContent": 358,
     "panel": 400,
     "popover": 288,
-    "rail": 52,
-    "sidebar": 256,
-    "sidebarPanel": 268
+    "sidebar": 300
   },
   "spacingUnit": 4,
   "shadow": {

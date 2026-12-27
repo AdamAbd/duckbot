@@ -70,7 +70,7 @@ function ChannelPage({ slug }: { slug: string }) {
   const state = useChannelState(slug);
   const load = surfaceLoad(state);
   useSurfaceLive("channel", slug && load !== "missing" ? slug : null);
-  // Before the Threads load, the Contacts Panel can already know the Channel.
+  // Before the Threads load, the sidebar can already know the Channel.
   const known = useChannels().data?.find((c) => c.slug === slug);
   const nav = useNavigation();
   const setSearch = useSearchUpdater();
