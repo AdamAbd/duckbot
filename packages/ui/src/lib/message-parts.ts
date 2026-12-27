@@ -7,13 +7,18 @@ export function messageParts(bubble: HTMLElement): HTMLElement[] {
   return [...bubble.querySelectorAll<HTMLElement>(PART)].filter((el) => {
     // A code block or a table is one part, also when it has more parts inside.
     if (el.parentElement?.closest("pre,table")) return false;
-    return el.matches("pre,table") || !el.querySelector(PART);
+    // A list item with its own text is a part, also when a list is inside it.
+    return el.matches("pre,table") || ![...el.children].some((child) => child.matches(PART));
   });
 }
 
-/** The part under the pointer. */
+/** The smallest part under the pointer. */
 export function partAt(bubble: HTMLElement, target: EventTarget | null): HTMLElement | null {
-  return messageParts(bubble).find((part) => target instanceof Node && part.contains(target)) ?? null;
+  return (
+    messageParts(bubble)
+      .filter((part) => target instanceof Node && part.contains(target))
+      .at(-1) ?? null
+  );
 }
 
 /** A code block gives only its code. Its language label and file name are not in `<code>`. */

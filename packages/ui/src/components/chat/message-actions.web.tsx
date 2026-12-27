@@ -65,6 +65,9 @@ export function MessageActions({ sender, actions, children, className }: Message
   const more = inPlace(actions, "more");
   const touch = inPlace(actions, "touch");
   const canPick = more.some((action) => action.id === "copy-part");
+  // Beside the bubble. When the column has no room there, as far out as the column permits.
+  const barWidth = (bar.length + (more.length > 0 ? 1 : 0)) * 30 + 16;
+  const beside = `min(100%, calc(100cqw - ${barWidth}px))`;
   const active = actions.length > 0 && (hovered || focused || menu);
 
   useEffect(() => {
@@ -97,6 +100,7 @@ export function MessageActions({ sender, actions, children, className }: Message
   };
 
   const openMenu = (open: boolean) => {
+    clearTimeout(rest.current);
     setMenu(open);
     if (open) {
       keepFocus.current = true;
@@ -129,7 +133,8 @@ export function MessageActions({ sender, actions, children, className }: Message
   const onKeyDown = (event: KeyboardEvent) => {
     // Only the message itself: a link or a button in it keeps its own keys.
     if (event.target !== event.currentTarget || event.metaKey || event.ctrlKey || event.altKey) return;
-    if (canPick && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+    // After a click on the message, the arrows scroll the thread, and with Shift they change the selection.
+    if (canPick && focused && !event.shiftKey && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       if (pickNext(event.key === "ArrowDown" ? 1 : -1)) event.preventDefault();
       return;
     }
@@ -172,7 +177,9 @@ export function MessageActions({ sender, actions, children, className }: Message
         if (own(event) && (event.target as HTMLElement).matches(":focus-visible")) setFocused(true);
       }}
       onBlur={(event) => {
+        // The window can lose the focus while the control keeps it. The bar must be there after the return.
         if (root.current?.contains(event.relatedTarget as Node | null)) return;
+        if (event.relatedTarget === null && own(event) && document.activeElement === event.target) return;
         setFocused(false);
         setPicked(false);
       }}
@@ -202,10 +209,11 @@ export function MessageActions({ sender, actions, children, className }: Message
       {active ? (
         <div
           data-slot="message-actions-bar"
-          className={cn(
-            "absolute inset-y-0 z-10 flex select-none",
-            sender === "bot" ? "left-full pl-2" : "right-full pr-2",
-          )}
+          data-side={sender === "bot" ? "right" : "left"}
+          style={sender === "bot" ? { left: beside } : { right: beside }}
+          // The pointer crossed other paragraphs on its way here.
+          onPointerEnter={() => clearTimeout(rest.current)}
+          className={cn("absolute inset-y-0 z-10 flex select-none", sender === "bot" ? "pl-2" : "pr-2")}
         >
           <TooltipProvider delayDuration={400}>
             <div
@@ -326,17 +334,17 @@ function LiftedMessage({
           <div
             ref={text}
             data-slot="lifted-message"
-            style={{ width: rect.width }}
+            style={{ width: rect.width, ...(selecting ? {} : { maxHeight: LIFTED_HEIGHT }) }}
             className={cn(
               "relative rounded-bubble",
-              selecting ? "max-h-[60dvh] overflow-y-auto select-text" : "max-h-[300px] overflow-hidden",
+              selecting ? "max-h-[60dvh] overflow-y-auto select-text" : "overflow-hidden",
             )}
           >
             {children}
             {long && !selecting ? (
               <div
                 className={cn(
-                  "pointer-events-none absolute inset-x-0 top-[220px] h-20 bg-linear-to-t to-transparent",
+                  "pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-linear-to-t to-transparent",
                   sender === "bot" ? "from-secondary" : "from-primary",
                 )}
               />

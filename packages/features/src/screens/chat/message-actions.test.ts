@@ -28,6 +28,7 @@ it("gives the bar, the More menu and the mobile menu from one list", () => {
 it("has no Copy without the finished text, and no Retry or Edit for other messages", () => {
   expect(messageActions({})).toEqual([]);
   expect(labels({ text: "Hi" }, "more")).toEqual(["Copy this part"]);
+  expect(messageActions({ text: "plan.txt", onlyFiles: true }).map((a) => a.id)).toEqual(["copy"]);
 });
 
 it("copies the full Markdown or the given words, and tells the result", async () => {

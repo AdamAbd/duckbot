@@ -76,7 +76,7 @@ export function ChatMessage({
   );
   return (
     <Message data-slot="chat-message" data-sender={sender} align={bot ? "start" : "end"} className={className}>
-      <MessageContent className="gap-2">
+      <MessageContent className={cn("gap-2", actions && "@container")}>
         {header ? (
           <MessageHeader className="gap-1.5 px-0 text-sm font-normal">
             <DuckAvatar character={header.character} size={20} />

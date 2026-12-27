@@ -20,11 +20,14 @@ export const copySelection: MessageAction = {
  */
 export function messageActions({
   text,
+  onlyFiles = false,
   onEdit,
   onRetry,
 }: {
   /** The full message as Markdown. Leave it out while the reply streams. */
   text?: string | undefined;
+  /** The text is the file names, because the message has no words. It has no paragraph to copy or select. */
+  onlyFiles?: boolean;
   /** Only for the last message of the User. */
   onEdit?: (() => void) | undefined;
   /** Only for the last Bot reply. */
@@ -40,6 +43,10 @@ export function messageActions({
             shortcut: "c",
             onAction: (part) => tell(part ? copyRichText(part) : copyMarkdown(text)),
           },
+        ] satisfies MessageAction[])
+      : []),
+    ...(text && !onlyFiles
+      ? ([
           {
             id: "copy-part",
             label: "Copy this part",

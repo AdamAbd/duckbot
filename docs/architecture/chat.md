@@ -135,7 +135,8 @@ Approved on 2026-12-23. Figma reference: screens `B35` to `B40` and `L50` to `L5
 - Press `↑` or `↓` on a message to mark another paragraph for `Copy this part`.
 - On a touch screen, the web app also opens the mobile menu after press and hold.
 - `messageActions()` in `packages/features/src/screens/chat/message-actions.ts` is the one list of actions for each message. The bar, the More menu, and the mobile menu read it.
-- A reply that is only a card has no bubble, so it has no actions. A question above the Composer is an example.
+- A message that is only a card has no bubble, so it has no actions. `Retry` then shows on the last bubble of the same reply, if there is one.
+- On a phone, `Select text` shows the Markdown source, because only a text field gives the selected words to the app.
 
 | Message | Desktop More menu | Mobile menu |
 |---|---|---|

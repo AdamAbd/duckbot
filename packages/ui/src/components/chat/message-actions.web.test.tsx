@@ -51,14 +51,14 @@ const bar = () => screen.queryByRole("toolbar", { name: "Message actions" });
 
 describe("the bar beside the bubble", () => {
   it.each([
-    ["bot", "left-full"],
-    ["user", "right-full"],
+    ["bot", "right"],
+    ["user", "left"],
   ] as const)("shows on hover for %s, outside the flow", async (sender, side) => {
     const { message, user } = setup(sender);
     expect(bar()).toBeNull();
     await user.hover(message);
     expect(bar()?.parentElement?.className).toContain("absolute");
-    expect(bar()?.parentElement?.className).toContain(side);
+    expect(bar()?.parentElement?.dataset.side).toBe(side);
     await user.unhover(message);
     expect(bar()).toBeNull();
   });
@@ -78,6 +78,14 @@ describe("the bar beside the bubble", () => {
     await user.tab();
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "After" }));
     expect(bar()).toBeNull();
+  });
+
+  it("stays when the window loses the focus", async () => {
+    const { user } = setup();
+    await user.tab();
+    await user.tab();
+    fireEvent.blur(document.activeElement!, { relatedTarget: null });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Copy" }));
   });
 
   it("does not copy with ⌘C or Ctrl+C", async () => {
@@ -150,6 +158,38 @@ describe("the More menu", () => {
   });
 });
 
+describe("the marked part", () => {
+  it("is the list item under the pointer, also with a list inside it", async () => {
+    const { calls, user } = setup("bot", "Intro.\n\n- Fruit\n  - Apple");
+    await user.hover(screen.getByText("Fruit"));
+    openMore();
+    await user.click(await screen.findByRole("menuitem", { name: "Copy this part" }));
+    expect(calls.part).toHaveBeenCalledWith(
+      expect.objectContaining({ text: expect.stringMatching(/^Fruit\s*Apple$/) }),
+    );
+  });
+
+  it("does not change when the pointer crosses a paragraph on its way to the bar", () => {
+    vi.useFakeTimers();
+    const { message } = setup();
+    const mouse = { pointerType: "mouse" };
+    fireEvent.pointerMove(message, mouse);
+    fireEvent.pointerOver(screen.getByText("First paragraph."), mouse);
+    fireEvent.pointerOver(screen.getByText("paragraph"), mouse);
+    fireEvent.pointerEnter(bar()!.parentElement!, mouse);
+    act(() => void vi.advanceTimersByTime(500));
+    openMore();
+    expect(document.querySelector("[data-marked]")?.textContent).toBe("First paragraph.");
+  });
+
+  it("leaves Shift and the arrows to the selection", async () => {
+    const { user } = setup();
+    await user.tab();
+    await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+    expect(document.querySelector("[data-marked]")).toBeNull();
+  });
+});
+
 describe("press and hold", () => {
   const touch = { pointerType: "touch", clientX: 10, clientY: 10 };
 
@@ -160,7 +200,7 @@ describe("press and hold", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     act(() => void vi.advanceTimersByTime(500));
     expect(screen.getByRole("dialog", { name: "Message actions" })).toBeTruthy();
-    expect(document.querySelector('[data-slot="lifted-message"]')?.className).toContain("max-h-[300px]");
+    expect(document.querySelector<HTMLElement>('[data-slot="lifted-message"]')?.style.maxHeight).toBe("300px");
     expect(screen.queryByRole("button", { name: "Copy this part" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Select text" }));
     const words = document.querySelector('[data-slot="lifted-message"] p')!;

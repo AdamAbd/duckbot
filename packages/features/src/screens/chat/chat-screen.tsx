@@ -39,7 +39,6 @@ import {
   MessageAttachment,
   MessageSelection,
   type ComposerSubmit,
-  type MessageAction,
   type MessageListHandle,
   type MessageListItem,
   type MessageListView,
@@ -105,9 +104,6 @@ function messageText(text: string): string {
   const { source, before, after } = splitGenUi(text);
   return source === null ? text : [before, after].filter(Boolean).join("\n\n");
 }
-
-/** A message with only files has no paragraphs. `Copy` gives the file names. */
-const forFiles = (action: MessageAction) => action.id === "copy" || action.id === "edit";
 
 const SELECTION_ACTIONS = [copySelection];
 
@@ -379,9 +375,10 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   const renderBot = (item: BotItem, isLast: boolean, dim: boolean) => {
     const texts = [...item.before, ...item.after].filter((s) => s.kind === "text");
     const streaming = texts.some((s) => s.message.streaming);
-    const lastText = texts.filter((s) => !onlyQuestion(s)).at(-1);
+    // A message that is only a card has no bubble for the bar.
+    const lastBubble = texts.filter((s) => messageText(s.message.text)).at(-1);
     const retryFor = (s: BotSegment) =>
-      isLast && idle && !editing && !streaming && s === lastText ? chat.retry : undefined;
+      isLast && idle && !editing && !streaming && s === lastBubble ? chat.retry : undefined;
     return (
       <ChatTurn className={dim ? "opacity-50" : undefined}>
         {item.before.map((s, i) => renderSegment(s, `b${i}`, retryFor(s)))}
@@ -432,6 +429,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
     const isLast = lastUser?.id === item.id;
     const actions = messageActions({
       text: text || files.map((f) => f.name).join(", "),
+      onlyFiles: !text,
       onEdit:
         isLast && idle && !item.pending && !item.waiting
           ? () => {
@@ -460,7 +458,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
             <ChatMessage sender="user" text={text} actions={actions} />
           </>
         ) : (
-          <MessageActions sender="user" actions={actions.filter(forFiles)} className="self-end">
+          <MessageActions sender="user" actions={actions} className="self-end">
             <ChatTurn>{attachments}</ChatTurn>
           </MessageActions>
         )}
