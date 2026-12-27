@@ -1749,6 +1749,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       ...taskTools(this.taskStore(), engine, this.ids.botId, {
         board: () => this.taskBoard(),
         self: await this.selfHolder(),
+        workOn: (runId, taskId, working) => this.setRunTask(runId, taskId, working),
       }),
     ];
     if (await hub.appsConfigured().catch(() => false)) {
@@ -2579,6 +2580,36 @@ export class BotAgent extends Agent<HarnessEnv> {
     });
   }
 
+  /** Record the Task that a Run works on, on the first turn of its chain. */
+  private setRunTask(runId: string, taskId: string, working: boolean): void {
+    const root = eq(schema.turns.runId, this.rootRunId(runId));
+    this.db
+      .update(schema.turns)
+      .set({ taskId: working ? taskId : null })
+      .where(working ? root : and(root, eq(schema.turns.taskId, taskId)))
+      .run();
+  }
+
+  /** The Task of a Run. A Coding Agent Run works on the Task of the turn that started it. */
+  private taskOfRun(runId: string): string | null {
+    const coding = this.db
+      .select({ turnRunId: schema.codingRuns.turnRunId })
+      .from(schema.codingRuns)
+      .where(eq(schema.codingRuns.id, runId))
+      .get();
+    const root = this.rootRunId(coding?.turnRunId ?? runId);
+    return this.db.select().from(schema.turns).where(eq(schema.turns.runId, root)).get()?.taskId ?? null;
+  }
+
+  async taskApprovals(): ReturnType<TaskOwner["taskApprovals"]> {
+    return this.approvals()
+      .open()
+      .flatMap(({ id, runId, background }) => {
+        const taskId = runId ? this.taskOfRun(runId) : null;
+        return taskId ? [{ taskId, id, botId: this.ids.botId, background }] : [];
+      });
+  }
+
   /** Schedule `expireLeases` at the next Lease expiry, so the board updates on time. */
   private async afterLeaseChange<T extends { task: { lease: { expiresAt: string } | null } }>(result: T): Promise<T> {
     const at = result.task.lease ? new Date(result.task.lease.expiresAt) : null;
@@ -2612,6 +2643,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   /** The User's Kanban across Bots. This Bot's own Tasks are read locally (no RPC to itself). */
   protected taskBoard(): TaskBoard {
     const local: TaskOwner = {
+      taskApprovals: () => this.taskApprovals(),
       listTasks: async (status) => this.taskStore().list(status),
       getTask: async (id) => this.taskStore().get(id),
       createTask: async (raw, origin) => this.taskStore().create(raw, origin),
@@ -3033,8 +3065,11 @@ export class BotAgent extends Agent<HarnessEnv> {
   /** Stop: no new work, no alarms, no sockets. Returns when all running work has ended. */
   async prepareDeletion(): Promise<void> {
     if (this.deletion === "deleted") return;
+    const first = !this.deletion;
     this.ctx.storage.kv.put(DELETION_KEY, "deleting");
     this.deletion = "deleting";
+    // Only the first attempt: a later one would post again. From here this Bot starts no new Run.
+    if (first) await this.releaseDependentTasks();
     for (const s of await this.listSchedules()) await this.cancelSchedule(s.id);
     for (const connection of this.getConnections()) connection.close(1000, "Bot deleted");
     await this.coding().stopAll();
@@ -3050,6 +3085,21 @@ export class BotAgent extends Agent<HarnessEnv> {
     // Work that was already in progress can have started one more Coding Agent Run.
     await this.coding().stopAll();
     await ended(() => this.coding().hasActive());
+  }
+
+  /**
+   * Tasks of other Bots that waited only on this Bot's Tasks become ready: post in their Threads.
+   * A failed post must not keep the private data of the Bot, so it is only logged.
+   */
+  private async releaseDependentTasks(): Promise<void> {
+    try {
+      const open = this.taskStore()
+        .list()
+        .filter((t) => t.status !== "done");
+      await this.taskBoard().afterChanges(open.map((t) => ({ task: { ...t, status: "done" }, from: t.status })));
+    } catch (error) {
+      logEvent("warn", "task.delete_side_effects_failed", { botId: this.ids.botId, ...errorFields(error) });
+    }
   }
 
   /** Memory index: every id this Bot ever indexed, also ids whose earlier removal failed. */

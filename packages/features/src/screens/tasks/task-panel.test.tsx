@@ -178,3 +178,23 @@ it("keeps the dialog open with a message when Discuss fails, and a retry opens t
   expect(new Set(keys).size).toBe(1);
   expect(IdempotencyKey.safeParse(keys[0]).success).toBe(true);
 });
+
+it.each([
+  [
+    { id: "apr_1", botId: BOT.id, background: true },
+    { pathname: "/desk", search: { item: "apr_1" } },
+  ],
+  [{ id: "apr_1", botId: BOT.id, background: false }, `/chat/${BOT.slug}`],
+])("opens the Approval of the Task, and the line goes without a click", async (approval, target) => {
+  const { server, navigate } = show({ ...FREE, approval });
+  expect(await screen.findByText("Needs your Approval")).toBeTruthy();
+  await waitFor(() =>
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Open Approval" }).disabled).toBe(false),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Open Approval" }));
+  expect(navigate).toHaveBeenCalledExactlyOnceWith(target);
+  server.task = FREE;
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
+  await waitFor(() => expect(screen.queryByText("Needs your Approval")).toBeNull());
+  expect(screen.queryByRole("button", { name: "Open Approval" })).toBeNull();
+});

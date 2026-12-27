@@ -25,6 +25,7 @@ import type { DreamPlanner } from "../memory/dreaming";
 import type { AutoReviewer } from "../permissions/auto-review";
 import type { Proactivity } from "../proactivity/engine";
 import { proactivityTools } from "../proactivity/tools";
+import type { TaskBoard } from "../tasks/task-board";
 import type { SurfaceRunEvent } from "../team/surface";
 import { fakeDoStorage } from "../testing/do-sqlite";
 import { echoModel } from "../turn/echo-model";
@@ -97,10 +98,11 @@ function setup() {
       groupEvents.push(event);
     },
   });
-  // D1 with no rows.
+  // D1 with no rows, except the Bots of the Task board.
+  const bots: Array<{ id: string; slug: string; name: string }> = [];
   const statement = {
     bind: () => statement,
-    all: async () => ({ results: [] }),
+    all: async () => ({ results: bots }),
     raw: async () => [],
     first: async () => null,
     run: async () => ({ success: true }),
@@ -178,6 +180,7 @@ function setup() {
   const turn = (runId: string) => db.select().from(schema.turns).where(eq(schema.turns.runId, runId)).get();
   const run = (id: string) => db.select().from(schema.runs).where(eq(schema.runs.id, id)).get();
   return {
+    bots,
     boot,
     db,
     files,
@@ -864,5 +867,88 @@ describe("Attached files that the Bot cannot read in full", () => {
     expect(await fileStates(bot)).toEqual([{ [broken.id]: "missing", [lost.id]: "missing" }]);
     expect(lines.filter((l) => l.includes("attachment.read_failed"))).toHaveLength(2);
     expect(lines.join("\n")).not.toMatch(/canary|salary|budget|lost\.txt/);
+  });
+});
+
+describe("Approval of a Run that works on a Task (#61)", () => {
+  type TestBot = InstanceType<typeof BotAgent>;
+  afterEach(() => vi.useRealTimers());
+
+  async function withTask() {
+    const t = setup();
+    t.bots.push({ id: "bot_1", slug: "chief-of-staff", name: "Chief of Staff" });
+    const bot = t.boot();
+    await bot.updatePolicy({ preset: "ask-for-changes" });
+    const task = await bot.createTask({ title: "Renew domain", detail: "Waiting on you" }, { kind: "user" });
+    const board = (bot as unknown as { taskBoard(): TaskBoard }).taskBoard();
+    return { ...t, bot, task, shown: async () => (await board.get(task.id)).approval, board };
+  }
+  const ask = (bot: TestBot, runId: string, taskId: string) =>
+    send(bot, runId, "main", `/tasksend ${taskId} bob@a.com`);
+
+  it.each([true, false])("shows the saved Approval on the Task until the decision (approved: %s)", async (approved) => {
+    const { bot, task, shown, board, turn } = await withTask();
+    // Bot text is not an Approval.
+    expect(await shown()).toBeUndefined();
+    ask(bot, "run_1", task.id);
+    const { id } = await waitingApproval(bot);
+    expect(await shown()).toEqual({ id, botId: "bot_1", background: false });
+    expect((await board.list()).map((t) => t.approval?.id)).toEqual([id]);
+    await bot.resolveApproval(id, approved);
+    expect(await shown()).toBeUndefined();
+    await vi.waitFor(() => expect(turn("run_1")?.status).toBe("done"));
+  });
+
+  it("changes no Task when the Run works on no Task", async () => {
+    const { bot, board } = await withTask();
+    send(bot, "run_1", "main", "/send bob@example.com hi");
+    await waitingApproval(bot);
+    expect((await board.list()).map((t) => t.approval)).toEqual([undefined]);
+  });
+
+  it("marks an Approval that is on Desk, and forgets a Task that the Run released", async () => {
+    const { bot, task, shown } = await withTask();
+    await bot.startSurfaceRun(groupRun("run_bg", `/tasksend ${task.id} bob@a.com`));
+    const { id } = await waitingApproval(bot);
+    expect(await shown()).toEqual({ id, botId: "bot_1", background: true });
+    const run = bot as unknown as { setRunTask(runId: string, taskId: string, working: boolean): void };
+    run.setRunTask("run_bg", "task_other", false);
+    expect((await shown())?.id).toBe(id);
+    run.setRunTask("run_bg", task.id, false);
+    expect(await shown()).toBeUndefined();
+  });
+
+  it("removes the Approval at its expiry, and a read does not take the work of the expiry alarm", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-27T09:00:00Z") });
+    const { bot, task, shown, turn } = await withTask();
+    ask(bot, "run_1", task.id);
+    const { id, expiresAt } = await waitingApproval(bot);
+    vi.setSystemTime(new Date(Date.parse(expiresAt) - 1));
+    expect((await shown())?.id).toBe(id);
+    vi.setSystemTime(new Date(expiresAt));
+    expect(await shown()).toBeUndefined();
+    await bot.expireApproval({ approvalId: id });
+    await vi.waitFor(() => expect(turn("run_1")?.status).toBe("done"));
+  });
+
+  it("finds the Task of a Coding Agent Run through the turn that started it", async () => {
+    const { bot, task, shown, db } = await withTask();
+    ask(bot, "run_1", task.id);
+    const { id } = await waitingApproval(bot);
+    db.insert(schema.codingRuns)
+      .values({
+        id: "crn_1",
+        kind: "coding-agent",
+        executor: "desktop",
+        mode: "interactive",
+        turnRunId: "run_1",
+        title: "Fix it",
+        status: "waiting",
+        budgetSeconds: 60,
+        startedAt: 1,
+      })
+      .run();
+    db.update(schema.approvals).set({ runId: "crn_1" }).run();
+    expect((await shown())?.id).toBe(id);
   });
 });

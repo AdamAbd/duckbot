@@ -18,6 +18,7 @@ import type {
 export function TaskCard({
   title,
   detail,
+  attention,
   meta = [],
   lease,
   labels = [],
@@ -31,7 +32,11 @@ export function TaskCard({
   const body = (
     <>
       <Text className={cn("font-medium", state === "done" && "font-normal text-muted-foreground")}>{title}</Text>
-      {detail ? <Text className="text-muted-foreground">{detail}</Text> : null}
+      {attention ? (
+        <Text className="text-warning">{attention}</Text>
+      ) : detail ? (
+        <Text className="text-muted-foreground">{detail}</Text>
+      ) : null}
       {meta.length > 0 ? <Text className="text-muted-foreground">{meta.join(" · ")}</Text> : null}
       {lease ? <Text className="text-muted-foreground">{lease}</Text> : null}
       {labels.length > 0 ? (

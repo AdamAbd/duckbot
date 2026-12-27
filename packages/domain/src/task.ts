@@ -312,8 +312,18 @@ export const UpdateTaskInput = z.object({
 });
 export type UpdateTaskInput = z.infer<typeof UpdateTaskInput>;
 
-/** A Task as `/tasks` shows it: the stored Task plus its plain detail line. */
-export const TaskView = Task.extend({ detailLine: z.string() });
+/** An open Approval of a Run that works on a Task. It comes only from the saved Approval. */
+export const TaskApproval = z.object({
+  id: Id,
+  /** The Bot that asks. It can be a different Bot than the assigned one. */
+  botId: Id,
+  /** The Approval is on Desk. Otherwise it is in the chat of the Bot. */
+  background: z.boolean(),
+});
+export type TaskApproval = z.infer<typeof TaskApproval>;
+
+/** A Task as `/tasks` shows it: the stored Task, its plain detail line, and its open Approval. */
+export const TaskView = Task.extend({ detailLine: z.string(), approval: TaskApproval.optional() });
 export type TaskView = z.infer<typeof TaskView>;
 
 /** `From you`, `From Morning brief`, or the Bot's own detail line (I8). */

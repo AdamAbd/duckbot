@@ -21,7 +21,7 @@ import type { BotAgent } from "./bot-agent";
 export const BOT_DELETION_STEPS = [
   /** D1 `bots.deleting_at`: no lookup finds the Bot, so no request, Trigger, or Run reaches it. */
   "block",
-  /** Stop turns, Routines, Heartbeat, Dreaming, and Coding Agent Runs. */
+  /** Post `Task ready` for Tasks that waited on this Bot. Stop turns, Routines, Heartbeat, Dreaming, and Coding Agent Runs. */
   "stop",
   /** Leave Groups and Channels. The messages stay, with the name. */
   "surfaces",

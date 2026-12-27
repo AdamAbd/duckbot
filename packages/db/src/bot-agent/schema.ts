@@ -291,6 +291,8 @@ export const turns = sqliteTable(
     failedSteps: integer("failed_steps").default(0).notNull(),
     assistantMessageId: text("assistant_message_id"),
     parentRunId: text("parent_run_id"),
+    /** On the first turn of a chain: the Task this Run works on. The Task can be in another Bot. */
+    taskId: text("task_id"),
     /** Connection id of the Surface that started the turn (gets raw AG-UI chunks). */
     originConnectionId: text("origin_connection_id"),
     startedAt: ms("started_at").notNull(),

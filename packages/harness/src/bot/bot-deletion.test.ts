@@ -505,6 +505,29 @@ describe("Delete Bot", () => {
     );
   });
 
+  it("posts Task ready in the Thread of a Task that waited only on a Task of the Bot", async () => {
+    const w = await seeded();
+    for (const id of [CHIEF, VICTIM, NEIGHBOR]) w.botDb(id).exec("DELETE FROM tasks");
+    const user = { kind: "user" } as const;
+    const own = await w.bot(VICTIM).createTask({ title: "Research" }, user);
+    const other = await w.bot(CHIEF).createTask({ title: "Plan" }, user);
+    const { threadId } = await w.channel().linkTask({ title: "Write", taskId: "task_x", bot: "bot-10" });
+    for (const [title, dependsOn] of [
+      ["Write", [own.id]],
+      ["Publish", [own.id, other.id]],
+    ] as const) {
+      const task = await w.bot(NEIGHBOR).createTask({ title, dependsOn }, user);
+      await w.bot(NEIGHBOR).linkTaskThread(task.id, { channelId: "chn_1", channelSlug: "launch", threadId });
+    }
+    // The stop fails one time. The second attempt must not post again.
+    w.fault = { match: FAILURES.stop };
+    expect(await w.hub().deleteBot(VICTIM)).toEqual(DELETING);
+    w.fault = null;
+    expect(await w.hub().deleteBot(VICTIM)).toEqual(DELETED);
+    const posts = rows(w.storage("ChannelDO", "user_1:chn_1").db, "channel_posts").map((r) => r.markdown);
+    expect(posts.filter((p) => String(p).startsWith("Task ready"))).toEqual(["Task ready: Write"]);
+  });
+
   it("keeps the messages in Groups and Channels with the name of the Bot", async () => {
     const w = await seeded();
     await w.hub().deleteBot(VICTIM);
