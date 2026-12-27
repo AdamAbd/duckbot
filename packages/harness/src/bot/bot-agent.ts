@@ -72,6 +72,7 @@ import {
   type McpTurnTool,
 } from "../tools/builtin";
 import type { HarnessTool } from "../tools/types";
+import { withFileStates, type ChatFileStates } from "../turn/chat-files";
 import { ECHO_MODEL_ID, echoModel, echoModelEnabled } from "../turn/echo-model";
 import { modelDreamPlanner, recallPrompt, type DreamPlanner } from "../memory/dreaming";
 import { MemoryStore, redactLikelySecrets } from "../memory/memory-store";
@@ -809,6 +810,7 @@ export class BotAgent extends Agent<HarnessEnv> {
                 if (!obj || obj.httpMetadata?.contentType !== file.mime || obj.size !== file.size) return null;
                 return obj.arrayBuffer();
               },
+              onChatFiles: (states) => this.saveFileStates(active.threadId, states),
             }
           : {}),
         systemPrompts,
@@ -1022,6 +1024,16 @@ export class BotAgent extends Agent<HarnessEnv> {
         .map((p) => (p as { content: string }).content)
         .join(""),
     }));
+  }
+
+  /** Keep what the Bot could not read on the sent message, so every Surface shows it after a reload. */
+  private saveFileStates(threadId: string, states: ChatFileStates): void {
+    for (const m of this.lastMessages(threadId)) {
+      const parts = m.role === "user" ? withFileStates(m.parts as MessagePart[], states) : null;
+      if (!parts) continue;
+      this.db.update(schema.messages).set({ parts }).where(eq(schema.messages.id, m.id)).run();
+      this.broadcast(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId, messageId: m.id }));
+    }
   }
 
   private hasWaitingMessages(threadId: string): boolean {

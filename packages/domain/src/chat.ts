@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ChatFileState } from "./chat-files";
 import { Id, Timestamp } from "./ids";
 import { MessageDelivery } from "./work";
 
@@ -11,7 +12,12 @@ import { MessageDelivery } from "./work";
  * It is not the Glossary **Thread** (one discussion inside a Channel); see `ChannelThread`.
  */
 
-export const TextPart = z.object({ type: z.literal("text"), content: z.string() });
+export const TextPart = z.object({
+  type: z.literal("text"),
+  content: z.string(),
+  /** File id → what the Bot could not read. Only the server sets it, when it reads the files. */
+  fileStates: z.record(z.string(), ChatFileState).optional(),
+});
 export const ThinkingPart = z.object({ type: z.literal("thinking"), content: z.string() });
 
 export const ToolCallState = z.enum([

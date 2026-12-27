@@ -9,7 +9,7 @@ vi.mock("react-native-svg", () => import("../../test/native-mocks").then((m) => 
 vi.mock("react-native-safe-area-context", () => import("../../test/native-mocks").then((m) => m.safeArea));
 vi.mock("expo-clipboard", () => import("../../test/native-mocks").then((m) => m.clipboard));
 
-const { ChatMessage, ChatMessageFooter } = await import("./chat-message.native");
+const { ChatMessage, ChatMessageFooter, MessageAttachment } = await import("./chat-message.native");
 const { WorkedTrace } = await import("./worked-trace.native");
 const { ApprovalCard } = await import("../trust/approval.native");
 const { DeskCard } = await import("../desk/desk-card.native");
@@ -48,6 +48,17 @@ describe("native ChatMessage", () => {
     fireEvent.click(screen.getByLabelText("Retry"));
     expect(onCopy).toHaveBeenCalledOnce();
     expect(onRetry).toHaveBeenCalledOnce();
+  });
+});
+
+describe("native MessageAttachment", () => {
+  it("shows the state of a sent file instead of its size", () => {
+    const file = { id: "a", kind: "file" as const, name: "plan.txt", meta: "4 KB" };
+    const { rerender } = render(<MessageAttachment attachment={{ ...file, state: "missing" }} />);
+    expect(screen.getByText("Not available")).toBeTruthy();
+    rerender(<MessageAttachment attachment={{ ...file, state: "partial" }} />);
+    expect(screen.getByText("Read in part")).toBeTruthy();
+    expect(screen.queryByText("4 KB")).toBeNull();
   });
 });
 

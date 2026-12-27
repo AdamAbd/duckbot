@@ -1,5 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { withChatFiles, type ChatFile } from "@duckbot/domain";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { openBrowser, type Browser } from "./f1-browser";
 import { startServers, type Servers } from "./servers";
@@ -158,5 +159,35 @@ describe("P2A screens", () => {
       `[...document.querySelectorAll("button")].filter((b) => b.textContent.trim() === "Open chat").find((b) => b.closest("article, [data-slot]")?.innerText.includes("#pricing-desk"))?.click() ?? [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Open chat").click()`,
     );
     a.waitFor(`location.pathname === "/channels/pricing-desk" && location.search.includes("thread=")`, 30_000);
+  });
+
+  it("answers when a file is missing and keeps the file states after a reload (M21)", () => {
+    a.open(`${servers.webUrl}/chat/code-bot`);
+    a.waitFor(`!!document.querySelector('[contenteditable="true"]')`, 30_000);
+    const path = "/api/bots/code-bot/attachments";
+    const upload = (name: string, body: string) =>
+      a.js<ChatFile>(
+        `fetch(${JSON.stringify(path)}, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: ${JSON.stringify(name)}, mime: "text/plain", size: ${body.length}, data: btoa(${JSON.stringify(body)}) }) }).then((r) => r.json())`,
+      );
+    const lost = upload("lost.txt", "gone");
+    const short = upload("short.txt", "short body");
+    const long = upload("long.txt", "x".repeat(32_001));
+    expect(a.js<number>(post(path, "DELETE", { id: lost.id }))).toBe(200);
+
+    sendOverSocket("code-bot", withChatFiles("Compare these", [lost, short]));
+    a.waitText("Attached file not available: lost.txt", 30_000);
+    a.waitText("Not available", 30_000);
+    // The Echo Model repeats its input, so `/identity` keeps this reply short.
+    sendOverSocket("code-bot", withChatFiles("/identity", [long]));
+    a.waitText("Read in part", 30_000);
+    a.waitText("Done:", 30_000);
+
+    a.open(`${servers.webUrl}/chat/code-bot`);
+    a.waitText("Read in part", 30_000);
+    const notes = a.js<string[]>(
+      `[...document.querySelectorAll('[data-slot="message-attachment"]')].map((e) => e.innerText.replace(/\\s+/g, " ").trim())`,
+    );
+    expect(notes).toEqual(["lost.txt Not available", "short.txt 1 KB", "long.txt Read in part"]);
+    shot("M21-file-states");
   });
 });
