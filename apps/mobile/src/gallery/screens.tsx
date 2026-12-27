@@ -7,7 +7,6 @@ import {
   BotPanel,
   Button,
   ChatMessage,
-  ChatMessageFooter,
   ChatTurn,
   Composer,
   DeskCard,
@@ -137,7 +136,6 @@ function ChatScreen() {
             text="Busy Tuesday, light Friday. You have **9 meetings** and 2 deadlines."
             viewport="mobile"
           />
-          <ChatMessageFooter type="bot-actions" />
         </ChatTurn>
       ),
     },

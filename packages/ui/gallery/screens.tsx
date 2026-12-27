@@ -8,7 +8,6 @@ import {
   AuthLayout,
   BotMarkdown,
   ChatMessage,
-  ChatMessageFooter,
   ChatTurn,
   Composer,
   DeskCard,
@@ -100,7 +99,6 @@ export const screens: Record<string, { title: string; figma: string; render: () 
                     secondaryAction={{ label: "Watch every Monday" }}
                     primaryAction={{ label: "Draft a team summary" }}
                   />
-                  <ChatMessageFooter type="bot-actions" />
                 </ChatTurn>
               ),
             },

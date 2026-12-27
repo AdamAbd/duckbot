@@ -22,7 +22,17 @@ export const GROUPS = [
   {
     id: "02-chat-and-replies",
     name: "Chat and replies",
-    screens: ["first-model-key", "conversation", "sidebar-open", "failed-step", "question", "mention-menu", "working"],
+    screens: [
+      "first-model-key",
+      "conversation",
+      "message-actions",
+      "message-menu",
+      "sidebar-open",
+      "failed-step",
+      "question",
+      "mention-menu",
+      "working",
+    ],
   },
   { id: "03-approvals-and-secrets", name: "Approvals and Secrets", screens: ["approval", "denied", "secret-request"] },
   {

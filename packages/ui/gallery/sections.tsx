@@ -28,6 +28,7 @@ import {
   ChatDivider,
   ChatMessage,
   ChatMessageFooter,
+  type MessageAction,
   ChatTurn,
   Checkbox,
   ChoiceListCard,
@@ -110,6 +111,13 @@ import {
   type TasksView,
 } from "../src/index";
 import { failedSteps, mentionItems, sidebarPinned, sidebarRecent, skillItems, steps, turn, week } from "./data";
+
+const MESSAGE_ACTIONS: MessageAction[] = [
+  { id: "copy", label: "Copy", places: ["bar", "touch", "selection"], shortcut: "c" },
+  { id: "copy-part", label: "Copy this part", places: ["more"] },
+  { id: "select-text", label: "Select text", places: ["touch"] },
+  { id: "edit", label: "Edit", places: ["more", "touch"] },
+];
 
 export interface Section {
   id: string;
@@ -502,8 +510,7 @@ export const sections: Section[] = [
     render: () => (
       <div className={`${W} flex flex-col gap-6`}>
         <ChatTurn>
-          <ChatMessage sender="user" text="Can you move the design review with Dana?" />
-          <ChatMessageFooter type="user-actions" />
+          <ChatMessage sender="user" text="Can you move the design review with Dana?" actions={MESSAGE_ACTIONS} />
         </ChatTurn>
         <ChatTurn>
           <WorkedTrace {...turn.trace!} />
@@ -518,7 +525,6 @@ export const sections: Section[] = [
               { id: "4", label: "linear.app", kind: "web" },
             ]}
           />
-          <ChatMessageFooter type="bot-actions" />
         </ChatTurn>
         <ChatTurn>
           <ChatMessage sender="bot" streaming>

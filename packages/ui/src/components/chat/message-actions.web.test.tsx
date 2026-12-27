@@ -1,0 +1,248 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { ChatMessage } from "./chat-message.web";
+import { MessageSelection } from "./message-actions.web";
+import type { MessageAction, MessagePart } from "./message-actions.types";
+
+beforeAll(() => {
+  // jsdom has no layout.
+  Range.prototype.getBoundingClientRect = () => new DOMRect(50, 0, 80, 0);
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+const REPLY = 'First paragraph.\n\nSecond **paragraph**.\n\n```ts title="a.ts"\nlet a = 1;\n```';
+
+function setup(sender: "bot" | "user" = "bot", text = REPLY) {
+  const calls: Record<string, (part?: MessagePart) => void> = {
+    copy: vi.fn(),
+    part: vi.fn(),
+    edit: vi.fn(),
+    retry: vi.fn(),
+  };
+  const actions: MessageAction[] = [
+    { id: "copy", label: "Copy", places: ["bar", "touch", "selection"], shortcut: "c", onAction: calls.copy! },
+    { id: "copy-part", label: "Copy this part", places: ["more"], onAction: calls.part! },
+    { id: "select-text", label: "Select text", places: ["touch"] },
+    { id: "edit", label: "Edit", places: ["more", "touch"], movesFocus: true, onAction: calls.edit! },
+    { id: "retry", label: "Retry", places: ["more", "touch"], onAction: calls.retry! },
+  ];
+  render(
+    <MessageSelection actions={actions}>
+      <ChatMessage sender={sender} text={text} actions={actions} />
+      <button>After</button>
+    </MessageSelection>,
+  );
+  const message = screen.getByRole("group", { name: sender === "bot" ? "Reply" : "Your message" });
+  return { calls, message, user: userEvent.setup() };
+}
+// `user-event` moves the pointer without `relatedTarget`, so React sees it leave the message. Browsers send it.
+const openMore = () => fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+const bar = () => screen.queryByRole("toolbar", { name: "Message actions" });
+
+describe("the bar beside the bubble", () => {
+  it.each([
+    ["bot", "right"],
+    ["user", "left"],
+  ] as const)("shows on hover for %s, outside the flow", async (sender, side) => {
+    const { message, user } = setup(sender);
+    expect(bar()).toBeNull();
+    await user.hover(message);
+    expect(bar()?.parentElement?.className).toContain("absolute");
+    expect(bar()?.parentElement?.dataset.side).toBe(side);
+    await user.unhover(message);
+    expect(bar()).toBeNull();
+  });
+
+  it("shows on keyboard focus, and Tab goes through its buttons", async () => {
+    const { calls, message, user } = setup();
+    await user.tab();
+    expect(document.activeElement).toBe(message);
+    expect(bar()).toBeTruthy();
+    await user.keyboard("c");
+    expect(calls.copy).toHaveBeenCalledTimes(1);
+    expect(calls.copy).toHaveBeenCalledWith();
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Copy" }));
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "More actions" }));
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "After" }));
+    expect(bar()).toBeNull();
+  });
+
+  it("stays when the window loses the focus", async () => {
+    const { user } = setup();
+    await user.tab();
+    await user.tab();
+    fireEvent.blur(document.activeElement!, { relatedTarget: null });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Copy" }));
+  });
+
+  it("does not copy with ⌘C or Ctrl+C", async () => {
+    const { calls, user } = setup();
+    await user.tab();
+    await user.keyboard("{Control>}c{/Control}{Meta>}c{/Meta}");
+    expect(calls.copy).not.toHaveBeenCalled();
+  });
+
+  it("has no bar and no focus stop without actions", async () => {
+    render(<ChatMessage sender="bot" text="Hi" actions={[]} />);
+    const message = screen.getByRole("group", { name: "Reply" });
+    await userEvent.setup().hover(message);
+    expect(bar()).toBeNull();
+    expect(message.hasAttribute("tabindex")).toBe(false);
+  });
+});
+
+describe("the More menu", () => {
+  it("gives the focus back to its button after Escape and after an action", async () => {
+    const { calls, user } = setup();
+    await user.tab();
+    await user.tab();
+    await user.tab();
+    const more = () => screen.getByRole("button", { name: "More actions" });
+    await user.keyboard("{Enter}");
+    await screen.findByRole("menuitem", { name: "Retry" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(document.activeElement).toBe(more()));
+    await user.keyboard("{Enter}");
+    await user.click(await screen.findByRole("menuitem", { name: "Retry" }));
+    expect(calls.retry).toHaveBeenCalledOnce();
+    await waitFor(() => expect(document.activeElement).toBe(more()));
+  });
+
+  it("leaves the focus alone after an action that moves it", async () => {
+    const { calls, user, message } = setup("user");
+    await user.hover(message);
+    openMore();
+    await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
+    expect(calls.edit).toHaveBeenCalledOnce();
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(bar()).toBeNull();
+  });
+
+  it("marks and copies the paragraph under the pointer", async () => {
+    const { calls, user } = setup();
+    await user.hover(screen.getByText("paragraph"));
+    openMore();
+    const item = await screen.findByRole("menuitem", { name: "Copy this part" });
+    expect(document.querySelector("[data-marked]")?.textContent).toBe("Second paragraph.");
+    await user.click(item);
+    expect(calls.part).toHaveBeenCalledWith({
+      text: "Second paragraph.",
+      html: "<p>Second <strong>paragraph</strong>.</p>",
+    });
+    await waitFor(() => expect(document.querySelector("[data-marked]")).toBeNull());
+  });
+
+  it("selects a part with the arrow keys, and copies code without its label", async () => {
+    const { calls, user } = setup();
+    await user.tab();
+    await user.keyboard("{ArrowUp}");
+    expect(document.querySelector("[data-marked]")?.tagName).toBe("PRE");
+    await user.tab();
+    await user.tab();
+    await user.keyboard("{Enter}");
+    await user.click(await screen.findByRole("menuitem", { name: "Copy this part" }));
+    expect(calls.part).toHaveBeenCalledWith({ text: "let a = 1;", html: "<pre><code>let a = 1;</code></pre>" });
+  });
+});
+
+describe("the marked part", () => {
+  it("is the list item under the pointer, also with a list inside it", async () => {
+    const { calls, user } = setup("bot", "Intro.\n\n- Fruit\n  - Apple");
+    await user.hover(screen.getByText("Fruit"));
+    openMore();
+    await user.click(await screen.findByRole("menuitem", { name: "Copy this part" }));
+    expect(calls.part).toHaveBeenCalledWith(
+      expect.objectContaining({ text: expect.stringMatching(/^Fruit\s*Apple$/) }),
+    );
+  });
+
+  it("does not change when the pointer crosses a paragraph on its way to the bar", () => {
+    vi.useFakeTimers();
+    const { message } = setup();
+    const mouse = { pointerType: "mouse" };
+    fireEvent.pointerMove(message, mouse);
+    fireEvent.pointerOver(screen.getByText("First paragraph."), mouse);
+    fireEvent.pointerOver(screen.getByText("paragraph"), mouse);
+    fireEvent.pointerEnter(bar()!.parentElement!, mouse);
+    act(() => void vi.advanceTimersByTime(500));
+    openMore();
+    expect(document.querySelector("[data-marked]")?.textContent).toBe("First paragraph.");
+  });
+
+  it("leaves Shift and the arrows to the selection", async () => {
+    const { user } = setup();
+    await user.tab();
+    await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+    expect(document.querySelector("[data-marked]")).toBeNull();
+  });
+});
+
+describe("press and hold", () => {
+  const touch = { pointerType: "touch", clientX: 10, clientY: 10 };
+
+  it("lifts the message with its menu, and Select text copies the selected words", () => {
+    vi.useFakeTimers();
+    const { calls, message } = setup();
+    fireEvent.pointerDown(message, touch);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    act(() => void vi.advanceTimersByTime(500));
+    expect(screen.getByRole("dialog", { name: "Message actions" })).toBeTruthy();
+    expect(document.querySelector<HTMLElement>('[data-slot="lifted-message"]')?.style.maxHeight).toBe("300px");
+    expect(screen.queryByRole("button", { name: "Copy this part" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Select text" }));
+    const words = document.querySelector('[data-slot="lifted-message"] p')!;
+    act(() => {
+      document.getSelection()!.selectAllChildren(words);
+      document.dispatchEvent(new Event("selectionchange"));
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    expect(calls.copy).toHaveBeenCalledWith(expect.objectContaining({ text: "First paragraph." }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("does nothing when the finger scrolls", () => {
+    vi.useFakeTimers();
+    const { message } = setup();
+    fireEvent.pointerDown(message, touch);
+    fireEvent.pointerMove(message, { ...touch, clientY: 60 });
+    act(() => void vi.advanceTimersByTime(500));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("selected text", () => {
+  const select = (element: Element) =>
+    act(() => {
+      document.getSelection()!.selectAllChildren(element);
+      document.dispatchEvent(new Event("selectionchange"));
+    });
+
+  it("shows a bar that copies the words, and goes away with the selection", () => {
+    const { calls } = setup();
+    select(screen.getByText("First paragraph."));
+    const selected = screen.getByRole("toolbar", { name: "Selected text" });
+    expect(selected.textContent).toBe("Copy");
+    fireEvent.click(selected.querySelector("button")!);
+    expect(calls.copy).toHaveBeenCalledWith({ text: "First paragraph.", html: "First paragraph." });
+    expect(screen.queryByRole("toolbar", { name: "Selected text" })).toBeNull();
+  });
+
+  it("ignores text outside the bubbles", () => {
+    setup();
+    select(screen.getByText("After"));
+    expect(screen.queryByRole("toolbar", { name: "Selected text" })).toBeNull();
+  });
+});

@@ -64,7 +64,7 @@ describe("Desk and Memory", () => {
     expect((await s.api.dreamNow(COS)).outcome).toBe("done");
     await s.shoot("04-desk-and-memory", "desk-empty", {
       path: "/desk?type=secret-request",
-      ready: hasText("All caught up"),
+      ready: hasText("Nothing matches this filter"),
     });
     await s.send("research-bot", "/send dana@example.com The launch moves to Friday");
     await until(async () => (await s.api.listApprovals("research-bot", "pending"))[0]);

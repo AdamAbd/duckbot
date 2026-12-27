@@ -52,6 +52,9 @@ function clearComposer(browser: Browser) {
   browser.waitFor(empty, 5_000);
 }
 
+/** The last Bot bubble. The sidebar row shows the same text, sometimes before the message. */
+const LAST_REPLY = `[...document.querySelectorAll('[data-sender="bot"] [data-slot="bubble-content"]')].at(-1)`;
+
 /** In the thread only: the sidebar also shows the last reply of each Bot. */
 const countText = (text: string) =>
   `document.querySelector("main").innerText.split(${JSON.stringify(text)}).length - 1`;
@@ -131,8 +134,8 @@ describe("F1 web app", () => {
     a.clickButton("Just chat");
     a.waitFor(`!document.body.innerText.includes("Thanks, I'm ready.")`);
     send(a, "Hello there");
-    a.waitText("Echo: Hello there");
-    a.waitFor(`!!document.querySelector('button[aria-label="Retry"]')`);
+    a.waitFor(`${LAST_REPLY}?.textContent.includes("Echo: Hello there") === true`, 30_000);
+    a.waitFor(`!document.querySelector('button[aria-label="Stop"]')`, 30_000);
     a.waitFor(
       `document.querySelectorAll('[data-slot="bubble-content"]').length >= 2 && [...document.querySelectorAll('[data-slot="bubble-content"]')].every(el=>getComputedStyle(el).borderRadius==="24px")`,
     );
@@ -164,6 +167,19 @@ describe("F1 web app", () => {
     check();
   });
 
+  it("opens and closes the Worked Trace with the keyboard", () => {
+    // Only a finished trace has a button.
+    const trace = `document.querySelector('[data-slot="worked-trace"] [data-slot="collapsible-trigger"]')`;
+    a.waitFor(`(() => { ${trace}?.focus(); return !!${trace} && document.activeElement === ${trace}; })()`);
+    a.press("Enter");
+    a.waitFor(`${trace}.getAttribute("aria-expanded") === "true"`);
+    a.waitFor(
+      `!!document.getElementById(${trace}.getAttribute("aria-controls"))?.querySelector('[data-slot="work-row"]')`,
+    );
+    a.press("Space");
+    a.waitFor(`${trace}.getAttribute("aria-expanded") === "false"`);
+  });
+
   it("steers while working (Waiting…)", () => {
     send(a, "/slowstep 4");
     a.waitFor(`!!document.querySelector('[aria-label="Add to this while it works"]')`);
@@ -178,25 +194,78 @@ describe("F1 web app", () => {
     a.waitText("Read: also this", 30_000);
   });
 
+  it("shows the actions beside a message on hover and focus, and copies it", () => {
+    send(a, "First part. Second **part**.");
+    a.waitFor(`${LAST_REPLY}?.textContent.includes("Echo: First part.") === true`, 30_000);
+    a.waitFor(`!document.querySelector('button[aria-label="Stop"]')`, 30_000);
+    // Keep what the page writes. The headless browser has no clipboard permission.
+    a.js(`(() => {
+      window.__copied = [];
+      navigator.clipboard.write = async (items) => {
+        for (const type of ["text/plain", "text/html"]) window.__copied.push(await (await items[0].getType(type)).text());
+      };
+      document.querySelector("[data-e2e-message]")?.removeAttribute("data-e2e-message");
+      [...document.querySelectorAll('[data-sender="bot"] [data-slot="message-actions"]')].at(-1).setAttribute("data-e2e-message", "");
+      return true;
+    })()`);
+    const tops = `JSON.stringify([...document.querySelectorAll('[data-slot="bubble-content"]')].slice(-4).map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }))`;
+    const before = a.js<string>(tops);
+    const bar = `document.querySelector('[data-slot="message-actions-bar"] [role="toolbar"]')`;
+    expect(a.js<boolean>(`!${bar}`)).toBe(true);
+    a.hover("[data-e2e-message]");
+    a.waitFor(`!!${bar}`);
+    // The bar is on the right of the bubble, inside the window, and no message moves.
+    expect(
+      a.js<boolean>(
+        `(() => { const b = ${bar}.getBoundingClientRect(); const m = document.querySelector("[data-e2e-message] [data-slot=bubble-content]").getBoundingClientRect(); return b.left >= m.right && b.right <= innerWidth; })()`,
+      ),
+    ).toBe(true);
+    expect(a.js<string>(tops)).toBe(before);
+    shot(a, "B35-actions-on-hover");
+    // Real pointer clicks: the menu must stay open after the button comes up.
+    a.click('[data-e2e-message] button[aria-label="More actions"]');
+    a.waitFor(`document.querySelectorAll('[role="menu"][data-open] [role="menuitem"]').length === 2`);
+    a.waitFor(`!!document.querySelector("[data-e2e-message] [data-marked]")`);
+    shot(a, "B37-copy-a-part");
+    a.press("Escape");
+    a.waitFor(`document.activeElement?.getAttribute("aria-label") === "More actions"`);
+    a.js(`document.querySelector("[data-e2e-message]").focus() ?? true`);
+    a.press("c");
+    a.waitFor(`window.__copied.length === 2`);
+    const [markdown, html] = a.js<string[]>("window.__copied");
+    expect(markdown).toContain("**part**");
+    expect(html).toContain("<strong>part</strong>");
+    a.waitText("Copied");
+    // Selected words get their own bar.
+    a.js(
+      `(() => { getSelection().selectAllChildren(document.querySelector("[data-e2e-message] strong")); return true; })()`,
+    );
+    a.waitFor(`document.querySelector('[data-slot="message-selection-bar"]')?.textContent === "Copy"`);
+    shot(a, "B38-select-text");
+    a.js(`getSelection().removeAllRanges() ?? true`);
+    a.waitFor(`!document.querySelector('[data-slot="message-selection-bar"]')`);
+  });
+
   it("retries and edits the last message", () => {
     send(a, "retry me");
-    a.waitText("Echo: retry me");
-    a.waitFor(`!!document.querySelector('button[aria-label="Retry"]')`);
+    a.waitFor(`${LAST_REPLY}?.textContent.includes("Echo: retry me") === true`, 30_000);
+    a.waitFor(`!document.querySelector('button[aria-label="Stop"]')`, 30_000);
     const lastReplyId = () =>
       a.js<string>(
         `fetch("/api/bots/chief-of-staff/messages").then((r) => r.json()).then((m) => m.filter((x) => x.role === "assistant").at(-1)?.id ?? "")`,
       );
     const before = lastReplyId();
-    a.clickButton("Retry", { last: true });
+    a.messageAction("bot", "Retry");
     a.waitFor(
       `fetch("/api/bots/chief-of-staff/messages").then((r) => r.json()).then((m) => { const last = m.filter((x) => x.role === "assistant").at(-1); return !!last && last.id !== ${JSON.stringify(before)} && JSON.stringify(last.parts).includes("Echo: retry me"); })`,
       30_000,
     );
-    a.waitFor(`!!document.querySelector('button[aria-label="Retry"]')`, 30_000);
+    a.waitFor(`!document.querySelector('button[aria-label="Stop"]')`, 30_000);
+    a.waitFor(`${LAST_REPLY}?.textContent.includes("Echo: retry me") === true`, 30_000);
     expect(a.js<number>(countText("Echo: retry me"))).toBe(1);
     shot(a, "B17-retry");
 
-    a.clickButton("Edit", { last: true });
+    a.messageAction("user", "Edit");
     a.waitFor(`!!document.querySelector('[aria-label="Edit your message"]')`);
     a.waitText("Sending will replace this reply.");
     shot(a, "B16-edit-last-message");
