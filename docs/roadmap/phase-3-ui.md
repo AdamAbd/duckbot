@@ -116,7 +116,7 @@ The `In the code today` column comes from the code. It names the phase that adde
 | Area | In the code today | New design | Milestone |
 |---|---|---|---|
 | Message actions | Phase 1: `Copy` and `Retry` under the last Bot reply, `Edit` and `Copy` under the last User message | A bar beside the bubble, a press-and-hold menu on mobile, reactions, Reply, and `Copy this part` ([chat.md](../architecture/chat.md)) | M21 |
-| Worked Trace | Phase 1: the folded row always stays | Goes away after a good result. `Show steps` opens it again. Advanced Mode keeps it | M21 |
+| Worked Trace | Phase 1: the folded row always stays | Goes away after a good result. `Show steps` opens it again. Advanced Mode keeps it. Done | M21 |
 | Advanced Mode | Phase 1: one switch for each Bot in Bot Panel → `Policy` | One switch in Settings → `General` | M23 |
 | Attachments | After Phase 2: upload with file chips, Retry, Remove, and a simple drop overlay. Phase 1 had only the `+`, `@`, and `/` menus | Attachment Tiles, upload progress, a full drop overlay, and names in the text ([chat.md](../architecture/chat.md#attachments)) | M21 |
 | Settings Modal | Phase 1: seven tabs in one list, no search | Two groups, a search field, and × on the left on mobile ([harness.md](../architecture/harness.md)) | M23 |

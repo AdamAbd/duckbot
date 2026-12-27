@@ -175,7 +175,7 @@ Two disclosure levels in the UI. Simple Mode is the default; Advanced Mode shows
 *Do not use*: Basic mode, expert mode
 
 **Worked Trace**
-The one row on each Bot work turn. While the Bot works, it shows the current step name and elapsed time, never thinking text. When the work ends without a problem, the row goes away (planned for M21; in the current code, the folded row stays). `Show steps` in the More menu opens it again as `Worked for <time>`, with the steps as plain sentences. In Advanced Mode, the folded row stays and adds step input, step output, and thinking text. If a tool fails, the row stays with a deterministic error badge. Failures, Approvals, and questions never fold ([chat.md](./docs/architecture/chat.md#worked-trace)).
+The one row on each Bot work turn. While the Bot works, it shows the current step name and elapsed time, never thinking text. When the work ends without a problem, the row goes away. `Show steps` in the More menu opens it again as `Worked for <time>`, with the steps as plain sentences. In Advanced Mode, the folded row stays and adds step input, step output, and thinking text. If a tool fails, the row stays with a deterministic error badge. Failures, Approvals, and questions never fold ([chat.md](./docs/architecture/chat.md#worked-trace)).
 *Do not use*: Thinking log, tool trace, work row, streaming status
 
 **Message Actions**

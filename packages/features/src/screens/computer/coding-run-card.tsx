@@ -1,6 +1,15 @@
 import { useLiveCodingRun, type LiveStore } from "@duckbot/data";
 import { PRIVATE_FOLDER, type CodingOutputChunk, type CodingRun } from "@duckbot/domain";
-import { Box, Button, Text, CodingAgentRun, type DiffLine, type WorkStep, type WorkedTraceState } from "@duckbot/ui";
+import {
+  Box,
+  Button,
+  Text,
+  CodingAgentRun,
+  type CodingAgentRunProps,
+  type DiffLine,
+  type WorkStep,
+  type WorkedTraceState,
+} from "@duckbot/ui";
 import { useEffect, useState } from "react";
 import { AGENT_LOGOS, AGENT_NAMES, displayPath } from "./bridge";
 
@@ -11,6 +20,8 @@ export interface CodingRunCardProps {
   initialRun?: CodingRun;
   steps?: WorkStep[];
   mode?: "simple" | "advanced";
+  /** See `CodingAgentRunProps`. */
+  trace?: CodingAgentRunProps["trace"];
   /** Thread live store: `duckbot.coding-output` / `duckbot.coding-run` arrive here. */
   store: LiveStore | null;
   onOpenRun?: () => void;
@@ -136,7 +147,16 @@ function useNow(active: boolean): number {
  * Stop lives in the Composer (`useStopCodingRun`); the Approval card is the normal
  * Approval in the thread. Output comes from HTTP, then live from the Thread WS.
  */
-export function CodingRunCard({ bot, runId, store, onOpenRun, initialRun, steps = [], mode }: CodingRunCardProps) {
+export function CodingRunCard({
+  bot,
+  runId,
+  store,
+  onOpenRun,
+  initialRun,
+  steps = [],
+  mode,
+  trace,
+}: CodingRunCardProps) {
   const { run: detail, output } = useLiveCodingRun(bot, runId, store);
   const run = detail ?? initialRun;
   const [review, setReview] = useState(false);
@@ -151,6 +171,7 @@ export function CodingRunCard({ bot, runId, store, onOpenRun, initialRun, steps 
       <CodingAgentRun
         agent={{ name: AGENT_NAMES[run.agent], logo: AGENT_LOGOS[run.agent] }}
         mode={mode}
+        trace={trace}
         state={state === "done" && steps.some((s) => s.status === "error") ? "failed" : state}
         steps={[...steps, ...codingSteps(run, output)]}
         elapsedMs={Math.max(0, ended - started)}

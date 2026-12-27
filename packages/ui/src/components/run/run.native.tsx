@@ -17,6 +17,7 @@ const LINE_VARIANT = { context: "default", added: "added", removed: "removed" } 
 export function CodingAgentRun({
   agent,
   mode,
+  trace = "auto",
   state,
   steps,
   elapsedMs,
@@ -29,23 +30,26 @@ export function CodingAgentRun({
 }: CodingAgentRunProps) {
   return (
     <View className={cn("w-full flex-col gap-3", className)}>
-      <WorkedTrace
-        state={state}
-        steps={steps}
-        elapsedMs={elapsedMs}
-        actor={{ kind: "agent", name: agent.name, logo: agent.logo }}
-        mode={mode}
-      >
-        {!diff?.length && output && output.length > 0 ? (
-          <CodeBlock accessibilityLabel={`${agent.name} output`}>
-            <CodeBlockContent>
-              {output.map((line, i) => (
-                <CodeBlockLine key={i}>{line}</CodeBlockLine>
-              ))}
-            </CodeBlockContent>
-          </CodeBlock>
-        ) : null}
-      </WorkedTrace>
+      {trace === "hidden" ? null : (
+        <WorkedTrace
+          defaultOpen={trace === "open" || undefined}
+          state={state}
+          steps={steps}
+          elapsedMs={elapsedMs}
+          actor={{ kind: "agent", name: agent.name, logo: agent.logo }}
+          mode={mode}
+        >
+          {!diff?.length && output && output.length > 0 ? (
+            <CodeBlock accessibilityLabel={`${agent.name} output`}>
+              <CodeBlockContent>
+                {output.map((line, i) => (
+                  <CodeBlockLine key={i}>{line}</CodeBlockLine>
+                ))}
+              </CodeBlockContent>
+            </CodeBlock>
+          ) : null}
+        </WorkedTrace>
+      )}
       {place ? <Text className="text-muted-foreground">{place}</Text> : null}
       {diff && diff.length > 0 ? (
         <CodeBlock>

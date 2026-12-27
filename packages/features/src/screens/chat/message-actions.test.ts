@@ -25,6 +25,18 @@ it("gives the bar, the More menu and the mobile menu from one list", () => {
   expect(labels(user, "touch")).toEqual(["Copy", "Select text", "Edit"]);
 });
 
+it("has one entry that shows or hides the steps, before Retry", () => {
+  const onToggle = vi.fn();
+  const bot = (shown: boolean) => ({ text: "Hi", onRetry: () => {}, steps: { shown, onToggle } });
+  expect(labels(bot(false), "bar")).toEqual(["Copy"]);
+  expect(labels(bot(false), "more")).toEqual(["Copy this part", "Show steps", "Retry"]);
+  expect(labels(bot(true), "touch")).toEqual(["Copy", "Select text", "Hide steps", "Retry"]);
+  messageActions(bot(false))
+    .find((a) => a.id === "steps")!
+    .onAction?.();
+  expect(onToggle).toHaveBeenCalledTimes(1);
+});
+
 it("has no Copy without the finished text, and no Retry or Edit for other messages", () => {
   expect(messageActions({})).toEqual([]);
   expect(labels({ text: "Hi" }, "more")).toEqual(["Copy this part"]);

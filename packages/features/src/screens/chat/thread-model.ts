@@ -16,6 +16,7 @@ import {
 } from "@duckbot/domain";
 import {
   mapAssistantMessage,
+  splitGenUi,
   type ApprovalDetail,
   type ChatMessageData,
   type SourceMessage,
@@ -114,6 +115,10 @@ export interface BotItem {
   before: BotSegment[];
   agentTrace?: { run: CodingRun; steps: WorkStep[] };
   trace: (WorkedTraceData & { label?: string }) | null;
+  /** The steps show only after `Show steps` (`stepsOnRequest`). */
+  stepsOnRequest?: boolean;
+  /** The last bubble of this item has `Show steps` for the steps of the item with this id. */
+  stepsOf?: string;
   /** Segments of the last turn (after the trace). */
   after: BotSegment[];
   status: TurnState["status"] | null;
@@ -143,6 +148,43 @@ export function isNothingToReportMessage(input: string | ReadonlyArray<{ type: s
 }
 
 type AnyTurn = ThreadInput["turns"][number];
+
+/** The one rule of each Surface: after a good result, Simple Mode shows the steps only on request. */
+export function stepsOnRequest(state: WorkedTraceState, mode: ThreadInput["mode"]): boolean {
+  return state === "done" && mode === "simple";
+}
+
+/** The Markdown of a Bot message, without the source of its Generative UI card. */
+export function messageText(text: string): string {
+  const { source, before, after } = splitGenUi(text);
+  return source === null ? text : [before, after].filter(Boolean).join("\n\n");
+}
+
+/** The last bubble of an item. A message that is only a card has no bubble. */
+export function lastBubble(item: BotItem): BotSegment | undefined {
+  return [...item.before, ...item.after].filter((s) => s.kind === "text" && messageText(s.message.text)).at(-1);
+}
+
+/** Hides the steps of each good result, and gives `Show steps` to the last bubble of its reply. */
+function putStepsOnRequest(items: readonly ThreadItem[], mode: ThreadInput["mode"]): void {
+  const bots = items.filter((i) => i.kind === "bot");
+  for (const item of bots) {
+    const { trace, agentTrace } = item;
+    const good = agentTrace
+      ? item.status === "done" &&
+        agentTrace.run.status === "succeeded" &&
+        agentTrace.steps.every((s) => s.status !== "error" && s.status !== "running")
+      : trace?.state === "done";
+    if (!good || !stepsOnRequest("done", mode)) continue;
+    // After a steer message, the reply continues in a later item.
+    const reply = [item, ...bots.filter((b) => b.continuation && item.runIds.includes(b.runIds[0]!))];
+    // Without a reply, the row is the only sign of the work.
+    if (!reply.some((r) => [...r.before, ...r.after].some((s) => s.kind === "text"))) continue;
+    item.stepsOnRequest = true;
+    const last = reply.filter(lastBubble).at(-1);
+    if (last) last.stepsOf = item.id;
+  }
+}
 
 export function buildThread(input: ThreadInput): ThreadItem[] {
   const hiddenHeartbeatRuns = new Set<string>(input.turns.filter((t) => t.origin === "heartbeat").map((t) => t.runId));
@@ -430,6 +472,7 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
       ...(stopping ? { label: "Stopping…" } : {}),
     };
   }
+  putStepsOnRequest(items, input.mode);
   return items;
 }
 
