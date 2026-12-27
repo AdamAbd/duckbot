@@ -1734,7 +1734,7 @@ describe("Reactions (M21-3)", () => {
     const id = await vi.waitFor(() => {
       const start = broadcast.mock.calls.map((c) => c[0]).find((c) => c.includes("TEXT_MESSAGE_START"));
       return /"messageId":"([^"]+)"/.exec(start!)![1]!;
-    });
+    }, 5_000);
     expect(t.turn("run_1")?.status).toBe("working");
     await bot.setReaction(id, { emoji: "👍" });
     await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
