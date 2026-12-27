@@ -160,7 +160,7 @@ export function useOnboardingItems(
                   title={`Add your ${vendor} key`}
                   description="Saved to your Vault. Chat, Memory and logs never see it."
                   savedTitle="Model key saved"
-                  onSaved={refresh}
+                  onAnswered={refresh}
                 />
               ),
             },
@@ -224,7 +224,7 @@ export function useOnboardingItems(
                 title="Add your Composio key"
                 description="Saved to your Vault. Chat, Memory and logs never see it."
                 savedTitle="Composio key saved"
-                onSaved={refresh}
+                onAnswered={refresh}
               />
             ) : null}
           </ChatTurn>

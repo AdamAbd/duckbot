@@ -203,9 +203,15 @@ export function useSecrets() {
   return useAuthQuery({ queryKey: queryKeys.secrets, queryFn: () => api.listSecrets() });
 }
 
-export function useSecretRequest(id: string) {
+/** `poll`: for a page without a Bot socket (Desk). It stops when any Surface answered the card. */
+export function useSecretRequest(id: string, { poll = false }: { poll?: boolean } = {}) {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.secretRequest(id), queryFn: () => api.getSecretRequest(id) });
+  return useAuthQuery({
+    queryKey: queryKeys.secretRequest(id),
+    queryFn: () => api.getSecretRequest(id),
+    refetchInterval: (query) =>
+      poll && query.state.data?.status === "pending" && !isUnauthorizedError(query.state.error) ? 10_000 : false,
+  });
 }
 
 export function useSaveSecret() {
@@ -214,10 +220,18 @@ export function useSaveSecret() {
   return useMutation({
     gcTime: 0,
     mutationFn: (body: RouteBody<"saveSecret">) => api.saveSecret(body),
-    onSuccess: async () => {
+    onSuccess: async (_saved, { requestId }) => {
+      if (requestId) await qc.invalidateQueries({ queryKey: queryKeys.secretRequest(requestId) });
       await qc.invalidateQueries({ queryKey: queryKeys.secrets });
       await qc.invalidateQueries({ queryKey: queryKeys.computers });
       await qc.invalidateQueries({ queryKey: queryKeys.me });
+      if (requestId) void qc.invalidateQueries({ queryKey: ["desk"] });
+    },
+    // Another Surface answered the card first: show that answer.
+    onError: (error, { requestId }) => {
+      if (!requestId || !(error instanceof ApiError) || error.status !== 409) return;
+      void qc.invalidateQueries({ queryKey: queryKeys.secretRequest(requestId) });
+      void qc.invalidateQueries({ queryKey: ["desk"] });
     },
   });
 }
@@ -419,7 +433,10 @@ export function useCancelSecretRequest() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.cancelSecretRequest(id),
-    onSuccess: (data) => qc.setQueryData(queryKeys.secretRequest(data.id), data),
+    onSuccess: (data) => {
+      qc.setQueryData(queryKeys.secretRequest(data.id), data);
+      void qc.invalidateQueries({ queryKey: ["desk"] });
+    },
   });
 }
 

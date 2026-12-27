@@ -65,6 +65,8 @@ export function useBotChat(bot: string, threadId = "main") {
       if (!event) return;
       if (event.name === DUCKBOT_EVENTS.secretRequested) {
         setLiveSecrets((s) => ({ ...s, [event.value.requestId]: event.value.runId ?? null }));
+      } else if (event.name === DUCKBOT_EVENTS.secretUpdated) {
+        void qc.invalidateQueries({ queryKey: queryKeys.secretRequest(event.value.requestId) });
       } else if (event.name === DUCKBOT_EVENTS.steerRead) {
         setReadIds((s) => new Set([...s, ...event.value.messageIds]));
       } else if (event.name === DUCKBOT_EVENTS.error) {

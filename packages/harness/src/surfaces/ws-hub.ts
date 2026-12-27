@@ -36,6 +36,7 @@ export const SYNC_EVENTS = {
   turnStatus: "duckbot.turn-status",
   approvalUpdated: "duckbot.approval-updated",
   secretRequested: "duckbot.secret-requested",
+  secretUpdated: "duckbot.secret-updated",
   workStep: "duckbot.work-step",
   runChunk: "duckbot.run-chunk",
   hello: "duckbot.hello",

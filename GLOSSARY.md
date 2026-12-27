@@ -353,5 +353,5 @@ A confidential value (key, token, or password) injected into an action at runtim
 *Do not use*: Credential, env var
 
 **Request Secret Card**
-A host-plus-header bound masked card (`request_secret`) that lets the User save a missing Secret directly into Vault without sending it through chat. `Not now` cancels the request (planned for M21).
+A host-plus-header bound masked card (`request_secret`) that lets the User save a missing Secret directly into Vault without sending it through chat. The card shows the host that receives the Secret. `Not now` cancels the request.
 *Do not use*: Password prompt, key form

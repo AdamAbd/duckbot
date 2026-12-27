@@ -74,6 +74,7 @@ import {
 import type { HarnessTool } from "../tools/types";
 import { withFileStates, type ChatFileStates } from "../turn/chat-files";
 import { ECHO_MODEL_ID, echoModel, echoModelEnabled } from "../turn/echo-model";
+import { declineSecretRequest, notAddedNote } from "../turn/messages";
 import { modelDreamPlanner, recallPrompt, type DreamPlanner } from "../memory/dreaming";
 import { MemoryStore, redactLikelySecrets } from "../memory/memory-store";
 import { memoryTools } from "../memory/tools";
@@ -124,6 +125,17 @@ interface ActiveTurn {
   originConnectionId: string | null;
   seq: number;
   ledger: SecretLedger;
+  /** `request_secret` cards of this turn, and the ones that the User declined while it works. */
+  secretRequests: Set<string>;
+  declinedSecrets: Set<string>;
+}
+
+/** A `Not now` that the Bot did not read yet. `runId` is the first Run of the turn chain that asked. */
+interface DeclinedSecret {
+  name: string;
+  runId: string;
+  threadId: string;
+  origin: RunOrigin;
 }
 
 export { defaultBotSettings, formatReplyPreview };
@@ -143,6 +155,8 @@ export class BotAgent extends Agent<HarnessEnv> {
   private vaultValues: string[] = [];
   /** Prompt of each active background Run (by root Run), for Auto-Review. */
   private readonly backgroundRequests = new Map<string, string>();
+  /** In memory only: the stored tool result already says `not_added` for each later turn. */
+  private unreadNotNow: DeclinedSecret[] = [];
   private proactivityEngine: Proactivity | null = null;
   private codingManager: CodingRunManager | null = null;
   private delegationEngine: Delegations | null = null;
@@ -639,6 +653,8 @@ export class BotAgent extends Agent<HarnessEnv> {
     resume?: { items: ResumeItem[]; pendingToolCallIds: ReadonlySet<string> };
     project?: { desktopId: string; folder: string; readOnly: boolean };
     backgroundPrompt?: string;
+    /** Server text for the Model after `Not now`. Not shown and not stored as a User message. */
+    note?: string;
   }): void {
     if (this.deletion) return;
     const now = Date.now();
@@ -667,6 +683,8 @@ export class BotAgent extends Agent<HarnessEnv> {
       originConnectionId: input.originConnectionId,
       seq: 0,
       ledger: new SecretLedger(),
+      secretRequests: new Set(),
+      declinedSecrets: new Set(),
     };
     this.active.set(input.runId, active);
     if (input.origin !== "heartbeat") this.broadcastTurnStatus(input.runId);
@@ -682,6 +700,9 @@ export class BotAgent extends Agent<HarnessEnv> {
         }
       } finally {
         this.active.delete(input.runId);
+        // Stop means stop: a `Not now` that this turn did not read starts no new turn.
+        if (active.abort.signal.aborted) this.takeDeclinedSecrets(active);
+        this.continueAfterNotNow(active.threadId);
       }
     });
   }
@@ -780,6 +801,12 @@ export class BotAgent extends Agent<HarnessEnv> {
         `This is a background Run (${input.origin}). The User is not watching. Work, then report briefly.`,
       );
     }
+    if (input.note) history.push({ role: "user", parts: [{ type: "text", content: input.note }] });
+    if (isHeartbeat || active.origin === "routine" || active.origin === "trigger") {
+      // Nothing started after a `Not now` in a background Run: tell the next one, so it does not ask again.
+      const declined = (await hub.declinedSecretNames(botId).catch((): string[] => [])) ?? [];
+      if (declined.length > 0) systemPrompts.push(notAddedNote(declined));
+    }
     const timezone = await hub.getTimezone().catch(() => "UTC");
     const approvals = this.approvals();
     await this.syncProfile().catch((error: unknown) =>
@@ -794,7 +821,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       const shared = await this.sharedRecall(recallQuery).catch(() => null);
       if (shared) systemPrompts.push(active.ledger.redact(shared));
     }
-    if (!background && !input.resume && !input.parentRunId && recallQuery) {
+    if (!background && !input.resume && !input.parentRunId && !input.note && recallQuery) {
       this.memory(active.ledger.redact.bind(active.ledger)).logActivity({
         kind: "message",
         summary: "You sent a message",
@@ -843,9 +870,14 @@ export class BotAgent extends Agent<HarnessEnv> {
         review: (action) => this.autoReview(settings, action, reviewRequest, active.abort.signal),
         consumeApproval: (toolCallId, args) => approvals.consumeForToolCall(toolCallId, args),
         ...(input.resume ? { resume: input.resume } : {}),
-        takeSteer: () => this.takeSteer(active),
+        takeSteer: () => {
+          const steer = this.takeSteer(active);
+          const names = this.takeDeclinedSecrets(active);
+          return names.length > 0 ? [...steer, { id: `note_${active.runId}`, text: notAddedNote(names) }] : steer;
+        },
         onStep: (step) => this.saveStep(active, step),
         onSecretRequest: (requestId) => {
+          active.secretRequests.add(requestId);
           this.broadcast(encodeSyncEvent(SYNC_EVENTS.secretRequested, { requestId, runId: active.runId }));
           if (background) {
             void hub.putDeskItem({
@@ -857,7 +889,8 @@ export class BotAgent extends Agent<HarnessEnv> {
             });
           }
         },
-        persistAssistant: ({ id, parts }) => {
+        persistAssistant: ({ id, parts: stored }) => {
+          const parts = [...active.declinedSecrets].reduce(declineSecretRequest, stored);
           if (isHeartbeat) {
             deferredHeartbeatAssistant = { id, parts };
             return;
@@ -1054,6 +1087,89 @@ export class BotAgent extends Agent<HarnessEnv> {
       this.db.update(schema.messages).set({ parts }).where(eq(schema.messages.id, m.id)).run();
       this.broadcast(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId, messageId: m.id }));
     }
+  }
+
+  // ------------------------------------------------------ `Not now` on a Secret request
+
+  /**
+   * `UserHub` closed a `request_secret` card (from chat or Desk). Every open Surface loads the card
+   * again. After `Not now`, the Bot also gets the result: in the working turn, or in a new chat turn.
+   */
+  async secretRequestAnswered(answer: {
+    requestId: string;
+    name: string;
+    status: "saved" | "cancelled";
+  }): Promise<void> {
+    if (this.deletion) return;
+    const { requestId, name } = answer;
+    this.broadcast(encodeSyncEvent(SYNC_EVENTS.secretUpdated, { requestId }));
+    if (answer.status !== "cancelled") return;
+    const working = [...this.active.values()].find((a) => a.secretRequests.has(requestId));
+    if (working?.declinedSecrets.has(requestId)) return;
+    working?.declinedSecrets.add(requestId);
+    const message = this.db
+      .select()
+      .from(schema.messages)
+      .where(and(eq(schema.messages.role, "assistant"), sql`instr(${schema.messages.parts}, ${requestId}) > 0`))
+      .all()
+      .find((m) => (m.parts as MessagePart[]).some((p) => p.type === "secret-request" && p.requestId === requestId));
+    if (message) {
+      const before = message.parts as MessagePart[];
+      const parts = declineSecretRequest(before, requestId);
+      if (parts === before) return;
+      this.db.update(schema.messages).set({ parts }).where(eq(schema.messages.id, message.id)).run();
+    }
+    const askedIn = working?.runId ?? message?.runId;
+    if (!askedIn) return;
+    const runId = this.rootRunId(askedIn);
+    const turn = this.db.select().from(schema.turns).where(eq(schema.turns.runId, runId)).get();
+    if (!turn) return;
+    // Stop means stop: the stored result is enough for the next turn.
+    const asking = this.db.select().from(schema.turns).where(eq(schema.turns.runId, askedIn)).get();
+    if (asking?.status === "stopped") return;
+    this.unreadNotNow.push({ name, runId, threadId: turn.threadId, origin: turn.origin });
+    this.continueAfterNotNow(turn.threadId);
+  }
+
+  /** The names that this turn must read: its own requests, and in chat also the ones of earlier turns. */
+  private takeDeclinedSecrets(active: ActiveTurn): string[] {
+    const root = this.rootRunId(active.runId);
+    return this.takeDeclined(
+      (d) => d.runId === root || (active.origin === "user" && d.origin === "user" && d.threadId === active.threadId),
+    );
+  }
+
+  private takeDeclined(match: (d: DeclinedSecret) => boolean): string[] {
+    const names = this.unreadNotNow.filter(match).map((d) => d.name);
+    this.unreadNotNow = this.unreadNotNow.filter((d) => !match(d));
+    return [...new Set(names)];
+  }
+
+  /**
+   * Start the chat turn that reads a `Not now`. A working turn in the thread reads it, or this runs
+   * again when that turn ends. A turn that waits on an Approval reads the stored result when it
+   * continues. Only chat continues: a background Run that ended starts nothing, because a second Run
+   * could repeat its completed actions. The next one gets the names from `UserHub`.
+   */
+  private continueAfterNotNow(threadId: string): void {
+    if (this.isBusy(threadId)) return;
+    const names = this.takeDeclined((d) => d.threadId === threadId && d.origin === "user");
+    this.takeDeclined((d) => d.threadId === threadId);
+    if (names.length === 0 || this.settings().paused) return;
+    const waiting = this.db
+      .select()
+      .from(schema.turns)
+      .where(and(eq(schema.turns.threadId, threadId), eq(schema.turns.status, "waiting")))
+      .all()
+      .some((t) => t.origin === "user" && !isTraceRun(t.runId));
+    if (waiting) return;
+    this.startTurn({
+      threadId,
+      runId: `run_${crypto.randomUUID()}`,
+      origin: "user",
+      originConnectionId: null,
+      note: notAddedNote(names),
+    });
   }
 
   private hasWaitingMessages(threadId: string): boolean {

@@ -353,7 +353,10 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
           });
         }
         // `request_secret` result carries the card id: add the masked card part.
-        const requestId = /"requestId":"(sreq_[A-Za-z0-9-]+)"/.exec(part.content)?.[1];
+        // Only that tool: the output of another tool must not put a card in the chat.
+        const call = builder.parts.find((p) => p.type === "tool-call" && p.id === part.toolCallId) ?? resumed;
+        const asked = call !== undefined && "name" in call && call.name === "request_secret";
+        const requestId = asked ? /"requestId":"(sreq_[A-Za-z0-9-]+)"/.exec(part.content)?.[1] : undefined;
         if (requestId) {
           builder.addSecretRequest(requestId);
           deps.onSecretRequest?.(requestId);
