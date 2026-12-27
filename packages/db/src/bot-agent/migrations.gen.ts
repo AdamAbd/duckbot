@@ -25,5 +25,9 @@ export const migrations: DoMigration[] = [
   {
     "tag": "0005_task_thread",
     "sql": "ALTER TABLE `tasks` ADD `thread` text;"
+  },
+  {
+    "tag": "0006_run_task",
+    "sql": "ALTER TABLE `turns` ADD `task_id` text;"
   }
 ];

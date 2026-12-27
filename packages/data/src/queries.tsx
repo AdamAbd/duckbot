@@ -202,7 +202,10 @@ export function useResolveApproval(bot: string) {
     networkMode: "always",
     // The card shows "Approved" only from this server-confirmed state. After an error the server can
     // have the answer too: another Surface was first, or the reply was lost.
-    onSettled: () => qc.invalidateQueries({ queryKey: ["bots", bot, "approvals"] }),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ["tasks"] });
+      return qc.invalidateQueries({ queryKey: ["bots", bot, "approvals"] });
+    },
   });
 }
 
@@ -678,7 +681,10 @@ export function useLiveInvalidation(bot: string, store: LiveStore, threadId = "m
     }
   }, [qc, bot, threadId, version]);
   useEffect(() => {
-    if (approvals !== "{}") void qc.invalidateQueries({ queryKey: ["bots", bot, "approvals"] });
+    if (approvals === "{}") return;
+    void qc.invalidateQueries({ queryKey: ["bots", bot, "approvals"] });
+    // A Task shows the open Approval of the Run that works on it.
+    void qc.invalidateQueries({ queryKey: ["tasks"] });
   }, [qc, bot, approvals]);
   useEffect(() => {
     if (!statuses) return;
@@ -746,6 +752,7 @@ export function useResolveDeskApproval() {
         ...(args.choice === undefined ? {} : { choice: args.choice }),
       }),
     onSuccess: async (_d, args) => {
+      void qc.invalidateQueries({ queryKey: ["tasks"] });
       await qc.invalidateQueries({ queryKey: ["desk"] });
       await qc.invalidateQueries({ queryKey: ["bots", args.bot, "approvals"] });
     },

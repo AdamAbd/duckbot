@@ -4,6 +4,7 @@ import {
   isTaskReady,
   type LeaseHolder,
   type TaskActor,
+  type TaskApproval,
   type TaskOrigin,
   type TaskStatus,
   type TaskThreadLink,
@@ -23,6 +24,8 @@ import type { TaskChange } from "./task-store";
  */
 
 export interface TaskOwner {
+  /** Open Approvals of this Bot's Runs that work on a Task (of any Bot). */
+  taskApprovals(): Promise<Array<TaskApproval & { taskId: string }>>;
   listTasks(status?: TaskStatus): Promise<TaskView[]>;
   getTask(id: string): Promise<TaskView | null>;
   createTask(raw: unknown, origin: TaskOrigin): Promise<TaskView>;
@@ -80,8 +83,34 @@ export class TaskBoard {
     return bot;
   }
 
+  /** Add the open Approval to each Task. A Bot can work on a Task of another Bot, so ask them all. */
+  private async withApprovals(tasks: TaskView[]): Promise<TaskView[]> {
+    if (tasks.length === 0) return tasks;
+    const bots = await this.bots();
+    const open = await Promise.all(bots.map(async (b) => (await this.ports.owner(b.id)).taskApprovals()));
+    const byTask = new Map<string, TaskApproval>();
+    for (const { taskId, ...approval } of open.flat()) if (!byTask.has(taskId)) byTask.set(taskId, approval);
+    return tasks.map((t) => {
+      const approval = byTask.get(t.id);
+      return approval ? { ...t, approval } : t;
+    });
+  }
+
+  private async withApproval(task: TaskView): Promise<TaskView> {
+    return (await this.withApprovals([task]))[0]!;
+  }
+
   /** All Tasks of all Bots (or one Bot), newest change first, filtered. */
   async list(query: BoardQuery = {}): Promise<TaskView[]> {
+    return this.withApprovals(await this.stored(query));
+  }
+
+  /** One Task as the User sees it. */
+  async get(taskId: string): Promise<TaskView> {
+    return this.withApproval((await this.find(taskId)).task);
+  }
+
+  private async stored(query: BoardQuery = {}): Promise<TaskView[]> {
     const bots = query.bot ? [await this.botBySlug(query.bot)] : await this.bots();
     const all = (await Promise.all(bots.map(async (b) => (await this.ports.owner(b.id)).listTasks()))).flat();
     return filterTasks(all, {
@@ -101,7 +130,7 @@ export class TaskBoard {
   }
 
   private async statusById(): Promise<Map<string, TaskStatus>> {
-    return new Map((await this.list()).map((t) => [t.id, t.status]));
+    return new Map((await this.stored()).map((t) => [t.id, t.status]));
   }
 
   private async depsMet(task: TaskView): Promise<boolean> {
@@ -120,7 +149,7 @@ export class TaskBoard {
     const depsMet = raw["status"] === "in_progress" && actor.kind !== "user" ? await this.depsMet(task) : undefined;
     const result = await owner.updateTask(taskId, raw, actor, depsMet === undefined ? {} : { depsMet });
     await this.afterChanges(result.change ? [result.change] : []);
-    return result.task;
+    return this.withApproval(result.task);
   }
 
   move(taskId: string, status: TaskStatus, actor: TaskActor): Promise<TaskView> {
@@ -131,19 +160,19 @@ export class TaskBoard {
     const { task, owner } = await this.find(taskId);
     const result = await owner.claimTask(taskId, holder, durationMs, { depsMet: await this.depsMet(task) });
     await this.afterChanges(result.change ? [result.change] : []);
-    return result.task;
+    return this.withApproval(result.task);
   }
 
   async release(taskId: string, actor: TaskActor): Promise<TaskView> {
     const { owner } = await this.find(taskId);
     const result = await owner.releaseTask(taskId, actor);
     await this.afterChanges(result.change ? [result.change] : []);
-    return result.task;
+    return this.withApproval(result.task);
   }
 
   async linkThread(taskId: string, thread: TaskThreadLink | null): Promise<TaskView> {
     const { owner } = await this.find(taskId);
-    return owner.linkTaskThread(taskId, thread);
+    return this.withApproval(await owner.linkTaskThread(taskId, thread));
   }
 
   /**
@@ -157,7 +186,7 @@ export class TaskBoard {
       if (task.status === "todo") candidates.set(task.id, task);
     }
     const doneIds = changes.filter((c) => c.task.status === "done").map((c) => c.task.id);
-    const all = await this.list();
+    const all = await this.stored();
     if (doneIds.length > 0) {
       for (const t of all) if (t.dependsOn.some((d) => doneIds.includes(d))) candidates.set(t.id, t);
     }

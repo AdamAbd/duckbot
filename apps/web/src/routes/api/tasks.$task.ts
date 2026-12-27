@@ -8,7 +8,7 @@ export const Route = createFileRoute("/api/tasks/$task")({
     handlers: {
       OPTIONS: () => preflight(),
       GET: ({ request, params }) =>
-        withUser(request, "/api/tasks/:task", async (s) => json((await taskBoard(s.userId).find(params.task)).task)),
+        withUser(request, "/api/tasks/:task", async (s) => json(await taskBoard(s.userId).get(params.task))),
       // Task detail edits (the User): title, notes, detail, link, labels, dependencies, status.
       PATCH: ({ request, params }) =>
         withUser(request, "/api/tasks/:task", async (s) => {

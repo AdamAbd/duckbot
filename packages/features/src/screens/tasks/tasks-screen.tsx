@@ -29,7 +29,7 @@ import { characterOf, hm, useBotIndex, useTimezone } from "../desk/shared";
 import { errorMessage } from "../settings/parts";
 import { NewTaskDialog } from "./new-task-dialog";
 import { TaskPanelHost } from "./task-panel";
-import { cardLease, cardMeta, REFRESH_MS, STATUS_LABELS, STATUSES } from "./task-lines";
+import { cardLease, cardMeta, NEEDS_APPROVAL, REFRESH_MS, STATUS_LABELS, STATUSES } from "./task-lines";
 
 /**
  * `/tasks` (I8, M7): every Task of every Bot on one page. List view groups by status;
@@ -94,6 +94,7 @@ export function TasksScreen() {
         key={t.id}
         title={t.title}
         {...(t.detailLine ? { detail: t.detailLine } : {})}
+        {...(t.approval ? { attention: NEEDS_APPROVAL } : {})}
         meta={cardMeta(t, byId)}
         {...(lease ? { lease } : {})}
         labels={t.labels}

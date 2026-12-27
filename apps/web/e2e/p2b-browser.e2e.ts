@@ -245,6 +245,28 @@ describe("M7 screens", () => {
     a.waitFor(cardIn("To do", "Ship the price page"), 20_000);
   });
 
+  it("shows Needs your Approval on the card and opens the Approval; the line goes after the decision", () => {
+    expect(call("/api/bots/code-bot/policy", "PATCH", { preset: "ask-for-changes" }).status).toBe(200);
+    a.open(`${servers.webUrl}/tasks?view=board&task=${ids["page"]}`);
+    a.waitFor(`!!document.querySelector('[data-slot="task-panel"]')`, 30_000);
+    // No reload from here on.
+    sendOverSocket("code-bot", `/tasksend ${ids["page"]} bob@example.com`);
+    const line = (selector: string) =>
+      `document.querySelector('${selector}')?.innerText.includes("Needs your Approval")`;
+    a.waitFor(`!!${line(`[data-task-id="${ids["page"]}"]`)}`, 40_000);
+    a.waitFor(`!!${line('[data-slot="task-panel"]')}`, 20_000);
+    shot("M22-8-task-needs-approval");
+    a.clickButton("Open Approval");
+    a.waitFor(`location.pathname === "/chat/code-bot"`, 20_000);
+    a.waitFor(`[...document.querySelectorAll("button")].some((b) => b.innerText.trim() === "Deny")`, 30_000);
+    shot("M22-8-approval-in-chat");
+    a.clickButton("Deny", { last: true });
+    a.waitFor(`fetch("/api/tasks/${ids["page"]}").then((r) => r.json()).then((t) => !t.approval)`, 20_000);
+    a.open(`${servers.webUrl}/tasks?view=board`);
+    a.waitFor(cardIn("In progress", "Ship the price page"), 30_000);
+    a.waitFor(`!document.body.innerText.includes("Needs your Approval")`, 20_000);
+  });
+
   it("starts a Channel Thread for a Task; the Thread shows the Task card", () => {
     a.open(`${servers.webUrl}/tasks?view=board&task=${ids["copy"]}`);
     a.waitFor(`!!document.querySelector('[data-slot="task-panel"]')`, 30_000);

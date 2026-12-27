@@ -18,6 +18,7 @@ const DRAG_TYPE = "application/x-duckbot-task";
 export function TaskCard({
   title,
   detail,
+  attention,
   meta = [],
   lease,
   labels = [],
@@ -52,7 +53,11 @@ export function TaskCard({
       )}
     >
       <span className={cn("font-medium", state === "done" && "font-normal text-muted-foreground")}>{title}</span>
-      {detail ? <span className="text-muted-foreground">{detail}</span> : null}
+      {attention ? (
+        <span className="text-warning">{attention}</span>
+      ) : detail ? (
+        <span className="text-muted-foreground">{detail}</span>
+      ) : null}
       {meta.length > 0 ? <span className="text-muted-foreground">{meta.join(" · ")}</span> : null}
       {lease ? <span className="text-muted-foreground">{lease}</span> : null}
       {labels.length > 0 ? (
