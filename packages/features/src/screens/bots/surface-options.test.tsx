@@ -192,7 +192,16 @@ describe.each(KINDS)("Rename and Delete (%s)", (kind) => {
 
 it("an archived Group offers no suggestions, because each one sends a message", async () => {
   const state = await server.groupState();
-  const intro = { id: "gmsg_1", groupId: "grp_1", author: { kind: "bot" as const, botId: BOT.id }, text: "Hi", kind: "intro" as const, cards: [], chips: ["Plan the launch post"], createdAt: NOW };
+  const intro = {
+    id: "gmsg_1",
+    groupId: "grp_1",
+    author: { kind: "bot" as const, botId: BOT.id },
+    text: "Hi",
+    kind: "intro" as const,
+    cards: [],
+    chips: ["Plan the launch post"],
+    createdAt: NOW,
+  };
   server.groupState.mockImplementation(async () => ({
     ...state,
     group: (await server.listGroups())[0]!,
