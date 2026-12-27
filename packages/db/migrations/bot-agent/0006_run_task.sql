@@ -1,0 +1,1 @@
+ALTER TABLE `turns` ADD `task_id` text;

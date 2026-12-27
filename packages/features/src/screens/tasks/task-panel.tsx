@@ -20,6 +20,7 @@ import {
   botNameOf,
   claimLine,
   linkLabel,
+  NEEDS_APPROVAL,
   originLine,
   REFRESH_MS,
   STATUS_LABELS,
@@ -56,6 +57,7 @@ export function TaskPanelHost({ taskId, onClose }: { taskId: string; onClose: ()
           task={t}
           others={all.data ?? []}
           botName={botNameOf(bots.byId)}
+          botSlug={(id) => bots.byId.get(id)?.slug}
           hm={(d) => hm(d, timeZone)}
         />
       )}
@@ -69,11 +71,13 @@ function TaskBody({
   task,
   others,
   botName,
+  botSlug,
   hm,
 }: {
   task: TaskData;
   others: readonly TaskData[];
   botName: (id: string) => string | undefined;
+  botSlug: (id: string) => string | undefined;
   hm: (d: Date) => string;
 }) {
   const nav = useNavigation();
@@ -84,9 +88,28 @@ function TaskBody({
   const onError = (fallback: string) => (error: unknown) => toast.error(errorMessage(error, fallback));
   const now = new Date();
   const byId = new Map(others.map((o) => [o.id, o]));
+  const { approval } = task;
+  const askedBy = approval ? botSlug(approval.botId) : undefined;
 
   return (
     <Box className="flex flex-col gap-4">
+      {approval ? (
+        <Box className="flex flex-row flex-wrap items-center justify-between gap-2">
+          <Text className="text-sm text-warning">{NEEDS_APPROVAL}</Text>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!approval.background && !askedBy}
+            onClick={() =>
+              nav.navigate(
+                approval.background ? { pathname: "/desk", search: { item: approval.id } } : `/chat/${askedBy}`,
+              )
+            }
+          >
+            Open Approval
+          </Button>
+        </Box>
+      ) : null}
       {task.detail ? <Text className="text-sm text-muted-foreground">{task.detail}</Text> : null}
       <TaskDetailRow label="Status">
         <FilterSelect

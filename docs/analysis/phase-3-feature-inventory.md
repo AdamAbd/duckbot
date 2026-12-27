@@ -105,7 +105,7 @@ These rules apply to all groups today:
 [Gap brief](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2255-421673)
 
 - **Routes:** `/routines`, `/routines?bot=<bot>`. The code also has `week`, `day`, `routine`, and `rbot`.
-- **Actions:** Change the week and the day, filter by Bot, open a Routine, Run now, Open chat. Create, change, pause, resume, and delete are in chat only.
+- **Actions:** Change the week and the day, filter by Bot, open a Routine, Run now, Open chat. Create, change, pause, resume, and delete are in chat only. A card in chat lets the User select a time and create the Routine ([#59]).
 - **Recovery today:**
   - `Retry`: the week and the details of one Routine.
   - `Offline`: `Could not load routines` with `Try again`. The last result stays when it exists.
@@ -113,7 +113,6 @@ These rules apply to all groups today:
   - A removed Routine shows `This Routine is no longer available.` and Close.
 - **Missing states:**
   - Result of Run now, for example the Run Limit or no available Desktop. Last Run result, and the page of a removed Routine: [#58]. Today a failed request keeps the dialog without a message.
-  - Card in chat that shows the next local time before the User saves: [#59].
   - Loading, offline, `Paused`, and day cards: [#57].
 
 ### 06 · Computers and Coding Agents
@@ -167,7 +166,7 @@ These rules apply to all groups today:
 [Gap brief](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2255-421769)
 
 - **Routes:** `/tasks`, `/tasks?view=board`, `/tasks?view=board&bot=<bot>&status=<status>&label=<label>`, `/tasks?task=<id>`.
-- **Actions:** Select List or Board, filter, create a Task, drag a card on web and Desktop. In the panel: change the status and the labels, Release, open the link, Discuss, open or unlink the Thread. `Waits on` and notes are text only.
+- **Actions:** Select List or Board, filter, create a Task, drag a card on web and Desktop. In the panel: change the status and the labels, Release, open the link, Discuss, open or unlink the Thread, open the Approval of the Task ([#61]). `Waits on` and notes are text only.
 - **Recovery today:**
   - `Retry`: the Task list and one Task. A failed change shows a Toast, and the card returns to its column.
   - A failed Release shows a Toast. A failed Discuss shows its message in the dialog, and `Discuss` tries again. The Task keeps its state ([#62]).
@@ -175,7 +174,6 @@ These rules apply to all groups today:
   - A missing Task shows `This task is gone.`
 - **Missing states:**
   - New design for loading, empty, no match, offline, failed move, and removed Task: [#60].
-  - `Needs your Approval` on a card: [#61].
   - Move without a drag on a phone: [#63].
 
 ### 09 · Account settings

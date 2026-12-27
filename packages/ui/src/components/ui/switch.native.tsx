@@ -29,7 +29,7 @@ function Switch({
       className={cn(
         "shrink-0 flex-row items-center rounded-full",
         sm ? "h-3.5 w-6 px-px" : "h-5 w-8 px-0.5",
-        on ? "justify-end bg-primary" : "justify-start bg-input",
+        on ? "justify-end bg-primary" : "justify-start bg-input-fill",
         Boolean(disabled) && "opacity-50",
         className,
       )}

@@ -49,6 +49,17 @@ describe("createUiStorage", () => {
     expect(secureStore.deleteItemAsync).not.toHaveBeenCalled();
   });
 
+  it("lists the drafts in memory, so sign-out can delete them", () => {
+    const storage = createUiStorage();
+    storage.set("duckbot.theme", "dark");
+    storage.set("duckbot.draft.user.u_1.bot.chief", "Draft");
+    expect(storage.keys()).toEqual(["duckbot.draft.user.u_1.bot.chief"]);
+    for (const key of storage.keys()) storage.set(key, "");
+    expect(storage.keys()).toEqual([]);
+    expect(storage.get("duckbot.draft.user.u_1.bot.chief")).toBeNull();
+    expect(storage.get("duckbot.theme")).toBe("dark");
+  });
+
   it("persists non-draft keys to SecureStore and deletes them on empty set or clear", async () => {
     const storage = createUiStorage();
     const key = "duckbot.theme";

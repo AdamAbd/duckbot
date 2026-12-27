@@ -201,11 +201,22 @@ These states have Figma screens. Each one uses the components in [ADR 0011](../a
   - The message stays on the device until the server confirms it. It returns after the User leaves the page.
   - On web and Desktop, it also returns after the User closes the app. Mobile keeps it in memory only, as it does for drafts.
   - An edited text is a new message with a new key.
+  - Sign-out deletes the message. See [Drafts and sign-out](#drafts-and-sign-out).
   - An archived conversation has no Composer. The failed text shows above the archive line with `Discard`.
 - **Refresh failed in a Group, a Channel, or a Thread:** The saved messages stay. An error with `Retry` shows above them.
 - **Dividers:** System dividers (for example, a day) and a `New since you left` divider.
 - **Plan before a large job:** The Bot shows its plan (Plan pattern) before it starts.
 - **Sources:** A row of source chips under the reply (Sources pattern). Not in Phase 3, because no server data supplies them.
+
+## Drafts and Sign-out
+
+Composer drafts and unsent messages stay on the device. Each storage key contains the ID of the User. `UserText` in `packages/features/src/app/user-text.ts` is the only code that reads and writes them.
+
+- Sign-out deletes all drafts and unsent messages of the User, from storage and from memory. A new sign-out control must use `useSignOut`, which starts the deletion.
+- If the sign-out request fails, the User stays signed in and keeps the text.
+- After sign-out, a late answer or another open tab writes nothing back. The other tab signs out too.
+- If the session ends without sign-out, the text stays on the device. Only the same User gets it back.
+- Browser settings, for example the Theme, stay.
 
 ## Contacts Panel Rows
 

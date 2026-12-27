@@ -2,6 +2,7 @@ import { StatusPage } from "./status-page";
 import { Empty, Spinner } from "@duckbot/ui";
 import {
   Component,
+  Fragment,
   createContext,
   useContext,
   useEffect,
@@ -98,7 +99,8 @@ function Guard({ route, children }: { route: FeatureRoute; children: ReactNode }
   if (access === "guest" && session.status === "user") {
     return <Redirect to={safeRedirect(nav.search["redirect"]) ?? homePath(session.me)} />;
   }
-  return children;
+  // Another User gets new screens, never text from the screens of the User before.
+  return <Fragment key={session.me?.user.id}>{children}</Fragment>;
 }
 
 /** Wraps one registry route: params, auth guard, error boundary, and window title. */

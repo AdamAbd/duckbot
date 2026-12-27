@@ -15,7 +15,7 @@ duckbot/
 ├── packages/
 │   ├── features/       Platform-neutral screens and flows (chat, desk, tasks, routines, settings)
 │   ├── ui/             One prop contract: name.web.tsx (shadcn) and name.native.tsx (RNR + Uniwind)
-│   ├── tokens/         theme.css: single source of colors, radii, and fonts
+│   ├── tokens/         theme.css: single source of colors, shadows, radii, and fonts
 │   ├── data/           API contracts, TanStack Query hooks, and WebSocket client to BotAgent DO
 │   ├── domain/         Zod schemas and pure rules (Action Class, schedule + IANA timezone, Effort mapping, vendor policy)
 │   ├── harness/        BotAgent DO internals split by harness component (see below)

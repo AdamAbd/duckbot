@@ -26,6 +26,7 @@ function setup() {
   const clock = { now: () => now };
   const stores = new Map(BOTS.map((b) => [b.id, new TaskStore(testDoDb(schema, schema.migrations), b.id, clock)]));
   const owner = (store: TaskStore): TaskOwner => ({
+    taskApprovals: async () => [],
     listTasks: async (s) => store.list(s),
     getTask: async (id) => store.get(id),
     createTask: async (raw, origin) => store.create(raw, origin),
@@ -197,6 +198,27 @@ describe("TaskBoard and Leases (M7)", () => {
     advance(61_000);
     await board.afterChanges(stores.get("bot_code")!.sweep());
     expect(ready.map((r) => r.taskId)).toEqual([task.id]);
+  });
+
+  it("still fires task-ready one time when the Task was read or changed before the scheduled sweep", async () => {
+    const { board, stores, ready, advance } = setup();
+    const store = stores.get("bot_code")!;
+    const read = await board.create("code-bot", { title: "Ship the fix" }, { kind: "user" });
+    const changed = await board.create("code-bot", { title: "Write the notes" }, { kind: "user" });
+    for (const { id } of [read, changed]) {
+      await board.linkThread(id, thread);
+      await board.claim(id, agent, 60_000);
+    }
+    advance(61_000);
+    expect((await board.list({ status: "todo" })).map((t) => t.lease)).toEqual([null, null]);
+    expect((await board.get(read.id)).status).toBe("todo");
+    expect(ready).toEqual([]);
+    // A change of one Task reports only that Task.
+    await board.update(changed.id, { detail: "PR #9" }, codeBot);
+    expect(ready.map((r) => r.taskId)).toEqual([changed.id]);
+    await board.afterChanges(store.sweep());
+    await board.afterChanges(store.sweep());
+    expect(ready.map((r) => r.taskId)).toEqual([changed.id, read.id]);
   });
 
   it("never fires task-ready for a Task without a Thread", async () => {

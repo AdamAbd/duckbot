@@ -14,6 +14,7 @@ import {
   planCatchUp,
   publicHttpsAddress,
   reportedKey,
+  routineChoices,
   shouldFireTrigger,
   UpdateRoutineInput,
   usageWarningDue,
@@ -24,6 +25,7 @@ import {
   type ExecutionTarget,
   type MissedRun,
   type PutDeskItemInput,
+  type RoutineCard,
   type RoutineDetail,
   type RoutineSnapshot,
   type RoutineView,
@@ -35,7 +37,7 @@ import {
   type WatchBeforeWake,
 } from "@duckbot/domain";
 import * as schema from "@duckbot/db/bot-agent";
-import { and, desc, eq, gte, inArray, lt } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { runDreaming, type DreamPlanner } from "../memory/dreaming";
 import type { MemoryStore } from "../memory/memory-store";
@@ -426,14 +428,35 @@ export class Proactivity {
     };
   }
 
-  /** Chat-only creation (the Bot calls this through `create_routine`). */
+  /** The card in chat for a new Routine. It gives the same card again after the User selected a time. */
+  async resolveRoutineCard(raw: { choices?: Parameters<typeof routineChoices>[1] }): Promise<RoutineCard> {
+    const routine = await this.resolveNewRoutine(raw);
+    const { schedule, timezone } = routine;
+    return { ...routine, choices: routineChoices({ schedule, timezone }, raw.choices) };
+  }
+
+  /**
+   * The User selected `Create routine` on the card. This has no `await`, so the caller can save the
+   * Routine and the answer together. Call `scheduleRoutine` after it.
+   */
+  addRoutineFromCard(id: string, card: RoutineCard): void {
+    this.insertRoutine(id, card, card.timezone, null);
+  }
+
+  /** Creation after an Approval in Desk (the Bot calls this through `create_routine`). */
   async createRoutine(raw: unknown): Promise<RoutineView> {
     const input = CreateRoutineInput.parse(raw);
+    const targetChannelId = input.channel ? await this.channelId(input.channel) : null;
+    const id = `rtn_${crypto.randomUUID()}`;
+    this.insertRoutine(id, input, input.timezone ?? (await this.p.timezone()), targetChannelId);
+    await this.scheduleRoutine(id);
+    return this.getRoutine(id)!;
+  }
+
+  private insertRoutine(id: string, input: CreateRoutineInput, timezone: string, targetChannelId: string | null): void {
     if (this.db.select({ id: schema.routines.id }).from(schema.routines).all().length >= MAX_ROUTINES_PER_BOT) {
       throw new ProactivityLimitError(`A Bot can have at most ${MAX_ROUTINES_PER_BOT} routines`);
     }
-    const id = `rtn_${crypto.randomUUID()}`;
-    const targetChannelId = input.channel ? await this.channelId(input.channel) : null;
     this.db
       .insert(schema.routines)
       .values({
@@ -441,7 +464,7 @@ export class Proactivity {
         title: input.title,
         prompt: input.prompt,
         schedule: input.schedule,
-        timezone: input.timezone ?? (await this.p.timezone()),
+        timezone,
         catchUp: input.catchUp ?? "run-once",
         execution: input.execution ?? "cloud",
         codingAgent: null,
@@ -454,9 +477,7 @@ export class Proactivity {
         createdAt: this.now().getTime(),
       })
       .run();
-    await this.scheduleRoutine(id);
     logEvent("info", "routine.created", { botId: this.p.botId, routineId: id });
-    return this.getRoutine(id)!;
   }
 
   async updateRoutine(id: string, raw: unknown): Promise<RoutineView> {
@@ -881,6 +902,17 @@ export class Proactivity {
 
   /** Place Heartbeat and Dreaming alarms when they are missing (each DO start, idempotent). */
   async ensureSchedules(): Promise<void> {
+    // A restart between the answer on a Routine card and its alarm leaves a Routine without an alarm.
+    const lost = this.db
+      .select({ id: schema.routines.id })
+      .from(schema.routines)
+      .where(and(eq(schema.routines.status, "active"), isNull(schema.routines.scheduleId)))
+      .all();
+    for (const { id } of lost) {
+      await this.scheduleRoutine(id).catch((error: unknown) =>
+        logEvent("warn", "proactivity.schedule_failed", { botId: this.p.botId, routineId: id, ...errorFields(error) }),
+      );
+    }
     const hb = this.getState<{ id: string | null; at: number | null }>(STATE.heartbeat);
     const hbOk = hb?.id ? await this.p.scheduler.exists(hb.id) : false;
     if (!hbOk) await this.scheduleHeartbeat();

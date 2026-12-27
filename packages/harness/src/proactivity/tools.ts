@@ -2,12 +2,14 @@ import {
   canonicalJson,
   describeSchedule,
   ExecutionTarget,
-  ScheduleExpression,
+  FiringSchedule,
+  MAX_ROUTINE_CHOICES,
   TaskStatus,
   TimeZone,
   WatchUrl,
   type LeaseHolder,
   type RoutineSnapshot,
+  type RoutineView,
 } from "@duckbot/domain";
 import { z } from "zod";
 import type { TaskBoard } from "../tasks/task-board";
@@ -24,12 +26,15 @@ import type { Proactivity } from "./engine";
  * A Routine works later with no User present. Each create, change, resume, and delete thus has
  * `alwaysAsk`: no Policy level and no Auto-Review can replace the answer of the User. In a
  * background Run, a pause asks too. `approvalInput` gives the Approval all saved values.
+ *
+ * In chat, `create_routine` never saves a Routine. It makes the card, and the answer of the User
+ * saves the Routine (`BotAgent.createRoutineFromCard`). The tool then only reports that Routine.
  */
 
 const CreateRoutine = z.object({
   title: z.string().trim().min(1).max(120).describe("Short name, for example 'Morning brief'"),
   prompt: z.string().trim().min(1).max(4000).describe("What to do on each Run, in plain words"),
-  schedule: ScheduleExpression.describe(
+  schedule: FiringSchedule.describe(
     "5-field cron in the User's local time, hourly or slower. Examples: '0 7 * * *' every day 07:00, '0 8 * * 1-5' weekdays 08:00",
   ),
   timezone: TimeZone.optional().describe("IANA timezone. Leave empty for the User's timezone."),
@@ -37,6 +42,17 @@ const CreateRoutine = z.object({
     "Only wake when this page changes (Watch-before-wake). A public https:// address with a host name",
   ),
   execution: ExecutionTarget.optional().describe("Where it runs: cloud (default), desktop, or computer"),
+  choices: z
+    .array(
+      z.object({
+        schedule: FiringSchedule,
+        timezone: TimeZone.optional(),
+        note: z.string().trim().max(80).optional().describe("Short reason, for example 'Before your first meeting'"),
+      }),
+    )
+    .max(MAX_ROUTINE_CHOICES)
+    .optional()
+    .describe("In chat: up to 3 times that the User can select on the card. Put the time of `schedule` first."),
 });
 
 const CreateTrigger = z.object({
@@ -85,7 +101,17 @@ const routineOut = (r: ReturnType<Proactivity["listRoutines"]>[number]) => ({
 /** A call on one saved Routine, with the values that the User saw. */
 type SeenRoutine = { routineId: string; routine?: RoutineSnapshot };
 
-export function proactivityTools(engine: Proactivity, { background }: { background: boolean }): HarnessTool[] {
+export function proactivityTools(
+  engine: Proactivity,
+  {
+    background,
+    createdRoutine,
+  }: {
+    background: boolean;
+    /** Chat: the Routine that the User created on the card of this tool call. */
+    createdRoutine: (toolCallId: string) => RoutineView | null;
+  },
+): HarnessTool[] {
   // An unknown id fails before the User gets a question.
   const RoutineId = z.object({
     routineId: z
@@ -96,7 +122,7 @@ export function proactivityTools(engine: Proactivity, { background }: { backgrou
   const UpdateRoutine = RoutineId.extend({
     title: z.string().trim().min(1).max(120).optional(),
     prompt: z.string().trim().min(1).max(4000).optional(),
-    schedule: ScheduleExpression.optional(),
+    schedule: FiringSchedule.optional(),
     timezone: TimeZone.optional(),
   });
   const withSaved = async <T extends { routineId: string }>(input: T) => ({
@@ -115,15 +141,21 @@ export function proactivityTools(engine: Proactivity, { background }: { backgrou
     {
       name: "create_routine",
       description:
-        "Create a Routine: a task this Bot runs on a schedule in the User's timezone. Duck Bot shows the values and asks the User to confirm.",
+        "Propose a Routine: a task this Bot runs on a schedule in the User's timezone. Duck Bot shows a card, and the User selects a time and creates the Routine. The result has the time that the User selected.",
       source: "builtin",
       inputSchema: CreateRoutine,
       actionClass: "read",
       alwaysAsk: true,
-      approvalInput: (input: z.infer<typeof CreateRoutine>) => engine.resolveNewRoutine(input),
+      approvalInput: (input: z.infer<typeof CreateRoutine>) =>
+        background ? engine.resolveNewRoutine(input) : engine.resolveRoutineCard(input),
       label: () => "Creating a routine",
       summary: (input: z.infer<typeof CreateRoutine>) => `Create a Routine: ${input.title}`,
-      execute: async (input: z.infer<typeof CreateRoutine>) => routineOut(await engine.createRoutine(input)),
+      execute: async (input: z.infer<typeof CreateRoutine>, ctx) => {
+        if (background) return routineOut(await engine.createRoutine(input));
+        const routine = createdRoutine(ctx.toolCallId);
+        if (!routine) throw new Error("[not_found] This Routine does not exist. Only the User can create it.");
+        return routineOut(routine);
+      },
     },
     {
       name: "update_routine",
@@ -252,13 +284,18 @@ export function proactivityTools(engine: Proactivity, { background }: { backgrou
 /**
  * Task tools. With a `board` (M7), status changes follow the Lease rules across all Bots of the
  * User, and `claim_task` / `release_task` hold a time-limited Lease so two Bots never work on the
- * same Task.
+ * same Task. `workOn` records that the Run works on a Task, or stopped (`working` is false), so
+ * an Approval of the Run shows on that Task.
  */
 export function taskTools(
   store: TaskStore,
   engine: Proactivity,
   botId: string,
-  board?: { board: () => TaskBoard; self: LeaseHolder },
+  board?: {
+    board: () => TaskBoard;
+    self: LeaseHolder;
+    workOn: (runId: string, taskId: string, working: boolean) => void;
+  },
 ): HarnessTool[] {
   const tools: Array<HarnessTool<any>> = [
     {
@@ -276,6 +313,7 @@ export function taskTools(
             ? { kind: "bot" as const, botId }
             : { kind: "user" as const };
         const t = store.create(input, origin);
+        if (t.status === "in_progress") board?.workOn(ctx.runId, t.id, true);
         return { id: t.id, title: t.title, status: t.status };
       },
     },
@@ -287,10 +325,12 @@ export function taskTools(
       inputSchema: UpdateTask,
       actionClass: "read",
       label: () => "Updating a task",
-      execute: async ({ taskId, ...rest }: z.infer<typeof UpdateTask>) => {
+      execute: async ({ taskId, ...rest }: z.infer<typeof UpdateTask>, ctx) => {
         const t = board
           ? await board.board().update(taskId, rest, board.self)
           : store.update(taskId, rest, { kind: "bot", id: botId, name: "" }).task;
+        if (rest.status === "in_progress") board?.workOn(ctx.runId, t.id, true);
+        if (rest.status === "todo" || rest.status === "done") board?.workOn(ctx.runId, t.id, false);
         return { id: t.id, title: t.title, status: t.status };
       },
     },
@@ -310,13 +350,14 @@ export function taskTools(
       {
         name: "claim_task",
         description:
-          "Claim a Task before you work on it: it moves to in_progress and you hold a Lease (default 30 minutes). Claim again to renew. It fails when another Bot or agent holds it.",
+          "Claim a Task before you work on it: it moves to in_progress and you hold a Lease (default 30 minutes). Claim again to renew, or to continue in a later turn. It fails when another Bot or agent holds it.",
         source: "builtin",
         inputSchema: ClaimTask,
         actionClass: "read",
         label: () => "Claiming a task",
-        execute: async ({ taskId, minutes }: z.infer<typeof ClaimTask>) => {
+        execute: async ({ taskId, minutes }: z.infer<typeof ClaimTask>, ctx) => {
           const t = await board.board().claim(taskId, board.self, minutes ? minutes * 60_000 : undefined);
+          board.workOn(ctx.runId, t.id, true);
           return { id: t.id, title: t.title, status: t.status, leaseUntil: t.lease?.expiresAt ?? null };
         },
       },
@@ -327,8 +368,9 @@ export function taskTools(
         inputSchema: z.object({ taskId: z.string().min(1) }),
         actionClass: "read",
         label: () => "Releasing a task",
-        execute: async ({ taskId }: { taskId: string }) => {
+        execute: async ({ taskId }: { taskId: string }, ctx) => {
           const t = await board.board().release(taskId, board.self);
+          board.workOn(ctx.runId, t.id, false);
           return { id: t.id, title: t.title, status: t.status };
         },
       },

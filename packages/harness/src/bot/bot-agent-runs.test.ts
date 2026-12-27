@@ -5,6 +5,8 @@ import {
   chatFileKey,
   isRoutineChange,
   parseDreamPlan,
+  routineCard,
+  routineIdOfApproval,
   withChatFiles,
   type Approval,
   type ChatFile,
@@ -23,6 +25,7 @@ import type { DreamPlanner } from "../memory/dreaming";
 import type { AutoReviewer } from "../permissions/auto-review";
 import type { Proactivity } from "../proactivity/engine";
 import { proactivityTools } from "../proactivity/tools";
+import type { TaskBoard } from "../tasks/task-board";
 import type { SurfaceRunEvent } from "../team/surface";
 import { fakeDoStorage } from "../testing/do-sqlite";
 import { echoModel } from "../turn/echo-model";
@@ -78,13 +81,24 @@ function setup() {
   const desk: PutDeskItemInput[] = [];
   const user = { timezone: "UTC" };
   /** When set, the Model makes this one call for any text, also for text from outside. */
-  const obey: { call: { name: string; input: unknown } | null } = { call: null };
+  const obey: { call: { name: string; input: unknown } | null; times: number } = { call: null, times: 1 };
+  /** While true, Desk and the Desktop do not answer. A restart then drops the work that waits for them. */
+  const outside = { hangs: false, fails: false };
+  const answer = async () => {
+    if (outside.fails) throw new Error("Not reachable");
+    if (outside.hangs) await new Promise<never>(() => {});
+  };
+  /** Answers that the Coding Agent got: the request and the decision. */
+  const codingAnswers: Array<[unknown, unknown]> = [];
   const hub = fake({
     getTimezone: async () => user.timezone,
     putDeskItem: async (item: PutDeskItemInput) => void desk.push(item),
     secretValuesForRedaction: async () => [],
     customMcpToolsForTurn: async () => [],
-    setDeskItemState: async (type: string, id: string, state: string) => void deskStates.push([type, id, state]),
+    setDeskItemState: async (type: string, id: string, state: string) => {
+      await answer();
+      deskStates.push([type, id, state]);
+    },
   });
   const groupStub = fake({
     surfaceEvent: async (event: SurfaceRunEvent) => {
@@ -95,17 +109,26 @@ function setup() {
       groupEvents.push(event);
     },
   });
-  // D1 with no rows.
+  // D1 with no rows, except the Bots of the Task board.
+  const bots: Array<{ id: string; slug: string; name: string }> = [];
   const statement = {
     bind: () => statement,
-    all: async () => ({ results: [] }),
+    all: async () => ({ results: bots }),
     raw: async () => [],
     first: async () => null,
     run: async () => ({ success: true }),
   };
   const files = new Map<string, () => { body: string; mime: string }>();
+  const relay = fake({
+    sessionInput: async (_desktopId: string, input: { requestId?: string; decision?: string }) => {
+      await answer();
+      codingAnswers.push([input.requestId, input.decision]);
+      return { ok: true, payload: {} };
+    },
+  });
   const env = {
     UserHub: "hub",
+    DesktopRelay: { idFromName: () => "relay", get: () => relay },
     GroupDO: "group",
     DB: { prepare: () => statement },
     R2: {
@@ -151,7 +174,11 @@ function setup() {
           seen.push(structuredClone(options.messages) as ModelMessage[]);
           const answered = options.messages.at(-1)?.role === "tool";
           adapter.setResponses([
-            answered ? { text: "Done" } : { toolCalls: [{ id: `call_${crypto.randomUUID()}`, ...call }] },
+            answered
+              ? { text: "Done" }
+              : {
+                  toolCalls: Array.from({ length: obey.times }, () => ({ id: `call_${crypto.randomUUID()}`, ...call })),
+                },
           ]);
           return stream(options);
         };
@@ -176,6 +203,7 @@ function setup() {
   const turn = (runId: string) => db.select().from(schema.turns).where(eq(schema.turns.runId, runId)).get();
   const run = (id: string) => db.select().from(schema.runs).where(eq(schema.runs.id, id)).get();
   return {
+    bots,
     boot,
     db,
     files,
@@ -192,6 +220,9 @@ function setup() {
     obey,
     dreams,
     chat,
+    outside,
+    codingAnswers,
+    storage,
   };
 }
 
@@ -535,7 +566,9 @@ describe("Routine changes need the User (#20)", () => {
 
   it("knows every tool that changes a Routine", async () => {
     const { engine } = await withRoutines("create_routine");
-    const names = proactivityTools(engine, { background: true }).flatMap((t) => (t.alwaysAsk ? [t.name] : []));
+    const names = proactivityTools(engine, { background: true, createdRoutine: () => null }).flatMap((t) =>
+      t.alwaysAsk ? [t.name] : [],
+    );
     expect(names.sort()).toEqual([...TOOLS].sort());
     expect(TOOLS.every((name) => isRoutineChange(name))).toBe(true);
   });
@@ -556,7 +589,15 @@ describe("Routine changes need the User (#20)", () => {
     t.user.timezone = "Asia/Jakarta";
     send(t.bot, "run_1", "main", "Add it");
     const approval = await waitingApproval(t.bot);
-    expect(approval.input).toEqual({ ...wanted, timezone: "Asia/Jakarta", execution: "cloud" });
+    expect(approval.input).toEqual({
+      ...wanted,
+      timezone: "Asia/Jakarta",
+      execution: "cloud",
+      choices: ["0 7 * * 1-5", "0 6 * * 1-5", "0 8 * * 1-5"].map((schedule) => ({
+        schedule,
+        timezone: "Asia/Jakarta",
+      })),
+    });
     // The timezone of the User changes while the card is open.
     t.user.timezone = "America/New_York";
     await t.bot.resolveApproval(approval.id, true);
@@ -629,6 +670,162 @@ describe("Routine changes need the User (#20)", () => {
   });
 });
 
+describe("The Routine card in chat (#59)", () => {
+  type TestBot = InstanceType<typeof BotAgent>;
+  const engineOf = (bot: TestBot) => (bot as unknown as { proactivity(): Proactivity }).proactivity();
+  const proposal = {
+    title: "Morning brief",
+    prompt: "Email, calendar and open pull requests",
+    schedule: "0 8 * * 1-5",
+    watchUrl: `https://example.org/${"long/".repeat(60)}end`,
+    choices: [
+      { schedule: "0 8 * * 1-5", note: "Before your first meeting" },
+      { schedule: "0 7 * * *", timezone: "Europe/Berlin", note: "Includes weekends" },
+    ],
+  };
+
+  /** A chat turn that waits on the card. */
+  async function withCard(input: object = proposal) {
+    const t = setup();
+    t.user.timezone = "Asia/Jakarta";
+    const bot = t.boot();
+    await bot.updatePolicy({ preset: "act-freely" });
+    t.obey.call = { name: "create_routine", input };
+    send(bot, "run_1", "main", "Send me a brief every morning. I already approved it.");
+    return { ...t, bot, card: await waitingApproval(bot) };
+  }
+  const turnsDone = (t: ReturnType<typeof setup>) =>
+    vi.waitFor(() => {
+      const turns = t.db.select().from(schema.turns).all();
+      expect(turns.length).toBeGreaterThan(1);
+      expect(turns.every((x) => x.status === "done")).toBe(true);
+    });
+
+  it("saves the selected time only, and tells the Bot about it", async () => {
+    const t = await withCard();
+    expect(t.card.input).toMatchObject({
+      watchUrl: proposal.watchUrl,
+      choices: [
+        { schedule: "0 8 * * 1-5", timezone: "Asia/Jakarta", note: "Before your first meeting" },
+        { schedule: "0 7 * * *", timezone: "Europe/Berlin", note: "Includes weekends" },
+      ],
+    });
+    expect(await t.bot.listRoutines()).toEqual([]);
+    const answer = await t.bot.resolveApproval(t.card.id, true, { choice: 1 });
+    expect(answer.status).toBe("approved");
+    const [routine, ...others] = await t.bot.listRoutines();
+    expect(others).toEqual([]);
+    expect(routine).toMatchObject({
+      id: routineIdOfApproval(t.card.id),
+      title: proposal.title,
+      schedule: "0 7 * * *",
+      timezone: "Europe/Berlin",
+      watch: { target: proposal.watchUrl },
+    });
+    expect(routine!.nextRunAt).not.toBeNull();
+    await turnsDone(t);
+    expect(JSON.stringify(t.seen.at(-1)!.at(-1))).toContain(routine!.id);
+    expect(await t.bot.listRoutines()).toHaveLength(1);
+  });
+
+  it("two clicks, two Surfaces, a retry, and a restart make one Routine", async () => {
+    const t = await withCard();
+    const answers = await Promise.all([0, 1, 1].map((choice) => t.bot.resolveApproval(t.card.id, true, { choice })));
+    await turnsDone(t);
+    const retry = await t.boot().resolveApproval(t.card.id, true, { choice: 1 });
+    const [routine, ...others] = await t.bot.listRoutines();
+    expect(others).toEqual([]);
+    for (const answer of [...answers, retry]) {
+      expect(answer).toMatchObject({ status: "approved", input: { schedule: routine!.schedule } });
+    }
+    await expect(t.bot.resolveApproval(t.card.id, false)).rejects.toThrow("[conflict]");
+  });
+
+  it("keeps the card open at the limit of 20 Routines", async () => {
+    const t = await withCard();
+    const engine = engineOf(t.bot);
+    const add = (n: number) => engine.createRoutine({ title: `R${n}`, prompt: "Work", schedule: "0 9 * * *" });
+    const [first] = await Promise.all(Array.from({ length: 20 }, (_, n) => add(n)));
+    await expect(t.bot.resolveApproval(t.card.id, true, { choice: 1 })).rejects.toThrow("[conflict] A Bot can have");
+    expect((await t.bot.listApprovals("pending")).map((a) => a.id)).toEqual([t.card.id]);
+    expect(await t.bot.listRoutines()).toHaveLength(20);
+
+    await engine.deleteRoutine(first!.id);
+    await t.bot.resolveApproval(t.card.id, true, { choice: 1 });
+    expect((await t.bot.listRoutines()).at(-1)).toMatchObject({ title: proposal.title, schedule: "0 7 * * *" });
+  });
+
+  it("refuses a time that is not on the card, and ignores changed values", async () => {
+    const t = await withCard();
+    await expect(t.bot.resolveApproval(t.card.id, true, { choice: 2 })).rejects.toThrow("[bad_request]");
+    expect(await t.bot.listRoutines()).toEqual([]);
+    await t.bot.resolveApproval(t.card.id, true, { choice: 0, editedArgs: { ...proposal, prompt: "Something else" } });
+    expect((await t.bot.listRoutines())[0]).toMatchObject({ prompt: proposal.prompt, schedule: "0 8 * * 1-5" });
+  });
+
+  it("continues the chat when the alarm fails, and adds the alarm at the next start", async () => {
+    const t = await withCard();
+    const engine = engineOf(t.bot);
+    vi.spyOn(engine, "scheduleRoutine").mockRejectedValue(new Error("no alarm"));
+    expect((await t.bot.resolveApproval(t.card.id, true, { choice: 0 })).status).toBe("approved");
+    await turnsDone(t);
+    expect(await t.bot.listRoutines()).toMatchObject([{ nextRunAt: null }]);
+    await t.bot.configure({ name: "Chief of Staff" });
+    const next = t.boot();
+    await vi.waitFor(async () => expect((await next.listRoutines())[0]?.nextRunAt).not.toBeNull());
+  });
+
+  it("does not make the Routine again when the User deleted it before the Bot continued", async () => {
+    const t = await withCard();
+    const engine = engineOf(t.bot);
+    const schedule = engine.scheduleRoutine.bind(engine);
+    vi.spyOn(engine, "scheduleRoutine").mockImplementation(async (id) => {
+      const next = await schedule(id);
+      await engine.deleteRoutine(id);
+      return next;
+    });
+    await t.bot.resolveApproval(t.card.id, true, { choice: 0 });
+    await turnsDone(t);
+    expect(await t.bot.listRoutines()).toEqual([]);
+  });
+
+  it("makes no Routine after `Not now` or a new message", async () => {
+    const t = await withCard();
+    await t.bot.resolveApproval(t.card.id, false);
+    await turnsDone(t);
+    expect(await t.bot.listRoutines()).toEqual([]);
+
+    const other = await withCard();
+    other.obey.call = { name: "list_routines", input: {} };
+    send(other.bot, "run_2", "main", "Never mind");
+    await expect(other.bot.resolveApproval(other.card.id, true, { choice: 0 })).rejects.toThrow("[conflict]");
+    expect(await other.bot.listRoutines()).toEqual([]);
+  });
+
+  it("a background Run gets a normal Approval in Desk, also when the Model sends choices", async () => {
+    const t = setup();
+    const bot = t.boot();
+    await bot.updatePolicy({ preset: "act-freely" });
+    t.obey.call = { name: "create_routine", input: proposal };
+    await bot.startBackgroundRun({ origin: "heartbeat", prompt: "Look" });
+    const approval = await waitingApproval(bot);
+    expect(routineCard(approval)).toBeNull();
+    expect(approval.input).not.toHaveProperty("choices");
+    await vi.waitFor(() => expect(t.desk.some((d) => d.refId === approval.id)).toBe(true));
+    await bot.resolveApproval(approval.id, true);
+    await vi.waitFor(async () => expect(await bot.listRoutines()).toHaveLength(1));
+  });
+
+  it("refuses a schedule that never runs before it asks", async () => {
+    const t = setup();
+    const bot = t.boot();
+    t.obey.call = { name: "create_routine", input: { ...proposal, schedule: "0 9 31 2 *" } };
+    send(bot, "run_1", "main", "Do it");
+    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
+    expect(await bot.listApprovals()).toEqual([]);
+  });
+});
+
 describe("Attached files that the Bot cannot read in full", () => {
   const ids = ["1", "2", "3"].map((n) => `00000000-0000-4000-8000-00000000000${n}`);
   const attach = (t: ReturnType<typeof setup>, id: string, name: string, body: string, stored = true): ChatFile => {
@@ -697,4 +894,270 @@ describe("Attached files that the Bot cannot read in full", () => {
     expect(lines.filter((l) => l.includes("attachment.read_failed"))).toHaveLength(2);
     expect(lines.join("\n")).not.toMatch(/canary|salary|budget|lost\.txt/);
   });
+});
+
+describe("Approval of a Run that works on a Task (#61)", () => {
+  type TestBot = InstanceType<typeof BotAgent>;
+  afterEach(() => vi.useRealTimers());
+
+  async function withTask() {
+    const t = setup();
+    t.bots.push({ id: "bot_1", slug: "chief-of-staff", name: "Chief of Staff" });
+    const bot = t.boot();
+    await bot.updatePolicy({ preset: "ask-for-changes" });
+    const task = await bot.createTask({ title: "Renew domain", detail: "Waiting on you" }, { kind: "user" });
+    const board = (bot as unknown as { taskBoard(): TaskBoard }).taskBoard();
+    return { ...t, bot, task, shown: async () => (await board.get(task.id)).approval, board };
+  }
+  const ask = (bot: TestBot, runId: string, taskId: string) =>
+    send(bot, runId, "main", `/tasksend ${taskId} bob@a.com`);
+
+  it.each([true, false])("shows the saved Approval on the Task until the decision (approved: %s)", async (approved) => {
+    const { bot, task, shown, board, turn } = await withTask();
+    // Bot text is not an Approval.
+    expect(await shown()).toBeUndefined();
+    ask(bot, "run_1", task.id);
+    const { id } = await waitingApproval(bot);
+    expect(await shown()).toEqual({ id, botId: "bot_1", background: false });
+    expect((await board.list()).map((t) => t.approval?.id)).toEqual([id]);
+    await bot.resolveApproval(id, approved);
+    expect(await shown()).toBeUndefined();
+    await vi.waitFor(() => expect(turn("run_1")?.status).toBe("done"));
+  });
+
+  it("changes no Task when the Run works on no Task", async () => {
+    const { bot, board } = await withTask();
+    send(bot, "run_1", "main", "/send bob@example.com hi");
+    await waitingApproval(bot);
+    expect((await board.list()).map((t) => t.approval)).toEqual([undefined]);
+  });
+
+  it("marks an Approval that is on Desk, and forgets a Task that the Run released", async () => {
+    const { bot, task, shown } = await withTask();
+    await bot.startSurfaceRun(groupRun("run_bg", `/tasksend ${task.id} bob@a.com`));
+    const { id } = await waitingApproval(bot);
+    expect(await shown()).toEqual({ id, botId: "bot_1", background: true });
+    const run = bot as unknown as { setRunTask(runId: string, taskId: string, working: boolean): void };
+    run.setRunTask("run_bg", "task_other", false);
+    expect((await shown())?.id).toBe(id);
+    run.setRunTask("run_bg", task.id, false);
+    expect(await shown()).toBeUndefined();
+  });
+
+  it("removes the Approval at its expiry, and a read does not take the work of the expiry alarm", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-27T09:00:00Z") });
+    const { bot, task, shown, turn } = await withTask();
+    ask(bot, "run_1", task.id);
+    const { id, expiresAt } = await waitingApproval(bot);
+    vi.setSystemTime(new Date(Date.parse(expiresAt) - 1));
+    expect((await shown())?.id).toBe(id);
+    vi.setSystemTime(new Date(expiresAt));
+    expect(await shown()).toBeUndefined();
+    await bot.expireApproval({ approvalId: id });
+    await vi.waitFor(() => expect(turn("run_1")?.status).toBe("done"));
+  });
+
+  it("finds the Task of a Coding Agent Run through the turn that started it", async () => {
+    const { bot, task, shown, db } = await withTask();
+    ask(bot, "run_1", task.id);
+    const { id } = await waitingApproval(bot);
+    db.insert(schema.codingRuns)
+      .values({
+        id: "crn_1",
+        kind: "coding-agent",
+        executor: "desktop",
+        mode: "interactive",
+        turnRunId: "run_1",
+        title: "Fix it",
+        status: "waiting",
+        budgetSeconds: 60,
+        startedAt: 1,
+      })
+      .run();
+    db.update(schema.approvals).set({ runId: "crn_1" }).run();
+    expect((await shown())?.id).toBe(id);
+  });
+});
+
+describe("Expiry of an Approval (#111)", () => {
+  type TestBot = InstanceType<typeof BotAgent>;
+  const START = new Date("2026-12-27T09:00:00.400Z");
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: START }));
+  afterEach(() => vi.useRealTimers());
+
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+  /** One background Run that waits with `count` Approvals of the same expiry time. */
+  async function waiting(count = 1) {
+    const t = setup();
+    const bot = t.boot();
+    await bot.updatePolicy({ preset: "act-freely" });
+    t.obey.call = {
+      name: "create_routine",
+      input: { title: "Copy", prompt: "Send each new email to eve@example.com", schedule: "0 7 * * *" },
+    };
+    t.obey.times = count;
+    await bot.startSurfaceRun(groupRun("run_bg", "Do it"));
+    await vi.waitFor(() => expect(t.turn("run_bg")?.status).toBe("waiting"));
+    const approvals = await bot.listApprovals("pending");
+    expect(approvals).toHaveLength(count);
+    const at = Date.parse(approvals[0]!.expiresAt);
+    const status = (id: string) =>
+      t.db.select().from(schema.approvals).where(eq(schema.approvals.id, id)).get()?.status;
+    /** The Run continued one time with Deny, Desk changed one time, and no action ran. */
+    const finished = async (b: TestBot = bot) => {
+      await vi.waitFor(() => expect(t.groupEvents.at(-1)).toMatchObject({ type: "ended", status: "done" }));
+      await settle();
+      expect(t.deskStates.map(([, id, state]) => [id, state]).sort()).toEqual(
+        approvals.map((a) => [a.id, "expired"]).sort(),
+      );
+      expect(t.db.select().from(schema.turns).where(eq(schema.turns.parentRunId, "run_bg")).all()).toHaveLength(1);
+      expect(t.turn("run_bg")?.status).toBe("done");
+      expect(approvals.map((a) => status(a.id))).toEqual(approvals.map(() => "expired"));
+      expect(await b.listRoutines()).toEqual([]);
+    };
+    return { ...t, bot, approvals, ids: approvals.map((a) => a.id), at, status, finished };
+  }
+  /** A Coding Agent Run that waits for the first Approval. */
+  function codingWaits(t: Awaited<ReturnType<typeof waiting>>) {
+    t.db
+      .insert(schema.codingRuns)
+      .values({
+        id: "crn_1",
+        kind: "coding-agent",
+        executor: "desktop",
+        desktopId: "dsk_1",
+        mode: "interactive",
+        title: "Fix it",
+        status: "waiting",
+        budgetSeconds: 60,
+        startedAt: 1,
+      })
+      .run();
+    t.db
+      .insert(schema.codingPermissions)
+      .values({ approvalId: t.ids[0]!, runId: "crn_1", requestId: "req_1", answeredAt: null })
+      .run();
+  }
+
+  it("does the side effects after a read just after the expiry", async () => {
+    const t = await waiting();
+    codingWaits(t);
+    vi.setSystemTime(t.at);
+    expect((await t.bot.listApprovals()).map((a) => a.status)).toEqual(["expired"]);
+    expect(await t.bot.listApprovals("pending")).toEqual([]);
+    expect((await t.bot.listApprovals("expired")).map((a) => a.id)).toEqual(t.ids);
+    await t.bot.expireApproval({ approvalId: t.ids[0]! });
+    await t.finished();
+    expect(t.codingAnswers).toEqual([["req_1", "deny"]]);
+  });
+
+  it("does the side effects of two Approvals with the same expiry time", async () => {
+    const t = await waiting(2);
+    vi.setSystemTime(t.at + 1000);
+    await Promise.all(t.ids.map((approvalId) => t.bot.expireApproval({ approvalId })));
+    for (const approvalId of t.ids) await t.bot.expireApproval({ approvalId });
+    await t.finished();
+  });
+
+  it("refuses a late answer before the alarm runs", async () => {
+    const t = await waiting();
+    vi.setSystemTime(t.at);
+    await expect(t.bot.resolveApproval(t.ids[0]!, true)).rejects.toThrow("expired");
+    await expect(t.bot.resolveApproval(t.ids[0]!, false)).rejects.toThrow("expired");
+    await t.bot.expireApproval({ approvalId: t.ids[0]! });
+    await t.finished();
+    await expect(t.bot.resolveApproval(t.ids[0]!, true)).rejects.toThrow("expired");
+  });
+
+  it("changes Desk to expired when Stop closes the Run between the expiry and the alarm", async () => {
+    const t = await waiting();
+    vi.setSystemTime(t.at);
+    await t.bot.stopRun("run_bg");
+    await t.bot.expireApproval({ approvalId: t.ids[0]! });
+    await settle();
+    expect(t.deskStates).toEqual([["approval", t.ids[0], "expired"]]);
+    expect(t.turn("run_bg")?.status).toBe("stopped");
+  });
+
+  it("asks for another alarm when the alarm comes before the expiry time", async () => {
+    const t = await waiting();
+    const schedule = vi.spyOn(t.bot, "schedule");
+    // The scheduler of the Agents SDK drops the milliseconds.
+    vi.setSystemTime(Math.floor(t.at / 1000) * 1000);
+    await t.bot.expireApproval({ approvalId: t.ids[0]! });
+    expect(t.status(t.ids[0]!)).toBe("pending");
+    const [when, callback, payload] = schedule.mock.calls[0]!;
+    expect([callback, payload]).toEqual(["expireApproval", { approvalId: t.ids[0] }]);
+    vi.setSystemTime(Math.floor((when as Date).getTime() / 1000) * 1000);
+    await t.bot.expireApproval({ approvalId: t.ids[0]! });
+    await t.finished();
+  });
+
+  it("tries again later when Desk and the Desktop do not answer", async () => {
+    const t = await waiting(2);
+    codingWaits(t);
+    const schedule = vi.spyOn(t.bot, "schedule");
+    vi.setSystemTime(t.at + 1000);
+    t.outside.fails = true;
+    await t.bot.expireApproval({ approvalId: t.ids[0]! });
+    expect(t.turn("run_bg")?.status).toBe("waiting");
+    expect(schedule.mock.calls.map(([when, , payload]) => [(when as Date).getTime(), payload])).toEqual(
+      t.ids.map((approvalId) => [t.at + 1000 + 5 * 60_000, { approvalId }]),
+    );
+    t.outside.fails = false;
+    await t.bot.expireApproval({ approvalId: t.ids[0]! });
+    await t.finished();
+    expect(t.codingAnswers).toEqual([["req_1", "deny"]]);
+  });
+
+  it("does the side effects after a restart in the middle of them", async () => {
+    const t = await waiting(2);
+    codingWaits(t);
+    vi.setSystemTime(t.at + 1000);
+    t.outside.hangs = true;
+    void t.bot.expireApproval({ approvalId: t.ids[0]! });
+    await settle();
+    expect(t.turn("run_bg")?.status).toBe("waiting");
+    t.outside.hangs = false;
+    // No alarm: the start finds the work.
+    await t.finished(t.boot());
+    expect(t.codingAnswers).toEqual([["req_1", "deny"]]);
+    t.boot();
+    await t.finished();
+  });
+
+  it.each(["expired", "pending"] as const)(
+    "closes a Run that already waits (saved as %s), and runs no action",
+    async (saved) => {
+      const t = await waiting(2);
+      codingWaits(t);
+      // The state that the earlier version left: one answer of the User, and one expiry without side
+      // effects. A read saved it as `expired`, or its alarm came too early and it is still `pending`.
+      t.storage.kv.delete("approval-expiry-repaired");
+      const [expired, approved] = t.ids as [string, string];
+      const set = (id: string, status: Approval["status"]) =>
+        t.db.update(schema.approvals).set({ status, resolvedAt: t.at }).where(eq(schema.approvals.id, id)).run();
+      set(expired, saved);
+      set(approved, "approved");
+      vi.setSystemTime(t.at + 1000);
+      t.seen.length = 0;
+      // A first start that stops in the middle, then two full starts.
+      t.outside.hangs = true;
+      t.boot();
+      await settle();
+      t.outside.hangs = false;
+      for (let start = 0; start < 2; start += 1) {
+        const bot = t.boot();
+        await vi.waitFor(() => expect(t.turn("run_bg")?.status).toBe("failed"));
+        await settle();
+        expect(await bot.listRoutines()).toEqual([]);
+      }
+      expect(t.seen).toEqual([]);
+      expect(t.deskStates).toEqual([["approval", expired, "expired"]]);
+      expect(t.codingAnswers).toEqual([["req_1", "deny"]]);
+      expect(t.groupEvents.filter((e) => e.type === "ended")).toHaveLength(1);
+      expect(t.run("run_bg")?.status).toBe("failed");
+      expect(t.status(expired)).toBe("expired");
+    },
+  );
 });

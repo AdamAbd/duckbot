@@ -75,7 +75,9 @@ export function DeskScreen() {
 
   const renderItem = (item: DeskItem) => {
     const card = <DeskItemCard key={item.id} item={item} bot={bots.byId.get(item.botId)} />;
-    return item.id === nav.search.item ? <PageTarget key={item.id}>{card}</PageTarget> : card;
+    // A Task links to its Approval by the id of the Approval.
+    const target = item.id === nav.search.item || item.refId === nav.search.item;
+    return target ? <PageTarget key={item.id}>{card}</PageTarget> : card;
   };
 
   const botOptions = [
@@ -163,11 +165,12 @@ function DeskApproval({ bot, id }: { bot: Bot; id: string }) {
   if (!approval) return <LoadFailure subject="the Approval" onRetry={() => void list.refetch()} />;
   return (
     <ApprovalBlock
+      bot={bot.slug}
       approval={approval}
       botName={bot.name}
       busy={resolve.isPending ? (resolve.variables.approved ? "approving" : "denying") : null}
       now={Date.now()}
-      onAnswer={(approved, editedArgs) => resolve.mutate({ bot: bot.slug, id, approved, editedArgs })}
+      onAnswer={(approved, answer) => resolve.mutate({ bot: bot.slug, id, approved, ...answer })}
     />
   );
 }

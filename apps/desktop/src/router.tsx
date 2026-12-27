@@ -1,7 +1,7 @@
 import { shouldRetryQuery, useApiClient, usePlatform } from "@duckbot/data";
 import { useQuery } from "@tanstack/react-query";
 import * as features from "@duckbot/features";
-import { FeaturesRoot, type FeaturesConfig } from "@duckbot/features";
+import { FeaturesRoot, browserStorage, type FeaturesConfig } from "@duckbot/features";
 import { TanstackNavigation } from "@duckbot/features/tanstack";
 import {
   createHashHistory,
@@ -39,23 +39,6 @@ export function featureRoutes(mod: unknown = features): readonly FeatureRoute[] 
   );
 }
 
-const storage: NonNullable<FeaturesConfig["storage"]> = {
-  get: (key) => {
-    try {
-      return window.localStorage.getItem(key);
-    } catch {
-      return null;
-    }
-  },
-  set: (key, value) => {
-    try {
-      window.localStorage.setItem(key, value);
-    } catch {
-      // UI memory only.
-    }
-  },
-};
-
 /** Router root: shared navigation, `FeaturesRoot` (config + toasts), Desktop effects. */
 function DesktopRoot() {
   const { socialProviders: configured, apiBaseUrl } = useDesktopContext();
@@ -73,7 +56,7 @@ function DesktopRoot() {
     () => ({
       desktopSidebar: navigator.userAgent.includes("Macintosh") ? "macos" : "standard",
       socialProviders,
-      storage,
+      storage: browserStorage,
       openWebAccount: () => platform.openExternal(apiBaseUrl + "/?settings=account"),
       setTitle: (title) => void (document.title = title),
     }),

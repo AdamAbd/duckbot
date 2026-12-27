@@ -73,7 +73,7 @@ Planned for [M48](../roadmap/phase-3-admin.md). Only the owner of the service ca
 | `channel-reply` | Done while you were away | Channel replies | 2 (M6) |
 | `dreaming` | Done while you were away | Dreaming summaries | 1 (M2) |
 
-`/desk?item=<id>` opens Desk at one item from a notification. Planned for M43. The current code opens `/desk`.
+`/desk?item=<id>` opens Desk at one item. The id is a Desk item id, or the id of an Approval from the Task detail. Notifications use this route from M43. Until then they open `/desk`.
 
 Trigger and Heartbeat results and Policy Gate skip notices use the `routine` type. Dreaming summaries use `dreaming`, never `routine`.
 

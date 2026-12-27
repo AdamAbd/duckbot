@@ -1,3 +1,4 @@
+import { SolidLayers } from "./solid-layers";
 import { SwitchComparison } from "./switch-comparison";
 import { Bell, Check, Plus } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -232,6 +233,7 @@ function ToolbarDemo() {
 }
 
 export const sections: Section[] = [
+  { id: "solid-layers", title: "Solid Layers", render: () => <SolidLayers /> },
   { id: "switch-comparison", title: "Switch comparison", render: () => <SwitchComparison /> },
   {
     id: "primitives",
@@ -789,6 +791,12 @@ export const sections: Section[] = [
           <BoardColumn label="To do" count={2}>
             <TaskCard title="Draft launch post" detail="From you" bot="Chief of Staff" character="chief-of-staff" />
             <TaskCard title="Compare pricing pages" bot="Research Bot" character="research-bot" />
+            <TaskCard
+              title="Renew domain"
+              attention="Needs your Approval"
+              bot="Chief of Staff"
+              character="chief-of-staff"
+            />
           </BoardColumn>
           <BoardColumn label="Done" count={1}>
             <TaskCard

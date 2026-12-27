@@ -245,6 +245,28 @@ describe("M7 screens", () => {
     a.waitFor(cardIn("To do", "Ship the price page"), 20_000);
   });
 
+  it("shows Needs your Approval on the card and opens the Approval; the line goes after the decision", () => {
+    expect(call("/api/bots/code-bot/policy", "PATCH", { preset: "ask-for-changes" }).status).toBe(200);
+    a.open(`${servers.webUrl}/tasks?view=board&task=${ids["page"]}`);
+    a.waitFor(`!!document.querySelector('[data-slot="task-panel"]')`, 30_000);
+    // No reload from here on.
+    sendOverSocket("code-bot", `/tasksend ${ids["page"]} bob@example.com`);
+    const line = (selector: string) =>
+      `document.querySelector('${selector}')?.innerText.includes("Needs your Approval")`;
+    a.waitFor(`!!${line(`[data-task-id="${ids["page"]}"]`)}`, 40_000);
+    a.waitFor(`!!${line('[data-slot="task-panel"]')}`, 20_000);
+    shot("M22-8-task-needs-approval");
+    a.clickButton("Open Approval");
+    a.waitFor(`location.pathname === "/chat/code-bot"`, 20_000);
+    a.waitFor(`[...document.querySelectorAll("button")].some((b) => b.innerText.trim() === "Deny")`, 30_000);
+    shot("M22-8-approval-in-chat");
+    a.clickButton("Deny", { last: true });
+    a.waitFor(`fetch("/api/tasks/${ids["page"]}").then((r) => r.json()).then((t) => !t.approval)`, 20_000);
+    a.open(`${servers.webUrl}/tasks?view=board`);
+    a.waitFor(cardIn("In progress", "Ship the price page"), 30_000);
+    a.waitFor(`!document.body.innerText.includes("Needs your Approval")`, 20_000);
+  });
+
   it("starts a Channel Thread for a Task; the Thread shows the Task card", () => {
     a.open(`${servers.webUrl}/tasks?view=board&task=${ids["copy"]}`);
     a.waitFor(`!!document.querySelector('[data-slot="task-panel"]')`, 30_000);
@@ -310,5 +332,41 @@ describe("M7 screens", () => {
     settle();
     a.waitFor(`location.pathname === "${CALLBACK_PATH}"`, 30_000);
     expect(new URL(a.url()).searchParams.get("error")).toBe("access_denied");
+  });
+});
+
+describe("two Users in one browser", () => {
+  const channelUrl = () => `${servers.webUrl}/channels/launch`;
+  const composer = `document.querySelector('[contenteditable="true"]')`;
+  const stored = () => a.js<string>("JSON.stringify(Object.entries(localStorage))");
+
+  it("sign-out deletes the drafts, also with a second open tab", () => {
+    const other = `p2b-other-${crypto.randomUUID()}@example.test`;
+    a.open(channelUrl());
+    a.typeInComposer("Draft of the first tab");
+    a.waitFor(`JSON.stringify(Object.entries(localStorage)).includes("Draft of the first tab")`);
+    a.newTab("second", channelUrl());
+    a.waitFor(`${composer}?.innerText.includes("Draft of the first tab")`, 30_000);
+    a.typeInComposer("Second tab: ");
+    a.waitFor(`JSON.stringify(Object.entries(localStorage)).includes("Second tab: ")`);
+
+    a.switchTab("t1");
+    a.click('button[aria-label="Account menu"]');
+    a.waitFor(
+      `(() => { const item = [...document.querySelectorAll('[role="menuitem"]')].find((e) => __name(e) === "Log out"); item?.click(); return !!item; })()`,
+    );
+    a.waitFor(`location.pathname === "/sign-in"`, 30_000);
+    expect(stored()).not.toMatch(/Draft of the first tab|Second tab/);
+    a.switchTab("second");
+    a.waitFor(`location.pathname === "/sign-in"`, 30_000);
+    expect(stored()).not.toMatch(/Draft of the first tab|Second tab/);
+
+    // The second User has a Channel with the same name.
+    expect(call("/api/auth/sign-up/email", "POST", { name: "Sam Stone", email: other, password }).status).toBe(200);
+    expect(call("/api/channels", "POST", { name: "launch", bots: ["chief-of-staff"] }).status).toBeLessThan(300);
+    a.open(channelUrl());
+    a.waitFor(`!!${composer}`, 30_000);
+    expect(a.js<string>(`${composer}.innerText.trim()`)).toBe("");
+    expect(stored()).not.toMatch(/Draft of the first tab|Second tab/);
   });
 });
