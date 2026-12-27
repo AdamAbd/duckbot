@@ -23,7 +23,7 @@ function clickOn(selector: string) {
   b.waitFor(`!!document.querySelector(${JSON.stringify(selector)})`);
   settle();
   const [x, y] = b.js<[number, number]>(
-    `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`,
+    `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)]; })()`,
   );
   clickAt(x, y);
 }
@@ -56,7 +56,7 @@ beforeAll(async () => {
   expect(post("/api/auth/sign-up/email", { name: "Alex Adams", email, password: "password-e2e-1" })).toBe(200);
   const binding = { host: "example.test", header: "authorization", scheme: "Bearer " };
   const secret = { name: "SAMPLE_TOKEN", kind: "tool", vendor: null, binding, value: "sample-value-0001" };
-  expect(post("/api/vault/secrets", secret)).toBe(200);
+  expect(post("/api/vault/secrets", secret)).toBe(201);
 });
 afterAll(() => {
   b?.close();
@@ -135,6 +135,11 @@ it("closes only the dialog that is open above Settings", () => {
   b.press("Escape");
   b.waitFor(`!${nested}`);
   expect(settingsOpen()).toBe(true);
+  // The dialog above had no trigger, so it leaves the focus on the page. The next Tab must stay in Settings.
+  for (const key of ["Tab", "Tab", "Shift+Tab"]) {
+    b.press(key);
+    expect(focusInSettings(), key).toBe(true);
+  }
   openNested();
   clickAt(60, 450);
   b.waitFor(`!${nested}`);
