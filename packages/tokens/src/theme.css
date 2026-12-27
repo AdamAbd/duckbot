@@ -49,7 +49,7 @@
   --divider: #14141212;
   --flow-column-research: #ede9fe;
   --foreground: #1c1c1c;
-  /* Darker than Figma `input`: 3:1 or more on each surface (OD-10.10). `input-fill` is the Figma value, for fills. */
+  /* More contrast than Figma `input`: 3:1 or more on each surface (OD-10.10). `input-fill` is the Figma value, for fills. */
   --input: #80807b;
   --input-fill: #d9d9d5;
   --mix-primary-tint: #e7e7e4;
@@ -133,7 +133,7 @@
   --divider: #ffffff14;
   --flow-column-research: #ede9fe;
   --foreground: #f3f3f0;
-  /* Darker than Figma `input`: 3:1 or more on each surface (OD-10.10). `input-fill` is the Figma value, for fills. */
+  /* More contrast than Figma `input`: 3:1 or more on each surface (OD-10.10). `input-fill` is the Figma value, for fills. */
   --input: #8a8a85;
   --input-fill: #3a3a37;
   --mix-primary-tint: #363634;
