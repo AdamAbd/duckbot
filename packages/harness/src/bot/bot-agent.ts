@@ -18,6 +18,7 @@ import {
   presetPolicy,
   resolveBrain,
   quotedEmail,
+  emailOf,
   routineCard,
   routineIdOfApproval,
   selectedRoutineTime,
@@ -60,7 +61,6 @@ import {
   DEFAULT_SETTINGS_INPUT,
   defaultBotSettings,
   emailContext,
-  emailOf,
   emailSummary,
   extractTextParts,
   formatReplyPreview,
@@ -662,10 +662,13 @@ export class BotAgent extends Agent<HarnessEnv> {
     text: string,
     project?: { desktopId: string; folder: string; readOnly: boolean },
   ): void {
+    // An email Run never reads the chat, because its sender can be a different person.
     const working = this.db
       .select()
       .from(schema.turns)
-      .where(and(eq(schema.turns.threadId, threadId), eq(schema.turns.status, "working")))
+      .where(
+        and(eq(schema.turns.threadId, threadId), eq(schema.turns.status, "working"), ne(schema.turns.origin, "email")),
+      )
       .get();
     if (working && this.active.has(working.runId)) {
       const msg = this.appendMessage(
@@ -1031,7 +1034,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       return;
     }
     this.finishTurn(active, { ...result, status: result.status as "done" | "stopped" | "failed" });
-    if (result.status === "done" && this.hasWaitingMessages(active.threadId)) {
+    if (result.status === "done" && active.origin !== "email" && this.hasWaitingMessages(active.threadId)) {
       // Steer messages that arrived after the last Model call start one follow-up turn.
       this.startTurn({
         threadId: active.threadId,
@@ -1148,6 +1151,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   private takeSteer(active: ActiveTurn): Array<{ id: string; text: string }> {
+    if (active.origin === "email") return [];
     const rows = this.db
       .select()
       .from(schema.messages)
@@ -1679,7 +1683,9 @@ export class BotAgent extends Agent<HarnessEnv> {
       .select()
       .from(schema.messages)
       .where(and(eq(schema.messages.threadId, threadId), gt(schema.messages.seq, seq)))
-      .all();
+      .all()
+      // The late answer of an email Run belongs to its card, not to this message.
+      .filter((m) => !m.runId || this.turnOrigin(m.runId) !== "email");
     const runIds = [...new Set(later.map((m) => m.runId).filter((r): r is string => !!r))];
     for (const runId of runIds) {
       this.closeWaitingTurnIfAny(runId);
@@ -1701,6 +1707,11 @@ export class BotAgent extends Agent<HarnessEnv> {
     return { messageIds: later.map((m) => m.id), runIds };
   }
 
+  private turnOrigin(runId: string): RunOrigin | undefined {
+    return this.db.select({ origin: schema.turns.origin }).from(schema.turns).where(eq(schema.turns.runId, runId)).get()
+      ?.origin;
+  }
+
   private closeWaitingTurnIfAny(runId: string): void {
     const t = this.db.select().from(schema.turns).where(eq(schema.turns.runId, runId)).get();
     if (t?.status === "waiting") this.closeWaitingTurn(runId, "stopped", "message");
@@ -1711,7 +1722,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (this.isBusy(threadId)) return false;
     const lastUser = this.lastMessages(threadId).find((m) => m.role === "user");
     // An email Run can have sent something, so it never starts again.
-    if (!lastUser || emailOf(lastUser.parts)) return false;
+    if (!lastUser || emailOf(lastUser.parts as MessagePart[])) return false;
     const removed = this.deleteMessagesAfter(threadId, lastUser.seq);
     this.broadcast(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId, messageId: lastUser.id, removed }));
     return true;
@@ -1721,7 +1732,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   private prepareEdit(threadId: string, messageId: string, text: string): boolean {
     if (this.isBusy(threadId) || !text) return false;
     const lastUser = this.lastMessages(threadId).find((m) => m.role === "user");
-    if (!lastUser || lastUser.id !== messageId || emailOf(lastUser.parts)) return false;
+    if (!lastUser || lastUser.id !== messageId || emailOf(lastUser.parts as MessagePart[])) return false;
     this.db
       .update(schema.messages)
       .set({ parts: [{ type: "text", content: text }] })
@@ -2162,7 +2173,9 @@ export class BotAgent extends Agent<HarnessEnv> {
   private requestText({ threadId, runId }: ActiveTurn): string {
     const root = this.surfaceOf(runId)?.kind === "email" ? this.rootRunId(runId) : null;
     const m = this.lastMessages(threadId).find(
-      (r) => r.role === "user" && (root && threadId === DEFAULT_THREAD_ID ? r.runId === root : !emailOf(r.parts)),
+      (r) =>
+        r.role === "user" &&
+        (root && threadId === DEFAULT_THREAD_ID ? r.runId === root : !emailOf(r.parts as MessagePart[])),
     );
     return ((m?.parts as MessagePart[] | undefined) ?? [])
       .filter((p) => p.type === "text")

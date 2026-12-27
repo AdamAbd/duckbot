@@ -3,6 +3,7 @@ import {
   CODING_AGENT_LABELS,
   codingApproval,
   describeSchedule,
+  emailOf,
   isRoutineChange,
   mustReadApproval,
   routineCard,
@@ -211,6 +212,9 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
 
   const lastItem = () => items[items.length - 1];
 
+  /** The answer to an email stays below its card, also when the User wrote in the chat meanwhile. */
+  const isEmailRun = (runId: string) => turns.get(runId)?.origin === "email";
+
   /** The Bot item for a run: merge into the parent lineage when it is the newest item. */
   const itemFor = (runId: string, createdAt: number): BotItem => {
     const existing = lineageOf.get(runId);
@@ -218,7 +222,7 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
     const turn = turns.get(runId);
     const parent = turn?.parentRunId ? lineageOf.get(turn.parentRunId) : undefined;
     const last = lastItem();
-    if (parent && last === parent) {
+    if (parent && (last === parent || isEmailRun(runId))) {
       parent.runIds.push(runId);
       lineageOf.set(runId, parent);
       return parent;
@@ -242,6 +246,7 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
   /** Where reply text of a run goes: below any User message sent after its item (steer). */
   const replyItemFor = (runId: string, createdAt: number, key: string): BotItem => {
     const item = itemFor(runId, createdAt);
+    if (isEmailRun(runId)) return item;
     const at = items.indexOf(item);
     if (!items.slice(at + 1).some((i) => i.kind === "user")) return item;
     const last = lastItem();
@@ -280,9 +285,9 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
   for (const m of input.messages) {
     if (m.runId && hiddenHeartbeatRuns.has(m.runId)) continue;
     const created = time(m.createdAt);
-    const email = m.parts.find((p) => p.type === "text" && p.email);
-    if (m.role === "user" && email?.type === "text" && email.email) {
-      items.push({ kind: "email", id: m.id, email: email.email, createdAt: created });
+    const email = m.role === "user" ? emailOf(m.parts) : null;
+    if (email) {
+      items.push({ kind: "email", id: m.id, email, createdAt: created });
       if (m.runId && turns.has(m.runId)) itemFor(m.runId, created);
       continue;
     }
@@ -333,7 +338,8 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
   for (const t of visibleTurns) {
     if (lineageOf.has(t.runId) || input.pending.some((p) => p.runId === t.runId)) continue;
     const parent = t.parentRunId ? lineageOf.get(t.parentRunId) : undefined;
-    if (ACTIVE.has(t.status) || (parent && parent === lastItem())) itemFor(t.runId, time(t.startedAt));
+    if (ACTIVE.has(t.status) || (parent && (parent === lastItem() || isEmailRun(t.runId))))
+      itemFor(t.runId, time(t.startedAt));
   }
 
   // Optimistic User messages, each followed by its turn.

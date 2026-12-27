@@ -25,12 +25,6 @@ export function extractTextParts(parts: ReadonlyArray<MessagePart>): string {
     .join("\n\n");
 }
 
-/** The incoming email that this saved message shows as a card. */
-export function emailOf(parts: unknown): IncomingEmail | null {
-  for (const p of parts as MessagePart[]) if (p.type === "text" && p.email) return p.email;
-  return null;
-}
-
 /** The line of an incoming email in the sidebar. */
 export function emailSummary(email: IncomingEmail): string {
   return `Email from ${email.name ?? email.from}: ${email.subject || "(no subject)"}`;

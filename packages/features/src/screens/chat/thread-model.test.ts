@@ -976,6 +976,28 @@ describe("incoming email (#67)", () => {
     expect(items.map((i) => i.kind)).toEqual(["user", "bot", "email"]);
   });
 
+  it("keeps a late answer and an answered Approval below the card", () => {
+    const items = buildThread(
+      input({
+        messages: [
+          mail("e1", "r1", 1),
+          msg("a1", "assistant", "I ask you.", "r1", 2),
+          msg("u1", "user", "Question", "r2", 3),
+          msg("a2", "assistant", "Answer", "r2", 4),
+          msg("a3", "assistant", "Sent.", "r3", 5),
+        ],
+        turns: [
+          turn("r1", "done", 1, { origin: "email" }),
+          turn("r2", "done", 3),
+          turn("r3", "done", 5, { origin: "email", parentRunId: "r1" }),
+        ],
+      }),
+    );
+    expect(items.map((i) => i.kind)).toEqual(["email", "bot", "user", "bot"]);
+    expect(items[1]).toMatchObject({ runIds: ["r1", "r3"], after: [{ message: { text: "Sent." } }] });
+    expect(lastUserMessage(items)?.id).toBe("u1");
+  });
+
   it("shows the saved text when the email comes from another version", () => {
     const items = buildThread(input({ messages: [mail("e1", null, 1, { sender: "new shape" })] }));
     expect(items).toMatchObject([{ kind: "user", text: expect.stringContaining("Email from pa@example.com") }]);

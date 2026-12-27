@@ -99,7 +99,7 @@ function header(email: Email, key: string): string | null {
 
 /** The full text of the email. Markup, links, and pictures of an HTML email do not stay. */
 function fullText(email: Pick<Email, "text" | "html">): string {
-  return cleanEmailText(email.text?.trim() ? email.text : email.html ? htmlToText(email.html) : "").trim();
+  return cleanEmailText(plainBody(email)).trim();
 }
 
 /** An email without a `Message-ID`: the same date and content give the same id. */
@@ -117,10 +117,14 @@ function fromAddress(email: Email): string | null {
   return null;
 }
 
+/** The text part, or the HTML without its markup. */
+function plainBody(email: Pick<Email, "text" | "html">): string {
+  return email.text?.trim() ? email.text : email.html ? htmlToText(email.html) : "";
+}
+
 /** Plain body text the Bot reads: text part (or HTML stripped), quoted history removed. */
 export function readableBody(email: Pick<Email, "text" | "html">): string {
-  const text = email.text?.trim() ? email.text : email.html ? htmlToText(email.html) : "";
-  return stripQuotedReply(text);
+  return stripQuotedReply(plainBody(email));
 }
 
 /** System prompt of an email Surface Run: how to answer inside the same email thread. */

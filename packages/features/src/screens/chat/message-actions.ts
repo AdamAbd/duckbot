@@ -20,7 +20,7 @@ export function emailActions(text: string): MessageAction[] {
 }
 
 /**
- * The one list of actions of a message. The bar, the More menu and the mobile menu read it, in this order.
+ * The one list of actions of a message, except an email card. The bar, the More menu and the mobile menu read it, in this order.
  * Add a new action here, and its icon in `message-actions.web.tsx` and `message-actions.native.tsx` of `@duckbot/ui`.
  */
 export function messageActions({

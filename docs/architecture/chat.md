@@ -156,8 +156,8 @@ Approved on 2026-12-23. Figma reference: screens `B35` to `B40` and `L50` to `L5
 - **Keyboard:** Use Tab to go to a message. Press `E` to react, `R` to reply, or `C` to copy. Press Tab again to go to the bar. After a menu closes, the focus goes back to its button.
 - Press `↑` or `↓` on a message to mark another paragraph for `Copy this part`.
 - On a touch screen, the web app also opens the mobile menu after press and hold.
-- `messageActions()` in `packages/features/src/screens/chat/message-actions.ts` is the one list of actions for each message. The bar, the More menu, and the mobile menu read it.
-- A message that is only a card has no bubble, so it has no actions. `Retry` then shows on the last bubble of the same reply, if there is one.
+- `messageActions()` in `packages/features/src/screens/chat/message-actions.ts` is the one list of actions for each message. The bar, the More menu, and the mobile menu read it. An email card has its own list, `emailActions()`, because it copies plain text only.
+- A message of a Bot that is only a card has no bubble, so it has no actions. `Retry` then shows on the last bubble of the same reply, if there is one.
 - On a phone, `Select text` shows the Markdown source, because only a text field gives the selected words to the app.
 
 | Message | Desktop More menu | Mobile menu |
@@ -251,7 +251,9 @@ An allowed email shows as a card in the chat of the Bot. The answer of the Bot a
 - All values come from outside, so each Surface shows them as plain text. HTML, Markdown, links, and remote pictures do not work. The server removes characters that hide or reorder text.
 - The server saves the values in the field `email` of the text part ([chat.ts](../../packages/domain/src/chat.ts)). The card needs no email service. An older app shows the text of the message.
 - `Copy` is the only action. There is no `Edit` and no `Retry`, because the Run can already have sent something.
-- The Run reads only its own email thread, because an allowed sender can be a different person. Other Turns in this chat read the email as marked text from outside.
+- The Run reads only its own email thread, because an allowed sender can be a different person. When the Bot writes to one more person from this Run, that answer shares the same context.
+- A message that the User sends during this Run starts its own Turn. The Run does not read it.
+- Other Turns in this chat read the email as marked text from outside.
 - A refused email leaves nothing in the chat. A second delivery of the same email adds nothing.
 - When the Bot is paused, or has no Runs left today, the card shows and no work starts. The Bot does not start it later.
 - The card does not count as unread. The answer does.

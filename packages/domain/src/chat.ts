@@ -110,6 +110,12 @@ export function messageText(message: Pick<ChatMessage, "parts">): string {
     .join("");
 }
 
+/** The incoming email that this message shows as a card. */
+export function emailOf(parts: readonly MessagePart[]): IncomingEmail | null {
+  for (const p of parts) if (p.type === "text" && p.email) return p.email;
+  return null;
+}
+
 /** Worked Trace status mapping from TanStack tool state (chat.md "Tool State to Trace Status"). */
 export type TraceStatus = "running" | "pending" | "error" | "denied" | "stopped" | undefined;
 

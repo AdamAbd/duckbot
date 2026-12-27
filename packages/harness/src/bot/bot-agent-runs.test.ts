@@ -5,6 +5,7 @@ import {
   chatFileKey,
   ChatMessage,
   isRoutineChange,
+  messageText,
   parseDreamPlan,
   routineCard,
   routineIdOfApproval,
@@ -431,6 +432,48 @@ describe("Incoming email in the chat (#67)", () => {
     expect(chat.prepareRetry("main")).toBe(false);
     expect(chat.prepareEdit("main", before.find((m) => m.runId === "run_mail_1")!.id, "New")).toBe(false);
     expect(await bot.listMessages()).toEqual(before);
+  });
+
+  it("keeps a chat message out of a working email Run", async () => {
+    const t = setup();
+    const bot = t.boot();
+    await bot.startSurfaceRun(email(1, "/slowstep 1"));
+    await vi.waitFor(() => expect(t.seen.length).toBeGreaterThan(0));
+    expect(t.turn("run_mail_1")?.status).toBe("working");
+    send(bot, "run_chat", "main", "My private plan");
+    await done(t, "run_chat");
+    await vi.waitFor(() => expect(t.turn("run_mail_1")?.status).toBe("done"), { timeout: 4000 });
+    expect((await bot.listMessages()).find((m) => messageText(m) === "My private plan")).toMatchObject({
+      runId: "run_chat",
+      delivery: "sent",
+    });
+    t.seen.length = 0;
+    await bot.startSurfaceRun(email(2, "What is new?"));
+    await done(t, "run_mail_2");
+    expect(JSON.stringify(t.seen)).toContain("slowstep");
+    expect(JSON.stringify(t.seen)).not.toContain("My private plan");
+  });
+
+  it("keeps the late answer of an email when the User selects Retry in the chat", async () => {
+    const t = setup();
+    const bot = t.boot();
+    await bot.updatePolicy({ preset: "ask-for-changes" });
+    await bot.startSurfaceRun(email(1, "/send bob@example.com hi"));
+    const approval = await waitingApproval(bot);
+    send(bot, "run_chat", "main", "Hello");
+    await done(t, "run_chat");
+    await bot.resolveApproval(approval.id, true);
+    const late = await vi.waitFor(() => {
+      const next = t.db.select().from(schema.turns).where(eq(schema.turns.parentRunId, "run_mail_1")).get();
+      expect(next?.status).toBe("done");
+      return next!;
+    });
+    const chat = bot as unknown as { active: Map<string, unknown>; prepareRetry(threadId: string): boolean };
+    await vi.waitFor(() => expect(chat.active.size).toBe(0));
+    expect(chat.prepareRetry("main")).toBe(true);
+    const left = (await bot.listMessages()).map((m) => m.runId);
+    expect(left).toContain(late.runId);
+    expect(left.filter((r) => r === "run_chat")).toHaveLength(1);
   });
 
   it("shows the card of an allowed email when the Bot is paused, and starts no work", async () => {
