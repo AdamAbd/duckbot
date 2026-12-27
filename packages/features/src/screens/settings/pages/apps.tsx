@@ -33,7 +33,7 @@ import { ChevronRight, Plus, Server } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AgentsSection } from "../../control-plane/agents-section";
 import { APP_CATEGORIES, appCategory, appLogo, type AppCategory } from "../catalog";
-import { ConfirmDialog, ErrorState, LoadingRows, Logo, SearchField, SecretInput, errorMessage } from "../parts";
+import { ConfirmDialog, ErrorState, LoadingRows, Logo, SearchField, errorMessage } from "../parts";
 
 /** Composio's API host: the Composio key is only ever sent there. */
 const COMPOSIO_BINDING = { host: "backend.composio.dev", header: "x-api-key", scheme: "" };
@@ -107,26 +107,24 @@ function ComposioKey() {
           Connect Composio
         </Button>
         {open ? (
-          <KeyDialog service="composio" onClose={() => setOpen(false)} locked={save.isPending}>
-            <SecretInput
-              autoFocus
-              label="Composio key"
-              onCancel={() => setOpen(false)}
-              pending={save.isPending}
-              error={save.error ? errorMessage(save.error) : null}
-              onSubmit={(value) =>
-                save.mutate(
-                  { name: COMPOSIO_KEY_NAME, kind: "composio-key", vendor: null, binding: COMPOSIO_BINDING, value },
-                  {
-                    onSuccess: () => {
-                      setOpen(false);
-                      void qc.invalidateQueries({ queryKey: queryKeys.apps });
-                    },
+          <KeyDialog
+            service="composio"
+            onClose={() => setOpen(false)}
+            label="Composio key"
+            pending={save.isPending}
+            error={save.error ? errorMessage(save.error) : null}
+            onSubmit={(value) =>
+              save.mutate(
+                { name: COMPOSIO_KEY_NAME, kind: "composio-key", vendor: null, binding: COMPOSIO_BINDING, value },
+                {
+                  onSuccess: () => {
+                    setOpen(false);
+                    void qc.invalidateQueries({ queryKey: queryKeys.apps });
                   },
-                )
-              }
-            />
-          </KeyDialog>
+                },
+              )
+            }
+          />
         ) : null}
       </Box>
     </ListSection>

@@ -1,16 +1,12 @@
 import { ApiError } from "@duckbot/data";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
+  ActionDialog,
   AppLogo,
   Box,
   Button,
+  Field,
+  FieldError,
+  FieldLabel,
   InlineEmpty,
   InputGroup,
   InputGroupAddon,
@@ -24,7 +20,7 @@ import {
   type AppLogoName,
 } from "@duckbot/ui";
 import { Search } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 
 /**
  * Enter submits a single-line field: `onKeyDown` on web, `onSubmitEditing` on native. Spread on
@@ -55,6 +51,35 @@ export function isConflict(error: unknown): boolean {
   return error instanceof ApiError && error.status === 409;
 }
 
+/** The shortest value that can be a key. */
+const MIN_SECRET = 8;
+
+/**
+ * Write-only Secret value for a form (ADR 0008): kept in a ref, never in React state. The input
+ * remounts empty after `take()`.
+ */
+export function useMaskedValue() {
+  const value = useRef("");
+  const [generation, setGeneration] = useState(0);
+  const [ready, setReady] = useState(false);
+  return {
+    ready,
+    generation,
+    onChange(next: string) {
+      value.current = next;
+      setReady(next.length >= MIN_SECRET);
+    },
+    take(): string | null {
+      const secret = value.current;
+      if (secret.length < MIN_SECRET) return null;
+      value.current = "";
+      setReady(false);
+      setGeneration((g) => g + 1);
+      return secret;
+    },
+  };
+}
+
 /**
  * Masked, write-only Secret input (ADR 0008). The value never enters React state: the input is
  * uncontrolled, the value is read once on submit, the input is cleared, and the value goes to
@@ -67,9 +92,6 @@ export function SecretInput({
   pending = false,
   error,
   autoFocus,
-  minLength = 8,
-  onCancel,
-  blocked = false,
   onSubmit,
 }: {
   label: string;
@@ -78,30 +100,21 @@ export function SecretInput({
   pending?: boolean;
   error?: string | null;
   autoFocus?: boolean;
-  minLength?: number;
-  onCancel?: () => void;
-  blocked?: boolean;
   onSubmit: (value: string) => void;
 }) {
-  // The value lives in a ref (never React state) until submit, then the field remounts empty.
-  const value = useRef("");
-  const [generation, setGeneration] = useState(0);
-  const [ready, setReady] = useState(false);
+  const masked = useMaskedValue();
   const errorId = useId();
   const submit = () => {
-    if (blocked || pending || value.current.length < minLength) return;
-    const secret = value.current;
-    value.current = "";
-    setReady(false);
-    setGeneration((g) => g + 1);
-    onSubmit(secret);
+    if (pending) return;
+    const secret = masked.take();
+    if (secret) onSubmit(secret);
   };
   return (
-    <Box className={onCancel ? "flex w-full flex-col gap-4" : "flex w-full flex-row items-start gap-2"}>
+    <Box className="flex w-full flex-row items-start gap-2">
       <Box className="flex min-w-0 flex-1 flex-col gap-1.5">
         <InputGroup>
           <InputGroupInput
-            key={generation}
+            key={masked.generation}
             type="password"
             name="secret"
             autoComplete="off"
@@ -113,10 +126,7 @@ export function SecretInput({
             disabled={pending}
             aria-invalid={error ? true : undefined}
             aria-describedby={error ? errorId : undefined}
-            onChange={(e: { target: { value: string } }) => {
-              value.current = e.target.value;
-              setReady(e.target.value.length >= minLength);
-            }}
+            onChange={(e: { target: { value: string } }) => masked.onChange(e.target.value)}
             {...submitOnEnter(submit)}
           />
         </InputGroup>
@@ -126,13 +136,8 @@ export function SecretInput({
           </Text>
         ) : null}
       </Box>
-      <Box className={onCancel ? "flex flex-row justify-end gap-2" : "my-1 flex flex-row gap-2"}>
-        {onCancel ? (
-          <Button variant="outline" disabled={pending} onClick={onCancel}>
-            Cancel
-          </Button>
-        ) : null}
-        <Button disabled={!ready || blocked} loading={pending} loadingLabel="Saving…" onClick={submit}>
+      <Box className="my-1 flex flex-row gap-2">
+        <Button disabled={!masked.ready} loading={pending} loadingLabel="Saving…" onClick={submit}>
           {submitLabel}
         </Button>
       </Box>
@@ -140,10 +145,55 @@ export function SecretInput({
   );
 }
 
-/**
- * Confirm a destructive action (Delete, Remove, Disconnect). The confirm button is red. A request
- * that started cannot stop, so `Cancel` and Esc wait for its answer.
- */
+/** The masked, uncontrolled input of `useMaskedValue`. */
+export function MaskedField({
+  id,
+  label,
+  placeholder = "Paste value",
+  masked,
+  autoFocus,
+  disabled,
+  error,
+  onEnter,
+}: {
+  id: string;
+  label: string;
+  placeholder?: string;
+  masked: ReturnType<typeof useMaskedValue>;
+  autoFocus?: boolean;
+  disabled?: boolean;
+  error?: string | null;
+  onEnter: () => void;
+}) {
+  // A new input is empty, so forget the value of the last one. For example, the dialog became a drawer.
+  const clear = useEffectEvent(() => masked.onChange(""));
+  useEffect(() => clear(), []);
+  return (
+    <Field data-invalid={error ? true : undefined}>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <InputGroup>
+        <InputGroupInput
+          key={masked.generation}
+          id={id}
+          type="password"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+          placeholder={placeholder}
+          autoFocus={autoFocus}
+          disabled={disabled}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? `${id}-error` : undefined}
+          onChange={(e: { target: { value: string } }) => masked.onChange(e.target.value)}
+          {...submitOnEnter(onEnter)}
+        />
+      </InputGroup>
+      {error ? <FieldError id={`${id}-error`}>{error}</FieldError> : null}
+    </Field>
+  );
+}
+
+/** Confirm an action that deletes, removes or disconnects something. Its button is red. */
 export function ConfirmDialog({
   open,
   onOpenChange,
@@ -170,30 +220,21 @@ export function ConfirmDialog({
   onConfirm: () => void;
 }) {
   return (
-    <AlertDialog open={open} onOpenChange={(next: boolean) => (pending && !next ? undefined : onOpenChange(next))}>
-      <AlertDialogContent size="sm">
-        <AlertDialogHeader>
-          <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{description}</AlertDialogDescription>
-        </AlertDialogHeader>
-        {error ? <Text className="text-sm text-destructive">{error}</Text> : null}
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-          <AlertDialogAction
-            variant="danger"
-            disabled={disabled}
-            loading={pending}
-            loadingLabel={pendingLabel}
-            onClick={(e?: { preventDefault?: () => void }) => {
-              e?.preventDefault?.();
-              onConfirm();
-            }}
-          >
-            {confirmLabel}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ActionDialog
+      danger
+      open={open}
+      onOpenChange={onOpenChange}
+      title={title}
+      description={description}
+      error={error}
+      primaryAction={{
+        label: confirmLabel,
+        disabled,
+        loading: pending,
+        loadingLabel: pendingLabel,
+        onAction: onConfirm,
+      }}
+    />
   );
 }
 

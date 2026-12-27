@@ -1,10 +1,6 @@
 import {
+  ActionDialog,
   Button,
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -77,35 +73,28 @@ export function SurfaceMenu({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <Dialog open={renaming} onOpenChange={(open: boolean) => (savingName && !open ? undefined : setRenaming(open))}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{`Rename ${kind.toLowerCase()}`}</DialogTitle>
-          </DialogHeader>
-          <Field>
-            <FieldLabel htmlFor="surface-name">Name</FieldLabel>
-            <Input
-              id="surface-name"
-              value={draft}
-              onChange={(e: { target: { value: string } }) => setDraft(e.target.value)}
-            />
-            {renameError ? <FieldError>{errorMessage(renameError)}</FieldError> : null}
-          </Field>
-          <DialogFooter>
-            <Button variant="outline" disabled={savingName} onClick={() => setRenaming(false)}>
-              Cancel
-            </Button>
-            <Button
-              disabled={!draft.trim()}
-              loading={savingName}
-              loadingLabel="Saving…"
-              onClick={() => onRename(draft.trim(), () => setRenaming(false))}
-            >
-              Save
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ActionDialog
+        open={renaming}
+        onOpenChange={setRenaming}
+        title={`Rename ${kind.toLowerCase()}`}
+        primaryAction={{
+          label: "Save",
+          disabled: !draft.trim(),
+          loading: savingName,
+          loadingLabel: "Saving…",
+          onAction: () => onRename(draft.trim(), () => setRenaming(false)),
+        }}
+      >
+        <Field>
+          <FieldLabel htmlFor="surface-name">Name</FieldLabel>
+          <Input
+            id="surface-name"
+            value={draft}
+            onChange={(e: { target: { value: string } }) => setDraft(e.target.value)}
+          />
+          {renameError ? <FieldError>{errorMessage(renameError)}</FieldError> : null}
+        </Field>
+      </ActionDialog>
       <ConfirmDialog
         open={deleting}
         onOpenChange={setDeleting}

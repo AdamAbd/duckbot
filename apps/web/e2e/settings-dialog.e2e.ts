@@ -1,4 +1,7 @@
 import { execFileSync } from "node:child_process";
+import { mkdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { afterAll, beforeAll, expect, it } from "vite-plus/test";
 import { openBrowser, type Browser } from "./f1-browser";
 import { startServers, type Servers } from "./servers";
@@ -8,6 +11,7 @@ import { startServers, type Servers } from "./servers";
  * docs/analysis/settings-dialog-base-ui.md). It uses real keys and a real mouse: jsdom has no hit test and no `inert`.
  */
 const SESSION = `settings-dialog-${process.pid}`;
+const SHOTS = process.env["DIALOG_SHOTS"] ?? join(homedir(), ".cache/duckbot/proof/dialogs");
 const CHAT = "/chat/chief-of-staff";
 let servers: Servers;
 let b: Browser;
@@ -50,6 +54,7 @@ const openSettings = (query: string, ready: string) => {
 };
 
 beforeAll(async () => {
+  mkdirSync(SHOTS, { recursive: true });
   servers = await startServers({ webPort: 3107, emulatePort: 4121, fakePort: 4194 });
   b = openBrowser(SESSION);
   b.open(`${servers.webUrl}/sign-in`);
@@ -136,11 +141,16 @@ it("closes only the dialog that is open above Settings", () => {
     settle();
     expect(focusInSettings()).toBe(false);
   };
+  expect(focusName()).toBe("Vault");
+  // `clickButton` clicks from a script, which does not move the focus.
+  b.js(`[...document.querySelectorAll("button")].find((e) => e.textContent === "Add secret").focus()`);
   openNested();
+  b.screenshot(join(SHOTS, "add-secret.png"));
   b.press("Escape");
   b.waitFor(`!${nested}`);
+  settle();
   expect(settingsOpen()).toBe(true);
-  // The dialog above had no trigger, so it leaves the focus on the page. The next Tab must stay in Settings.
+  expect(focusName()).toBe("Add secret");
   for (const key of ["Tab", "Tab", "Shift+Tab"]) pressInside(key);
   openNested();
   clickAt(60, 450);
@@ -150,6 +160,46 @@ it("closes only the dialog that is open above Settings", () => {
   // Now the same click closes Settings.
   clickAt(60, 450);
   b.waitFor(`!${SETTINGS}`);
+});
+
+it("asks before Delete, starts at Cancel, and gives the focus back to the menu button", () => {
+  openSettings("settings=vault", "SAMPLE_TOKEN");
+  const ask = `document.querySelector('[role="alertdialog"]')`;
+  clickOn('[aria-label="SAMPLE_TOKEN options"]');
+  b.waitFor(`!!${MENU}`);
+  settle();
+  clickOn('[role="menuitem"][data-variant="destructive"]');
+  b.waitFor(`!!${ask} && !${MENU}`);
+  settle();
+  expect(focusName()).toBe("Cancel");
+  b.screenshot(join(SHOTS, "delete.png"));
+  b.press("Escape");
+  b.waitFor(`!${ask}`);
+  settle();
+  expect(settingsOpen()).toBe(true);
+  expect(focusName()).toBe("SAMPLE_TOKEN options");
+});
+
+it("opens New Bot as a drawer in a narrow window, with the focus inside", () => {
+  b.viewport(390, 844);
+  b.open(`${servers.webUrl}${CHAT}?new=bot`);
+  const drawer = `document.querySelector('[data-slot="drawer-content"]')`;
+  b.waitFor(`!!${drawer}?.contains(document.activeElement)`);
+  execFileSync("sleep", ["1"]);
+  const [bottom, buttons] = b.js<[number, [string, number, number][]]>(`(() => {
+    const d = ${drawer};
+    const list = [...d.querySelectorAll('[data-slot="drawer-footer"] button')];
+    return [d.getBoundingClientRect().bottom, list.map((e) => [e.textContent, e.offsetHeight, e.offsetWidth])];
+  })()`);
+  b.screenshot(join(SHOTS, "new-bot-drawer.png"));
+  expect(bottom).toBe(844);
+  expect(buttons).toEqual([
+    ["Create", 44, 358],
+    ["Cancel", 44, 358],
+  ]);
+  b.press("Escape");
+  b.waitFor(`!${drawer} && !location.search.includes("new=")`);
+  b.viewport(1440, 900);
 });
 
 it("works above the Bot Panel, which stays open", () => {

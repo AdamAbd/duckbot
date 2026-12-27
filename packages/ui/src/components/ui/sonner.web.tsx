@@ -39,7 +39,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
       }
       toastOptions={{
         classNames: {
-          toast: "cn-toast text-sm! font-sans",
+          toast: "cn-toast text-sm! font-sans shadow-solid-menu!",
           title: "text-sm! font-medium!",
           description: "text-sm! text-muted-foreground!",
         },
