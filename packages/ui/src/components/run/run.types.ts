@@ -15,6 +15,8 @@ export interface DiffLine {
 export interface CodingAgentRunProps {
   agent: { name: string; logo: AppLogoName };
   mode?: "simple" | "advanced";
+  /** The row with the steps. `hidden`: no row, only the result. `open`: the row starts open. */
+  traceDisplay?: "auto" | "hidden" | "open";
   state: WorkedTraceState;
   steps: readonly WorkStep[];
   elapsedMs: number;

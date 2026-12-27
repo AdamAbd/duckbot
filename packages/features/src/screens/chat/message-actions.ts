@@ -22,6 +22,7 @@ export function messageActions({
   text,
   onlyFiles = false,
   onEdit,
+  steps,
   onRetry,
 }: {
   /** The full message as Markdown. Leave it out while the reply streams. */
@@ -30,6 +31,8 @@ export function messageActions({
   onlyFiles?: boolean;
   /** Only for the last message of the User. */
   onEdit?: (() => void) | undefined;
+  /** Only for a reply with hidden steps (`stepsOf` in `thread-model.ts`). */
+  steps?: { shown: boolean; onToggle: () => void } | undefined;
   /** Only for the last Bot reply. */
   onRetry?: (() => void) | undefined;
 }): MessageAction[] {
@@ -59,6 +62,16 @@ export function messageActions({
     ...(onEdit
       ? ([
           { id: "edit", label: "Edit", places: ["more", "touch"], movesFocus: true, onAction: () => onEdit() },
+        ] satisfies MessageAction[])
+      : []),
+    ...(steps
+      ? ([
+          {
+            id: "steps",
+            label: steps.shown ? "Hide steps" : "Show steps",
+            places: ["more", "touch"],
+            onAction: () => steps.onToggle(),
+          },
         ] satisfies MessageAction[])
       : []),
     ...(onRetry

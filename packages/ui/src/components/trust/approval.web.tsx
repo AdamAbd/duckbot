@@ -7,12 +7,13 @@ import { Spinner } from "../ui/spinner";
 import type {
   ApprovalCardProps,
   ApprovalDetailsProps,
+  ApprovalPendingProps,
   ApprovalResultProps,
   ApprovalStatus,
   DockedApprovalProps,
 } from "./approval.types";
 
-const EXPIRED_DESCRIPTION = "No answer in 24 hours, so nothing was sent.";
+const EXPIRED_DESCRIPTION = "No answer in 24 hours, so the action did not run.";
 
 function Sending({ status }: { status: ApprovalStatus }) {
   return (
@@ -21,6 +22,11 @@ function Sending({ status }: { status: ApprovalStatus }) {
       {status === "denying" ? "Denying…" : "Approving…"}
     </div>
   );
+}
+
+/** Status line of an Approval that waits for the User. The same words on each screen. */
+export function ApprovalPending({ detail }: ApprovalPendingProps) {
+  return <span className="block text-warning">{["Needs your Approval", detail].filter(Boolean).join(" · ")}</span>;
 }
 
 /** Every value of a request, never cut. The same rows in chat and on Desk. */
@@ -66,6 +72,7 @@ export function ApprovalCard({
   details,
   status,
   expiredDescription = EXPIRED_DESCRIPTION,
+  error,
   onApprove,
   onDeny,
   className,
@@ -75,6 +82,7 @@ export function ApprovalCard({
   return (
     <ThreadCard
       className={className}
+      meta={status === "pending" ? <ApprovalPending /> : undefined}
       title={title}
       description={expired ? expiredDescription : description}
       headerAside={expired ? <Badge variant="secondary">Expired</Badge> : undefined}
@@ -83,6 +91,11 @@ export function ApprovalCard({
       footer={busy ? <Sending status={status} /> : undefined}
     >
       {details ? <ApprovalDetails details={details} /> : null}
+      {error && !expired ? (
+        <p role="alert" className="text-destructive">
+          {error}
+        </p>
+      ) : null}
     </ThreadCard>
   );
 }
@@ -101,7 +114,7 @@ export function ApprovalResult({ result, label, className }: ApprovalResultProps
       )}
       {/* Wraps on narrow columns (1024 px with the Bot Panel open) instead of overlapping the next row. */}
       <span className="min-w-0 [overflow-wrap:anywhere]">
-        {label ?? (result === "approved" ? "You approved" : "You denied · Nothing was sent")}
+        {label ?? (result === "approved" ? "You approved" : "You denied")}
       </span>
     </div>
   );
@@ -113,6 +126,7 @@ export function DockedApproval({
   title,
   description,
   status = "pending",
+  error,
   onShow,
   onApprove,
   onDeny,
@@ -128,7 +142,7 @@ export function DockedApproval({
       )}
     >
       <div className="flex min-w-0 flex-1 flex-col">
-        <span className="text-muted-foreground">{meta}</span>
+        {busy ? null : <ApprovalPending detail={meta} />}
         <button
           type="button"
           onClick={onShow}
@@ -137,6 +151,20 @@ export function DockedApproval({
           {title}
         </button>
         <span className="truncate text-muted-foreground">{description}</span>
+        {onApprove && onShow ? (
+          <button
+            type="button"
+            onClick={onShow}
+            className="w-fit text-left text-muted-foreground underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/30"
+          >
+            Show all values
+          </button>
+        ) : null}
+        {error ? (
+          <span role="alert" className="text-destructive">
+            {error}
+          </span>
+        ) : null}
       </div>
       {busy ? (
         <Sending status={status} />

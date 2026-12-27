@@ -54,6 +54,14 @@ describe("Chat and replies", () => {
     await s.seedBots();
     await s.ask(COS, "Compare the prices of three project tools");
     await s.ask(COS, "/read project tool prices");
+    await s.shoot("02-chat-and-replies", "steps-open", {
+      path: chat(COS),
+      ready: hasText("Echo: Compare the prices"),
+      prepare: () => {
+        s.browser.messageAction("bot", "Show steps");
+        s.browser.waitText("Worked for");
+      },
+    });
     await s.ask(COS, "Put the result in a **short list** with a link to each source");
     const conversation = { path: chat(COS), ready: hasText("Echo: Put the result") };
     await s.shoot("02-chat-and-replies", "conversation", conversation);

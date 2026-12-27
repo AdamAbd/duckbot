@@ -177,13 +177,7 @@ function ChatScreen() {
           mentionItems={mentionItems}
           skillItems={skillItems}
           onMic={() => undefined}
-          docked={
-            <DockedApproval
-              meta="Waiting for you · 1 of 2"
-              title="Reply to Dana Lee"
-              description="Send from your Gmail."
-            />
-          }
+          docked={<DockedApproval meta="1 of 2" title="Reply to Dana Lee" description="Send from your Gmail." />}
         />
       }
       rightPanel={

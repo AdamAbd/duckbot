@@ -1,5 +1,5 @@
 import { ThreadCard } from "../card/thread-card";
-import { ApprovalDetails } from "./approval";
+import { ApprovalDetails, ApprovalPending } from "./approval";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import type { EmailCardProps, EmailSendPreviewProps } from "./email.types";
@@ -44,7 +44,17 @@ export function EmailSendPreview({
   const editing = state === "edit";
   const busy = status !== "pending";
   return (
-    <ThreadCard className={className} meta={meta} title={title} description={description}>
+    <ThreadCard
+      className={className}
+      meta={
+        <>
+          {meta}
+          {busy ? null : <ApprovalPending />}
+        </>
+      }
+      title={title}
+      description={description}
+    >
       <div
         className={
           editing

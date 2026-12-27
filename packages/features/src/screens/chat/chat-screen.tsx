@@ -62,7 +62,9 @@ import {
   buildThread,
   dockedDescription,
   firstNewIndex,
+  lastBubble,
   lastUserMessage,
+  messageText,
   type BotItem,
   type BotSegment,
   type ThreadItem,
@@ -97,12 +99,6 @@ export function useReconnectWarning(value: boolean): boolean {
     return () => clearTimeout(id);
   }, [value]);
   return on;
-}
-
-/** The Markdown of a Bot message, without the source of its Generative UI card. */
-function messageText(text: string): string {
-  const { source, before, after } = splitGenUi(text);
-  return source === null ? text : [before, after].filter(Boolean).join("\n\n");
 }
 
 const SELECTION_ACTIONS = [copySelection];
@@ -153,6 +149,8 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   const uploads = useChatFiles(bot);
   const draftStore = useComposerDraft(`bot.${bot}`);
   const [newReply, setNewReply] = useState(false);
+  /** Items with open steps after `Show steps`. Only this screen knows it. */
+  const [shownSteps, setShownSteps] = useState<ReadonlySet<string>>(new Set());
   const dropRef = useRef<HTMLDivElement>(null);
   const dragCounter = useRef(0);
   const [dragging, setDragging] = useState(false);
@@ -332,7 +330,11 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   /** The question shows above the Composer, so its message has no bubble. */
   const onlyQuestion = (segment: BotSegment) =>
     segment === lastSegment && showQuestion && !question?.before && !question?.after;
-  const renderSegment = (segment: BotSegment, key: string, onRetry?: () => void): ReactNode => {
+  const renderSegment = (
+    segment: BotSegment,
+    key: string,
+    more?: Pick<Parameters<typeof messageActions>[0], "steps" | "onRetry">,
+  ): ReactNode => {
     switch (segment.kind) {
       case "text":
         if (onlyQuestion(segment)) return null;
@@ -350,7 +352,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
             onSubmitForm={submitGenUiForm}
             actions={messageActions({
               text: segment.message.streaming ? undefined : messageText(segment.message.text),
-              onRetry,
+              ...more,
             })}
           />
         );
@@ -372,16 +374,29 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
     }
   };
 
+  const toggleSteps = (id: string) =>
+    setShownSteps((shown) => {
+      const next = new Set(shown);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+
   const renderBot = (item: BotItem, isLast: boolean, dim: boolean) => {
     const texts = [...item.before, ...item.after].filter((s) => s.kind === "text");
     const streaming = texts.some((s) => s.message.streaming);
-    // A message that is only a card has no bubble for the bar.
-    const lastBubble = texts.filter((s) => messageText(s.message.text)).at(-1);
-    const retryFor = (s: BotSegment) =>
-      isLast && idle && !editing && !streaming && s === lastBubble ? chat.retry : undefined;
+    const last = lastBubble(item);
+    const { stepsOf } = item;
+    const moreFor = (s: BotSegment) =>
+      s === last && !streaming
+        ? {
+            steps: stepsOf ? { shown: shownSteps.has(stepsOf), onToggle: () => toggleSteps(stepsOf) } : undefined,
+            onRetry: isLast && idle && !editing ? chat.retry : undefined,
+          }
+        : undefined;
+    const traceDisplay = !item.stepsOnRequest ? "auto" : shownSteps.has(item.id) ? "open" : "hidden";
     return (
       <ChatTurn className={dim ? "opacity-50" : undefined}>
-        {item.before.map((s, i) => renderSegment(s, `b${i}`, retryFor(s)))}
+        {item.before.map((s, i) => renderSegment(s, `b${i}`, moreFor(s)))}
         {item.agentTrace ? (
           <CodingRunCard
             key={item.agentTrace.run.id}
@@ -390,12 +405,13 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
             initialRun={item.agentTrace.run}
             steps={item.agentTrace.steps}
             mode={mode}
+            traceDisplay={traceDisplay}
             store={chat.store}
           />
-        ) : item.trace ? (
-          <WorkedTrace {...item.trace} mode={mode} />
+        ) : item.trace && traceDisplay !== "hidden" ? (
+          <WorkedTrace {...item.trace} mode={mode} defaultOpen={traceDisplay === "open" || undefined} />
         ) : null}
-        {item.after.map((s, i) => renderSegment(s, `a${i}`, retryFor(s)))}
+        {item.after.map((s, i) => renderSegment(s, `a${i}`, moreFor(s)))}
         {item.problem?.kind === "model-key" ? (
           <ModelError onRetry={chat.retry} onUpdateKey={() => setSearch({ settings: "models" })} />
         ) : item.problem?.kind === "model" ? (
@@ -486,10 +502,11 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
     <ConnectionNotice />
   ) : docked ? (
     <DockedApproval
-      meta={`Waiting for you · ${pendingApprovals.indexOf(docked) + 1} of ${pendingApprovals.length}`}
+      meta={`${pendingApprovals.indexOf(docked) + 1} of ${pendingApprovals.length}`}
       title={docked.approval.summary}
       description={dockedDescription(docked.approval)}
       status={approvals.busy[docked.approval.id] ?? "pending"}
+      error={approvals.errors[docked.approval.id] ?? undefined}
       onShow={() => listRef.current?.scrollToItem(docked.itemId)}
       // The dock does not show the values of this Approval: the User answers on the card.
       {...(mustReadApproval(docked.approval.toolName)
@@ -552,7 +569,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
       : []),
   ];
 
-  // A docked card already says "Waiting for you"; the Jump Button only flags new replies (B18).
+  // A docked card already says "Needs your Approval"; the Jump Button only flags new replies (B18).
   const jump =
     !view.atEnd && newReply && !dockedNode ? (
       <JumpButton kind="new-reply" onJump={() => listRef.current?.scrollToEnd()} className="mx-auto self-center" />

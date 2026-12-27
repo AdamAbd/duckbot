@@ -34,6 +34,8 @@ export interface DeskCardProps {
   change?: { from: string; to: string };
   /** Approval only: every value of the request. */
   details?: readonly ApprovalDetail[];
+  /** Approval only: it waits for the User, so the card shows `Needs your Approval`. */
+  needsApproval?: boolean;
   /** The last answer failed. The card stays, and the User can answer again. */
   error?: string;
   /** Second button. Defaults follow the kind (Skip, Got it, Deny). */

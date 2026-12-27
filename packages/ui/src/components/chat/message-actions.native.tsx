@@ -1,4 +1,4 @@
-import { Copy, Pencil, RefreshCw, TextCursor, X, type LucideIcon } from "lucide-react-native";
+import { Copy, ListChecks, Pencil, RefreshCw, TextCursor, X, type LucideIcon } from "lucide-react-native";
 import { useRef, useState, type ComponentRef } from "react";
 import { Modal, Pressable, TextInput, View, useWindowDimensions, type LayoutRectangle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -11,6 +11,7 @@ const ICONS: Record<MessageActionId, LucideIcon> = {
   "copy-part": TextCursor,
   "select-text": TextCursor,
   edit: Pencil,
+  steps: ListChecks,
   retry: RefreshCw,
 };
 

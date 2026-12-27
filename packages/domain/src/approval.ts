@@ -14,7 +14,10 @@ export type InterruptKind = z.infer<typeof InterruptKind>;
 export const ApprovalStatus = z.enum(["pending", "approved", "denied", "expired"]);
 export type ApprovalStatus = z.infer<typeof ApprovalStatus>;
 
-/** Why an Approval is `denied` without a `Deny` of the User. */
+/**
+ * What closed an Approval when the answer of the User did not. With `denied`: the User did not select
+ * `Deny`. With `approved`: the User approved, and the action did not run because of this.
+ */
 export const ApprovalClosedBy = z.enum([
   /** The User sent a new message in the chat that waited. */
   "message",
@@ -22,6 +25,8 @@ export const ApprovalClosedBy = z.enum([
   "stop",
   /** The work ended before the answer. */
   "ended",
+  /** The `Approve` could reach the work only after 24 hours, so the work got Deny. */
+  "late",
 ]);
 export type ApprovalClosedBy = z.infer<typeof ApprovalClosedBy>;
 
@@ -46,7 +51,7 @@ export const Approval = z.object({
   createdAt: Timestamp,
   expiresAt: Timestamp,
   resolvedAt: Timestamp.nullable(),
-  /** Absent: the User answered, or nobody did. */
+  /** Absent: the answer of the User counts, or nobody answered. */
   closedBy: ApprovalClosedBy.optional(),
 });
 export type Approval = z.infer<typeof Approval>;

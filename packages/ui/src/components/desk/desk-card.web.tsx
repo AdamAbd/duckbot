@@ -2,7 +2,7 @@ import { cn } from "../../lib/cn";
 import { ArrowRight } from "lucide-react";
 import { DuckAvatar } from "../brand/duck-avatar";
 import { ThreadCard } from "../card/thread-card";
-import { ApprovalDetails } from "../trust/approval";
+import { ApprovalDetails, ApprovalPending } from "../trust/approval";
 import { Badge } from "../ui/badge";
 import type { DeskCardHeaderProps, DeskCardKind, DeskCardProps } from "./desk-card.types";
 
@@ -36,6 +36,7 @@ export function DeskCard({
   field,
   change,
   details,
+  needsApproval,
   error,
   secondaryAction,
   primaryAction,
@@ -46,7 +47,12 @@ export function DeskCard({
   return (
     <ThreadCard
       className={cn(viewport === "mobile" ? "max-w-mobile-content" : "max-w-chat-column", className)}
-      meta={<DeskCardHeader bot={bot} character={character} source={source} expired={kind === "expired"} />}
+      meta={
+        <>
+          <DeskCardHeader bot={bot} character={character} source={source} expired={kind === "expired"} />
+          {needsApproval ? <ApprovalPending /> : null}
+        </>
+      }
       titleSize="lg"
       quietActions={kind === "done" || kind === "expired"}
       title={title}

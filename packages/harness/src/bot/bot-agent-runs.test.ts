@@ -402,6 +402,31 @@ describe("Each Approval on Desk (#55)", () => {
     expect(await saved(stop)).toMatchObject({ status: "denied", closedBy: "stop" });
   });
 
+  it("says why an approved action did not run, and says nothing when it ran", async () => {
+    const ran = await asked();
+    await ran.bot.resolveApproval(ran.approval.id, true);
+    await vi.waitFor(() => expect(ran.turn("run_1")?.status).toBe("done"));
+    const next = (t: typeof ran) =>
+      t.db.select().from(schema.turns).where(eq(schema.turns.parentRunId, "run_1")).get()?.status;
+    await vi.waitFor(() => expect(next(ran)).toBe("done"));
+    expect(await saved(ran)).toMatchObject({ status: "approved" });
+    expect((await saved(ran))?.closedBy).toBeUndefined();
+
+    // The Policy changes while the Approval waits: the approved call does not run.
+    const blocked = await asked();
+    await blocked.bot.updatePolicy({ levels: { send: "deny" } });
+    await blocked.bot.resolveApproval(blocked.approval.id, true);
+    await vi.waitFor(() => expect(next(blocked)).toBe("failed"));
+    expect(await saved(blocked)).toMatchObject({ status: "approved", closedBy: "ended" });
+
+    // It can also allow the call: the action runs, so the card shows a normal result.
+    const allowed = await asked();
+    await allowed.bot.updatePolicy({ preset: "act-freely" });
+    await allowed.bot.resolveApproval(allowed.approval.id, true);
+    await vi.waitFor(() => expect(next(allowed)).toBe("done"));
+    expect((await saved(allowed))?.closedBy).toBeUndefined();
+  });
+
   it("keeps the Approval in chat when Desk fails, and copies it later", async () => {
     const t = setup();
     const bot = t.boot();
@@ -1210,6 +1235,20 @@ describe("Expiry of an Approval (#111)", () => {
     await t.finished();
   });
 
+  it("does not run an approved action after its 24 hours when a second Approval of the Run expires", async () => {
+    const t = await waiting(2);
+    const [first, second] = t.ids as [string, string];
+    await t.bot.resolveApproval(first, true);
+    vi.setSystemTime(t.at + 1000);
+    await t.bot.expireApproval({ approvalId: second });
+    await vi.waitFor(() => expect(t.groupEvents.at(-1)).toMatchObject({ type: "ended", status: "done" }));
+    expect(await t.bot.listRoutines()).toEqual([]);
+    expect((await t.bot.listApprovals()).find((a) => a.id === first)).toMatchObject({
+      status: "approved",
+      closedBy: "late",
+    });
+  });
+
   it("refuses a late answer before the alarm runs", async () => {
     const t = await waiting();
     vi.setSystemTime(t.at);
@@ -1388,6 +1427,10 @@ describe("Expiry of an Approval (#111)", () => {
       const last = t.boot();
       await settle();
       expect(t.turn("run_bg")?.status).toBe("stopped");
+      expect(t.db.select().from(schema.approvals).all()).toMatchObject([
+        { status: "approved", closedBy: "stop" },
+        { status: "denied", closedBy: "stop" },
+      ]);
       expect(continuations(t)).toEqual([]);
       expect(await last.listRoutines()).toEqual([]);
     });
@@ -1402,6 +1445,7 @@ describe("Expiry of an Approval (#111)", () => {
       );
       await settle();
       expect(t.turn("run_bg")?.status).toBe("failed");
+      expect(t.db.select().from(schema.approvals).get()).toMatchObject({ status: "approved", closedBy: "late" });
       expect(continuations(t)).toEqual([]);
       expect(await bot.listRoutines()).toEqual([]);
     });
@@ -1455,6 +1499,29 @@ describe("Expiry of an Approval (#111)", () => {
       expect(answers()).toBe(2);
     });
 
+    it("sends an answer again that the Desktop did not take, and says when the Run ended before it", async () => {
+      const t = await waiting(2);
+      codingWaits(t);
+      t.db.insert(schema.codingPermissions).values({ approvalId: t.ids[1]!, runId: "crn_1", requestId: "req_2" }).run();
+      t.db.update(schema.approvals).set({ runId: "crn_1" }).run();
+      const saved = (id: string) => t.db.select().from(schema.approvals).where(eq(schema.approvals.id, id)).get();
+      const [first, second] = t.ids as [string, string];
+      t.outside.fails = true;
+      await t.bot.resolveApproval(first, true);
+      t.outside.fails = false;
+      await t.bot.expireApproval({ approvalId: first });
+      expect(t.codingAnswers).toEqual([["req_1", "allow"]]);
+      expect(saved(first)).toMatchObject({ status: "approved", closedBy: null });
+
+      t.outside.fails = true;
+      await t.bot.resolveApproval(second, true);
+      t.outside.fails = false;
+      t.db.update(schema.codingRuns).set({ status: "failed" }).run();
+      await t.bot.expireApproval({ approvalId: second });
+      expect(t.codingAnswers).toHaveLength(1);
+      expect(saved(second)).toMatchObject({ status: "approved", closedBy: "ended" });
+    });
+
     it.each([
       [true, 0, "allow"],
       [false, 0, "deny"],
@@ -1474,6 +1541,9 @@ describe("Expiry of an Approval (#111)", () => {
         t.boot();
         await vi.waitFor(() => expect(t.codingAnswers).toEqual([["req_1", decision]]));
         await settle();
+        const { status, closedBy } = t.db.select().from(schema.approvals).get()!;
+        // The first answer stays, and a late Approve says that the action did not run.
+        expect([status, closedBy]).toEqual([approved ? "approved" : "denied", late ? "late" : null]);
         expect(t.db.select().from(schema.codingRuns).get()?.status).toBe("running");
         t.boot();
         await settle();

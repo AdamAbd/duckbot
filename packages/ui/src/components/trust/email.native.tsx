@@ -1,7 +1,7 @@
 import { TextInput, View } from "react-native";
 import { AUTOFILL, COLOR, Text, cn } from "../../lib/rn";
 import { ThreadCard } from "../card/thread-card.native";
-import { ApprovalDetails } from "./approval.native";
+import { ApprovalDetails, ApprovalPending } from "./approval.native";
 import { Button } from "../ui/button.native";
 import { Spinner } from "../ui/spinner.native";
 import type { EmailCardProps, EmailSendPreviewProps } from "./email.types";
@@ -46,7 +46,17 @@ export function EmailSendPreview({
   const editing = state === "edit";
   const busy = status !== "pending";
   return (
-    <ThreadCard className={className} meta={meta} title={title} description={description}>
+    <ThreadCard
+      className={className}
+      meta={
+        <>
+          {meta}
+          {busy ? null : <ApprovalPending />}
+        </>
+      }
+      title={title}
+      description={description}
+    >
       <View className={cn("flex-col gap-1 rounded-surface bg-muted px-3 py-3", editing && "border border-ring")}>
         <Text>To: {to}</Text>
         <Text className="text-muted-foreground">Subject: {subject}</Text>
