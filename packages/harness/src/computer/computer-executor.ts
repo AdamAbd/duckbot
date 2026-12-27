@@ -55,6 +55,20 @@ export function safeComputerDir(dir: string | null): string | null {
   return clean;
 }
 
+/** The project folder of a Run, for display. It is the folder that `start()` uses. */
+export function computerFolder(botId: string, folder: string | null, projectDir: string | null): string {
+  return `~/duckbot/${botId.replace(/[^\w-]/g, "")}/${[folder, projectDir].filter(Boolean).join("/") || "work"}`;
+}
+
+/** Does a Coding Agent Run get its own worktree and branch? Private chat in the default folder does not. */
+export function isolatedOnComputer(
+  run: { privateChat?: boolean; projectDir?: string | null },
+  folder: string | null,
+): boolean {
+  const project = [folder, run.projectDir].filter(Boolean).join("/");
+  return !run.privateChat || (project !== "" && project !== "work");
+}
+
 export class ComputerExecutor implements CodingExecutor {
   readonly kind = "computer" as const;
   private readonly active = new Map<string, Active>();
@@ -76,7 +90,7 @@ export class ComputerExecutor implements CodingExecutor {
     const P = project ? `${B}/${project}` : `${B}/work`;
     const git = "git -c user.name='Duck Bot' -c user.email=bot@duckbot.local";
     const isAgent = req.kind === "coding-agent" && req.agent;
-    const isolate = isAgent && (!req.privateChat || (project && project !== "work"));
+    const isolate = isAgent && isolatedOnComputer(req, this.o.folder ?? null);
     const branch = isolate ? (req.branch ?? codingRunBranch(req.runId)) : null;
     const command = isAgent
       ? vendorCommand(req.agent!, req.prompt, { model: req.model, effort: req.effort })

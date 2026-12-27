@@ -2,6 +2,7 @@ import {
   CODING_AGENT_LABELS,
   CodingAgent,
   CodingExecutor,
+  MAX_CODING_TASK_CHARS,
   type ClaudeOptions,
   type CodexOptions,
   type CodingRun,
@@ -22,7 +23,7 @@ const CodingAgentInput = z.object({
   readOnly: z.boolean().optional(),
   projectTask: z.string().optional(),
   agent: CodingAgent.describe("claude-code, codex, or agy"),
-  task: z.string().min(1).max(20_000).describe("The full task for the Coding Agent, in plain words"),
+  task: z.string().min(1).max(MAX_CODING_TASK_CHARS).describe("The full task for the Coding Agent, in plain words"),
   folder: z.string().max(1024).optional().describe("Project folder (Desktop: an allowed folder)"),
   where: CodingExecutor.optional().describe("desktop or computer. Leave empty to choose automatically"),
 });
@@ -104,6 +105,32 @@ export function codingTools(ctx: CodingToolContext): HarnessTool[] {
       executor: exec?.executor,
     };
   };
+  /** The Run of one `coding_agent` call. Its Approval and its start both use this. */
+  const agentRun = (
+    i: z.infer<typeof CodingAgentInput>,
+    where: CodingExecutor | undefined,
+  ): Omit<StartInput, "mode"> => ({
+    kind: "coding-agent",
+    privateChat: true,
+    readOnly: i.readOnly,
+    projectTask: i.projectTask,
+    pinnedFolder: !!i.desktopId,
+    agent: i.agent,
+    desktopId: ctx.desktopId,
+    ...(i.agent === "codex" ? ctx.codex : {}),
+    ...(i.agent === "claude-code" && ctx.claude
+      ? { model: ctx.claude.model, effort: ctx.claude.model === "haiku" ? undefined : ctx.claude.effort }
+      : {}),
+    prompt: i.task,
+    ...(where ? { executor: where } : {}),
+    ...(where === "desktop" && (i.agent !== "claude-code" || ctx.claude?.desktopAuth === "local_login")
+      ? { auth: "local_login" as const }
+      : {}),
+    ...(ctx.budgetSeconds ? { budgetSeconds: ctx.budgetSeconds } : {}),
+    ...(i.folder ? { projectDir: i.folder } : {}),
+    // Keep the selected Computer for this chat.
+    allowFallback: false,
+  });
   const tools: Array<HarnessTool<any>> = [
     {
       name: "coding_agent",
@@ -117,6 +144,12 @@ export function codingTools(ctx: CodingToolContext): HarnessTool[] {
       label: (i: z.infer<typeof CodingAgentInput>) => `Running ${CODING_AGENT_LABELS[i.agent] ?? "a Coding Agent"}`,
       summary: (i: z.infer<typeof CodingAgentInput>) =>
         `${CODING_AGENT_LABELS[i.agent] ?? "Coding Agent"}: ${i.task.split("\n")[0]!.slice(0, 160)}`,
+      // The computer, folder, branch, and account come from the server. If one changes before the
+      // answer, the Policy Gate runs nothing.
+      approvalInput: async (i: z.infer<typeof CodingAgentInput>) => ({
+        ...i,
+        place: await ctx.manager().placeOf({ ...agentRun(i, ctx.target ?? i.where), mode: "interactive" }),
+      }),
       execute: async (i: z.infer<typeof CodingAgentInput>, runtime: ToolRuntime) => {
         const b = base(runtime);
         const where = b.executor ?? ctx.target ?? i.where;
@@ -124,33 +157,15 @@ export function codingTools(ctx: CodingToolContext): HarnessTool[] {
           return { error: "Choose this Coding Agent as the Main model for direct chat.", code: "auth_not_allowed" };
         if (i.desktopId && (where !== "desktop" || i.desktopId !== ctx.desktopId))
           return { error: "The selected Computer changed. Choose the project again." };
-        const local = where === "desktop" && (i.agent !== "claude-code" || ctx.claude?.desktopAuth === "local_login");
         return runAndWait(
           ctx,
           {
-            kind: "coding-agent",
-            privateChat: true,
-            readOnly: i.readOnly,
-            projectTask: i.projectTask,
-            pinnedFolder: !!i.desktopId,
-            agent: i.agent,
-            desktopId: ctx.desktopId,
-            ...(i.agent === "codex" ? ctx.codex : {}),
-            ...(i.agent === "claude-code" && ctx.claude
-              ? { model: ctx.claude.model, effort: ctx.claude.model === "haiku" ? undefined : ctx.claude.effort }
-              : {}),
-            prompt: i.task,
+            ...agentRun(i, where),
             mode: b.mode,
             turnRunId: b.turnRunId,
             threadId: b.threadId,
             toolCallId: b.toolCallId,
             routineId: b.routineId,
-            ...(where ? { executor: where } : {}),
-            ...(local ? { auth: "local_login" as const } : {}),
-            ...(ctx.budgetSeconds ? { budgetSeconds: ctx.budgetSeconds } : {}),
-            ...(i.folder ? { projectDir: i.folder } : {}),
-            // Keep the selected Computer for this chat.
-            allowFallback: false,
           },
           runtime,
         );

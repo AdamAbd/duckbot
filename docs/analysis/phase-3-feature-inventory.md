@@ -136,7 +136,7 @@ These rules apply to all groups today:
   - `Expired`: `That code expired. Get a new one in the Desktop app.` After too many tries, the User waits 10 minutes.
   - `Denied`: a folder shows `No access`. A Desktop that the User removed shows `Pair again`.
 - **Missing states:**
-  - Computer name of a Run, and a complete Coding Agent Approval: [#65]. Work panel: [#64].
+  - Work panel: [#64]. Mobile check of the computer name and the complete Coding Agent Approval: [#65].
   - One next action for each Pairing, cloud Computer, key, and quota problem, and the time since a Desktop is offline: [#66].
   - The Run list before Remove, a page for each computer, a folder request, and its expiry: M39.
   - Waiting for a new Desktop, and a server without the Desktop app: M38. Name, color, and agent control: M40.

@@ -38,11 +38,20 @@ export function ApprovalCard({ title, description, details, status, onApprove, o
     >
       {details && details.length > 0 ? (
         <View className="flex-col gap-1 rounded-surface bg-muted px-3 py-3">
-          {details.map((d, i) => (
-            <Text key={d.label} className={i === 0 ? "text-foreground" : "text-muted-foreground"}>
-              {d.label}: {d.value}
-            </Text>
-          ))}
+          {details.map((d, i) =>
+            d.code ? (
+              <View key={d.label} className="flex-col gap-1">
+                <Text className="text-muted-foreground">{d.label}:</Text>
+                <Text selectable className="font-mono text-foreground">
+                  {d.value}
+                </Text>
+              </View>
+            ) : (
+              <Text key={d.label} className={i === 0 ? "text-foreground" : "text-muted-foreground"}>
+                {d.label}: {d.value}
+              </Text>
+            ),
+          )}
         </View>
       ) : null}
     </ThreadCard>

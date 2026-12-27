@@ -49,6 +49,12 @@ export const CodingRun = z.object({
   executor: CodingExecutor,
   desktopId: z.string().nullable(),
   computerId: z.string().nullable(),
+  /** The tool call that started the Run. */
+  toolCallId: z.string().nullable().default(null),
+  /** Name of the Desktop or Computer when the Run started. A later rename or removal does not change it. */
+  computerName: z.string().nullable().default(null),
+  /** Folder of the Run: a full path, or `PRIVATE_FOLDER`. Null: not known (a Run before M22). */
+  folder: z.string().nullable().default(null),
   authSource: CodingAuthSource.nullable(),
   mode: z.enum(["interactive", "scheduled"]),
   /** The work turn that delegated this Run, and its chat thread. */
@@ -86,6 +92,89 @@ export type CodingOutputChunk = z.infer<typeof CodingOutputChunk>;
 
 export const CodingRunDetail = z.object({ run: CodingRun, output: z.array(CodingOutputChunk) });
 export type CodingRunDetail = z.infer<typeof CodingRunDetail>;
+
+/** Folder value for the private folder of a Bot. It is not a project, and it has no branch. */
+export const PRIVATE_FOLDER = "@bot";
+
+/** `@bot/<id>/sub` (the Bridge reference) -> `@bot/sub`. Other folders do not change. */
+export function placeFolder(folder: string): string {
+  return folder.replace(/^@bot\/[^/]*/, PRIVATE_FOLDER);
+}
+
+/**
+ * Where a Coding Agent works, for its Approval card. Only the server and the Desktop write it, never
+ * a Model. Null: not known. `account` is a fixed list, so it cannot hold a token or a Secret value.
+ */
+export const CodingPlace = z.object({
+  agent: CodingAgent.nullable(),
+  computer: z.string().nullable(),
+  /** Folder of the Run. */
+  folder: z.string().nullable(),
+  /** Folder of the action, when the Desktop knows that it is not the Run folder. */
+  actionFolder: z.string().nullable().default(null),
+  branch: z
+    .discriminatedUnion("kind", [
+      z.object({ kind: z.literal("name"), name: z.string() }),
+      /** The Run makes its branch when it starts. */
+      z.object({ kind: z.literal("new") }),
+      z.object({ kind: z.literal("none") }),
+    ])
+    .nullable(),
+  account: CodingAuthSource.nullable(),
+});
+export type CodingPlace = z.infer<typeof CodingPlace>;
+
+const UNKNOWN_PLACE: CodingPlace = {
+  agent: null,
+  computer: null,
+  folder: null,
+  actionFolder: null,
+  branch: null,
+  account: null,
+};
+
+/** What the Approval card of a Coding Agent shows. */
+export interface CodingApproval {
+  /** `task`: start a Run. `command`: one shell command. `request`: another action of the agent. */
+  kind: "task" | "command" | "request";
+  /** Full text, or the part that is known. */
+  text: string | null;
+  /** The other values of the tool call, for example the new text of a file. */
+  values: Record<string, unknown>;
+  /** False: a part of the text, or a value, can be missing. */
+  complete: boolean;
+  place: CodingPlace;
+}
+
+/** Null when the Approval is not for a Coding Agent. A value that is missing or not valid is null. */
+export function codingApproval(a: { toolName: string; input: unknown }): CodingApproval | null {
+  if (a.toolName !== "coding_agent") return null;
+  const input = (a.input && typeof a.input === "object" ? a.input : {}) as Record<string, unknown>;
+  const place = CodingPlace.safeParse(input.place);
+  const task = typeof input.task === "string";
+  const text = task ? input.task : input.detail;
+  return {
+    kind: task ? "task" : input.tool === "Bash" || input.tool === "command" ? "command" : "request",
+    text: typeof text === "string" && text ? text : null,
+    values: input.values && typeof input.values === "object" ? { ...input.values } : {},
+    complete: task || input.complete === true,
+    place: place.success ? place.data : UNKNOWN_PLACE,
+  };
+}
+
+/** Longest task text of one Run. It holds a text file of `MAX_CHAT_FILE_CHARS`. */
+export const MAX_CODING_TASK_CHARS = 64_000;
+
+/** Longest task in bytes: the limit of the Desktop app, and of one shell argument on a Computer (128 KB). */
+const MAX_CODING_TASK_BYTES: Record<CodingExecutor, number> = { desktop: 100_000, computer: 120_000 };
+
+/** Does this task fit one Run? If not, the User must send less text. */
+export function codingTaskFits(task: string, executor: CodingExecutor): boolean {
+  if (task.length > MAX_CODING_TASK_CHARS) return false;
+  // `ComputerExecutor` quotes the task three times: one quote becomes 40 characters.
+  const sent = executor === "computer" ? task.replaceAll("'", "'".repeat(40)) : task;
+  return new TextEncoder().encode(sent).length <= MAX_CODING_TASK_BYTES[executor];
+}
 
 /** Default and maximum time for one Coding Agent Run (Bot Panel `Coding Agent time limit`). */
 export const DEFAULT_CODING_RUN_SECONDS = 30 * 60;

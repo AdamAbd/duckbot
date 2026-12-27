@@ -37,14 +37,29 @@ export function ApprovalCard({ title, description, details, status, onApprove, o
     >
       {details && details.length > 0 ? (
         <div className="flex flex-col gap-1 rounded-surface bg-muted px-3 py-3">
-          {details.map((d, i) => (
-            <p
-              key={d.label}
-              className={cn("[overflow-wrap:anywhere]", i === 0 ? "text-foreground" : "text-muted-foreground")}
-            >
-              {d.label}: {d.value}
-            </p>
-          ))}
+          {details.map((d, i) =>
+            d.code ? (
+              <div key={d.label} className="flex flex-col gap-1">
+                <span className="text-muted-foreground">{d.label}:</span>
+                <pre
+                  // A long command scrolls inside the card: the keyboard must reach it.
+                  tabIndex={0}
+                  role="region"
+                  aria-label={d.label}
+                  className="max-h-80 overflow-y-auto rounded-sm font-mono whitespace-pre-wrap text-foreground outline-none [overflow-wrap:anywhere] focus-visible:ring-3 focus-visible:ring-ring/30"
+                >
+                  {d.value}
+                </pre>
+              </div>
+            ) : (
+              <p
+                key={d.label}
+                className={cn("[overflow-wrap:anywhere]", i === 0 ? "text-foreground" : "text-muted-foreground")}
+              >
+                {d.label}: {d.value}
+              </p>
+            ),
+          )}
         </div>
       ) : null}
     </ThreadCard>

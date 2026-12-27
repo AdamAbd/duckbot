@@ -1,6 +1,6 @@
 import { BaseTextAdapter } from "@tanstack/ai/adapters";
 import { EventType, type AdapterYieldChunk, type TextOptions } from "@tanstack/ai";
-import type { CodingAgent, CodingExecutor, DesktopView } from "@duckbot/domain";
+import { codingTaskFits, type CodingAgent, type CodingExecutor, type DesktopView } from "@duckbot/domain";
 import type { SecretLedger } from "../permissions/redaction";
 
 export function canChatOnDesktop(
@@ -93,11 +93,21 @@ export class AgentChat extends BaseTextAdapter<
       .filter(Boolean);
     const latest = history.pop() ?? "";
     const prompt = [latest, this.instructions && "Bot instructions: " + this.instructions].filter(Boolean).join("\n\n");
+    // Earlier messages only fill a short task.
     const remaining = 20000 - prompt.length - 40;
     const context = remaining > 0 ? history.join("\n").slice(-remaining) : "";
     const task = this.ledger.redact(context ? prompt + "\n\nPrevious conversation for context:\n" + context : prompt);
-    if (!task || task.length > 20000) {
+    if (!task) {
       yield { type: EventType.RUN_ERROR, model, message: "Agent context unavailable", timestamp: Date.now() };
+      return;
+    }
+    if (!codingTaskFits(task, this.where)) {
+      const messageId = crypto.randomUUID();
+      const delta = "This message is too long for a Coding Agent. Send less text or fewer files.";
+      yield { type: EventType.TEXT_MESSAGE_START, model, messageId, role: "assistant", timestamp: Date.now() };
+      yield { type: EventType.TEXT_MESSAGE_CONTENT, model, messageId, delta, timestamp: Date.now() };
+      yield { type: EventType.TEXT_MESSAGE_END, model, messageId, timestamp: Date.now() };
+      yield { type: EventType.RUN_FINISHED, model, runId, threadId, finishReason: "stop", timestamp: Date.now() };
       return;
     }
     this.dispatched = true;

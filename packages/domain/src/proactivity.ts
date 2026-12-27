@@ -307,6 +307,11 @@ export function isRoutineChange(toolName: string | undefined): boolean {
   return toolName !== undefined && ROUTINE_CHANGE_TOOLS.has(toolName);
 }
 
+/** The User must read the values on the card first: no `Approve` in a notification, the dock, or a short card. */
+export function mustReadApproval(toolName: string | undefined): boolean {
+  return isRoutineChange(toolName) || toolName === "coding_agent";
+}
+
 /** Saved values of a Routine that an Approval shows. */
 export const RoutineSnapshot = z.object({
   title: z.string(),
