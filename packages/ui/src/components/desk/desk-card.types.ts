@@ -11,6 +11,15 @@ import type { ApprovalDetail } from "../trust/approval.types";
  */
 export type DeskCardKind = "needs-you" | "done" | "expired" | "proposal" | "usage";
 
+/** First line of each card on Desk: who asks, and the source at the right. Other cards take it as `meta`. */
+export interface DeskCardHeaderProps {
+  bot: string;
+  character: DuckCharacter;
+  /** Routine or app · time, for example `Morning brief · 08:02`. */
+  source: string;
+  expired?: boolean;
+}
+
 export interface DeskCardProps {
   kind: DeskCardKind;
   bot: string;
@@ -25,6 +34,8 @@ export interface DeskCardProps {
   change?: { from: string; to: string };
   /** Approval only: every value of the request. */
   details?: readonly ApprovalDetail[];
+  /** The last answer failed. The card stays, and the User can answer again. */
+  error?: string;
   /** Second button. Defaults follow the kind (Skip, Got it, Deny). */
   secondaryAction?: ActionProps;
   /** Main action, first. Defaults follow the kind (Run now, Open chat, Approve, Change limit). */

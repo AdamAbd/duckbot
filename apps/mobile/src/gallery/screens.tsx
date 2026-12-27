@@ -16,8 +16,7 @@ import {
   DrawerContent,
   DrawerHeader,
   DrawerTitle,
-  FilterBar,
-  FilterSelect,
+  FilterMenu,
   GroupHeader,
   ListSection,
   MessageList,
@@ -221,10 +220,13 @@ function DeskScreen() {
     <AppShell sidebar={<Sidebar active="desk" />}>
       <PageContent>
         <PageHeader title="Desk" description="What your Bots finished and what needs you." />
-        <FilterBar>
-          <FilterSelect label="Bot" options={[{ value: "all", label: "All bots" }]} value="all" />
-          <FilterSelect label="Type" options={[{ value: "all", label: "All types" }]} value="all" />
-        </FilterBar>
+        <FilterMenu
+          label="Filter Desk"
+          groups={[
+            { label: "Bot", options: [{ value: "all", label: "All bots" }], value: "all", onValueChange: () => {} },
+            { label: "Type", options: [{ value: "all", label: "All types" }], value: "all", onValueChange: () => {} },
+          ]}
+        />
         <GroupHeader label="Needs you" count={2} size="lg" />
         <DeskCard
           kind="proposal"

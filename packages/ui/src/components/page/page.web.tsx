@@ -8,7 +8,6 @@ import { RadioGroup, RadioGroupItem } from "../ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import type {
   ChoiceSectionProps,
-  FilterBarProps,
   FilterSelectProps,
   GroupHeaderProps,
   ListSectionProps,
@@ -107,8 +106,4 @@ export function FilterSelect({ options, value, onValueChange, label, className }
       </SelectContent>
     </Select>
   );
-}
-
-export function FilterBar({ children, className }: FilterBarProps) {
-  return <div className={cn("flex w-full items-center gap-2", className)}>{children}</div>;
 }

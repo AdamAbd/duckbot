@@ -7,6 +7,7 @@ import type { ErrorCardProps, ModelErrorProps } from "../components/chat/chat-ca
 import type { DeskCardProps } from "../components/desk/desk-card.types";
 import type { ActionBarProps } from "../components/page/action-bar.types";
 import type { DetailHeaderProps, LogoTileProps } from "../components/page/detail-header.types";
+import type { FilterMenuProps } from "../components/page/filter-menu.types";
 import type { InlineEmptyProps } from "../components/page/inline-empty.types";
 import type { GroupHeaderProps, ListSectionProps } from "../components/page/page.types";
 import type { AlertProps } from "../components/ui/alert.types";
@@ -23,6 +24,7 @@ export interface SharedParts {
   DeskCard: ComponentType<DeskCardProps>;
   DetailHeader: ComponentType<DetailHeaderProps>;
   ErrorCard: ComponentType<ErrorCardProps>;
+  FilterMenu: ComponentType<FilterMenuProps>;
   GroupHeader: ComponentType<GroupHeaderProps>;
   InlineEmpty: ComponentType<InlineEmptyProps>;
   ListCard: ComponentType<ListCardProps>;
@@ -135,6 +137,48 @@ export function sharedPartsSuite(platform: string, p: SharedParts) {
       expect(classes(screen.getByText("Tests"))).toContain("text-base");
       expect(screen.getByText("Passed")).toBeTruthy();
       expect(screen.queryByText("Expired") !== null).toBe(kind === "expired");
+    });
+  });
+
+  it(`${platform}: shows a failed answer on the Desk card and keeps its buttons`, () => {
+    render(
+      <p.DeskCard kind="needs-you" bot="Code Bot" character="code-bot" source="Now" title="Tests" error="Try again." />,
+    );
+    expect(screen.getByRole("alert").textContent).toBe("Try again.");
+    expect(buttons()).toEqual(["Run now", "Skip"]);
+  });
+
+  describe(`${platform}: the filter menu`, () => {
+    it("has all groups in one menu, and tells each selection", async () => {
+      const onBot = vi.fn();
+      const onType = vi.fn();
+      render(
+        <p.FilterMenu
+          label="Filter Desk"
+          groups={[
+            {
+              label: "Bot",
+              options: [
+                { value: "all", label: "All bots" },
+                { value: "code-bot", label: "Code Bot", character: "code-bot" },
+              ],
+              value: "code-bot",
+              onValueChange: onBot,
+            },
+            { label: "Type", options: [{ value: "routine", label: "Routines" }], value: "all", onValueChange: onType },
+          ]}
+        />,
+      );
+      const open = () => {
+        const button = screen.getByRole("button", { name: "Filter Desk" });
+        if (platform === "web") fireEvent.keyDown(button, { key: "Enter" });
+        fireEvent.click(button);
+      };
+      open();
+      for (const text of ["Bot", "All bots", "Code Bot", "Type"]) expect(await screen.findByText(text)).toBeTruthy();
+      fireEvent.click(screen.getByText("Routines"));
+      expect(onType).toHaveBeenCalledWith("routine");
+      expect(onBot).not.toHaveBeenCalled();
     });
   });
 

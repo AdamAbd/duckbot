@@ -57,6 +57,8 @@ const go = (path: string, ready: string) => {
   a.waitFor(ready, 60_000);
   a.js(`new Promise((r) => setTimeout(() => r(true), 700))`);
 };
+/** Desk has no text that is always there. */
+const DESK_READY = `!!document.querySelector('button[aria-label="Filter Desk"]')`;
 const text = (value: string) => `document.body.innerText.includes(${JSON.stringify(value)})`;
 const until = async (fn: () => Promise<boolean>) => {
   for (let i = 0; i < 150; i++) {
@@ -109,7 +111,7 @@ beforeAll(async () => {
     { name: "group", path: `/groups/${group.id}`, ready: composer },
     { name: "channel", path: "/channels/pricing-desk", ready: text("Pro plan") },
     { name: "thread", path: `/channels/pricing-desk?thread=${threadId}`, ready: text("Echo:") },
-    { name: "desk", path: "/desk", ready: text("What your Bots finished") },
+    { name: "desk", path: "/desk", ready: DESK_READY },
     { name: "tasks", path: "/tasks", ready: text("Ship the price page") },
     {
       name: "task-details",
@@ -206,7 +208,7 @@ describe("the sidebar", () => {
   it("remembers that the User hid it, and the keyboard shows it again", () => {
     go("/tasks", text("Ship the price page"));
     a.clickButton("Hide sidebar");
-    go("/desk", text("What your Bots finished"));
+    go("/desk", DESK_READY);
     expect(a.js<string[]>(BAD_CONTROLS)).toEqual([]);
     shot("hidden-1440");
     a.js(`(document.querySelector('button[aria-label="Show sidebar"]').focus(), true)`);
@@ -281,7 +283,7 @@ describe("the sidebar", () => {
 
   it("starts hidden in a narrow window, opens over the page, and closes after a choice", () => {
     a.viewport(390, 844);
-    go("/desk", text("What your Bots finished"));
+    go("/desk", DESK_READY);
     expect(a.js<boolean>(`!!document.querySelector('nav[aria-label="Main"]')`)).toBe(false);
     a.clickButton("Show sidebar");
     a.waitFor(`!!document.querySelector('nav[aria-label="Main"]')`);

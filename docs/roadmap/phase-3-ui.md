@@ -193,6 +193,7 @@ Use these parts from `packages/ui`. Each part has one contract for web and nativ
 | `CountBadge` | A number of items that wait or are new. For a quiet total, use `count` of `SectionHeader` |
 | `ThreadCard`, `CardActions` | A card in a chat or in Desk, and its buttons. The main action is first, at the left |
 | `Alert` | A message in a page. `warning` and `destructive` color only the icon and the title |
+| `FilterMenu` | All filters of a page in one menu. It is one icon button in the Top Bar |
 | `InlineEmpty` | Nothing here, no match, or a load failure, with one action. Use `Empty` only for a different layout |
 | `DetailHeader` with `LogoTile` | The top of a details page |
 | `ActionDialog` | Each question or short form (`Dialog / Action`). It is a dialog on web and Desktop, and a drawer on a phone. Give it a `primaryAction`. It adds `Cancel`, and locks `Cancel`, × and Escape while the action shows `Loading`. `danger` makes the main button red |

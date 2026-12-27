@@ -85,7 +85,7 @@ import { withFileStates, type ChatFileStates } from "../turn/chat-files";
 import { ECHO_MODEL_ID, echoModel, echoModelEnabled } from "../turn/echo-model";
 import { declineSecretRequest, notAddedNote } from "../turn/messages";
 import { modelDreamPlanner, recallPrompt, type DreamPlanner } from "../memory/dreaming";
-import { MemoryStore, redactLikelySecrets } from "../memory/memory-store";
+import { MemoryConflictError, MemoryStore, redactLikelySecrets } from "../memory/memory-store";
 import { memoryTools } from "../memory/tools";
 import { SqliteMemoryIndex, VectorizeMemoryIndex, vectorNamespace, type MemoryIndex } from "../memory/vector-index";
 import { Proactivity, type ScheduledCallback } from "../proactivity/engine";
@@ -2614,9 +2614,17 @@ export class BotAgent extends Agent<HarnessEnv> {
     return rpc(async () => {
       await this.syncProfile();
       await this.refreshVaultRedaction();
-      const proposal = this.memory().resolveProposal(id, approved ? "approved" : "denied");
+      const closeOnDesk = async () => (await this.hub()).setDeskItemState("profile-proposal", id, "resolved");
+      let proposal: ProfileProposal;
+      try {
+        proposal = this.memory().resolveProposal(id, approved ? "approved" : "denied");
+      } catch (error) {
+        // Desk can still show the card if it did not get the first answer.
+        if (error instanceof MemoryConflictError) await closeOnDesk();
+        throw error;
+      }
       if (approved) await this.pushProfile();
-      await (await this.hub()).setDeskItemState("profile-proposal", id, "resolved");
+      await closeOnDesk();
       return proposal;
     });
   }

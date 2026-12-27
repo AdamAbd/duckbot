@@ -1,7 +1,7 @@
 import { ApiError, useEmailSettings, useResolveApproval } from "@duckbot/data";
 import { effectiveApprovalStatus, routineCard } from "@duckbot/domain";
 import { ApprovalCard, ApprovalResult, EmailSendPreview } from "@duckbot/ui";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { toast } from "@duckbot/ui";
 import { CreatedRoutineCard, NewRoutineCard } from "./routine-card";
 import { approvalDescription, approvalResult, approvalRows, emailPreview, type ApprovalView } from "./thread-model";
@@ -10,8 +10,11 @@ type Busy = "approving" | "denying" | null;
 /** `choice`: the selected time of a Routine card. */
 type Answer = { editedArgs?: unknown; choice?: number };
 
-/** Resolve through REST; the card changes only when the server confirms (ADR 0011). */
-export function useApprovalActions(bot: string) {
+/**
+ * Resolve through REST; the card changes only when the server confirms (ADR 0011). `inline`: each
+ * error is in `errors`, so the item itself shows it (Desk). Without it, most errors show in a Toast.
+ */
+export function useApprovalActions(bot: string, { inline = false }: { inline?: boolean } = {}) {
   const resolve = useResolveApproval(bot);
   const pending = useRef(new Set<string>());
   const [busy, setBusy] = useState<Record<string, Busy>>({});
@@ -38,11 +41,12 @@ export function useApprovalActions(bot: string) {
           setErrors((e) => ({ ...e, [id]: message }));
           return;
         }
-        toast.error(
+        const message =
           error instanceof ApiError && error.status === 409
             ? "This was already answered."
-            : "Couldn't send your answer. Try again.",
-        );
+            : "Couldn't send your answer. Try again.";
+        if (inline) setErrors((e) => ({ ...e, [id]: message }));
+        else toast.error(message);
       })
       .finally(() => {
         pending.current.delete(id);
@@ -59,6 +63,7 @@ export function ApprovalBlock({
   botName,
   busy,
   error,
+  meta,
   onAnswer,
   now,
 }: {
@@ -67,6 +72,8 @@ export function ApprovalBlock({
   botName: string;
   busy: Busy;
   error?: string | null;
+  /** Desk: the header of a Desk card. */
+  meta?: ReactNode;
   onAnswer: (approved: boolean, answer?: Answer) => void;
   now: number;
 }) {
@@ -82,6 +89,7 @@ export function ApprovalBlock({
   if (card)
     return (
       <NewRoutineCard
+        meta={meta}
         card={card}
         expired={status === "expired"}
         busy={busy}
@@ -98,6 +106,7 @@ export function ApprovalBlock({
     const body = draft ?? email.body;
     return (
       <EmailSendPreview
+        meta={meta}
         title={approval.summary}
         description={description}
         to={email.to}
@@ -107,6 +116,7 @@ export function ApprovalBlock({
         state={editing ? "edit" : emailSettings.data?.dailyLimitReached ? "limit" : "preview"}
         edited={draft !== null && draft !== email.body}
         status={busy === "approving" ? "sending" : busy === "denying" ? "denying" : "pending"}
+        {...(error ? { error } : {})}
         onEdit={() => setEditing(true)}
         onBodyChange={setDraft}
         onCancel={() => {

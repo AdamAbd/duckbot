@@ -83,18 +83,18 @@ These rules apply to all groups today:
 
 [Gap brief](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2255-421641)
 
-- **Routes (Desk):** `/desk`, `/desk?bot=<bot>`, `/desk?type=<type>`, `/desk?item=<id>`. Types today: `approval`, `secret-request`, `missed-run`, `profile-proposal`, `usage-warning`, `routine`, `dreaming`. The type `channel-reply` shows all types ([#54]).
+- **Routes (Desk):** `/desk`, `/desk?bot=<bot>`, `/desk?type=<type>`, `/desk?item=<id>`. Types today: `approval`, `secret-request`, `missed-run`, `profile-proposal`, `usage-warning`, `routine`, `channel-reply`, `dreaming`.
 - **Routes (Memory):** `/chat/<bot>?panel=memory`, `/chat/<bot>?panel=memory&view=activity`, `/chat/<bot>?panel=memory&export=memory`. The code also has `view=profile`, `view=long-term`, and `view=changes`.
-- **Actions (Desk):** Approve, Deny, Run now, Skip, `Got it`, Open chat, View usage, Change limit, See changes, Undo. Filter by Bot and type.
+- **Actions (Desk):** Approve, Deny, Run now, Skip, `Got it`, Open chat, View usage, Change limit, See changes, Undo. Filter by Bot and type in one menu ([#54]).
 - **Actions (Memory):** Remove a Profile entry and answer a Profile Proposal. Search Long-term Memory and Forget an entry. Undo a change. Select a day and search the Activity Log. Export as Markdown or JSON.
 - **Recovery today:**
   - `Retry`: Desk load, the email preview on Desk, and Memory export. An Undo in Changes shows its error.
-  - `Offline`: Desk keeps the last result below the error.
+  - `Failed`: a failed Approve, Deny, Run now, Skip, or `Got it` shows its error on the card, and the item stays ([#54]).
+  - `Offline`: Desk keeps the last result below the error. The error tells the User to check the connection.
   - `Expired`: an expired Approval is in `Done while you were away`.
   - `Answered`: after an answer from another session, Desk loads again and shows the first result ([#55]).
   - `Denied`: the User can deny a Profile Proposal.
 - **Missing states:**
-  - Message after a failed Approve, Deny, Run now, Skip, or `Got it`. Channel replies filter. Text that names the connection: [#54].
   - Load error for the Profile, Long-term Memory, Changes, Activity Log, and the Dreaming card. Today they look empty: [#56].
   - Error after a failed Remove, Forget, or Dreaming Undo: [#56].
   - Memory counts, the Dreaming row, and the Activity Log timeline: [#84].
@@ -412,7 +412,6 @@ The check found no other difference in the 21 briefs.
 | Route table | Code at `462677d` |
 |---|---|
 | `/` is the Welcome screen. | `/` opens the default chat, or sign-in for a guest. Welcome is part of `/sign-in` and `/sign-up` on mobile. |
-| `/desk?type=channel-reply` filters Desk. | The filter shows `All types` ([#54]). |
 | `/desk?item=<id>` opens `/desk`. | Desk finds the item and marks it for 4 seconds. Only Android sends this address. |
 | No row | The code also reads `week`, `day`, `routine`, and `rbot` on `/routines`, `redirect` on `/sign-in`, and three Memory views. |
 

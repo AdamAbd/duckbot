@@ -288,6 +288,8 @@ export function useSaveSecret() {
   return useMutation({
     gcTime: 0,
     mutationFn: (body: RouteBody<"saveSecret">) => api.saveSecret(body),
+    // Offline, fail now. An answer that waits would go out later without a click.
+    networkMode: "always",
     onSuccess: async (_saved, { requestId }) => {
       if (requestId) await qc.invalidateQueries({ queryKey: queryKeys.secretRequest(requestId) });
       await qc.invalidateQueries({ queryKey: queryKeys.secrets });
@@ -540,6 +542,8 @@ export function useCancelSecretRequest() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.cancelSecretRequest(id),
+    // Offline, fail now. An answer that waits would go out later without a click.
+    networkMode: "always",
     onSuccess: (data) => {
       qc.setQueryData(queryKeys.secretRequest(data.id), data);
       void qc.invalidateQueries({ queryKey: ["desk"] });
@@ -810,7 +814,14 @@ export function useDismissDeskItem() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.dismissDeskItem(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["desk"] }),
+    // Offline, fail now. An answer that waits would run the action later without a click.
+    networkMode: "always",
+    // Also after an error: another Surface can have the first answer, or the reply was lost.
+    onSettled: (_data, error) => {
+      const loaded = qc.invalidateQueries({ queryKey: ["desk"] });
+      // The error shows at once.
+      return error ? undefined : loaded;
+    },
   });
 }
 
@@ -820,9 +831,15 @@ export function useResolveMissedRun() {
   return useMutation({
     mutationFn: (args: { bot: string; id: string; action: "run" | "skip" }) =>
       api.resolveMissedRun(args.bot, args.id, args.action),
-    onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: ["desk"] });
-      await qc.invalidateQueries({ queryKey: ["routines"] });
+    // Offline, fail now. An answer that waits would run the action later without a click.
+    networkMode: "always",
+    // Also after an error: another Surface can have the first answer, or the reply was lost.
+    onSettled: (_data, error) => {
+      const loaded = Promise.all([
+        qc.invalidateQueries({ queryKey: ["desk"] }),
+        qc.invalidateQueries({ queryKey: ["routines"] }),
+      ]);
+      return error ? undefined : loaded;
     },
   });
 }
@@ -858,9 +875,15 @@ export function useResolveProposal(bot: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (args: { id: string; approved: boolean }) => api.resolveProposal(bot, args.id, args.approved),
-    onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: queryKeys.memory(bot) });
-      await qc.invalidateQueries({ queryKey: ["desk"] });
+    // Offline, fail now. An answer that waits would run the action later without a click.
+    networkMode: "always",
+    // Also after an error: another Surface can have the first answer, or the reply was lost.
+    onSettled: (_data, error) => {
+      const loaded = Promise.all([
+        qc.invalidateQueries({ queryKey: queryKeys.memory(bot) }),
+        qc.invalidateQueries({ queryKey: ["desk"] }),
+      ]);
+      return error ? undefined : loaded;
     },
   });
 }
