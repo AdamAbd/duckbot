@@ -68,7 +68,7 @@ export const retryForwardedProps = () => ({ duckbot: { action: "retry" as const 
 export const editForwardedProps = (messageId: string) => ({ duckbot: { action: "edit" as const, messageId } });
 
 export const DUCKBOT_EVENTS = {
-  /** `{ threadId, messageId }` — a message was persisted or changed; refetch messages. */
+  /** `{ threadId, messageId, removed? }` — a message was persisted, changed or removed; refetch messages. */
   threadUpdated: "duckbot.thread-updated",
   /** `TurnStatusValue` — one Worked Trace row: status, current step, failed count. */
   turnStatus: "duckbot.turn-status",
@@ -107,7 +107,12 @@ export const DUCKBOT_EVENTS = {
 } as const;
 export type DuckbotEventName = (typeof DUCKBOT_EVENTS)[keyof typeof DUCKBOT_EVENTS];
 
-export const ThreadUpdatedValue = z.object({ threadId: z.string(), messageId: z.string() });
+export const ThreadUpdatedValue = z.object({
+  threadId: z.string(),
+  messageId: z.string(),
+  /** Retry and Edit: the replies that the server deleted, and their Turns. An old server does not send it. */
+  removed: z.object({ messageIds: z.array(z.string()), runIds: z.array(z.string()) }).optional(),
+});
 export const TurnStatusValue = z.object({
   runId: z.string(),
   threadId: z.string(),

@@ -31,6 +31,8 @@ export interface LiveState {
   approvalVersion?: number;
   /** Bumps when a message was persisted: refetch `useMessages`. */
   threadVersion: Record<string, number>;
+  /** Message ids and run ids that Retry or Edit deleted on the server. Hide them before the refetch ends. */
+  removedIds?: readonly string[];
   /** Bumps when a Desk item was added or changed: refetch `useDesk`. */
   deskVersion: number;
   /** Bumps when the server wrote a new summary of this chat: refetch `useConversations`. */
@@ -122,6 +124,15 @@ export function reduceLive(state: LiveState, event: DuckbotEvent): LiveState {
           ...state.threadVersion,
           [event.value.threadId]: (state.threadVersion[event.value.threadId] ?? 0) + 1,
         },
+        ...(event.value.removed
+          ? {
+              removedIds: [
+                ...(state.removedIds ?? []),
+                ...event.value.removed.messageIds,
+                ...event.value.removed.runIds,
+              ],
+            }
+          : {}),
       };
     case DUCKBOT_EVENTS.deskUpdated:
       return { ...state, deskVersion: (state.deskVersion ?? 0) + 1 };

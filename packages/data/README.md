@@ -259,7 +259,7 @@ Frames use the `@tanstack/ai` WebSocket encoding, so `webSocket()` from `@tansta
 | Event | Value |
 | --- | --- |
 | `duckbot.hello` | `{ activeTurns }`, once on connect. Send a `SyncFrame` for each. |
-| `duckbot.thread-updated` | `{ threadId, messageId }`. Refetch `listMessages`. |
+| `duckbot.thread-updated` | `{ threadId, messageId, removed? }`. Refetch `listMessages`. After Retry or Edit, `removed` has the ids of the deleted replies and their Turns: hide them at once. |
 | `duckbot.turn-status` | `{ runId, threadId, status, step, failedSteps, origin, ... }`. `status`: `working`, `waiting`, `done`, `stopped`, `failed`. |
 | `duckbot.work-step` | `{ threadId, step }`. One Worked Trace step (labels only, never thinking text). |
 | `duckbot.approval-updated` | `{ approvalId, status, runId }`. Show "Approved" only after this event. |

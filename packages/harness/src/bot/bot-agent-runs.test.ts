@@ -1354,6 +1354,56 @@ describe("Attached files that the Bot cannot read in full", () => {
   });
 });
 
+describe("Retry and Edit (#141)", () => {
+  async function answered() {
+    const t = setup();
+    const bot = t.boot();
+    const events: Array<{ name: string; value: Record<string, unknown> }> = [];
+    Object.assign(bot, { broadcast: (frame: string) => void events.push(JSON.parse(frame)) });
+    send(bot, "run_1", "main", "hello");
+    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
+    const [question, reply] = await bot.listMessages();
+    events.length = 0;
+    const sent: string[] = [];
+    const change = (duckbot: object) =>
+      bot.onMessage(
+        { id: "c1", send: (frame: string) => void sent.push(frame) } as never,
+        JSON.stringify({
+          threadId: "main",
+          runId: "run_2",
+          messages: [{ id: "m", role: "user", content: "new", parts: [{ type: "text", content: "new" }] }],
+          tools: [],
+          context: [],
+          state: {},
+          forwardedProps: { duckbot },
+        }),
+      );
+    return { t, bot, events, sent, change, question: question!, reply: reply! };
+  }
+
+  it.each(["retry", "edit"])("%s names the removed reply before the new Turn starts", async (action) => {
+    const { t, bot, events, change, question, reply } = await answered();
+    await change({ action, messageId: question.id });
+    await vi.waitFor(() => expect(t.turn("run_2")?.status).toBe("done"));
+    expect(events.slice(0, 2)).toMatchObject([
+      { name: "duckbot.thread-updated", value: { removed: { messageIds: [reply.id], runIds: ["run_1"] } } },
+      { name: "duckbot.turn-status", value: { runId: "run_2", status: "working" } },
+    ]);
+    expect((await bot.listMessages()).map((m) => m.runId)).toEqual(["run_1", "run_2"]);
+  });
+
+  it.each(["retry", "edit"])("%s on a paused Bot keeps the reply", async (action) => {
+    const { bot, events, sent, change, question } = await answered();
+    const before = await bot.listMessages();
+    await bot.setPaused(true);
+    events.length = 0;
+    await change({ action, messageId: question.id });
+    expect(await bot.listMessages()).toEqual(before);
+    expect(events).toEqual([]);
+    expect(sent.join()).toContain("This Bot is paused");
+  });
+});
+
 describe("Approval of a Run that works on a Task (#61)", () => {
   type TestBot = InstanceType<typeof BotAgent>;
   afterEach(() => vi.useRealTimers());
