@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 export interface AppShellProps {
   /** The one sidebar (see `AppSidebar`). */
   sidebar: ReactNode;
-  /** Quiet-pill Top Bar. */
+  /** See `TopBar`. */
   topBar?: ReactNode;
   /** Page content. Chat pages put a `ChatColumn` here. */
   children: ReactNode;

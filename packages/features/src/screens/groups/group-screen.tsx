@@ -111,7 +111,12 @@ function GroupTopBar({ group }: { group: GroupView }) {
   const remove = useDeleteGroup();
   return (
     <TopBar
-      identity={{ name: group.name, characters: pairOf(group.members) }}
+      identity={{
+        name: group.name,
+        characters: pairOf(group.members),
+        detail: `${group.members.length} ${group.members.length === 1 ? "Bot" : "Bots"}`,
+      }}
+      onBack={() => nav.navigate("/chat")}
       actions={
         <Box className="flex flex-row items-center gap-1">
           <FilterSelect

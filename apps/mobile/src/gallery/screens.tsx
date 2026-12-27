@@ -163,7 +163,13 @@ function ChatScreen() {
       sidebar={<Sidebar active="chats" onOpenSettings={() => setSettings(true)} />}
       topBar={
         <TopBar
-          identity={{ name: "Chief of Staff", characters: ["chief-of-staff"], onSelect: () => setPanel(true) }}
+          identity={{
+            name: "Chief of Staff",
+            characters: ["chief-of-staff"],
+            detail: "Opus 5.5",
+            logo: "claude",
+            onSelect: () => setPanel(true),
+          }}
           onMore={() => undefined}
         />
       }

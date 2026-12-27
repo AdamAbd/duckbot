@@ -62,7 +62,11 @@ export const screens: Record<string, { title: string; figma: string; render: () 
     render: () => (
       <AppShell
         sidebar={<Sidebar active="chats" />}
-        topBar={<TopBar identity={{ name: "Chief of Staff", characters: ["chief-of-staff"] }} />}
+        topBar={
+          <TopBar
+            identity={{ name: "Chief of Staff", characters: ["chief-of-staff"], detail: "Opus 5.5", logo: "claude" }}
+          />
+        }
         composer={<Composer placeholder="Message Chief of Staff" onMic={() => {}} onAttach={() => {}} />}
       >
         <MessageList
@@ -111,7 +115,7 @@ export const screens: Record<string, { title: string; figma: string; render: () 
     figma: "screens/D1-desk-needs-you.png",
     render: () => (
       <PageScreen active="desk">
-        <PageHeader title="Desk" description="What your Bots finished and what needs you." />
+        <PageHeader description="What your Bots finished and what needs you." />
         <FilterBar>
           <FilterSelect label="Bot" options={bots} value="all" />
           <FilterSelect label="Type" options={[{ value: "all", label: "All types" }]} value="all" />

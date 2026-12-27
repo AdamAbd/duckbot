@@ -11,6 +11,7 @@ import { startServers, type Servers } from "./servers";
  */
 
 const COS = "chief-of-staff";
+const LONG_NAME = "Quarterly finance reporter for the whole international team";
 const SHOTS = process.env["SIDEBAR_SHOTS"];
 const email = `sidebar-${Date.now()}@example.com`;
 const password = "password-e2e-1234";
@@ -89,6 +90,8 @@ beforeAll(async () => {
     value: "sample-openai-key-0001",
   });
   await api.applyOnboarding({ action: "skip" });
+  // The longest name, for the Top Bar.
+  const longBot = await api.createBot({ name: LONG_NAME, character: "code-bot", description: "Reports the numbers." });
   await api.createBot({ name: "Research Bot", character: "research-bot", description: "Finds sources." });
   const bots = [COS, "research-bot"];
   const group = await api.createGroup({ name: "Launch team for the spring release", bots });
@@ -102,6 +105,7 @@ beforeAll(async () => {
   const composer = `!!document.querySelector('[contenteditable="true"]')`;
   pages = [
     { name: "chat", path: `/chat/${COS}`, ready: composer },
+    { name: "chat-long-name", path: `/chat/${longBot.slug}`, ready: composer },
     { name: "group", path: `/groups/${group.id}`, ready: composer },
     { name: "channel", path: "/channels/pricing-desk", ready: text("Pro plan") },
     { name: "thread", path: `/channels/pricing-desk?thread=${threadId}`, ready: text("Echo:") },
@@ -169,6 +173,57 @@ describe("the sidebar", () => {
     }
     a.viewport(1440, 900);
     expect(found).toEqual({});
+  });
+
+  it.each([390, 1440])("the Top Bar shows the Bot and its Model, or the page title, at %i px", (width) => {
+    a.viewport(width, width === 390 ? 844 : 900);
+    const box = (selector: string) =>
+      a.js<{ left: number; right: number }>(
+        `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { left: r.left, right: r.right }; })()`,
+      );
+    const pill = '[data-slot="top-bar"] [data-slot="bot-identity"]';
+    const pillText = (value: string) =>
+      `document.querySelector('${pill}')?.innerText.includes(${JSON.stringify(value)})`;
+    const page = (name: string) => pages.find((p) => p.name === name)!;
+
+    go(page("chat-long-name").path, pillText("Echo"));
+    // History is the first action: the pill ends before it.
+    expect(box(pill).right).toBeLessThan(box('button[aria-label="History"]').left);
+    if (width === 390) expect(box('button[aria-label="Show sidebar"]').right).toBeLessThanOrEqual(box(pill).left);
+    a.click('button[aria-label="History"]');
+    a.waitFor(`location.search.includes("view=activity")`);
+    go(page("chat").path, pillText("Echo"));
+    a.click(pill);
+    a.waitFor(`location.search.includes("panel=profile")`);
+
+    go(page("group").path, pillText("2 Bots"));
+    expect(box(pill).right).toBeLessThan(box('[data-slot="top-bar-actions"] > *').left);
+    go(page("channel").path, pillText("pricing-desk"));
+    for (const [name, title] of [
+      ["desk", "Desk"],
+      ["tasks", "Tasks"],
+      ["routines", "Routines"],
+    ] as const) {
+      go(page(name).path, page(name).ready);
+      expect(a.js<string>(`document.querySelector('[data-slot="top-bar"] h1').textContent`)).toBe(title);
+    }
+    a.viewport(1440, 900);
+  });
+
+  it("the Top Bar shows the Backup Model when it answers", async () => {
+    const backup = { model: { vendor: "openai", model: "duckbot-echo" }, effort: "medium" } as const;
+    await api.setBotBrain("research-bot", { agent: "codex", backup });
+    const detail = `document.querySelector('[data-slot="bot-detail"]')?.textContent`;
+    go("/chat/research-bot", `${detail} === "Codex"`);
+    // No computer has Codex, so the Backup Model answers.
+    a.typeInComposer("Hello");
+    a.press("Enter");
+    a.waitFor(`${detail} === "Echo · Backup"`);
+    a.waitFor(`document.querySelector('[data-slot="top-bar"] [data-slot="duck-avatar"]').dataset.state === "idle"`);
+    shot("backup-1440");
+    go("/chat/research-bot", `${detail} === "Echo · Backup"`);
+    await api.setBotBrain("research-bot", {});
+    go("/chat/research-bot", `${detail} === "Echo"`);
   });
 
   it("starts hidden in a narrow window, opens over the page, and closes after a choice", () => {

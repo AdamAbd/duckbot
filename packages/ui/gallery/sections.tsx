@@ -435,9 +435,20 @@ export const sections: Section[] = [
           </div>
           <div className="flex flex-col gap-6">
             <div className="w-[1120px] border border-border">
-              <TopBar identity={{ name: "Chief of Staff", characters: ["chief-of-staff"] }} />
+              <TopBar
+                identity={{
+                  name: "Quarterly finance reporter for the whole team",
+                  characters: ["chief-of-staff"],
+                  detail: "Gemini 3 Pro · Backup",
+                  logo: "gemini",
+                  onSelect: () => {},
+                }}
+                onHistory={() => {}}
+                onMore={() => {}}
+              />
             </div>
-            <BotIdentity name="Launch team" characters={["research-bot", "code-bot"]} />
+            <BotIdentity name="Launch team" characters={["research-bot", "code-bot"]} detail="3 Bots" />
+            <BotIdentity name="pricing-desk" />
             <Row label="Usage Ring + popover body">
               <UsageRing limits={[0.3, 0.7]} />
               <UsageRing limits={[0.95]} />

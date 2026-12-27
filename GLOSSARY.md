@@ -82,9 +82,17 @@ The part of the Sidebar with all Bots, Groups, and Channels that are not under `
 The small menu opened from the User avatar and name at the bottom of the Sidebar. It shows the User name, email, `Account`, `Notifications`, and `Log out`.
 *Do not use*: Profile menu, Account popover
 
-**Quiet-pill Top Bar**
-The minimal top bar displaying the centred Bot identity pill, with `History` and `More` actions on chat pages only.
-*Do not use*: Chat header bar, model selector pill
+**Top Bar**
+The bar at the top of each page. In a conversation, it shows the Bot Identity and the actions. On other pages, it shows a centered title and the actions of the page.
+*Do not use*: Quiet-pill Top Bar, chat header bar
+
+**Bot Identity**
+The raised pill in the Top Bar of a conversation. It shows the avatar, the name, and the active Model of the Bot. It opens the Bot Panel. It does not change the Model. If the Backup Model answers, the pill shows that Model and `Backup`. A Group shows its number of Bots, and a Channel shows only its name. These two pills do not open a panel. On mobile, the pill is beside Back.
+*Do not use*: Model selector pill, chat title
+
+**Work Panel**
+The 400 px right-side panel that shows the Computer screen and the activity of one Bot, with Stop. The `Work` button in the Top Bar opens it. A Group does not have this button. It is separate from the Bot Panel. On mobile, it is a drawer from the bottom. Planned for M22.
+*Do not use*: Activity drawer, computer panel
 
 **Brand Panel**
 The brand-blue (`#0B4EB6`) panel with the yellow `duckvatar` shown beside sign-up and sign-in forms on desktop.

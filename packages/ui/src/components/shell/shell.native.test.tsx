@@ -53,6 +53,38 @@ describe("native AppShell", () => {
     expect(history).toHaveBeenCalledOnce();
     expect(more).toHaveBeenCalledOnce();
   });
+  it("puts Back beside the pill, which shows the Model and opens the Bot Panel", () => {
+    const back = vi.fn(),
+      panel = vi.fn();
+    render(
+      <AppShell
+        sidebar={null}
+        topBar={
+          <TopBar
+            onBack={back}
+            identity={{ name: "Chief of Staff", characters: ["chief-of-staff"], detail: "Opus 5.5", onSelect: panel }}
+          />
+        }
+      >
+        <span>Thread</span>
+      </AppShell>,
+    );
+    expect(screen.queryByLabelText("Menu")).toBeNull();
+    fireEvent.click(screen.getByLabelText("Back"));
+    fireEvent.click(screen.getByLabelText("Chief of Staff, Opus 5.5"));
+    expect(back).toHaveBeenCalledOnce();
+    expect(panel).toHaveBeenCalledOnce();
+  });
+  it("a Group and a Channel show their name, and their pill is not a button", () => {
+    render(
+      <>
+        <TopBar identity={{ name: "Launch team", characters: ["research-bot", "code-bot"], detail: "3 Bots" }} />
+        <TopBar identity={{ name: "pricing-desk" }} />
+      </>,
+    );
+    for (const text of ["Launch team", "3 Bots", "pricing-desk"]) expect(screen.getByText(text)).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
   it("the Top Bar hamburger opens the sidebar drawer; picking a chat closes it", () => {
     const onSelect = vi.fn();
     render(

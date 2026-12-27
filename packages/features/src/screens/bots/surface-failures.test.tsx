@@ -304,6 +304,19 @@ describe.each(ALL)("a failed message (%s)", (place) => {
   });
 });
 
+it("the Top Bar shows a Group with its number of Bots, and a Channel with its name", async () => {
+  open("group");
+  const bar = await screen.findByRole("banner");
+  await waitFor(() => expect(bar.querySelector('[data-slot="bot-identity"]')?.textContent).toBe("Launch team 1 Bot"));
+  expect(within(bar).getByRole("combobox", { name: "Who replies" })).toBeTruthy();
+  expect(within(bar).getByRole("button", { name: "Group options" })).toBeTruthy();
+  cleanup();
+  open("channel");
+  await waitFor(() =>
+    expect(document.querySelector('header [data-slot="bot-identity"]')?.textContent?.trim()).toBe("pricing-desk"),
+  );
+});
+
 describe("the returned text", () => {
   it("becomes a new message with a new key after an edit", async () => {
     server.failures.push("refused");
