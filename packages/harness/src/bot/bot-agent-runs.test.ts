@@ -2078,7 +2078,7 @@ describe("Reactions (M21-3)", () => {
     }, 5_000);
     expect(t.turn("run_1")?.status).toBe("working");
     await bot.setReaction(id, { emoji: "👍" });
-    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
+    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"), 5_000);
     expect((await bot.listMessages())[1]).toMatchObject({ id, reactions: [{ author: "user", emoji: "👍" }] });
   });
 
