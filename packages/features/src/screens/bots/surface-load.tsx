@@ -42,7 +42,7 @@ export function SurfaceRefreshError({ onRetry, className }: { onRetry: () => unk
         title="Could not load new messages"
         description={CHECK}
         footer={
-          <Box className="flex flex-row justify-end">
+          <Box className="flex flex-row">
             <RetryButton label="Retry" onRetry={onRetry} />
           </Box>
         }

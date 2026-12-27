@@ -218,7 +218,7 @@ function DeskScreen() {
           <FilterSelect label="Bot" options={[{ value: "all", label: "All bots" }]} value="all" />
           <FilterSelect label="Type" options={[{ value: "all", label: "All types" }]} value="all" />
         </FilterBar>
-        <GroupHeader label="Needs you" meta="2" />
+        <GroupHeader label="Needs you" count={2} size="lg" />
         <DeskCard
           kind="proposal"
           bot="Chief of Staff"

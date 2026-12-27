@@ -2,11 +2,11 @@ import type { ActionProps, DuckCharacter, Viewport } from "../../lib/types";
 
 /**
  * Desk feed card kinds (Figma `Feature / Desk / Desk Card`):
- * - `needs-you`: Skip (Outline) + Run now.
- * - `done`: Got it (Outline) + Open chat.
+ * - `needs-you`: Run now + Skip.
+ * - `done`: Open chat + Got it, both quiet: the card does not wait for the User.
  * - `expired`: an Approval with no answer in 24 hours; neutral `Expired` badge.
- * - `proposal`: a Profile Proposal from Dreaming (field + change), Deny + Approve.
- * - `usage`: a usage warning as a share of a limit, never money. Got it + Change limit.
+ * - `proposal`: a Profile Proposal from Dreaming (field + change), Approve + Deny.
+ * - `usage`: a usage warning as a share of a limit, never money. Change limit + Got it.
  */
 export type DeskCardKind = "needs-you" | "done" | "expired" | "proposal" | "usage";
 
@@ -22,9 +22,9 @@ export interface DeskCardProps {
   field?: string;
   /** Proposal only: the old and the new value. */
   change?: { from: string; to: string };
-  /** Outline action. Defaults follow the kind (Skip, Got it, Deny). */
+  /** Second button. Defaults follow the kind (Skip, Got it, Deny). */
   secondaryAction?: ActionProps;
-  /** Primary action. Defaults follow the kind (Run now, Open chat, Approve, Change limit). */
+  /** Main action, first. Defaults follow the kind (Run now, Open chat, Approve, Change limit). */
   primaryAction?: ActionProps;
   viewport?: Viewport;
   className?: string;

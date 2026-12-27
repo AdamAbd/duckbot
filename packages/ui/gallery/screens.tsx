@@ -117,7 +117,7 @@ export const screens: Record<string, { title: string; figma: string; render: () 
           <FilterSelect label="Type" options={[{ value: "all", label: "All types" }]} value="all" />
         </FilterBar>
         <div className="flex flex-col gap-3">
-          <GroupHeader label="Needs you" meta="2" />
+          <GroupHeader label="Needs you" count={2} size="lg" />
           <DeskCard
             kind="needs-you"
             secondaryAction={{ label: "Deny" }}
@@ -138,7 +138,7 @@ export const screens: Record<string, { title: string; figma: string; render: () 
           />
         </div>
         <div className="flex flex-col gap-3">
-          <GroupHeader label="Done while you were away" meta="3" />
+          <GroupHeader label="Done while you were away" size="lg" />
           <DeskCard
             kind="done"
             bot="Research Bot"

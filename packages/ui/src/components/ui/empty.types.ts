@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 
-export type EmptyMediaVariant = "default" | "icon";
+export type EmptyMediaVariant = "default" | "icon" | "tile";
 
 /** Shared contract of `Empty`. Platform props pass through. */
 export interface EmptyProps {

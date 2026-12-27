@@ -21,12 +21,10 @@ import {
   DeskCard,
   DreamingDiffCard,
   Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
   FilterBar,
   FilterSelect,
   GroupHeader,
+  InlineEmpty,
   PageContent,
   PageTarget,
   PageHeader,
@@ -114,25 +112,23 @@ export function DeskScreen() {
         ) : (desk.isError || desk.isPaused) && needsYou.length === 0 && done.length === 0 ? (
           <LoadFailure subject="Desk" onRetry={() => desk.refetch()} />
         ) : needsYou.length === 0 && done.length === 0 ? (
-          <Empty className="border border-border">
-            <EmptyHeader>
-              <EmptyTitle>All caught up</EmptyTitle>
-              <EmptyDescription>Your Bots post here when they finish something or need you.</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
+          <InlineEmpty
+            title="All caught up"
+            description="Your Bots post here when they finish something or need you."
+          />
         ) : type === "dreaming" ? (
           <DreamingFeed items={done} bots={bots.byId} />
         ) : (
           <Box className="flex flex-col gap-6">
             {needsYou.length > 0 ? (
               <Box className="flex flex-col gap-3">
-                <GroupHeader label="Needs you" meta={String(needsYou.length)} />
+                <GroupHeader size="lg" label="Needs you" count={needsYou.length} />
                 {needsYou.map(renderItem)}
               </Box>
             ) : null}
             {done.length > 0 ? (
               <Box className="flex flex-col gap-3">
-                <GroupHeader label="Done while you were away" meta={String(done.length)} />
+                <GroupHeader size="lg" label="Done while you were away" />
                 {done.map(renderItem)}
               </Box>
             ) : null}
@@ -397,7 +393,7 @@ function DreamingFeed({ items, bots }: { items: DeskItem[]; bots: Map<string, Bo
         const label = day === today ? "Last night" : shortDay(day);
         return (
           <Box key={item.id} className="flex flex-col gap-3">
-            <GroupHeader label={label} meta="Dreaming" />
+            <GroupHeader size="lg" label={label} meta="Dreaming" />
             <DreamingRun bot={bots.get(item.botId)} runId={item.meta.runId ?? item.refId} />
           </Box>
         );

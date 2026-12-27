@@ -15,13 +15,14 @@ import {
   SelectTrigger,
   SelectValue,
   Text,
+  InlineEmpty,
 } from "@duckbot/ui";
 import { useForm, useSelector } from "@tanstack/react-form";
 import { useCallback, useMemo, useState } from "react";
 import { z } from "zod";
 import { hostOf } from "../catalog";
 import { useHeaderAction } from "../header";
-import { ConfirmDialog, EmptyState, ErrorState, LoadingRows, errorMessage, submitOnEnter } from "../parts";
+import { ConfirmDialog, ErrorState, LoadingRows, errorMessage, submitOnEnter } from "../parts";
 import { ACTION_CLASS_LABELS } from "../../bot/policy-model";
 
 const NONE = "__none";
@@ -187,11 +188,11 @@ export function McpReviewPage({ id, onDone }: { id: string; onDone: () => void }
   if (servers.isError) return <ErrorState error={servers.error} onRetry={() => servers.refetch()} />;
   if (!server)
     return (
-      <EmptyState title="This server is gone">
+      <InlineEmpty title="This server is gone">
         <Button variant="outline" onClick={onDone}>
           Back to Apps
         </Button>
-      </EmptyState>
+      </InlineEmpty>
     );
 
   const host = hostOf(server.url);
