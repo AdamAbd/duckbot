@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { ApprovalCard } from "./approval";
+import { ApprovalCard, DockedApproval } from "./approval";
 
 afterEach(cleanup);
 
@@ -34,4 +34,12 @@ describe("ApprovalCard", () => {
     expect(screen.getByText("No answer in 24 hours, so nothing was sent.")).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
   });
+});
+
+it("the docked card offers Show when the User must read the card first", () => {
+  const onShow = vi.fn();
+  render(<DockedApproval meta="1 of 1" title="Create a Routine" description="" onShow={onShow} onDeny={() => {}} />);
+  expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Show" }));
+  expect(onShow).toHaveBeenCalledTimes(1);
 });

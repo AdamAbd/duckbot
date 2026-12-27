@@ -1,6 +1,13 @@
 import type { ChatMessage, TurnState } from "@duckbot/domain";
 import { describe, expect, it } from "vite-plus/test";
-import { buildThread, dockedDescription, firstNewIndex, lastUserMessage, type ThreadInput } from "./thread-model";
+import {
+  buildThread,
+  dockedDescription,
+  firstNewIndex,
+  lastUserMessage,
+  routineDetails,
+  type ThreadInput,
+} from "./thread-model";
 
 const T = (s: number) => new Date(Date.UTC(2026, 11, 11, 9, 0, s)).toISOString();
 
@@ -423,5 +430,51 @@ describe("dockedDescription", () => {
   it("names the app when the tool belongs to one (Figma C7)", () => {
     expect(dockedDescription({ actionClass: "send", toolName: "gmail_send_email" })).toBe("Send from your Gmail.");
     expect(dockedDescription({ actionClass: "send", toolName: "echo_send" })).toBe("Send this.");
+  });
+});
+
+describe("routineDetails", () => {
+  const saved = {
+    title: "Brief",
+    prompt: "Read the page",
+    schedule: "0 7 * * *",
+    timezone: "Asia/Jakarta",
+    execution: "cloud",
+    status: "paused",
+    watchUrl: "https://example.org/a",
+  };
+
+  it("shows each value of a new Routine in full", () => {
+    const prompt = "word ".repeat(700);
+    const watchUrl = `https://example.org/${"a".repeat(400)}`;
+    expect(
+      routineDetails({
+        title: "Brief",
+        prompt,
+        schedule: "5 7 * * 1-5",
+        timezone: "Asia/Jakarta",
+        execution: "cloud",
+        watchUrl,
+      }),
+    ).toEqual([
+      { label: "Name", value: "Brief" },
+      { label: "Instructions", value: prompt },
+      { label: "Schedule", value: "Every weekday at 07:05" },
+      { label: "Timezone", value: "Asia/Jakarta" },
+      { label: "Only runs when this page changes", value: watchUrl },
+      { label: "Runs on", value: "Cloud" },
+    ]);
+  });
+
+  it("shows the saved values, and marks the changed ones", () => {
+    const all = Object.fromEntries(
+      routineDetails({ routineId: "rtn_1", schedule: "0 7,19 * * *", routine: saved }).map((d) => [d.label, d.value]),
+    );
+    expect(all).toMatchObject({
+      Instructions: "Read the page",
+      "New schedule": "Every day (0 7,19 * * *)",
+      "Only runs when this page changes": "https://example.org/a",
+    });
+    expect(routineDetails({ routineId: "rtn_1", routine: saved })).toHaveLength(6);
   });
 });

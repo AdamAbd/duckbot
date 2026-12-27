@@ -281,12 +281,15 @@ Every trigger produces a **Run** counted against a daily per-Bot budget because 
 
 **Chat-only Routines and Week Agenda:** Users create, edit, and pause Routines in chat only (no "New routine" form button). Phase 1 includes a read-only week-strip Routine agenda (`/routines`) with date range and Bot filter. M22 adds a section `Paused` below the agenda. The User resumes a Routine in chat.
 
-**Confirmation of Routine changes** (owner decision, 26 December 2026; the code does not do this yet):
+**Confirmation of Routine changes** (owner decision, 26 December 2026):
 
 - The User must confirm each action that creates, changes, resumes, or deletes a Routine. This rule also applies with the Policy *Act freely*. Auto-Review cannot replace the confirmation.
 - A background Run includes a Routine, a Trigger, a Heartbeat, Dreaming, and inbound email. Each Routine change from a background Run needs an Approval in Desk. This includes a pause.
 - The server enforces both rules. Text from a Model, an email, or an App cannot confirm a change.
 - The confirmation shows all saved values: the instructions, the schedule, the timezone, and the full address of Watch-before-wake.
+- The server saves only the values on the card. If the Routine changes before the answer, the Approval runs nothing and the Bot must ask again.
+- A notification does not show these values. It has no `Approve` button for a Routine change and opens Desk.
+- The Routine tools keep the Action Class `read`, so a Bot with the read-only first look can still propose a Routine. The Approval does not depend on the Action Class.
 
 **Chat-only Triggers:** Users create, edit, and pause Triggers in chat only. Creating a Trigger is a `write` action and asks for Approval because it changes the User's App account. `/routines` lists Triggers in a `Triggers` section. Polled Composio Triggers (such as Gmail) can arrive minutes late (Composio docs).
 
@@ -297,6 +300,14 @@ Every trigger produces a **Run** counted against a daily per-Bot budget because 
 3. After each Run, or whenever the User changes timezone, Duck Bot recomputes the next timestamp. DST transitions adjust automatically.
 
 **Watch-before-wake and anti-spam:** A Routine can run a lightweight deterministic check (such as a URL or App state hash) before waking the Model. The harness tracks `mark_reported` items so Bots never repeat reported findings. Activity Milestone Timelines log notable outcomes only.
+
+**Watch-before-wake address:** The server requests this address, so it must be public.
+
+- It must use `https://` and a public host name. The server refuses IP addresses in each notation, private names such as `localhost` and `*.internal`, and a user name or password in the address.
+- Before each request, the server checks all A and AAAA records of the host. Each IP address must be public. The server follows a maximum of 5 redirects and does the same checks for each one.
+- One time limit of 10 seconds covers DNS, redirects, and the page. The maximum page size is 2 MB.
+- If a check or the request fails, the server does not read the page. The Routine wakes the Model on each Run. This also applies to a Routine saved earlier with an address that is not public HTTPS.
+- **Remaining risk:** Workers has `resolve4` and `resolve6` from `node:dns` (DNS over HTTPS to 1.1.1.1), but no `lookup`. `fetch` resolves the name again, and a Worker cannot select the IP address of a request. A host that changes its DNS answer between the two steps can pass the check (DNS rebinding). In production, the request starts from the Cloudflare network, not from the network of the User.
 
 **Desk** is the single proactive view on desktop and mobile (`/desk`). Desk shows two sections in one list with Bot and Type filters and no tabs. **Needs you** holds all pending Approvals (the current code adds only the ones from background work; M22 adds the ones from chat), `request_secret` cards, Missed Runs, Profile Proposals, and Usage warnings. **Done while you were away** holds expired Approvals, Routine results, Channel replies, and Dreaming summaries. Important `Needs you` items trigger notifications.
 

@@ -12,6 +12,7 @@ import {
   nextHeartbeat,
   nextRoutineRun,
   planCatchUp,
+  publicHttpsAddress,
   reportedKey,
   shouldFireTrigger,
   UpdateRoutineInput,
@@ -23,6 +24,7 @@ import {
   type MissedRun,
   type PutDeskItemInput,
   type RoutineDetail,
+  type RoutineSnapshot,
   type RoutineView,
   type RunOrigin,
   type RunRecord,
@@ -38,6 +40,7 @@ import type { MemoryStore } from "../memory/memory-store";
 import { errorFields, logEvent } from "../observability/log";
 import type { BackgroundRunRequest, BackgroundRunResult } from "../seams";
 import { executorAvailable } from "../seams";
+import { readWatchPage, type ResolveHost } from "./watch-page";
 
 /**
  * Proactivity component (harness.md §4): Routines (IANA timezone, DST-safe absolute alarms,
@@ -79,6 +82,8 @@ export interface ProactivityPorts {
   /** Archive old Activity Log days (R2). */
   archive?: (days: Record<string, unknown[]>) => Promise<void>;
   fetch?: typeof fetch;
+  /** Watch-before-wake: DNS answer of a host (tests inject a fake). */
+  resolveHost?: ResolveHost;
   /**
    * M3: pick the executor for a Desktop or Computer Routine. Returns the target to use (a
    * Desktop Routine may fall back to the Computer) or null (record a Missed Run). Without it,
@@ -112,6 +117,13 @@ export class ProactivityLimitError extends Error {
     this.name = "ProactivityLimitError";
   }
 }
+
+/** `url` passed `WatchUrl`. The saved address is the normalized one that the Approval shows. */
+const urlWatch = (url: string): WatchBeforeWake => ({
+  kind: "url-hash",
+  target: publicHttpsAddress(url)!,
+  lastHash: null,
+});
 
 export class Proactivity {
   constructor(private readonly p: ProactivityPorts) {}
@@ -361,6 +373,34 @@ export class Proactivity {
     return { routine, runs: this.runs({ routineId: id, limit: 20 }), missed: this.missedRuns(id) };
   }
 
+  /** The values of a Routine that an Approval shows, or null. */
+  routineSnapshot(id: string): RoutineSnapshot | null {
+    const r = this.routineRow(id);
+    if (!r) return null;
+    return {
+      title: r.title,
+      prompt: r.prompt,
+      schedule: r.schedule,
+      timezone: r.timezone,
+      execution: r.execution,
+      status: r.status,
+      watchUrl: (r.watch as WatchBeforeWake | null)?.target ?? null,
+    };
+  }
+
+  /** A new Routine with each default filled in, so the User confirms exactly what is saved. */
+  async resolveNewRoutine(raw: unknown) {
+    const { title, prompt, schedule, timezone, execution, watchUrl } = CreateRoutineInput.parse(raw);
+    return {
+      title,
+      prompt,
+      schedule,
+      timezone: timezone ?? (await this.p.timezone()),
+      execution: execution ?? "cloud",
+      ...(watchUrl ? { watchUrl: publicHttpsAddress(watchUrl)! } : {}),
+    };
+  }
+
   /** Chat-only creation (the Bot calls this through `create_routine`). */
   async createRoutine(raw: unknown): Promise<RoutineView> {
     const input = CreateRoutineInput.parse(raw);
@@ -381,7 +421,7 @@ export class Proactivity {
         execution: input.execution ?? "cloud",
         codingAgent: null,
         status: "active",
-        watch: input.watchUrl ? { kind: "url-hash", target: input.watchUrl, lastHash: null } : null,
+        watch: input.watchUrl ? urlWatch(input.watchUrl) : null,
         targetChannelId,
         scheduleId: null,
         nextRunAt: null,
@@ -398,12 +438,7 @@ export class Proactivity {
     const input = UpdateRoutineInput.parse(raw);
     const row = this.routineRow(id);
     if (!row) throw new Error("[not_found] Routine not found");
-    const watch =
-      input.watchUrl === undefined
-        ? row.watch
-        : input.watchUrl === null
-          ? null
-          : { kind: "url-hash", target: input.watchUrl, lastHash: null };
+    const watch = input.watchUrl === undefined ? row.watch : input.watchUrl === null ? null : urlWatch(input.watchUrl);
     const targetChannelId =
       input.channel === undefined
         ? row.targetChannelId
@@ -557,8 +592,7 @@ export class Proactivity {
   private async watchChanged(routineId: string, watch: WatchBeforeWake): Promise<boolean> {
     if (watch.kind !== "url-hash") return true;
     try {
-      const res = await (this.p.fetch ?? fetch)(watch.target, { redirect: "follow" });
-      const bytes = new Uint8Array(await res.arrayBuffer());
+      const bytes = await readWatchPage(watch.target, { fetch: this.p.fetch, resolveHost: this.p.resolveHost });
       const digest = await crypto.subtle.digest("SHA-256", bytes);
       const hash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
       if (watch.lastHash === hash) return false;

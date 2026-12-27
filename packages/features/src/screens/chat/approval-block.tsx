@@ -1,9 +1,9 @@
 import { ApiError, useEmailSettings, useResolveApproval } from "@duckbot/data";
-import { effectiveApprovalStatus } from "@duckbot/domain";
+import { effectiveApprovalStatus, isRoutineChange } from "@duckbot/domain";
 import { ApprovalCard, ApprovalResult, EmailSendPreview } from "@duckbot/ui";
 import { useRef, useState } from "react";
 import { toast } from "@duckbot/ui";
-import { approvalDescription, approvalDetails, emailPreview, type ApprovalView } from "./thread-model";
+import { approvalDescription, approvalDetails, emailPreview, routineDetails, type ApprovalView } from "./thread-model";
 
 type Busy = "approving" | "denying" | null;
 
@@ -54,7 +54,9 @@ export function ApprovalBlock({
   // M8: Cloudflare Email Service `E_DAILY_LIMIT_EXCEEDED` today -> Send is disabled.
   const emailSettings = useEmailSettings({ enabled: maybeEmail });
   if (status === "approved") return <ApprovalResult result="approved" label={`You approved · ${approval.summary}`} />;
-  if (status === "denied") return <ApprovalResult result="denied" />;
+  const routine = isRoutineChange(approval.toolName);
+  if (status === "denied")
+    return <ApprovalResult result="denied" {...(routine ? { label: "You denied · Nothing changed" } : {})} />;
   const description = approvalDescription(botName, approval);
   const email = status === "pending" ? emailPreview(approval) : null;
   if (email) {
@@ -92,7 +94,7 @@ export function ApprovalBlock({
     <ApprovalCard
       title={approval.summary}
       description={description}
-      details={approvalDetails(approval.input)}
+      details={routine ? routineDetails(approval.input) : approvalDetails(approval.input)}
       status={status === "expired" ? "expired" : (busy ?? "pending")}
       onApprove={() => onAnswer(true)}
       onDeny={() => onAnswer(false)}

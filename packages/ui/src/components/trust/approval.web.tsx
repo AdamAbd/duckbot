@@ -38,7 +38,10 @@ export function ApprovalCard({ title, description, details, status, onApprove, o
       {details && details.length > 0 ? (
         <div className="flex flex-col gap-1 rounded-surface bg-muted px-3 py-3">
           {details.map((d, i) => (
-            <p key={d.label} className={i === 0 ? "text-foreground" : "text-muted-foreground"}>
+            <p
+              key={d.label}
+              className={cn("[overflow-wrap:anywhere]", i === 0 ? "text-foreground" : "text-muted-foreground")}
+            >
               {d.label}: {d.value}
             </p>
           ))}
@@ -106,7 +109,7 @@ export function DockedApproval({
           <Button variant="outline" onClick={onDeny}>
             Deny
           </Button>
-          <Button onClick={onApprove}>Approve</Button>
+          {onApprove ? <Button onClick={onApprove}>Approve</Button> : <Button onClick={onShow}>Show</Button>}
         </div>
       )}
     </div>
