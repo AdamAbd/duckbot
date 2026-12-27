@@ -29,7 +29,7 @@ function Toaster({ className }: BoxProps) {
         <Pressable
           key={t.id}
           onPress={() => toast.dismiss(t.id)}
-          className="w-full max-w-mobile-content flex-row items-start gap-2 rounded-surface border border-border bg-popover p-4 shadow-md"
+          className="w-full max-w-mobile-content flex-row items-start gap-2 rounded-surface border border-border bg-popover p-4 shadow-solid-menu"
         >
           <KindIcon kind={t.kind} />
           <View className="flex-1 gap-0.5">

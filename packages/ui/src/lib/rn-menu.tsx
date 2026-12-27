@@ -60,7 +60,7 @@ export function MenuItem({
         if (closeOnSelect) setOpen(false);
       }}
       className={cn(
-        "min-h-9 flex-row items-center gap-1.5 rounded-control px-1.5 py-1 active:bg-accent",
+        "min-h-12 flex-row items-center gap-1.5 rounded-control px-1.5 py-1 active:bg-accent",
         inset && "pl-7",
         Boolean(disabled) && "opacity-50",
         className,
@@ -85,7 +85,7 @@ export function MenuCheckboxItem({
       disabled={Boolean(disabled)}
       onPress={() => call(onCheckedChange, !checked)}
       className={cn(
-        "min-h-9 flex-row items-center gap-1.5 rounded-control py-1 pl-1.5 pr-8 active:bg-accent",
+        "min-h-12 flex-row items-center gap-1.5 rounded-control py-1 pl-1.5 pr-8 active:bg-accent",
         className,
       )}
     >
@@ -112,7 +112,7 @@ export function MenuRadioItem({ className, children, value, disabled }: ItemProp
       disabled={Boolean(disabled)}
       onPress={() => call(group.onValueChange, value)}
       className={cn(
-        "min-h-9 flex-row items-center gap-1.5 rounded-control py-1 pl-1.5 pr-8 active:bg-accent",
+        "min-h-12 flex-row items-center gap-1.5 rounded-control py-1 pl-1.5 pr-8 active:bg-accent",
         className,
       )}
     >
@@ -156,7 +156,7 @@ export function MenuSubTrigger({ className, children, inset }: BoxProps & { inse
     <Pressable
       onPress={() => sub.setOpen(!sub.open)}
       className={cn(
-        "min-h-9 flex-row items-center gap-1.5 rounded-control px-1.5 py-1 active:bg-accent",
+        "min-h-12 flex-row items-center gap-1.5 rounded-control px-1.5 py-1 active:bg-accent",
         inset && "pl-7",
         className,
       )}

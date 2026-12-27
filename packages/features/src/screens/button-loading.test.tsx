@@ -3,8 +3,10 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { Toaster } from "@duckbot/ui";
 import { NavigationProvider } from "../navigation";
+import { NewOverlay } from "./bots/new-dialog";
 import { ConsentScreen } from "./control-plane/consent-screen";
-import { ConfirmDialog, ErrorState, SecretInput } from "./settings/parts";
+import { KeyDialog } from "./settings/key-guide";
+import { ConfirmDialog, ErrorState } from "./settings/parts";
 import { AccountPage } from "./settings/pages/account";
 import { EmailSection } from "./settings/pages/email";
 import { BOT, Providers, USER, fakeClient, stubDom } from "./settings/test-utils";
@@ -101,11 +103,64 @@ it("Allow stays locked after the answer, until the browser leaves the page", asy
   expect(decideConsent).toHaveBeenCalledOnce();
 });
 
-it("a Secret field shows Loading and locks Cancel", () => {
-  const onCancel = vi.fn();
-  render(<SecretInput label="Key" pending onCancel={onCancel} onSubmit={() => {}} />);
+it("a key dialog shows Loading and locks Cancel", () => {
+  const onClose = vi.fn();
+  render(
+    <Providers client={fakeClient({})}>
+      <KeyDialog service="openai" label="Key" pending onClose={onClose} onSubmit={() => {}} />
+    </Providers>,
+  );
   expect(button("Saving…").getAttribute("aria-busy")).toBe("true");
   expect(button("Cancel").disabled).toBe(true);
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+it("a failed key dialog reads its error with the field", () => {
+  render(
+    <Providers client={fakeClient({})}>
+      <KeyDialog service="openai" label="Key" error="The key was refused." onClose={() => {}} onSubmit={() => {}} />
+    </Providers>,
+  );
+  const field = screen.getByLabelText("Key");
+  expect(document.getElementById(field.getAttribute("aria-describedby") ?? "")?.textContent).toBe(
+    "The key was refused.",
+  );
+});
+
+it("New Bot stays locked when the User selects another kind while it waits", async () => {
+  const navigate = vi.fn();
+  const createBot = vi.fn(never);
+  render(
+    <Providers client={fakeClient({ listBots: async () => [BOT], createBot })}>
+      <NavigationProvider value={{ pathname: "/", search: { new: "bot" }, hash: "", navigate, back: vi.fn() }}>
+        <NewOverlay />
+      </NavigationProvider>
+    </Providers>,
+  );
+  fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Ada" } });
+  fireEvent.click(button("Create"));
+  expect(await screen.findByRole("button", { name: "Creating…" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("radio", { name: "Group" }));
+  fireEvent.click(button("Close"));
+  expect(button("Cancel").disabled).toBe(true);
+  expect(navigate).not.toHaveBeenCalled();
+});
+
+it("a key dialog sends the key once and shows it nowhere", () => {
+  const onSubmit = vi.fn();
+  render(
+    <Providers client={fakeClient({})}>
+      <KeyDialog service="openai" label="OpenAI key" onClose={() => {}} onSubmit={onSubmit} />
+    </Providers>,
+  );
+  const field = screen.getByLabelText<HTMLInputElement>("OpenAI key");
+  expect([field.type, document.activeElement]).toEqual(["password", field]);
+  fireEvent.change(field, { target: { value: "sk-secret-value-1234" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(onSubmit.mock.calls).toEqual([["sk-secret-value-1234"]]);
+  expect(screen.getByLabelText<HTMLInputElement>("OpenAI key").value).toBe("");
+  expect(document.body.innerHTML).not.toContain("sk-secret-value-1234");
 });
 
 it("a retry shows Loading, then the button comes back", async () => {

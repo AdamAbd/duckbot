@@ -165,6 +165,8 @@ All 21 feature pages in Figma use these rules. The [Solid Layers samples](https:
 - **Card:** white, 12 px corners, one thin line, and a small shadow. Related rows share one card with lines between them. An error card has the same line. Only its status text is red.
 - **Dialog (web and Desktop):** 16 px corners, 24 px padding, a 16 px title, and × at the top right. Two buttons have the same width, with the main action on the right.
 - **Drawer (mobile):** starts at the bottom, with a grabber and no ×. Buttons are 44 px high and use the full width, with the main action first.
+- **Focus:** it starts inside the dialog or drawer. After closing, it goes back to the control that opened it.
+- **Menu, Popover, Tooltip and Toast:** solid, with the `solid-menu` shadow. A Menu, Popover and Toast also have one thin line.
 - **Card in a chat or in Desk:** buttons start at the left, with the main action first.
 - **Destructive action:** the last button that deletes, removes, or disconnects something is red. An action that the User can turn on again, such as `Turn off`, is not red. `Stop for everyone` in Admin is red, because it changes what all Users have.
 - **Orange text:** only for something that needs the User, such as `Needs your Approval`, and for warnings.
@@ -187,6 +189,7 @@ Use these parts from `packages/ui`. Each part has one contract for web and nativ
 | `Alert` | A message in a page. `warning` and `destructive` color only the icon and the title |
 | `InlineEmpty` | Nothing here, no match, or a load failure, with one action. Use `Empty` only for a different layout |
 | `DetailHeader` with `LogoTile` | The top of a details page |
+| `ActionDialog` | Each question or short form (`Dialog / Action`). It is a dialog on web and Desktop, and a drawer on a phone. Give it a `primaryAction`. It adds `Cancel`, and locks `Cancel`, × and Escape while the action shows `Loading`. `danger` makes the main button red |
 | `ActionBar` | The bar at the bottom of a mobile page |
 
 ### Figma components

@@ -15,16 +15,11 @@ import {
 } from "@duckbot/data";
 import type { MemoryChangelogEntry, MemoryExportFile } from "@duckbot/domain";
 import {
+  ActionDialog,
   ActivityLogRow,
   Box,
   Button,
   DeskCard,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
   Empty,
   InlineEmpty,
   ExportFormat,
@@ -363,46 +358,39 @@ export function MemoryExportDialog({
   const platform = usePlatform();
   const bots = useBotIndex();
   const name = bots.bySlug.get(bot)?.name ?? "Your Bot";
+  const save = async () => {
+    setSaving(true);
+    setFailed(false);
+    try {
+      const file = await exporter.mutateAsync(format);
+      if (platform.saveFile) {
+        if (!(await platform.saveFile(file))) return;
+      } else if (!saveExport(platform, file)) {
+        setFailed(true);
+        return;
+      }
+      onOpenChange(false);
+    } catch {
+      setFailed(true);
+    } finally {
+      setSaving(false);
+    }
+  };
   return (
-    // The export cannot stop after it starts, so the dialog waits for it.
-    <Dialog open={open} onOpenChange={(next: boolean) => (saving && !next ? undefined : onOpenChange(next))}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Export memory</DialogTitle>
-          <DialogDescription>{`${name}'s profile, activity log, long-term memory and changes.`}</DialogDescription>
-        </DialogHeader>
-        {failed ? <Text className="text-destructive">Could not save the file. Try again.</Text> : null}
-        <ExportFormat value={format} onValueChange={setFormat} />
-        <DialogFooter>
-          <Button variant="outline" disabled={saving} onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button
-            loading={saving}
-            loadingLabel="Exporting…"
-            onClick={async () => {
-              setSaving(true);
-              setFailed(false);
-              try {
-                const file = await exporter.mutateAsync(format);
-                if (platform.saveFile) {
-                  if (!(await platform.saveFile(file))) return;
-                } else if (!saveExport(platform, file)) {
-                  setFailed(true);
-                  return;
-                }
-                onOpenChange(false);
-              } catch {
-                setFailed(true);
-              } finally {
-                setSaving(false);
-              }
-            }}
-          >
-            {failed ? "Retry" : "Export"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <ActionDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Export memory"
+      description={`${name}'s profile, activity log, long-term memory and changes.`}
+      error={failed ? "Could not save the file. Try again." : null}
+      primaryAction={{
+        label: failed ? "Retry" : "Export",
+        loading: saving,
+        loadingLabel: "Exporting…",
+        onAction: () => void save(),
+      }}
+    >
+      <ExportFormat value={format} onValueChange={setFormat} />
+    </ActionDialog>
   );
 }

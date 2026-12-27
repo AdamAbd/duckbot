@@ -18,14 +18,10 @@ import {
   type SecretMetadata,
 } from "@duckbot/domain";
 import {
+  ActionDialog,
   Box,
   Button,
   ChoiceSection,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -35,14 +31,12 @@ import {
   FieldLabel,
   Icon,
   Input,
-  InputGroup,
-  InputGroupInput,
   ListSection,
   Text,
 } from "@duckbot/ui";
 import { useForm } from "@tanstack/react-form";
 import { Ellipsis, KeyRound, ShieldCheck } from "lucide-react";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { z } from "zod";
 import { hostOf, relativeDay, secretKindLabel, secretLabel } from "../catalog";
 import { useHeaderAction } from "../header";
@@ -50,10 +44,11 @@ import {
   ConfirmDialog,
   ErrorState,
   LoadingRows,
+  MaskedField,
   SearchField,
   SecretInput,
   errorMessage,
-  submitOnEnter,
+  useMaskedValue,
 } from "../parts";
 
 /** Non-secret fields of `Add secret`. The value field is uncontrolled (never in form state). */
@@ -106,64 +101,6 @@ function TextField({
   );
 }
 
-/** Masked, uncontrolled password field for use inside a larger form. */
-/**
- * Write-only Secret value (ADR 0008): kept in a ref, never in React state, and the input remounts
- * empty after `take()`.
- */
-function useMaskedValue() {
-  const value = useRef("");
-  const [generation, setGeneration] = useState(0);
-  const [ready, setReady] = useState(false);
-  return {
-    ready,
-    generation,
-    onChange(next: string) {
-      value.current = next;
-      setReady(next.length >= 8);
-    },
-    take(): string | null {
-      const secret = value.current;
-      if (secret.length < 8) return null;
-      value.current = "";
-      setReady(false);
-      setGeneration((g) => g + 1);
-      return secret;
-    },
-  };
-}
-
-function MaskedField({
-  id,
-  label,
-  masked,
-  onEnter,
-}: {
-  id: string;
-  label: string;
-  masked: ReturnType<typeof useMaskedValue>;
-  onEnter: () => void;
-}) {
-  return (
-    <Field>
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <InputGroup>
-        <InputGroupInput
-          key={masked.generation}
-          id={id}
-          type="password"
-          autoComplete="off"
-          autoCorrect="off"
-          spellCheck={false}
-          placeholder="Paste value"
-          onChange={(e: { target: { value: string } }) => masked.onChange(e.target.value)}
-          {...submitOnEnter(onEnter)}
-        />
-      </InputGroup>
-    </Field>
-  );
-}
-
 export function InstaboxKeyDialog({ onClose, account = "PRIMARY" }: { onClose: () => void; account?: string }) {
   const [label, setLabel] = useState(account);
   const keys = useSecrets();
@@ -188,45 +125,38 @@ export function InstaboxKeyDialog({ onClose, account = "PRIMARY" }: { onClose: (
     );
   }
   return (
-    <Dialog
+    <ActionDialog
       open
-      onOpenChange={(open) => {
-        if (!open && !save.isPending) onClose();
+      onOpenChange={(open) => (open ? undefined : onClose())}
+      title="Connect Instabox"
+      description="Duck Bot saves your key in Vault and sends it only to api.instabox.sh."
+      error={save.error ? errorMessage(save.error) : null}
+      primaryAction={{
+        label: "Save key",
+        disabled: invalid || !masked.ready,
+        loading: save.isPending,
+        loadingLabel: "Saving…",
+        onAction: submit,
       }}
     >
-      <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Connect Instabox</DialogTitle>
-          <DialogDescription>Duck Bot saves your key in Vault and sends it only to api.instabox.sh.</DialogDescription>
-        </DialogHeader>
-        <KeyGuide service="instabox" />
-        {!account ? (
-          <>
-            <Input
-              aria-label="Account name"
-              placeholder="Account name"
-              value={label}
-              onChange={(e: { target: { value: string } }) => setLabel(e.target.value.toUpperCase())}
-            />
-            <Text className="text-sm text-muted-foreground">
-              {label && invalid
-                ? "Choose a unique account name. Use up to 32 letters, numbers or underscores."
-                : "Use a separate key for each account."}
-            </Text>
-          </>
-        ) : null}
-        <MaskedField id="instabox-key" label="Instabox API key" masked={masked} onEnter={submit} />
-        {save.error ? <Text className="text-sm text-destructive">{errorMessage(save.error)}</Text> : null}
-        <Box className="flex flex-row justify-end gap-2">
-          <Button variant="outline" disabled={save.isPending} onClick={onClose}>
-            Cancel
-          </Button>
-          <Button disabled={invalid || !masked.ready} loading={save.isPending} loadingLabel="Saving…" onClick={submit}>
-            Save key
-          </Button>
-        </Box>
-      </DialogContent>
-    </Dialog>
+      <KeyGuide service="instabox" />
+      {!account ? (
+        <>
+          <Input
+            aria-label="Account name"
+            placeholder="Account name"
+            value={label}
+            onChange={(e: { target: { value: string } }) => setLabel(e.target.value.toUpperCase())}
+          />
+          <Text className="text-sm text-muted-foreground">
+            {label && invalid
+              ? "Choose a unique account name. Use up to 32 letters, numbers or underscores."
+              : "Use a separate key for each account."}
+          </Text>
+        </>
+      ) : null}
+      <MaskedField id="instabox-key" label="Instabox API key" masked={masked} onEnter={submit} />
+    </ActionDialog>
   );
 }
 
@@ -256,14 +186,22 @@ function AddSecretDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
     form.handleSubmit().catch(() => undefined);
   };
   return (
-    // A request that started cannot stop, so the dialog waits for its answer.
-    <Dialog open={open} onOpenChange={(next: boolean) => (save.isPending && !next ? undefined : onOpenChange(next))}>
-      <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Add secret</DialogTitle>
-          <DialogDescription>Bots use it by name. It is sent only to the site you name.</DialogDescription>
-        </DialogHeader>
-        <Box className="flex flex-col gap-4">
+    <form.Subscribe selector={(s) => [s.canSubmit, s.isSubmitting, s.isDirty] as const}>
+      {([can, submitting, dirty]) => (
+        <ActionDialog
+          open={open}
+          onOpenChange={onOpenChange}
+          title="Add secret"
+          description="Bots use it by name. It is sent only to the site you name."
+          error={save.error ? errorMessage(save.error) : null}
+          primaryAction={{
+            label: "Save",
+            disabled: !can || !dirty || !masked.ready,
+            loading: submitting,
+            loadingLabel: "Saving…",
+            onAction: submit,
+          }}
+        >
           <form.Field name="name">
             {(f) => (
               <TextField
@@ -293,27 +231,9 @@ function AddSecretDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
             )}
           </form.Field>
           <MaskedField id="secret-value" label="Value" masked={masked} onEnter={submit} />
-          {save.error ? <Text className="text-sm text-destructive">{errorMessage(save.error)}</Text> : null}
-          <Box className="flex flex-row justify-end gap-2">
-            <Button type="button" variant="outline" disabled={save.isPending} onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
-            <form.Subscribe selector={(s) => [s.canSubmit, s.isSubmitting, s.isDirty] as const}>
-              {([can, submitting, dirty]) => (
-                <Button
-                  onClick={submit}
-                  disabled={!can || !dirty || !masked.ready}
-                  loading={submitting}
-                  loadingLabel="Saving…"
-                >
-                  Save
-                </Button>
-              )}
-            </form.Subscribe>
-          </Box>
-        </Box>
-      </DialogContent>
-    </Dialog>
+        </ActionDialog>
+      )}
+    </form.Subscribe>
   );
 }
 
@@ -349,16 +269,23 @@ function InfisicalDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
     form.handleSubmit().catch(() => undefined);
   };
   return (
-    <Dialog open={open} onOpenChange={(next: boolean) => (connect.isPending && !next ? undefined : onOpenChange(next))}>
-      <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Connect Infisical</DialogTitle>
-          <DialogDescription>
-            Use a Machine Identity with Universal Auth. Duck Bot never shows the secret again.
-          </DialogDescription>
-        </DialogHeader>
-        <KeyGuide service="infisical" />
-        <Box className="flex flex-col gap-4">
+    <form.Subscribe selector={(s) => [s.canSubmit, s.isSubmitting] as const}>
+      {([can, submitting]) => (
+        <ActionDialog
+          open={open}
+          onOpenChange={onOpenChange}
+          title="Connect Infisical"
+          description="Use a Machine Identity with Universal Auth. Duck Bot never shows the secret again."
+          error={connect.error ? errorMessage(connect.error) : null}
+          primaryAction={{
+            label: "Connect",
+            disabled: !can || !masked.ready,
+            loading: submitting,
+            loadingLabel: "Connecting…",
+            onAction: submit,
+          }}
+        >
+          <KeyGuide service="infisical" />
           {fields.map((def) => (
             <form.Field key={def.name} name={def.name}>
               {(f) => (
@@ -374,27 +301,9 @@ function InfisicalDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
             </form.Field>
           ))}
           <MaskedField id="infisical-secret" label="Client secret" masked={masked} onEnter={submit} />
-          {connect.error ? <Text className="text-sm text-destructive">{errorMessage(connect.error)}</Text> : null}
-          <Box className="flex flex-row justify-end gap-2">
-            <Button type="button" variant="outline" disabled={connect.isPending} onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
-            <form.Subscribe selector={(s) => [s.canSubmit, s.isSubmitting] as const}>
-              {([can, submitting]) => (
-                <Button
-                  onClick={submit}
-                  disabled={!can || !masked.ready}
-                  loading={submitting}
-                  loadingLabel="Connecting…"
-                >
-                  Connect
-                </Button>
-              )}
-            </form.Subscribe>
-          </Box>
-        </Box>
-      </DialogContent>
-    </Dialog>
+        </ActionDialog>
+      )}
+    </form.Subscribe>
   );
 }
 

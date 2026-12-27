@@ -33,6 +33,11 @@ it("names the dialog and closes it with Escape and Close", async () => {
   expect(onClose).toHaveBeenCalledTimes(2);
 });
 
+it("starts at the open tab", async () => {
+  render(<SettingsModal open onOpenChange={() => {}} tab="vault" onTabChange={() => {}} />);
+  await waitFor(() => expect(document.activeElement?.textContent).toBe("Vault"));
+});
+
 it("closes only the open menu with Escape", async () => {
   const onClose = vi.fn();
   render(

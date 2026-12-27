@@ -1,20 +1,12 @@
 /** Gallery sections for the shadcn primitives (packages/ui/src/components/ui). */
 import {
+  ActionDialog,
   Accordion,
   AccordionContent,
   AccordionItem,
   AccordionTrigger,
   Alert,
   AlertDescription,
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
   AlertTitle,
   Avatar,
   AvatarFallback,
@@ -137,6 +129,25 @@ import { Bold, Italic, Plus } from "lucide-react-native";
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { Block, type GallerySection } from "./frame";
+
+function ActionDialogDemo() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button variant="outline" onPress={() => setOpen(true)}>
+        Dialog / Action
+      </Button>
+      <ActionDialog
+        danger
+        open={open}
+        onOpenChange={setOpen}
+        title="Delete account?"
+        description="Removes all Bots and data."
+        primaryAction={{ label: "Delete", onAction: () => setOpen(false) }}
+      />
+    </>
+  );
+}
 
 /** Focus and press are live: touch a control. */
 function FieldStates() {
@@ -487,21 +498,7 @@ export const primitiveSections: GallerySection[] = [
                 </DialogFooter>
               </DialogContent>
             </Dialog>
-            <AlertDialog>
-              <AlertDialogTrigger asChild>
-                <Button variant="outline">Alert Dialog</Button>
-              </AlertDialogTrigger>
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>Delete account?</AlertDialogTitle>
-                  <AlertDialogDescription>Removes all Bots and data.</AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction>Delete</AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
+            <ActionDialogDemo />
             <Sheet>
               <SheetTrigger asChild>
                 <Button variant="outline">Sheet</Button>
