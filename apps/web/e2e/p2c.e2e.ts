@@ -179,8 +179,14 @@ describe("M8 Email Surface", () => {
     approvalId = approval.id;
     expect(approval.input).toMatchObject({ to: email, body: "Draft report" });
     // Desk lists it as needs-you.
-    const desk = call<{ needsYou: { refId: string }[] }>("/api/desk?type=approval").body;
-    expect(desk.needsYou.some((d) => d.refId === approvalId)).toBe(true);
+    await until(
+      () =>
+        call<{ needsYou: { refId: string }[] }>("/api/desk?type=approval").body.needsYou.find(
+          (d) => d.refId === approvalId,
+        ),
+      10_000,
+      "approval on Desk",
+    );
     // The same Message-ID again is a duplicate: no second Approval.
     await deliver({ from: email, to: address, subject: "Weekly report", body: "again", messageId: firstMessageId });
     await new Promise((r) => setTimeout(r, 1500));

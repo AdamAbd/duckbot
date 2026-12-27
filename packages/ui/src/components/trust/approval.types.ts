@@ -20,9 +20,15 @@ export interface ApprovalCardProps {
   /** What exactly will happen (the exact call inputs, redacted of Secrets). */
   details?: readonly ApprovalDetail[];
   status: ApprovalStatus;
+  /** Why the expired card has no buttons. Default: `No answer in 24 hours, so nothing was sent.` */
+  expiredDescription?: string;
   onApprove?: () => void;
   onDeny?: () => void;
   className?: string;
+}
+
+export interface ApprovalDetailsProps {
+  details: readonly ApprovalDetail[];
 }
 
 export interface ApprovalResultProps {

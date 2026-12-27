@@ -4,10 +4,11 @@ import {
   effectiveApprovalStatus,
   type ActionClass,
   type Approval,
+  type ApprovalClosedBy,
   type InterruptKind,
 } from "@duckbot/domain";
 import { approvals } from "@duckbot/db/bot-agent";
-import { and, asc, eq, gt, lte } from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull, isNull, lte, ne, or } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 
 /**
@@ -75,6 +76,7 @@ export class ApprovalStore {
       createdAt: new Date(row.createdAt).toISOString(),
       expiresAt: new Date(row.expiresAt).toISOString(),
       resolvedAt: row.resolvedAt === null ? null : new Date(row.resolvedAt).toISOString(),
+      ...(row.closedBy ? { closedBy: row.closedBy } : {}),
     } satisfies Approval;
     return { ...base, status: effectiveApprovalStatus(base, this.now()) };
   }
@@ -100,6 +102,8 @@ export class ApprovalStore {
       toolCallId: input.toolCallId ?? null,
       background: input.background ?? false,
       continuedAt: null,
+      closedBy: null,
+      deskStatus: "none" as const,
     };
     this.db.insert(approvals).values(row).run();
     return this.toDomain(row);
@@ -145,12 +149,32 @@ export class ApprovalStore {
       .map((r) => r.id);
   }
 
+  /** Approvals whose saved status Desk does not have, for example after a restart. */
+  notOnDesk(): string[] {
+    const behind = and(isNotNull(approvals.deskStatus), ne(approvals.deskStatus, approvals.status));
+    const older = and(
+      isNull(approvals.deskStatus),
+      eq(approvals.status, "pending"),
+      gt(approvals.expiresAt, this.now().getTime()),
+    );
+    return this.db
+      .select({ id: approvals.id })
+      .from(approvals)
+      .where(or(behind, older))
+      .all()
+      .map((r) => r.id);
+  }
+
+  markOnDesk(id: string, deskStatus: Approval["status"]): void {
+    this.db.update(approvals).set({ deskStatus }).where(eq(approvals.id, id)).run();
+  }
+
   /** Save the expiry (= Deny) of an Approval past its time. True only for the first call. */
   expire(id: string): boolean {
     if (!this.due().includes(id)) return false;
     this.db
       .update(approvals)
-      .set({ status: "expired", resolvedAt: this.now().getTime() })
+      .set({ status: "expired", resolvedAt: this.now().getTime(), deskStatus: "expired" })
       .where(eq(approvals.id, id))
       .run();
     return true;
@@ -231,13 +255,13 @@ export class ApprovalStore {
 
   /**
    * Deny every pending Approval of a run (Stop, or a new message replaced the waiting turn). An
-   * Approval past its time stays for `expire()`.
+   * Approval past its time stays for `expire()`. The User did not select `Deny`: `closedBy` says why.
    */
-  denyPendingForRun(runId: string): string[] {
+  denyPendingForRun(runId: string, closedBy: ApprovalClosedBy): string[] {
     const rows = this.rowsForRun(runId).filter((r) => this.toDomain(r).status === "pending");
     const at = this.now().getTime();
     for (const r of rows) {
-      this.db.update(approvals).set({ status: "denied", resolvedAt: at }).where(eq(approvals.id, r.id)).run();
+      this.db.update(approvals).set({ status: "denied", resolvedAt: at, closedBy }).where(eq(approvals.id, r.id)).run();
     }
     return rows.map((r) => r.id);
   }

@@ -14,6 +14,17 @@ export type InterruptKind = z.infer<typeof InterruptKind>;
 export const ApprovalStatus = z.enum(["pending", "approved", "denied", "expired"]);
 export type ApprovalStatus = z.infer<typeof ApprovalStatus>;
 
+/** Why an Approval is `denied` without a `Deny` of the User. */
+export const ApprovalClosedBy = z.enum([
+  /** The User sent a new message in the chat that waited. */
+  "message",
+  /** The User stopped the work. */
+  "stop",
+  /** The work ended before the answer. */
+  "ended",
+]);
+export type ApprovalClosedBy = z.infer<typeof ApprovalClosedBy>;
+
 /**
  * One request to authorize exactly one action with exactly these inputs. The server
  * `ApprovalStore` is the only source of truth; a card shows "Approved" only after it confirms.
@@ -35,6 +46,8 @@ export const Approval = z.object({
   createdAt: Timestamp,
   expiresAt: Timestamp,
   resolvedAt: Timestamp.nullable(),
+  /** Absent: the User answered, or nobody did. */
+  closedBy: ApprovalClosedBy.optional(),
 });
 export type Approval = z.infer<typeof Approval>;
 

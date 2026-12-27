@@ -5,8 +5,11 @@ import {
   firstNewIndex,
   lastUserMessage,
   approvalDescription,
+  approvalResult,
+  approvalRows,
   codingDetails,
   dockedDescription,
+  emailPreview,
   routineDetails,
   type ThreadInput,
 } from "./thread-model";
@@ -498,7 +501,7 @@ describe("routineDetails", () => {
       "New schedule": "Every day (0 7,19 * * *)",
       "Only runs when this page changes": "https://example.org/a",
     });
-    expect(routineDetails({ routineId: "rtn_1", routine: saved })).toHaveLength(6);
+    expect(routineDetails({ routineId: "rtn_1", routine: saved })).toHaveLength(8);
   });
 });
 
@@ -580,5 +583,74 @@ describe("Coding Agent Approval", () => {
     const shown = rows({ tool: "Bash", detail: text, complete: true, place: { ...place, account: "sk-ant-canary" } });
     expect(shown.Command).toBe("echo safe\\u{202e}\\u{200b}\\u{d}\nrm x");
     expect(JSON.stringify(shown)).not.toContain("canary");
+  });
+});
+
+describe("One presenter for chat and Desk (#55)", () => {
+  it("shows every field in full, also empty ones", () => {
+    const long = "x".repeat(5000);
+    const input = {
+      to: "a@b.c",
+      emailThreadId: "t1",
+      start_time: "09:00",
+      note: "",
+      cc: null,
+      count: 0,
+      long,
+      tags: ["a"],
+    };
+    expect(approvalRows({ toolName: "calendar_create", input })).toEqual([
+      { label: "To", value: "a@b.c" },
+      { label: "Email thread id", value: "t1" },
+      { label: "Start time", value: "09:00" },
+      { label: "Note", value: "Empty" },
+      { label: "Cc", value: "None" },
+      { label: "Count", value: "0" },
+      { label: "Long", value: long },
+      { label: "Tags", value: '[\n  "a"\n]', code: true },
+    ]);
+  });
+
+  it("keeps the other values of an email", () => {
+    const input = { to: "a@b.c", subject: "Hi", body: "Text", cc: "d@e.f" };
+    expect(emailPreview({ actionClass: "send", toolName: "send_email", input })).toMatchObject({
+      body: "Text",
+      details: [{ label: "Cc", value: "d@e.f" }],
+    });
+  });
+
+  it("names the result for each Action Class", () => {
+    const a = { toolName: "x", summary: "Do it", input: {}, closedBy: undefined };
+    const texts = (["read", "write", "send", "execute", "spend", "destructive"] as const).map((actionClass) => [
+      approvalResult({ ...a, actionClass, status: "approved" }),
+      approvalResult({ ...a, actionClass, status: "denied" }),
+      approvalResult({ ...a, actionClass, status: "expired" }),
+    ]);
+    expect(texts).toEqual(
+      [
+        ["Nothing was read", "nothing was read"],
+        ["Nothing changed", "nothing changed"],
+        ["Nothing was sent", "nothing was sent"],
+        ["Nothing ran", "nothing ran"],
+        ["Nothing was spent", "nothing was spent"],
+        ["Nothing was deleted", "nothing was deleted"],
+      ].map(([denied, expired]) => [
+        "You approved · Do it",
+        `You denied · ${denied}`,
+        `No answer in 24 hours, so ${expired}.`,
+      ]),
+    );
+  });
+
+  it("says `You denied` only after `Deny`", () => {
+    const a = { toolName: "x", summary: "Do it", input: {}, actionClass: "send", status: "denied" } as const;
+    expect(
+      (["message", "stop", "ended", "loading"] as const).map((closedBy) => approvalResult({ ...a, closedBy })),
+    ).toEqual([
+      "Not approved · You sent a new message",
+      "Not approved · You stopped the work",
+      "Not approved · The work ended",
+      "Not approved",
+    ]);
   });
 });

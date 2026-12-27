@@ -91,10 +91,10 @@ These rules apply to all groups today:
   - `Retry`: Desk load, the email preview on Desk, and Memory export. An Undo in Changes shows its error.
   - `Offline`: Desk keeps the last result below the error.
   - `Expired`: an expired Approval is in `Done while you were away`.
+  - `Answered`: after an answer from another session, Desk loads again and shows the first result ([#55]).
   - `Denied`: the User can deny a Profile Proposal.
 - **Missing states:**
   - Message after a failed Approve, Deny, Run now, Skip, or `Got it`. Channel replies filter. Text that names the connection: [#54].
-  - Full Approval request on Desk: [#55].
   - Load error for the Profile, Long-term Memory, Changes, Activity Log, and the Dreaming card. Today they look empty: [#56].
   - Error after a failed Remove, Forget, or Dreaming Undo: [#56].
   - Memory counts, the Dreaming row, and the Activity Log timeline: [#84].

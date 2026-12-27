@@ -1,4 +1,5 @@
 import { ThreadCard } from "../card/thread-card";
+import { ApprovalDetails } from "./approval";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import type { EmailCardProps, EmailSendPreviewProps } from "./email.types";
@@ -26,6 +27,7 @@ export function EmailSendPreview({
   to,
   subject,
   body,
+  details,
   state,
   edited,
   status = "pending",
@@ -61,6 +63,7 @@ export function EmailSendPreview({
           <p className="whitespace-pre-wrap text-muted-foreground">{body}</p>
         )}
       </div>
+      {details ? <ApprovalDetails details={details} /> : null}
       {state === "limit" ? <p className="text-destructive">Daily email limit reached. Send again tomorrow.</p> : null}
       {editing ? (
         <div className="flex flex-wrap items-center gap-2">
