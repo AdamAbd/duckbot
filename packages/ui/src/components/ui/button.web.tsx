@@ -52,25 +52,21 @@ type ButtonProps = React.ComponentProps<"button"> &
   } & Pick<SharedButtonProps, "loading" | "loadingLabel">;
 
 /**
- * Both labels share one grid cell, so the button has the width of the longer one in each state.
- * The hidden loading label is CSS content: it is not in the page text.
+ * While it waits, both labels share one grid cell: the button is never narrower than at rest, and
+ * wider only when the loading label does not fit. At rest its size is that of its own label.
  */
 function LabelStack({ label, showing, children }: { label: string; showing: boolean; children: React.ReactNode }) {
+  if (!showing) return children;
   const row = "col-start-1 row-start-1 inline-flex items-center gap-[inherit]";
   return (
-    <span
-      data-reserve={label}
-      className="inline-grid items-center justify-items-center gap-[inherit] after:invisible after:col-start-1 after:row-start-1 after:h-0 after:overflow-hidden after:pl-5.5 after:content-[attr(data-reserve)]"
-    >
-      <span className={cn(row, showing && "invisible h-0 overflow-hidden")} aria-hidden={showing || undefined}>
+    <span className="inline-grid items-center justify-items-center gap-[inherit]">
+      <span className={cn(row, "invisible h-0 overflow-hidden")} aria-hidden>
         {children}
       </span>
-      {showing ? (
-        <span className={row}>
-          <Spinner aria-hidden />
-          {label}
-        </span>
-      ) : null}
+      <span className={row}>
+        <Spinner aria-hidden />
+        {label}
+      </span>
     </span>
   );
 }

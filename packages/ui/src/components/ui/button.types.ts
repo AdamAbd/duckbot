@@ -15,7 +15,7 @@ export interface ButtonProps {
   size?: ButtonSize;
   disabled?: boolean;
   /**
-   * The User waits for a server. The button keeps its color and width, shows a spinner, and ignores
+   * The User waits for a server. The button keeps its color, is never narrower, shows a spinner, and ignores
    * each click. It is not dimmed, also when `disabled` is set. Pass `false` when nothing waits, so
    * that a fast second click is also ignored. Not for a button with `asChild`.
    */

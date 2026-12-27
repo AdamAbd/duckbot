@@ -143,6 +143,7 @@ The library has a `Loading` state for [Button](https://www.figma.com/design/ACFt
 - Use it when one click starts work on a server and the User must wait for the answer. Examples: sign in, connect, install, check a key, and delete.
 - The button keeps its color and width. It shows a spinner and a label such as `Connecting…`. A second click does nothing.
 - The button locks at once. The spinner and the label appear after 0.3 seconds, so a fast answer does not flash.
+- The size at rest does not change. While the button waits, it becomes wider only when the label does not fit.
 - In the code, set `loading` and `loadingLabel` on `Button`, `ButtonAction` (44 px), or the action of a card. Do not put a `Spinner` in a button.
 - Lock the other buttons that would start the same work. Keep `Cancel` and × active if the work can stop. If it cannot stop, lock them too.
 - If the work fails, the button comes back and the error appears beside the field or in a Toast.

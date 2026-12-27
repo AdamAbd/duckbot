@@ -83,14 +83,14 @@ function touchArea(size: ButtonSize) {
   return { top: extra, bottom: extra, left: side, right: side };
 }
 
-/** Both labels in one place: the hidden one only keeps the width of the button. */
-function LabelStack({ showing, rest, waiting }: { showing: boolean; rest: ReactNode; waiting: ReactNode }) {
+/** The hidden label at rest keeps the button from getting narrower while it waits. */
+function LabelStack({ rest, waiting }: { rest: ReactNode; waiting: ReactNode }) {
   const row = "flex-row items-center justify-center gap-1.5";
   return (
     <View className="items-center justify-center">
-      <View className={row}>{showing ? waiting : rest}</View>
+      <View className={row}>{waiting}</View>
       <View aria-hidden className={cn(row, "h-0 overflow-hidden opacity-0")}>
-        {showing ? rest : waiting}
+        {rest}
       </View>
     </View>
   );
@@ -123,10 +123,9 @@ function Button({
   const spinner = <Spinner color={ICON_COLOR[variant]} />;
   let content = textChildren(children);
   if (icon) content = showing ? spinner : content;
-  else if (loadingLabel)
+  else if (showing && loadingLabel)
     content = (
       <LabelStack
-        showing={showing}
         rest={content}
         waiting={
           <>

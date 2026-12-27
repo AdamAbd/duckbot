@@ -255,7 +255,7 @@ export const sections: Section[] = [
           </Button>
           <Button disabled>Disabled</Button>
         </Row>
-        <Row label="Button Loading: the same width as at rest">
+        <Row label="Button Loading: never narrower than at rest">
           {(["default", "outline", "secondary", "ghost", "destructive"] as const).map((variant) => (
             <div key={variant} className="flex flex-col items-start gap-2">
               <Button variant={variant} loadingLabel="Connecting…">
