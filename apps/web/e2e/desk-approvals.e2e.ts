@@ -131,7 +131,8 @@ describe("a chat Approval on Desk", () => {
 
   it("closes on Desk after a new message in chat", async () => {
     const approval = await ask("Third");
-    a.typeInComposer("Never mind");
+    // A command: after plain text the Echo Model does the "/send" before it again.
+    a.typeInComposer("/read status");
     a.press("Enter");
     a.waitText("Not approved · You sent a new message", 30_000);
     await until(async () => (await api.listDesk()).doneWhileAway.find((d) => d.refId === approval.id));

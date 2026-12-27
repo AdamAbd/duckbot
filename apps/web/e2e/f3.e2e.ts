@@ -498,7 +498,7 @@ describe("F3 screens (headless Chrome)", () => {
     b.waitText("To do");
     shot("I8-tasks-board");
     b.open(`${servers.webUrl}/desk?type=secret-request`);
-    b.waitText("All caught up");
-    shot("D6-all-caught-up");
+    b.waitText("Nothing matches this filter");
+    shot("D6-no-match");
   });
 });
