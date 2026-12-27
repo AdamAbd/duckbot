@@ -80,6 +80,11 @@ The owner closed the open questions of 21 tickets. The code has only the changes
 | App catalog | Duck Bot has its own catalog file. The owner updates it with a script that reads the Composio list, and examines it before a release. `Most used` uses the Composio order. The number of Apps comes from the file. | [#77](https://github.com/AdamAbd/duckbot/issues/77) |
 | Disconnect Infisical | Duck Bot does not refuse. The dialog names the Secrets that stop. Their values stay in Infisical, and their rows show `Not available`. They work again after the User connects the same project. The User can remove a row without a change in Infisical. | [#80](https://github.com/AdamAbd/duckbot/issues/80) |
 | Action Class labels (OD-10.8) | `execute` is `Run code`, and `destructive` is `Delete`. The description of `Delete` also names a force-push and the cancellation of a subscription. | [#82](https://github.com/AdamAbd/duckbot/issues/82) |
+| Trigger changes | A Bot always asks before it adds or resumes a Trigger, also with *Act freely*. A pause asks only in a background Run. This is the rule for Routines. | [#120](https://github.com/AdamAbd/duckbot/issues/120) |
+| Link of a Report | The Report card has `Turn off link`. | [#121](https://github.com/AdamAbd/duckbot/issues/121) |
+| Webhook address of an App Trigger | It shows on the App page. | [#78](https://github.com/AdamAbd/duckbot/issues/78) |
+| `Pause all Runs` | It is on the Computers page of web, Desktop, and mobile, not only in the Desktop tray. | [#66](https://github.com/AdamAbd/duckbot/issues/66) |
+| Start of the application | `/` opens the last conversation of the User on this device. If it does not exist, the Chief of Staff opens. | [#122](https://github.com/AdamAbd/duckbot/issues/122) |
 | Unused components | Delete the eight shared components that no screen uses, on web and native: Accordion, Aspect Ratio, Context Menu, Hover Card, Menubar, Navigation Menu, Scroll Area, and Slider. | [#91](https://github.com/AdamAbd/duckbot/issues/91) |
 
 ### Design reference

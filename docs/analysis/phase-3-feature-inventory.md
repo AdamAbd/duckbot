@@ -438,7 +438,9 @@ The test did not confirm these points. They come only from the code:
 
 ## New questions for the owner
 
-These questions have no decision and no ticket. Open `OD` decisions and the open questions of later milestones are not here.
+The owner agreed with the recommended answers 1 to 4 on 27 December 2026 ([decisions](../roadmap/phase-3-ui.md#decisions-of-27-december-2026)). Tickets: 1 is [#121], 2 is [#120], 3 is [#78], and 4 is [#66]. Question 5 is open: the owner did not agree with the recommended answer.
+
+When the inventory was made, these questions had no decision and no ticket. Open `OD` decisions and the open questions of later milestones are not here.
 
 | # | Question | Recommended answer |
 |---|---|---|
@@ -500,3 +502,5 @@ These questions have no decision and no ticket. Open `OD` decisions and the open
 [#85]: https://github.com/AdamAbd/duckbot/issues/85
 [#86]: https://github.com/AdamAbd/duckbot/issues/86
 [#87]: https://github.com/AdamAbd/duckbot/issues/87
+[#120]: https://github.com/AdamAbd/duckbot/issues/120
+[#121]: https://github.com/AdamAbd/duckbot/issues/121
