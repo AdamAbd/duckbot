@@ -9,6 +9,7 @@ import {
   type SyntheticEvent,
 } from "react";
 import { cn } from "../../lib/cn";
+import { EMOJI_FONT } from "../../lib/emojis";
 import { moveFocus } from "../../lib/roving-focus";
 import { messageParts, partAt, readPart, readSelection } from "../../lib/message-parts";
 import { Button } from "../ui/button";
@@ -232,7 +233,7 @@ export function MessageActions({ sender, actions, reactions = [], children, clas
         "relative w-fit max-w-full min-w-0 outline-none pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]",
         "[&:focus-visible_[data-slot=bubble-content]]:shadow-[inset_0_0_0_2px_var(--ring)]",
         // The room for the reactions. The scroller clips each item, so they cannot hang out of it.
-        reactions.length > 0 && "mb-3.25",
+        reactions.length > 0 && "mb-4",
         "[&_[data-marked]]:rounded-control [&_[data-marked]]:bg-[color-mix(in_oklab,currentColor_12%,transparent)] [&_[data-marked]]:shadow-[0_0_0_6px_color-mix(in_oklab,currentColor_12%,transparent)]",
         className,
       )}
@@ -412,6 +413,7 @@ function QuickEmojis({
           onClick={() => onPick(emoji)}
           className={cn(
             "focus-line flex items-center justify-center rounded-full leading-none outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent aria-pressed:bg-accent",
+            EMOJI_FONT,
             size,
           )}
         >
@@ -450,6 +452,7 @@ function Reactions({
       {reactions.map(({ emoji, label, mine, waiting }) => {
         const chip = cn(
           "flex h-5.75 items-center rounded-full border border-border bg-popover px-2 text-sm leading-none shadow-solid-raised",
+          EMOJI_FONT,
           waiting && "opacity-50",
         );
         return mine && onPick ? (

@@ -1,3 +1,7 @@
+/** Web: the font of the app has black outlines for many emojis, so the emoji font of the system must come first. */
+export const EMOJI_FONT =
+  "[font-family:'Apple_Color_Emoji','Segoe_UI_Emoji','Noto_Color_Emoji',sans-serif] [font-variant-emoji:emoji]";
+
 export interface EmojiGroup {
   label: string;
   emojis: ReadonlyArray<{ emoji: string; name: string }>;

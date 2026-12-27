@@ -1,7 +1,7 @@
 import { Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { cn } from "../../lib/cn";
-import { loadEmojis, pickerGroups, type EmojiGroup } from "../../lib/emojis";
+import { EMOJI_FONT, loadEmojis, pickerGroups, type EmojiGroup } from "../../lib/emojis";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import type { EmojiPickerProps } from "./emoji-picker.types";
 
@@ -98,7 +98,10 @@ export function EmojiPicker({
                   aria-pressed={emoji === selected}
                   tabIndex={index === 0 && at === 0 ? 0 : -1}
                   onClick={() => onPick(emoji)}
-                  className="focus-line-inset flex h-9.5 items-center justify-center rounded-control text-[22px] leading-none outline-none hover:bg-accent focus-visible:bg-accent aria-pressed:bg-accent"
+                  className={cn(
+                    "focus-line flex h-9.5 items-center justify-center rounded-control text-[22px] leading-none outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset aria-pressed:bg-accent",
+                    EMOJI_FONT,
+                  )}
                 >
                   {emoji}
                 </button>
