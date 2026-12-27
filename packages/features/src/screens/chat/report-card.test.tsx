@@ -24,7 +24,7 @@ const show = (methods: Parameters<typeof fakeClient>[0]) =>
 const button = (name: string) => screen.getByRole("button", { name });
 const ask = async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Turn off link" }));
-  return screen.findByRole("dialog");
+  return screen.findByRole("alertdialog");
 };
 const confirm = () => fireEvent.click(button("Turn off link"));
 
@@ -34,7 +34,7 @@ it("says that the link is on, and Cancel changes nothing", async () => {
   expect(await screen.findByText(/^The link is on\./)).toBeTruthy();
   expect((await ask()).textContent).toContain("People with the link can no longer open this Report.");
   fireEvent.click(button("Cancel"));
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   expect(revokeReport).not.toHaveBeenCalled();
   expect(screen.getByText(/^The link is on\./)).toBeTruthy();
 });
@@ -48,7 +48,7 @@ it("turns the link off one time after the confirmation, also with a double click
   fireEvent.click(main);
   fireEvent.click(main);
   expect(await screen.findByText(/^The link is off\./)).toBeTruthy();
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   expect(revokeReport.mock.calls).toEqual([[on.id]]);
   expect(screen.queryByRole("button")).toBeNull();
 });

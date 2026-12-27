@@ -938,6 +938,12 @@ describe("One presenter for chat and Desk (#55)", () => {
     const segments = items.flatMap((i) => (i.kind === "bot" ? [...i.before, ...i.after] : []));
     expect(segments.map((s) => s.kind)).toEqual(["text", "text", "report"]);
     expect(segments.at(-1)).toEqual({ kind: "report", ...published });
+
+    const silent = msg("a3", "assistant", "NOTHING_TO_REPORT", "r3", 6);
+    silent.parts.push(call("c3", "publish_report"), result("c3", published));
+    expect(buildThread(input({ messages: [silent], turns: [turn("r3", "done", 5)] }))).toMatchObject([
+      { kind: "bot", after: [{ kind: "report", ...published }] },
+    ]);
   });
 
   it("says `You denied` only after `Deny`", () => {

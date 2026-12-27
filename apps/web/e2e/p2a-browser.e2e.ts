@@ -214,7 +214,7 @@ describe("P2A screens", () => {
     a.waitText("People with the link can no longer open this Report.");
     shot("report-turn-off-link");
     a.clickButton("Cancel");
-    a.waitFor(`!document.querySelector('[role="dialog"]')`);
+    a.waitFor(`!document.querySelector('[role="alertdialog"]')`);
     expect((await open()).status).toBe(200);
 
     a.clickButton("Turn off link");

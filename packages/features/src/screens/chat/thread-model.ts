@@ -11,6 +11,7 @@ import {
   isNothingToReport,
   looksLikeEmoji,
   type Approval,
+  type PublishedReport,
   type ChatFileState,
   type ChatMessage,
   type CodingPlace,
@@ -114,7 +115,7 @@ export type BotSegment =
     }
   | { kind: "approval"; approval: ApprovalView & { status: Approval["status"] } }
   | { kind: "secret"; requestId: string }
-  | { kind: "report"; reportId: string; title: string; url: string };
+  | ({ kind: "report" } & PublishedReport);
 
 export type TurnProblem =
   | { kind: "model-key" }
@@ -311,16 +312,20 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
       continue;
     }
     if (m.role !== "assistant") continue;
-    if (isNothingToReportMessage(m.parts)) continue;
+    const reports = m.parts.flatMap((p) =>
+      p.type === "tool-result" && reportCalls.has(p.toolCallId) ? (publishedReport(p.content) ?? []) : [],
+    );
+    // A Bot that has nothing to say can still have published a Report: its link needs the card.
+    const silent = isNothingToReportMessage(m.parts);
+    if (silent && reports.length === 0) continue;
     const runId = m.runId ?? m.id;
     const item = replyItemFor(runId, created, m.id);
-    const segments = textOf(m as unknown as SourceMessage, false);
+    const segments = silent ? [] : textOf(m as unknown as SourceMessage, false);
     addReactions(segments, m.id, m.reactions);
     for (const p of m.parts) {
       if (p.type === "secret-request") segments.push({ kind: "secret", requestId: p.requestId });
-      const report = p.type === "tool-result" && reportCalls.has(p.toolCallId) ? publishedReport(p.content) : null;
-      if (report) segments.push({ kind: "report", ...report });
     }
+    segments.push(...reports.map((report) => ({ kind: "report" as const, ...report })));
     pushSegments(item, runId, segments);
   }
 

@@ -1,4 +1,5 @@
 import { ApiError, usePlatform, useReport, useRevokeReport } from "@duckbot/data";
+import type { PublishedReport } from "@duckbot/domain";
 import { ActionDialog, ThreadCard } from "@duckbot/ui";
 import { useState } from "react";
 import { useOneClick } from "../computer/one-click";
@@ -7,7 +8,7 @@ import { useOneClick } from "../computer/one-click";
  * A Report behind a public link, in a chat, a Group, or a Channel. The server has the state of the link:
  * the card never says that the link is on or off before the server answers.
  */
-export function ReportCard({ reportId, title, url }: { reportId: string; title: string; url: string }) {
+export function ReportCard({ reportId, title, url }: PublishedReport) {
   const platform = usePlatform();
   const query = useReport(reportId);
   const revoke = useRevokeReport();
@@ -45,6 +46,7 @@ export function ReportCard({ reportId, title, url }: { reportId: string; title: 
       />
       <ActionDialog
         open={asking}
+        danger
         onOpenChange={setAsking}
         title="Turn off link?"
         description="People with the link can no longer open this Report. You also cannot open it, or turn the link on again."
