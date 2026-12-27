@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { ApiError } from "@duckbot/data";
-import { onlineManager } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { onlineManager, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { BotPanelHost, botPanelParams } from "../bot";
 import { useOverlayNavigation } from "../settings/navigation";
@@ -56,7 +56,10 @@ const PROPOSAL = {
 };
 const down = () => Promise.reject(new ApiError(500, "internal", "Internal error"));
 
+const queries: { current: QueryClient | null } = { current: null };
+
 function Panel() {
+  queries.current = useQueryClient();
   const nav = useOverlayNavigation();
   return (
     <BotPanelHost
@@ -115,6 +118,21 @@ describe("a Memory list", () => {
     expect(await screen.findByRole("button", { name: "Try again" })).toBeTruthy();
     expect(screen.queryByText("No changes")).toBeNull();
   });
+});
+
+it("does not call an old empty list empty when the next request fails", async () => {
+  const listLongTerm = vi.fn(async () => [] as unknown[]);
+  mount("&view=long-term", { listLongTerm });
+  await screen.findByText("No saved items");
+  listLongTerm.mockImplementation(down);
+  await act(() => queries.current!.refetchQueries({ queryKey: ["bots", BOT.slug, "memory"] }));
+  expect(await screen.findByRole("button", { name: "Try again" })).toBeTruthy();
+  expect(screen.queryByText("No saved items")).toBeNull();
+});
+
+it("shows Try again when the Bot does not load", async () => {
+  mount("&view=changes", { listBots: down });
+  expect(await screen.findByRole("button", { name: "Try again" })).toBeTruthy();
 });
 
 describe("Forget and Remove", () => {
@@ -205,6 +223,16 @@ it("keeps the export dialog open after a failure, with the Bot, the format and R
 });
 
 describe("on a phone", () => {
+  it("Escape closes only the question above a drawer", async () => {
+    phone(true);
+    const href = mount("&view=long-term", { listLongTerm: async () => [memory("m1", "Likes tea")] });
+    fireEvent.click(await screen.findByRole("button", { name: "Forget" }));
+    const question = await screen.findByRole("alertdialog", { name: "Forget this item?" });
+    fireEvent.keyDown(question, { key: "Escape" });
+    await waitFor(() => expect(question.dataset["state"] ?? "closed").toBe("closed"));
+    expect(href.current).toBe(`${MEMORY}&view=long-term`);
+  });
+
   it.each([
     ["view=profile", "About you"],
     ["view=long-term", "Long-term memory"],

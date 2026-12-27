@@ -64,6 +64,7 @@ export function DreamingDiffCard({
                   size="icon-sm"
                   aria-label="Undo"
                   loading={pendingIds.includes(c.id)}
+                  loadingLabel="Undoing…"
                   onClick={() => onUndo?.(c.id)}
                 >
                   <RotateCcw />

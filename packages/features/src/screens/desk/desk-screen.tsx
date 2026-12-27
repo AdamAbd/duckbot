@@ -46,7 +46,7 @@ import { ApprovalBlock, useApprovalActions } from "../chat/approval-block";
 import { approvalDescription, approvalResult, approvalRows, emailPreview } from "../chat/thread-model";
 import { SecretRequestBlock } from "../chat/secret-card";
 import { deskFilterOf, useRememberDeskFilter } from "./desk-filter";
-import { LoadFailure } from "./load-failure";
+import { LoadFailure, Loaded } from "./load-failure";
 import { useNavigation, useSearchUpdater } from "../../navigation";
 import { answerError, characterOf, dayKey, hm, shortDay, useBotIndex, useTimezone } from "./shared";
 
@@ -542,8 +542,9 @@ function DreamingFeed({ items, bots }: { items: DeskItem[]; bots: Map<string, Bo
 
 function DreamingRun({ bot, runId }: { bot: Bot | undefined; runId: string }) {
   const bots = useBots();
-  if (bot) return <DreamingChanges slug={bot.slug} runId={runId} />;
-  return bots.isError || bots.isPaused ? (
+  return bot ? (
+    <DreamingChanges slug={bot.slug} runId={runId} />
+  ) : bots.isError || bots.isPaused ? (
     <LoadFailure subject="these changes" onRetry={() => bots.refetch()} />
   ) : (
     <Spinner />
@@ -555,29 +556,28 @@ function DreamingChanges({ slug, runId }: { slug: string; runId: string }) {
   const undo = useUndoMemoryChange(slug);
   const [pending, setPending] = useState<string[]>([]);
   const [error, setError] = useState<string>();
-  if (!changes.data)
-    return changes.isError || changes.isPaused ? (
-      <LoadFailure subject="these changes" onRetry={() => changes.refetch()} />
-    ) : (
-      <Spinner />
-    );
-  const open = changes.data.filter((c) => c.undoneAt === null);
+  const open = (changes.data ?? []).filter((c) => c.undoneAt === null);
+  const failed = changes.isError || changes.isPaused;
   return (
-    <DreamingDiffCard
-      title="Memory updated overnight"
-      count={open.length}
-      changes={open.map(toChange)}
-      error={error}
-      pendingIds={pending}
-      onUndo={(id) => {
-        setError(undefined);
-        setPending((p) => [...p, id]);
-        // `mutateAsync`: the callbacks of `mutate` run only for the last of two Undo clicks.
-        undo
-          .mutateAsync(id)
-          .catch((e: unknown) => setError(answerError(e, "Couldn't undo this change. Try again.")))
-          .finally(() => setPending((p) => p.filter((x) => x !== id)));
-      }}
-    />
+    <Loaded queries={[changes]} subject="these changes">
+      {failed && open.length === 0 ? null : (
+        <DreamingDiffCard
+          title="Memory updated overnight"
+          count={open.length}
+          changes={open.map(toChange)}
+          error={error}
+          pendingIds={pending}
+          onUndo={(id) => {
+            setError(undefined);
+            setPending((p) => [...p, id]);
+            // `mutateAsync`: the callbacks of `mutate` run only for the last of two Undo clicks.
+            undo
+              .mutateAsync(id)
+              .catch((e: unknown) => setError(answerError(e, "Couldn't undo this change. Try again.")))
+              .finally(() => setPending((p) => p.filter((x) => x !== id)));
+          }}
+        />
+      )}
+    </Loaded>
   );
 }

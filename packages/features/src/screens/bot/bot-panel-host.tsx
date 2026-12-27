@@ -15,6 +15,7 @@ import { useCallback, useRef, useState, type ReactNode } from "react";
 import { useOverlayNavigation } from "../settings/navigation";
 import { settingsParams } from "../settings/settings-route";
 import { BotComputer } from "../computer/bot-computer";
+import { LoadFailure } from "../desk/load-failure";
 import { LoadingRows } from "../settings/parts";
 import {
   BOT_PANEL_PARAMS,
@@ -93,7 +94,12 @@ function OpenPanel({ slug, renderMemory }: { slug: string; renderMemory?: BotPan
   let drillTitle: string | null = null;
   let body: ReactNode;
   if (!bot) {
-    body = <LoadingRows rows={4} />;
+    body =
+      bots.isError || bots.isPaused ? (
+        <LoadFailure subject="this Bot" onRetry={() => bots.refetch()} />
+      ) : (
+        <LoadingRows rows={4} />
+      );
   } else if (state.tab === "profile") {
     switch (state.drill) {
       case "brain":

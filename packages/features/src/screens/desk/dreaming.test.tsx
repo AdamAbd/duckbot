@@ -69,6 +69,15 @@ it.each([
   expect(screen.getByText("1 change")).toBeTruthy();
 });
 
+it("shows Try again when the list does not load after an Undo", async () => {
+  const memoryChangelog = vi.fn(async () => [CHANGE] as unknown[]);
+  open({ memoryChangelog, undoMemoryChange: async () => ({ ...CHANGE, undoneAt: NOW }) });
+  const undo = await screen.findByRole("button", { name: "Undo" });
+  memoryChangelog.mockImplementation(down);
+  fireEvent.click(undo);
+  expect(await screen.findByRole("button", { name: "Try again" })).toBeTruthy();
+});
+
 it("keeps the change in the card when its Undo fails, with a message", async () => {
   open({ undoMemoryChange: down });
   fireEvent.click(await screen.findByRole("button", { name: "Undo" }));

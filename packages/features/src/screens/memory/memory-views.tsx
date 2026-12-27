@@ -20,7 +20,6 @@ import {
   Box,
   Button,
   DeskCard,
-  Empty,
   ExportFormat,
   InlineEmpty,
   Input,
@@ -32,13 +31,11 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Spinner,
   Text,
   type ExportFormatValue,
 } from "@duckbot/ui";
-import type { UseQueryResult } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
-import { LoadFailure } from "../desk/load-failure";
+import { Loaded } from "../desk/load-failure";
 import { answerError, characterOf, dayKey, hm, shortDay, useBotIndex, useTimezone } from "../desk/shared";
 import { ConfirmDialog } from "../settings/parts";
 
@@ -46,7 +43,7 @@ import { ConfirmDialog } from "../settings/parts";
  * Memory screens (lane D: D5 drills, D9, D10, D11). Self-contained bodies that the Bot Panel host
  * (Wave 3-F2) renders for `?panel=memory&view=<drill>` and `&export=memory`:
  *
- *   <BotPanelHost renderMemory={(drill, bot) => <MemoryDrillView drill={drill} bot={bot} onClose={...} />} />
+ *   <BotPanelHost renderMemory={(drill, bot, open) => <MemoryDrillView drill={drill} bot={bot} open={open} onClose={...} />} />
  *
  * Data only through @duckbot/data hooks; Profile Proposal cards come from the server store.
  */
@@ -92,38 +89,6 @@ export function useMemoryCounts(bot: string) {
   };
 }
 
-/** A list of Memory. A failed request is an error, never an empty list. Old rows stay below the error. */
-function Loaded({
-  queries,
-  subject,
-  children,
-}: {
-  queries: ReadonlyArray<Pick<UseQueryResult, "data" | "isError" | "isPaused" | "refetch">>;
-  subject: string;
-  children: ReactNode;
-}) {
-  const failed = queries.filter((q) => q.isError || q.isPaused);
-  const ready = queries.every((q) => q.data !== undefined);
-  return (
-    <>
-      {failed.length > 0 ? (
-        <LoadFailure
-          subject={subject}
-          description="Check your connection, then try again."
-          onRetry={() => Promise.all(failed.map((q) => q.refetch()))}
-        />
-      ) : null}
-      {ready ? (
-        children
-      ) : failed.length > 0 ? null : (
-        <Empty>
-          <Spinner />
-        </Empty>
-      )}
-    </>
-  );
-}
-
 function useBotName(bot: string): string {
   return useBotIndex().bySlug.get(bot)?.name ?? "Your Bot";
 }
@@ -145,7 +110,15 @@ export function ProfileView({ bot }: { bot: string }) {
   const entries = profile.data ?? [];
   return (
     <Box className="flex flex-col gap-5">
-      <Loaded queries={[profile, proposals]} subject="your profile">
+      <Loaded
+        queries={[profile, proposals]}
+        subject="your profile"
+        empty={
+          entries.length === 0 ? (
+            <InlineEmpty title="No saved items" description="Your Bot asks before it adds a fact about you." />
+          ) : null
+        }
+      >
         {(proposals.data ?? []).map((p) => (
           <DeskCard
             key={p.id}
@@ -176,9 +149,7 @@ export function ProfileView({ bot }: { bot: string }) {
             }}
           />
         ))}
-        {entries.length === 0 ? (
-          <InlineEmpty title="No saved items" description="Your Bot asks before it adds a fact about you." />
-        ) : (
+        {entries.length > 0 ? (
           <ListSection
             items={entries.map((e) => ({
               id: e.key,
@@ -199,7 +170,7 @@ export function ProfileView({ bot }: { bot: string }) {
               ),
             }))}
           />
-        )}
+        ) : null}
       </Loaded>
       <ConfirmDialog
         open={asking}
@@ -239,13 +210,19 @@ export function LongTermView({ bot }: { bot: string }) {
         placeholder="Search memory"
         aria-label="Search memory"
       />
-      <Loaded queries={[memories]} subject="long-term memory">
-        {list.length === 0 ? (
-          <InlineEmpty
-            title={q.trim() ? "No matches" : "No saved items"}
-            description={q.trim() ? "Try other words." : "Saved items will appear here."}
-          />
-        ) : (
+      <Loaded
+        queries={[memories]}
+        subject="long-term memory"
+        empty={
+          list.length === 0 ? (
+            <InlineEmpty
+              title={q.trim() ? "No matches" : "No saved items"}
+              description={q.trim() ? "Try other words." : "Saved items will appear here."}
+            />
+          ) : null
+        }
+      >
+        {list.length > 0 ? (
           <ListSection
             items={list.map((m) => ({
               id: m.id,
@@ -266,7 +243,7 @@ export function LongTermView({ bot }: { bot: string }) {
               ),
             }))}
           />
-        )}
+        ) : null}
       </Loaded>
       <ConfirmDialog
         open={asking}
@@ -299,10 +276,14 @@ export function ChangesView({ bot }: { bot: string }) {
   return (
     <Box className="flex flex-col gap-4">
       <Intro>{`What ${name} added or removed.`}</Intro>
-      <Loaded queries={[changes]} subject="memory changes">
-        {list.length === 0 ? (
-          <InlineEmpty title="No changes" description="Memory changes will appear here." />
-        ) : (
+      <Loaded
+        queries={[changes]}
+        subject="memory changes"
+        empty={
+          list.length === 0 ? <InlineEmpty title="No changes" description="Memory changes will appear here." /> : null
+        }
+      >
+        {list.length > 0 ? (
           <ListCard>
             {list.map((c) => (
               <Box key={c.id}>
@@ -331,14 +312,14 @@ export function ChangesView({ bot }: { bot: string }) {
                 {undo.error && undo.variables === c.id ? (
                   <Box role="alert" className="px-3.5 pb-3">
                     <Text className="text-destructive">
-                      {answerError(undo.error, "Could not undo this change. Try again.")}
+                      {answerError(undo.error, "Couldn't undo this change. Try again.")}
                     </Text>
                   </Box>
                 ) : null}
               </Box>
             ))}
           </ListCard>
-        )}
+        ) : null}
       </Loaded>
     </Box>
   );
@@ -384,13 +365,19 @@ export function ActivityView({ bot }: { bot: string }) {
           aria-label="Search past days"
         />
       </Box>
-      <Loaded queries={[log]} subject="the activity log">
-        {entries.length === 0 ? (
-          <InlineEmpty
-            title={search ? "No matches" : "Nothing yet"}
-            description={search ? "Try other words." : "What your Bot does shows here."}
-          />
-        ) : (
+      <Loaded
+        queries={[log]}
+        subject="the activity log"
+        empty={
+          entries.length === 0 ? (
+            <InlineEmpty
+              title={search ? "No matches" : "Nothing yet"}
+              description={search ? "Try other words." : "What your Bot does shows here."}
+            />
+          ) : null
+        }
+      >
+        {entries.length > 0 ? (
           <Box className="flex flex-col">
             {entries.map((e) => (
               <ActivityLogRow
@@ -401,7 +388,7 @@ export function ActivityView({ bot }: { bot: string }) {
               />
             ))}
           </Box>
-        )}
+        ) : null}
       </Loaded>
       <Text className="text-xs text-muted-foreground">Older days are archived and still searchable.</Text>
     </Box>
