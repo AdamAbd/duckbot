@@ -28,6 +28,10 @@ export function uploadPercent({ sent, total }: Pick<ChatUpload, "sent" | "total"
   return total > 0 ? Math.min(100, Math.floor((sent / total) * 100)) : undefined;
 }
 
+/** A request can fail before the application knows that the connection is gone. */
+const LATE_SIGNAL_MS = 10_000;
+const NOT_SENT = { sent: 0, total: 0 } as const;
+
 type Api = Pick<ApiClient, "uploadChatFile" | "removeChatFile">;
 
 /**
@@ -38,11 +42,11 @@ export class ChatUploads {
   private items: readonly ChatUpload[] = [];
   private readonly listeners = new Set<() => void>();
   private readonly running = new Map<string, AbortController>();
-  /** Failed because no answer came, not because the server refused the file. */
-  private readonly lostConnection = new Set<string>();
+  /** Failed because no answer came, with the time. The server did not refuse these files. */
+  private readonly noAnswer = new Map<string, number>();
+  /** The server got a request for these files, so it can have them also without an answer. */
+  private readonly requested = new Set<string>();
   private connected = true;
-  /** How often the connection went away. */
-  private losses = 0;
   private closed = false;
 
   constructor(
@@ -60,7 +64,7 @@ export class ChatUploads {
 
   add(upload: NewChatUpload): void {
     if (this.closed) return;
-    this.publish([...this.items, { ...upload, status: "waiting", sent: 0, total: 0 }]);
+    this.publish([...this.items, { ...upload, status: "waiting", ...NOT_SENT }]);
     if (this.connected) void this.start(upload.id);
   }
 
@@ -68,7 +72,7 @@ export class ChatUploads {
   retry(id: string): void {
     if (this.find(id)?.status !== "failed") return;
     if (this.connected) void this.start(id);
-    else this.patch(id, { status: "waiting", sent: 0, total: 0 });
+    else this.patch(id, { status: "waiting", ...NOT_SENT });
   }
 
   /** An upload that runs goes on, and its file is deleted when it is stored. */
@@ -76,7 +80,7 @@ export class ChatUploads {
     const item = this.find(id);
     if (!item) return;
     this.publish(this.items.filter((i) => i.id !== id));
-    if (item.file) this.discard(id, this.onDeleteFailed);
+    this.forget(item, this.onDeleteFailed);
   }
 
   /** The files for one message. `null`: not all files are ready, and nothing changes. */
@@ -91,9 +95,15 @@ export class ChatUploads {
     if (connected === this.connected) return;
     this.connected = connected;
     if (!connected) {
-      this.losses += 1;
-      for (const id of this.lostConnection) this.patch(id, { status: "waiting", sent: 0, total: 0 });
-      this.lostConnection.clear();
+      for (const { id, status } of this.items) {
+        const failedAt = this.noAnswer.get(id);
+        const late = failedAt !== undefined && Date.now() - failedAt < LATE_SIGNAL_MS;
+        if (status !== "uploading" && !(status === "failed" && late)) continue;
+        this.running.get(id)?.abort();
+        this.running.delete(id);
+        this.patch(id, { status: "waiting", ...NOT_SENT });
+      }
+      this.noAnswer.clear();
       return;
     }
     for (const item of this.items) if (item.status === "waiting") void this.start(item.id);
@@ -103,7 +113,7 @@ export class ChatUploads {
   clear(): void {
     const items = this.items;
     this.publish([]);
-    for (const item of items) if (item.file) this.discard(item.id);
+    for (const item of items) this.forget(item);
   }
 
   /** Sign-out: stop the uploads and forget the files. The session is gone, so no delete request. */
@@ -127,6 +137,12 @@ export class ChatUploads {
     if (this.find(id)) this.publish(this.items.map((i) => (i.id === id ? { ...i, ...change } : i)));
   }
 
+  /** An upload that runs deletes its own file at the end. */
+  private forget({ id, file, status }: ChatUpload, onError?: () => void): void {
+    if (file) this.discard(id, onError);
+    else if (status !== "uploading" && this.requested.has(id)) this.discard(id);
+  }
+
   private discard(id: string, onError: () => void = () => {}): void {
     this.api.removeChatFile(this.bot, id).catch(onError);
   }
@@ -138,9 +154,8 @@ export class ChatUploads {
     const controller = new AbortController();
     const { signal } = controller;
     this.running.set(id, controller);
-    this.lostConnection.delete(id);
-    this.patch(id, { status: "uploading", sent: 0, total: 0 });
-    const losses = this.losses;
+    this.noAnswer.delete(id);
+    this.patch(id, { status: "uploading", ...NOT_SENT });
     let requested = false;
     try {
       const mime = ChatFile.shape.mime.parse(source.type);
@@ -148,6 +163,7 @@ export class ChatUploads {
       // Removed, or signed out, while the device read the file.
       if (signal.aborted || !this.find(id)) return;
       requested = true;
+      this.requested.add(id);
       const file = await this.api.uploadChatFile(
         this.bot,
         { id, name: source.name, mime, size: source.size, data },
@@ -167,16 +183,10 @@ export class ChatUploads {
       if (signal.aborted) return;
       const noAnswer = requested && !(error instanceof ApiError);
       if (!this.find(id)) {
-        // The file can be stored although the answer did not come.
         if (noAnswer) this.discard(id);
-      } else if (noAnswer && losses !== this.losses) {
-        this.patch(id, { status: "waiting", sent: 0, total: 0 });
-        // The connection can be back before the old request ends.
-        this.running.delete(id);
-        if (this.connected) void this.start(id);
       } else {
-        if (noAnswer) this.lostConnection.add(id);
-        this.patch(id, { status: "failed", sent: 0, total: 0 });
+        if (noAnswer) this.noAnswer.set(id, Date.now());
+        this.patch(id, { status: "failed", ...NOT_SENT });
       }
     } finally {
       if (this.running.get(id) === controller) this.running.delete(id);

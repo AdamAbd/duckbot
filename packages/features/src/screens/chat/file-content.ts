@@ -88,7 +88,6 @@ export function useFilePreviewContent({
   mime: string;
   error: unknown;
 }): FilePreviewContent {
-  const mobile = usePlatform().kind === "mobile";
   const image = mime.startsWith("image/");
   const url = useBlobUrl(image ? blob : undefined);
   const [made, setMade] = useState<{ blob: Blob; content: FilePreviewContent }>();
@@ -103,17 +102,15 @@ export function useFilePreviewContent({
             text: text.slice(0, MAX_PREVIEW_CHARS),
             cut: text.length > MAX_PREVIEW_CHARS,
           }))
-        : mobile
-          ? Promise.resolve({ kind: "pdf" as const, data: new Uint8Array() })
-          : read<ArrayBuffer>((r) => r.readAsArrayBuffer(blob)).then((data) => ({
-              kind: "pdf" as const,
-              data: new Uint8Array(data),
-            }));
+        : read<ArrayBuffer>((r) => r.readAsArrayBuffer(blob)).then((data) => ({
+            kind: "pdf" as const,
+            data: new Uint8Array(data),
+          }));
     content.then(show, () => show({ kind: "error", message: "This file can't be shown." }));
     return () => {
       live = false;
     };
-  }, [blob, image, mime, mobile]);
+  }, [blob, image, mime]);
   if (error)
     return {
       kind: "error",

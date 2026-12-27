@@ -96,8 +96,11 @@ function download(blob: Blob, name: string) {
 /** The preview of one file. Mount it with the `id` as its key. */
 export function ChatFilePreview({ bot, file, onClose }: { bot: string; file: PreviewFile; onClose: () => void }) {
   const mobile = usePlatform().kind === "mobile";
-  const { data: blob, error, refetch } = useChatFileBlob(bot, file.id, true, file.local);
-  const content = useFilePreviewContent({ blob, mime: file.mime, error });
+  // React Native has no canvas for PDF.js.
+  const noPreview = mobile && file.mime === "application/pdf";
+  const { data: blob, error, refetch } = useChatFileBlob(bot, file.id, !noPreview, file.local);
+  const shown = useFilePreviewContent({ blob, mime: file.mime, error });
+  const content = noPreview ? { kind: "error" as const, message: "The phone app can't show a PDF yet." } : shown;
   return (
     <FilePreview
       open

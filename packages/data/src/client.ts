@@ -39,7 +39,7 @@ export interface ApiClientOptions {
   fetch?: typeof fetch;
   /** WebSocket implementation (tests, React Native). Defaults to `globalThis.WebSocket`. */
   WebSocketImpl?: typeof WebSocket;
-  /** For uploads (tests). Defaults to `globalThis.XMLHttpRequest`, but not with a custom `fetch`. */
+  /** For uploads. Defaults to `globalThis.XMLHttpRequest`, but not with a custom `fetch` (mobile and tests). */
   XMLHttpRequestImpl?: typeof XMLHttpRequest;
 }
 
@@ -281,7 +281,7 @@ export function createApiClient(options: ApiClientOptions) {
     removeChatFile: (bot: string, id: string) => call("removeChatFile", { params: { bot }, body: { id } }),
     /** The bytes of a file. Never open them as a page: they come from a User. */
     async chatFile(bot: string, id: string): Promise<Blob> {
-      const path = buildPath(API.uploadChatFile.path, { bot });
+      const path = buildPath(API.chatFile.path, { bot });
       const res = await raw(`${path}?id=${encodeURIComponent(id)}`, { method: "GET", cache: "no-store" });
       if (!res.ok) throw await parseError(res);
       return res.blob();

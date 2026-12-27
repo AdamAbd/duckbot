@@ -71,10 +71,13 @@ export function isPictureTile({ kind, src, state }: ChatAttachmentData): boolean
   return kind === "image" && state !== "missing" && (src !== undefined || state === "loading");
 }
 
-/** What a press on the tile does. `null`: nothing to open. */
+/**
+ * What a press on the tile does. `null`: the picture still loads. A file that the Bot could not read can still
+ * open for the User.
+ */
 export function tileAction({ state }: ChatAttachmentData): "retry" | "open" | null {
   if (state === "error") return "retry";
-  return state === "missing" || state === "loading" ? null : "open";
+  return state === "loading" ? null : "open";
 }
 
 export interface ChatMessageData {

@@ -112,13 +112,14 @@ A Coding Agent gets only the text of a message. So a picture or a PDF shows `Not
 - The class `ChatUploads` (`packages/features/src/screens/chat/chat-uploads.ts`) keeps the state of each draft file: `waiting`, `uploading`, `failed`, or `ready`, and the bytes sent. The Composer and Send read the state there.
 - The percentage comes from the bytes that the device sent. If the platform does not report bytes, the tile shows no number.
 - The Surface selects the ID of the file. A second upload with the same ID stores no second file.
-- When the connection returns, each waiting upload starts one time. If the server refuses a file, only the User starts it again.
+- When the connection goes away, an upload that runs shows `Waiting`. When the connection returns, each waiting upload starts one time. If the server refuses a file, only the User starts it again.
 - Sign-out stops the uploads and deletes the waiting files from memory.
 
 ### Preview
 
 - `GET /api/bots/:bot/attachments?id=` returns the bytes of a file of the signed-in User. The response is a download with a CSP sandbox, so a browser never opens it as a page.
 - The preview runs no content of the file. An image is an image element. Text, also HTML and Markdown, shows as plain text. PDF.js draws a PDF on canvases, without its scripts, forms, and links.
+- The User can open a file that the Bot could not read, while the file is in storage.
 - The preview shows the first 200,000 characters of a text and the first 20 pages of a PDF.
 - `Esc`, Back on Android, and Close close the preview.
 
@@ -138,7 +139,7 @@ A Coding Agent gets only the text of a message. So a picture or a PDF shows `Not
 These parts are design only:
 
 - File names in the text and files in the `@` list
-- Send during an upload. Until then, a Toast asks the User to wait
+- Send during an upload. Until then, Send stays off until all uploads finish
 - `Undo` after the User removes a named file, also on the native Toast
 - The preview of a PDF in the mobile application, and the download of a file there
 

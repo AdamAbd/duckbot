@@ -39,6 +39,9 @@ it("starts one time when the connection returns, with the same id", async () => 
   t.uploads.add({ id: ID, source });
   await flush();
   t.uploads.setConnected(false);
+  // At once, also when the old request does not end.
+  expect(t.status()).toBe("waiting");
+  expect(t.requests[0]!.options.signal!.aborted).toBe(true);
   t.requests[0]!.reject(lost());
   await flush();
   expect(t.status()).toBe("waiting");
@@ -54,25 +57,37 @@ it("starts one time when the connection returns, with the same id", async () => 
   expect(t.uploadChatFile).toHaveBeenCalledTimes(2);
 });
 
-it("waits also when the request fails before or after the change of the connection", async () => {
-  const before = setup();
-  before.uploads.add({ id: ID, source });
-  await flush();
-  before.requests[0]!.reject(lost());
-  await flush();
-  expect(before.status()).toBe("failed");
-  before.uploads.setConnected(false);
-  expect(before.status()).toBe("waiting");
+it("waits when the request fails just before the connection is gone, but not after an old failure", async () => {
+  const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
+  try {
+    for (const [later, status] of [
+      [1_500, "waiting"],
+      [60_000, "failed"],
+    ] as const) {
+      now.mockReturnValue(1_000);
+      const t = setup();
+      t.uploads.add({ id: ID, source });
+      await flush();
+      t.requests[0]!.reject(lost());
+      await flush();
+      expect(t.status()).toBe("failed");
+      now.mockReturnValue(later);
+      t.uploads.setConnected(false);
+      expect(t.status()).toBe(status);
+    }
+  } finally {
+    now.mockRestore();
+  }
+});
 
-  const after = setup();
-  after.uploads.add({ id: ID, source });
+it("deletes a file that the server can have without an answer", async () => {
+  const t = setup();
+  t.uploads.add({ id: ID, source });
   await flush();
-  after.uploads.setConnected(false);
-  after.uploads.setConnected(true);
-  after.requests[0]!.reject(lost());
+  t.requests[0]!.reject(lost());
   await flush();
-  expect(after.status()).toBe("uploading");
-  expect(after.uploadChatFile).toHaveBeenCalledTimes(2);
+  t.uploads.remove(ID);
+  expect(t.removeChatFile).toHaveBeenCalledExactlyOnceWith("bot", ID);
 });
 
 it("never starts a file again by itself when the server refused it", async () => {

@@ -26,7 +26,7 @@ function Content({ content, name, onRetry }: Pick<FilePreviewProps, "content" | 
       {content.kind === "loading" ? (
         <ActivityIndicator size={20} color={COLOR.mutedForeground} />
       ) : (
-        <Text>{content.kind === "error" ? content.message : "The phone app can't show a PDF yet."}</Text>
+        <Text>{content.kind === "error" ? content.message : null}</Text>
       )}
       {content.kind === "error" && onRetry ? (
         <Button variant="outline" size="sm" onPress={onRetry}>

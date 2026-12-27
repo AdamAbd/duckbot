@@ -13,7 +13,8 @@ it("shows what the Bot could read instead of the size", () => {
   expect(screen.getByText("TXT · 4 KB")).toBeTruthy();
   rerender(<AttachmentTile attachment={{ ...file, state: "missing" }} onOpen={() => {}} />);
   expect(screen.getByText("Not available")).toBeTruthy();
-  expect(screen.queryByRole("button")).toBeNull();
+  // The Bot did not get the file, but the User can still have it.
+  expect(screen.getByRole("button", { name: "Open plan.txt" })).toBeTruthy();
   rerender(<AttachmentTile attachment={{ ...file, state: "partial" }} onOpen={() => {}} />);
   expect(screen.getByText("Read in part")).toBeTruthy();
   expect(screen.queryByText("TXT · 4 KB")).toBeNull();

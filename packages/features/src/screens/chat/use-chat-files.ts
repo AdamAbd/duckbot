@@ -67,9 +67,8 @@ function refusal({ name, size, type }: PickedChatFile): string | null {
   if (size > MAX_CHAT_BYTES) return `${name} is over 5 MB.`;
   if (size <= 0) return `${name} is empty.`;
   if (!ChatFile.shape.mime.safeParse(type).success) return `${name} isn't supported.`;
-  return ChatFile.shape.name.safeParse(name).success
-    ? null
-    : "A file name is too long or has a sign that isn't allowed.";
+  if (ChatFile.shape.name.safeParse(name).success) return null;
+  return `${name.length > 40 ? `${name.slice(0, 40)}…` : name} has a name that is too long or isn't allowed.`;
 }
 
 const STATE = { waiting: "waiting", uploading: "uploading", failed: "error", ready: "idle" } as const;

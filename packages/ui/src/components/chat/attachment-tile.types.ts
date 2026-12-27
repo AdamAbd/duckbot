@@ -10,7 +10,7 @@ export interface AttachmentTileProps {
   onRetry?: () => void;
   /** Composer only. */
   onRemove?: () => void;
-  /** The tile is in view for the first time. A sent picture loads now. */
+  /** The tile shows, so a sent picture loads now. Web: the tile is in view. Mobile: the list has the tile. */
   onShow?: () => void;
   className?: string;
 }
