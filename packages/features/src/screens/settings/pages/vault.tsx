@@ -38,7 +38,6 @@ import {
   InputGroup,
   InputGroupInput,
   ListSection,
-  Spinner,
   Text,
 } from "@duckbot/ui";
 import { useForm } from "@tanstack/react-form";
@@ -222,7 +221,7 @@ export function InstaboxKeyDialog({ onClose, account = "PRIMARY" }: { onClose: (
           <Button variant="outline" disabled={save.isPending} onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={invalid || !masked.ready || save.isPending} onClick={submit}>
+          <Button disabled={invalid || !masked.ready} loading={save.isPending} loadingLabel="Saving…" onClick={submit}>
             Save key
           </Button>
         </Box>
@@ -251,8 +250,14 @@ function AddSecretDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
       onOpenChange(false);
     },
   });
+  const submit = () => {
+    if (form.state.isSubmitting) return;
+    // The page shows the error of the mutation.
+    form.handleSubmit().catch(() => undefined);
+  };
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    // A request that started cannot stop, so the dialog waits for its answer.
+    <Dialog open={open} onOpenChange={(next: boolean) => (save.isPending && !next ? undefined : onOpenChange(next))}>
       <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Add secret</DialogTitle>
@@ -287,19 +292,20 @@ function AddSecretDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
               />
             )}
           </form.Field>
-          <MaskedField id="secret-value" label="Value" masked={masked} onEnter={() => void form.handleSubmit()} />
+          <MaskedField id="secret-value" label="Value" masked={masked} onEnter={submit} />
           {save.error ? <Text className="text-sm text-destructive">{errorMessage(save.error)}</Text> : null}
           <Box className="flex flex-row justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            <Button type="button" variant="outline" disabled={save.isPending} onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
             <form.Subscribe selector={(s) => [s.canSubmit, s.isSubmitting, s.isDirty] as const}>
               {([can, submitting, dirty]) => (
                 <Button
-                  onClick={() => void form.handleSubmit()}
-                  disabled={!can || !dirty || !masked.ready || submitting}
+                  onClick={submit}
+                  disabled={!can || !dirty || !masked.ready}
+                  loading={submitting}
+                  loadingLabel="Saving…"
                 >
-                  {submitting ? <Spinner data-icon="inline-start" aria-hidden /> : null}
                   Save
                 </Button>
               )}
@@ -337,8 +343,13 @@ function InfisicalDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
     { name: "environment", label: "Environment" },
     { name: "secretPath", label: "Folder" },
   ];
+  const submit = () => {
+    if (form.state.isSubmitting) return;
+    // The page shows the error of the mutation.
+    form.handleSubmit().catch(() => undefined);
+  };
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(next: boolean) => (connect.isPending && !next ? undefined : onOpenChange(next))}>
       <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Connect Infisical</DialogTitle>
@@ -362,21 +373,20 @@ function InfisicalDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
               )}
             </form.Field>
           ))}
-          <MaskedField
-            id="infisical-secret"
-            label="Client secret"
-            masked={masked}
-            onEnter={() => void form.handleSubmit()}
-          />
+          <MaskedField id="infisical-secret" label="Client secret" masked={masked} onEnter={submit} />
           {connect.error ? <Text className="text-sm text-destructive">{errorMessage(connect.error)}</Text> : null}
           <Box className="flex flex-row justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            <Button type="button" variant="outline" disabled={connect.isPending} onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
             <form.Subscribe selector={(s) => [s.canSubmit, s.isSubmitting] as const}>
               {([can, submitting]) => (
-                <Button onClick={() => void form.handleSubmit()} disabled={!can || !masked.ready || submitting}>
-                  {submitting ? <Spinner data-icon="inline-start" aria-hidden /> : null}
+                <Button
+                  onClick={submit}
+                  disabled={!can || !masked.ready}
+                  loading={submitting}
+                  loadingLabel="Connecting…"
+                >
                   Connect
                 </Button>
               )}
@@ -404,8 +414,8 @@ export function VaultPage() {
   useHeaderAction({ label: "Add secret", onAction: () => setAdding(true) });
 
   if (secrets.isPending || status.isPending) return <LoadingRows rows={4} />;
-  if (secrets.isError) return <ErrorState error={secrets.error} onRetry={() => void secrets.refetch()} />;
-  if (status.isError) return <ErrorState error={status.error} onRetry={() => void status.refetch()} />;
+  if (secrets.isError) return <ErrorState error={secrets.error} onRetry={() => secrets.refetch()} />;
+  if (status.isError) return <ErrorState error={status.error} onRetry={() => status.refetch()} />;
   const query = q.trim().toLowerCase();
   const shown = secrets.data.filter(
     (s) => !query || `${secretLabel(s)} ${s.name} ${secretKindLabel(s.kind)}`.toLowerCase().includes(query),
@@ -520,6 +530,7 @@ export function VaultPage() {
         title={`Delete ${deleting ? secretLabel(deleting) : ""}?`}
         description="Bots that use it stop working until you add it again."
         confirmLabel="Delete"
+        pendingLabel="Deleting…"
         pending={del.isPending}
         error={del.error ? errorMessage(del.error) : null}
         onConfirm={() => deleting && del.mutate(deleting.id, { onSuccess: () => setDeleting(null) })}
@@ -530,6 +541,7 @@ export function VaultPage() {
         title="Disconnect Infisical?"
         description="Move secrets that live there back to Duck Bot Vault first."
         confirmLabel="Disconnect"
+        pendingLabel="Disconnecting…"
         pending={disconnect.isPending}
         error={disconnect.error ? errorMessage(disconnect.error) : null}
         onConfirm={() => disconnect.mutate(undefined, { onSuccess: () => setConfirmDisconnect(false) })}

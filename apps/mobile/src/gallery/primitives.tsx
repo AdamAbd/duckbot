@@ -26,6 +26,7 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
   Button,
+  ButtonAction,
   ButtonGroup,
   Calendar,
   Card,
@@ -210,6 +211,19 @@ export const primitiveSections: GallerySection[] = [
               <Plus />
             </Button>
             <Button disabled>Disabled</Button>
+          </View>
+        </Block>
+        <Block label="Loading and the 44 dialog button">
+          <View className="gap-2">
+            <Button loading loadingLabel="Connecting…">
+              Connect
+            </Button>
+            <ButtonAction loading loadingLabel="Saving…">
+              Save
+            </ButtonAction>
+            <ButtonAction tone="secondary">Cancel</ButtonAction>
+            <ButtonAction tone="danger">Delete</ButtonAction>
+            <ButtonAction disabled>Disabled</ButtonAction>
           </View>
         </Block>
         <Block label="Button Group">

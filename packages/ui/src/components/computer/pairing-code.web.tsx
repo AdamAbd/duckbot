@@ -1,4 +1,4 @@
-import { cn } from "cn";
+import { cn } from "../../lib/cn";
 import { useId } from "react";
 import { FieldError } from "../ui/field";
 import { InputOTP, InputOTPGroup, InputOTPSeparator, InputOTPSlot } from "../ui/input-otp";

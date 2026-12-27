@@ -1,7 +1,7 @@
 import { ApiError, queryKeys, useApiClient, useConfirmPairing } from "@duckbot/data";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatPairingCode, isPairingCode, normalizePairingCode } from "@duckbot/domain";
-import { Box, Button, Field, FieldError, FieldLabel, Input, Spinner, Text } from "@duckbot/ui";
+import { Box, Button, Field, FieldError, FieldLabel, Input, Text } from "@duckbot/ui";
 import { useEffect, useId, useState } from "react";
 import { ConfirmDialog, ErrorState, LoadingRows, submitOnEnter } from "../settings/parts";
 import { useBridge } from "./bridge";
@@ -70,8 +70,7 @@ function PairWithCode({ onDone }: PairDesktopProps) {
         Your Desktop opens only the folders you allow in the Desktop app.
       </Text>
       <Box className="flex flex-row justify-end">
-        <Button disabled={!valid || confirm.isPending} onClick={submit}>
-          {confirm.isPending ? <Spinner data-icon="inline-start" aria-hidden /> : null}
+        <Button disabled={!valid} loading={confirm.isPending} loadingLabel="Pairing…" onClick={submit}>
           Pair
         </Button>
       </Box>
@@ -89,6 +88,7 @@ function PairThisDesktop({
   onDone: () => void;
 }) {
   const [pending, setPending] = useState(false);
+  const [byCode, setByCode] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -111,7 +111,7 @@ function PairThisDesktop({
     }
   }, [online, pending, registered, devices.isFetching, devices.error, qc, onDone]);
 
-  if (id && devices.error) return <ErrorState error={devices.error} onRetry={() => void devices.refetch()} />;
+  if (id && devices.error) return <ErrorState error={devices.error} onRetry={() => devices.refetch()} />;
   if (id && (devices.isPending || devices.isFetching)) return <LoadingRows />;
   if (id && !registered) {
     return (
@@ -126,6 +126,7 @@ function PairThisDesktop({
           title="Disconnect this Desktop?"
           description="This stops local Runs and removes the device key and folder permissions. Your files stay on this Desktop."
           confirmLabel="Disconnect"
+          pendingLabel="Disconnecting…"
           pending={removing}
           error={error}
           onConfirm={() => {
@@ -144,6 +145,7 @@ function PairThisDesktop({
   }
   const start = (method?: "code") => {
     setPending(true);
+    setByCode(method === "code");
     setError(null);
     bridge.pairStart(method).catch(() => {
       setPending(false);
@@ -151,6 +153,9 @@ function PairThisDesktop({
     });
   };
   const shownError = error ?? status?.pairingError ?? null;
+  const waiting = pending && !shownError;
+  // `Use a code` waits only until the code shows. Then `Pair` waits for the other device.
+  const getsCode = waiting && byCode && !status?.pairing;
   return (
     <Box className="flex flex-col gap-4">
       {status?.pairing ? (
@@ -168,12 +173,17 @@ function PairThisDesktop({
       <Box className="flex flex-row justify-end gap-2">
         {/* Fallback (bridge-protocol §3.3): a code to enter on web, e.g. for another account. */}
         {status?.pairing ? null : (
-          <Button variant="ghost" disabled={pending && !shownError} onClick={() => start("code")}>
+          <Button
+            variant="ghost"
+            disabled={waiting}
+            loading={getsCode}
+            loadingLabel="Getting a code…"
+            onClick={() => start("code")}
+          >
             Use a code
           </Button>
         )}
-        <Button disabled={pending && !shownError} onClick={() => start()}>
-          {pending && !shownError ? <Spinner data-icon="inline-start" aria-hidden /> : null}
+        <Button disabled={waiting} loading={waiting && !getsCode} loadingLabel="Pairing…" onClick={() => start()}>
           Pair
         </Button>
       </Box>

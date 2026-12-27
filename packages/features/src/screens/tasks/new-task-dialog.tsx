@@ -40,7 +40,7 @@ export function NewTaskDialog({
 
   const submit = () => {
     const value = title.trim();
-    if (!value || !chosen) return;
+    if (!value || !chosen || create.isPending) return;
     create.mutate(
       { bot: chosen, title: value },
       {
@@ -53,7 +53,8 @@ export function NewTaskDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    // A request that started cannot stop, so the dialog waits for its answer.
+    <Dialog open={open} onOpenChange={(next: boolean) => (create.isPending && !next ? undefined : onOpenChange(next))}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>New task</DialogTitle>
@@ -81,10 +82,15 @@ export function NewTaskDialog({
         </Field>
         {create.error ? <Text className="text-sm text-destructive">{errorMessage(create.error)}</Text> : null}
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" disabled={create.isPending} onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button disabled={!title.trim() || !chosen || create.isPending} onClick={submit}>
+          <Button
+            disabled={!title.trim() || !chosen}
+            loading={create.isPending}
+            loadingLabel="Adding…"
+            onClick={submit}
+          >
             Add task
           </Button>
         </DialogFooter>

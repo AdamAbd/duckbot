@@ -909,8 +909,9 @@ while true; do sleep 1; done
         .unwrap()
     }
 
+    /// Waits up to 15 s. A Run that times out can need almost 5 s: its limit, `KILL_GRACE`, and the last output.
     async fn wait_for(seen: &Arc<Mutex<Vec<(String, Value)>>>, pred: impl Fn(&(String, Value)) -> bool) -> Value {
-        for _ in 0..200 {
+        for _ in 0..600 {
             if let Some(found) = seen.lock().unwrap().iter().find(|e| pred(e)) {
                 return found.1.clone();
             }

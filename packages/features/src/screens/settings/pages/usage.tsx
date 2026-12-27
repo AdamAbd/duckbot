@@ -43,7 +43,7 @@ function WarningPreference() {
   const settings = useNotificationSettings();
   const update = useUpdateNotificationSettings();
   if (settings.isPending) return <LoadingRows rows={1} />;
-  if (!settings.data) return <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />;
+  if (!settings.data) return <ErrorState error={settings.error} onRetry={() => settings.refetch()} />;
   const title = "Warn me at 80%";
   return (
     <>
@@ -115,7 +115,7 @@ export function UsagePage() {
   const bots = useBots();
   const timezone = useTimezone();
   if (usage.isPending) return <LoadingRows rows={4} />;
-  if (usage.isError) return <ErrorState error={usage.error} onRetry={() => void usage.refetch()} />;
+  if (usage.isError) return <ErrorState error={usage.error} onRetry={() => usage.refetch()} />;
   const names = new Map((bots.data ?? []).map((b) => [b.id, b.name]));
   const rows = usageRows(usage.data.bots.rows, names);
   const items = [...rows.vendors, ...rows.bots];

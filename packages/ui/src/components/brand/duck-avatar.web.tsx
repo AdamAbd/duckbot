@@ -1,4 +1,4 @@
-import { cn } from "cn";
+import { cn } from "../../lib/cn";
 import { duckAvatarSrc } from "./duck-avatar-src";
 import { DUCK_MOTION, type DuckAvatarPairProps, type DuckAvatarProps } from "./duck-avatar.types";
 

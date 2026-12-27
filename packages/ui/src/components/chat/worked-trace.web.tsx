@@ -1,4 +1,4 @@
-import { cn } from "cn";
+import { cn } from "../../lib/cn";
 import { ChevronDown, ChevronRight, CircleAlert } from "lucide-react";
 import { useState } from "react";
 import { AppLogo } from "../brand/app-logo";

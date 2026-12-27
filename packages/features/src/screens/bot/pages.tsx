@@ -255,7 +255,7 @@ export function PolicyTab({
   const optimistic = useOptimisticSettings(bot);
   const qc = useQueryClient();
   if (settings.isPending) return <LoadingRows rows={4} />;
-  if (settings.isError) return <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />;
+  if (settings.isError) return <ErrorState error={settings.error} onRetry={() => settings.refetch()} />;
   const s = settings.data;
   const isAdvanced = advanced ?? s.mode === "advanced";
 
@@ -448,7 +448,7 @@ export function RunsView({ bot, timezone }: { bot: Bot; timezone: string }) {
   const update = useUpdateBotSettings(bot.slug);
   const optimistic = useOptimisticSettings(bot.slug);
   if (settings.isPending) return <LoadingRows rows={4} />;
-  if (settings.isError) return <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />;
+  if (settings.isError) return <ErrorState error={settings.error} onRetry={() => settings.refetch()} />;
   const s = settings.data;
   const quiet = s.heartbeat.quietHours;
   return (
@@ -604,8 +604,8 @@ export function BrainView({ bot, onComputer }: { bot: Bot; onComputer?: () => vo
   const slots = useModelSlots();
   const setBrain = useSetBotBrain(bot.slug);
   if (settings.isPending || vendors.isPending) return <LoadingRows rows={3} />;
-  if (settings.isError) return <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />;
-  if (vendors.isError) return <ErrorState error={vendors.error} onRetry={() => void vendors.refetch()} />;
+  if (settings.isError) return <ErrorState error={settings.error} onRetry={() => settings.refetch()} />;
+  if (vendors.isError) return <ErrorState error={vendors.error} onRetry={() => vendors.refetch()} />;
   const brain = settings.data.brain;
   const active = slots.data ? interactiveBrain(slots.data, brain) : brain;
   const change = (slot: ModelSlot, value: SlotAssignment | undefined) => {
@@ -731,8 +731,8 @@ export function BotAppsView({ bot, onMore }: { bot: Bot; onMore: () => void }) {
   const mcp = useMcpServers();
   const optimistic = useOptimisticSettings(bot.slug);
   if (settings.isPending || apps.isPending) return <LoadingRows rows={3} />;
-  if (settings.isError) return <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />;
-  if (apps.isError) return <ErrorState error={apps.error} onRetry={() => void apps.refetch()} />;
+  if (settings.isError) return <ErrorState error={settings.error} onRetry={() => settings.refetch()} />;
+  if (apps.isError) return <ErrorState error={apps.error} onRetry={() => apps.refetch()} />;
   const s = settings.data;
   const toggle = (key: "disabledApps" | "disabledMcpServers", id: string, on: boolean) => {
     const next = on ? s[key].filter((x) => x !== id) : [...new Set([...s[key], id])];
@@ -802,8 +802,8 @@ export function BotSkillsView({ bot, onMore }: { bot: Bot; onMore: () => void })
   const skills = useSkills();
   const optimistic = useOptimisticSettings(bot.slug);
   if (settings.isPending || skills.isPending) return <LoadingRows rows={3} />;
-  if (settings.isError) return <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />;
-  if (skills.isError) return <ErrorState error={skills.error} onRetry={() => void skills.refetch()} />;
+  if (settings.isError) return <ErrorState error={settings.error} onRetry={() => settings.refetch()} />;
+  if (skills.isError) return <ErrorState error={skills.error} onRetry={() => skills.refetch()} />;
   const s = settings.data;
   const items: ListSectionItem[] = [
     ...skills.data.map((k) => ({

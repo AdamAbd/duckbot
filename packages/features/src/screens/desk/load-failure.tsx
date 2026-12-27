@@ -1,12 +1,9 @@
-import { Button } from "@duckbot/ui";
-import { EmptyState } from "../settings/parts";
+import { EmptyState, RetryButton } from "../settings/parts";
 
-export function LoadFailure({ subject, onRetry }: { subject: string; onRetry: () => void }) {
+export function LoadFailure({ subject, onRetry }: { subject: string; onRetry: () => unknown }) {
   return (
     <EmptyState title={`Could not load ${subject}`}>
-      <Button variant="outline" onClick={onRetry}>
-        Try again
-      </Button>
+      <RetryButton onRetry={onRetry} />
     </EmptyState>
   );
 }

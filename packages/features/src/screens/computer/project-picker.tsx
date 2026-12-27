@@ -17,11 +17,13 @@ export function ProjectPicker({ bot, desktopId, codex, onCancel, onSend }: Props
   const [remember, setRemember] = useState(false);
   const [readOnly, setReadOnly] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [opening, setOpening] = useState<string | null>(null);
   const [error, setError] = useState(false);
   const desktop = computers.data?.desktops.find((d) => (desktopId ? d.id === desktopId : d.presence === "online"));
   async function choose(path?: string) {
     if (!desktop || busy) return;
     setBusy(true);
+    setOpening(path ?? null);
     setError(false);
     try {
       const folder = path ?? (await local?.bridge.addFolder())?.path;
@@ -33,6 +35,7 @@ export function ProjectPicker({ bot, desktopId, codex, onCancel, onSend }: Props
       setError(true);
     } finally {
       setBusy(false);
+      setOpening(null);
     }
   }
   return (
@@ -42,7 +45,15 @@ export function ProjectPicker({ bot, desktopId, codex, onCancel, onSend }: Props
         {desktop?.name} · {readOnly ? "Read files without edits." : "Edits use a separate Git branch."}
       </Text>
       {desktop?.folders.map((f) => (
-        <Button key={f.path} size="sm" variant="outline" disabled={busy} onClick={() => void choose(f.path)}>
+        <Button
+          key={f.path}
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          loading={opening === f.path}
+          loadingLabel="Opening…"
+          onClick={() => void choose(f.path)}
+        >
           {displayPath(f.path)}
         </Button>
       ))}

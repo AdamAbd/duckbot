@@ -109,10 +109,13 @@ export function KeyGuide({ service }: { service: Service }) {
 export function KeyDialog({
   service,
   onClose,
+  locked = false,
   children,
 }: {
   service: Service;
   onClose: () => void;
+  /** The key is on its way and the request cannot stop: × and Esc wait for the answer. */
+  locked?: boolean;
   children?: ReactNode;
 }) {
   const logo =
@@ -121,7 +124,7 @@ export function KeyDialog({
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (!open && !locked) onClose();
       }}
     >
       <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-md">

@@ -24,7 +24,7 @@ import {
 } from "@openuidev/react-lang";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { z } from "zod/v4";
-import { cn } from "cn";
+import { cn } from "../../lib/cn";
 import { ThreadCard } from "../card/thread-card";
 import { ChoiceListCard, DockedQuestion, PlanCard } from "../chat/chat-cards";
 import { Box, Text } from "../ui/box";
