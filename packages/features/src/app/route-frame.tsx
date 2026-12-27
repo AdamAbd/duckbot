@@ -1,6 +1,7 @@
 import { StatusPage } from "./status-page";
-import { ApiError } from "@duckbot/data";
+import { ApiError, queryKeys } from "@duckbot/data";
 import { Box, Empty, Spinner } from "@duckbot/ui";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Component,
   Fragment,
@@ -67,11 +68,17 @@ function Redirect({ to }: { to: string }) {
   return <CenterSpinner />;
 }
 
-/** `Go home` opens the Chief of Staff, not `/`: the last conversation can be the page that failed. */
+/**
+ * `Go home` opens the Chief of Staff, not `/`: the last conversation can be the page that failed.
+ * It reads the session only at the click. `useSession` would start a new check on each error page.
+ */
 function useGoHome() {
   const nav = useNavigation();
-  const { me } = useSession();
-  return () => nav.navigate(me ? homePath(me) : "/", { replace: true });
+  const qc = useQueryClient();
+  return () => {
+    const me = qc.getQueryData<NonNullable<ReturnType<typeof useSession>["me"]>>(queryKeys.me);
+    nav.navigate(me ? homePath(me) : "/", { replace: true });
+  };
 }
 
 export function ErrorScreen({ onRetry }: { onRetry?: () => unknown }) {
@@ -117,7 +124,7 @@ function useSessionFailure(session: ReturnType<typeof useSession>): ReactNode {
   // No answer from the server: the page is not wrong, so there is no `500` and no `Go home`.
   return (
     <Box className="flex h-full min-h-svh flex-col">
-      <PageFailure subject="Duck Bot" description="Check your connection, then try again." onRetry={retry} />
+      <PageFailure subject="Duck Bot" onRetry={retry} />
     </Box>
   );
 }

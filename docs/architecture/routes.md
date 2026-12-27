@@ -13,7 +13,7 @@ The web Worker returns HTML for page errors. These documents have no client scri
 Unknown API routes return JSON.
 A failed part of Desk, Tasks, or Routines shows one shared recovery part with `Try again`, and the page stays. A removed Task or Routine shows the same part with `Back to tasks` or `Back to routines`.
 A Group or Channel address that returns `404` from the API shows the same `404` screen, without `Retry`.
-All other load errors keep the page and show `Retry`. An error or a lost connection is not a `404`.
+All other load errors of a Group or a Channel keep the page and show `Retry`. An error or a lost connection is not a `404`.
 Use `/404` and `/500` to check the pages.
 
 ## Top-Level Routes
@@ -92,7 +92,7 @@ Trigger and Heartbeat results and Policy Gate skip notices use the `routine` typ
 - If no conversation is saved, or if it is archived or no longer exists, `/chat/chief-of-staff` opens. Thus the first run opens the Chief of Staff.
 - If the list of Groups or Channels cannot load, the saved address opens. Its page shows the error and `Retry`.
 - `/` shows only a loading indicator until it knows the address. It never shows a different conversation first. The Worker does not render this route, because only the device has the saved address.
-- A link to a different page opens that page. `/sign-in?redirect=<path>` opens `<path>` after sign-in. The path keeps its query and its hash. An address outside the application is ignored.
+- A link to a different page opens that page. `/sign-in?redirect=<path>` opens `<path>` after sign-in. The path keeps its query and its hash. Duck Bot ignores an address outside the application.
 - The device saves one address for each User, with the drafts. Sign-out deletes it. If a session ends without sign-out, the same User gets it back. A different User never gets it.
 - `Go home` on the `404` and `500` screens opens the Chief of Staff, not `/`. The last conversation can be the page that failed. A guest goes to `/`. When the application itself cannot start, `Go home` links to `/`.
 - Mobile keeps the saved address in memory only. After a restart, `/` opens the Chief of Staff.

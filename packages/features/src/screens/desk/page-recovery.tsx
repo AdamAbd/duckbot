@@ -3,8 +3,15 @@ import { CircleAlert } from "lucide-react";
 import { LoadFailure } from "./load-failure";
 
 /** The main content of a page did not load (Figma `Page / Recovery`). */
-export function PageFailure(props: { subject: string; description: string; onRetry: () => unknown }) {
-  return <LoadFailure {...props} icon={<Icon as={CircleAlert} />} />;
+export function PageFailure({
+  description = "Check your connection, then try again.",
+  ...props
+}: {
+  subject: string;
+  description?: string;
+  onRetry: () => unknown;
+}) {
+  return <LoadFailure {...props} description={description} icon={<Icon as={CircleAlert} />} />;
 }
 
 /** The address of a Task or a Routine that no longer exists. A second request does not help. */

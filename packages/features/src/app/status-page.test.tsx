@@ -91,7 +91,11 @@ describe("Try again", () => {
       .mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)))
       .mockResolvedValue(signedIn);
     show(me);
-    fireEvent.click(await retry());
+    const button = await retry();
+    // The page starts no check without a click.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(me).toHaveBeenCalledOnce();
+    fireEvent.click(button);
     const waiting = await screen.findByRole("button", { name: "Loading…" });
     fireEvent.click(waiting);
     expect(me).toHaveBeenCalledTimes(2);

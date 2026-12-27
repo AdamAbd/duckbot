@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { App } from "./app";
 import { PRODUCTION_API_URL } from "./config";
@@ -140,6 +140,30 @@ describe("Desktop error routes", () => {
     fireEvent.click(screen.getByRole("button", { name: "Go home" }));
     await screen.findByText("GitHub");
   });
+});
+
+it("checks a failed service one time for each Try again", async () => {
+  window.history.replaceState(null, "", "#/desk");
+  let checks = 0;
+  let answer!: (response: Response) => void;
+  start("token", {
+    fetch: (url) => {
+      if (!url.endsWith("/api/me")) return Promise.resolve(Response.json([]));
+      checks += 1;
+      if (checks === 1) return Promise.resolve(new Response(null, { status: 503 }));
+      return new Promise((resolve) => (answer = resolve));
+    },
+  });
+  const button = await screen.findByRole("button", { name: "Try again" });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(checks).toBe(1);
+  fireEvent.click(button);
+  fireEvent.click(button);
+  await screen.findByRole("status", { name: "Loading" });
+  expect(checks).toBe(2);
+  await act(async () => answer(new Response(null, { status: 503 })));
+  await screen.findByRole("button", { name: "Try again" });
+  expect(checks).toBe(2);
 });
 
 describe("the start of Desktop", () => {

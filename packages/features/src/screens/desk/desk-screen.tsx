@@ -100,9 +100,7 @@ export function DeskScreen() {
 
   const setFilter = (key: "bot" | "type") => (value: string) =>
     setSearch({ item: undefined, [key]: value === "all" ? undefined : value });
-  const failure = (
-    <PageFailure subject="Desk" description="Check your connection, then try again." onRetry={() => desk.refetch()} />
-  );
+  const failure = <PageFailure subject="Desk" onRetry={() => desk.refetch()} />;
 
   return (
     <AppPage
