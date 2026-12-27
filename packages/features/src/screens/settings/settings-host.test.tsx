@@ -448,3 +448,81 @@ it("shows the Desktop check time and saves the warning preference", async () => 
   await waitFor(() => expect(warning.getAttribute("aria-checked")).toBe("true"));
   expect(updateNotificationSettings).toHaveBeenCalledWith({ usageWarning: true });
 });
+
+describe("the Settings shell", () => {
+  const app = (status: string) => ({ toolkit: "gmail", name: "Gmail", status, accountLabel: null });
+  function openAt(initial: string, status = "connected", methods: Parameters<typeof fakeClient>[0] = {}) {
+    const href = { current: "" };
+    render(
+      <Providers
+        client={fakeClient({
+          me: async () => ({ user: USER, bots: [BOT], hasModelKey: true }),
+          listAccounts: async () => [],
+          listApps: async () => ({ configured: true, catalog: [], connections: [app(status)] }),
+          listMcpServers: async () => [],
+          listVendors: async () => [],
+          ...methods,
+        })}
+      >
+        <MemoryNavigation initial={initial} hrefRef={href}>
+          <SettingsHost />
+        </MemoryNavigation>
+      </Providers>,
+    );
+    return href;
+  }
+  const narrowWindow = () => {
+    const wide = window.matchMedia;
+    window.matchMedia = (() => ({
+      matches: true,
+      addEventListener() {},
+      removeEventListener() {},
+    })) as unknown as typeof window.matchMedia;
+    return () => void (window.matchMedia = wide);
+  };
+
+  it("marks Apps for an expired sign-in, with a text", async () => {
+    openAt("/?settings=account", "needs-sign-in");
+    expect(await screen.findByRole("button", { name: /^Apps ?, 1 needs sign-in$/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Vault" })).toBeTruthy();
+  });
+
+  it("asks only for what the dots need", async () => {
+    const other = vi.fn(async () => []);
+    openAt("/?settings=account", "connected", { listSkills: other, listSecrets: other, getComputers: other });
+    await screen.findByRole("button", { name: "Apps" });
+    await act(async () => {});
+    expect(other).not.toHaveBeenCalled();
+  });
+
+  it("goes back from a detail page one level at a time", async () => {
+    const href = openAt("/?settings=skills&add=skill&review=ghost", "connected", { listSkills: async () => [] });
+    fireEvent.click(await screen.findByRole("button", { name: "Back" }));
+    expect(href.current).toBe("/?settings=skills&add=skill");
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(href.current).toBe("/?settings=skills");
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+  });
+
+  it("in a narrow window, goes from the list to a page and back, and logs out", async () => {
+    const restore = narrowWindow();
+    try {
+      const signOut = vi.fn(async () => undefined);
+      const href = openAt("/desk?settings", "needs-sign-in", { signOut, listSkills: async () => [] });
+      const dialog = await screen.findByRole("dialog", { name: "Settings" });
+      expect(await screen.findByText("1 needs sign-in")).toBeTruthy();
+      expect(screen.getAllByRole("heading").map((h) => h.textContent)).toEqual(["Settings", "You", "Bots"]);
+      fireEvent.click(screen.getByRole("button", { name: "Skills" }));
+      expect(href.current).toBe("/desk?settings=skills");
+      expect(dialog.querySelector("nav")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Back" }));
+      expect(href.current).toBe("/desk?settings");
+      fireEvent.click(screen.getByRole("button", { name: "Log out" }));
+      await waitFor(() => expect(signOut).toHaveBeenCalled());
+      await waitFor(() => expect(href.current).toBe("/sign-in"));
+    } finally {
+      restore();
+    }
+  });
+});

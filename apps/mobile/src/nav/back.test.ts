@@ -1,5 +1,7 @@
 import { expect, it } from "vite-plus/test";
-import { backPatch } from "./back";
+import { backPatch as patch } from "./back";
+
+const backPatch = (search: Parameters<typeof patch>[0]) => patch(search, ["settings", "provider", "mcp"]);
 
 it("keeps the underlying Task and Board filters when Settings closes", () => {
   const route = { settings: "apps", mcp: "x", task: "123", view: "board", bot: "duck" };

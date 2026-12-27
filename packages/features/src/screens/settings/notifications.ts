@@ -1,6 +1,7 @@
 import {
   useNotificationSettings as usePreferences,
   useApiClient,
+  usePageVisible,
   usePlatform,
   usePushDevice,
   useUpdateNotificationSettings,
@@ -20,6 +21,8 @@ export function useNotificationSettings() {
   const push = usePushDevice();
   const api = useApiClient();
   const mobile = platform.kind === "mobile";
+  // The User can change the permission in the phone settings and come back.
+  const visible = usePageVisible();
   const [phone, setPhone] = useState<"on" | "off" | "denied" | "unsupported">("off");
   const web = platform.kind === "web";
   const [deviceOn, setDeviceOn] = useState(() => {
@@ -36,7 +39,7 @@ export function useNotificationSettings() {
   const [permission, setPermission] = useState(push.permission);
 
   useEffect(() => {
-    if (!mobile) return;
+    if (!mobile || !visible) return;
     if (!platform.phonePush) {
       setPhone("unsupported");
       setPending(false);
@@ -57,7 +60,7 @@ export function useNotificationSettings() {
     return () => {
       current = false;
     };
-  }, [api, mobile, platform]);
+  }, [api, mobile, platform, visible]);
 
   useEffect(() => {
     if (!web || pending) return;
@@ -114,6 +117,12 @@ export function useNotificationSettings() {
       setPending(false);
     }
   }
+  /** Reads the browser permission again. True: not blocked now. */
+  function checkPermission(): boolean {
+    const now = platform.push?.permission() ?? "unsupported";
+    setPermission(now);
+    return now !== "denied";
+  }
   const blocked = mobile ? phone === "denied" : web && permission === "denied";
   const unsupported = mobile ? phone === "unsupported" : web && permission === "unsupported";
   return {
@@ -121,6 +130,7 @@ export function useNotificationSettings() {
     mobile,
     deviceOn: mobile ? phone === "on" : deviceOn && !blocked && !unsupported,
     blocked,
+    checkPermission,
     unsupported,
     pending,
     failed,

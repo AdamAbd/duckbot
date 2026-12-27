@@ -1,13 +1,11 @@
 import { useComputers } from "@duckbot/data";
 import { useState } from "react";
-import { ComputersSettings, PairDesktop } from "../../computer";
+import { ComputersSettings } from "../../computer";
 import { InstaboxKeyDialog } from "./vault";
 
 export interface ComputersPageProps {
-  /** `?settings=computers&pair=desktop` (F2). */
-  pair: boolean;
+  /** Opens `?settings=computers&pair=desktop` (F2). */
   onPair: () => void;
-  onPaired: () => void;
   /** `?settings=computers&add=cloud`: connect Instabox, or one more account. */
   addCloud?: boolean;
   onAddCloud?: (open: boolean) => void;
@@ -15,13 +13,12 @@ export interface ComputersPageProps {
 
 /**
  * Computers (G6). Body: `ComputersSettings` (Desktops, cloud computers, and `Pause all Runs`). In the
- * Desktop app it also shows `Folders` (F3) for this Desktop. `pair` opens F2 (`PairDesktop`).
+ * Desktop app it also shows `Folders` (F3) for this Desktop.
  */
-export function ComputersPage({ pair, onPair, onPaired, addCloud = false, onAddCloud }: ComputersPageProps) {
+export function ComputersPage({ onPair, addCloud = false, onAddCloud }: ComputersPageProps) {
   /** The account that needs its key again. */
   const [fixing, setFixing] = useState<string | null>(null);
 
-  if (pair) return <PairDesktop onDone={onPaired} />;
   return (
     <>
       <ComputersSettings onPair={onPair} onAddCloud={() => onAddCloud?.(true)} onFixKey={setFixing} />
