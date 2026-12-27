@@ -28,6 +28,7 @@ export * from "./components/chat/chat-cards";
 export * from "./components/chat/chat-cards.types";
 export * from "./components/chat/attachment-tile";
 export * from "./components/chat/attachment-tile.types";
+export * from "./components/chat/file-drop-overlay";
 export * from "./components/chat/file-preview";
 export * from "./components/chat/chat-message";
 export * from "./components/chat/chat-message.types";

@@ -7,9 +7,7 @@ import type { FilePreviewProps } from "./attachment-tile.types";
 
 function Content({ content, name, onRetry }: Pick<FilePreviewProps, "content" | "name" | "onRetry">) {
   if (content.kind === "image") {
-    return (
-      <Image source={{ uri: content.src }} accessibilityLabel={name} className="flex-1" resizeMode="contain" />
-    );
+    return <Image source={{ uri: content.src }} accessibilityLabel={name} className="flex-1" resizeMode="contain" />;
   }
   if (content.kind === "text") {
     return (

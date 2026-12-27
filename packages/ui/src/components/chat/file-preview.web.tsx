@@ -19,7 +19,12 @@ function Failure({ message, onRetry }: { message: string; onRetry?: () => void }
   );
 }
 
-function Content({ content, name, onRetry, onPage }: Pick<FilePreviewProps, "content" | "name" | "onRetry"> & {
+function Content({
+  content,
+  name,
+  onRetry,
+  onPage,
+}: Pick<FilePreviewProps, "content" | "name" | "onRetry"> & {
   onPage: (label: string) => void;
 }) {
   const [broken, setBroken] = useState(false);

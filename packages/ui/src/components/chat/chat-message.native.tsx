@@ -1,17 +1,10 @@
-import { File, X } from "lucide-react-native";
-import { Image, View } from "react-native";
-import { Icon, Text, cn } from "../../lib/rn";
+import { View } from "react-native";
+import { Text, cn } from "../../lib/rn";
 import { NativeMarkdown } from "../../lib/rn-markdown";
 import { DuckAvatar } from "../brand/duck-avatar.native";
 import { Bubble, BubbleContent } from "../ui/bubble.native";
-import { Button } from "../ui/button.native";
 import { Message, MessageContent, MessageHeader } from "../ui/message.native";
-import type {
-  BotMarkdownProps,
-  ChatMessageFooterProps,
-  ChatMessageProps,
-  ChatTurnProps,
-} from "./chat-message.types";
+import type { BotMarkdownProps, ChatMessageFooterProps, ChatMessageProps, ChatTurnProps } from "./chat-message.types";
 import { MessageActions } from "./message-actions.native";
 
 /** Bot Markdown: same `@tanstack/markdown` parser as web, drawn with native text (typeset-chat look). */

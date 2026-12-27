@@ -1,32 +1,45 @@
-import { useApiClient, usePlatform, type PickedChatFile } from "@duckbot/data";
-import { ChatFile, MAX_CHAT_FILES, MAX_CHAT_BYTES, withChatFiles } from "@duckbot/domain";
+import {
+  PickPermissionError,
+  useApiClient,
+  usePlatform,
+  type ChatFileSource,
+  type PickedChatFile,
+} from "@duckbot/data";
+import { ChatFile, MAX_CHAT_BYTES, MAX_CHAT_FILES, withChatFiles } from "@duckbot/domain";
 import { toast, type ChatAttachmentData } from "@duckbot/ui";
-import { useEffect, useRef, useState } from "react";
-
-interface DraftFile extends ChatAttachmentData {
-  source: PickedChatFile;
-  uploaded?: ChatFile;
-}
+import { onlineManager, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useUserText } from "../../app/config";
+import { ChatUploads, uploadPercent, type ChatUpload } from "./chat-uploads";
+import { chatFileQueryKey, createObjectUrl, fileMeta, revokeObjectUrl } from "./file-content";
 
 interface SelectedFile {
   source: PickedChatFile;
   raw?: File;
 }
 
-function createPreviewUrl(file: File): string | undefined {
-  if (typeof URL === "undefined" || typeof URL.createObjectURL !== "function") return undefined;
-  try {
-    return URL.createObjectURL(file);
-  } catch {
-    return undefined;
-  }
-}
+const TYPES: Record<string, string> = {
+  txt: "text/plain",
+  md: "text/markdown",
+  csv: "text/csv",
+  json: "application/json",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  pdf: "application/pdf",
+};
 
-function revokePreviewUrl(src: string | undefined) {
-  if (!src || !src.startsWith("blob:")) return;
-  if (typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
-    URL.revokeObjectURL(src);
-  }
+const PERMISSION = {
+  camera: "Camera access is off",
+  photos: "Photo access is off",
+  files: "File access is off",
+} as const satisfies Record<ChatFileSource, string>;
+
+/** UUID v4. React Native and pages without HTTPS have no `crypto.randomUUID`. */
+function newFileId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  return "xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx".replaceAll("x", () => Math.floor(Math.random() * 16).toString(16));
 }
 
 function webFile(file: File): PickedChatFile {
@@ -43,123 +56,125 @@ function webFile(file: File): PickedChatFile {
   };
 }
 
-export function useChatFiles(bot: string) {
+function withType(source: PickedChatFile): PickedChatFile {
+  if (source.type && source.type !== "application/octet-stream") return source;
+  const extension = source.name.split(".").pop()?.toLowerCase();
+  return { ...source, type: (extension && TYPES[extension]) || "" };
+}
+
+/** Why this file cannot go to a Bot. */
+function refusal({ name, size, type }: PickedChatFile): string | null {
+  if (size > MAX_CHAT_BYTES) return `${name} is over 5 MB.`;
+  if (size <= 0) return `${name} is empty.`;
+  if (!ChatFile.shape.mime.safeParse(type).success) return `${name} isn't supported.`;
+  return ChatFile.shape.name.safeParse(name).success
+    ? null
+    : "A file name is too long or has a sign that isn't allowed.";
+}
+
+const STATE = { waiting: "waiting", uploading: "uploading", failed: "error", ready: "idle" } as const;
+
+function tileOf(upload: ChatUpload): ChatAttachmentData {
+  const { id, source, previewUrl, status } = upload;
+  const progress = uploadPercent(upload);
+  return {
+    id,
+    kind: source.type.startsWith("image/") ? "image" : "file",
+    name: source.name,
+    meta: fileMeta({ mime: source.type, size: source.size }),
+    state: STATE[status],
+    ...(previewUrl ? { src: previewUrl } : {}),
+    ...(status === "uploading" && progress !== undefined ? { progress } : {}),
+  };
+}
+
+/** The draft files of the Composer. `connected`: the chat has a connection. */
+export function useChatFiles(bot: string, connected = true) {
   const api = useApiClient();
   const platform = usePlatform();
-  const next = useRef(0);
-  const drafts = useRef(new Map<string, DraftFile>());
-  const [files, setFiles] = useState<DraftFile[]>([]);
-  const publish = () => setFiles([...drafts.current.values()]);
-  const discard = (id: string) =>
-    void api
-      .call("removeChatFile", { params: { bot }, body: { id } })
-      .catch(() => toast.error("Could not delete the uploaded file."));
+  const qc = useQueryClient();
+  const userText = useUserText();
+  const uploads = useMemo(
+    () => new ChatUploads(api, bot, () => toast.error("Could not delete the uploaded file.")),
+    [api, bot],
+  );
+  const items = useSyncExternalStore(uploads.subscribe, uploads.getItems, uploads.getItems);
+  const online = useSyncExternalStore(
+    (listener) => onlineManager.subscribe(listener),
+    () => onlineManager.isOnline(),
+    () => true,
+  );
+  useEffect(() => uploads.setConnected(online && connected), [uploads, online, connected]);
+  useEffect(() => userText.onClose(() => uploads.close()), [uploads, userText]);
   useEffect(() => {
-    const entries = drafts.current;
-    return () => {
-      for (const f of entries.values()) {
-        revokePreviewUrl(f.src);
-        if (f.uploaded)
-          void api.call("removeChatFile", { params: { bot }, body: { id: f.uploaded.id } }).catch(() => {});
-      }
-      entries.clear();
+    // A picture URL lives as long as its tile.
+    let urls = new Set<string>();
+    const release = () => {
+      const now = new Set(uploads.getItems().flatMap((i) => (i.previewUrl ? [i.previewUrl] : [])));
+      for (const url of urls) if (!now.has(url)) revokeObjectUrl(url);
+      urls = now;
     };
-  }, [api, bot]);
-  async function upload(f: DraftFile) {
-    const { source, id } = f;
-    const current = { ...f, state: "uploading" as const, meta: "Uploading…" };
-    drafts.current.set(id, current);
-    publish();
-    try {
-      const uploaded = await api.call("uploadChatFile", {
-        params: { bot },
-        body: {
-          name: source.name,
-          mime: ChatFile.shape.mime.parse(source.type),
-          size: source.size,
-          data: await source.readBase64(),
-        },
-      });
-      if (drafts.current.get(id) !== current) {
-        discard(uploaded.id);
-        return;
-      }
-      drafts.current.set(id, { ...f, uploaded, state: "idle", meta: Math.ceil(uploaded.size / 1024) + " KB" });
-    } catch {
-      if (drafts.current.get(id) !== current) return;
-      drafts.current.set(id, { ...f, state: "error", meta: "Couldn't upload" });
-    }
-    publish();
-  }
-  function add(sources: SelectedFile[]) {
-    for (const { source: selected, raw } of sources) {
-      const source = { ...selected };
-      if (!source.type || source.type === "application/octet-stream") {
-        const extension = source.name.split(".").pop()?.toLowerCase();
-        const types: Record<string, string> = {
-          txt: "text/plain",
-          md: "text/markdown",
-          csv: "text/csv",
-          json: "application/json",
-          png: "image/png",
-          jpg: "image/jpeg",
-          jpeg: "image/jpeg",
-          webp: "image/webp",
-          pdf: "application/pdf",
-        };
-        source.type = (extension && types[extension]) || "";
-      }
-      if (drafts.current.size >= MAX_CHAT_FILES) {
-        toast.error("Attach up to four files.");
-        break;
-      }
-      if (source.size <= 0 || source.size > MAX_CHAT_BYTES) {
-        toast.error("Choose a nonempty file up to 5 MB.");
+    const unsubscribe = uploads.subscribe(release);
+    return () => {
+      uploads.clear();
+      unsubscribe();
+    };
+  }, [uploads]);
+
+  function add(selected: SelectedFile[]) {
+    const reasons: string[] = [];
+    let extra = 0;
+    for (const { source: picked, raw } of selected) {
+      const source = withType(picked);
+      const reason = refusal(source);
+      if (reason) {
+        reasons.push(reason);
         continue;
       }
-      if (!ChatFile.shape.mime.safeParse(source.type).success || !ChatFile.shape.name.safeParse(source.name).success) {
-        toast.error("Choose a text file, PDF, PNG, JPEG or WebP with a short name.");
+      if (uploads.getItems().length >= MAX_CHAT_FILES) {
+        extra += 1;
         continue;
       }
-      const isImage = source.type.startsWith("image/");
-      const src = isImage ? (raw ? createPreviewUrl(raw) : source.previewUri) : undefined;
-      void upload({
-        id: String(++next.current),
-        kind: isImage ? "image" : "file",
-        name: source.name,
-        ...(src ? { src } : {}),
-        source,
-      });
+      const image = source.type.startsWith("image/");
+      const previewUrl = image ? (raw ? createObjectUrl(raw) : source.previewUri) : undefined;
+      uploads.add({ id: newFileId(), source, ...(raw ? { raw } : {}), ...(previewUrl ? { previewUrl } : {}) });
     }
+    const refused = reasons.length + extra;
+    if (refused === 0) return;
+    if (extra > 0) reasons.push(`A message takes up to ${MAX_CHAT_FILES} files.`);
+    toast.error(refused === 1 ? "1 file wasn't added" : `${refused} files weren't added`, {
+      description: reasons.join(" "),
+    });
   }
+
   const pick = platform.pickChatFiles;
   return {
-    files,
+    uploads: items,
+    files: useMemo(() => items.map(tileOf), [items]),
     attach: (selected: File[]) => add(selected.map((raw) => ({ source: webFile(raw), raw }))),
     pick: pick
-      ? () =>
-          void pick()
+      ? (from: ChatFileSource) =>
+          void pick(from)
             .then((picked) => add(picked.map((source) => ({ source }))))
-            .catch(() => toast.error("Could not open the file picker."))
+            .catch((error: unknown) => {
+              if (error instanceof PickPermissionError)
+                toast.error(PERMISSION[error.source], {
+                  description: "Allow it for Duck Bot in the settings of your phone. Your message is still here.",
+                });
+              else toast.error("Could not open the file picker.");
+            })
       : undefined,
-    retry: (id: string) => {
-      const f = drafts.current.get(id);
-      if (f?.state === "error") void upload(f);
-    },
-    remove: (id: string) => {
-      const f = drafts.current.get(id);
-      drafts.current.delete(id);
-      publish();
-      revokePreviewUrl(f?.src);
-      if (f?.uploaded) discard(f.uploaded.id);
-    },
+    retry: (id: string) => uploads.retry(id),
+    remove: (id: string) => uploads.remove(id),
+    /** The text with its files, or `null` while a file is not ready. */
     consume(text: string) {
-      const refs = [...drafts.current.values()].flatMap((f) => (f.uploaded ? [f.uploaded] : []));
-      if (refs.length !== drafts.current.size) return null;
-      for (const f of drafts.current.values()) revokePreviewUrl(f.src);
-      drafts.current.clear();
-      publish();
-      return withChatFiles(text, refs);
+      const before = uploads.getItems();
+      const files = uploads.take();
+      if (!files) return null;
+      // The sent tile shows the picture at once, without a download.
+      for (const { id, raw, source } of before)
+        if (raw && source.type.startsWith("image/")) qc.setQueryData(chatFileQueryKey(bot, id), raw);
+      return withChatFiles(text, files);
     },
   };
 }

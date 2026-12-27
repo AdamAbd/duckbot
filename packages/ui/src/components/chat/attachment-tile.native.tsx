@@ -95,10 +95,7 @@ export function AttachmentTile({ attachment, onOpen, onRetry, onRemove, onShow, 
               {name}
             </Text>
             {note ? (
-              <Text
-                numberOfLines={1}
-                className={cn("text-xs", failed ? "text-destructive" : "text-muted-foreground")}
-              >
+              <Text numberOfLines={1} className={cn("text-xs", failed ? "text-destructive" : "text-muted-foreground")}>
                 {note}
               </Text>
             ) : null}

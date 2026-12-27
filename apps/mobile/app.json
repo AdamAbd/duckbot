@@ -36,6 +36,14 @@
       ],
       "expo-router",
       "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Duck Bot sends the photos that you select to your Bot.",
+          "cameraPermission": "Duck Bot sends the photo that you take to your Bot.",
+          "microphonePermission": false
+        }
+      ],
       "expo-web-browser",
       [
         "expo-font",

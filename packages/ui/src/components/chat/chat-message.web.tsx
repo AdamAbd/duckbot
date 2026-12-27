@@ -4,12 +4,7 @@ import { cn } from "../../lib/cn";
 import { DuckAvatar } from "../brand/duck-avatar";
 import { Bubble, BubbleContent } from "../ui/bubble";
 import { Message, MessageContent, MessageHeader } from "../ui/message";
-import type {
-  BotMarkdownProps,
-  ChatMessageProps,
-  ChatTurnProps,
-  ChatMessageFooterProps,
-} from "./chat-message.types";
+import type { BotMarkdownProps, ChatMessageProps, ChatTurnProps, ChatMessageFooterProps } from "./chat-message.types";
 import { MessageActions } from "./message-actions";
 
 const STREAMING = [streamingMarkdownExtension()];

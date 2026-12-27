@@ -1,4 +1,3 @@
-/// <reference path="../../assets.d.ts" />
 import { useEffect, useRef, useState } from "react";
 import { Spinner } from "../ui/spinner";
 
@@ -58,7 +57,7 @@ export function PdfPages({
         canvas.setAttribute("aria-label", `Page ${n}`);
         await page.render({ canvas, viewport }).promise;
         if (stopped) return;
-        target.append(canvas);
+        target.appendChild(canvas);
         setLoading(false);
       }
     };
@@ -86,9 +85,7 @@ export function PdfPages({
       {loading ? <Spinner className="mx-auto my-16" /> : null}
       <div ref={pages} data-slot="pdf-pages" className="mx-auto flex max-w-[512px] flex-col gap-4" />
       {more > 0 ? (
-        <p className="pt-4 text-center text-sm text-muted-foreground">
-          The preview shows the first {MAX_PAGES} pages.
-        </p>
+        <p className="pt-4 text-center text-sm text-muted-foreground">The preview shows the first {MAX_PAGES} pages.</p>
       ) : null}
     </div>
   );
