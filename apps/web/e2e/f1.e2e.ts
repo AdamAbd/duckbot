@@ -366,7 +366,8 @@ describe("F1 web app", () => {
     b.waitFor(`location.pathname === "/chat/chief-of-staff"`, 30_000);
     b.waitText("Echo: edited text", 30_000);
     send(a, "from tab one");
-    b.waitText("Echo: from tab one", 30_000);
+    // The sidebar can show the reply before the thread does.
+    b.waitFor(`${countText("Echo: from tab one")} > 0`, 30_000);
     expect(b.js<number>(countText("Echo: from tab one"))).toBe(1);
     // An answer in one tab closes the card in the other tab.
     send(a, "/secret E2E_TWO_TABS api.linear.app");
@@ -412,8 +413,12 @@ describe("F1 web app", () => {
     a.waitFor(`[...document.querySelectorAll("button")].some((b) => b.textContent.trim() === "Approve")`);
     shot(a, "E7-trigger-approval");
     a.clickButton("Approve");
-    a.waitText("You approved ·");
-    a.waitText("Done:");
+    // The older Approval in this chat already shows "You approved" and "Done:", so wait for this Trigger.
+    a.waitFor(
+      `fetch("/api/routines").then((r) => r.json()).then((r) => r.triggers.some((t) => t.title === ${JSON.stringify(title)}))`,
+      30_000,
+    );
+    a.waitFor(`!document.querySelector('button[aria-label="Stop"]')`, 30_000);
     a.open(servers.webUrl + "/routines");
     a.waitText(title);
     shot(a, "E8-trigger-list");

@@ -481,9 +481,22 @@ function useBotSettingsMutation<B>(
 ) {
   const api = useApiClient();
   const qc = useQueryClient();
+  const queryKey = queryKeys.botSettings(bot);
+  const mutationKey = [...queryKey, "save"];
+  /** False while a newer save waits. An older answer must not replace a newer choice on the screen. */
+  const isLast = () => qc.isMutating({ mutationKey }) === 1;
   return useMutation({
+    mutationKey,
+    // One save at a time for each Bot: the server gets the choices in the order of the User.
+    scope: { id: mutationKey.join("/") },
     mutationFn: (body: B) => fn(api, body),
-    onSuccess: (data) => qc.setQueryData(queryKeys.botSettings(bot), data),
+    onSuccess: (data) => {
+      if (isLast()) qc.setQueryData(queryKey, data);
+    },
+    // The answers to the older saves were not used, so read the settings again.
+    onError: () => {
+      if (isLast()) void qc.invalidateQueries({ queryKey });
+    },
   });
 }
 

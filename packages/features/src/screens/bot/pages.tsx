@@ -252,18 +252,14 @@ export function PolicyTab({
   const settings = useSettings(bot);
   const policy = useUpdatePolicy(bot);
   const optimistic = useOptimisticSettings(bot);
-  const qc = useQueryClient();
   if (settings.isPending) return <LoadingRows rows={4} />;
   if (settings.isError) return <ErrorState error={settings.error} onRetry={() => settings.refetch()} />;
   const s = settings.data;
   const isAdvanced = advanced ?? s.mode === "advanced";
 
   const setLevel = (actionClass: ActionClass, level: PolicyLevel) =>
-    policy.mutate(
-      { levels: { [actionClass]: level } },
-      // A refused change (409) leaves the server state: refetch it so the control snaps back.
-      { onError: () => void qc.invalidateQueries({ queryKey: queryKeys.botSettings(bot) }) },
-    );
+    // A refused change (409) leaves the server state. The hook reads it again, so the control snaps back.
+    policy.mutate({ levels: { [actionClass]: level } });
 
   return (
     <Box className="flex flex-col gap-5">
