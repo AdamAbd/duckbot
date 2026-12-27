@@ -802,8 +802,8 @@ export class BotAgent extends Agent<HarnessEnv> {
       );
     }
     if (input.note) history.push({ role: "user", parts: [{ type: "text", content: input.note }] });
-    if (isHeartbeat) {
-      // A Heartbeat has no history, so it cannot read the stored result of a `Not now`.
+    if (isHeartbeat || active.origin === "routine" || active.origin === "trigger") {
+      // Nothing started after a `Not now` in a background Run: tell the next one, so it does not ask again.
       const declined = (await hub.declinedSecretNames(botId).catch((): string[] => [])) ?? [];
       if (declined.length > 0) systemPrompts.push(notAddedNote(declined));
     }
@@ -1093,7 +1093,7 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   /**
    * `UserHub` closed a `request_secret` card (from chat or Desk). Every open Surface loads the card
-   * again. After `Not now`, the Bot also gets the result: in the working turn, or in a new one.
+   * again. After `Not now`, the Bot also gets the result: in the working turn, or in a new chat turn.
    */
   async secretRequestAnswered(answer: {
     requestId: string;
@@ -1146,51 +1146,30 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   /**
-   * Start the turn that reads a `Not now`. A working turn in the thread reads it, or this runs again
-   * when that turn ends. A turn that waits on an Approval reads the stored result when it continues.
-   * Only chat, Routine, and Trigger Runs continue. A Surface Run already gave its reply to the Group,
-   * Channel, Bot, or email. The next Heartbeat gets the names from `UserHub`.
+   * Start the chat turn that reads a `Not now`. A working turn in the thread reads it, or this runs
+   * again when that turn ends. A turn that waits on an Approval reads the stored result when it
+   * continues. Only chat continues: a background Run that ended starts nothing, because a second Run
+   * could repeat its completed actions. The next one gets the names from `UserHub`.
    */
   private continueAfterNotNow(threadId: string): void {
-    const next = this.unreadNotNow.find((d) => d.threadId === threadId);
-    if (!next || this.isBusy(threadId)) return;
-    const { runId, origin } = next;
-    const names = this.takeDeclined((d) => d.threadId === threadId && d.runId === runId);
+    if (this.isBusy(threadId)) return;
+    const names = this.takeDeclined((d) => d.threadId === threadId && d.origin === "user");
+    this.takeDeclined((d) => d.threadId === threadId);
+    if (names.length === 0 || this.settings().paused) return;
     const waiting = this.db
       .select()
       .from(schema.turns)
       .where(and(eq(schema.turns.threadId, threadId), eq(schema.turns.status, "waiting")))
       .all()
-      .some(
-        (t) => this.rootRunId(t.runId) === runId || (origin === "user" && t.origin === "user" && !isTraceRun(t.runId)),
-      );
-    const note = notAddedNote(names);
-    if (!waiting && !this.settings().paused) {
-      if (origin === "user") {
-        this.startTurn({ threadId, runId: `run_${crypto.randomUUID()}`, origin, originConnectionId: null, note });
-      } else if (origin === "routine" || origin === "trigger") {
-        const run = this.db.select().from(schema.runs).where(eq(schema.runs.id, runId)).get();
-        // The Run keeps its task, also for Auto-Review. The data of a Trigger event is not stored.
-        const task = run?.routineId
-          ? this.proactivity().getRoutine(run.routineId)?.prompt
-          : this.proactivity()
-              .listTriggers()
-              .find((t) => t.id === run?.triggerId)?.prompt;
-        void this.proactivity()
-          .startRun({
-            origin,
-            prompt: task ? `${task}\n\n${note}` : note,
-            threadId,
-            ...(run?.routineId ? { routineId: run.routineId } : {}),
-            ...(run?.triggerId ? { triggerId: run.triggerId } : {}),
-            ...(run ? { execution: run.execution } : {}),
-          })
-          .catch((error: unknown) =>
-            logEvent("warn", "secret.continue_failed", { botId: this.ids.botId, ...errorFields(error) }),
-          );
-      }
-    }
-    this.continueAfterNotNow(threadId);
+      .some((t) => t.origin === "user" && !isTraceRun(t.runId));
+    if (waiting) return;
+    this.startTurn({
+      threadId,
+      runId: `run_${crypto.randomUUID()}`,
+      origin: "user",
+      originConnectionId: null,
+      note: notAddedNote(names),
+    });
   }
 
   private hasWaitingMessages(threadId: string): boolean {
