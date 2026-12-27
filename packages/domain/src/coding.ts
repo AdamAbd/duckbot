@@ -267,6 +267,8 @@ export const ComputerView = z.object({
   /** True when the Instabox API key is in Vault. */
   hasKey: z.boolean(),
   status: ComputerStatus,
+  /** Why the last check failed. `key_rejected`: Instabox did not accept the key. */
+  problem: z.enum(["unreachable", "key_rejected"]).optional(),
   computer: z
     .object({
       id: Id,

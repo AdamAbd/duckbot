@@ -112,7 +112,15 @@ const MIGRATIONS = [
     run_id TEXT PRIMARY KEY, desktop_id TEXT NOT NULL, bot_name TEXT NOT NULL,
     started_at INTEGER NOT NULL, ended_at INTEGER)`,
   `CREATE TABLE IF NOT EXISTS bots (bot_name TEXT PRIMARY KEY)`,
+  `CREATE TABLE IF NOT EXISTS pairing_tries (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL)`,
 ];
+
+/** 5 wrong Pairing codes per User in 10 minutes (bridge-protocol.md section 3.3). */
+const PAIRING_TRIES = 5;
+const PAIRING_WINDOW_MS = 10 * 60_000;
+
+/** One counted try, or the time until the User can try again. */
+export type PairingTry = { ok: true; id: number } | { ok: false; waitMs: number };
 
 export function base64UrlToBytes(value: string): Uint8Array<ArrayBuffer> {
   const b64 = value.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((value.length + 3) % 4);
@@ -200,6 +208,22 @@ export class RelayCore {
     return (row?.desktop_id as string | undefined) ?? null;
   }
 
+  /** Counts the try before the code check, so two requests at the same time cannot pass the limit. */
+  startPairingTry(): PairingTry {
+    const now = this.p.now();
+    this.p.sql.exec("DELETE FROM pairing_tries WHERE at <= ?", now - PAIRING_WINDOW_MS);
+    const tries = this.p.sql.exec("SELECT at FROM pairing_tries ORDER BY id DESC").toArray();
+    const oldest = tries[PAIRING_TRIES - 1];
+    if (oldest) return { ok: false, waitMs: Number(oldest.at) + PAIRING_WINDOW_MS - now };
+    this.p.sql.exec("INSERT INTO pairing_tries (at) VALUES (?)", now);
+    return { ok: true, id: Number(this.p.sql.exec("SELECT MAX(id) AS id FROM pairing_tries").toArray()[0]!.id) };
+  }
+
+  /** The code was correct or expired: this try does not count. */
+  forgetPairingTry(id: number): void {
+    this.p.sql.exec("DELETE FROM pairing_tries WHERE id = ?", id);
+  }
+
   isRevoked(desktopId: string): boolean | null {
     const d = this.device(desktopId);
     return d ? d.revoked_at !== null : null;
@@ -242,6 +266,9 @@ export class RelayCore {
 
   private toView(d: DeviceRow): DesktopView {
     const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
+    // The runtime answers the pings, so `last_seen_at` can be older than the last ping.
+    const pings = this.socketsOf(d.desktop_id).map((s) => this.p.lastPing(s) ?? 0);
+    const lastSeen = Math.max(d.last_seen_at ?? 0, ...pings) || null;
     const parse = <T>(json: string | null, fallback: T): T => {
       try {
         return json ? (JSON.parse(json) as T) : fallback;
@@ -256,7 +283,7 @@ export class RelayCore {
       appVersion: d.app_version,
       presence: this.presenceOf(d.desktop_id),
       pairedAt: new Date(d.paired_at).toISOString(),
-      lastSeenAt: iso(d.last_seen_at),
+      lastSeenAt: iso(lastSeen),
       folders: parse<AllowedFolder[]>(d.folders, []),
       foldersUpdatedAt: iso(d.folders_at),
       agents: parse<DetectedAgent[]>(d.agents, []),
@@ -336,6 +363,8 @@ export class RelayCore {
       return;
     }
     if (!att.authed) return this.onHello(socket, att, raw);
+    // A frame that was on its way when the User removed this Desktop.
+    if (this.isRevoked(att.desktopId) !== false) return socket.close(BridgeCloseCode.revoked, "revoked");
 
     const kind = (raw as { kind?: unknown })?.kind;
     if (kind === "ping") {
@@ -361,8 +390,8 @@ export class RelayCore {
     }
   }
 
-  private touch(desktopId: string): void {
-    this.p.sql.exec("UPDATE devices SET last_seen_at = ? WHERE desktop_id = ?", this.p.now(), desktopId);
+  private touch(desktopId: string, at = this.p.now()): void {
+    this.p.sql.exec("UPDATE devices SET last_seen_at = ? WHERE desktop_id = ?", at, desktopId);
   }
 
   private async onHello(socket: RelaySocket, att: RelaySocketAttachment, raw: unknown): Promise<void> {
@@ -397,6 +426,8 @@ export class RelayCore {
       socket.close(BridgeCloseCode.badSignature, "bad_signature");
       return;
     }
+    // The User can remove this Desktop during the signature check.
+    if (this.isRevoked(att.desktopId) !== false) return socket.close(BridgeCloseCode.revoked, "revoked");
     for (const other of this.socketsOf(att.desktopId)) {
       if (other !== socket) other.close(BridgeCloseCode.replaced, "replaced");
     }
@@ -422,9 +453,10 @@ export class RelayCore {
     logEvent("info", "relay.online", { count: hello.activeRuns.length });
     // Runs this relay thinks are active but the daemon does not: they ended while offline.
     await this.failRuns(att.desktopId, new Set(hello.activeRuns), "offline");
-    // Runs of a Bot that was deleted while this Desktop was offline: nobody owns them, stop them.
+    // Runs that ended here while this Desktop was offline (a stop, or a deleted Bot): stop them.
     for (const runId of hello.activeRuns) {
-      const known = this.p.sql.exec("SELECT 1 FROM runs WHERE run_id = ?", runId).toArray().length > 0;
+      const known =
+        this.p.sql.exec("SELECT 1 FROM runs WHERE run_id = ? AND ended_at IS NULL", runId).toArray().length > 0;
       if (!known) void this.command(att.desktopId, "session.cancel", { runId, reason: "revoked" });
     }
     void this.command(att.desktopId, "projects.list", {}).then((r) => {
@@ -447,7 +479,10 @@ export class RelayCore {
     const att = socket.attachment();
     if (!att?.authed) return;
     if (this.socketsOf(att.desktopId).some((s) => s !== socket)) return;
-    this.touch(att.desktopId);
+    // After a network loss, the close can come much later than the last ping.
+    const ping = this.p.lastPing(socket);
+    const lost = ping !== null && this.p.now() - ping >= BRIDGE_PRESENCE_STALE_MS;
+    this.touch(att.desktopId, lost ? Math.max(ping, this.device(att.desktopId)?.last_seen_at ?? 0) : undefined);
     for (const [id, p] of this.pending) {
       if (p.desktopId !== att.desktopId) continue;
       clearTimeout(p.timer);
@@ -642,8 +677,18 @@ export class RelayCore {
     return this.command(desktopId, "session.input", payload);
   }
 
-  /** Kill switch for one Run. */
+  /**
+   * Kill switch for one Run. If the Desktop does not answer, the Run ends here, and the next
+   * `hello.auth` stops it on that Desktop.
+   */
   async cancelRun(runId: string, reason: string): Promise<RelayResult> {
+    const result = await this.sendCancel(runId, reason);
+    if (!result.ok)
+      this.p.sql.exec("UPDATE runs SET ended_at = ? WHERE run_id = ? AND ended_at IS NULL", this.p.now(), runId);
+    return result;
+  }
+
+  private async sendCancel(runId: string, reason: string): Promise<RelayResult> {
     const run = this.p.sql.exec("SELECT desktop_id FROM runs WHERE run_id = ?", runId).toArray()[0];
     if (!run) return { ok: true, payload: { stopped: [] } };
     return this.command(String(run.desktop_id), "session.cancel", { runId, reason });
@@ -652,7 +697,7 @@ export class RelayCore {
   /** Delete Bot: stop its Runs and drop every row about it. */
   async forgetBot(botName: string): Promise<void> {
     const active = this.p.sql.exec("SELECT run_id FROM runs WHERE bot_name = ? AND ended_at IS NULL", botName);
-    const results = await Promise.all(active.toArray().map((r) => this.cancelRun(String(r.run_id), "revoked")));
+    const results = await Promise.all(active.toArray().map((r) => this.sendCancel(String(r.run_id), "revoked")));
     // Online but silent: keep the rows and try again. An offline Desktop stops them on `hello.auth`.
     if (results.some((r) => !r.ok && r.error.code === "timeout")) throw new Error("The Desktop did not answer");
     this.p.sql.exec("DELETE FROM runs WHERE bot_name = ?", botName);

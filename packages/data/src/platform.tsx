@@ -224,6 +224,9 @@ export interface BridgePauseAllResult {
   status: "paused";
   stoppedRuns: string[];
   server: "ok" | "not_available" | "signed_out" | "unreachable" | "failed";
+  /** From the server, as in `PauseAllResponse`. */
+  computersNotAnswered?: string[];
+  botsNotAnswered?: string[];
 }
 
 export interface DesktopBridge {

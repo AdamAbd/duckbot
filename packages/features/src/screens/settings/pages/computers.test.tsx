@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { PlatformProvider, createBrowserPlatform, type BridgeStatus, type DesktopBridge } from "@duckbot/data";
 import { cleanup, render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { Providers, fakeClient, stubDom } from "../test-utils";
 import { ComputersPage } from "./computers";
@@ -44,6 +45,12 @@ function bridge(): DesktopBridge {
 
 const noop = () => undefined;
 
+/** The page with its `add=cloud` address in state. */
+function Page() {
+  const [add, setAdd] = useState(false);
+  return <ComputersPage pair={false} onPair={noop} onPaired={noop} addCloud={add} onAddCloud={setAdd} />;
+}
+
 describe("Settings > Computers page (G6, F2, F3)", () => {
   it("saves a masked Instabox key with its fixed binding and refreshes without creating a Computer", async () => {
     const saveSecret = vi.fn(async () => ({}));
@@ -55,7 +62,7 @@ describe("Settings > Computers page (G6, F2, F3)", () => {
     const client = fakeClient({ getComputers, saveSecret, computerAction });
     render(
       <Providers client={client}>
-        <ComputersPage pair={false} onPair={noop} onPaired={noop} />
+        <Page />
       </Providers>,
     );
     fireEvent.click(await screen.findByRole("button", { name: "Connect" }));
@@ -80,21 +87,30 @@ describe("Settings > Computers page (G6, F2, F3)", () => {
     await waitFor(() => expect(computerAction).toHaveBeenCalledWith({ action: "attach", machine: "coba" }));
   });
 
-  it("refreshes a disconnected Computer without trying to create another", async () => {
+  it("Try again checks the same Computer and creates no second one, and a rejected key has only Fix", async () => {
     const computerAction = vi.fn();
+    const box = { id: "cmp_1", name: "Test box", autoPauseMinutes: 30, createdAt: "2026-12-11T09:00:00.000Z" };
+    let problem = "unreachable";
     const getComputers = vi.fn(async () => ({
       ...EMPTY,
-      computer: { ...EMPTY.computer, hasKey: true, status: "error" },
+      computer: { ...EMPTY.computer, hasKey: true, status: "error", problem, computer: box },
     }));
     render(
       <Providers client={fakeClient({ getComputers, computerAction })}>
         <ComputersPage pair={false} onPair={noop} onPaired={noop} />
       </Providers>,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
-    await waitFor(() => expect(getComputers).toHaveBeenCalledTimes(2));
+    const again = await screen.findByRole("button", { name: "Try again" });
+    expect(screen.getByText("Could not connect")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Fix" })).toBeNull();
+    problem = "key_rejected";
+    fireEvent.click(again);
+    const fix = await screen.findByRole("button", { name: "Fix" });
+    expect(getComputers).toHaveBeenCalledTimes(2);
     expect(computerAction).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Update Instabox key" }));
+    expect(screen.getByText("Key was rejected")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    fireEvent.click(fix);
     expect(screen.getByLabelText("Instabox API key")).toBeTruthy();
   });
 

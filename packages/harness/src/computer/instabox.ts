@@ -21,6 +21,13 @@ export class InstaboxError extends Error {
   }
 }
 
+export function isKeyRejected(error: unknown): boolean {
+  return (
+    error instanceof InstaboxError &&
+    (error.status === 401 || (error.status === 403 && error.code !== "template_not_allowed"))
+  );
+}
+
 export type MachineState = string;
 
 export interface Machine {

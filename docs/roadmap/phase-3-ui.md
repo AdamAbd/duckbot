@@ -72,10 +72,10 @@ The owner closed the open questions of 21 tickets. The code has only the changes
 | Profile Proposal store | The separate store on the server is correct ([ADR 0002](../adr/0002-agents-sdk-host-tanstack-ai-loop.md)). | [#55](https://github.com/AdamAbd/duckbot/issues/55), [#56](https://github.com/AdamAbd/duckbot/issues/56) |
 | Long-term Memory | The User cannot edit an entry directly. The User selects `Forget`, or tells the Bot the correction in chat. Done. | [#56](https://github.com/AdamAbd/duckbot/issues/56) |
 | Paused Routines | They show in a section `Paused` below the agenda. The User resumes them in chat. | [#57](https://github.com/AdamAbd/duckbot/issues/57) |
-| Bot of a new Task | New Task keeps the Bot field. The default is the Bot of the active filter, or the Chief of Staff. | [#60](https://github.com/AdamAbd/duckbot/issues/60) |
+| Bot of a new Task | New Task keeps the Bot field. The default is the Bot of the active filter, or the Chief of Staff. Done on web and Desktop. | [#60](https://github.com/AdamAbd/duckbot/issues/60) |
 | Release of a Task | The Task goes to `To do`. | [#62](https://github.com/AdamAbd/duckbot/issues/62) |
 | `Take control` before M15 | The button is hidden. | [#64](https://github.com/AdamAbd/duckbot/issues/64) |
-| `Remove` and `Disconnect` | `Remove` deletes a paired computer. `Disconnect` only ends a view session and keeps the device trust. | [#66](https://github.com/AdamAbd/duckbot/issues/66) |
+| `Remove` and `Disconnect` | `Remove` deletes a paired computer. `Disconnect` only ends a view session and keeps the device trust. Done for `Remove`. | [#66](https://github.com/AdamAbd/duckbot/issues/66) |
 | Email card | M22 includes the card for an incoming email in the chat. | [#67](https://github.com/AdamAbd/duckbot/issues/67) |
 | Usage period | The menu has `Today`, `7 days` (default), and `30 days`. | [#73](https://github.com/AdamAbd/duckbot/issues/73) |
 | App catalog | Duck Bot has its own catalog file. The owner updates it with a script that reads the Composio list, and examines it before a release. `Most used` uses the Composio order. The number of Apps comes from the file. | [#77](https://github.com/AdamAbd/duckbot/issues/77) |
@@ -84,7 +84,7 @@ The owner closed the open questions of 21 tickets. The code has only the changes
 | Trigger changes | A Bot always asks before it adds or resumes a Trigger, also with *Act freely*. A pause asks only in a background Run. This is the rule for Routines. | [#120](https://github.com/AdamAbd/duckbot/issues/120) |
 | Link of a Report | The Report card has `Turn off link`. | [#121](https://github.com/AdamAbd/duckbot/issues/121) |
 | Webhook address of an App Trigger | It shows on the App page. | [#78](https://github.com/AdamAbd/duckbot/issues/78) |
-| `Pause all Runs` | It is on the Computers page of web, Desktop, and mobile, not only in the Desktop tray. | [#66](https://github.com/AdamAbd/duckbot/issues/66) |
+| `Pause all Runs` | It is on the Computers page of web, Desktop, and mobile, not only in the Desktop tray. Done. | [#66](https://github.com/AdamAbd/duckbot/issues/66) |
 | Start of the application | `/` opens the last conversation of the User on this device. If it does not exist, the Chief of Staff opens. | [#122](https://github.com/AdamAbd/duckbot/issues/122) |
 | Unused components | Delete the eight shared components that no screen uses, on web and native: Accordion, Aspect Ratio, Context Menu, Hover Card, Menubar, Navigation Menu, Scroll Area, and Slider. | [#91](https://github.com/AdamAbd/duckbot/issues/91) |
 
@@ -177,7 +177,8 @@ All 21 feature pages in Figma use these rules. The [Solid Layers samples](https:
 - **Destructive action:** the last button that deletes, removes, or disconnects something is red. An action that the User can turn on again, such as `Turn off`, is not red. `Stop for everyone` in Admin is red, because it changes what all Users have.
 - **Orange text:** only for something that needs the User, such as `Needs your Approval`, and for warnings.
 - **Bot tint:** only in Groups and Channels. The palette has eight tints. The first tokens are `tint/chief-of-staff`, `tint/research-bot`, and `tint/code-bot`. M21 adds the other five. Bubbles in direct chat stay grey.
-- **Routines and Tasks lists:** one card for each day or status. On Routines, the title in the Top Bar is 16 px, and the week and section titles are 18 px (approved pages, OD-10.3).
+- **Routines and Tasks lists:** one card for each day or status. The title in the Top Bar is 16 px. The week and section titles are 18 px (approved pages, OD-10.3).
+- **View switch of a page:** put it at the left in the Top Bar, for example `List` and `Board` of Tasks. In the code, use `leading` of `TopBar`.
 - **Skills:** no icon or logo on a Skill. The catalog and the details page show the name, a short description, and the publisher (`By acme`). The installed list and Bot settings show only the name and the publisher. A topic card has an icon. Apps keep their logos.
 
 Use these parts from `packages/ui`. Each part has one contract for web and native. Do not draw a card, a row, or an empty state in a screen.
@@ -187,10 +188,10 @@ Use these parts from `packages/ui`. Each part has one contract for web and nativ
 | `ListCard` with `ListRow` | Related rows in one card. A row has an icon, a title, a description, and a value. At the end it can have a `chevron`, or one Switch, Button, or Select in `actions`. `valueTone="warning"` is the orange text |
 | `ListSection` | The same card from a list of data, with a title |
 | `SectionHeader` | The title above a card or a grid, with a quiet number and one small action |
-| `GroupHeader` | The title of a group of cards on a page. `size="lg"` (18 px) is only for Desk |
+| `GroupHeader` | The title of a group of cards on a page. `size="lg"` (18 px) is only for Desk and Tasks |
 | `Card` | One free block of content that is not a row |
 | `Badge` | A short word about a state, for example `Expired` |
-| `CountBadge` | A number of items that wait or are new. For a quiet total, use `count` of `SectionHeader` |
+| `CountBadge` | A number of items that wait or are new, and the number of Tasks in each status (approved pages, OD-10.3). For a quiet total, use `count` of `SectionHeader` |
 | `ThreadCard`, `CardActions` | A card in a chat or in Desk, and its buttons. The main action is first, at the left |
 | `Alert` | A message in a page. `warning` and `destructive` color only the icon and the title |
 | `FilterMenu` | All filters of a page in one menu. It is one icon button in the Top Bar |
@@ -365,7 +366,7 @@ The counts include alternatives and repeated screens. The `Existing` lanes show 
 | M21 | [Groups and Channels](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180793) | 29 | 6 | The active Bot and destination appear before a handoff. |
 | M22 | [Desk and Memory](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180772) | 17 | 4 | The filter stays when the User returns from a Task. |
 | M22 | [Routines](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180779) | 18 | 5 | The next local time appears before the User saves. |
-| M22 | [Computers and Coding Agents](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180786) | 86 | 20 | The target, access mode and Disconnect stay in view. |
+| M22 | [Computers and Coding Agents](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180786) | 86 | 20 | The target, access mode and `Remove` stay in view. |
 | M22 | [View and control](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2478-936918) | 33 | 8 | The status shows who has control. |
 | M22 | [Tasks](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180800) | 15 | 4 | The selected Task stays when the view changes. |
 | M22 | [Email for Bots](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2478-936956) | 34 | 7 | The User approves each email before a Bot sends it. |

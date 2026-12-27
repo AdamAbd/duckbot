@@ -471,7 +471,13 @@ describe("buildThread", () => {
     expect(items.map((i) => i.kind)).toEqual(["user", "bot", "user"]);
     const bot = items[1]!;
     if (bot.kind !== "bot") throw new Error();
-    expect(bot.after).toEqual([{ kind: "text", message: expect.objectContaining({ text: "Ech", streaming: true }) }]);
+    expect(bot.after).toEqual([
+      {
+        kind: "text",
+        react: { messageId: "live" },
+        message: expect.objectContaining({ text: "Ech", streaming: true }),
+      },
+    ]);
     expect(bot.trace).toMatchObject({ state: "working", label: "Stopping…" });
     expect(items[2]).toMatchObject({ pending: true, text: "next" });
     expect(lastUserMessage(items)).toBeNull();
@@ -923,5 +929,80 @@ describe("One presenter for chat and Desk (#55)", () => {
       "Not approved · The work ended",
       "Not approved",
     ]);
+  });
+});
+
+describe("Reactions", () => {
+  const up = [{ author: "user" as const, emoji: "👍" }];
+  const reactOf = (items: ReturnType<typeof buildThread>) =>
+    items.flatMap((i): unknown[][] =>
+      i.kind === "bot"
+        ? [...i.before, ...i.after].map((s) => (s.kind === "text" ? [s.message.text, s.react] : [s.kind]))
+        : [[i.text, i.reactions]],
+    );
+  const parts = (...content: string[]) => content.map((c) => ({ type: "text", content: c }));
+
+  it("puts them on the last bubble of a message", () => {
+    const tool = { type: "tool-call", id: "c1", name: "x", arguments: "{}", state: "complete" };
+    const reply = msg("a1", "assistant", "", "r1", 2, { reactions: up });
+    reply.parts = [...parts("Checking"), tool, ...parts("Done")] as never;
+    const items = buildThread(
+      input({ messages: [msg("u1", "user", "hi", "r1", 1, { reactions: up }), reply], turns: [turn("r1", "done", 1)] }),
+    );
+    expect(reactOf(items)).toEqual([
+      ["hi", up],
+      ["Checking", undefined],
+      ["Done", { messageId: "a1", reactions: up }],
+    ]);
+  });
+
+  it("follows a reply that streams, and uses only the saved list after it", () => {
+    const user = msg("u1", "user", "hi", "r1", 1);
+    const overlay = ["One", "Two"].map((text, i) => ({
+      id: `m${i}`,
+      role: "assistant" as const,
+      runId: "r1",
+      parts: parts(text),
+    }));
+    // `u1`: the message of the User in the same run has its own reaction.
+    const liveReactions = { m0: up, u1: [{ author: "user" as const, emoji: "👀" }] };
+    const streaming = buildThread(
+      input({ messages: [user], turns: [turn("r1", "working", 1)], overlay, liveReactions }),
+    );
+    expect(reactOf(streaming).slice(1)).toEqual([
+      ["One", undefined],
+      ["Two", { messageId: "m0", reactions: up }],
+    ]);
+    const saved = msg("m0", "assistant", "One", "r1", 2);
+    const after = buildThread(input({ messages: [user, saved], turns: [turn("r1", "done", 1)], liveReactions }));
+    expect(reactOf(after)[1]).toEqual(["One", { messageId: "m0", reactions: undefined }]);
+  });
+
+  it("shows no Bot item for a reply that is only a reaction", () => {
+    const user = msg("u1", "user", "Thanks", "r1", 1);
+    const overlay = [{ id: "m1", role: "assistant" as const, runId: "r1", parts: parts("🎉") }];
+    const working = buildThread(input({ messages: [user], turns: [turn("r1", "working", 1)], overlay }));
+    expect(reactOf(working)).toEqual([["Thanks", undefined]]);
+    const reactions = [{ author: "bot" as const, emoji: "🎉" }];
+    const done = buildThread(input({ messages: [{ ...user, reactions }], turns: [turn("r1", "done", 1)] }));
+    expect(done.map((i) => i.kind)).toEqual(["user"]);
+  });
+
+  it("never shows the emoji as a bubble, while the saved reaction still loads", () => {
+    const user = msg("u1", "user", "Thanks", "r1", 1);
+    const reacted = { ...user, reactions: [{ author: "bot" as const, emoji: "🎉" }] };
+    const overlay = [{ id: "m1", role: "assistant" as const, runId: "r1", parts: parts("🎉") }];
+    const working = turn("r1", "working", 1);
+    const done = turn("r1", "done", 1);
+    // The overlay stays after the Turn, and the reads of Turns and messages can end in each order.
+    const steps = [
+      { messages: [user], turns: [working] },
+      { messages: [user], turns: [done] },
+      { messages: [reacted], turns: [working] },
+      { messages: [reacted], turns: [done] },
+    ].map((step) => buildThread(input({ ...step, overlay })));
+    for (const items of steps) expect(reactOf(items)).toHaveLength(1);
+    expect(steps[1]!.map((i) => i.kind)).toEqual(["user"]);
+    expect(reactOf(steps[3]!)).toEqual([["Thanks", reacted.reactions]]);
   });
 });

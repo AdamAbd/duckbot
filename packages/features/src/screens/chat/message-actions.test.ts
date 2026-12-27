@@ -37,6 +37,13 @@ it("has one entry that shows or hides the steps, before Retry", () => {
   expect(onToggle).toHaveBeenCalledTimes(1);
 });
 
+it("has React first in the bar, also while the reply streams", () => {
+  const react = { quick: ["👍"], recent: [], selected: null, onPick: () => {} };
+  expect(labels({ react, text: "Hi" }, "bar")).toEqual(["React", "Copy"]);
+  expect(labels({ react, text: "Hi" }, "touch")).toEqual(["Copy", "Select text"]);
+  expect(messageActions({ react })).toMatchObject([{ id: "react", shortcut: "e", picker: react }]);
+});
+
 it("has no Copy without the finished text, and no Retry or Edit for other messages", () => {
   expect(messageActions({})).toEqual([]);
   expect(labels({ text: "Hi" }, "more")).toEqual(["Copy this part"]);

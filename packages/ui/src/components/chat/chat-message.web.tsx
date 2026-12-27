@@ -82,6 +82,7 @@ export function ChatMessage({
   header,
   viewport = "desktop",
   actions,
+  reactions,
   className,
 }: ChatMessageProps) {
   const bot = sender === "bot";
@@ -125,6 +126,7 @@ export function ChatMessage({
           <MessageActions
             sender={sender}
             actions={actions}
+            reactions={reactions}
             className={cn(width, viewport === "desktop" && "pointer-fine:max-w-[min(478px,calc(100%-8.5rem))]")}
           >
             {bubble}
