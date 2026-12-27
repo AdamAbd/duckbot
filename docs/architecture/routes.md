@@ -11,7 +11,7 @@ If the session check gets no answer from the server, the page shows `Could not l
 No page shows technical error details.
 The web Worker returns HTML for page errors. These documents have no client script. They use the theme of the cookie `duckbot-theme`: the theme (`light` or `dark`) that the web application showed last in this browser. Without the cookie, they are light.
 Unknown API routes return JSON.
-A failed part of Desk, Tasks, or Routines shows one shared recovery part with `Try again`, and the page stays. A removed Task or Routine shows the same part with `Back to tasks` or `Back to routines`.
+A failed part of Desk, Tasks, or Routines shows one shared recovery part with `Try again`, and the page stays. A removed Task or Routine shows the same part with `Back to tasks` or `Back to routines`. `Back to tasks` keeps the view and the filters.
 A Group or Channel address that returns `404` from the API shows the same `404` screen, without `Retry`.
 All other load errors of a Group or a Channel keep the page and show `Retry`. An error or a lost connection is not a `404`.
 Use `/404` and `/500` to check the pages.

@@ -21,7 +21,7 @@ export interface GroupHeaderProps {
   meta?: string;
   /** A Count Badge, for items that need the User. Zero shows nothing. */
   count?: number;
-  /** `lg` is 18 px. Only Desk uses it (OD-10.5). */
+  /** `lg` is 18 px. Only Desk (OD-10.5) and Tasks (OD-10.3) use it. */
   size?: "default" | "lg";
   action?: ReactNode;
   className?: string;

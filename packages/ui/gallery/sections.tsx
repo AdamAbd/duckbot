@@ -53,7 +53,6 @@ import {
   ErrorCard,
   ExportFormat,
   FilterMenu,
-  FilterSelect,
   FormCard,
   GroupBar,
   GroupHeader,
@@ -90,7 +89,7 @@ import {
   TabsList,
   TabsTrigger,
   TaskCard,
-  TasksToolbar,
+  TasksViewTabs,
   Textarea,
   ThreadPanel,
   Tooltip,
@@ -234,14 +233,7 @@ function BotPanelDemo() {
 
 function ToolbarDemo() {
   const [view, setView] = useState<TasksView>("board");
-  return (
-    <TasksToolbar
-      className="w-[1056px]"
-      view={view}
-      onViewChange={setView}
-      filter={<FilterSelect label="Bot" options={bots} value="all" />}
-    />
-  );
+  return <TasksViewTabs view={view} onViewChange={setView} />;
 }
 
 function DialogDemo() {

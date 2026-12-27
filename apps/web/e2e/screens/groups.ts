@@ -52,7 +52,11 @@ export const GROUPS = [
     name: "Groups and Channels",
     screens: ["new-group", "group", "channel", "thread", "handoff"],
   },
-  { id: "08-tasks", name: "Tasks", screens: ["list", "board", "task-details", "new-task"] },
+  {
+    id: "08-tasks",
+    name: "Tasks",
+    screens: ["empty", "list", "board", "filter", "no-match", "task-details", "removed", "new-task"],
+  },
   { id: "09-account-settings", name: "Account settings", screens: ["account", "agent-consent"] },
   { id: "10-models-and-providers", name: "Models and providers", screens: ["models", "provider", "add-provider"] },
   {

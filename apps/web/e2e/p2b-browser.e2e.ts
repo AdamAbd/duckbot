@@ -223,6 +223,31 @@ describe("M7 screens", () => {
     shot("M7-03-board-after-drag");
   });
 
+  it("puts a refused card back, keeps the Task and the filters in both views, and shows a removed Task", () => {
+    // `prices` is in Done, and a Done Task can go only to To do.
+    a.open(`${servers.webUrl}/tasks?view=board&bot=research-bot&task=${ids["prices"]}`);
+    a.waitFor(cardIn("Done", "Collect competitor prices"), 30_000);
+    drag(ids["prices"]!, "Blocked");
+    a.waitText("It stays in its original column.", 15_000);
+    expect(a.js<boolean>(cardIn("Done", "Collect competitor prices"))).toBe(true);
+    shot("M22-7-move-refused");
+    a.js(`[...document.querySelectorAll('[role="tab"]')].find((t) => t.innerText.trim() === "List").click()`);
+    a.waitFor(
+      `document.querySelector('[role="region"][aria-label="Done"]')?.innerText.includes("Collect competitor prices")`,
+      15_000,
+    );
+    expect(a.js<string>("location.search")).toBe(`?bot=research-bot&task=${ids["prices"]}`);
+    expect(a.js<boolean>(`!!document.querySelector('[data-slot="task-panel"]')`)).toBe(true);
+    a.open(`${servers.webUrl}/tasks?bot=research-bot&task=task_missing`);
+    a.waitText("Task no longer available", 30_000);
+    a.clickButton("Back to tasks");
+    a.waitFor(`location.search === "?bot=research-bot"`, 15_000);
+    a.waitFor(
+      `document.querySelector('[role="region"][aria-label="Done"]')?.innerText.includes("Collect competitor prices")`,
+      15_000,
+    );
+  });
+
   it("shows the Lease line when a Bot claims a Task; the User can release it", () => {
     // Code Bot claims through its own chat tool (the Echo Model calls `claim_task`).
     sendOverSocket("code-bot", `/tool claim_task ${JSON.stringify({ taskId: ids["page"] })}`);
@@ -288,7 +313,7 @@ describe("M7 screens", () => {
     a.clickButton("New task");
     a.fill("#task-title", "Check the pricing copy");
     shot("M7-07-new-task");
-    a.clickButton("Add task");
+    a.clickButton("Create task");
     a.waitFor(cardIn("To do", "Check the pricing copy"), 30_000);
     a.waitFor(`location.search.includes("task=")`, 10_000);
   });

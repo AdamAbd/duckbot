@@ -17,9 +17,12 @@ import {
   useMcpServers,
   useMe,
   useModelSlots,
+  useMoveTask,
   useOnboarding,
   useSignIn,
   useSignOut,
+  useTask,
+  useTasks,
   useVendors,
 } from "./queries";
 import { DUCKBOT_EVENTS } from "./ws";
@@ -339,5 +342,108 @@ describe("useLiveInvalidation", () => {
     await act(async () => answerFirst([]));
     await waitFor(() => expect(screen.getByText("1")).toBeTruthy());
     expect(listApprovals).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Task moves", () => {
+  type Answer = { resolve: (value: unknown) => void; reject: (error: Error) => void };
+
+  async function setup() {
+    const answers: Answer[] = [];
+    const server: Record<string, string> = { a: "todo", b: "todo" };
+    const view = (id: string) => ({ id, status: server[id] });
+    const moveTask = vi.fn(
+      (id: string, { status }: { status: string }) =>
+        new Promise((resolve, reject) =>
+          answers.push({
+            reject,
+            resolve: () => {
+              server[id] = status;
+              resolve(view(id));
+            },
+          }),
+        ),
+    );
+    const listTasks = vi.fn(async () => Object.keys(server).map(view));
+    const client = makeClient({ listTasks, getTask: vi.fn(async () => view("a")), moveTask });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(queryKeys.me, { user: { id: "u1" } });
+    const refused = vi.fn();
+    const seen: string[] = [];
+
+    function Board() {
+      const tasks = useTasks();
+      const one = useTask("a");
+      const move = useMoveTask(refused);
+      const line = tasks.data?.map((t) => `${t.id}:${t.status}`).join(" ") ?? "";
+      if (line) seen.push(line);
+      return (
+        <>
+          <span data-testid="list">{line}</span>
+          <span data-testid="one">{one.data?.status}</span>
+          <button onClick={() => move.mutate({ task: "a", status: "done" })}>A done</button>
+          <button onClick={() => move.mutate({ task: "a", status: "blocked" })}>A blocked</button>
+          <button onClick={() => move.mutate({ task: "b", status: "done" })}>B done</button>
+        </>
+      );
+    }
+    render(
+      <Wrapper client={client} queryClient={qc}>
+        <Board />
+      </Wrapper>,
+    );
+    const shows = (list: string, one: string) =>
+      waitFor(() => {
+        expect(screen.getByTestId("list").textContent).toBe(list);
+        expect(screen.getByTestId("one").textContent).toBe(one);
+      });
+    await shows("a:todo b:todo", "todo");
+    return { answers, refused, seen, shows, qc };
+  }
+
+  it("shows a move at once, also during a refresh, and puts a refused Task back", async () => {
+    const { answers, refused, shows, qc } = await setup();
+    fireEvent.click(screen.getByText("A done"));
+    await shows("a:done b:todo", "done");
+    await act(() => qc.refetchQueries({ queryKey: ["tasks"] }));
+    await shows("a:done b:todo", "done");
+    await act(async () => answers[0]!.reject(new ApiError(409, "conflict", "No")));
+    await shows("a:todo b:todo", "todo");
+    expect(refused).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the newest choice when an older move is refused or accepted late", async () => {
+    const { answers, refused, seen, shows } = await setup();
+    fireEvent.click(screen.getByText("A done"));
+    fireEvent.click(screen.getByText("A blocked"));
+    await shows("a:blocked b:todo", "blocked");
+    // The second move waits for the first, so the server also keeps the last choice.
+    expect(answers).toHaveLength(1);
+    seen.length = 0;
+    await act(async () => answers[0]!.reject(new ApiError(409, "conflict", "No")));
+    await waitFor(() => expect(answers).toHaveLength(2));
+    expect(refused).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("A done"));
+    await act(async () => answers[1]!.resolve(null));
+    await waitFor(() => expect(answers).toHaveLength(3));
+    await shows("a:done b:todo", "done");
+    expect(seen).not.toContain("a:todo b:todo");
+    // The last move is refused: the Task stays in the column that the server saved.
+    await act(async () => answers[2]!.reject(new ApiError(409, "conflict", "No")));
+    await shows("a:blocked b:todo", "blocked");
+    expect(refused).toHaveBeenCalledOnce();
+  });
+
+  it("tells the User about a refused move after a move of another Task", async () => {
+    const { answers, refused, shows } = await setup();
+    fireEvent.click(screen.getByText("A done"));
+    fireEvent.click(screen.getByText("B done"));
+    await shows("a:done b:done", "done");
+    await act(async () => answers[0]!.reject(new ApiError(409, "conflict", "No")));
+    await shows("a:todo b:done", "todo");
+    expect(refused).toHaveBeenCalledOnce();
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await act(async () => answers[1]!.resolve(null));
+    await shows("a:todo b:done", "todo");
   });
 });

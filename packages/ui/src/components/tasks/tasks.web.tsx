@@ -3,13 +3,14 @@ import { useState, type ReactNode, type DragEvent } from "react";
 import { DuckAvatar } from "../brand/duck-avatar";
 import { RightPanel } from "../shell/app-shell";
 import { Badge } from "../ui/badge";
+import { CountBadge } from "../ui/count-badge";
 import { Tabs, TabsList, TabsTrigger } from "../ui/tabs";
 import type {
   BoardColumnProps,
   TaskCardProps,
   TaskDetailRowProps,
   TaskPanelProps,
-  TasksToolbarProps,
+  TasksViewTabsProps,
   TasksView,
 } from "./tasks.types";
 
@@ -78,7 +79,7 @@ export function TaskCard({
 }
 
 export function TaskBoard({ children }: { children: ReactNode }) {
-  return <div className="flex flex-row gap-3 overflow-x-auto pb-2">{children}</div>;
+  return <div className="flex flex-1 flex-row gap-3 overflow-x-auto pb-2">{children}</div>;
 }
 
 export function BoardColumn({ label, count, onDropTask, children, className }: BoardColumnProps) {
@@ -106,31 +107,28 @@ export function BoardColumn({ label, count, onDropTask, children, className }: B
         if (id) onDropTask?.(id);
       }}
       className={cn(
-        "flex w-64 shrink-0 flex-col gap-2 rounded-surface bg-sidebar p-2",
+        "flex min-w-64 flex-1 flex-col gap-2 rounded-surface bg-sidebar p-2",
         over && "outline outline-1 outline-border",
         className,
       )}
     >
-      <header className="flex items-center gap-2 px-1 text-sm">
+      <header className="flex h-7 items-center gap-2 px-1 text-sm">
         <span className="font-medium">{label}</span>
-        {count !== undefined ? <span className="text-muted-foreground">{count}</span> : null}
+        {count ? <CountBadge count={count} /> : null}
       </header>
       {children}
     </section>
   );
 }
 
-export function TasksToolbar({ view, onViewChange, filter, className }: TasksToolbarProps) {
+export function TasksViewTabs({ view, onViewChange, className }: TasksViewTabsProps) {
   return (
-    <div data-slot="tasks-toolbar" className={cn("flex w-full flex-wrap items-center gap-2", className)}>
-      {filter}
-      <Tabs value={view} onValueChange={(v) => onViewChange?.(v as TasksView)} className="ml-auto">
-        <TabsList>
-          <TabsTrigger value="list">List</TabsTrigger>
-          <TabsTrigger value="board">Board</TabsTrigger>
-        </TabsList>
-      </Tabs>
-    </div>
+    <Tabs value={view} onValueChange={(v) => onViewChange?.(v as TasksView)} className={className}>
+      <TabsList aria-label="View">
+        <TabsTrigger value="list">List</TabsTrigger>
+        <TabsTrigger value="board">Board</TabsTrigger>
+      </TabsList>
+    </Tabs>
   );
 }
 
