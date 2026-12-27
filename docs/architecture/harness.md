@@ -29,7 +29,7 @@ flowchart LR
 | Component | Phase 1 | Phase 2 | Phase 3+ |
 |---|---|---|---|
 | **Tools** | Apps (Composio BYOK), custom MCP, Skills (`/`), Coding Agents on Desktop/Computer, terminal on Computer | Inter-Bot tools (Handoff Cards, Channel posting, Task claiming), MCP Control Plane, send email | Managed browser automation |
-| **Surface** | Web, Desktop (macOS), Rail + Contacts Panel, Quiet-pill Top Bar & Composer, Settings Modal, Bot Panel, Usage | Android (Expo), Email, Desktop (Windows/Linux), Groups (Responder Modes), Channels & Thread Panel | Telegram, WhatsApp, iMessage, iOS |
+| **Surface** | Web, Desktop (macOS), Sidebar, Quiet-pill Top Bar & Composer, Settings Modal, Bot Panel, Usage | Android (Expo), Email, Desktop (Windows/Linux), Groups (Responder Modes), Channels & Thread Panel | Telegram, WhatsApp, iMessage, iOS |
 | **Memory** | Profile, Profile Proposals, Activity Log, Long-term Memory, Dreaming, Memory Changelog | Shared User Memory across Bots, per-Channel Memory, Cross-Bot Dreaming digest | — |
 | **Proactivity** | Routine (chat-only creation + week-strip agenda), Trigger (Composio), Heartbeat, Task (list), Desk | Kanban, multi-Bot Task Leases, inbound email & Channel Triggers | — |
 | **Permissions** | Action Class, Policy, Policy Gate, Approval, Vault (built-in + Infisical), execution isolation | Per-Bot Policy in Group/Channel, inter-Bot delegation limits | — |
@@ -85,8 +85,7 @@ Duck Bot names the interaction component **Surface** to prevent naming collision
 
 Desktop and web Surfaces use one calm shell:
 
-- **Rail:** Vertical icon rail with `Chats`, `Desk`, `Tasks`, `Routines`, the **Usage Ring**, **Settings**, and the User avatar (**User Menu**).
-- **Contacts Panel:** Lists `Pinned`, `Bots`, `Groups`, `Channels`, and a `Connect apps` pill. Phase 1 accounts have one Chief of Staff (no Groups or Channels).
+- **Sidebar:** One 300 px column. It has the main items, the search field, the lists `Pinned` and `Recent`, `Connect apps`, the **User Menu**, the **Usage Ring**, and **Settings**. See [routes.md](./routes.md#sidebar).
 - **Quiet-pill Top Bar:** Centred Bot Identity pill with `History` and `More` actions on chat pages only.
 - **Quiet-pill Composer:** Single 48 px line (`+`, placeholder, mic, send). While the Bot works, a round, neutral Stop icon button replaces send. A message sent while the Bot works steers the current turn (no queue).
 - **Worked Trace:** One row per Bot work turn. It shows the current step and elapsed time while the Bot works, then goes away. `Show steps` in the More menu opens the steps again. The row stays if a tool fails (with a deterministic error badge), if the User stops the turn, or in Advanced Mode. The current code always keeps the folded row (M21 changes it). Never display money amounts in the UI. See [chat.md](./chat.md) for all chat UX rules.
@@ -170,7 +169,7 @@ Desktop and web Surfaces use one calm shell:
 
 ### Usage
 
-The **Usage** Settings tab and Rail **Usage Ring** strictly separate two data sources ([ADR 0009](../adr/0009-usage-official-interfaces-only.md)).
+The **Usage** Settings tab and Sidebar **Usage Ring** strictly separate two data sources ([ADR 0009](../adr/0009-usage-official-interfaces-only.md)).
 
 **Planned (M23):** The current code shows the percent used in two sections on one page, with one `Warn me at 80%` switch. It has no tabs, no pace mark, and no `Refresh`. The design is:
 

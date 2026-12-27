@@ -1,0 +1,59 @@
+import type { ReactNode } from "react";
+import type { AppLogoName, DuckCharacter } from "../../lib/types";
+
+/** Main destinations in Figma order. Settings opens the Settings Modal. */
+export type SidebarDestination = "chats" | "desk" | "tasks" | "routines";
+
+export type SidebarRowKind = "bot" | "group" | "channel";
+
+export interface SidebarRowProps {
+  kind: SidebarRowKind;
+  /** Bot, Group or Channel name (Channel without `#`). */
+  name: string;
+  /** Status in plain words: needs an Approval, current step, failed, or last message. Never a dot. */
+  preview?: string;
+  /** `failed` shows the preview in destructive. */
+  status?: "default" | "failed";
+  /** Unread rows show the name in semibold weight. */
+  unread?: boolean;
+  /** Numeric unread badge. */
+  badge?: number;
+  /** Bot: one duck. Group: two ducks. Channel: none (`#`). */
+  characters?: readonly [DuckCharacter] | readonly [DuckCharacter, DuckCharacter];
+  active?: boolean;
+  onSelect?: () => void;
+}
+
+export type SidebarItem = SidebarRowProps & { id: string };
+
+export interface ConnectAppsButtonProps {
+  apps?: readonly AppLogoName[];
+  onSelect?: () => void;
+}
+
+export interface AppSidebarProps {
+  /** Desktop window: the header is the title bar. `macos` keeps space for the window buttons. */
+  desktop?: "macos" | "standard";
+  /**
+   * The remembered choice of the User. Default: open. A narrow web window does not use it: there the
+   * sidebar starts hidden and opens over the page. Mobile ignores it.
+   */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  active?: SidebarDestination;
+  onNavigate?: (destination: SidebarDestination) => void;
+  /** Number of Desk items that need the User. Zero shows no badge. */
+  deskCount?: number;
+  pinned?: readonly SidebarItem[];
+  /** All other Bots, Groups and Channels. */
+  recent?: readonly SidebarItem[];
+  /** The `+` button (new Bot, Group or Channel). */
+  onNew?: () => void;
+  onConnectApps?: () => void;
+  /** User Menu slot (see `UserMenu`). */
+  user?: ReactNode;
+  /** Usage Ring slot (see `UsageRingButton`). */
+  usage?: ReactNode;
+  onOpenSettings?: () => void;
+  className?: string;
+}

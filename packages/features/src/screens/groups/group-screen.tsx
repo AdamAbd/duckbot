@@ -65,7 +65,7 @@ function GroupPage({ id }: { id: string }) {
   const state = useGroupState(id);
   const load = surfaceLoad(state);
   useSurfaceLive("group", id && load !== "missing" ? id : null);
-  // Before the messages load, the Contacts Panel can already know the Group.
+  // Before the messages load, the sidebar can already know the Group.
   const known = useGroups().data?.find((g) => g.id === id);
   const deliver = useDeliver(id);
   if (!id || load === "missing") return <NotFoundScreen />;
