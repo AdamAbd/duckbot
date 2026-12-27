@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 vi.mock("react-native", () => import("../../test/rn-mock.native"));
@@ -41,5 +41,18 @@ describe("native page recovery", () => {
     }
     fireEvent.click(screen.getByRole("button", { name: "Go home" }));
     expect(home).toHaveBeenCalledOnce();
+  });
+
+  it("starts one check for two taps, and shows the button again after an error", async () => {
+    let fail!: () => void;
+    const retry = vi.fn(() => new Promise((_, reject) => (fail = () => reject(new Error("down")))));
+    render(<StatusLayout status={500} title="Something went wrong" description="Details" onRetry={retry} />);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    const waiting = await screen.findByRole("button", { name: "Loading…" });
+    fireEvent.click(waiting);
+    expect(retry).toHaveBeenCalledOnce();
+    await act(async () => fail());
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(retry).toHaveBeenCalledTimes(2);
   });
 });

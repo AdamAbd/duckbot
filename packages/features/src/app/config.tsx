@@ -3,6 +3,7 @@ import { effectiveThemeChoice } from "@duckbot/domain";
 import { Toaster } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from "react";
+import { useSettingsOpen } from "../navigation";
 import {
   NO_USER_TEXT,
   closeOtherUserTexts,
@@ -67,9 +68,15 @@ export function FeaturesRoot({ config = {}, children }: { config?: FeaturesConfi
       <ThemeSync storage={value.storage} />
       <UserTextSync storage={value.storage} />
       {children}
-      <Toaster />
+      <Toasts />
     </ConfigContext.Provider>
   );
+}
+
+/** Toasts: top right, but at the bottom while Settings is open, where the top has its own controls. */
+function Toasts() {
+  const settings = useSettingsOpen();
+  return settings ? <Toaster position="bottom-right" /> : <Toaster />;
 }
 
 /** Local cache of the last server Theme, so the next start paints the right theme at once. */

@@ -66,8 +66,21 @@ export interface PickedChatFile {
   /** Local preview URI for image thumbnails (Mobile: `file://` or `content://`). */
   previewUri?: string;
 }
+
+/** The three choices of the `Add files` drawer (mobile). */
+export type ChatFileSource = "photos" | "camera" | "files";
+
+/** The User refused the permission that this picker needs. */
+export class PickPermissionError extends Error {
+  constructor(readonly source: ChatFileSource) {
+    super(`No permission: ${source}`);
+    this.name = "PickPermissionError";
+  }
+}
+
 export interface Platform {
-  pickChatFiles?: () => Promise<PickedChatFile[]>;
+  /** Throws `PickPermissionError` after a refusal. No files: the User closed the picker. */
+  pickChatFiles?: (from: ChatFileSource) => Promise<PickedChatFile[]>;
   kind: PlatformKind;
   saveFile?: (file: { filename: string; mimeType: string; content: string }) => Promise<boolean>;
   /** `null` on web: web uses the same-origin session cookie. */
@@ -103,6 +116,9 @@ export interface Platform {
   applyTheme?: (choice: ThemeChoice) => void;
 }
 
+/** Web only: the theme on the screen (`light` or `dark`), for the Worker pages that have no script. */
+export const THEME_COOKIE = "duckbot-theme";
+
 /**
  * Theme for a DOM Surface (web, Desktop WebView): `.dark` on `<html>` plus `color-scheme`.
  * `system` follows `prefers-color-scheme` live. Returns the `applyTheme` function.
@@ -110,6 +126,7 @@ export interface Platform {
 export function createDocumentTheme(
   doc: Document | undefined = typeof document === "undefined" ? undefined : document,
   media: ((query: string) => MediaQueryList) | undefined = typeof matchMedia === "undefined" ? undefined : matchMedia,
+  onPaint?: (theme: ResolvedTheme) => void,
 ): (choice: ThemeChoice) => void {
   let stop: (() => void) | null = null;
   const paint = (theme: ResolvedTheme) => {
@@ -117,6 +134,7 @@ export function createDocumentTheme(
     doc.documentElement.classList.toggle("dark", theme === "dark");
     doc.documentElement.style.colorScheme = theme;
     doc.documentElement.dataset["theme"] = theme;
+    onPaint?.(theme);
   };
   return (choice) => {
     stop?.();
@@ -278,7 +296,9 @@ export function createBrowserPlatform(options: { version?: string } = {}): Platf
     launchAtLogin: null,
     onPauseAllRuns: noop,
     push: browserPush(),
-    applyTheme: createDocumentTheme(),
+    applyTheme: createDocumentTheme(undefined, undefined, (theme) => {
+      document.cookie = `${THEME_COOKIE}=${theme}; path=/; max-age=31536000; samesite=lax`;
+    }),
   };
 }
 

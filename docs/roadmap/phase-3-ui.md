@@ -54,7 +54,7 @@ The owner closed the open questions of 21 tickets. The code has only the changes
 
 | Subject | Decision | Tickets |
 |---|---|---|
-| First Model key | The first run asks for the key in chat on each Surface, also on Android. Workers AI uses one card with the account ID and the API token. | [#37](https://github.com/AdamAbd/duckbot/issues/37), [#53](https://github.com/AdamAbd/duckbot/issues/53) |
+| First Model key | The first run asks for the key in chat on each Surface, also on Android. Workers AI uses one card with the account ID and the API token. Done for Workers AI on web and Desktop. | [#37](https://github.com/AdamAbd/duckbot/issues/37), [#53](https://github.com/AdamAbd/duckbot/issues/53) |
 | Approval closed without `Deny` | A new message or Stop closes a waiting chat Approval. The result says `Not approved · You sent a new message` or `Not approved · You stopped the work`. Send shows no warning. `You denied` shows only after the User selects `Deny`. | [#46](https://github.com/AdamAbd/duckbot/issues/46) |
 | Approval buttons | `Approve` is first and `Deny` is second on each card, also on the docked card. | [#46](https://github.com/AdamAbd/duckbot/issues/46) |
 | Approval status | The label is `Needs your Approval` on each screen. | [#46](https://github.com/AdamAbd/duckbot/issues/46), [#61](https://github.com/AdamAbd/duckbot/issues/61) |
@@ -116,7 +116,7 @@ The `In the code today` column comes from the code. It names the phase that adde
 | Area | In the code today | New design | Milestone |
 |---|---|---|---|
 | Message actions | Phase 1: `Copy` and `Retry` under the last Bot reply, `Edit` and `Copy` under the last User message | A bar beside the bubble, a press-and-hold menu on mobile, reactions, Reply, and `Copy this part` ([chat.md](../architecture/chat.md)) | M21 |
-| Worked Trace | Phase 1: the folded row always stays | Goes away after a good result. `Show steps` opens it again. Advanced Mode keeps it | M21 |
+| Worked Trace | M21: goes away after a good result. Phase 1 always kept the folded row | Goes away after a good result. `Show steps` opens it again. Advanced Mode keeps it | M21 |
 | Advanced Mode | Phase 1: one switch for each Bot in Bot Panel → `Policy` | One switch in Settings → `General` | M23 |
 | Attachments | After Phase 2: upload with file chips, Retry, Remove, and a simple drop overlay. Phase 1 had only the `+`, `@`, and `/` menus | Attachment Tiles, upload progress, a full drop overlay, and names in the text ([chat.md](../architecture/chat.md#attachments)) | M21 |
 | Settings Modal | Phase 1: seven tabs in one list, no search | Two groups, a search field, and × on the left on mobile ([harness.md](../architecture/harness.md)) | M23 |
@@ -387,11 +387,13 @@ The counts include alternatives and repeated screens. The `Existing` lanes show 
 2. Compare focus, form reset, nested menus, hydration, bundle size and screen reader output with Radix UI. Done, but a person must listen with VoiceOver.
 3. Record the results before you migrate the next component. Done: [continue the migration](../analysis/settings-dialog-base-ui.md).
 4. Migrate the dialogs, menus and lists that open over a page. Done in [#88](https://github.com/AdamAbd/duckbot/issues/88). Drawer (`vaul`) and Command (`cmdk`) stay on their libraries.
+5. Migrate the choice controls and the small display parts. Done in [#89](https://github.com/AdamAbd/duckbot/issues/89).
+6. Replace the Radix UI slot in Button and eight other parts. Done in [#90](https://github.com/AdamAbd/duckbot/issues/90).
 
 | Library | Evidence in the code | Proposed use |
 |---|---|---|
-| [Radix UI](https://www.radix-ui.com/primitives/docs/components/dialog) | 28 web files in `packages/ui/src` import `radix-ui`. | Replace it one component at a time. |
-| [Base UI](https://base-ui.com/react/components/dialog) | The seven components of #88 and `combobox.web.tsx` import `@base-ui/react`. | Use it for new web and Desktop controls. |
+| [Radix UI](https://www.radix-ui.com/primitives/docs/components/dialog) | 8 web files in `packages/ui/src` import `radix-ui`. | Replace it one component at a time. |
+| [Base UI](https://base-ui.com/react/components/dialog) | The components of #88, #89 and #90, except Label, and `combobox.web.tsx` import `@base-ui/react`. | Use it for new web and Desktop controls. |
 | [UI SDK](https://github.com/vercel-labs/ui) | Only the gallery uses it, at `0.1.0-beta.25`. | Keep the beta out of the application. |
 | RN Primitives | Native files use `@rn-primitives` packages. | Keep native controls. Test them on devices. |
 

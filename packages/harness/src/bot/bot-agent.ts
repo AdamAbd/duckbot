@@ -224,6 +224,7 @@ export class BotAgent extends Agent<HarnessEnv> {
           .where(eq(schema.turns.runId, t.runId))
           .run();
         this.db.delete(schema.turnChunks).where(eq(schema.turnChunks.runId, t.runId)).run();
+        this.markNotRun(t.parentRunId, "ended");
         this.reportStaleRun(t);
       }
       if (stale.length > 0) logEvent("warn", "turn.stale_failed", { botId: this.ids.botId, count: stale.length });
@@ -522,6 +523,13 @@ export class BotAgent extends Agent<HarnessEnv> {
         to: proposal.proposedValue ?? "",
       },
     });
+  }
+
+  private parentOf(runId: string): string | null {
+    return (
+      this.db.select({ id: schema.turns.parentRunId }).from(schema.turns).where(eq(schema.turns.runId, runId)).get()
+        ?.id ?? null
+    );
   }
 
   /** The first Run of a turn chain (continuations after Approvals have their own runIds). */
@@ -884,6 +892,17 @@ export class BotAgent extends Agent<HarnessEnv> {
     const reviewRequest =
       background && !surface ? (this.backgroundRequests.get(this.rootRunId(active.runId)) ?? "") : recallQuery;
 
+    // The tile of a file says what the Bot really got. A Coding Agent gets text only, and nothing of a
+    // message that is too long.
+    const codingAgent = models[0]?.adapter instanceof AgentChat ? models[0].adapter : null;
+    let fileStates: ChatFileStates = {};
+    if (codingAgent)
+      codingAgent.onTooLong = () =>
+        this.saveFileStates(
+          active.threadId,
+          Object.fromEntries(Object.keys(fileStates).map((id) => [id, "missing" as const])),
+        );
+
     let deferredHeartbeatAssistant: { id: string; parts: MessagePart[] } | null = null;
     const result = await runTurn(
       {
@@ -902,11 +921,15 @@ export class BotAgent extends Agent<HarnessEnv> {
           ? {
               redactFile: (text) => redactLikelySecrets(redactSecrets(text, this.vaultValues)),
               readChatFile: async (file) => {
+                if (codingAgent && (file.mime.startsWith("image/") || file.mime === "application/pdf")) return null;
                 const obj = await this.env.R2.get(chatFileKey(userId, botId, file.id));
                 if (!obj || obj.httpMetadata?.contentType !== file.mime || obj.size !== file.size) return null;
                 return obj.arrayBuffer();
               },
-              onChatFiles: (states) => this.saveFileStates(active.threadId, states),
+              onChatFiles: (states) => {
+                fileStates = { ...fileStates, ...states };
+                this.saveFileStates(active.threadId, states);
+              },
             }
           : {}),
         systemPrompts,
@@ -1041,6 +1064,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       .where(eq(schema.turns.runId, active.runId))
       .run();
     this.db.delete(schema.turnChunks).where(eq(schema.turnChunks.runId, active.runId)).run();
+    this.markNotRun(this.parentOf(active.runId), result.status === "stopped" ? "stop" : "ended");
     this.broadcastTurnStatus(active.runId);
     if (active.origin !== "user") {
       const rootRunId = this.rootRunId(active.runId);
@@ -1407,7 +1431,11 @@ export class BotAgent extends Agent<HarnessEnv> {
       : await store.resolve(id, approved, answer.editedArgs);
     this.broadcastApproval(id, approval.status, approval.runId);
     const desk = this.syncDesk(id);
-    await this.coding().onApprovalResolved(id, approval.status);
+    try {
+      await this.coding().onApprovalResolved(id, approval.status, true);
+    } catch (error) {
+      await this.sendAnswerLater(id, error);
+    }
     logEvent("info", "approval.resolved", { botId: this.ids.botId, approvalId: id, decision: approval.status });
     if (approval.runId) {
       this.notifySurface(approval.runId, {
@@ -1468,7 +1496,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     const items: ResumeItem[] = rows
       .filter((r) => r.interruptId)
       .map((r) => {
-        const approved = r.status === "approved";
+        const approved = r.status === "approved" && !r.closedBy;
         const original = callArgs.get(r.toolCallId ?? "");
         let edited: unknown;
         if (approved && original !== undefined) {
@@ -1524,7 +1552,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       // No rows: the trace of a Handoff. Its Approvals are in the store of the other Bot.
       if (rows.length === 0 || rows.some((r) => r.status === "pending")) continue;
       const late = rows.some((r) => r.expiresAt <= Date.now());
-      if (late) this.closeWaitingTurn(runId, "failed");
+      if (late) this.closeWaitingTurn(runId, "failed", "late");
       else void this.maybeContinue(runId, null);
       logEvent("warn", "approval.continue_repaired", {
         botId: this.ids.botId,
@@ -1549,8 +1577,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         try {
           await this.coding().onApprovalResolved(id, status, true);
         } catch (error) {
-          logEvent("warn", "approval.answer_failed", { botId: this.ids.botId, approvalId: id, ...errorFields(error) });
-          await this.retryAnswers(id);
+          await this.sendAnswerLater(id, error);
         }
       }
     };
@@ -1566,16 +1593,32 @@ export class BotAgent extends Agent<HarnessEnv> {
     await this.schedule(ANSWER_RETRY_SECONDS, "expireApproval", { approvalId });
   }
 
+  /** The cards of approved actions that did not run say why. */
+  private markNotRun(runId: string | null | undefined, closedBy: ApprovalClosedBy, options?: { past: boolean }): void {
+    if (!runId) return;
+    for (const id of this.approvals().markCallsNotRun(runId, closedBy, options))
+      this.broadcastApproval(id, "approved", runId);
+  }
+
+  /** The answer is saved. The alarm sends it until the Coding Agent has it or its Run ends. */
+  private async sendAnswerLater(approvalId: string, error: unknown): Promise<void> {
+    logEvent("warn", "approval.answer_failed", { botId: this.ids.botId, approvalId, ...errorFields(error) });
+    await this.retryAnswers(approvalId);
+  }
+
   /** Close the pending Approvals of a waiting turn and the turn itself (Stop, or a new message). */
   private closeWaitingTurn(
     runId: string,
     status: "stopped" | "failed",
     closedBy: ApprovalClosedBy = status === "stopped" ? "stop" : "ended",
   ): void {
-    for (const id of this.approvals().denyPendingForRun(runId, closedBy)) {
+    const store = this.approvals();
+    for (const id of store.denyPendingForRun(runId, closedBy)) {
       this.broadcastApproval(id, "denied", runId);
       void this.syncDesk(id);
     }
+    // The User approved one of several actions, and the turn closes before it runs any of them.
+    this.markNotRun(runId, closedBy);
     this.db
       .update(schema.turns)
       .set({ status, step: null, endedAt: Date.now() })
@@ -2453,6 +2496,8 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (!store.expire(id)) return;
     const runId = store.getRow(id)?.runId ?? null;
     this.broadcastApproval(id, "expired", runId);
+    // Another action of this Run can have an `Approve` from the last 24 hours. It is too old to run now.
+    this.markNotRun(runId, "late", { past: true });
     if (runId) await this.maybeContinue(runId, null);
   }
 

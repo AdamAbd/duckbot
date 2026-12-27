@@ -103,7 +103,7 @@ The single-line quiet pill input bar (`Rich Chat Composer`). Use `+` to attach f
 *Do not use*: Input box, prompt box
 
 **Attachment Tile**
-The small tile that shows one file in the Composer or above a sent message. It shows the file preview and the state of the file: ready, uploading, failed, waiting, loading, or not available. Planned for M21.
+The small tile that shows one file in the Composer or above a sent message. It shows the file preview and the state of the file: ready, uploading, failed, waiting, loading, or not available.
 *Do not use*: File chip, attachment card
 
 **File Name**
@@ -175,11 +175,11 @@ Two disclosure levels in the UI. Simple Mode is the default; Advanced Mode shows
 *Do not use*: Basic mode, expert mode
 
 **Worked Trace**
-The one row on each Bot work turn. While the Bot works, it shows the current step name and elapsed time, never thinking text. When the work ends without a problem, the row goes away (planned for M21; in the current code, the folded row stays). `Show steps` in the More menu opens it again as `Worked for <time>`, with the steps as plain sentences. In Advanced Mode, the folded row stays and adds step input, step output, and thinking text. If a tool fails, the row stays with a deterministic error badge. Failures, Approvals, and questions never fold ([chat.md](./docs/architecture/chat.md#worked-trace)).
+The one row on each Bot work turn. While the Bot works, it shows the current step name and elapsed time, never thinking text. When the work ends without a problem, the row goes away. `Show steps` in the More menu opens it again as `Worked for <time>`, with the steps as plain sentences. In Advanced Mode, the folded row stays and adds step input, step output, and thinking text. If a tool fails, the row stays with a deterministic error badge. Failures, Approvals, and questions never fold ([chat.md](./docs/architecture/chat.md#worked-trace)).
 *Do not use*: Thinking log, tool trace, work row, streaming status
 
 **Message Actions**
-The bar beside a message bubble with React, Reply, Copy, and More. On mobile, press and hold a message to see the same actions ([chat.md](./docs/architecture/chat.md#message-actions)). Planned for M21.
+The bar beside a message bubble with React, Reply, Copy, and More. On mobile, press and hold a message to see the same actions ([chat.md](./docs/architecture/chat.md#message-actions)). Direct chat has the bar, Copy, and More. React, Reply, and the actions in Groups, Channels, and Threads are planned for M21.
 *Do not use*: Message toolbar, context menu, footer actions
 
 **Reaction**

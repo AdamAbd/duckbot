@@ -1,6 +1,7 @@
 import { ApiError, useBots } from "@duckbot/data";
 import type { Bot } from "@duckbot/domain";
 import type { DuckCharacter } from "@duckbot/ui";
+import { useEffect, useState } from "react";
 import { useSession } from "../../app/session";
 
 /**
@@ -106,4 +107,16 @@ export function rangeLabel(from: string, to: string): string {
   if (f.getUTCMonth() !== t.getUTCMonth())
     return `${fmt(f, { day: "numeric", month: "short" })} – ${fmt(t, { day: "numeric", month: "short", year: "numeric" })}`;
   return `${f.getUTCDate()} – ${fmt(t, { day: "numeric", month: "short", year: "numeric" })}`;
+}
+
+/** The current time, updated when `at` passes, so an expired Approval loses its buttons. */
+export function useNowAt(at: string | undefined): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const wait = at ? Date.parse(at) - Date.now() : -1;
+    if (wait < 0) return;
+    const timer = setTimeout(() => setNow(Date.now()), wait + 50);
+    return () => clearTimeout(timer);
+  }, [at]);
+  return now;
 }

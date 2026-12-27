@@ -1,10 +1,10 @@
-import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
+import type { Styled } from "../../lib/base-ui";
 import { cn } from "../../lib/cn";
-import { Toggle as TogglePrimitive } from "radix-ui";
+import { Toggle as TogglePrimitive } from "@base-ui/react/toggle";
 
 const toggleVariants = cva(
-  "group/toggle focus-line inline-flex items-center justify-center gap-1 rounded-control text-sm font-medium whitespace-nowrap transition-all outline-none hover:bg-muted hover:text-foreground active:bg-accent focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 aria-pressed:bg-muted data-[state=on]:bg-muted dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/toggle focus-line inline-flex items-center justify-center gap-1 rounded-control text-sm font-medium whitespace-nowrap transition-all outline-none hover:bg-muted hover:text-foreground active:bg-accent focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 data-pressed:bg-muted dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
@@ -12,7 +12,7 @@ const toggleVariants = cva(
         outline: "border border-input bg-transparent hover:bg-muted",
         // One of the tabs in the grey track of a `ToggleGroup`.
         track:
-          "border border-transparent text-muted-foreground hover:bg-transparent active:bg-transparent data-[state=on]:border-border data-[state=on]:bg-raised-active data-[state=on]:text-foreground data-[state=on]:shadow-solid-raised",
+          "border border-transparent text-muted-foreground hover:bg-transparent active:bg-transparent data-pressed:border-border data-pressed:bg-raised-active data-pressed:text-foreground data-pressed:shadow-solid-raised",
       },
       size: {
         default: "h-8 min-w-8 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
@@ -32,10 +32,8 @@ function Toggle({
   variant = "default",
   size = "default",
   ...props
-}: React.ComponentProps<typeof TogglePrimitive.Root> & VariantProps<typeof toggleVariants>) {
-  return (
-    <TogglePrimitive.Root data-slot="toggle" className={cn(toggleVariants({ variant, size, className }))} {...props} />
-  );
+}: Styled<TogglePrimitive.Props> & VariantProps<typeof toggleVariants>) {
+  return <TogglePrimitive data-slot="toggle" className={cn(toggleVariants({ variant, size, className }))} {...props} />;
 }
 
 export { Toggle, toggleVariants };

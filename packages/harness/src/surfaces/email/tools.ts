@@ -1,4 +1,4 @@
-import { SendEmailInput } from "@duckbot/domain";
+import { SEND_EMAIL_TOOL, SendEmailInput } from "@duckbot/domain";
 import type { HarnessTool, ToolRuntime } from "../../tools/types";
 import type { SendBotEmailResult } from "./store";
 
@@ -13,7 +13,7 @@ export interface EmailToolPort {
 
 export function emailTools(port: EmailToolPort): HarnessTool[] {
   const tool: HarnessTool<SendEmailInput> = {
-    name: "send_email",
+    name: SEND_EMAIL_TOOL,
     description:
       "Send one plain-text email from this Bot's own address. Set emailThreadId to reply inside an email thread. The User approves every email before it is sent.",
     source: "builtin",

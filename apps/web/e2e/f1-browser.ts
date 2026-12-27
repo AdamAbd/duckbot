@@ -22,6 +22,10 @@ export interface Browser {
   clickButton(name: string, options?: { last?: boolean }): void;
   /** Real pointer click on a CSS selector (menus that open on pointer events). */
   click(selector: string): void;
+  /** Move the pointer over the first match of a CSS selector. */
+  hover(selector: string): void;
+  /** Open the More menu beside the last message of this sender, and select an item. */
+  messageAction(sender: "bot" | "user", name: string): void;
   /** Fill an input (CSS selector); `last` picks the last visible match. */
   fill(selector: string, value: string, options?: { last?: boolean }): void;
   /** Focus the Composer editor and type. */
@@ -88,6 +92,30 @@ export function openBrowser(session: string): Browser {
     click(selector) {
       waitFor(`!!document.querySelector(${JSON.stringify(selector)})`);
       run(["click", selector]);
+    },
+    hover(selector) {
+      waitFor(`!!document.querySelector(${JSON.stringify(selector)})`);
+      run(["hover", selector]);
+    },
+    messageAction(sender, name) {
+      const item = `[...document.querySelectorAll('[role="menuitem"]')].find((m) => __visible(m) && __name(m) === ${JSON.stringify(name)})`;
+      // The list of actions changes when the Turn ends. Open the menu again until the item is there.
+      waitFor(`(async () => {
+        const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+        const message = [...document.querySelectorAll('[data-sender="${sender}"] [data-slot="message-actions"]')].at(-1);
+        if (!message || document.querySelector('button[aria-label="Stop"]')) return false;
+        if (!document.querySelector('[role="menu"][data-open]')) {
+          message.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse" }));
+          await wait(100);
+          message.querySelector('button[aria-label="More actions"]')?.click();
+          await wait(200);
+        }
+        const item = ${item};
+        if (item) { item.click(); return true; }
+        document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        await wait(200);
+        return false;
+      })()`);
     },
     fill(selector, value, options = {}) {
       if (!options.last) {

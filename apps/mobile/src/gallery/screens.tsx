@@ -7,7 +7,6 @@ import {
   BotPanel,
   Button,
   ChatMessage,
-  ChatMessageFooter,
   ChatTurn,
   Composer,
   DeskCard,
@@ -137,7 +136,6 @@ function ChatScreen() {
             text="Busy Tuesday, light Friday. You have **9 meetings** and 2 deadlines."
             viewport="mobile"
           />
-          <ChatMessageFooter type="bot-actions" />
         </ChatTurn>
       ),
     },
@@ -179,13 +177,7 @@ function ChatScreen() {
           mentionItems={mentionItems}
           skillItems={skillItems}
           onMic={() => undefined}
-          docked={
-            <DockedApproval
-              meta="Waiting for you · 1 of 2"
-              title="Reply to Dana Lee"
-              description="Send from your Gmail."
-            />
-          }
+          docked={<DockedApproval meta="1 of 2" title="Reply to Dana Lee" description="Send from your Gmail." />}
         />
       }
       rightPanel={

@@ -47,16 +47,37 @@ export interface ChatAttachmentData {
   meta?: string;
   /** Image thumbnail URL. */
   src?: string;
-  /** Sent files only: `missing` = the Bot could not read the file, `partial` = the Bot read only the start of the text. */
-  state?: "idle" | "uploading" | "error" | "missing" | "partial";
+  /**
+   * Draft files: `uploading`, `waiting` (no connection), and `error`. Sent files: `loading` (the picture comes),
+   * `missing` = the Bot could not read the file, `partial` = the Bot read only the start of the text.
+   */
+  state?: "idle" | "uploading" | "waiting" | "error" | "loading" | "missing" | "partial";
+  /** Percentage of the bytes sent. Without it, the platform cannot tell, and the tile shows no number. */
+  progress?: number;
 }
 
 /** Second line of a file: its state, or its type and size. */
-export function attachmentNote({ state, meta }: ChatAttachmentData): string | undefined {
+export function attachmentNote({ state, meta, progress }: ChatAttachmentData): string | undefined {
+  if (state === "uploading") return progress === undefined ? "Uploading…" : `Uploading ${progress}%`;
+  if (state === "waiting") return "Waiting";
   if (state === "error") return "Couldn't upload";
   if (state === "missing") return "Not available";
   if (state === "partial") return "Read in part";
   return meta;
+}
+
+/** A picture fills the tile. A picture that nobody can show gets the tile of a file, with its name. */
+export function isPictureTile({ kind, src, state }: ChatAttachmentData): boolean {
+  return kind === "image" && state !== "missing" && (src !== undefined || state === "loading");
+}
+
+/**
+ * What a press on the tile does. `null`: the picture still loads. A file that the Bot could not read can still
+ * open for the User.
+ */
+export function tileAction({ state }: ChatAttachmentData): "retry" | "open" | null {
+  if (state === "error") return "retry";
+  return state === "loading" ? null : "open";
 }
 
 export interface ChatMessageData {

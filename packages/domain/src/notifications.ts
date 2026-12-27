@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { mustReadApproval } from "./proactivity";
+import { APP_APPROVAL_TOOL, mustReadApproval } from "./proactivity";
 import { Id } from "./ids";
 import { NotificationKind, NotificationPreferences } from "./user";
 
@@ -50,15 +50,20 @@ export const PushPayload = z.object({
 });
 export type PushPayload = z.infer<typeof PushPayload>;
 
+/** An App tool can send an email too. The docked card opens its values, but a notification has no place for them. */
+export function mustOpenApproval(toolName: string | undefined): boolean {
+  return mustReadApproval(toolName) || toolName === APP_APPROVAL_TOOL;
+}
+
 /**
- * The `Approve` and `Deny` buttons of a push notification. A Routine change and a Coding Agent have none: the
- * notification does not show the values, so the User answers in Desk.
+ * The `Approve` and `Deny` buttons of a push notification. A Routine change, a Coding Agent, an email,
+ * and an App tool have none: the notification does not show the values, so the User answers in Desk.
  */
 export function notificationApproval(
   item: { type: string; refId: string; meta: Record<string, string> },
   bot: string,
 ): Pick<PushPayload, "approval"> {
-  if (item.type !== "approval" || mustReadApproval(item.meta["toolName"])) return {};
+  if (item.type !== "approval" || mustOpenApproval(item.meta["toolName"])) return {};
   return { approval: { bot, id: item.refId } };
 }
 

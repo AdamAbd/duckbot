@@ -68,7 +68,7 @@ describe("fields and choices", () => {
     const group = container.querySelector('[data-slot="toggle-group"][data-variant="track"]')!;
     expect(classes(group)).toEqual(expect.arrayContaining(["bg-track", "h-8"]));
     expect(classes(group.firstElementChild!)).toEqual(
-      expect.arrayContaining(["h-full", "data-[state=on]:bg-raised-active"]),
+      expect.arrayContaining(["h-full", "data-pressed:bg-raised-active"]),
     );
     const filter = getAllByRole("button", { name: "Active filter" })[0]!;
     expect(classes(filter)).toEqual(expect.arrayContaining(["bg-raised", "aria-pressed:bg-accent"]));

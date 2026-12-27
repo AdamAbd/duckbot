@@ -28,6 +28,8 @@ import { proactivityTools } from "../proactivity/tools";
 import type { TaskBoard } from "../tasks/task-board";
 import type { SurfaceRunEvent } from "../team/surface";
 import { fakeDoStorage } from "../testing/do-sqlite";
+import { SecretLedger } from "../permissions/redaction";
+import { AgentChat } from "../turn/agent-chat";
 import { echoModel } from "../turn/echo-model";
 import type { TurnModel } from "../turn/run-turn";
 
@@ -165,7 +167,7 @@ function setup() {
   const reviews: string[] = [];
   const dreams: string[] = [];
   const reviewer = { allow: false };
-  const chat: { vendor: TurnModel["vendor"] } = { vendor: "openai" };
+  const chat: { vendor: TurnModel["vendor"]; agent: boolean } = { vendor: "openai", agent: false };
   class TestBot extends BotAgent {
     protected override async createAutoReviewer(): Promise<AutoReviewer> {
       return async (_action, { userRequest }) => {
@@ -181,6 +183,10 @@ function setup() {
     }
     protected override async createModels(): Promise<TurnModel[]> {
       const { call } = obey;
+      if (chat.agent)
+        return [
+          { adapter: new AgentChat("codex", "desktop", "", new SecretLedger()), vendor: "codex", modelId: "codex" },
+        ];
       if (call) {
         const adapter = fakeText();
         const stream = adapter.chatStream.bind(adapter);
@@ -400,6 +406,31 @@ describe("Each Approval on Desk (#55)", () => {
     await stop.bot.stopRun("run_1");
     await vi.waitFor(() => expect(stop.deskStates).toEqual([["approval", stop.approval.id, "resolved"]]));
     expect(await saved(stop)).toMatchObject({ status: "denied", closedBy: "stop" });
+  });
+
+  it("says why an approved action did not run, and says nothing when it ran", async () => {
+    const ran = await asked();
+    await ran.bot.resolveApproval(ran.approval.id, true);
+    await vi.waitFor(() => expect(ran.turn("run_1")?.status).toBe("done"));
+    const next = (t: typeof ran) =>
+      t.db.select().from(schema.turns).where(eq(schema.turns.parentRunId, "run_1")).get()?.status;
+    await vi.waitFor(() => expect(next(ran)).toBe("done"));
+    expect(await saved(ran)).toMatchObject({ status: "approved" });
+    expect((await saved(ran))?.closedBy).toBeUndefined();
+
+    // The Policy changes while the Approval waits: the approved call does not run.
+    const blocked = await asked();
+    await blocked.bot.updatePolicy({ levels: { send: "deny" } });
+    await blocked.bot.resolveApproval(blocked.approval.id, true);
+    await vi.waitFor(() => expect(next(blocked)).toBe("failed"));
+    expect(await saved(blocked)).toMatchObject({ status: "approved", closedBy: "ended" });
+
+    // It can also allow the call: the action runs, so the card shows a normal result.
+    const allowed = await asked();
+    await allowed.bot.updatePolicy({ preset: "act-freely" });
+    await allowed.bot.resolveApproval(allowed.approval.id, true);
+    await vi.waitFor(() => expect(next(allowed)).toBe("done"));
+    expect((await saved(allowed))?.closedBy).toBeUndefined();
   });
 
   it("keeps the Approval in chat when Desk fails, and copies it later", async () => {
@@ -1026,6 +1057,26 @@ describe("Attached files that the Bot cannot read in full", () => {
     expect(await fileStates(bot)).toEqual([undefined]);
   });
 
+  it("says that a Coding Agent did not get a picture, or the files of a message that is too long", async () => {
+    const t = setup();
+    const bot = t.boot();
+    t.chat.agent = true;
+    const picture = { ...attach(t, ids[0]!, "photo.png", "png"), mime: "image/png" as const };
+    t.files.set(chatFileKey("user_1", "bot_1", picture.id), () => ({ body: "png", mime: "image/png" }));
+    const notes = attach(t, ids[1]!, "notes.txt", "notes");
+    send(bot, "run_1", "main", withChatFiles("Look at these", [picture, notes]));
+    await vi.waitFor(async () => expect(await fileStates(bot)).toEqual([{ [picture.id]: "missing" }]));
+
+    const other = setup();
+    other.chat.agent = true;
+    const second = other.boot();
+    const long = ids.map((id, i) => attach(other, id, `long-${i}.txt`, "x".repeat(32_001)));
+    send(second, "run_1", "main", withChatFiles("Read these", long));
+    await vi.waitFor(() => expect(other.turn("run_1")?.status).toBe("done"));
+    expect(JSON.stringify((await second.listMessages()).at(-1)!.parts)).toContain("too long for a Coding Agent");
+    expect(await fileStates(second)).toEqual([Object.fromEntries(ids.map((id) => [id, "missing"]))]);
+  });
+
   it("logs a failed read without the file, its name, or the chat text", async () => {
     const lines: string[] = [];
     for (const method of ["log", "info", "warn", "error"] as const)
@@ -1210,6 +1261,20 @@ describe("Expiry of an Approval (#111)", () => {
     await t.finished();
   });
 
+  it("does not run an approved action after its 24 hours when a second Approval of the Run expires", async () => {
+    const t = await waiting(2);
+    const [first, second] = t.ids as [string, string];
+    await t.bot.resolveApproval(first, true);
+    vi.setSystemTime(t.at + 1000);
+    await t.bot.expireApproval({ approvalId: second });
+    await vi.waitFor(() => expect(t.groupEvents.at(-1)).toMatchObject({ type: "ended", status: "done" }));
+    expect(await t.bot.listRoutines()).toEqual([]);
+    expect((await t.bot.listApprovals()).find((a) => a.id === first)).toMatchObject({
+      status: "approved",
+      closedBy: "late",
+    });
+  });
+
   it("refuses a late answer before the alarm runs", async () => {
     const t = await waiting();
     vi.setSystemTime(t.at);
@@ -1388,6 +1453,10 @@ describe("Expiry of an Approval (#111)", () => {
       const last = t.boot();
       await settle();
       expect(t.turn("run_bg")?.status).toBe("stopped");
+      expect(t.db.select().from(schema.approvals).all()).toMatchObject([
+        { status: "approved", closedBy: "stop" },
+        { status: "denied", closedBy: "stop" },
+      ]);
       expect(continuations(t)).toEqual([]);
       expect(await last.listRoutines()).toEqual([]);
     });
@@ -1402,6 +1471,7 @@ describe("Expiry of an Approval (#111)", () => {
       );
       await settle();
       expect(t.turn("run_bg")?.status).toBe("failed");
+      expect(t.db.select().from(schema.approvals).get()).toMatchObject({ status: "approved", closedBy: "late" });
       expect(continuations(t)).toEqual([]);
       expect(await bot.listRoutines()).toEqual([]);
     });
@@ -1455,6 +1525,29 @@ describe("Expiry of an Approval (#111)", () => {
       expect(answers()).toBe(2);
     });
 
+    it("sends an answer again that the Desktop did not take, and says when the Run ended before it", async () => {
+      const t = await waiting(2);
+      codingWaits(t);
+      t.db.insert(schema.codingPermissions).values({ approvalId: t.ids[1]!, runId: "crn_1", requestId: "req_2" }).run();
+      t.db.update(schema.approvals).set({ runId: "crn_1" }).run();
+      const saved = (id: string) => t.db.select().from(schema.approvals).where(eq(schema.approvals.id, id)).get();
+      const [first, second] = t.ids as [string, string];
+      t.outside.fails = true;
+      await t.bot.resolveApproval(first, true);
+      t.outside.fails = false;
+      await t.bot.expireApproval({ approvalId: first });
+      expect(t.codingAnswers).toEqual([["req_1", "allow"]]);
+      expect(saved(first)).toMatchObject({ status: "approved", closedBy: null });
+
+      t.outside.fails = true;
+      await t.bot.resolveApproval(second, true);
+      t.outside.fails = false;
+      t.db.update(schema.codingRuns).set({ status: "failed" }).run();
+      await t.bot.expireApproval({ approvalId: second });
+      expect(t.codingAnswers).toHaveLength(1);
+      expect(saved(second)).toMatchObject({ status: "approved", closedBy: "ended" });
+    });
+
     it.each([
       [true, 0, "allow"],
       [false, 0, "deny"],
@@ -1474,6 +1567,9 @@ describe("Expiry of an Approval (#111)", () => {
         t.boot();
         await vi.waitFor(() => expect(t.codingAnswers).toEqual([["req_1", decision]]));
         await settle();
+        const { status, closedBy } = t.db.select().from(schema.approvals).get()!;
+        // The first answer stays, and a late Approve says that the action did not run.
+        expect([status, closedBy]).toEqual([approved ? "approved" : "denied", late ? "late" : null]);
         expect(t.db.select().from(schema.codingRuns).get()?.status).toBe("running");
         t.boot();
         await settle();

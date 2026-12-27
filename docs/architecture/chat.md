@@ -14,8 +14,8 @@ Decided on 2026-12-10. Figma reference: page `02 · Chat and replies`. Group and
 ## Worked Trace
 
 Each Bot work turn has exactly one **Worked Trace** row ([GLOSSARY.md](../../GLOSSARY.md)).
-The row shows while the Bot works. It goes away when the work ends without a problem. This is planned for M21: in the current code, the folded row always stays.
-For a Coding Agent, this row shows the agent name and elapsed time.
+The row shows while the Bot works. It goes away when the work ends without a problem.
+For a Coding Agent, this row shows the agent name and elapsed time. When the row goes away, the computer, the folder, and the file changes stay.
 Open it to see Bot steps, agent steps, and the latest output or file changes.
 Approvals stay outside the row.
 
@@ -30,7 +30,11 @@ Approvals stay outside the row.
 | Routine result | The same rules as a reply |
 
 - `Show steps` is in the More menu of the reply. It opens the row in its usual place, above the reply. `Hide steps` closes it.
-
+- The choice is for one message on this screen. Duck Bot does not save it.
+- A Turn with a good reply and a failed step counts as failed, so its row stays open.
+- A Turn that fails after its last step also keeps its row.
+- If the reply is only a card, there is no bubble, so there is no `Show steps`. Advanced Mode shows the steps of this Turn.
+- `stepsOnRequest()` in `packages/features/src/screens/chat/thread-model.ts` is the one rule for all Surfaces.
 - Failures, Approvals, and questions from the Bot never fold. They stay visible in the thread after the turn ends.
 - When a step fails, the row keeps its error badge (for example, `1 failed`), and the failure stays visible below it.
 - The Worked Trace replaces the separate "is writing…" status line. Delegated work appears as steps in the same row. The Handoff Card stays separate. M21 shows it as one progress row with `Pause` and `Reassign` in its `…` menu.
@@ -101,6 +105,24 @@ An ongoing state stays on the tile. A one-time event shows as a Toast. The Compo
 
 Desktop Toasts show at the top right, below the Top Bar. Mobile Toasts show at the top of the screen. In Settings, Toasts show at the bottom, so that they do not cover Close.
 
+A Coding Agent gets only the text of a message. So a picture or a PDF shows `Not available` when a Coding Agent answers. If the message is too long for the Coding Agent, it gets no file, and each tile shows `Not available`.
+
+### Upload
+
+- The class `ChatUploads` (`packages/features/src/screens/chat/chat-uploads.ts`) keeps the state of each draft file: `waiting`, `uploading`, `failed`, or `ready`, and the bytes sent. The Composer and Send read the state there.
+- The percentage comes from the bytes that the device sent. If the platform does not report bytes, the tile shows no number.
+- The Surface selects the ID of the file. A second upload with the same ID stores no second file.
+- When the connection goes away, an upload that runs shows `Waiting`. When the connection returns, each waiting upload starts one time. If the server refuses a file, only the User starts it again.
+- Sign-out stops the uploads and deletes the waiting files from memory.
+
+### Preview
+
+- `GET /api/bots/:bot/attachments?id=` returns the bytes of a file of the signed-in User. The response is a download with a CSP sandbox, so a browser never opens it as a page.
+- The preview runs no content of the file. An image is an image element. Text, also HTML and Markdown, shows as plain text. PDF.js draws a PDF on canvases, without its scripts, forms, and links.
+- The User can open a file that the Bot could not read, while the file is in storage.
+- The preview shows the first 200,000 characters of a text and the first 20 pages of a PDF.
+- `Esc`, Back on Android, and Close close the preview.
+
 ### Send
 
 - If the User sends during an upload, the message waits. It goes out when all uploads finish.
@@ -114,12 +136,12 @@ Desktop Toasts show at the top right, below the Top Bar. Mobile Toasts show at t
 
 ### Not in the Code Yet
 
-The code has the limits, the upload, Retry, Remove, paste, and a simple drop overlay. A sent file already shows `Not available` and `Read in part`, but not on a tile. Send stays off until all uploads finish. These parts are design only:
+These parts are design only:
 
-- The new tiles, the preview, the new drop overlay, and the mobile drawer
 - File names in the text and files in the `@` list
-- Upload progress and Send during an upload
-- `Undo` on the native Toast, and the new Toast positions
+- Send during an upload. Until then, Send stays off until all uploads finish
+- `Undo` after the User removes a named file, also on the native Toast
+- The preview of a PDF in the mobile application, and the download of a file there
 
 ## Message Actions
 
@@ -131,7 +153,12 @@ Approved on 2026-12-23. Figma reference: screens `B35` to `B40` and `L50` to `L5
 - The bar has four icons: React, Reply, Copy, and More. There is no row of actions under the bubble.
 - **Mobile:** Press and hold a message. The message lifts and the rest of the screen dims. Quick reactions show above it, and a menu shows below it.
 - A long message shows only its first 300 px while the mobile menu is open.
-- **Keyboard:** Use Tab to go to a message. Press `E` to react, `R` to reply, or `C` to copy.
+- **Keyboard:** Use Tab to go to a message. Press `E` to react, `R` to reply, or `C` to copy. Press Tab again to go to the bar. After a menu closes, the focus goes back to its button.
+- Press `↑` or `↓` on a message to mark another paragraph for `Copy this part`.
+- On a touch screen, the web app also opens the mobile menu after press and hold.
+- `messageActions()` in `packages/features/src/screens/chat/message-actions.ts` is the one list of actions for each message. The bar, the More menu, and the mobile menu read it.
+- A message that is only a card has no bubble, so it has no actions. `Retry` then shows on the last bubble of the same reply, if there is one.
+- On a phone, `Select text` shows the Markdown source, because only a text field gives the selected words to the app.
 
 | Message | Desktop More menu | Mobile menu |
 |---|---|---|
@@ -168,7 +195,7 @@ Approved on 2026-12-23. Figma reference: screens `B35` to `B40` and `L50` to `L5
 
 ### Copy
 
-- `Copy` copies the full message as Markdown and as rich text.
+- `Copy` copies the full message as Markdown and as rich text. The mobile app copies only the Markdown, because its clipboard keeps one form.
 - `Copy this part` copies one paragraph. The paragraph under the pointer is marked. A code block copies in full, without its language label.
 - Select text to see a small bar with `Reply` and `Copy` above the words. A selection across two messages shows only `Copy`.
 - **Mobile:** `Select text` shows two handles. Move them to crop the text, then select `Reply` or `Copy`.
@@ -176,20 +203,18 @@ Approved on 2026-12-23. Figma reference: screens `B35` to `B40` and `L50` to `L5
 
 ### Not in the Code Yet
 
-The code shows `Copy` and `Retry` under Bot replies, and `Edit` and `Copy` under the last User message. These parts are design only:
+The bar, the More menu, the mobile menu, and all copy actions are in the code for direct chat. These parts are design only:
 
-- The bar beside the bubble, the More menu, and the mobile menu
+- The bar and the menus in Groups, Channels, and Threads
 - Reactions, in the UI and in the data that the Bot reads
 - Reply and Quote
-- `Copy this part` and the actions for selected text
-- The rule that hides the Worked Trace, with `Show steps` and `Hide steps`
 - The `General` tab in Settings, with `Send with`. Today, Theme and Time zone are in `Account`, and Advanced Mode is in Bot Panel -> `Policy`
 
 ## Other Designed States
 
 These states have Figma screens. Each one uses the components in [ADR 0011](../adr/0011-chat-components-shadcn-ai-elements.md).
 
-- **Approval during a Turn**. Show one inline card. Dock it above the Composer only when the card leaves the visible area.
+- **Approval during a Turn**. Show one inline card. Dock it above the Composer only when the card leaves the visible area. The docked card shows `Approve`, `Deny`, and `Show all values`, which opens the inline card. If the User must read the values first, it shows `Show` and `Deny`.
 - **Question from the Bot:** The question attaches to the Composer, and the User answers there.
 - **Scroll position:** Chat opens at the latest message. New text stays above the Composer until the User scrolls up.
 - **Jump button:** When the User scrolls up, a button shows `New reply`. It has no text for an Approval, because the docked Approval card already asks the User.

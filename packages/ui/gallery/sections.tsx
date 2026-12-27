@@ -28,6 +28,7 @@ import {
   ChatDivider,
   ChatMessage,
   ChatMessageFooter,
+  type MessageAction,
   ChatTurn,
   Checkbox,
   ChoiceListCard,
@@ -59,7 +60,7 @@ import {
   Input,
   JumpButton,
   ListSection,
-  MessageAttachment,
+  AttachmentTile,
   ModelError,
   NotificationPreview,
   NowLine,
@@ -110,6 +111,13 @@ import {
   type TasksView,
 } from "../src/index";
 import { failedSteps, mentionItems, sidebarPinned, sidebarRecent, skillItems, steps, turn, week } from "./data";
+
+const MESSAGE_ACTIONS: MessageAction[] = [
+  { id: "copy", label: "Copy", places: ["bar", "touch", "selection"], shortcut: "c" },
+  { id: "copy-part", label: "Copy this part", places: ["more"] },
+  { id: "select-text", label: "Select text", places: ["touch"] },
+  { id: "edit", label: "Edit", places: ["more", "touch"] },
+];
 
 export interface Section {
   id: string;
@@ -502,8 +510,7 @@ export const sections: Section[] = [
     render: () => (
       <div className={`${W} flex flex-col gap-6`}>
         <ChatTurn>
-          <ChatMessage sender="user" text="Can you move the design review with Dana?" />
-          <ChatMessageFooter type="user-actions" />
+          <ChatMessage sender="user" text="Can you move the design review with Dana?" actions={MESSAGE_ACTIONS} />
         </ChatTurn>
         <ChatTurn>
           <WorkedTrace {...turn.trace!} />
@@ -518,7 +525,6 @@ export const sections: Section[] = [
               { id: "4", label: "linear.app", kind: "web" },
             ]}
           />
-          <ChatMessageFooter type="bot-actions" />
         </ChatTurn>
         <ChatTurn>
           <ChatMessage sender="bot" streaming>
@@ -532,14 +538,13 @@ export const sections: Section[] = [
           text="Three new sources on pricing."
         />
         <Row label="Attachments">
-          <MessageAttachment attachment={{ id: "a", kind: "file", name: "Q4-plan.pdf", meta: "PDF · 2 MB" }} />
-          <MessageAttachment attachment={{ id: "b", kind: "file", name: "notes.md", state: "uploading" }} />
-          <MessageAttachment
-            attachment={{ id: "c", kind: "file", name: "big.zip", state: "error" }}
-            onRemove={() => {}}
-          />
-          <MessageAttachment attachment={{ id: "d", kind: "file", name: "renewal.pdf", state: "missing" }} />
-          <MessageAttachment attachment={{ id: "e", kind: "file", name: "log.txt", state: "partial" }} />
+          <AttachmentTile attachment={{ id: "a", kind: "file", name: "Q4-plan.pdf", meta: "PDF · 2 MB" }} />
+          <AttachmentTile attachment={{ id: "b", kind: "file", name: "notes.md", state: "uploading", progress: 62 }} />
+          <AttachmentTile attachment={{ id: "w", kind: "file", name: "plan.csv", state: "waiting" }} />
+          <AttachmentTile attachment={{ id: "l", kind: "image", name: "photo.png", state: "loading" }} />
+          <AttachmentTile attachment={{ id: "c", kind: "file", name: "big.zip", state: "error" }} onRemove={() => {}} />
+          <AttachmentTile attachment={{ id: "d", kind: "file", name: "renewal.pdf", state: "missing" }} />
+          <AttachmentTile attachment={{ id: "e", kind: "file", name: "log.txt", state: "partial" }} />
         </Row>
         <ChatDivider kind="new" label="New since you left" />
         <ChatDivider kind="system" label="Research Bot joined" />
@@ -649,12 +654,23 @@ export const sections: Section[] = [
         <ApprovalResult result="approved" />
         <ApprovalResult result="denied" />
         <DockedApproval
-          meta="Waiting for you · 1 of 2"
+          meta="1 of 2"
           title="Send reply to Dana Lee"
           description="Gmail · dana@example.com"
           onApprove={() => {}}
         />
         <RequestSecretCard title="Notion key needed" host="api.notion.com" onCancel={() => {}} />
+        <RequestSecretCard
+          title="Connect Workers AI"
+          host="api.cloudflare.com"
+          placeholder="API token"
+          extraField={{ label: "Account ID" }}
+          check={(value, extra) => ({
+            ...(value ? {} : { value: "Paste the API token." }),
+            ...(extra ? {} : { extra: "Enter the 32-character account ID." }),
+          })}
+          onCancel={() => {}}
+        />
         <RequestSecretCard title="Notion key needed" status="saved" />
         <RequestSecretCard
           title="Notion key needed"

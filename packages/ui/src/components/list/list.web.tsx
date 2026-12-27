@@ -44,14 +44,17 @@ export function ListRow({
   const classes = cn("min-h-12 gap-3 rounded-none border-0 px-3.5 py-[11px]", className);
   if (!onSelect) return <Item className={classes}>{inner}</Item>;
   return (
-    <Item asChild className={classes}>
-      <button
-        type="button"
-        onClick={onSelect}
-        className="focus-line text-left hover:bg-muted/50 focus-visible:ring-inset active:bg-muted"
-      >
-        {inner}
-      </button>
+    <Item
+      className={classes}
+      render={
+        <button
+          type="button"
+          onClick={onSelect}
+          className="focus-line text-left hover:bg-muted/50 focus-visible:ring-inset active:bg-muted"
+        />
+      }
+    >
+      {inner}
     </Item>
   );
 }

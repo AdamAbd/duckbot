@@ -88,6 +88,31 @@ describe("WorkedTrace", () => {
     expect(screen.getByText("Couldn't reach Notion")).toBeTruthy();
   });
 
+  it("opens when a step fails while the row shows, until the User folds it", () => {
+    const { rerender } = render(<WorkedTrace state="working" elapsedMs={1_000} steps={steps} />);
+    rerender(
+      <WorkedTrace
+        state="failed"
+        elapsedMs={5_000}
+        steps={[...steps, { id: "3", label: "Couldn't reach Notion", status: "error" }]}
+      />,
+    );
+    expect(screen.getByText("Checked Gmail")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /1 step failed/ }));
+    expect(screen.queryByText("Checked Gmail")).toBeNull();
+    expect(screen.getByText("Couldn't reach Notion")).toBeTruthy();
+  });
+
+  it("hides only the row of a Coding Agent, and opens it on request", () => {
+    const props = { agent: { name: "Codex", logo: "codex" as const }, state: "done" as const, steps, elapsedMs: 3000 };
+    const { rerender } = render(<CodingAgentRun {...props} place="MacBook Pro · ~/Code" traceDisplay="hidden" />);
+    expect(screen.queryByText(/Worked for/)).toBeNull();
+    expect(screen.getByText("MacBook Pro · ~/Code")).toBeTruthy();
+    rerender(<CodingAgentRun {...props} place="MacBook Pro · ~/Code" traceDisplay="open" />);
+    expect(screen.getByText("Worked for 3s")).toBeTruthy();
+    expect(screen.getByText("Checked Gmail")).toBeTruthy();
+  });
+
   it("Advanced shows thinking text between steps", () => {
     render(<WorkedTrace state="done" mode="advanced" defaultOpen elapsedMs={72_000} steps={steps} />);
     expect(screen.getByText("Start with the inbox.")).toBeTruthy();

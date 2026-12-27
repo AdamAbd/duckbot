@@ -40,9 +40,32 @@ describe("ApprovalCard", () => {
   it("expired shows the badge and no actions", () => {
     render(<ApprovalCard {...props} status="expired" />);
     expect(screen.getByText("Expired")).toBeTruthy();
-    expect(screen.getByText("No answer in 24 hours, so nothing was sent.")).toBeTruthy();
+    expect(screen.getByText("No answer in 24 hours, so the action did not run.")).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
   });
+});
+
+it("shows its orange status until the User answers, and an error with the buttons", () => {
+  const { rerender } = render(<ApprovalCard {...props} status="pending" error="Try again." />);
+  expect(screen.getByText("Needs your Approval").className).toContain("text-warning");
+  expect(screen.getByRole("alert").textContent).toBe("Try again.");
+  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Approve", "Deny"]);
+  for (const status of ["denying", "expired"] as const) {
+    rerender(<ApprovalCard {...props} status={status} />);
+    expect(screen.queryByText("Needs your Approval")).toBeNull();
+  }
+});
+
+it("the docked card has Approve, Deny, its status, and a way to all values", () => {
+  const onShow = vi.fn();
+  render(
+    <DockedApproval meta="1 of 2" title="T" description="D" onShow={onShow} onApprove={() => {}} onDeny={() => {}} />,
+  );
+  expect(screen.getByText("Needs your Approval · 1 of 2").className).toContain("text-warning");
+  const labels = screen.getAllByRole("button").map((b) => b.textContent);
+  expect(labels).toEqual(["T", "Show all values", "Approve", "Deny"]);
+  fireEvent.click(screen.getByRole("button", { name: "Show all values" }));
+  expect(onShow).toHaveBeenCalledTimes(1);
 });
 
 it("the docked card offers Show when the User must read the card first", () => {

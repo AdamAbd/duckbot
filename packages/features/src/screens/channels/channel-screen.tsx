@@ -15,7 +15,7 @@ import {
   Box,
   ChatMessage,
   ChatTurn,
-  MessageAttachment,
+  AttachmentTile,
   MessageList,
   RepliesDivider,
   ReplySummary,
@@ -211,9 +211,9 @@ function Post({ post, members, timeZone }: { post: ChannelPost; members: MemberI
         <ChatMessage sender="bot" text={post.markdown} {...(header ? { header } : {})} />
       )}
       {post.attachments.map((a) => (
-        <MessageAttachment
+        <AttachmentTile
           key={a.id}
-          align={post.author.kind === "user" ? "end" : "start"}
+          className={post.author.kind === "user" ? "self-end" : "self-start"}
           attachment={{ id: a.id, kind: a.mimeType.startsWith("image/") ? "image" : "file", name: a.name }}
         />
       ))}

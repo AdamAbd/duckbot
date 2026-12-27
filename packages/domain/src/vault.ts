@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ModelVendor } from "./brain";
+import { CloudflareAccountId, ModelVendor } from "./brain";
 import { Id, Timestamp } from "./ids";
 
 /**
@@ -57,6 +57,8 @@ export const SaveSecretInput = z.object({
   value: z.string().min(8).max(8192),
   /** Answering a `request_secret` card. The server then uses the card's name and binding. */
   requestId: Id.optional(),
+  /** Only for the Workers AI card of the first run. The server saves both values, or none. */
+  accountId: CloudflareAccountId.optional(),
   /** Where the value is stored. Default: the User's default backend (Settings `Vault`). */
   backend: VaultBackend.optional(),
 });

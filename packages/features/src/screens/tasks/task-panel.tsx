@@ -13,6 +13,7 @@ import { Badge, Box, Button, FilterSelect, Input, Spinner, TaskDetailRow, TaskPa
 import { useState } from "react";
 import { useNavigation } from "../../navigation";
 import { LoadFailure } from "../desk/load-failure";
+import { ItemRemoved } from "../desk/page-recovery";
 import { hm, useBotIndex, useTimezone } from "../desk/shared";
 import { errorMessage } from "../settings/parts";
 import { DiscussTaskDialog } from "./discuss-task-dialog";
@@ -49,7 +50,12 @@ export function TaskPanelHost({ taskId, onClose }: { taskId: string; onClose: ()
         ) : !missing && (detail.isError || detail.isPending) ? (
           <LoadFailure subject="this task" onRetry={() => detail.refetch()} />
         ) : (
-          <Text className="text-sm text-muted-foreground">This task is gone.</Text>
+          <ItemRemoved
+            item="Task"
+            description="This task was removed or you no longer have access."
+            backLabel="Back to tasks"
+            onBack={onClose}
+          />
         )
       ) : (
         <TaskBody

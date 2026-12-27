@@ -1,9 +1,6 @@
 import { queryKeys, useApplyOnboarding, usePlatform } from "@duckbot/data";
-import { KeyHelp } from "../settings/key-guide";
-import { CloudflareAccountId, type ModelVendor, type OnboardingState } from "@duckbot/domain";
+import { type ModelVendor, type OnboardingState } from "@duckbot/domain";
 import {
-  Box,
-  Input,
   ChatMessage,
   ChatTurn,
   ChoiceListCard,
@@ -16,6 +13,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "@duckbot/ui";
 import { VENDOR_STARTER_MODELS, vendorLabel as providerName, VENDOR_BLURBS } from "../settings/catalog";
+import { messageActions } from "./message-actions";
 import { SavedRow, SecretRequestBlock } from "./secret-card";
 
 /**
@@ -46,50 +44,39 @@ export function vendorLabel(vendor: string | undefined): string {
   return VENDORS.find((v) => v.id === vendor)?.label ?? "model";
 }
 
+/** An introduction message comes from the app, so it has no `Retry`. */
+function botMessage(text: string) {
+  return <ChatMessage sender="bot" text={text} actions={messageActions({ text })} />;
+}
+
 function botLine(id: string, text: string): MessageListItem {
-  return { id, node: <ChatMessage sender="bot" text={text} /> };
+  return { id, node: botMessage(text) };
 }
 
 function ChooseModel({ onChosen }: { onChosen: () => void }) {
   const apply = useApplyOnboarding();
   const [value, setValue] = useState<string>("anthropic");
-  const [accountId, setAccountId] = useState("");
-  const workers = value === "workers-ai";
   return (
-    <Box className="flex flex-col gap-2">
-      {workers ? (
-        <>
-          {" "}
-          <KeyHelp service="workers-ai" />
-          <Input
-            aria-label="Cloudflare account ID"
-            placeholder="Cloudflare account ID (32 characters)"
-            value={accountId}
-            onChange={(e: { target: { value: string } }) => setAccountId(e.target.value.trim().toLowerCase())}
-          />
-        </>
-      ) : null}
-      <ChoiceListCard
-        title="Which model key do you have?"
-        choices={VENDORS.map((v) => ({ id: v.id, label: v.label, description: v.description }))}
-        value={value}
-        onValueChange={setValue}
-        primaryAction={{
-          label: "Continue",
-          loading: apply.isPending,
-          loadingLabel: "Saving…",
-          disabled: !value || (workers && !CloudflareAccountId.safeParse(accountId).success),
-          onAction: () => {
-            const vendor = VENDORS.find((v) => v.id === value);
-            if (!vendor) return;
-            apply.mutate(
-              { action: "choose-model", vendor: vendor.id, model: vendor.model, ...(workers ? { accountId } : {}) },
-              { onSuccess: onChosen, onError: () => toast.error("Couldn't save that. Try again.") },
-            );
-          },
-        }}
-      />
-    </Box>
+    <ChoiceListCard
+      title="Which model key do you have?"
+      choices={VENDORS.map((v) => ({ id: v.id, label: v.label, description: v.description }))}
+      value={value}
+      onValueChange={setValue}
+      primaryAction={{
+        label: "Continue",
+        loading: apply.isPending,
+        loadingLabel: "Saving…",
+        disabled: !value,
+        onAction: () => {
+          const vendor = VENDORS.find((v) => v.id === value);
+          if (!vendor) return;
+          apply.mutate(
+            { action: "choose-model", vendor: vendor.id, model: vendor.model },
+            { onSuccess: onChosen, onError: () => toast.error("Couldn't save that. Try again.") },
+          );
+        },
+      }}
+    />
   );
 }
 
@@ -126,6 +113,13 @@ export interface OnboardingHandlers {
   onScroll?: () => void;
 }
 
+/** What the Bot says above the A3 card. */
+function askForKey(state: OnboardingState): string {
+  return state.model?.vendor === "workers-ai"
+    ? "Great. Add your Cloudflare details below. They go to your Vault, and I never see them."
+    : `Great. Paste your ${vendorLabel(state.model?.vendor)} key below. It goes to your Vault, and I never see it.`;
+}
+
 /** Transcript items for the current onboarding step (empty when onboarding is done). */
 export function useOnboardingItems(
   state: OnboardingState | undefined,
@@ -140,8 +134,8 @@ export function useOnboardingItems(
     id: "onb-intro",
     node: (
       <ChatTurn>
-        <ChatMessage sender="bot" text={`Hi, I'm ${botName}. I keep an eye on your day and handle the busywork.`} />
-        <ChatMessage sender="bot" text="To think, I need a model key from you. Which provider do you use?" />
+        {botMessage(`Hi, I'm ${botName}. I keep an eye on your day and handle the busywork.`)}
+        {botMessage("To think, I need a model key from you. Which provider do you use?")}
       </ChatTurn>
     ),
   };
@@ -152,7 +146,7 @@ export function useOnboardingItems(
     return [
       intro,
       { id: "onb-a3-user", node: <ChatMessage sender="user" text={vendor} /> },
-      botLine("onb-a3-bot", `Great. Paste your ${vendor} key below. It goes to your Vault, and I never see it.`),
+      botLine("onb-a3-bot", askForKey(state)),
       ...(state.secretRequestId
         ? [
             {
@@ -160,7 +154,7 @@ export function useOnboardingItems(
               node: (
                 <SecretRequestBlock
                   requestId={state.secretRequestId}
-                  title={`Add your ${vendor} key`}
+                  title={state.model?.vendor === "workers-ai" ? "Connect Workers AI" : `Add your ${vendor} key`}
                   description="Saved to your Vault. Chat, Memory and logs never see it."
                   savedTitle="Model key saved"
                   onAnswered={refresh}
@@ -182,7 +176,7 @@ export function useOnboardingItems(
     return [
       intro,
       { id: "onb-a3-user", node: <ChatMessage sender="user" text={vendor} /> },
-      botLine("onb-a3-bot", `Great. Paste your ${vendor} key below. It goes to your Vault, and I never see it.`),
+      botLine("onb-a3-bot", askForKey(state)),
       keySaved,
       ready,
       {

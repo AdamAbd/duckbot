@@ -1,4 +1,5 @@
 import { House, RefreshCw } from "lucide-react";
+import { useRetry } from "../../hooks/use-retry";
 import { BrandMark } from "../brand/brand.web";
 import { DuckAvatar } from "../brand/duck-avatar.web";
 import { Button } from "../ui/button.web";
@@ -6,6 +7,7 @@ import type { StatusLayoutProps } from "./status-layout.types";
 
 export function StatusLayout({ status, title, description, onHome, onRetry }: StatusLayoutProps) {
   const missing = status === 404;
+  const { waiting, retry: tryAgain } = useRetry(onRetry);
   const home = (
     <>
       <House aria-hidden />
@@ -47,19 +49,19 @@ export function StatusLayout({ status, title, description, onHome, onRetry }: St
         <div className="flex flex-wrap justify-center gap-2">
           {!missing &&
             (onRetry ? (
-              <Button onClick={onRetry}>{retry}</Button>
-            ) : (
-              <Button asChild>
-                <a href="">{retry}</a>
+              <Button loading={waiting} loadingLabel="Loading…" onClick={tryAgain}>
+                {retry}
               </Button>
+            ) : (
+              <Button render={<a href="" />}>{retry}</Button>
             ))}
           {onHome ? (
             <Button variant={variant} onClick={onHome}>
               {home}
             </Button>
           ) : (
-            <Button variant={variant} asChild>
-              <a href="/">{home}</a>
+            <Button variant={variant} render={<a href="/" />}>
+              {home}
             </Button>
           )}
         </div>

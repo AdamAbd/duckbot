@@ -157,6 +157,8 @@ describe("vertical slice", () => {
       expect(html).toContain('href="/"');
       expect(html.includes("Try again")).toBe(status === 500);
       expect(html).not.toContain("<script");
+      const dark = await fetch(servers.webUrl + path, { headers: { cookie: "duckbot-theme=dark" } });
+      expect(await dark.text()).toMatch(/<html[^>]* class="dark"/);
       const css = html.match(/rel="stylesheet" href="([^"]+)"/)?.[1];
       expect(css).toBeTruthy();
       const styles = await fetch(new URL(css!, servers.webUrl), { headers: { accept: "text/css" } });

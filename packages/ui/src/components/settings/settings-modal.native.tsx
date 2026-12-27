@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon, Text } from "../../lib/rn";
 import { ListCard, ListRow } from "../list/list.native";
 import { Button } from "../ui/button.native";
+import { Toaster } from "../ui/sonner.native";
 import { SETTINGS_TABS, type SettingsModalProps, type SettingsTab } from "./settings-modal.types";
 
 const ICONS = {
@@ -142,6 +143,8 @@ export function SettingsModal({
           </ScrollView>
         </View>
       </View>
+      {/* The Toaster of the app is behind this window. */}
+      <Toaster position="bottom" />
     </Modal>
   );
 }
