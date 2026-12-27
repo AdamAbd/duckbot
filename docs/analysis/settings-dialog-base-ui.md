@@ -77,7 +77,7 @@ Settings starts at its open tab, and the focus ring shows there after the keyboa
 
 ### Defaults that differ from Radix UI
 
-Our components set these values again, so the behavior does not change:
+Our components set most values again. The last two rows are the differences that stay:
 
 | Subject | Base UI default | Our value |
 |---|---|---|
@@ -86,6 +86,7 @@ Our components set these values again, so the behavior does not change:
 | Arrow keys at the last menu item | Go to the first item | `loopFocus={false}` |
 | Text of a tooltip | Not connected to its control | `aria-describedby` and `role="tooltip"` |
 | Select after a form reset | Keeps the new value | Goes back to the first value |
+| Focus ring on `Cancel` of an Alert Dialog | Only after the keyboard. Radix UI also showed it after the mouse. | No change. `Cancel` has the focus in both cases. |
 | Closed Select | Its list stays in the page, hidden | No change. A browser test must look for `[data-open]`. |
 
 ## Rules for the next tickets
