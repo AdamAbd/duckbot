@@ -336,7 +336,7 @@ describe("the start of Desktop", () => {
 
   it("keeps no address of the User who signed out", async () => {
     const app = startAt("#/tasks", "alex");
-    fireEvent.keyDown(await screen.findByRole("button", { name: "Account menu" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("button", { name: "Account menu" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Log out" }));
     await opens("#/sign-in");
     await app.signIn("sam");
