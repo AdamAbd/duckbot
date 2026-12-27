@@ -16,6 +16,7 @@ The command is newer than the application commit. No application source changed 
 
 ## Files
 
+- [measurements.md](./measurements.md) records five task times and the frame times.
 - [manifest.json](./manifest.json) lists each picture with its SHA-256.
 - The [`phase-3-baseline` release](https://github.com/AdamAbd/duckbot/releases/tag/phase-3-baseline) contains the pictures in `phase-3-baseline-screens.tar.gz`. The set is too large for the repository.
 
