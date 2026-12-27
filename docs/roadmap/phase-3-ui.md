@@ -14,7 +14,7 @@ The owner approved these items on 22 December 2026.
 |---|---|
 | Style | Use [Solid Layers](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2355-315478): a neutral canvas with one solid work panel. Do not use blur. |
 | Controls | Use [raised, tactile controls](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2354-311873) on every screen. Depth shows what the User can press. |
-| Bot color | Tint Bot bubbles in Groups only. Keep Bot bubbles grey in direct chat. |
+| Bot Tint | Tint Bot bubbles in Groups and Channels only. Keep Bot bubbles grey in direct chat. |
 | Sidebar | Use the [B1.2 layout](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2307-336601) at 300 px. Put Chat, Desk, Tasks and Routines above Search. |
 | Sidebar status | Show a neutral count badge on Desk. Show `Needs your Approval` in orange. |
 | Chat header | Use one [raised pill](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2356-327503) with the avatar, the Bot name and the Model. On mobile, put it beside Back. |
@@ -32,7 +32,7 @@ The owner approved these items on 22 December 2026.
 | ID | Question | Current state | Decide before |
 |---|---|---|---|
 | OD-10.4 | Does the owner accept the [Settings pages](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2362-418627)? | Closed. The owner approved all tabs, including `Vault`, on 23 and 24 December 2026. | M23 |
-| OD-10.8 | Which labels name the `execute` and `destructive` Action Classes? | The samples use Run and Delete. Run already names a different item in the glossary. | M23 |
+| OD-10.8 | Which labels name the `execute` and `destructive` Action Classes? | Closed on 27 December 2026: `Run code` and `Delete`. | M23 |
 
 ## Closed decisions
 
@@ -47,6 +47,40 @@ The owner closed these decisions on 26 December 2026.
 | OD-10.6 | The mobile tab bar disappears in conversations and on Approvals. These pages show Back. |
 | OD-10.7 | Groups do not show the Work icon. On mobile, Work and More share one pill. |
 | OD-10.10 | The button and input details are approved with the two changes below. |
+
+### Decisions of 27 December 2026
+
+The owner closed the open questions of 21 tickets. The code does not have these changes yet. If a Figma screen is different, use this table until the screen is corrected.
+
+| Subject | Decision | Tickets |
+|---|---|---|
+| First Model key | The first run asks for the key in chat on each Surface, also on Android. Workers AI uses one card with the account ID and the API token. | [#37](https://github.com/AdamAbd/duckbot/issues/37), [#53](https://github.com/AdamAbd/duckbot/issues/53) |
+| Approval closed without `Deny` | A new message or Stop closes a waiting chat Approval. The result says `Not approved · You sent a new message` or `Not approved · You stopped the work`. Send shows no warning. `You denied` shows only after the User selects `Deny`. | [#46](https://github.com/AdamAbd/duckbot/issues/46) |
+| Approval buttons | `Approve` is first and `Deny` is second on each card, also on the docked card. | [#46](https://github.com/AdamAbd/duckbot/issues/46) |
+| Approval status | The label is `Needs your Approval` on each screen. | [#46](https://github.com/AdamAbd/duckbot/issues/46), [#61](https://github.com/AdamAbd/duckbot/issues/61) |
+| Secret request | The card shows `Not now`, in chat and on Desk. It cancels the request and shows `Not added`. The Bot gets this result. The card also shows the host, for example `Used only with api.github.com`. | [#47](https://github.com/AdamAbd/duckbot/issues/47) |
+| Jump button | The button shows only `New reply`. The docked Approval already asks the User. | [#53](https://github.com/AdamAbd/duckbot/issues/53) |
+| Error actions | A Model key error opens its provider. An App with an expired sign-in shows `Reconnect <App>`. All other errors show `Try again`. | [#53](https://github.com/AdamAbd/duckbot/issues/53) |
+| Sources | Not in this phase. No server data supplies them. A later ticket can add them. | [#53](https://github.com/AdamAbd/duckbot/issues/53) |
+| Bot tint | The palette has eight tints. The server gives a new Bot the tint that the Bots of the User use least, and saves it. A User with more than eight Bots sees a tint two times. The User cannot change the tint in M21. | [#49](https://github.com/AdamAbd/duckbot/issues/49) |
+| Handoff Card | One progress row is the new look of the Handoff Card. `Pause` and `Reassign` are in the `…` menu of the row. | [#49](https://github.com/AdamAbd/duckbot/issues/49) |
+| Group and Channel menu | A Group has `Rename`, `Who replies`, `Archive`, and `Delete`. A Channel has `Rename`, `Archive`, and `Delete`. `Who replies` opens one dialog with the Responder Modes and the Round Limit. | [#50](https://github.com/AdamAbd/duckbot/issues/50) |
+| Channel description | New Channel keeps the optional field, because the Bots read it. | [#50](https://github.com/AdamAbd/duckbot/issues/50) |
+| Actions in Groups, Channels, and Threads | `Show steps` is available. `Retry` and `Edit` are not, because other Bots can have replied to the message. | [#52](https://github.com/AdamAbd/duckbot/issues/52) |
+| Approvals on Desk | Desk shows each pending Approval, also from an open chat. An answer or a cancellation closes it in both places. Duck Bot sends no push for a chat that is open. | [#55](https://github.com/AdamAbd/duckbot/issues/55) |
+| Profile Proposal store | The separate store on the server is correct ([ADR 0002](../adr/0002-agents-sdk-host-tanstack-ai-loop.md)). | [#55](https://github.com/AdamAbd/duckbot/issues/55), [#56](https://github.com/AdamAbd/duckbot/issues/56) |
+| Long-term Memory | The User cannot edit an entry directly. The User selects `Forget`, or tells the Bot the correction in chat. | [#56](https://github.com/AdamAbd/duckbot/issues/56) |
+| Paused Routines | They show in a section `Paused` below the agenda. The User resumes them in chat. | [#57](https://github.com/AdamAbd/duckbot/issues/57) |
+| Bot of a new Task | New Task keeps the Bot field. The default is the Bot of the active filter, or the Chief of Staff. | [#60](https://github.com/AdamAbd/duckbot/issues/60) |
+| Release of a Task | The Task goes to `To do`. | [#62](https://github.com/AdamAbd/duckbot/issues/62) |
+| `Take control` before M15 | The button is hidden. | [#64](https://github.com/AdamAbd/duckbot/issues/64) |
+| `Remove` and `Disconnect` | `Remove` deletes a paired computer. `Disconnect` only ends a view session and keeps the device trust. | [#66](https://github.com/AdamAbd/duckbot/issues/66) |
+| Email card | M22 includes the card for an incoming email in the chat. | [#67](https://github.com/AdamAbd/duckbot/issues/67) |
+| Usage period | The menu has `Today`, `7 days` (default), and `30 days`. | [#73](https://github.com/AdamAbd/duckbot/issues/73) |
+| App catalog | Duck Bot has its own catalog file. The owner updates it with a script that reads the Composio list, and examines it before a release. `Most used` uses the Composio order. The number of Apps comes from the file. | [#77](https://github.com/AdamAbd/duckbot/issues/77) |
+| Disconnect Infisical | Duck Bot does not refuse. The dialog names the Secrets that stop. Their values stay in Infisical, and their rows show `Not available`. They work again after the User connects the same project. The User can remove a row without a change in Infisical. | [#80](https://github.com/AdamAbd/duckbot/issues/80) |
+| Action Class labels (OD-10.8) | `execute` is `Run code`, and `destructive` is `Delete`. The description of `Delete` also names a force-push and the cancellation of a subscription. | [#82](https://github.com/AdamAbd/duckbot/issues/82) |
+| Unused components | Delete the eight shared components that no screen uses, on web and native: Accordion, Aspect Ratio, Context Menu, Hover Card, Menubar, Navigation Menu, Scroll Area, and Slider. | [#91](https://github.com/AdamAbd/duckbot/issues/91) |
 
 ### Design reference
 
@@ -126,7 +160,7 @@ All 21 feature pages in Figma use these rules. The [Solid Layers samples](https:
 - **Card in a chat or in Desk:** buttons start at the left, with the main action first.
 - **Destructive action:** the last button that deletes, removes, or disconnects something is red. An action that the User can turn on again, such as `Turn off`, is not red. `Stop for everyone` in Admin is red, because it changes what all Users have.
 - **Orange text:** only for something that needs the User, such as `Needs your Approval`, and for warnings.
-- **Bot tint:** only in Groups and Channels. The tokens are `tint/chief-of-staff`, `tint/research-bot`, and `tint/code-bot`. Bubbles in direct chat stay grey.
+- **Bot tint:** only in Groups and Channels. The palette has eight tints. The first tokens are `tint/chief-of-staff`, `tint/research-bot`, and `tint/code-bot`. M21 adds the other five. Bubbles in direct chat stay grey.
 - **Routines and Tasks lists:** one card for each day or status.
 - **Skills:** no icon or logo on a Skill. The catalog and the details page show the name, a short description, and the publisher (`By acme`). The installed list and Bot settings show only the name and the publisher. A topic card has an icon. Apps keep their logos.
 
@@ -177,7 +211,7 @@ Each shared component must keep one prop contract with `.web.tsx` and `.native.t
 
 - Copy the Figma `Theme` and `Theme · Dark` values to `packages/tokens/src/theme.css`. Run `vp run tokens#generate`.
 - Add these 11 tokens: `raised`, `raised-active`, `track`, `divider`, `subtle`, `warning`, `count`, `count-foreground`, `switch-thumb`, `primary-top` and `primary-border`.
-- Add one tint token for each Bot in the samples, in light and dark. Decide in M21 how a new Bot gets its tint.
+- Add one tint token for each Bot in the samples, in light and dark. M21 adds the full palette and the [rule for a new Bot](#decisions-of-27-december-2026).
 - Add the `solid` and `solid-dark` effect styles as shadow tokens.
 - Make the input line darker and enlarge the touch areas. Follow [Input contrast and touch areas](#input-contrast-and-touch-areas).
 - Update the shared controls in `packages/ui` for web and native. Follow the [shared surfaces](#shared-surfaces). Keep the current props. Add the [`Loading` state](#button-states) to Button.
@@ -223,19 +257,20 @@ Each shared component must keep one prop contract with `.web.tsx` and `.native.t
 **Scope**
 
 - Update Desk, Memory, Routines, Tasks, Email, Computers and Coding Agents.
-- Add the Work panel with Take control, Stop and activity. Show the idle state before M15 is complete.
+- Add the Work panel with Stop and activity. Show the idle state and hide `Take control` before M15 is complete.
+- Show an incoming email as a card in the chat of the Bot.
 
 **Exit criteria**
 
 - [ ] The selected filter and Task stay when the User changes views.
 - [ ] Each Routine shows its next local time.
-- [ ] Empty lists, retry, offline status and Disconnect pass on each Surface.
+- [ ] Empty lists, retry, offline status and the removal of a computer pass on each Surface.
 
 ### M23 · Settings and permissions
 
 **Result:** The User sees each saved change, its scope and a recovery action after an error.
 
-**Depends on:** M20 and OD-10.8. Release of Effort needs EG-11.
+**Depends on:** M20. Release of Effort needs EG-11.
 
 **Scope**
 

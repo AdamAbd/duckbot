@@ -33,7 +33,7 @@ Approvals stay outside the row.
 
 - Failures, Approvals, and questions from the Bot never fold. They stay visible in the thread after the turn ends.
 - When a step fails, the row keeps its error badge (for example, `1 failed`), and the failure stays visible below it.
-- The Worked Trace replaces the separate "is writing…" status line. Delegated work appears as steps in the same row. The Handoff Card does not change.
+- The Worked Trace replaces the separate "is writing…" status line. Delegated work appears as steps in the same row. The Handoff Card stays separate. M21 shows it as one progress row with `Pause` and `Reassign` in its `…` menu.
 - Simple Mode shows the steps as sentences only.
 - The User turns on Advanced Mode in Settings -> `General` (planned for M23). In the current code, each Bot has its own switch in Bot Panel -> `Policy`.
 - Advanced Mode can open a step to show its input and output (Tool pattern). It also shows the thinking text of the Bot between the steps (Reasoning pattern). The thinking text shows only in the open Worked Trace, never in the working row.
@@ -52,6 +52,7 @@ A new chat has no special empty layout. It is a normal thread, and the Composer 
 
 - A message that the User sends while the Bot works steers the current turn. The Bot reads it before its next step.
 - The message shows `Waiting…` under the bubble until the Bot reads it.
+- If a chat Approval waits, a new message closes it. The action does not run, and the card shows `Not approved · You sent a new message`. After Stop, the card shows `Not approved · You stopped the work` (planned for M21).
 - Duck Bot has no queue and no queue setting.
 
 ## Composer
@@ -137,6 +138,7 @@ Approved on 2026-12-23. Figma reference: screens `B35` to `B40` and `L50` to `L5
 
 - [M37](../roadmap/phase-3-models.md) adds `Read aloud` to both menus of a Bot reply.
 - `Retry` replaces the earlier reply. The thread does not keep the earlier attempt.
+- In Groups, Channels, and Threads, the menus have no `Retry` and no `Edit`. Other Bots can have replied to the message.
 - `Edit` shows only on the last message of the User. `↑` in the Composer does the same.
 - While a reply streams in, React and Reply work. Copy waits for the end of the reply.
 
@@ -188,12 +190,12 @@ These states have Figma screens. Each one uses the components in [ADR 0011](../a
 - **Approval during a Turn**. Show one inline card. Dock it above the Composer only when the card leaves the visible area.
 - **Question from the Bot:** The question attaches to the Composer, and the User answers there.
 - **Scroll position:** Chat opens at the latest message. New text stays above the Composer until the User scrolls up.
-- **Jump button:** When the User scrolls up, a button shows `New reply` or `Needs you`.
-- **Error in the thread:** One error card with one button.
+- **Jump button:** When the User scrolls up, a button shows `New reply`. It has no text for an Approval, because the docked Approval card already asks the User.
+- **Error in the thread:** One error card with one button. A Model key error opens its provider. An App with an expired sign-in shows `Reconnect <App>`. All other errors show `Try again`.
 - **Connection lost:** A notice shows after a short delay, not on the first dropped frame.
 - **Dividers:** System dividers (for example, a day) and a `New since you left` divider.
 - **Plan before a large job:** The Bot shows its plan (Plan pattern) before it starts.
-- **Sources:** A row of source chips under the reply (Sources pattern).
+- **Sources:** A row of source chips under the reply (Sources pattern). Not in Phase 3, because no server data supplies them.
 
 ## Contacts Panel Rows
 

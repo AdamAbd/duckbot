@@ -108,6 +108,7 @@ Desktop and web Surfaces use one calm shell:
   - **Catalog:** The tab opens the catalog. Three rows of names move slowly at the top. They stop on hover, on touch, and when Reduce Motion is on. Categories and the lists `Start here` and `Most used` follow. On desktop, Search and `+` are two buttons beside the categories, and an open search field replaces the rows and the categories. On mobile, the search bar is at the bottom with `+` beside it.
   - **What the User has:** A button at the top right shows the count, for example `5 connected`. It opens a page with the same layout, without the moving rows. An App that needs the User is first.
   - **Details:** One page for each App shows what it can do by Action Class, the Bots that use it, its source, and its accounts. Before the User connects it, the picture shows a Bot at work. After that, the picture shows three prompts, and each prompt starts a chat.
+  - **Catalog source:** Duck Bot has its own catalog file. The owner updates it with a script that reads the Composio list, and examines it before a release. `Most used` uses the Composio order. The number of Apps comes from the file.
   - **Composio Key:** The catalog stays open without a key. A card at the bottom offers `Add key`. `Connect` asks for the key only when the App needs Composio. Duck Bot tests the key, saves it in Vault, and then opens the sign-in page of the App. A rejected key is not saved. The User replaces the key in `Vault`.
   - **Dialogs:** A mobile sheet has a grabber and no ×. It closes when the User drags it down or taps outside. A desktop dialog has ×.
   - **Planned (M23):** The current code shows Apps in one searchable grid. It has no details pages.
@@ -141,7 +142,7 @@ Desktop and web Surfaces use one calm shell:
   - **Items in use:** A folder or a Coding Agent that an active Run uses cannot be removed. The User stops the Run first. A computer has `Stop Runs and remove`, so that the User can always remove a stolen computer. `Turn off` shows the affected Bots, and the active Run finishes.
   - **Name and color:** The User selects one of eight colors after Pairing and can change it in the details. Models uses the same color.
   - **Planned:** [M38 to M40](../roadmap/phase-3-cli.md) add the command line, folder requests from each Surface, the Coding Agent controls, updates, and computer colors. The current code does not have them, and it still stops affected Runs when a folder is removed.
-- **Vault tab:** `Secrets` and `Secret manager` use the same rows as Models and Skills. On desktop, Search and `+` are two buttons. On mobile, the search bar is at the bottom with `+` beside it. Infisical is one row that shows `Connected` or `Not connected`. Planned for M23.
+- **Vault tab:** `Secrets` and `Secret manager` use the same rows as Models and Skills. On desktop, Search and `+` are two buttons. On mobile, the search bar is at the bottom with `+` beside it. Infisical is one row that shows `Connected` or `Not connected`. Duck Bot does not refuse to disconnect Infisical. The dialog names the Secrets that stop. Their values stay in Infisical, and their rows show `Not available` until the User connects the same project again. Planned for M23. The current code refuses while Secrets are in Infisical.
 - **Admin:** A separate page at `/admin` for the owner of the service, with its own sidebar. `Analytics` has `Overview`, `Users`, `Features`, and `Health`. `Catalog` has `Skills` and `Bots`. All other accounts see the normal `404` page. It never shows chat, Memory, or Secrets ([ADR 0017](../adr/0017-admin-owner-only.md)). Planned for [M48](../roadmap/phase-3-admin.md).
 - **Bot Panel:** Right-side panel for one Bot with `Profile`, `Policy` (`Simple` / `Custom`), and `Memory` tabs plus drill-ins (`Models`, `Apps`, `Skills`, `Computers`, `Runs`, `Activity log`).
   - **Models:** The same cards as Settings → Models. The Advanced Models follow in an open list. `Default` is first in each picker and uses the choice in Settings.
@@ -174,7 +175,7 @@ The **Usage** Settings tab and Rail **Usage Ring** strictly separate two data so
 **Planned (M23):** The current code shows the percent used in two sections on one page, with one `Warn me at 80%` switch. It has no tabs, no pace mark, and no `Refresh`. The design is:
 
 1. **`Limits` tab:** Vendor limits of each Coding Agent, from interactive Desktop sessions. This tab opens first.
-2. **`Bots` tab:** Duck Bot data. It shows Runs for each day, Runs for each Bot, and BYOK tokens for each Model vendor. Routines and Heartbeats appear only here. The User selects the period (default `7 days`).
+2. **`Bots` tab:** Duck Bot data. It shows Runs for each day, Runs for each Bot, and BYOK tokens for each Model vendor. Routines and Heartbeats appear only here. The User selects the period: `Today`, `7 days` (default), or `30 days`.
 
 Each Coding Agent has a `5-hour` limit and a `Weekly` limit. Each limit has one wide bar:
 
@@ -258,8 +259,8 @@ sequenceDiagram
 
 Dreaming rules:
 
-- **No upfront Approval:** Every change appears in Memory Changelog with one-click undo. The User can inspect, edit, or export all Memory layers as JSON or Markdown.
-- **Never edit Profile silently:** Dreaming queues a **Profile Proposal** card in Desk via `ApprovalStore` for User confirmation. Approving a Profile Proposal writes Profile and adds a Memory Changelog entry with undo. Denying it blocks the same proposal for 30 days.
+- **No upfront Approval:** Every change appears in Memory Changelog with one-click undo. The User can inspect or export all Memory layers as JSON or Markdown. The User cannot edit a Long-term Memory entry directly. The User selects `Forget`, or tells the Bot the correction in chat.
+- **Never edit Profile silently:** Dreaming queues a **Profile Proposal** card in Desk for User confirmation. The proposals have their own store on the server ([ADR 0002](../adr/0002-agents-sdk-host-tanstack-ai-loop.md)). Approving a Profile Proposal writes Profile and adds a Memory Changelog entry with undo. Denying it blocks the same proposal for 30 days.
 - **Cost cap:** Maximum one Dreaming Run per day per Bot, using the User's selected **Background Model**.
 - **Skip empty days:** If today's Activity Log is empty, skip Dreaming.
 - **Archive:** Archive processed Activity Logs to R2 while keeping them searchable.
@@ -278,7 +279,7 @@ This improves on `twibbot/app`, which only kept append-only `memory_revisions` w
 
 Every trigger produces a **Run** counted against a daily per-Bot budget because the User pays BYOK Model usage. Each Bot has a daily Run limit (default 50) and a Coding Agent time limit (default 30 minutes). Limits use counts and time, never money. The User changes both in Bot Panel `Policy` -> `Runs`. A Heartbeat with nothing to report ends silently with no notification.
 
-**Chat-only Routines and Week Agenda:** Users create, edit, and pause Routines in chat only (no "New routine" form button). Phase 1 includes a read-only week-strip Routine agenda (`/routines`) with date range and Bot filter.
+**Chat-only Routines and Week Agenda:** Users create, edit, and pause Routines in chat only (no "New routine" form button). Phase 1 includes a read-only week-strip Routine agenda (`/routines`) with date range and Bot filter. M22 adds a section `Paused` below the agenda. The User resumes a Routine in chat.
 
 **Confirmation of Routine changes** (owner decision, 26 December 2026; the code does not do this yet):
 
@@ -297,7 +298,7 @@ Every trigger produces a **Run** counted against a daily per-Bot budget because 
 
 **Watch-before-wake and anti-spam:** A Routine can run a lightweight deterministic check (such as a URL or App state hash) before waking the Model. The harness tracks `mark_reported` items so Bots never repeat reported findings. Activity Milestone Timelines log notable outcomes only.
 
-**Desk** is the single proactive view on desktop and mobile (`/desk`). Desk shows two sections in one list with Bot and Type filters and no tabs. **Needs you** holds pending Approvals, `request_secret` cards, Missed Runs, Profile Proposals, and Usage warnings. **Done while you were away** holds expired Approvals, Routine results, Channel replies, and Dreaming summaries. Important `Needs you` items trigger notifications.
+**Desk** is the single proactive view on desktop and mobile (`/desk`). Desk shows two sections in one list with Bot and Type filters and no tabs. **Needs you** holds all pending Approvals (the current code adds only the ones from background work; M22 adds the ones from chat), `request_secret` cards, Missed Runs, Profile Proposals, and Usage warnings. **Done while you were away** holds expired Approvals, Routine results, Channel replies, and Dreaming summaries. Important `Needs you` items trigger notifications.
 
 ### Notifications
 
@@ -338,7 +339,7 @@ Users manage notifications in Settings -> `Notifications`. This tab is in the `Y
 
 - **Phase 1:** The Chief of Staff manages Tasks in a List view (`/tasks`).
 - **Phase 2:** Tasks gain a Kanban board view (`/tasks?view=board`) and time-limited multi-Bot Leases.
-- **Lease (M7):** A Bot (chat tools `claim_task`, `release_task`) or an MCP Control Plane agent claims a Task. The Durable Object of the Bot that owns the Task applies the rule in one step, so only one claim wins. The holder can claim again to renew. A Lease lasts 1 to 240 minutes (30 by default). An alarm at the expiry time sends the Task back to `todo`. A Bot or an agent cannot claim a Task while its dependencies are not `done`. The User can always move or release a Task.
+- **Lease (M7):** A Bot (chat tools `claim_task`, `release_task`) or an MCP Control Plane agent claims a Task. The Durable Object of the Bot that owns the Task applies the rule in one step, so only one claim wins. The holder can claim again to renew. A Lease lasts 1 to 240 minutes (30 by default). An alarm at the expiry time sends the Task back to `todo`. A Bot or an agent cannot claim a Task while its dependencies are not `done`. The User can always move or release a Task. A released Task goes back to `todo`.
 - **Task and Channel Thread (M7):** A Task can link to one Channel Thread. `Discuss` in the Task detail starts a Thread with a Task card. When a linked Task becomes ready (it goes back to `todo`, or its last dependency becomes `done`), the Thread gets a `Task ready` post and the `task-ready` Channel Trigger wakes the subscribed Bots.
 - **MCP Control Plane (M7):** External Coding Agents connect to `/mcp` with OAuth 2.1 (Dynamic Client Registration, PKCE, consent). Each tool needs one scope (`tasks:read`, `tasks:write`, `channels:post`, `bots:message`). No tool resolves Approvals, reads Secrets, changes Policy, or deletes Bots or Memory. Coding Agents stay tools: a `message_bot` call starts a normal Bot run under the Bot's own Policy and Run limit.
 
@@ -355,13 +356,14 @@ Users manage notifications in Settings -> `Notifications`. This tab is in the `Y
 | `spend` | Purchase, billing top-up | `Ask` (default) or `Deny` | **No** |
 | `destructive` | Delete data, force-push, cancel subscription | `Ask` | **No** |
 
+- The UI labels are `Read`, `Write`, `Send`, `Run code` (`execute`), `Spend`, and `Delete` (`destructive`). Planned for M23.
 - Every tool must register an Action Class. Unregistered tools fail closed by default (the `twibbot/app` allowlist rule).
 - Policy (UI tab label `Policy`) offers three presets: *Ask for changes* (default), *Act freely* (with optional Background Model Auto-Review for `write`, `send`, and `execute`; a tool that always asks, for example `send_email`, goes to the User), and *Ask everything*. Each Bot can also override individual Action Classes. Every new Bot starts in read-only first look until the User connects an App or elevates Policy.
 - When any tool fails during a work turn, the harness adds a deterministic error badge to the `Worked` trace row. The badge shows the number of failed steps, for example `1 failed`. Bot prose never masks tool failures, and the Bot reply must name the failure.
 
 ### Approval
 
-- **Server source of truth (mandatory):** Risky Approval cards and Profile Proposal cards must render deterministically from server `ApprovalStore`, never from model-generated OpenUI Lang output.
+- **Server source of truth (mandatory):** Risky Approval cards must render deterministically from server `ApprovalStore`, and Profile Proposal cards from their own server store, never from model-generated OpenUI Lang output.
 - **TanStack AI interrupt narrowing:** Use `useChat` (`threadId` required) with `interrupts` and `resolveInterrupts`, and call per-item `resolveInterrupt(approved, { editedArgs? })`. Server-only tools without `approvalSchema` emit `kind: 'server-tool-approval'`. Server tools with `approvalSchema` emit `kind: 'generic'`. Client-registered tools emit `kind: 'tool-approval'`. Model-generated Generative UI events count as ordinary User input and must pass server Zod validation.
 - **When the User is online:** Approval appears as an inline chat card. Approving authorizes exactly one call with the exact same inputs. When the inline Approval card is out of view, a docked Approval card shows above the Composer.
 - **During a background Run:** Approval enters Desk (`Needs you`) and sends a push notification. The Bot can continue other work while the Run stays in `waiting` state until resolved.
@@ -390,5 +392,5 @@ See [ADR 0008](../adr/0008-vault-secrets-never-in-context.md) for full details.
 
 - A Bot sees only Secret names. The system injects Secret values at runtime (Worker REST calls or Infisical Agent Vault proxy) and redacts all Secret values from tool outputs.
 - Vault supports two backends. Built-in Vault encrypts BYOK Keys in `UserHub` DO with a master key in Cloudflare Secrets Store. User-owned Infisical uses REST v4 plus Agent Vault proxy with per-Run session tokens. Keep HTTP session logs enabled because they record metadata only. Never route Database or SSH through Agent Vault.
-- If a Bot needs a missing Secret, it sends a host-plus-header bound masked `request_secret` card. The User writes the Secret directly into Vault without sending it through chat.
+- If a Bot needs a missing Secret, it sends a host-plus-header bound masked `request_secret` card. The User writes the Secret directly into Vault without sending it through chat. M21 shows the host on the card and adds `Not now`, which cancels the request.
 - M1 builds the masked `request_secret` card for the Model BYOK Key on `A3` only. In the flowchart, the "Connect email & calendar" Suggestion Chip on `A4` appears from M2 (hidden in M1). It opens an inline masked `request_secret` card in chat (`A5`) for the Composio BYOK Key. The value goes directly to Vault and never enters chat messages. After the key is saved, `A6` asks the User to sign in to Google. The App sign-in link expires in 10 minutes (Composio docs). Settings `Apps` manages Apps later.
