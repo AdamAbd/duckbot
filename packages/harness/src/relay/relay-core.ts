@@ -390,8 +390,8 @@ export class RelayCore {
     }
   }
 
-  private touch(desktopId: string): void {
-    this.p.sql.exec("UPDATE devices SET last_seen_at = ? WHERE desktop_id = ?", this.p.now(), desktopId);
+  private touch(desktopId: string, at = this.p.now()): void {
+    this.p.sql.exec("UPDATE devices SET last_seen_at = ? WHERE desktop_id = ?", at, desktopId);
   }
 
   private async onHello(socket: RelaySocket, att: RelaySocketAttachment, raw: unknown): Promise<void> {
@@ -479,7 +479,10 @@ export class RelayCore {
     const att = socket.attachment();
     if (!att?.authed) return;
     if (this.socketsOf(att.desktopId).some((s) => s !== socket)) return;
-    this.touch(att.desktopId);
+    // After a network loss, the close can come much later than the last ping.
+    const ping = this.p.lastPing(socket);
+    const lost = ping !== null && this.p.now() - ping >= BRIDGE_PRESENCE_STALE_MS;
+    this.touch(att.desktopId, lost ? Math.max(ping, this.device(att.desktopId)?.last_seen_at ?? 0) : undefined);
     for (const [id, p] of this.pending) {
       if (p.desktopId !== att.desktopId) continue;
       clearTimeout(p.timer);

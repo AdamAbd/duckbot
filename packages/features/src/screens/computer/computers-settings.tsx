@@ -10,6 +10,10 @@ import { SandboxFolder } from "@duckbot/domain";
 import { DesktopFolders } from "./desktop-folders";
 import type { CodingAgent, ComputerView, DesktopView, DetectedAgent } from "@duckbot/domain";
 import {
+  Alert,
+  AlertAction,
+  AlertDescription,
+  AlertTitle,
   Box,
   Button,
   Icon,
@@ -90,10 +94,11 @@ export function ComputersSettings({
       : null,
   );
   if (!data) {
-    // `Pause all Runs` stays: the Desktop app can stop its own Runs without the server.
+    // `Pause all Runs` stays: the Desktop app can stop its own Runs without the server. The `key` keeps
+    // an open dialog when the list arrives.
     return (
       <Box className="flex flex-col gap-6">
-        <PauseAllRuns />
+        <PauseAllRuns key="pause-all" />
         {computers.error ? (
           <InlineEmpty title="Could not load your computers" description={loadProblem(computers.error)}>
             <RetryButton onRetry={() => computers.refetch()} />
@@ -114,19 +119,14 @@ export function ComputersSettings({
   return (
     <Box className="flex flex-col gap-6">
       {computers.error ? (
-        <Box role="alert">
-          <ListSection
-            items={[
-              {
-                id: "stale",
-                media: <Icon as={TriangleAlert} className="size-4" />,
-                title: "Could not refresh",
-                description: "This is the last known state. Check your connection.",
-                actions: <RetryButton onRetry={() => computers.refetch()} />,
-              },
-            ]}
-          />
-        </Box>
+        <Alert>
+          <Icon as={TriangleAlert} className="size-4" />
+          <AlertTitle>Could not refresh</AlertTitle>
+          <AlertDescription>This is the last known state. Check your connection.</AlertDescription>
+          <AlertAction>
+            <RetryButton onRetry={() => computers.refetch()} />
+          </AlertAction>
+        </Alert>
       ) : null}
       {missedRuns > 0 ? (
         <ListSection
@@ -163,7 +163,7 @@ export function ComputersSettings({
           ]}
         />
       ) : null}
-      <PauseAllRuns />
+      <PauseAllRuns key="pause-all" />
       <Box className="flex flex-col gap-3">
         <SectionHeader title="Desktops" action={desktops.length > 0 ? pairButton : undefined} />
         {desktops.length === 0 ? (
@@ -399,10 +399,12 @@ function InstaboxSection({
   const state = !view.hasKey
     ? view.computer
       ? "Add your Instabox key to use it again"
-      : "Works when your Desktops are off. Connect it with your Instabox key."
+      : "Works when your Desktops are off"
     : full && view.status === "none"
       ? "Your Instabox plan is full. Link a Computer that you already have."
-      : COMPUTER_STATUS[view.status];
+      : full && view.status === "paused"
+        ? "Your Instabox plan is full. Pause another box."
+        : COMPUTER_STATUS[view.status];
   return (
     <Box className="flex flex-col gap-1.5">
       <ListSection
@@ -456,7 +458,7 @@ function InstaboxSection({
           </Box>
           <Text className="text-sm text-muted-foreground">
             {SandboxFolder.safeParse(folder).success
-              ? "Relative to each Bot’s directory on this Sandbox."
+              ? "Relative to each Bot’s directory on this Computer."
               : "Use a relative folder such as projects/app. The runs directory is reserved."}
           </Text>
         </Box>

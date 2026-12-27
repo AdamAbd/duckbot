@@ -367,7 +367,7 @@ Same payload as the `projects.list` result. Send it each time the User changes t
 { "runIds": ["run_…"], "by": "tray" }
 ```
 
-Send it when the User stops Runs from the tray ("Stop all"). Also send `session.done` (`cancelled`) for each Run.
+Send it when the User stops Runs from the Desktop app (`Pause all Runs`). Also send `session.done` (`cancelled`) for each Run.
 
 ## 8. Heartbeat and Presence
 

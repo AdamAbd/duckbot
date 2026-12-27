@@ -61,7 +61,7 @@ export function showPauseResult(result: PauseResult | undefined): void {
 export function PauseAllRuns() {
   const bridge = useBridge()?.bridge ?? null;
   const local = useBridgeSessions(bridge).length;
-  const cloud = usePauseAll();
+  const cloud = usePauseAll(showPauseResult);
   const desktop = useMutation({ mutationFn: () => bridge!.stopAll(), networkMode: "always" });
   const [open, setOpen] = useState(false);
   const pause = bridge ? desktop : cloud;
@@ -107,12 +107,7 @@ export function PauseAllRuns() {
           loading: pause.isPending,
           loadingLabel: "Pausing…",
           onAction: () => {
-            if (bridge) sendDesktop(undefined, () => setOpen(false));
-            else
-              sendCloud(undefined, (result) => {
-                setOpen(false);
-                showPauseResult(result);
-              });
+            (bridge ? sendDesktop : sendCloud)(undefined, () => setOpen(false));
           },
         }}
       />

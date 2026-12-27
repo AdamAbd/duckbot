@@ -21,7 +21,7 @@ import {
   type ReactNode,
 } from "react";
 import { ApiError, type ApiClient, type SignInInput, type SignUpInput } from "./client";
-import type { RouteBody } from "./contract";
+import type { PauseAllResponse, RouteBody } from "./contract";
 import { activeTurn, type LiveState, type LiveStore } from "./live";
 import { usePlatform, type PushPermission } from "./platform";
 
@@ -458,18 +458,21 @@ export function useStopRun(bot: string) {
 }
 
 /** Kill switch: stop every active turn and Run of the User now. */
-export function usePauseAll() {
+/** `onDone` also runs when the page that sent the request is closed. */
+export function usePauseAll(onDone?: (result: PauseAllResponse) => void) {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => api.pauseAll(),
     // Offline, fail now. A stop that waits would go out later without a click.
     networkMode: "always",
-    onSuccess: () =>
-      Promise.all([
+    onSuccess: (result) => {
+      onDone?.(result);
+      return Promise.all([
         qc.invalidateQueries({ queryKey: ["bots"] }),
         qc.invalidateQueries({ queryKey: queryKeys.computers }),
-      ]),
+      ]);
+    },
   });
 }
 

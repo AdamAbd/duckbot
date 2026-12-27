@@ -166,6 +166,8 @@ export class CodingRunManager implements ExecutorSink {
   private readonly prompts = new Map<string, string>();
   private readonly waiters = new Map<string, Array<(run: CodingRun) => void>>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Number of `cancelAll` calls. `start` compares it, because a Run without a row is not in `active()`. */
+  private stops = 0;
   private readonly cancelling = new Map<string, "user" | "pause_all" | "budget" | "revoked">();
   // Keep Stop bound to its Run. A new Run must check the current key and machine state.
   private readonly computerExecutors = new Map<string, CodingExecutor>();
@@ -392,6 +394,7 @@ export class CodingRunManager implements ExecutorSink {
     const budgetSeconds = Math.min(input.budgetSeconds ?? DEFAULT_CODING_RUN_SECONDS, 4 * 3600);
     if (input.kind === "coding-agent" && input.mode === "scheduled")
       throw new ExecutorError("auth_not_allowed", "Scheduled Runs use BYOK Models only.");
+    const stops = this.stops;
     const { executor, desktop } = await this.place(input);
     const agent = input.kind === "coding-agent" ? input.agent : null;
     if (input.kind === "coding-agent" && !agent) throw new ExecutorError("invalid_payload", "Choose a Coding Agent");
@@ -462,6 +465,8 @@ export class CodingRunManager implements ExecutorSink {
     ) {
       branch = await this.taskBranch(projectDir, input.projectTask);
     }
+    // `Pause all Runs` came during the checks above. No `await` between this check and the insert.
+    if (this.stops !== stops) throw new ExecutorError("cancelled", "Stopped before the Run started");
     this.d.db
       .insert(schema.codingRuns)
       .values({
@@ -896,7 +901,10 @@ export class CodingRunManager implements ExecutorSink {
     if (!run || !isCodingRunActive(run.status)) return Promise.resolve(run!);
     return new Promise((resolve) => {
       this.waiters.set(runId, [...(this.waiters.get(runId) ?? []), resolve]);
-      signal?.addEventListener("abort", () => void this.cancel(runId, "user").catch(() => undefined), { once: true });
+      const stop = () => void this.cancel(runId, "user").catch(() => undefined);
+      // A signal that is already aborted sends no event.
+      if (signal?.aborted) stop();
+      else signal?.addEventListener("abort", stop, { once: true });
     });
   }
 
@@ -992,6 +1000,7 @@ export class CodingRunManager implements ExecutorSink {
 
   /** Kill switch for every active Run of this Bot, in parallel. `unanswered` has the names of the computers. */
   async cancelAll(reason: "pause_all" | "revoked" = "pause_all"): Promise<{ stopped: number; unanswered: string[] }> {
+    this.stops += 1;
     const runs = this.active();
     const outcomes = await Promise.all(runs.map((r) => this.stopRun(r.id, reason)));
     const missed = runs.filter((_, i) => outcomes[i] === "unanswered");

@@ -7,6 +7,7 @@ import {
   createBrowserPlatform,
   type BridgeStatus,
   type DesktopBridge,
+  type PauseAllResponse,
 } from "@duckbot/data";
 import type { CodingOutputChunk, ComputersView, DesktopView } from "@duckbot/domain";
 import { toast } from "@duckbot/ui";
@@ -220,6 +221,22 @@ describe("ComputersSettings (G6, F1)", () => {
     expect(await screen.findByRole("button", { name: "Create Computer" })).toBeTruthy();
   });
 
+  it("a full plan on Wake says what to do, and Wake stays the one action", async () => {
+    const action = vi.fn(async () => {
+      throw new ApiError(409, "conflict", "Computer limit reached.", { reason: "quota_reached" });
+    });
+    const computer = { id: "cmp_1", name: "Test box", autoPauseMinutes: 30, createdAt: "2026-12-11T09:00:00.000Z" };
+    const paused = { ...NO_COMPUTER, hasKey: true, status: "paused" as const, computer };
+    render(
+      <Providers client={fakeClient({ getComputers: async () => view([], paused), computerAction: action })}>
+        <ComputersSettings onPair={() => undefined} />
+      </Providers>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Wake" }));
+    expect(await screen.findByText("Your Instabox plan is full. Pause another box.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Wake" })).toBeTruthy();
+  });
+
   it("offline: says so, keeps the last known list, and Pause all Runs is still there", async () => {
     const getComputers = vi.fn().mockRejectedValueOnce(new TypeError("Failed to fetch"));
     getComputers.mockResolvedValueOnce(view([DESKTOP])).mockRejectedValue(new TypeError("Failed to fetch"));
@@ -311,6 +328,32 @@ describe("Pause all Runs", () => {
       ),
     );
     expect(pauseAll).toHaveBeenCalledTimes(2);
+    warning.mockRestore();
+  });
+
+  it("keeps the dialog when the list arrives, and shows the result also after the page closes", async () => {
+    const warning = vi.spyOn(toast, "warning").mockReturnValue(1);
+    let list!: (v: ComputersView) => void;
+    let answer!: (v: PauseAllResponse) => void;
+    const { unmount } = render(
+      <Providers
+        client={fakeClient({
+          getComputers: () => new Promise<ComputersView>((r) => (list = r)),
+          pauseAll: () => new Promise<PauseAllResponse>((r) => (answer = r)),
+        })}
+      >
+        <ComputersSettings onPair={() => undefined} />
+      </Providers>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Pause all Runs" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.click(dialog.getByRole("button", { name: "Pause all Runs" }));
+    await act(async () => list(view([DESKTOP])));
+    expect(await screen.findByText("MacBook Pro")).toBeTruthy();
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    unmount();
+    answer({ stopped: 0, computersNotAnswered: ["Mac mini"], botsNotAnswered: [] });
+    await waitFor(() => expect(warning).toHaveBeenCalledOnce());
     warning.mockRestore();
   });
 

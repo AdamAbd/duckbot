@@ -102,13 +102,15 @@ function setup(options: { computer?: boolean; policy?: Policy; allow?: boolean }
   const events: Array<{ event: string; value: Record<string, unknown> }> = [];
   const { kv, store } = fakeKv();
   let manager!: CodingRunManager;
+  let lastPing: number | null = null;
+  let later = 0;
   let beforeVerified: (() => Promise<unknown>) | undefined;
 
   const relay = new RelayCore({
     sql: fakeDoStorage().sql,
     sockets: () => sockets.filter((s) => s.open),
-    lastPing: () => null,
-    now: () => Date.now(),
+    lastPing: () => lastPing,
+    now: () => Date.now() + later,
     deliverToBot: async (_bot, event) => {
       delivered.push(event);
       await manager.onRelayEvent(event);
@@ -233,6 +235,12 @@ function setup(options: { computer?: boolean; policy?: Policy; allow?: boolean }
     connect,
     pair,
     sockets,
+    /** The last ping was now, and the connection stays silent for this time. */
+    silentFor: (ms: number) => {
+      lastPing = Date.now();
+      later = ms;
+      return lastPing;
+    },
     renameComputer: (name: string) => (computerName = name),
     /** Runs one time, after a correct signature and before the relay continues. */
     duringVerify: (fn: () => Promise<unknown>) => (beforeVerified = fn),
@@ -621,6 +629,37 @@ describe("M3 Coding Agents on a paired Desktop", () => {
     await t.connect(d);
     await until(() => d.activeRuns().length === 0);
     expect(t.manager.get(run.id)!.status).toBe("cancelled");
+  });
+
+  it("Pause all Runs also stops a Run that has no row yet, and a Run of a turn that already stopped", async () => {
+    const t = setup();
+    const d = newDaemon(repo());
+    await t.pair(d);
+    await t.connect(d);
+    await until(() => t.relay.listDesktops()[0]?.folders.length);
+    const input = { kind: "coding-agent", agent: "claude-code", prompt: "A [slow]", mode: "interactive" } as const;
+    const starting = t.manager.start(input);
+    expect(await t.manager.cancelAll("pause_all")).toEqual({ stopped: 0, unanswered: [] });
+    await expect(starting).rejects.toMatchObject({ code: "cancelled" });
+    expect(d.activeRuns()).toEqual([]);
+
+    const run = await t.manager.start(input);
+    expect((await t.manager.waitFor(run.id, AbortSignal.abort())).status).toBe("cancelled");
+  });
+
+  it("a lost connection keeps the time of the last ping, also when the close comes later", async () => {
+    const t = setup();
+    const d = newDaemon(repo());
+    const id = await t.pair(d);
+    const socket = await t.connect(d);
+    await until(() => t.relay.listDesktops()[0]?.folders.length);
+    const ping = t.silentFor(10 * 60_000);
+    const seen = () => Date.parse(t.relay.getDesktop(id)!.lastSeenAt!);
+    expect(t.relay.presenceOf(id)).toBe("offline");
+    expect(seen()).toBe(ping);
+    socket.open = false;
+    await t.relay.onClose(socket);
+    expect(seen()).toBe(ping);
   });
 
   it("tray Stop all ends Runs as cancelled", async () => {

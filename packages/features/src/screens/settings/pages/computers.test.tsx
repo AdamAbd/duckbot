@@ -143,7 +143,6 @@ describe("Settings > Computers page (G6, F2, F3)", () => {
     );
     expect(await screen.findByText("Folders")).toBeTruthy();
     expect(await screen.findByText("No access")).toBeTruthy();
-    expect(screen.getByText("Folders")).toBeTruthy();
     rerender(
       <Providers client={client}>
         <PlatformProvider platform={platform}>

@@ -239,6 +239,7 @@ export const PauseAllResponse = z.object({
   /** Names of the Bots whose Runs were not paused, because the Bot did not answer. */
   botsNotAnswered: z.array(z.string()).default([]),
 });
+export type PauseAllResponse = z.infer<typeof PauseAllResponse>;
 export const SetDefaultBackendInput = z.object({ backend: VaultBackend });
 export const DesktopExchangeInput = z.object({ code: z.string().regex(/^[A-Za-z0-9_-]{16,256}$/) });
 export const DesktopExchangeResponse = z.object({ ok: z.literal(true), userId: z.string() });
