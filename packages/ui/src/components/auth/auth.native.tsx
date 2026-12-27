@@ -14,6 +14,7 @@ import {
   type AuthCardProps,
   type AuthFormProps,
   type AuthEmailFormProps,
+  type AuthFieldErrors,
   type AuthLayoutProps,
   type BrandPanelProps,
   type WelcomeActionsProps,
@@ -101,12 +102,12 @@ function EmailForm({
   const [password, setPassword] = useState("");
   const submitting = status === "submitting";
   const signUp = mode === "sign-up";
-  const [checked, setChecked] = useState<ReturnType<typeof checkAuthForm>>({});
-  const errors = { ...fieldErrors, ...checked };
+  const [formErrors, setFormErrors] = useState<AuthFieldErrors>({});
+  const errors = { ...fieldErrors, ...formErrors };
   const submit = () => {
     const values = { name: signUp ? name : undefined, email, password };
     const invalid = checkAuthForm(mode, values);
-    setChecked(invalid);
+    setFormErrors(invalid);
     if (Object.keys(invalid).length === 0) onSubmit(values);
   };
   return (
@@ -164,7 +165,13 @@ function EmailForm({
             <Text className="text-muted-foreground">
               {signUp ? "Already have an account? " : "Don't have an account? "}
             </Text>
-            <Pressable role="button" onPress={onSwitch} disabled={submitting || locked}>
+            <Pressable
+              role="button"
+              onPress={onSwitch}
+              disabled={submitting || locked}
+              hitSlop={14}
+              className={cn((submitting || locked) && "opacity-50")}
+            >
               <Text className="text-muted-foreground">{signUp ? "Sign in" : "Sign up"}</Text>
             </Pressable>
           </View>

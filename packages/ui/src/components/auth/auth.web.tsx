@@ -12,6 +12,7 @@ import {
   checkAuthForm,
   type AuthCardProps,
   type AuthEmailFormProps,
+  type AuthFieldErrors,
   type AuthFormProps,
   type AuthFormValues,
   type AuthLayoutProps,
@@ -86,8 +87,8 @@ function EmailForm({
   const id = useId();
   const submitting = status === "submitting";
   const signUp = mode === "sign-up";
-  const [checked, setChecked] = useState<ReturnType<typeof checkAuthForm>>({});
-  const errors = { ...fieldErrors, ...checked };
+  const [formErrors, setFormErrors] = useState<AuthFieldErrors>({});
+  const errors = { ...fieldErrors, ...formErrors };
   function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting || locked) return;
@@ -102,7 +103,7 @@ function EmailForm({
       password: read("password"),
     };
     const invalid = checkAuthForm(mode, values);
-    setChecked(invalid);
+    setFormErrors(invalid);
     const first = (["name", "email", "password"] as const).find((key) => invalid[key]);
     if (first) event.currentTarget.querySelector<HTMLInputElement>(`input[name=${first}]`)?.focus();
     else onSubmit(values);
@@ -165,7 +166,7 @@ function EmailForm({
               type="button"
               onClick={onSwitch}
               disabled={submitting || locked}
-              className="enabled:hover:text-foreground enabled:hover:underline"
+              className="focus-line rounded-sm outline-none enabled:hover:text-foreground enabled:hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"
             >
               {signUp ? "Sign in" : "Sign up"}
             </button>

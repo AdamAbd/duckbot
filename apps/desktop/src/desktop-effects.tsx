@@ -27,6 +27,12 @@ export function pauseAllMessage(result: Partial<BridgePauseAllResult> | undefine
   return `${local}. Could not reach Duck Bot to pause cloud Runs.`;
 }
 
+/** The account did not load, or the server did not finish the sign-in. */
+function loadFailure(error: unknown): RecoveryState {
+  if (error instanceof KeychainError) return "keychain";
+  return navigator.onLine ? "server" : "offline";
+}
+
 /**
  * Desktop-only effects inside the router root:
  * - `duckbot://auth/callback`: OAuth code exchange for a state this app opened, token to Keychain.
@@ -71,11 +77,7 @@ export function DesktopEffects({ children }: { children: ReactNode }) {
           })
           .catch((error: unknown) =>
             setFailure(
-              error instanceof KeychainError
-                ? "keychain"
-                : error instanceof ApiError && [400, 401, 403].includes(error.status)
-                  ? "expired"
-                  : "cancelled",
+              error instanceof ApiError && [400, 401, 403].includes(error.status) ? "expired" : loadFailure(error),
             ),
           );
       })
@@ -157,8 +159,7 @@ export function DesktopEffects({ children }: { children: ReactNode }) {
         />
       );
   } else if (!me.data && (me.error || me.fetchStatus === "paused")) {
-    const state = me.error instanceof KeychainError ? "keychain" : navigator.onLine ? "server" : "offline";
-    return <Recovery state={state} retry={() => void me.refetch()} />;
+    return <Recovery state={loadFailure(me.error)} retry={() => void me.refetch()} />;
   }
   return children;
 }

@@ -119,6 +119,24 @@ describe("Desktop sign-in", () => {
     expect(fetchSpy.mock.calls.some(([url]) => String(url).includes("/exchange"))).toBe(false);
   });
 
+  it.each([
+    [401, "Sign-in link expired"],
+    [503, "Service error"],
+  ])("shows the cause when the server answers %s to the callback", async (status, title) => {
+    window.history.replaceState(null, "", "#/sign-in");
+    const { openExternal, send } = start(null, {
+      fetch: async (url) => {
+        if (url.endsWith("/providers")) return Response.json(["github"]);
+        return new Response(null, { status: url.includes("/exchange") ? status : 401 });
+      },
+    });
+    fireEvent.click(await screen.findByText("GitHub"));
+    await waitFor(() => expect(openExternal).toHaveBeenCalledOnce());
+    const state = new URL(openExternal.mock.calls[0]![0]).searchParams.get("state");
+    send(`duckbot://auth/callback?code=${"a".repeat(43)}&state=${state}`);
+    await screen.findByText(title);
+  });
+
   it("keeps the form and the email after a wrong password", async () => {
     window.history.replaceState(null, "", "#/sign-in");
     const { container } = start(null);

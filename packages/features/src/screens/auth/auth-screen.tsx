@@ -1,7 +1,7 @@
 import { ApiError, useApiClient, usePlatform, useSignIn, useSignUp } from "@duckbot/data";
-import { AuthCard, AuthLayout, PLATFORM, type AuthFormValues } from "@duckbot/ui";
+import { AuthCard, AuthLayout, PLATFORM, type AuthFieldErrors, type AuthFormValues } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useFeaturesConfig } from "../../app/config";
 import { safeRedirect } from "../../app/session";
 import { useNavigation } from "../../navigation";
@@ -12,10 +12,7 @@ type Mode = "sign-in" | "sign-up";
 type Provider = "google" | "github";
 
 /** One short line from the server answer. Never echoes the password. */
-export function authErrorText(
-  mode: Mode,
-  error: unknown,
-): { error?: string; fieldErrors?: Partial<Record<keyof AuthFormValues, string>> } {
+export function authErrorText(mode: Mode, error: unknown): { error?: string; fieldErrors?: AuthFieldErrors } {
   const message = error instanceof ApiError ? error.message.toLowerCase() : "";
   if (mode === "sign-up") {
     if (message.includes("exist")) return { fieldErrors: { email: "That email already has an account." } };
@@ -49,6 +46,18 @@ export function useAuthController(mode: Mode) {
   const release = () => {
     busy.current = false;
   };
+
+  // Web: Back from Google or GitHub can show this page again as it was, with its locked buttons.
+  useEffect(() => {
+    if (platform.kind !== "web") return;
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      busy.current = false;
+      setPendingProvider(undefined);
+    };
+    globalThis.addEventListener("pageshow", onPageShow);
+    return () => globalThis.removeEventListener("pageshow", onPageShow);
+  }, [platform]);
 
   const submit = (values: AuthFormValues) => {
     if (busy.current) return;

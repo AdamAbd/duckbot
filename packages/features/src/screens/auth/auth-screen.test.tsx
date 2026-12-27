@@ -87,6 +87,16 @@ it("shows Creating… and puts the error of the server below its field", async (
   expect(input("email").getAttribute("aria-describedby")).toBe(error.id);
 });
 
+it("unlocks the form when Back shows the page again", async () => {
+  const signInSocial = vi.fn(async () => ({ url: "https://accounts.example.test" }));
+  open(SignInScreen, { signInSocial }, { openInPlace: vi.fn() });
+  await act(async () => click("GitHub"));
+  const google = () => screen.getByRole<HTMLButtonElement>("button", { name: "Google" });
+  expect(google().disabled).toBe(true);
+  act(() => void window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+  expect(google().disabled).toBe(false);
+});
+
 it("locks the form while a provider opens, and unlocks it after an error", async () => {
   let fail!: (error: Error) => void;
   const signInSocial = vi.fn(() => new Promise((_, reject) => (fail = reject)));

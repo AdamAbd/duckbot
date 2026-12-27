@@ -18,15 +18,15 @@ export interface AuthFormValues {
   password: string;
 }
 
+/** One short line for each field with a problem. */
+export type AuthFieldErrors = Partial<Record<keyof AuthFormValues, string>>;
+
 /** The server uses the same minimum. */
 const MIN_PASSWORD = 8;
 
 /** Checks before the request. Each error shows below its field. */
-export function checkAuthForm(
-  mode: "sign-in" | "sign-up",
-  values: AuthFormValues,
-): Partial<Record<keyof AuthFormValues, string>> {
-  const errors: Partial<Record<keyof AuthFormValues, string>> = {};
+export function checkAuthForm(mode: "sign-in" | "sign-up", values: AuthFormValues): AuthFieldErrors {
+  const errors: AuthFieldErrors = {};
   const signUp = mode === "sign-up";
   if (signUp && !values.name?.trim()) errors.name = "Enter your name.";
   if (!/^[^\s@]+@[^\s@]+$/.test(values.email.trim())) errors.email = "Enter a valid email.";
@@ -41,7 +41,7 @@ export interface AuthFormProps {
   /** Form-level error, for example `Incorrect email or password. Try again.` */
   error?: string;
   /** Field errors from the server. */
-  fieldErrors?: Partial<Record<keyof AuthFormValues, string>>;
+  fieldErrors?: AuthFieldErrors;
   onSubmit: (values: AuthFormValues) => void;
   /** Switch between sign-in and sign-up. */
   onSwitch?: () => void;
