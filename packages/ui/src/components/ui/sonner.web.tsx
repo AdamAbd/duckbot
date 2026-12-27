@@ -14,14 +14,19 @@ const isDark = () => typeof document !== "undefined" && document.documentElement
 
 /**
  * Sonner toaster. Duck Bot overrides: the app Theme (M8), 14 px title and description (Sonner
- * defaults to 13 px), `surface` radius, neutral icons.
+ * defaults to 13 px), `surface` radius, neutral icons. Toasts show at the top right, below the Top Bar.
  */
+const OFFSET = { top: 80, right: 24 };
+const NARROW_OFFSET = { top: 72 };
 const Toaster = ({ ...props }: ToasterProps) => {
   const dark = useSyncExternalStore(subscribeDark, isDark, () => false);
   return (
     <Sonner
       theme={dark ? "dark" : "light"}
       className="toaster group"
+      position="top-right"
+      offset={OFFSET}
+      mobileOffset={NARROW_OFFSET}
       icons={{
         success: <CircleCheckIcon className="size-4" />,
         info: <InfoIcon className="size-4" />,

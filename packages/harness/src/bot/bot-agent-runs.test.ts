@@ -28,6 +28,8 @@ import { proactivityTools } from "../proactivity/tools";
 import type { TaskBoard } from "../tasks/task-board";
 import type { SurfaceRunEvent } from "../team/surface";
 import { fakeDoStorage } from "../testing/do-sqlite";
+import { SecretLedger } from "../permissions/redaction";
+import { AgentChat } from "../turn/agent-chat";
 import { echoModel } from "../turn/echo-model";
 import type { TurnModel } from "../turn/run-turn";
 
@@ -165,7 +167,7 @@ function setup() {
   const reviews: string[] = [];
   const dreams: string[] = [];
   const reviewer = { allow: false };
-  const chat: { vendor: TurnModel["vendor"] } = { vendor: "openai" };
+  const chat: { vendor: TurnModel["vendor"]; agent: boolean } = { vendor: "openai", agent: false };
   class TestBot extends BotAgent {
     protected override async createAutoReviewer(): Promise<AutoReviewer> {
       return async (_action, { userRequest }) => {
@@ -181,6 +183,10 @@ function setup() {
     }
     protected override async createModels(): Promise<TurnModel[]> {
       const { call } = obey;
+      if (chat.agent)
+        return [
+          { adapter: new AgentChat("codex", "desktop", "", new SecretLedger()), vendor: "codex", modelId: "codex" },
+        ];
       if (call) {
         const adapter = fakeText();
         const stream = adapter.chatStream.bind(adapter);
@@ -1049,6 +1055,26 @@ describe("Attached files that the Bot cannot read in full", () => {
     (bot as unknown as { startTurn(input: typeof retry): void }).startTurn(retry);
     await vi.waitFor(() => expect(t.turn("run_2")?.status).toBe("done"));
     expect(await fileStates(bot)).toEqual([undefined]);
+  });
+
+  it("says that a Coding Agent did not get a picture, or the files of a message that is too long", async () => {
+    const t = setup();
+    const bot = t.boot();
+    t.chat.agent = true;
+    const picture = { ...attach(t, ids[0]!, "photo.png", "png"), mime: "image/png" as const };
+    t.files.set(chatFileKey("user_1", "bot_1", picture.id), () => ({ body: "png", mime: "image/png" }));
+    const notes = attach(t, ids[1]!, "notes.txt", "notes");
+    send(bot, "run_1", "main", withChatFiles("Look at these", [picture, notes]));
+    await vi.waitFor(async () => expect(await fileStates(bot)).toEqual([{ [picture.id]: "missing" }]));
+
+    const other = setup();
+    other.chat.agent = true;
+    const second = other.boot();
+    const long = ids.map((id, i) => attach(other, id, `long-${i}.txt`, "x".repeat(32_001)));
+    send(second, "run_1", "main", withChatFiles("Read these", long));
+    await vi.waitFor(() => expect(other.turn("run_1")?.status).toBe("done"));
+    expect(JSON.stringify((await second.listMessages()).at(-1)!.parts)).toContain("too long for a Coding Agent");
+    expect(await fileStates(second)).toEqual([Object.fromEntries(ids.map((id) => [id, "missing"]))]);
   });
 
   it("logs a failed read without the file, its name, or the chat text", async () => {

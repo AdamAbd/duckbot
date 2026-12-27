@@ -229,9 +229,53 @@ describe("P2A screens", () => {
     a.open(`${servers.webUrl}/chat/code-bot`);
     a.waitText("Read in part", 30_000);
     const notes = a.js<string[]>(
-      `[...document.querySelectorAll('[data-slot="message-attachment"]')].map((e) => e.innerText.replace(/\\s+/g, " ").trim())`,
+      `[...document.querySelectorAll('[data-slot="attachment-tile"]')].map((e) => e.innerText.replace(/\\s+/g, " ").trim())`,
     );
-    expect(notes).toEqual(["lost.txt Not available", "short.txt 1 KB", "long.txt Read in part"]);
+    expect(notes).toEqual(["lost.txt Not available", "short.txt TXT · 1 KB", "long.txt Read in part"]);
     shot("M21-file-states");
+  });
+
+  it("waits offline, uploads one time, refuses a large file, and opens the preview (M21)", () => {
+    a.open(`${servers.webUrl}/chat/research-bot`);
+    a.waitFor(`!!document.querySelector('[contenteditable="true"]')`, 30_000);
+    const drop = (files: string) =>
+      a.js(`(() => {
+        const dataTransfer = new DataTransfer();
+        for (const file of [${files}]) dataTransfer.items.add(file);
+        for (const type of ["dragenter", "dragover", "drop"])
+          document.querySelector("main").dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+        return true;
+      })()`);
+    const tile = (state: string) =>
+      `document.querySelectorAll('[data-slot="attachment-tile"][data-file-state="${state}"]').length`;
+    // Count the uploads of the page.
+    a.js(`(() => {
+      window.uploads = 0;
+      const send = XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.send = function (body) { window.uploads += 1; return send.call(this, body); };
+      window.dispatchEvent(new Event("offline"));
+      return true;
+    })()`);
+    drop(
+      `new File(["<b>plain</b>"], "plain.txt", { type: "text/plain" }), new File([new Uint8Array(5 * 1024 * 1024 + 1)], "large.pdf", { type: "application/pdf" })`,
+    );
+    a.waitText("large.pdf is over 5 MB.");
+    a.waitFor(`${tile("waiting")} === 1`);
+    expect(a.js<number>("window.uploads")).toBe(0);
+    a.js(`window.dispatchEvent(new Event("online"))`);
+    a.waitFor(`${tile("idle")} === 1`, 30_000);
+    expect(a.js<number>("window.uploads")).toBe(1);
+
+    a.click('button[aria-label="Open plain.txt"]');
+    a.waitFor(`document.querySelector('[data-slot="file-preview"][data-open] pre')?.textContent === "<b>plain</b>"`);
+    a.press("Escape");
+    a.waitFor(`!document.querySelector('[data-slot="file-preview"]')`);
+
+    sendComposer("Read this");
+    a.waitFor(
+      `!!document.querySelector('[data-slot="message-scroller-viewport"] [data-slot="attachment-tile"][data-file-state="idle"]')`,
+      30_000,
+    );
+    a.waitFor(`${tile("idle")} === 1`);
   });
 });

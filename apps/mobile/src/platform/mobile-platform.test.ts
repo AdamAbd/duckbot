@@ -3,6 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 const mocks = vi.hoisted(() => ({
   getDocumentAsync: vi.fn(),
   getInfoAsync: vi.fn(),
+  launchCameraAsync: vi.fn(),
+  launchImageLibraryAsync: vi.fn(),
+  requestCameraPermissionsAsync: vi.fn(),
+}));
+
+vi.mock("expo-image-picker", () => ({
+  launchCameraAsync: mocks.launchCameraAsync,
+  launchImageLibraryAsync: mocks.launchImageLibraryAsync,
+  requestCameraPermissionsAsync: mocks.requestCameraPermissionsAsync,
 }));
 
 vi.mock("expo-document-picker", () => ({
@@ -82,7 +91,7 @@ describe("createMobilePlatform.pickChatFiles", () => {
     });
 
     const platform = createMobilePlatform();
-    const files = await platform.pickChatFiles!();
+    const files = await platform.pickChatFiles!("files");
 
     expect(mocks.getDocumentAsync).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -114,7 +123,7 @@ describe("createMobilePlatform.pickChatFiles", () => {
     mocks.getInfoAsync.mockResolvedValue({ exists: true, size: 512 });
 
     const platform = createMobilePlatform();
-    const files = await platform.pickChatFiles!();
+    const files = await platform.pickChatFiles!("files");
 
     expect(mocks.getInfoAsync).toHaveBeenCalledWith("content://com.android.providers.downloads/document/42");
     expect(files[0]?.size).toBe(512);
@@ -139,8 +148,36 @@ describe("createMobilePlatform.pickChatFiles", () => {
     })) as unknown as typeof fetch;
 
     const platform = createMobilePlatform();
-    const files = await platform.pickChatFiles!();
+    const files = await platform.pickChatFiles!("files");
 
     expect(files[0]?.size).toBe(8);
+  });
+
+  it("gets photos without a permission, and gives a name to a photo that has none", async () => {
+    mocks.launchImageLibraryAsync.mockResolvedValue({
+      canceled: false,
+      assets: [
+        { uri: "file:///cache/a.jpg", fileName: "beach.jpg", fileSize: 10, mimeType: "image/jpeg" },
+        { uri: "file:///cache/b.png", fileName: null, fileSize: 20, mimeType: "image/png" },
+      ],
+    });
+    const files = await createMobilePlatform().pickChatFiles!("photos");
+    expect(files).toMatchObject([
+      { name: "beach.jpg", size: 10, type: "image/jpeg", previewUri: "file:///cache/a.jpg" },
+      { name: "photo-2.png", size: 20, type: "image/png" },
+    ]);
+    expect(mocks.requestCameraPermissionsAsync).not.toHaveBeenCalled();
+  });
+
+  it("tells when the User refuses the camera, and does not open it", async () => {
+    mocks.requestCameraPermissionsAsync.mockResolvedValue({ granted: false });
+    await expect(createMobilePlatform().pickChatFiles!("camera")).rejects.toMatchObject({
+      name: "PickPermissionError",
+      source: "camera",
+    });
+    expect(mocks.launchCameraAsync).not.toHaveBeenCalled();
+    mocks.requestCameraPermissionsAsync.mockResolvedValue({ granted: true });
+    mocks.launchCameraAsync.mockResolvedValue({ canceled: true });
+    expect(await createMobilePlatform().pickChatFiles!("camera")).toEqual([]);
   });
 });

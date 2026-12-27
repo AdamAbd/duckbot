@@ -15,7 +15,8 @@ vi.mock("@rn-primitives/radio-group", async () => {
 });
 vi.mock("expo-clipboard", () => import("../../test/native-mocks").then((m) => m.clipboard));
 
-const { ChatMessage, MessageAttachment } = await import("./chat-message.native");
+const { ChatMessage } = await import("./chat-message.native");
+const { AttachmentTile } = await import("./attachment-tile.native");
 const { WorkedTrace } = await import("./worked-trace.native");
 const { ChoiceListCard } = await import("./chat-cards.native");
 const { ApprovalCard } = await import("../trust/approval.native");
@@ -113,14 +114,32 @@ it("native ChoiceListCard shows its values, and stops while the server works", (
   expect(onValueChange).toHaveBeenCalledTimes(1);
 });
 
-describe("native MessageAttachment", () => {
+describe("native AttachmentTile", () => {
   it("shows the state of a sent file instead of its size", () => {
     const file = { id: "a", kind: "file" as const, name: "plan.txt", meta: "4 KB" };
-    const { rerender } = render(<MessageAttachment attachment={{ ...file, state: "missing" }} />);
+    const { rerender } = render(<AttachmentTile attachment={{ ...file, state: "missing" }} />);
     expect(screen.getByText("Not available")).toBeTruthy();
-    rerender(<MessageAttachment attachment={{ ...file, state: "partial" }} />);
+    rerender(<AttachmentTile attachment={{ ...file, state: "partial" }} />);
     expect(screen.getByText("Read in part")).toBeTruthy();
     expect(screen.queryByText("4 KB")).toBeNull();
+  });
+
+  it("shows the percentage, then opens the file, or uploads it again after a failure", () => {
+    const file = { id: "a", kind: "file" as const, name: "plan.txt", meta: "4 KB" };
+    const onOpen = vi.fn();
+    const onRetry = vi.fn();
+    const tile = (state: "uploading" | "error" | "waiting") => (
+      <AttachmentTile attachment={{ ...file, state, progress: 62 }} onOpen={onOpen} onRetry={onRetry} />
+    );
+    const { rerender } = render(tile("uploading"));
+    expect(screen.getByText("62%")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Open plan.txt"));
+    expect(onOpen).toHaveBeenCalledOnce();
+    rerender(tile("waiting"));
+    expect(screen.getByText("Waiting")).toBeTruthy();
+    rerender(tile("error"));
+    fireEvent.click(screen.getByLabelText("Try to upload plan.txt again"));
+    expect(onRetry).toHaveBeenCalledOnce();
   });
 });
 
