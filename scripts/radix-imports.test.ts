@@ -1,40 +1,48 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vite-plus/test";
 
 /**
- * Radix UI leaves one component at a time (ADR 0014). These files in `packages/ui/src/components/ui` still import it.
- * Remove a name when you migrate its component. Never add one: build new components on Base UI.
+ * Web components use Base UI only (ADR 0014). This rule has no exceptions: build new components on Base UI.
+ * Drawer (`vaul`) and Command (`cmdk`) install Radix UI packages themselves, but our code never imports them.
  */
-const STILL_ON_RADIX = [
-  "accordion",
-  "aspect-ratio",
-  "context-menu",
-  "hover-card",
-  "menubar",
-  "navigation-menu",
-  "scroll-area",
-  "slider",
-].map((name) => `packages/ui/src/components/ui/${name}.web.tsx`);
+const RADIX_IMPORT = /["'](?:radix-ui|@radix-ui\/[^"'/]+)(?:\/[^"']*)?["']/;
+/** `asChild` was the slot prop of Radix UI. Base UI uses `render`. */
+const AS_CHILD = /\basChild\b/;
 
-const RADIX_IMPORT = /["'](?:radix-ui|@radix-ui\/[^"']+)(?:\/[^"']*)?["']/;
 const root = fileURLToPath(new URL("..", import.meta.url));
+/** Tracked and new files, but not ignored files. A deleted file stays in the list until the commit. */
+const files = execFileSync("git", ["ls-files", "-co", "--exclude-standard", "apps", "packages", "scripts"], {
+  cwd: root,
+  encoding: "utf8",
+  maxBuffer: 32 * 1024 * 1024,
+})
+  .split("\n")
+  .filter((file) => file && existsSync(join(root, file)));
+const code = files.filter((file) => /\.[cm]?[jt]sx?$/.test(file) && file !== "scripts/radix-imports.test.ts");
+const withMatch = (list: string[], pattern: RegExp) =>
+  list.filter((file) => pattern.test(readFileSync(join(root, file), "utf8")));
 
-it("imports Radix UI only in the components that wait for their migration", () => {
-  const importers = ["apps", "packages"].flatMap((group) =>
-    readdirSync(join(root, group)).flatMap((name) => {
-      const src = join(group, name, "src");
-      let files: string[];
-      try {
-        files = readdirSync(join(root, src), { recursive: true, encoding: "utf8" });
-      } catch {
-        return [];
-      }
-      return files
-        .filter((file) => /\.[cm]?tsx?$/.test(file) && RADIX_IMPORT.test(readFileSync(join(root, src, file), "utf8")))
-        .map((file) => join(src, file));
-    }),
-  );
-  expect(new Set(importers)).toEqual(new Set(STILL_ON_RADIX));
+it("finds the web components, the applications and the gallery", () => {
+  for (const file of ["packages/ui/src/components/ui/dialog.web.tsx", "packages/ui/gallery/sections.tsx"])
+    expect(code).toContain(file);
+  expect(code.some((file) => file.startsWith("apps/web/src/"))).toBe(true);
+});
+
+it("never imports Radix UI", () => {
+  expect(withMatch(code, RADIX_IMPORT)).toEqual([]);
+});
+
+it("never uses asChild on web", () => {
+  // The native components and the mobile application have their own `asChild` (React Native).
+  const web = code.filter((file) => !file.startsWith("apps/mobile/") && !/(?:\.native\.|\/lib\/rn-)/.test(file));
+  expect(withMatch(web, AS_CHILD)).toEqual([]);
+});
+
+it("never has Radix UI as a direct dependency", () => {
+  const manifests = files.filter((file) => file.endsWith("package.json"));
+  expect(manifests.length).toBeGreaterThan(1);
+  expect(withMatch(["package.json", ...manifests], RADIX_IMPORT)).toEqual([]);
 });

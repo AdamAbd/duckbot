@@ -28,19 +28,20 @@ The owner prefers Base UI because its maintenance is more active. This decision 
 
 ## Current State
 
-The migration started on 27 December 2026. Dialog, Alert Dialog, Sheet, Dropdown Menu, Popover, Tooltip, Select and Combobox use Base UI. Switch, Checkbox, Radio Group, Tabs, Toggle, Toggle Group, Progress, Collapsible, Avatar and Separator use it too. Label is a plain `<label>`, because Base UI has none. Button and eight other parts use the Base UI `useRender` to render as a link. The [comparison](../analysis/settings-dialog-base-ui.md) has the results and the rules.
+The migration is complete since 27 December 2026. Dialog, Alert Dialog, Sheet, Dropdown Menu, Popover, Tooltip, Select and Combobox use Base UI. Switch, Checkbox, Radio Group, Tabs, Toggle, Toggle Group, Progress, Collapsible, Avatar and Separator use it too. Label is a plain `<label>`, because Base UI has none. Button and eight other parts use the Base UI `useRender` to render as a link. The [comparison](../analysis/settings-dialog-base-ui.md) has the results and the rules.
 
-8 files in `packages/ui/src` still import `radix-ui`. Drawer (`vaul`) and Command (`cmdk`) stay on their libraries. A [test](../../scripts/radix-imports.test.ts) stops new imports. On 22 December, 77 lines used `asChild`, 14 of them outside `packages/ui`.
+No code imports `radix-ui`, and no `package.json` contains it. A [test](../../scripts/radix-imports.test.ts) keeps this rule without exceptions. [#91](https://github.com/AdamAbd/duckbot/issues/91) deleted eight components that no screen used: Accordion, Aspect Ratio, Context Menu, Hover Card, Menubar, Navigation Menu, Scroll Area and Slider. If a design needs one, add it again on Base UI.
+
+Drawer (`vaul`) and Command (`cmdk`) stay on their libraries, and these install [some Radix UI packages](../analysis/settings-dialog-base-ui.md#radix-ui-code-that-stays).
 
 ## Consequences
 
-- Build each new shadcn component on Base UI. Do not add new `radix-ui` imports.
-- Migrate one component and its usage at a time. Radix and Base UI can coexist during the migration, with the [shared layer](../analysis/settings-dialog-base-ui.md#how-the-two-libraries-work-together).
-- Use the official [shadcn migration skill](https://ui.shadcn.com/docs/changelog/2026-07-base-ui-default#when-youre-ready-to-migrate). Base UI uses `render`, not `asChild`, and different state attributes and CSS variables.
-- Test focus, focus return, nested popups, form reset, hydration, and screen reader output for each component.
+- Build each new shadcn component on Base UI. Never import `radix-ui` or `@radix-ui/*`.
+- Base UI uses `render`, not `asChild`, and different state attributes and CSS variables.
+- Keep the [shared layer](../analysis/settings-dialog-base-ui.md#how-the-two-libraries-work-together) while Duck Bot uses `vaul`, because the Drawer is a Radix UI dialog.
+- Test focus, focus return, nested popups, form reset, hydration, and screen reader output for each new component.
 - Keep the 14 / 12 / 24 text sizes, props, and look of each component ([ADR 0004](./0004-shared-ui-platform-files.md)).
 - Native files (`.native.tsx`) do not change. They use React Native Reusables.
-- Remove the `radix-ui` dependency after the last import is gone.
 - `vaul` (Drawer) and `cmdk` (Command) install `@radix-ui/*` packages themselves. Some Radix code stays until Duck Bot replaces these two libraries.
 
 ## When to Review UI SDK
