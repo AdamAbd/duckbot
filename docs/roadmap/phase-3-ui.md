@@ -62,6 +62,7 @@ The owner closed the open questions of 21 tickets. The code has only the changes
 | Jump button | The button shows only `New reply`. The docked Approval already asks the User. | [#53](https://github.com/AdamAbd/duckbot/issues/53) |
 | Error actions | A Model key error opens its provider. An App with an expired sign-in shows `Reconnect <App>`. All other errors show `Try again`. | [#53](https://github.com/AdamAbd/duckbot/issues/53) |
 | Sources | Not in this phase. No server data supplies them. A later ticket can add them. | [#53](https://github.com/AdamAbd/duckbot/issues/53) |
+| Number of Bots | A User can have any number of Bots. Copies of shared and ready-made Bots have no limit. Done on the server. | M28, M46 |
 | Bot tint | The palette has eight tints. The server gives a new Bot the tint that the Bots of the User use least, and saves it. A User with more than eight Bots sees a tint two times. The User cannot change the tint in M21. | [#49](https://github.com/AdamAbd/duckbot/issues/49) |
 | Handoff Card | One progress row is the new look of the Handoff Card. `Pause` and `Reassign` are in the `…` menu of the row. | [#49](https://github.com/AdamAbd/duckbot/issues/49) |
 | Group and Channel menu | A Group has `Rename`, `Who replies`, `Archive`, and `Delete`. A Channel has `Rename`, `Archive`, and `Delete`. `Who replies` opens one dialog with the Responder Modes and the Round Limit. | [#50](https://github.com/AdamAbd/duckbot/issues/50) |

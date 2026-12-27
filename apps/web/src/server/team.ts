@@ -1,7 +1,6 @@
 import {
   CHIEF_OF_STAFF_SLUG,
   defaultCharacter,
-  MAX_BOTS_PER_USER,
   slugify,
   type Bot,
   type BotDeletion,
@@ -39,7 +38,6 @@ async function uniqueSlug(userId: string, name: string): Promise<string> {
 
 export async function createBot(userId: string, input: NewBotInput): Promise<Bot> {
   const bots = await listBots(userId);
-  if (bots.length >= MAX_BOTS_PER_USER) throw codedError("conflict", `You can have at most ${MAX_BOTS_PER_USER} Bots`);
   const id = `bot_${crypto.randomUUID()}`;
   const slug = await uniqueSlug(userId, input.name);
   const specialists = bots.filter((b) => b.role === "specialist").length;

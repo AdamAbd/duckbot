@@ -138,7 +138,7 @@ M5 (Multi-Bot) and M6 (Group and Channel). Group and Channel ids come from the s
 
 | Client method | Route | Purpose |
 |---|---|---|
-| `createBot` | `POST /api/bots` | New specialist Bot (`name`, `description`, `instructions`, `character`). It starts read-only. `201`. At most 20 Bots. |
+| `createBot` | `POST /api/bots` | New specialist Bot (`name`, `description`, `instructions`, `character`). It starts read-only. `201`. The number of Bots has no limit. |
 | `updateBot` | `PATCH /api/bots/:bot` | Name, description, instructions, character. |
 | `deleteBot` | `DELETE /api/bots/:bot` | Stop its Runs and delete its Durable Object and row. The Chief of Staff cannot be deleted (`409`). |
 | `pauseBot` | `POST /api/bots/:bot/pause` | `{ paused }`. A paused Bot starts no turn, Routine, Heartbeat, or Handoff. |
