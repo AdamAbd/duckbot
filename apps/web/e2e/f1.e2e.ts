@@ -256,6 +256,54 @@ describe("F1 web app", () => {
     a.waitFor(`!document.querySelector('[data-slot="message-selection-bar"]')`);
   });
 
+  it("reacts with the keyboard, keeps the reaction after a reload, and tells the Bot", () => {
+    const own = `document.querySelector('[data-slot="message-reactions"] button')`;
+    const saved = (emoji: string | null) =>
+      `fetch("/api/bots/chief-of-staff/messages").then((r) => r.json()).then((m) => (m.filter((x) => x.role === "assistant").at(-1).reactions?.[0]?.emoji ?? null) === ${JSON.stringify(emoji)})`;
+    const turns = `fetch("/api/bots/chief-of-staff/turns").then((r) => r.json()).then((t) => t.length)`;
+    const before = a.js<number>(turns);
+    a.js(`document.querySelector("[data-e2e-message]").focus() ?? true`);
+    a.press("e");
+    a.waitFor(`document.activeElement?.getAttribute("aria-label") === "React 👍"`);
+    shot(a, "B36-quick-reactions");
+    a.press("ArrowRight");
+    a.waitFor(`document.activeElement?.getAttribute("aria-label") === "React 👎"`);
+    a.press("Enter");
+    a.waitFor(`${own}?.textContent === "👎"`);
+    a.waitFor(saved("👎"));
+
+    // All emojis are in the same popover. A new emoji replaces the old one.
+    a.press("e");
+    a.waitFor(`document.activeElement?.getAttribute("aria-label") === "React 👎"`);
+    a.clickButton("All emojis");
+    a.waitFor(`!!document.querySelector('section[aria-label="Smileys"] button')`);
+    a.fill('input[aria-label="Search emojis"]', "party popper");
+    a.waitFor(`document.querySelectorAll('[aria-label="Emojis"] button').length === 1`);
+    shot(a, "B36-all-emojis");
+    a.press("Enter");
+    a.waitFor(`${own}?.textContent === "🎉"`);
+    a.waitFor(saved("🎉"));
+    a.open(`${servers.webUrl}/chat/chief-of-staff`);
+    a.waitFor(`${own}?.textContent === "🎉"`, 30_000);
+    expect(a.js<number>(turns)).toBe(before);
+
+    // The Bot reads it in the next Turn, and can answer with an emoji and no message.
+    send(a, "What did I do?");
+    a.waitText("the User added the reaction 🎉 to your message above", 30_000);
+    a.waitFor(`!document.querySelector('button[aria-label="Stop"]')`, 30_000);
+    const bubbles = a.js<number>(
+      `document.querySelectorAll('[data-sender="bot"] [data-slot="bubble-content"]').length`,
+    );
+    send(a, "/emoji 👀");
+    a.waitFor(`!!document.querySelector('[data-sender="user"] [data-slot="message-reactions"] [role="img"]')`, 30_000);
+    expect(a.js<number>(`document.querySelectorAll('[data-sender="bot"] [data-slot="bubble-content"]').length`)).toBe(
+      bubbles,
+    );
+
+    a.js(`${own}.click() ?? true`);
+    a.waitFor(`!${own}`);
+  });
+
   it("retries and edits the last message", () => {
     send(a, "retry me");
     a.waitFor(`${LAST_REPLY}?.textContent.includes("Echo: retry me") === true`, 30_000);
@@ -368,6 +416,11 @@ describe("F1 web app", () => {
     send(a, "from tab one");
     b.waitText("Echo: from tab one", 30_000);
     expect(b.js<number>(countText("Echo: from tab one"))).toBe(1);
+    // So is a reaction.
+    a.js(
+      `fetch("/api/bots/chief-of-staff/messages").then((r) => r.json()).then((m) => fetch("/api/bots/chief-of-staff/messages/" + m.at(-1).id + "/reaction", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ emoji: "👍" }) })).then((r) => r.ok)`,
+    );
+    for (const tab of [a, b]) tab.waitFor(`!!document.querySelector('button[aria-label="You reacted 👍. Remove"]')`);
     // An answer in one tab closes the card in the other tab.
     send(a, "/secret E2E_TWO_TABS api.linear.app");
     b.waitText("Used only with api.linear.app", 30_000);

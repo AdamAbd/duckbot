@@ -42,6 +42,7 @@ export function ChatMessage({
   header,
   viewport = "mobile",
   actions,
+  reactions,
   className,
 }: ChatMessageProps) {
   const bot = sender === "bot";
@@ -77,7 +78,7 @@ export function ChatMessage({
           </MessageHeader>
         ) : null}
         {bubble && actions ? (
-          <MessageActions sender={sender} actions={actions} text={text} className={width}>
+          <MessageActions sender={sender} actions={actions} reactions={reactions} text={text} className={width}>
             {bubble}
           </MessageActions>
         ) : (

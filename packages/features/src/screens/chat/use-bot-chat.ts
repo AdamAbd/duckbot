@@ -226,6 +226,7 @@ export function useBotChat(bot: string, threadId = "main") {
       pending,
       readIds,
       liveSecrets,
+      liveReactions: live.reactions,
       stopping,
       runErrors,
       codingRuns,

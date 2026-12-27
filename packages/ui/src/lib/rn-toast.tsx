@@ -11,12 +11,19 @@ export interface ToastItem {
   description?: React.ReactNode;
   kind: "default" | "success" | "error" | "info" | "warning" | "loading";
   duration: number;
+  action?: ToastAction | undefined;
+}
+
+interface ToastAction {
+  label: React.ReactNode;
+  onClick: () => void;
 }
 
 interface ToastOptions {
   id?: string | number;
   description?: React.ReactNode;
   duration?: number;
+  action?: ToastAction;
 }
 
 let items: ToastItem[] = [];
@@ -33,6 +40,7 @@ function show(kind: ToastItem["kind"], title: React.ReactNode, options: ToastOpt
     id,
     title,
     description: options.description,
+    action: options.action,
     kind,
     duration: options.duration ?? (kind === "loading" ? Infinity : 4000),
   };

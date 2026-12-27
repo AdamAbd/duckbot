@@ -1025,11 +1025,7 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   private saveReply(active: ActiveTurn, id: string, parts: MessagePart[]): void {
     this.appendMessage(active.threadId, "assistant", parts, active.runId, id);
-    this.db
-      .update(schema.turns)
-      .set({ assistantMessageId: id })
-      .where(eq(schema.turns.runId, active.runId))
-      .run();
+    this.db.update(schema.turns).set({ assistantMessageId: id }).where(eq(schema.turns.runId, active.runId)).run();
     this.broadcast(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId: active.threadId, messageId: id }));
   }
 
@@ -1719,7 +1715,12 @@ export class BotAgent extends Agent<HarnessEnv> {
   private reactAsBot(emoji: string): boolean {
     const message = this.lastMessages(DEFAULT_THREAD_ID).find((m) => m.role === "user" && m.delivery === "sent");
     if (!message) return false;
-    if (this.reactionsOf(message.id).get(message.id)?.some((r) => r.author === "bot")) return false;
+    if (
+      this.reactionsOf(message.id)
+        .get(message.id)
+        ?.some((r) => r.author === "bot")
+    )
+      return false;
     this.saveReaction(message, "bot", emoji);
     return true;
   }
@@ -2164,10 +2165,7 @@ export class BotAgent extends Agent<HarnessEnv> {
    * History for the Model: only messages the Bot has read (`sent`). `resumedRunId`: stop at the
    * message of this run, so a late Approval continues from where it asked.
    */
-  private history(
-    threadId: string,
-    resumedRunId?: string,
-  ): Array<Pick<ChatMessage, "role" | "parts" | "reactions">> {
+  private history(threadId: string, resumedRunId?: string): Array<Pick<ChatMessage, "role" | "parts" | "reactions">> {
     const asked = resumedRunId
       ? this.db
           .select({ seq: schema.messages.seq })

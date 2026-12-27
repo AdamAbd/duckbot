@@ -1,12 +1,15 @@
-import { Copy, ListChecks, Pencil, RefreshCw, TextCursor, X, type LucideIcon } from "lucide-react-native";
+import { Copy, ListChecks, Pencil, RefreshCw, SmilePlus, TextCursor, X, type LucideIcon } from "lucide-react-native";
 import { useRef, useState, type ComponentRef } from "react";
 import { Modal, Pressable, TextInput, View, useWindowDimensions, type LayoutRectangle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon, Text, cn } from "../../lib/rn";
 import { Button } from "../ui/button.native";
+import { Drawer, DrawerContent } from "../ui/drawer.native";
+import { EmojiPicker } from "./emoji-picker.native";
 import type { MessageActionId, MessageActionsProps, MessageSelectionProps } from "./message-actions.types";
 
 const ICONS: Record<MessageActionId, LucideIcon> = {
+  react: SmilePlus,
   copy: Copy,
   "copy-part": TextCursor,
   "select-text": TextCursor,
@@ -17,12 +20,21 @@ const ICONS: Record<MessageActionId, LucideIcon> = {
 
 const LIFTED_HEIGHT = 300;
 const ROW_HEIGHT = 44;
+const QUICK_HEIGHT = 60;
 
 /** Press and hold: the message lifts, the page dims, and the menu shows below. Touch has no bar and no More menu. */
-export function MessageActions({ sender, actions, children, className, text = "" }: MessageActionsProps) {
+export function MessageActions({
+  sender,
+  actions,
+  reactions = [],
+  children,
+  className,
+  text = "",
+}: MessageActionsProps) {
   const bubble = useRef<ComponentRef<typeof View>>(null);
   const [rect, setRect] = useState<LayoutRectangle | null>(null);
   const [selecting, setSelecting] = useState(false);
+  const [allEmojis, setAllEmojis] = useState(false);
   const range = useRef<{ start: number; end: number } | null>(null);
   const window = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -30,6 +42,8 @@ export function MessageActions({ sender, actions, children, className, text = ""
   const rows = actions.filter(
     (a) => a.places.includes(selecting ? "selection" : "touch") && (a.id !== "select-text" || text),
   );
+  const picker = actions.find((a) => a.picker)?.picker;
+  const quick = selecting ? undefined : picker;
 
   const close = () => {
     setRect(null);
@@ -37,18 +51,25 @@ export function MessageActions({ sender, actions, children, className, text = ""
     range.current = null;
   };
   const lift = () => {
-    if (actions.some((a) => a.places.includes("touch")))
+    if (picker || actions.some((a) => a.places.includes("touch")))
       bubble.current?.measureInWindow((x, y, width, height) => setRect({ x, y, width, height }));
   };
-  const menuHeight = rows.length * ROW_HEIGHT + 16;
+  const above = quick ? QUICK_HEIGHT : 0;
+  const menuHeight = above + rows.length * ROW_HEIGHT + 16;
   const height = Math.min(rect?.height ?? 0, LIFTED_HEIGHT);
   const top = Math.max(
     insets.top + 16,
-    selecting ? insets.top + 72 : Math.min(rect?.y ?? 0, window.height - insets.bottom - 16 - height - menuHeight),
+    selecting
+      ? insets.top + 72
+      : Math.min((rect?.y ?? 0) - above, window.height - insets.bottom - 16 - height - menuHeight),
   );
 
   return (
-    <View ref={bubble} collapsable={false} className={cn("max-w-full", bot ? "self-start" : "self-end", className)}>
+    <View
+      ref={bubble}
+      collapsable={false}
+      className={cn("max-w-full", bot ? "self-start" : "self-end", reactions.length > 0 && "mb-3.25", className)}
+    >
       <Pressable
         className={rect ? "opacity-0" : undefined}
         onLongPress={lift}
@@ -57,6 +78,40 @@ export function MessageActions({ sender, actions, children, className, text = ""
       >
         {children}
       </Pressable>
+      {reactions.length > 0 ? (
+        <View className={cn("absolute -bottom-3.25 flex-row gap-1", bot ? "left-3" : "right-3.5")}>
+          {reactions.map(({ emoji, label, mine, waiting }) => (
+            <Pressable
+              key={mine ? "mine" : "bot"}
+              disabled={!mine || !picker}
+              onPress={() => picker?.onPick(emoji)}
+              hitSlop={10}
+              role={mine && picker ? "button" : "img"}
+              aria-label={mine && picker ? `${label}. Remove` : label}
+              className={cn(
+                "h-5.75 items-center justify-center rounded-full border border-border bg-popover px-2 shadow-solid-raised",
+                waiting && "opacity-50",
+              )}
+            >
+              <Text className="text-sm">{emoji}</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+      {picker && allEmojis ? (
+        <Drawer open={allEmojis} onOpenChange={setAllEmojis}>
+          <DrawerContent>
+            <EmojiPicker
+              {...picker}
+              onPick={(emoji) => {
+                picker.onPick(emoji);
+                setAllEmojis(false);
+              }}
+              className="h-[60vh] px-4 pt-3 pb-2"
+            />
+          </DrawerContent>
+        </Drawer>
+      ) : null}
       {rect ? (
         <Modal
           visible
@@ -85,6 +140,43 @@ export function MessageActions({ sender, actions, children, className, text = ""
               className={cn("absolute gap-2", bot ? "items-start" : "items-end")}
               style={{ top, ...(bot ? { left: rect.x } : { right: window.width - rect.x - rect.width }) }}
             >
+              {quick ? (
+                <View
+                  role="toolbar"
+                  aria-label="Quick reactions"
+                  className="flex-row rounded-full border border-border bg-popover p-1 shadow-solid-menu"
+                >
+                  {quick.quick.map((emoji) => (
+                    <Pressable
+                      key={emoji}
+                      role="button"
+                      aria-label={`React ${emoji}`}
+                      aria-selected={emoji === quick.selected}
+                      onPress={() => {
+                        quick.onPick(emoji);
+                        close();
+                      }}
+                      className={cn(
+                        "size-11 items-center justify-center rounded-full active:bg-accent",
+                        emoji === quick.selected && "bg-accent",
+                      )}
+                    >
+                      <Text className="text-2xl">{emoji}</Text>
+                    </Pressable>
+                  ))}
+                  <Pressable
+                    role="button"
+                    aria-label="All emojis"
+                    onPress={() => {
+                      close();
+                      setAllEmojis(true);
+                    }}
+                    className="size-11 items-center justify-center rounded-full active:bg-accent"
+                  >
+                    <Icon as={SmilePlus} className="size-5 text-muted-foreground" />
+                  </Pressable>
+                </View>
+              ) : null}
               {selecting ? (
                 // Only a text field tells which words are between the two handles. It opens no keyboard.
                 <TextInput

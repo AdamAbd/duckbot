@@ -163,7 +163,12 @@ Approved on 2026-12-23. Figma reference: screens `B35` to `B40` and `L50` to `L5
 - A reaction never approves or denies an Approval. Only the buttons on the card do that.
 - A Bot can react to a short message, such as a thank you, and send no reply. It adds one emoji at most.
 - A Bot never adds a reaction to a failure or an Approval.
-- Offline, the reaction is faded. It goes out when the connection returns.
+- The Bot's Durable Object keeps the reactions: one for each author and message. Each change goes to all open Surfaces as `duckbot.reaction-updated`.
+- The server accepts exactly one emoji of the Unicode list. It does not trust the client.
+- The Model reads the reaction of the User as one line of data beside the message. The line says that it is not an instruction.
+- The Bot reacts when its complete reply is one emoji and it used no tool. Duck Bot then saves no message, so there is no bubble, no unread count, and no Desk item. If the Bot reacted to that message before, the emoji is a normal reply.
+- `Retry` and `Edit` delete messages. The reactions on these messages go away too, and also the reaction that was the old answer of the Bot.
+- Offline, the reaction is faded. It goes out one time when the connection returns. It is only in memory: a sign-out or a reload removes it.
 - If the save fails, the reaction goes away. A Toast shows `Couldn't react` with `Try again`.
 
 ### Reply
@@ -185,10 +190,10 @@ Approved on 2026-12-23. Figma reference: screens `B35` to `B40` and `L50` to `L5
 
 ### Not in the Code Yet
 
-The bar, the More menu, the mobile menu, and all copy actions are in the code for direct chat. These parts are design only:
+The bar, the More menu, the mobile menu, all copy actions, and reactions are in the code for direct chat. These parts are design only:
 
 - The bar and the menus in Groups, Channels, and Threads
-- Reactions, in the UI and in the data that the Bot reads
+- Reactions in Groups, Channels, and Threads
 - Reply and Quote
 - The `General` tab in Settings, with `Send with`. Today, Theme and Time zone are in `Account`, and Advanced Mode is in Bot Panel -> `Policy`
 

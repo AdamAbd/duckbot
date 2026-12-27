@@ -15,6 +15,14 @@ vi.mock("@rn-primitives/radio-group", async () => {
 });
 vi.mock("expo-clipboard", () => import("../../test/native-mocks").then((m) => m.clipboard));
 
+// The real list has 1,900 emojis. jsdom is slow with them.
+vi.mock("../../lib/emojis.gen", () => ({
+  EMOJI_GROUPS: [
+    ["Smileys", "😀 grinning face\n😺 smiling cat"],
+    ["Activities", "🎉 party popper"],
+  ],
+}));
+
 const { ChatMessage, MessageAttachment } = await import("./chat-message.native");
 const { WorkedTrace } = await import("./worked-trace.native");
 const { ChoiceListCard } = await import("./chat-cards.native");
@@ -86,6 +94,35 @@ describe("native ChatMessage", () => {
     fireEvent.click(screen.getByText("Copy"));
     expect(onCopy).toHaveBeenCalledWith({ text: "Sam" });
   });
+});
+
+it("native message shows its reactions, the quick emojis, and all emojis", async () => {
+  const onPick = vi.fn();
+  render(
+    <ChatMessage
+      sender="bot"
+      text="Sam is free."
+      reactions={[{ emoji: "👀", label: "You reacted 👀", mine: true }]}
+      actions={[
+        {
+          id: "react",
+          label: "React",
+          places: ["bar"],
+          picker: { quick: ["👍", "👀"], recent: [], selected: "👀", onPick },
+        },
+      ]}
+    />,
+  );
+  fireEvent.click(screen.getByLabelText("You reacted 👀. Remove"));
+  expect(onPick).toHaveBeenLastCalledWith("👀");
+  const hold = () => fireEvent.contextMenu(screen.getAllByText("Sam is free.")[0]!.closest("button")!);
+  hold();
+  fireEvent.click(screen.getByLabelText("React 👍"));
+  expect(onPick).toHaveBeenLastCalledWith("👍");
+  hold();
+  fireEvent.click(screen.getByLabelText("All emojis"));
+  fireEvent.click(await screen.findByLabelText("grinning face"));
+  expect(onPick).toHaveBeenLastCalledWith("😀");
 });
 
 it("native ChoiceListCard shows its values, and stops while the server works", () => {

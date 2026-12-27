@@ -7,11 +7,13 @@ import {
   mustReadApproval,
   routineCard,
   isNothingToReport,
+  looksLikeEmoji,
   type Approval,
   type ChatFileState,
   type ChatMessage,
   type CodingPlace,
   type CodingRun,
+  type Reaction,
   type TurnState,
   type WorkStep as DomainStep,
 } from "@duckbot/domain";
@@ -79,6 +81,8 @@ export interface ThreadInput {
   stopping: ReadonlySet<string>;
   /** Error codes from RUN_ERROR chunks by run id (this session only). */
   runErrors: Readonly<Record<string, string>>;
+  /** Reactions on the reply of a run that still streams (LiveStore). */
+  liveReactions?: Readonly<Record<string, readonly Reaction[]>> | undefined;
   /** Coding Agent Runs delegated from this thread (M3): shown under the turn that started them. */
   codingRuns?: readonly CodingRun[];
   now: number;
@@ -93,11 +97,17 @@ export interface UserItem {
   waiting: boolean;
   /** Not persisted yet. */
   pending: boolean;
+  reactions?: readonly Reaction[] | undefined;
   createdAt: number;
 }
 
 export type BotSegment =
-  | { kind: "text"; message: ChatMessageData }
+  /** `react`: this is the last bubble of a message, so the reactions of the message are here. */
+  | {
+      kind: "text";
+      message: ChatMessageData;
+      react?: { messageId: string; reactions?: readonly Reaction[] | undefined };
+    }
   | { kind: "approval"; approval: ApprovalView & { status: Approval["status"] } }
   | { kind: "secret"; requestId: string };
 
@@ -163,8 +173,10 @@ export function messageText(text: string): string {
 
 /** The last bubble of an item. A message that is only a card has no bubble. */
 export function lastBubble(item: BotItem): BotSegment | undefined {
-  return [...item.before, ...item.after].filter((s) => s.kind === "text" && messageText(s.message.text)).at(-1);
+  return [...item.before, ...item.after].filter(isBubble).at(-1);
 }
+
+const isBubble = (s: BotSegment) => s.kind === "text" && messageText(s.message.text) !== "";
 
 /** Gives `Show steps` to the last bubble of each reply with hidden steps. */
 function placeShowSteps(items: readonly ThreadItem[]): void {
@@ -254,6 +266,14 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
     return turn.messages.map((m) => ({ kind: "text" as const, message: m }));
   };
 
+  /** Returns the bubble that got the reactions, so a later part of a streaming reply can take them over. */
+  const addReactions = (segments: BotSegment[], messageId: string, reactions: readonly Reaction[] | undefined) => {
+    const bubble = segments.filter(isBubble).at(-1);
+    if (bubble?.kind !== "text") return undefined;
+    bubble.react = { messageId, reactions };
+    return bubble;
+  };
+
   for (const m of input.messages) {
     if (m.runId && hiddenHeartbeatRuns.has(m.runId)) continue;
     const created = time(m.createdAt);
@@ -265,6 +285,7 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
         fileStates: Object.assign({}, ...m.parts.map((p) => (p.type === "text" ? p.fileStates : undefined))),
         waiting: m.delivery === "waiting" && !input.readIds.has(m.id),
         pending: false,
+        reactions: m.reactions,
         createdAt: created,
       });
       // A User message starts its turn: place the Bot item right after it.
@@ -276,6 +297,7 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
     const runId = m.runId ?? m.id;
     const item = replyItemFor(runId, created, m.id);
     const segments = textOf(m as unknown as SourceMessage, false);
+    addReactions(segments, m.id, m.reactions);
     for (const p of m.parts) {
       if (p.type === "secret-request") segments.push({ kind: "secret", requestId: p.requestId });
     }
@@ -283,13 +305,19 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
   }
 
   // Live overlay: assistant messages still streaming (not persisted yet).
+  const reactable = new Map<string, BotSegment>();
   for (const o of input.overlay) {
     if (o.role !== "assistant" || persistedIds.has(o.id) || input.everPersisted.has(o.id) || !o.runId) continue;
-    if (hiddenHeartbeatRuns.has(o.runId) || isNothingToReportMessage(o.parts)) continue;
+    if (hiddenHeartbeatRuns.has(o.runId) || isNothingToReportMessage(o.parts) || isReactionReply(o.parts)) continue;
     const turn = turns.get(o.runId);
     if (turn && !ACTIVE.has(turn.status)) continue;
     const item = replyItemFor(o.runId, input.now, o.id);
-    pushSegments(item, o.runId, textOf(o, true));
+    const segments = textOf(o, true);
+    const bubble = addReactions(segments, o.id, input.liveReactions?.[o.runId]);
+    const before = reactable.get(o.runId);
+    if (bubble && before?.kind === "text") delete before.react;
+    if (bubble) reactable.set(o.runId, bubble);
+    pushSegments(item, o.runId, segments);
   }
 
   // Active turns nobody placed yet (background Runs, continuations after a later message), and
@@ -471,7 +499,22 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
     item.stepsOnRequest = onRequest;
   }
   placeShowSteps(items);
-  return items;
+  // The Bot answered only with a reaction: there is nothing to show below the User message.
+  return items.filter(
+    (i) =>
+      i.kind === "user" ||
+      i.status !== "done" ||
+      i.trace !== null ||
+      i.problem !== null ||
+      Boolean(i.agentTrace) ||
+      i.before.length + i.after.length > 0,
+  );
+}
+
+/** A reply that is only an emoji so far. The server decides at its end if it is a reaction of the Bot. */
+function isReactionReply(parts: OverlayMessage["parts"]): boolean {
+  if (parts.some((p) => p.type !== "text" && p.type !== "thinking")) return false;
+  return looksLikeEmoji(parts.map((p) => (p.type === "text" ? (p as { content: string }).content : "")).join(""));
 }
 
 /**
