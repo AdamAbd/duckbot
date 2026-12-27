@@ -51,3 +51,17 @@ Read [docs/README.md](./docs/README.md) and [docs/adr/](./docs/adr/) before modi
 - Use `fakeText()` (`@tanstack/ai/testing`) for unit tests and `emulate` (`@emulators/ai` via adapter `baseURL`) for E2E tests. Never call paid live third-party APIs in CI.
 - Limit live Cloudflare test sessions to a maximum budget of US$1 per service.
 - Inject fake clocks in all Routine, Heartbeat, and Dreaming tests to verify IANA timezone and DST behavior.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs are GitHub issues in `AdamAbd/duckbot`. See [docs/agents/issue-tracker.md](./docs/agents/issue-tracker.md).
+
+### Triage labels
+
+The five standard triage roles use their default label names. See [docs/agents/triage-labels.md](./docs/agents/triage-labels.md).
+
+### Domain docs
+
+Single-context: one root `GLOSSARY.md` and `docs/adr/`. See [docs/agents/domain.md](./docs/agents/domain.md).
