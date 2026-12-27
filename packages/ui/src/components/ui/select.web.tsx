@@ -1,7 +1,7 @@
 import * as React from "react";
 import { Select as SelectPrimitive } from "@base-ui/react/select";
 import { ChevronDownIcon, CheckIcon, ChevronUpIcon } from "lucide-react";
-import type { Styled } from "../../lib/base-ui";
+import { COLLISION, type Styled } from "../../lib/base-ui";
 import { cn } from "../../lib/cn";
 import { useLayerContainer } from "../../lib/layers";
 
@@ -118,6 +118,7 @@ function SelectContent({
         align={align}
         sideOffset={aligned ? 0 : 4}
         collisionPadding={10}
+        collisionAvoidance={COLLISION}
         className="isolate z-50 outline-none"
       >
         <SelectPrimitive.Popup

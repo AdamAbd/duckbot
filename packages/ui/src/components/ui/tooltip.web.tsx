@@ -1,6 +1,6 @@
 import * as React from "react";
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
-import type { Root, Styled } from "../../lib/base-ui";
+import { COLLISION, type Root, type Styled } from "../../lib/base-ui";
 import { cn } from "../../lib/cn";
 import { useLayerContainer } from "../../lib/layers";
 
@@ -49,6 +49,7 @@ function TooltipContent({
         sideOffset={sideOffset + ARROW}
         alignOffset={alignOffset}
         collisionPadding={0}
+        collisionAvoidance={COLLISION}
         className="isolate z-50"
       >
         <TooltipPrimitive.Popup

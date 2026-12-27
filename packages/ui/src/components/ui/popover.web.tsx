@@ -1,6 +1,6 @@
 import * as React from "react";
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
-import type { Root, Styled } from "../../lib/base-ui";
+import { COLLISION, type Root, type Styled } from "../../lib/base-ui";
 import { cn } from "../../lib/cn";
 import { useLayerContainer } from "../../lib/layers";
 
@@ -43,6 +43,7 @@ function PopoverContent({
         sideOffset={sideOffset}
         alignOffset={alignOffset}
         collisionPadding={0}
+        collisionAvoidance={COLLISION}
         className="isolate z-50"
       >
         <PopoverPrimitive.Popup

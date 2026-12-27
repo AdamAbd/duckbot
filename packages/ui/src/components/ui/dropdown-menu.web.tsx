@@ -1,7 +1,7 @@
 import * as React from "react";
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { CheckIcon, ChevronRightIcon } from "lucide-react";
-import type { Root, Styled } from "../../lib/base-ui";
+import { COLLISION, type Root, type Styled } from "../../lib/base-ui";
 import { cn } from "../../lib/cn";
 import { useLayerContainer } from "../../lib/layers";
 
@@ -50,6 +50,7 @@ function DropdownMenuContent({
         sideOffset={sideOffset}
         alignOffset={alignOffset}
         collisionPadding={0}
+        collisionAvoidance={COLLISION}
         className="isolate z-50 outline-none"
       >
         <MenuPrimitive.Popup
@@ -259,6 +260,7 @@ function DropdownMenuSubContent({
         sideOffset={sideOffset}
         alignOffset={alignOffset}
         collisionPadding={0}
+        collisionAvoidance={COLLISION}
         className="isolate z-50 outline-none"
       >
         <MenuPrimitive.Popup
