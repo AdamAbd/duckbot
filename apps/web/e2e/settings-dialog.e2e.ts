@@ -7,8 +7,9 @@ import { openBrowser, type Browser } from "./f1-browser";
 import { startServers, type Servers } from "./servers";
 
 /**
- * The Settings Modal on Base UI with menus, lists and dialogs from Radix UI above and below it (ADR 0014,
- * docs/analysis/settings-dialog-base-ui.md). It uses real keys and a real mouse: jsdom has no hit test and no `inert`.
+ * The dialogs, menus and lists on Base UI, above and below each other and in the Drawer, which stays on Radix UI
+ * (ADR 0014, docs/analysis/settings-dialog-base-ui.md). It uses real keys and a real mouse: jsdom has no hit test and
+ * no `inert`.
  */
 const SESSION = `settings-dialog-${process.pid}`;
 const SHOTS = process.env["DIALOG_SHOTS"] ?? join(homedir(), ".cache/duckbot/proof/dialogs");
@@ -142,6 +143,7 @@ it("closes only the dialog that is open above Settings", () => {
     expect(focusInSettings()).toBe(false);
   };
   expect(focusName()).toBe("Vault");
+  expect(b.js(`document.activeElement.matches(":focus-visible")`)).toBe(true);
   // `clickButton` clicks from a script, which does not move the focus.
   b.js(`[...document.querySelectorAll("button")].find((e) => e.textContent === "Add secret").focus()`);
   openNested();
@@ -199,6 +201,54 @@ it("opens New Bot as a drawer in a narrow window, with the focus inside", () => 
   ]);
   b.press("Escape");
   b.waitFor(`!${drawer} && !location.search.includes("new=")`);
+  b.viewport(1440, 900);
+});
+
+it("gives the focus back after the window becomes narrow while the dialog is open", () => {
+  openSettings("settings=vault", "SAMPLE_TOKEN");
+  const drawer = `document.querySelector('[data-slot="drawer-content"]')`;
+  const dialog = `[...document.querySelectorAll('[data-slot="dialog-content"]')].some((d) => d.textContent.startsWith("Add secret"))`;
+  b.js(`[...document.querySelectorAll("button")].find((e) => e.textContent === "Add secret").focus()`);
+  b.press("Enter");
+  b.waitFor(dialog);
+  b.resize(390, 844);
+  b.waitFor(`!!${drawer}?.contains(document.activeElement) && !(${dialog})`);
+  settle();
+  b.press("Escape");
+  b.waitFor(`!${drawer}`);
+  settle();
+  expect(settingsOpen()).toBe(true);
+  expect(focusName()).toBe("Add secret");
+  b.resize(1440, 900);
+});
+
+it("chooses from a list in a drawer with the mouse, and closes only the list", () => {
+  b.viewport(390, 844);
+  b.open(`${servers.webUrl}/tasks`);
+  b.clickButton("New task");
+  const drawer = `document.querySelector('[data-slot="drawer-content"]')`;
+  const bot = '[data-slot="drawer-content"] [role="combobox"]';
+  b.waitFor(`!!${drawer}?.contains(document.activeElement)`);
+  execFileSync("sleep", ["1"]);
+  const openList = () => {
+    clickOn(bot);
+    b.waitFor(`!!${MENU}`);
+    settle();
+  };
+  const onlyListClosed = () => {
+    b.waitFor(`!${MENU}`);
+    settle();
+    expect(b.js(`!!${drawer}`)).toBe(true);
+    expect(b.js(`document.activeElement === document.querySelector(${JSON.stringify(bot)})`)).toBe(true);
+  };
+  openList();
+  clickOn('[role="option"]');
+  onlyListClosed();
+  openList();
+  b.press("Escape");
+  onlyListClosed();
+  b.press("Escape");
+  b.waitFor(`!${drawer}`);
   b.viewport(1440, 900);
 });
 

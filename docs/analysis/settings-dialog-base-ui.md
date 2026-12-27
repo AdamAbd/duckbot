@@ -4,7 +4,7 @@
 - **Ticket:** [#24](https://github.com/AdamAbd/duckbot/issues/24) (M19-4)
 - **Decision:** [ADR 0014](../adr/0014-shadcn-base-ui.md)
 
-**Result: continue the migration.** No problem stops it. The Settings Modal uses the Base UI Dialog, and it looks and works the same. Focus return is better than before. Follow the [four rules](#rules-for-the-next-tickets) while the two libraries are together in the application. A person must still [listen with VoiceOver](#needs-a-person).
+**Result: continue the migration.** No problem stops it. The Settings Modal uses the Base UI Dialog, and it looks and works the same. Focus return is better than before. Follow the [rules](#rules-for-the-next-tickets) while the two libraries are together in the application. A person must still [listen with VoiceOver](#needs-a-person).
 
 ## What was compared
 
@@ -56,20 +56,34 @@ The application contains both libraries now, so it is larger. The parts of one d
 
 ## How the two libraries work together
 
-Each library keeps its own list of open layers. Neither library knows that the other one is on top. [`radix-layers.ts`](../../packages/ui/src/lib/radix-layers.ts) uses the order of the layers in the page:
+[#88](https://github.com/AdamAbd/duckbot/issues/88) moved Dialog, Alert Dialog, Sheet, Dropdown Menu, Popover, Tooltip and Select to Base UI. **Drawer (`vaul`) and Command (`cmdk`) stay on their libraries**, and these install Radix UI themselves. The Drawer is a Radix UI dialog, and `ActionDialog` uses it in each narrow window.
 
-- **A Radix UI layer above Settings:** Settings ignores the Escape key and the press that close that layer.
-- **A Radix UI layer below Settings:** it becomes `inert`. Its handlers for Escape, presses and the wheel do not run until Settings closes.
-- **Focus on the page behind:** it goes back to the last control in Settings.
+Base UI knows only the layers in its own React tree. It does not know a dialog beside it, or the Drawer. [`layers.tsx`](../../packages/ui/src/lib/layers.tsx) uses the order of the layers in the page:
+
+- **A layer above a dialog:** the dialog ignores the Escape key and the press that close that layer.
+- **A Drawer below a dialog:** it becomes `inert`. Its handlers for Escape, presses and the wheel do not run until the dialog closes.
+- **A menu, list or popover in a Drawer:** it opens inside the Drawer, because the Drawer blocks the rest of the page.
+- **Focus on the page behind:** it goes back to the last control in the dialog.
+
+### Focus return
+
+[`return-focus.tsx`](../../packages/ui/src/lib/return-focus.tsx) stays, although no Radix UI dialog of our own is left. It remembers the control that opened a dialog, for three cases:
+
+- The Drawer has no Trigger, so Radix UI leaves the focus on `<body>`.
+- A field with `autoFocus` takes the focus before Base UI reads the control.
+- The window becomes narrower or wider than 768 px while the dialog is open. The dialog and the Drawer then replace each other, and both give the focus back to the same control.
+
+Settings starts at its open tab, and the focus ring shows there after the keyboard.
 
 ## Rules for the next tickets
 
-1. Replace `dialog.web.tsx` with [`base-dialog.tsx`](../../packages/ui/src/components/ui/base-dialog.tsx) in [#88](https://github.com/AdamAbd/duckbot/issues/88). Add the parts and props that Settings does not use, for example Trigger, Footer, `closeDisabled` and `onEscapeKeyDown`. [`ActionDialog`](../../packages/ui/src/components/page/action-dialog.web.tsx) uses only these exports, so it does not change. Make it a `.web.tsx` file again.
-2. Keep `radix-layers.ts` while a Radix UI layer can open above or below a Base UI dialog. Drawer and Command install Radix UI themselves, so check them before you delete the file. Delete [`return-focus.tsx`](../../packages/ui/src/lib/return-focus.tsx) together with the last Radix UI dialog.
-3. Before Settings contains a Base UI menu or list, change the Escape handler in `radix-layers.ts`. Above Bot Panel, it does not know Base UI layers and closes Settings first.
-4. Run `vp run web#e2e e2e/settings-dialog.e2e.ts` after each component. jsdom cannot find these problems, because it has no `inert` and no real mouse.
+1. Use `render`, not `asChild`, on the triggers of the seven components.
+2. Give each new layer that opens over a page the `container` from `useLayerContainer()`. A new dialog also needs `DialogLayer` and `useDialogLayer`.
+3. Keep `layers.tsx` and `return-focus.tsx` while Duck Bot uses `vaul`.
+4. In a jsdom test, open a menu or a list with a click on its trigger. Send `pointerDown` before the click on an option, because Base UI ignores a click that did not start there.
+5. Run `vp run web#e2e e2e/settings-dialog.e2e.ts` after each change to a layer. jsdom has no `inert` and no real mouse.
 
-The [import check](../../scripts/radix-imports.test.ts) permits `radix-ui` only in the 35 components that still use it. Remove a name from its list when you migrate that component.
+The [import check](../../scripts/radix-imports.test.ts) permits `radix-ui` only in the 28 components that still use it. Remove a name from its list when you migrate that component.
 
 ## Accessibility tree
 
@@ -205,7 +219,3 @@ The accessibility tree is the same in both libraries. It does not prove what a s
 7. Press Escape one time. Expect the list to close, and VoiceOver to say `Theme`. Settings must stay open.
 8. Press Escape again. Expect Settings to close, and VoiceOver to say `Account menu`.
 9. Record the macOS version, the browser and each difference in issue #24.
-
-## Result
-
-Continue the migration with [#88](https://github.com/AdamAbd/duckbot/issues/88). No problem stops it.
