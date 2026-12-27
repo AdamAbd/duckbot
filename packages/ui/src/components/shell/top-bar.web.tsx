@@ -37,7 +37,7 @@ export function TopBar({ identity, title, onHistory, onMore, actions, className 
       className={cn("relative flex h-header shrink-0 items-center justify-end px-4", className)}
     >
       {identity ? (
-        <div className="absolute inset-x-24 top-0 flex justify-center pt-1.5">
+        <div className="absolute inset-x-32 top-0 flex justify-center pt-1.5">
           <BotIdentity {...identity} />
         </div>
       ) : title ? (

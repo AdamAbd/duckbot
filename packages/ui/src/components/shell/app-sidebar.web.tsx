@@ -287,7 +287,8 @@ export function AppSidebar({
             size={shown || desktop ? "icon-sm" : "icon"}
             aria-label={shown ? "Hide sidebar" : "Show sidebar"}
             aria-expanded={shown}
-            className={cn(!shown && "order-first")}
+            // Not `transition-all`: it also animates `order`, and the button then jumps late.
+            className={cn("transition-colors", !shown && "order-first")}
             onClick={() => (narrow ? setOver(!over) : onOpenChange?.(!open))}
           >
             <PanelLeft />
