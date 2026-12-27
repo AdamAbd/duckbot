@@ -25,6 +25,7 @@ const CODE: ChannelMember = {
 function setup(reply: (botId: string) => string = (id) => `Reply from ${id}`, members = [RESEARCH, CODE]) {
   const db = testDoDb(schema, schema.migrations);
   const desk: PutDeskItemInput[] = [];
+  const stopped: string[] = [];
   let engine!: ChannelEngine;
   const bots = new FakeBots(
     (botId) => reply(botId),
@@ -32,6 +33,7 @@ function setup(reply: (botId: string) => string = (id) => `Reply from ${id}`, me
   );
   engine = new ChannelEngine(db, {
     startRun: bots.startRun,
+    stopRun: (_botId, runId) => void stopped.push(runId),
     putDesk: async (item) => {
       desk.push(item);
     },
@@ -48,7 +50,7 @@ function setup(reply: (botId: string) => string = (id) => `Reply from ${id}`, me
     createdAt: new Date().toISOString(),
   };
   engine.configure({ channel }, { welcome: true });
-  return { engine, bots, desk, channel };
+  return { engine, bots, desk, channel, stopped };
 }
 
 describe("ChannelEngine", () => {
@@ -197,6 +199,32 @@ describe("ChannelEngine", () => {
     expect(bots.started).toHaveLength(0);
     engine.configure({ channel: { ...channel, archived: true } });
     expect(() => engine.saveReply(threadId, { markdown: "Too late" })).toThrow("archived");
+  });
+
+  it("an archived Channel stops the active reply and takes no post from a User, a Bot, or a Task (#50)", async () => {
+    const { engine, bots, channel, stopped, desk } = setup(undefined, [
+      { ...RESEARCH, subscriptions: ["new-thread", "label-change", "task-ready"] },
+      CODE,
+    ]);
+    const threadId = await engine.postThread({ markdown: "Compare plans." });
+    engine.configure({ channel: { ...channel, archived: true } });
+    expect(stopped).toEqual([bots.started[0]!.runId]);
+    await bots.drain();
+    await expect(engine.botReply(threadId, CODE.id, "Late")).rejects.toThrow("[conflict] This Channel is archived");
+    await expect(engine.continueRounds(threadId, 3)).rejects.toThrow("[conflict] This Channel is archived");
+    await expect(engine.setLabels(threadId, { a: "b" })).rejects.toThrow("[conflict] This Channel is archived");
+    expect(await engine.taskReady({ title: "T", taskId: "tsk_1", threadId, bot: "code-bot" })).toBeNull();
+    expect(engine.thread(threadId)).toMatchObject({ replies: [], working: [] });
+    expect(engine.state().threads).toHaveLength(2);
+    expect(bots.started).toHaveLength(1);
+    expect(desk).toEqual([]);
+  });
+
+  it("the Bots read the name and the description of the Channel (#50)", async () => {
+    const { engine, bots, channel } = setup();
+    engine.configure({ channel: { ...channel, name: "prices" } });
+    await engine.postThread({ markdown: "Compare plans." });
+    expect(bots.started[0]!.input.systemPrompt).toContain(`#prices (${channel.description})`);
   });
 
   it("label change and task-ready wake subscribed Bots", async () => {

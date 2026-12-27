@@ -146,18 +146,18 @@ These rules apply to all groups today:
 
 - **Routes:** `/groups/<id>`, `/channels/<slug>`, `/channels/<slug>?thread=<id>`, `?new=bot`, `?new=group`, `?new=channel`.
 - **Actions:**
-  - Group: send, select `Who replies` (Lead, Auto, All, Mention), Continue 3 rounds, Request summary.
+  - Group: send, set `Who replies` (Lead, Auto, All, Mention) and the Round Limit in one dialog, Continue 3 rounds, Request summary.
   - Channel: start a Thread, reply, Continue 3 rounds, Request summary, add labels with `key=value`, open the Reply Summary, a Report, or a Task.
   - Both: Rename, Archive, Unarchive, Delete, answer an Approval.
-  - Create a Bot, a Group, or a Channel in one dialog.
+  - Create a Bot, a Group, or a Channel in three separate dialogs. The menu of `+` opens them ([#50]).
 - **Recovery today:**
   - `Retry`: a Group or a Channel that does not load.
   - `Offline`: none. In the code, a first load without a network opens the 404 page, and a Thread says that it is gone.
-  - `Denied`: an archived conversation has no Composer. The create dialog shows a refused request beside the form.
+  - `Denied`: an archived conversation has no Composer, and the server adds no new messages. Its menu has `Unarchive`. The create dialog shows a refused request beside the form.
 - **Missing states:**
   - Failed message that keeps the text, load error above saved messages, Not found page, loading, and offline: [#48].
   - Thread load error. Today each error shows `This thread is gone.`: [#48].
-  - Bot Tint and handoff progress: [#49]. Separate create dialogs and archived state: [#50]. Attached files: [#51]. Message actions: [#52].
+  - Bot Tint and handoff progress: [#49]. Attached files: [#51]. Message actions: [#52].
 
 ### 08 · Tasks
 

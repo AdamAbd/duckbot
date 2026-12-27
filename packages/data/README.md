@@ -148,13 +148,13 @@ M5 (Multi-Bot) and M6 (Group and Channel). Group and Channel ids come from the s
 | `delegationAction` | `POST /api/bots/:bot/delegations/:id` | Handoff `{ action: "pause" }` or `{ action: "reassign", bot }`. |
 | `shareLongTerm` | `PATCH /api/bots/:bot/memory/long-term/:id` | `{ shared: true }` copies one Long-term Memory to every Bot. Profile is always shared. |
 | `listGroups` / `createGroup` | `GET` / `POST /api/groups` | Groups. A Group has two or more Bots, a lead, a Responder Mode, and a Round Limit. |
-| `getGroup` / `updateGroup` / `deleteGroup` | `GET` / `PATCH` / `DELETE /api/groups/:group` | Rename, members, lead, Responder Mode (`lead`, `auto`, `all`, `mention`), Round Limit, archive. |
+| `getGroup` / `updateGroup` / `deleteGroup` | `GET` / `PATCH` / `DELETE /api/groups/:group` | Rename, members, lead, Responder Mode (`lead`, `auto`, `all`, `mention`), Round Limit (1 to 20), archive. An archive stops the replies that are active, and each new message returns `409`. |
 | `groupState` | `GET /api/groups/:group/state` | Messages, round count, `roundLimitReached`, working Bots. |
 | `postGroupMessage` | `POST /api/groups/:group/messages` | A User message. It is saved before the answer. `409` when the Group is archived. See [idempotency key](#idempotency-key). |
 | `continueGroup` / `summarizeGroup` | `POST /api/groups/:group/continue`, `POST /api/groups/:group/summary` | Round Limit card: `Continue` (3 more rounds) and `Request summary` (the lead answers). |
 | `groupWsTicket` | `POST /api/groups/:group/ws-ticket` | Ticket for bearer clients. |
 | `listChannels` / `createChannel` | `GET` / `POST /api/channels` | Channels (`#slug`). The Chief of Staff posts the welcome Thread. |
-| `getChannel` / `updateChannel` / `deleteChannel` | `GET` / `PATCH` / `DELETE /api/channels/:channel` | Rename, description, members, archive. |
+| `getChannel` / `updateChannel` / `deleteChannel` | `GET` / `PATCH` / `DELETE /api/channels/:channel` | Rename, description, members, archive. A new name keeps the address (`slug`) of the Channel. An archive stops new posts, as in a Group. |
 | `channelState` | `GET /api/channels/:channel/state` | Opening messages with Reply Summary and labels, working Bots. |
 | `postThread` / `getThread` | `POST /api/channels/:channel/threads`, `GET /api/channels/:channel/threads/:thread` | New Thread (Markdown, `key=value` labels, attachments). One Thread with its replies. `postThread` accepts an [idempotency key](#idempotency-key). |
 | `postReply` | `POST /api/channels/:channel/threads/:thread/replies` | A User reply. It is saved before the answer. Accepts an [idempotency key](#idempotency-key). |

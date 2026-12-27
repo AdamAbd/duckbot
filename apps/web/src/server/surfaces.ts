@@ -16,7 +16,7 @@ import {
 } from "@duckbot/domain";
 import { codedError, hashReportToken, logEvent, REPORT_PATH, type ChannelDO, type GroupDO } from "@duckbot/harness";
 import { getAgentByName } from "agents";
-import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { getSession } from "./auth";
 import { listBots, NotFoundError } from "./bots";
 import { db, schema } from "./db";
@@ -164,7 +164,18 @@ export async function updateGroup(
     .where(and(eq(schema.groups.userId, userId), eq(schema.groups.id, groupId)))
     .run();
   const view = await findGroup(userId, groupId);
-  await (await groupStub(userId, groupId)).configure(view, firstName(userName), false);
+  try {
+    await (await groupStub(userId, groupId)).configure(view, firstName(userName), false);
+  } catch (error) {
+    // The User sees an error, so the list must not show the new values either.
+    const { name, responderMode, roundLimit, archivedAt } = row;
+    await db
+      .update(schema.groups)
+      .set({ name, responderMode, roundLimit, archivedAt })
+      .where(eq(schema.groups.id, row.id))
+      .run();
+    throw error;
+  }
   return view;
 }
 
@@ -233,16 +244,20 @@ export async function listChannels(userId: string): Promise<ChannelView[]> {
   return Promise.all(rows.map((r) => toChannelView(r)));
 }
 
-async function uniqueChannelSlug(userId: string, name: string): Promise<string> {
+/**
+ * The name after `#`. Bots can post to a Channel by its address (`slug`) or its name, so no other
+ * Channel (not `except`) can have this text as one of the two.
+ */
+async function uniqueChannelSlug(userId: string, name: string, except = ""): Promise<string> {
   const base = slugify(name).slice(0, 48) || "channel";
   const taken = new Set(
     (
       await db
-        .select({ slug: schema.channels.slug })
+        .select({ slug: schema.channels.slug, name: schema.channels.name })
         .from(schema.channels)
-        .where(eq(schema.channels.userId, userId))
+        .where(and(eq(schema.channels.userId, userId), ne(schema.channels.id, except)))
         .all()
-    ).map((r) => r.slug),
+    ).flatMap((r) => [r.slug, r.name]),
   );
   if (!taken.has(base) && base !== "new") return base;
   for (let i = 2; i < 100; i += 1) if (!taken.has(`${base}-${i}`)) return `${base}-${i}`;
@@ -281,8 +296,10 @@ async function syncChannel(userId: string, slug: string): Promise<ChannelView> {
   return view;
 }
 
+/** A new name keeps the address (`slug`), so links, Routines, and Tasks still find the Channel. */
 export async function updateChannel(userId: string, slug: string, input: UpdateChannelInput): Promise<ChannelView> {
   const row = await channelRow(userId, slug);
+  const newName = input.name === undefined ? undefined : await uniqueChannelSlug(userId, input.name, row.id);
   if (input.bots) {
     const members = orderMembers(await botsBySlugs(userId, input.bots));
     const before = await toChannelView(row);
@@ -301,13 +318,19 @@ export async function updateChannel(userId: string, slug: string, input: UpdateC
   await db
     .update(schema.channels)
     .set({
-      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(newName !== undefined ? { name: newName } : {}),
       ...(input.description !== undefined ? { description: input.description } : {}),
       ...(input.archived !== undefined ? { archivedAt: input.archived ? new Date() : null } : {}),
     })
     .where(and(eq(schema.channels.userId, userId), eq(schema.channels.id, row.id)))
     .run();
-  return syncChannel(userId, slug);
+  try {
+    return await syncChannel(userId, slug);
+  } catch (error) {
+    const { name, description, archivedAt } = row;
+    await db.update(schema.channels).set({ name, description, archivedAt }).where(eq(schema.channels.id, row.id)).run();
+    throw error;
+  }
 }
 
 export async function setSubscriptions(

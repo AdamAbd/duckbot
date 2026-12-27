@@ -353,12 +353,24 @@ it("remembers that the User hid the sidebar", async () => {
 it.each([
   ["Connect apps", { settings: "apps" }],
   ["Settings", { settings: "account" }],
-  ["New group or channel", { new: "bot" }],
 ])("%s opens on the current page", async (name, search) => {
   const app = openApp("/tasks");
   await app.click(name);
   expect(app.path()).toBe("/tasks");
   expect(app.search()).toEqual(search);
+});
+
+it.each([
+  ["New Bot", "bot"],
+  ["New Group", "group"],
+  ["New Channel", "channel"],
+])("%s in the menu of + opens its own dialog on the current page", async (name, kind) => {
+  const app = openApp("/tasks");
+  await app.click("New Bot, Group or Channel");
+  fireEvent.click(await screen.findByRole("menuitem", { name }));
+  expect(await screen.findByRole("dialog", { name })).toBeTruthy();
+  expect(app.path()).toBe("/tasks");
+  expect(app.search()).toEqual({ new: kind });
 });
 
 it("orders Recent by the last message and shows its text and time", async () => {

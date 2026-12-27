@@ -45,6 +45,8 @@ export interface GroupConfig {
 
 export interface GroupPorts {
   startRun(botId: string, input: StartSurfaceRunInput): Promise<StartSurfaceRunResult>;
+  /** Archive: stop this reply. The Group does not wait for the answer. */
+  stopRun(botId: string, runId: string): void;
   /** `auto` mode: Background Model routing (Bot slugs). Null = could not decide. */
   route(text: string, members: ReadonlyArray<MemberBot>): Promise<string[] | null>;
   /** Tell connected Surfaces to refetch (`duckbot.group-updated`). */
@@ -97,6 +99,13 @@ export class GroupEngine {
     return config;
   }
 
+  /** An archived Group takes no new message, from the User or from a Bot. */
+  requireOpen(): GroupConfig {
+    const config = this.requireConfig();
+    if (config.group.archived) throw new Error("[conflict] This Group is archived");
+    return config;
+  }
+
   private limit(config: GroupConfig): number {
     return config.group.roundLimit + this.get<number>(STATE.extra, 0);
   }
@@ -110,8 +119,15 @@ export class GroupEngine {
       this.set(STATE.former, { ...this.former(), ...Object.fromEntries(left.map((m) => [m.id, m.name])) });
     }
     this.set(STATE.config, config);
+    if (config.group.archived) this.stopReplies();
     if (isNew && options.introduce) this.introduce(config);
     this.ports.changed();
+  }
+
+  /** Without its `work` row, a late event of a reply adds no message. */
+  private stopReplies(): void {
+    this.db.delete(schema.queue).run();
+    for (const w of this.db.delete(schema.work).returning().all()) this.ports.stopRun(w.botId, w.runId);
   }
 
   private former(): Record<string, string> {
@@ -249,7 +265,6 @@ export class GroupEngine {
    * a retry after a lost answer and no Bot must reply again.
    */
   saveUserMessage(text: string, idempotencyKey?: string): boolean {
-    const config = this.requireConfig();
     const saved = idempotencyKey
       ? this.db.select().from(schema.messages).where(eq(schema.messages.idempotencyKey, idempotencyKey)).get()
       : undefined;
@@ -257,7 +272,7 @@ export class GroupEngine {
       if (saved.text !== text) throw new Error("[conflict] This key belongs to another message");
       return false;
     }
-    if (config.group.archived) throw new Error("[conflict] This Group is archived");
+    this.requireOpen();
     this.append({ author: { kind: "user" }, text, kind: "normal", idempotencyKey });
     this.set(STATE.count, 0);
     this.set(STATE.extra, 0);
@@ -297,6 +312,8 @@ export class GroupEngine {
         break;
       }
     }
+    // The User can archive the Group while the Background Model selects the Bots.
+    if (this.requireConfig().group.archived) return;
     for (const botId of responders) this.enqueue(botId, "reply", chain);
     this.ports.changed();
     await this.pump();
@@ -304,7 +321,7 @@ export class GroupEngine {
 
   /** Round Limit card: `Continue 3 rounds`. Bots go on from the last reply (mentions, else the lead). */
   async continueRounds(rounds: number): Promise<void> {
-    const config = this.requireConfig();
+    const config = this.requireOpen();
     this.set(STATE.extra, this.get<number>(STATE.extra, 0) + rounds);
     this.set(STATE.reached, false);
     const last = [...this.messages()].reverse().find((m) => m.author.kind === "bot" && m.kind === "normal");
@@ -318,7 +335,7 @@ export class GroupEngine {
 
   /** Round Limit card: `Request summary`. One lead reply beyond the limit, no chaining. */
   async requestSummary(): Promise<void> {
-    const config = this.requireConfig();
+    const config = this.requireOpen();
     this.set(STATE.reached, false);
     const lead = config.group.leadBotId ?? config.group.members[0]?.id;
     if (lead) this.enqueue(lead, "summary", false);
@@ -379,7 +396,9 @@ export class GroupEngine {
           return { status: "run-limit", runId };
         });
       if (result.status !== "started") {
-        this.db.delete(schema.work).where(eq(schema.work.runId, runId)).run();
+        const waited = this.db.delete(schema.work).where(eq(schema.work.runId, runId)).returning().all();
+        // The User archived the Group, or the Bot left it, while the Bot started.
+        if (waited.length === 0) return;
         this.append({
           author: { kind: "system" },
           text: result.status === "paused" ? `${bot.name} is paused.` : `${bot.name} reached its daily Run limit.`,

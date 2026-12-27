@@ -92,7 +92,7 @@ export function useSidebarRows(): { pinned: SidebarItem[]; recent: SidebarItem[]
     recent.push({
       id: c.id,
       kind: "channel",
-      name: c.slug,
+      name: c.name,
       ...row("channel", c, `/channels/${c.slug}`, c.description),
     });
   recent.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));

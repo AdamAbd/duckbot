@@ -44,6 +44,15 @@ describe("native AppShell", () => {
       fireEvent.click(screen.getByLabelText(name));
     expect(go.mock.calls.flat()).toEqual(["chats", "desk", "tasks", "routines"]);
   });
+  it("+ opens a menu with one item for each kind", async () => {
+    const create = vi.fn();
+    render(<AppSidebar onNew={create} />);
+    for (const name of ["New Bot", "New Group", "New Channel"]) {
+      fireEvent.click(screen.getByLabelText("New Bot, Group or Channel"));
+      fireEvent.click(await screen.findByText(name));
+    }
+    expect(create.mock.calls).toEqual([["bot"], ["group"], ["channel"]]);
+  });
   it("a row shows its status, time, and unread count", () => {
     render(<SidebarRow kind="bot" name="A" preview="Needs your Approval" status="approval" time="Mon" unread={120} />);
     for (const text of ["Needs your Approval", "Mon", "99+"]) expect(screen.getByText(text)).toBeTruthy();

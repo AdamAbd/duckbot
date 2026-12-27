@@ -55,7 +55,7 @@ it("has the order of the feature pages, and Tab goes through it", async () => {
     "Tasks",
     "Routines",
     "Search or ask",
-    "New group or channel",
+    "New Bot, Group or Channel",
     "Chief of Staff",
     "Research Bot",
     "Launch team",
