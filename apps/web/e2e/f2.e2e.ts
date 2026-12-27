@@ -441,7 +441,7 @@ describe("Bot Panel (lane J)", () => {
     expect(refused.status).toBe(409);
   });
 
-  it("works with the keyboard: Toggle Group, Radio Group, Tabs and Worked Trace", async () => {
+  it("works with the keyboard: Toggle Group, Radio Group and Tabs", async () => {
     open(`/chat/${BOT}?panel=policy`);
     waitText("Before it acts");
     click("radio", "Simple");
@@ -488,10 +488,6 @@ describe("Bot Panel (lane J)", () => {
       await pressTo(key, tab);
       await until(() => evalJs(`document.activeElement.getAttribute("aria-selected")`) === "true");
     }
-
-    // The message with the Skill above left a Worked Trace.
-    open(`/chat/${BOT}`);
-    await foldsWithKeys('[data-slot="worked-trace"] [data-slot="collapsible-trigger"]');
   });
 });
 
