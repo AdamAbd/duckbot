@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { arch, cpus, platform, release, totalmem } from "node:os";
 import { join, resolve } from "node:path";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
@@ -10,6 +10,7 @@ import { PAGE_URL, SERVER_URL, build, startApp, webDir } from "./app";
 import { LONG_CHAT_EXCHANGES, ROUNDS, SCROLL, WINDOW, exchange, longReply } from "./data";
 import { scroll, stillPage, streamedReply, type FrameResult } from "./frames";
 import { report } from "./report";
+import { stolenPercent } from "./stats";
 import { openChrome, openDesktopWindow } from "./surface";
 import { COMPOSER, TASKS, runTask, until, type TaskResult } from "./tasks";
 
@@ -35,6 +36,9 @@ const SURFACES = [
     : []),
 ];
 
+/** The CPU counters of Linux. Other systems do not have them. */
+const cpuCounters = () => (existsSync("/proc/stat") ? readFileSync("/proc/stat", "utf8") : null);
+
 const RENDERER = `(() => {
   const gl = document.createElement("canvas").getContext("webgl");
   const info = gl?.getExtension("WEBGL_debug_renderer_info");
@@ -56,6 +60,7 @@ describe.each(SURFACES)("$name", ({ name, build: buildName, open }) => {
       for (let n = 1; n <= LONG_CHAT_EXCHANGES; n++) await studio.ask("code-bot", exchange(n));
 
       const surface = await open();
+      const cpuBefore = cpuCounters();
       try {
         const user = { email: SAMPLE.email, password: PASSWORD };
         for (let round = 1; round <= ROUNDS; round++) {
@@ -76,6 +81,7 @@ describe.each(SURFACES)("$name", ({ name, build: buildName, open }) => {
           await chat("research-bot", n === 1 ? "Research Bot" : `Echo: Sample ${n - 1}.`);
           frames.push(await streamedReply(surface, n, () => studio.send("research-bot", longReply(n))));
         }
+        const cpuAfter = cpuCounters();
         const result = {
           surface: name,
           commit: execFileSync("git", ["rev-parse", "HEAD"], { cwd: webDir, encoding: "utf8" }).trim(),
@@ -85,6 +91,7 @@ describe.each(SURFACES)("$name", ({ name, build: buildName, open }) => {
           renderer: await surface.js<string>(RENDERER),
           window: await surface.js<string>("`${innerWidth} × ${innerHeight} px, scale ${devicePixelRatio}`"),
           device: `${cpus()[0]?.model.trim()}, ${cpus().length} cores, ${Math.round(totalmem() / 2 ** 30)} GB, ${platform()} ${arch()} ${release()}`,
+          stolenCpu: cpuBefore && cpuAfter ? `${stolenPercent(cpuBefore, cpuAfter)}%` : "not known",
           node: process.version,
           data: `${SAMPLE.user}, ${SAMPLE.bots.join(", ")}, ${SAMPLE.model}, ${LONG_CHAT_EXCHANGES} exchanges in the long chat`,
           tasks,

@@ -40,3 +40,16 @@ export function frameStats(timestamps: readonly number[]): FrameStats {
 export function spread(values: readonly number[]): string {
   return `${round(percentile(values, 50))} (${round(percentile(values, 0))} to ${round(percentile(values, 100))})`;
 }
+
+/**
+ * The CPU time that the box wanted and the host did not give, in percent, between two copies of
+ * `/proc/stat`. With a high value, the result shows the host and not the application.
+ */
+export function stolenPercent(before: string, after: string): number {
+  const read = (text: string) => text.split("\n")[0]!.trim().split(/\s+/).slice(1, 9).map(Number);
+  const first = read(before);
+  // user, nice, system, idle, iowait, irq, softirq, steal. Idle time is not wanted time.
+  const [user, nice, system, , , irq, softirq, steal] = read(after).map((value, i) => value - first[i]!) as number[];
+  const wanted = user! + nice! + system! + irq! + softirq! + steal!;
+  return wanted > 0 ? round((steal! / wanted) * 100) : 0;
+}

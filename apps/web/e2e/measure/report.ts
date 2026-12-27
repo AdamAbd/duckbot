@@ -11,6 +11,8 @@ export interface Measurement {
   renderer: string;
   window: string;
   device: string;
+  /** The part of the wanted CPU time that a shared host did not give to the box. */
+  stolenCpu: string;
   node: string;
   data: string;
   tasks: TaskResult[];

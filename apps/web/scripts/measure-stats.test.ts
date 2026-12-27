@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { frameStats, percentile, spread } from "../e2e/measure/stats";
+import { frameStats, percentile, spread, stolenPercent } from "../e2e/measure/stats";
 
 // The measurement is not part of `vp test` (it starts servers), but its numbers must be correct.
 
@@ -19,4 +19,10 @@ it("counts the frames that missed a refresh of a 60 Hz screen", () => {
 
 it("shows the median of the repeats with the lowest and the highest value", () => {
   expect(spread([30, 10, 20.04])).toBe("20 (10 to 30)");
+});
+
+it("compares the stolen CPU time with the wanted time, not with the idle time", () => {
+  const before = "cpu  100 0 100 1000 0 0 0 50 0 0\ncpu0 1 1 1 1 1 1 1 1 0 0";
+  expect(stolenPercent(before, "cpu  150 0 125 9000 40 0 0 75 0 0\n")).toBe(25);
+  expect(stolenPercent(before, before)).toBe(0);
 });
