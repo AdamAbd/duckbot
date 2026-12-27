@@ -1,9 +1,12 @@
 import * as schema from "@duckbot/db/bot-agent";
 import {
   botAgentName,
+  chatFileKey,
   isRoutineChange,
   parseDreamPlan,
+  withChatFiles,
   type Approval,
+  type ChatFile,
   type PutDeskItemInput,
   type RoutineView,
   type RunOrigin,
@@ -99,10 +102,23 @@ function setup() {
     first: async () => null,
     run: async () => ({ success: true }),
   };
+  const files = new Map<string, () => { body: string; mime: string }>();
   const env = {
     UserHub: "hub",
     GroupDO: "group",
     DB: { prepare: () => statement },
+    R2: {
+      get: async (key: string) => {
+        const stored = files.get(key)?.();
+        if (!stored) return null;
+        const bytes = new TextEncoder().encode(stored.body);
+        return {
+          size: bytes.length,
+          httpMetadata: { contentType: stored.mime },
+          arrayBuffer: async () => bytes.buffer,
+        };
+      },
+    },
     ENVIRONMENT: "test",
     ECHO_MODEL: "on",
   } as unknown as HarnessEnv;
@@ -157,7 +173,23 @@ function setup() {
   const db = drizzle(storage as unknown as DurableObjectStorage, { schema });
   const turn = (runId: string) => db.select().from(schema.turns).where(eq(schema.turns.runId, runId)).get();
   const run = (id: string) => db.select().from(schema.runs).where(eq(schema.runs.id, id)).get();
-  return { boot, db, turn, run, seen, reviews, reviewer, deskStates, groupEvents, group, desk, user, obey, dreams };
+  return {
+    boot,
+    db,
+    files,
+    turn,
+    run,
+    seen,
+    reviews,
+    reviewer,
+    deskStates,
+    groupEvents,
+    group,
+    desk,
+    user,
+    obey,
+    dreams,
+  };
 }
 
 const groupRun = (runId: string, prompt: string) => ({
@@ -572,5 +604,75 @@ describe("Routine changes need the User (#20)", () => {
     await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
     expect(await t.bot.listApprovals()).toEqual([]);
     expect(await t.bot.listRoutines()).toEqual(t.before);
+  });
+});
+
+describe("Attached files that the Bot cannot read in full", () => {
+  const ids = ["1", "2", "3"].map((n) => `00000000-0000-4000-8000-00000000000${n}`);
+  const attach = (t: ReturnType<typeof setup>, id: string, name: string, body: string, stored = true): ChatFile => {
+    if (stored) t.files.set(chatFileKey("user_1", "bot_1", id), () => ({ body, mime: "text/plain" }));
+    return { id, name, mime: "text/plain", size: body.length };
+  };
+  const fileStates = async (bot: InstanceType<typeof BotAgent>) =>
+    (await bot.listMessages())
+      .filter((m) => m.role === "user")
+      .map((m) => m.parts.map((p) => (p.type === "text" ? p.fileStates : undefined)))
+      .flat();
+
+  it("answers, names the missing file, and keeps the states after a restart", async () => {
+    const t = setup();
+    const bot = t.boot();
+    const lost = attach(t, ids[0]!, "lost.txt", "gone", false);
+    const short = attach(t, ids[1]!, "short.txt", "short body");
+    send(bot, "run_1", "main", withChatFiles("Compare these", [lost, short]));
+    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
+    const [, reply] = await bot.listMessages();
+    expect(JSON.stringify(reply!.parts)).toContain("lost.txt");
+    expect(JSON.stringify(reply!.parts)).toContain("short body");
+
+    // The Echo Model repeats its input, so `/identity` keeps the reply to the long file short.
+    const long = attach(t, ids[2]!, "long.txt", "x".repeat(32_001));
+    send(bot, "run_2", "main", withChatFiles("/identity", [long]));
+    await vi.waitFor(() => expect(t.turn("run_2")?.status).toBe("done"));
+    expect(JSON.stringify(t.seen.at(-1))).toContain("The text was cut");
+
+    const states = [{ [lost.id]: "missing" }, { [long.id]: "partial" }];
+    expect(await fileStates(bot)).toEqual(states);
+    expect(await fileStates(t.boot())).toEqual(states);
+  });
+
+  it("clears the state when a retry finds the file", async () => {
+    const t = setup();
+    const bot = t.boot();
+    const file = attach(t, ids[0]!, "late.txt", "late body", false);
+    send(bot, "run_1", "main", withChatFiles("Read this", [file]));
+    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
+    expect(await fileStates(bot)).toEqual([{ [file.id]: "missing" }]);
+
+    attach(t, ids[0]!, "late.txt", "late body");
+    const retry = { threadId: "main", runId: "run_2", origin: "user", originConnectionId: null };
+    (bot as unknown as { startTurn(input: typeof retry): void }).startTurn(retry);
+    await vi.waitFor(() => expect(t.turn("run_2")?.status).toBe("done"));
+    expect(await fileStates(bot)).toEqual([undefined]);
+  });
+
+  it("logs a failed read without the file, its name, or the chat text", async () => {
+    const lines: string[] = [];
+    for (const method of ["log", "info", "warn", "error"] as const)
+      vi.spyOn(console, method).mockImplementation((...args: unknown[]) => void lines.push(args.map(String).join(" ")));
+    const t = setup();
+    const bot = t.boot();
+    const broken = attach(t, ids[0]!, "salary.txt", "contents-canary");
+    t.files.set(chatFileKey("user_1", "bot_1", broken.id), () => {
+      throw new Error("R2 failed on salary.txt: contents-canary");
+    });
+    const fine = attach(t, ids[1]!, "budget.txt", "budget-canary");
+    const lost = attach(t, ids[2]!, "lost.txt", "lost-canary", false);
+    send(bot, "run_1", "main", withChatFiles("chat-canary", [broken, fine, lost]));
+    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
+
+    expect(await fileStates(bot)).toEqual([{ [broken.id]: "missing", [lost.id]: "missing" }]);
+    expect(lines.filter((l) => l.includes("attachment.read_failed"))).toHaveLength(2);
+    expect(lines.join("\n")).not.toMatch(/canary|salary|budget|lost\.txt/);
   });
 });

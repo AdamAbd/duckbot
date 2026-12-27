@@ -22,6 +22,7 @@ import type {
   ChatTurnProps,
   MessageAttachmentProps,
 } from "./chat-message.types";
+import { attachmentNote } from "./model";
 
 /** Bot Markdown: same `@tanstack/markdown` parser as web, drawn with native text (typeset-chat look). */
 export function BotMarkdown({ children, streaming = false, className }: BotMarkdownProps) {
@@ -120,6 +121,7 @@ export function MessageAttachment({ attachment, align = "end", onRetry, onRemove
     );
   }
   const error = attachment.state === "error";
+  const note = attachmentNote(attachment);
   return (
     <View className={row}>
       <Attachment
@@ -139,10 +141,8 @@ export function MessageAttachment({ attachment, align = "end", onRetry, onRemove
         </AttachmentMedia>
         <AttachmentContent>
           <AttachmentTitle className="text-sm">{attachment.name}</AttachmentTitle>
-          {attachment.meta || error ? (
-            <AttachmentDescription className={cn("text-sm", error && "text-destructive")}>
-              {error ? "Couldn't upload" : attachment.meta}
-            </AttachmentDescription>
+          {note ? (
+            <AttachmentDescription className={cn("text-sm", error && "text-destructive")}>{note}</AttachmentDescription>
           ) : null}
         </AttachmentContent>
         {error && onRetry ? (

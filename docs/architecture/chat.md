@@ -93,7 +93,7 @@ An ongoing state stays on the tile. A one-time event shows as a Toast. The Compo
 | Upload failed | A red tile. Select it to try again. Send is off until the User retries or removes the file | Tile |
 | Offline | `Waiting`. The upload starts again when the connection returns | Tile |
 | Loading old messages | A placeholder with the same size as the tile | Tile |
-| File not in storage | `Not available` | Tile |
+| File that the Bot cannot read, for example because it is not in storage | `Not available` | Tile |
 | Text file above the character limit | `Read in part` | Tile |
 | File too large or type not supported | The file name and the reason. The other files stay | Toast |
 | More than four files | The first four files stay. The Toast gives the number of files that were not added | Toast |
@@ -108,16 +108,18 @@ Desktop Toasts show at the top right, below the Top Bar. Mobile Toasts show at t
 - Sent tiles show above the bubble. They use the same tile size, also for images.
 - The message stores file references. The Bot reads the files from R2 for the current Turn.
 - If the Bot cannot read one file, it answers from the other files and names the missing file.
+- If the Bot can read no file, it answers the text of the message and names each missing file.
+- The Model input says which file is not available. It also says when it has only the first part of a text.
+- The server keeps `Not available` and `Read in part` with the message, so they stay after a reload. Each new read of the files updates them.
 
 ### Not in the Code Yet
 
-The code has the limits, the upload, Retry, Remove, paste, and a simple drop overlay. Send stays off until all uploads finish. These parts are design only:
+The code has the limits, the upload, Retry, Remove, paste, and a simple drop overlay. A sent file already shows `Not available` and `Read in part`, but not on a tile. Send stays off until all uploads finish. These parts are design only:
 
 - The new tiles, the preview, the new drop overlay, and the mobile drawer
 - File names in the text and files in the `@` list
 - Upload progress and Send during an upload
 - `Undo` on the native Toast, and the new Toast positions
-- An answer when one file cannot be read. Today, one missing file stops the Turn
 
 ## Message Actions
 

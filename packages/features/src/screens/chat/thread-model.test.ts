@@ -94,6 +94,12 @@ function input(over: Partial<ThreadInput>): ThreadInput {
 }
 
 describe("buildThread", () => {
+  it("gives a User message the file states of the server", () => {
+    const parts = [{ type: "text" as const, content: "hi", fileStates: { f1: "missing" as const } }];
+    const [item] = buildThread(input({ messages: [msg("u1", "user", "hi", "r1", 1, { parts })] }));
+    expect(item).toMatchObject({ kind: "user", fileStates: { f1: "missing" } });
+  });
+
   it("renders a user turn, then one Bot item with trace and text", () => {
     const items = buildThread(
       input({

@@ -497,6 +497,8 @@ export const sections: Section[] = [
             attachment={{ id: "c", kind: "file", name: "big.zip", state: "error" }}
             onRemove={() => {}}
           />
+          <MessageAttachment attachment={{ id: "d", kind: "file", name: "renewal.pdf", state: "missing" }} />
+          <MessageAttachment attachment={{ id: "e", kind: "file", name: "log.txt", state: "partial" }} />
         </Row>
         <ChatDivider kind="new" label="New since you left" />
         <ChatDivider kind="system" label="Research Bot joined" />
