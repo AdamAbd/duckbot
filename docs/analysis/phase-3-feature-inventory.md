@@ -70,15 +70,14 @@ These rules apply to all groups today:
 [Gap brief](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2255-421609)
 
 - **Routes:** No own route. The cards show in `/chat/<bot>`, Groups, Channels, Threads, and Desk.
-- **Actions:** Approve, Deny. For an email: read, Edit, Save, and Send. For a Secret: enter the value and save it to the Vault. PR #97 shows all values of a Routine change, also on Desk, and says `Nothing changed` after Deny.
+- **Actions:** Approve, Deny. For an email: read, Edit, Save, and Send. For a Secret: enter the value and save it to the Vault, or select `Not now`, also on Desk. PR #97 shows all values of a Routine change, also on Desk, and says `Nothing changed` after Deny.
 - **Recovery today:**
-  - `Retry`: a failed answer shows a Toast in chat and keeps the card. A Secret that does not save keeps its form.
+  - `Retry`: a failed answer shows a Toast in chat and keeps the card. A Secret that does not save keeps its form and shows the error. A Secret request that does not load shows `Try again` ([#47]).
   - `Expired`: after 24 hours, the card shows `Expired` without buttons.
   - `Denied`: Deny shows a result row. A second answer shows `This was already answered.` The daily email limit disables Send.
 - **Missing states:**
   - Full request, status label, result of the first answer, correct result text for each Action Class, and closure without `Deny`: [#46].
   - Error on the card instead of only a Toast: [#46]. The busy text `Denying...` exists.
-  - Secret request that does not load, `Not now`, and the host: [#47]. Today the card disappears after a load error.
 
 ### 04 · Desk and Memory
 

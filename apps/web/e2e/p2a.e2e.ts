@@ -273,6 +273,19 @@ describe("M6 Groups", () => {
     expect((await state()).working).toEqual([]);
   });
 
+  it("a retry with the same idempotency key saves no second message", async () => {
+    await api.updateGroup(groupId, { responderMode: "mention" });
+    const key = `msg_${crypto.randomUUID()}`;
+    await api.postGroupMessage(groupId, "Saved one time", key);
+    // The answer returns after the save: the message is there at once.
+    const count = async () => (await state()).messages.filter((m) => m.text === "Saved one time").length;
+    expect(await count()).toBe(1);
+    await api.postGroupMessage(groupId, "Saved one time", key);
+    expect(await count()).toBe(1);
+    await expect(api.postGroupMessage(groupId, "Another text", key)).rejects.toMatchObject({ status: 409 });
+    await expect(api.postGroupMessage(groupId, "Bad key", "no spaces allowed")).rejects.toMatchObject({ status: 400 });
+  });
+
   it("Mention mode: only the mentioned Bot replies", async () => {
     await api.updateGroup(groupId, { responderMode: "mention" });
     await api.postGroupMessage(groupId, "Anyone?");
@@ -339,6 +352,7 @@ describe("M6 Groups", () => {
     await expect(api.postGroupMessage(groupId, "hi")).rejects.toMatchObject({ status: 409 });
     await api.deleteGroup(groupId);
     await expect(api.getGroup(groupId)).rejects.toMatchObject({ status: 404 });
+    await expect(api.groupState(groupId)).rejects.toMatchObject({ status: 404 });
   });
 });
 
@@ -404,6 +418,20 @@ describe("M6 Channels", () => {
       "label-change reply",
     );
     expect(reply.markdown).toContain("status=done");
+  });
+
+  it("a retry with the same idempotency key opens no second Thread and saves no second reply", async () => {
+    const [threadKey, replyKey] = [`msg_${crypto.randomUUID()}`, `msg_${crypto.randomUUID()}`];
+    const body = { markdown: "Opened one time", idempotencyKey: threadKey };
+    const { threadId } = await api.postThread(CH, body);
+    expect(await api.postThread(CH, body)).toEqual({ threadId });
+    const reply = { markdown: "Replied one time", idempotencyKey: replyKey };
+    await api.postReply(CH, threadId, reply);
+    await api.postReply(CH, threadId, reply);
+    const { threads } = await api.channelState(CH);
+    expect(threads.filter((t) => t.opening.markdown === body.markdown)).toHaveLength(1);
+    expect((await thread(threadId)).replies.filter((r) => r.markdown === reply.markdown)).toHaveLength(1);
+    await expect(thread("cthr_unknown")).rejects.toMatchObject({ status: 404 });
   });
 
   it("Round Limit stops two Bots that mention each other in a Thread", async () => {

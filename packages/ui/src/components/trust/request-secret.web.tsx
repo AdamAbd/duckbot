@@ -14,14 +14,17 @@ export function RequestSecretCard({
   title,
   description = "Saved to your Vault. Chat, Memory and logs never see the value.",
   placeholder = "Paste key",
+  host,
   onSave,
+  onCancel,
   status = "idle",
   message,
   className,
 }: RequestSecretCardProps) {
   const [value, setValue] = useState("");
+  const busy = status === "saving" || status === "cancelling";
   const submit = () => {
-    if (!value) return;
+    if (!value || busy) return;
     onSave?.(value);
     setValue("");
   };
@@ -40,15 +43,28 @@ export function RequestSecretCard({
     );
   }
   return (
-    <ThreadCard className={className} title={title} description={description}>
+    <ThreadCard
+      className={className}
+      title={title}
+      description={
+        host ? (
+          <>
+            <p>{description}</p>
+            <p className="[overflow-wrap:anywhere]">Used only with {host}</p>
+          </>
+        ) : (
+          description
+        )
+      }
+    >
       <form
-        className="flex items-start gap-2"
+        className="flex flex-wrap items-start justify-end gap-2"
         onSubmit={(e) => {
           e.preventDefault();
           submit();
         }}
       >
-        <div className="flex flex-1 flex-col gap-1.5">
+        <div className="flex min-w-48 flex-1 flex-col gap-1.5">
           <InputGroup>
             <InputGroupInput
               type="password"
@@ -58,16 +74,26 @@ export function RequestSecretCard({
               placeholder={placeholder}
               value={value}
               onChange={(e) => setValue(e.target.value)}
-              disabled={status === "saving"}
+              disabled={busy}
               aria-invalid={status === "error" ? true : undefined}
             />
           </InputGroup>
-          {status === "error" && message ? <p className="text-destructive">{message}</p> : null}
+          {status === "error" && message ? (
+            <p role="alert" className="text-destructive">
+              {message}
+            </p>
+          ) : null}
         </div>
-        <Button type="submit" disabled={!value || status === "saving"}>
+        <Button type="submit" disabled={!value || busy}>
           {status === "saving" ? <Spinner data-icon="inline-start" aria-hidden /> : null}
-          Save
+          {status === "saving" ? "Saving…" : "Save"}
         </Button>
+        {onCancel ? (
+          <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>
+            {status === "cancelling" ? <Spinner data-icon="inline-start" aria-hidden /> : null}
+            Not now
+          </Button>
+        ) : null}
       </form>
     </ThreadCard>
   );

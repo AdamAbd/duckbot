@@ -1,5 +1,6 @@
 import {
   useChannelState,
+  useChannels,
   useContinueThread,
   useDeleteChannel,
   usePostReply,
@@ -8,14 +9,12 @@ import {
   useThread,
   useUpdateChannel,
 } from "@duckbot/data";
-import type { ChannelPost, ChannelState, ThreadSummary } from "@duckbot/domain";
+import type { ChannelPost, ChannelState, ChannelView, ThreadSummary } from "@duckbot/domain";
 import {
   Badge,
   Box,
   ChatMessage,
   ChatTurn,
-  Composer,
-  ErrorCard,
   MessageAttachment,
   MessageList,
   RepliesDivider,
@@ -28,15 +27,16 @@ import {
   type DuckCharacter,
   type MessageListItem,
 } from "@duckbot/ui";
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { AppPage } from "../../app/app-page";
 import { NotFoundScreen, useDocumentTitle, useRouteParams } from "../../app/route-frame";
 import { useNavigation, useSearchUpdater } from "../../navigation";
-import { composerText } from "../chat/composer-text";
+import { useOutbox, type Deliver } from "../chat/outbox";
 import { isNothingToReportMessage } from "../chat/thread-model";
-import { useComposerDraft } from "../chat/use-composer-draft";
 import { splitLabels } from "./labels";
 import { botCharacter } from "../bots/contacts";
+import { ArchivedComposer, SurfaceComposer } from "../bots/surface-composer";
+import { SurfaceLoadError, SurfaceRefreshError, surfaceLoad } from "../bots/surface-load";
 import { SurfaceMenu } from "../bots/surface-menu";
 import {
   SurfaceCards,
@@ -61,30 +61,99 @@ const SUMMARY_REQUEST = "Summarize this thread in a few lines.";
 
 export function ChannelScreen() {
   const { channel = "" } = useRouteParams();
-  const state = useChannelState(channel);
-  useSurfaceLive("channel", channel || null);
-  if (state.isLoading)
-    return (
-      <AppPage active="chats">
+  return <ChannelPage key={channel} slug={channel} />;
+}
+
+/** One page for all load states, so a Retry that works does not reset the Composer. */
+function ChannelPage({ slug }: { slug: string }) {
+  const state = useChannelState(slug);
+  const load = surfaceLoad(state);
+  useSurfaceLive("channel", slug && load !== "missing" ? slug : null);
+  // Before the Threads load, the Contacts Panel can already know the Channel.
+  const known = useChannels().data?.find((c) => c.slug === slug);
+  const nav = useNavigation();
+  const setSearch = useSearchUpdater();
+  const { mutateAsync: postThread } = usePostThread(slug);
+  if (!slug || load === "missing") return <NotFoundScreen />;
+  const channel = state.data?.channel ?? known;
+  const openThread = nav.search.thread ?? null;
+  const retry = () => void state.refetch();
+  const deliver: Deliver = (text, idempotencyKey) => {
+    const { labels, markdown } = splitLabels(text);
+    // A message with only labels has no text to post: send it as the User wrote it.
+    if (!markdown) return postThread({ markdown: text, idempotencyKey });
+    return postThread({ markdown, idempotencyKey, ...(Object.keys(labels).length > 0 ? { labels } : {}) });
+  };
+  return (
+    <AppPage
+      active="chats"
+      topBar={channel ? <ChannelTopBar channel={channel} /> : undefined}
+      composer={
+        !channel ? undefined : channel.archived ? (
+          <ArchivedComposer draftKey={`duckbot.draft.channel.${slug}`} label="This channel is archived." />
+        ) : (
+          <SurfaceComposer
+            draftKey={`duckbot.draft.channel.${slug}`}
+            placeholder={`Message #${channel.slug}`}
+            deliver={deliver}
+          />
+        )
+      }
+      rightPanel={
+        openThread && state.data ? (
+          <ThreadPanelHost
+            key={openThread}
+            slug={slug}
+            channel={state.data.channel}
+            thread={openThread}
+            onClose={() => setSearch({ thread: undefined })}
+          />
+        ) : undefined
+      }
+    >
+      {state.data ? (
+        <ChannelThreads
+          state={state.data}
+          notice={
+            load === "failed" ? (
+              <SurfaceRefreshError onRetry={retry} className="mx-auto w-full max-w-chat-column px-4 pt-3" />
+            ) : null
+          }
+        />
+      ) : load === "failed" ? (
+        <SurfaceLoadError subject="Channel" onRetry={retry} />
+      ) : (
         <Box className="flex flex-1 items-center justify-center">
           <Spinner />
         </Box>
-      </AppPage>
-    );
-  if (!state.data)
-    return state.error ? (
-      <AppPage active="chats">
-        <ErrorCard
-          title="Couldn't load this channel"
-          description="Check your connection."
-          onRetry={() => void state.refetch()}
-          className="mx-auto mt-6 max-w-chat-column"
+      )}
+    </AppPage>
+  );
+}
+
+function ChannelTopBar({ channel }: { channel: ChannelView }) {
+  const { slug } = channel;
+  const nav = useNavigation();
+  const update = useUpdateChannel(slug);
+  const remove = useDeleteChannel();
+  return (
+    <TopBar
+      actions={
+        <SurfaceMenu
+          kind="Channel"
+          name={`#${channel.slug}`}
+          archived={channel.archived}
+          onRename={(name) =>
+            update.mutate({ name }, { onSuccess: (c) => nav.navigate(`/channels/${c.slug}`, { replace: true }) })
+          }
+          onArchive={(archived) => update.mutate({ archived })}
+          onDelete={() => remove.mutate(slug, { onSuccess: () => nav.navigate("/desk", { replace: true }) })}
+          pending={update.isPending || remove.isPending}
+          error={remove.error}
         />
-      </AppPage>
-    ) : (
-      <NotFoundScreen />
-    );
-  return <ChannelView key={channel} slug={channel} state={state.data} />;
+      }
+    />
+  );
 }
 
 function repliers(summary: ThreadSummary, members: MemberIndex): DuckCharacter[] {
@@ -138,18 +207,12 @@ function Post({ post, members, timeZone }: { post: ChannelPost; members: MemberI
   );
 }
 
-function ChannelView({ slug, state }: { slug: string; state: ChannelState }) {
+function ChannelThreads({ state, notice }: { state: ChannelState; notice: ReactNode }) {
   const { channel } = state;
   useDocumentTitle(`#${channel.slug}`);
-  const nav = useNavigation();
   const setSearch = useSearchUpdater();
   const time = useSurfaceTime();
-  const postThread = usePostThread(slug);
-  const update = useUpdateChannel(slug);
-  const remove = useDeleteChannel();
-  const draftStore = useComposerDraft(`duckbot.draft.channel.${slug}`);
   const members = useMemo(() => memberIndex(channel.members), [channel.members]);
-  const openThread = nav.search.thread ?? null;
 
   const visibleThreads = state.threads.filter((t) => !isHiddenChannelPost(t.opening));
   const items: MessageListItem[] = visibleThreads.map((t) => {
@@ -174,127 +237,66 @@ function ChannelView({ slug, state }: { slug: string; state: ChannelState }) {
     };
   });
 
-  const send = (text: string) => {
-    if (!text || channel.archived) return;
-    const { labels, markdown } = splitLabels(text);
-    if (!markdown) return;
-    draftStore.clear();
-    postThread.mutate({ markdown, ...(Object.keys(labels).length > 0 ? { labels } : {}) });
-  };
-
   return (
-    <AppPage
-      active="chats"
-      topBar={
-        <TopBar
-          actions={
-            <SurfaceMenu
-              kind="Channel"
-              name={`#${channel.slug}`}
-              archived={channel.archived}
-              onRename={(name) =>
-                update.mutate({ name }, { onSuccess: (c) => nav.navigate(`/channels/${c.slug}`, { replace: true }) })
-              }
-              onArchive={(archived) => update.mutate({ archived })}
-              onDelete={() => remove.mutate(slug, { onSuccess: () => nav.navigate("/desk", { replace: true }) })}
-              pending={update.isPending || remove.isPending}
-              error={remove.error}
-            />
-          }
-        />
-      }
-      composer={
-        channel.archived ? (
-          <Text className="text-center text-sm text-muted-foreground">This channel is archived.</Text>
-        ) : (
-          <Composer
-            placeholder={`Message #${channel.slug}`}
-            state="idle"
-            defaultValue={draftStore.initialValue || undefined}
-            onChange={draftStore.onChange}
-            onSubmit={(message) => send(composerText(message.markdown))}
-          />
-        )
-      }
-      rightPanel={
-        openThread ? (
-          <ThreadPanelHost
-            key={openThread}
-            slug={slug}
-            channelName={`#${channel.slug}`}
-            thread={openThread}
-            members={members}
-            archived={channel.archived}
-            onClose={() => setSearch({ thread: undefined })}
-          />
-        ) : undefined
-      }
-    >
-      <Box className="flex min-h-0 flex-1 flex-col">
-        {channel.description ? (
-          <Text className="mx-auto w-full max-w-chat-column px-4 pt-4 text-sm text-muted-foreground">
-            {channel.description}
-          </Text>
-        ) : null}
-        <MessageList items={items} label={`#${channel.slug}`} />
-      </Box>
-    </AppPage>
+    <Box className="flex min-h-0 flex-1 flex-col">
+      {notice}
+      {channel.description ? (
+        <Text className="mx-auto w-full max-w-chat-column px-4 pt-4 text-sm text-muted-foreground">
+          {channel.description}
+        </Text>
+      ) : null}
+      <MessageList items={items} label={`#${channel.slug}`} />
+    </Box>
   );
 }
 
 function ThreadPanelHost({
   slug,
-  channelName,
+  channel,
   thread,
-  members,
-  archived,
   onClose,
 }: {
   slug: string;
-  channelName: string;
+  channel: ChannelView;
   thread: string;
-  members: MemberIndex;
-  archived: boolean;
   onClose: () => void;
 }) {
   const detail = useThread(slug, thread);
-  const reply = usePostReply(slug, thread);
+  const load = surfaceLoad(detail);
+  const { mutateAsync: postReply } = usePostReply(slug, thread);
   const more = useContinueThread(slug, thread);
-  const draftStore = useComposerDraft(`duckbot.draft.thread.${slug}.${thread}`);
+  const draftKey = `duckbot.draft.thread.${slug}.${thread}`;
+  const { sendOnce } = useOutbox(draftKey);
+  const members = useMemo(() => memberIndex(channel.members), [channel.members]);
   const time = useSurfaceTime();
-  const d = detail.data;
+  const d = load === "missing" ? undefined : detail.data;
+  const retry = () => void detail.refetch();
+  const deliver: Deliver = (markdown, idempotencyKey) => postReply({ markdown, idempotencyKey });
   const visibleReplies = (d?.replies ?? []).filter((r) => !isHiddenChannelPost(r));
   const count = visibleReplies.length;
   return (
     <ThreadPanel
-      channel={channelName}
+      channel={`#${channel.slug}`}
       onClose={onClose}
       composer={
-        archived || !d ? undefined : (
-          <Composer
-            placeholder="Reply…"
-            state="idle"
-            defaultValue={draftStore.initialValue || undefined}
-            onChange={draftStore.onChange}
-            onSubmit={(message) => {
-              const markdown = composerText(message.markdown);
-              if (markdown) {
-                draftStore.clear();
-                reply.mutate({ markdown });
-              }
-            }}
-          />
+        !d ? undefined : channel.archived ? (
+          <ArchivedComposer draftKey={draftKey} />
+        ) : (
+          <SurfaceComposer draftKey={draftKey} placeholder="Reply…" deliver={deliver} />
         )
       }
     >
       {!d ? (
-        detail.isLoading ? (
-          <Spinner />
-        ) : (
+        load === "missing" ? (
           <Text className="text-sm text-muted-foreground">This thread is gone.</Text>
+        ) : load === "failed" ? (
+          <SurfaceLoadError subject="Thread" onRetry={retry} />
+        ) : (
+          <Spinner />
         )
       ) : (
         <Box className="flex flex-col gap-6">
+          {load === "failed" ? <SurfaceRefreshError onRetry={retry} /> : null}
           <ChatTurn>
             <Post post={d.thread.opening} members={members} timeZone={time.timeZone} />
             <Labels labels={d.thread.labels} />
@@ -308,7 +310,7 @@ function ThreadPanelHost({
           {d.roundLimitReached ? (
             <RoundLimit
               onContinue={() => (more.isPending ? undefined : more.mutate(3))}
-              onSummary={() => (reply.isPending ? undefined : reply.mutate({ markdown: SUMMARY_REQUEST }))}
+              onSummary={() => sendOnce(SUMMARY_REQUEST, deliver)}
             />
           ) : null}
           {d.working.length > 0 ? (

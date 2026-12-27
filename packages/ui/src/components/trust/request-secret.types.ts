@@ -10,8 +10,15 @@ export interface RequestSecretCardProps {
    * (never into chat, Memory or logs) and then sets `status`.
    */
   onSave?: (value: string) => void;
-  /** `saving` shows a spinner; `saved` shows the saved line; `error` shows `message`. */
-  status?: "idle" | "saving" | "saved" | "error";
+  /** Host that receives the Secret, from the server record. Shows `Used only with <host>`. */
+  host?: string;
+  /** Shows `Not now`. The caller cancels the request on the server and then replaces the card. */
+  onCancel?: () => void;
+  /**
+   * `saving` and `cancelling` show a spinner and stop both buttons; `saved` shows the saved line;
+   * `error` shows `message`.
+   */
+  status?: "idle" | "saving" | "cancelling" | "saved" | "error";
   message?: string;
   className?: string;
 }

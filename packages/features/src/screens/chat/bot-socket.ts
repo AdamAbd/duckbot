@@ -43,7 +43,7 @@ export interface SendTextInput {
 
 const DEFAULT_BACKOFF = [250, 500, 1000, 2000, 4000, 5000] as const;
 
-function newId(prefix: string): string {
+export function newId(prefix: string): string {
   const uuid =
     typeof crypto !== "undefined" && "randomUUID" in crypto
       ? crypto.randomUUID()
