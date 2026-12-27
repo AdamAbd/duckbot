@@ -195,7 +195,10 @@ export function useResolveApproval(bot: string) {
     mutationFn: (args: { id: string } & RouteBody<"resolveApproval">) =>
       api.resolveApproval(bot, args.id, { approved: args.approved, editedArgs: args.editedArgs }),
     // The card shows "Approved" only from this server-confirmed state.
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["bots", bot, "approvals"] }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["tasks"] });
+      return qc.invalidateQueries({ queryKey: ["bots", bot, "approvals"] });
+    },
   });
 }
 
@@ -645,7 +648,10 @@ export function useLiveInvalidation(bot: string, store: LiveStore, threadId = "m
     }
   }, [qc, bot, threadId, version]);
   useEffect(() => {
-    if (approvals !== "{}") void qc.invalidateQueries({ queryKey: ["bots", bot, "approvals"] });
+    if (approvals === "{}") return;
+    void qc.invalidateQueries({ queryKey: ["bots", bot, "approvals"] });
+    // A Task shows the open Approval of the Run that works on it.
+    void qc.invalidateQueries({ queryKey: ["tasks"] });
   }, [qc, bot, approvals]);
   useEffect(() => {
     if (!statuses) return;
@@ -708,6 +714,7 @@ export function useResolveDeskApproval() {
     mutationFn: (args: { bot: string; id: string } & RouteBody<"resolveApproval">) =>
       api.resolveApproval(args.bot, args.id, { approved: args.approved, editedArgs: args.editedArgs }),
     onSuccess: async (_d, args) => {
+      void qc.invalidateQueries({ queryKey: ["tasks"] });
       await qc.invalidateQueries({ queryKey: ["desk"] });
       await qc.invalidateQueries({ queryKey: ["bots", args.bot, "approvals"] });
     },

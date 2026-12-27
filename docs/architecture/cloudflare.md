@@ -94,7 +94,7 @@ Mandatory DO rules:
 |---|---|---|
 | `block` | D1 `bots.deleting_at` | Mark only. From now on no request, Trigger, email, or Bot finds this Bot |
 | `stop` | Active work and alarms of `BotAgent` | Active turns, Coding Agent Runs, Routines, Heartbeat, Dreaming, and open sockets. If a Computer does not confirm the stop, the step fails |
-| `surfaces` | `GroupDO`, `ChannelDO`, D1 `group_members`, `channel_members`, `groups.lead_bot_id` | Memberships, queued replies, and active replies. If the Bot was the lead, the Chief of Staff or the oldest member becomes the lead |
+| `surfaces` | `GroupDO`, `ChannelDO`, D1 `group_members`, `channel_members`, `groups.lead_bot_id` | Memberships, queued replies, and active replies. If the Bot was the lead, the Chief of Staff or the oldest member becomes the lead. Then a linked Thread gets its `Task ready` post if its Task waited only on this Bot |
 | `memory-index` | Vectorize | Vectors of Long-term Memory. The ids are in the `BotAgent`, so this step is before `object` |
 | `object` | `BotAgent` SQLite and alarms | Chats, Memory, Activity Log, Tasks, Routines, Triggers, Runs, Approvals, Usage, Coding Agent Runs, and settings |
 | `files` | R2 `attachments/<user>/<bot>/`, `archive/<user>/<bot>/`, `reports/<id>.html` | Attachments, archived Activity Logs, and reports. The report keys are in D1, so this step is before `directory` |

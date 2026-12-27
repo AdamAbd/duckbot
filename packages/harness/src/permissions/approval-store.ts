@@ -7,7 +7,7 @@ import {
   type InterruptKind,
 } from "@duckbot/domain";
 import { approvals } from "@duckbot/db/bot-agent";
-import { and, eq, lte } from "drizzle-orm";
+import { and, asc, eq, gt, lte } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 
 /**
@@ -112,6 +112,19 @@ export class ApprovalStore {
       ? this.db.select().from(approvals).where(eq(approvals.status, status)).all()
       : this.db.select().from(approvals).all();
     return rows.map((r) => this.toDomain(r)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  /**
+   * Approvals that wait for the User now, oldest first. Changes nothing: only the `expireApproval`
+   * alarm can expire an Approval with its side effects.
+   */
+  open(): Array<Pick<typeof approvals.$inferSelect, "id" | "runId" | "background">> {
+    return this.db
+      .select({ id: approvals.id, runId: approvals.runId, background: approvals.background })
+      .from(approvals)
+      .where(and(eq(approvals.status, "pending"), gt(approvals.expiresAt, this.now().getTime())))
+      .orderBy(asc(approvals.createdAt))
+      .all();
   }
 
   /** Mark pending Approvals past expiry as `expired` (= Deny). Returns the expired ids. */

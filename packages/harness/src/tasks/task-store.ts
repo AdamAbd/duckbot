@@ -28,8 +28,9 @@ import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
  * Lease safety: the Task row lives only in the `BotAgent` Durable Object of its assigned Bot, and
  * every Lease change below reads and writes that row synchronously (Durable Object SQLite, no
  * `await` between the check and the write). The Durable Object runs one call at a time, so two
- * claims can never both succeed. Expired Leases are released on every read (the Task returns to
- * `todo`); the Bot also schedules `expireLeases` at the next expiry so the board updates on time.
+ * claims can never both succeed. A read shows an expired Lease as released (`todo`) but does not
+ * write it: only `sweep` (the `expireLeases` alarm) or a change of that Task saves and reports it,
+ * so the linked Thread always gets its `Task ready` post.
  */
 
 type Db = DrizzleSqliteDODatabase<Record<string, unknown>>;
@@ -56,16 +57,16 @@ export class TaskStore {
   ) {}
 
   private toView(r: Row): TaskView {
+    const stored = { status: r.status, lease: r.lease ? normalizeLease(r.lease as Lease) : null };
     const task = {
       id: r.id,
       title: r.title,
       notes: r.notes,
-      status: r.status,
+      ...releaseExpiredLease(stored, this.clock.now()),
       assignedBotId: this.botId,
       origin: r.origin as TaskOrigin,
       dependsOn: (r.dependsOn as string[]) ?? [],
       labels: (r.labels as string[]) ?? [],
-      lease: r.lease ? normalizeLease(r.lease as Lease) : null,
       link: r.link,
       thread: (r.thread as TaskThreadLink | null) ?? null,
       detail: r.detail,
@@ -117,18 +118,16 @@ export class TaskStore {
   }
 
   list(status?: TaskStatus): TaskView[] {
-    this.sweep();
     return this.db
       .select()
       .from(tasks)
-      .where(status ? eq(tasks.status, status) : undefined)
       .orderBy(desc(tasks.updatedAt))
       .all()
-      .map((r) => this.toView(r));
+      .map((r) => this.toView(r))
+      .filter((t) => !status || t.status === status);
   }
 
   get(id: string): TaskView | null {
-    this.sweep();
     const r = this.db.select().from(tasks).where(eq(tasks.id, id)).get();
     return r ? this.toView(r) : null;
   }
@@ -167,13 +166,13 @@ export class TaskStore {
     options: { depsMet?: boolean } = {},
   ): { task: TaskView; change: TaskChange | null } {
     const input = UpdateTaskInput.parse(raw);
-    this.sweep();
     const r = this.row(id);
     const now = this.clock.now();
-    let next: { status: TaskStatus; lease: Lease | null } = { status: r.status, lease: r.lease as Lease | null };
+    // An expired Lease is saved as released here, so the change is reported one time.
+    let next = releaseExpiredLease({ status: r.status, lease: r.lease as Lease | null }, now);
     try {
       if (input.status !== undefined) {
-        next = moveTask({ status: r.status, lease: next.lease }, input.status, actor, now, options);
+        next = moveTask(next, input.status, actor, now, options);
       } else if (
         actor.kind !== "user" &&
         next.lease &&
@@ -212,7 +211,6 @@ export class TaskStore {
     durationMs?: number,
     options: { depsMet?: boolean } = {},
   ): { task: TaskView; change: TaskChange | null } {
-    this.sweep();
     const r = this.row(id);
     const now = this.clock.now();
     try {
@@ -229,7 +227,6 @@ export class TaskStore {
 
   /** Release a Lease (holder or User). */
   release(id: string, actor: TaskActor): { task: TaskView; change: TaskChange | null } {
-    this.sweep();
     const r = this.row(id);
     try {
       this.write(id, releaseLease({ status: r.status, lease: r.lease as Lease | null }, actor, this.clock.now()));

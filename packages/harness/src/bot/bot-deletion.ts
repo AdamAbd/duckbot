@@ -23,7 +23,10 @@ export const BOT_DELETION_STEPS = [
   "block",
   /** Stop turns, Routines, Heartbeat, Dreaming, and Coding Agent Runs. */
   "stop",
-  /** Leave Groups and Channels. The messages stay, with the name. */
+  /**
+   * Leave Groups and Channels. The messages stay, with the name. Then the Threads of Tasks that
+   * waited on this Bot get their `Task ready` post.
+   */
   "surfaces",
   /** Vectorize. Needs the Memory ids in the Durable Object, so it runs before `object`. */
   "memory-index",
@@ -51,7 +54,9 @@ export interface BotDeletionPorts {
   db: DrizzleSqliteDODatabase<typeof schema>;
   userId: string;
   env: Pick<HarnessEnv, "DB" | "R2">;
-  bot(botId: string): Promise<Pick<BotAgent, "prepareDeletion" | "clearMemoryIndex" | "destroyBot">>;
+  bot(
+    botId: string,
+  ): Promise<Pick<BotAgent, "prepareDeletion" | "releaseDependentTasks" | "clearMemoryIndex" | "destroyBot">>;
   group(groupId: string): Promise<Pick<GroupDO, "removeMember">>;
   channel(channelId: string): Promise<Pick<ChannelDO, "removeMember">>;
   relay(): Pick<DesktopRelay, "forgetBot">;
@@ -204,6 +209,7 @@ export class BotDeletions {
           .bind(id, botId)
           .run();
       }
+      await (await this.p.bot(botId)).releaseDependentTasks();
     },
 
     "memory-index": async (botId) => (await this.p.bot(botId)).clearMemoryIndex(),
