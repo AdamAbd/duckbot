@@ -1503,10 +1503,8 @@ describe("Expiry of an Approval (#111)", () => {
       const last = t.boot();
       await settle();
       expect(t.turn("run_bg")?.status).toBe("stopped");
-      expect(t.db.select().from(schema.approvals).all()).toMatchObject([
-        { status: "approved", closedBy: "stop" },
-        { status: "denied", closedBy: "stop" },
-      ]);
+      expect(t.ids.map(t.status)).toEqual(["approved", "denied"]);
+      expect(t.db.select().from(schema.approvals).all()).toMatchObject([{ closedBy: "stop" }, { closedBy: "stop" }]);
       expect(continuations(t)).toEqual([]);
       expect(await last.listRoutines()).toEqual([]);
     });
