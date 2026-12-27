@@ -271,7 +271,7 @@ export function useSecrets() {
   return useAuthQuery({ queryKey: queryKeys.secrets, queryFn: () => api.listSecrets() });
 }
 
-/** `poll`: for a page without a Bot socket (Desk). It stops when any Surface answered the card. */
+/** `poll`: for a page without a Bot socket (Desk, a Group, a Channel). It stops when any Surface answered the card. */
 export function useSecretRequest(id: string, { poll = false }: { poll?: boolean } = {}) {
   const api = useApiClient();
   return useAuthQuery({

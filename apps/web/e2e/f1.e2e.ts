@@ -238,6 +238,9 @@ describe("F1 web app", () => {
     a.clickButton("Save", { last: true });
     a.waitText("Saved to your Vault", 30_000);
     shot(a, "C6-key-saved");
+    // The Bot continues with the name only. The next test sends a message after this Turn.
+    a.waitText("the User saved E2E_TOOL_TOKEN in Vault", 30_000);
+    a.waitFor(`!document.querySelector('button[aria-label="Stop"]')`, 30_000);
     expect(a.js<boolean>(`document.documentElement.outerHTML.includes(${JSON.stringify(TOOL_CANARY)})`)).toBe(false);
     expect(threadJson(a)).not.toContain(TOOL_CANARY);
     for (const path of ["memory", "memory/profile", "memory/long-term", "memory/changelog"]) {

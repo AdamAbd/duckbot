@@ -1,3 +1,5 @@
+import type { SurfaceCard } from "@duckbot/domain";
+
 /**
  * Surface Runs (M5, M6): a Bot works for a Surface other than its own 1:1 chat. Three kinds:
  *
@@ -45,6 +47,7 @@ export type SurfaceRunEvent =
       /** Reply text so far (redacted). */
       text: string;
       approvalIds: string[];
+      secretRequestIds?: string[];
     }
   | { type: "approval"; runId: string; botId: string; approvalId: string; status: string }
   | {
@@ -55,6 +58,8 @@ export type SurfaceRunEvent =
       /** Final reply (redacted). Empty when the Bot said nothing. */
       text: string;
       failedSteps: number;
+      /** `request_secret` cards of the last turn. The Run does not wait for them. */
+      secretRequestIds?: string[];
     };
 
 /** `surface_runs.meta` of the receiving Bot (continuations after Approvals read it again). */
@@ -66,6 +71,11 @@ export interface StoredSurface {
 /** What a Group, a Channel, or a delegating Bot implements to receive Surface Run events. */
 export interface SurfaceRunListener {
   surfaceEvent(targetId: string, meta: Record<string, unknown>, event: SurfaceRunEvent): Promise<void>;
+}
+
+/** Request Secret Cards for the message of the Bot. `UserHub` has the name, the host, and the status. */
+export function secretCards(event: { secretRequestIds?: string[] }): SurfaceCard[] {
+  return (event.secretRequestIds ?? []).map((requestId) => ({ type: "secret-request", requestId }));
 }
 
 /** First line of a reply, for Desk titles and notices. */

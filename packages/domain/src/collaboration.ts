@@ -155,6 +155,8 @@ export type UpdateGroupInput = z.infer<typeof UpdateGroupInput>;
 export const SurfaceCard = z.discriminatedUnion("type", [
   /** Approval from the `ApprovalStore` of Bot `bot` (slug). */
   z.object({ type: z.literal("approval"), approvalId: Id, bot: Slug }),
+  /** `request_secret` card. The name, the host, and the status come from the server record. */
+  z.object({ type: z.literal("secret-request"), requestId: Id }),
   /** Round Limit card (Group) or notice (Channel Thread). */
   z.object({ type: z.literal("round-limit") }),
   /** Static read-only report on R2 behind a revocable link. */

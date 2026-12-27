@@ -47,6 +47,14 @@ describe("native ChatMessage", () => {
     expect(container.querySelector(".flex-row-reverse")).toBeTruthy();
   });
 
+  it("shows only the header when a Bot message has cards and no text", () => {
+    const { container } = render(
+      <ChatMessage sender="bot" text="" header={{ name: "Research Bot", character: "research-bot" }} />,
+    );
+    expect(screen.getByText("Research Bot")).toBeTruthy();
+    expect(container.querySelector(".rounded-bubble")).toBeNull();
+  });
+
   it("calls Copy and Retry from the footer", () => {
     const onCopy = vi.fn();
     const onRetry = vi.fn();

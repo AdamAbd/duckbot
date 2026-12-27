@@ -25,6 +25,7 @@ import { FakeTextAdapter, type FakeResponse } from "@tanstack/ai/testing";
  * | `/think <text>`           | Thinking text, then `Echo: <text>`.                              |
  * | `/loop`                   | The same `echo_read` call 7 times (loop guard blocks the 6th).   |
  * | `Email from …` + `/probe`  | The first `/probe` line of an Email Run body (M8 E2E).           |
+ * | Transcript + `/probe`     | The last line of a Group or Channel transcript, from the User.    |
  * | `Group routing: …`        | JSON array of the Bots whose name or slug the User message says. |
  * | anything else             | `Echo: <all User texts since the last Bot reply>`.               |
  *
@@ -77,7 +78,9 @@ export function echoResponse(messages: ReadonlyArray<ModelMessage>, callIndex: n
         .find((l) => l.startsWith("/"))
         ?.trim() ?? newestText)
     : newestText;
-  const firstUser = newest.startsWith("/") ? newest : (userTexts[0]?.trim() ?? "");
+  // Group and Channel Runs send a transcript: the probe is the last line, after the speaker and `@mentions`.
+  const inSurface = /(?:^|\n)User: (?:@\S+ )*(\/[^\n]*)$/.exec(newest)?.[1];
+  const firstUser = inSurface ?? (newest.startsWith("/") ? newest : (userTexts[0]?.trim() ?? ""));
 
   if (last?.role === "tool") {
     if (firstUser.startsWith("/loop") && loopCount < 7) {

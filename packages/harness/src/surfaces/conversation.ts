@@ -58,11 +58,13 @@ export interface ConversationPorts {
 }
 
 export const APPROVAL_LINE = "Asked for your Approval";
+export const SECRET_LINE = "Asked for a Secret";
 
 /** What a card says in the list. */
 export function cardLine(card: SurfaceCard | undefined): string | null {
   if (!card) return null;
   if (card.type === "approval") return APPROVAL_LINE;
+  if (card.type === "secret-request") return SECRET_LINE;
   return card.type === "round-limit" ? "Round limit reached" : card.title;
 }
 
