@@ -26,6 +26,7 @@ The web Surface and the only Cloudflare Worker. Follow the root [AGENTS.md](../.
 | Local Model emulator (port 4014) | `vp run web#emulate` |
 | Headless E2E: API slice, M2, and the F1 browser flows (`agent-browser`; set `F1_SHOTS=<dir>` for screenshots) | `vp run web#e2e` |
 | Light and dark pictures of every feature group ([steps](../../docs/testing.md#pictures-of-every-feature-group)) | `vp run web#screens` |
+| Five task times and the frame times, not in CI ([steps](../../docs/testing.md#task-times-and-frame-times)) | `vp run web#measure` |
 | Local D1 migrations | `vp run web#db:migrate` |
 | Build check without upload | `vp run web#deploy:check` |
 
