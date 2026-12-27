@@ -463,7 +463,13 @@ export function usePauseAll() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => api.pauseAll(),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["bots"] }),
+    // Offline, fail now. A stop that waits would go out later without a click.
+    networkMode: "always",
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ["bots"] }),
+        qc.invalidateQueries({ queryKey: queryKeys.computers }),
+      ]),
   });
 }
 
@@ -1290,6 +1296,9 @@ export function useComputers(options: { refreshMs?: number } = {}) {
   return useAuthQuery({
     queryKey: queryKeys.computers,
     queryFn: () => api.getComputers(true),
+    // Without a network, the page shows the error and does not load forever.
+    networkMode: "always",
+    refetchOnReconnect: true,
     refetchInterval: options.refreshMs ?? 15_000,
   });
 }
@@ -1299,6 +1308,7 @@ export function useComputerAction() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (action: Parameters<typeof api.computerAction>[0]) => api.computerAction(action),
+    networkMode: "always",
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.computers }),
   });
 }
@@ -1309,6 +1319,7 @@ export function useConfirmPairing() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (code: string) => api.confirmDesktopPairing(code),
+    networkMode: "always",
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.computers }),
   });
 }
@@ -1318,6 +1329,7 @@ export function useRevokeDesktop() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (desktopId: string) => api.revokeDesktop(desktopId),
+    networkMode: "always",
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.computers }),
   });
 }
@@ -1327,6 +1339,7 @@ export function useDetectDesktopAgents() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (desktopId: string) => api.detectDesktopAgents(desktopId),
+    networkMode: "always",
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.computers }),
   });
 }

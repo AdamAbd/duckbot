@@ -9,9 +9,11 @@ import {
   type DesktopBridge,
 } from "@duckbot/data";
 import type { CodingOutputChunk, ComputersView, DesktopView } from "@duckbot/domain";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { toast } from "@duckbot/ui";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { HeaderActionContext } from "../settings/header";
 import { NOW, Providers, fakeClient, stubDom } from "../settings/test-utils";
 import {
   BotComputer,
@@ -24,7 +26,10 @@ import {
   codingTraceState,
   lastDiff,
   outputTail,
+  pauseResultMessage,
+  type PauseResult,
 } from "./index";
+import { presenceText } from "./computers-settings";
 
 beforeAll(stubDom);
 afterEach(cleanup);
@@ -104,12 +109,13 @@ describe("ComputersSettings (G6, F1)", () => {
     const onAddKey = vi.fn();
     render(
       <Providers client={fakeClient({ getComputers: async () => view([]) })}>
-        <ComputersSettings onPair={() => undefined} onAddInstaboxKey={onAddKey} />
+        <ComputersSettings onPair={() => undefined} onAddCloud={onAddKey} />
       </Providers>,
     );
     expect(await screen.findByText("No Desktop yet")).toBeTruthy();
-    expect(screen.getByText("Install the Duck Bot Desktop app, then pair it here.")).toBeTruthy();
-    expect(screen.getByText("Add your Instabox API key to Vault")).toBeTruthy();
+    expect(screen.getByText(/Install the Duck Bot Desktop app on your computer and sign in/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Pair a Desktop" })).toBeTruthy();
+    expect(screen.getByText("No cloud computer yet")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Connect" }));
     expect(onAddKey).toHaveBeenCalled();
   });
@@ -143,12 +149,99 @@ describe("ComputersSettings (G6, F1)", () => {
         <ComputersSettings onPair={() => undefined} />
       </Providers>,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "Remove MacBook Pro" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
+    const open = async () => fireEvent.click(await screen.findByRole("button", { name: "Remove MacBook Pro" }));
+    await open();
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(revoke).not.toHaveBeenCalled();
+    await open();
+    const remove = await screen.findByRole("button", { name: "Remove" });
+    act(() => {
+      remove.click();
+      remove.click();
+    });
     await waitFor(() => expect(revoke).toHaveBeenCalledWith(DESKTOP.id));
+    expect(revoke).toHaveBeenCalledOnce();
+    expect(document.body.textContent).not.toMatch(/disconnect/i);
   });
 
-  it("Desktop app: Pair again after revoke, and Stop all calls the kill switch", async () => {
+  it("keeps the state, the access mode and Remove in view, and says since when a Desktop is offline", async () => {
+    const seen = new Date(Date.now() - 60_000).toISOString();
+    const off = { ...DESKTOP, presence: "offline" as const, lastSeenAt: seen };
+    const closed = { ...off, id: "dsk_1123456789abcdefghijklmnop", name: "Mac mini", folders: [], lastSeenAt: null };
+    render(
+      <Providers client={fakeClient({ getComputers: async () => view([off, closed]) })}>
+        <ComputersSettings onPair={() => undefined} />
+      </Providers>,
+    );
+    expect(await screen.findByText(/^Offline since \d/)).toBeTruthy();
+    expect(screen.getByText("Offline · Not connected yet")).toBeTruthy();
+    expect(screen.getByText("Read and write")).toBeTruthy();
+    expect(screen.getByText("No access")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remove MacBook Pro" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remove Mac mini" })).toBeTruthy();
+  });
+
+  it("presenceText shows the time today, and the date before", () => {
+    const now = new Date("2026-12-27T10:00:00Z");
+    const at = (lastSeenAt: string) => presenceText({ presence: "offline", lastSeenAt }, "Asia/Jakarta", now);
+    expect(at("2026-12-27T01:15:00Z")).toBe("Offline since 08:15");
+    expect(at("2026-12-26T01:15:00Z")).toBe("Offline since 26 Dec");
+    expect(at("2025-12-27T01:15:00Z")).toBe("Offline since 27 Dec 2025");
+  });
+
+  it("a full Instabox plan has one action: link a Computer that exists. Refresh offers Create again", async () => {
+    const action = vi.fn(async () => {
+      throw new ApiError(409, "conflict", "Computer limit reached.", { reason: "quota_reached" });
+    });
+    let refresh: (() => void) | undefined;
+    render(
+      <Providers
+        client={fakeClient({
+          getComputers: async () => view([], { ...NO_COMPUTER, hasKey: true }),
+          computerAction: action,
+        })}
+      >
+        <HeaderActionContext.Provider value={(a) => (refresh = a?.onAction)}>
+          <ComputersSettings onPair={() => undefined} />
+        </HeaderActionContext.Provider>
+      </Providers>,
+    );
+    const create = await screen.findByRole("button", { name: "Create Computer" });
+    act(() => {
+      create.click();
+      create.click();
+    });
+    expect(await screen.findByText(/Your Instabox plan is full/)).toBeTruthy();
+    expect(action).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("button", { name: "Create Computer" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Link Computer" })).toBeTruthy();
+    act(() => refresh!());
+    expect(await screen.findByRole("button", { name: "Create Computer" })).toBeTruthy();
+  });
+
+  it("offline: says so, keeps the last known list, and Pause all Runs is still there", async () => {
+    const getComputers = vi.fn().mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    getComputers.mockResolvedValueOnce(view([DESKTOP])).mockRejectedValue(new TypeError("Failed to fetch"));
+    let refresh: (() => void) | undefined;
+    render(
+      <Providers client={fakeClient({ getComputers })}>
+        <HeaderActionContext.Provider value={(a) => (refresh = a?.onAction)}>
+          <ComputersSettings onPair={() => undefined} />
+        </HeaderActionContext.Provider>
+      </Providers>,
+    );
+    expect(await screen.findByText("Could not load your computers")).toBeTruthy();
+    expect(screen.getByText("Check your connection and try again.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Pause all Runs" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("MacBook Pro")).toBeTruthy();
+    act(() => refresh!());
+    expect(await screen.findByText("Could not refresh")).toBeTruthy();
+    expect(screen.getByText("MacBook Pro")).toBeTruthy();
+  });
+
+  it("Desktop app: Pair again after revoke, and Pause all Runs uses the Desktop command one time", async () => {
     const bridge = fakeBridge({ paired: false, connection: { state: "revoked" } });
     (bridge.listSessions as ReturnType<typeof vi.fn>).mockResolvedValue([
       {
@@ -173,8 +266,75 @@ describe("ComputersSettings (G6, F1)", () => {
     );
     fireEvent.click(await screen.findByRole("button", { name: "Pair again" }));
     expect(onPair).toHaveBeenCalled();
-    fireEvent.click(await screen.findByRole("button", { name: "Stop all" }));
-    await waitFor(() => expect(bridge.stopAll).toHaveBeenCalled());
+    expect(await screen.findByText("1 Run on this Desktop")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Pause all Runs" }));
+    expect(bridge.stopAll).not.toHaveBeenCalled();
+    const confirm = within(await screen.findByRole("dialog")).getByRole("button", { name: "Pause all Runs" });
+    act(() => {
+      confirm.click();
+      confirm.click();
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(bridge.stopAll).toHaveBeenCalledOnce();
+  });
+});
+
+describe("Pause all Runs", () => {
+  it("web: asks first, and names the computers that did not answer", async () => {
+    const warning = vi.spyOn(toast, "warning").mockReturnValue(1);
+    const pauseAll = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValue({ stopped: 2, computersNotAnswered: ["Mac mini"], botsNotAnswered: [] });
+    render(
+      <Providers client={fakeClient({ getComputers: async () => view([DESKTOP]), pauseAll })}>
+        <ComputersSettings onPair={() => undefined} />
+      </Providers>,
+    );
+    const open = async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Pause all Runs" }));
+      return within(await screen.findByRole("dialog"));
+    };
+    fireEvent.click((await open()).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(pauseAll).not.toHaveBeenCalled();
+
+    const dialog = await open();
+    fireEvent.click(dialog.getByRole("button", { name: "Pause all Runs" }));
+    expect(await dialog.findByText("Duck Bot did not answer. Runs can still be active. Try again.")).toBeTruthy();
+    expect(warning).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByRole("button", { name: "Pause all Runs" }));
+    await waitFor(() =>
+      expect(warning).toHaveBeenCalledWith(
+        "Some Runs did not stop.",
+        expect.objectContaining({ description: "Mac mini did not answer. Runs there can still be active." }),
+      ),
+    );
+    expect(pauseAll).toHaveBeenCalledTimes(2);
+    warning.mockRestore();
+  });
+
+  it("never says that all Runs paused when a part did not answer", () => {
+    const text = (r?: PauseResult) => {
+      const { title, description } = pauseResultMessage(r);
+      return [title, description].filter(Boolean).join(" ");
+    };
+    expect(text({ stopped: 2 })).toBe("All Runs paused. 2 Runs stopped.");
+    expect(text({ stopped: 0 })).toBe("All Runs paused. No Runs were active.");
+    expect(text({ server: "ok", stoppedRuns: ["a"] })).toBe("All Runs paused. 1 Run stopped on this Desktop.");
+    expect(text({ server: "signed_out", stoppedRuns: ["a"] })).toBe(
+      "1 Run stopped on this Desktop. Cloud Runs were not paused. Sign in to pause them.",
+    );
+    for (const server of ["unreachable", "failed", "not_available"] as const) {
+      expect(text({ server, stoppedRuns: [] })).toBe(
+        "No Runs on this Desktop. Cloud Runs were not paused. Duck Bot did not answer.",
+      );
+    }
+    expect(text({ stopped: 1, computersNotAnswered: ["Mac mini", "Test box"], botsNotAnswered: ["Code Bot"] })).toBe(
+      "Some Runs did not stop. Mac mini and Test box did not answer. Runs there can still be active. " +
+        "Code Bot did not answer. Those Runs were not paused.",
+    );
+    expect(text()).toBe("All Runs paused.");
   });
 });
 
@@ -203,6 +363,60 @@ describe("PairDesktop (F2)", () => {
     expect(screen.getByText("Your Desktop opens only the folders you allow in the Desktop app.")).toBeTruthy();
   });
 
+  it("uses one try for a double click and for a key that the User holds down", async () => {
+    const confirm = vi.fn(async () => {
+      throw new ApiError(400, "invalid_code", "bad");
+    });
+    render(
+      <Providers client={fakeClient({ confirmDesktopPairing: confirm })}>
+        <PairDesktop onDone={() => undefined} />
+      </Providers>,
+    );
+    const input = screen.getByLabelText("Pairing code");
+    fireEvent.change(input, { target: { value: "7q2k-xm4p" } });
+    const pair = screen.getByRole("button", { name: "Pair" });
+    act(() => {
+      pair.click();
+      pair.click();
+    });
+    expect(await screen.findByText("That code does not match. Check the Desktop app and try again.")).toBeTruthy();
+    expect(confirm).toHaveBeenCalledOnce();
+    fireEvent.keyDown(input, { key: "Enter", repeat: true });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(confirm).toHaveBeenCalledOnce();
+  });
+
+  it("shows the wait time at the limit, and an expired code asks for a new one", async () => {
+    const confirm = vi
+      .fn()
+      .mockRejectedValueOnce(new ApiError(410, "expired_code", "old"))
+      .mockRejectedValueOnce(new ApiError(429, "rate_limited", "wait", { retryAfterSeconds: 400 }))
+      .mockRejectedValueOnce(new ApiError(429, "rate_limited", "wait", { retryAfterSeconds: 1 }));
+    const page = () => (
+      <Providers client={fakeClient({ confirmDesktopPairing: confirm })}>
+        <PairDesktop onDone={() => undefined} />
+      </Providers>
+    );
+    const { unmount } = render(page());
+    const click = () => {
+      fireEvent.change(screen.getByLabelText("Pairing code"), { target: { value: "7q2k-xm4p" } });
+      fireEvent.click(screen.getByRole("button", { name: "Pair" }));
+    };
+    const disabled = () => (screen.getByRole("button", { name: "Pair" }) as HTMLButtonElement).disabled;
+    click();
+    expect(await screen.findByText("That code expired. Get a new one in the Desktop app.")).toBeTruthy();
+    click();
+    expect(
+      await screen.findByText("Too many tries. Wait 7 minutes, then get a new code in the Desktop app."),
+    ).toBeTruthy();
+    expect(disabled()).toBe(true);
+    unmount();
+    render(page());
+    click();
+    expect(await screen.findByText(/Wait 1 minute,/)).toBeTruthy();
+    await waitFor(() => expect(disabled()).toBe(false), { timeout: 3000 });
+  });
+
   it("checks an online device against the signed-in account before allowing a new Pairing", async () => {
     const bridge = fakeBridge({ paired: true, desktopId: DESKTOP.id, connection: { state: "online" } });
     const onDone = vi.fn();
@@ -215,12 +429,12 @@ describe("PairDesktop (F2)", () => {
         </Desktop>
       </Providers>,
     );
-    fireEvent.click(await screen.findByText("Disconnect saved Pairing"));
+    fireEvent.click(await screen.findByText("Remove saved Pairing"));
     expect(unpair).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText("Cancel"));
     expect(unpair).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByText("Disconnect saved Pairing"));
-    fireEvent.click(screen.getByText("Disconnect"));
+    fireEvent.click(screen.getByText("Remove saved Pairing"));
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(unpair).toHaveBeenCalledOnce());
     expect(pairStart).not.toHaveBeenCalled();
     expect(onDone).not.toHaveBeenCalled();

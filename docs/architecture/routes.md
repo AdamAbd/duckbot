@@ -180,7 +180,7 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `
 - `?settings=computers` — Two groups: `Desktops` (paired local machines) and `Cloud computers` (Instabox)
 - `?settings=computers&add=desktop` — Add a Desktop: the app or the command line (M38). `&type=app` waits for the Desktop to sign in
 - `?settings=computers&pair=desktop` — Desktop Pairing code entry dialog
-- `?settings=computers&add=cloud` — Connect Instabox with a BYOK Key, or link an existing Computer
+- `?settings=computers&add=cloud` — Connect Instabox with a BYOK Key. The page itself links an existing Computer
 - `?settings=computers&desktop=<id>` — One Desktop: active Runs, folders, Coding Agents, and information
 - `?settings=computers&computer=<id>` — One Computer, with the same parts, power, and key. `&edit=folder` changes its folder
 - `?settings=computers&desktop=<id>&edit=name` — Name and color. It opens after Pairing and from the details. A Computer uses `&computer=<id>` ([M40](../roadmap/phase-3-cli.md))

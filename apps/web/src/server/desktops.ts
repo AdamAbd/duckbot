@@ -29,8 +29,6 @@ import { apiError, json } from "./http";
  */
 
 export const RELAY_SOCKET_PATTERN = /^\/api\/desktops\/(dsk_[0-9a-z]{26})\/relay$/;
-const PAIR_FAIL_LIMIT = 5;
-const PAIR_FAIL_WINDOW_SECONDS = 600;
 const POLL_AFTER_MS = 2000;
 
 export function relayStub(userId: string): DurableObjectStub<DesktopRelay> {
@@ -120,20 +118,17 @@ export async function pollPairing(pairingId: string): Promise<PairingPollRespons
   return { status: "pending" };
 }
 
-function pairingError(code: "invalid_code" | "expired_code" | "rate_limited", message: string): Response {
-  const status = code === "invalid_code" ? 400 : code === "expired_code" ? 410 : 429;
-  return json({ error: { code, message } }, status);
-}
-
 /** Web confirms the code the Desktop shows. 5 wrong codes per User in 10 minutes. */
 export async function confirmPairing(userId: string, rawCode: string): Promise<Response> {
-  const failKey = `pair-fail:${userId}`;
-  const fails = Number((await env.KV.get(failKey)) ?? "0");
-  if (fails >= PAIR_FAIL_LIMIT) return pairingError("rate_limited", "Too many tries. Wait 10 minutes.");
-  const fail = async () => {
-    await env.KV.put(failKey, String(fails + 1), { expirationTtl: PAIR_FAIL_WINDOW_SECONDS });
-    return pairingError("invalid_code", "This code is not valid");
-  };
+  const relay = relayStub(userId);
+  const attempt = await relay.startPairingTry();
+  if (!attempt.ok) {
+    const minutes = Math.ceil(attempt.waitMs / 60_000);
+    return apiError("rate_limited", `Too many tries. Wait ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`, {
+      retryAfterSeconds: Math.ceil(attempt.waitMs / 1000),
+    });
+  }
+  const fail = () => apiError("invalid_code", "This code is not valid");
   if (!isPairingCode(rawCode)) return fail();
   const code = normalizePairingCode(rawCode);
   const row = await db
@@ -142,7 +137,8 @@ export async function confirmPairing(userId: string, rawCode: string): Promise<R
     .where(eq(schema.desktopPairings.codeHash, await sha256Hex(code)))
     .get();
   if (!row || row.confirmedAt) return fail();
-  if (row.expiresAt.getTime() <= Date.now()) return pairingError("expired_code", "This code expired");
+  await relay.forgetPairingTry(attempt.id);
+  if (row.expiresAt.getTime() <= Date.now()) return apiError("expired_code", "This code expired");
   const { desktopId } = await registerDesktop(userId, {
     publicKey: row.publicKey,
     name: row.name,
@@ -154,7 +150,7 @@ export async function confirmPairing(userId: string, rawCode: string): Promise<R
     .set({ userId, desktopId, confirmedAt: new Date() })
     .where(eq(schema.desktopPairings.id, row.id))
     .run();
-  const desktop = await relayStub(userId).getDesktop(desktopId);
+  const desktop = await relay.getDesktop(desktopId);
   return json({ desktop: DesktopView.parse(desktop) });
 }
 
@@ -168,10 +164,12 @@ export async function ownDesktop(userId: string, desktopId: string) {
   return row && !row.revokedAt ? row : null;
 }
 
+/** Safe to repeat: if the relay did not answer the first time, the next request closes the live socket. */
 export async function revokeDesktop(userId: string, desktopId: string): Promise<boolean> {
-  const row = await ownDesktop(userId, desktopId);
+  const own = and(eq(schema.desktops.id, desktopId), eq(schema.desktops.userId, userId));
+  const row = await db.select().from(schema.desktops).where(own).get();
   if (!row) return false;
-  await db.update(schema.desktops).set({ revokedAt: new Date() }).where(eq(schema.desktops.id, desktopId)).run();
+  if (!row.revokedAt) await db.update(schema.desktops).set({ revokedAt: new Date() }).where(own).run();
   await relayStub(userId).revoke(desktopId);
   logEvent("info", "desktop.revoked", { userId, desktopId });
   return true;

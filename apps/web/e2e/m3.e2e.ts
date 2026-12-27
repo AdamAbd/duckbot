@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createApiClient, type ApiClient } from "@duckbot/data";
+import { createApiClient, type ApiClient, type ApiError } from "@duckbot/data";
 import { codingApproval, standInModel, type CodingRun } from "@duckbot/domain";
 import { FakeDaemon, makeGitRepo } from "@duckbot/harness/testing";
 import WebSocket from "ws";
@@ -331,7 +331,8 @@ describe("M3 Coding Agents on a paired Desktop", () => {
     const b = await api.startCodingRun(BOT, { projectDir: repo, agent: "codex", prompt: "B [slow]" });
     await until(async () => ((await api.getCodingRun(BOT, b.id)).output.length > 1 ? true : undefined));
     const started = Date.now();
-    const { stopped } = await api.pauseAll();
+    const { stopped, computersNotAnswered, botsNotAnswered } = await api.pauseAll();
+    expect([computersNotAnswered, botsNotAnswered]).toEqual([[], []]);
     expect(stopped).toBeGreaterThanOrEqual(2);
     const [ra, rb] = await Promise.all([ended(a.id, 6000), ended(b.id, 6000)]);
     expect(Date.now() - started).toBeLessThan(5000);
@@ -481,5 +482,27 @@ describe("M3 Computer (Instabox, BYOK) fallback", () => {
     await api.revokeDesktop(id);
     expect((await api.listDesktops()).desktops.find((d) => d.id === id)).toBeUndefined();
     expect(await relayStatus(id)).toBe(403);
+    // The Desktop still has its device key, and the server does not accept it.
+    await expect(daemon.connect(servers.webUrl)).rejects.toThrow();
+    await expect(
+      api.startCodingRun(BOT, { projectDir: repo, agent: "codex", prompt: "x", executor: "desktop", desktopId: id }),
+    ).rejects.toMatchObject({ status: expect.any(Number) as number });
+    // A second request, for example after a lost answer, is not an error.
+    await expect(api.revokeDesktop(id)).resolves.toMatchObject({ ok: true });
+    expect((await api.getComputers()).desktops.some((d) => d.id === id)).toBe(false);
+  });
+
+  it("counts each wrong Pairing code one time, and then gives the wait time", async () => {
+    const answers: ApiError[] = [];
+    // An earlier test in this file can have used some of the five tries.
+    while (answers.length < 6 && answers.at(-1)?.code !== "rate_limited") {
+      await api.confirmDesktopPairing("ZZZZ-ZZZZ").catch((e: ApiError) => answers.push(e));
+    }
+    const limited = answers.pop()!;
+    expect(limited).toMatchObject({ status: 429, code: "rate_limited" });
+    expect(answers.map((e) => e.code)).toEqual(answers.map(() => "invalid_code"));
+    const wait = limited.details.retryAfterSeconds!;
+    expect(wait).toBeGreaterThan(0);
+    expect(wait).toBeLessThanOrEqual(600);
   });
 });

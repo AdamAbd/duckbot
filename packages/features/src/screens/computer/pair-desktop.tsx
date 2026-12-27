@@ -5,17 +5,32 @@ import { Box, Button, Field, FieldError, FieldLabel, Input, Text } from "@duckbo
 import { useEffect, useId, useState } from "react";
 import { ConfirmDialog, ErrorState, LoadingRows, submitOnEnter } from "../settings/parts";
 import { useBridge } from "./bridge";
+import { useOneClick } from "./one-click";
 
 export interface PairDesktopProps {
   /** Called after the Desktop is paired (go back to G6). */
   onDone: () => void;
 }
 
+/** Milliseconds until `until`, updated while the User waits. */
+function useWait(until: number): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    setNow(Date.now());
+    if (until <= Date.now()) return;
+    const timer = setInterval(() => {
+      setNow(Date.now());
+      if (Date.now() >= until) clearInterval(timer);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [until]);
+  return Math.max(0, until - now);
+}
+
 function pairingError(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.code === "invalid_code") return "That code does not match. Check the Desktop app and try again.";
     if (error.code === "expired_code") return "That code expired. Get a new one in the Desktop app.";
-    if (error.code === "rate_limited") return "Too many tries. Wait 10 minutes, then try again.";
     return error.message || "Could not pair. Try again.";
   }
   return "Could not pair. Try again.";
@@ -44,14 +59,24 @@ function PairWithCode({ onDone }: PairDesktopProps) {
   const id = useId();
   const [code, setCode] = useState("");
   const confirm = useConfirmPairing();
-  const valid = isPairingCode(code);
+  const pair = useOneClick(confirm);
+  const limited = confirm.error instanceof ApiError && confirm.error.code === "rate_limited" ? confirm.error : null;
+  const wait = useWait(limited ? confirm.submittedAt + (limited.details.retryAfterSeconds ?? 600) * 1000 : 0);
+  const minutes = Math.ceil(wait / 60_000);
+  const problem = limited
+    ? wait > 0
+      ? `Too many tries. Wait ${minutes} ${minutes === 1 ? "minute" : "minutes"}, then get a new code in the Desktop app.`
+      : null
+    : confirm.error
+      ? pairingError(confirm.error)
+      : null;
+  const valid = isPairingCode(code) && wait === 0;
   const submit = () => {
-    if (!valid || confirm.isPending) return;
-    confirm.mutate(normalizePairingCode(code), { onSuccess: onDone });
+    if (valid) pair(normalizePairingCode(code), onDone);
   };
   return (
     <Box className="flex flex-col gap-4">
-      <Field data-invalid={confirm.error ? true : undefined}>
+      <Field data-invalid={problem ? true : undefined}>
         <FieldLabel htmlFor={id}>Pairing code</FieldLabel>
         <Input
           id={id}
@@ -64,7 +89,7 @@ function PairWithCode({ onDone }: PairDesktopProps) {
           onChange={(e: { target: { value: string } }) => setCode(e.target.value.toUpperCase())}
           {...submitOnEnter(submit)}
         />
-        {confirm.error ? <FieldError>{pairingError(confirm.error)}</FieldError> : null}
+        {problem ? <FieldError>{problem}</FieldError> : null}
       </Field>
       <Text className="text-sm text-muted-foreground">
         Your Desktop opens only the folders you allow in the Desktop app.
@@ -118,15 +143,15 @@ function PairThisDesktop({
       <Box className="flex flex-col gap-4">
         <Text>This Desktop has a saved Pairing that does not belong to this account.</Text>
         <Button variant="outline" onClick={() => setConfirm(true)}>
-          Disconnect saved Pairing
+          Remove saved Pairing
         </Button>
         <ConfirmDialog
           open={confirm}
           onOpenChange={setConfirm}
-          title="Disconnect this Desktop?"
+          title="Remove this Desktop?"
           description="This stops local Runs and removes the device key and folder permissions. Your files stay on this Desktop."
-          confirmLabel="Disconnect"
-          pendingLabel="Disconnecting…"
+          confirmLabel="Remove"
+          pendingLabel="Removing…"
           pending={removing}
           error={error}
           onConfirm={() => {
@@ -136,7 +161,7 @@ function PairThisDesktop({
             void bridge
               .unpair()
               .then(() => setConfirm(false))
-              .catch(() => setError("Could not disconnect. Try again."))
+              .catch(() => setError("Could not remove this Desktop. Try again."))
               .finally(() => setRemoving(false));
           }}
         />

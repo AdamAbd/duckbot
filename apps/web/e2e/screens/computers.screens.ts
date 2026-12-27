@@ -84,6 +84,20 @@ describe("Computers and Coding Agents", () => {
       path: `/chat/${COS}`,
       ready: hasText("Planning the change"),
     });
+
+    daemon.close();
+    await s.api.saveSecret({
+      name: "INSTABOX_API_KEY",
+      kind: "instabox-key",
+      vendor: null,
+      binding: { host: new URL(servers.instaboxUrl).host, header: "x-api-key", scheme: "" },
+      value: "ibk_old_sample_0002",
+    });
+    await until(async () => (await s.api.getComputers()).desktops.every((d) => d.presence === "offline"));
+    await s.shoot("06-computers-and-coding-agents", "computers-problems", {
+      path: settings("computers"),
+      ready: `${hasText("Offline since")} && ${hasText("Key was rejected")}`,
+    });
     s.expectComplete();
   });
 });
