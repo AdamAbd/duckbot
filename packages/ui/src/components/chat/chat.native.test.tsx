@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 vi.mock("react-native", () => import("../../test/rn-mock.native"));
@@ -16,6 +16,7 @@ vi.mock("@rn-primitives/radio-group", async () => {
 vi.mock("expo-clipboard", () => import("../../test/native-mocks").then((m) => m.clipboard));
 
 const { ChatMessage } = await import("./chat-message.native");
+const { Toaster, toast } = await import("../ui/sonner.native");
 const { AttachmentTile } = await import("./attachment-tile.native");
 const { WorkedTrace } = await import("./worked-trace.native");
 const { ChoiceListCard } = await import("./chat-cards.native");
@@ -24,7 +25,53 @@ const { DeskCard } = await import("../desk/desk-card.native");
 
 afterEach(cleanup);
 
+describe("native Toast", () => {
+  it("runs its action one time and closes", () => {
+    const onClick = vi.fn();
+    render(<Toaster />);
+    act(() => void toast("a.pdf removed", { action: { label: "Undo", onClick } }));
+    fireEvent.click(screen.getByText("Undo"));
+    expect(onClick).toHaveBeenCalledOnce();
+    expect(screen.queryByText("a.pdf removed")).toBeNull();
+  });
+
+  it("tells how it closed", () => {
+    vi.useFakeTimers();
+    try {
+      const onAutoClose = vi.fn();
+      const onDismiss = vi.fn();
+      render(<Toaster />);
+      act(() => void toast("One", { onAutoClose, onDismiss }));
+      act(() => void vi.advanceTimersByTime(4000));
+      expect([onAutoClose.mock.calls.length, onDismiss.mock.calls.length]).toEqual([1, 0]);
+      act(() => void toast("Two", { onAutoClose, onDismiss }));
+      for (const more of ["Three", "Four", "Five"]) act(() => void toast(more));
+      expect(onDismiss).toHaveBeenCalledOnce();
+      act(() => toast.dismiss());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("native ChatMessage", () => {
+  it("shows a File Name as a label, never as Markdown, and opens its file", () => {
+    const name = "*a* [x](https:b.example).pdf";
+    const onOpenFile = vi.fn();
+    const { container } = render(
+      <ChatMessage
+        sender="user"
+        text={`Read ${name} now`}
+        fileNames={[{ id: "a", name, at: [5] }]}
+        onOpenFile={onOpenFile}
+      />,
+    );
+    expect(container.textContent).toBe(`Read ${name} now`);
+    expect(container.querySelector(".italic,.underline")).toBeNull();
+    fireEvent.click(screen.getByText(name));
+    expect(onOpenFile).toHaveBeenCalledExactlyOnceWith("a");
+  });
+
   it("renders Bot Markdown with the same parser as web", () => {
     render(<ChatMessage sender="bot" text={"## Plan\n\nMove **Thursday**.\n\n- One\n- Two\n\n`pnpm test`"} />);
     expect(screen.getByRole("heading").textContent).toBe("Plan");

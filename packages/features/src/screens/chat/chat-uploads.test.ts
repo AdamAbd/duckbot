@@ -276,3 +276,73 @@ it("counts the bytes of all files together", async () => {
   t.requests[0]!.options.onProgress!(20, 40);
   expect(totalPercent(t.uploads.getItems())).toBe(62);
 });
+
+const OTHER = "00000000-0000-4000-8000-000000000002";
+const NAME = `[[file:${ID}:a]]`;
+
+it("gives a removed file back one time, at its place, and deletes it only after that", async () => {
+  const t = setup();
+  t.uploads.add({ id: ID, source });
+  t.uploads.add({ id: OTHER, source });
+  await flush();
+  t.requests[0]!.resolve();
+  await flush();
+  t.uploads.removeForNow(ID);
+  expect(t.uploads.getItems().map((i) => i.id)).toEqual([OTHER]);
+  expect(t.removeChatFile).not.toHaveBeenCalled();
+  t.uploads.restore(ID);
+  t.uploads.restore(ID);
+  expect(t.uploads.getItems().map((i) => [i.id, i.status])).toEqual([
+    [ID, "ready"],
+    [OTHER, "uploading"],
+  ]);
+  t.uploads.removeForNow(ID);
+  t.uploads.forgetRemoved(ID);
+  expect(t.removeChatFile).toHaveBeenCalledExactlyOnceWith("bot", ID);
+  expect(t.uploads.canRestore(ID)).toBe(false);
+});
+
+it("goes on with the upload of a removed file, also after a lost connection", async () => {
+  const t = setup();
+  t.uploads.add({ id: ID, source });
+  await flush();
+  t.uploads.removeForNow(ID);
+  t.uploads.setConnected(false);
+  t.uploads.setConnected(true);
+  await flush();
+  expect(t.uploadChatFile).toHaveBeenCalledTimes(2);
+  t.requests[1]!.resolve();
+  await flush();
+  t.uploads.restore(ID);
+  expect(t.status()).toBe("ready");
+});
+
+it("a waiting message whose only word is the name of a removed file does not go out", async () => {
+  const t = setup();
+  t.uploads.add({ id: ID, source });
+  await flush();
+  t.uploads.send({ text: NAME, kept: true });
+  t.uploads.removeForNow(ID);
+  expect(t.uploads.isHeld()).toBe(false);
+  expect(t.sent).toEqual([]);
+  expect(t.uploads.canRestore(ID)).toBe(true);
+});
+
+it("a removed file cannot return after the message went out, or when four files are there", async () => {
+  const t = setup();
+  t.uploads.add({ id: ID, source });
+  await flush();
+  t.requests[0]!.resolve();
+  await flush();
+  t.uploads.removeForNow(ID);
+  t.uploads.send({ text: "Hi" });
+  expect(t.sent).toEqual(["Hi"]);
+  expect(t.uploads.canRestore(ID)).toBe(false);
+  expect(t.removeChatFile).toHaveBeenCalledOnce();
+
+  t.uploads.add({ id: ID, source });
+  t.uploads.removeForNow(ID);
+  for (const n of [3, 4, 5, 6]) t.uploads.add({ id: ID.replace(/1$/, String(n)), source });
+  expect(t.uploads.canRestore(ID)).toBe(false);
+  t.uploads.close();
+});

@@ -99,7 +99,7 @@ The brand-blue (`#0B4EB6`) panel with the yellow `duckvatar` shown beside sign-u
 *Do not use*: Hero panel, auth banner
 
 **Composer**
-The single-line quiet pill input bar (`Rich Chat Composer`). Use `+` to attach files, `@` to mention Bots or Apps (M21 adds names of attached files), and `/` to invoke Skills. While the Bot works, a round Stop icon button replaces Send, and a new message steers the current turn. While a message waits for its files, a stop button with a progress ring replaces Send.
+The single-line quiet pill input bar (`Rich Chat Composer`). Use `+` to attach files, `@` to name an attached file or to mention Bots or Apps, and `/` to invoke Skills. While the Bot works, a round Stop icon button replaces Send, and a new message steers the current turn. While a message waits for its files, a stop button with a progress ring replaces Send.
 *Do not use*: Input box, prompt box
 
 **Attachment Tile**
@@ -107,7 +107,7 @@ The small tile that shows one file in the Composer or above a sent message. It s
 *Do not use*: File chip, attachment card
 
 **File Name**
-The inline label that shows the name of an attached file inside message text. The User adds it with `@` or drags an Attachment Tile into the text. Planned for M21.
+The inline label that shows the name of an attached file inside message text. The User adds it with `@` or drags an Attachment Tile into the text.
 *Do not use*: File tag, file mention pill
 
 **Suggestion Chips**

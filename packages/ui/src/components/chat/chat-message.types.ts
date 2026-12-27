@@ -3,9 +3,20 @@ import type { DuckCharacter, Viewport } from "../../lib/types";
 import type { MessageAction } from "./message-actions.types";
 import type { MessageSender } from "./model";
 
+/** The name of an attached file inside the text of a sent message. */
+export interface MessageFileName {
+  id: string;
+  name: string;
+  /** Offsets of the name in `text`. */
+  at: readonly number[];
+}
+
 export interface BotMarkdownProps {
   /** Markdown source. */
   children: string;
+  /** Shown as labels. The names are not read as Markdown. */
+  fileNames?: readonly MessageFileName[];
+  onOpenFile?: (id: string) => void;
   /** Hide half-typed trailing blocks while the reply streams. */
   streaming?: boolean;
   className?: string;
@@ -15,6 +26,10 @@ export interface ChatMessageProps {
   sender: MessageSender;
   /** Bot: Markdown. User: plain text. */
   text?: string;
+  /** Files that the text names. */
+  fileNames?: readonly MessageFileName[];
+  /** Select a File Name: open the preview. */
+  onOpenFile?: (id: string) => void;
   /** Custom bubble content instead of `text`. */
   children?: ReactNode;
   streaming?: boolean;

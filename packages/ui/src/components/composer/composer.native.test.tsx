@@ -101,6 +101,17 @@ describe("native Composer", () => {
     expect(screen.queryByText("Gmail")).toBeNull();
   });
 
+  it("tells the editor which files the text can name", async () => {
+    const files = [{ id: "f1", label: "plan.pdf", group: "Files in this message", file: "file" as const }];
+    const view = render(<Composer mentionItems={[...files, ...mentionItems]} />);
+    expect(editor.props?.fileIds).toEqual(["f1"]);
+    await act(() => editor.props!.onSuggest({ trigger: "@", query: "" }));
+    fireEvent.click(screen.getByText("plan.pdf"));
+    expect(editor.pick).toHaveBeenCalledWith("f1", "plan.pdf");
+    view.rerender(<Composer mentionItems={mentionItems} />);
+    expect(editor.props?.fileIds).toEqual([]);
+  });
+
   it("shows the exit-code-block button only inside code", async () => {
     render(<Composer />);
     expect(screen.queryByLabelText("Exit code block")).toBeNull();

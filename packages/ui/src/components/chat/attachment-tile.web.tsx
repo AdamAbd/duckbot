@@ -31,7 +31,15 @@ function pictureNote({ state, progress }: ChatAttachmentData) {
   return state === "error" ? "Try again" : undefined;
 }
 
-export function AttachmentTile({ attachment, onOpen, onRetry, onRemove, onShow, className }: AttachmentTileProps) {
+export function AttachmentTile({
+  attachment,
+  onOpen,
+  onRetry,
+  onRemove,
+  onDrag,
+  onShow,
+  className,
+}: AttachmentTileProps) {
   const tile = useRef<HTMLDivElement>(null);
   const show = useRef(onShow);
   show.current = onShow;
@@ -65,6 +73,17 @@ export function AttachmentTile({ attachment, onOpen, onRetry, onRemove, onShow, 
       data-file-state={state}
       state={failed ? "error" : state === "uploading" ? "uploading" : "done"}
       title={picture ? name : undefined}
+      draggable={onDrag ? true : undefined}
+      onDragStart={
+        onDrag &&
+        ((event) => {
+          // Some browsers start no drag without data.
+          event.dataTransfer?.setData("text/plain", name);
+          if (event.dataTransfer) event.dataTransfer.effectAllowed = "copy";
+          onDrag(true);
+        })
+      }
+      onDragEnd={onDrag && (() => onDrag(false))}
       className={cn(
         "h-16 flex-nowrap overflow-hidden bg-muted",
         picture ? "w-16 min-w-0" : "min-w-0 gap-2.5 px-2",
@@ -77,7 +96,7 @@ export function AttachmentTile({ attachment, onOpen, onRetry, onRemove, onShow, 
           {state === "loading" ? (
             <Skeleton role="status" aria-label={`Loading ${name}`} className="size-full rounded-none" />
           ) : (
-            <img src={src} alt={name} className="size-full object-cover" />
+            <img src={src} alt={name} draggable={onDrag ? false : undefined} className="size-full object-cover" />
           )}
           {marked ? (
             <span

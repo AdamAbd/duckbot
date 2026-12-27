@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it } from "vite-plus/test";
+import { renderHtml } from "@tanstack/markdown/html";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vite-plus/test";
+import { readPart } from "../../lib/message-parts";
+import { escapeMarkdown } from "../composer/file-names";
 import { ChatMessage } from "./chat-message.web";
 
 afterEach(cleanup);
@@ -10,4 +13,41 @@ it("shows only the header when a Bot message has cards and no text", () => {
   const { container } = render(<ChatMessage sender="bot" text="" header={header} />);
   expect(screen.getByText("Research Bot")).toBeTruthy();
   expect(container.querySelector('[data-slot="bubble-content"]')).toBeNull();
+});
+
+it("shows a File Name as a label, never as Markdown, and opens the correct file", () => {
+  const name = "[x](https:evil.example) *b* <img src=x> 🦆.pdf";
+  const text = `**See** ${name} and ${name}, not \`${name}\``;
+  const [one, two, three] = [...text.matchAll(/\[x\]/g)].map((m) => m.index);
+  const onOpenFile = vi.fn();
+  const { container } = render(
+    <ChatMessage
+      sender="user"
+      text={text}
+      fileNames={[
+        { id: "a", name, at: [one!, three!] },
+        { id: "b", name, at: [two!] },
+      ]}
+      onOpenFile={onOpenFile}
+    />,
+  );
+  expect(container.querySelector("a,img,em")).toBeNull();
+  expect(container.querySelector("strong")!.textContent).toBe("See");
+  expect(container.textContent).toBe(`See ${name} and ${name}, not ${name}`);
+  const labels = screen.getAllByRole("button", { name });
+  expect(labels).toHaveLength(2);
+  fireEvent.click(labels[1]!);
+  fireEvent.keyDown(labels[0]!, { key: "Enter" });
+  expect(onOpenFile.mock.calls).toEqual([["b"], ["a"]]);
+  // A copied part has the name only.
+  expect(readPart(container.querySelector("p")!)).toMatchObject({ html: expect.not.stringMatching(/svg|button/) });
+});
+
+it("copies a file name as text in the rich text", () => {
+  const name = "a_b_ *c* [x](https://a.co) <b> `d` a@b.co.pdf";
+  const html = renderHtml(escapeMarkdown(name), { allowHtml: false });
+  const box = document.createElement("div");
+  box.innerHTML = html;
+  expect(box.textContent.trim()).toBe(name);
+  expect(box.querySelector("a,em,code,b")).toBeNull();
 });

@@ -21,6 +21,11 @@ export function partAt(bubble: HTMLElement, target: EventTarget | null): HTMLEle
   );
 }
 
+/** A copied File Name is only its name, without the icon. */
+function plainFileNames(root: ParentNode) {
+  for (const label of root.querySelectorAll("[data-file-name]")) label.replaceWith(label.textContent);
+}
+
 /** A code block gives only its code. Its language label and file name are not in `<code>`. */
 export function readPart(part: HTMLElement): MessagePart {
   const code = part.matches("pre") ? part.querySelector("code") : null;
@@ -32,6 +37,7 @@ export function readPart(part: HTMLElement): MessagePart {
   }
   const copy = part.cloneNode(true) as HTMLElement;
   copy.removeAttribute("data-marked");
+  plainFileNames(copy);
   // A list item is not valid HTML without its list.
   const html = part.matches("li") ? `<p>${copy.innerHTML}</p>` : copy.outerHTML;
   // `innerText` keeps the columns of a table and the line breaks. jsdom does not have it.
@@ -48,5 +54,6 @@ export function readSelection(): { part: MessagePart; range: Range } | null {
   const box = document.createElement("div");
   box.append(range.cloneContents());
   for (const bar of box.querySelectorAll('[data-slot="message-actions-bar"]')) bar.remove();
+  plainFileNames(box);
   return { part: { text, html: box.innerHTML }, range };
 }
