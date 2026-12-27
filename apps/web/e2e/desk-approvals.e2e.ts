@@ -82,11 +82,15 @@ beforeAll(async () => {
   });
   await api.applyOnboarding({ action: "skip" });
   await api.updatePolicy(COS, { preset: "ask-for-changes" });
-  a.open(`${servers.webUrl}/sign-in`);
+  // A guest opens a link to a filtered Desk, and gets the same address after sign-in.
+  a.open(`${servers.webUrl}/desk?type=usage-warning#top`);
   a.waitText("Sign in to Duck Bot", 90_000);
   a.fill("input[type=email]", email);
   a.fill("input[type=password]", password);
   a.clickButton("Sign in");
+  a.waitFor(`location.pathname + location.search + location.hash === "/desk?type=usage-warning#top"`, 60_000);
+  a.waitFor(`!!document.querySelector('button[aria-label="Remove filter: Usage"]')`, 60_000);
+  a.open(`${servers.webUrl}/chat/${COS}`);
   a.waitFor(`location.pathname === "/chat/${COS}"`, 60_000);
 }, 180_000);
 

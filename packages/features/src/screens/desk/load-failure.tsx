@@ -20,7 +20,7 @@ export function LoadFailure({
       icon={icon}
       tile={Boolean(icon)}
     >
-      <RetryButton onRetry={onRetry} />
+      <RetryButton variant={icon ? "default" : "outline"} onRetry={onRetry} />
     </InlineEmpty>
   );
 }

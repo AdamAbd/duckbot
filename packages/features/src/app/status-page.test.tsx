@@ -1,11 +1,17 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { ApiError } from "@duckbot/data";
+import { onlineManager } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { NavigationProvider } from "../navigation";
 import { BOT, Providers, Signed, USER, fakeClient } from "../screens/settings/test-utils";
-import { ErrorScreen, NotFoundScreen } from "./route-frame";
+import { ErrorScreen, NotFoundScreen, RouteFrame } from "./route-frame";
+import { safeRedirect } from "./session";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  onlineManager.setOnline(true);
+});
 
 describe("Page recovery", () => {
   const navigation = { pathname: "/missing", search: {}, hash: "", navigate: vi.fn(), back: vi.fn() };
@@ -58,4 +64,98 @@ describe("Page recovery", () => {
     fireEvent.click(await screen.findByText("Go home"));
     expect(navigate).toHaveBeenCalledWith("/chat/chief-of-staff", { replace: true });
   });
+});
+
+describe("Try again", () => {
+  const navigate = vi.fn();
+  const nav = { pathname: "/desk", search: {}, hash: "", navigate, back: vi.fn() };
+  const signedIn = { user: USER, bots: [BOT] };
+
+  function show(me: () => Promise<unknown>, Screen = () => <p>Desk content</p>) {
+    render(
+      <Providers client={fakeClient({ me })}>
+        <NavigationProvider value={nav}>
+          <RouteFrame route={{ path: "/desk", component: Screen }} />
+        </NavigationProvider>
+      </Providers>,
+    );
+  }
+  const retry = () => screen.findByRole("button", { name: "Try again" });
+
+  it("shows Loading for one check, comes back after an error, and then opens the page", async () => {
+    const down = new ApiError(500, "internal", "D1_ERROR: private detail");
+    let fail!: (error: unknown) => void;
+    const me = vi
+      .fn<() => Promise<unknown>>()
+      .mockRejectedValueOnce(down)
+      .mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)))
+      .mockResolvedValue(signedIn);
+    show(me);
+    fireEvent.click(await retry());
+    const waiting = await screen.findByRole("button", { name: "Loading…" });
+    fireEvent.click(waiting);
+    expect(me).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("heading", { name: /500/ })).toBeTruthy();
+    await act(async () => fail(down));
+    expect(document.body.textContent).not.toContain("private detail");
+    fireEvent.click(await retry());
+    expect(await screen.findByText("Desk content")).toBeTruthy();
+    expect(me).toHaveBeenCalledTimes(3);
+  });
+
+  it("opens the page after the cause of a render error is gone", async () => {
+    let broken = true;
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    show(
+      async () => signedIn,
+      () => {
+        if (broken) throw new Error("private detail");
+        return <p>Desk content</p>;
+      },
+    );
+    fireEvent.click(await retry());
+    expect(screen.getByRole("heading", { name: /500.*Something went wrong/ })).toBeTruthy();
+    expect(document.body.textContent).not.toContain("private detail");
+    broken = false;
+    fireEvent.click(await retry());
+    expect(await screen.findByText("Desk content")).toBeTruthy();
+    log.mockRestore();
+  });
+
+  it("says that the first load has no connection, and opens the page when the connection returns", async () => {
+    onlineManager.setOnline(false);
+    const me = vi.fn<() => Promise<unknown>>().mockRejectedValue(new TypeError("Failed to fetch"));
+    show(me);
+    expect(await screen.findByText("Could not load Duck Bot")).toBeTruthy();
+    expect(screen.queryByText(/404|500|Failed to fetch/)).toBeNull();
+    fireEvent.click(await retry());
+    await waitFor(() => expect(me).toHaveBeenCalledTimes(2));
+    expect(await retry()).toBeTruthy();
+    me.mockResolvedValue(signedIn);
+    act(() => onlineManager.setOnline(true));
+    expect(await screen.findByText("Desk content")).toBeTruthy();
+  });
+});
+
+describe("The return address", () => {
+  it("keeps the query and the hash of the link", async () => {
+    const navigate = vi.fn();
+    render(
+      <Providers client={fakeClient({ me: () => Promise.reject(new ApiError(401, "unauthorized", "Sign in")) })}>
+        <NavigationProvider
+          value={{ pathname: "/desk", search: { settings: "account" }, hash: "notifications", navigate, back: vi.fn() }}
+        >
+          <RouteFrame route={{ path: "/desk", component: () => null }} />
+        </NavigationProvider>
+      </Providers>,
+    );
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    const to = new URL(navigate.mock.calls[0]![0], "http://app.test");
+    expect(safeRedirect(to.searchParams.get("redirect")!)).toBe("/desk?settings=account#notifications");
+  });
+
+  it.each(["https://evil.test", "//evil.test", "/\\evil.test", "/\t/evil.test", "/\n/evil.test", "desk", ""])(
+    "rejects %j",
+    (value) => expect(safeRedirect(value)).toBeNull(),
+  );
 });

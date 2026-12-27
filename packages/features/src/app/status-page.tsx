@@ -3,7 +3,7 @@ import { StatusLayout } from "@duckbot/ui";
 interface StatusPageProps {
   status: 404 | 500;
   onHome?: () => void;
-  onRetry?: () => void;
+  onRetry?: () => unknown;
 }
 
 /** The Worker can render this page without providers or client scripts. */

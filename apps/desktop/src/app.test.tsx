@@ -254,4 +254,12 @@ describe("the start of Desktop", () => {
     await screen.findByRole("heading", { name: "Tasks" });
     expect(window.location.hash).toBe("#/tasks");
   });
+
+  it("keeps the Desk filter and the hash of the link through sign-in", async () => {
+    const app = startAt("#/desk?type=usage-warning#top", null);
+    await opens(`#/sign-in?redirect=${encodeURIComponent("/desk?type=usage-warning#top")}`);
+    await app.signIn("alex");
+    await screen.findByRole("button", { name: "Remove filter: Usage" });
+    expect(window.location.hash).toBe("#/desk?type=usage-warning#top");
+  });
 });

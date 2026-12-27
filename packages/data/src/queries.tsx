@@ -172,7 +172,14 @@ function useAuthQuery<
 
 export function useMe() {
   const api = useApiClient();
-  return useQuery({ queryKey: queryKeys.me, queryFn: () => api.me(), retry: false });
+  return useQuery({
+    queryKey: queryKeys.me,
+    queryFn: () => api.me(),
+    retry: false,
+    // Without a network, the start fails at once and does not load forever.
+    networkMode: "always",
+    refetchOnReconnect: true,
+  });
 }
 
 export function useBots() {

@@ -37,7 +37,7 @@ import {
   type DeskCardProps,
   type DreamingChange,
 } from "@duckbot/ui";
-import { CircleAlert, Inbox, ListFilter, X } from "lucide-react";
+import { Inbox, ListFilter, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AppPage } from "../../app/app-page";
 import { useDocumentTitle } from "../../app/route-frame";
@@ -47,6 +47,7 @@ import { SecretRequestBlock } from "../chat/secret-card";
 import { showError } from "../settings/parts";
 import { deskFilterOf, useRememberDeskFilter } from "./desk-filter";
 import { LoadFailure } from "./load-failure";
+import { PageFailure } from "./page-recovery";
 import { useNavigation, useSearchUpdater } from "../../navigation";
 import { characterOf, dayKey, hm, shortDay, useBotIndex, useTimezone } from "./shared";
 
@@ -100,12 +101,7 @@ export function DeskScreen() {
   const setFilter = (key: "bot" | "type") => (value: string) =>
     setSearch({ item: undefined, [key]: value === "all" ? undefined : value });
   const failure = (
-    <LoadFailure
-      subject="Desk"
-      description="Check your connection, then try again."
-      icon={<Icon as={CircleAlert} />}
-      onRetry={() => desk.refetch()}
-    />
+    <PageFailure subject="Desk" description="Check your connection, then try again." onRetry={() => desk.refetch()} />
   );
 
   return (
