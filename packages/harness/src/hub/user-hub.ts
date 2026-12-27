@@ -36,6 +36,7 @@ import {
   VaultBackend,
   VENDOR_LABELS,
   bindingAllows,
+  notificationApproval,
   canApplyOnboardingAction,
   secretHint,
   suggestMcpActionClass,
@@ -59,11 +60,15 @@ import {
   type VaultStatus,
   type VendorEntry,
   type ProfileEntry,
+  type BotDeletion,
+  botAgentName,
+  channelObjectName,
+  groupObjectName,
 } from "@duckbot/domain";
 import { migrateDurableObject } from "@duckbot/db";
 import * as schema from "@duckbot/db/user-hub";
 import { Agent, getAgentByName } from "agents";
-import { and, eq, isNull, lt } from "drizzle-orm";
+import { and, asc, eq, isNull, lt } from "drizzle-orm";
 import { drizzle, type DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import {
   ComposioClient,
@@ -86,6 +91,10 @@ import { InfisicalClient } from "../vault/infisical";
 import { androidCredentials, sendAndroidPush } from "../notifications/android-push";
 import { resolveVapidKeys, sendWebPush } from "../notifications/web-push";
 import type { BotAgent } from "../bot/bot-agent";
+import { BotDeletions } from "../bot/bot-deletion";
+import type { ChannelDO } from "../channels/channel-do";
+import type { GroupDO } from "../groups/group-do";
+import type { DesktopRelay } from "../relay/desktop-relay";
 
 /**
  * `UserHub` DO: one per User (name = userId). Holds Vault (built-in v1 and the User's Infisical
@@ -142,10 +151,57 @@ const NO_ONBOARDING: StoredOnboarding = {
 
 export class UserHub extends Agent<HarnessEnv> {
   private db!: DrizzleSqliteDODatabase<typeof schema>;
+  private deletions!: BotDeletions;
+  /** Answers in progress, by Secret request id. */
+  private readonly answering = new Map<string, Promise<unknown>>();
 
   override onStart(): void {
     migrateDurableObject(this.ctx.storage, schema.migrations);
     this.db = drizzle(this.ctx.storage, { schema });
+    this.deletions = this.createDeletions();
+    void this.deletions
+      .recover()
+      .catch((error: unknown) => logEvent("warn", "bot.delete_recover_failed", errorFields(error)));
+  }
+
+  // ---------------------------------------------------------- Delete Bot (M23)
+
+  private createDeletions(): BotDeletions {
+    const { env } = this;
+    const stub = <T extends Rpc.DurableObjectBranded | Agent<HarnessEnv>>(ns: DurableObjectNamespace, name: string) =>
+      getAgentByName(ns as unknown as DurableObjectNamespace<Agent<HarnessEnv>>, name) as unknown as Promise<T>;
+    return new BotDeletions({
+      db: this.db,
+      userId: this.userId,
+      env,
+      bot: (id) => stub<BotAgent>(env.BotAgent, botAgentName(this.userId, id)),
+      group: (id) => stub<GroupDO>(env.GroupDO, groupObjectName(this.userId, id)),
+      channel: (id) => stub<ChannelDO>(env.ChannelDO, channelObjectName(this.userId, id)),
+      relay: () => env.DesktopRelay.get(env.DesktopRelay.idFromName(this.userId)) as unknown as DesktopRelay,
+      schedule: async (delayMs, botId) =>
+        (await this.schedule(new Date(Date.now() + delayMs), "continueBotDeletion", { botId })).id,
+      cancel: (id) => this.cancelSchedule(id),
+      now: () => Date.now(),
+    });
+  }
+
+  /**
+   * Delete one Bot of this User and all its private data. The one entry for Delete Bot and for
+   * account deletion (M42). `deleting` means that a step failed: the alarm continues it, and the
+   * same call reports the state. The Worker refuses the Chief of Staff; M42 deletes it too.
+   */
+  async deleteBot(botId: string): Promise<BotDeletion> {
+    return rpc(() => this.keepAliveWhile(() => this.deletions.delete(botId)));
+  }
+
+  /** Scheduled by `BotDeletions`. Never rename: stored alarms use this name. */
+  async continueBotDeletion(payload: { botId: string }): Promise<void> {
+    await this.deletions.resume(payload.botId);
+  }
+
+  /** A late write must not bring data of a deleted Bot back. */
+  private refuseDeletedBot(botId: string): void {
+    if (this.deletions.has(botId)) throw codedError("not_found", "Bot not found");
   }
 
   override shouldSendProtocolMessages(): boolean {
@@ -239,6 +295,7 @@ export class UserHub extends Agent<HarnessEnv> {
 
   /** A Long-term Memory the User marked shared (null content: no longer shared, or deleted). */
   async putSharedMemory(botId: string, memoryId: string, content: string | null): Promise<void> {
+    this.refuseDeletedBot(botId);
     const id = `${botId}:${memoryId}`;
     if (content === null) {
       this.db.delete(schema.sharedMemories).where(eq(schema.sharedMemories.id, id)).run();
@@ -325,11 +382,15 @@ export class UserHub extends Agent<HarnessEnv> {
    * returned. A `requestId` answers a masked card: the card's name, kind, and binding win.
    */
   async saveSecret(raw: unknown): Promise<SecretMetadata> {
-    return rpc(() => this.saveSecretImpl(raw));
+    return rpc(() => {
+      const input = SaveSecretInput.parse(raw);
+      const save = () => this.saveSecretImpl(input);
+      return input.requestId ? this.answerOneAtATime(input.requestId, save) : save();
+    });
   }
 
-  private async saveSecretImpl(raw: unknown): Promise<SecretMetadata> {
-    let input = SaveSecretInput.parse(raw);
+  private async saveSecretImpl(raw: SaveSecretInput): Promise<SecretMetadata> {
+    let input = raw;
     let request: SecretRequest | null = null;
     if (input.requestId) {
       request = await this.getSecretRequest(input.requestId);
@@ -387,13 +448,13 @@ export class UserHub extends Agent<HarnessEnv> {
       meta = this.toMetadata(row);
     }
     if (request) {
-      this.db
-        .update(schema.secretRequests)
-        .set({ status: "saved", resolvedAt: nowMs })
-        .where(eq(schema.secretRequests.id, request.id))
-        .run();
-      this.resolveDeskItemByRef("secret-request", request.id, "resolved");
+      this.closeSecretRequest(request, "saved");
       await this.afterSecretRequestSaved(request);
+      this.ctx.waitUntil(
+        this.reportSecretAnswer(request, "saved").catch((error: unknown) =>
+          logEvent("warn", "vault.answer_report_failed", { userId: this.userId, ...errorFields(error) }),
+        ),
+      );
     }
     if (input.kind === "model-key" && input.vendor) this.ensureVendor(input.vendor);
     logEvent("info", "vault.saved", { userId: this.userId, secretId: meta.id, kind: input.kind, backend });
@@ -611,6 +672,7 @@ export class UserHub extends Agent<HarnessEnv> {
   }
 
   private async createSecretRequestImpl(raw: unknown, botId: string): Promise<SecretRequest> {
+    this.refuseDeletedBot(botId);
     const input = CreateSecretRequestInput.parse(raw);
     const row = {
       id: `sreq_${crypto.randomUUID()}`,
@@ -634,18 +696,90 @@ export class UserHub extends Agent<HarnessEnv> {
     return row ? this.toRequest(row) : null;
   }
 
+  /**
+   * `Not now`: close the card and tell the Bot, so that it does not wait. The first answer wins:
+   * a card that another Surface already answered comes back with that answer.
+   */
   async cancelSecretRequest(id: string): Promise<SecretRequest | null> {
-    const row = this.db.select().from(schema.secretRequests).where(eq(schema.secretRequests.id, id)).get();
-    if (!row) return null;
-    if (row.status === "pending") {
+    return this.answerOneAtATime(id, async () => {
+      const request = await this.getSecretRequest(id);
+      if (request?.status !== "pending") return request;
+      this.closeSecretRequest(request, "cancelled");
+      // Onboarding goes back one step: choose a Model (A2), or the chips (A4).
+      const stored = this.getSetting<StoredOnboarding>(ONBOARDING_KEY);
+      if (stored?.secretRequestId === id) {
+        this.putSetting(ONBOARDING_KEY, { ...stored, step: null, secretRequestId: null });
+      }
+      logEvent("info", "vault.request_cancelled", { userId: this.userId, botId: request.botId, kind: request.kind });
+      try {
+        await this.reportSecretAnswer(request, "cancelled");
+      } catch (error) {
+        logEvent("warn", "vault.answer_report_failed", { userId: this.userId, ...errorFields(error) });
+        await this.schedule(30, "retrySecretAnswer", { requestId: id });
+      }
+      return this.getSecretRequest(id);
+    });
+  }
+
+  /** Names that this Bot asked for, where the last answer was `Not now` and Vault has no such Secret. */
+  async declinedSecretNames(botId: string): Promise<string[]> {
+    const last = new Map(
       this.db
-        .update(schema.secretRequests)
-        .set({ status: "cancelled", resolvedAt: Date.now() })
-        .where(eq(schema.secretRequests.id, id))
-        .run();
-      this.resolveDeskItemByRef("secret-request", id, "resolved");
+        .select()
+        .from(schema.secretRequests)
+        .where(eq(schema.secretRequests.botId, botId))
+        .orderBy(asc(schema.secretRequests.createdAt))
+        .all()
+        .map((r) => [r.name, r.status]),
+    );
+    const stored = new Set((await this.listSecrets()).map((s) => s.name));
+    return [...last].filter(([name, status]) => status === "cancelled" && !stored.has(name)).map(([name]) => name);
+  }
+
+  /** Scheduled when the Bot did not get a `Not now`. Never rename: stored alarms use this name. */
+  async retrySecretAnswer(payload: { requestId: string }): Promise<void> {
+    const request = await this.getSecretRequest(payload.requestId);
+    if (request?.status === "cancelled") await this.reportSecretAnswer(request, "cancelled");
+  }
+
+  /** One answer at a time for each card. Saving can take a moment, and `Not now` must not mix with it. */
+  private async answerOneAtATime<T>(requestId: string, answer: () => Promise<T>): Promise<T> {
+    const before = this.answering.get(requestId) ?? Promise.resolve();
+    const mine = before.catch(() => undefined).then(answer);
+    this.answering.set(requestId, mine);
+    try {
+      return await mine;
+    } finally {
+      if (this.answering.get(requestId) === mine) this.answering.delete(requestId);
     }
-    return this.getSecretRequest(id);
+  }
+
+  private closeSecretRequest(request: SecretRequest, status: "saved" | "cancelled"): void {
+    const nowMs = Date.now();
+    this.db
+      .update(schema.secretRequests)
+      .set({ status, resolvedAt: nowMs })
+      .where(eq(schema.secretRequests.id, request.id))
+      .run();
+    this.db
+      .update(schema.deskItems)
+      .set({
+        state: "resolved",
+        title: request.name,
+        body: status === "saved" ? "Saved to your Vault" : "Not added",
+        updatedAt: nowMs,
+      })
+      .where(and(eq(schema.deskItems.type, "secret-request"), eq(schema.deskItems.refId, request.id)))
+      .run();
+  }
+
+  /** Tell the Bot and its open Surfaces how the User answered. Name and status only, never the value. */
+  private async reportSecretAnswer(request: SecretRequest, status: "saved" | "cancelled"): Promise<void> {
+    const bot = (await getAgentByName(
+      this.env.BotAgent as unknown as DurableObjectNamespace<Agent<HarnessEnv>>,
+      `${this.userId}:${request.botId}`,
+    )) as unknown as Pick<BotAgent, "secretRequestAnswered">;
+    await bot.secretRequestAnswered({ requestId: request.id, name: request.name, status });
   }
 
   private toRequest(row: typeof schema.secretRequests.$inferSelect): SecretRequest {
@@ -977,6 +1111,7 @@ export class UserHub extends Agent<HarnessEnv> {
 
   private async putDeskItemImpl(raw: unknown): Promise<DeskItem> {
     const input = PutDeskItemInput.parse(raw);
+    this.refuseDeletedBot(input.botId);
     const nowMs = Date.now();
     const existing = this.db
       .select()
@@ -1143,7 +1278,9 @@ export class UserHub extends Agent<HarnessEnv> {
 
   private async botRef(botId: string): Promise<{ name: string; slug: string }> {
     try {
-      const row = await this.env.DB.prepare("SELECT name, slug FROM bots WHERE id = ?1 AND user_id = ?2")
+      const row = await this.env.DB.prepare(
+        "SELECT name, slug FROM bots WHERE id = ?1 AND user_id = ?2 AND deleting_at IS NULL",
+      )
         .bind(botId, this.userId)
         .first<{ name: string; slug: string }>();
       if (row) return row;
@@ -1156,7 +1293,7 @@ export class UserHub extends Agent<HarnessEnv> {
   /** Tell the Bot's open sockets (toast or Desktop native notification). */
   private async broadcastDesk(
     botId: string,
-    value: { deskItemId: string; kind: string | null; title?: string; body?: string },
+    value: { deskItemId: string; kind: string | null; title?: string; body?: string; openOnly?: boolean },
   ) {
     const stub = (await getAgentByName(
       this.env.BotAgent as unknown as DurableObjectNamespace<Agent<HarnessEnv>>,
@@ -1175,6 +1312,7 @@ export class UserHub extends Agent<HarnessEnv> {
     await this.broadcastDesk(item.botId, {
       deskItemId: item.id,
       kind: wanted ? (kind ?? "done") : null,
+      openOnly: item.type === "approval" && !notificationApproval(item, bot.slug).approval,
       ...(wanted ? text : {}),
     }).catch(() => undefined);
     if (!needsYou || !kind || !settings.needsYou) return;
@@ -1183,7 +1321,7 @@ export class UserHub extends Agent<HarnessEnv> {
       ...text,
       url: "/desk",
       deskItemId: item.id,
-      ...(item.type === "approval" ? { approval: { bot: bot.slug, id: item.refId } } : {}),
+      ...notificationApproval(item, bot.slug),
     };
     const androidAuth = androidCredentials(this.env);
     if (androidAuth) {

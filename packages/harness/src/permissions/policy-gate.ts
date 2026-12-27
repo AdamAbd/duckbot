@@ -13,7 +13,7 @@ import { toolOutputText } from "./redaction";
  * 2. `onGuardToolCall` is the authority. It sees the final arguments (edited ones too) and:
  *    - re-checks the Policy level from server data (per-call class for `use_app_tool`);
  *    - requires `consumeApproval(toolCallId, args)` for every `ask` call, so one Approval runs
- *      exactly one call with exactly the approved input;
+ *      exactly one call with exactly the approved input (`approvalInput`: the values on the card);
  *    - blocks the 6th identical consecutive call (loop guard) and every call after the
  *      remove-tools time limit.
  * 3. Auto-Review ("Double-check risky steps"): the Background Model checks each complete call that
@@ -78,6 +78,8 @@ export function buildGatedTools(deps: GateDeps): GatedTools {
   const askOnce = new Set<Tool>();
   /** Input that Auto-Review allowed, by call. */
   const reviewed = new Map<string, string>();
+  /** Values that the User saw and approved, by call (tools with `approvalInput`). */
+  const approved = new Map<string, unknown>();
   const resumed = deps.resumedCalls ?? new Map<string, { name: string }>();
   const resumedNames = new Set([...resumed.values()].map((c) => c.name));
 
@@ -111,7 +113,10 @@ export function buildGatedTools(deps: GateDeps): GatedTools {
       needsApproval: level === "ask" && !tool.classify ? true : tool.alwaysAsk === true,
     });
     const serverTool = def.server(async (args: unknown, context?: { toolCallId?: string }) =>
-      tool.execute(args, { ...deps.runtime, toolCallId: context?.toolCallId ?? "" }),
+      tool.execute(approved.get(context?.toolCallId ?? "") ?? args, {
+        ...deps.runtime,
+        toolCallId: context?.toolCallId ?? "",
+      }),
     ) as Tool;
     // The Approval of a resumed call only counts for a tool that asks.
     if (!serverTool.needsApproval && resumedNames.has(tool.name)) {
@@ -184,7 +189,11 @@ export function buildGatedTools(deps: GateDeps): GatedTools {
         // A per-call `ask` on a tool without `needsApproval` cannot have an Approval yet.
         const hasApprovalPath = tool.alwaysAsk === true || (!tool.classify && toolLevel(deps.policy, tool) === "ask");
         if (!hasApprovalPath) return block("needs_approval");
-        if (!(await deps.consumeApproval(toolCallId, args))) return block("not_approved");
+        // A failure here means that the target is gone: no Approval can match.
+        const shown = tool.approvalInput ? await tool.approvalInput(args).catch(() => null) : args;
+        const input = tool.approvalInput ? deps.runtime.ledger.redactValue(shown) : args;
+        if (!(await deps.consumeApproval(toolCallId, input))) return block("not_approved");
+        if (tool.approvalInput) approved.set(toolCallId, shown);
       } else if (needsAutoReview(deps.policy, actionClass, tool)) {
         const ok = resumed.has(toolCallId)
           ? await deps.consumeApproval(toolCallId, args)

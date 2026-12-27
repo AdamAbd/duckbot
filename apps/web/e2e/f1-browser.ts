@@ -6,6 +6,12 @@ import { execFileSync } from "node:child_process";
  */
 export interface Browser {
   open(url: string): void;
+  /** Window size for this and later `open()` calls (default 1440×900). */
+  viewport(width: number, height: number): void;
+  /** Emulated `prefers-color-scheme`. */
+  colorScheme(scheme: "light" | "dark"): void;
+  /** Change the window size of the open page (`open` sets it back to 1440 × 900). */
+  resize(width: number, height: number): void;
   /** Run JS in the page and return its (JSON) result. Promises are awaited. */
   js<T = unknown>(expression: string): T;
   /** Wait until a JS expression is truthy. */
@@ -54,11 +60,18 @@ export function openBrowser(session: string): Browser {
     const text = js<string>("document.body.innerText.slice(-1500)");
     throw new Error(`Timed out waiting for: ${expression}\n(last: ${String(last)})\nPage text tail:\n${text}`);
   };
+  let size = ["1440", "900"];
   return {
+    viewport(width, height) {
+      size = [String(width), String(height)];
+      run(["set", "viewport", ...size]);
+    },
+    colorScheme: (scheme) => void run(["set", "media", scheme]),
     open(url) {
-      run(["set", "viewport", "1440", "900"]);
+      run(["set", "viewport", ...size]);
       run(["open", url]);
     },
+    resize: (width, height) => void run(["set", "viewport", String(width), String(height)]),
     js,
     waitFor,
     waitText: (text, timeoutMs) => waitFor(`document.body.innerText.includes(${JSON.stringify(text)})`, timeoutMs),

@@ -25,6 +25,7 @@ The web Surface and the only Cloudflare Worker. Follow the root [AGENTS.md](../.
 | Dev server (port 3000, applies local D1 migrations) | `vp run web#dev` |
 | Local Model emulator (port 4014) | `vp run web#emulate` |
 | Headless E2E: API slice, M2, and the F1 browser flows (`agent-browser`; set `F1_SHOTS=<dir>` for screenshots) | `vp run web#e2e` |
+| Light and dark pictures of every feature group ([steps](../../docs/testing.md#pictures-of-every-feature-group)) | `vp run web#screens` |
 | Local D1 migrations | `vp run web#db:migrate` |
 | Build check without upload | `vp run web#deploy:check` |
 
@@ -50,6 +51,10 @@ M8 notes (Email Surface and Theme):
 - New text bindings: `EMAIL_DOMAIN`, `EMAIL_PROVIDER` (`cloudflare`, `resend`, or `fake`), `EMAIL_REQUIRE_AUTH` (`on` in production), `RESEND_API_URL`. Development uses `duckbot.test` and the fake outbox (`/api/dev/email`). No new Worker secret.
 - With `DUCKBOT_EMAIL_DOMAIN` set, a production build adds the `email` trigger (`*@<domain>`) and, when the provider is `cloudflare`, the `EMAIL` send binding (`bindings.sendEmail()`). Without it, Email stays off and Settings hides the Email section.
 - E2E: `vp run web#e2e -- e2e/p2c.e2e.ts` (ports 3160, 4160, 4161). Inbound mail goes to `POST /cdn-cgi/local/email?from=…&to=…` with a raw RFC 5322 body. Screenshots go to `~/.cache/duckbot/proof/p2c/`.
+
+M23 notes (Delete Bot):
+
+- D1 migration `0006_same_moonstone` adds `bots.deleting_at`. Each Bot lookup reads it, so apply it with `vp run web#db:migrate:remote` before the deploy that uses it.
 
 Email go-live (owner steps; do them in the Cloudflare dashboard or with `cf`, not from an agent):
 

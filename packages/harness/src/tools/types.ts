@@ -22,6 +22,12 @@ export interface HarnessTool<I = any> {
   summary?: (input: I) => string;
   /** Force an Approval for every call (for example `use_app_tool_with_approval`). */
   alwaysAsk?: boolean;
+  /**
+   * The full values that the User must see before the call runs. The Approval stores this value and
+   * its hash. The Policy Gate computes it again after the answer: when it is different, nothing
+   * runs. `execute` then gets this value. For the same server data, it must return the same value.
+   */
+  approvalInput?: (input: I) => Promise<unknown>;
   /** The call is the chat message of the User itself (Coding Agent as Main Model): no Auto-Review. */
   userMessage?: boolean;
   execute: (input: I, ctx: ToolRuntime) => Promise<unknown>;

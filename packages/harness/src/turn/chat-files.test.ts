@@ -10,7 +10,6 @@ it("reads the file for the current Model call without storing its contents in ch
   expect(await fileContent(text)).not.toContain("\nhi");
   expect(read).toHaveBeenCalledOnce();
   expect(chatFileKey("a", "b", file.id)).not.toBe(chatFileKey("b", "a", file.id));
-  await expect(fileContent(text, async () => null)).rejects.toThrow("unavailable");
 });
 it("passes image bytes as a media part", async () => {
   const text = withChatFiles("", [{ ...file, mime: "image/png" }]);
@@ -28,4 +27,43 @@ it("redacts the file name and the excerpt before the Model reads them", async ()
   );
   expect(content).toContain("[removed].txt\n[removed]");
   expect(content).not.toContain("private");
+});
+it("keeps the other files and the text when files are missing", async () => {
+  const other = { ...file, id: "00000000-0000-4000-8000-000000000002", name: "notes.txt" };
+  const text = withChatFiles("Compare these", [file, other]);
+  const bytes = new TextEncoder().encode("hi").buffer;
+
+  const states = vi.fn();
+  const one = await fileContent(text, async (f) => (f.id === file.id ? null : bytes), undefined, states);
+  expect(one).toContain("Compare these");
+  expect(one).toContain("notes.txt\nhi");
+  expect(one).toMatch(/not available[^\n]*example\.txt/i);
+  expect(states).toHaveBeenCalledWith({ [file.id]: "missing", [other.id]: null });
+
+  // A file with another size is not the file that the User sent.
+  const none = await fileContent(text, async () => new Uint8Array(9).buffer, undefined, states);
+  expect(none).toContain("Compare these");
+  expect(none).toMatch(/not available[^\n]*example\.txt/i);
+  expect(none).toMatch(/not available[^\n]*notes\.txt/i);
+  expect(states).toHaveBeenLastCalledWith({ [file.id]: "missing", [other.id]: "missing" });
+});
+it("tells the Model that a text above 32,000 characters was cut", async () => {
+  const read = (size: number) => {
+    const states = vi.fn();
+    const content = fileContent(
+      withChatFiles("", [{ ...file, size }]),
+      async () => new TextEncoder().encode("x".repeat(size)).buffer,
+      undefined,
+      states,
+    );
+    return content.then((c) => ({ content: JSON.stringify(c), states }));
+  };
+  const cut = await read(32_001);
+  expect(cut.content).toContain("The text was cut");
+  expect(cut.content.match(/x{100,}/)?.[0]).toHaveLength(32_000);
+  expect(cut.states).toHaveBeenCalledWith({ [file.id]: "partial" });
+
+  const full = await read(32_000);
+  expect(full.content).not.toContain("The text was cut");
+  expect(full.states).toHaveBeenCalledWith({ [file.id]: null });
 });

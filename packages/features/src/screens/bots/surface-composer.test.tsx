@@ -1,0 +1,76 @@
+// @vitest-environment jsdom
+import type { ComposerProps } from "@duckbot/ui";
+import { act, cleanup, render, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vite-plus/test";
+import { FeaturesRoot } from "../../app/config";
+import { Providers, fakeClient } from "../settings/test-utils";
+import { SurfaceComposer } from "./surface-composer";
+
+/** The native editor is in a WebView: its reports come late, also after a new mount. */
+const mounts: ComposerProps[] = [];
+vi.mock("@duckbot/ui", async (original) => {
+  const { useState } = await import("react");
+  return {
+    ...(await original<typeof import("@duckbot/ui")>()),
+    Composer: function FakeComposer(props: ComposerProps) {
+      const [index] = useState(() => mounts.length);
+      mounts[index] = props;
+      return <>{props.docked}</>;
+    },
+  };
+});
+
+afterEach(() => {
+  cleanup();
+  mounts.length = 0;
+});
+
+function setup() {
+  let fail!: (error: Error) => void;
+  const deliver = vi
+    .fn<(text: string, key: string) => Promise<unknown>>()
+    .mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)))
+    .mockResolvedValue({ ok: true });
+  const values = new Map<string, string>();
+  const storage = { get: (k: string) => values.get(k) ?? null, set: (k: string, v: string) => void values.set(k, v) };
+  render(
+    <Providers client={fakeClient({})}>
+      <FeaturesRoot config={{ storage }}>
+        <SurfaceComposer draftKey="draft" placeholder="Message" deliver={deliver} />
+      </FeaturesRoot>
+    </Providers>,
+  );
+  act(() => mounts[0]!.onSubmit?.({ markdown: "First", mentions: [] }));
+  return { deliver, fail: () => act(async () => fail(new Error("network"))) };
+}
+
+it("ignores a late report of the cleared editor", async () => {
+  const { fail } = setup();
+  const old = mounts[0]!;
+  await fail();
+  expect(mounts[1]!.defaultValue).toBe("First");
+  act(() => old.onChange?.(""));
+  expect(mounts).toHaveLength(2);
+  expect(mounts[1]!.defaultValue).toBe("First");
+});
+
+it("puts newer text back when its report comes after the failed text returned", async () => {
+  const { fail } = setup();
+  const old = mounts[0]!;
+  await fail();
+  act(() => old.onChange?.("Newer"));
+  expect(mounts[2]!.defaultValue).toBe("Newer");
+  expect(screen.getByRole("alert").textContent).toContain("First");
+});
+
+it("does not put the text back when its first report comes after Retry", async () => {
+  const { deliver, fail } = setup();
+  await fail();
+  const returned = mounts[1]!;
+  await act(async () => screen.getByRole("button", { name: "Retry" }).click());
+  act(() => returned.onChange?.("First"));
+  expect(mounts).toHaveLength(3);
+  expect(mounts[2]!.defaultValue).toBeUndefined();
+  expect(deliver.mock.calls.map(([text]) => text)).toEqual(["First", "First"]);
+  expect(deliver.mock.calls[1]![1]).toBe(deliver.mock.calls[0]![1]);
+});

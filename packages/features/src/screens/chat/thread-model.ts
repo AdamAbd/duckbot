@@ -1,6 +1,9 @@
 import {
+  describeSchedule,
+  isRoutineChange,
   isNothingToReport,
   type Approval,
+  type ChatFileState,
   type ChatMessage,
   type CodingRun,
   type TurnState,
@@ -74,6 +77,8 @@ export interface UserItem {
   kind: "user";
   id: string;
   text: string;
+  /** Files that the Bot could not read in full, by file id (server truth). */
+  fileStates?: Readonly<Record<string, ChatFileState>>;
   waiting: boolean;
   /** Not persisted yet. */
   pending: boolean;
@@ -214,6 +219,7 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
         kind: "user",
         id: m.id,
         text: m.parts.map((p) => (p.type === "text" ? p.content : "")).join(""),
+        fileStates: Object.assign({}, ...m.parts.map((p) => (p.type === "text" ? p.fileStates : undefined))),
         waiting: m.delivery === "waiting" && !input.readIds.has(m.id),
         pending: false,
         createdAt: created,
@@ -456,6 +462,7 @@ export function firstNewIndex(items: readonly ThreadItem[], lastSeen: number | n
 /** Approval card copy (Figma C1): `<Bot> wants to send this from your Gmail.` */
 export function approvalDescription(botName: string, a: Pick<ApprovalView, "actionClass" | "toolName">): string {
   const app = appName(a.toolName);
+  if (isRoutineChange(a.toolName)) return `${botName} wants to make this change.`;
   switch (a.actionClass) {
     case "send":
       return `${botName} wants to send this${app ? ` from your ${app}` : ""}.`;
@@ -475,6 +482,7 @@ export function approvalDescription(botName: string, a: Pick<ApprovalView, "acti
 /** Docked Approval copy (Figma C7): `Send from your Gmail.` */
 export function dockedDescription(a: Pick<ApprovalView, "actionClass" | "toolName">): string {
   const app = appName(a.toolName);
+  if (isRoutineChange(a.toolName)) return "Open the card to see all values.";
   switch (a.actionClass) {
     case "send":
       return app ? `Send from your ${app}.` : "Send this.";
@@ -519,6 +527,50 @@ export function approvalDetails(input: unknown): { label: string; value: string 
     if (out.length === 4) break;
   }
   return out;
+}
+
+/**
+ * Every value of a Routine change, never cut: the instructions, the schedule, the timezone, and
+ * the full address of Watch-before-wake. A changed value has the label `New …`.
+ */
+export function routineDetails(input: unknown): { label: string; value: string }[] {
+  if (!input || typeof input !== "object") return [];
+  const { routine, ...changes } = input as Record<string, unknown>;
+  const saved = (routine && typeof routine === "object" ? routine : null) as Record<string, unknown> | null;
+  const rows: Array<[key: string, label: string]> = [
+    ["title", "Name"],
+    ["prompt", "Instructions"],
+    ["schedule", "Schedule"],
+    ["timezone", "Timezone"],
+    ["watchUrl", "Only runs when this page changes"],
+    ["execution", "Runs on"],
+  ];
+  const out: { label: string; value: string }[] = [];
+  for (const [key, label] of rows) {
+    const value = changes[key] ?? saved?.[key];
+    if (typeof value !== "string" || !value) continue;
+    const changed = saved !== null && changes[key] !== undefined && changes[key] !== saved[key];
+    out.push({
+      label: changed ? `New ${label.toLowerCase()}` : label,
+      value:
+        key === "schedule"
+          ? scheduleText(value)
+          : key === "execution"
+            ? value.charAt(0).toUpperCase() + value.slice(1)
+            : value,
+    });
+  }
+  return out;
+}
+
+/** `Every weekday at 07:00`. A schedule that these words cannot fully describe shows its exact text. */
+function scheduleText(expression: string): string {
+  const [minute = "", hour = "", ...days] = expression.trim().split(/\s+/);
+  const words = describeSchedule(expression);
+  if (words === "Custom schedule" || words === "Some days each week") return `${words} (${expression})`;
+  if (hour === "*" && days.every((d) => d === "*")) return `${words} at minute ${minute}`;
+  if (!/^\d+$/.test(hour) || !/^\d+$/.test(minute)) return `${words} (${expression})`;
+  return `${words} at ${hour.padStart(2, "0")}:${minute.padStart(2, "0")}`;
 }
 
 /** Email send preview fields, when the Approval is an email send. */

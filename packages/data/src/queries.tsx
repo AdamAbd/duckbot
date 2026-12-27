@@ -203,9 +203,15 @@ export function useSecrets() {
   return useAuthQuery({ queryKey: queryKeys.secrets, queryFn: () => api.listSecrets() });
 }
 
-export function useSecretRequest(id: string) {
+/** `poll`: for a page without a Bot socket (Desk). It stops when any Surface answered the card. */
+export function useSecretRequest(id: string, { poll = false }: { poll?: boolean } = {}) {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.secretRequest(id), queryFn: () => api.getSecretRequest(id) });
+  return useAuthQuery({
+    queryKey: queryKeys.secretRequest(id),
+    queryFn: () => api.getSecretRequest(id),
+    refetchInterval: (query) =>
+      poll && query.state.data?.status === "pending" && !isUnauthorizedError(query.state.error) ? 10_000 : false,
+  });
 }
 
 export function useSaveSecret() {
@@ -214,10 +220,18 @@ export function useSaveSecret() {
   return useMutation({
     gcTime: 0,
     mutationFn: (body: RouteBody<"saveSecret">) => api.saveSecret(body),
-    onSuccess: async () => {
+    onSuccess: async (_saved, { requestId }) => {
+      if (requestId) await qc.invalidateQueries({ queryKey: queryKeys.secretRequest(requestId) });
       await qc.invalidateQueries({ queryKey: queryKeys.secrets });
       await qc.invalidateQueries({ queryKey: queryKeys.computers });
       await qc.invalidateQueries({ queryKey: queryKeys.me });
+      if (requestId) void qc.invalidateQueries({ queryKey: ["desk"] });
+    },
+    // Another Surface answered the card first: show that answer.
+    onError: (error, { requestId }) => {
+      if (!requestId || !(error instanceof ApiError) || error.status !== 409) return;
+      void qc.invalidateQueries({ queryKey: queryKeys.secretRequest(requestId) });
+      void qc.invalidateQueries({ queryKey: ["desk"] });
     },
   });
 }
@@ -419,7 +433,10 @@ export function useCancelSecretRequest() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.cancelSecretRequest(id),
-    onSuccess: (data) => qc.setQueryData(queryKeys.secretRequest(data.id), data),
+    onSuccess: (data) => {
+      qc.setQueryData(queryKeys.secretRequest(data.id), data);
+      void qc.invalidateQueries({ queryKey: ["desk"] });
+    },
   });
 }
 
@@ -650,7 +667,13 @@ export function useLiveInvalidation(bot: string, store: LiveStore, threadId = "m
  */
 export function useLiveNotifications(
   store: LiveStore,
-  onNotify: (n: { kind: string; title: string; body: string; deskItemId: string }) => void,
+  onNotify: (n: {
+    kind: string;
+    title: string;
+    body: string;
+    deskItemId: string;
+    openOnly?: boolean | undefined;
+  }) => void,
 ) {
   const n = useLiveState(store).notification;
   const seq = n?.seq ?? 0;
@@ -827,9 +850,16 @@ export function useRoutines(query: { bot?: string; from?: string; to?: string } 
   });
 }
 
+/** One Routine with its Runs and Missed Runs. An empty `id` or `bot` loads nothing. */
 export function useRoutine(bot: string, id: string) {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.routine(bot, id), queryFn: () => api.getRoutine(bot, id) });
+  return useAuthQuery({
+    queryKey: queryKeys.routine(bot, id),
+    queryFn: () => api.getRoutine(bot, id),
+    enabled: Boolean(bot && id),
+    // Follow a working Run until it has a result.
+    refetchInterval: ({ state }) => (state.data?.runs[0]?.status === "running" && !state.error ? 5_000 : false),
+  });
 }
 
 export function useRunRoutineNow(bot: string) {
@@ -837,7 +867,13 @@ export function useRunRoutineNow(bot: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.runRoutineNow(bot, id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["routines"] }),
+    // Offline, fail now. A request that waits would start the Run later without a click.
+    networkMode: "always",
+    // Not awaited: the dialog closes when the Run started, not when the lists are fresh.
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["routines"] });
+      void qc.invalidateQueries({ queryKey: ["bots", bot, "routines"] });
+    },
   });
 }
 
@@ -1295,16 +1331,25 @@ export function useDeleteGroup() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (group: string) => api.deleteGroup(group),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.groups }),
+    // Only the list: a refresh of the open Group returns 404 before the screen can leave it.
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.groups, exact: true }),
   });
 }
+
+/**
+ * A User message must succeed or fail now. The default mode waits for the network without an
+ * error, and the User then sees no message and no `Retry`. The refresh after the answer is not
+ * part of the send: a slow refresh must not keep the message open.
+ */
+const POST_MESSAGE = { networkMode: "always", retry: false } as const;
 
 export function usePostGroupMessage(group: string) {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (text: string) => api.postGroupMessage(group, text),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.groupState(group) }),
+    ...POST_MESSAGE,
+    mutationFn: (body: RouteBody<"postGroupMessage">) => api.postGroupMessage(group, body.text, body.idempotencyKey),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.groupState(group) }),
   });
 }
 
@@ -1368,7 +1413,8 @@ export function useDeleteChannel() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (channel: string) => api.deleteChannel(channel),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.channels }),
+    // Only the list: a refresh of the open Channel returns 404 before the screen can leave it.
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.channels, exact: true }),
   });
 }
 
@@ -1376,8 +1422,9 @@ export function usePostThread(channel: string) {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
+    ...POST_MESSAGE,
     mutationFn: (body: RouteBody<"postThread">) => api.postThread(channel, body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["channels", channel] }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["channels", channel] }),
   });
 }
 
@@ -1385,8 +1432,9 @@ export function usePostReply(channel: string, thread: string) {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
+    ...POST_MESSAGE,
     mutationFn: (body: RouteBody<"postReply">) => api.postReply(channel, thread, body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["channels", channel] }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["channels", channel] }),
   });
 }
 

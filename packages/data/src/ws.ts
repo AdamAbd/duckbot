@@ -76,6 +76,8 @@ export const DUCKBOT_EVENTS = {
   approvalUpdated: "duckbot.approval-updated",
   /** `{ requestId, runId }` — the Bot asks for a Secret (masked request_secret card). */
   secretRequested: "duckbot.secret-requested",
+  /** `{ requestId }` — the User answered a request_secret card on a Surface; refetch that card. */
+  secretUpdated: "duckbot.secret-updated",
   /** `{ threadId, step: WorkStep }` — a Worked Trace step was created or changed. */
   workStep: "duckbot.work-step",
   /** `{ runId, seq, chunk }` — an AG-UI chunk of a run started on another socket (or a replay). */
@@ -127,6 +129,7 @@ export const ApprovalUpdatedValue = z.object({
   runId: z.string().nullable().default(null),
 });
 export const SecretRequestedValue = z.object({ requestId: z.string(), runId: z.string().optional() });
+export const SecretUpdatedValue = z.object({ requestId: z.string() });
 export const WorkStepValue = z.object({ threadId: z.string(), step: WorkStep });
 export const RunChunkValue = z.object({
   runId: z.string(),
@@ -148,6 +151,8 @@ export const NotificationValue = z.object({
   title: z.string(),
   body: z.string(),
   deskItemId: z.string(),
+  /** The notification must have no answer buttons: the User must see the values in Desk first. */
+  openOnly: z.boolean().optional(),
   botId: z.string(),
 });
 export type NotificationValue = z.infer<typeof NotificationValue>;
@@ -163,6 +168,7 @@ export type DuckbotEvent =
   | { name: typeof DUCKBOT_EVENTS.turnStatus; value: TurnStatusValue }
   | { name: typeof DUCKBOT_EVENTS.approvalUpdated; value: z.infer<typeof ApprovalUpdatedValue> }
   | { name: typeof DUCKBOT_EVENTS.secretRequested; value: z.infer<typeof SecretRequestedValue> }
+  | { name: typeof DUCKBOT_EVENTS.secretUpdated; value: z.infer<typeof SecretUpdatedValue> }
   | { name: typeof DUCKBOT_EVENTS.workStep; value: z.infer<typeof WorkStepValue> }
   | { name: typeof DUCKBOT_EVENTS.runChunk; value: z.infer<typeof RunChunkValue> }
   | { name: typeof DUCKBOT_EVENTS.hello; value: z.infer<typeof HelloValue> }
@@ -181,6 +187,7 @@ const EVENT_SCHEMAS: Record<string, z.ZodType> = {
   [DUCKBOT_EVENTS.turnStatus]: TurnStatusValue,
   [DUCKBOT_EVENTS.approvalUpdated]: ApprovalUpdatedValue,
   [DUCKBOT_EVENTS.secretRequested]: SecretRequestedValue,
+  [DUCKBOT_EVENTS.secretUpdated]: SecretUpdatedValue,
   [DUCKBOT_EVENTS.workStep]: WorkStepValue,
   [DUCKBOT_EVENTS.runChunk]: RunChunkValue,
   [DUCKBOT_EVENTS.hello]: HelloValue,

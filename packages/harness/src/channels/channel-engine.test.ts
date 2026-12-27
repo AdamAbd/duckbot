@@ -65,6 +65,24 @@ describe("ChannelEngine", () => {
     ]);
   });
 
+  it("removeMember (Delete Bot) keeps the posts with the name and drops the active replies", async () => {
+    const { engine, bots } = setup();
+    const threadId = await engine.postThread({ markdown: "Compare plans." });
+    await bots.drain();
+    await engine.postThread({ markdown: "Compare again." });
+    engine.removeMember(RESEARCH.id);
+    engine.removeMember(RESEARCH.id);
+    expect(engine.thread(threadId).replies.map((r) => r.author)).toContainEqual({
+      kind: "bot",
+      botId: RESEARCH.id,
+      name: "Research Bot",
+    });
+    expect(engine.config()!.channel.members.map((m) => m.id)).toEqual([CODE.id]);
+    const started = bots.started.length;
+    await engine.postThread({ markdown: "And now?" });
+    expect(bots.started).toHaveLength(started);
+  });
+
   it("a new Thread wakes subscribed Bots (Channel Trigger) and shows a Reply Summary + Desk channel-reply", async () => {
     const { engine, bots, desk } = setup();
     const threadId = await engine.postThread({ markdown: "Compare plans of the top three competitors." });
@@ -104,6 +122,63 @@ describe("ChannelEngine", () => {
     await bots.drain();
     expect(bots.started.at(-1)!.botId).toBe(CODE.id);
     expect(desk.at(-1)!.meta.source).toBe("#pricing-desk · 5 replies");
+  });
+
+  it("a second new Thread with the same key opens no second Thread and wakes no Bot", async () => {
+    const { engine, bots } = setup();
+    const input = { markdown: "Did prices change?", idempotencyKey: "key-lost-answer" };
+    const threadId = await engine.postThread(input);
+    await bots.drain();
+    const [threads, started] = [engine.state().threads.length, bots.started.length];
+    const created: string[] = [];
+    expect(await engine.postThread({ ...input, onCreated: (id) => created.push(id) })).toBe(threadId);
+    expect(created).toEqual([threadId]);
+    expect(engine.state().threads).toHaveLength(threads);
+    expect(bots.started).toHaveLength(started);
+  });
+
+  it("a second reply with the same key saves no second reply and wakes no Bot", async () => {
+    const { engine, bots } = setup();
+    const threadId = await engine.postThread({ markdown: "Did prices change?" });
+    await bots.drain();
+    const input = { markdown: "Check again", idempotencyKey: "key-lost-answer" };
+    const postId = await engine.postReply(threadId, input);
+    await bots.drain();
+    const started = bots.started.length;
+    expect(await engine.postReply(threadId, input)).toBe(postId);
+    await bots.drain();
+    expect(engine.thread(threadId).replies.filter((r) => r.markdown === "Check again")).toHaveLength(1);
+    expect(bots.started).toHaveLength(started);
+  });
+
+  it("refuses a used key for another text or another place", async () => {
+    const { engine } = setup();
+    const one = await engine.postThread({ markdown: "One", idempotencyKey: "key-number-1" });
+    const two = await engine.postThread({ markdown: "Two" });
+    await engine.postReply(one, { markdown: "Reply", idempotencyKey: "key-number-2" });
+    await expect(engine.postThread({ markdown: "Other", idempotencyKey: "key-number-1" })).rejects.toThrow(
+      "[conflict]",
+    );
+    await expect(engine.postThread({ markdown: "Reply", idempotencyKey: "key-number-2" })).rejects.toThrow(
+      "[conflict]",
+    );
+    await expect(engine.postReply(two, { markdown: "Reply", idempotencyKey: "key-number-2" })).rejects.toThrow(
+      "[conflict]",
+    );
+    await expect(engine.postReply(one, { markdown: "One", idempotencyKey: "key-number-1" })).rejects.toThrow(
+      "[conflict]",
+    );
+  });
+
+  it("saves a reply before the Bots start, and refuses it at once in an archived Channel", async () => {
+    const { engine, bots, channel } = setup();
+    const threadId = await engine.postThread({ markdown: "Hello", wake: false });
+    const saved = engine.saveReply(threadId, { markdown: "Saved first" });
+    expect(saved.created).toBe(true);
+    expect(engine.thread(threadId).replies.map((r) => r.id)).toEqual([saved.postId]);
+    expect(bots.started).toHaveLength(0);
+    engine.configure({ channel: { ...channel, archived: true } });
+    expect(() => engine.saveReply(threadId, { markdown: "Too late" })).toThrow("archived");
   });
 
   it("label change and task-ready wake subscribed Bots", async () => {

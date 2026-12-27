@@ -23,7 +23,7 @@ import { buildGatedTools, type GateDeps, type GateErrorCode } from "../permissio
 import { SecretLedger, toolOutputText } from "../permissions/redaction";
 import { currentModelTool } from "../tools/builtin";
 import type { HarnessTool, ToolRuntime } from "../tools/types";
-import { fileContent, type ReadChatFile } from "./chat-files";
+import { fileContent, type ChatFileStates, type ReadChatFile } from "./chat-files";
 import { PartsBuilder, toModelMessages, toolResultPart } from "./messages";
 
 /**
@@ -77,6 +77,8 @@ export interface ResumeItem {
 
 export interface TurnDeps {
   readChatFile?: ReadChatFile;
+  /** After each read of the files of one message: which files are missing or cut. */
+  onChatFiles?: (states: ChatFileStates) => void;
   redactFile?: (value: string) => string;
   /** The Main Model or Background Model runs first. The Backup Model can take over before output starts. */
   models: [TurnModel, ...TurnModel[]];
@@ -228,11 +230,22 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
     onBlocked: ({ toolCallId, code }) => gateBlocks.set(toolCallId, code),
   });
 
+  // One file that cannot be read never stops the turn. Log no file name: it is User content.
+  const readFile: ReadChatFile = async (file) => {
+    let failure: Record<string, string> = { reason: "missing" };
+    const data = await deps.readChatFile!(file).catch((error: unknown) => {
+      failure = { reason: "error", ...errorFields(error) };
+      return null;
+    });
+    if (!data) logEvent("warn", "attachment.read_failed", { botId: ctx.botId, runId: ctx.runId, ...failure });
+    return data;
+  };
   const expand = (text: string, latest = true) =>
     fileContent(
       text,
-      latest ? deps.readChatFile : undefined,
+      latest && deps.readChatFile ? readFile : undefined,
       (t) => deps.redactFile?.(ledger.redact(t)) ?? ledger.redact(t),
+      deps.onChatFiles,
     );
   const steerAndGuards: ChatMiddleware = {
     name: "duckbot-turn",
@@ -340,7 +353,10 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
           });
         }
         // `request_secret` result carries the card id: add the masked card part.
-        const requestId = /"requestId":"(sreq_[A-Za-z0-9-]+)"/.exec(part.content)?.[1];
+        // Only that tool: the output of another tool must not put a card in the chat.
+        const call = builder.parts.find((p) => p.type === "tool-call" && p.id === part.toolCallId) ?? resumed;
+        const asked = call !== undefined && "name" in call && call.name === "request_secret";
+        const requestId = asked ? /"requestId":"(sreq_[A-Za-z0-9-]+)"/.exec(part.content)?.[1] : undefined;
         if (requestId) {
           builder.addSecretRequest(requestId);
           deps.onSecretRequest?.(requestId);
@@ -363,7 +379,8 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
             if (!i.toolCallId || interrupts.some((x) => x.interruptId === i.id)) continue;
             const toolName = i.metadata?.toolName ?? "";
             const tool = toolsByName.get(toolName);
-            const input = ledger.redactValue(i.metadata?.input ?? {});
+            const args = i.metadata?.input ?? {};
+            const input = ledger.redactValue(tool?.approvalInput ? await tool.approvalInput(args) : args);
             const actionClass = tool?.classify
               ? await tool.classify(input as never)
               : (tool?.actionClass ?? "destructive");

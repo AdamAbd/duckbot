@@ -8,6 +8,8 @@ Web and Desktop share the [404 and 500 screens](https://www.figma.com/design/ACF
 An unknown page keeps its address and shows `404`. Select `Go home` to open the default chat or sign in.
 A server failure shows `500`. Select `Try again` to reload the page.
 The web Worker returns HTML for page errors. Unknown API routes return JSON.
+A Group or Channel address that returns `404` from the API shows the same `404` screen, without `Retry`.
+All other load errors keep the page and show `Retry`. An error or a lost connection is not a `404`.
 Use `/404` and `/500` to check the pages.
 
 ## Top-Level Routes
@@ -33,6 +35,7 @@ Use `/404` and `/500` to check the pages.
 | `/oauth/consent` | Consent screen for an external Coding Agent (MCP Control Plane, OAuth 2.1). Better Auth adds a signed query | 2 (M7) |
 | `/routines` | Read-only week-strip Routine agenda and Triggers section | 1 (M2) |
 | `/routines?bot=<bot>` | Routine agenda filtered by one Bot | 1 (M2) |
+| `/routines?routine=<id>&rbot=<bot>` | Routine details above the agenda. A removed Routine shows its own page | 3 (M22) |
 | `/groups/<id>` | Synchronous Group conversation with multiple Bots | 2 (M6) |
 | `/channels/<slug>` | Asynchronous Channel view. The path uses the Channel slug (the name without `#`) | 2 (M6) |
 | `/channels/<slug>?thread=<id>` | Channel with 400 px Thread Panel open (full-screen on mobile) | 2 (M6) |
@@ -62,7 +65,7 @@ Planned for [M48](../roadmap/phase-3-admin.md). Only the owner of the service ca
 | Value | Desk Section | Item Kind | Phase |
 |---|---|---|---|
 | `approval` | Needs you (pending); Done while you were away (expired) | Pending and expired Approvals | 1 (M2) |
-| `secret-request` | Needs you | `request_secret` cards | 1 (M2) |
+| `secret-request` | Needs you (pending); Done while you were away (answered) | `request_secret` cards, with Save and `Not now` | 1 (M2) |
 | `missed-run` | Needs you | Missed Runs | 1 (M3) |
 | `profile-proposal` | Needs you | Profile Proposals | 1 (M2) |
 | `usage-warning` | Needs you | Usage warning (percent left of a limit, with `checked hh:mm`, never money) | 1 (M2) |

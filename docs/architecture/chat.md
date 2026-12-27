@@ -93,7 +93,7 @@ An ongoing state stays on the tile. A one-time event shows as a Toast. The Compo
 | Upload failed | A red tile. Select it to try again. Send is off until the User retries or removes the file | Tile |
 | Offline | `Waiting`. The upload starts again when the connection returns | Tile |
 | Loading old messages | A placeholder with the same size as the tile | Tile |
-| File not in storage | `Not available` | Tile |
+| File that the Bot cannot read, for example because it is not in storage | `Not available` | Tile |
 | Text file above the character limit | `Read in part` | Tile |
 | File too large or type not supported | The file name and the reason. The other files stay | Toast |
 | More than four files | The first four files stay. The Toast gives the number of files that were not added | Toast |
@@ -108,16 +108,18 @@ Desktop Toasts show at the top right, below the Top Bar. Mobile Toasts show at t
 - Sent tiles show above the bubble. They use the same tile size, also for images.
 - The message stores file references. The Bot reads the files from R2 for the current Turn.
 - If the Bot cannot read one file, it answers from the other files and names the missing file.
+- If the Bot can read no file, it answers the text of the message and names each missing file.
+- The Model input says which file is not available. It also says when it has only the first part of a text.
+- The server keeps `Not available` and `Read in part` with the message, so they stay after a reload. Each new read of the files updates them.
 
 ### Not in the Code Yet
 
-The code has the limits, the upload, Retry, Remove, paste, and a simple drop overlay. Send stays off until all uploads finish. These parts are design only:
+The code has the limits, the upload, Retry, Remove, paste, and a simple drop overlay. A sent file already shows `Not available` and `Read in part`, but not on a tile. Send stays off until all uploads finish. These parts are design only:
 
 - The new tiles, the preview, the new drop overlay, and the mobile drawer
 - File names in the text and files in the `@` list
 - Upload progress and Send during an upload
 - `Undo` on the native Toast, and the new Toast positions
-- An answer when one file cannot be read. Today, one missing file stops the Turn
 
 ## Message Actions
 
@@ -193,6 +195,14 @@ These states have Figma screens. Each one uses the components in [ADR 0011](../a
 - **Jump button:** When the User scrolls up, a button shows `New reply`. It has no text for an Approval, because the docked Approval card already asks the User.
 - **Error in the thread:** One error card with one button. A Model key error opens its provider. An App with an expired sign-in shows `Reconnect <App>`. All other errors show `Try again`.
 - **Connection lost:** A notice shows after a short delay, not on the first dropped frame.
+- **Message not sent in a Group, a Channel, or a Thread:** The text returns to the Composer with an error and `Retry`.
+  - `Retry` uses the same [idempotency key](../../packages/data/README.md#idempotency-key). A lost answer creates no second message.
+  - If the Composer has newer text, that text stays. The failed message shows above the Composer with `Discard` and `Retry`.
+  - The message stays on the device until the server confirms it. It returns after the User leaves the page.
+  - On web and Desktop, it also returns after the User closes the app. Mobile keeps it in memory only, as it does for drafts.
+  - An edited text is a new message with a new key.
+  - An archived conversation has no Composer. The failed text shows above the archive line with `Discard`.
+- **Refresh failed in a Group, a Channel, or a Thread:** The saved messages stay. An error with `Retry` shows above them.
 - **Dividers:** System dividers (for example, a day) and a `New since you left` divider.
 - **Plan before a large job:** The Bot shows its plan (Plan pattern) before it starts.
 - **Sources:** A row of source chips under the reply (Sources pattern). Not in Phase 3, because no server data supplies them.

@@ -368,7 +368,12 @@ export const featureSections: GallerySection[] = [
         <ApprovalCard title="Send reply to Dana Lee" description="Sends from your Gmail." status="expired" />
         <ApprovalResult result="denied" />
         <DockedApproval meta="Waiting for you · 1 of 2" title="Reply to Dana Lee" description="Send from your Gmail." />
-        <RequestSecretCard title="OpenAI key" onSave={() => undefined} />
+        <RequestSecretCard
+          title="OpenAI key"
+          host="api.openai.com"
+          onSave={() => undefined}
+          onCancel={() => undefined}
+        />
         <RequestSecretCard title="OpenAI key" status="error" message="That key didn't work. Check it and try again." />
         <RequestSecretCard title="OpenAI key" status="saved" />
         <EmailCard

@@ -157,7 +157,7 @@ Desktop and web Surfaces use one calm shell:
     - Deletion is immediate and permanent. The User cannot restore the Bot. `Download first` exports the data before the deletion.
     - If the Bot has an active Run, the dialog says so and offers `Stop and delete`.
   - **Mobile:** The Bot Panel is a drawer with a grabber and no ×.
-  - **Planned:** M23 adds this layout and `Delete Bot`. M35 adds the accounts, and M37 adds the Advanced Models. The current code uses the names `Brain`, `Computer`, and `Advanced`. The server can delete a Bot (`DELETE /api/bots/:bot`), but no screen uses it.
+  - **Planned:** M23 adds this layout and `Delete Bot`. M35 adds the accounts, and M37 adds the Advanced Models. The current code uses the names `Brain`, `Computer`, and `Advanced`. The server deletes a Bot and all its private data (`DELETE /api/bots/:bot`, see [Bot Deletion](./cloudflare.md#bot-deletion)), but no screen uses it.
 - The read tool `get_current_model` returns the active provider, configured Model ID, and Model Slot. It follows failover.
 - **Model Slots and Effort:** Global defaults for `Main Model`, `Background Model`, and `Backup Model`, each with an `Effort` level (`Low`, `Medium`, `High`, `Max`). Each Bot can override these in Bot Panel → `Models` (`Brain` in the current code). Vendor adapters in `packages/domain` map Effort to vendor-supported values (Claude Code: `low/medium/high/xhigh/max`; Codex: `minimal/low/medium/high/xhigh`). `turn/model-router.ts` selects the protocol that accepts Effort together with tools: OpenAI Responses for GPT-5.4 and later, Anthropic Messages for Claude, and Chat Completions for all other Models. Only the Anthropic API gets `Max`; other vendors get `High`. A Model without Effort support gets no Effort field.
 - **Auth Layout:** Split layout with a Brand Panel (brand-blue `#0B4EB6` and yellow duckvatar) and Google, GitHub, and email sign-in. Mobile uses a bottom drawer for email.
@@ -281,12 +281,23 @@ Every trigger produces a **Run** counted against a daily per-Bot budget because 
 
 **Chat-only Routines and Week Agenda:** Users create, edit, and pause Routines in chat only (no "New routine" form button). Phase 1 includes a read-only week-strip Routine agenda (`/routines`) with date range and Bot filter. M22 adds a section `Paused` below the agenda. The User resumes a Routine in chat.
 
-**Confirmation of Routine changes** (owner decision, 26 December 2026; the code does not do this yet):
+**Routine details and `Run now`:** The details show the schedule, the next local time, and one `Last Run` with its result. The last Run is the newest of the Runs and the Missed Runs. On a phone, the details open as a drawer.
+
+- `Run now` counts against the daily Run Limit and does not move the schedule.
+- The server answers with a `status`. Only `started` means that a Run started, and only then the details close.
+- Each refusal has a stable code: `already-running`, `run-limit`, `desktop-offline`, `computer-unavailable`, or `no-executor`. The Surface turns the code into text. A refusal records no Missed Run.
+- While a Run of the Routine works, a second `Run now` starts no second Run. A Run that waits for an Approval does not block `Run now`.
+- A link to a removed Routine opens a page with `Back to routines`. This button opens the current week.
+
+**Confirmation of Routine changes** (owner decision, 26 December 2026):
 
 - The User must confirm each action that creates, changes, resumes, or deletes a Routine. This rule also applies with the Policy *Act freely*. Auto-Review cannot replace the confirmation.
 - A background Run includes a Routine, a Trigger, a Heartbeat, Dreaming, and inbound email. Each Routine change from a background Run needs an Approval in Desk. This includes a pause.
 - The server enforces both rules. Text from a Model, an email, or an App cannot confirm a change.
 - The confirmation shows all saved values: the instructions, the schedule, the timezone, and the full address of Watch-before-wake.
+- The server saves only the values on the card. If the Routine changes before the answer, the Approval runs nothing and the Bot must ask again.
+- A notification does not show these values. It has no `Approve` button for a Routine change and opens Desk.
+- The Routine tools keep the Action Class `read`, so a Bot with the read-only first look can still propose a Routine. The Approval does not depend on the Action Class.
 
 **Chat-only Triggers:** Users create, edit, and pause Triggers in chat only. Creating a Trigger is a `write` action and asks for Approval because it changes the User's App account. `/routines` lists Triggers in a `Triggers` section. Polled Composio Triggers (such as Gmail) can arrive minutes late (Composio docs).
 
@@ -297,6 +308,14 @@ Every trigger produces a **Run** counted against a daily per-Bot budget because 
 3. After each Run, or whenever the User changes timezone, Duck Bot recomputes the next timestamp. DST transitions adjust automatically.
 
 **Watch-before-wake and anti-spam:** A Routine can run a lightweight deterministic check (such as a URL or App state hash) before waking the Model. The harness tracks `mark_reported` items so Bots never repeat reported findings. Activity Milestone Timelines log notable outcomes only.
+
+**Watch-before-wake address:** The server requests this address, so it must be public.
+
+- It must use `https://` and a public host name. The server refuses IP addresses in each notation, private names such as `localhost` and `*.internal`, and a user name or password in the address.
+- Before each request, the server checks all A and AAAA records of the host. Each IP address must be public. The server follows a maximum of 5 redirects and does the same checks for each one.
+- One time limit of 10 seconds covers DNS, redirects, and the page. The maximum page size is 2 MB.
+- If a check or the request fails, the server does not read the page. The Routine wakes the Model on each Run. This also applies to a Routine saved earlier with an address that is not public HTTPS.
+- **Remaining risk:** Workers has `resolve4` and `resolve6` from `node:dns` (DNS over HTTPS to 1.1.1.1), but no `lookup`. `fetch` resolves the name again, and a Worker cannot select the IP address of a request. A host that changes its DNS answer between the two steps can pass the check (DNS rebinding). In production, the request starts from the Cloudflare network, not from the network of the User.
 
 **Desk** is the single proactive view on desktop and mobile (`/desk`). Desk shows two sections in one list with Bot and Type filters and no tabs. **Needs you** holds all pending Approvals (the current code adds only the ones from background work; M22 adds the ones from chat), `request_secret` cards, Missed Runs, Profile Proposals, and Usage warnings. **Done while you were away** holds expired Approvals, Routine results, Channel replies, and Dreaming summaries. Important `Needs you` items trigger notifications.
 
@@ -392,5 +411,8 @@ See [ADR 0008](../adr/0008-vault-secrets-never-in-context.md) for full details.
 
 - A Bot sees only Secret names. The system injects Secret values at runtime (Worker REST calls or Infisical Agent Vault proxy) and redacts all Secret values from tool outputs.
 - Vault supports two backends. Built-in Vault encrypts BYOK Keys in `UserHub` DO with a master key in Cloudflare Secrets Store. User-owned Infisical uses REST v4 plus Agent Vault proxy with per-Run session tokens. Keep HTTP session logs enabled because they record metadata only. Never route Database or SSH through Agent Vault.
-- If a Bot needs a missing Secret, it sends a host-plus-header bound masked `request_secret` card. The User writes the Secret directly into Vault without sending it through chat. M21 shows the host on the card and adds `Not now`, which cancels the request.
+- If a Bot needs a missing Secret, it sends a host-plus-header bound masked `request_secret` card. The User writes the Secret directly into Vault without sending it through chat. The name, the host, and the status on the card come only from the server record. Model text cannot change them.
+- `Not now` cancels the request in chat and on Desk. The card then shows `Not added`. `UserHub` handles one answer at a time for each card, so the first answer wins. A later answer from another Surface shows the first result. An open chat updates through its socket. An open Desk looks for the answer each 10 seconds.
+- After `Not now`, the harness changes the stored tool result to `not_added`. A chat Bot then starts one new turn and continues without the Secret. If a turn already works in the thread, that turn reads the result. This is also true for a background Run that still works. A background Run that ended starts nothing, because a second Run could repeat its completed actions. A paused Bot and a turn that the User stopped also start nothing: the next turn reads the stored result. The system prompt of each Routine, Trigger, and Heartbeat Run gives the names that the User did not add, so the Bot does not ask again.
+- `Not now` during onboarding goes back one step: from `A3` to `A2`, and from `A5` to the chips of `A4`.
 - M1 builds the masked `request_secret` card for the Model BYOK Key on `A3` only. In the flowchart, the "Connect email & calendar" Suggestion Chip on `A4` appears from M2 (hidden in M1). It opens an inline masked `request_secret` card in chat (`A5`) for the Composio BYOK Key. The value goes directly to Vault and never enters chat messages. After the key is saved, `A6` asks the User to sign in to Google. The App sign-in link expires in 10 minutes (Composio docs). Settings `Apps` manages Apps later.

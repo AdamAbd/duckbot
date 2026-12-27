@@ -1,0 +1,456 @@
+// @vitest-environment jsdom
+import { ApiError } from "@duckbot/data";
+import type { ChannelPost, ChannelState, GroupState, ThreadDetail } from "@duckbot/domain";
+import { onlineManager, useQueryClient } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { FeaturesRoot } from "../../app/config";
+import { RouteFrame } from "../../app/route-frame";
+import { NavigationProvider } from "../../navigation";
+import { ChannelScreen } from "../channels/channel-screen";
+import { GroupScreen } from "../groups/group-screen";
+import { BOT, NOW, Providers, USER, fakeClient, stubDom } from "../settings/test-utils";
+
+vi.mock("../../app/app-page", () => ({
+  AppPage: ({
+    topBar,
+    composer,
+    rightPanel,
+    children,
+  }: Record<"topBar" | "composer" | "rightPanel" | "children", ReactNode>) => (
+    <>
+      <header>{topBar}</header>
+      <main>{children}</main>
+      <footer data-testid="page-composer">{composer}</footer>
+      <aside data-testid="right-panel">{rightPanel}</aside>
+    </>
+  ),
+}));
+
+beforeAll(() => {
+  stubDom();
+  const rect = { x: 0, y: 0, top: 0, left: 0, bottom: 0, right: 0, width: 0, height: 0, toJSON: () => ({}) };
+  Range.prototype.getBoundingClientRect = () => rect as DOMRect;
+  Range.prototype.getClientRects = () =>
+    ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as never;
+  document.elementFromPoint = () => null;
+});
+
+const MEMBER = { id: BOT.id, slug: BOT.slug, name: BOT.name, character: "chief-of-staff" as const, description: "" };
+const post = (id: string, markdown: string): ChannelPost => ({
+  id,
+  channelId: "chn_1",
+  threadId: "cthr_1",
+  author: { kind: "user" },
+  markdown,
+  attachments: [],
+  cards: [],
+  createdAt: NOW,
+});
+
+/** Server with one Group, one Channel and one Thread. It stores one message for each key. */
+function fakeServer() {
+  const saved = { group: ["Saved group text"], channel: ["Saved thread text"], reply: ["Saved reply text"] };
+  type Place = keyof typeof saved;
+  const keys = new Map<string, string>();
+  const sends: Array<{ place: Place; text: string; key: string | undefined }> = [];
+  const failures: Array<"refused" | "answer-lost" | Error> = [];
+  const send = async (place: Place, text: string, key: string | undefined) => {
+    sends.push({ place, text, key });
+    const failure = failures.shift();
+    if (failure === "refused") throw new Error("network");
+    if (failure instanceof Error) throw failure;
+    if (!key || !keys.has(key)) saved[place].push(text);
+    if (key) keys.set(key, text);
+    if (failure === "answer-lost") throw new Error("network");
+  };
+  const group = {
+    id: "grp_1",
+    name: "Launch team",
+    members: [MEMBER],
+    leadBotId: BOT.id,
+    responderMode: "lead" as const,
+    roundLimit: 6,
+    archived: false,
+    createdAt: NOW,
+  };
+  const channel = {
+    id: "chn_1",
+    slug: "pricing-desk",
+    name: "pricing-desk",
+    description: "",
+    members: [{ ...MEMBER, subscriptions: [] }],
+    archived: false,
+    createdAt: NOW,
+  };
+  const replies = { replyCount: 0, replierIds: [], lastReplyAt: null };
+  const methods = {
+    me: vi.fn(async () => ({ user: { ...USER, timezone: "UTC" }, bots: [BOT] })),
+    listBots: vi.fn(async () => [BOT]),
+    listGroups: vi.fn(async () => [group]),
+    listChannels: vi.fn(async () => [channel]),
+    groupState: vi.fn(async (): Promise<GroupState> => ({
+      group,
+      messages: saved.group.map((text, i) => ({
+        id: `gmsg_${i}`,
+        groupId: group.id,
+        author: { kind: "user" },
+        text,
+        kind: "normal",
+        cards: [],
+        chips: [],
+        createdAt: NOW,
+      })),
+      round: { count: 0, limit: 6 },
+      roundLimitReached: false,
+      working: [],
+    })),
+    channelState: vi.fn(async (): Promise<ChannelState> => ({
+      channel,
+      threads: saved.channel.map((text, i) => ({
+        id: `cthr_${i + 1}`,
+        labels: {},
+        opening: post(`open_${i}`, text),
+        replies,
+        createdAt: NOW,
+      })),
+      working: [],
+    })),
+    getThread: vi.fn(async (): Promise<ThreadDetail> => ({
+      thread: { id: "cthr_1", labels: {}, opening: post("open_0", "Opening"), replies, createdAt: NOW },
+      replies: saved.reply.map((text, i) => post(`reply_${i}`, text)),
+      roundLimitReached: false,
+      working: [],
+    })),
+    postGroupMessage: vi.fn((_g: string, text: string, key?: string) => send("group", text, key)),
+    postThread: vi.fn((_c: string, body: { markdown: string; idempotencyKey?: string }) =>
+      send("channel", body.markdown, body.idempotencyKey),
+    ),
+    postReply: vi.fn((_c: string, _t: string, body: { markdown: string; idempotencyKey?: string }) =>
+      send("reply", body.markdown, body.idempotencyKey),
+    ),
+    deleteGroup: vi.fn(async () => ({ ok: true })),
+    deleteChannel: vi.fn(async () => ({ ok: true })),
+  };
+  return { saved, sends, failures, methods };
+}
+
+const PLACES = {
+  group: { path: "/groups/grp_1", search: {}, area: "page-composer", state: "groupState", saved: "Saved group text" },
+  channel: {
+    path: "/channels/pricing-desk",
+    search: {},
+    area: "page-composer",
+    state: "channelState",
+    saved: "Saved thread text",
+  },
+  reply: {
+    path: "/channels/pricing-desk",
+    search: { thread: "cthr_1" },
+    area: "right-panel",
+    state: "getThread",
+    saved: "Saved reply text",
+  },
+} as const;
+type Place = keyof typeof PLACES;
+const ALL: Place[] = ["group", "channel", "reply"];
+
+/** The part of the Tiptap editor that these tests use. */
+interface Editor {
+  commands: { insertContent(text: string): boolean; undo(): boolean; setContent(text: string): boolean };
+}
+
+let store = new Map<string, string>();
+let server = fakeServer();
+let refresh = async () => {};
+const navigate = vi.fn();
+
+function Refresher() {
+  const qc = useQueryClient();
+  refresh = () => qc.invalidateQueries();
+  return null;
+}
+
+function open(place: Place) {
+  const { path, search } = PLACES[place];
+  const storage = { get: (k: string) => store.get(k) ?? null, set: (k: string, v: string) => void store.set(k, v) };
+  const route =
+    place === "group"
+      ? { path: "/groups/$group", component: GroupScreen, access: "public" as const }
+      : { path: "/channels/$channel", component: ChannelScreen, access: "public" as const };
+  return render(
+    <Providers client={fakeClient(server.methods as Parameters<typeof fakeClient>[0])}>
+      <NavigationProvider value={{ pathname: path, search, hash: "", navigate, back: vi.fn() }}>
+        <FeaturesRoot config={{ storage }}>
+          <Refresher />
+          <RouteFrame route={route} />
+        </FeaturesRoot>
+      </NavigationProvider>
+    </Providers>,
+  );
+}
+
+const area = (place: Place) => screen.getByTestId(PLACES[place].area);
+const editorOf = (place: Place) =>
+  waitFor(() => {
+    const el = area(place).querySelector<HTMLElement & { editor?: Editor }>(".tiptap");
+    if (!el?.editor) throw new Error("editor not ready");
+    return el.editor;
+  });
+const composerText = (place: Place) => area(place).querySelector(".tiptap")?.textContent;
+async function type(place: Place, text: string) {
+  const editor = await editorOf(place);
+  act(() => void editor.commands.insertContent(text));
+}
+const press = async (place: Place, name: string) =>
+  act(async () => void fireEvent.click(within(area(place)).getByRole("button", { name })));
+
+beforeEach(() => {
+  store = new Map();
+  server = fakeServer();
+  navigate.mockReset();
+});
+afterEach(() => {
+  cleanup();
+  onlineManager.setOnline(true);
+});
+
+describe.each(ALL)("a failed message (%s)", (place) => {
+  it("returns to the Composer, and Retry sends it one time", async () => {
+    server.failures.push("refused");
+    open(place);
+    await type(place, "Plan the post");
+    await press(place, "Send");
+    expect(await within(area(place)).findByText("Could not send your message")).toBeTruthy();
+    await waitFor(() => expect(composerText(place)).toBe("Plan the post"));
+    const retry = within(area(place)).getByRole("button", { name: "Retry" });
+    await act(async () => {
+      fireEvent.click(retry);
+      fireEvent.click(retry);
+    });
+    await waitFor(() => expect(composerText(place)).toBe(""));
+    expect(within(area(place)).queryByRole("alert")).toBeNull();
+    expect(server.sends).toHaveLength(2);
+    expect(server.saved[place].filter((t) => t === "Plan the post")).toHaveLength(1);
+  });
+
+  it("creates no second message when only the answer was lost", async () => {
+    server.failures.push("answer-lost");
+    open(place);
+    await type(place, "Plan the post");
+    await press(place, "Send");
+    await within(area(place)).findByText("Could not send your message");
+    await press(place, "Retry");
+    await waitFor(() => expect(within(area(place)).queryByRole("alert")).toBeNull());
+    expect(server.sends).toHaveLength(2);
+    expect(server.sends[0]!.key).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
+    expect(server.sends[1]!.key).toBe(server.sends[0]!.key);
+    expect(server.saved[place].filter((t) => t === "Plan the post")).toHaveLength(1);
+  });
+
+  it("uses the same key when the User sends the returned text with Send", async () => {
+    server.failures.push("answer-lost");
+    open(place);
+    await type(place, "Plan the post");
+    await press(place, "Send");
+    await within(area(place)).findByText("Could not send your message");
+    await editorOf(place);
+    await press(place, "Send");
+    await waitFor(() => expect(within(area(place)).queryByRole("alert")).toBeNull());
+    expect(server.saved[place].filter((t) => t === "Plan the post")).toHaveLength(1);
+  });
+
+  it("never overwrites newer text", async () => {
+    let fail!: (error: Error) => void;
+    const method = { group: "postGroupMessage", channel: "postThread", reply: "postReply" } as const;
+    server.methods[method[place]].mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+    open(place);
+    await type(place, "First text");
+    await press(place, "Send");
+    await type(place, "Newer text");
+    await act(async () => fail(new Error("network")));
+    expect(composerText(place)).toBe("Newer text");
+    expect(within(area(place)).getByRole("alert").textContent).toContain("First text");
+    await press(place, "Retry");
+    expect(server.saved[place]).toContain("First text");
+    expect(composerText(place)).toBe("Newer text");
+  });
+
+  it("keeps the text after the User leaves before the answer", async () => {
+    let fail!: (error: Error) => void;
+    const method = { group: "postGroupMessage", channel: "postThread", reply: "postReply" } as const;
+    server.methods[method[place]].mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+    open(place);
+    await type(place, "Plan the post");
+    await press(place, "Send");
+    cleanup();
+    await act(async () => fail(new Error("network")));
+    open(place);
+    await editorOf(place);
+    expect(composerText(place)).toBe("Plan the post");
+    await press(place, "Retry");
+    expect(server.saved[place]).toContain("Plan the post");
+  });
+
+  it("fails at once without a network", async () => {
+    open(place);
+    await type(place, "Plan the post");
+    onlineManager.setOnline(false);
+    server.failures.push("refused");
+    await press(place, "Send");
+    expect(await within(area(place)).findByText("Could not send your message")).toBeTruthy();
+  });
+});
+
+describe("the returned text", () => {
+  it("becomes a new message with a new key after an edit", async () => {
+    server.failures.push("refused");
+    open("group");
+    await type("group", "Plan the post");
+    await press("group", "Send");
+    await within(area("group")).findByText("Could not send your message");
+    await type("group", "New: ");
+    expect(within(area("group")).queryByRole("alert")).toBeNull();
+    await press("group", "Send");
+    await waitFor(() => expect(server.sends).toHaveLength(2));
+    expect(server.sends[1]!.text).toContain("New:");
+    expect(server.sends[1]!.key).not.toBe(server.sends[0]!.key);
+  });
+
+  it("keeps its key after an edit and its undo", async () => {
+    server.failures.push("answer-lost");
+    open("group");
+    await type("group", "Plan the post");
+    await press("group", "Send");
+    await within(area("group")).findByText("Could not send your message");
+    await type("group", "New: ");
+    const editor = await editorOf("group");
+    act(() => void editor.commands.undo());
+    expect(composerText("group")).toBe("Plan the post");
+    await press("group", "Send");
+    await waitFor(() => expect(server.sends).toHaveLength(2));
+    expect(server.sends[1]!.key).toBe(server.sends[0]!.key);
+    expect(server.saved.group.filter((t) => t === "Plan the post")).toHaveLength(1);
+  });
+
+  it("gets a new key when the User writes the same text again after a Retry that worked", async () => {
+    server.failures.push("refused");
+    open("group");
+    await type("group", "ok");
+    await press("group", "Send");
+    await within(area("group")).findByText("Could not send your message");
+    await press("group", "Retry");
+    await type("group", "ok");
+    await press("group", "Send");
+    expect(server.saved.group.filter((t) => t === "ok")).toHaveLength(2);
+  });
+
+  it("gets a new key when the User writes the same text again after a send that worked", async () => {
+    open("group");
+    for (let i = 0; i < 2; i++) {
+      await type("group", "ok");
+      await press("group", "Send");
+    }
+    expect(server.saved.group.filter((t) => t === "ok")).toHaveLength(2);
+  });
+
+  it("stays readable when the Group is archived", async () => {
+    server.failures.push(new ApiError(409, "conflict", "This Group is archived"));
+    open("group");
+    await type("group", "Plan the post");
+    await press("group", "Send");
+    await screen.findByText("This Group is archived");
+    const state = await server.methods.groupState();
+    server.methods.groupState.mockResolvedValue({ ...state, group: { ...state.group, archived: true } });
+    await act(() => refresh());
+    expect(await screen.findByText("This group is archived.")).toBeTruthy();
+    expect(within(area("group")).getByText("Plan the post")).toBeTruthy();
+    await press("group", "Discard");
+    expect(within(area("group")).queryByText("Plan the post")).toBeNull();
+  });
+
+  it("does not erase the unsent message of another tab", async () => {
+    open("group");
+    await editorOf("group");
+    const other = JSON.stringify([{ key: "msg_other_tab", markdown: "Other tab", text: "Other tab" }]);
+    store.set("duckbot.draft.group.grp_1.outbox", other);
+    await type("group", "This tab");
+    await press("group", "Send");
+    await waitFor(() => expect(server.saved.group).toContain("This tab"));
+    expect(store.get("duckbot.draft.group.grp_1.outbox")).toBe(other);
+  });
+
+  it("shows why the server refused the message", async () => {
+    server.failures.push(new ApiError(409, "conflict", "This Group is archived"));
+    open("group");
+    await type("group", "Plan the post");
+    await press("group", "Send");
+    expect(await screen.findByText("This Group is archived")).toBeTruthy();
+  });
+});
+
+it.each(["group", "channel"] as const)("opens Desk, not the 404 page, after the User deletes a %s", async (place) => {
+  open(place);
+  await screen.findByText(PLACES[place].saved);
+  server.methods[PLACES[place].state].mockRejectedValue(new ApiError(404, "not_found", "Not found"));
+  const kind = place === "group" ? "Group" : "Channel";
+  fireEvent.keyDown(screen.getByRole("button", { name: `${kind} options` }), { key: "Enter" });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Delete/ }));
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith("/desk", { replace: true }));
+  expect(screen.queryByText("Page not found")).toBeNull();
+});
+
+describe.each(ALL)("load states (%s)", (place) => {
+  const { state, saved } = PLACES[place];
+  const load = () => server.methods[state];
+  const gone = place === "reply" ? "This thread is gone." : "Page not found";
+
+  it("keeps the messages when a refresh fails, and Retry loads again", async () => {
+    open(place);
+    expect(await screen.findByText(saved)).toBeTruthy();
+    load().mockRejectedValueOnce(new Error("network"));
+    await act(() => refresh());
+    expect(await screen.findByText("Could not load new messages")).toBeTruthy();
+    expect(screen.getByText(saved)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.queryByText("Could not load new messages")).toBeNull());
+    expect(screen.getByText(saved)).toBeTruthy();
+  });
+
+  it("shows the missing state only for a 404, without Retry", async () => {
+    load().mockRejectedValue(new ApiError(404, "not_found", "Not found"));
+    open(place);
+    expect(await screen.findByText(gone)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+
+  it.each([new Error("network"), new ApiError(500, "internal", "Something went wrong")])(
+    "shows Retry for all other errors (%s)",
+    async (error) => {
+      load().mockRejectedValueOnce(error);
+      open(place);
+      const retry = await screen.findByRole("button", { name: "Retry" });
+      expect(screen.queryByText(gone)).toBeNull();
+      fireEvent.click(retry);
+      expect(await screen.findByText(saved)).toBeTruthy();
+    },
+  );
+
+  it("shows Retry on a first load without a network, and loads when the network returns", async () => {
+    if (place === "reply") {
+      // The network goes away after the Channel loads and before its Thread does.
+      const channelState = await server.methods.channelState();
+      server.methods.channelState.mockImplementationOnce(async () => {
+        onlineManager.setOnline(false);
+        return channelState;
+      });
+    } else onlineManager.setOnline(false);
+    open(place);
+    expect(await screen.findByRole("button", { name: "Retry" })).toBeTruthy();
+    expect(screen.queryByText(gone)).toBeNull();
+    act(() => onlineManager.setOnline(true));
+    expect(await screen.findByText(saved)).toBeTruthy();
+  });
+});

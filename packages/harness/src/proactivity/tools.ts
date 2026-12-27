@@ -1,4 +1,14 @@
-import { describeSchedule, ExecutionTarget, ScheduleExpression, TaskStatus, type LeaseHolder } from "@duckbot/domain";
+import {
+  canonicalJson,
+  describeSchedule,
+  ExecutionTarget,
+  ScheduleExpression,
+  TaskStatus,
+  TimeZone,
+  WatchUrl,
+  type LeaseHolder,
+  type RoutineSnapshot,
+} from "@duckbot/domain";
 import { z } from "zod";
 import type { TaskBoard } from "../tasks/task-board";
 import type { TaskStore } from "../tasks/task-store";
@@ -10,26 +20,23 @@ import type { Proactivity } from "./engine";
  * Triggers by asking a Bot in chat; `/routines` is read-only. Routine and Task tools change only
  * Duck Bot's own records (Action Class `read`, like `request_secret`). `create_trigger` changes the
  * User's App account, so it is `write` and asks for Approval.
+ *
+ * A Routine works later with no User present. Each create, change, resume, and delete thus has
+ * `alwaysAsk`: no Policy level and no Auto-Review can replace the answer of the User. In a
+ * background Run, a pause asks too. `approvalInput` gives the Approval all saved values.
  */
 
 const CreateRoutine = z.object({
-  title: z.string().min(1).max(120).describe("Short name, for example 'Morning brief'"),
-  prompt: z.string().min(1).max(4000).describe("What to do on each Run, in plain words"),
+  title: z.string().trim().min(1).max(120).describe("Short name, for example 'Morning brief'"),
+  prompt: z.string().trim().min(1).max(4000).describe("What to do on each Run, in plain words"),
   schedule: ScheduleExpression.describe(
     "5-field cron in the User's local time, hourly or slower. Examples: '0 7 * * *' every day 07:00, '0 8 * * 1-5' weekdays 08:00",
   ),
-  timezone: z.string().optional().describe("IANA timezone. Leave empty for the User's timezone."),
-  watchUrl: z.url().optional().describe("Only wake when this page changes (Watch-before-wake)"),
+  timezone: TimeZone.optional().describe("IANA timezone. Leave empty for the User's timezone."),
+  watchUrl: WatchUrl.optional().describe(
+    "Only wake when this page changes (Watch-before-wake). A public https:// address with a host name",
+  ),
   execution: ExecutionTarget.optional().describe("Where it runs: cloud (default), desktop, or computer"),
-});
-
-const RoutineId = z.object({ routineId: z.string().min(1) });
-
-const UpdateRoutine = RoutineId.extend({
-  title: z.string().min(1).max(120).optional(),
-  prompt: z.string().min(1).max(4000).optional(),
-  schedule: ScheduleExpression.optional(),
-  timezone: z.string().optional(),
 });
 
 const CreateTrigger = z.object({
@@ -75,27 +82,65 @@ const routineOut = (r: ReturnType<Proactivity["listRoutines"]>[number]) => ({
   nextRunAt: r.nextRunAt,
 });
 
-export function proactivityTools(engine: Proactivity): HarnessTool[] {
+/** A call on one saved Routine, with the values that the User saw. */
+type SeenRoutine = { routineId: string; routine?: RoutineSnapshot };
+
+export function proactivityTools(engine: Proactivity, { background }: { background: boolean }): HarnessTool[] {
+  // An unknown id fails before the User gets a question.
+  const RoutineId = z.object({
+    routineId: z
+      .string()
+      .min(1)
+      .refine((id) => engine.routineSnapshot(id) !== null, { error: "Routine not found. Call list_routines." }),
+  });
+  const UpdateRoutine = RoutineId.extend({
+    title: z.string().trim().min(1).max(120).optional(),
+    prompt: z.string().trim().min(1).max(4000).optional(),
+    schedule: ScheduleExpression.optional(),
+    timezone: TimeZone.optional(),
+  });
+  const withSaved = async <T extends { routineId: string }>(input: T) => ({
+    ...input,
+    routine: engine.routineSnapshot(input.routineId),
+  });
+  const savedTitle = ({ routineId, routine }: SeenRoutine) =>
+    routine?.title ?? engine.routineSnapshot(routineId)?.title ?? "Routine";
+  /** Two Approvals can wait for one Routine. The second one must not run on values that changed. */
+  const assertSeen = ({ routineId, routine }: SeenRoutine) => {
+    if (!routine || canonicalJson(routine) !== canonicalJson(engine.routineSnapshot(routineId))) {
+      throw new Error("[conflict] The Routine changed after the User saw it. Nothing changed. Ask again.");
+    }
+  };
   const tools: Array<HarnessTool<any>> = [
     {
       name: "create_routine",
       description:
-        "Create a Routine: a task this Bot runs on a schedule in the User's timezone. Confirm the time with the User first.",
+        "Create a Routine: a task this Bot runs on a schedule in the User's timezone. Duck Bot shows the values and asks the User to confirm.",
       source: "builtin",
       inputSchema: CreateRoutine,
       actionClass: "read",
+      alwaysAsk: true,
+      approvalInput: (input: z.infer<typeof CreateRoutine>) => engine.resolveNewRoutine(input),
       label: () => "Creating a routine",
+      summary: (input: z.infer<typeof CreateRoutine>) => `Create a Routine: ${input.title}`,
       execute: async (input: z.infer<typeof CreateRoutine>) => routineOut(await engine.createRoutine(input)),
     },
     {
       name: "update_routine",
-      description: "Change a Routine's name, instructions, schedule, or timezone.",
+      description:
+        "Change a Routine's name, instructions, schedule, or timezone. Duck Bot shows the values and asks the User to confirm.",
       source: "builtin",
       inputSchema: UpdateRoutine,
       actionClass: "read",
+      alwaysAsk: true,
+      approvalInput: withSaved,
       label: () => "Changing a routine",
-      execute: async ({ routineId, ...rest }: z.infer<typeof UpdateRoutine>) =>
-        routineOut(await engine.updateRoutine(routineId, rest)),
+      summary: (input: SeenRoutine) => `Change a Routine: ${savedTitle(input)}`,
+      execute: async (input: z.infer<typeof UpdateRoutine> & SeenRoutine) => {
+        assertSeen(input);
+        const { routineId, title, prompt, schedule, timezone } = input;
+        return routineOut(await engine.updateRoutine(routineId, { title, prompt, schedule, timezone }));
+      },
     },
     {
       name: "pause_routine",
@@ -103,28 +148,45 @@ export function proactivityTools(engine: Proactivity): HarnessTool[] {
       source: "builtin",
       inputSchema: RoutineId,
       actionClass: "read",
+      alwaysAsk: background,
+      approvalInput: withSaved,
       label: () => "Pausing a routine",
-      execute: async ({ routineId }: z.infer<typeof RoutineId>) =>
-        routineOut(await engine.updateRoutine(routineId, { status: "paused" })),
+      summary: (input: SeenRoutine) => `Pause a Routine: ${savedTitle(input)}`,
+      execute: async (input: SeenRoutine) => {
+        // In chat, a pause can run with no question: then there are no values to compare.
+        if (background || input.routine) assertSeen(input);
+        return routineOut(await engine.updateRoutine(input.routineId, { status: "paused" }));
+      },
     },
     {
       name: "resume_routine",
-      description: "Resume a paused Routine.",
+      description: "Resume a paused Routine. Duck Bot asks the User to confirm.",
       source: "builtin",
       inputSchema: RoutineId,
       actionClass: "read",
+      alwaysAsk: true,
+      approvalInput: withSaved,
       label: () => "Resuming a routine",
-      execute: async ({ routineId }: z.infer<typeof RoutineId>) =>
-        routineOut(await engine.updateRoutine(routineId, { status: "active" })),
+      summary: (input: SeenRoutine) => `Resume a Routine: ${savedTitle(input)}`,
+      execute: async (input: SeenRoutine) => {
+        assertSeen(input);
+        return routineOut(await engine.updateRoutine(input.routineId, { status: "active" }));
+      },
     },
     {
       name: "delete_routine",
-      description: "Delete a Routine for good. Ask the User first.",
+      description: "Delete a Routine for good. Ask the User first. Duck Bot asks the User to confirm.",
       source: "builtin",
       inputSchema: RoutineId,
       actionClass: "read",
+      alwaysAsk: true,
+      approvalInput: withSaved,
       label: () => "Deleting a routine",
-      execute: async ({ routineId }: z.infer<typeof RoutineId>) => ({ deleted: await engine.deleteRoutine(routineId) }),
+      summary: (input: SeenRoutine) => `Delete a Routine: ${savedTitle(input)}`,
+      execute: async (input: SeenRoutine) => {
+        assertSeen(input);
+        return { deleted: await engine.deleteRoutine(input.routineId) };
+      },
     },
     {
       name: "list_routines",

@@ -4,6 +4,7 @@ import { Id, TimeZone, Timestamp } from "./ids";
 import { ScheduleExpression, fireTimesBetween, nextFireTime } from "./schedule";
 import { fromLocal, localDayKey, parseHhMm, toLocal, addDays } from "./time";
 import { CodingAgent } from "./vendor-policy";
+import { publicHttpsAddress } from "./web-address";
 
 // ---------------------------------------------------------------------------------------------
 // Routine
@@ -230,6 +231,20 @@ export const MissedRun = z.object({
 });
 export type MissedRun = z.infer<typeof MissedRun>;
 
+/**
+ * Answer to `Run now`. Only `started` means that a Run started. Every other value is a stable
+ * refusal code: the Surface turns it into text.
+ */
+export const RunNowStatus = z.enum([
+  "started",
+  "already-running",
+  "run-limit",
+  "desktop-offline",
+  "computer-unavailable",
+  "no-executor",
+]);
+export type RunNowStatus = z.infer<typeof RunNowStatus>;
+
 /** A Catch-up runs only inside this window after the scheduled time (no mass backfill). */
 export const CATCH_UP_WINDOW_MS = 12 * HOUR_MS;
 
@@ -273,6 +288,37 @@ export function describeSchedule(expression: string): string {
   return "Custom schedule";
 }
 
+/** Address of Watch-before-wake. The server requests it, so it must be public. */
+export const WatchUrl = z
+  .url()
+  .max(2000)
+  .refine((v) => publicHttpsAddress(v) !== null, { error: "Use a public https:// address with a host name" });
+
+/** Tools that change a Routine. The User must see all values before an answer (harness.md §4). */
+const ROUTINE_CHANGE_TOOLS: ReadonlySet<string> = new Set([
+  "create_routine",
+  "update_routine",
+  "pause_routine",
+  "resume_routine",
+  "delete_routine",
+]);
+
+export function isRoutineChange(toolName: string | undefined): boolean {
+  return toolName !== undefined && ROUTINE_CHANGE_TOOLS.has(toolName);
+}
+
+/** Saved values of a Routine that an Approval shows. */
+export const RoutineSnapshot = z.object({
+  title: z.string(),
+  prompt: z.string(),
+  schedule: z.string(),
+  timezone: z.string(),
+  execution: ExecutionTarget,
+  status: z.enum(["active", "paused"]),
+  watchUrl: z.string().nullable(),
+});
+export type RoutineSnapshot = z.infer<typeof RoutineSnapshot>;
+
 export const CreateRoutineInput = z.object({
   title: z.string().trim().min(1).max(120),
   prompt: z.string().trim().min(1).max(4000),
@@ -281,7 +327,7 @@ export const CreateRoutineInput = z.object({
   timezone: TimeZone.optional(),
   catchUp: CatchUp.optional(),
   /** Watch-before-wake: only wake the Model when this URL changes. */
-  watchUrl: z.url().optional(),
+  watchUrl: WatchUrl.optional(),
   /** Where the Run executes (M3). Default `cloud`. */
   execution: ExecutionTarget.optional(),
 
@@ -301,7 +347,7 @@ export const UpdateRoutineInput = z.object({
   timezone: TimeZone.optional(),
   catchUp: CatchUp.optional(),
   status: z.enum(["active", "paused"]).optional(),
-  watchUrl: z.url().nullable().optional(),
+  watchUrl: WatchUrl.nullable().optional(),
   execution: ExecutionTarget.optional(),
 
   /** M6: Channel slug for results; null stops posting to a Channel. */
@@ -385,6 +431,17 @@ export const RoutineDetail = z.object({
   missed: z.array(MissedRun),
 });
 export type RoutineDetail = z.infer<typeof RoutineDetail>;
+
+/** The last Run of a Routine: the newest of its Runs and Missed Runs (a Missed Run has no Run record). */
+export function lastRoutineRun(
+  detail: Pick<RoutineDetail, "runs" | "missed">,
+): { at: string; status: RunStatus } | null {
+  const all = [
+    ...detail.runs.map((r) => ({ at: r.startedAt, status: r.status })),
+    ...detail.missed.map((m) => ({ at: m.scheduledFor, status: "missed" as const })),
+  ];
+  return all.reduce<(typeof all)[number] | null>((last, r) => (last && last.at >= r.at ? last : r), null);
+}
 
 /** Matching tolerance between a planned Routine time and the Run it started. */
 const AGENDA_MATCH_MS = 30 * 60_000;

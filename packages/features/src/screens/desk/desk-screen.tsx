@@ -9,7 +9,13 @@ import {
   useResolveProposal,
   useUndoMemoryChange,
 } from "@duckbot/data";
-import type { Bot, DeskItem, DeskItemType, MemoryChangelogEntry } from "@duckbot/domain";
+import {
+  isRoutineChange,
+  type Bot,
+  type DeskItem,
+  type DeskItemType,
+  type MemoryChangelogEntry,
+} from "@duckbot/domain";
 import {
   Box,
   DeskCard,
@@ -33,6 +39,7 @@ import { useEffect, useRef, useState } from "react";
 import { AppPage } from "../../app/app-page";
 import { useDocumentTitle } from "../../app/route-frame";
 import { ApprovalBlock } from "../chat/approval-block";
+import { SecretRequestBlock } from "../chat/secret-card";
 import { LoadFailure } from "./load-failure";
 import { useNavigation, useSearchUpdater } from "../../navigation";
 import { characterOf, dayKey, hm, shortDay, useBotIndex, useTimezone } from "./shared";
@@ -147,12 +154,13 @@ function useAskNotificationsOnce(needsYouCount: number) {
   }, [prompt]);
 }
 
-function DeskEmail({ bot, id }: { bot: Bot; id: string }) {
+/** The full chat card in Desk, for an Approval whose values the User must see first. */
+function DeskApproval({ bot, id }: { bot: Bot; id: string }) {
   const list = useApprovals(bot.slug);
   const resolve = useResolveDeskApproval();
   const approval = list.data?.find((a) => a.id === id);
   if (list.isPending) return <Spinner />;
-  if (!approval) return <LoadFailure subject="the Email preview" onRetry={() => void list.refetch()} />;
+  if (!approval) return <LoadFailure subject="the Approval" onRetry={() => void list.refetch()} />;
   return (
     <ApprovalBlock
       approval={approval}
@@ -187,8 +195,8 @@ function DeskItemCard({ item, bot }: { item: DeskItem; bot: Bot | undefined }) {
 
   switch (item.type) {
     case "approval":
-      if (open && item.meta.toolName === "send_email")
-        return bot ? <DeskEmail bot={bot} id={item.refId} /> : <Spinner />;
+      if (open && (item.meta.toolName === "send_email" || isRoutineChange(item.meta.toolName)))
+        return bot ? <DeskApproval bot={bot} id={item.refId} /> : <Spinner />;
       props = open
         ? {
             ...common,
@@ -214,9 +222,19 @@ function DeskItemCard({ item, bot }: { item: DeskItem; bot: Bot | undefined }) {
           };
       break;
     case "secret-request":
+      if (open)
+        return (
+          <Box className="flex flex-col gap-3">
+            <SecretRequestBlock
+              poll
+              requestId={item.refId}
+              description={`${common.bot} asked for it. Saved to your Vault. Chat, Memory and logs never see the value.`}
+            />
+          </Box>
+        );
       props = {
         ...common,
-        kind: open ? "needs-you" : "done",
+        kind: "done",
         source: `Key · ${at}`,
         secondaryAction: gotIt,
         primaryAction: openChat,

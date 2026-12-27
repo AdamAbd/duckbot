@@ -497,6 +497,8 @@ export const sections: Section[] = [
             attachment={{ id: "c", kind: "file", name: "big.zip", state: "error" }}
             onRemove={() => {}}
           />
+          <MessageAttachment attachment={{ id: "d", kind: "file", name: "renewal.pdf", state: "missing" }} />
+          <MessageAttachment attachment={{ id: "e", kind: "file", name: "log.txt", state: "partial" }} />
         </Row>
         <ChatDivider kind="new" label="New since you left" />
         <ChatDivider kind="system" label="Research Bot joined" />
@@ -609,8 +611,9 @@ export const sections: Section[] = [
           meta="Waiting for you · 1 of 2"
           title="Send reply to Dana Lee"
           description="Gmail · dana@example.com"
+          onApprove={() => {}}
         />
-        <RequestSecretCard title="Notion key needed" />
+        <RequestSecretCard title="Notion key needed" host="api.notion.com" onCancel={() => {}} />
         <RequestSecretCard title="Notion key needed" status="saved" />
         <RequestSecretCard
           title="Notion key needed"

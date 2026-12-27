@@ -5,5 +5,9 @@ export const migrations: DoMigration[] = [
   {
     "tag": "0000_thin_thunderbolt",
     "sql": "CREATE TABLE `channel_posts` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`thread_id` text NOT NULL,\n\t`seq` integer NOT NULL,\n\t`author_kind` text NOT NULL,\n\t`bot_id` text,\n\t`markdown` text NOT NULL,\n\t`attachments` text NOT NULL,\n\t`cards` text NOT NULL,\n\t`run_id` text,\n\t`created_at` integer NOT NULL\n);\n--> statement-breakpoint\nCREATE INDEX `channel_posts_thread_idx` ON `channel_posts` (`thread_id`,`seq`);--> statement-breakpoint\nCREATE TABLE `channel_state` (\n\t`key` text PRIMARY KEY NOT NULL,\n\t`value` text NOT NULL,\n\t`updated_at` integer NOT NULL\n);\n--> statement-breakpoint\nCREATE TABLE `channel_threads` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`opening_post_id` text NOT NULL,\n\t`labels` text NOT NULL,\n\t`bot_streak` integer DEFAULT 0 NOT NULL,\n\t`extra_rounds` integer DEFAULT 0 NOT NULL,\n\t`round_limit_reached` integer DEFAULT false NOT NULL,\n\t`created_at` integer NOT NULL,\n\t`updated_at` integer NOT NULL\n);\n--> statement-breakpoint\nCREATE INDEX `channel_threads_created_idx` ON `channel_threads` (`created_at`);--> statement-breakpoint\nCREATE TABLE `channel_work` (\n\t`run_id` text PRIMARY KEY NOT NULL,\n\t`bot_id` text NOT NULL,\n\t`thread_id` text NOT NULL,\n\t`status` text NOT NULL,\n\t`step` text,\n\t`chain` integer NOT NULL,\n\t`post_id` text,\n\t`started_at` integer NOT NULL\n);\n"
+  },
+  {
+    "tag": "0001_tranquil_slyde",
+    "sql": "ALTER TABLE `channel_posts` ADD `idempotency_key` text;--> statement-breakpoint\nCREATE UNIQUE INDEX `channel_posts_idempotency_idx` ON `channel_posts` (`idempotency_key`);"
   }
 ];

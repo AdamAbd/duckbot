@@ -273,6 +273,19 @@ describe("M6 Groups", () => {
     expect((await state()).working).toEqual([]);
   });
 
+  it("a retry with the same idempotency key saves no second message", async () => {
+    await api.updateGroup(groupId, { responderMode: "mention" });
+    const key = `msg_${crypto.randomUUID()}`;
+    await api.postGroupMessage(groupId, "Saved one time", key);
+    // The answer returns after the save: the message is there at once.
+    const count = async () => (await state()).messages.filter((m) => m.text === "Saved one time").length;
+    expect(await count()).toBe(1);
+    await api.postGroupMessage(groupId, "Saved one time", key);
+    expect(await count()).toBe(1);
+    await expect(api.postGroupMessage(groupId, "Another text", key)).rejects.toMatchObject({ status: 409 });
+    await expect(api.postGroupMessage(groupId, "Bad key", "no spaces allowed")).rejects.toMatchObject({ status: 400 });
+  });
+
   it("Mention mode: only the mentioned Bot replies", async () => {
     await api.updateGroup(groupId, { responderMode: "mention" });
     await api.postGroupMessage(groupId, "Anyone?");
@@ -339,6 +352,7 @@ describe("M6 Groups", () => {
     await expect(api.postGroupMessage(groupId, "hi")).rejects.toMatchObject({ status: 409 });
     await api.deleteGroup(groupId);
     await expect(api.getGroup(groupId)).rejects.toMatchObject({ status: 404 });
+    await expect(api.groupState(groupId)).rejects.toMatchObject({ status: 404 });
   });
 });
 
@@ -406,6 +420,20 @@ describe("M6 Channels", () => {
     expect(reply.markdown).toContain("status=done");
   });
 
+  it("a retry with the same idempotency key opens no second Thread and saves no second reply", async () => {
+    const [threadKey, replyKey] = [`msg_${crypto.randomUUID()}`, `msg_${crypto.randomUUID()}`];
+    const body = { markdown: "Opened one time", idempotencyKey: threadKey };
+    const { threadId } = await api.postThread(CH, body);
+    expect(await api.postThread(CH, body)).toEqual({ threadId });
+    const reply = { markdown: "Replied one time", idempotencyKey: replyKey };
+    await api.postReply(CH, threadId, reply);
+    await api.postReply(CH, threadId, reply);
+    const { threads } = await api.channelState(CH);
+    expect(threads.filter((t) => t.opening.markdown === body.markdown)).toHaveLength(1);
+    expect((await thread(threadId)).replies.filter((r) => r.markdown === reply.markdown)).toHaveLength(1);
+    await expect(thread("cthr_unknown")).rejects.toMatchObject({ status: 404 });
+  });
+
   it("Round Limit stops two Bots that mention each other in a Thread", async () => {
     await api.setChannelSubscriptions(CH, COS, { subscriptions: [] });
     await api.setChannelSubscriptions(CH, "code-bot", { subscriptions: [] });
@@ -464,5 +492,36 @@ describe("M6 Reports", () => {
     await api.revokeReport(report!.id);
     expect((await fetch(`${servers.webUrl}${url}`)).status).toBe(404);
     expect((await fetch(`${servers.webUrl}/api/r/not-a-token`)).status).toBe(404);
+  });
+});
+
+describe("M23 Delete Bot", () => {
+  const BOT = "research-bot";
+
+  it("removes the private data, keeps the messages in Groups, and frees the name", async () => {
+    const group = await api.createGroup({ name: "Farewell", bots: [COS, BOT], responderMode: "mention" });
+    const file = await api.call("uploadChatFile", {
+      params: { bot: BOT },
+      body: { name: "note.txt", mime: "text/plain", size: 5, data: btoa("hello") },
+    });
+    expect(file.id).toBeTruthy();
+    await api.createTask({ title: "Private Task", bot: BOT });
+    const botId = (await api.listBots()).find((b) => b.slug === BOT)!.id;
+
+    expect(await api.deleteBot(BOT)).toEqual({ status: "deleted" });
+
+    expect((await api.listBots()).map((b) => b.slug)).not.toContain(BOT);
+    await expect(api.listMessages(BOT)).rejects.toMatchObject({ status: 404 });
+    await expect(api.deleteBot(BOT)).rejects.toMatchObject({ status: 404 });
+    expect(JSON.stringify(await api.listTasks())).not.toContain("Private Task");
+    const state = await api.groupState(group.id);
+    expect(state.group.members.map((m) => m.slug)).toEqual([COS]);
+    expect(state.messages.map((m) => m.author)).toContainEqual({ kind: "bot", botId, name: "Research Bot" });
+
+    // A new Bot with the same name starts empty.
+    const next = await api.createBot({ name: "Research Bot", character: "research-bot" });
+    expect(next.slug).toBe(BOT);
+    expect(next.id).not.toBe(botId);
+    expect(JSON.stringify(await api.listMessages(BOT))).not.toContain("Compare pricing");
   });
 });

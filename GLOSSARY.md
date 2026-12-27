@@ -279,7 +279,7 @@ The complete record of every change to Long-term Memory. The User can inspect an
 ## Proactivity
 
 **Routine**
-A scheduled work item owned by a Bot. A Routine runs according to the local clock of the User and is created, edited, or paused in chat. The User confirms each change (planned).
+A scheduled work item owned by a Bot. A Routine runs according to the local clock of the User and is created, edited, or paused in chat. The User approves each Routine change. A pause needs an Approval only in a background Run.
 *Do not use*: Cron, scheduled task, job
 
 **Watch-before-wake**
@@ -333,7 +333,7 @@ The server-side check inside `BotAgent` DO that verifies vendor KV flags, auth m
 *Do not use*: Guardrail check, auth gate
 
 **Approval**
-A request from a Bot to the User to authorize one specific action whose Policy is `Ask`. Rendered deterministically from server `ApprovalStore`.
+A request from a Bot to the User to authorize one specific action whose Policy is `Ask`, or that always needs the User (for example, a Routine change). Rendered deterministically from server `ApprovalStore`.
 *Do not use*: Confirmation, prompt, permission request
 
 **Vault**
@@ -353,5 +353,5 @@ A confidential value (key, token, or password) injected into an action at runtim
 *Do not use*: Credential, env var
 
 **Request Secret Card**
-A host-plus-header bound masked card (`request_secret`) that lets the User save a missing Secret directly into Vault without sending it through chat. `Not now` cancels the request (planned for M21).
+A host-plus-header bound masked card (`request_secret`) that lets the User save a missing Secret directly into Vault without sending it through chat. The card shows the host that receives the Secret. `Not now` cancels the request.
 *Do not use*: Password prompt, key form

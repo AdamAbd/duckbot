@@ -22,6 +22,7 @@ import type {
   MessageAttachmentProps,
   ChatMessageFooterProps,
 } from "./chat-message.types";
+import { attachmentNote } from "./model";
 
 const STREAMING = [streamingMarkdownExtension()];
 
@@ -134,6 +135,7 @@ export function MessageAttachment({ attachment, align = "end", onRetry, onRemove
     );
   }
   const error = attachment.state === "error";
+  const note = attachmentNote(attachment);
   return (
     <div
       data-slot="message-attachment"
@@ -152,10 +154,8 @@ export function MessageAttachment({ attachment, align = "end", onRetry, onRemove
         </AttachmentMedia>
         <AttachmentContent>
           <AttachmentTitle className="text-sm">{attachment.name}</AttachmentTitle>
-          {attachment.meta || error ? (
-            <AttachmentDescription className={cn("text-sm", error && "text-destructive")}>
-              {error ? "Couldn't upload" : attachment.meta}
-            </AttachmentDescription>
+          {note ? (
+            <AttachmentDescription className={cn("text-sm", error && "text-destructive")}>{note}</AttachmentDescription>
           ) : null}
         </AttachmentContent>
         {error && onRetry ? (

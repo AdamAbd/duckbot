@@ -166,7 +166,8 @@ export type SurfaceCard = z.infer<typeof SurfaceCard>;
 
 export const SurfaceAuthor = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("user") }),
-  z.object({ kind: z.literal("bot"), botId: Id }),
+  /** `name`: only for a Bot that is no longer a member (removed or deleted). */
+  z.object({ kind: z.literal("bot"), botId: Id, name: z.string().optional() }),
   z.object({ kind: z.literal("system") }),
 ]);
 export type SurfaceAuthor = z.infer<typeof SurfaceAuthor>;
@@ -207,7 +208,16 @@ export const GroupState = z.object({
 });
 export type GroupState = z.infer<typeof GroupState>;
 
-export const PostGroupMessageInput = z.object({ text: z.string().trim().min(1).max(20_000) });
+/**
+ * The client makes one key for each message and sends it again with each retry. The server stores
+ * it with the message, so a retry after a lost answer creates no second message.
+ */
+export const IdempotencyKey = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
+
+export const PostGroupMessageInput = z.object({
+  text: z.string().trim().min(1).max(20_000),
+  idempotencyKey: IdempotencyKey.optional(),
+});
 export const ContinueRoundsInput = z.object({ rounds: z.number().int().min(1).max(10).default(3) });
 
 // ---------------------------------------------------------------------------------------------
@@ -315,12 +325,14 @@ export const PostThreadInput = z.object({
   markdown: z.string().trim().min(1).max(20_000),
   labels: ThreadLabels.optional(),
   attachments: z.array(ChannelAttachment).max(10).optional(),
+  idempotencyKey: IdempotencyKey.optional(),
 });
 export type PostThreadInput = z.infer<typeof PostThreadInput>;
 
 export const PostReplyInput = z.object({
   markdown: z.string().trim().min(1).max(20_000),
   attachments: z.array(ChannelAttachment).max(10).optional(),
+  idempotencyKey: IdempotencyKey.optional(),
 });
 export type PostReplyInput = z.infer<typeof PostReplyInput>;
 

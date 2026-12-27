@@ -54,6 +54,12 @@ export interface ChannelPorts {
   now(): number;
 }
 
+export interface ReplyInput {
+  markdown: string;
+  attachments?: ChannelAttachment[];
+  idempotencyKey?: string;
+}
+
 type Db = DrizzleSqliteDODatabase<typeof schema>;
 
 export class ChannelEngine {
@@ -76,15 +82,45 @@ export class ChannelEngine {
   }
 
   configure(config: ChannelConfig, options: { welcome?: boolean } = {}): void {
-    const isNew = this.config() === null;
+    const before = this.config();
+    const isNew = before === null;
+    const left = (before?.channel.members ?? []).filter((m) => !config.channel.members.some((n) => n.id === m.id));
+    if (left.length > 0) {
+      this.set("formerNames", { ...this.former(), ...Object.fromEntries(left.map((m) => [m.id, m.name])) });
+    }
+    this.set("config", config);
+    if (isNew && options.welcome) this.welcome(config.channel);
+    this.ports.changed(null);
+  }
+
+  private set(key: string, value: unknown): void {
     const now = this.ports.now();
     this.db
       .insert(schema.state)
-      .values({ key: "config", value: config, updatedAt: now })
-      .onConflictDoUpdate({ target: schema.state.key, set: { value: config, updatedAt: now } })
+      .values({ key, value, updatedAt: now })
+      .onConflictDoUpdate({ target: schema.state.key, set: { value, updatedAt: now } })
       .run();
-    if (isNew && options.welcome) this.welcome(config.channel);
-    this.ports.changed(null);
+  }
+
+  /** Names of Bots that left, by id: their posts stay with the name. */
+  private former(): Record<string, string> {
+    const row = this.db.select().from(schema.state).where(eq(schema.state.key, "formerNames")).get();
+    return (row?.value as Record<string, string> | undefined) ?? {};
+  }
+
+  /** The name of a Bot that is no longer a member, else undefined. */
+  private formerName(botId: string | null): string | undefined {
+    if (!botId || this.config()?.channel.members.some((m) => m.id === botId)) return undefined;
+    return this.former()[botId];
+  }
+
+  /** Delete Bot: the Bot leaves the Channel. Its posts stay; its active replies go. */
+  removeMember(botId: string): void {
+    const config = this.config();
+    if (!config) return;
+    this.db.delete(schema.work).where(eq(schema.work.botId, botId)).run();
+    const members = config.channel.members.filter((m) => m.id !== botId);
+    this.configure({ ...config, channel: { ...config.channel, members } });
   }
 
   /** I11: a welcome Thread. The first Bot opens it; the other Bots reply with one line each. */
@@ -122,7 +158,12 @@ export class ChannelEngine {
     threadId: string,
     author: ChannelPost["author"],
     markdown: string,
-    extra: { attachments?: ChannelAttachment[]; cards?: SurfaceCard[]; runId?: string | null } = {},
+    extra: {
+      attachments?: ChannelAttachment[];
+      cards?: SurfaceCard[];
+      runId?: string | null;
+      idempotencyKey?: string;
+    } = {},
   ): string {
     const id = `cpost_${crypto.randomUUID()}`;
     const now = this.ports.now();
@@ -139,6 +180,7 @@ export class ChannelEngine {
         cards: extra.cards ?? [],
         runId: extra.runId ?? null,
         createdAt: now,
+        idempotencyKey: extra.idempotencyKey ?? null,
       })
       .run();
     this.db.update(schema.threads).set({ updatedAt: now }).where(eq(schema.threads.id, threadId)).run();
@@ -151,6 +193,7 @@ export class ChannelEngine {
     labels: ThreadLabels,
     attachments: ChannelAttachment[],
     cards: SurfaceCard[] = [],
+    idempotencyKey?: string,
   ): string {
     const threadId = `cthr_${crypto.randomUUID()}`;
     const now = this.ports.now();
@@ -158,19 +201,20 @@ export class ChannelEngine {
       .insert(schema.threads)
       .values({ id: threadId, openingPostId: "", labels, createdAt: now, updatedAt: now })
       .run();
-    const postId = this.addPost(threadId, author, markdown, { attachments, cards });
+    const postId = this.addPost(threadId, author, markdown, { attachments, cards, idempotencyKey });
     this.db.update(schema.threads).set({ openingPostId: postId }).where(eq(schema.threads.id, threadId)).run();
     return threadId;
   }
 
   private toPost(channelId: string, r: typeof schema.posts.$inferSelect): ChannelPost {
+    const name = r.authorKind === "bot" ? this.formerName(r.botId) : undefined;
     return {
       id: r.id,
       channelId,
       threadId: r.threadId,
       author:
         r.authorKind === "bot"
-          ? { kind: "bot", botId: r.botId ?? "" }
+          ? { kind: "bot", botId: r.botId ?? "", ...(name ? { name } : {}) }
           : r.authorKind === "user"
             ? { kind: "user" }
             : { kind: "system" },
@@ -257,6 +301,20 @@ export class ChannelEngine {
 
   // ------------------------------------------------------------- User input
 
+  /**
+   * The post that already has this key: the request is a retry after a lost answer. A key with
+   * another text or another place is refused, so no text is lost in silence.
+   */
+  private savedPost(key: string | undefined, markdown: string, threadId: string | null) {
+    if (!key) return undefined;
+    const post = this.db.select().from(schema.posts).where(eq(schema.posts.idempotencyKey, key)).get();
+    if (!post) return undefined;
+    const thread = this.db.select().from(schema.threads).where(eq(schema.threads.id, post.threadId)).get();
+    const samePlace = thread?.openingPostId === post.id ? threadId === null : threadId === post.threadId;
+    if (!samePlace || post.markdown !== markdown) throw new Error("[conflict] This key belongs to another message");
+    return post;
+  }
+
   private assertOpen(config: ChannelConfig): void {
     if (config.channel.archived) throw new Error("[conflict] This Channel is archived");
   }
@@ -269,13 +327,26 @@ export class ChannelEngine {
     botId?: string;
     /** False: do not wake other Bots (Routine output that already ran). Default true. */
     wake?: boolean;
+    idempotencyKey?: string;
     /** Called once the Thread row exists (before Bots wake). */
     onCreated?: (threadId: string) => void;
   }): Promise<string> {
     const config = this.requireConfig();
+    const saved = this.savedPost(input.idempotencyKey, input.markdown, null);
+    if (saved) {
+      input.onCreated?.(saved.threadId);
+      return saved.threadId;
+    }
     this.assertOpen(config);
     const author: ChannelPost["author"] = input.botId ? { kind: "bot", botId: input.botId } : { kind: "user" };
-    const threadId = this.createThread(author, input.markdown, input.labels ?? {}, input.attachments ?? []);
+    const threadId = this.createThread(
+      author,
+      input.markdown,
+      input.labels ?? {},
+      input.attachments ?? [],
+      [],
+      input.idempotencyKey,
+    );
     input.onCreated?.(threadId);
     this.ports.changed(null);
     if (input.botId) {
@@ -296,19 +367,43 @@ export class ChannelEngine {
     return threadId;
   }
 
-  async postReply(threadId: string, input: { markdown: string; attachments?: ChannelAttachment[] }): Promise<string> {
+  async postReply(threadId: string, input: ReplyInput): Promise<string> {
+    const { postId, created } = this.saveReply(threadId, input);
+    if (created) await this.answerReply(threadId, input.markdown);
+    return postId;
+  }
+
+  /**
+   * Save a User reply before the server answers. `created` false: a reply with this key exists, so
+   * no Bot must reply again.
+   */
+  saveReply(threadId: string, input: ReplyInput): { postId: string; created: boolean } {
     const config = this.requireConfig();
-    this.assertOpen(config);
     const t = this.db.select().from(schema.threads).where(eq(schema.threads.id, threadId)).get();
     if (!t) throw new Error("[not_found] Thread not found");
-    const postId = this.addPost(threadId, { kind: "user" }, input.markdown, { attachments: input.attachments });
+    const saved = this.savedPost(input.idempotencyKey, input.markdown, threadId);
+    if (saved) return { postId: saved.id, created: false };
+    this.assertOpen(config);
+    const postId = this.addPost(threadId, { kind: "user" }, input.markdown, {
+      attachments: input.attachments,
+      idempotencyKey: input.idempotencyKey,
+    });
     this.db
       .update(schema.threads)
       .set({ botStreak: 0, extraRounds: 0, roundLimitReached: false })
       .where(eq(schema.threads.id, threadId))
       .run();
+    this.ports.changed(threadId);
+    return { postId, created: true };
+  }
+
+  /** Wake the Bots that answer a saved User reply. */
+  async answerReply(threadId: string, markdown: string): Promise<void> {
+    const config = this.requireConfig();
+    const t = this.db.select().from(schema.threads).where(eq(schema.threads.id, threadId)).get();
+    if (!t) return;
     const members = config.channel.members;
-    const mentioned = parseMentions(input.markdown, members);
+    const mentioned = parseMentions(markdown, members);
     let targets = mentioned;
     if (targets.length === 0) {
       const posts = this.threadPosts(threadId);
@@ -324,7 +419,6 @@ export class ChannelEngine {
     }
     for (const botId of unique(targets)) await this.startReply(config, threadId, botId, { trigger: null, chain: true });
     this.ports.changed(threadId);
-    return postId;
   }
 
   /** A Bot replies in a Thread with the `post_to_channel` tool (counts as a Bot round). */
@@ -496,7 +590,7 @@ export class ChannelEngine {
       p.authorKind === "user"
         ? "User"
         : p.authorKind === "bot"
-          ? (channel.members.find((m) => m.id === p.botId)?.name ?? "Bot")
+          ? (channel.members.find((m) => m.id === p.botId)?.name ?? this.formerName(p.botId) ?? "Bot")
           : "Channel";
     const labels = Object.entries((t.labels as ThreadLabels) ?? {})
       .map(([k, v]) => `${k}=${v}`)

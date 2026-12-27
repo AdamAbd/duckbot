@@ -1,7 +1,7 @@
 // SQLite schema of one `GroupDO` Durable Object (one per Group, name `userId:groupId`).
 // Owns: Group messages, the Responder queue, Round Limit state, and Bots working now.
 // Group directory rows (name, members, Responder Mode) live in D1 `groups` / `group_members`.
-import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 const ms = (name: string) => integer(name, { mode: "number" });
 
@@ -26,8 +26,13 @@ export const messages = sqliteTable(
     chips: text("chips", { mode: "json" }).notNull(),
     runId: text("run_id"),
     createdAt: ms("created_at").notNull(),
+    /** Key that the client made for this message. A retry with the same key saves nothing. */
+    idempotencyKey: text("idempotency_key"),
   },
-  (t) => [index("group_messages_seq_idx").on(t.seq)],
+  (t) => [
+    index("group_messages_seq_idx").on(t.seq),
+    uniqueIndex("group_messages_idempotency_idx").on(t.idempotencyKey),
+  ],
 );
 
 /** Bots that should reply next, in order (Responder Modes). */

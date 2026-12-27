@@ -65,6 +65,8 @@ export function useBotChat(bot: string, threadId = "main") {
       if (!event) return;
       if (event.name === DUCKBOT_EVENTS.secretRequested) {
         setLiveSecrets((s) => ({ ...s, [event.value.requestId]: event.value.runId ?? null }));
+      } else if (event.name === DUCKBOT_EVENTS.secretUpdated) {
+        void qc.invalidateQueries({ queryKey: queryKeys.secretRequest(event.value.requestId) });
       } else if (event.name === DUCKBOT_EVENTS.steerRead) {
         setReadIds((s) => new Set([...s, ...event.value.messageIds]));
       } else if (event.name === DUCKBOT_EVENTS.error) {
@@ -87,7 +89,9 @@ export function useBotChat(bot: string, threadId = "main") {
         title: n.title,
         ...(n.body ? { body: n.body } : {}),
         // M8: native Approve / Deny on "Needs you" Approvals (the server still decides).
-        ...(n.kind === "approval-needed" && n.deskItemId ? { approval: { deskItemId: n.deskItemId, bot } } : {}),
+        ...(n.kind === "approval-needed" && n.deskItemId && !n.openOnly
+          ? { approval: { deskItemId: n.deskItemId, bot } }
+          : {}),
       });
     } else toast(n.title, n.body ? { description: n.body } : undefined);
   });
