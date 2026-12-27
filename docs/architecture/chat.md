@@ -52,7 +52,7 @@ A new chat has no special empty layout. It is a normal thread, and the Composer 
 
 - A message that the User sends while the Bot works steers the current turn. The Bot reads it before its next step.
 - The message shows `Waiting…` under the bubble until the Bot reads it.
-- If a chat Approval waits, a new message closes it. The action does not run, and the card shows `Not approved · You sent a new message`. After Stop, the card shows `Not approved · You stopped the work` (planned for M21).
+- If a chat Approval waits, a new message closes it. The action does not run, and the card shows `Not approved · You sent a new message`. After Stop, the card shows `Not approved · You stopped the work`. Desk shows the same result.
 - Duck Bot has no queue and no queue setting.
 
 ## Composer

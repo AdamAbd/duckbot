@@ -4,6 +4,7 @@ import {
   describeSchedule,
   isRoutineChange,
   mustReadApproval,
+  routineCard,
   isNothingToReport,
   type Approval,
   type ChatFileState,
@@ -38,7 +39,10 @@ import {
 export type ApprovalView = Pick<
   Approval,
   "id" | "runId" | "toolName" | "actionClass" | "summary" | "input" | "status" | "expiresAt" | "createdAt"
->;
+> & {
+  /** `loading`: the live event said `denied`, and the saved reason is not here yet. */
+  closedBy?: Approval["closedBy"] | "loading";
+};
 
 export interface PendingUserMessage {
   /** Run id the client chose for the frame. */
@@ -303,7 +307,10 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
     const item = lineageOf.get(runId);
     if (!item) return;
     const status = input.approvalStatus[a.id] ?? a.status;
-    pushSegments(item, runId, [{ kind: "approval", approval: { ...a, status } }]);
+    const reasonLoads = status === "denied" && a.status === "pending";
+    pushSegments(item, runId, [
+      { kind: "approval", approval: { ...a, status, ...(reasonLoads ? { closedBy: "loading" as const } : {}) } },
+    ]);
   };
   for (const a of sortedApprovals) {
     if (a.runId && !codingRunIds.has(a.runId)) placeApproval(a, a.runId);
@@ -600,20 +607,68 @@ export function codingDetails(a: Pick<ApprovalView, "toolName" | "input">): Appr
   ];
 }
 
-/** Exact inputs shown on the card (`To`, `Subject`, …), redacted server-side. */
-export function approvalDetails(input: unknown): { label: string; value: string }[] {
-  if (!input || typeof input !== "object") return [];
-  const out: { label: string; value: string }[] = [];
-  for (const [key, value] of Object.entries(input as Record<string, unknown>)) {
-    if (value === null || value === undefined || value === "") continue;
-    const text = typeof value === "string" ? value : JSON.stringify(value);
-    out.push({
-      label: key.charAt(0).toUpperCase() + key.slice(1).replace(/_/g, " "),
-      value: text.length > 200 ? `${text.slice(0, 200)}…` : text,
-    });
-    if (out.length === 4) break;
+/** Every value of a request, never cut, redacted on the server. The same rows in chat and on Desk. */
+export function approvalRows(a: Pick<ApprovalView, "toolName" | "input">): ApprovalDetail[] {
+  if (isRoutineChange(a.toolName)) return routineDetails(a.input);
+  return a.toolName === "coding_agent" ? codingDetails(a) : approvalDetails(a.input);
+}
+
+/** `emailThreadId` and `email_thread_id` → `Email thread id`. */
+function fieldLabel(key: string): string {
+  const words = visibleText(key)
+    .replace(/_/g, " ")
+    .replace(/([a-z0-9])([A-Z])/g, (_m, before: string, next: string) => `${before} ${next.toLowerCase()}`);
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** Each input field of a tool with no labels of its own. An empty value also shows. */
+export function approvalDetails(input: unknown): ApprovalDetail[] {
+  if (input === null || input === undefined) return [];
+  const fields = typeof input === "object" && !Array.isArray(input) ? Object.entries(input) : [["value", input]];
+  return (fields as Array<[string, unknown]>).map(([key, value]) => {
+    const label = fieldLabel(key);
+    if (value === null) return { label, value: "None" };
+    if (value === "") return { label, value: "Empty" };
+    const text = visibleText(typeof value === "object" ? JSON.stringify(value, null, 2) : String(value));
+    return { label, value: text, ...(typeof value === "object" || /\n/.test(text) ? { code: true } : {}) };
+  });
+}
+
+const NO_ACTION: Record<Approval["actionClass"], string> = {
+  read: "nothing was read",
+  write: "nothing changed",
+  send: "nothing was sent",
+  execute: "nothing ran",
+  spend: "nothing was spent",
+  destructive: "nothing was deleted",
+};
+
+/** What the server saved for an answered or expired Approval. One text for chat, Desk, and mobile. */
+export function approvalResult(
+  a: Pick<ApprovalView, "status" | "toolName" | "actionClass" | "summary" | "input" | "closedBy">,
+): string {
+  const newRoutine = routineCard(a) !== null;
+  const outcome = newRoutine
+    ? "no Routine was created"
+    : isRoutineChange(a.toolName)
+      ? "nothing changed"
+      : NO_ACTION[a.actionClass];
+  if (a.status === "approved") return newRoutine ? "Routine created" : `You approved · ${a.summary}`;
+  if (a.status === "expired") return `No answer in 24 hours, so ${outcome}.`;
+  switch (a.closedBy) {
+    case "message":
+      return "Not approved · You sent a new message";
+    case "stop":
+      return "Not approved · You stopped the work";
+    case "ended":
+      return "Not approved · The work ended";
+    case "loading":
+      return "Not approved";
+    default:
+      return newRoutine
+        ? "No Routine was created"
+        : `You denied · ${outcome.charAt(0).toUpperCase()}${outcome.slice(1)}`;
   }
-  return out;
 }
 
 /**
@@ -663,15 +718,17 @@ export function scheduleText(expression: string): string {
 /** Email send preview fields, when the Approval is an email send. */
 export function emailPreview(
   a: Pick<ApprovalView, "actionClass" | "input" | "toolName">,
-): { to: string; subject: string; body: string; bodyKey: string } | null {
+): { to: string; subject: string; body: string; bodyKey: string; details: ApprovalDetail[] } | null {
   if (a.actionClass !== "send" || !/mail/i.test(a.toolName) || !a.input || typeof a.input !== "object") return null;
   const i = a.input as Record<string, unknown>;
   const bodyKey = ["body", "text", "message"].find((k) => typeof i[k] === "string");
   if (typeof i["to"] !== "string" || !bodyKey) return null;
+  const { to: _to, subject, [bodyKey]: _body, ...others } = i;
   return {
     to: i["to"],
-    subject: typeof i["subject"] === "string" ? i["subject"] : "",
+    subject: typeof subject === "string" ? subject : "",
     body: i[bodyKey] as string,
     bodyKey,
+    details: approvalDetails(others),
   };
 }

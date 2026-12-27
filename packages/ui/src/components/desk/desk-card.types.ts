@@ -1,4 +1,5 @@
 import type { ActionProps, DuckCharacter, Viewport } from "../../lib/types";
+import type { ApprovalDetail } from "../trust/approval.types";
 
 /**
  * Desk feed card kinds (Figma `Feature / Desk / Desk Card`):
@@ -22,6 +23,8 @@ export interface DeskCardProps {
   field?: string;
   /** Proposal only: the old and the new value. */
   change?: { from: string; to: string };
+  /** Approval only: every value of the request. */
+  details?: readonly ApprovalDetail[];
   /** Second button. Defaults follow the kind (Skip, Got it, Deny). */
   secondaryAction?: ActionProps;
   /** Main action, first. Defaults follow the kind (Run now, Open chat, Approve, Change limit). */

@@ -65,7 +65,7 @@ Planned for [M48](../roadmap/phase-3-admin.md). Only the owner of the service ca
 
 | Value | Desk Section | Item Kind | Phase |
 |---|---|---|---|
-| `approval` | Needs you (pending); Done while you were away (expired) | Pending and expired Approvals | 1 (M2) |
+| `approval` | Needs you (pending); Done while you were away (answered or expired) | Approvals from chat and background work, with every field | 1 (M2) |
 | `secret-request` | Needs you (pending); Done while you were away (answered) | `request_secret` cards, with Save and `Not now` | 1 (M2) |
 | `missed-run` | Needs you | Missed Runs | 1 (M3) |
 | `profile-proposal` | Needs you | Profile Proposals | 1 (M2) |

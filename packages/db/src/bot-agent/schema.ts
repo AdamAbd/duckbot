@@ -226,6 +226,8 @@ export const approvals = sqliteTable(
     background: integer("background", { mode: "boolean" }).default(false).notNull(),
     /** Set when a continuation turn started for this Approval (one continuation only). */
     continuedAt: ms("continued_at"),
+    /** Why it is `denied` without a `Deny` of the User. */
+    closedBy: text("closed_by", { enum: ["message", "stop", "ended"] }),
   },
   (t) => [index("approvals_status_idx").on(t.status), uniqueIndex("approvals_interrupt_uq").on(t.interruptId)],
 );

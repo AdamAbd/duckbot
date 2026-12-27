@@ -1,3 +1,5 @@
+import type { ApprovalDetail } from "./approval.types";
+
 export interface EmailCardProps {
   /** For example `Email · 09:12`. */
   meta: string;
@@ -16,6 +18,8 @@ export interface EmailSendPreviewProps {
   to: string;
   subject: string;
   body: string;
+  /** The other values of the request, for example `Cc`. */
+  details?: readonly ApprovalDetail[];
   /** `preview`: Edit · Deny · Send. `edit`: body editable, Cancel · Save. `limit`: Send disabled. */
   state: "preview" | "edit" | "limit";
   /** Shows `Edited by you` under the body. */

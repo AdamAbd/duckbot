@@ -33,5 +33,9 @@ export const migrations: DoMigration[] = [
   {
     "tag": "0007_run_computer",
     "sql": "ALTER TABLE `coding_runs` ADD `computer_name` text;--> statement-breakpoint\nALTER TABLE `coding_runs` ADD `folder` text;"
+  },
+  {
+    "tag": "0008_approval_closed_by",
+    "sql": "ALTER TABLE `approvals` ADD `closed_by` text;"
   }
 ];

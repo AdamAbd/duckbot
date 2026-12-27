@@ -3,6 +3,7 @@ import { View } from "react-native";
 import { Icon, Text, cn } from "../../lib/rn";
 import { DuckAvatar } from "../brand/duck-avatar.native";
 import { ThreadCard } from "../card/thread-card.native";
+import { ApprovalDetails } from "../trust/approval.native";
 import { Badge } from "../ui/badge.native";
 import type { DeskCardKind, DeskCardProps } from "./desk-card.types";
 
@@ -24,6 +25,7 @@ export function DeskCard({
   body,
   field,
   change,
+  details,
   secondaryAction,
   primaryAction,
   viewport = "mobile",
@@ -65,6 +67,7 @@ export function DeskCard({
           {body ? <Text className="text-muted-foreground">{body}</Text> : null}
         </>
       ) : null}
+      {details ? <ApprovalDetails details={details} /> : null}
     </ThreadCard>
   );
 }

@@ -1,6 +1,7 @@
 import { TextInput, View } from "react-native";
 import { AUTOFILL, COLOR, Text, cn } from "../../lib/rn";
 import { ThreadCard } from "../card/thread-card.native";
+import { ApprovalDetails } from "./approval.native";
 import { Button } from "../ui/button.native";
 import { Spinner } from "../ui/spinner.native";
 import type { EmailCardProps, EmailSendPreviewProps } from "./email.types";
@@ -28,6 +29,7 @@ export function EmailSendPreview({
   to,
   subject,
   body,
+  details,
   state,
   edited,
   status = "pending",
@@ -60,6 +62,7 @@ export function EmailSendPreview({
           <Text className="text-muted-foreground">{body}</Text>
         )}
       </View>
+      {details ? <ApprovalDetails details={details} /> : null}
       {state === "limit" ? (
         <Text className="text-destructive">Daily email limit reached. Send again tomorrow.</Text>
       ) : null}

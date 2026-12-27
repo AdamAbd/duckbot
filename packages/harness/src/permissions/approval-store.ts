@@ -4,6 +4,7 @@ import {
   effectiveApprovalStatus,
   type ActionClass,
   type Approval,
+  type ApprovalClosedBy,
   type InterruptKind,
 } from "@duckbot/domain";
 import { approvals } from "@duckbot/db/bot-agent";
@@ -75,6 +76,7 @@ export class ApprovalStore {
       createdAt: new Date(row.createdAt).toISOString(),
       expiresAt: new Date(row.expiresAt).toISOString(),
       resolvedAt: row.resolvedAt === null ? null : new Date(row.resolvedAt).toISOString(),
+      ...(row.closedBy ? { closedBy: row.closedBy } : {}),
     } satisfies Approval;
     return { ...base, status: effectiveApprovalStatus(base, this.now()) };
   }
@@ -100,6 +102,7 @@ export class ApprovalStore {
       toolCallId: input.toolCallId ?? null,
       background: input.background ?? false,
       continuedAt: null,
+      closedBy: null,
     };
     this.db.insert(approvals).values(row).run();
     return this.toDomain(row);
@@ -231,13 +234,13 @@ export class ApprovalStore {
 
   /**
    * Deny every pending Approval of a run (Stop, or a new message replaced the waiting turn). An
-   * Approval past its time stays for `expire()`.
+   * Approval past its time stays for `expire()`. The User did not select `Deny`: `closedBy` says why.
    */
-  denyPendingForRun(runId: string): string[] {
+  denyPendingForRun(runId: string, closedBy: ApprovalClosedBy): string[] {
     const rows = this.rowsForRun(runId).filter((r) => this.toDomain(r).status === "pending");
     const at = this.now().getTime();
     for (const r of rows) {
-      this.db.update(approvals).set({ status: "denied", resolvedAt: at }).where(eq(approvals.id, r.id)).run();
+      this.db.update(approvals).set({ status: "denied", resolvedAt: at, closedBy }).where(eq(approvals.id, r.id)).run();
     }
     return rows.map((r) => r.id);
   }

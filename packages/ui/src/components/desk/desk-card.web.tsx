@@ -2,6 +2,7 @@ import { cn } from "../../lib/cn";
 import { ArrowRight } from "lucide-react";
 import { DuckAvatar } from "../brand/duck-avatar";
 import { ThreadCard } from "../card/thread-card";
+import { ApprovalDetails } from "../trust/approval";
 import { Badge } from "../ui/badge";
 import type { DeskCardKind, DeskCardProps } from "./desk-card.types";
 
@@ -23,6 +24,7 @@ export function DeskCard({
   body,
   field,
   change,
+  details,
   secondaryAction,
   primaryAction,
   viewport = "desktop",
@@ -62,6 +64,7 @@ export function DeskCard({
           {body ? <p className="text-muted-foreground">{body}</p> : null}
         </>
       ) : null}
+      {details ? <ApprovalDetails details={details} /> : null}
     </ThreadCard>
   );
 }
