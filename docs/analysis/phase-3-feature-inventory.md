@@ -155,7 +155,7 @@ These rules apply to all groups today:
 - **Recovery today:**
   - `Retry`: a Group or a Channel that does not load.
   - `Offline`: none. In the code, a first load without a network opens the 404 page, and a Thread says that it is gone.
-  - `Denied`: an archived conversation has no Composer. The create dialog shows a refused request beside the form, for example at 20 Bots.
+  - `Denied`: an archived conversation has no Composer. The create dialog shows a refused request beside the form.
 - **Missing states:**
   - Failed message that keeps the text, load error above saved messages, Not found page, loading, and offline: [#48].
   - Thread load error. Today each error shows `This thread is gone.`: [#48].
@@ -364,7 +364,6 @@ These rules apply to all groups today:
 - **Missing states:**
   - Catalog loading, error, no result, failed Add, and offline: M46.
   - Closed link, private text found, failed Add of a copy, and offline: M28.
-  - The limit of 20 Bots for a copy: M46 and M28, after [question 5](#new-questions-for-the-owner).
 
 ### 21 · Images and voice
 
@@ -438,7 +437,9 @@ The test did not confirm these points. They come only from the code:
 
 ## New questions for the owner
 
-These questions have no decision and no ticket. Open `OD` decisions and the open questions of later milestones are not here.
+The owner agreed with the recommended answers 1 to 4 on 27 December 2026 ([decisions](../roadmap/phase-3-ui.md#decisions-of-27-december-2026)). Tickets: 1 is [#121], 2 is [#120], 3 is [#78], and 4 is [#66]. The owner answered question 5 differently: the number of Bots has no limit, so copies need no rule.
+
+When the inventory was made, these questions had no decision and no ticket. Open `OD` decisions and the open questions of later milestones are not here.
 
 | # | Question | Recommended answer |
 |---|---|---|
@@ -446,7 +447,7 @@ These questions have no decision and no ticket. Open `OD` decisions and the open
 | 2 | Do `create_trigger` and `pause_trigger` always ask the User? *Act freely* permits `create_trigger` without a question. `pause_trigger` also resumes a Trigger, and it never asks. | Yes. Use the rule for Routines after PR #97: a pause asks only in a background Run. |
 | 3 | An App Trigger needs a webhook address in Composio and a signing Secret in the Vault. No screen shows the address. Where does it show? | M23, on the App page of [#78]. The API exists. |
 | 4 | `Pause all Runs` is only in the Desktop tray. Do web and mobile need it? | Yes, in M23, on the Computers page. The API exists. |
-| 5 | Do copies of shared and ready-made Bots count in the limit of 20 Bots? | Yes. `Add` shows the limit and a link to `Your Bots`. |
+| 5 | Do copies of shared and ready-made Bots count in the limit of 20 Bots? | Yes. `Add` shows the limit and a link to `Your Bots`. (Not accepted: there is no limit.) |
 
 [#31]: https://github.com/AdamAbd/duckbot/issues/31
 [#32]: https://github.com/AdamAbd/duckbot/issues/32
@@ -500,3 +501,5 @@ These questions have no decision and no ticket. Open `OD` decisions and the open
 [#85]: https://github.com/AdamAbd/duckbot/issues/85
 [#86]: https://github.com/AdamAbd/duckbot/issues/86
 [#87]: https://github.com/AdamAbd/duckbot/issues/87
+[#120]: https://github.com/AdamAbd/duckbot/issues/120
+[#121]: https://github.com/AdamAbd/duckbot/issues/121

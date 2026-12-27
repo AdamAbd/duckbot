@@ -225,6 +225,9 @@ describe("F1 web app", () => {
     a.clickButton("Deny");
     a.waitText("You denied · Nothing was sent", 30_000);
     shot(a, "C4-denied");
+    // The Turn continues after the answer. A message that comes before its end goes into the same Turn.
+    a.waitText("User declined tool execution", 30_000);
+    a.waitFor(`!document.querySelector('button[aria-label="Stop"]')`, 30_000);
   });
 
   it("saves a tool Secret through the masked card; the value never appears", () => {
