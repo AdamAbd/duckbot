@@ -133,7 +133,11 @@ describe("F1 web app", () => {
   it("shows model progress and the active assignment in separate bubbles before and after reload", () => {
     send(a, "/identity");
     const check = () => {
-      a.waitText("duckbot-echo", 30000);
+      // The sidebar row shows the same text, sometimes before the messages load. Wait for the bubble itself.
+      a.waitFor(
+        `[...document.querySelectorAll('[data-slot="bubble-content"]')].at(-1)?.textContent.includes("duckbot-echo") === true`,
+        30_000,
+      );
       const bubbles = a.js<string[]>(
         `[...document.querySelectorAll('[data-slot="bubble-content"]')].map(e=>e.textContent.trim()).slice(-2)`,
       );
