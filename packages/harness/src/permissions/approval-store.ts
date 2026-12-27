@@ -119,9 +119,15 @@ export class ApprovalStore {
   }
 
   /** Approvals that wait for the User now, oldest first. */
-  open(): Array<Pick<typeof approvals.$inferSelect, "id" | "runId" | "background">> {
+  open(): Array<Pick<typeof approvals.$inferSelect, "id" | "runId" | "threadId" | "background" | "expiresAt">> {
     return this.db
-      .select({ id: approvals.id, runId: approvals.runId, background: approvals.background })
+      .select({
+        id: approvals.id,
+        runId: approvals.runId,
+        threadId: approvals.threadId,
+        background: approvals.background,
+        expiresAt: approvals.expiresAt,
+      })
       .from(approvals)
       .where(and(eq(approvals.status, "pending"), gt(approvals.expiresAt, this.now().getTime())))
       .orderBy(asc(approvals.createdAt))

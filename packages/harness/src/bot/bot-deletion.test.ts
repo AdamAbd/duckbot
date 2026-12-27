@@ -464,6 +464,9 @@ async function seeded(): Promise<World> {
   await w.channel().configure(channel, true);
   seed(w.storage("GroupDO", "user_1:grp_1").db, "group_work", VICTIM, { bot_id: VICTIM, status: "waiting" });
   seed(w.storage("ChannelDO", "user_1:chn_1").db, "channel_work", VICTIM, { bot_id: VICTIM, status: "waiting" });
+  // The conversation summaries are in D1 before a test takes its copy.
+  for (const owner of [...Object.keys(OWNERS).map((id) => w.bot(id)), w.group(), w.channel()])
+    await owner.syncConversation();
   return w;
 }
 
@@ -551,7 +554,14 @@ describe("Delete Bot", () => {
       tableNames(db).filter((t) =>
         (db.prepare(`PRAGMA table_info("${t}")`).all() as Array<{ name: string }>).some((c) => /bot_id/.test(c.name)),
       );
-    expect(withBot(w.d1)).toEqual(["channel_members", "email_threads", "group_members", "groups", "reports"]);
+    expect(withBot(w.d1)).toEqual([
+      "channel_members",
+      "email_threads",
+      "group_members",
+      "groups",
+      "open_approvals",
+      "reports",
+    ]);
     expect(withBot(w.hubDb())).toEqual([
       "bot_deletions",
       "desk_items",

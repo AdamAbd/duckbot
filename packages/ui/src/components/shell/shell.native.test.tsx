@@ -44,6 +44,11 @@ describe("native AppShell", () => {
       fireEvent.click(screen.getByLabelText(name));
     expect(go.mock.calls.flat()).toEqual(["chats", "desk", "tasks", "routines"]);
   });
+  it("a row shows its status, time, and unread count", () => {
+    render(<SidebarRow kind="bot" name="A" preview="Needs your Approval" status="approval" time="Mon" unread={120} />);
+    for (const text of ["Needs your Approval", "Mon", "99+"]) expect(screen.getByText(text)).toBeTruthy();
+    expect(screen.getByLabelText("More than 99 unread messages")).toBeTruthy();
+  });
   it("exposes both History and More", () => {
     const history = vi.fn(),
       more = vi.fn();

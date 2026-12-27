@@ -1,4 +1,5 @@
 import {
+  focusManager,
   hashKey,
   notifyManager,
   useMutation,
@@ -8,7 +9,7 @@ import {
   type QueryKey,
   type UseQueryOptions,
 } from "@tanstack/react-query";
-import type { TaskView } from "@duckbot/domain";
+import type { ConversationKind, TaskView } from "@duckbot/domain";
 import { DUCKBOT_EVENTS, parseDuckbotEvent } from "./ws";
 import {
   createContext,
@@ -44,6 +45,7 @@ export function useApiClient(): ApiClient {
 export const queryKeys = {
   me: ["me"] as const,
   bots: ["bots"] as const,
+  conversations: ["conversations"] as const,
   bot: (bot: string) => ["bots", bot] as const,
   messages: (bot: string, thread = "main") => ["bots", bot, "messages", thread] as const,
   approvals: (bot: string, status?: string) => ["bots", bot, "approvals", status ?? "all"] as const,
@@ -178,6 +180,59 @@ export function useBots() {
   return useAuthQuery({ queryKey: queryKeys.bots, queryFn: () => api.listBots() });
 }
 
+/** The open conversation gets live events on its socket. The others have no socket, so the list polls. */
+const CONVERSATIONS_REFRESH_MS = 15_000;
+
+/** Last message, unread count, and open Approval of each conversation. Polls only while the page is visible. */
+export function useConversations() {
+  const api = useApiClient();
+  return useAuthQuery({
+    queryKey: queryKeys.conversations,
+    queryFn: () => api.listConversations(),
+    refetchInterval: CONVERSATIONS_REFRESH_MS,
+    refetchOnWindowFocus: true,
+  });
+}
+
+/** False while the browser tab is hidden or the app is in the background. */
+export function usePageVisible(): boolean {
+  return useSyncExternalStore(
+    useCallback((onChange) => focusManager.subscribe(onChange), []),
+    () => focusManager.isFocused(),
+    () => false,
+  );
+}
+
+/**
+ * Move the read position of the open conversation, so its unread count is zero on every Surface.
+ * `seenAt`: time of the newest message on the screen. Nothing moves while the page is hidden, and
+ * nothing moves during a stream, because a message gets its time when the server saves it.
+ */
+export function useMarkConversationRead(kind: ConversationKind, id: string | undefined, seenAt: string | undefined) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  const visible = usePageVisible();
+  const { data } = useConversations();
+  const row = data?.find((c) => c.kind === kind && c.id === id);
+  const due = visible && !!seenAt && !!row && row.unread > 0 && (!row.readAt || row.readAt < seenAt);
+  const { mutate } = useMutation({
+    mutationFn: (args: { id: string; upTo: string }) => api.readConversation(kind, args.id, args.upTo),
+    networkMode: "always",
+    retry: shouldRetryQuery,
+    onSuccess: async (next) => {
+      // A list request from before this write would show the old count again.
+      await qc.cancelQueries({ queryKey: queryKeys.conversations });
+      qc.setQueryData<Array<typeof next>>(queryKeys.conversations, (list) =>
+        list?.map((c) => (c.kind === next.kind && c.id === next.id ? next : c)),
+      );
+    },
+  });
+  // One request for each new message. The answer or a refresh of the list must not start another one.
+  useEffect(() => {
+    if (due && id && seenAt) mutate({ id, upTo: seenAt });
+  }, [due, id, seenAt, mutate]);
+}
+
 export function useMessages(bot: string, thread?: string) {
   const api = useApiClient();
   return useAuthQuery({ queryKey: queryKeys.messages(bot, thread), queryFn: () => api.listMessages(bot, thread) });
@@ -204,6 +259,7 @@ export function useResolveApproval(bot: string) {
     // have the answer too: another Surface was first, or the reply was lost.
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: ["tasks"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.conversations });
       return qc.invalidateQueries({ queryKey: ["bots", bot, "approvals"] });
     },
   });
@@ -700,6 +756,10 @@ export function useLiveInvalidation(bot: string, store: LiveStore, threadId = "m
   useEffect(() => {
     if (deskVersion > 0) void qc.invalidateQueries({ queryKey: ["desk"] });
   }, [qc, deskVersion]);
+  const conversationVersion = state.conversationVersion ?? 0;
+  useEffect(() => {
+    if (conversationVersion > 0) void qc.invalidateQueries({ queryKey: queryKeys.conversations });
+  }, [qc, conversationVersion]);
 }
 
 /**
@@ -753,6 +813,7 @@ export function useResolveDeskApproval() {
       }),
     onSuccess: async (_d, args) => {
       void qc.invalidateQueries({ queryKey: ["tasks"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.conversations });
       await qc.invalidateQueries({ queryKey: ["desk"] });
       await qc.invalidateQueries({ queryKey: ["bots", args.bot, "approvals"] });
     },
@@ -1277,6 +1338,7 @@ const noopSubscribe = () => () => undefined;
 function useInvalidateBots() {
   const qc = useQueryClient();
   return async () => {
+    void qc.invalidateQueries({ queryKey: queryKeys.conversations });
     await qc.invalidateQueries({ queryKey: queryKeys.bots });
     await qc.invalidateQueries({ queryKey: queryKeys.me });
   };
@@ -1379,7 +1441,10 @@ export function useCreateGroup() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: RouteBody<"createGroup">) => api.createGroup(body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.groups }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.conversations });
+      return qc.invalidateQueries({ queryKey: queryKeys.groups });
+    },
   });
 }
 
@@ -1461,7 +1526,10 @@ export function useCreateChannel() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: RouteBody<"createChannel">) => api.createChannel(body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.channels }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.conversations });
+      return qc.invalidateQueries({ queryKey: queryKeys.channels });
+    },
   });
 }
 
@@ -1584,6 +1652,9 @@ export function useSurfaceLive(kind: "group" | "channel", key: string | null) {
         if (!event) return;
         if (event.name === DUCKBOT_EVENTS.groupUpdated) refresh(null);
         if (event.name === DUCKBOT_EVENTS.channelUpdated) refresh(event.value.threadId);
+        if (event.name === DUCKBOT_EVENTS.conversationUpdated) {
+          void qc.invalidateQueries({ queryKey: queryKeys.conversations });
+        }
       };
       socket.onclose = () => {
         setConnected(false);

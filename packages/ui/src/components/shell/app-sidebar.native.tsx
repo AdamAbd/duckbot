@@ -8,12 +8,14 @@ import { DuckAvatar, DuckAvatarPair } from "../brand/duck-avatar.native";
 import { Badge } from "../ui/badge.native";
 import { Input } from "../ui/input.native";
 import { Button } from "../ui/button.native";
-import type {
-  AppSidebarProps,
-  ConnectAppsButtonProps,
-  SidebarDestination,
-  SidebarItem,
-  SidebarRowProps,
+import { CountBadge } from "../ui/count-badge.native";
+import {
+  unreadLabel,
+  type AppSidebarProps,
+  type ConnectAppsButtonProps,
+  type SidebarDestination,
+  type SidebarItem,
+  type SidebarRowProps,
 } from "./app-sidebar.types";
 
 function Ducks({ characters, size }: { characters: NonNullable<SidebarRowProps["characters"]>; size: number }) {
@@ -33,14 +35,16 @@ function useSelect(onSelect?: () => void) {
   };
 }
 
+const PREVIEW_COLOR = { default: "text-muted-foreground", approval: "text-warning", failed: "text-destructive" };
+
 /** One row of the list (Bots, Groups, Channels). Status lives in the preview line, never in a dot. */
 export function SidebarRow({
   kind,
   name,
   preview,
   status = "default",
-  unread = false,
-  badge,
+  time,
+  unread = 0,
   characters,
   active = false,
   onSelect,
@@ -65,23 +69,28 @@ export function SidebarRow({
         ) : null}
       </View>
       <View className="min-w-0 flex-1 flex-col">
-        <Text
-          numberOfLines={1}
-          className={cn(unread && "font-medium", kind === "channel" && !unread && "text-muted-foreground")}
-        >
-          {name}
-        </Text>
-        {preview ? (
-          <Text numberOfLines={1} className={status === "failed" ? "text-destructive" : "text-muted-foreground"}>
-            {preview}
+        <View className="flex-row items-baseline gap-2">
+          <Text
+            numberOfLines={1}
+            className={cn(
+              "min-w-0 flex-1",
+              unread > 0 && "font-medium",
+              kind === "channel" && !unread && "text-muted-foreground",
+            )}
+          >
+            {name}
           </Text>
+          {time ? <Text className="shrink-0 text-xs text-muted-foreground">{time}</Text> : null}
+        </View>
+        {preview || unread > 0 ? (
+          <View className="flex-row items-center gap-2">
+            <Text numberOfLines={1} className={cn("min-w-0 flex-1", PREVIEW_COLOR[status])}>
+              {preview}
+            </Text>
+            {unread > 0 ? <CountBadge count={unread} label={unreadLabel(unread)} /> : null}
+          </View>
         ) : null}
       </View>
-      {badge ? (
-        <Badge variant="secondary" className="h-5 min-w-5 shrink-0 px-1.5">
-          {badge}
-        </Badge>
-      ) : null}
     </Pressable>
   );
 }

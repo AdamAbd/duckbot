@@ -33,7 +33,7 @@ export function ExpoNavigation({ pathname, children }: { pathname: string; child
   stateRef.current = { focused, search };
 
   const value = useMemo<Navigation>(() => {
-    const state = { pathname, search, hash };
+    const state = { pathname, search, hash, focused };
     return {
       ...state,
       navigate(to, options) {

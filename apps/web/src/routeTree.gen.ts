@@ -15,6 +15,7 @@ import { Route as ApiAppsRouteImport } from './routes/api/apps'
 import { Route as ApiBotsRouteImport } from './routes/api/bots'
 import { Route as ApiChannelsRouteImport } from './routes/api/channels'
 import { Route as ApiComputersRouteImport } from './routes/api/computers'
+import { Route as ApiConversationsRouteImport } from './routes/api/conversations'
 import { Route as ApiDeskRouteImport } from './routes/api/desk'
 import { Route as ApiDesktopsRouteImport } from './routes/api/desktops'
 import { Route as ApiEmailRouteImport } from './routes/api/email'
@@ -118,6 +119,7 @@ import { Route as ApiBotsBotMemoryProposalsRouteImport } from './routes/api/bots
 import { Route as ApiBotsBotMissedRunsIdRouteImport } from './routes/api/bots.$bot.missed-runs.$id'
 import { Route as ApiBotsBotRoutinesIdRouteImport } from './routes/api/bots.$bot.routines.$id'
 import { Route as ApiChannelsChannelThreadsThreadRouteImport } from './routes/api/channels.$channel.threads.$thread'
+import { Route as ApiConversationsKindIdReadRouteImport } from './routes/api/conversations.$kind.$id.read'
 import { Route as ApiVaultRequestsIdCancelRouteImport } from './routes/api/vault.requests.$id.cancel'
 import { Route as ApiBotsBotCodingRunsIdInputRouteImport } from './routes/api/bots.$bot.coding-runs.$id.input'
 import { Route as ApiBotsBotCodingRunsIdStopRouteImport } from './routes/api/bots.$bot.coding-runs.$id.stop'
@@ -159,6 +161,11 @@ const ApiChannelsRoute = ApiChannelsRouteImport.update({
 const ApiComputersRoute = ApiComputersRouteImport.update({
   id: '/api/computers',
   path: '/api/computers',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiConversationsRoute = ApiConversationsRouteImport.update({
+  id: '/api/conversations',
+  path: '/api/conversations',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiDeskRoute = ApiDeskRouteImport.update({
@@ -693,6 +700,12 @@ const ApiChannelsChannelThreadsThreadRoute =
     path: '/$thread',
     getParentRoute: () => ApiChannelsChannelThreadsRoute,
   } as any)
+const ApiConversationsKindIdReadRoute =
+  ApiConversationsKindIdReadRouteImport.update({
+    id: '/$kind/$id/read',
+    path: '/$kind/$id/read',
+    getParentRoute: () => ApiConversationsRoute,
+  } as any)
 const ApiVaultRequestsIdCancelRoute =
   ApiVaultRequestsIdCancelRouteImport.update({
     id: '/cancel',
@@ -771,6 +784,7 @@ export interface FileRoutesByFullPath {
   '/api/bots': typeof ApiBotsRouteWithChildren
   '/api/channels': typeof ApiChannelsRouteWithChildren
   '/api/computers': typeof ApiComputersRoute
+  '/api/conversations': typeof ApiConversationsRouteWithChildren
   '/api/desk': typeof ApiDeskRouteWithChildren
   '/api/desktops': typeof ApiDesktopsRouteWithChildren
   '/api/email': typeof ApiEmailRoute
@@ -874,6 +888,7 @@ export interface FileRoutesByFullPath {
   '/api/bots/$bot/missed-runs/$id': typeof ApiBotsBotMissedRunsIdRoute
   '/api/bots/$bot/routines/$id': typeof ApiBotsBotRoutinesIdRouteWithChildren
   '/api/channels/$channel/threads/$thread': typeof ApiChannelsChannelThreadsThreadRouteWithChildren
+  '/api/conversations/$kind/$id/read': typeof ApiConversationsKindIdReadRoute
   '/api/vault/requests/$id/cancel': typeof ApiVaultRequestsIdCancelRoute
   '/api/bots/$bot/coding-runs/$id/input': typeof ApiBotsBotCodingRunsIdInputRoute
   '/api/bots/$bot/coding-runs/$id/stop': typeof ApiBotsBotCodingRunsIdStopRoute
@@ -894,6 +909,7 @@ export interface FileRoutesByTo {
   '/api/bots': typeof ApiBotsRouteWithChildren
   '/api/channels': typeof ApiChannelsRouteWithChildren
   '/api/computers': typeof ApiComputersRoute
+  '/api/conversations': typeof ApiConversationsRouteWithChildren
   '/api/desk': typeof ApiDeskRouteWithChildren
   '/api/desktops': typeof ApiDesktopsRouteWithChildren
   '/api/email': typeof ApiEmailRoute
@@ -997,6 +1013,7 @@ export interface FileRoutesByTo {
   '/api/bots/$bot/missed-runs/$id': typeof ApiBotsBotMissedRunsIdRoute
   '/api/bots/$bot/routines/$id': typeof ApiBotsBotRoutinesIdRouteWithChildren
   '/api/channels/$channel/threads/$thread': typeof ApiChannelsChannelThreadsThreadRouteWithChildren
+  '/api/conversations/$kind/$id/read': typeof ApiConversationsKindIdReadRoute
   '/api/vault/requests/$id/cancel': typeof ApiVaultRequestsIdCancelRoute
   '/api/bots/$bot/coding-runs/$id/input': typeof ApiBotsBotCodingRunsIdInputRoute
   '/api/bots/$bot/coding-runs/$id/stop': typeof ApiBotsBotCodingRunsIdStopRoute
@@ -1018,6 +1035,7 @@ export interface FileRoutesById {
   '/api/bots': typeof ApiBotsRouteWithChildren
   '/api/channels': typeof ApiChannelsRouteWithChildren
   '/api/computers': typeof ApiComputersRoute
+  '/api/conversations': typeof ApiConversationsRouteWithChildren
   '/api/desk': typeof ApiDeskRouteWithChildren
   '/api/desktops': typeof ApiDesktopsRouteWithChildren
   '/api/email': typeof ApiEmailRoute
@@ -1121,6 +1139,7 @@ export interface FileRoutesById {
   '/api/bots/$bot/missed-runs/$id': typeof ApiBotsBotMissedRunsIdRoute
   '/api/bots/$bot/routines/$id': typeof ApiBotsBotRoutinesIdRouteWithChildren
   '/api/channels/$channel/threads/$thread': typeof ApiChannelsChannelThreadsThreadRouteWithChildren
+  '/api/conversations/$kind/$id/read': typeof ApiConversationsKindIdReadRoute
   '/api/vault/requests/$id/cancel': typeof ApiVaultRequestsIdCancelRoute
   '/api/bots/$bot/coding-runs/$id/input': typeof ApiBotsBotCodingRunsIdInputRoute
   '/api/bots/$bot/coding-runs/$id/stop': typeof ApiBotsBotCodingRunsIdStopRoute
@@ -1143,6 +1162,7 @@ export interface FileRouteTypes {
     | '/api/bots'
     | '/api/channels'
     | '/api/computers'
+    | '/api/conversations'
     | '/api/desk'
     | '/api/desktops'
     | '/api/email'
@@ -1246,6 +1266,7 @@ export interface FileRouteTypes {
     | '/api/bots/$bot/missed-runs/$id'
     | '/api/bots/$bot/routines/$id'
     | '/api/channels/$channel/threads/$thread'
+    | '/api/conversations/$kind/$id/read'
     | '/api/vault/requests/$id/cancel'
     | '/api/bots/$bot/coding-runs/$id/input'
     | '/api/bots/$bot/coding-runs/$id/stop'
@@ -1266,6 +1287,7 @@ export interface FileRouteTypes {
     | '/api/bots'
     | '/api/channels'
     | '/api/computers'
+    | '/api/conversations'
     | '/api/desk'
     | '/api/desktops'
     | '/api/email'
@@ -1369,6 +1391,7 @@ export interface FileRouteTypes {
     | '/api/bots/$bot/missed-runs/$id'
     | '/api/bots/$bot/routines/$id'
     | '/api/channels/$channel/threads/$thread'
+    | '/api/conversations/$kind/$id/read'
     | '/api/vault/requests/$id/cancel'
     | '/api/bots/$bot/coding-runs/$id/input'
     | '/api/bots/$bot/coding-runs/$id/stop'
@@ -1389,6 +1412,7 @@ export interface FileRouteTypes {
     | '/api/bots'
     | '/api/channels'
     | '/api/computers'
+    | '/api/conversations'
     | '/api/desk'
     | '/api/desktops'
     | '/api/email'
@@ -1492,6 +1516,7 @@ export interface FileRouteTypes {
     | '/api/bots/$bot/missed-runs/$id'
     | '/api/bots/$bot/routines/$id'
     | '/api/channels/$channel/threads/$thread'
+    | '/api/conversations/$kind/$id/read'
     | '/api/vault/requests/$id/cancel'
     | '/api/bots/$bot/coding-runs/$id/input'
     | '/api/bots/$bot/coding-runs/$id/stop'
@@ -1513,6 +1538,7 @@ export interface RootRouteChildren {
   ApiBotsRoute: typeof ApiBotsRouteWithChildren
   ApiChannelsRoute: typeof ApiChannelsRouteWithChildren
   ApiComputersRoute: typeof ApiComputersRoute
+  ApiConversationsRoute: typeof ApiConversationsRouteWithChildren
   ApiDeskRoute: typeof ApiDeskRouteWithChildren
   ApiDesktopsRoute: typeof ApiDesktopsRouteWithChildren
   ApiEmailRoute: typeof ApiEmailRoute
@@ -1596,6 +1622,13 @@ declare module '@tanstack/react-router' {
       path: '/api/computers'
       fullPath: '/api/computers'
       preLoaderRoute: typeof ApiComputersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/conversations': {
+      id: '/api/conversations'
+      path: '/api/conversations'
+      fullPath: '/api/conversations'
+      preLoaderRoute: typeof ApiConversationsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/desk': {
@@ -2319,6 +2352,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiChannelsChannelThreadsThreadRouteImport
       parentRoute: typeof ApiChannelsChannelThreadsRoute
     }
+    '/api/conversations/$kind/$id/read': {
+      id: '/api/conversations/$kind/$id/read'
+      path: '/$kind/$id/read'
+      fullPath: '/api/conversations/$kind/$id/read'
+      preLoaderRoute: typeof ApiConversationsKindIdReadRouteImport
+      parentRoute: typeof ApiConversationsRoute
+    }
     '/api/vault/requests/$id/cancel': {
       id: '/api/vault/requests/$id/cancel'
       path: '/cancel'
@@ -2691,6 +2731,17 @@ const ApiChannelsRouteWithChildren = ApiChannelsRoute._addFileChildren(
   ApiChannelsRouteChildren,
 )
 
+interface ApiConversationsRouteChildren {
+  ApiConversationsKindIdReadRoute: typeof ApiConversationsKindIdReadRoute
+}
+
+const ApiConversationsRouteChildren: ApiConversationsRouteChildren = {
+  ApiConversationsKindIdReadRoute: ApiConversationsKindIdReadRoute,
+}
+
+const ApiConversationsRouteWithChildren =
+  ApiConversationsRoute._addFileChildren(ApiConversationsRouteChildren)
+
 interface ApiDeskIdRouteChildren {
   ApiDeskIdDismissRoute: typeof ApiDeskIdDismissRoute
 }
@@ -2940,6 +2991,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiBotsRoute: ApiBotsRouteWithChildren,
   ApiChannelsRoute: ApiChannelsRouteWithChildren,
   ApiComputersRoute: ApiComputersRoute,
+  ApiConversationsRoute: ApiConversationsRouteWithChildren,
   ApiDeskRoute: ApiDeskRouteWithChildren,
   ApiDesktopsRoute: ApiDesktopsRouteWithChildren,
   ApiEmailRoute: ApiEmailRoute,

@@ -12,12 +12,12 @@ export interface SidebarRowProps {
   name: string;
   /** Status in plain words: needs an Approval, current step, failed, or last message. Never a dot. */
   preview?: string;
-  /** `failed` shows the preview in destructive. */
-  status?: "default" | "failed";
-  /** Unread rows show the name in semibold weight. */
-  unread?: boolean;
-  /** Numeric unread badge. */
-  badge?: number;
+  /** Color of the preview. The words carry the status. `approval`: orange. `failed`: destructive. */
+  status?: "default" | "approval" | "failed";
+  /** Time of the last message, for example `09:41`, `Mon`, or `8 Dec`. */
+  time?: string;
+  /** Number of unread messages. Zero shows no badge. */
+  unread?: number;
   /** Bot: one duck. Group: two ducks. Channel: none (`#`). */
   characters?: readonly [DuckCharacter] | readonly [DuckCharacter, DuckCharacter];
   active?: boolean;
@@ -56,4 +56,9 @@ export interface AppSidebarProps {
   usage?: ReactNode;
   onOpenSettings?: () => void;
   className?: string;
+}
+
+/** For a screen reader. */
+export function unreadLabel(count: number): string {
+  return count > 99 ? "More than 99 unread messages" : `${count} unread ${count === 1 ? "message" : "messages"}`;
 }
