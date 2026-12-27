@@ -35,6 +35,22 @@ export function useRadixLayers(portal: HTMLElement | null, handlers: { onPress: 
     view.addEventListener("pointerdown", () => latest.current.onPress(), { capture: true, signal });
     view.addEventListener("keydown", () => latest.current.onPress(), { capture: true, signal });
 
+    // Radix UI moves the focus outside when a layer above closes: a menu gives it to its trigger on the page, and a
+    // dialog without a trigger leaves it on `<body>`. Base UI does not bring it back, so do it here.
+    let lastFocused: HTMLElement | null = null;
+    portal.ownerDocument.addEventListener(
+      "focusin",
+      ({ target }) => {
+        if (!(target instanceof HTMLElement)) return;
+        if (portal.contains(target)) lastFocused = target;
+        else if (!isUnderRadixLayer(portal)) {
+          const back = lastFocused?.isConnected ? lastFocused : portal.querySelector<HTMLElement>('[role="dialog"]');
+          back?.focus({ preventScroll: true });
+        }
+      },
+      { signal },
+    );
+
     const { below } = openLayers(portal);
     if (below.length === 0) return () => listeners.abort();
 

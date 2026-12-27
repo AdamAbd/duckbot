@@ -54,6 +54,18 @@ it("closes only the open menu with Escape", async () => {
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
+it("brings the focus back when it moves to the page behind", async () => {
+  render(
+    <>
+      <button type="button">Account menu</button>
+      <Settings onClose={() => {}} />
+    </>,
+  );
+  await waitFor(() => expect(document.activeElement?.textContent).toBe("Account"));
+  screen.getByRole("button", { name: "Account menu", hidden: true }).focus();
+  expect(document.activeElement?.textContent).toBe("Account");
+});
+
 // jsdom has no `inert`, so apps/web/e2e/settings-dialog.e2e.ts checks the focus of this case in a browser.
 it("closes above a Sheet and leaves the Sheet open", async () => {
   const onSheetClose = vi.fn();

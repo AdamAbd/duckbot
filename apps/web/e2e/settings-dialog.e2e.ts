@@ -27,10 +27,8 @@ function clickOn(selector: string) {
   );
   clickAt(x, y);
 }
-/** Wait until the open and close animations end. */
-const settle = () =>
-  b.js(`Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity)
-    .map((a) => a.finished.catch(() => {}))).then(() => new Promise((r) => setTimeout(() => r(true), 100)))`);
+/** Wait for the open and close animations (at most 200 ms). */
+const settle = () => execFileSync("sleep", ["0.3"]);
 
 const SETTINGS = `document.querySelector('nav[aria-label="Settings"]')?.closest('[role="dialog"]')`;
 const MENU = `document.querySelector('[role="listbox"],[role="menu"]')`;
@@ -170,11 +168,13 @@ it("works above the Bot Panel, which stays open", () => {
   b.press("Tab");
   expect(focusInSettings()).toBe(true);
   const scroller = `[...${SETTINGS}.querySelectorAll("div")].find((e) => getComputedStyle(e).overflowY === "auto")`;
-  expect(b.js(`${scroller}.scrollHeight > ${scroller}.clientHeight`)).toBe(true);
-  mouse("move", "860", "600");
+  b.resize(1440, 500);
+  settle();
+  mouse("move", "860", "300");
   mouse("wheel", "200");
   b.waitFor(`${scroller}.scrollTop > 0`);
   b.js(`(${scroller}.scrollTop = 0, true)`);
+  b.resize(1440, 900);
   // A list above both layers closes alone.
   clickOn('[aria-label="Theme"]');
   b.waitFor(`!!${MENU}`);
