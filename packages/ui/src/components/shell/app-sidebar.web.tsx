@@ -194,7 +194,6 @@ export function AppSidebar({
   recent = [],
   onNew,
   onConnectApps,
-  connectApps,
   user,
   usage,
   onOpenSettings,
@@ -215,12 +214,23 @@ export function AppSidebar({
     setLastPlace(place);
     setOver(false);
   }
+  // A wide window ends the overlay. It must not come back when the window gets narrow again.
+  if (!narrow && over) setOver(false);
 
   useEffect(() => {
     if (!covers) return;
     setCovered?.(true);
     const button = toggle.current;
+    // On the document: after a click on a title in the sidebar, no control has the focus.
+    const onKeyDown = (event: KeyboardEvent) => {
+      // An open menu handles Escape first and marks the event. A dialog above the sidebar has its own Escape.
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.target instanceof Element && event.target.closest('[role="dialog"], [role="menu"]')) return;
+      setOver(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
     return () => {
+      document.removeEventListener("keydown", onKeyDown);
       setCovered?.(false);
       // The control with the focus is gone: go to the button that opens the sidebar again.
       if (document.activeElement === document.body) button?.focus();
@@ -242,10 +252,6 @@ export function AppSidebar({
         data-slot="app-sidebar"
         data-desktop={desktop}
         data-collapsed={shown ? undefined : desktop ? "desktop" : "web"}
-        onKeyDown={(event) => {
-          // An open menu handles Escape first and marks the event.
-          if (covers && event.key === "Escape" && !event.defaultPrevented) closeOver();
-        }}
         className={cn(
           "peer flex h-full shrink-0 flex-col bg-sidebar",
           shown && "w-sidebar",
@@ -324,7 +330,7 @@ export function AppSidebar({
               <RowSection label="Recent" rows={recent} onPick={closeOver} />
             </div>
             <div className="shrink-0 px-2">
-              <ConnectAppsButton apps={connectApps} onSelect={onConnectApps} />
+              <ConnectAppsButton onSelect={onConnectApps} />
             </div>
             <div className="mx-4 flex shrink-0 items-center gap-1 border-t border-sidebar-border py-2">
               <div className="flex min-w-0 flex-1">{user}</div>

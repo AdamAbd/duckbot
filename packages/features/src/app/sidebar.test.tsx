@@ -38,10 +38,16 @@ const CHANNEL = {
 const GROUP = { id: "grp_1", name: "Launch team", members: [], archived: false, createdAt: NOW };
 
 let values = new Map<string, string>();
-let server = { user: USER, bots: [BOT, SPECIALIST], channels: [CHANNEL], needsYou: [] as unknown[] };
+let server = {
+  user: USER,
+  bots: [BOT, SPECIALIST],
+  channels: [CHANNEL],
+  needsYou: [] as unknown[],
+  groups: async () => [GROUP],
+};
 beforeEach(() => {
   values = new Map();
-  server = { user: USER, bots: [BOT, SPECIALIST], channels: [CHANNEL], needsYou: [] };
+  server = { user: USER, bots: [BOT, SPECIALIST], channels: [CHANNEL], needsYou: [], groups: async () => [GROUP] };
 });
 
 /** One start of the app on this device. */
@@ -49,7 +55,7 @@ function openApp(href: string) {
   const client = fakeClient({
     me: async () => ({ user: server.user, bots: server.bots }),
     listBots: async () => server.bots,
-    listGroups: async () => [GROUP],
+    listGroups: () => server.groups(),
     listChannels: async () => server.channels,
     channelState: async () => ({ channel: CHANNEL, threads: [], working: [] }),
     listDesk: async () => ({ needsYou: server.needsYou, doneWhileAway: [] }),
@@ -137,6 +143,19 @@ it("Chat opens the Chief of Staff when the last conversation does not exist, and
   const fresh = openApp("/tasks");
   await fresh.click("Chat");
   await waitFor(() => expect(fresh.path()).toBe("/chat/chief-of-staff"));
+});
+
+it("a list that loads late does not move the User away from the next page", async () => {
+  const first = openApp("/groups/grp_1");
+  await waitFor(() => expect([...values.values()]).toContain("/groups/grp_1"));
+  first.close();
+  let load!: () => void;
+  server.groups = () => new Promise((resolve) => (load = () => resolve([GROUP])));
+  const app = openApp("/desk");
+  await app.click("Chat");
+  await app.click("Tasks");
+  await act(async () => load());
+  expect(app.path()).toBe("/tasks");
 });
 
 it("a wrong address does not replace the last conversation", async () => {

@@ -88,14 +88,14 @@ Web and Desktop have one 300 px Sidebar on each signed-in route. It has no route
 | `Desk` | `/desk`. A neutral badge shows the number of items under `Needs you`. At zero, there is no badge |
 | `Tasks` | `/tasks` |
 | `Routines` | `/routines` |
-| `Search or ask` | Nothing yet on web and Desktop. On mobile, it filters the rows |
+| `Search or ask` | Nothing yet on web and Desktop. On mobile, the field is `Search chats` and filters the rows |
 | `+` | `?new=bot` on the current route |
 | `Pinned` | `/chat/chief-of-staff`. Only the Chief of Staff is pinned |
 | `Recent` | All other Bots, Groups, and Channels |
 | `Connect apps` | `?settings=apps` on the current route |
-| User Menu, Usage Ring, and Settings | See [User Menu](#user-menu). The Usage Ring opens a popover, and Settings opens `?settings=account` |
+| User Menu, Usage Ring, and Settings | See [User Menu](#user-menu). The Usage Ring opens a popover, and Settings opens `?settings=account` (on mobile, `?settings`) |
 
-- `/` and `Go home` open the Chief of Staff, not the last conversation.
+- `/` and `Go home` open the Chief of Staff, not the last conversation. The Chief of Staff is then the last conversation.
 - Sign-out deletes the last conversation from the device. Another User of the same browser never gets it.
 - The User can hide the Sidebar. The device remembers the choice.
 - In a window below 768 px, the Sidebar starts hidden and opens over the page. A choice, `Esc`, or a click on the page closes it. This does not change the remembered choice.

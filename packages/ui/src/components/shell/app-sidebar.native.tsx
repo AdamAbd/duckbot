@@ -92,7 +92,7 @@ export function ConnectAppsButton({ apps = ["gmail", "google-calendar", "github"
     <Pressable
       role="button"
       onPress={onSelect}
-      className="h-9 min-w-0 flex-1 flex-row items-center justify-between gap-5 rounded-control border border-sidebar-border bg-background px-4 active:bg-muted"
+      className="h-12 min-w-0 flex-1 flex-row items-center justify-between gap-5 rounded-control border border-sidebar-border bg-background px-4 active:bg-muted"
     >
       <Text className="font-medium">Connect apps</Text>
       <View className="flex-row items-center gap-1.5">
@@ -133,7 +133,7 @@ function Destination({
       aria-selected={active}
       onPress={select}
       className={cn(
-        "h-9 flex-row items-center justify-center gap-2 rounded-control active:bg-sidebar-accent",
+        "h-12 flex-row items-center justify-center gap-2 rounded-control active:bg-sidebar-accent",
         active ? "min-w-0 flex-1 bg-background px-3 shadow-sm ring-1 ring-border" : "w-14 shrink-0",
       )}
     >
@@ -173,7 +173,6 @@ export function AppSidebar({
   recent = [],
   onNew,
   onConnectApps,
-  connectApps,
   user,
   usage,
   onOpenSettings,
@@ -207,7 +206,7 @@ export function AppSidebar({
             role="button"
             aria-label="Search"
             onPress={() => setQuery("")}
-            className="h-10 min-w-0 flex-1 flex-row items-center gap-2 rounded-control bg-sidebar-accent px-3"
+            className="h-12 min-w-0 flex-1 flex-row items-center gap-2 rounded-control bg-sidebar-accent px-3"
           >
             <Icon as={Search} className="text-muted-foreground" />
             <Text className="text-muted-foreground">Search chats</Text>
@@ -243,7 +242,7 @@ export function AppSidebar({
         <RowSection label="Recent" rows={others} />
       </ScrollView>
       <View className="shrink-0 flex-row p-2">
-        <ConnectAppsButton apps={connectApps} onSelect={connect} />
+        <ConnectAppsButton onSelect={connect} />
       </View>
       <View className="mx-4 shrink-0 flex-row items-center gap-1 border-t border-sidebar-border py-2">
         {user}
@@ -256,7 +255,7 @@ export function AppSidebar({
             shell?.closeSidebar();
             onOpenSettings?.();
           }}
-          className="size-9 shrink-0 items-center justify-center rounded-control active:bg-sidebar-accent"
+          className="size-12 shrink-0 items-center justify-center rounded-control active:bg-sidebar-accent"
         >
           <Icon as={Settings} className="text-sidebar-foreground" />
         </Pressable>

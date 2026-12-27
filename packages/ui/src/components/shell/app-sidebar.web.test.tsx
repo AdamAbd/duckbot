@@ -151,6 +151,20 @@ describe("in a narrow window", () => {
     expect(button("Show sidebar")).toBeTruthy();
   });
 
+  it("closes with Escape when no control has the focus, and does not open again by itself", async () => {
+    const { rerender } = render(<Shell />);
+    await userEvent.click(button("Show sidebar"));
+    (document.activeElement as HTMLElement).blur();
+    await userEvent.keyboard("{Escape}");
+    expect(button("Show sidebar")).toBeTruthy();
+    await userEvent.click(button("Show sidebar"));
+    narrow = false;
+    rerender(<Shell active="desk" />);
+    narrow = true;
+    rerender(<Shell active="desk" />);
+    expect(button("Show sidebar")).toBeTruthy();
+  });
+
   it("closes only the open menu with the first Escape", async () => {
     render(<Shell user={<UserMenu name="Alex Adams" email="a@example.com" initials="AA" />} />);
     await userEvent.click(button("Show sidebar"));

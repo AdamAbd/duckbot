@@ -1,7 +1,7 @@
 import { useBots, useChannels, useGroups } from "@duckbot/data";
 import type { Bot, MemberBot } from "@duckbot/domain";
 import type { DuckCharacter, SidebarItem } from "@duckbot/ui";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useUserText } from "../../app/config";
 import { homePath, useSession } from "../../app/session";
 import { useNavigation } from "../../navigation";
@@ -88,7 +88,12 @@ export function useLastConversation(): () => Promise<void> {
     if (known) text.set(LAST_CONVERSATION, here);
   }, [here, known, text]);
 
+  // The User can open another page while a list loads. Then the answer comes too late.
+  const visit = useRef(0);
+  useEffect(() => () => void visit.current++, [here]);
+
   return async () => {
+    const started = visit.current;
     const last = text.get(LAST_CONVERSATION) ?? homePath(session.me);
     // Directly after the start, a list can still load. If it cannot load, the page shows the error.
     let exists: boolean | undefined;
@@ -96,6 +101,6 @@ export function useLastConversation(): () => Promise<void> {
     else if (last.startsWith("/channels/"))
       exists = hasChannel(last) ?? hasChannel(last, (await channels.refetch()).data);
     else exists = hasBot(last);
-    nav.navigate(exists === false ? homePath(session.me) : last);
+    if (visit.current === started) nav.navigate(exists === false ? homePath(session.me) : last);
   };
 }

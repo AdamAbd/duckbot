@@ -158,14 +158,14 @@ describe("the sidebar", () => {
     expect(a.js<string>(`document.activeElement.getAttribute("aria-label")`)).toBe("Hide sidebar");
   });
 
-  it.each([390, 768, 900, 1440])("cuts and covers no control at %i px", (width) => {
+  it.each([390, 768, 900, 1024, 1440])("cuts and covers no control at %i px", (width) => {
     a.viewport(width, width === 390 ? 844 : 900);
     const found: Record<string, string[]> = {};
     for (const page of pages) {
       go(page.path, page.ready);
       const bad = a.js<string[]>(BAD_CONTROLS);
       if (bad.length) found[page.name] = bad;
-      if (width !== 768) shot(`${page.name}-${width}`);
+      if (width !== 768 && width !== 1024) shot(`${page.name}-${width}`);
     }
     a.viewport(1440, 900);
     expect(found).toEqual({});

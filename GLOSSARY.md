@@ -71,7 +71,7 @@ A place where the User interacts with a Bot: web, desktop, mobile, messaging app
 *Do not use*: Channel (for this concept), touchpoint, inbox
 
 **Sidebar**
-The one 300 px column at the left on web and Desktop. From top to bottom, it has `Chat`, `Desk`, `Tasks`, and `Routines`, the search field and `+`, `Pinned`, `Recent`, `Connect apps`, the User Menu, the Usage Ring, and Settings. Only the active main item shows its name. Desk shows the number of items that need the User. Rows show a numeric unread badge and a plain-words status line, never status dots. The User can hide the Sidebar. Mobile shows the same Sidebar in a drawer.
+The one 300 px column at the left on web and Desktop. At the top are `Chat`, `Desk`, `Tasks`, and `Routines`, then the search field and `+`. The lists `Pinned` and `Recent` are in the middle. At the bottom are `Connect apps`, the User Menu, the Usage Ring, and Settings. Only the active main item shows its name. Desk shows the number of items that need the User. Rows show a numeric unread badge and a plain-words status line, never status dots. The User can hide the Sidebar. Mobile shows the same Sidebar in a drawer.
 *Do not use*: Rail, Contacts Panel, nav bar, left strip, contact list
 
 **Recent**

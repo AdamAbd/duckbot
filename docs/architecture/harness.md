@@ -85,7 +85,7 @@ Duck Bot names the interaction component **Surface** to prevent naming collision
 
 Desktop and web Surfaces use one calm shell:
 
-- **Sidebar:** One 300 px column with `Chat`, `Desk`, `Tasks`, and `Routines`, the search field and `+`, `Pinned`, `Recent`, `Connect apps`, the **User Menu**, the **Usage Ring**, and **Settings**. See [routes.md](./routes.md#sidebar).
+- **Sidebar:** One 300 px column. It has the main items, the search field, the lists `Pinned` and `Recent`, `Connect apps`, the **User Menu**, the **Usage Ring**, and **Settings**. See [routes.md](./routes.md#sidebar).
 - **Quiet-pill Top Bar:** Centred Bot Identity pill with `History` and `More` actions on chat pages only.
 - **Quiet-pill Composer:** Single 48 px line (`+`, placeholder, mic, send). While the Bot works, a round, neutral Stop icon button replaces send. A message sent while the Bot works steers the current turn (no queue).
 - **Worked Trace:** One row per Bot work turn. It shows the current step and elapsed time while the Bot works, then goes away. `Show steps` in the More menu opens the steps again. The row stays if a tool fails (with a deterministic error badge), if the User stops the turn, or in Advanced Mode. The current code always keeps the folded row (M21 changes it). Never display money amounts in the UI. See [chat.md](./chat.md) for all chat UX rules.

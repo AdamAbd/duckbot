@@ -50,7 +50,6 @@ export interface AppSidebarProps {
   /** The `+` button (new Bot, Group or Channel). */
   onNew?: () => void;
   onConnectApps?: () => void;
-  connectApps?: readonly AppLogoName[];
   /** User Menu slot (see `UserMenu`). */
   user?: ReactNode;
   /** Usage Ring slot (see `UsageRingButton`). */
