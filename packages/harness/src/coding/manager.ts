@@ -139,6 +139,8 @@ export interface StartInput {
   /** Desktop missing: use the Computer (scheduled fallback). */
   allowFallback?: boolean;
   file?: { path: string; content: string };
+  /** Stop of the turn. No Run starts after it. */
+  signal?: AbortSignal;
 }
 
 export const CODING_EVENTS = {
@@ -462,6 +464,7 @@ export class CodingRunManager implements ExecutorSink {
     ) {
       branch = await this.taskBranch(projectDir, input.projectTask);
     }
+    if (input.signal?.aborted) throw new ExecutorError("cancelled", "Stopped");
     this.d.db
       .insert(schema.codingRuns)
       .values({
@@ -896,7 +899,9 @@ export class CodingRunManager implements ExecutorSink {
     if (!run || !isCodingRunActive(run.status)) return Promise.resolve(run!);
     return new Promise((resolve) => {
       this.waiters.set(runId, [...(this.waiters.get(runId) ?? []), resolve]);
-      signal?.addEventListener("abort", () => void this.cancel(runId, "user").catch(() => undefined), { once: true });
+      const stop = () => void this.cancel(runId, "user").catch(() => undefined);
+      if (signal?.aborted) stop();
+      else signal?.addEventListener("abort", stop, { once: true });
     });
   }
 

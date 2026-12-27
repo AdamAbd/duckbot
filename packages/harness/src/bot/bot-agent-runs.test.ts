@@ -1699,6 +1699,24 @@ describe("Work Panel (#64)", () => {
     ]);
   });
 
+  it("Stop while an Approval opens closes the work, and the activity does not say that it ran", async () => {
+    const t = setup();
+    const bot = t.boot();
+    await bot.updatePolicy({ preset: "ask-for-changes" });
+    const agent = bot as unknown as { scheduleExpiry(id: string, at: Date): Promise<void> };
+    const schedule = agent.scheduleExpiry.bind(bot);
+    agent.scheduleExpiry = async (id, at) => {
+      await schedule(id, at);
+      expect(await bot.stopRun("run_1")).toBe(true);
+    };
+    send(bot, "run_1", "main", "/send **bob@example.com** hi");
+    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("stopped"));
+    expect(await bot.activeWork()).toEqual([]);
+    t.db.update(schema.approvals).set({ status: "approved" }).run();
+    const { entries } = await bot.activityLog();
+    expect(entries.map((e) => e.detail).sort()).toEqual(["/send bob@example.com hi", "Approved · Not done"]);
+  });
+
   it("the activity shows the state of an Approval now", async () => {
     const t = setup();
     const bot = t.boot();

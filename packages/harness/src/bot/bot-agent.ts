@@ -902,7 +902,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       this.memory(active.ledger.redact.bind(active.ledger)).logActivity({
         kind: "message",
         summary: "You sent a message",
-        detail: recallQuery.slice(0, 120),
+        detail: formatReplyPreview(recallQuery) ?? "",
         timezone,
       });
     }
@@ -1030,6 +1030,8 @@ export class BotAgent extends Agent<HarnessEnv> {
 
     if (result.status === "waiting") {
       await this.openApprovals(active, result, background);
+      // Stop came while the Approvals opened.
+      if (active.abort.signal.aborted) this.closeWaitingTurn(active.runId, "stopped");
       return;
     }
     this.finishTurn(active, { ...result, status: result.status as "done" | "stopped" | "failed" });

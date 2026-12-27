@@ -66,7 +66,8 @@ function approvalDetail(approval: Pick<Approval, "status" | "closedBy"> | null |
     case "pending":
       return "Needs your Approval";
     case "approved":
-      return "Approved";
+      // The User approved, and the action did not run, for example after Stop.
+      return approval.closedBy ? "Approved · Not done" : "Approved";
     case "denied":
       return approval.closedBy ? "Not approved" : "You denied";
     case "expired":

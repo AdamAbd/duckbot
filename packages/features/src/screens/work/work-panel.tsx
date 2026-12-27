@@ -148,8 +148,8 @@ function CurrentWork({
   const settings = useBotSettings(bot);
   const computers = useComputers();
 
-  const known = !query.isPaused && !query.isError;
-  const [current, ...others] = (known && query.data) || [];
+  // After a failed request, work that ran before keeps its Stop.
+  const [current, ...others] = (!query.isPaused && query.data) || [];
   const computer =
     current?.computerName ??
     (settings.data && computers.data
@@ -176,7 +176,7 @@ function CurrentWork({
   let state: ReactNode;
   if (query.isPaused)
     state = <InlineEmpty title="You're offline" description="The work shows here when you connect again." />;
-  else if (query.isError) state = <LoadFailure subject="the work" onRetry={() => query.refetch()} />;
+  else if (query.isError && !current) state = <LoadFailure subject="the work" onRetry={() => query.refetch()} />;
   else if (!query.data) state = <Spinner />;
   else
     state = (
@@ -195,6 +195,7 @@ function CurrentWork({
           {current ? <Text className="text-sm text-muted-foreground">{time(current)}</Text> : null}
         </Box>
         {current ? stopButton(current) : null}
+        {query.isError ? <LoadFailure subject="the work" onRetry={() => query.refetch()} /> : null}
       </>
     );
 

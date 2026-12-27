@@ -260,6 +260,24 @@ it("a failed load is an error, never the idle state", async () => {
   expect(await view.findByText("Nothing yet")).toBeTruthy();
 });
 
+it("keeps the work and its Stop when a later request fails", async () => {
+  let fails = false;
+  const activeWork = vi.fn(async () => {
+    if (fails) throw new Error("500");
+    return [work()];
+  });
+  const stopRun = vi.fn(async () => {
+    fails = true;
+    return { stopped: true };
+  });
+  open(`${CHAT}?panel=work`, { activeWork, stopRun });
+  const view = within(await panel());
+  fireEvent.click(await view.findByRole("button", { name: "Stop" }));
+  expect(await view.findByText("Could not load the work", {}, { timeout: 3000 })).toBeTruthy();
+  expect(view.getByText("Checking Gmail")).toBeTruthy();
+  expect(view.queryByText("Stopped")).toBeNull();
+});
+
 it("offline, it does not say that the Bot is idle", async () => {
   open(CHAT);
   fireEvent.click(await screen.findByRole("button", { name: "Work" }));
