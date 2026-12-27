@@ -15,7 +15,7 @@ vi.mock("@rn-primitives/radio-group", async () => {
 });
 vi.mock("expo-clipboard", () => import("../../test/native-mocks").then((m) => m.clipboard));
 
-const { ChatMessage, ChatMessageFooter, MessageAttachment } = await import("./chat-message.native");
+const { ChatMessage, MessageAttachment } = await import("./chat-message.native");
 const { WorkedTrace } = await import("./worked-trace.native");
 const { ChoiceListCard } = await import("./chat-cards.native");
 const { ApprovalCard } = await import("../trust/approval.native");
@@ -55,14 +55,36 @@ describe("native ChatMessage", () => {
     expect(container.querySelector(".rounded-bubble")).toBeNull();
   });
 
-  it("calls Copy and Retry from the footer", () => {
+  it("opens the menu after press and hold, and copies the selected words", () => {
     const onCopy = vi.fn();
     const onRetry = vi.fn();
-    render(<ChatMessageFooter type="bot-actions" onCopy={onCopy} onRetry={onRetry} />);
-    fireEvent.click(screen.getByLabelText("Copy"));
-    fireEvent.click(screen.getByLabelText("Retry"));
-    expect(onCopy).toHaveBeenCalledOnce();
+    render(
+      <ChatMessage
+        sender="bot"
+        text="Sam is free."
+        actions={[
+          { id: "copy", label: "Copy", places: ["bar", "touch", "selection"], onAction: onCopy },
+          { id: "copy-part", label: "Copy this part", places: ["more"] },
+          { id: "select-text", label: "Select text", places: ["touch"] },
+          { id: "retry", label: "Retry", places: ["more", "touch"], onAction: onRetry },
+        ]}
+      />,
+    );
+    const hold = () => fireEvent.contextMenu(screen.getAllByText("Sam is free.")[0]!.closest("button")!);
+    expect(screen.queryByText("Copy")).toBeNull();
+    hold();
+    expect(screen.queryByText("Copy this part")).toBeNull();
+    fireEvent.click(screen.getByText("Retry"));
     expect(onRetry).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    hold();
+    fireEvent.click(screen.getByText("Select text"));
+    const field = screen.getByLabelText<HTMLTextAreaElement>("Select text");
+    field.setSelectionRange(0, 3);
+    fireEvent.select(field);
+    expect(screen.queryByText("Retry")).toBeNull();
+    fireEvent.click(screen.getByText("Copy"));
+    expect(onCopy).toHaveBeenCalledWith({ text: "Sam" });
   });
 });
 

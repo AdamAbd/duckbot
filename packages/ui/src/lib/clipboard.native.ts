@@ -9,3 +9,13 @@ export async function copyText(text: string): Promise<boolean> {
     return false;
   }
 }
+
+/** `expo-clipboard` keeps one form for each copy, so native copies the text without the rich form. */
+export function copyRichText({ text }: { text: string; html?: string }): Promise<boolean> {
+  return copyText(text);
+}
+
+/** Copy the Markdown as it is. */
+export function copyMarkdown(markdown: string): Promise<boolean> {
+  return copyText(markdown);
+}

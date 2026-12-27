@@ -1,0 +1,63 @@
+import { copyMarkdown, copyRichText, toast, type MessageAction } from "@duckbot/ui";
+
+function tell(copied: Promise<boolean>) {
+  void copied.then((ok) => (ok ? toast("Copied") : toast.error("Couldn't copy. Try again.")));
+}
+
+/** Copies the words between the two ends of a selection. A selection can cover more messages, so it needs no message. */
+export const copySelection: MessageAction = {
+  id: "copy",
+  label: "Copy",
+  places: ["selection"],
+  onAction: (part) => {
+    if (part) tell(copyRichText(part));
+  },
+};
+
+/**
+ * The one list of actions of a message. The bar, the More menu and the mobile menu read it, in this order.
+ * Add a new action here, and its icon in `message-actions.web.tsx` and `message-actions.native.tsx` of `@duckbot/ui`.
+ */
+export function messageActions({
+  text,
+  onEdit,
+  onRetry,
+}: {
+  /** The full message as Markdown. Leave it out while the reply streams. */
+  text?: string | undefined;
+  /** Only for the last message of the User. */
+  onEdit?: (() => void) | undefined;
+  /** Only for the last Bot reply. */
+  onRetry?: (() => void) | undefined;
+}): MessageAction[] {
+  return [
+    ...(text
+      ? ([
+          {
+            id: "copy",
+            label: "Copy",
+            places: ["bar", "touch", "selection"],
+            shortcut: "c",
+            onAction: (part) => tell(part ? copyRichText(part) : copyMarkdown(text)),
+          },
+          {
+            id: "copy-part",
+            label: "Copy this part",
+            places: ["more"],
+            onAction: (part) => part && tell(copyRichText(part)),
+          },
+          { id: "select-text", label: "Select text", places: ["touch"] },
+        ] satisfies MessageAction[])
+      : []),
+    ...(onEdit
+      ? ([
+          { id: "edit", label: "Edit", places: ["more", "touch"], movesFocus: true, onAction: () => onEdit() },
+        ] satisfies MessageAction[])
+      : []),
+    ...(onRetry
+      ? ([
+          { id: "retry", label: "Retry", places: ["more", "touch"], onAction: () => onRetry() },
+        ] satisfies MessageAction[])
+      : []),
+  ];
+}

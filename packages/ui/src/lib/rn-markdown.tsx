@@ -87,7 +87,7 @@ const HEADING: Record<number, string> = {
   6: "text-xs leading-[18px] font-medium uppercase",
 };
 
-function block(node: BlockNode, key: string, first: boolean, inverted = false): React.ReactNode {
+function block(node: BlockNode, key: string, first: boolean, inverted = false, selectable = true): React.ReactNode {
   const gap = first ? "" : inverted ? "mt-[9px]" : "mt-[14px]";
   const fg = inverted ? "text-primary-foreground" : "";
   const mutedFg = inverted ? "text-primary-foreground/75" : "text-muted-foreground";
@@ -95,7 +95,7 @@ function block(node: BlockNode, key: string, first: boolean, inverted = false): 
   switch (node.type) {
     case "paragraph":
       return (
-        <Text key={key} selectable className={cn(BODY, fg, gap)}>
+        <Text key={key} selectable={selectable} className={cn(BODY, fg, gap)}>
           {inline(node.children, key, inverted)}
         </Text>
       );
@@ -117,7 +117,7 @@ function block(node: BlockNode, key: string, first: boolean, inverted = false): 
           )}
           contentContainerClassName={inverted ? "px-[10.5px] py-[7px]" : "px-[14px] py-[10.5px]"}
         >
-          <Text selectable className={cn("font-mono text-[12.25px] leading-[18.4px]", fg)}>
+          <Text selectable={selectable} className={cn("font-mono text-[12.25px] leading-[18.4px]", fg)}>
             {node.value.replace(/\n$/, "")}
           </Text>
         </ScrollView>
@@ -137,7 +137,7 @@ function block(node: BlockNode, key: string, first: boolean, inverted = false): 
                     : "☐"}
               </Text>
               <View className="flex-1">
-                {item.children.map((c, j) => block(c, `${key}.${i}.${j}`, j === 0, inverted))}
+                {item.children.map((c, j) => block(c, `${key}.${i}.${j}`, j === 0, inverted, selectable))}
               </View>
             </View>
           ))}
@@ -146,7 +146,7 @@ function block(node: BlockNode, key: string, first: boolean, inverted = false): 
     case "blockquote":
       return (
         <View key={key} className={cn("border-l-2 pl-[14px]", borderColor, gap)}>
-          {node.children.map((c, j) => block(c, `${key}.${j}`, j === 0, inverted))}
+          {node.children.map((c, j) => block(c, `${key}.${j}`, j === 0, inverted, selectable))}
         </View>
       );
     case "table":
@@ -183,7 +183,7 @@ function block(node: BlockNode, key: string, first: boolean, inverted = false): 
     case "component":
       return (
         <View key={key} className={gap}>
-          {node.children.map((c, j) => block(c, `${key}.${j}`, j === 0, inverted))}
+          {node.children.map((c, j) => block(c, `${key}.${j}`, j === 0, inverted, selectable))}
         </View>
       );
     case "footnotes":
@@ -193,7 +193,7 @@ function block(node: BlockNode, key: string, first: boolean, inverted = false): 
             <View key={item.id} className="flex-row gap-1">
               <Text className={cn("text-xs", mutedFg)}>{item.number}.</Text>
               <View className="flex-1">
-                {item.children.map((c, j) => block(c, `${key}.${item.id}.${j}`, j === 0, inverted))}
+                {item.children.map((c, j) => block(c, `${key}.${item.id}.${j}`, j === 0, inverted, selectable))}
               </View>
             </View>
           ))}
@@ -211,16 +211,23 @@ export function NativeMarkdown({
   source,
   streaming = false,
   inverted = false,
+  selectable = true,
   className,
 }: {
   source: string;
   streaming?: boolean;
   inverted?: boolean;
+  /** `false`: press and hold belongs to the message menu. */
+  selectable?: boolean;
   className?: string;
 }) {
   const doc = React.useMemo(
     () => parseMarkdown(source, { extensions: streaming ? STREAMING : undefined, allowHtml: false }),
     [source, streaming],
   );
-  return <View className={className}>{doc.children.map((node, i) => block(node, String(i), i === 0, inverted))}</View>;
+  return (
+    <View className={className}>
+      {doc.children.map((node, i) => block(node, String(i), i === 0, inverted, selectable))}
+    </View>
+  );
 }

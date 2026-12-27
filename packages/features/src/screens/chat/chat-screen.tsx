@@ -27,7 +27,6 @@ import {
   ErrorCard,
   FieldDescription,
   PLATFORM,
-  copyText,
   JumpButton,
   MessageList,
   ModelError,
@@ -36,8 +35,11 @@ import {
   TopBar,
   WorkedTrace,
   toast,
+  MessageActions,
   MessageAttachment,
+  MessageSelection,
   type ComposerSubmit,
+  type MessageAction,
   type MessageListHandle,
   type MessageListItem,
   type MessageListView,
@@ -66,6 +68,7 @@ import {
   type BotSegment,
   type ThreadItem,
 } from "./thread-model";
+import { copySelection, messageActions } from "./message-actions";
 import { composerText } from "./composer-text";
 import { useSeenMessages } from "../bots/contacts";
 import { useBotChat } from "./use-bot-chat";
@@ -97,11 +100,16 @@ export function useReconnectWarning(value: boolean): boolean {
   return on;
 }
 
-function copyMessage(text: string) {
-  void copyText(text).then((ok) => {
-    if (ok) toast("Copied");
-  });
+/** The Markdown of a Bot message, without the source of its Generative UI card. */
+function messageText(text: string): string {
+  const { source, before, after } = splitGenUi(text);
+  return source === null ? text : [before, after].filter(Boolean).join("\n\n");
 }
+
+/** A message with only files has no paragraphs. `Copy` gives the file names. */
+const forFiles = (action: MessageAction) => action.id === "copy" || action.id === "edit";
+
+const SELECTION_ACTIONS = [copySelection];
 
 const B1_CHIPS = ["Triage my inbox", "Plan my week", "Find a time with Sam"] as const;
 
@@ -325,10 +333,13 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
       : null;
   const questionSource =
     question?.closed && /^\s*root\s*=\s*Question\s*\(/.test(question.source ?? "") ? question.source : null;
-  const renderSegment = (segment: BotSegment, key: string): ReactNode => {
+  /** The question shows above the Composer, so its message has no bubble. */
+  const onlyQuestion = (segment: BotSegment) =>
+    segment === lastSegment && showQuestion && !question?.before && !question?.after;
+  const renderSegment = (segment: BotSegment, key: string, onRetry?: () => void): ReactNode => {
     switch (segment.kind) {
       case "text":
-        if (segment === lastSegment && showQuestion && !question?.before && !question?.after) return null;
+        if (onlyQuestion(segment)) return null;
         return (
           <BotTextWithGenUi
             key={key}
@@ -341,6 +352,10 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
             streaming={segment.message.streaming}
             onReply={sendText}
             onSubmitForm={submitGenUiForm}
+            actions={messageActions({
+              text: segment.message.streaming ? undefined : messageText(segment.message.text),
+              onRetry,
+            })}
           />
         );
       case "approval":
@@ -362,14 +377,14 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   };
 
   const renderBot = (item: BotItem, isLast: boolean, dim: boolean) => {
-    const text = [...item.before, ...item.after]
-      .filter((s): s is Extract<BotSegment, { kind: "text" }> => s.kind === "text")
-      .map((s) => s.message.text)
-      .join("\n\n");
-    const streaming = item.after.some((s) => s.kind === "text" && s.message.streaming);
+    const texts = [...item.before, ...item.after].filter((s) => s.kind === "text");
+    const streaming = texts.some((s) => s.message.streaming);
+    const lastText = texts.filter((s) => !onlyQuestion(s)).at(-1);
+    const retryFor = (s: BotSegment) =>
+      isLast && idle && !editing && !streaming && s === lastText ? chat.retry : undefined;
     return (
       <ChatTurn className={dim ? "opacity-50" : undefined}>
-        {item.before.map((s, i) => renderSegment(s, `b${i}`))}
+        {item.before.map((s, i) => renderSegment(s, `b${i}`, retryFor(s)))}
         {item.agentTrace ? (
           <CodingRunCard
             key={item.agentTrace.run.id}
@@ -383,7 +398,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         ) : item.trace ? (
           <WorkedTrace {...item.trace} mode={mode} />
         ) : null}
-        {item.after.map((s, i) => renderSegment(s, `a${i}`))}
+        {item.after.map((s, i) => renderSegment(s, `a${i}`, retryFor(s)))}
         {item.problem?.kind === "model-key" ? (
           <ModelError onRetry={chat.retry} onUpdateKey={() => setSearch({ settings: "models" })} />
         ) : item.problem?.kind === "model" ? (
@@ -407,9 +422,6 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
             onRetry={() => setSearch({ settings: "models" })}
           />
         ) : null}
-        {isLast && idle && !editing && text && !streaming ? (
-          <ChatMessageFooter type="bot-actions" onCopy={() => copyMessage(text)} onRetry={chat.retry} />
-        ) : null}
       </ChatTurn>
     );
   };
@@ -418,38 +430,41 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
     if (item.kind === "bot") return renderBot(item, index === lastBotIndex, Boolean(editing) && index > editIndex);
     const { text, files } = splitChatFiles(item.text);
     const isLast = lastUser?.id === item.id;
-    // Web shows Edit/Copy on hover or focus (Figma B4 rests without them); touch always shows them.
-    const quiet = (PLATFORM as string) === "web" && editing?.id !== item.id;
-    return (
-      <ChatTurn className={quiet ? "group/turn" : undefined}>
-        {files.map((file) => (
-          <MessageAttachment
-            key={file.id}
-            attachment={{
-              id: file.id,
-              name: file.name,
-              kind: "file",
-              meta: Math.ceil(file.size / 1024) + " KB",
-              state: item.fileStates?.[file.id],
-            }}
-          />
-        ))}
-        {text ? <ChatMessage sender="user" text={text} /> : null}
-        {item.waiting ? (
-          <ChatMessageFooter type="waiting" status="Waiting…" />
-        ) : isLast && idle && !item.pending ? (
-          <ChatMessageFooter
-            type="user-actions"
-            className={
-              quiet ? "opacity-0 transition-opacity group-hover/turn:opacity-100 focus-within:opacity-100" : undefined
-            }
-            onCopy={() => copyMessage(text || files.map((f) => f.name).join(", "))}
-            onEdit={() => {
+    const actions = messageActions({
+      text: text || files.map((f) => f.name).join(", "),
+      onEdit:
+        isLast && idle && !item.pending && !item.waiting
+          ? () => {
               draftStore.flush();
               setEditing(editing?.id === item.id ? null : { id: item.id, text: item.text });
-            }}
-          />
-        ) : null}
+            }
+          : undefined,
+    });
+    const attachments = files.map((file) => (
+      <MessageAttachment
+        key={file.id}
+        attachment={{
+          id: file.id,
+          name: file.name,
+          kind: "file",
+          meta: Math.ceil(file.size / 1024) + " KB",
+          state: item.fileStates?.[file.id],
+        }}
+      />
+    ));
+    return (
+      <ChatTurn>
+        {text ? (
+          <>
+            {attachments}
+            <ChatMessage sender="user" text={text} actions={actions} />
+          </>
+        ) : (
+          <MessageActions sender="user" actions={actions.filter(forFiles)} className="self-end">
+            <ChatTurn>{attachments}</ChatTurn>
+          </MessageActions>
+        )}
+        {item.waiting ? <ChatMessageFooter type="waiting" status="Waiting…" /> : null}
       </ChatTurn>
     );
   };
@@ -461,6 +476,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
 
   const showIntro = step === "done" && items.length === 0 && !chat.loading;
   const firstName = session.me?.user.name.split(/\s+/)[0] ?? "";
+  const introText = `Hi${firstName ? ` ${firstName}` : ""}, I'm your ${botName}. I keep your inbox, calendar and tasks moving.`;
   const reconnecting = useReconnectWarning(chat.status === "reconnecting");
   const docked = pendingApprovals.find(
     (p) =>
@@ -517,10 +533,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
             id: "intro",
             node: (
               <ChatTurn>
-                <ChatMessage
-                  sender="bot"
-                  text={`Hi${firstName ? ` ${firstName}` : ""}, I'm your ${botName}. I keep your inbox, calendar and tasks moving.`}
-                />
+                <ChatMessage sender="bot" text={introText} actions={messageActions({ text: introText })} />
                 <SuggestionChips suggestions={B1_CHIPS} onPick={sendText} />
               </ChatTurn>
             ),
@@ -632,14 +645,16 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
             className="mx-auto mt-6 max-w-chat-column"
           />
         ) : (
-          <MessageList
-            items={listItems}
-            label={botName}
-            footer={jump}
-            hideScrollButton
-            onViewChange={setView}
-            handleRef={listRef}
-          />
+          <MessageSelection actions={SELECTION_ACTIONS}>
+            <MessageList
+              items={listItems}
+              label={botName}
+              footer={jump}
+              hideScrollButton
+              onViewChange={setView}
+              handleRef={listRef}
+            />
+          </MessageSelection>
         )}
         {dragging ? (
           <Box

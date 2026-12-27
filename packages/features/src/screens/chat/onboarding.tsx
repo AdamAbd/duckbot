@@ -16,6 +16,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "@duckbot/ui";
 import { VENDOR_STARTER_MODELS, vendorLabel as providerName, VENDOR_BLURBS } from "../settings/catalog";
+import { messageActions } from "./message-actions";
 import { SavedRow, SecretRequestBlock } from "./secret-card";
 
 /**
@@ -46,8 +47,13 @@ export function vendorLabel(vendor: string | undefined): string {
   return VENDORS.find((v) => v.id === vendor)?.label ?? "model";
 }
 
+/** An introduction message comes from the app, so it has no `Retry`. */
+function botMessage(text: string) {
+  return <ChatMessage sender="bot" text={text} actions={messageActions({ text })} />;
+}
+
 function botLine(id: string, text: string): MessageListItem {
-  return { id, node: <ChatMessage sender="bot" text={text} /> };
+  return { id, node: botMessage(text) };
 }
 
 function ChooseModel({ onChosen }: { onChosen: () => void }) {
@@ -140,8 +146,8 @@ export function useOnboardingItems(
     id: "onb-intro",
     node: (
       <ChatTurn>
-        <ChatMessage sender="bot" text={`Hi, I'm ${botName}. I keep an eye on your day and handle the busywork.`} />
-        <ChatMessage sender="bot" text="To think, I need a model key from you. Which provider do you use?" />
+        {botMessage(`Hi, I'm ${botName}. I keep an eye on your day and handle the busywork.`)}
+        {botMessage("To think, I need a model key from you. Which provider do you use?")}
       </ChatTurn>
     ),
   };

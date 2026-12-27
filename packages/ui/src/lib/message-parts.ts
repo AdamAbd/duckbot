@@ -1,0 +1,47 @@
+import type { MessagePart } from "../components/chat/message-actions.types";
+
+const PART = "p,pre,li,h1,h2,h3,h4,h5,h6,table";
+
+/** The paragraphs, code blocks, list items and tables of a bubble, in reading order. */
+export function messageParts(bubble: HTMLElement): HTMLElement[] {
+  return [...bubble.querySelectorAll<HTMLElement>(PART)].filter((el) => {
+    // A code block or a table is one part, also when it has more parts inside.
+    if (el.parentElement?.closest("pre,table")) return false;
+    return el.matches("pre,table") || !el.querySelector(PART);
+  });
+}
+
+/** The part under the pointer. */
+export function partAt(bubble: HTMLElement, target: EventTarget | null): HTMLElement | null {
+  return messageParts(bubble).find((part) => target instanceof Node && part.contains(target)) ?? null;
+}
+
+/** A code block gives only its code. Its language label and file name are not in `<code>`. */
+export function readPart(part: HTMLElement): MessagePart {
+  const code = part.matches("pre") ? part.querySelector("code") : null;
+  if (code) {
+    const pre = document.createElement("pre");
+    pre.append(document.createElement("code"));
+    pre.firstElementChild!.textContent = code.textContent;
+    return { text: code.textContent, html: pre.outerHTML };
+  }
+  const copy = part.cloneNode(true) as HTMLElement;
+  copy.removeAttribute("data-marked");
+  // A list item is not valid HTML without its list.
+  const html = part.matches("li") ? `<p>${copy.innerHTML}</p>` : copy.outerHTML;
+  // `innerText` keeps the columns of a table and the line breaks. jsdom does not have it.
+  return { text: (part.innerText ?? part.textContent).trim(), html };
+}
+
+/** The selected words, or `null` without a selection. */
+export function readSelection(): { part: MessagePart; range: Range } | null {
+  const selection = document.getSelection();
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
+  const text = selection.toString();
+  if (!text.trim()) return null;
+  const range = selection.getRangeAt(0);
+  const box = document.createElement("div");
+  box.append(range.cloneContents());
+  for (const bar of box.querySelectorAll('[data-slot="message-actions-bar"]')) bar.remove();
+  return { part: { text, html: box.innerHTML }, range };
+}

@@ -18,6 +18,7 @@ import {
   ChatDivider,
   ChatMessage,
   ChatMessageFooter,
+  type MessageAction,
   ChatTurn,
   ChoiceListCard,
   ChoiceSection,
@@ -98,6 +99,14 @@ import { failedSteps, mentionItems, skillItems, steps, week } from "../../../../
 import { Block, type GallerySection } from "./frame";
 
 const LOGOS: AppLogoName[] = ["gmail", "google-calendar", "github", "google", "notion", "slack"];
+
+/** Press and hold the reply to see its menu. */
+const ACTIONS: MessageAction[] = [
+  { id: "copy", label: "Copy", places: ["bar", "touch", "selection"], shortcut: "c" },
+  { id: "copy-part", label: "Copy this part", places: ["more"] },
+  { id: "select-text", label: "Select text", places: ["touch"] },
+  { id: "retry", label: "Retry", places: ["more", "touch"] },
+];
 
 const BOT_REPLY =
   "Dana asked to move the design review. **Thursday 14:00** works for both of you.\n\n- Stand-up at 09:30\n- Design review at 13:00\n- Call with Dana at 16:00\n\nRun `pnpm test` before you merge.\n\n```ts\nconst ok = await review();\n```\n\n> Calm beats busy.";
@@ -250,11 +259,9 @@ export const featureSections: GallerySection[] = [
       <>
         <ChatTurn>
           <ChatMessage sender="user" text="What does my week look like?" viewport="mobile" />
-          <ChatMessageFooter type="user-actions" />
         </ChatTurn>
         <ChatTurn>
-          <ChatMessage sender="bot" text={BOT_REPLY} viewport="mobile" />
-          <ChatMessageFooter type="bot-actions" />
+          <ChatMessage sender="bot" text={BOT_REPLY} viewport="mobile" actions={ACTIONS} />
         </ChatTurn>
         <ChatMessage
           sender="bot"

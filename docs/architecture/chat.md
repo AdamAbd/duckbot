@@ -131,7 +131,11 @@ Approved on 2026-12-23. Figma reference: screens `B35` to `B40` and `L50` to `L5
 - The bar has four icons: React, Reply, Copy, and More. There is no row of actions under the bubble.
 - **Mobile:** Press and hold a message. The message lifts and the rest of the screen dims. Quick reactions show above it, and a menu shows below it.
 - A long message shows only its first 300 px while the mobile menu is open.
-- **Keyboard:** Use Tab to go to a message. Press `E` to react, `R` to reply, or `C` to copy.
+- **Keyboard:** Use Tab to go to a message. Press `E` to react, `R` to reply, or `C` to copy. Press Tab again to go to the bar. After a menu closes, the focus goes back to its button.
+- Press `↑` or `↓` on a message to mark another paragraph for `Copy this part`.
+- On a touch screen, the web app also opens the mobile menu after press and hold.
+- `messageActions()` in `packages/features/src/screens/chat/message-actions.ts` is the one list of actions for each message. The bar, the More menu, and the mobile menu read it.
+- A reply that is only a card has no bubble, so it has no actions. A question above the Composer is an example.
 
 | Message | Desktop More menu | Mobile menu |
 |---|---|---|
@@ -168,7 +172,7 @@ Approved on 2026-12-23. Figma reference: screens `B35` to `B40` and `L50` to `L5
 
 ### Copy
 
-- `Copy` copies the full message as Markdown and as rich text.
+- `Copy` copies the full message as Markdown and as rich text. The mobile app copies only the Markdown, because its clipboard keeps one form.
 - `Copy this part` copies one paragraph. The paragraph under the pointer is marked. A code block copies in full, without its language label.
 - Select text to see a small bar with `Reply` and `Copy` above the words. A selection across two messages shows only `Copy`.
 - **Mobile:** `Select text` shows two handles. Move them to crop the text, then select `Reply` or `Copy`.
@@ -176,12 +180,11 @@ Approved on 2026-12-23. Figma reference: screens `B35` to `B40` and `L50` to `L5
 
 ### Not in the Code Yet
 
-The code shows `Copy` and `Retry` under Bot replies, and `Edit` and `Copy` under the last User message. These parts are design only:
+The bar, the More menu, the mobile menu, and all copy actions are in the code for direct chat. These parts are design only:
 
-- The bar beside the bubble, the More menu, and the mobile menu
+- The bar and the menus in Groups, Channels, and Threads
 - Reactions, in the UI and in the data that the Bot reads
 - Reply and Quote
-- `Copy this part` and the actions for selected text
 - The rule that hides the Worked Trace, with `Show steps` and `Hide steps`
 - The `General` tab in Settings, with `Send with`. Today, Theme and Time zone are in `Account`, and Advanced Mode is in Bot Panel -> `Policy`
 
