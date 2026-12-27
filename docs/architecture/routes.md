@@ -76,6 +76,8 @@ Planned for [M48](../roadmap/phase-3-admin.md). Only the owner of the service ca
 
 `/desk?item=<id>` opens Desk at one item. The id is a Desk item id, or the id of an Approval from the Task detail. Notifications use this route from M43. Until then they open `/desk`.
 
+`?bot=` and `?type=` can be active together. A value that is not in the table shows all types. The `Desk` button of the sidebar adds the last filters that the User selected since the application started.
+
 Trigger and Heartbeat results and Policy Gate skip notices use the `routine` type. Dreaming summaries use `dreaming`, never `routine`.
 
 ## Sidebar
@@ -85,7 +87,7 @@ Web and Desktop have one 300 px Sidebar on each signed-in route. It has no route
 | Item | Opens |
 |---|---|
 | `Chat` | The last conversation of the User on this device: `/chat/<bot>`, `/groups/<id>`, or `/channels/<slug>`. If it is archived or no longer exists, `/chat/chief-of-staff`. On mobile, `/chat` |
-| `Desk` | `/desk`. A neutral badge shows the number of items under `Needs you`. At zero, there is no badge |
+| `Desk` | `/desk`, with the last [filters](#desk-type-filters). A neutral badge shows the number of items under `Needs you`. At zero, there is no badge |
 | `Tasks` | `/tasks` |
 | `Routines` | `/routines` |
 | `Search or ask` | Nothing yet on web and Desktop. On mobile, the field is `Search chats` and filters the rows |

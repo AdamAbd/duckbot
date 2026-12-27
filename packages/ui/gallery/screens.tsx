@@ -12,8 +12,7 @@ import {
   ChatTurn,
   Composer,
   DeskCard,
-  FilterBar,
-  FilterSelect,
+  FilterMenu,
   GroupHeader,
   MessageList,
   NowLine,
@@ -116,10 +115,13 @@ export const screens: Record<string, { title: string; figma: string; render: () 
     render: () => (
       <PageScreen active="desk">
         <PageHeader description="What your Bots finished and what needs you." />
-        <FilterBar>
-          <FilterSelect label="Bot" options={bots} value="all" />
-          <FilterSelect label="Type" options={[{ value: "all", label: "All types" }]} value="all" />
-        </FilterBar>
+        <FilterMenu
+          label="Filter Desk"
+          groups={[
+            { label: "Bot", options: bots, value: "all", onValueChange: () => {} },
+            { label: "Type", options: [{ value: "all", label: "All types" }], value: "all", onValueChange: () => {} },
+          ]}
+        />
         <div className="flex flex-col gap-3">
           <GroupHeader label="Needs you" count={2} size="lg" />
           <DeskCard

@@ -325,7 +325,11 @@ If the week does not load, or the User is offline, the page says that the Routin
 - If a check or the request fails, the server does not read the page. The Routine wakes the Model on each Run. This also applies to a Routine saved earlier with an address that is not public HTTPS.
 - **Remaining risk:** Workers has `resolve4` and `resolve6` from `node:dns` (DNS over HTTPS to 1.1.1.1), but no `lookup`. `fetch` resolves the name again, and a Worker cannot select the IP address of a request. A host that changes its DNS answer between the two steps can pass the check (DNS rebinding). In production, the request starts from the Cloudflare network, not from the network of the User.
 
-**Desk** is the single proactive view on desktop and mobile (`/desk`). Desk shows two sections in one list with Bot and Type filters and no tabs. **Needs you** holds all pending Approvals, from background work and from chat, `request_secret` cards, Missed Runs, Profile Proposals, and Usage warnings. **Done while you were away** holds answered and expired Approvals, Routine results, Channel replies, and Dreaming summaries. Important `Needs you` items trigger notifications.
+**Desk** is the single proactive view on desktop and mobile (`/desk`). Desk shows two sections in one list and no tabs. One menu in the Top Bar has the Bot and Type filters. **Needs you** holds all pending Approvals, from background work and from chat, `request_secret` cards, Missed Runs, Profile Proposals, and Usage warnings. **Done while you were away** holds answered and expired Approvals, Routine results, Channel replies, and Dreaming summaries. Important `Needs you` items trigger notifications.
+
+- **Filters:** They are in the URL. The page shows each active filter as a pill that the User can close. When the User comes back to Desk from the sidebar, the last filters are active again. A new start of the application shows all of Desk.
+- **Failed answer:** The item stays, and the card shows why the answer failed. Duck Bot never sends an answer again by itself, also not when the device is online again. After each error, Desk loads again. If another Surface was first, the card shows the saved result.
+- **Missed Run:** One Missed Run starts at most one Run. The server saves the answer and the Run in one step. A second `Run now`, a `Skip`, or a Catch-up at the same time starts nothing.
 
 ### Notifications
 

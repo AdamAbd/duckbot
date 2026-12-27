@@ -51,7 +51,7 @@ import {
   EmailSendPreview,
   ErrorCard,
   ExportFormat,
-  FilterBar,
+  FilterMenu,
   FilterSelect,
   FormCard,
   GroupBar,
@@ -729,10 +729,13 @@ export const sections: Section[] = [
             </Button>
           }
         />
-        <FilterBar>
-          <FilterSelect label="Bot" options={bots} value="all" />
-          <FilterSelect label="Type" options={types} value="all" />
-        </FilterBar>
+        <FilterMenu
+          label="Filter Desk"
+          groups={[
+            { label: "Bot", options: bots, value: "all", onValueChange: () => {} },
+            { label: "Type", options: types, value: "all", onValueChange: () => {} },
+          ]}
+        />
         <GroupHeader label="Needs you" count={3} size="lg" />
         <DeskCard
           kind="needs-you"

@@ -122,6 +122,7 @@ function ChoiceRow({ choice, control, checked }: { choice: Choice; control: Reac
 
 /** Hand-coded Choice List card (Generative UI look; OpenUI ships in Phase 2). */
 export function ChoiceListCard({
+  meta,
   title,
   description,
   choices,
@@ -136,6 +137,7 @@ export function ChoiceListCard({
   return (
     <ThreadCard
       className={cn("[overflow-wrap:anywhere]", className)}
+      meta={meta}
       title={title}
       description={description}
       primaryAction={{ ...primaryAction, disabled: primaryAction.disabled ?? !value }}

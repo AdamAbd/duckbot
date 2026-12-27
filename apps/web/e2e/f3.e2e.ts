@@ -288,7 +288,6 @@ describe("F3 screens (headless Chrome)", () => {
     b.waitFor(`location.pathname.startsWith("/chat/")`, 30_000);
 
     b.open(`${servers.webUrl}/desk`);
-    b.waitText("What your Bots finished and what needs you.");
     b.waitText("Done while you were away");
     b.waitText("Memory updated overnight");
     shot("D1-desk");

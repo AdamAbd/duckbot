@@ -223,6 +223,32 @@ it("another User of the browser does not get the last conversation", async () =>
   await waitFor(() => expect(sam.path()).toBe("/chat/chief-of-staff"));
 });
 
+it("Desk keeps its filters after a visit to chat and to Tasks, and forgets them for another User", async () => {
+  const filters = { bot: "research-bot", type: "channel-reply" };
+  const app = openApp("/desk?bot=research-bot&type=channel-reply");
+  await row("Remove filter: Channel replies");
+  for (const page of ["Chat", "Tasks"]) {
+    await app.click(page);
+    expect(app.path()).not.toBe("/desk");
+    await app.click("Desk");
+    expect([app.path(), app.search()]).toEqual(["/desk", filters]);
+  }
+  // A link to one item, for example from a Task, does not change them.
+  await app.go("/desk?item=apr_1");
+  await app.click("Tasks");
+  await app.click("Desk");
+  expect(app.search()).toEqual(filters);
+  await app.click("Remove filter: Channel replies");
+  await app.click("Tasks");
+  await app.click("Desk");
+  expect(app.search()).toEqual({ bot: "research-bot" });
+  app.close();
+  server.user = { ...USER, id: "u_2" };
+  const sam = openApp("/tasks");
+  await sam.click("Desk");
+  expect(sam.search()).toEqual({});
+});
+
 it("keeps the draft after a visit to Desk", async () => {
   type Editor = HTMLElement & { editor?: { commands: { insertContent(text: string): boolean } } };
   const editor = () => document.querySelector<Editor>(".tiptap");

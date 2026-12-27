@@ -19,6 +19,7 @@ sharedPartsSuite("native", {
   ...(await import("../desk/desk-card.native")),
   ...(await import("../page/action-bar.native")),
   ...(await import("../page/detail-header.native")),
+  ...(await import("../page/filter-menu.native")),
   ...(await import("../page/inline-empty.native")),
   ...(await import("../page/page.native")),
   ...(await import("../ui/alert.native")),

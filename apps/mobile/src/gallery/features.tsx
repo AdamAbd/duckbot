@@ -40,7 +40,7 @@ import {
   EmailSendPreview,
   ErrorCard,
   ExportFormat,
-  FilterBar,
+  FilterMenu,
   FilterSelect,
   FormCard,
   GroupBar,
@@ -402,10 +402,13 @@ export const featureSections: GallerySection[] = [
     render: () => (
       <>
         <PageHeader title="Desk" description="What your Bots finished and what needs you." />
-        <FilterBar>
-          <FilterSelect label="Bot" options={bots} value="all" />
-          <FilterSelect label="Type" options={[{ value: "all", label: "All types" }]} value="all" />
-        </FilterBar>
+        <FilterMenu
+          label="Filter Desk"
+          groups={[
+            { label: "Bot", options: bots, value: "all", onValueChange: () => {} },
+            { label: "Type", options: [{ value: "all", label: "All types" }], value: "all", onValueChange: () => {} },
+          ]}
+        />
         <GroupHeader label="Needs you" count={2} size="lg" />
         <DeskCard
           kind="needs-you"

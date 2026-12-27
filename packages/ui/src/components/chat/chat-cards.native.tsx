@@ -139,6 +139,7 @@ function ChoiceRow({
 
 /** Hand-coded Choice List card (Generative UI look; OpenUI ships in Phase 2). */
 export function ChoiceListCard({
+  meta,
   title,
   description,
   choices,
@@ -153,6 +154,7 @@ export function ChoiceListCard({
   return (
     <ThreadCard
       className={className}
+      meta={meta}
       title={title}
       description={description}
       primaryAction={{ ...primaryAction, disabled: primaryAction.disabled ?? !value }}

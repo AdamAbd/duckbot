@@ -7,6 +7,7 @@ import { botFromPath, isBotPanelOpen } from "../screens/bot/bot-route";
 import { BotPanelOverlay, OverlayBridge, SettingsOverlay } from "./hosts";
 import { useLastConversation, useSidebarRows } from "../screens/bots/contacts";
 import { NewOverlay } from "../screens/bots/new-dialog";
+import { useOpenDesk } from "../screens/desk/desk-filter";
 import { useSession } from "./session";
 
 export interface AppPageProps {
@@ -72,6 +73,7 @@ function Sidebar({ active }: { active?: SidebarDestination }) {
   const setSearch = useSearchUpdater();
   const rows = useSidebarRows();
   const openLastConversation = useLastConversation();
+  const openDesk = useOpenDesk();
   const desk = useDesk();
   const mobile = platform.kind === "mobile";
   return (
@@ -85,6 +87,7 @@ function Sidebar({ active }: { active?: SidebarDestination }) {
       active={active}
       onNavigate={(to) => {
         if (to === "chats" && !mobile) void openLastConversation();
+        else if (to === "desk") openDesk();
         else nav.navigate(to === "chats" ? "/chat" : `/${to}`);
       }}
       deskCount={desk.data?.needsYou.length}

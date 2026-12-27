@@ -7,7 +7,6 @@ import { RadioGroup, RadioGroupItem } from "../ui/radio-group.native";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select.native";
 import type {
   ChoiceSectionProps,
-  FilterBarProps,
   FilterSelectProps,
   GroupHeaderProps,
   ListSectionProps,
@@ -113,8 +112,4 @@ export function FilterSelect({ options, value, onValueChange, label, className }
       </SelectContent>
     </Select>
   );
-}
-
-export function FilterBar({ children, className }: FilterBarProps) {
-  return <View className={cn("w-full flex-row flex-wrap items-center gap-2", className)}>{children}</View>;
 }
