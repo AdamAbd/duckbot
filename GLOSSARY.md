@@ -295,7 +295,7 @@ An optional lightweight deterministic check (such as a URL or App state hash) th
 *Do not use*: Pre-check, hash gate
 
 **Trigger**
-An external signal (such as an App update or inbound email) that wakes a Bot to act.
+An external signal (such as an App update or inbound email) that wakes a Bot to act. The User approves each new or resumed Trigger. A pause needs an Approval only in a background Run.
 *Do not use*: Event (for Trigger), hook, webhook
 
 **Heartbeat**
