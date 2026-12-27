@@ -564,7 +564,7 @@ export function routineDetails(input: unknown): { label: string; value: string }
 }
 
 /** `Every weekday at 07:00`. A schedule that these words cannot fully describe shows its exact text. */
-function scheduleText(expression: string): string {
+export function scheduleText(expression: string): string {
   const [minute = "", hour = "", ...days] = expression.trim().split(/\s+/);
   const words = describeSchedule(expression);
   if (words === "Custom schedule" || words === "Some days each week") return `${words} (${expression})`;

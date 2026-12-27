@@ -105,7 +105,7 @@ These rules apply to all groups today:
 [Gap brief](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2255-421673)
 
 - **Routes:** `/routines`, `/routines?bot=<bot>`. The code also has `week`, `day`, `routine`, and `rbot`.
-- **Actions:** Change the week and the day, filter by Bot, open a Routine, Run now, Open chat. Create, change, pause, resume, and delete are in chat only.
+- **Actions:** Change the week and the day, filter by Bot, open a Routine, Run now, Open chat. Create, change, pause, resume, and delete are in chat only. A card in chat lets the User select a time and create the Routine ([#59]).
 - **Recovery today:**
   - `Retry`: the week and the details of one Routine.
   - `Offline`: `Could not load routines` with `Try again`. The last result stays when it exists.
@@ -113,7 +113,6 @@ These rules apply to all groups today:
   - A removed Routine shows `This Routine is no longer available.` and Close.
 - **Missing states:**
   - Result of Run now, for example the Run Limit or no available Desktop. Last Run result, and the page of a removed Routine: [#58]. Today a failed request keeps the dialog without a message.
-  - Card in chat that shows the next local time before the User saves: [#59].
   - Loading, offline, `Paused`, and day cards: [#57].
 
 ### 06 · Computers and Coding Agents

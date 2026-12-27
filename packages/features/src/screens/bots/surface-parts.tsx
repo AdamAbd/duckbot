@@ -45,10 +45,12 @@ function SurfaceApproval({ bot, approvalId, botName }: { bot: string; approvalId
   if (!approval) return null;
   return (
     <ApprovalBlock
+      bot={bot}
       approval={approval}
       botName={botName}
       busy={actions.busy[approval.id] ?? null}
-      onAnswer={(approved, editedArgs) => actions.answer(approval.id, approved, editedArgs)}
+      error={actions.errors[approval.id] ?? null}
+      onAnswer={(approved, answer) => actions.answer(approval.id, approved, answer)}
       now={Date.now()}
     />
   );

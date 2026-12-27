@@ -128,21 +128,26 @@ export class ApprovalStore {
     return due.map((d) => d.id);
   }
 
-  /** Resolve once. Returns the confirmed server state. */
-  async resolve(id: string, approved: boolean, editedArgs?: unknown): Promise<Approval> {
+  /**
+   * Resolve once. Returns the confirmed server state. `commit` runs only for the first answer, in
+   * the same write as this answer: when it throws, the Approval stays pending. It must not wait.
+   */
+  async resolve(id: string, approved: boolean, editedArgs?: unknown, commit?: () => void): Promise<Approval> {
+    const edited =
+      approved && editedArgs !== undefined
+        ? { input: canonicalJson(editedArgs), inputHash: await hashInput(editedArgs) }
+        : {};
+    // No `await` from this check to the update: two answers at the same time cannot both pass.
     this.expireDue();
     const row = this.db.select().from(approvals).where(eq(approvals.id, id)).get();
     if (!row) throw new ApprovalNotFoundError(id);
     if (row.status !== "pending") throw new ApprovalStateError(`Approval is ${row.status}`);
-    const patch: Partial<typeof approvals.$inferInsert> = {
-      status: approved ? "approved" : "denied",
-      resolvedAt: this.now().getTime(),
-    };
-    if (approved && editedArgs !== undefined) {
-      patch.input = canonicalJson(editedArgs);
-      patch.inputHash = await hashInput(editedArgs);
-    }
-    this.db.update(approvals).set(patch).where(eq(approvals.id, id)).run();
+    commit?.();
+    this.db
+      .update(approvals)
+      .set({ status: approved ? "approved" : "denied", resolvedAt: this.now().getTime(), ...edited })
+      .where(eq(approvals.id, id))
+      .run();
     return this.get(id)!;
   }
 
@@ -160,7 +165,7 @@ export class ApprovalStore {
 
   /** Exactly-once check by TanStack tool call id (Policy Gate). */
   async consumeForToolCall(toolCallId: string, input: unknown): Promise<boolean> {
-    const row = this.db.select().from(approvals).where(eq(approvals.toolCallId, toolCallId)).get();
+    const row = this.byToolCall(toolCallId);
     return row ? this.consume(row.id, input) : false;
   }
 
@@ -170,6 +175,10 @@ export class ApprovalStore {
 
   byInterrupt(interruptId: string): typeof approvals.$inferSelect | null {
     return this.db.select().from(approvals).where(eq(approvals.interruptId, interruptId)).get() ?? null;
+  }
+
+  byToolCall(toolCallId: string): typeof approvals.$inferSelect | null {
+    return this.db.select().from(approvals).where(eq(approvals.toolCallId, toolCallId)).get() ?? null;
   }
 
   rowsForRun(runId: string): Array<typeof approvals.$inferSelect> {

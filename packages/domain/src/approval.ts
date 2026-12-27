@@ -2,6 +2,7 @@ import { z } from "zod";
 import { DAY_MS } from "./clock";
 import { Id, Timestamp } from "./ids";
 import { ActionClass } from "./policy";
+import { MAX_ROUTINE_CHOICES } from "./proactivity";
 
 /** Unresolved Approvals expire after 24 hours and count as Deny. */
 export const APPROVAL_TTL_MS = DAY_MS;
@@ -41,6 +42,13 @@ export const ResolveApprovalInput = z.object({
   approved: z.boolean(),
   /** Edited arguments (for example, email send-preview `Edit`). Re-hashed on the server. */
   editedArgs: z.unknown().optional(),
+  /** Routine card in chat: index of the selected time in `choices` of the card. Default: the first proposal. */
+  choice: z
+    .number()
+    .int()
+    .min(0)
+    .max(MAX_ROUTINE_CHOICES - 1)
+    .optional(),
 });
 export type ResolveApprovalInput = z.infer<typeof ResolveApprovalInput>;
 

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { ActionProps } from "../../lib/types";
 
 export interface ErrorCardProps {
@@ -48,6 +49,10 @@ export interface ChoiceListCardProps {
   choices: readonly Choice[];
   value?: string;
   onValueChange?: (id: string) => void;
+  /** Below the choices, for example more values or an error. */
+  children?: ReactNode;
+  /** The server works on the answer: this text replaces the actions, and the choices do not change. */
+  busyLabel?: string;
   /** Primary action, for example `Pick slot`. Optional secondary. */
   primaryAction: ActionProps;
   secondaryAction?: ActionProps;
