@@ -363,9 +363,7 @@ export const sections: Section[] = [
             </TabsList>
           </Tabs>
           <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline">Menu</Button>
-            </DropdownMenuTrigger>
+            <DropdownMenuTrigger render={<Button variant="outline">Menu</Button>} />
             <DropdownMenuContent className="w-popover">
               <DropdownMenuItem>
                 <Check /> Mark all read

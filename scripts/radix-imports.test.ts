@@ -21,8 +21,6 @@ const STILL_ON_RADIX = [
   "checkbox",
   "collapsible",
   "context-menu",
-  "dialog",
-  "dropdown-menu",
   "hover-card",
   "item",
   "label",

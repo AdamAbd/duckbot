@@ -345,11 +345,13 @@ export function VaultPage() {
               description: `${secretKindLabel(s.kind)}${s.backend === "infisical" ? " · Infisical" : ""} · updated ${relativeDay(s.updatedAt)}`,
               actions: (
                 <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon-sm" aria-label={`${secretLabel(s)} options`}>
-                      <Icon as={Ellipsis} />
-                    </Button>
-                  </DropdownMenuTrigger>
+                  <DropdownMenuTrigger
+                    render={
+                      <Button variant="ghost" size="icon-sm" aria-label={`${secretLabel(s)} options`}>
+                        <Icon as={Ellipsis} />
+                      </Button>
+                    }
+                  />
                   <DropdownMenuContent align="end">
                     <DropdownMenuItem onSelect={() => setReplacing(s)}>Replace value</DropdownMenuItem>
                     <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(s)}>

@@ -177,7 +177,7 @@ function fakeBrowser() {
       /** The User Menu in the sidebar. */
       async signOutFromMenu() {
         const trigger = await page.findByRole("button", { name: "Account menu" });
-        fireEvent.keyDown(trigger, { key: "Enter" });
+        fireEvent.click(trigger);
         const item = await within(document.body).findByRole("menuitem", { name: "Log out" });
         await act(async () => void fireEvent.click(item));
       },

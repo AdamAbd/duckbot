@@ -168,7 +168,7 @@ describe("in a narrow window", () => {
   it("closes only the open menu with the first Escape", async () => {
     render(<Shell user={<UserMenu name="Alex Adams" email="a@example.com" initials="AA" />} />);
     await userEvent.click(button("Show sidebar"));
-    fireEvent.keyDown(button("Account menu"), { key: "Enter" });
+    fireEvent.click(button("Account menu"));
     fireEvent.keyDown(await screen.findByRole("menuitem", { name: "Log out" }), { key: "Escape" });
     expect(screen.queryByRole("menu")).toBeNull();
     expect(button("Hide sidebar")).toBeTruthy();

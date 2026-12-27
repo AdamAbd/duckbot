@@ -50,7 +50,7 @@ it("closes only the open menu with Escape", async () => {
       </DropdownMenu>
     </Settings>,
   );
-  fireEvent.keyDown(await screen.findByRole("button", { name: "Options" }), { key: "Enter" });
+  fireEvent.click(await screen.findByRole("button", { name: "Options" }));
   await screen.findByRole("menuitem", { name: "Remove" });
   escape();
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());

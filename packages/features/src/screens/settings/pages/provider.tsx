@@ -226,11 +226,13 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
                   </Button>
                 ) : null}
                 <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon-sm" aria-label={`${entry.label} key options`}>
-                      <Icon as={Ellipsis} />
-                    </Button>
-                  </DropdownMenuTrigger>
+                  <DropdownMenuTrigger
+                    render={
+                      <Button variant="ghost" size="icon-sm" aria-label={`${entry.label} key options`}>
+                        <Icon as={Ellipsis} />
+                      </Button>
+                    }
+                  />
                   <DropdownMenuContent align="end">
                     <DropdownMenuItem onSelect={() => setReplacing(true)}>
                       {entry.hasKey ? "Replace key" : "Add key"}

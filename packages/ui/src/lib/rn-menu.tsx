@@ -16,8 +16,9 @@ export function MenuRoot(props: AnchorRootProps) {
   return <AnchorRoot {...props} />;
 }
 
-export function MenuTrigger({ children, className }: BoxProps) {
-  return <AnchorTrigger className={className}>{children}</AnchorTrigger>;
+/** `render` is the web form (Base UI): the button of the trigger, with its label. `asChild` gives it as the child. */
+export function MenuTrigger({ children, className, render }: BoxProps & { render?: React.ReactNode }) {
+  return <AnchorTrigger className={className}>{render ?? children}</AnchorTrigger>;
 }
 
 export function MenuContent({ className, children, align = "start", ...props }: AnchorContentProps) {
