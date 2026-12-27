@@ -164,7 +164,7 @@ M5 (Multi-Bot) and M6 (Group and Channel). Group and Channel ids come from the s
 
 #### Idempotency key
 
-`postGroupMessage`, `postThread`, and `postReply` accept an optional `idempotencyKey` (8 to 64 letters, digits, `_`, or `-`). The client makes one key for each message and sends it again with each retry. The Durable Object stores the key with the message.
+`postGroupMessage`, `postThread`, `postReply`, and `linkTaskThread` accept an optional `idempotencyKey` (8 to 64 letters, digits, `_`, or `-`). The client makes one key for each message and sends it again with each retry. The Durable Object stores the key with the message.
 
 - A second request with the same key and the same text succeeds. It saves no message and wakes no Bot.
 - The same key with another text or another Thread returns `409`.
@@ -177,7 +177,7 @@ M7 (Kanban and MCP Control Plane). Tasks stay in the Durable Object of their Bot
 | `getTask` / `updateTask` | `GET` / `PATCH /api/tasks/:task` | Task detail. `PATCH` changes title, notes, detail, link, labels, and dependencies (`dependsOn` can name Tasks of other Bots). |
 | `moveTask` | `POST /api/tasks/:task/move` | Kanban drag `{ status }`. The User can always move a Task. `todo` and `done` end the Lease. A wrong move (for example `done` to `in_progress`) is `409`. |
 | `releaseTask` | `POST /api/tasks/:task/release` | End the Lease. The Task goes back to `todo`, also from `blocked`. |
-| `linkTaskThread` / `unlinkTaskThread` | `PUT` / `DELETE /api/tasks/:task/thread` | `{ channel, threadId? }`. Without `threadId`, the server starts a Thread with a Task card. If the Task has a Thread, the server returns the Task and starts no Thread. Linking wakes no Bot. |
+| `linkTaskThread` / `unlinkTaskThread` | `PUT` / `DELETE /api/tasks/:task/thread` | `{ channel, threadId?, idempotencyKey? }`. Without `threadId`, the server starts a Thread with a Task card. If the Task has a Thread, the server returns the Task and starts no Thread. Linking wakes no Bot. |
 | `listAgents` / `revokeAgent` | `GET /api/control-plane/agents`, `DELETE /api/control-plane/agents/:clientId` | Coding Agents with access. Remove deletes the consent and tokens; `/mcp` refuses the agent at once. |
 | `consentInfo` / `decideConsent` | `GET` / `POST /api/control-plane/consent` | Consent screen (`/oauth/consent`): agent name, one line per scope, and the `never` line. `POST { accept, oauthQuery, scope? }` returns `{ url }` (the agent's redirect with a code or `error=access_denied`). `scope` narrows the grant. |
 

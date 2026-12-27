@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { MINUTE_MS } from "./clock";
+import { IdempotencyKey } from "./collaboration";
 import { Id, Timestamp } from "./ids";
 
 export const TaskStatus = z.enum(["todo", "in_progress", "blocked", "done"]);
@@ -353,6 +354,7 @@ export type MoveTaskInput = z.infer<typeof MoveTaskInput>;
 export const LinkTaskThreadInput = z.object({
   channel: z.string().trim().min(1).max(64),
   threadId: Id.optional(),
+  idempotencyKey: IdempotencyKey.optional(),
 });
 export type LinkTaskThreadInput = z.infer<typeof LinkTaskThreadInput>;
 

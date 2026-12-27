@@ -15,6 +15,7 @@ import {
   Text,
 } from "@duckbot/ui";
 import { useState } from "react";
+import { newId } from "../chat/bot-socket";
 import { LoadFailure } from "../desk/load-failure";
 import { taskActionError } from "./task-lines";
 
@@ -33,6 +34,8 @@ export function DiscussTaskDialog({
 }) {
   const channels = useChannels();
   const link = useLinkTaskThread();
+  // One key for each dialog: a double click or a retry after a lost answer starts no second Thread.
+  const [idempotencyKey] = useState(() => newId("discuss"));
   const [selected, setSelected] = useState("");
   const open = (channels.data ?? []).filter((c) => !c.archived);
   const chosen = open.find((c) => c.slug === selected) ?? open[0];
@@ -40,7 +43,7 @@ export function DiscussTaskDialog({
   const submit = () => {
     if (!chosen || link.isPending) return;
     link.mutate(
-      { task: task.id, body: { channel: chosen.slug } },
+      { task: task.id, body: { channel: chosen.slug, idempotencyKey } },
       { onSuccess: ({ thread }) => (thread ? onLinked(thread) : undefined) },
     );
   };

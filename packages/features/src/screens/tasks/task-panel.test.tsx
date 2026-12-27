@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { ApiError } from "@duckbot/data";
-import type { TaskView } from "@duckbot/domain";
+import { IdempotencyKey, type TaskView } from "@duckbot/domain";
 import { Toaster } from "@duckbot/ui";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vite-plus/test";
@@ -76,6 +76,8 @@ function show(task: TaskView, methods: Parameters<typeof fakeClient>[0] = {}) {
 }
 
 const status = () => screen.getByRole("combobox", { name: "Status" }).textContent;
+const keysOf = (fn: { mock: { calls: unknown[][] } }) =>
+  fn.mock.calls.map((call) => (call[1] as { idempotencyKey?: string }).idempotencyKey);
 const openDiscuss = async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Discuss" }));
   const dialog = await screen.findByRole("dialog");
@@ -140,6 +142,17 @@ it("opens the linked Thread after Discuss", async () => {
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
+it("sends one key for a double click", async () => {
+  const linkTaskThread = vi.fn(async () => ({ ...FREE, thread }));
+  const { navigate } = show(FREE, { linkTaskThread });
+  const discuss = within(await openDiscuss()).getByRole("button", { name: "Discuss" });
+  fireEvent.click(discuss);
+  fireEvent.click(discuss);
+  await waitFor(() => expect(navigate).toHaveBeenCalled());
+  expect(new Set(keysOf(linkTaskThread)).size).toBe(1);
+  expect(navigate).toHaveBeenCalledOnce();
+});
+
 it("keeps the dialog open with a message when Discuss fails, and a retry opens the Thread", async () => {
   const linkTaskThread = vi
     .fn()
@@ -160,4 +173,8 @@ it("keeps the dialog open with a message when Discuss fails, and a retry opens t
   expect(await screen.findByText("Open thread")).toBeTruthy();
   fireEvent.click(discuss);
   await waitFor(() => expect(navigate).toHaveBeenCalledOnce());
+  const keys = keysOf(linkTaskThread);
+  expect(keys).toHaveLength(3);
+  expect(new Set(keys).size).toBe(1);
+  expect(IdempotencyKey.safeParse(keys[0]).success).toBe(true);
 });

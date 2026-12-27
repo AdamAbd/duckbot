@@ -1,4 +1,4 @@
-import type { TaskActor, TaskView } from "@duckbot/domain";
+import type { LinkTaskThreadInput, TaskActor, TaskView } from "@duckbot/domain";
 import { TaskBoard, type TaskOwner } from "@duckbot/harness";
 import { botStub, listBots } from "./bots";
 import { channelStub, findChannel } from "./surfaces";
@@ -23,11 +23,7 @@ export const USER_ACTOR: TaskActor = { kind: "user" };
  * Link a Task to a Channel Thread for discussion. Without `threadId` a new Thread opens with the
  * Task card; with it, the card goes into that Thread.
  */
-export async function linkTaskThread(
-  userId: string,
-  taskId: string,
-  input: { channel: string; threadId?: string | undefined },
-): Promise<TaskView> {
+export async function linkTaskThread(userId: string, taskId: string, input: LinkTaskThreadInput): Promise<TaskView> {
   const board = taskBoard(userId);
   const { task, bot } = await board.find(taskId);
   // A Task has one Thread: a retry after a lost answer returns it.
@@ -40,6 +36,7 @@ export async function linkTaskThread(
     taskId: task.id,
     bot: bot.slug,
     ...(input.threadId ? { threadId: input.threadId } : {}),
+    ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
   });
   return board.linkThread(taskId, { channelId: channel.id, channelSlug: channel.slug, threadId });
 }
