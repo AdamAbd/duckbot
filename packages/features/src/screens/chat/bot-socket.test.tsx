@@ -4,6 +4,8 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { useReconnectWarning } from "./chat-screen";
 import { BotSocket } from "./bot-socket";
+import { useBotChat } from "./use-bot-chat";
+import { Providers, fakeClient } from "../settings/test-utils";
 
 class FakeWebSocket {
   static instances: FakeWebSocket[] = [];
@@ -108,6 +110,33 @@ describe("BotSocket", () => {
     s.stop();
   });
 
+  // The page loads during a reply: live chunks can arrive before the replay of the first part (#141).
+  it.each(["before", "after"])("shows the full reply when a live chunk arrives %s hello", async (order) => {
+    const s = socket();
+    const seqs: number[] = [];
+    s.onChunk((chunk) => {
+      if (chunk.type === "TEXT_MESSAGE_CONTENT") seqs.push(Number(chunk.delta));
+    });
+    s.start();
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    const ws = FakeWebSocket.instances[0]!;
+    ws.open();
+    const send = (seq: number) =>
+      ws.push({
+        type: "CUSTOM",
+        name: "duckbot.run-chunk",
+        value: { runId: "r1", seq, chunk: { type: "TEXT_MESSAGE_CONTENT", messageId: "m1", delta: String(seq) } },
+      });
+    if (order === "before") send(3);
+    ws.push({ type: "CUSTOM", name: "duckbot.hello", value: { activeTurns: [{ runId: "r1", status: "working" }] } });
+    expect(JSON.parse(ws.sent.at(-1)!)).toEqual({ type: "duckbot.sync", runId: "r1", afterSeq: 0 });
+    send(4);
+    // The replay has each saved chunk. Then the live chunks continue.
+    for (const seq of [1, 2, 3, 4, 5]) send(seq);
+    expect(seqs).toEqual([1, 2, 3, 4, 5]);
+    s.stop();
+  });
+
   it("delays the warning and sends a queued message once across repeated reconnects", async () => {
     vi.useFakeTimers();
     const s = socket();
@@ -182,5 +211,38 @@ describe("BotSocket", () => {
     await waitFor(() => expect(events).toContain("duckbot.thread-updated"));
     unmount();
     s.stop();
+  });
+
+  // React runs each effect two times in StrictMode, so the socket stops and starts again (#141).
+  it("streams a reply after the socket stops and starts again", async () => {
+    vi.stubGlobal("WebSocket", FakeWebSocket);
+    try {
+      const none = async () => [];
+      const client = fakeClient({
+        chatSocketUrl: api.chatSocketUrl,
+        listMessages: none,
+        listTurns: none,
+        listApprovals: none,
+      });
+      const { result } = renderHook(() => useBotChat("chief-of-staff"), {
+        reactStrictMode: true,
+        wrapper: ({ children }) => <Providers client={client}>{children}</Providers>,
+      });
+      await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2));
+      const ws = FakeWebSocket.instances[1]!;
+      act(() => ws.open());
+      const push = (chunks: unknown[], from: number) =>
+        act(async () => {
+          for (const [i, chunk] of chunks.entries())
+            ws.push({ type: "CUSTOM", name: "duckbot.run-chunk", value: { runId: "r1", seq: from + i, chunk } });
+        });
+      const text = () => JSON.stringify(result.current.input.overlay.at(-1)?.parts);
+      await push(run("r1", "m1", "First").slice(0, 3), 1);
+      await waitFor(() => expect(text()).toContain('"First"'));
+      await push([{ type: "TEXT_MESSAGE_CONTENT", messageId: "m1", delta: " second" }], 4);
+      await waitFor(() => expect(text()).toContain('"First second"'));
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
