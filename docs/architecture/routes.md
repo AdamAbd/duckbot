@@ -11,7 +11,7 @@ If the session check gets no answer from the server, the page shows `Could not l
 No page shows technical error details.
 The web Worker returns HTML for page errors. These documents have no client script. They use the theme of the cookie `duckbot-theme`: the theme (`light` or `dark`) that the web application showed last in this browser. Without the cookie, they are light.
 Unknown API routes return JSON.
-A failed part of Desk, Tasks, or Routines shows one shared recovery part with `Try again`, and the page stays. A removed Task or Routine shows the same part with `Back to tasks` or `Back to routines`.
+A failed part of Desk, Tasks, or Routines shows one shared recovery part with `Try again`, and the page stays. A removed Task or Routine shows the same part with `Back to tasks` or `Back to routines`. `Back to tasks` keeps the view and the filters.
 A Group or Channel address that returns `404` from the API shows the same `404` screen, without `Retry`.
 All other load errors of a Group or a Channel keep the page and show `Retry`. An error or a lost connection is not a `404`.
 Use `/404` and `/500` to check the pages.
@@ -213,7 +213,7 @@ Select the User avatar and name at the bottom of the Sidebar. This opens the **U
 - **Actions in a Bot chat:** `History` opens `?panel=memory&view=activity` (the Activity Log). `More` opens `?panel=profile`.
 - **Group:** The pill shows two avatars, the name, and the number of Bots. The selector `Who replies` and the menu of the Group are at the right.
 - **Channel:** The pill shows `#` and the name. The menu of the Channel is at the right.
-- **Other pages:** A centered title and the actions of the page.
+- **Other pages:** A centered title and the actions of the page. Tasks also shows `List` and `Board` at the left.
 - **Mobile:** Back is at the left of the pill and opens `/chat`. Pages without a conversation show the Sidebar button.
 - **Small width:** The pill shortens a long name. It does not cover an action.
 
@@ -225,17 +225,19 @@ Open `Models` and select a Coding Agent under Main model for direct chat.
 Use `Computers` to select a paired Desktop or Instabox.
 [ADR 0012](../adr/0012-interactive-agent-brain.md) defines failover and Approval requirements.
 
-The 400 px Bot Panel opens over the chat on web and Desktop. It does not blur the chat. Mobile uses the full screen.
-Use `?panel=<tab>` on `/chat/<bot>` to open the panel.
+The 400 px Bot Panel is beside the chat on web and Desktop. The chat stays active, without blur. In a window below 1024 px, the panel covers the chat. On a phone, it is a drawer with a grabber and no ×.
+Use `?panel=<tab>` on `/chat/<bot>` to open the panel. Escape goes back from a page, then closes the panel.
+The User changes the name and the instructions in `Profile`. `Save` and `Cancel` show when there is a change. Text that is not saved stays until the User closes the app, reloads, or signs out.
+To add a page, add its name to `bot-route.ts` and an entry to `panel-pages.tsx` in `packages/features/src/screens/bot`.
 
-The names below are planned for M23. M35 adds `app=<id>`. The current code uses the names `Brain`, `Computer`, and `Advanced`.
+The earlier names `view=brain` and `view=computer` open `Models` and `Computers`. `mode=custom` and `delete=1` are planned for M23. The current code uses `mode=advanced`. M35 adds `app=<id>`.
 
-- `/chat/<bot>?panel=profile` — Bot identity, description, summary links, and `Delete Bot`
+- `/chat/<bot>?panel=profile` — Name, instructions, the links `Models`, `Apps`, `Skills`, `Computers`, and `Routines`, and `Delete Bot`
 - `/chat/<bot>?panel=policy` — Policy (`Simple` presets, `Runs` link for Heartbeat and limits, Pause this Bot)
 - `/chat/<bot>?panel=policy&mode=custom` — Policy `Custom` tab (per-Action-Class controls)
 - `/chat/<bot>?panel=memory` — Profile, Long-term Memory, Memory Changelog, Dreaming, and JSON/Markdown export
 
-Bot Panel drill-ins add `&view=<name>` (or `&export=memory` for export). On a phone, each Memory page is a drawer over the `Memory` tab, and Back returns to that tab. The other drill-ins are full-screen on mobile:
+Bot Panel drill-ins add `&view=<name>` (or `&export=memory` for export). On a phone, each Memory page is a drawer over the `Memory` tab, and Back returns to that tab. The other pages open in the drawer of the panel:
 
 - `/chat/<bot>?panel=profile&view=models` — Per-Bot Model Slots (`Main Model`, `Background Model`, `Backup Model`), Effort overrides, and Advanced Models ([M37](../roadmap/phase-3-models.md))
 - `/chat/<bot>?panel=profile&view=apps` — Per-Bot App toggles

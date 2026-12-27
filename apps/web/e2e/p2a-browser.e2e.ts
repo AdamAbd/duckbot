@@ -88,6 +88,40 @@ describe("P2A screens", () => {
     expect(a.js<number>(post("/api/bots", "POST", { name: "Code Bot", character: "code-bot" }))).toBeLessThan(300);
   });
 
+  it("changes the name and the instructions beside the chat, and keeps them after a reload (#81)", () => {
+    const panel = `document.querySelector('[data-testid="bot-panel"]')`;
+    const value = (id: string) => `document.querySelector("#${id}")?.value`;
+    a.open(`${servers.webUrl}/chat/code-bot?panel=profile`);
+    a.waitFor(`${value("bot-instructions")} === ""`);
+    // Beside the chat: 400 px, no layer on the page, and the Composer works.
+    expect(a.js<number>(`${panel}.getBoundingClientRect().width`)).toBe(400);
+    expect(
+      a.js<boolean>(
+        `document.querySelector("main").getBoundingClientRect().right <= ${panel}.getBoundingClientRect().left && !document.querySelector('[data-slot$="-overlay"]')`,
+      ),
+    ).toBe(true);
+    a.fill("#bot-name", "Build Bot");
+    a.fill("#bot-instructions", "Write short answers.");
+    shot("J1-profile-changed");
+    a.clickButton("Save");
+    a.waitFor(`![...${panel}.querySelectorAll("button")].some((b) => /^(Save|Saving…|Cancel)$/.test(b.textContent))`);
+    a.waitFor(`document.querySelector('[data-slot="bot-identity"]').innerText.includes("Build Bot")`);
+    a.open(`${servers.webUrl}/chat/code-bot?panel=profile`);
+    a.waitFor(`${value("bot-name")} === "Build Bot" && ${value("bot-instructions")} === "Write short answers."`);
+
+    // On a phone: a drawer without ×. An old link opens the page with its new name.
+    a.viewport(390, 844);
+    a.open(`${servers.webUrl}/chat/code-bot?panel=profile&view=computer`);
+    a.waitFor(`${panel}?.closest('[data-slot="drawer-content"]')?.innerText.includes("Computers")`);
+    expect(a.js<boolean>(`!!${panel}.querySelector('[aria-label="Close"]')`)).toBe(false);
+    a.click('[data-testid="bot-panel"] [aria-label="Back"]');
+    a.waitFor(`${value("bot-name")} === "Build Bot"`);
+    shot("N1-profile");
+    a.viewport(1440, 900);
+    // The next tests use the first name.
+    expect(a.js<number>(post("/api/bots/code-bot", "PATCH", { name: "Code Bot", instructions: "" }))).toBe(200);
+  });
+
   it("shows a Handoff with Pause and Reassign while the delegated Bot waits (I2)", () => {
     a.open(`${servers.webUrl}/chat/chief-of-staff`);
     a.waitFor(`!!document.querySelector('[contenteditable="true"]')`, 30_000);

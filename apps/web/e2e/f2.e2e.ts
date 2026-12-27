@@ -525,10 +525,10 @@ describe.skipIf(!process.env["F2_SCREENS"])("Proof screenshots (F2_SCREENS)", ()
       ["J2-policy-simple", "?panel=policy", "Before it acts"],
       ["J3-policy-advanced", "?panel=policy&mode=advanced", "Destructive"],
       ["J4-memory", "?panel=memory", "Long-term memory"],
-      ["J5-brain", "?panel=profile&view=brain", "Main model"],
+      ["J5-models", "?panel=profile&view=models", "Main model"],
       ["J6-apps", "?panel=profile&view=apps", "GitHub"],
       ["J7-skills", "?panel=profile&view=skills", "Weekly Review"],
-      ["J8-computer", "?panel=profile&view=computer", "Duck Bot cloud"],
+      ["J8-computers", "?panel=profile&view=computers", "Duck Bot cloud"],
       ["J9-policy-runs", "?panel=policy&view=runs", "Runs per day"],
     ];
     for (const [id, path, ready] of screens) {

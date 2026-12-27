@@ -72,7 +72,7 @@ The owner closed the open questions of 21 tickets. The code has only the changes
 | Profile Proposal store | The separate store on the server is correct ([ADR 0002](../adr/0002-agents-sdk-host-tanstack-ai-loop.md)). | [#55](https://github.com/AdamAbd/duckbot/issues/55), [#56](https://github.com/AdamAbd/duckbot/issues/56) |
 | Long-term Memory | The User cannot edit an entry directly. The User selects `Forget`, or tells the Bot the correction in chat. Done. | [#56](https://github.com/AdamAbd/duckbot/issues/56) |
 | Paused Routines | They show in a section `Paused` below the agenda. The User resumes them in chat. | [#57](https://github.com/AdamAbd/duckbot/issues/57) |
-| Bot of a new Task | New Task keeps the Bot field. The default is the Bot of the active filter, or the Chief of Staff. | [#60](https://github.com/AdamAbd/duckbot/issues/60) |
+| Bot of a new Task | New Task keeps the Bot field. The default is the Bot of the active filter, or the Chief of Staff. Done on web and Desktop. | [#60](https://github.com/AdamAbd/duckbot/issues/60) |
 | Release of a Task | The Task goes to `To do`. | [#62](https://github.com/AdamAbd/duckbot/issues/62) |
 | `Take control` before M15 | The button is hidden. | [#64](https://github.com/AdamAbd/duckbot/issues/64) |
 | `Remove` and `Disconnect` | `Remove` deletes a paired computer. `Disconnect` only ends a view session and keeps the device trust. Done for `Remove`. | [#66](https://github.com/AdamAbd/duckbot/issues/66) |
@@ -131,7 +131,7 @@ The `In the code today` column comes from the code. It names the phase that adde
 | Skills | Phase 1: a list of installed Skills | Topic cards, a ranked list, safety checks, and own Skills ([phase-3-skills.md](phase-3-skills.md)) | M23 for the installed list and the details pages. M45 for the catalog |
 | Models | Phase 1: Model Slots and Effort. After Phase 2: a Coding Agent as the Main model ([ADR 0012](../adr/0012-interactive-agent-brain.md)) | [phase-3-models.md](phase-3-models.md) | M36, M37 and M44 |
 | Computers | Phase 1: folders of a Desktop only in the Desktop app. A removal stops the affected Runs | [phase-3-cli.md](phase-3-cli.md) | M38 to M40 |
-| Bot Panel | Phase 1: the drill-ins `Brain` and `Computer`, and one Working folder | `Models` with the same cards as Settings, `Computers` with all allowed `Folders`, the publisher of each Skill, and quiet hours as in Notifications ([harness.md](../architecture/harness.md)) | M23. App accounts are in [M35](phase-3-apps.md), and Advanced Models are in [M37](phase-3-models.md) |
+| Bot Panel | M23: beside the chat, with a name and instructions that the User can change, and the pages `Models` and `Computers`. Phase 1: one Working folder | `Models` with the same cards as Settings, `Computers` with all allowed `Folders`, the publisher of each Skill, and quiet hours as in Notifications ([harness.md](../architecture/harness.md)) | M23. App accounts are in [M35](phase-3-apps.md), and Advanced Models are in [M37](phase-3-models.md) |
 | Routine changes | Phase 1: a Bot can create, change, resume, or delete a Routine without a question, also in a background Run | The User confirms each change, also with *Act freely*. A change from a background Run needs an Approval ([harness.md](../architecture/harness.md)) | M22 |
 | Policy tabs | Phase 1: Advanced Mode shows the controls for each Action Class | The tabs `Simple` and `Custom` are always there. Advanced Mode controls only the detail of the work steps | M23 |
 | Vault | Phase 1: a list of Secrets and a separate Infisical part | The same rows, search, and `+` as Models and Skills | M23 |
@@ -177,7 +177,8 @@ All 21 feature pages in Figma use these rules. The [Solid Layers samples](https:
 - **Destructive action:** the last button that deletes, removes, or disconnects something is red. An action that the User can turn on again, such as `Turn off`, is not red. `Stop for everyone` in Admin is red, because it changes what all Users have.
 - **Orange text:** only for something that needs the User, such as `Needs your Approval`, and for warnings.
 - **Bot tint:** only in Groups and Channels. The palette has eight tints. The first tokens are `tint/chief-of-staff`, `tint/research-bot`, and `tint/code-bot`. M21 adds the other five. Bubbles in direct chat stay grey.
-- **Routines and Tasks lists:** one card for each day or status. On Routines, the title in the Top Bar is 16 px, and the week and section titles are 18 px (approved pages, OD-10.3).
+- **Routines and Tasks lists:** one card for each day or status. The title in the Top Bar is 16 px. The week and section titles are 18 px (approved pages, OD-10.3).
+- **View switch of a page:** put it at the left in the Top Bar, for example `List` and `Board` of Tasks. In the code, use `leading` of `TopBar`.
 - **Skills:** no icon or logo on a Skill. The catalog and the details page show the name, a short description, and the publisher (`By acme`). The installed list and Bot settings show only the name and the publisher. A topic card has an icon. Apps keep their logos.
 
 Use these parts from `packages/ui`. Each part has one contract for web and native. Do not draw a card, a row, or an empty state in a screen.
@@ -187,10 +188,10 @@ Use these parts from `packages/ui`. Each part has one contract for web and nativ
 | `ListCard` with `ListRow` | Related rows in one card. A row has an icon, a title, a description, and a value. At the end it can have a `chevron`, or one Switch, Button, or Select in `actions`. `valueTone="warning"` is the orange text |
 | `ListSection` | The same card from a list of data, with a title |
 | `SectionHeader` | The title above a card or a grid, with a quiet number and one small action |
-| `GroupHeader` | The title of a group of cards on a page. `size="lg"` (18 px) is only for Desk |
+| `GroupHeader` | The title of a group of cards on a page. `size="lg"` (18 px) is only for Desk and Tasks |
 | `Card` | One free block of content that is not a row |
 | `Badge` | A short word about a state, for example `Expired` |
-| `CountBadge` | A number of items that wait or are new. For a quiet total, use `count` of `SectionHeader` |
+| `CountBadge` | A number of items that wait or are new, and the number of Tasks in each status (approved pages, OD-10.3). For a quiet total, use `count` of `SectionHeader` |
 | `ThreadCard`, `CardActions` | A card in a chat or in Desk, and its buttons. The main action is first, at the left |
 | `Alert` | A message in a page. `warning` and `destructive` color only the icon and the title |
 | `FilterMenu` | All filters of a page in one menu. It is one icon button in the Top Bar |

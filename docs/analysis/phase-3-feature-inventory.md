@@ -166,12 +166,11 @@ These rules apply to all groups today:
 - **Routes:** `/tasks`, `/tasks?view=board`, `/tasks?view=board&bot=<bot>&status=<status>&label=<label>`, `/tasks?task=<id>`.
 - **Actions:** Select List or Board, filter, create a Task, drag a card on web and Desktop. In the panel: change the status and the labels, Release, open the link, Discuss, open or unlink the Thread, open the Approval of the Task ([#61]). `Waits on` and notes are text only.
 - **Recovery today:**
-  - `Retry`: the Task list and one Task. A failed change shows a Toast, and the card returns to its column.
+  - `Try again`: the Task list and one Task. A failed change shows a Toast. After a refused move, the card returns, and the Toast says that the Task stays in its original column.
   - A failed Release shows a Toast. A failed Discuss shows its message in the dialog, and `Discuss` tries again. The Task keeps its state ([#62]).
   - `Offline`: `Could not load tasks` with `Try again`. The last result stays when it exists.
-  - A missing Task shows `This task is gone.`
+  - A removed Task opens the page `Task no longer available`. `Back to tasks` keeps the view and the filters.
 - **Missing states:**
-  - New design for loading, empty, no match, offline, failed move, and removed Task: [#60].
   - Move without a drag on a phone: [#63].
 
 ### 09 · Account settings
@@ -239,18 +238,16 @@ These rules apply to all groups today:
 
 [Gap brief](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2255-421897)
 
-- **Routes:** `/chat/<bot>?panel=profile`, `/chat/<bot>?panel=policy`, `/chat/<bot>?panel=policy&view=runs`, `/chat/<bot>?panel=profile&view=apps`, `/chat/<bot>?panel=profile&view=skills`. The code also has `view=brain`, `view=computer`, and `mode=advanced`.
+- **Routes:** `/chat/<bot>?panel=profile`, `/chat/<bot>?panel=policy`, `/chat/<bot>?panel=policy&view=runs`, `/chat/<bot>?panel=profile&view=apps`, `/chat/<bot>?panel=profile&view=skills`. `/chat/<bot>?panel=profile&view=models`, `/chat/<bot>?panel=profile&view=computers`. The code also has `mode=advanced`. The old links `view=brain` and `view=computer` open `Models` and `Computers`.
 - **Planned routes:**
-  - M23: `/chat/<bot>?panel=policy&mode=custom` ([#82]), `/chat/<bot>?panel=profile&view=models` and `/chat/<bot>?panel=profile&view=computers` ([#83]), `/chat/<bot>?panel=profile&delete=1` ([#86]).
+  - M23: `/chat/<bot>?panel=policy&mode=custom` ([#82]), `/chat/<bot>?panel=profile&delete=1` ([#86]).
   - M35: `/chat/<bot>?panel=profile&view=apps&app=<id>`.
-- **Actions:** Read the name and the description. Select Models and Effort. Turn Apps and Skills on or off. Select the computer and the Working folder. Start a new coding task. Select a Policy preset or a level for each Action Class. Set the double-check, Heartbeat, quiet hours, Runs per day, and time limit. Open Routines.
+- **Actions:** Change the name and the instructions. Select Models and Effort. Turn Apps and Skills on or off. Select the computer and the Working folder. Start a new coding task. Select a Policy preset or a level for each Action Class. Set the double-check, Heartbeat, quiet hours, Runs per day, and time limit. Open Routines.
 - **Recovery today:**
-  - `Retry`: Brain, Apps, Skills, Computer, and Policy.
+  - `Retry`: the panel, the instructions, a failed save, Models, Apps, Skills, Computers, and Policy.
   - `Expired`: an App with an expired sign-in shows Reconnect.
   - `Denied`: `Folder access removed. Choose another folder.` The Policy has no `Allow` for `spend`. A refused Policy change returns to the saved level.
 - **Missing states:**
-  - Panel loading and error. Today a failed Bot list shows loading rows without an end: [#81].
-  - Name and instructions that the User can edit, with field errors: [#81].
   - Paused Bot. Today the switch is disabled: [#82].
   - Delete Bot, with `Working` and `Deleting`: [#86]. [PR #96](https://github.com/AdamAbd/duckbot/pull/96) (open, [#85]) changes the server: it can answer `deleting` and continue later. No screen uses it yet.
   - Accounts of one App: M35. Advanced Models of one Bot: M37 and M44.
