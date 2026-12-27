@@ -23,7 +23,7 @@ The owner approved these items on 22 December 2026.
 | Mobile panels | Open Bot Panel and Work as drawers from the bottom. Show the full Computer screen in landscape. |
 | Mobile navigation | Use a [raised tab bar](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2356-334154) in this order: Desk, Chats, Tasks, Routines. Label only the active tab. |
 | Mobile create menu | Put New Bot, New group, New channel and Connect apps in the [`+` menu](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2357-337668). |
-| Component base (OD-10.9) | Use shadcn/ui on Base UI for new web and Desktop components. Migrate Radix UI components one at a time ([ADR 0014](../adr/0014-shadcn-base-ui.md)). |
+| Component base (OD-10.9) | Use shadcn/ui on Base UI for new web and Desktop components. The migration from Radix UI is complete ([ADR 0014](../adr/0014-shadcn-base-ui.md)). |
 
 **Rejected on 22 December 2026:** Liquid Glass and all blur effects. The [rejected studies](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2356-327490) stay in Figma as a record only.
 
@@ -389,19 +389,20 @@ The counts include alternatives and repeated screens. The `Existing` lanes show 
 4. Migrate the dialogs, menus and lists that open over a page. Done in [#88](https://github.com/AdamAbd/duckbot/issues/88). Drawer (`vaul`) and Command (`cmdk`) stay on their libraries.
 5. Migrate the choice controls and the small display parts. Done in [#89](https://github.com/AdamAbd/duckbot/issues/89).
 6. Replace the Radix UI slot in Button and eight other parts. Done in [#90](https://github.com/AdamAbd/duckbot/issues/90).
+7. Delete the eight unused components and the `radix-ui` package. Done in [#91](https://github.com/AdamAbd/duckbot/issues/91). The migration is complete.
 
 | Library | Evidence in the code | Proposed use |
 |---|---|---|
-| [Radix UI](https://www.radix-ui.com/primitives/docs/components/dialog) | 8 web files in `packages/ui/src` import `radix-ui`. | Replace it one component at a time. |
-| [Base UI](https://base-ui.com/react/components/dialog) | The components of #88, #89 and #90, except Label, and `combobox.web.tsx` import `@base-ui/react`. | Use it for new web and Desktop controls. |
+| [Radix UI](https://www.radix-ui.com/primitives/docs/components/dialog) | No code imports it. Only `vaul`, `cmdk` and native packages install parts of it. | Do not use it. |
+| [Base UI](https://base-ui.com/react/components/dialog) | The components of #88, #89 and #90, except Label, and `combobox.web.tsx` import `@base-ui/react`. The migration is complete. | Use it for new web and Desktop controls. |
 | [UI SDK](https://github.com/vercel-labs/ui) | Only the gallery uses it, at `0.1.0-beta.25`. | Keep the beta out of the application. |
 | RN Primitives | Native files use `@rn-primitives` packages. | Keep native controls. Test them on devices. |
 
 ### Trial results so far
 
-The [16 December gallery trial](../../packages/ui/gallery/dialog-comparison.test.tsx) compares Radix UI, Base UI and UI SDK.
+The [16 December gallery trial](../../packages/ui/gallery/dialog-comparison.test.tsx) compared Radix UI, Base UI and UI SDK. The gallery now compares only Base UI and UI SDK.
 
-- All three libraries pass the same Switch test and nine Dialog tests in total.
+- All three libraries passed the same Switch test and nine Dialog tests in total.
 - The Dialog tests cover names, descriptions, initial focus, focus return and nested dialogs.
 - The jsdom test adds a display rule because jsdom has no `showPopover()`. A separate Chrome run passes without this rule.
 - The trial used `radix-ui` 1.8.4. The [new comparison](../analysis/settings-dialog-base-ui.md) uses 1.9.0. It adds form reset, hydration and bundle size.

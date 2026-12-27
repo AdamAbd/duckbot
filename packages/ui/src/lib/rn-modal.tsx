@@ -1,6 +1,6 @@
 /**
  * Native overlay base for Dialog, AlertDialog, Sheet and Drawer: an RN `Modal` (Android back
- * button closes it), controlled (`open` + `onOpenChange`) or uncontrolled like Radix on web.
+ * button closes it), controlled (`open` + `onOpenChange`) or uncontrolled like the web component.
  */
 import * as React from "react";
 import { KeyboardAvoidingView, Modal, Pressable, View } from "react-native";
