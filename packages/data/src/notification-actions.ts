@@ -1,3 +1,4 @@
+import { isRoutineChange } from "@duckbot/domain";
 import { ApiError, type ApiClient } from "./client";
 import type { NotificationAction } from "./platform";
 
@@ -22,6 +23,10 @@ export async function answerNotificationAction(
     const item = await api.getDeskItem(action.deskItemId);
     if (item.type !== "approval") return { status: "not-an-approval" };
     if (item.state !== "open") return { status: "already-answered" };
+    // The notification does not show the values of a Routine change: the User answers in Desk.
+    if (action.action === "approve" && isRoutineChange(item.meta["toolName"])) {
+      return { status: "open", deskItemId: action.deskItemId };
+    }
     const approvalId = item.meta["approvalId"] ?? item.refId;
     const approved = action.action === "approve";
     await api.resolveApproval(action.bot, approvalId, { approved });

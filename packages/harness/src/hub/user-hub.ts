@@ -36,6 +36,7 @@ import {
   VaultBackend,
   VENDOR_LABELS,
   bindingAllows,
+  notificationApproval,
   canApplyOnboardingAction,
   secretHint,
   suggestMcpActionClass,
@@ -1214,7 +1215,7 @@ export class UserHub extends Agent<HarnessEnv> {
   /** Tell the Bot's open sockets (toast or Desktop native notification). */
   private async broadcastDesk(
     botId: string,
-    value: { deskItemId: string; kind: string | null; title?: string; body?: string },
+    value: { deskItemId: string; kind: string | null; title?: string; body?: string; openOnly?: boolean },
   ) {
     const stub = (await getAgentByName(
       this.env.BotAgent as unknown as DurableObjectNamespace<Agent<HarnessEnv>>,
@@ -1233,6 +1234,7 @@ export class UserHub extends Agent<HarnessEnv> {
     await this.broadcastDesk(item.botId, {
       deskItemId: item.id,
       kind: wanted ? (kind ?? "done") : null,
+      openOnly: item.type === "approval" && !notificationApproval(item, bot.slug).approval,
       ...(wanted ? text : {}),
     }).catch(() => undefined);
     if (!needsYou || !kind || !settings.needsYou) return;
@@ -1241,7 +1243,7 @@ export class UserHub extends Agent<HarnessEnv> {
       ...text,
       url: "/desk",
       deskItemId: item.id,
-      ...(item.type === "approval" ? { approval: { bot: bot.slug, id: item.refId } } : {}),
+      ...notificationApproval(item, bot.slug),
     };
     const androidAuth = androidCredentials(this.env);
     if (androidAuth) {

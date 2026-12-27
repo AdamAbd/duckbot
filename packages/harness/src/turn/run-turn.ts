@@ -363,7 +363,8 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
             if (!i.toolCallId || interrupts.some((x) => x.interruptId === i.id)) continue;
             const toolName = i.metadata?.toolName ?? "";
             const tool = toolsByName.get(toolName);
-            const input = ledger.redactValue(i.metadata?.input ?? {});
+            const args = i.metadata?.input ?? {};
+            const input = ledger.redactValue(tool?.approvalInput ? await tool.approvalInput(args) : args);
             const actionClass = tool?.classify
               ? await tool.classify(input as never)
               : (tool?.actionClass ?? "destructive");

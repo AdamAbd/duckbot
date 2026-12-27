@@ -609,6 +609,7 @@ export const sections: Section[] = [
           meta="Waiting for you · 1 of 2"
           title="Send reply to Dana Lee"
           description="Gmail · dana@example.com"
+          onApprove={() => {}}
         />
         <RequestSecretCard title="Notion key needed" />
         <RequestSecretCard title="Notion key needed" status="saved" />
