@@ -192,7 +192,7 @@ Each shared component must keep one prop contract with `.web.tsx` and `.native.t
 
 **Exit criteria**
 
-- [ ] Each of the 21 feature groups has a list of routes, actions and missing states.
+- [x] Each of the 21 feature groups has a [list of routes, actions and missing states](../analysis/phase-3-feature-inventory.md).
 - [ ] The five tasks have a recorded result on web, Desktop and mobile.
 - [ ] Light and dark screenshots exist for each group at 390 px and 1440 px.
 
