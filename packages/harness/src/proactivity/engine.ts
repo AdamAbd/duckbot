@@ -3,11 +3,13 @@ import {
   canStartRun,
   CreateRoutineInput,
   CreateTriggerInput,
+  DEFAULT_APP_CATALOG,
   describeSchedule,
   isInQuietHours,
   isNothingToReport,
   localDayKey,
   MAX_ROUTINES_PER_BOT,
+  NewTrigger,
   nextDreamingRun,
   nextHeartbeat,
   nextRoutineRun,
@@ -15,6 +17,7 @@ import {
   publicHttpsAddress,
   reportedKey,
   routineChoices,
+  SeenTrigger,
   shouldFireTrigger,
   UpdateRoutineInput,
   usageWarningDue,
@@ -33,12 +36,14 @@ import {
   type RunNowStatus,
   type RunRecord,
   type TriggerEventInput,
+  type TriggerSnapshot,
   type TriggerView,
   type WatchBeforeWake,
 } from "@duckbot/domain";
 import * as schema from "@duckbot/db/bot-agent";
 import { and, desc, eq, gte, inArray, isNull, lt } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
+import { codedError } from "../hub/errors";
 import { runDreaming, type DreamPlanner } from "../memory/dreaming";
 import type { MemoryStore } from "../memory/memory-store";
 import { errorFields, logEvent } from "../observability/log";
@@ -101,6 +106,8 @@ export interface ProactivityPorts {
   postToChannel?: (channelId: string, markdown: string) => Promise<void>;
   /** Connected and enabled App names for this Bot (used to build the Heartbeat prompt). */
   connectedApps?: () => Promise<string[]>;
+  /** Whether this Bot can use an App (toolkit slug) now: a new or resumed Trigger needs it. */
+  appState?: (app: string) => Promise<"connected" | "off" | "not-connected">;
 }
 
 export function heartbeatPrompt(connectedApps: ReadonlyArray<string> = []): string {
@@ -132,6 +139,8 @@ function noExecutorReason(execution: ExecutionTarget) {
   if (execution === "desktop") return "desktop-offline";
   return execution === "computer" ? "computer-unavailable" : "no-executor";
 }
+
+const DEFAULT_TRIGGER_DEBOUNCE_MS = 60_000;
 
 const MISSED_HANDLED = "[conflict] This Missed Run is already handled";
 
@@ -982,19 +991,62 @@ export class Proactivity {
       .map((r) => this.toTrigger(r));
   }
 
-  /** Chat-only (`create_trigger`, Action Class `write`: it asks for Approval first). */
+  /** The values of a Trigger that an Approval shows, or null. */
+  triggerSnapshot(id: string): TriggerSnapshot | null {
+    const t = this.db.select().from(schema.triggers).where(eq(schema.triggers.id, id)).get();
+    if (!t) return null;
+    return {
+      app: t.app,
+      event: t.event,
+      title: t.title,
+      prompt: t.prompt,
+      debounceMs: t.debounceMs,
+      status: t.status,
+    };
+  }
+
+  /** A new Trigger with each default filled in, so the User confirms exactly what is saved. */
+  resolveNewTrigger(raw: unknown): NewTrigger {
+    const { app, event, title, prompt, debounceMs } = CreateTriggerInput.parse(raw);
+    return { app: app.toLowerCase(), event, title, prompt, debounceMs: debounceMs ?? DEFAULT_TRIGGER_DEBOUNCE_MS };
+  }
+
+  /**
+   * Checks an approved Trigger change against the values that the User saw. It runs when the User
+   * answers, so an error shows on the card and the card stays open, and again before the change. An
+   * Approval from an older version does not have all values, so it never passes.
+   */
+  async assertTriggerChange(toolName: string, shown: unknown): Promise<void> {
+    const created = toolName === "create_trigger" ? NewTrigger.safeParse(shown).data : undefined;
+    const seen = toolName === "create_trigger" ? undefined : SeenTrigger.safeParse(shown).data;
+    const app = created?.app ?? seen?.trigger.app;
+    if (!app) {
+      throw codedError("bad_request", "This request does not have all values. Select Deny, then ask the Bot again.");
+    }
+    const state = toolName === "pause_trigger" ? "connected" : await this.p.appState?.(app);
+    if (state !== "connected") {
+      const name = DEFAULT_APP_CATALOG.find((c) => c.toolkit === app)?.name ?? app;
+      throw codedError(
+        "bad_request",
+        state === "off"
+          ? `${name} is off for this Bot. Turn it on, then approve again.`
+          : `${name} is not connected. Connect it in Settings, then approve again.`,
+      );
+    }
+    // Last, with no `await` before the change. Only the status of a Trigger can change.
+    if (seen && this.triggerSnapshot(seen.triggerId)?.status !== seen.trigger.status) {
+      throw codedError("bad_request", "The Trigger changed after this request. Select Deny, then ask the Bot again.");
+    }
+  }
+
+  /** Only after an Approval (the Bot calls this through `create_trigger`). */
   createTrigger(raw: unknown): TriggerView {
-    const input = CreateTriggerInput.parse(raw);
     const row = {
+      ...this.resolveNewTrigger(raw),
       id: `trg_${crypto.randomUUID()}`,
       source: "composio" as const,
-      app: input.app.toLowerCase(),
-      event: input.event,
-      prompt: input.prompt,
       status: "active" as const,
-      debounceMs: input.debounceMs ?? 60_000,
       lastFiredAt: null,
-      title: input.title,
       createdAt: this.now().getTime(),
     };
     this.db.insert(schema.triggers).values(row).run();

@@ -282,7 +282,7 @@ function DeskApproval({
       kind="needs-you"
       source={waiting}
       body={approvalDescription(bot.name, approval)}
-      details={approvalRows(approval)}
+      details={approvalRows(approval, bot.name)}
       needsApproval={busy === null}
       {...(error ? { error } : {})}
       primaryAction={{

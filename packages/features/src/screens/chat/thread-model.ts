@@ -4,6 +4,7 @@ import {
   codingApproval,
   describeSchedule,
   isRoutineChange,
+  isTriggerChange,
   mustReadApproval,
   routineCard,
   isNothingToReport,
@@ -528,7 +529,11 @@ export function approvalDescription(
     return `${agent} wants to ${coding.kind === "command" ? "run this command" : "do this"}${on}.`;
   }
   const app = appName(a);
-  if (isRoutineChange(a.toolName)) return `${botName} wants to make this change.`;
+  if (a.toolName === "create_trigger") {
+    const slug = (a.input as { app?: unknown } | null)?.app;
+    return `${botName} wants to start work when this happens in ${typeof slug === "string" ? triggerApp(slug) : "an App"}.`;
+  }
+  if (isRoutineChange(a.toolName) || isTriggerChange(a.toolName)) return `${botName} wants to make this change.`;
   switch (a.actionClass) {
     case "send":
       return `${botName} wants to send this${app ? ` from your ${app}` : ""}.`;
@@ -670,7 +675,8 @@ export function codingDetails(a: Pick<ApprovalView, "toolName" | "input">): Appr
 }
 
 /** Every value of a request, never cut, redacted on the server. The same rows in chat and on Desk. */
-export function approvalRows(a: Pick<ApprovalView, "toolName" | "input">): ApprovalDetail[] {
+export function approvalRows(a: Pick<ApprovalView, "toolName" | "input">, botName: string): ApprovalDetail[] {
+  if (isTriggerChange(a.toolName)) return triggerDetails(a.input, botName);
   if (isRoutineChange(a.toolName)) return routineDetails(a.input);
   return a.toolName === "coding_agent" ? codingDetails(a) : (appDetails(a) ?? approvalDetails(a.input));
 }
@@ -734,7 +740,7 @@ export function approvalResult(
   const newRoutine = routineCard(a) !== null;
   const outcome = newRoutine
     ? "no Routine was created"
-    : isRoutineChange(a.toolName)
+    : isRoutineChange(a.toolName) || isTriggerChange(a.toolName)
       ? "nothing changed"
       : NO_ACTION[a.actionClass];
   const sentence = `${outcome.charAt(0).toUpperCase()}${outcome.slice(1)}`;
@@ -796,6 +802,37 @@ export function routineDetails(input: unknown): ApprovalDetail[] {
   const labelled = new Set(rows.map(([key]) => key));
   const others = Object.entries({ ...saved, ...changes }).filter(([key, value]) => !labelled.has(key) && value != null);
   return [...out, ...approvalDetails(Object.fromEntries(others))];
+}
+
+/** Every value of a Trigger change, never cut: the App, the event, the Bot, and what the Bot does. */
+export function triggerDetails(input: unknown, botName: string): ApprovalDetail[] {
+  if (!input || typeof input !== "object") return [];
+  const { trigger, triggerId: _id, ...created } = input as Record<string, unknown>;
+  const { title, app, event, prompt, debounceMs, status, ...others } = {
+    ...created,
+    ...(trigger && typeof trigger === "object" ? (trigger as Record<string, unknown>) : {}),
+  };
+  const row = (label: string, value: unknown) =>
+    typeof value === "string" && value ? [{ label, value: visibleText(value) }] : [];
+  return [
+    ...row("Name", title),
+    ...row("App", typeof app === "string" ? triggerApp(app) : null),
+    ...row("Event", event),
+    ...row("Bot", botName),
+    ...row("What the Bot does", prompt),
+    ...row("Starts at most", typeof debounceMs === "number" ? debounceText(debounceMs) : null),
+    ...row("Status now", typeof status === "string" ? fieldLabel(status) : null),
+    ...approvalDetails(others),
+  ];
+}
+
+function triggerApp(slug: string): string {
+  return APP_NAMES[slug.toLowerCase()] ?? fieldLabel(slug);
+}
+
+function debounceText(ms: number): string {
+  if (ms === 0) return "Each time the event occurs";
+  return ms === 60_000 ? "Once each minute" : `Once each ${(ms / 1000).toLocaleString("en")} seconds`;
 }
 
 /** `Every weekday at 07:00`. A schedule that these words cannot fully describe shows its exact text. */

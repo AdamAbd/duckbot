@@ -10,6 +10,7 @@ import {
   type LeaseHolder,
   type RoutineSnapshot,
   type RoutineView,
+  type TriggerSnapshot,
 } from "@duckbot/domain";
 import { z } from "zod";
 import type { TaskBoard } from "../tasks/task-board";
@@ -19,11 +20,10 @@ import type { Proactivity } from "./engine";
 
 /**
  * Chat-only Proactivity tools (harness.md §4): Users create, edit, and pause Routines and
- * Triggers by asking a Bot in chat; `/routines` is read-only. Routine and Task tools change only
- * Duck Bot's own records (Action Class `read`, like `request_secret`). `create_trigger` changes the
- * User's App account, so it is `write` and asks for Approval.
+ * Triggers by asking a Bot in chat; `/routines` is read-only. These tools change only
+ * Duck Bot's own records (Action Class `read`, like `request_secret`).
  *
- * A Routine works later with no User present. Each create, change, resume, and delete thus has
+ * A Routine or a Trigger works later with no User present. Each create, change, resume, and delete thus has
  * `alwaysAsk`: no Policy level and no Auto-Review can replace the answer of the User. In a
  * background Run, a pause asks too. `approvalInput` gives the Approval all saved values.
  *
@@ -56,13 +56,11 @@ const CreateRoutine = z.object({
 });
 
 const CreateTrigger = z.object({
-  app: z.string().min(1).max(64).describe("Connected App, for example 'gmail' or 'github'"),
-  event: z.string().min(1).max(128).describe("Composio trigger slug, for example 'GMAIL_NEW_GMAIL_MESSAGE'"),
-  title: z.string().min(1).max(120).describe("Plain words, for example 'New email from Dana Lee'"),
-  prompt: z.string().min(1).max(4000).describe("What to do when it happens"),
+  app: z.string().trim().min(1).max(64).describe("Connected App, for example 'gmail' or 'github'"),
+  event: z.string().trim().min(1).max(128).describe("Composio trigger slug, for example 'GMAIL_NEW_GMAIL_MESSAGE'"),
+  title: z.string().trim().min(1).max(120).describe("Plain words, for example 'New email from Dana Lee'"),
+  prompt: z.string().trim().min(1).max(4000).describe("What to do when it happens"),
 });
-
-const TriggerId = z.object({ triggerId: z.string().min(1) });
 
 const CreateTask = z.object({
   title: z.string().min(1).max(200),
@@ -97,6 +95,9 @@ const routineOut = (r: ReturnType<Proactivity["listRoutines"]>[number]) => ({
   codingAgent: r.codingAgent ?? null,
   nextRunAt: r.nextRunAt,
 });
+
+/** `trigger`: the values that the User saw. */
+type TriggerCall = { triggerId: string; trigger?: TriggerSnapshot | null };
 
 /** A call on one saved Routine, with the values that the User saw. */
 type SeenRoutine = { routineId: string; routine?: RoutineSnapshot };
@@ -136,6 +137,21 @@ export function proactivityTools(
     if (!routine || canonicalJson(routine) !== canonicalJson(engine.routineSnapshot(routineId))) {
       throw new Error("[conflict] The Routine changed after the User saw it. Nothing changed. Ask again.");
     }
+  };
+  const TriggerId = z.object({
+    triggerId: z
+      .string()
+      .min(1)
+      .refine((id) => engine.triggerSnapshot(id) !== null, { error: "Trigger not found. Call list_routines." }),
+  });
+  const withSavedTrigger = async ({ triggerId }: TriggerCall) => ({
+    triggerId,
+    trigger: engine.triggerSnapshot(triggerId),
+  });
+  const triggerTitle = ({ triggerId }: TriggerCall) => engine.triggerSnapshot(triggerId)?.title || "Trigger";
+  const setTrigger = (triggerId: string, status: "active" | "paused") => {
+    const t = engine.setTriggerStatus(triggerId, status);
+    return { id: t.id, title: t.title, status: t.status };
   };
   const tools: Array<HarnessTool<any>> = [
     {
@@ -235,27 +251,50 @@ export function proactivityTools(
     {
       name: "create_trigger",
       description:
-        "Start work when something happens in a connected App (for example a new email). This changes the User's App account, so it asks first.",
+        "Start work when something happens in a connected App (for example a new email). Duck Bot shows the values and asks the User to confirm.",
       source: "builtin",
       inputSchema: CreateTrigger,
-      actionClass: "write",
+      actionClass: "read",
+      alwaysAsk: true,
+      approvalInput: async (input: z.infer<typeof CreateTrigger>) => engine.resolveNewTrigger(input),
       label: () => "Adding a trigger",
       summary: (input: z.infer<typeof CreateTrigger>) => `Add a Trigger: ${input.title}`,
       execute: async (input: z.infer<typeof CreateTrigger>) => {
+        await engine.assertTriggerChange("create_trigger", input);
         const t = engine.createTrigger(input);
         return { id: t.id, title: t.title, status: t.status };
       },
     },
     {
       name: "pause_trigger",
-      description: "Pause or resume a Trigger.",
+      description: "Pause a Trigger. It keeps its settings and starts no work. To resume it, call resume_trigger.",
       source: "builtin",
-      inputSchema: TriggerId.extend({ paused: z.boolean().default(true) }),
+      // An older version could resume with `paused: false`. Such a call must fail, not pause.
+      inputSchema: TriggerId.extend({ paused: z.literal(true).optional().describe("Leave empty") }),
       actionClass: "read",
-      label: () => "Changing a trigger",
-      execute: async ({ triggerId, paused }: { triggerId: string; paused: boolean }) => {
-        const t = engine.setTriggerStatus(triggerId, paused ? "paused" : "active");
-        return { id: t.id, status: t.status };
+      alwaysAsk: background,
+      approvalInput: withSavedTrigger,
+      label: () => "Pausing a trigger",
+      summary: (input: TriggerCall) => `Pause a Trigger: ${triggerTitle(input)}`,
+      execute: async (input: TriggerCall) => {
+        // In chat, a pause can run with no question: then there are no values to compare.
+        if (background || input.trigger) await engine.assertTriggerChange("pause_trigger", input);
+        return setTrigger(input.triggerId, "paused");
+      },
+    },
+    {
+      name: "resume_trigger",
+      description: "Resume a paused Trigger. Duck Bot asks the User to confirm.",
+      source: "builtin",
+      inputSchema: TriggerId,
+      actionClass: "read",
+      alwaysAsk: true,
+      approvalInput: withSavedTrigger,
+      label: () => "Resuming a trigger",
+      summary: (input: TriggerCall) => `Resume a Trigger: ${triggerTitle(input)}`,
+      execute: async (input: TriggerCall) => {
+        await engine.assertTriggerChange("resume_trigger", input);
+        return setTrigger(input.triggerId, "active");
       },
     },
     {
