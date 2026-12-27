@@ -58,18 +58,19 @@ describe("BotPanelHost · Policy", () => {
     );
     const overlay = document.querySelector('[data-slot="sheet-overlay"]');
     expect(overlay).toBeTruthy();
-    expect(overlay?.className).not.toMatch(/bg-black|backdrop-blur/);
+    expect(overlay?.className).not.toMatch(/bg-alpha-black-10/);
   });
 
   it("keeps the backdrop inside the chat when the sidebar changes width", () => {
     const shell = (width: number, open: boolean) => (
-      <AppShell sidebar={<aside style={{ width }} />} blurMain={open}>
+      <AppShell sidebar={<aside style={{ width }} />} dimMain={open}>
         Chat
       </AppShell>
     );
     const { container, rerender } = render(shell(320, true));
     const backdrop = () => container.querySelector('[data-slot="main-backdrop"]');
     expect(backdrop()?.parentElement?.tagName).toBe("MAIN");
+    expect(backdrop()?.className).toMatch(/bg-alpha-black-10/);
     rerender(shell(52, true));
     expect(backdrop()?.parentElement?.tagName).toBe("MAIN");
     rerender(shell(52, false));

@@ -1,4 +1,4 @@
-import { Materials } from "./materials";
+import { SwitchComparison } from "./switch-comparison";
 import { Bell, Check, Plus } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -232,7 +232,7 @@ function ToolbarDemo() {
 }
 
 export const sections: Section[] = [
-  { id: "materials", title: "Liquid Glass · Switch comparison", render: () => <Materials /> },
+  { id: "switch-comparison", title: "Switch comparison", render: () => <SwitchComparison /> },
   {
     id: "primitives",
     title: "Global primitives",

@@ -1,50 +1,73 @@
 import { ApiError, useEmailSettings, useResolveApproval } from "@duckbot/data";
-import { effectiveApprovalStatus, isRoutineChange } from "@duckbot/domain";
+import { effectiveApprovalStatus, isRoutineChange, routineCard } from "@duckbot/domain";
 import { ApprovalCard, ApprovalResult, EmailSendPreview } from "@duckbot/ui";
 import { useRef, useState } from "react";
 import { toast } from "@duckbot/ui";
+import { CreatedRoutineCard, NewRoutineCard } from "./routine-card";
 import { approvalDescription, approvalDetails, emailPreview, routineDetails, type ApprovalView } from "./thread-model";
 
 type Busy = "approving" | "denying" | null;
+/** `choice`: the selected time of a Routine card. */
+type Answer = { editedArgs?: unknown; choice?: number };
 
 /** Resolve through REST; the card changes only when the server confirms (ADR 0011). */
 export function useApprovalActions(bot: string) {
   const resolve = useResolveApproval(bot);
   const pending = useRef(new Set<string>());
   const [busy, setBusy] = useState<Record<string, Busy>>({});
-  const answer = (id: string, approved: boolean, editedArgs?: unknown) => {
+  /** Errors that the card itself shows. */
+  const [errors, setErrors] = useState<Record<string, string | null>>({});
+  const answer = (id: string, approved: boolean, { editedArgs, choice }: Answer = {}) => {
     if (pending.current.has(id)) return;
     pending.current.add(id);
+    setErrors((e) => ({ ...e, [id]: null }));
     setBusy((b) => ({ ...b, [id]: approved ? "approving" : "denying" }));
     void resolve
-      .mutateAsync({ id, approved, ...(editedArgs !== undefined ? { editedArgs } : {}) })
-      .catch((error: unknown) =>
+      .mutateAsync({
+        id,
+        approved,
+        ...(editedArgs !== undefined ? { editedArgs } : {}),
+        ...(choice !== undefined ? { choice } : {}),
+      })
+      .catch((error: unknown) => {
+        if (choice !== undefined) {
+          const message =
+            error instanceof ApiError && error.status < 500
+              ? error.message
+              : "Could not confirm that the Routine was created. Try again.";
+          setErrors((e) => ({ ...e, [id]: message }));
+          return;
+        }
         toast.error(
           error instanceof ApiError && error.status === 409
             ? "This was already answered."
             : "Couldn't send your answer. Try again.",
-        ),
-      )
+        );
+      })
       .finally(() => {
         pending.current.delete(id);
         setBusy((b) => ({ ...b, [id]: null }));
       });
   };
-  return { busy, answer };
+  return { busy, errors, answer };
 }
 
 /** Inline Approval card, result row, or expired card (lane C1–C4, C8). */
 export function ApprovalBlock({
+  bot,
   approval,
   botName,
   busy,
+  error,
   onAnswer,
   now,
 }: {
+  bot: string;
   approval: ApprovalView;
   botName: string;
   busy: Busy;
-  onAnswer: (approved: boolean, editedArgs?: unknown) => void;
+  error?: string | null;
+  onAnswer: (approved: boolean, answer?: Answer) => void;
   now: number;
 }) {
   const [editing, setEditing] = useState(false);
@@ -53,6 +76,21 @@ export function ApprovalBlock({
   const maybeEmail = status === "pending" && emailPreview(approval) !== null;
   // M8: Cloudflare Email Service `E_DAILY_LIMIT_EXCEEDED` today -> Send is disabled.
   const emailSettings = useEmailSettings({ enabled: maybeEmail });
+  const card = routineCard(approval);
+  if (card && status === "approved") return <CreatedRoutineCard bot={bot} approvalId={approval.id} card={card} />;
+  if (card && status === "denied") return <ApprovalResult result="denied" label="No Routine was created" />;
+  if (card)
+    return (
+      <NewRoutineCard
+        card={card}
+        expired={status === "expired"}
+        busy={busy}
+        error={error ?? null}
+        now={now}
+        onCreate={(choice) => onAnswer(true, { choice })}
+        onCancel={() => onAnswer(false)}
+      />
+    );
   if (status === "approved") return <ApprovalResult result="approved" label={`You approved · ${approval.summary}`} />;
   const routine = isRoutineChange(approval.toolName);
   if (status === "denied")
@@ -83,7 +121,7 @@ export function ApprovalBlock({
           onAnswer(
             true,
             draft !== null && draft !== email.body
-              ? { ...(approval.input as Record<string, unknown>), [email.bodyKey]: draft }
+              ? { editedArgs: { ...(approval.input as Record<string, unknown>), [email.bodyKey]: draft } }
               : undefined,
           )
         }

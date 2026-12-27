@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import type { ComposerProps } from "@duckbot/ui";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { FeaturesRoot } from "../../app/config";
-import { Providers, fakeClient } from "../settings/test-utils";
+import { Providers, Signed, USER, fakeClient, fakeStorage } from "../settings/test-utils";
 import { SurfaceComposer } from "./surface-composer";
 
 /** The native editor is in a WebView: its reports come late, also after a new mount. */
@@ -25,27 +25,28 @@ afterEach(() => {
   mounts.length = 0;
 });
 
-function setup() {
+async function setup() {
   let fail!: (error: Error) => void;
   const deliver = vi
     .fn<(text: string, key: string) => Promise<unknown>>()
     .mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)))
     .mockResolvedValue({ ok: true });
-  const values = new Map<string, string>();
-  const storage = { get: (k: string) => values.get(k) ?? null, set: (k: string, v: string) => void values.set(k, v) };
   render(
-    <Providers client={fakeClient({})}>
-      <FeaturesRoot config={{ storage }}>
-        <SurfaceComposer draftKey="draft" placeholder="Message" deliver={deliver} />
+    <Providers client={fakeClient({ me: async () => ({ user: USER, bots: [] }) })}>
+      <FeaturesRoot config={{ storage: fakeStorage() }}>
+        <Signed>
+          <SurfaceComposer draftKey="draft" placeholder="Message" deliver={deliver} />
+        </Signed>
       </FeaturesRoot>
     </Providers>,
   );
+  await waitFor(() => expect(mounts).toHaveLength(1));
   act(() => mounts[0]!.onSubmit?.({ markdown: "First", mentions: [] }));
   return { deliver, fail: () => act(async () => fail(new Error("network"))) };
 }
 
 it("ignores a late report of the cleared editor", async () => {
-  const { fail } = setup();
+  const { fail } = await setup();
   const old = mounts[0]!;
   await fail();
   expect(mounts[1]!.defaultValue).toBe("First");
@@ -55,7 +56,7 @@ it("ignores a late report of the cleared editor", async () => {
 });
 
 it("puts newer text back when its report comes after the failed text returned", async () => {
-  const { fail } = setup();
+  const { fail } = await setup();
   const old = mounts[0]!;
   await fail();
   act(() => old.onChange?.("Newer"));
@@ -64,7 +65,7 @@ it("puts newer text back when its report comes after the failed text returned", 
 });
 
 it("does not put the text back when its first report comes after Retry", async () => {
-  const { deliver, fail } = setup();
+  const { deliver, fail } = await setup();
   await fail();
   const returned = mounts[1]!;
   await act(async () => screen.getByRole("button", { name: "Retry" }).click());
