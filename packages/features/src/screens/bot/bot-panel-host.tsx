@@ -1,6 +1,17 @@
 import { useBotSettings, useBots, useMe } from "@duckbot/data";
-import { BotPanel, Box, PLATFORM, Text, Sheet, SheetContent, SheetTitle, type BotPanelView } from "@duckbot/ui";
-import { useCallback, useRef, type ReactNode } from "react";
+import {
+  ActionDialog,
+  BotPanel,
+  Box,
+  PLATFORM,
+  Text,
+  Sheet,
+  SheetContent,
+  SheetTitle,
+  useIsMobile,
+  type BotPanelView,
+} from "@duckbot/ui";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { useOverlayNavigation } from "../settings/navigation";
 import { settingsParams } from "../settings/settings-route";
 import { BotComputer } from "../computer/bot-computer";
@@ -20,7 +31,7 @@ const DRILL_TITLES = { brain: "Brain", apps: "Apps", skills: "Skills", computer:
 const MEMORY_TITLES: Record<MemoryDrill, string> = {
   profile: "About you",
   "long-term": "Long-term memory",
-  changes: "Changes",
+  changes: "Memory changes",
   activity: "Activity log",
   export: "Export memory",
 };
@@ -30,9 +41,9 @@ export interface BotPanelHostProps {
   bot?: string;
   /**
    * Memory screens (another agent owns them). Called for `?panel=memory&view=<drill>` and
-   * `&export=memory`. Without it the drill shows a short placeholder.
+   * `&export=memory`. `open` is false for a dialog that is closed. Without it the drill shows a short placeholder.
    */
-  renderMemory?: (drill: MemoryDrill, bot: string) => ReactNode;
+  renderMemory?: (drill: MemoryDrill, bot: string, open: boolean) => ReactNode;
 }
 
 /**
@@ -69,6 +80,15 @@ function OpenPanel({ slug, renderMemory }: { slug: string; renderMemory?: BotPan
       }),
     [set, state.tab, nav.search],
   );
+
+  const phone = useIsMobile();
+  const memory = state.tab === "memory" ? state.drill : null;
+  const memoryView = (drill: MemoryDrill, shown = true) =>
+    renderMemory && bot ? (
+      renderMemory(drill, bot.slug, shown)
+    ) : (
+      <Text className="text-sm text-muted-foreground">This part of Memory opens here soon.</Text>
+    );
 
   let drillTitle: string | null = null;
   let body: ReactNode;
@@ -118,20 +138,25 @@ function OpenPanel({ slug, renderMemory }: { slug: string; renderMemory?: BotPan
         />
       );
     }
-  } else if (state.drill) {
+  } else if (state.drill && state.drill !== "export" && !phone) {
     drillTitle = MEMORY_TITLES[state.drill];
-    body = renderMemory ? (
-      renderMemory(state.drill, bot.slug)
-    ) : (
-      <Text className="text-sm text-muted-foreground">This part of Memory opens here soon.</Text>
-    );
+    body = memoryView(state.drill);
   } else {
     body = (
-      <MemoryTab
-        onOpen={(view) =>
-          set(view === "export" ? botPanelParams("memory", { export: "memory" }) : botPanelParams("memory", { view }))
-        }
-      />
+      <>
+        <MemoryTab
+          onOpen={(view) =>
+            set(view === "export" ? botPanelParams("memory", { export: "memory" }) : botPanelParams("memory", { view }))
+          }
+        />
+        {/* A dialog, and a drawer on a phone. It stays mounted: if not, Escape also closes the panel. */}
+        {renderMemory ? memoryView("export", memory === "export") : null}
+        {phone ? (
+          <MemoryDrawer drill={memory === "export" ? null : memory} onClose={back}>
+            {memoryView}
+          </MemoryDrawer>
+        ) : null}
+      </>
     );
   }
 
@@ -154,7 +179,10 @@ function OpenPanel({ slug, renderMemory }: { slug: string; renderMemory?: BotPan
     <Sheet
       open
       onOpenChange={(open) => {
-        if (!open) close();
+        if (open) return;
+        // Escape or a press outside belongs to the Memory drawer or the export dialog above the panel.
+        if (memory && !drillTitle) back();
+        else close();
       }}
     >
       <SheetContent
@@ -183,5 +211,33 @@ function OpenPanel({ slug, renderMemory }: { slug: string; renderMemory?: BotPan
         {panel}
       </SheetContent>
     </Sheet>
+  );
+}
+
+/** On a phone, a Memory page is a drawer over the Memory tab: a grabber, and no ×. */
+function MemoryDrawer({
+  drill,
+  onClose,
+  children,
+}: {
+  drill: MemoryDrill | null;
+  onClose: () => void;
+  children: (drill: MemoryDrill) => ReactNode;
+}) {
+  // The last page stays while the drawer closes.
+  const [last, setLast] = useState(drill);
+  if (drill && drill !== last) setLast(drill);
+  const shown = drill ?? last;
+  if (!shown) return null;
+  return (
+    <ActionDialog
+      open={drill !== null}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      title={MEMORY_TITLES[shown]}
+    >
+      {children(shown)}
+    </ActionDialog>
   );
 }

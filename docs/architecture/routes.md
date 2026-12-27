@@ -220,7 +220,7 @@ The names below are planned for M23. M35 adds `app=<id>`. The current code uses 
 - `/chat/<bot>?panel=policy&mode=custom` — Policy `Custom` tab (per-Action-Class controls)
 - `/chat/<bot>?panel=memory` — Profile, Long-term Memory, Memory Changelog, Dreaming, and JSON/Markdown export
 
-Bot Panel drill-ins add `&view=<name>` (or `&export=memory` for export; full-screen or dialog on mobile):
+Bot Panel drill-ins add `&view=<name>` (or `&export=memory` for export). On a phone, each Memory page is a drawer over the `Memory` tab, and Back returns to that tab. The other drill-ins are full-screen on mobile:
 
 - `/chat/<bot>?panel=profile&view=models` — Per-Bot Model Slots (`Main Model`, `Background Model`, `Backup Model`), Effort overrides, and Advanced Models ([M37](../roadmap/phase-3-models.md))
 - `/chat/<bot>?panel=profile&view=apps` — Per-Bot App toggles
@@ -229,6 +229,9 @@ Bot Panel drill-ins add `&view=<name>` (or `&export=memory` for export; full-scr
 - `/chat/<bot>?panel=profile&view=computers` — Execution target (`Desktop` or `Computer`) and `Folders`: each allowed folder, and the one where the Bot starts
 - `/chat/<bot>?panel=profile&delete=1` — Delete Bot dialog. The Chief of Staff does not have it
 - `/chat/<bot>?panel=policy&view=runs` — Heartbeat (switch and quiet hours) and Run limits (Runs per day, Coding Agent time limit)
+- `/chat/<bot>?panel=memory&view=profile` — Profile facts with `Remove`, and Profile Proposals
+- `/chat/<bot>?panel=memory&view=long-term` — Long-term Memory with search and `Forget`
+- `/chat/<bot>?panel=memory&view=changes` — Memory Changelog with `Undo`
 - `/chat/<bot>?panel=memory&view=activity` — Activity Log for one day, with search across archived days
 - `/chat/<bot>?panel=memory&export=memory` — Export Memory dialog (Markdown or JSON)
 

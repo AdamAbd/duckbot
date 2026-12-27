@@ -70,7 +70,7 @@ The owner closed the open questions of 21 tickets. The code has only the changes
 | Actions in Groups, Channels, and Threads | `Show steps` is available. `Retry` and `Edit` are not, because other Bots can have replied to the message. | [#52](https://github.com/AdamAbd/duckbot/issues/52) |
 | Approvals on Desk | Desk shows each pending Approval, also from an open chat. An answer or a cancellation closes it in both places. Duck Bot sends no push for a chat that is open. | [#55](https://github.com/AdamAbd/duckbot/issues/55) |
 | Profile Proposal store | The separate store on the server is correct ([ADR 0002](../adr/0002-agents-sdk-host-tanstack-ai-loop.md)). | [#55](https://github.com/AdamAbd/duckbot/issues/55), [#56](https://github.com/AdamAbd/duckbot/issues/56) |
-| Long-term Memory | The User cannot edit an entry directly. The User selects `Forget`, or tells the Bot the correction in chat. | [#56](https://github.com/AdamAbd/duckbot/issues/56) |
+| Long-term Memory | The User cannot edit an entry directly. The User selects `Forget`, or tells the Bot the correction in chat. Done. | [#56](https://github.com/AdamAbd/duckbot/issues/56) |
 | Paused Routines | They show in a section `Paused` below the agenda. The User resumes them in chat. | [#57](https://github.com/AdamAbd/duckbot/issues/57) |
 | Bot of a new Task | New Task keeps the Bot field. The default is the Bot of the active filter, or the Chief of Staff. | [#60](https://github.com/AdamAbd/duckbot/issues/60) |
 | Release of a Task | The Task goes to `To do`. | [#62](https://github.com/AdamAbd/duckbot/issues/62) |

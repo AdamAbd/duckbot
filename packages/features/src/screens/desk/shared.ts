@@ -1,4 +1,4 @@
-import { useBots } from "@duckbot/data";
+import { ApiError, useBots } from "@duckbot/data";
 import type { Bot } from "@duckbot/domain";
 import type { DuckCharacter } from "@duckbot/ui";
 import { useSession } from "../../app/session";
@@ -14,6 +14,11 @@ export function characterOf(bot: Pick<Bot, "slug" | "role"> | undefined): DuckCh
   if (!bot) return "chief-of-staff";
   if ((CHARACTERS as readonly string[]).includes(bot.slug)) return bot.slug as DuckCharacter;
   return bot.role === "chief-of-staff" ? "chief-of-staff" : "research-bot";
+}
+
+/** Why an answer failed. The server gives a short reason for a refusal. */
+export function answerError(error: unknown, fallback: string): string {
+  return error instanceof ApiError && error.status >= 400 && error.status < 500 ? error.message : fallback;
 }
 
 export function useTimezone(): string {
