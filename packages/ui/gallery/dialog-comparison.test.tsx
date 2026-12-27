@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { dialogs, makeDialog } from "./dialog-fixture";
 
 afterEach(cleanup);
@@ -61,6 +63,44 @@ for (const parts of dialogs) {
         expect(screen.queryByRole("dialog")).toBeNull();
         expect(document.activeElement).toBe(outer);
       });
+    });
+
+    it("resets a form to its first values and starts again after it closes", async () => {
+      render(
+        <Example title="Profile">
+          <form>
+            <input aria-label="Name" defaultValue="Alex" />
+            <button type="reset">Reset</button>
+          </form>
+        </Example>,
+      );
+      const name = () => screen.getByLabelText<HTMLInputElement>("Name");
+      await open("Profile");
+      fireEvent.change(name(), { target: { value: "Sam" } });
+      fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+      expect(name().value).toBe("Alex");
+      fireEvent.change(name(), { target: { value: "Sam" } });
+      escape();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await open("Profile");
+      expect(name().value).toBe("Alex");
+    });
+
+    // UI SDK cannot render an open dialog on the server.
+    it.skipIf(parts[0] === "UI SDK")("hydrates a dialog that is open on the first render", async () => {
+      const page = <Example title="Materials" defaultOpen />;
+      const container = document.createElement("div");
+      container.innerHTML = renderToString(page);
+      document.body.append(container);
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      const recovered = vi.fn();
+      const root = hydrateRoot(container, page, { onRecoverableError: recovered });
+      expect(await screen.findByRole("dialog", { name: "Materials" })).toBeTruthy();
+      expect(recovered).not.toHaveBeenCalled();
+      expect(errors.mock.calls.filter(([text]) => /hydrat|did not match/i.test(String(text)))).toEqual([]);
+      errors.mockRestore();
+      root.unmount();
+      container.remove();
     });
   });
 }
