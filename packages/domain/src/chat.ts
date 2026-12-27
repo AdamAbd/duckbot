@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ChatFileState } from "./chat-files";
 import { Id, Timestamp } from "./ids";
+import { Reaction } from "./reaction";
 import { MessageDelivery } from "./work";
 
 /**
@@ -81,6 +82,8 @@ export const ChatMessage = z.object({
   runId: z.string().nullable().default(null),
   /** `waiting` = sent while the Bot works and not read yet (shows `Waiting…`). */
   delivery: MessageDelivery.default("sent"),
+  /** At most one for each author. A Reaction from a newer server must not break the list of messages. */
+  reactions: z.array(Reaction).optional().catch(undefined),
   createdAt: Timestamp,
 });
 export type ChatMessage = z.infer<typeof ChatMessage>;

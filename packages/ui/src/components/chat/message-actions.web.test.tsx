@@ -6,6 +6,14 @@ import { ChatMessage } from "./chat-message.web";
 import { MessageSelection } from "./message-actions.web";
 import type { MessageAction, MessagePart } from "./message-actions.types";
 
+// The real list has 1,900 emojis. jsdom is slow with them.
+vi.mock("../../lib/emojis.gen", () => ({
+  EMOJI_GROUPS: [
+    ["Smileys", "😀 grinning face\n😺 smiling cat"],
+    ["Activities", "🎉 party popper"],
+  ],
+}));
+
 beforeAll(() => {
   // jsdom has no layout.
   Range.prototype.getBoundingClientRect = () => new DOMRect(50, 0, 80, 0);
@@ -244,5 +252,109 @@ describe("selected text", () => {
     setup();
     select(screen.getByText("After"));
     expect(screen.queryByRole("toolbar", { name: "Selected text" })).toBeNull();
+  });
+});
+
+describe("React", () => {
+  function reactSetup(selected: string | null = null, sender: "bot" | "user" = "bot") {
+    const onPick = vi.fn();
+    const actions: MessageAction[] = [
+      {
+        id: "react",
+        label: "React",
+        places: ["bar"],
+        shortcut: "e",
+        picker: { quick: ["👍", "👎", "🎉"], recent: ["🦆"], selected, onPick },
+      },
+      { id: "copy", label: "Copy", places: ["bar", "touch"], shortcut: "c", onAction: vi.fn() },
+    ];
+    const reactions = [
+      { emoji: "👀", label: "Chief reacted 👀", mine: false },
+      ...(selected ? [{ emoji: selected, label: `You reacted ${selected}`, mine: true, waiting: true }] : []),
+    ];
+    render(<ChatMessage sender={sender} text="Hello" actions={actions} reactions={reactions} />);
+    return {
+      onPick,
+      message: screen.getByRole("group", { name: sender === "bot" ? "Reply" : "Your message" }),
+      user: userEvent.setup(),
+    };
+  }
+
+  it("opens the quick emojis with E, picks with the keyboard, and goes back to the message", async () => {
+    const { onPick, message, user } = reactSetup();
+    await user.tab();
+    await user.keyboard("e");
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "React 👍" })));
+    await user.keyboard("{ArrowRight}{ArrowRight}");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "React 🎉" }));
+    await user.keyboard("{Enter}");
+    expect(onPick).toHaveBeenCalledExactlyOnceWith("🎉");
+    await waitFor(() => expect(document.activeElement).toBe(message));
+    expect(screen.queryByRole("toolbar", { name: "Quick reactions" })).toBeNull();
+  });
+
+  it("closes with a second press on the button after E opened it", async () => {
+    const { user } = reactSetup();
+    await user.tab();
+    await user.keyboard("e");
+    await screen.findByRole("toolbar", { name: "Quick reactions" });
+    fireEvent.click(screen.getByRole("button", { name: "React", hidden: true }));
+    await waitFor(() => expect(screen.queryByRole("toolbar", { name: "Quick reactions" })).toBeNull());
+  });
+
+  it("has all emojis with a search, groups and arrow keys", async () => {
+    const { onPick, message, user } = reactSetup();
+    fireEvent.pointerMove(message);
+    fireEvent.click(screen.getByRole("button", { name: "React" }));
+    fireEvent.click(await screen.findByRole("button", { name: "All emojis" }));
+    const search = await screen.findByRole("textbox", { name: "Search emojis" });
+    await screen.findByRole("region", { name: "Smileys" });
+    expect(screen.getAllByRole("region").map((r) => r.getAttribute("aria-label"))).toEqual([
+      "Recent",
+      "Smileys",
+      "Activities",
+    ]);
+    fireEvent.change(search, { target: { value: "smile cat" } });
+    expect(screen.getAllByRole("region")).toHaveLength(1);
+    act(() => search.focus());
+    await user.keyboard("{ArrowDown}");
+    expect(document.activeElement?.getAttribute("aria-label")).toMatch(/cat/);
+    await user.keyboard("{ArrowUp}");
+    expect(document.activeElement).toBe(search);
+    fireEvent.change(search, { target: { value: "qqq" } });
+    expect(screen.getByRole("status").textContent).toBe("No emojis found");
+    fireEvent.change(search, { target: { value: "party popper" } });
+    await user.keyboard("{Enter}");
+    expect(onPick).toHaveBeenCalledExactlyOnceWith("🎉");
+  });
+
+  it("shows the reactions, and a press on the own one removes it", () => {
+    const { onPick } = reactSetup("🎉", "user");
+    expect(screen.getByRole("img", { name: "Chief reacted 👀" }).className).not.toContain("opacity-50");
+    const own = screen.getByRole("button", { name: "You reacted 🎉. Remove" });
+    expect(own.className).toContain("opacity-50");
+    fireEvent.click(own);
+    expect(onPick).toHaveBeenCalledExactlyOnceWith("🎉");
+  });
+
+  it("shows the quick emojis above the lifted message, and opens the full list in a drawer", async () => {
+    vi.useFakeTimers();
+    window.matchMedia ??= (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as never;
+    const { onPick, message } = reactSetup("👎");
+    const hold = () => {
+      fireEvent.pointerDown(message, { pointerType: "touch" });
+      act(() => void vi.advanceTimersByTime(500));
+      fireEvent.pointerUp(message, { pointerType: "touch" });
+    };
+    hold();
+    expect(screen.getByRole("button", { name: "React 👎" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "React 👍" }));
+    expect(onPick).toHaveBeenCalledExactlyOnceWith("👍");
+    expect(screen.queryByRole("button", { name: "React 👍" })).toBeNull();
+    hold();
+    fireEvent.click(screen.getByRole("button", { name: "All emojis" }));
+    vi.useRealTimers();
+    const drawer = await screen.findByRole("dialog", { name: "All emojis" });
+    expect(drawer.contains(await screen.findByRole("textbox", { name: "Search emojis" }))).toBe(true);
   });
 });

@@ -23,6 +23,7 @@ import { FakeTextAdapter, type FakeResponse } from "@tanstack/ai/testing";
  * | `/useapp <SLUG> [json]`   | `use_app_tool`.                                                  |
  * | `/memory <text>`          | `remember` (only when the Memory component registers it).        |
  * | `/think <text>`           | Thinking text, then `Echo: <text>`.                              |
+ * | `/emoji <emoji>`          | Only that text: one emoji becomes a reaction of the Bot.         |
  * | `/loop`                   | The same `echo_read` call 7 times (loop guard blocks the 6th).   |
  * | `Email from …` + `/probe`  | The first `/probe` line of an Email Run body (M8 E2E).           |
  * | Transcript + `/probe`     | The last line of a Group or Channel transcript, from the User.    |
@@ -159,6 +160,8 @@ export function echoResponse(messages: ReadonlyArray<ModelMessage>, callIndex: n
       return call("echo_read", { q: "loop" });
     case "/openui":
       return { text: echoOpenUi(arg) };
+    case "/emoji":
+      return { text: arg };
     case "/think":
       return { thinking: `Thinking about: ${arg}`, text: `Echo: ${arg}` };
     default:

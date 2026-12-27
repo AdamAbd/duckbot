@@ -1,4 +1,12 @@
-import { CodingOutputChunk, CodingRun, ConversationKind, TurnState, TurnStatus, WorkStep } from "@duckbot/domain";
+import {
+  CodingOutputChunk,
+  CodingRun,
+  ConversationKind,
+  MessageReactions,
+  TurnState,
+  TurnStatus,
+  WorkStep,
+} from "@duckbot/domain";
 import { z } from "zod";
 
 /**
@@ -84,6 +92,8 @@ export const DUCKBOT_EVENTS = {
   runChunk: "duckbot.run-chunk",
   /** `{ activeTurns: TurnState[] }` — sent once on connect. */
   hello: "duckbot.hello",
+  /** `{ threadId, messageId, reactions }` — the reactions of one message changed; refetch messages. */
+  reactionUpdated: "duckbot.reaction-updated",
   /** `{ threadId, runId, messageId, delivery: "waiting" }` — a message sent while the Bot works. */
   steer: "duckbot.steer",
   /** `{ threadId, runId, messageIds }` — the Bot read waiting messages (drop `Waiting…`). */
@@ -144,6 +154,7 @@ export const RunChunkValue = z.object({
   chunk: z.record(z.string(), z.unknown()),
 });
 export const HelloValue = z.object({ activeTurns: z.array(TurnState) });
+export const ReactionUpdatedValue = MessageReactions.extend({ threadId: z.string() });
 export const SteerValue = z.object({
   threadId: z.string(),
   runId: z.string(),
@@ -180,6 +191,7 @@ export type DuckbotEvent =
   | { name: typeof DUCKBOT_EVENTS.workStep; value: z.infer<typeof WorkStepValue> }
   | { name: typeof DUCKBOT_EVENTS.runChunk; value: z.infer<typeof RunChunkValue> }
   | { name: typeof DUCKBOT_EVENTS.hello; value: z.infer<typeof HelloValue> }
+  | { name: typeof DUCKBOT_EVENTS.reactionUpdated; value: z.infer<typeof ReactionUpdatedValue> }
   | { name: typeof DUCKBOT_EVENTS.steer; value: z.infer<typeof SteerValue> }
   | { name: typeof DUCKBOT_EVENTS.steerRead; value: z.infer<typeof SteerReadValue> }
   | { name: typeof DUCKBOT_EVENTS.error; value: z.infer<typeof ErrorValue> }
@@ -200,6 +212,7 @@ const EVENT_SCHEMAS: Record<string, z.ZodType> = {
   [DUCKBOT_EVENTS.workStep]: WorkStepValue,
   [DUCKBOT_EVENTS.runChunk]: RunChunkValue,
   [DUCKBOT_EVENTS.hello]: HelloValue,
+  [DUCKBOT_EVENTS.reactionUpdated]: ReactionUpdatedValue,
   [DUCKBOT_EVENTS.steer]: SteerValue,
   [DUCKBOT_EVENTS.steerRead]: SteerReadValue,
   [DUCKBOT_EVENTS.error]: ErrorValue,

@@ -43,6 +43,18 @@ function Toaster({ className, position }: BoxProps & { position?: string }) {
               )
             ) : null}
           </View>
+          {t.action ? (
+            <Pressable
+              role="button"
+              hitSlop={12}
+              onPress={() => {
+                t.action?.onClick();
+                toast.dismiss(t.id);
+              }}
+            >
+              <Text className="font-medium underline">{t.action.label}</Text>
+            </Pressable>
+          ) : null}
         </Pressable>
       ))}
     </View>
