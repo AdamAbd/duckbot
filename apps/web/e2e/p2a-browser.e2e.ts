@@ -246,6 +246,40 @@ describe("P2A screens", () => {
   const tile = (state: string) =>
     `document.querySelectorAll('[data-slot="attachment-tile"][data-file-state="${state}"]').length`;
 
+  it("waits offline, uploads one time, refuses a large file, and opens the preview (M21)", () => {
+    a.open(`${servers.webUrl}/chat/research-bot`);
+    a.waitFor(`!!document.querySelector('[contenteditable="true"]')`, 30_000);
+    // Count the uploads of the page.
+    a.js(`(() => {
+      window.uploads = 0;
+      const send = XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.send = function (body) { window.uploads += 1; return send.call(this, body); };
+      window.dispatchEvent(new Event("offline"));
+      return true;
+    })()`);
+    drop(
+      `new File(["<b>plain</b>"], "plain.txt", { type: "text/plain" }), new File([new Uint8Array(5 * 1024 * 1024 + 1)], "large.pdf", { type: "application/pdf" })`,
+    );
+    a.waitText("large.pdf is over 5 MB.");
+    a.waitFor(`${tile("waiting")} === 1`);
+    expect(a.js<number>("window.uploads")).toBe(0);
+    a.js(`window.dispatchEvent(new Event("online"))`);
+    a.waitFor(`${tile("idle")} === 1`, 30_000);
+    expect(a.js<number>("window.uploads")).toBe(1);
+
+    a.click('button[aria-label="Open plain.txt"]');
+    a.waitFor(`document.querySelector('[data-slot="file-preview"][data-open] pre')?.textContent === "<b>plain</b>"`);
+    a.press("Escape");
+    a.waitFor(`!document.querySelector('[data-slot="file-preview"]')`);
+
+    sendComposer("Read this");
+    a.waitFor(
+      `!!document.querySelector('[data-slot="message-scroller-viewport"] [data-slot="attachment-tile"][data-file-state="idle"]')`,
+      30_000,
+    );
+    a.waitFor(`${tile("idle")} === 1`);
+  });
+
   it("sends a message one time when its files are ready, and lets the User cancel (M21)", () => {
     const button = (name: string) => `document.querySelector('button[aria-label="${name}"]')`;
     const inComposer = (text: string) =>
@@ -278,7 +312,11 @@ describe("P2A screens", () => {
     a.waitFor(`(${button("Cancel send")}?.click(), !!${button("Send")})`);
     a.waitFor(inComposer("Read file one"));
     a.js("window.release()");
-    a.waitFor(`${tile("idle")} === 1`, 30_000);
+    // Only the Composer: the thread has tiles of sent files too.
+    a.waitFor(
+      `document.querySelectorAll('[data-slot="composer"] [data-slot="attachment-tile"][data-file-state="idle"]').length === 1`,
+      30_000,
+    );
     expect(a.js<number>(sent("Read file one"))).toBe(0);
 
     // Send during the next upload.
@@ -324,39 +362,5 @@ describe("P2A screens", () => {
     expect(a.js<number>(sent("Read file three"))).toBe(1);
     drop(`new File(["late"], "late.txt", { type: "text/plain" })`);
     a.waitText("Send or cancel your edit first.");
-  });
-
-  it("waits offline, uploads one time, refuses a large file, and opens the preview (M21)", () => {
-    a.open(`${servers.webUrl}/chat/research-bot`);
-    a.waitFor(`!!document.querySelector('[contenteditable="true"]')`, 30_000);
-    // Count the uploads of the page.
-    a.js(`(() => {
-      window.uploads = 0;
-      const send = XMLHttpRequest.prototype.send;
-      XMLHttpRequest.prototype.send = function (body) { window.uploads += 1; return send.call(this, body); };
-      window.dispatchEvent(new Event("offline"));
-      return true;
-    })()`);
-    drop(
-      `new File(["<b>plain</b>"], "plain.txt", { type: "text/plain" }), new File([new Uint8Array(5 * 1024 * 1024 + 1)], "large.pdf", { type: "application/pdf" })`,
-    );
-    a.waitText("large.pdf is over 5 MB.");
-    a.waitFor(`${tile("waiting")} === 1`);
-    expect(a.js<number>("window.uploads")).toBe(0);
-    a.js(`window.dispatchEvent(new Event("online"))`);
-    a.waitFor(`${tile("idle")} === 1`, 30_000);
-    expect(a.js<number>("window.uploads")).toBe(1);
-
-    a.click('button[aria-label="Open plain.txt"]');
-    a.waitFor(`document.querySelector('[data-slot="file-preview"][data-open] pre')?.textContent === "<b>plain</b>"`);
-    a.press("Escape");
-    a.waitFor(`!document.querySelector('[data-slot="file-preview"]')`);
-
-    sendComposer("Read this");
-    a.waitFor(
-      `!!document.querySelector('[data-slot="message-scroller-viewport"] [data-slot="attachment-tile"][data-file-state="idle"]')`,
-      30_000,
-    );
-    a.waitFor(`${tile("idle")} === 1`);
   });
 });

@@ -97,6 +97,7 @@ export function Composer({
     return () => clearTimeout(timer);
   }, [ready]);
 
+  const onePress = useOnePress();
   const live = React.useRef({ onSubmit, onEditLast, onChange });
   live.current = { onSubmit, onEditLast, onChange };
 
@@ -125,10 +126,13 @@ export function Composer({
           mentions: payload.mentions,
           ...(payload.kept ? { kept: true } : {}),
         }),
-      onChange: async (markdown: string) => live.current.onChange?.(markdown),
+      onChange: async (markdown: string) => {
+        onePress.edited();
+        live.current.onChange?.(markdown);
+      },
       onEditLast: async () => live.current.onEditLast?.(),
     }),
-    [],
+    [onePress],
   );
 
   const { theme: scheme } = useUniwind();
@@ -173,8 +177,6 @@ export function Composer({
     live.current.onChange?.("");
     editor.current?.clear();
   }, [clearKey]);
-  const onePress = useOnePress();
-
   return (
     <View
       className={cn(
@@ -241,6 +243,7 @@ export function Composer({
                 <TextInput
                   value={text}
                   onChangeText={(value) => {
+                    onePress.edited();
                     setText(value);
                     onChange?.(value);
                   }}
@@ -297,7 +300,7 @@ export function Composer({
               <Button
                 size="icon-sm"
                 aria-label="Stop"
-                onPress={() => onePress(() => onStop?.())}
+                onPress={() => onePress.press("stop", () => onStop?.())}
                 className="rounded-control"
               >
                 <Icon as={Square} size={12} fill={COLOR.primaryForeground} className="text-primary-foreground" />
@@ -314,7 +317,9 @@ export function Composer({
                     size="icon-sm"
                     aria-label={locked ? "Cancel send" : "Send"}
                     disabled={!locked && !canSend}
-                    onPress={() => onePress(locked ? () => onCancelSend?.() : send)}
+                    onPress={() =>
+                      locked ? onePress.press("cancel", () => onCancelSend?.()) : onePress.press("send", send)
+                    }
                     className="rounded-control"
                   >
                     {locked ? (
