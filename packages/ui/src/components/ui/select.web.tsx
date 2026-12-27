@@ -10,7 +10,10 @@ interface Item {
   label: React.ReactNode;
 }
 
-/** The items in the content. Base UI needs them to show the label of the value while the list is closed. */
+/**
+ * The items in the content. Base UI needs them to show the label of the value while the list is closed.
+ * It does not find an item that another component returns.
+ */
 function findItems(children: React.ReactNode): Item[] {
   return React.Children.toArray(children).flatMap((child) => {
     if (!React.isValidElement<{ value?: string; children?: React.ReactNode }>(child)) return [];

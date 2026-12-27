@@ -25,6 +25,8 @@ function AlertDialogOverlay({ className, ...props }: Styled<AlertDialogPrimitive
   return (
     <AlertDialogPrimitive.Backdrop
       data-slot="alert-dialog-overlay"
+      // Also above another dialog, where Base UI leaves it out.
+      forceRender
       className={cn(
         "fixed inset-0 z-50 bg-alpha-black-10 duration-100 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
         className,

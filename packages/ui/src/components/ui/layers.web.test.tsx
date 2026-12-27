@@ -234,6 +234,27 @@ describe.each(["Dialog", "Alert Dialog", "Sheet", "Popover"] as const)("a form i
   });
 });
 
+it.each([
+  ["Dialog", "dialog"],
+  ["Alert Dialog", "alert-dialog"],
+  ["Sheet", "sheet"],
+] as const)("%s dims the dialog below it", async (name, slot) => {
+  const { Layer, role } = layers[name];
+  render(
+    <Dialog defaultOpen>
+      <DialogContent>
+        <DialogTitle>Below</DialogTitle>
+        <Layer />
+      </DialogContent>
+    </Dialog>,
+  );
+  await screen.findByRole("dialog", { name: "Below" });
+  const before = document.querySelectorAll(`[data-slot="${slot}-overlay"]`).length;
+  fireEvent.click(control("Open"));
+  await screen.findByRole(role, { name: "Layer" });
+  expect(document.querySelectorAll(`[data-slot="${slot}-overlay"]`)).toHaveLength(before + 1);
+});
+
 it("Alert Dialog starts at Cancel and ignores a press outside", async () => {
   const { Layer } = layers["Alert Dialog"];
   render(<Layer />);
@@ -338,8 +359,8 @@ describe("Tooltip", () => {
     await screen.findByRole("dialog", { name: "Below" });
     fireEvent.keyDown(document.body, { key: "Tab" });
     control("Desk").focus();
-    expect(await screen.findByText("Open Desk")).toBeTruthy();
-    expect(document.activeElement).toBe(control("Desk"));
+    expect(await screen.findByRole("tooltip")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Desk", description: "Open Desk" }));
     escape();
     await waitFor(() => expect(screen.queryByText("Open Desk")).toBeNull());
     expect(screen.getByRole("dialog", { name: "Below" })).toBeTruthy();

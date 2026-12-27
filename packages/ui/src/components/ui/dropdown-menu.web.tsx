@@ -23,7 +23,7 @@ function selectHandler({ onClick, onSelect }: ItemEvents): NonNullable<ItemEvent
 }
 
 function DropdownMenu({ ...props }: Root<MenuPrimitive.Root.Props>) {
-  return <MenuPrimitive.Root {...props} />;
+  return <MenuPrimitive.Root loopFocus={false} {...props} />;
 }
 
 function DropdownMenuPortal({ ...props }: React.ComponentProps<typeof MenuPrimitive.Portal>) {
