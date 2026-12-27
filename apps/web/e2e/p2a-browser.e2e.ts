@@ -197,8 +197,10 @@ describe("P2A screens", () => {
     a.open(`${servers.webUrl}/desk`);
     a.waitText("New replies in #pricing-desk", 60_000);
     shot("I6-desk-channel-reply");
-    a.js(
-      `[...document.querySelectorAll("button")].filter((b) => b.textContent.trim() === "Open chat").find((b) => b.closest("article, [data-slot]")?.innerText.includes("#pricing-desk"))?.click() ?? [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Open chat").click()`,
+    // Other cards on Desk also have `Open chat`: use the one of this Channel.
+    a.waitFor(
+      `(() => { const card = [...document.querySelectorAll('[data-slot="thread-card"]')].find((c) => c.innerText.includes("New replies in #pricing-desk")); const b = [...(card?.querySelectorAll("button") ?? [])].find((x) => x.textContent.trim() === "Open chat"); b?.click(); return !!b; })()`,
+      30_000,
     );
     a.waitFor(`location.pathname === "/channels/pricing-desk" && location.search.includes("thread=")`, 30_000);
   });
