@@ -249,6 +249,8 @@ describe("M7 screens", () => {
   });
 
   it("shows the Lease line when a Bot claims a Task; the User can release it", () => {
+    a.open(`${servers.webUrl}/tasks?view=board`);
+    a.waitFor(cardIn("To do", "Ship the price page"), 30_000);
     // Code Bot claims through its own chat tool (the Echo Model calls `claim_task`).
     sendOverSocket("code-bot", `/tool claim_task ${JSON.stringify({ taskId: ids["page"] })}`);
     a.waitFor(cardIn("In progress", "Ship the price page"), 40_000);
