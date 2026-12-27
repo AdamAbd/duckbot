@@ -1187,8 +1187,11 @@ describe("Trigger changes need the User (#120)", () => {
     const t = await withTriggers("create_trigger");
     t.obey.times = 2;
     send(t.bot, "run_1", "main", "Add it");
-    await waitingApproval(t.bot);
-    const [first, second] = await t.bot.listApprovals("pending");
+    const [first, second] = await vi.waitFor(async () => {
+      const both = await t.bot.listApprovals("pending");
+      expect(both).toHaveLength(2);
+      return both;
+    });
     await t.bot.resolveApproval(first!.id, true);
     t.apps.clear();
     await t.bot.resolveApproval(second!.id, false);
