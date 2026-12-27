@@ -8,7 +8,7 @@ export interface FrameStats {
   p99: number;
   max: number;
   /** Frames that missed one refresh or more of a 60 Hz screen (longer than 25 ms). */
-  long: number;
+  over25: number;
   /** Frames longer than 50 ms. A User can see these. */
   over50: number;
 }
@@ -31,7 +31,7 @@ export function frameStats(timestamps: readonly number[]): FrameStats {
     p95: round(percentile(times, 95)),
     p99: round(percentile(times, 99)),
     max: round(percentile(times, 100)),
-    long: times.filter((t) => t > REFRESH_MS * 1.5).length,
+    over25: times.filter((t) => t > REFRESH_MS * 1.5).length,
     over50: times.filter((t) => t > 50).length,
   };
 }

@@ -2,10 +2,10 @@ import { SCROLL, STREAM_END } from "./data";
 import { frameStats, type FrameStats } from "./stats";
 import type { Surface } from "./surface";
 
-export type FrameTest = "Still page" | "Reply" | "Scroll";
+export type FrameTest = "Still page" | "Streamed reply" | "Scroll";
 export interface FrameResult extends FrameStats {
   test: FrameTest;
-  repeat: number;
+  round: number;
   seconds: number;
   /** Real distance of the scroll in px. */
   moved?: number;
@@ -20,9 +20,9 @@ interface Sample {
 }
 /** Longer than each sample. */
 const LIMIT_MS = 100_000;
-const result = (test: FrameTest, repeat: number, sample: Sample): FrameResult => ({
+const result = (test: FrameTest, round: number, sample: Sample): FrameResult => ({
   test,
-  repeat,
+  round,
   ...frameStats(sample.frames),
   seconds: Math.round((sample.frames.at(-1)! - sample.frames[0]!) / 100) / 10,
   ...(sample.moved === undefined ? {} : { moved: Math.round(sample.moved) }),
@@ -30,7 +30,7 @@ const result = (test: FrameTest, repeat: number, sample: Sample): FrameResult =>
 });
 
 /** The page has no work here. This shows the noise of the machine. */
-export async function stillPage(surface: Surface, repeat: number): Promise<FrameResult> {
+export async function stillPage(surface: Surface, round: number): Promise<FrameResult> {
   const sample = await surface.js<Sample>(
     `new Promise((resolve) => {
     const frames = [];
@@ -43,7 +43,7 @@ export async function stillPage(surface: Surface, repeat: number): Promise<Frame
   })`,
     LIMIT_MS,
   );
-  return result("Still page", repeat, sample);
+  return result("Still page", round, sample);
 }
 
 /**
@@ -52,7 +52,7 @@ export async function stillPage(surface: Surface, repeat: number): Promise<Frame
  */
 export async function streamedReply(
   surface: Surface,
-  repeat: number,
+  round: number,
   send: () => Promise<unknown>,
 ): Promise<FrameResult> {
   const sampling = surface.js<Sample>(
@@ -60,32 +60,36 @@ export async function streamedReply(
     const frames = [];
     const lengths = new Set();
     let from = 0;
-    let running = true;
-    const next = (t) => { frames.push(t); if (running) requestAnimationFrame(next); };
+    // The frame that shows the complete reply can still be open at the end. So record some more frames.
+    let left = Infinity;
+    const next = (t) => {
+      frames.push(t);
+      if (left-- > 0) return requestAnimationFrame(next);
+      resolve({ frames: frames.filter((t) => t >= from), textSteps: lengths.size });
+    };
     requestAnimationFrame(next);
-    const finish = () => { running = false; clearInterval(timer); clearTimeout(limit); };
+    const finish = () => { left = 3; clearInterval(timer); clearTimeout(limit); };
     // Read only the last message, four times each second: the check must not change the result.
     const timer = setInterval(() => {
       const text = [...document.querySelectorAll('[data-slot="message-scroller-item"]')].at(-1)?.textContent ?? "";
       const working = text.startsWith("Working");
-      const at = text.indexOf("Echo: Sample ${repeat}.");
+      const at = text.indexOf("Echo: Sample ${round}.");
       if (!from && (working || at >= 0)) from = performance.now();
       if (at < 0) return;
       lengths.add(text.length - at);
       if (working || !text.includes(${JSON.stringify(STREAM_END)})) return;
       finish();
-      resolve({ frames: frames.filter((t) => t >= from), textSteps: lengths.size });
     }, 250);
     const limit = setTimeout(() => { finish(); reject(new Error("The reply did not end")); }, 90000);
   })`,
     LIMIT_MS,
   );
   await Promise.all([sampling, send()]);
-  return result("Reply", repeat, await sampling);
+  return result("Streamed reply", round, await sampling);
 }
 
 /** Up from the newest message, then down again, at a fixed speed. */
-export async function scroll(surface: Surface, repeat: number): Promise<FrameResult> {
+export async function scroll(surface: Surface, round: number): Promise<FrameResult> {
   const sample = await surface.js<Sample>(
     `new Promise((resolve) => {
     const view = document.querySelector('[data-slot="message-scroller-viewport"]');
@@ -109,5 +113,5 @@ export async function scroll(surface: Surface, repeat: number): Promise<FrameRes
   })`,
     LIMIT_MS,
   );
-  return result("Scroll", repeat, sample);
+  return result("Scroll", round, sample);
 }
