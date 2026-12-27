@@ -1,22 +1,6 @@
 import { useEmailSettings, useUpdateEmailSettings } from "@duckbot/data";
 import { EmailAddressText } from "@duckbot/domain";
-import {
-  Box,
-  Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  Field,
-  FieldError,
-  FieldLabel,
-  Input,
-  ListSection,
-  Text,
-  toast,
-} from "@duckbot/ui";
+import { ActionDialog, Box, Button, Field, FieldError, FieldLabel, Input, ListSection, Text, toast } from "@duckbot/ui";
 import { useState } from "react";
 import { errorMessage, submitOnEnter } from "../parts";
 
@@ -135,38 +119,27 @@ function AddSenderDialog({ onClose, onAdd }: { onClose: () => void; onAdd: (addr
     }
   };
   return (
-    // A request that started cannot stop, so the dialog waits for its answer.
-    <Dialog open onOpenChange={(open: boolean) => (open || pending ? undefined : onClose())}>
-      <DialogContent className="sm:max-w-sm">
-        <DialogHeader>
-          <DialogTitle>Add sender</DialogTitle>
-          <DialogDescription>Your Bots accept work from this address.</DialogDescription>
-        </DialogHeader>
-        <Box className="flex flex-col gap-4">
-          <Field data-invalid={error ? true : undefined}>
-            <FieldLabel htmlFor="sender">Email</FieldLabel>
-            <Input
-              id="sender"
-              autoFocus
-              value={value}
-              onChange={(e: { target: { value: string } }) => {
-                setValue(e.target.value);
-                setError(null);
-              }}
-              {...submitOnEnter(() => void submit())}
-            />
-            {error ? <FieldError>{error}</FieldError> : null}
-          </Field>
-          <DialogFooter>
-            <Button type="button" variant="outline" disabled={pending} onClick={onClose}>
-              Cancel
-            </Button>
-            <Button onClick={() => void submit()} loading={pending} loadingLabel="Adding…">
-              Add
-            </Button>
-          </DialogFooter>
-        </Box>
-      </DialogContent>
-    </Dialog>
+    <ActionDialog
+      open
+      onOpenChange={(open) => (open ? undefined : onClose())}
+      title="Add sender"
+      description="Your Bots accept work from this address."
+      primaryAction={{ label: "Add", loading: pending, loadingLabel: "Adding…", onAction: () => void submit() }}
+    >
+      <Field data-invalid={error ? true : undefined}>
+        <FieldLabel htmlFor="sender">Email</FieldLabel>
+        <Input
+          id="sender"
+          autoFocus
+          value={value}
+          onChange={(e: { target: { value: string } }) => {
+            setValue(e.target.value);
+            setError(null);
+          }}
+          {...submitOnEnter(() => void submit())}
+        />
+        {error ? <FieldError>{error}</FieldError> : null}
+      </Field>
+    </ActionDialog>
   );
 }

@@ -4,7 +4,8 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { Toaster } from "@duckbot/ui";
 import { NavigationProvider } from "../navigation";
 import { ConsentScreen } from "./control-plane/consent-screen";
-import { ConfirmDialog, ErrorState, SecretInput } from "./settings/parts";
+import { KeyDialog } from "./settings/key-guide";
+import { ConfirmDialog, ErrorState } from "./settings/parts";
 import { AccountPage } from "./settings/pages/account";
 import { EmailSection } from "./settings/pages/email";
 import { BOT, Providers, USER, fakeClient, stubDom } from "./settings/test-utils";
@@ -101,11 +102,33 @@ it("Allow stays locked after the answer, until the browser leaves the page", asy
   expect(decideConsent).toHaveBeenCalledOnce();
 });
 
-it("a Secret field shows Loading and locks Cancel", () => {
-  const onCancel = vi.fn();
-  render(<SecretInput label="Key" pending onCancel={onCancel} onSubmit={() => {}} />);
+it("a key dialog shows Loading and locks Cancel", () => {
+  const onClose = vi.fn();
+  render(
+    <Providers client={fakeClient({})}>
+      <KeyDialog service="openai" label="Key" pending onClose={onClose} onSubmit={() => {}} />
+    </Providers>,
+  );
   expect(button("Saving…").getAttribute("aria-busy")).toBe("true");
   expect(button("Cancel").disabled).toBe(true);
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+it("a key dialog sends the key once and shows it nowhere", () => {
+  const onSubmit = vi.fn();
+  render(
+    <Providers client={fakeClient({})}>
+      <KeyDialog service="openai" label="OpenAI key" onClose={() => {}} onSubmit={onSubmit} />
+    </Providers>,
+  );
+  const field = screen.getByLabelText<HTMLInputElement>("OpenAI key");
+  expect([field.type, document.activeElement]).toEqual(["password", field]);
+  fireEvent.change(field, { target: { value: "sk-secret-value-1234" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(onSubmit.mock.calls).toEqual([["sk-secret-value-1234"]]);
+  expect(screen.getByLabelText<HTMLInputElement>("OpenAI key").value).toBe("");
+  expect(document.body.innerHTML).not.toContain("sk-secret-value-1234");
 });
 
 it("a retry shows Loading, then the button comes back", async () => {

@@ -36,6 +36,8 @@ Both sides ran the same steps in the web application, in headless Chrome on Linu
 | Hydration | No error or warning | Same |
 | Accessibility tree | Reference | [Same tree](#accessibility-tree) |
 
+**Update of ticket [#30](https://github.com/AdamAbd/duckbot/issues/30):** each Radix UI dialog now gives the focus back to the control that opened it, also after `Add secret`. Settings starts at its open tab. The sizes in this document are from before #30.
+
 Each problem that the shared layer corrects occurred in the browser with this layer off. All five browser tests fail without it. With the Radix UI Dialog, three of the five tests pass. The other two fail only at the focus return.
 
 Hydration has two checks: a page that opens with `?settings=account`, and a dialog that is open on the first render in the gallery test. Neither library puts an open dialog in the server HTML.
@@ -62,8 +64,8 @@ Each library keeps its own list of open layers. Neither library knows that the o
 
 ## Rules for the next tickets
 
-1. Replace `dialog.web.tsx` with [`base-dialog.tsx`](../../packages/ui/src/components/ui/base-dialog.tsx) in [#88](https://github.com/AdamAbd/duckbot/issues/88). Add the parts and props that Settings does not use, for example Trigger, Footer and `onEscapeKeyDown`. Make it a `.web.tsx` file again.
-2. Keep `radix-layers.ts` while a Radix UI layer can open above or below a Base UI dialog. Drawer and Command install Radix UI themselves, so check them before you delete the file.
+1. Replace `dialog.web.tsx` with [`base-dialog.tsx`](../../packages/ui/src/components/ui/base-dialog.tsx) in [#88](https://github.com/AdamAbd/duckbot/issues/88). Add the parts and props that Settings does not use, for example Trigger, Footer, `closeDisabled` and `onEscapeKeyDown`. [`ActionDialog`](../../packages/ui/src/components/page/action-dialog.web.tsx) uses only these exports, so it does not change. Make it a `.web.tsx` file again.
+2. Keep `radix-layers.ts` while a Radix UI layer can open above or below a Base UI dialog. Drawer and Command install Radix UI themselves, so check them before you delete the file. Delete [`return-focus.tsx`](../../packages/ui/src/lib/return-focus.tsx) together with the last Radix UI dialog.
 3. Before Settings contains a Base UI menu or list, change the Escape handler in `radix-layers.ts`. Above Bot Panel, it does not know Base UI layers and closes Settings first.
 4. Run `vp run web#e2e e2e/settings-dialog.e2e.ts` after each component. jsdom cannot find these problems, because it has no `inert` and no real mouse.
 

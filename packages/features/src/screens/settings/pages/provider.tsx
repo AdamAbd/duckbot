@@ -24,7 +24,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Ellipsis, KeyRound } from "lucide-react";
 import { useState } from "react";
 import { SUGGESTED_MODELS, MODEL_LOGOS, modelLabel, modelNote } from "../catalog";
-import { ConfirmDialog, ErrorState, LoadingRows, Logo, SearchField, SecretInput, errorMessage } from "../parts";
+import { ConfirmDialog, ErrorState, LoadingRows, Logo, SearchField, errorMessage } from "../parts";
 
 /** Save a Model BYOK Key straight to Vault (write-only). */
 export function useSaveModelKey(vendor: ModelVendor) {
@@ -246,21 +246,19 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
         ]}
       />
       {replacing ? (
-        <KeyDialog service={entry.vendor} onClose={() => setReplacing(false)} locked={key.pending}>
-          <SecretInput
-            label={`${entry.label} key`}
-            autoFocus={replacing}
-            onCancel={() => setReplacing(false)}
-            pending={key.pending}
-            error={key.error}
-            onSubmit={(value) => {
-              void key
-                .saveAsync(value)
-                .then(() => setReplacing(false))
-                .catch(() => undefined);
-            }}
-          />
-        </KeyDialog>
+        <KeyDialog
+          service={entry.vendor}
+          onClose={() => setReplacing(false)}
+          label={`${entry.label} key`}
+          pending={key.pending}
+          error={key.error}
+          onSubmit={(value) => {
+            void key
+              .saveAsync(value)
+              .then(() => setReplacing(false))
+              .catch(() => undefined);
+          }}
+        />
       ) : null}
       <ConfirmDialog
         open={confirmRemove}

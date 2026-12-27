@@ -26,7 +26,7 @@ function DialogContent({ className, children, showCloseButton = true }: BoxProps
     <ModalSurface placement="center" className={className}>
       {textChildren(children)}
       {showCloseButton ? (
-        <View className="absolute right-2 top-2">
+        <View className="absolute right-4.5 top-5.5">
           <DialogClose>
             <Button variant="ghost" size="icon-sm" aria-label="Close">
               <X />
@@ -38,7 +38,7 @@ function DialogContent({ className, children, showCloseButton = true }: BoxProps
   );
 }
 
-const DialogHeader = createBox("gap-2");
+const DialogHeader = createBox("gap-1 pr-8");
 function DialogFooter({ className, children, showCloseButton = false }: BoxProps & { showCloseButton?: boolean }) {
   return (
     <View className={cn("flex-row justify-end gap-2", className)}>
@@ -51,7 +51,7 @@ function DialogFooter({ className, children, showCloseButton = false }: BoxProps
     </View>
   );
 }
-const DialogTitle = createText("text-sm font-medium");
+const DialogTitle = createText("text-base font-medium");
 const DialogDescription = createText("text-sm text-muted-foreground");
 
 export {

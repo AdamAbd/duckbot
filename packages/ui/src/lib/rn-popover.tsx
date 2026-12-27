@@ -162,7 +162,7 @@ export function AnchorContent({
           ...(matchWidth ? { width: Math.max(a.width, 160) } : null),
           maxWidth: window.width - 16,
         }}
-        className={cn("rounded-surface border border-border bg-popover shadow-md", className)}
+        className={cn("rounded-surface border border-border bg-popover shadow-solid-menu", className)}
       >
         {children}
       </View>

@@ -4,7 +4,7 @@ import { CloudflareAccountId, workersAIBaseURL, type ModelVendor } from "@duckbo
 import { Box, Button, Input, ListSection, Text } from "@duckbot/ui";
 import { useState } from "react";
 import { ADDABLE_VENDORS, VENDOR_BLURBS, VENDOR_LOGOS, VENDOR_STARTER_MODELS, vendorLabel } from "../catalog";
-import { ErrorState, LoadingRows, Logo, SecretInput, errorMessage } from "../parts";
+import { ErrorState, LoadingRows, Logo, errorMessage } from "../parts";
 import { useSaveModelKey } from "./provider";
 
 function KeyForm({ vendor, exists, onDone }: { vendor: ModelVendor; exists: boolean; onDone: () => void }) {
@@ -15,43 +15,43 @@ function KeyForm({ vendor, exists, onDone }: { vendor: ModelVendor; exists: bool
   const valid = CloudflareAccountId.safeParse(account).success;
   const pending = add.isPending || key.pending;
   return (
-    <KeyDialog service={vendor} onClose={onDone} locked={pending}>
+    <KeyDialog
+      service={vendor}
+      onClose={onDone}
+      label={`${vendorLabel(vendor)} key`}
+      placeholder={cloudflare ? "Paste API token" : "Paste API key"}
+      blocked={cloudflare && !valid}
+      pending={pending}
+      error={
+        cloudflare && account && !valid
+          ? "Enter the 32-character hexadecimal account ID."
+          : add.error
+            ? errorMessage(add.error)
+            : key.error
+      }
+      onSubmit={(value) => {
+        // The vendor row first (if new), then the key straight into Vault.
+        void (async () => {
+          if (!exists)
+            await add.mutateAsync({
+              vendor,
+              ...(cloudflare ? { baseUrl: workersAIBaseURL(account) } : {}),
+              models: VENDOR_STARTER_MODELS[vendor],
+            });
+          await key.saveAsync(value);
+          onDone();
+        })().catch(() => undefined);
+      }}
+    >
       {cloudflare ? (
         <Input
+          autoFocus
           aria-label="Cloudflare account ID"
           placeholder="Cloudflare account ID (32 characters)"
           value={account}
           onChange={(e: { target: { value: string } }) => setAccount(e.target.value.trim().toLowerCase())}
         />
       ) : null}
-      <SecretInput
-        label={`${vendorLabel(vendor)} key`}
-        autoFocus={!cloudflare}
-        onCancel={onDone}
-        blocked={cloudflare && !valid}
-        pending={pending}
-        placeholder={cloudflare ? "Paste API token" : "Paste API key"}
-        error={
-          cloudflare && account && !valid
-            ? "Enter the 32-character hexadecimal account ID."
-            : add.error
-              ? errorMessage(add.error)
-              : key.error
-        }
-        onSubmit={(value) => {
-          // The vendor row first (if new), then the key straight into Vault.
-          void (async () => {
-            if (!exists)
-              await add.mutateAsync({
-                vendor,
-                ...(cloudflare ? { baseUrl: workersAIBaseURL(account) } : {}),
-                models: VENDOR_STARTER_MODELS[vendor],
-              });
-            await key.saveAsync(value);
-            onDone();
-          })().catch(() => undefined);
-        }}
-      />
     </KeyDialog>
   );
 }

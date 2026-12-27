@@ -9,6 +9,7 @@ import {
   type TriggerView,
 } from "@duckbot/domain";
 import {
+  ActionDialog,
   AgendaRow,
   AgendaSection,
   Alert,
@@ -17,7 +18,6 @@ import {
   Box,
   Button,
   DateRangePopover,
-  DetailDialog,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuRadioGroup,
@@ -499,23 +499,20 @@ function RoutineDetails({ id, bot, detail }: { id: string; bot: string; detail: 
       ? REFUSALS[answer]
       : null;
   return (
-    <DetailDialog
+    <ActionDialog
       open
       onOpenChange={(open) => (!open ? close() : undefined)}
       title={r?.title ?? "Routine"}
       {...(r ? { description: scheduleLine(r) } : {})}
       {...(r
         ? {
-            primaryAction: (
-              <Button loading={runNow.isPending} loadingLabel="Starting…" onClick={start}>
-                Run now
-              </Button>
-            ),
-            secondaryAction: (
-              <Button variant="outline" onClick={() => nav.navigate(`/chat/${bot}`)}>
-                Open chat
-              </Button>
-            ),
+            primaryAction: {
+              label: "Run now",
+              loading: runNow.isPending,
+              loadingLabel: "Starting…",
+              onAction: start,
+            },
+            secondaryAction: { label: "Open chat", onAction: () => nav.navigate(`/chat/${bot}`) },
           }
         : {})}
     >
@@ -546,6 +543,6 @@ function RoutineDetails({ id, bot, detail }: { id: string; bot: string; detail: 
           ) : null}
         </>
       )}
-    </DetailDialog>
+    </ActionDialog>
   );
 }

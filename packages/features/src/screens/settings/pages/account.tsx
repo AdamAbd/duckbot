@@ -5,15 +5,10 @@ import { useApiClient, useMe, usePlatform, useSignOut, useUpdateMe } from "@duck
 import { ThemeChoice, UpdateAccountInput } from "@duckbot/domain";
 import { Mail } from "lucide-react";
 import {
+  ActionDialog,
   AppLogo,
   Box,
   Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
   Field,
   FieldError,
   FieldLabel,
@@ -55,14 +50,22 @@ function NameDialog({ open, onOpenChange, name }: { open: boolean; onOpenChange:
     form.handleSubmit().catch(() => undefined);
   };
   return (
-    // A request that started cannot stop, so the dialog waits for its answer.
-    <Dialog open={open} onOpenChange={(next: boolean) => (update.isPending && !next ? undefined : onOpenChange(next))}>
-      <DialogContent className="sm:max-w-sm">
-        <DialogHeader>
-          <DialogTitle>Name</DialogTitle>
-          <DialogDescription>Your Bots call you by this name.</DialogDescription>
-        </DialogHeader>
-        <Box className="flex flex-col gap-4">
+    <form.Subscribe selector={(s) => [s.canSubmit, s.isSubmitting] as const}>
+      {([canSubmit, submitting]) => (
+        <ActionDialog
+          open={open}
+          onOpenChange={onOpenChange}
+          title="Name"
+          description="Your Bots call you by this name."
+          error={update.error ? errorMessage(update.error) : null}
+          primaryAction={{
+            label: "Save",
+            disabled: !canSubmit,
+            loading: submitting,
+            loadingLabel: "Saving…",
+            onAction: submit,
+          }}
+        >
           <form.Field name="name">
             {(field) => (
               <Field data-invalid={field.state.meta.errors.length > 0 || undefined}>
@@ -79,22 +82,9 @@ function NameDialog({ open, onOpenChange, name }: { open: boolean; onOpenChange:
               </Field>
             )}
           </form.Field>
-          {update.error ? <Text className="text-sm text-destructive">{errorMessage(update.error)}</Text> : null}
-          <DialogFooter>
-            <Button type="button" variant="outline" disabled={update.isPending} onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
-            <form.Subscribe selector={(s) => [s.canSubmit, s.isSubmitting] as const}>
-              {([canSubmit, submitting]) => (
-                <Button onClick={submit} disabled={!canSubmit} loading={submitting} loadingLabel="Saving…">
-                  Save
-                </Button>
-              )}
-            </form.Subscribe>
-          </DialogFooter>
-        </Box>
-      </DialogContent>
-    </Dialog>
+        </ActionDialog>
+      )}
+    </form.Subscribe>
   );
 }
 
@@ -341,7 +331,7 @@ export function AccountPage({ section, onSignedOut }: { section?: "notifications
             title: "Delete account",
             description: "Removes all Bots and data",
             actions: (
-              <Button variant="destructive" size="sm" onClick={() => setConfirmDelete(true)}>
+              <Button variant="outline" size="sm" onClick={() => setConfirmDelete(true)}>
                 Delete
               </Button>
             ),

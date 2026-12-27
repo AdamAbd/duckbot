@@ -6,6 +6,7 @@ import { Bell, Check, Plus } from "lucide-react";
 import { Fragment, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
+  ActionDialog,
   ActivityLogRow,
   AgendaRow,
   AgendaSection,
@@ -236,6 +237,39 @@ function ToolbarDemo() {
   );
 }
 
+function DialogDemo() {
+  const [open, setOpen] = useState<"form" | "delete" | null>(null);
+  const [name, setName] = useState("Launch plan");
+  const onOpenChange = (next: boolean) => (next ? undefined : setOpen(null));
+  return (
+    <>
+      <Button variant="outline" onClick={() => setOpen("form")}>
+        Rename
+      </Button>
+      <Button variant="outline" onClick={() => setOpen("delete")}>
+        Delete
+      </Button>
+      <ActionDialog
+        open={open === "form"}
+        onOpenChange={onOpenChange}
+        title="Rename chat"
+        description="Only you see this name."
+        primaryAction={{ label: "Save", disabled: !name, onAction: () => setOpen(null) }}
+      >
+        <Input aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} />
+      </ActionDialog>
+      <ActionDialog
+        danger
+        open={open === "delete"}
+        onOpenChange={onOpenChange}
+        title="Delete Launch plan?"
+        description="You can't undo it."
+        primaryAction={{ label: "Delete", onAction: () => setOpen(null) }}
+      />
+    </>
+  );
+}
+
 export const sections: Section[] = [
   { id: "solid-layers", title: "Solid Layers", render: () => <SolidLayers /> },
   { id: "fields", title: "Fields and choices", render: () => <Fields /> },
@@ -317,6 +351,9 @@ export const sections: Section[] = [
           </Select>
           <Switch defaultChecked aria-label="Switch" />
           <Checkbox defaultChecked aria-label="Checkbox" />
+        </Row>
+        <Row label="Dialog / Action (a drawer in a narrow window)">
+          <DialogDemo />
         </Row>
         <Row label="Tabs, menus, tooltip, toast">
           <Tabs defaultValue="profile">

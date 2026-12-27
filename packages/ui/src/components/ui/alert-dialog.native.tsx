@@ -25,8 +25,8 @@ function AlertDialogContent({ className, children }: BoxProps & { size?: "defaul
   );
 }
 const AlertDialogHeader = createBox("gap-1.5");
-const AlertDialogFooter = createBox("flex-row justify-end gap-2");
-const AlertDialogTitle = createText("text-sm font-medium");
+const AlertDialogFooter = createBox("flex-row gap-2");
+const AlertDialogTitle = createText("text-base font-medium");
 const AlertDialogDescription = createText("text-sm text-muted-foreground");
 const AlertDialogMedia = createBox("mb-2 size-10 items-center justify-center rounded-control bg-muted");
 
@@ -52,7 +52,8 @@ function AlertDialogAction({
   return (
     <Button
       variant={variant}
-      className={cn(className)}
+      size="action"
+      className={cn("flex-1", className)}
       disabled={disabled}
       loading={loading}
       loadingLabel={loadingLabel}
@@ -69,7 +70,13 @@ function AlertDialogAction({
 function AlertDialogCancel({ className, children, disabled, onClick, onPress }: ActionProps) {
   return (
     <ModalToggle to={false}>
-      <Button variant="outline" className={cn(className)} disabled={disabled} onPress={() => call(onPress ?? onClick)}>
+      <Button
+        variant="outline"
+        size="action"
+        className={cn("flex-1", className)}
+        disabled={disabled}
+        onPress={() => call(onPress ?? onClick)}
+      >
         {children ?? "Cancel"}
       </Button>
     </ModalToggle>

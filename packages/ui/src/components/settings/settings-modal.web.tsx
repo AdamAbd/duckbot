@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { cn } from "../../lib/cn";
 import { BookOpen, BrainCircuit, ChevronLeft, Gauge, KeyRound, Link2, Monitor, User } from "lucide-react";
 import { Button } from "../ui/button";
@@ -26,12 +27,14 @@ export function SettingsModal({
   actionVariant = "outline",
   children,
 }: SettingsModalProps) {
+  const openTab = useRef<HTMLButtonElement>(null);
   const current = SETTINGS_TABS.find((t) => t.value === tab) ?? { label: "Settings", description: "" };
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="flex h-[min(828px,calc(100vh-2rem))] w-[880px] max-w-[calc(100%-2rem)] gap-0 overflow-hidden bg-background p-0 shadow-lg sm:max-w-[880px]"
+        className="flex h-[min(828px,calc(100vh-2rem))] w-[880px] max-w-[calc(100%-2rem)] gap-0 overflow-hidden bg-background p-0 sm:max-w-[880px]"
         showCloseButton
+        initialFocus={openTab}
       >
         <nav
           aria-label="Settings"
@@ -44,6 +47,7 @@ export function SettingsModal({
             return (
               <button
                 key={t.value}
+                ref={active ? openTab : undefined}
                 type="button"
                 aria-current={active ? "page" : undefined}
                 onClick={() => onTabChange(t.value)}
@@ -59,14 +63,14 @@ export function SettingsModal({
           })}
         </nav>
         <section className="flex min-w-0 flex-1 flex-col">
-          <header className="flex shrink-0 items-start gap-2 py-4 pr-14 pl-6">
+          <header className="flex shrink-0 items-start gap-2 pt-6 pb-4 pr-14 pl-6">
             {onBack ? (
               <Button variant="ghost" size="icon-sm" aria-label="Back" onClick={onBack} className="-ml-2">
                 <ChevronLeft />
               </Button>
             ) : null}
             <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <DialogTitle className="text-sm font-semibold">{title ?? current.label}</DialogTitle>
+              <DialogTitle>{title ?? current.label}</DialogTitle>
               <DialogDescription className="text-sm text-muted-foreground">
                 {description ?? (title ? "" : current.description)}
               </DialogDescription>
