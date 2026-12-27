@@ -45,8 +45,13 @@ export function BotPanelOverlay() {
   const overlay = useOverlayNavigation();
   return (
     <BotPanelHost
-      renderMemory={(drill, bot) => (
-        <MemoryDrillView drill={drill} bot={bot} onClose={() => overlay.setParams(botPanelParams("memory"))} />
+      renderMemory={(drill, bot, open) => (
+        <MemoryDrillView
+          drill={drill}
+          bot={bot}
+          open={open}
+          onClose={() => overlay.setParams(botPanelParams("memory"))}
+        />
       )}
     />
   );

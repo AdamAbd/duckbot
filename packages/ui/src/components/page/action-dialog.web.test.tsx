@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu.web";
@@ -7,7 +7,19 @@ import type { ActionDialogProps } from "./action-dialog.types";
 import { ActionDialog } from "./action-dialog.web";
 
 function phone(matches: boolean) {
-  vi.stubGlobal("matchMedia", () => ({ matches, addEventListener() {}, removeEventListener() {} }));
+  const listeners = new Set<() => void>();
+  const query = {
+    matches,
+    addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+    removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+  };
+  vi.stubGlobal("matchMedia", () => query);
+  /** The window crosses 768 px. */
+  return (next: boolean) =>
+    act(() => {
+      query.matches = next;
+      for (const listener of listeners) listener();
+    });
 }
 beforeEach(() => phone(false));
 afterEach(() => {
@@ -80,6 +92,14 @@ it.each([
   expect(onOpenChange).not.toHaveBeenCalled();
 });
 
+/** jsdom reads the closing animation of Vaul, but never ends it. */
+function endDrawerAnimation() {
+  const drawer = document.querySelector('[data-slot="drawer-content"]');
+  if (!drawer) return;
+  const animationName = getComputedStyle(drawer).animationName;
+  fireEvent(drawer, Object.assign(new Event("animationend", { bubbles: true }), { animationName }));
+}
+
 describe("focus return", () => {
   function Page({ menu }: { menu: boolean }) {
     const [open, setOpen] = useState(false);
@@ -114,19 +134,35 @@ describe("focus return", () => {
     const opener = screen.getByRole("button", { name: "Options" });
     opener.focus();
     if (menu) {
-      fireEvent.keyDown(opener, { key: "Enter" });
+      fireEvent.click(opener);
       const item = await screen.findByRole("menuitem", { name: "Rename" });
       item.focus();
       fireEvent.click(item);
     } else fireEvent.click(opener);
     expect(await screen.findByLabelText("Name")).toBe(document.activeElement);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    // jsdom reads the closing animation of Vaul, but never ends it.
-    const drawer = document.querySelector('[data-slot="drawer-content"]');
-    if (drawer) {
-      const animationName = getComputedStyle(drawer).animationName;
-      fireEvent(drawer, Object.assign(new Event("animationend", { bubbles: true }), { animationName }));
-    }
+    endDrawerAnimation();
+    await waitFor(() => expect(document.activeElement).toBe(opener));
+  });
+
+  it.each([
+    ["narrow", false],
+    ["wide", true],
+  ])("goes to the button when the window becomes %s while it is open", async (_, startsAsDrawer) => {
+    const resize = phone(startsAsDrawer);
+    render(<Page menu={false} />);
+    const opener = screen.getByRole("button", { name: "Options" });
+    opener.focus();
+    fireEvent.click(opener);
+    const slot = () => document.activeElement?.closest('[role="dialog"]')?.getAttribute("data-slot");
+    await waitFor(() => expect(slot()).toBe(startsAsDrawer ? "drawer-content" : "dialog-content"));
+    resize(!startsAsDrawer);
+    await waitFor(() => expect(slot()).toBe(startsAsDrawer ? "dialog-content" : "drawer-content"));
+    // The old form gives no late focus to the page.
+    await act(() => new Promise((done) => setTimeout(done, 30)));
+    expect(slot()).toBe(startsAsDrawer ? "dialog-content" : "drawer-content");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    endDrawerAnimation();
     await waitFor(() => expect(document.activeElement).toBe(opener));
   });
 });

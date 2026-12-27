@@ -220,6 +220,8 @@ The Composer uses Tiptap (ProseMirror, `@tiptap/react` 3.x) and serializes to Ma
 
 The User reads the Activity Log in Bot Panel `Memory` -> `Activity log`, one day at a time, with search across archived days. Each event is one row in a card: an icon for its type, a title, one line of detail, and the time. An event that waits for an Approval is orange. The new layout is planned for M23.
 
+A Memory list that does not load shows `Try again`, never an empty list. The Dreaming card on Desk uses the same rule. `Remove` and `Forget` ask the User first. If a change fails, a message shows and the entry stays.
+
 A Bot writes to Long-term Memory in two ways:
 
 - **Directly**, via the `remember` tool when the User asks the Bot to remember a fact.

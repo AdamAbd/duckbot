@@ -44,16 +44,19 @@ function HandoffCard({ bot, delegation }: { bot: string; delegation: Delegation 
         <Box className="flex flex-row gap-2">
           {others.length > 0 ? (
             <DropdownMenu>
-              <DropdownMenuTrigger asChild disabled={action.isPending}>
-                <Button
-                  size="sm"
-                  disabled={action.isPending}
-                  loading={waits === "reassign"}
-                  loadingLabel="Reassigning…"
-                >
-                  Reassign
-                </Button>
-              </DropdownMenuTrigger>
+              <DropdownMenuTrigger
+                disabled={action.isPending}
+                render={
+                  <Button
+                    size="sm"
+                    disabled={action.isPending}
+                    loading={waits === "reassign"}
+                    loadingLabel="Reassigning…"
+                  >
+                    Reassign
+                  </Button>
+                }
+              />
               <DropdownMenuContent align="start">
                 {others.map((b) => (
                   <DropdownMenuItem

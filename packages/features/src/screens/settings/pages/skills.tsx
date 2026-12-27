@@ -180,11 +180,13 @@ export function SkillsPage({ onAdd, onReview }: { onAdd: (link?: string) => void
                 </ItemContent>
                 <ItemActions>
                   <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" size="icon-sm" aria-label={`${s.name} options`}>
-                        <Icon as={Ellipsis} />
-                      </Button>
-                    </DropdownMenuTrigger>
+                    <DropdownMenuTrigger
+                      render={
+                        <Button variant="ghost" size="icon-sm" aria-label={`${s.name} options`}>
+                          <Icon as={Ellipsis} />
+                        </Button>
+                      }
+                    />
                     <DropdownMenuContent align="end">
                       <DropdownMenuItem onSelect={() => start.forUpdate(s.slug)}>Check for update</DropdownMenuItem>
                       <DropdownMenuItem variant="destructive" onSelect={() => setConfirm(s)}>

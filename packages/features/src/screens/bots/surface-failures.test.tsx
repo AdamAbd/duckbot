@@ -409,7 +409,7 @@ it.each(["group", "channel"] as const)("opens Desk, not the 404 page, after the 
   await screen.findByText(PLACES[place].saved);
   server.methods[PLACES[place].state].mockRejectedValue(new ApiError(404, "not_found", "Not found"));
   const kind = place === "group" ? "Group" : "Channel";
-  fireEvent.keyDown(screen.getByRole("button", { name: `${kind} options` }), { key: "Enter" });
+  fireEvent.click(screen.getByRole("button", { name: `${kind} options` }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
   fireEvent.click(await screen.findByRole("button", { name: /^Delete/ }));
   await waitFor(() => expect(navigate).toHaveBeenCalledWith("/desk", { replace: true }));

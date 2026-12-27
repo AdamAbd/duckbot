@@ -363,9 +363,7 @@ export const sections: Section[] = [
             </TabsList>
           </Tabs>
           <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline">Menu</Button>
-            </DropdownMenuTrigger>
+            <DropdownMenuTrigger render={<Button variant="outline">Menu</Button>} />
             <DropdownMenuContent className="w-popover">
               <DropdownMenuItem>
                 <Check /> Mark all read
@@ -376,9 +374,7 @@ export const sections: Section[] = [
             </DropdownMenuContent>
           </DropdownMenu>
           <Tooltip>
-            <TooltipTrigger asChild>
-              <Button variant="outline">Tooltip</Button>
-            </TooltipTrigger>
+            <TooltipTrigger render={<Button variant="outline">Tooltip</Button>} />
             <TooltipContent>Desk</TooltipContent>
           </Tooltip>
           <Button

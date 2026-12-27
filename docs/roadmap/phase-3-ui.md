@@ -70,7 +70,7 @@ The owner closed the open questions of 21 tickets. The code has only the changes
 | Actions in Groups, Channels, and Threads | `Show steps` is available. `Retry` and `Edit` are not, because other Bots can have replied to the message. | [#52](https://github.com/AdamAbd/duckbot/issues/52) |
 | Approvals on Desk | Desk shows each pending Approval, also from an open chat. An answer or a cancellation closes it in both places. Duck Bot sends no push for a chat that is open. | [#55](https://github.com/AdamAbd/duckbot/issues/55) |
 | Profile Proposal store | The separate store on the server is correct ([ADR 0002](../adr/0002-agents-sdk-host-tanstack-ai-loop.md)). | [#55](https://github.com/AdamAbd/duckbot/issues/55), [#56](https://github.com/AdamAbd/duckbot/issues/56) |
-| Long-term Memory | The User cannot edit an entry directly. The User selects `Forget`, or tells the Bot the correction in chat. | [#56](https://github.com/AdamAbd/duckbot/issues/56) |
+| Long-term Memory | The User cannot edit an entry directly. The User selects `Forget`, or tells the Bot the correction in chat. Done. | [#56](https://github.com/AdamAbd/duckbot/issues/56) |
 | Paused Routines | They show in a section `Paused` below the agenda. The User resumes them in chat. | [#57](https://github.com/AdamAbd/duckbot/issues/57) |
 | Bot of a new Task | New Task keeps the Bot field. The default is the Bot of the active filter, or the Chief of Staff. | [#60](https://github.com/AdamAbd/duckbot/issues/60) |
 | Release of a Task | The Task goes to `To do`. | [#62](https://github.com/AdamAbd/duckbot/issues/62) |
@@ -386,11 +386,12 @@ The counts include alternatives and repeated screens. The `Existing` lanes show 
 1. Build one Base UI Dialog in Settings with the current props. Done.
 2. Compare focus, form reset, nested menus, hydration, bundle size and screen reader output with Radix UI. Done, but a person must listen with VoiceOver.
 3. Record the results before you migrate the next component. Done: [continue the migration](../analysis/settings-dialog-base-ui.md).
+4. Migrate the dialogs, menus and lists that open over a page. Done in [#88](https://github.com/AdamAbd/duckbot/issues/88). Drawer (`vaul`) and Command (`cmdk`) stay on their libraries.
 
 | Library | Evidence in the code | Proposed use |
 |---|---|---|
-| [Radix UI](https://www.radix-ui.com/primitives/docs/components/dialog) | 35 web files in `packages/ui/src` import `radix-ui`. | Replace it one component at a time. |
-| [Base UI](https://base-ui.com/react/components/dialog) | `combobox.web.tsx` and `base-dialog.tsx` (Settings Modal) import `@base-ui/react`. | Use it for new web and Desktop controls. |
+| [Radix UI](https://www.radix-ui.com/primitives/docs/components/dialog) | 28 web files in `packages/ui/src` import `radix-ui`. | Replace it one component at a time. |
+| [Base UI](https://base-ui.com/react/components/dialog) | The seven components of #88 and `combobox.web.tsx` import `@base-ui/react`. | Use it for new web and Desktop controls. |
 | [UI SDK](https://github.com/vercel-labs/ui) | Only the gallery uses it, at `0.1.0-beta.25`. | Keep the beta out of the application. |
 | RN Primitives | Native files use `@rn-primitives` packages. | Keep native controls. Test them on devices. |
 
