@@ -179,7 +179,7 @@ The one row on each Bot work turn. While the Bot works, it shows the current ste
 *Do not use*: Thinking log, tool trace, work row, streaming status
 
 **Message Actions**
-The bar beside a message bubble with React, Reply, Copy, and More. On mobile, press and hold a message to see the same actions ([chat.md](./docs/architecture/chat.md#message-actions)). Planned for M21.
+The bar beside a message bubble with React, Reply, Copy, and More. On mobile, press and hold a message to see the same actions ([chat.md](./docs/architecture/chat.md#message-actions)). Direct chat has the bar, Copy, and More. React, Reply, and the actions in Groups, Channels, and Threads are planned for M21.
 *Do not use*: Message toolbar, context menu, footer actions
 
 **Reaction**

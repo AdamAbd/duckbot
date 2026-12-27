@@ -1,4 +1,4 @@
-import { Copy, File, Pencil, RefreshCw, X } from "lucide-react-native";
+import { File, X } from "lucide-react-native";
 import { Image, View } from "react-native";
 import { Icon, Text, cn } from "../../lib/rn";
 import { NativeMarkdown } from "../../lib/rn-markdown";
@@ -22,6 +22,7 @@ import type {
   ChatTurnProps,
   MessageAttachmentProps,
 } from "./chat-message.types";
+import { MessageActions } from "./message-actions.native";
 import { attachmentNote } from "./model";
 
 /** Bot Markdown: same `@tanstack/markdown` parser as web, drawn with native text (typeset-chat look). */
@@ -40,11 +41,31 @@ export function ChatMessage({
   streaming,
   header,
   viewport = "mobile",
+  actions,
   className,
 }: ChatMessageProps) {
   const bot = sender === "bot";
   // Only cards follow, for example a Secret request: the header says who asked.
   const empty = header !== undefined && text === "" && !children;
+  const width = viewport === "mobile" ? "max-w-[318px]" : "max-w-[478px]";
+  // With actions, press and hold opens the menu and not the text selection of the system.
+  const selectable = !actions;
+  const bubble = empty ? null : (
+    <Bubble
+      variant={bot ? "secondary" : "default"}
+      align={bot ? "start" : "end"}
+      className={actions ? "max-w-full" : width}
+    >
+      <BubbleContent className="rounded-bubble px-3 py-2.5">
+        {children ??
+          (bot ? (
+            <NativeMarkdown source={text ?? ""} streaming={streaming} selectable={selectable} />
+          ) : (
+            <NativeMarkdown source={text ?? ""} inverted selectable={selectable} />
+          ))}
+      </BubbleContent>
+    </Bubble>
+  );
   return (
     <Message align={bot ? "start" : "end"} className={className}>
       <MessageContent className="gap-2">
@@ -55,56 +76,23 @@ export function ChatMessage({
             {header.meta ? <Text className="font-normal text-muted-foreground">{header.meta}</Text> : null}
           </MessageHeader>
         ) : null}
-        {empty ? null : (
-          <Bubble
-            variant={bot ? "secondary" : "default"}
-            align={bot ? "start" : "end"}
-            className={viewport === "mobile" ? "max-w-[318px]" : "max-w-[478px]"}
-          >
-            <BubbleContent className="rounded-bubble px-3 py-2.5">
-              {children ??
-                (bot ? (
-                  <BotMarkdown streaming={streaming}>{text ?? ""}</BotMarkdown>
-                ) : (
-                  <NativeMarkdown source={text ?? ""} inverted />
-                ))}
-            </BubbleContent>
-          </Bubble>
+        {bubble && actions ? (
+          <MessageActions sender={sender} actions={actions} text={text} className={width}>
+            {bubble}
+          </MessageActions>
+        ) : (
+          bubble
         )}
       </MessageContent>
     </Message>
   );
 }
 
-/** Row under a message: Bot actions (Copy, Retry), User actions (Edit, Copy) or `Waiting…`. */
-export function ChatMessageFooter(props: ChatMessageFooterProps) {
-  if (props.type === "waiting") {
-    return (
-      <View className={cn("h-7 flex-row items-center justify-end", props.className)}>
-        <Text className="text-muted-foreground">{props.status ?? "Waiting…"}</Text>
-      </View>
-    );
-  }
-  if (props.type === "user-actions") {
-    return (
-      <View className={cn("h-7 flex-row items-center justify-end gap-1", props.className)}>
-        <Button variant="ghost" size="icon-sm" aria-label="Edit" onPress={props.onEdit}>
-          <Icon as={Pencil} className="text-muted-foreground" />
-        </Button>
-        <Button variant="ghost" size="icon-sm" aria-label="Copy" onPress={props.onCopy}>
-          <Icon as={Copy} className="text-muted-foreground" />
-        </Button>
-      </View>
-    );
-  }
+/** Row under a message that the Bot did not read yet. */
+export function ChatMessageFooter({ status = "Waiting…", className }: ChatMessageFooterProps) {
   return (
-    <View className={cn("-ml-1.5 h-7 flex-row items-center gap-1", props.className)}>
-      <Button variant="ghost" size="icon-sm" aria-label="Copy" onPress={props.onCopy}>
-        <Icon as={Copy} className="text-muted-foreground" />
-      </Button>
-      <Button variant="ghost" size="icon-sm" aria-label="Retry" onPress={props.onRetry}>
-        <Icon as={RefreshCw} className="text-muted-foreground" />
-      </Button>
+    <View className={cn("h-7 flex-row items-center justify-end", className)}>
+      <Text className="text-muted-foreground">{status}</Text>
     </View>
   );
 }
