@@ -106,10 +106,9 @@ pub fn codex(body: &Value) -> Option<Limits> {
 /// Year 2100. A later time is not a reset time.
 const MAX_MS: u64 = 4_102_444_800_000;
 
-/// Codex sends Unix seconds. Accept milliseconds too: the protocol does not name the unit.
-fn epoch_ms(n: u64) -> Option<u64> {
-    let ms = if n < 100_000_000_000 { n * 1000 } else { n };
-    (ms <= MAX_MS).then_some(ms)
+/// Codex sends Unix seconds.
+fn epoch_ms(seconds: u64) -> Option<u64> {
+    seconds.checked_mul(1000).filter(|ms| *ms <= MAX_MS)
 }
 
 /// `2026-12-27T18:00:00.123Z` or with an offset such as `+07:00`, to epoch milliseconds.
@@ -188,7 +187,7 @@ mod tests {
             "rateLimitsByLimitId": {"codex": {
                 "limitId": "codex", "planType": "pro", "credits": {"balance": "12"},
                 "primary": {"usedPercent": 25, "windowDurationMins": 300, "resetsAt": 1_798_394_400},
-                "secondary": {"usedPercent": 130, "windowDurationMins": 10080, "resetsAt": 1_798_394_400_000u64}
+                "secondary": {"usedPercent": 130, "windowDurationMins": 10080, "resetsAt": 1_798_394_400}
             }}
         });
         let mut limits = codex(&read).unwrap();

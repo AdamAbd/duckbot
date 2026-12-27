@@ -107,8 +107,7 @@ struct Session {
     pr_url: Mutex<Option<String>>,
     /// Vendor limits seen in this Run. `None` = this Run must not send limits.
     limits: Option<Mutex<Limits>>,
-    /// The next Claude Code lines answer `/usage`, not the User.
-    asking_usage: AtomicBool,
+    /// The User has the full answer. The next Claude Code lines answer `/usage`.
     asked_usage: AtomicBool,
 }
 
@@ -403,7 +402,6 @@ impl Runner {
             turn_error: Mutex::new(start.agent != Agent::ClaudeCode),
             pr_url: Mutex::new(None),
             limits: limits::sends_limits(&start).then(Mutex::default),
-            asking_usage: AtomicBool::new(false),
             asked_usage: AtomicBool::new(false),
         });
         if let Err(e) = self.register(&start.run_id, session.clone()) {
@@ -451,7 +449,9 @@ impl Runner {
                             start.read_only,
                         ) {
                             match action {
-                                Action::Write(v) => {
+                                // An API key Run does not read limits.
+                                Action::AskLimits(_) if s.limits.is_none() => {}
+                                Action::Write(v) | Action::AskLimits(v) => {
                                     if Self::write_line(&s, &v.to_string()).await.is_err() {
                                         return;
                                     }
@@ -468,7 +468,7 @@ impl Runner {
                         }
                         continue;
                     }
-                    if s.asking_usage.load(Ordering::SeqCst) {
+                    if s.asked_usage.load(Ordering::SeqCst) {
                         me.handle_usage_line(&s, &line).await;
                         continue;
                     }
@@ -613,7 +613,7 @@ impl Runner {
     }
 
     /// The last turn is done. Ask Claude Code for its limits in the same session, then end it.
-    /// `/usage` is a local command: it starts no Model turn.
+    /// `/usage` is a local command: it starts no Model turn. From here the Run takes no input.
     async fn end_or_ask_usage(&self, s: &Arc<Session>) {
         let mut stdin = s.stdin.lock().await;
         // A follow-up message came in and waits for this lock.
@@ -624,37 +624,27 @@ impl Runner {
             *stdin = None;
             return;
         };
+        s.asked_usage.store(true, Ordering::SeqCst);
         if pipe.write_all(vendors::CLAUDE_USAGE_LINE.as_bytes()).await.is_err() || pipe.flush().await.is_err() {
             *stdin = None;
-            return;
         }
-        s.asking_usage.store(true, Ordering::SeqCst);
-        s.asked_usage.store(true, Ordering::SeqCst);
-        let s = s.clone();
+        let pid = s.info.lock().unwrap().pid;
+        let mut done = s.done_rx.clone();
         tokio::spawn(async move {
-            tokio::time::sleep(USAGE_DEADLINE).await;
-            if s.asking_usage.load(Ordering::SeqCst) {
-                Self::end_if_idle(&s).await;
+            if tokio::time::timeout(USAGE_DEADLINE, done.wait_for(|d| *d)).await.is_err() {
+                kill_group(pid as i32, true);
             }
         });
     }
 
-    async fn end_if_idle(s: &Session) {
-        let mut stdin = s.stdin.lock().await;
-        if s.open_turns.load(Ordering::SeqCst) <= 0 {
-            *stdin = None;
-        }
-    }
-
-    /// One line of the answer to `/usage`. It never becomes chat output.
+    /// One line after the `/usage` question. It never becomes chat output.
     async fn handle_usage_line(&self, s: &Session, line: &str) {
         let Ok(v) = serde_json::from_str::<Value>(line) else { return };
         if let Some(new) = limits::claude(&v) {
             self.report_limits(s, new);
         }
         if v["type"] == "result" {
-            s.asking_usage.store(false, Ordering::SeqCst);
-            Self::end_if_idle(s).await;
+            *s.stdin.lock().await = None;
         }
     }
 
@@ -667,13 +657,20 @@ impl Runner {
         exit_code: Option<i32>,
         elapsed: Duration,
     ) {
-        // The User has the full answer. A problem with `/usage` after it does not fail the Run.
-        let answered = s.asked_usage.load(Ordering::SeqCst) && s.open_turns.load(Ordering::SeqCst) <= 0;
+        // The result of the last turn is final. `/usage`, a stop, or a timeout after it does not change it.
+        let answered = s.asked_usage.load(Ordering::SeqCst);
         let exit_code = exit_code.filter(|code| *code == 0 || !answered);
         let status = match cause {
+            _ if answered && cause != EndCause::Stopped(CancelReason::Revoked) => {
+                if *s.turn_error.lock().unwrap() {
+                    "failed"
+                } else {
+                    "succeeded"
+                }
+            }
             EndCause::Stopped(_) => "cancelled",
             EndCause::TimedOut => "timed_out",
-            EndCause::Exited if (answered || exit_code == Some(0)) && !*s.turn_error.lock().unwrap() => "succeeded",
+            EndCause::Exited if exit_code == Some(0) && !*s.turn_error.lock().unwrap() => "succeeded",
             EndCause::Exited => "failed",
         };
         let mut payload = json!({
@@ -728,6 +725,7 @@ impl Runner {
         let mut guard = s.stdin.lock().await;
         let stdin = guard
             .as_mut()
+            .filter(|_| !s.asked_usage.load(Ordering::SeqCst))
             .ok_or_else(|| BridgeError::new(ErrorCode::SessionNotFound, "the Run no longer takes input"))?;
         let ok = stdin.write_all(line.as_bytes()).await.is_ok() && stdin.write_all(b"\n").await.is_ok() && stdin.flush().await.is_ok();
         if ok {
@@ -1030,6 +1028,38 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"canary-rep
             ]})
         );
         assert!(!format!("{:?}", seen.lock().unwrap()).contains("canary"), "vendor data left the Desktop");
+    }
+
+    /// The Run waits for `/usage`: it takes no input, and Stop does not change the result.
+    #[tokio::test]
+    async fn an_answered_run_keeps_its_result() {
+        let fx = fixture();
+        let asked = write_claude_with_usage(&fx, "sleep 600");
+        let (sink, seen) = collect();
+        let runner = Runner::new(fx.locator.clone(), fx.folders.clone(), sink);
+        for (run_id, stop) in [("run_w1", true), ("run_w2", false)] {
+            seen.lock().unwrap().clear();
+            let _ = std::fs::remove_file(&asked);
+            runner.start(local_login(run_id, "claude-code", &fx.repo)).await.unwrap();
+            for _ in 0..200 {
+                if asked.exists() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+            let follow_up = SessionInput::Message { run_id: run_id.into(), text: "More".into() };
+            assert_eq!(runner.input(follow_up).await.unwrap_err().code, ErrorCode::SessionNotFound);
+            let t0 = Instant::now();
+            if stop {
+                runner.cancel(run_id, CancelReason::User).await;
+            }
+            while !runner.list().is_empty() && t0.elapsed() < Duration::from_secs(20) {
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+            assert!(t0.elapsed() < USAGE_DEADLINE + Duration::from_secs(3), "took {:?}", t0.elapsed());
+            let done = wait_for(&seen, |(n, _)| n == "session.done").await;
+            assert_eq!((done["status"].as_str(), done["summary"].as_str()), (Some("succeeded"), Some("Hello")));
+        }
     }
 
     #[tokio::test]

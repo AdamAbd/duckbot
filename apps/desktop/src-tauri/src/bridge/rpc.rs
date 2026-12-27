@@ -33,6 +33,8 @@ pub fn permission(agent: Agent, id: &str, input: &Value, decision: Decision) -> 
 
 pub enum Action {
     Write(Value),
+    /// Written only when this Run can send limits.
+    AskLimits(Value),
     Event(Parsed),
     Limits(Limits),
     End(Option<&'static str>),
@@ -107,7 +109,7 @@ pub fn receive(
                 )];
                 // Only a ChatGPT sign-in has limits.
                 if r["account"]["type"] == "chatgpt" {
-                    out.push(Write(json!({"id":5,"method":"account/rateLimits/read"})));
+                    out.push(Action::AskLimits(json!({"id":5,"method":"account/rateLimits/read"})));
                 }
                 return out;
             }

@@ -37,7 +37,7 @@ Desktop screens come from `@duckbot/features`: Settings > Computers (`ComputersS
 - Read [bridge.md](../../docs/architecture/bridge.md) and [bridge-protocol.md](../../docs/architecture/bridge-protocol.md) before Bridge work. Never edit the protocol from here.
 - Bridge: the relay can only send the 5 protocol commands. Folders are added only through the native picker in Rust (`bridge_folders_add`); the WebView never sends a path. Every `projectDir` (and its repository root) must canonicalize inside an allowed folder.
 - Coding Agents: spawn only the official binaries, with `env_clear()` plus `PATH`/`HOME`/`LANG`/`TMPDIR`/`USER` and the per-Run `secretEnv`. Detect login only through the vendor status commands (`claude auth status`, `codex login status`, `agy login --status`) and never read, copy, or log vendor token files or the status output.
-- Vendor limits (ADR 0009): add a field to `limits::Snapshot` only for a number. Never forward a vendor text.
+- Vendor limits (ADR 0009): `limits::Snapshot` must hold only fixed names, percentages, and reset times. Never forward a vendor text.
 - Tests never run the real `claude`, `codex`, or `agy`: use fake scripts on a temp `PATH` (`runner::tests::FAKE_CLAUDE`, `FAKE_HANG`).
 
 ## Commands

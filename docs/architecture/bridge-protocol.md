@@ -446,7 +446,7 @@ Run output reaches every Surface (web, Desktop SPA, mobile) through the Thread W
   6. Section 6.2, result: the payload also contains `agent` and `auth` (`{runId, worktree, branch, agent, auth}`). The first `session.event` of each Run is `type: status` with `data: {agent, auth, mode, branch, worktree}` and no `text`. The relay keeps its `seq` and does not show it as output. The Zod `SessionStartResult` has the two optional fields.
   7. Sections 6.2 and 12: `projectDir` and its git top-level must both be in an allowed folder. The daemon makes this check. The relay checks `projectDir` against the last folder list.
   8. Section 6.4, Stop all: the daemon sends `result {stopped}` when the stop signals go out. The `session.done` events follow within 5 s. The relay sends one `session.cancel` per active Run, in parallel. If no `session.done` comes within 4 s, the server marks the Run as stopped.
-  9. Sections 7.4 and 7.5: the daemon does not send `usage.snapshot` (it does since 2026-12-27) and never sends `presence.update` with `asleep`. The relay sets a Desktop to `offline` when the socket closes, or after 90 s (`BRIDGE_PRESENCE_STALE_MS`) with no `ping`. The relay still accepts both events from other daemons.
+  9. Sections 7.4 and 7.5: the first daemon version does not send `usage.snapshot` ([changed on 2026-12-27](#2026-12-27--vendor-limits)) and never sends `presence.update` with `asleep`. The relay sets a Desktop to `offline` when the socket closes, or after 90 s (`BRIDGE_PRESENCE_STALE_MS`) with no `ping`. The relay still accepts both events from other daemons.
   10. Section 6.5 and 7.6: `updatedAt` is `0` until the folder list changes for the first time. Unpair in the Desktop app also clears the folder list. The app calls `DELETE /api/desktops/:id` only when it has a session token.
   11. Section 6.1: `DetectedAgent.version` is omitted when the agent is not installed. Its maximum length is 100 characters.
   12. Section 4.2: the server sets the length of `pairingId` (the server uses `pair_` and 20 characters; the daemon test relay uses 16). Daemons must treat it as an opaque string.
@@ -487,8 +487,9 @@ The daemon starts Claude Code with `autoAllowBashIfSandboxed: false`, so each sh
 ## 2026-12-27 — Vendor limits
 
 The daemon now sends `usage.snapshot` (section 7.4). The payload did not change.
-Claude Code: after the last turn, the daemon sends `/usage` to the same CLI session and reads `usage_report`. It waits 5 seconds at most.
-The answer to `/usage` never becomes a `session.event`, and it cannot fail the Run.
+Claude Code: after the last turn, the daemon sends `/usage` to the same CLI session and reads `usage_report`. After 5 seconds without an end, the daemon stops the CLI.
+The answer to `/usage` never becomes a `session.event`. The result of the last turn is final, also after a stop or a timeout.
+During this wait, `session.input` returns `session_not_found`, as for a finished Run.
 Codex: the daemon sends `account/rateLimits/read` after sign-in and reads each `account/rateLimits/updated`.
 Antigravity has no official interface, so the daemon sends nothing for it.
 See [ADR 0009](../adr/0009-usage-official-interfaces-only.md#interfaces) for the sources.
