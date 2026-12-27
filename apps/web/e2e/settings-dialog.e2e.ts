@@ -166,14 +166,12 @@ it("works above the Bot Panel, which stays open", () => {
   clickOn('nav[aria-label="Settings"] button:nth-of-type(1)');
   b.waitText("Time zone");
   pressInside("Tab");
-  const scroller = `[...${SETTINGS}.querySelectorAll("div")].find((e) => getComputedStyle(e).overflowY === "auto")`;
-  b.resize(1440, 500);
-  settle();
-  mouse("move", "860", "300");
-  mouse("wheel", "200");
-  b.waitFor(`${scroller}.scrollTop > 0`);
-  b.js(`(${scroller}.scrollTop = 0, true)`);
-  b.resize(1440, 900);
+  // The scroll lock of the panel cancels the wheel. `agent-browser mouse wheel` ignores the position of the mouse.
+  const wheelWorks = b.js<boolean>(`(() => {
+    const page = [...${SETTINGS}.querySelectorAll("div")].find((e) => getComputedStyle(e).overflowY === "auto");
+    return page.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 200 }));
+  })()`);
+  expect(wheelWorks).toBe(true);
   // A list above both layers closes alone.
   clickOn('[aria-label="Theme"]');
   b.waitFor(`!!${MENU}`);
