@@ -33,6 +33,8 @@ export const GROUPS = [
       "question",
       "mention-menu",
       "working",
+      "work-idle",
+      "work-panel",
       "draft-files",
       "sent-files",
       "file-preview",

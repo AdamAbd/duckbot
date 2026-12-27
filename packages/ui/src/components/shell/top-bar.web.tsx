@@ -1,5 +1,5 @@
 import { cn } from "../../lib/cn";
-import { Clock, Ellipsis, Hash } from "lucide-react";
+import { Ellipsis, Hash, Monitor } from "lucide-react";
 import { AppLogo } from "../brand/app-logo";
 import { DuckAvatar, DuckAvatarPair } from "../brand/duck-avatar";
 import { Button } from "../ui/button";
@@ -53,7 +53,7 @@ export function BotIdentity({ name, characters, detail, logo, onSelect, state }:
  * Top Bar (64): the pill or the title in the centre, the actions on the right. With little space the
  * centre moves and gets shorter, so it never covers an action.
  */
-export function TopBar({ identity, title, onHistory, onMore, actions, className }: TopBarProps) {
+export function TopBar({ identity, title, onWork, workOpen = false, onMore, actions, className }: TopBarProps) {
   return (
     <header data-slot="top-bar" className={cn("flex h-header shrink-0 items-center gap-2 px-4", className)}>
       {/* As wide as `Show sidebar`, which is here when the sidebar is hidden. */}
@@ -66,9 +66,9 @@ export function TopBar({ identity, title, onHistory, onMore, actions, className 
       <div data-slot="top-bar-actions" className="flex flex-1 basis-0 items-center justify-end gap-1">
         {actions ?? (
           <>
-            {onHistory ? (
-              <Button variant="ghost" size="icon" aria-label="History" onClick={onHistory}>
-                <Clock />
+            {onWork ? (
+              <Button variant="ghost" size="icon" aria-label="Work" aria-expanded={workOpen} onClick={onWork}>
+                <Monitor />
               </Button>
             ) : null}
             {onMore ? (

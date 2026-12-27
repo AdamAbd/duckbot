@@ -1594,3 +1594,72 @@ it("closes a Profile Proposal on Desk at the next answer when Desk did not get t
   // The first answer stays.
   expect(t.db.select().from(schema.profileProposals).get()?.status).toBe("denied");
 });
+
+describe("Work Panel (#64)", () => {
+  const codingRun = (id: string, more: Partial<typeof schema.codingRuns.$inferInsert>) => ({
+    id,
+    kind: "coding-agent" as const,
+    agent: "codex" as const,
+    executor: "computer" as const,
+    computerName: "Cloud box",
+    mode: "interactive" as const,
+    title: "Fix the login with token abc",
+    status: "running" as const,
+    budgetSeconds: 60,
+    startedAt: 1_000,
+    ...more,
+  });
+
+  it("lists the work of each thread, and Stop removes it only when it ended", async () => {
+    const { bot, turn } = await (async () => {
+      const t = setup();
+      return { ...t, bot: t.boot() };
+    })();
+    expect(await bot.activeWork()).toEqual([]);
+    await bot.startSurfaceRun(groupRun("run_bg", "/slowstep 30"));
+    await vi.waitFor(async () =>
+      expect(await bot.activeWork()).toMatchObject([
+        { runId: "run_bg", origin: "group", status: "working", computerName: null },
+      ]),
+    );
+    expect(await bot.stopRun("run_bg")).toBe(true);
+    await vi.waitFor(async () => expect(await bot.activeWork()).toEqual([]));
+    expect(turn("run_bg")?.status).toBe("stopped");
+    // Nothing starts it again.
+    expect(await bot.stopRun("run_bg")).toBe(false);
+  });
+
+  it("shows a Coding Agent Run with its turn, or alone with a plain title", async () => {
+    const t = setup();
+    const bot = t.boot();
+    await bot.updatePolicy({ preset: "ask-for-changes" });
+    send(bot, "run_1", "main", "/send bob@example.com hi");
+    await waitingApproval(bot);
+    expect(await bot.activeWork()).toMatchObject([{ runId: "run_1", status: "waiting" }]);
+    t.db.update(schema.turns).set({ status: "working", step: "Working with Codex" }).run();
+    t.db
+      .insert(schema.codingRuns)
+      .values([
+        codingRun("crn_1", { turnRunId: "run_1", status: "waiting" }),
+        codingRun("crn_2", {}),
+        codingRun("crn_3", { status: "succeeded" }),
+      ])
+      .run();
+    expect(await bot.activeWork()).toMatchObject([
+      { runId: "run_1", title: "Working with Codex", status: "waiting", computerName: "Cloud box" },
+      { runId: "crn_2", title: "Working with Codex", status: "working", computerName: "Cloud box" },
+    ]);
+  });
+
+  it("the activity shows the state of an Approval now", async () => {
+    const t = setup();
+    const bot = t.boot();
+    await bot.updatePolicy({ preset: "ask-for-changes" });
+    const asked = async () => (await bot.activityLog()).entries.find((e) => e.kind === "approval");
+    send(bot, "run_1", "main", "/send bob@example.com hi");
+    const approval = await waitingApproval(bot);
+    await vi.waitFor(async () => expect(await asked()).toMatchObject({ detail: "Needs your Approval", waiting: true }));
+    await bot.resolveApproval(approval.id, false);
+    expect(await asked()).toMatchObject({ detail: "You denied", waiting: false });
+  });
+});

@@ -989,6 +989,7 @@ export class CodingRunManager implements ExecutorSink {
 
   /** Runs whose turn was stopped. */
   async cancelForTurn(turnRunId: string): Promise<void> {
-    for (const r of this.active()) if (r.turnRunId === turnRunId) await this.cancel(r.id, "user");
+    const runs = this.active().filter((r) => r.turnRunId === turnRunId);
+    await Promise.all(runs.map((r) => this.cancel(r.id, "user")));
   }
 }

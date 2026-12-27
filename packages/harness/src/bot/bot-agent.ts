@@ -29,6 +29,7 @@ import {
   UpdatePolicyInput,
   UsageVendor,
   type ActionClass,
+  type ActiveWork,
   type Approval,
   type ApprovalClosedBy,
   type BotUsage,
@@ -55,7 +56,14 @@ import { chat, EventType, type StreamChunk } from "@tanstack/ai";
 import { Agent, getAgentByName, type Connection, type WSMessage } from "agents";
 import { and, asc, desc, eq, gt, inArray, lte, ne, sql } from "drizzle-orm";
 import { drizzle, type DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
-import { DEFAULT_SETTINGS_INPUT, defaultBotSettings, extractTextParts, formatReplyPreview } from "./bot-helpers";
+import {
+  codingActivity,
+  codingWorkTitle,
+  DEFAULT_SETTINGS_INPUT,
+  defaultBotSettings,
+  extractTextParts,
+  formatReplyPreview,
+} from "./bot-helpers";
 import type { HarnessEnv } from "../env";
 import type { UserHub } from "../hub/user-hub";
 import { codedError, rpc } from "../hub/errors";
@@ -284,6 +292,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       index: this.index(),
       clock: this.clock,
       redact: (t) => redactLikelySecrets(redactSecrets(redact ? redact(t) : t, this.vaultValues)),
+      approval: (id) => this.approvals().get(id),
     });
   }
 
@@ -482,13 +491,16 @@ export class BotAgent extends Agent<HarnessEnv> {
       onApproval: async (approval) => {
         await this.scheduleExpiry(approval.id, new Date(approval.expiresAt));
         this.broadcastApproval(approval.id, "pending", approval.runId);
+        void this.logActivity({
+          kind: "approval",
+          summary: approval.summary.slice(0, 160),
+          approvalId: approval.id,
+        }).catch(() => undefined);
         await this.syncDesk(approval.id);
       },
       onEnded: async (run) => {
         logEvent("info", "coding.activity", { userId, botId, runId: run.id, status: run.status });
-        void this.logActivity("tool", run.title.slice(0, 160), `Coding Agent Run · ${run.status}`).catch(
-          () => undefined,
-        );
+        void this.logActivity({ kind: "tool", ...codingActivity(run) }).catch(() => undefined);
       },
     });
     return this.codingManager;
@@ -552,9 +564,14 @@ export class BotAgent extends Agent<HarnessEnv> {
       .join("\n\n");
   }
 
-  private async logActivity(kind: "message" | "approval" | "tool", summary: string, detail = ""): Promise<void> {
+  private async logActivity(entry: {
+    kind: "message" | "approval" | "tool";
+    summary: string;
+    detail?: string;
+    approvalId?: string;
+  }): Promise<void> {
     const timezone = await (await this.hub()).getTimezone().catch(() => "UTC");
-    this.memory().logActivity({ kind, summary, detail, timezone });
+    this.memory().logActivity({ ...entry, timezone });
   }
 
   override shouldSendProtocolMessages(): boolean {
@@ -1342,9 +1359,11 @@ export class BotAgent extends Agent<HarnessEnv> {
       await this.scheduleExpiry(approval.id, new Date(approval.expiresAt));
       // Not awaited: Stop and a new message must find a waiting turn, also when Desk is slow.
       void this.syncDesk(approval.id);
-      void this.logActivity("approval", `Asked to ${approval.summary.slice(0, 160)}`, "Approval · waiting").catch(
-        () => undefined,
-      );
+      void this.logActivity({
+        kind: "approval",
+        summary: `Asked to ${approval.summary.slice(0, 160)}`,
+        approvalId: approval.id,
+      }).catch(() => undefined);
     }
     // Server-rendered Approval card parts (never from Model output).
     if (result.assistantMessageId) {
@@ -2343,6 +2362,41 @@ export class BotAgent extends Agent<HarnessEnv> {
       .map((t) => this.toTurnState(t));
   }
 
+  /** Work that did not end yet, in all threads, newest first (Work Panel). */
+  async activeWork(): Promise<ActiveWork[]> {
+    const runs = this.coding().active();
+    const turns = this.db
+      .select()
+      .from(schema.turns)
+      .where(inArray(schema.turns.status, ["working", "waiting"]))
+      .all()
+      // A trace shows the work of another Bot. That Bot stops it.
+      .filter((t) => !isTraceRun(t.runId));
+    const ofTurn = (runId: string) => runs.filter((r) => r.turnRunId === runId);
+    const work = turns.map((t): ActiveWork => {
+      const own = ofTurn(t.runId);
+      return {
+        runId: t.runId,
+        origin: t.origin,
+        status: t.status === "waiting" || own.some((r) => r.status === "waiting") ? "waiting" : "working",
+        title: t.step || "Thinking",
+        computerName: own[0]?.computerName ?? null,
+        startedAt: new Date(t.startedAt).toISOString(),
+      };
+    });
+    const alone = runs.filter((r) => !turns.some((t) => t.runId === r.turnRunId));
+    for (const r of alone)
+      work.push({
+        runId: r.id,
+        origin: r.routineId ? "routine" : "user",
+        status: r.status === "waiting" ? "waiting" : "working",
+        title: codingWorkTitle(r),
+        computerName: r.computerName,
+        startedAt: r.startedAt,
+      });
+    return work.sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+  }
+
   async getSettings(): Promise<BotSettings> {
     return this.settings();
   }
@@ -2527,12 +2581,12 @@ export class BotAgent extends Agent<HarnessEnv> {
   async stopRun(runId: string): Promise<boolean> {
     // A Coding Agent Run id (Run card Stop) or a turn id (its delegated Runs stop too).
     if (await this.coding().cancel(runId, "user")) return true;
-    await this.coding().cancelForTurn(runId);
+    const runs = this.coding().cancelForTurn(runId);
+    // The turn stops now, so that it starts no new work while its Runs end.
     const active = this.active.get(runId);
-    if (active) {
-      active.abort.abort();
-      return true;
-    }
+    active?.abort.abort();
+    await runs;
+    if (active) return true;
     const turn = this.db.select().from(schema.turns).where(eq(schema.turns.runId, runId)).get();
     if (turn?.status === "waiting") {
       this.closeWaitingTurn(runId, "stopped");

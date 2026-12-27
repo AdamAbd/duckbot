@@ -484,7 +484,7 @@ export const sections: Section[] = [
                   logo: "gemini",
                   onSelect: () => {},
                 }}
-                onHistory={() => {}}
+                onWork={() => {}}
                 onMore={() => {}}
               />
             </div>
@@ -875,7 +875,7 @@ export const sections: Section[] = [
     render: () => (
       <div className={`${W} flex flex-col gap-6`}>
         <div className="flex flex-col">
-          <ActivityLogRow time="09:12" title="Asked to send a reply to Dana Lee" detail="Approval · waiting" />
+          <ActivityLogRow time="09:12" title="Asked to send a reply to Dana Lee" detail="Needs your Approval" waiting />
           <Separator />
           <ActivityLogRow time="08:02" title="Ran Morning brief" />
         </div>

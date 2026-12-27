@@ -307,6 +307,7 @@ export function createApiClient(options: ApiClientOptions) {
 
     // ---- Turns, Runs, Bot settings ----
     listTurns: (bot: string, thread?: string) => call("listTurns", { params: { bot }, query: { thread } }),
+    activeWork: (bot: string) => call("activeWork", { params: { bot } }),
     stopRun: (bot: string, runId: string) => call("stopRun", { params: { bot, runId } }),
     pauseAll: () => call("pauseAll"),
     getBotSettings: (bot: string) => call("getBotSettings", { params: { bot } }),
