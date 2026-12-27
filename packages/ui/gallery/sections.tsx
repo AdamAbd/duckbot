@@ -231,7 +231,7 @@ function BotPanelDemo() {
   );
 }
 
-function ToolbarDemo() {
+function TasksViewDemo() {
   const [view, setView] = useState<TasksView>("board");
   return <TasksViewTabs view={view} onViewChange={setView} />;
 }
@@ -837,7 +837,7 @@ export const sections: Section[] = [
     title: "Tasks: Toolbar, Board Column, Task Card",
     render: () => (
       <div className="flex flex-col gap-4">
-        <ToolbarDemo />
+        <TasksViewDemo />
         <div className="flex gap-4">
           <BoardColumn label="To do" count={2}>
             <TaskCard title="Draft launch post" detail="From you" bot="Chief of Staff" character="chief-of-staff" />

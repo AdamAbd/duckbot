@@ -191,7 +191,7 @@ Use these parts from `packages/ui`. Each part has one contract for web and nativ
 | `GroupHeader` | The title of a group of cards on a page. `size="lg"` (18 px) is only for Desk and Tasks |
 | `Card` | One free block of content that is not a row |
 | `Badge` | A short word about a state, for example `Expired` |
-| `CountBadge` | A number of items that wait or are new. For a quiet total, use `count` of `SectionHeader` |
+| `CountBadge` | A number of items that wait or are new, and the number of Tasks in each status (approved pages, OD-10.3). For a quiet total, use `count` of `SectionHeader` |
 | `ThreadCard`, `CardActions` | A card in a chat or in Desk, and its buttons. The main action is first, at the left |
 | `Alert` | A message in a page. `warning` and `destructive` color only the icon and the title |
 | `FilterMenu` | All filters of a page in one menu. It is one icon button in the Top Bar |

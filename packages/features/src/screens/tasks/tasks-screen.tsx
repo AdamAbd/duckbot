@@ -70,7 +70,11 @@ export function TasksScreen() {
   // The full board feeds the label filter and the dependency lines; filters apply on the client.
   const all = useTasks({}, { refetchInterval: REFRESH_MS });
   const detail = useTask(selected, { refetchInterval: REFRESH_MS });
-  const removed = detail.error instanceof ApiError && detail.error.status === 404;
+  // A new request clears the error of a Task without data. The page of a removed Task must not flicker then.
+  const [removedId, setRemovedId] = useState<string | null>(null);
+  const missing = detail.error instanceof ApiError && detail.error.status === 404;
+  if (missing && removedId !== selected) setRemovedId(selected);
+  const removed = missing || (selected !== null && removedId === selected && !detail.data);
   const move = useMoveTask(showMoveError);
   const everything = all.data ?? [];
   const byId = useMemo(() => new Map(everything.map((t) => [t.id, t])), [everything]);
@@ -84,7 +88,8 @@ export function TasksScreen() {
   );
   // The Bot filter also needs the list of Bots. Without it, no Task matches.
   const needed = botSlug ? [all, botsQuery] : [all];
-  const failed = needed.filter((q) => q.isError || q.isPaused);
+  // After a failed first load, the error stays during the next requests until Tasks arrive.
+  const failed = needed.filter((q) => q.isError || q.isPaused || (!q.data && q.errorUpdateCount > 0));
   const loaded = needed.every((q) => q.data !== undefined);
   const now = new Date();
 

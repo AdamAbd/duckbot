@@ -213,7 +213,7 @@ Select the User avatar and name at the bottom of the Sidebar. This opens the **U
 - **Actions in a Bot chat:** `History` opens `?panel=memory&view=activity` (the Activity Log). `More` opens `?panel=profile`.
 - **Group:** The pill shows two avatars, the name, and the number of Bots. The selector `Who replies` and the menu of the Group are at the right.
 - **Channel:** The pill shows `#` and the name. The menu of the Channel is at the right.
-- **Other pages:** A centered title and the actions of the page.
+- **Other pages:** A centered title and the actions of the page. Tasks also shows `List` and `Board` at the left.
 - **Mobile:** Back is at the left of the pill and opens `/chat`. Pages without a conversation show the Sidebar button.
 - **Small width:** The pill shortens a long name. It does not cover an action.
 

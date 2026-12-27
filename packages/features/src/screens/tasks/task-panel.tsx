@@ -43,7 +43,7 @@ export function TaskPanelHost({ taskId, onClose }: { taskId: string; onClose: ()
   return (
     <TaskPanel title={t?.title ?? "Task"} {...(bot ? { description: bot.name } : {})} onClose={onClose}>
       {!t ? (
-        detail.isLoading ? (
+        detail.isLoading && detail.errorUpdateCount === 0 ? (
           <Spinner />
         ) : (
           <LoadFailure subject="this task" onRetry={() => detail.refetch()} />

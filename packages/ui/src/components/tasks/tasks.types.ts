@@ -33,7 +33,7 @@ export interface TaskCardProps {
   className?: string;
 }
 
-/** Board column (256 or wider): sidebar fill, label and Count Badge, then cards. */
+/** Board column (web: 240 or wider, mobile: 256): sidebar fill, label and Count Badge, then cards. */
 export interface BoardColumnProps {
   label: string;
   count?: number;

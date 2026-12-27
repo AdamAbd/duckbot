@@ -198,6 +198,32 @@ describe("Recovery", () => {
     },
   );
 
+  it("keeps the error while the next refresh runs, and shows the Tasks when they arrive", async () => {
+    let answer!: (tasks: TaskView[]) => void;
+    const listTasks = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("network"))
+      .mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    show([], {}, { listTasks });
+    await page().findByText("Could not load tasks");
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(listTasks).toHaveBeenCalledTimes(2);
+    expect(page().getByText("Could not load tasks")).toBeTruthy();
+    await act(async () => answer([PLAN]));
+    expect(await page().findByText("Plan the launch")).toBeTruthy();
+    expect(page().queryByText("Could not load tasks")).toBeNull();
+  });
+
+  it("keeps the page of a removed Task, without new requests", async () => {
+    const getTask = vi.fn(gone);
+    show([PLAN], { task: "gone" }, { getTask });
+    await page().findByText("Task no longer available");
+    const calls = getTask.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(getTask).toHaveBeenCalledTimes(calls);
+    expect(page().getByText("Task no longer available")).toBeTruthy();
+  });
+
   it("opens the page of a removed Task, and Back to tasks keeps the view and the filters", async () => {
     const filters = { view: "board", bot: BOT.slug, status: "todo", label: "launch" };
     const search = show([PLAN], { ...filters, task: "gone" });

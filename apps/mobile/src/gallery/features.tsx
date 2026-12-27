@@ -493,7 +493,7 @@ export const featureSections: GallerySection[] = [
   },
   {
     id: "tasks",
-    title: "Tasks: Toolbar, Board Column, Task Card",
+    title: "Tasks: View Tabs, Board Column, Task Card",
     render: () => (
       <>
         <TasksViewTabs view="board" />

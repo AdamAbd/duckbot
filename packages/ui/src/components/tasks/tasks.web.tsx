@@ -107,7 +107,7 @@ export function BoardColumn({ label, count, onDropTask, children, className }: B
         if (id) onDropTask?.(id);
       }}
       className={cn(
-        "flex min-w-64 flex-1 flex-col gap-2 rounded-surface bg-sidebar p-2",
+        "flex min-w-60 flex-1 flex-col gap-2 rounded-surface bg-sidebar p-2",
         over && "outline outline-1 outline-border",
         className,
       )}

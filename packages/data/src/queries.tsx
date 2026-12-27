@@ -1101,7 +1101,11 @@ export function useTask(task: string | null, options: { refetchInterval?: number
     queryFn: () => api.getTask(task!),
     select: shown,
     enabled: !!task,
-    ...(options.refetchInterval ? { refetchInterval: options.refetchInterval } : {}),
+    // A removed Task does not come back.
+    refetchInterval: ({ state }) =>
+      state.error instanceof ApiError && [401, 404].includes(state.error.status)
+        ? false
+        : (options.refetchInterval ?? false),
   });
 }
 
