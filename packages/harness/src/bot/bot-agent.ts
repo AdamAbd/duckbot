@@ -83,7 +83,13 @@ import {
 import type { HarnessTool } from "../tools/types";
 import { withFileStates, type ChatFileStates } from "../turn/chat-files";
 import { ECHO_MODEL_ID, echoModel, echoModelEnabled } from "../turn/echo-model";
-import { answerSecretRequest, notAddedNote, secretAnswersNote, type SecretAnswer } from "../turn/messages";
+import {
+  answerSecretRequest,
+  notAddedNote,
+  secretAnswersNote,
+  secretRequestIdOf,
+  type SecretAnswer,
+} from "../turn/messages";
 import { modelDreamPlanner, recallPrompt, type DreamPlanner } from "../memory/dreaming";
 import { MemoryConflictError, MemoryStore, redactLikelySecrets } from "../memory/memory-store";
 import { memoryTools } from "../memory/tools";
@@ -160,6 +166,8 @@ const EXPIRY_REPAIRED_KEY = "approval-expiry-repaired";
 const EXPIRY_RETRY_MS = 5 * 60_000;
 /** Wait before a saved answer goes to a Coding Agent again. */
 const ANSWER_RETRY_SECONDS = 30;
+/** Time (ms) before which no new alarm for these answers is needed. */
+const ANSWER_ALARM_KEY = "approval-answer-alarm";
 /** Longest wait for running work to end. After it the deletion step fails and runs again later. */
 const STOP_WAIT_MS = 10_000;
 /** Ids per Vectorize delete call. */
@@ -1079,6 +1087,13 @@ export class BotAgent extends Agent<HarnessEnv> {
         .catch((error: unknown) =>
           logEvent("warn", "run.end_failed", { botId: this.ids.botId, ...errorFields(error) }),
         );
+    // The request is open on Desk, so the conversation shows it too.
+    const secretRequestIds = this.db
+      .select({ output: schema.workSteps.output })
+      .from(schema.workSteps)
+      .where(and(eq(schema.workSteps.runId, turn.runId), eq(schema.workSteps.toolName, "request_secret")))
+      .all()
+      .flatMap((s) => secretRequestIdOf(s.output ?? "") ?? []);
     this.notifySurface(turn.runId, {
       type: "ended",
       runId,
@@ -1086,6 +1101,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       status: "failed",
       text: "",
       failedSteps,
+      secretRequestIds,
     });
   }
 
@@ -1534,11 +1550,20 @@ export class BotAgent extends Agent<HarnessEnv> {
           await this.coding().onApprovalResolved(id, status, true);
         } catch (error) {
           logEvent("warn", "approval.answer_failed", { botId: this.ids.botId, approvalId: id, ...errorFields(error) });
-          await this.schedule(ANSWER_RETRY_SECONDS, "expireApproval", { approvalId: id });
+          await this.retryAnswers(id);
         }
       }
     };
     return this.track(this.keepAliveWhile(send));
+  }
+
+  /** One alarm at a time, also after a restart: it tries every answer that did not arrive. */
+  private async retryAnswers(approvalId: string): Promise<void> {
+    const { kv } = this.ctx.storage;
+    if ((kv.get<number>(ANSWER_ALARM_KEY) ?? 0) > Date.now()) return;
+    // Two seconds less: the scheduler drops the milliseconds, so the alarm can come early.
+    kv.put(ANSWER_ALARM_KEY, Date.now() + (ANSWER_RETRY_SECONDS - 2) * 1000);
+    await this.schedule(ANSWER_RETRY_SECONDS, "expireApproval", { approvalId });
   }
 
   /** Close the pending Approvals of a waiting turn and the turn itself (Stop, or a new message). */
@@ -2379,7 +2404,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     await this.schedule(new Date(expiresAt.getTime() + 1_000), "expireApproval", { approvalId });
   }
 
-  /** Scheduled at the expiry of every Approval. New callback name; never rename the three below. */
+  /** Scheduled at the expiry of every Approval, and to send a saved answer again. New callback name; never rename the three below. */
   async expireApproval(payload: { approvalId: string }): Promise<void> {
     if (this.deletion) return;
     await this.sendSavedAnswers();

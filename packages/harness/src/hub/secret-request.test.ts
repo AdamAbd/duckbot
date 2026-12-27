@@ -387,6 +387,24 @@ describe("Save", () => {
     await w.idle();
   });
 
+  it.each(["saved", "cancelled"] as const)("tells the Bot after a restart of `UserHub` (%s)", async (status) => {
+    const w = world();
+    const request = await asked(w);
+    // The restart comes after the write, and before the report.
+    const report = vi
+      .spyOn(w.hub as unknown as { reportSecretAnswer(): Promise<void> }, "reportSecretAnswer")
+      .mockImplementation(() => new Promise<never>(() => {}));
+    void (status === "saved" ? w.hub.saveSecret(saveBody(request.id)) : w.hub.cancelSecretRequest(request.id));
+    await vi.waitFor(() => expect(report).toHaveBeenCalled());
+    report.mockRestore();
+    w.hub.onStart();
+    await vi.waitFor(() => expect(w.turns()).toHaveLength(2));
+    await w.idle();
+    w.hub.onStart();
+    await new Promise((done) => setTimeout(done, 50));
+    expect(w.turns()).toHaveLength(2);
+  });
+
   it("reaches the turn that still works, and starts no other turn", async () => {
     const w = world();
     const bot = w.bot as unknown as { broadcast(message: string): void };
@@ -449,6 +467,13 @@ it("a Group gets the id of the card, and the answer starts no second Run (#128)"
   const requestId = String(w.requests()[0]!.id);
   expect(w.groupEvents.at(-1)).toMatchObject({ runId: "run_group", secretRequestIds: [requestId] });
   expect((await w.hub.listDesk({ type: "secret-request" })).needsYou.map((i) => i.refId)).toEqual([requestId]);
+
+  // A restart in the middle of the turn: the Group still gets the card.
+  w.botDb.exec("UPDATE turns SET status = 'working'");
+  w.bot.onStart();
+  await vi.waitFor(() =>
+    expect(w.groupEvents.at(-1)).toMatchObject({ status: "failed", secretRequestIds: [requestId] }),
+  );
 
   await w.hub.saveSecret(saveBody(requestId));
   await new Promise((done) => setTimeout(done, 50));

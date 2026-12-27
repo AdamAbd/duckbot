@@ -1428,6 +1428,33 @@ describe("Expiry of an Approval (#111)", () => {
       expect(await bot.listRoutines()).toHaveLength(1);
     });
 
+    it("sends the answers again with one alarm while the Desktop does not answer", async () => {
+      const t = await waiting(2);
+      codingWaits(t);
+      t.db.insert(schema.codingPermissions).values({ approvalId: t.ids[1]!, runId: "crn_1", requestId: "req_2" }).run();
+      t.db.update(schema.approvals).set({ runId: "crn_1", status: "approved" }).run();
+      t.outside.fails = true;
+      const schedule = vi.spyOn(BotAgent.prototype, "schedule");
+      const answers = () =>
+        schedule.mock.calls.filter(([when, name]) => when === 30 && name === "expireApproval").length;
+      t.boot();
+      await settle();
+      const bot = t.boot();
+      await settle();
+      expect(answers()).toBe(1);
+      vi.setSystemTime(Date.now() + 29_000);
+      await bot.expireApproval({ approvalId: t.ids[0]! });
+      expect(answers()).toBe(2);
+      t.outside.fails = false;
+      vi.setSystemTime(Date.now() + 29_000);
+      await bot.expireApproval({ approvalId: t.ids[0]! });
+      expect(t.codingAnswers.sort()).toEqual([
+        ["req_1", "allow"],
+        ["req_2", "allow"],
+      ]);
+      expect(answers()).toBe(2);
+    });
+
     it.each([
       [true, 0, "allow"],
       [false, 0, "deny"],

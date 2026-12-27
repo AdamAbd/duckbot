@@ -84,6 +84,11 @@ export function toModelMessages(
   return out;
 }
 
+/** The id of the card in the result of `request_secret`. */
+export function secretRequestIdOf(result: string): string | undefined {
+  return /"requestId":"(sreq_[A-Za-z0-9-]+)"/.exec(result)?.[1];
+}
+
 /** How the User answered a `request_secret` card. The name only: a Secret value never comes here (ADR 0008). */
 export interface SecretAnswer {
   requestId: string;
