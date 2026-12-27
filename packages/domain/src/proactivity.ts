@@ -485,6 +485,8 @@ export const AgendaItem = z.object({
   /** Planned time (Routine) or start time (Trigger Run). */
   at: Timestamp,
   state: AgendaItemState,
+  /** Set with `failed` when the Run was stopped. A field, because older apps refuse a new `state`. */
+  stopped: z.boolean().optional(),
   /** `Every weekday`, or `Trigger`. */
   cadence: z.string(),
   /** Set when a Run finished. */
@@ -572,6 +574,7 @@ export function buildAgenda(input: {
         title: r.title,
         at: at.toISOString(),
         state,
+        ...(run?.status === "stopped" ? { stopped: true } : {}),
         cadence,
         doneAt: run?.endedAt ?? null,
         watches: r.watch !== null,
@@ -590,7 +593,9 @@ export function buildAgenda(input: {
       refId: run.triggerId,
       title: trigger?.title ?? trigger?.app ?? "Trigger",
       at: run.startedAt,
-      state: run.status === "done" ? "done" : run.status === "failed" ? "failed" : "running",
+      state:
+        run.status === "done" ? "done" : run.status === "failed" || run.status === "stopped" ? "failed" : "running",
+      ...(run.status === "stopped" ? { stopped: true } : {}),
       cadence: "Trigger",
       doneAt: run.endedAt,
       watches: false,

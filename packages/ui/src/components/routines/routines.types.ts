@@ -1,16 +1,35 @@
+import type { ReactNode } from "react";
 import type { DuckCharacter } from "../../lib/types";
 
 export type AgendaRowState = "upcoming" | "done";
 
-/** Routines agenda row: time column, then a muted card with routine name and `Bot · schedule · note`. */
+/** One part of `/routines` (a day, `Paused`, `Triggers`): a header, one card with the rows, a hint. */
+export interface AgendaSectionProps {
+  label: string;
+  /** Muted text after the label, for example `Tue 8 Dec`. */
+  meta?: string;
+  count?: number;
+  /** `AgendaRow` and `NowLine`. Without rows, the section shows no card. */
+  children?: ReactNode;
+  /** Muted text below the card. */
+  hint?: string;
+  className?: string;
+}
+
+/** A row in an `AgendaSection`: time, Bot, title, and `Bot · schedule · note`. */
 export interface AgendaRowProps {
-  time: string;
+  /** Not set for a row without a planned time (a paused Routine, a Trigger). */
+  time?: string;
   title: string;
   bot: string;
   character: DuckCharacter;
   /** Rest of the detail line, for example `Every weekday · Done 08:02`. */
   detail?: string;
   state?: AgendaRowState;
+  /** Draw a line above the row. */
+  separator?: boolean;
+  /** Right side, for example a `Paused` Badge. */
+  status?: ReactNode;
   onSelect?: () => void;
   className?: string;
 }
@@ -33,7 +52,7 @@ export interface WeekDay {
   hasRoutines?: boolean;
 }
 
-/** Routines week strip: Bot filter left, previous / range / next right, then 7 days. */
+/** Routines week strip: range left, previous / next right, then 7 days. */
 export interface WeekStripProps {
   days: WeekDay[];
   /** Range label, for example `7 – 13 Dec 2026`. */
@@ -43,10 +62,8 @@ export interface WeekStripProps {
   onPrevious?: () => void;
   onNext?: () => void;
   onOpenRange?: () => void;
-  /** Usually a `FilterSelect` with the Bots. */
-  filter?: React.ReactNode;
   /** Rendered as the range popover body (see `DateRangePopover`). */
-  rangePopover?: React.ReactNode;
+  rangePopover?: ReactNode;
   className?: string;
 }
 

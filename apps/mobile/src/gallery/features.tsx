@@ -2,6 +2,7 @@
 import {
   ActivityLogRow,
   AgendaRow,
+  AgendaSection,
   AppLogo,
   ApprovalCard,
   ApprovalResult,
@@ -457,29 +458,26 @@ export const featureSections: GallerySection[] = [
     title: "Routines: Week Strip, Agenda Row, Now Line, Date Range",
     render: () => (
       <>
-        <WeekStrip
-          days={week}
-          rangeLabel="7–13 Dec"
-          selectedDate="2026-12-09"
-          filter={<FilterSelect label="Bot" options={bots} value="all" />}
-        />
-        <AgendaRow
-          time="09:00"
-          title="Morning brief"
-          bot="Chief of Staff"
-          character="chief-of-staff"
-          detail="Daily"
-          state="done"
-        />
-        <NowLine label="10:12" />
-        <AgendaRow
-          time="13:00"
-          title="Pricing digest"
-          bot="Research Bot"
-          character="research-bot"
-          detail="Weekly"
-          onSelect={() => undefined}
-        />
+        <WeekStrip days={week} rangeLabel="7–13 Dec" selectedDate="2026-12-09" />
+        <AgendaSection label="Today" meta="Wed 9 Dec">
+          <AgendaRow
+            time="09:00"
+            title="Morning brief"
+            bot="Chief of Staff"
+            character="chief-of-staff"
+            detail="Daily"
+            state="done"
+          />
+          <NowLine label="10:12" />
+          <AgendaRow
+            time="13:00"
+            title="Pricing digest"
+            bot="Research Bot"
+            character="research-bot"
+            detail="Weekly"
+            onSelect={() => undefined}
+          />
+        </AgendaSection>
         <DateRangePopover from={new Date(2026, 11, 7)} to={new Date(2026, 11, 13)} />
       </>
     ),

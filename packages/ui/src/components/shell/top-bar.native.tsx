@@ -34,7 +34,7 @@ export function BotIdentity({ name, characters, onSelect, state }: BotIdentityPr
  * Mobile Top Bar (64): hamburger on the left, identity in the centre, More on the right.
  * Keep the identity clear of the History and More actions.
  */
-export function TopBar({ identity, onHistory, onMore, onMenu, actions, className }: TopBarProps) {
+export function TopBar({ identity, title, onHistory, onMore, onMenu, actions, className }: TopBarProps) {
   const shell = React.useContext(ShellContext);
   const menu = onMenu ?? shell?.openSidebar;
 
@@ -43,6 +43,12 @@ export function TopBar({ identity, onHistory, onMore, onMenu, actions, className
       {identity ? (
         <View pointerEvents="box-none" className="absolute inset-x-20 top-0 items-center pt-1.5">
           <BotIdentity {...identity} />
+        </View>
+      ) : title ? (
+        <View pointerEvents="none" className="absolute inset-x-20 inset-y-0 items-center justify-center">
+          <Text role="heading" numberOfLines={1} className="text-base font-semibold">
+            {title}
+          </Text>
         </View>
       ) : null}
       {menu ? (
