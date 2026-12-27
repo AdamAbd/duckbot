@@ -1,6 +1,7 @@
 import {
   ApiError,
   useApprovals,
+  useBots,
   useDesk,
   useDismissDeskItem,
   useMemoryChangelog,
@@ -44,12 +45,11 @@ import { useDocumentTitle } from "../../app/route-frame";
 import { ApprovalBlock, useApprovalActions } from "../chat/approval-block";
 import { approvalDescription, approvalResult, approvalRows, emailPreview } from "../chat/thread-model";
 import { SecretRequestBlock } from "../chat/secret-card";
-import { showError } from "../settings/parts";
 import { deskFilterOf, useRememberDeskFilter } from "./desk-filter";
-import { LoadFailure } from "./load-failure";
+import { LoadFailure, Loaded } from "./load-failure";
 import { PageFailure } from "./page-recovery";
 import { useNavigation, useSearchUpdater } from "../../navigation";
-import { characterOf, dayKey, hm, shortDay, useBotIndex, useTimezone } from "./shared";
+import { answerError, characterOf, dayKey, hm, shortDay, useBotIndex, useTimezone } from "./shared";
 
 /**
  * `/desk` (lane D): `Needs you` and `Done while you were away`, Bot and Type filters
@@ -194,11 +194,6 @@ function FilterPill({ name, bot, onRemove }: { name: string; bot?: Bot | undefin
       <Icon as={X} />
     </Button>
   );
-}
-
-/** Why an answer failed. The server gives a short reason for a refusal. */
-function answerError(error: unknown, fallback: string): string {
-  return error instanceof ApiError && error.status >= 400 && error.status < 500 ? error.message : fallback;
 }
 
 /**
@@ -540,26 +535,43 @@ function DreamingFeed({ items, bots }: { items: DeskItem[]; bots: Map<string, Bo
 }
 
 function DreamingRun({ bot, runId }: { bot: Bot | undefined; runId: string }) {
-  const slug = bot?.slug ?? "";
+  const bots = useBots();
+  return bot ? (
+    <DreamingChanges slug={bot.slug} runId={runId} />
+  ) : bots.isError || bots.isPaused ? (
+    <LoadFailure subject="these changes" onRetry={() => bots.refetch()} />
+  ) : (
+    <Spinner />
+  );
+}
+
+function DreamingChanges({ slug, runId }: { slug: string; runId: string }) {
   const changes = useMemoryChangelog(slug, runId);
   const undo = useUndoMemoryChange(slug);
   const [pending, setPending] = useState<string[]>([]);
+  const [error, setError] = useState<string>();
   const open = (changes.data ?? []).filter((c) => c.undoneAt === null);
-  const n = open.length;
+  const failed = changes.isError || changes.isPaused;
   return (
-    <DreamingDiffCard
-      title="Memory updated overnight"
-      description={n === 1 ? "1 change" : `${n} changes`}
-      changes={open.map(toChange)}
-      pendingIds={pending}
-      onUndo={(id) => {
-        setPending((p) => [...p, id]);
-        // `mutateAsync`: the callbacks of `mutate` run only for the last of two Undo clicks.
-        undo
-          .mutateAsync(id)
-          .catch(showError)
-          .finally(() => setPending((p) => p.filter((x) => x !== id)));
-      }}
-    />
+    <Loaded queries={[changes]} subject="these changes">
+      {failed && open.length === 0 ? null : (
+        <DreamingDiffCard
+          title="Memory updated overnight"
+          count={open.length}
+          changes={open.map(toChange)}
+          error={error}
+          pendingIds={pending}
+          onUndo={(id) => {
+            setError(undefined);
+            setPending((p) => [...p, id]);
+            // `mutateAsync`: the callbacks of `mutate` run only for the last of two Undo clicks.
+            undo
+              .mutateAsync(id)
+              .catch((e: unknown) => setError(answerError(e, "Couldn't undo this change. Try again.")))
+              .finally(() => setPending((p) => p.filter((x) => x !== id)));
+          }}
+        />
+      )}
+    </Loaded>
   );
 }

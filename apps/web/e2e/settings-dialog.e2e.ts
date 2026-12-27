@@ -7,8 +7,9 @@ import { openBrowser, type Browser } from "./f1-browser";
 import { startServers, type Servers } from "./servers";
 
 /**
- * The Settings Modal on Base UI with menus, lists and dialogs from Radix UI above and below it (ADR 0014,
- * docs/analysis/settings-dialog-base-ui.md). It uses real keys and a real mouse: jsdom has no hit test and no `inert`.
+ * The dialogs, menus and lists on Base UI, above and below each other and in the Drawer, which stays on Radix UI
+ * (ADR 0014, docs/analysis/settings-dialog-base-ui.md). It uses real keys and a real mouse: jsdom has no hit test and
+ * no `inert`.
  */
 const SESSION = `settings-dialog-${process.pid}`;
 const SHOTS = process.env["DIALOG_SHOTS"] ?? join(homedir(), ".cache/duckbot/proof/dialogs");
@@ -35,7 +36,8 @@ function clickOn(selector: string) {
 const settle = () => execFileSync("sleep", ["0.3"]);
 
 const SETTINGS = `document.querySelector('nav[aria-label="Settings"]')?.closest('[role="dialog"]')`;
-const MENU = `document.querySelector('[role="listbox"],[role="menu"]')`;
+/** Base UI keeps a closed list in the page. */
+const MENU = `document.querySelector('[data-slot="select-content"][data-open],[role="menu"][data-open]')`;
 const settingsOpen = () => b.js<boolean>(`!!${SETTINGS}`);
 const FOCUS_INSIDE = `!!${SETTINGS}?.contains(document.activeElement)`;
 const focusInSettings = () => b.js<boolean>(FOCUS_INSIDE);
@@ -95,7 +97,7 @@ it("hydrates, keeps the focus inside, and gives it back to the control that open
 });
 
 it.each([
-  ["list", "settings=account", "Time zone", '[aria-label="Theme"]', '[role="option"]'],
+  ["list", "settings=account", "Time zone", '[aria-label="Theme"]', '[data-open] [role="option"]'],
   ["menu", "settings=vault", "SAMPLE_TOKEN", '[aria-label="SAMPLE_TOKEN options"]', '[role="menuitem"]'],
 ])("closes only the %s that is open in Settings", (_, query, ready, trigger, item) => {
   openSettings(query, ready);
@@ -142,6 +144,7 @@ it("closes only the dialog that is open above Settings", () => {
     expect(focusInSettings()).toBe(false);
   };
   expect(focusName()).toBe("Vault");
+  expect(b.js(`document.activeElement.matches(":focus-visible")`)).toBe(true);
   // `clickButton` clicks from a script, which does not move the focus.
   b.js(`[...document.querySelectorAll("button")].find((e) => e.textContent === "Add secret").focus()`);
   openNested();
@@ -199,6 +202,54 @@ it("opens New Bot as a drawer in a narrow window, with the focus inside", () => 
   ]);
   b.press("Escape");
   b.waitFor(`!${drawer} && !location.search.includes("new=")`);
+  b.viewport(1440, 900);
+});
+
+it("gives the focus back after the window becomes narrow while the dialog is open", () => {
+  openSettings("settings=vault", "SAMPLE_TOKEN");
+  const drawer = `document.querySelector('[data-slot="drawer-content"]')`;
+  const dialog = `[...document.querySelectorAll('[data-slot="dialog-content"]')].some((d) => d.textContent.startsWith("Add secret"))`;
+  b.js(`[...document.querySelectorAll("button")].find((e) => e.textContent === "Add secret").focus()`);
+  b.press("Enter");
+  b.waitFor(dialog);
+  b.resize(390, 844);
+  b.waitFor(`!!${drawer}?.contains(document.activeElement) && !(${dialog})`);
+  settle();
+  b.press("Escape");
+  b.waitFor(`!${drawer}`);
+  settle();
+  expect(settingsOpen()).toBe(true);
+  expect(focusName()).toBe("Add secret");
+  b.resize(1440, 900);
+});
+
+it("chooses from a list in a drawer with the mouse, and closes only the list", () => {
+  b.viewport(390, 844);
+  b.open(`${servers.webUrl}/tasks`);
+  b.clickButton("New task");
+  const drawer = `document.querySelector('[data-slot="drawer-content"]')`;
+  const bot = '[data-slot="drawer-content"] [role="combobox"]';
+  b.waitFor(`!!${drawer}?.contains(document.activeElement)`);
+  execFileSync("sleep", ["1"]);
+  const openList = () => {
+    clickOn(bot);
+    b.waitFor(`!!${MENU}`);
+    settle();
+  };
+  const onlyListClosed = () => {
+    b.waitFor(`!${MENU}`);
+    settle();
+    expect(b.js(`!!${drawer}`)).toBe(true);
+    expect(b.js(`document.activeElement === document.querySelector(${JSON.stringify(bot)})`)).toBe(true);
+  };
+  openList();
+  clickOn('[data-open] [role="option"]');
+  onlyListClosed();
+  openList();
+  b.press("Escape");
+  onlyListClosed();
+  b.press("Escape");
+  b.waitFor(`!${drawer}`);
   b.viewport(1440, 900);
 });
 

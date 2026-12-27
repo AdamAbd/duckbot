@@ -88,15 +88,17 @@ export function UsagePopoverBody({ botLines, codingAgents, className }: UsagePop
 export function UsageRingButton({ ringLimits, ...popover }: UsageRingButtonProps) {
   return (
     <Popover>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          aria-label="Usage"
-          className="focus-line flex size-9 shrink-0 items-center justify-center rounded-control outline-none hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50"
-        >
-          <UsageRing limits={ringLimits} />
-        </button>
-      </PopoverTrigger>
+      <PopoverTrigger
+        render={
+          <button
+            type="button"
+            aria-label="Usage"
+            className="focus-line flex size-9 shrink-0 items-center justify-center rounded-control outline-none hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            <UsageRing limits={ringLimits} />
+          </button>
+        }
+      />
       <PopoverContent side="top" align="end" className="w-popover gap-0 p-4">
         <UsagePopoverBody {...popover} />
       </PopoverContent>

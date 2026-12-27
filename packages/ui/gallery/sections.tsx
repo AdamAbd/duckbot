@@ -363,9 +363,7 @@ export const sections: Section[] = [
             </TabsList>
           </Tabs>
           <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline">Menu</Button>
-            </DropdownMenuTrigger>
+            <DropdownMenuTrigger render={<Button variant="outline">Menu</Button>} />
             <DropdownMenuContent className="w-popover">
               <DropdownMenuItem>
                 <Check /> Mark all read
@@ -376,9 +374,7 @@ export const sections: Section[] = [
             </DropdownMenuContent>
           </DropdownMenu>
           <Tooltip>
-            <TooltipTrigger asChild>
-              <Button variant="outline">Tooltip</Button>
-            </TooltipTrigger>
+            <TooltipTrigger render={<Button variant="outline">Tooltip</Button>} />
             <TooltipContent>Desk</TooltipContent>
           </Tooltip>
           <Button
@@ -978,7 +974,7 @@ export const sections: Section[] = [
             onGitHub={() => {}}
             onSubmit={() => {}}
             onSwitch={() => {}}
-            error="That email already has an account."
+            fieldErrors={{ email: "That email already has an account." }}
           />
         </Row>
         <Row>
@@ -986,7 +982,7 @@ export const sections: Section[] = [
             <BrandPanel viewport="mobile" />
           </div>
           <div className="w-[390px] border border-border">
-            <WelcomeActions />
+            <WelcomeActions onGoogle={() => {}} onGitHub={() => {}} onEmail={() => {}} />
             <AuthEmailForm mode="sign-in" onSubmit={() => {}} onSwitch={() => {}} />
           </div>
         </Row>

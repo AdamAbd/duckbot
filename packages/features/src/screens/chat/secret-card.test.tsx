@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import type { ReactNode } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { NavigationProvider } from "../../navigation";
+import { SurfaceCards, memberIndex } from "../bots/surface-parts";
 import { DeskScreen } from "../desk/desk-screen";
 import { BOT, NOW, Providers, USER, fakeClient, stubDom } from "../settings/test-utils";
 import { SecretRequestBlock } from "./secret-card";
@@ -210,6 +211,24 @@ it("shows on an open Desk that another Surface answered", async () => {
     expect(await screen.findByText("Not added")).toBeTruthy();
     await vi.advanceTimersByTimeAsync(30_000);
     expect(getSecretRequest).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("shows the card in a Group and a Channel, and the answer from Desk (#128)", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const getSecretRequest = vi.fn().mockResolvedValueOnce(REQUEST).mockResolvedValue(saved);
+    render(
+      <Providers client={fakeClient({ getSecretRequest })}>
+        <SurfaceCards cards={[{ type: "secret-request", requestId: REQUEST.id }]} members={memberIndex([])} />
+      </Providers>,
+    );
+    expect(await field()).toBeTruthy();
+    expect(screen.getByText("Used only with api.github.com")).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await screen.findByText("Saved to your Vault")).toBeTruthy();
   } finally {
     vi.useRealTimers();
   }

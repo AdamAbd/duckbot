@@ -1,7 +1,7 @@
 import { ApiError, useApiClient, usePlatform, useSignIn, useSignUp } from "@duckbot/data";
-import { AuthCard, AuthLayout, PLATFORM, type AuthFormValues } from "@duckbot/ui";
+import { AuthCard, AuthLayout, PLATFORM, type AuthFieldErrors, type AuthFormValues } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useFeaturesConfig } from "../../app/config";
 import { safeRedirect } from "../../app/session";
 import { useNavigation } from "../../navigation";
@@ -12,10 +12,7 @@ type Mode = "sign-in" | "sign-up";
 type Provider = "google" | "github";
 
 /** One short line from the server answer. Never echoes the password. */
-export function authErrorText(
-  mode: Mode,
-  error: unknown,
-): { error?: string; fieldErrors?: Partial<Record<keyof AuthFormValues, string>> } {
+export function authErrorText(mode: Mode, error: unknown): { error?: string; fieldErrors?: AuthFieldErrors } {
   const message = error instanceof ApiError ? error.message.toLowerCase() : "";
   if (mode === "sign-up") {
     if (message.includes("exist")) return { fieldErrors: { email: "That email already has an account." } };
@@ -25,7 +22,7 @@ export function authErrorText(
     return { error: "Couldn't create your account. Try again." };
   }
   if (error instanceof ApiError && (error.status === 401 || error.status === 400 || error.status === 403))
-    return { error: "Wrong email or password." };
+    return { error: "Incorrect email or password. Try again." };
   return { error: "Couldn't sign in. Try again." };
 }
 
@@ -44,9 +41,30 @@ export function useAuthController(mode: Mode) {
   const [oauth, setOauth] = useState<{ pending: boolean; error?: unknown }>({ pending: false });
   const redirect = safeRedirect(nav.search["redirect"]);
 
+  // One request at a time. A second click can come before React locks the buttons.
+  const busy = useRef(false);
+  const release = () => {
+    busy.current = false;
+  };
+
+  // Web: Back from Google or GitHub can show this page again as it was, with its locked buttons.
+  useEffect(() => {
+    if (platform.kind !== "web") return;
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      busy.current = false;
+      setPendingProvider(undefined);
+    };
+    globalThis.addEventListener("pageshow", onPageShow);
+    return () => globalThis.removeEventListener("pageshow", onPageShow);
+  }, [platform]);
+
   const submit = (values: AuthFormValues) => {
+    if (busy.current) return;
+    busy.current = true;
     setSocialError(undefined);
-    const done = { onSuccess: () => nav.navigate(redirect ?? "/", { replace: true }) };
+    // After a success the form stays locked until the next page opens.
+    const done = { onSuccess: () => nav.navigate(redirect ?? "/", { replace: true }), onError: release };
     // M7: an MCP Control Plane sign-in continues the agent's authorization (consent, or the agent).
     // It calls the client directly: the sign-in hook refreshes the session first, and the guest
     // guard would then send the User home before the authorization could continue.
@@ -62,7 +80,10 @@ export function useAuthController(mode: Mode) {
           else if (url.startsWith("/")) nav.navigate(url, { replace: true });
           else void platform.openExternal(url);
         })
-        .catch((error: unknown) => setOauth({ pending: false, error }));
+        .catch((error: unknown) => {
+          release();
+          setOauth({ pending: false, error });
+        });
       return;
     }
     if (mode === "sign-in") signIn.mutate({ email: values.email.trim(), password: values.password }, done);
@@ -71,17 +92,23 @@ export function useAuthController(mode: Mode) {
   };
 
   const social = (provider: Provider) => async () => {
+    if (busy.current) return;
+    busy.current = true;
+    const unlock = () => {
+      release();
+      setPendingProvider(undefined);
+    };
     setPendingProvider(provider);
     setSocialError(undefined);
     try {
       if (config.signInWithProvider) {
         // Mobile: the auth session returns here with the token already stored.
         const ok = await config.signInWithProvider(provider);
-        setPendingProvider(undefined);
         if (ok) {
           await qc.invalidateQueries();
           nav.navigate(redirect ?? "/", { replace: true });
         }
+        unlock();
       } else if (platform.kind === "web") {
         const res = await api.signInSocial(provider, redirect ?? "/");
         if (!res.url) throw new Error("no url");
@@ -97,10 +124,10 @@ export function useAuthController(mode: Mode) {
             platform.kind === "desktop" ? "desktop" : undefined,
           ),
         );
-        setPendingProvider(undefined);
+        unlock();
       }
     } catch {
-      setPendingProvider(undefined);
+      unlock();
       setSocialError(`Couldn't open ${provider === "google" ? "Google" : "GitHub"}. Try again.`);
     }
   };
@@ -111,7 +138,7 @@ export function useAuthController(mode: Mode) {
   const switchTo = mode === "sign-in" ? "/sign-up" : "/sign-in";
   return {
     mode,
-    status: mutation.isPending || oauth.pending ? ("submitting" as const) : ("idle" as const),
+    status: mutation.isPending || mutation.isSuccess || oauth.pending ? ("submitting" as const) : ("idle" as const),
     error: socialError ?? errors.error,
     fieldErrors: errors.fieldErrors,
     submit,

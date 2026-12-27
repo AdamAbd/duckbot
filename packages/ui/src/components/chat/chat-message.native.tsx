@@ -43,6 +43,8 @@ export function ChatMessage({
   className,
 }: ChatMessageProps) {
   const bot = sender === "bot";
+  // Only cards follow, for example a Secret request: the header says who asked.
+  const empty = header !== undefined && text === "" && !children;
   return (
     <Message align={bot ? "start" : "end"} className={className}>
       <MessageContent className="gap-2">
@@ -53,20 +55,22 @@ export function ChatMessage({
             {header.meta ? <Text className="font-normal text-muted-foreground">{header.meta}</Text> : null}
           </MessageHeader>
         ) : null}
-        <Bubble
-          variant={bot ? "secondary" : "default"}
-          align={bot ? "start" : "end"}
-          className={viewport === "mobile" ? "max-w-[318px]" : "max-w-[478px]"}
-        >
-          <BubbleContent className="rounded-bubble px-3 py-2.5">
-            {children ??
-              (bot ? (
-                <BotMarkdown streaming={streaming}>{text ?? ""}</BotMarkdown>
-              ) : (
-                <NativeMarkdown source={text ?? ""} inverted />
-              ))}
-          </BubbleContent>
-        </Bubble>
+        {empty ? null : (
+          <Bubble
+            variant={bot ? "secondary" : "default"}
+            align={bot ? "start" : "end"}
+            className={viewport === "mobile" ? "max-w-[318px]" : "max-w-[478px]"}
+          >
+            <BubbleContent className="rounded-bubble px-3 py-2.5">
+              {children ??
+                (bot ? (
+                  <BotMarkdown streaming={streaming}>{text ?? ""}</BotMarkdown>
+                ) : (
+                  <NativeMarkdown source={text ?? ""} inverted />
+                ))}
+            </BubbleContent>
+          </Bubble>
+        )}
       </MessageContent>
     </Message>
   );

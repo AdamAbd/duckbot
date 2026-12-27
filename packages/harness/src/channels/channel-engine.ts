@@ -20,6 +20,7 @@ import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { errorFields, logEvent } from "../observability/log";
 import {
   firstLine,
+  secretCards,
   transcript,
   type StartSurfaceRunInput,
   type StartSurfaceRunResult,
@@ -650,7 +651,10 @@ export class ChannelEngine {
         return;
       case "waiting": {
         const postId = this.addPost(threadId, { kind: "bot", botId: event.botId }, event.text, {
-          cards: event.approvalIds.map((approvalId) => ({ type: "approval" as const, approvalId, bot: event.botSlug })),
+          cards: [
+            ...event.approvalIds.map((approvalId) => ({ type: "approval" as const, approvalId, bot: event.botSlug })),
+            ...secretCards(event),
+          ],
           runId: event.runId,
         });
         this.db
@@ -664,7 +668,10 @@ export class ChannelEngine {
       case "ended": {
         this.db.delete(schema.work).where(eq(schema.work.runId, event.runId)).run();
         const silent = !event.text.trim() || isNothingToReport(event.text);
+        const cards = secretCards(event);
         if (event.status !== "done" || silent) {
+          if (cards.length > 0)
+            this.addPost(threadId, { kind: "bot", botId: event.botId }, "", { cards, runId: event.runId });
           if (event.status === "failed") {
             const bot = config.channel.members.find((m) => m.id === event.botId);
             this.addPost(threadId, { kind: "system" }, `${bot?.name ?? "A Bot"} couldn't finish.`);
@@ -672,7 +679,7 @@ export class ChannelEngine {
           this.ports.changed(threadId);
           return;
         }
-        this.addPost(threadId, { kind: "bot", botId: event.botId }, event.text, { runId: event.runId });
+        this.addPost(threadId, { kind: "bot", botId: event.botId }, event.text, { cards, runId: event.runId });
         const t = this.db.select().from(schema.threads).where(eq(schema.threads.id, threadId)).get()!;
         const streak = t.botStreak + 1;
         this.db.update(schema.threads).set({ botStreak: streak }).where(eq(schema.threads.id, threadId)).run();

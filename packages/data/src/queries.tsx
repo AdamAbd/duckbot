@@ -278,7 +278,7 @@ export function useSecrets() {
   return useAuthQuery({ queryKey: queryKeys.secrets, queryFn: () => api.listSecrets() });
 }
 
-/** `poll`: for a page without a Bot socket (Desk). It stops when any Surface answered the card. */
+/** `poll`: for a page without a Bot socket (Desk, a Group, a Channel). It stops when any Surface answered the card. */
 export function useSecretRequest(id: string, { poll = false }: { poll?: boolean } = {}) {
   const api = useApiClient();
   return useAuthQuery({
@@ -876,13 +876,24 @@ export function useProfile(bot: string) {
   return useAuthQuery({ queryKey: queryKeys.profile(bot), queryFn: () => api.getProfile(bot) });
 }
 
-export function useSetProfileEntry(bot: string) {
-  const api = useApiClient();
+/** One change of Memory by the User. */
+function useMemoryMutation<Args, Result>(bot: string, mutationFn: (args: Args) => Promise<Result>) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: RouteBody<"setProfileEntry">) => api.setProfileEntry(bot, body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.memory(bot) }),
+    mutationFn,
+    // Offline, fail now. A change that waits would run later without a click.
+    networkMode: "always",
+    // Also after an error: another Surface can have changed the entry, or the reply was lost.
+    onSettled: (_data, error) => {
+      const loaded = qc.invalidateQueries({ queryKey: queryKeys.memory(bot) });
+      return error ? undefined : loaded;
+    },
   });
+}
+
+export function useSetProfileEntry(bot: string) {
+  const api = useApiClient();
+  return useMemoryMutation(bot, (body: RouteBody<"setProfileEntry">) => api.setProfileEntry(bot, body));
 }
 
 export function useProfileProposals(bot: string, status?: string) {
@@ -933,11 +944,7 @@ export function useUpdateLongTerm(bot: string) {
 
 export function useDeleteLongTerm(bot: string) {
   const api = useApiClient();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => api.deleteLongTerm(bot, id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.memory(bot) }),
-  });
+  return useMemoryMutation(bot, (id: string) => api.deleteLongTerm(bot, id));
 }
 
 export function useMemoryChangelog(bot: string, run?: string) {
@@ -950,11 +957,7 @@ export function useMemoryChangelog(bot: string, run?: string) {
 
 export function useUndoMemoryChange(bot: string) {
   const api = useApiClient();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => api.undoMemoryChange(bot, id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.memory(bot) }),
-  });
+  return useMemoryMutation(bot, (id: string) => api.undoMemoryChange(bot, id));
 }
 
 export function useActivityLog(bot: string, query: { day?: string; q?: string } = {}) {
@@ -968,7 +971,11 @@ export function useActivityLog(bot: string, query: { day?: string; q?: string } 
 /** Export: returns `{ filename, mimeType, content }`. The Surface saves it (download or share sheet). */
 export function useExportMemory(bot: string) {
   const api = useApiClient();
-  return useMutation({ mutationFn: (format: "markdown" | "json") => api.exportMemory(bot, format) });
+  return useMutation({
+    mutationFn: (format: "markdown" | "json") => api.exportMemory(bot, format),
+    // Offline, fail now, so the dialog can offer `Retry`.
+    networkMode: "always",
+  });
 }
 
 export function useDreamNow(bot: string) {

@@ -164,6 +164,7 @@ for (const web of webFiles) {
 
 const extra = [
   'export * from "./platform";',
+  'export { useIsMobile } from "./hooks/use-mobile";',
   'export { copyText } from "./lib/clipboard";',
   'export { useRetry } from "./hooks/use-retry";',
   'export * from "./components/genui/genui";',

@@ -132,6 +132,8 @@ export class AppsNotConfiguredError extends Error {
 
 const INFISICAL_SECRET_NAME = "INFISICAL_CLIENT_SECRET";
 const ONBOARDING_KEY = "onboarding";
+/** Answered Secret requests that the Bot did not get yet. */
+const UNTOLD_ANSWERS_KEY = "secret-answers-untold";
 
 interface StoredOnboarding {
   step: OnboardingStep | null;
@@ -162,6 +164,8 @@ export class UserHub extends Agent<HarnessEnv> {
     void this.deletions
       .recover()
       .catch((error: unknown) => logEvent("warn", "bot.delete_recover_failed", errorFields(error)));
+    // A restart can come after an answer is saved, and before the Bot gets it.
+    for (const id of this.untoldAnswers()) void this.tellBot(id);
   }
 
   // ---------------------------------------------------------- Delete Bot (M23)
@@ -450,14 +454,10 @@ export class UserHub extends Agent<HarnessEnv> {
     if (request) {
       this.closeSecretRequest(request, "saved");
       await this.afterSecretRequestSaved(request);
-      this.ctx.waitUntil(
-        this.reportSecretAnswer(request, "saved").catch((error: unknown) =>
-          logEvent("warn", "vault.answer_report_failed", { userId: this.userId, ...errorFields(error) }),
-        ),
-      );
     }
     if (input.kind === "model-key" && input.vendor) this.ensureVendor(input.vendor);
     logEvent("info", "vault.saved", { userId: this.userId, secretId: meta.id, kind: input.kind, backend });
+    if (request) await this.tellBot(request.id);
     return meta;
   }
 
@@ -716,12 +716,7 @@ export class UserHub extends Agent<HarnessEnv> {
         this.putSetting(ONBOARDING_KEY, { ...stored, step: null, secretRequestId: null });
       }
       logEvent("info", "vault.request_cancelled", { userId: this.userId, botId: request.botId, kind: request.kind });
-      try {
-        await this.reportSecretAnswer(request, "cancelled");
-      } catch (error) {
-        logEvent("warn", "vault.answer_report_failed", { userId: this.userId, ...errorFields(error) });
-        await this.schedule(30, "retrySecretAnswer", { requestId: id });
-      }
+      await this.tellBot(id);
       return this.getSecretRequest(id);
     });
   }
@@ -741,10 +736,33 @@ export class UserHub extends Agent<HarnessEnv> {
     return [...last].filter(([name, status]) => status === "cancelled" && !stored.has(name)).map(([name]) => name);
   }
 
-  /** Scheduled when the Bot did not get a `Not now`. Never rename: stored alarms use this name. */
+  /** Ids of answered requests that the Bot did not get yet. */
+  private untoldAnswers(): string[] {
+    return this.getSetting<string[]>(UNTOLD_ANSWERS_KEY) ?? [];
+  }
+
+  /** Never throws: the answer is saved. An alarm tries again when the Bot does not answer. */
+  private async tellBot(requestId: string): Promise<void> {
+    try {
+      await this.retrySecretAnswer({ requestId });
+    } catch (error) {
+      logEvent("warn", "vault.answer_report_failed", { userId: this.userId, ...errorFields(error) });
+      await this.schedule(30, "retrySecretAnswer", { requestId }).catch((e: unknown) =>
+        logEvent("error", "vault.answer_retry_failed", { userId: this.userId, ...errorFields(e) }),
+      );
+    }
+  }
+
+  /** Scheduled when the Bot did not get an answer. Never rename: stored alarms use this name. */
   async retrySecretAnswer(payload: { requestId: string }): Promise<void> {
     const request = await this.getSecretRequest(payload.requestId);
-    if (request?.status === "cancelled") await this.reportSecretAnswer(request, "cancelled");
+    if (request?.status === "pending") return;
+    // No request: its Bot is deleted.
+    if (request) await this.reportSecretAnswer(request, request.status);
+    this.putSetting(
+      UNTOLD_ANSWERS_KEY,
+      this.untoldAnswers().filter((id) => id !== payload.requestId),
+    );
   }
 
   /** One answer at a time for each card. Saving can take a moment, and `Not now` must not mix with it. */
@@ -766,6 +784,7 @@ export class UserHub extends Agent<HarnessEnv> {
       .set({ status, resolvedAt: nowMs })
       .where(eq(schema.secretRequests.id, request.id))
       .run();
+    this.putSetting(UNTOLD_ANSWERS_KEY, [...this.untoldAnswers(), request.id]);
     this.db
       .update(schema.deskItems)
       .set({

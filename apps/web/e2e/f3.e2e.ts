@@ -492,6 +492,27 @@ describe("F3 screens (headless Chrome)", () => {
     b.waitFor(`!document.body.innerText.includes("I always want bullet points in summaries")`);
   });
 
+  it("keeps the undone change in Memory changes, and asks before Forget (#56)", async () => {
+    const b = browser!;
+    const memory = `${servers.webUrl}/chat/${BOT}?panel=memory`;
+    b.open(`${memory}&view=changes`);
+    b.waitFor(
+      `[...document.querySelectorAll('[data-testid="bot-panel"] [role="listitem"]')].some((r) => r.textContent.includes("I always want bullet points in summaries") && r.textContent.includes("Undone"))`,
+    );
+    shot("D5-memory-changes");
+    const { id } = await api.addLongTerm(BOT, "Forget me in the browser");
+    b.open(`${memory}&view=long-term`);
+    b.waitText("Forget me in the browser");
+    // The newest entry is first.
+    b.clickButton("Forget");
+    b.waitText("Forget this item?");
+    shot("D5-forget");
+    expect((await api.listLongTerm(BOT)).some((m) => m.id === id)).toBe(true);
+    b.clickButton("Forget", { last: true });
+    await until(async () => ((await api.listLongTerm(BOT)).some((m) => m.id === id) ? undefined : true));
+    b.waitFor(`!document.body.innerText.includes("Forget me in the browser")`);
+  });
+
   it("shows the empty states", async () => {
     const b = browser!;
     b.open(`${servers.webUrl}/tasks?bot=chief-of-staff&view=board`);

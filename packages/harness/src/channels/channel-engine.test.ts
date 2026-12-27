@@ -65,6 +65,24 @@ describe("ChannelEngine", () => {
     ]);
   });
 
+  it("shows a Secret request as a card in the Thread, also when the Bot says nothing or fails (#128)", async () => {
+    const { engine, bots } = setup();
+    const end = async (requestId: string, status: "done" | "failed", text: string) => {
+      const threadId = await engine.postThread({ markdown: "Check the issues." });
+      const { runId, botId } = bots.take()!;
+      const event = { runId, botId, status, text, failedSteps: 0, secretRequestIds: [requestId] };
+      await engine.botEvent({ type: "ended", ...event });
+      return engine.thread(threadId).replies.map((r) => [r.author.kind, r.markdown, r.cards]);
+    };
+    const card = (requestId: string) => [{ type: "secret-request", requestId }];
+    expect(await end("sreq_1", "done", "I need a key.")).toEqual([["bot", "I need a key.", card("sreq_1")]]);
+    expect(await end("sreq_2", "done", "NOTHING_TO_REPORT")).toEqual([["bot", "", card("sreq_2")]]);
+    expect(await end("sreq_3", "failed", "")).toEqual([
+      ["bot", "", card("sreq_3")],
+      ["system", "Research Bot couldn't finish.", []],
+    ]);
+  });
+
   it("removeMember (Delete Bot) keeps the posts with the name and drops the active replies", async () => {
     const { engine, bots } = setup();
     const threadId = await engine.postThread({ markdown: "Compare plans." });

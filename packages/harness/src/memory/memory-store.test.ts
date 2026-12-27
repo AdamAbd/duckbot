@@ -1,8 +1,9 @@
 import { DAY_MS, fakeClock } from "@duckbot/domain";
 import * as schema from "@duckbot/db/bot-agent";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { testDoDb } from "../testing/do-sqlite";
 import { redactSecrets } from "../observability/log";
+import { runDreaming } from "./dreaming";
 import { MemoryStore } from "./memory-store";
 import { SqliteMemoryIndex } from "./vector-index";
 
@@ -55,6 +56,32 @@ describe("MemoryStore", () => {
     expect(memory.createProposal({ key: "City", value: "Berlin", reason: "x" })).toBeNull();
     clock.advance(31 * DAY_MS);
     expect(memory.createProposal({ key: "City", value: "Berlin", reason: "x" })).not.toBeNull();
+  });
+
+  it("Dreaming does not propose a denied Profile change again for 30 days", async () => {
+    const { memory, clock } = store();
+    const onProposal = vi.fn(async () => {});
+    const dream = async (value: string) => {
+      memory.logActivity({ kind: "message", summary: "You sent a message", timezone: "UTC" });
+      const plan = async () => ({
+        ops: [{ op: "propose-profile" as const, key: "City", value, reason: "x" }],
+        summary: "",
+      });
+      return (await runDreaming({ store: memory, clock, botName: "Bot", runId: "run_1", plan, onProposal })).proposals;
+    };
+    const [denied] = await dream("Berlin");
+    memory.resolveProposal(denied!.id, "denied");
+    onProposal.mockClear();
+
+    clock.advance(30 * DAY_MS - 1);
+    expect(await dream("Berlin")).toEqual([]);
+    expect(onProposal).not.toHaveBeenCalled();
+    expect(memory.proposals("pending")).toEqual([]);
+    // Another value is another question.
+    expect(await dream("Hamburg")).toHaveLength(1);
+
+    clock.advance(1);
+    expect(await dream("Berlin")).toHaveLength(1);
   });
 
   it("activity log is per local day and searchable", () => {

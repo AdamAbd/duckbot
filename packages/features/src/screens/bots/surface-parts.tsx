@@ -4,12 +4,14 @@ import type { MemberBot, SurfaceAuthor, SurfaceCard, SurfaceWork } from "@duckbo
 import { ChatMessageFooter, ThreadCard, type DuckCharacter } from "@duckbot/ui";
 import type { ReactNode } from "react";
 import { ApprovalBlock, useApprovalActions } from "../chat/approval-block";
+import { SecretRequestBlock } from "../chat/secret-card";
 import { hm, useTimezone } from "../desk/shared";
 import { botCharacter } from "./contacts";
 
 /**
  * Parts shared by the Group (I3, I10) and Channel (I4, I5, I11) screens. Approval cards render
- * only from the `ApprovalStore` of the Bot that asked (never from Model output).
+ * only from the `ApprovalStore` of the Bot that asked, and Request Secret Cards only from the record
+ * in `UserHub` (never from Model output).
  */
 
 export interface MemberIndex {
@@ -97,6 +99,8 @@ export function SurfaceCards({ cards, members }: { cards: readonly SurfaceCard[]
           botName={members.bySlug.get(card.bot)?.name ?? "Your Bot"}
         />
       );
+    if (card.type === "secret-request")
+      return <SecretRequestBlock key={card.requestId} requestId={card.requestId} poll />;
     if (card.type === "report") return <ReportCard key={card.reportId} title={card.title} url={card.url} />;
     if (card.type === "task")
       return <TaskThreadCard key={card.taskId} taskId={card.taskId} title={card.title} bot={card.bot} />;

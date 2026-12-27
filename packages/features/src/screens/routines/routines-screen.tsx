@@ -232,11 +232,13 @@ function BotFilter({
 }) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label="Filter by Bot">
-          <Icon as={ListFilter} />
-        </Button>
-      </DropdownMenuTrigger>
+      <DropdownMenuTrigger
+        render={
+          <Button variant="ghost" size="icon" aria-label="Filter by Bot">
+            <Icon as={ListFilter} />
+          </Button>
+        }
+      />
       <DropdownMenuContent align="end" className="w-[200px]">
         <DropdownMenuRadioGroup
           value={value ?? "all"}

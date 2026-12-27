@@ -9,7 +9,6 @@ import { expect, it } from "vite-plus/test";
  */
 const STILL_ON_RADIX = [
   "accordion",
-  "alert-dialog",
   "aspect-ratio",
   "attachment",
   "avatar",
@@ -21,28 +20,22 @@ const STILL_ON_RADIX = [
   "checkbox",
   "collapsible",
   "context-menu",
-  "dialog",
-  "dropdown-menu",
   "hover-card",
   "item",
   "label",
   "marker",
   "menubar",
   "navigation-menu",
-  "popover",
   "progress",
   "radio-group",
   "scroll-area",
-  "select",
   "separator",
-  "sheet",
   "sidebar",
   "slider",
   "switch",
   "tabs",
   "toggle",
   "toggle-group",
-  "tooltip",
 ].map((name) => `packages/ui/src/components/ui/${name}.web.tsx`);
 
 const RADIX_IMPORT = /["'](?:radix-ui|@radix-ui\/[^"']+)(?:\/[^"']*)?["']/;

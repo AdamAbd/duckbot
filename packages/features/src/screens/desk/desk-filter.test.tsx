@@ -73,7 +73,7 @@ function open(href: string, methods: Parameters<typeof fakeClient>[0]) {
 /** The menu opens with the keyboard: jsdom has no pointer events. */
 async function select(group: string, name: string) {
   const button = await screen.findByRole("button", { name: "Filter Desk" });
-  fireEvent.keyDown(button, { key: "Enter" });
+  fireEvent.click(button);
   const items = within(await screen.findByRole("group", { name: group }));
   fireEvent.click(items.getByRole("menuitemradio", { name }));
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
@@ -97,7 +97,7 @@ it("has all Bots and all types in one menu, and keeps both filters in the URL", 
   const at = open("/desk?item=x", { listDesk });
   await screen.findByText(MISSED.title);
   const button = screen.getByRole("button", { name: "Filter Desk" });
-  fireEvent.keyDown(button, { key: "Enter" });
+  fireEvent.click(button);
   await waitFor(() => expect(screen.getAllByRole("menuitemradio")).toHaveLength(3 + 1 + DeskItemType.options.length));
   const names = screen.getAllByRole("menuitemradio").map((i) => i.textContent);
   expect(names.slice(0, 4)).toEqual(["All bots", "Chief of Staff", "Code Bot", "All types"]);
