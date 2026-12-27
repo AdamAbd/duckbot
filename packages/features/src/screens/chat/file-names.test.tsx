@@ -37,6 +37,9 @@ class FakeWebSocket {
   }
 }
 
+// Each test opens the full chat page, and the first one also loads it.
+vi.setConfig({ testTimeout: 20_000 });
+
 beforeAll(() => {
   stubDom();
   const rect = { x: 0, y: 0, top: 0, left: 0, bottom: 0, right: 0, width: 0, height: 0, toJSON: () => ({}) };
