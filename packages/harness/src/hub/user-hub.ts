@@ -1155,14 +1155,15 @@ export class UserHub extends Agent<HarnessEnv> {
 
   async setDeskItemState(type: DeskItem["type"], refId: string, state: DeskItem["state"]): Promise<void> {
     if (state === "open") return;
-    this.resolveDeskItemByRef(type, refId, state);
     const row = this.db
       .select()
       .from(schema.deskItems)
       .where(and(eq(schema.deskItems.type, type), eq(schema.deskItems.refId, refId)))
       .get();
-    if (row)
-      this.ctx.waitUntil(this.broadcastDesk(row.botId, { deskItemId: row.id, kind: null }).catch(() => undefined));
+    // A repeated call must not move the item to the top of Desk again.
+    if (!row || row.state === state) return;
+    this.resolveDeskItemByRef(type, refId, state);
+    this.ctx.waitUntil(this.broadcastDesk(row.botId, { deskItemId: row.id, kind: null }).catch(() => undefined));
   }
 
   async listDesk(raw: unknown = {}): Promise<DeskView> {

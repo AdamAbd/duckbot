@@ -395,6 +395,9 @@ Users manage notifications in Settings -> `Notifications`. This tab is in the `Y
 - **When the User is online:** Approval appears as an inline chat card. Approving authorizes exactly one call with the exact same inputs. When the inline Approval card is out of view, a docked Approval card shows above the Composer.
 - **During a background Run:** Approval enters Desk (`Needs you`) and sends a push notification. The Bot can continue other work while the Run stays in `waiting` state until resolved.
 - Unresolved Approvals expire after 24 hours. An expired Approval counts as Deny, and Desk moves it to `Done while you were away` (Cloudflare Agents HITL docs).
+  - A read reports an Approval past its time as expired, and writes nothing. The server refuses a late answer from this time.
+  - Only `BotAgent.finishExpired` saves an expiry. First it sends Deny to the Coding Agent and changes the Desk item. Then it saves the expiry and continues the Run in one write. The alarm starts this work one second after the expiry time, because the scheduler drops the milliseconds. Each start of the Bot also starts it, so a restart loses nothing.
+  - On its first start with this version, a Bot closes each Run that still waits because of an expired Approval. It does not continue the Run, so no old action runs.
 - **One-call Coding Agent Approvals:** Duck Bot never offers Coding Agent "approve for session" choices. `Approve` always authorizes one call.
 - **Policy for Coding Agent prompts:** The server applies the Bot Policy to each prompt of a Coding Agent. `Deny` refuses it. `Ask` creates an Approval. `Allow` runs it only when the Desktop reports that the action stays in the Run folder. These prompts always ask the User:
   - a shell command that deletes data, for example `rm` (Action Class `destructive`)

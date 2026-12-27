@@ -642,15 +642,17 @@ export class CodingRunManager implements ExecutorSink {
       .where(and(eq(schema.codingPermissions.approvalId, approvalId), isNull(schema.codingPermissions.answeredAt)))
       .get();
     if (!perm) return false;
+    const run = this.get(perm.runId);
+    const active = !!run && isCodingRunActive(run.status);
+    // One call only: Allow never means "allow for session".
+    if (active) await this.answerPermission(run, perm.requestId, status === "approved" ? "allow" : "deny");
+    // Saved after the answer: a restart before this line sends the Deny of an expiry again.
     this.d.db
       .update(schema.codingPermissions)
       .set({ answeredAt: this.d.now() })
       .where(eq(schema.codingPermissions.approvalId, approvalId))
       .run();
-    const run = this.get(perm.runId);
-    if (!run || !isCodingRunActive(run.status)) return true;
-    // One call only: Allow never means "allow for session".
-    await this.answerPermission(run, perm.requestId, status === "approved" ? "allow" : "deny");
+    if (!active) return true;
     const open = this.d.db
       .select()
       .from(schema.codingPermissions)
