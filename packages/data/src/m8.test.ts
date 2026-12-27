@@ -78,6 +78,17 @@ describe("M8 notification actions -> server ApprovalStore", () => {
     expect(await answerNotificationAction(s.api, { deskItemId: "desk_routine", bot: "b", action: "approve" })).toEqual({
       status: "not-an-approval",
     });
+    // A notification does not show the values of a Routine change, so `Approve` only opens Desk.
+    const routine = {
+      ...s.api,
+      getDeskItem: async (id: string) =>
+        ({ id, type: "approval", state: "open", refId: "apr_r", meta: { toolName: "create_routine" } }) as never,
+    };
+    expect(await answerNotificationAction(routine, { deskItemId: "desk_r", bot: "b", action: "approve" })).toEqual({
+      status: "open",
+      deskItemId: "desk_r",
+    });
+    expect(s.answered.has("apr_r")).toBe(false);
     const broken = { ...s.api, getDeskItem: async () => Promise.reject(new Error("offline")) };
     expect(await answerNotificationAction(broken, { deskItemId: "d", bot: "b", action: "approve" })).toEqual({
       status: "failed",

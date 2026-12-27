@@ -35,7 +35,8 @@ The design follows the Agent Harness framework from Sarah (Composio), ["I revers
 | 23 | [roadmap/phase-3-email.md](./roadmap/phase-3-email.md) | M47 proposal for Bot email with Cloudflare or Resend ([ADR 0016](./adr/0016-email-for-bots-byok.md)) |
 | 24 | [roadmap/phase-3-admin.md](./roadmap/phase-3-admin.md) | M48 proposal for the owner page with analytics and the catalogs of Skills and Bots ([ADR 0017](./adr/0017-admin-owner-only.md)) |
 | 25 | [analysis/phase-1-2-audit.md](./analysis/phase-1-2-audit.md) | Audit scores for Phase 1 and Phase 2, and the Entry Gate for Phase 3 |
-| 26 | [testing.md](./testing.md) | Test commands, mobile test environments, and browser runtime research |
+| 26 | [analysis/phase-3-feature-inventory.md](./analysis/phase-3-feature-inventory.md) | Routes, actions, recovery paths, and missing states of the 21 feature groups before the visual change |
+| 27 | [testing.md](./testing.md) | Test commands, mobile test environments, and browser runtime research |
 
 ## Core Principles
 

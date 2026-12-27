@@ -118,7 +118,7 @@ All frames are UTF-8 JSON text frames. Binary frames are an error.
    }
    ```
 
-   `activeRuns` lists Runs that still run after a reconnect. `name` is optional and updates the display name.
+   `activeRuns` lists Runs that still run after a reconnect. The relay sends `session.cancel` with the reason `revoked` for each Run that it does not know, for example a Run of a Bot that was deleted while the Desktop was offline. `name` is optional and updates the display name.
 3. The relay verifies the signature with the stored public key (WebCrypto `Ed25519`). On success:
 
    ```json

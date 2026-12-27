@@ -650,7 +650,13 @@ export function useLiveInvalidation(bot: string, store: LiveStore, threadId = "m
  */
 export function useLiveNotifications(
   store: LiveStore,
-  onNotify: (n: { kind: string; title: string; body: string; deskItemId: string }) => void,
+  onNotify: (n: {
+    kind: string;
+    title: string;
+    body: string;
+    deskItemId: string;
+    openOnly?: boolean | undefined;
+  }) => void,
 ) {
   const n = useLiveState(store).notification;
   const seq = n?.seq ?? 0;
@@ -827,9 +833,16 @@ export function useRoutines(query: { bot?: string; from?: string; to?: string } 
   });
 }
 
+/** One Routine with its Runs and Missed Runs. An empty `id` or `bot` loads nothing. */
 export function useRoutine(bot: string, id: string) {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.routine(bot, id), queryFn: () => api.getRoutine(bot, id) });
+  return useAuthQuery({
+    queryKey: queryKeys.routine(bot, id),
+    queryFn: () => api.getRoutine(bot, id),
+    enabled: Boolean(bot && id),
+    // Follow a working Run until it has a result.
+    refetchInterval: ({ state }) => (state.data?.runs[0]?.status === "running" && !state.error ? 5_000 : false),
+  });
 }
 
 export function useRunRoutineNow(bot: string) {
@@ -837,7 +850,13 @@ export function useRunRoutineNow(bot: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.runRoutineNow(bot, id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["routines"] }),
+    // Offline, fail now. A request that waits would start the Run later without a click.
+    networkMode: "always",
+    // Not awaited: the dialog closes when the Run started, not when the lists are fresh.
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["routines"] });
+      void qc.invalidateQueries({ queryKey: ["bots", bot, "routines"] });
+    },
   });
 }
 

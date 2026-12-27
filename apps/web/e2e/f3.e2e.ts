@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { createApiClient, type ApiClient } from "@duckbot/data";
@@ -106,6 +107,21 @@ async function turnDone(runId: string) {
   });
 }
 
+/** Ask for a Routine change by chat, check that it waits, then approve it. */
+async function approveRoutine(text: string) {
+  const count = (await api.listRoutines()).routines.length;
+  const runId = send(text);
+  const approval = await until(async () =>
+    (await api.listApprovals(BOT, "pending")).find((a) => a.runId === runId && a.toolName.endsWith("_routine")),
+  );
+  expect((await api.listRoutines()).routines).toHaveLength(count);
+  await api.resolveApproval(BOT, approval.id, { approved: true });
+  // The answer ends this turn and starts a follow-up turn. A message sent before that one ends steers it.
+  await until(async () => ((await api.listTurns(BOT)).every((t) => t.status !== "working") ? true : undefined));
+  expect((await api.listRoutines()).routines).toHaveLength(count + 1);
+  return approval;
+}
+
 function shot(name: string) {
   if (!SHOTS || !browser) return;
   mkdirSync(SHOTS, { recursive: true });
@@ -116,10 +132,10 @@ let routineId = "";
 
 describe("F3 server: Proactivity, Tasks, Memory, Notifications", () => {
   it("creates a Routine by chat and shows it in the week agenda", async () => {
-    const runId = send(
+    const approval = await approveRoutine(
       `/tool create_routine {"title":"Morning brief","prompt":"Write my morning brief","schedule":"0 7 * * 1-5"}`,
     );
-    expect((await turnDone(runId)).status).toBe("done");
+    expect(approval.input).toMatchObject({ prompt: "Write my morning brief", timezone: "Asia/Jakarta" });
     const view = await api.listRoutines();
     const routine = view.routines.find((r) => r.title === "Morning brief");
     expect(routine?.timezone).toBe("Asia/Jakarta");
@@ -138,10 +154,9 @@ describe("F3 server: Proactivity, Tasks, Memory, Notifications", () => {
   });
 
   it("a background send waits in Desk and runs exactly once after approval", async () => {
-    const create = send(
+    await approveRoutine(
       `/tool create_routine {"title":"Reply to Dana","prompt":"/send dana@example.com Launch moves to Friday","schedule":"0 9 * * *"}`,
     );
-    await turnDone(create);
     const routine = (await api.listRoutines()).routines.find((r) => r.title === "Reply to Dana")!;
     const started = await api.runRoutineNow(BOT, routine.id);
     expect(started.status).toBe("started");
@@ -298,12 +313,45 @@ describe("F3 screens (headless Chrome)", () => {
     shot("I8-tasks-list");
   });
 
+  it("Run now tells the truth, and a removed Routine opens its page (#58)", async () => {
+    const b = browser!;
+    const details = `${servers.webUrl}/routines?routine=${routineId}&rbot=${BOT}`;
+    const runs = async () => (await api.listRuns(BOT, { routine: routineId })).length;
+    await until(async () => (await api.listRuns(BOT, { routine: routineId })).every((r) => r.status !== "running"));
+    const before = await runs();
+    await api.updateBotSettings(BOT, { runLimit: { runsPerDay: 1 } });
+    b.open(details);
+    b.waitText("Next Run");
+    b.waitText("Every weekday at 07:00 · Asia/Jakarta");
+    b.waitFor(`/\\d\\d:\\d\\d · (Done|Failed|Stopped)/.test(document.querySelector("[role=dialog]").innerText)`);
+    b.clickButton("Run now");
+    b.waitText("reached its Run Limit for today");
+    shot("D0501A-run-limit");
+    b.resize(390, 844);
+    b.waitFor(`!!document.querySelector("[data-slot=drawer-content]")`);
+    execFileSync("sleep", ["1"]);
+    shot("D0504A-drawer");
+    b.resize(1440, 900);
+    expect(await runs()).toBe(before);
+
+    await api.updateBotSettings(BOT, { runLimit: { runsPerDay: 50 } });
+    b.waitFor(`!!document.querySelector("[data-slot=dialog-content]")`);
+    b.clickButton("Run now");
+    b.waitFor(`!document.querySelector("[role=dialog]") && !location.search.includes("routine=")`);
+    expect(await runs()).toBe(before + 1);
+
+    b.open(`${servers.webUrl}/routines?week=2026-01-05&routine=gone&rbot=${BOT}`);
+    b.waitText("Routine no longer available");
+    shot("X5-routine-removed");
+    b.clickButton("Back to routines");
+    b.waitText("Today");
+  });
+
   it("approves a background send from Desk: exactly one action runs", async () => {
     const b = browser!;
-    const create = send(
+    await approveRoutine(
       `/tool create_routine {"title":"Ping Sam","prompt":"/send sam@example.com Offsite dates","schedule":"0 10 * * *"}`,
     );
-    await turnDone(create);
     const routine = (await api.listRoutines()).routines.find((r) => r.title === "Ping Sam")!;
     const run = await api.runRoutineNow(BOT, routine.id);
     await until(async () => (await api.listDesk()).needsYou.find((d) => d.type === "approval"));
@@ -327,6 +375,32 @@ describe("F3 screens (headless Chrome)", () => {
     expect(after - before).toBe(1);
     b.open(`${servers.webUrl}/desk?type=approval`);
     b.waitFor(`!document.body.innerText.includes("Waiting since")`);
+  });
+
+  it("shows all values of a Routine change from a background Run in Desk, and saves it after Approve (#20)", async () => {
+    const b = browser!;
+    const wanted = {
+      title: "Price watch",
+      prompt: "Tell me about new prices",
+      schedule: "0 11 * * 1-5",
+      watchUrl: "https://example.org/prices?view=full",
+    };
+    const prompt = `/tool create_routine ${JSON.stringify(wanted)}`;
+    await approveRoutine(`/tool create_routine ${JSON.stringify({ title: "Maker", prompt, schedule: "0 12 * * *" })}`);
+    const maker = (await api.listRoutines()).routines.find((r) => r.title === "Maker")!;
+    await api.runRoutineNow(BOT, maker.id);
+    await until(async () => (await api.listDesk()).needsYou.find((d) => d.meta["toolName"] === "create_routine"));
+    b.open(`${servers.webUrl}/desk?type=approval`);
+    for (const text of [wanted.prompt, "Every weekday at 11:00", "Asia/Jakarta", wanted.watchUrl]) b.waitText(text);
+    shot("D1-desk-routine-approval");
+    expect((await api.listRoutines()).routines.some((r) => r.title === wanted.title)).toBe(false);
+    b.clickButton("Approve");
+    const saved = await until(async () => (await api.listRoutines()).routines.find((r) => r.title === wanted.title));
+    expect(saved).toMatchObject({
+      prompt: wanted.prompt,
+      timezone: "Asia/Jakarta",
+      watch: { target: wanted.watchUrl },
+    });
   });
 
   it("undoes a Dreaming change from the Desk Dreaming card", async () => {

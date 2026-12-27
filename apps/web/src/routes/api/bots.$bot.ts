@@ -18,8 +18,8 @@ export const Route = createFileRoute("/api/bots/$bot")({
         }),
       DELETE: ({ request, params }) =>
         withUser(request, "/api/bots/:bot", async (s) => {
-          await deleteBot(s.userId, params.bot);
-          return json({ ok: true });
+          const deletion = await deleteBot(s.userId, params.bot);
+          return json(deletion, deletion.status === "deleted" ? 200 : 202);
         }),
     },
   },

@@ -111,6 +111,7 @@ No open decision is left in this document.
 - If the User signs in during the 7 days, show only `Keep your account?` with `Keep account` and `Log out`.
 - `Keep account` stops the deletion. Bots and Routines work again, and missed Routines do not run late. The User pairs each Desktop and connects each agent again.
 - After 7 days, remove the D1 records (with the daily activity rows of [M48](./phase-3-admin.md)), the Durable Object data, the files, the Memory index, and the Secrets.
+- Use `UserHub.deleteBot` for each Bot, also for the Chief of Staff ([Bot Deletion](../architecture/cloudflare.md#bot-deletion)).
 - If one step fails, continue from that step. Do not show the account again as active.
 
 **Not in scope:** Duck Bot does not delete emails, code, or files that Bots made in other Apps or on a computer. It does not cancel an account with a vendor.

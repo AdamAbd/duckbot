@@ -192,7 +192,7 @@ Each shared component must keep one prop contract with `.web.tsx` and `.native.t
 
 **Exit criteria**
 
-- [ ] Each of the 21 feature groups has a list of routes, actions and missing states.
+- [x] Each of the 21 feature groups has a [list of routes, actions and missing states](../analysis/phase-3-feature-inventory.md).
 - [ ] The five tasks have a recorded result on web, Desktop and mobile.
 - [ ] Light and dark screenshots exist for each group at 390 px and 1440 px.
 
@@ -277,7 +277,7 @@ Each shared component must keep one prop contract with `.web.tsx` and `.native.t
 - Move the existing functions of account settings, Models, Apps, Skills, Vault, Bot settings and notifications to the new layout. M36 to M47 add the new functions.
 - Add the two tab groups, the settings search, the `General` tab, the Usage tabs, and the catalog layout from the same table.
 - Add the new Bot Panel, the Policy tabs `Simple` and `Custom`, and `Delete Bot`. The deletion is permanent. `Download first` exports the chats and Memory. The current export has only Memory.
-- Complete the deletion on the server. Today `destroyBot` clears only the object storage and the alarm of the Bot. It does not call the Memory index or R2, and `deleteBot` ignores an error from it.
+- Complete the deletion on the server. Done in [#85](https://github.com/AdamAbd/duckbot/issues/85): see [Bot Deletion](../architecture/cloudflare.md#bot-deletion).
 - Show all four Effort levels where the Model supports them.
 
 **Exit criteria**

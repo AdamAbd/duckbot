@@ -10,6 +10,8 @@ export interface Browser {
   viewport(width: number, height: number): void;
   /** Emulated `prefers-color-scheme`. */
   colorScheme(scheme: "light" | "dark"): void;
+  /** Change the window size of the open page (`open` sets it back to 1440 × 900). */
+  resize(width: number, height: number): void;
   /** Run JS in the page and return its (JSON) result. Promises are awaited. */
   js<T = unknown>(expression: string): T;
   /** Wait until a JS expression is truthy. */
@@ -69,6 +71,7 @@ export function openBrowser(session: string): Browser {
       run(["set", "viewport", ...size]);
       run(["open", url]);
     },
+    resize: (width, height) => void run(["set", "viewport", String(width), String(height)]),
     js,
     waitFor,
     waitText: (text, timeoutMs) => waitFor(`document.body.innerText.includes(${JSON.stringify(text)})`, timeoutMs),
