@@ -25,7 +25,6 @@ import {
   DropdownMenuTrigger,
   DuckAvatar,
   Empty,
-  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -38,12 +37,12 @@ import {
   TopBar,
   WeekStrip,
 } from "@duckbot/ui";
-import { CalendarDays, CircleAlert, ListFilter, X } from "lucide-react";
+import { CalendarDays, ListFilter, X } from "lucide-react";
 import { Fragment, useMemo, useRef } from "react";
 import { AppPage } from "../../app/app-page";
 import { useDocumentTitle } from "../../app/route-frame";
 import { LoadFailure } from "../desk/load-failure";
-import { RetryButton } from "../settings/parts";
+import { ItemRemoved, PageFailure } from "../desk/page-recovery";
 import { useNavigation, useSearchUpdater } from "../../navigation";
 import {
   addDays,
@@ -141,7 +140,13 @@ export function RoutinesScreen() {
   const paused = routines.filter((r) => r.status === "paused");
   const hasContent = routines.length > 0 || triggers.length > 0;
   const failed = data.isError || data.isPaused;
-  const failure = <RoutinesFailure offline={data.isPaused} onRetry={() => data.refetch()} />;
+  const failure = (
+    <PageFailure
+      subject="routines"
+      description={`${data.isPaused ? "You are offline." : "Your schedule is unavailable."} Your Routines can still run.`}
+      onRetry={() => data.refetch()}
+    />
+  );
   // A week or a day that the User selected stays on the page while it loads and after an error.
   const showStrip = hasContent || (!data.data && Boolean(nav.search.week || selected));
 
@@ -276,25 +281,6 @@ function NoRoutines({ bot }: { bot?: string }) {
         <EmptyTitle>{bot ? `No routines for ${bot}` : "No routines yet"}</EmptyTitle>
         <EmptyDescription>{`Ask ${bot ? "this" : "any"} Bot in chat to do something on a schedule.`}</EmptyDescription>
       </EmptyHeader>
-    </Empty>
-  );
-}
-
-function RoutinesFailure({ offline, onRetry }: { offline: boolean; onRetry: () => unknown }) {
-  return (
-    <Empty>
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <Icon as={CircleAlert} />
-        </EmptyMedia>
-        <EmptyTitle>Could not load routines</EmptyTitle>
-        <EmptyDescription>
-          {`${offline ? "You are offline." : "Your schedule is unavailable."} Your Routines can still run.`}
-        </EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent>
-        <RetryButton onRetry={onRetry} />
-      </EmptyContent>
     </Empty>
   );
 }
@@ -455,18 +441,12 @@ const REFUSALS: Record<Exclude<RunNowStatus, "started">, string> = {
 function RoutineRemoved() {
   const setSearch = useSearchUpdater();
   return (
-    <Empty>
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <Icon as={CircleAlert} />
-        </EmptyMedia>
-        <EmptyTitle>Routine no longer available</EmptyTitle>
-        <EmptyDescription>This Routine is no longer on your schedule.</EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent>
-        <Button onClick={() => setSearch(routineClosePatch(true))}>Back to routines</Button>
-      </EmptyContent>
-    </Empty>
+    <ItemRemoved
+      item="Routine"
+      description="This Routine is no longer on your schedule."
+      backLabel="Back to routines"
+      onBack={() => setSearch(routineClosePatch(true))}
+    />
   );
 }
 

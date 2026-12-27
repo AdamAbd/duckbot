@@ -91,9 +91,22 @@ describe("F1 web app", () => {
     expect(a.js<string>("document.title")).toBe("Chief of Staff · Duck Bot");
     shot(a, "A2-how-should-i-think");
     a.waitText("Vercel AI Gateway");
+    // Workers AI: one card in the chat asks for both values. `Not now` goes back to the choice.
     a.click('[role="radio"][aria-label="Workers AI"]');
-    a.waitFor(`!!document.querySelector('input[aria-label="Cloudflare account ID"]')`);
-    a.fill('input[aria-label="Cloudflare account ID"]', "a".repeat(32));
+    a.clickButton("Continue");
+    a.waitText("Connect Workers AI");
+    a.waitText("Used only with api.cloudflare.com");
+    a.fill('input[aria-label="Account ID"]', "wrong");
+    a.fill('input[aria-label="API token"]', "fake-value-for-tests-only");
+    a.clickButton("Save");
+    a.waitText("Enter the 32-character account ID.");
+    expect(a.js<string>(`document.querySelector('input[aria-label="API token"]').value`)).toBe(
+      "fake-value-for-tests-only",
+    );
+    expect(a.js<string>("location.search")).toBe("");
+    shot(a, "A3-workers-ai");
+    a.clickButton("Not now");
+    a.waitText("Which model key do you have?");
 
     a.js(
       `[...document.querySelectorAll('[role=radio]')].find((r) => r.getAttribute("aria-label") === "OpenAI")?.click() ?? true`,

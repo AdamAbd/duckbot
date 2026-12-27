@@ -130,6 +130,16 @@ describe("M8 document theme (web, Desktop WebView)", () => {
     expect(dom.classes.has("dark")).toBe(false);
   });
 
+  it("reports each theme that it paints", () => {
+    const dom = fakeDom(true);
+    const painted: string[] = [];
+    const apply = createDocumentTheme(dom.doc, dom.media, (theme) => painted.push(theme));
+    apply("system");
+    dom.osChange(false);
+    apply("dark");
+    expect(painted).toEqual(["dark", "light", "dark"]);
+  });
+
   it("a stored choice wins over the OS and stops following it", () => {
     const dom = fakeDom(true);
     const apply = createDocumentTheme(dom.doc, dom.media);

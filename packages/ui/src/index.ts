@@ -3,6 +3,7 @@
 export * from "./platform";
 export { useIsMobile } from "./hooks/use-mobile";
 export { copyMarkdown, copyRichText, copyText } from "./lib/clipboard";
+export { useRetry } from "./hooks/use-retry";
 export * from "./components/genui/genui";
 export * from "./lib/types";
 export * from "./components/chat/model";

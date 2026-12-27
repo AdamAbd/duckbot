@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { App } from "./app";
 import { PRODUCTION_API_URL } from "./config";
@@ -215,6 +215,30 @@ describe("Desktop error routes", () => {
   });
 });
 
+it("checks a failed service one time for each Try again", async () => {
+  window.history.replaceState(null, "", "#/desk");
+  let checks = 0;
+  let answer!: (response: Response) => void;
+  start("token", {
+    fetch: (url) => {
+      if (!url.endsWith("/api/me")) return Promise.resolve(Response.json([]));
+      checks += 1;
+      if (checks === 1) return Promise.resolve(new Response(null, { status: 503 }));
+      return new Promise((resolve) => (answer = resolve));
+    },
+  });
+  const button = await screen.findByRole("button", { name: "Try again" });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(checks).toBe(1);
+  fireEvent.click(button);
+  fireEvent.click(button);
+  await screen.findByRole("status", { name: "Loading" });
+  expect(checks).toBe(2);
+  await act(async () => answer(new Response(null, { status: 503 })));
+  await screen.findByRole("button", { name: "Try again" });
+  expect(checks).toBe(2);
+});
+
 describe("the start of Desktop", () => {
   const NOW = "2026-12-11T09:00:00.000Z";
   const bot = {
@@ -312,7 +336,7 @@ describe("the start of Desktop", () => {
 
   it("keeps no address of the User who signed out", async () => {
     const app = startAt("#/tasks", "alex");
-    fireEvent.keyDown(await screen.findByRole("button", { name: "Account menu" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("button", { name: "Account menu" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Log out" }));
     await opens("#/sign-in");
     await app.signIn("sam");
@@ -326,5 +350,13 @@ describe("the start of Desktop", () => {
     await app.signIn("alex");
     await screen.findByRole("heading", { name: "Tasks" });
     expect(window.location.hash).toBe("#/tasks");
+  });
+
+  it("keeps the Desk filter and the hash of the link through sign-in", async () => {
+    const app = startAt("#/desk?type=usage-warning#top", null);
+    await opens(`#/sign-in?redirect=${encodeURIComponent("/desk?type=usage-warning#top")}`);
+    await app.signIn("alex");
+    await screen.findByRole("button", { name: "Remove filter: Usage" });
+    expect(window.location.hash).toBe("#/desk?type=usage-warning#top");
   });
 });

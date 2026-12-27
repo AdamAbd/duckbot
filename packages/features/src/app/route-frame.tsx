@@ -1,17 +1,21 @@
 import { StatusPage } from "./status-page";
-import { Empty, Spinner } from "@duckbot/ui";
+import { ApiError, queryKeys } from "@duckbot/data";
+import { Box, Empty, Spinner } from "@duckbot/ui";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Component,
   Fragment,
   createContext,
   useContext,
   useEffect,
+  useState,
   type ComponentType,
   type ErrorInfo,
   type ReactNode,
 } from "react";
 import { buildHref, matchPattern, useNavigation } from "../navigation";
 import { useStartPath } from "../screens/bots/contacts";
+import { PageFailure } from "../screens/desk/page-recovery";
 import { useFeaturesConfig } from "./config";
 import { homePath, safeRedirect, useSession } from "./session";
 
@@ -64,14 +68,20 @@ function Redirect({ to }: { to: string }) {
   return <CenterSpinner />;
 }
 
-/** `Go home` opens the Chief of Staff, not `/`: the last conversation can be the page that failed. */
+/**
+ * `Go home` opens the Chief of Staff, not `/`: the last conversation can be the page that failed.
+ * It reads the session only at the click. `useSession` would start a new check on each error page.
+ */
 function useGoHome() {
   const nav = useNavigation();
-  const { me } = useSession();
-  return () => nav.navigate(me ? homePath(me) : "/", { replace: true });
+  const qc = useQueryClient();
+  return () => {
+    const me = qc.getQueryData<NonNullable<ReturnType<typeof useSession>["me"]>>(queryKeys.me);
+    nav.navigate(me ? homePath(me) : "/", { replace: true });
+  };
 }
 
-export function ErrorScreen({ onRetry }: { onRetry?: () => void }) {
+export function ErrorScreen({ onRetry }: { onRetry?: () => unknown }) {
   const goHome = useGoHome();
   useDocumentTitle("500 · Something went wrong");
   return <StatusPage status={500} onRetry={onRetry} onHome={goHome} />;
@@ -100,17 +110,35 @@ class ErrorBoundary extends Component<{ children: ReactNode; resetKey: string },
   }
 }
 
+/**
+ * The page of a failed session check, or null. During `Try again` the session is `loading`: the page
+ * stays, so its button can show the work.
+ */
+function useSessionFailure(session: ReturnType<typeof useSession>): ReactNode {
+  const [failure, setFailure] = useState<unknown>(null);
+  const next = session.status === "error" ? session.error : session.status === "loading" ? failure : null;
+  if (next !== failure) setFailure(next);
+  if (!next) return null;
+  const retry = () => session.refetch();
+  if (next instanceof ApiError) return <ErrorScreen onRetry={retry} />;
+  // No answer from the server: the page is not wrong, so there is no `500` and no `Go home`.
+  return (
+    <Box className="flex h-full min-h-svh flex-col">
+      <PageFailure subject="Duck Bot" onRetry={retry} />
+    </Box>
+  );
+}
+
 function Guard({ route, children }: { route: FeatureRoute; children: ReactNode }) {
   const nav = useNavigation();
   const session = useSession();
   const access = route.access ?? "user";
+  const failure = useSessionFailure(session);
   if (access === "public") return children;
+  if (failure) return failure;
   if (session.status === "loading") return <CenterSpinner />;
-  if (session.status === "error") return <ErrorScreen onRetry={() => void session.refetch()} />;
   if (access === "user" && session.status === "guest") {
-    const here =
-      nav.pathname +
-      (Object.keys(nav.search).length ? `?${new URLSearchParams(nav.search as Record<string, string>)}` : "");
+    const here = buildHref({ pathname: nav.pathname, search: nav.search, hash: nav.hash });
     return <Redirect to={`/sign-in?redirect=${encodeURIComponent(here)}`} />;
   }
   if (access === "guest" && session.status === "user") {
@@ -149,8 +177,9 @@ function OpenLastConversation({ keep }: { keep: string }) {
 export function HomeRedirect() {
   const nav = useNavigation();
   const session = useSession();
+  const failure = useSessionFailure(session);
+  if (failure) return failure;
   if (session.status === "loading") return <CenterSpinner />;
-  if (session.status === "error") return <ErrorScreen onRetry={() => void session.refetch()} />;
   // Overlays live in the query (`/?settings=account`, `?panel=profile`): keep them on the way home.
   const keep = buildHref({ pathname: "", search: nav.search, hash: nav.hash });
   if (session.status === "user") return <OpenLastConversation keep={keep} />;

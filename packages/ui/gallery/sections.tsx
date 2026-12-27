@@ -661,6 +661,17 @@ export const sections: Section[] = [
           onApprove={() => {}}
         />
         <RequestSecretCard title="Notion key needed" host="api.notion.com" onCancel={() => {}} />
+        <RequestSecretCard
+          title="Connect Workers AI"
+          host="api.cloudflare.com"
+          placeholder="API token"
+          extraField={{ label: "Account ID" }}
+          check={(value, extra) => ({
+            ...(value ? {} : { value: "Paste the API token." }),
+            ...(extra ? {} : { extra: "Enter the 32-character account ID." }),
+          })}
+          onCancel={() => {}}
+        />
         <RequestSecretCard title="Notion key needed" status="saved" />
         <RequestSecretCard
           title="Notion key needed"

@@ -60,7 +60,7 @@ it.each([
 });
 
 it.each([
-  ["getTask", TasksScreen, { task: "gone" }, "This task is gone."],
+  ["getTask", TasksScreen, { task: "gone" }, "Task no longer available"],
   ["getRoutine", RoutinesScreen, { routine: "gone", rbot: BOT.slug }, "Routine no longer available"],
 ] as const)("distinguishes a failed request from a missing detail for %s", async (method, Page, search, missing) => {
   const load = vi
@@ -72,6 +72,14 @@ it.each([
   expect(await screen.findByText(missing)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Run now" })).toBeNull();
   expect(load).toHaveBeenCalledTimes(2);
+});
+
+it("closes the details of a removed Task and keeps the filters", async () => {
+  const gone = async () => Promise.reject(new ApiError(404, "not_found", "Not found"));
+  const search = { task: "gone", view: "board", bot: BOT.slug };
+  const navigate = show(<TasksScreen />, { listTasks: async () => [], getTask: gone }, search);
+  fireEvent.click(await screen.findByRole("button", { name: "Back to tasks" }));
+  expect(navigate.mock.calls[0]?.[0].search).toEqual({ view: "board", bot: BOT.slug, task: undefined });
 });
 
 it("returns to the selected week and day after the server accepts Run now", async () => {

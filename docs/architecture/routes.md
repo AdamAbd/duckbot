@@ -6,10 +6,14 @@ Duck Bot uses one canonical route map across web, Desktop (Tauri), and mobile (E
 
 Web and Desktop share the [404 and 500 screens](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2238-235796).
 An unknown page keeps its address and shows `404`. Select `Go home` to open the Chief of Staff or sign in.
-A server failure shows `500`. Select `Try again` to reload the page.
-The web Worker returns HTML for page errors. Unknown API routes return JSON.
+A server failure shows `500`. Select `Try again` to check the page again. The button shows `Loading…` and starts no second check. After an error, the button comes back.
+If the session check gets no answer from the server, the page shows `Could not load Duck Bot` and `Try again`. It is not a `404` or a `500`. The page opens when the connection returns.
+No page shows technical error details.
+The web Worker returns HTML for page errors. These documents have no client script. They use the theme of the cookie `duckbot-theme`: the theme (`light` or `dark`) that the web application showed last in this browser. Without the cookie, they are light.
+Unknown API routes return JSON.
+A failed part of Desk, Tasks, or Routines shows one shared recovery part with `Try again`, and the page stays. A removed Task or Routine shows the same part with `Back to tasks` or `Back to routines`.
 A Group or Channel address that returns `404` from the API shows the same `404` screen, without `Retry`.
-All other load errors keep the page and show `Retry`. An error or a lost connection is not a `404`.
+All other load errors of a Group or a Channel keep the page and show `Retry`. An error or a lost connection is not a `404`.
 Use `/404` and `/500` to check the pages.
 
 ## Top-Level Routes
@@ -88,7 +92,7 @@ Trigger and Heartbeat results and Policy Gate skip notices use the `routine` typ
 - If no conversation is saved, or if it is archived or no longer exists, `/chat/chief-of-staff` opens. Thus the first run opens the Chief of Staff.
 - If the list of Groups or Channels cannot load, the saved address opens. Its page shows the error and `Retry`.
 - `/` shows only a loading indicator until it knows the address. It never shows a different conversation first. The Worker does not render this route, because only the device has the saved address.
-- A link to a different page opens that page. `/sign-in?redirect=<path>` opens `<path>` after sign-in.
+- A link to a different page opens that page. `/sign-in?redirect=<path>` opens `<path>` after sign-in. The path keeps its query and its hash. Duck Bot ignores an address outside the application.
 - The device saves one address for each User, with the drafts. Sign-out deletes it. If a session ends without sign-out, the same User gets it back. A different User never gets it.
 - `Go home` on the `404` and `500` screens opens the Chief of Staff, not `/`. The last conversation can be the page that failed. A guest goes to `/`. When the application itself cannot start, `Go home` links to `/`.
 - Mobile keeps the saved address in memory only. After a restart, `/` opens the Chief of Staff.

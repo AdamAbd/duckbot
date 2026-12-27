@@ -22,7 +22,7 @@ export interface Shot {
   keepClock?: boolean;
   /** Open the sidebar over the page in the narrow window. */
   sidebar?: "open";
-  /** A page of the Worker without scripts. It does not follow the theme, so do not wait for it. */
+  /** A page of the Worker without scripts. Its theme comes from the cookie of the application. */
   withoutScripts?: boolean;
 }
 
@@ -227,9 +227,12 @@ export class Studio {
   private save(group: GroupId, screen: string, width: number, theme: Theme, shot: Shot): void {
     const b = this.browser;
     b.colorScheme(theme);
-    if (!shot.withoutScripts) {
-      b.waitFor(`document.documentElement.classList.contains("dark") === ${theme === "dark"}`);
+    if (shot.withoutScripts) {
+      b.js(`(document.cookie = "duckbot-theme=${theme}; path=/", true)`);
+      b.open(`${this.servers.webUrl}${shot.path}`);
+      b.waitFor(shot.ready);
     }
+    b.waitFor(`document.documentElement.classList.contains("dark") === ${theme === "dark"}`);
     b.js(SETTLED);
     b.js(freeze(shot.keepClock ?? false));
     b.js(SCROLLED);
