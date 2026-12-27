@@ -737,6 +737,19 @@ export function useActiveTurn(store: LiveStore, threadId = "main") {
 }
 
 /**
+ * Invalidate after a live event. React Query does not start a new request while the first one is still loading, and
+ * that request can be older than the event. So load these queries one more time after it.
+ */
+function refreshLive(qc: QueryClient, filters: { queryKey: readonly unknown[]; exact?: boolean }) {
+  const firstLoad = qc
+    .getQueryCache()
+    .findAll(filters)
+    .some((q) => q.state.data === undefined && q.state.fetchStatus !== "idle");
+  const done = qc.invalidateQueries(filters);
+  if (firstLoad) void done.then(() => qc.invalidateQueries(filters));
+}
+
+/**
  * Keep HTTP queries fresh from live events: refetch messages on `thread-updated`, Approvals on
  * `approval-updated`, and turns when a turn changes status.
  */
@@ -750,33 +763,33 @@ export function useLiveInvalidation(bot: string, store: LiveStore, threadId = "m
     .join(",");
   useEffect(() => {
     if (version > 0) {
-      void qc.invalidateQueries({ queryKey: queryKeys.messages(bot, threadId) });
-      void qc.invalidateQueries({ queryKey: queryKeys.bots, exact: true });
+      refreshLive(qc, { queryKey: queryKeys.messages(bot, threadId) });
+      refreshLive(qc, { queryKey: queryKeys.bots, exact: true });
     }
   }, [qc, bot, threadId, version]);
   useEffect(() => {
     if (approvals === "{}") return;
-    void qc.invalidateQueries({ queryKey: ["bots", bot, "approvals"] });
+    refreshLive(qc, { queryKey: ["bots", bot, "approvals"] });
     // A Task shows the open Approval of the Run that works on it.
-    void qc.invalidateQueries({ queryKey: ["tasks"] });
+    refreshLive(qc, { queryKey: ["tasks"] });
   }, [qc, bot, approvals]);
   useEffect(() => {
     if (!statuses) return;
-    void qc.invalidateQueries({ queryKey: queryKeys.turns(bot, threadId) });
-    void qc.invalidateQueries({ queryKey: queryKeys.bots, exact: true });
+    refreshLive(qc, { queryKey: queryKeys.turns(bot, threadId) });
+    refreshLive(qc, { queryKey: queryKeys.bots, exact: true });
     // Bot tools change Routines, Tasks, and Memory during turns.
-    void qc.invalidateQueries({ queryKey: ["routines"] });
-    void qc.invalidateQueries({ queryKey: ["bots", bot, "routines"] });
-    void qc.invalidateQueries({ queryKey: ["tasks"] });
-    void qc.invalidateQueries({ queryKey: queryKeys.memory(bot) });
+    refreshLive(qc, { queryKey: ["routines"] });
+    refreshLive(qc, { queryKey: ["bots", bot, "routines"] });
+    refreshLive(qc, { queryKey: ["tasks"] });
+    refreshLive(qc, { queryKey: queryKeys.memory(bot) });
   }, [qc, bot, threadId, statuses]);
   const deskVersion = state.deskVersion ?? 0;
   useEffect(() => {
-    if (deskVersion > 0) void qc.invalidateQueries({ queryKey: ["desk"] });
+    if (deskVersion > 0) refreshLive(qc, { queryKey: ["desk"] });
   }, [qc, deskVersion]);
   const conversationVersion = state.conversationVersion ?? 0;
   useEffect(() => {
-    if (conversationVersion > 0) void qc.invalidateQueries({ queryKey: queryKeys.conversations });
+    if (conversationVersion > 0) refreshLive(qc, { queryKey: queryKeys.conversations });
   }, [qc, conversationVersion]);
 }
 
