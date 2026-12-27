@@ -226,8 +226,8 @@ export const approvals = sqliteTable(
     background: integer("background", { mode: "boolean" }).default(false).notNull(),
     /** Set when a continuation turn started for this Approval (one continuation only). */
     continuedAt: ms("continued_at"),
-    /** Why it is `denied` without a `Deny` of the User. */
-    closedBy: text("closed_by", { enum: ["message", "stop", "ended"] }),
+    /** `denied`: why, without a `Deny` of the User. `approved`: why the action did not run. */
+    closedBy: text("closed_by", { enum: ["message", "stop", "ended", "late"] }),
     /** The last status that Desk got. `none`: not on Desk yet. Null: from before this column. */
     deskStatus: text("desk_status", { enum: ["none", "pending", "approved", "denied", "expired"] }),
   },

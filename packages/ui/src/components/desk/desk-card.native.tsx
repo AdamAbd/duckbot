@@ -3,7 +3,7 @@ import { View } from "react-native";
 import { Icon, Text, cn } from "../../lib/rn";
 import { DuckAvatar } from "../brand/duck-avatar.native";
 import { ThreadCard } from "../card/thread-card.native";
-import { ApprovalDetails } from "../trust/approval.native";
+import { ApprovalDetails, ApprovalPending } from "../trust/approval.native";
 import { Badge } from "../ui/badge.native";
 import type { DeskCardHeaderProps, DeskCardKind, DeskCardProps } from "./desk-card.types";
 
@@ -39,6 +39,7 @@ export function DeskCard({
   field,
   change,
   details,
+  needsApproval,
   error,
   secondaryAction,
   primaryAction,
@@ -51,7 +52,12 @@ export function DeskCard({
   return (
     <ThreadCard
       className={cn(viewport === "mobile" ? "max-w-mobile-content" : "max-w-chat-column", className)}
-      meta={<DeskCardHeader bot={bot} character={character} source={source} expired={kind === "expired"} />}
+      meta={
+        <>
+          <DeskCardHeader bot={bot} character={character} source={source} expired={kind === "expired"} />
+          {needsApproval ? <ApprovalPending /> : null}
+        </>
+      }
       titleSize="lg"
       quietActions={kind === "done" || kind === "expired"}
       title={title}

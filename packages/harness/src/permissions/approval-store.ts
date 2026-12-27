@@ -2,6 +2,7 @@ import {
   approvalExpiresAt,
   canonicalJson,
   effectiveApprovalStatus,
+  routineCard,
   type ActionClass,
   type Approval,
   type ApprovalClosedBy,
@@ -213,7 +214,7 @@ export class ApprovalStore {
    */
   async consume(id: string, input: unknown): Promise<boolean> {
     const row = this.db.select().from(approvals).where(eq(approvals.id, id)).get();
-    if (!row || row.status !== "approved" || row.consumedAt !== null) return false;
+    if (!row || row.status !== "approved" || row.closedBy || row.consumedAt !== null) return false;
     if (row.inputHash !== (await hashInput(input))) return false;
     this.db.update(approvals).set({ consumedAt: this.now().getTime() }).where(eq(approvals.id, id)).run();
     return true;
@@ -264,5 +265,24 @@ export class ApprovalStore {
       this.db.update(approvals).set({ status: "denied", resolvedAt: at, closedBy }).where(eq(approvals.id, r.id)).run();
     }
     return rows.map((r) => r.id);
+  }
+
+  /** The User approved, but the action did not run: `closedBy` says why. The answer stays. */
+  markNotRun(id: string, closedBy: ApprovalClosedBy): boolean {
+    const row = this.getRow(id);
+    if (row?.status !== "approved" || row.closedBy || row.consumedAt !== null) return false;
+    this.db.update(approvals).set({ closedBy }).where(eq(approvals.id, id)).run();
+    return true;
+  }
+
+  /**
+   * `markNotRun()` for each approved call of a run that did not run. `past`: only the calls past their
+   * time. Not for the Routine card in chat: its answer already saved the Routine.
+   */
+  markCallsNotRun(runId: string, closedBy: ApprovalClosedBy, { past = false } = {}): string[] {
+    return this.rowsForRun(runId)
+      .filter((r) => !routineCard(this.toDomain(r)) && (!past || r.expiresAt <= this.now().getTime()))
+      .filter((r) => this.markNotRun(r.id, closedBy))
+      .map((r) => r.id);
   }
 }

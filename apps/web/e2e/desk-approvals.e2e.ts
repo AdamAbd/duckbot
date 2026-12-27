@@ -48,6 +48,8 @@ async function until<T>(fn: () => Promise<T | undefined>): Promise<T> {
 }
 const page = (value: string) =>
   `(document.querySelector('[data-slot="page-content"]')?.innerText ?? "").includes(${JSON.stringify(value)})`;
+/** The status line in a card, not the one in the sidebar. */
+const NEEDS_APPROVAL = `[...document.querySelectorAll('[data-slot="thread-card"] .text-warning')].filter((e) => e.textContent === "Needs your Approval").length`;
 const buttons = (label: string) =>
   `[...document.querySelectorAll('[data-slot="thread-card"] button')].filter((b) => b.textContent.trim() === "${label}").length`;
 
@@ -102,9 +104,12 @@ afterAll(() => {
 describe("a chat Approval on Desk", () => {
   it("shows every field, and the first result after an answer from a second session", async () => {
     const approval = await ask(LONG);
-    a.waitFor(`document.body.innerText.includes(${JSON.stringify(`Text: ${LONG}`)})`);
+    a.waitFor(`document.body.innerText.includes(${JSON.stringify(`Text: ${LONG}`)}) && ${NEEDS_APPROVAL} === 1`);
     a.open(`${servers.webUrl}/desk`);
-    a.waitFor(`${page("To: lina@example.com")} && ${page(`Text: ${LONG}`)} && ${buttons("Approve")} === 1`, 30_000);
+    a.waitFor(
+      `${page("To: lina@example.com")} && ${page(`Text: ${LONG}`)} && ${buttons("Approve")} === 1 && ${NEEDS_APPROVAL} === 1`,
+      30_000,
+    );
     shot("needs-you");
     expect((await api.listDesk()).needsYou.filter((d) => d.refId === approval.id)).toHaveLength(1);
 

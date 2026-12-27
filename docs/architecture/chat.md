@@ -14,8 +14,8 @@ Decided on 2026-12-10. Figma reference: page `02 · Chat and replies`. Group and
 ## Worked Trace
 
 Each Bot work turn has exactly one **Worked Trace** row ([GLOSSARY.md](../../GLOSSARY.md)).
-The row shows while the Bot works. It goes away when the work ends without a problem. This is planned for M21: in the current code, the folded row always stays.
-For a Coding Agent, this row shows the agent name and elapsed time.
+The row shows while the Bot works. It goes away when the work ends without a problem.
+For a Coding Agent, this row shows the agent name and elapsed time. When the row goes away, the computer, the folder, and the file changes stay.
 Open it to see Bot steps, agent steps, and the latest output or file changes.
 Approvals stay outside the row.
 
@@ -30,7 +30,11 @@ Approvals stay outside the row.
 | Routine result | The same rules as a reply |
 
 - `Show steps` is in the More menu of the reply. It opens the row in its usual place, above the reply. `Hide steps` closes it.
-
+- The choice is for one message on this screen. Duck Bot does not save it.
+- A Turn with a good reply and a failed step counts as failed, so its row stays open.
+- A Turn that fails after its last step also keeps its row.
+- If the reply is only a card, there is no bubble, so there is no `Show steps`. Advanced Mode shows the steps of this Turn.
+- `stepsOnRequest()` in `packages/features/src/screens/chat/thread-model.ts` is the one rule for all Surfaces.
 - Failures, Approvals, and questions from the Bot never fold. They stay visible in the thread after the turn ends.
 - When a step fails, the row keeps its error badge (for example, `1 failed`), and the failure stays visible below it.
 - The Worked Trace replaces the separate "is writing…" status line. Delegated work appears as steps in the same row. The Handoff Card stays separate. M21 shows it as one progress row with `Pause` and `Reassign` in its `…` menu.
@@ -186,14 +190,13 @@ The bar, the More menu, the mobile menu, and all copy actions are in the code fo
 - The bar and the menus in Groups, Channels, and Threads
 - Reactions, in the UI and in the data that the Bot reads
 - Reply and Quote
-- The rule that hides the Worked Trace, with `Show steps` and `Hide steps`
 - The `General` tab in Settings, with `Send with`. Today, Theme and Time zone are in `Account`, and Advanced Mode is in Bot Panel -> `Policy`
 
 ## Other Designed States
 
 These states have Figma screens. Each one uses the components in [ADR 0011](../adr/0011-chat-components-shadcn-ai-elements.md).
 
-- **Approval during a Turn**. Show one inline card. Dock it above the Composer only when the card leaves the visible area.
+- **Approval during a Turn**. Show one inline card. Dock it above the Composer only when the card leaves the visible area. The docked card shows `Approve`, `Deny`, and `Show all values`, which opens the inline card. If the User must read the values first, it shows `Show` and `Deny`.
 - **Question from the Bot:** The question attaches to the Composer, and the User answers there.
 - **Scroll position:** Chat opens at the latest message. New text stays above the Composer until the User scrolls up.
 - **Jump button:** When the User scrolls up, a button shows `New reply`. It has no text for an Approval, because the docked Approval card already asks the User.

@@ -8,12 +8,13 @@ import { Spinner } from "../ui/spinner.native";
 import type {
   ApprovalCardProps,
   ApprovalDetailsProps,
+  ApprovalPendingProps,
   ApprovalResultProps,
   ApprovalStatus,
   DockedApprovalProps,
 } from "./approval.types";
 
-const EXPIRED_DESCRIPTION = "No answer in 24 hours, so nothing was sent.";
+const EXPIRED_DESCRIPTION = "No answer in 24 hours, so the action did not run.";
 
 function Sending({ status }: { status: ApprovalStatus }) {
   return (
@@ -22,6 +23,11 @@ function Sending({ status }: { status: ApprovalStatus }) {
       <Text className="text-muted-foreground">{status === "denying" ? "Denying…" : "Approving…"}</Text>
     </View>
   );
+}
+
+/** Status line of an Approval that waits for the User. The same words on each screen. */
+export function ApprovalPending({ detail }: ApprovalPendingProps) {
+  return <Text className="text-warning">{["Needs your Approval", detail].filter(Boolean).join(" · ")}</Text>;
 }
 
 /** Every value of a request, never cut. The same rows in chat and on Desk. */
@@ -58,6 +64,7 @@ export function ApprovalCard({
   details,
   status,
   expiredDescription = EXPIRED_DESCRIPTION,
+  error,
   onApprove,
   onDeny,
   className,
@@ -67,6 +74,7 @@ export function ApprovalCard({
   return (
     <ThreadCard
       className={className}
+      meta={status === "pending" ? <ApprovalPending /> : undefined}
       title={title}
       description={expired ? expiredDescription : description}
       headerAside={expired ? <Badge variant="secondary">Expired</Badge> : undefined}
@@ -75,6 +83,11 @@ export function ApprovalCard({
       footer={busy ? <Sending status={status} /> : undefined}
     >
       {details ? <ApprovalDetails details={details} /> : null}
+      {error && !expired ? (
+        <Text role="alert" className="text-destructive">
+          {error}
+        </Text>
+      ) : null}
     </ThreadCard>
   );
 }
@@ -85,7 +98,7 @@ export function ApprovalResult({ result, label, className }: ApprovalResultProps
     <View className={cn("min-h-5 flex-row items-start gap-1.5", className)}>
       <Icon as={result === "approved" ? Check : X} className="mt-0.5 shrink-0 text-muted-foreground" />
       <Text className="min-w-0 flex-1 text-muted-foreground">
-        {label ?? (result === "approved" ? "You approved" : "You denied · Nothing was sent")}
+        {label ?? (result === "approved" ? "You approved" : "You denied")}
       </Text>
     </View>
   );
@@ -97,6 +110,7 @@ export function DockedApproval({
   title,
   description,
   status = "pending",
+  error,
   onShow,
   onApprove,
   onDeny,
@@ -111,9 +125,7 @@ export function DockedApproval({
       )}
     >
       <View className="min-w-0 flex-1 flex-col">
-        <Text numberOfLines={1} className="text-muted-foreground">
-          {meta}
-        </Text>
+        {busy ? null : <ApprovalPending detail={meta} />}
         <Pressable role="button" onPress={onShow} className="self-start">
           <Text numberOfLines={1} className="font-medium">
             {title}
@@ -122,6 +134,16 @@ export function DockedApproval({
         <Text numberOfLines={1} className="text-muted-foreground">
           {description}
         </Text>
+        {onApprove && onShow ? (
+          <Pressable role="button" onPress={onShow} className="self-start">
+            <Text className="text-muted-foreground underline">Show all values</Text>
+          </Pressable>
+        ) : null}
+        {error ? (
+          <Text role="alert" className="text-destructive">
+            {error}
+          </Text>
+        ) : null}
       </View>
       {busy ? (
         <Sending status={status} />

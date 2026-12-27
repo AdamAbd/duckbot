@@ -1,4 +1,4 @@
-import { Copy, Ellipsis, Pencil, RefreshCw, TextCursor, X, type LucideIcon } from "lucide-react";
+import { Copy, Ellipsis, ListChecks, Pencil, RefreshCw, TextCursor, X, type LucideIcon } from "lucide-react";
 import {
   useEffect,
   useLayoutEffect,
@@ -28,6 +28,7 @@ const ICONS: Record<MessageActionId, LucideIcon> = {
   "copy-part": TextCursor,
   "select-text": TextCursor,
   edit: Pencil,
+  steps: ListChecks,
   retry: RefreshCw,
 };
 

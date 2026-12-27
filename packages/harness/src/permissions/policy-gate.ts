@@ -199,6 +199,9 @@ export function buildGatedTools(deps: GateDeps): GatedTools {
           ? await deps.consumeApproval(toolCallId, args)
           : reviewed.get(toolCallId) === canonicalJson(args) || (await review(tool, toolCallId, args));
         if (!ok) return block("not_approved");
+      } else if (resumed.has(toolCallId)) {
+        // The Policy allows it now, so the answer does not decide. The store must still know that it runs.
+        await deps.consumeApproval(toolCallId, args);
       }
       return undefined;
     },

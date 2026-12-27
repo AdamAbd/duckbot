@@ -20,11 +20,18 @@ export interface ApprovalCardProps {
   /** What exactly will happen (the exact call inputs, redacted of Secrets). */
   details?: readonly ApprovalDetail[];
   status: ApprovalStatus;
-  /** Why the expired card has no buttons. Default: `No answer in 24 hours, so nothing was sent.` */
+  /** Why the expired card has no buttons. Default: `No answer in 24 hours, so the action did not run.` */
   expiredDescription?: string;
+  /** The last answer failed. The card stays, and the User can answer again. */
+  error?: string;
   onApprove?: () => void;
   onDeny?: () => void;
   className?: string;
+}
+
+export interface ApprovalPendingProps {
+  /** After the label, for example `1 of 2`. */
+  detail?: string;
 }
 
 export interface ApprovalDetailsProps {
@@ -33,18 +40,20 @@ export interface ApprovalDetailsProps {
 
 export interface ApprovalResultProps {
   result: "approved" | "denied";
-  /** Default: `You approved · <summary>` / `You denied · Nothing was sent`. */
+  /** Default: `You approved · <summary>` / `You denied`. */
   label?: string;
   className?: string;
 }
 
 export interface DockedApprovalProps {
-  /** For example `Waiting for you · 1 of 2`. */
+  /** Shows after `Needs your Approval`, for example `1 of 2`. */
   meta: string;
   title: string;
   description: string;
   status?: ApprovalStatus;
-  /** Click on the title scrolls to the inline card. */
+  /** The last answer failed. */
+  error?: string;
+  /** Click on the title or on `Show all values` scrolls to the inline card. */
   onShow?: () => void;
   /** Without it, the button is `Show`: the User must read the inline card before an answer. */
   onApprove?: () => void;

@@ -13,6 +13,7 @@ import {
   type ActionClass,
   type AllowedFolder,
   type Approval,
+  type ApprovalClosedBy,
   type CodingAgent,
   type CodingAuthSource,
   type CodingExecutor as ExecutorKind,
@@ -668,16 +669,20 @@ export class CodingRunManager implements ExecutorSink {
     return allow;
   }
 
-  private async answerPermission(run: CodingRun, requestId: string, decision: PermissionDecision): Promise<boolean> {
+  private async answerPermission(
+    run: CodingRun,
+    requestId: string,
+    decision: PermissionDecision,
+  ): Promise<"sent" | "had-answer" | "failed"> {
     try {
       const exec = await this.executorFor(run);
       await exec.input(run.id, { type: "permission", requestId, decision });
-      return true;
+      return "sent";
     } catch (error) {
       // The Desktop takes one answer for each request: it already has one, for example from before a restart.
-      if (error instanceof ExecutorError && error.code === "request_not_found") return true;
+      if (error instanceof ExecutorError && error.code === "request_not_found") return "had-answer";
       logEvent("warn", "coding.permission_forward_failed", { runId: run.id, ...errorFields(error) });
-      return false;
+      return "failed";
     }
   }
 
@@ -768,12 +773,19 @@ export class CodingRunManager implements ExecutorSink {
     if (!perm) return false;
     const run = this.get(perm.runId);
     const isActive = () => isCodingRunActive(this.get(perm.runId)?.status ?? "failed");
-    if (run && isActive()) {
+    let notRun: ApprovalClosedBy | null = null;
+    if (!run || !isActive()) notRun = "ended";
+    else {
       // One call only: Allow never means "allow for session".
       const sent = await this.answerPermission(run, perm.requestId, status === "approved" ? "allow" : "deny");
       // Tried again until the Coding Agent gets it or its Run ends.
-      if (!sent && mustArrive && isActive()) throw new Error("The Coding Agent did not get the answer");
+      if (sent === "failed" && mustArrive && isActive()) throw new Error("The Coding Agent did not get the answer");
+      if (sent === "failed") notRun = "ended";
+      else if (status !== "approved") notRun = sent === "sent" ? "late" : "ended";
     }
+    // The User approved, but the Coding Agent got Deny, or it is not known what it got: the card says so.
+    if (notRun && this.d.approvals().markNotRun(approvalId, notRun))
+      this.d.broadcast("duckbot.approval-updated", { approvalId, status: "approved", runId: perm.runId });
     // Saved after the answer: a restart before this line sends the answer again.
     this.d.db
       .update(schema.codingPermissions)

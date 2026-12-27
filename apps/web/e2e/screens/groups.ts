@@ -25,6 +25,7 @@ export const GROUPS = [
     screens: [
       "first-model-key",
       "conversation",
+      "steps-open",
       "message-actions",
       "message-menu",
       "sidebar-open",

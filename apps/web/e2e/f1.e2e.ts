@@ -168,16 +168,26 @@ describe("F1 web app", () => {
   });
 
   it("opens and closes the Worked Trace with the keyboard", () => {
-    // Only a finished trace has a button.
-    const trace = `document.querySelector('[data-slot="worked-trace"] [data-slot="collapsible-trigger"]')`;
-    a.waitFor(`(() => { ${trace}?.focus(); return !!${trace} && document.activeElement === ${trace}; })()`);
+    // After a good result there is no row until `Show steps`.
+    const row = `document.querySelector('[data-slot="worked-trace"]')`;
+    const trace = `${row}?.querySelector('[data-slot="collapsible-trigger"]')`;
+    a.messageAction("bot", "Show steps");
+    a.waitFor(`${trace}?.textContent.startsWith("Worked for ") && ${trace}.getAttribute("aria-expanded") === "true"`);
+    expect(
+      a.js<boolean>(
+        `!!${row}.querySelector('[data-slot="work-row"]') && ${row}.getBoundingClientRect().top < ${LAST_REPLY}.getBoundingClientRect().top`,
+      ),
+    ).toBe(true);
+    shot(a, "B5-work-open");
+    // The menu gives the focus back when it closes.
+    a.waitFor(`!document.querySelector('[role="menu"]')`);
+    a.waitFor(`(() => { ${trace}.focus(); return document.activeElement === ${trace}; })()`);
     a.press("Enter");
-    a.waitFor(`${trace}.getAttribute("aria-expanded") === "true"`);
-    a.waitFor(
-      `!!document.getElementById(${trace}.getAttribute("aria-controls"))?.querySelector('[data-slot="work-row"]')`,
-    );
-    a.press("Space");
     a.waitFor(`${trace}.getAttribute("aria-expanded") === "false"`);
+    a.press("Space");
+    a.waitFor(`${trace}.getAttribute("aria-expanded") === "true"`);
+    a.messageAction("bot", "Hide steps");
+    a.waitFor(`!${row}`);
   });
 
   it("steers while working (Waiting…)", () => {
