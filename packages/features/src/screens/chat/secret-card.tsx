@@ -1,5 +1,5 @@
 import { KeyHelp } from "../settings/key-guide";
-import { ApiError, queryKeys, useCancelSecretRequest, useSaveSecret, useSecretRequest } from "@duckbot/data";
+import { ApiError, useCancelSecretRequest, useSaveSecret, useSecretRequest } from "@duckbot/data";
 import {
   Item,
   ItemContent,
@@ -10,7 +10,6 @@ import {
   Skeleton,
   ThreadCard,
 } from "@duckbot/ui";
-import { useQueryClient } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { toast } from "@duckbot/ui";
 
@@ -52,7 +51,6 @@ export function SecretRequestBlock({
   /** After Save or `Not now`, when the server confirmed it. */
   onAnswered?: () => void;
 }) {
-  const qc = useQueryClient();
   const request = useSecretRequest(requestId);
   const save = useSaveSecret();
   const cancel = useCancelSecretRequest();
@@ -62,7 +60,6 @@ export function SecretRequestBlock({
     return request.isError || request.isPaused ? (
       <ThreadCard
         title="Could not load this Secret request"
-        description="Check your connection."
         secondaryAction={{ label: "Try again", onAction: () => void request.refetch() }}
       />
     ) : (
@@ -106,14 +103,9 @@ export function SecretRequestBlock({
           save.mutate(
             { name: req.name, kind: req.kind, vendor: req.vendor, binding: req.binding, value, requestId: req.id },
             {
-              onSuccess: async () => {
-                await qc.invalidateQueries({ queryKey: queryKeys.secretRequest(req.id) });
+              onSuccess: () => {
                 if (!savedTitle) toast("Saved to your Vault");
                 onAnswered?.();
-              },
-              // Another Surface answered first: show that answer.
-              onError: (error) => {
-                if (error instanceof ApiError && error.status === 409) void request.refetch();
               },
             },
           );

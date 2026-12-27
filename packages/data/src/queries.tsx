@@ -214,11 +214,18 @@ export function useSaveSecret() {
   return useMutation({
     gcTime: 0,
     mutationFn: (body: RouteBody<"saveSecret">) => api.saveSecret(body),
-    onSuccess: async () => {
+    onSuccess: async (_saved, { requestId }) => {
+      if (requestId) await qc.invalidateQueries({ queryKey: queryKeys.secretRequest(requestId) });
       await qc.invalidateQueries({ queryKey: queryKeys.secrets });
       await qc.invalidateQueries({ queryKey: queryKeys.computers });
       await qc.invalidateQueries({ queryKey: queryKeys.me });
-      await qc.invalidateQueries({ queryKey: ["desk"] });
+      if (requestId) void qc.invalidateQueries({ queryKey: ["desk"] });
+    },
+    // Another Surface answered the card first: show that answer.
+    onError: (error, { requestId }) => {
+      if (!requestId || !(error instanceof ApiError) || error.status !== 409) return;
+      void qc.invalidateQueries({ queryKey: queryKeys.secretRequest(requestId) });
+      void qc.invalidateQueries({ queryKey: ["desk"] });
     },
   });
 }
@@ -420,9 +427,9 @@ export function useCancelSecretRequest() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.cancelSecretRequest(id),
-    onSuccess: async (data) => {
+    onSuccess: (data) => {
       qc.setQueryData(queryKeys.secretRequest(data.id), data);
-      await qc.invalidateQueries({ queryKey: ["desk"] });
+      void qc.invalidateQueries({ queryKey: ["desk"] });
     },
   });
 }

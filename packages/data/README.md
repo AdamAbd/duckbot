@@ -64,7 +64,7 @@ All paths are relative to the API origin. `:bot` is a Bot slug. The server resol
 | `deleteSecret` | `DELETE /api/vault/secrets/:id` | Delete a Secret. |
 | `createSecretRequest` | `POST /api/vault/requests` | Open a host-plus-header bound `request_secret` card. |
 | `getSecretRequest` | `GET /api/vault/requests/:id` | Masked `request_secret` card. |
-| `cancelSecretRequest` | `POST /api/vault/requests/:id/cancel` | Dismiss a card. |
+| `cancelSecretRequest` | `POST /api/vault/requests/:id/cancel` | `Not now`: cancel a card and tell the Bot. The answer is the card. If another Surface answered first, its status is that answer. |
 | `getVaultStatus` | `GET /api/vault/status` | Default backend and the Infisical connection. |
 | `connectInfisical` | `PUT /api/vault/infisical` | Connect Infisical (Universal Auth). The client secret is write-only. |
 | `disconnectInfisical` | `DELETE /api/vault/infisical` | Disconnect (`409` while Secrets live there). |
@@ -255,6 +255,7 @@ Frames use the `@tanstack/ai` WebSocket encoding, so `webSocket()` from `@tansta
 | `duckbot.work-step` | `{ threadId, step }`. One Worked Trace step (labels only, never thinking text). |
 | `duckbot.approval-updated` | `{ approvalId, status, runId }`. Show "Approved" only after this event. |
 | `duckbot.secret-requested` | `{ requestId, runId }`. Show the masked card. |
+| `duckbot.secret-updated` | `{ requestId }`. The User answered the card on a Surface. Refetch `getSecretRequest`. |
 | `duckbot.run-chunk` | `{ runId, seq, chunk }`. A run of another socket, or a replay. |
 | `duckbot.steer` | `{ threadId, runId, messageId, delivery: "waiting" }`. |
 | `duckbot.steer-read` | `{ threadId, runId, messageIds }`. Drop `Waiting…`. |
