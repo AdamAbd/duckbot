@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { onlineManager } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { Toaster } from "@duckbot/ui";
 import { NavigationProvider } from "../navigation";
@@ -75,6 +76,26 @@ it("a form that failed sends one request for a second Enter, then the button com
     await waitFor(() => expect(button("Save").hasAttribute("aria-busy")).toBe(false));
     expect(updateMe).toHaveBeenCalledTimes(calls);
   }
+});
+
+it("Account stays open when its refresh fails without a network", async () => {
+  const me = vi
+    .fn()
+    .mockResolvedValueOnce({ user: USER, bots: [BOT] })
+    .mockRejectedValue(new TypeError("Failed to fetch"));
+  render(
+    <Providers client={fakeClient({ me })}>
+      <NavigationProvider value={{ pathname: "/", search: {}, hash: "", navigate: vi.fn(), back: vi.fn() }}>
+        <AccountPage onSignedOut={() => {}} />
+      </NavigationProvider>
+    </Providers>,
+  );
+  await screen.findByText(USER.name);
+  act(() => onlineManager.setOnline(false));
+  act(() => onlineManager.setOnline(true));
+  await waitFor(() => expect(me).toHaveBeenCalledTimes(2));
+  await act(async () => {});
+  expect(screen.getByText(USER.name)).toBeTruthy();
 });
 
 it("Allow stays locked after the answer, until the browser leaves the page", async () => {

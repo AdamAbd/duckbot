@@ -51,7 +51,7 @@ function MobileServerError() {
       nav.navigate("/", { replace: true });
     }
   }
-  return <ErrorScreen onRetry={() => void retry()} />;
+  return <ErrorScreen onRetry={retry} />;
 }
 
 function frame(route: FeatureRoute): ComponentType {
