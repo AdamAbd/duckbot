@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import {
   ActivityLogRow,
   AgendaRow,
+  AgendaSection,
   ApprovalCard,
   ApprovalResult,
   AppLogo,
@@ -794,26 +795,26 @@ export const sections: Section[] = [
           days={week}
           rangeLabel="7 – 13 Dec 2026"
           selectedDate="2026-12-08"
-          filter={<FilterSelect label="Bot" options={bots} value="all" />}
           rangePopover={<DateRangePopover from={new Date(2026, 11, 7)} to={new Date(2026, 11, 13)} />}
         />
-        <GroupHeader label="Today" meta="Tue 8 Dec" />
-        <AgendaRow
-          time="08:00"
-          title="Morning brief"
-          bot="Chief of Staff"
-          character="chief-of-staff"
-          detail="Every weekday · Done 08:02"
-          state="done"
-        />
-        <NowLine label="Now 10:30" />
-        <AgendaRow
-          time="14:00"
-          title="Repo watcher"
-          bot="Code Bot"
-          character="code-bot"
-          detail="Every day · Only wakes on changes"
-        />
+        <AgendaSection label="Today" meta="Tue 8 Dec">
+          <AgendaRow
+            time="08:00"
+            title="Morning brief"
+            bot="Chief of Staff"
+            character="chief-of-staff"
+            detail="Every weekday · Done 08:02"
+            state="done"
+          />
+          <NowLine label="Now 10:30" />
+          <AgendaRow
+            time="14:00"
+            title="Repo watcher"
+            bot="Code Bot"
+            character="code-bot"
+            detail="Every day · Only wakes on changes"
+          />
+        </AgendaSection>
         <div className="w-popover rounded-surface border border-border p-3 shadow-md">
           <DateRangePopover from={new Date(2026, 11, 7)} to={new Date(2026, 11, 13)} />
         </div>

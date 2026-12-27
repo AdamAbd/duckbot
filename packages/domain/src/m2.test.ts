@@ -73,6 +73,35 @@ describe("buildAgenda", () => {
     expect(items.indexOf(trigger)).toBeLessThan(items.indexOf(routineItems[1]!));
   });
 
+  it("tells a stopped Run from a failed Run", () => {
+    const run = { routineId: null, triggerId: "t1", origin: "trigger" as const, endedAt: null };
+    const items = buildAgenda({
+      botId: "b1",
+      routines: [routine],
+      triggers: [{ id: "t1", app: "gmail" }],
+      runs: [
+        { ...run, id: "a", status: "stopped", startedAt: "2026-12-08T00:10:00.000Z" },
+        { ...run, id: "b", status: "failed", startedAt: "2026-12-08T00:20:00.000Z" },
+        {
+          ...run,
+          id: "c",
+          origin: "routine",
+          routineId: "r1",
+          triggerId: null,
+          status: "stopped",
+          startedAt: "2026-12-08T01:00:00.000Z",
+        },
+      ],
+      from,
+      to,
+    }).filter((i) => i.state !== "upcoming");
+    expect(items.map((i) => [i.state, i.stopped ?? false])).toEqual([
+      ["failed", true],
+      ["failed", false],
+      ["failed", true],
+    ]);
+  });
+
   it("hides paused Routines", () => {
     expect(
       buildAgenda({ botId: "b1", routines: [{ ...routine, status: "paused" }], triggers: [], runs: [], from, to }),

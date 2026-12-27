@@ -298,7 +298,7 @@ describe("F3 screens (headless Chrome)", () => {
     shot("D4-dreaming-summary");
 
     b.open(`${servers.webUrl}/routines`);
-    b.waitText("Your Bots do these on a schedule.");
+    b.waitFor(`document.querySelector("h1")?.textContent === "Routines"`);
     // The week strip opens on today. The weekday Routine is not in the list on a weekend.
     const weekend = [0, 6].includes(new Date().getDay());
     b.waitText(weekend ? "Reply to Dana" : "Morning brief");
@@ -311,6 +311,41 @@ describe("F3 screens (headless Chrome)", () => {
     b.waitText("Draft launch post");
     b.waitText("From you");
     shot("I8-tasks-list");
+  });
+
+  it("shows a paused Routine in its own section, with the Bot filter, and only to its User (#57)", async () => {
+    const b = browser!;
+    await approveRoutine(
+      `/tool create_routine {"title":"Weekly report","prompt":"Write the report","schedule":"0 16 * * 5"}`,
+    );
+    const report = async () => (await api.listRoutines()).routines.find((r) => r.title === "Weekly report")!;
+    await turnDone(send(`/tool pause_routine ${JSON.stringify({ routineId: (await report()).id })}`));
+    expect((await report()).status).toBe("paused");
+    expect((await api.listRoutines()).agenda.some((a) => a.title === "Weekly report")).toBe(false);
+
+    b.open(`${servers.webUrl}/routines?bot=${BOT}`);
+    b.waitText("Every Friday at 16:00");
+    b.waitText("To resume a Routine, ask its Bot in chat.");
+    shot("E8-paused-filtered");
+    b.waitFor(`(document.querySelector('[aria-label^="Remove filter"]')?.click(), !location.search.includes("bot="))`);
+    b.waitText("Every Friday at 16:00");
+    shot("E8-paused");
+
+    let token: string | null = null;
+    const other = createApiClient({
+      baseUrl: servers.webUrl,
+      auth: { kind: "bearer", getToken: () => token, onToken: (t) => void (token = t) },
+      fetch: (input, init) => {
+        const headers = new Headers(init?.headers);
+        headers.set("origin", servers.webUrl);
+        return fetch(input, { ...init, headers });
+      },
+    });
+    await other.signUpEmail({ name: "Sam Roe", email: `other-${email}`, password });
+    expect(await other.listRoutines()).toEqual({ routines: [], triggers: [], agenda: [] });
+    b.open(`${servers.webUrl}/routines?bot=no-such-bot`);
+    b.waitText("Your Routines can still run.");
+    b.waitFor(`!!document.querySelector('[aria-label="Remove filter: no-such-bot"]')`);
   });
 
   it("Run now tells the truth, and a removed Routine opens its page (#58)", async () => {
