@@ -33,6 +33,14 @@ pub enum UiEvent {
 pub type UiSink = Arc<dyn Fn(UiEvent) + Send + Sync>;
 pub type TokenFn = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 
+/// Part of the `POST /api/runs/pause-all` answer. An older server sends neither list.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct NotAnswered {
+    pub computers_not_answered: Vec<String>,
+    pub bots_not_answered: Vec<String>,
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PairingCode {
@@ -469,23 +477,28 @@ impl Bridge {
 
     /// Tray "Pause all Runs": stop every local Run (≤ 5 s), tell the relay, and call the server
     /// kill switch `POST /api/runs/pause-all` with the Desktop session (best effort).
-    pub async fn pause_all_local(self: &Arc<Self>) -> (Vec<String>, &'static str) {
+    pub async fn pause_all_local(self: &Arc<Self>) -> (Vec<String>, &'static str, NotAnswered) {
         let runner = self.runner();
         let stop = runner.stop_all(CancelReason::PauseAll);
         let server = async {
-            let Some(token) = (self.token)() else { return "signed_out" };
+            let none = NotAnswered::default;
+            let Some(token) = (self.token)() else { return ("signed_out", none()) };
             match self.http.post(self.url("/api/runs/pause-all")).bearer_auth(token).send().await {
-                Ok(r) if r.status().is_success() => "ok",
-                Ok(r) if r.status().as_u16() == 404 => "not_available",
-                Ok(_) => "failed",
-                Err(_) => "unreachable",
+                Ok(r) if r.status().is_success() => match r.json::<NotAnswered>().await {
+                    Ok(missed) => ("ok", missed),
+                    Err(_) => ("failed", none()),
+                },
+                Ok(r) if r.status().as_u16() == 401 => ("signed_out", none()),
+                Ok(r) if r.status().as_u16() == 404 => ("not_available", none()),
+                Ok(_) => ("failed", none()),
+                Err(_) => ("unreachable", none()),
             }
         };
-        let (stopped, server) = tokio::join!(stop, server);
+        let (stopped, (server, missed)) = tokio::join!(stop, server);
         if !stopped.is_empty() {
             self.send_event(events::SESSIONS_STOPPED, json!({ "runIds": stopped, "by": "tray" }));
         }
-        (stopped, server)
+        (stopped, server, missed)
     }
 
     async fn dispatch(self: Arc<Self>, command: RelayCommand, payload: Value) -> Result<Value, BridgeError> {

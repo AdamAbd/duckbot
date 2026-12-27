@@ -201,7 +201,7 @@ The Duck Bot application on the personal machine of the User (for example, `MacB
 *Do not use*: Host, local agent, connector
 
 **Computer**
-A cloud machine owned by the User. Settings lists each Instabox account under `Cloud computers` (`Sandboxes` in the current code). Each account has a separate working folder. Bots run terminal commands, Skill scripts, and Coding Agents on a Computer.
+A cloud machine owned by the User. Settings lists each Instabox account under `Cloud computers`. Each account has a separate working folder. Bots run terminal commands, Skill scripts, and Coding Agents on a Computer.
 *Do not use*: Sandbox (for Computer), box, VM
 
 **Bridge**

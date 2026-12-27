@@ -258,7 +258,7 @@ impl FakeRelay {
             }
             ("POST", "/api/runs/pause-all") => {
                 self.inner.pause_all_calls.fetch_add(1, Ordering::SeqCst);
-                ("200 OK", json!({ "stopped": 0 }))
+                ("200 OK", json!({ "stopped": 0, "computersNotAnswered": ["Mac mini"], "botsNotAnswered": [] }))
             }
             ("POST", "/fake/command") => {
                 let name = body["name"].as_str().unwrap_or("").to_string();

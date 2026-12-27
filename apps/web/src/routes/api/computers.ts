@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ComputerAction } from "@duckbot/domain";
-import { InstaboxError } from "@duckbot/harness";
+import { InstaboxError, isKeyRejected } from "@duckbot/harness";
 import { computerService, computersView, relayStub } from "#/server/desktops";
 import { apiError, json, parseBody, preflight, withUser } from "#/server/http";
 
@@ -45,10 +45,11 @@ export const Route = createFileRoute("/api/computers")({
                 return apiError(
                   "conflict",
                   "Computer limit reached. Link an existing Computer or check your Instabox plan.",
+                  { reason: "quota_reached" },
                 );
               if (error.status === 404) return apiError("conflict", "Computer not found. Check the name or ID.");
-              if (error.status === 401 || error.status === 403)
-                return apiError("forbidden", "Instabox did not accept your API key");
+              if (isKeyRejected(error))
+                return apiError("forbidden", "Instabox did not accept your API key", { reason: "key_rejected" });
               if (error.status === 429) return apiError("rate_limited", "Instabox is busy. Try again soon.");
               return apiError("conflict", "Instabox could not do this right now");
             }

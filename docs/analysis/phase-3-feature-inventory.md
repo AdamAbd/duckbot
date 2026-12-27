@@ -119,25 +119,23 @@ These rules apply to all groups today:
 
 [Gap brief](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2255-421705)
 
-- **Routes:** `?settings=computers`, `?settings=computers&pair=desktop`. The folder allowlist is a Desktop-only screen without a web route.
+- **Routes:** `?settings=computers`, `?settings=computers&pair=desktop`, `?settings=computers&add=cloud`. The folder allowlist is a Desktop-only screen without a web route.
 - **Planned routes:**
   - M38: `?settings=computers&add=desktop` with `&type=app`.
   - M39: `?settings=computers&desktop=<id>`, `?settings=computers&computer=<id>` with `&edit=folder`, `?settings=computers&desktop=<id>&remove=1` or `&computer=<id>`, `?settings=computers&desktop=<id>&add=folder` with `&allow=folder` and `&remove=folder`.
   - M40: `?settings=computers&desktop=<id>&edit=name` or `&computer=<id>`, `?settings=computers&desktop=<id>&add=agent` with `&agent=<agent>` and `&remove=1`.
-  - `?settings=computers&add=cloud`: [#66]. Today a dialog without a route does this work.
 - **Actions:**
-  - Pair, Pair again, Remove, and Stop all for a Desktop. Check a Coding Agent again with `Sign in`.
+  - Pair, Pair again, and Remove for a Desktop. `Pause all Runs` on each Surface. Check a Coding Agent again with `Sign in`.
   - Connect Instabox, then Create, Wake, Pause, or link a cloud Computer. Change its folder and key. Add accounts.
   - In chat: read the steps, the diff, and the output of a Coding Agent Run. `Review changes` and Stop. Run now or Skip a Missed Run.
-  - On Desktop: Pair, Use a code, and Disconnect. Add or remove a folder, and select its access. The tray has `Open Duck Bot`, `Pause all Runs`, and `Quit`.
+  - On Desktop: Pair, Use a code, and Remove. Add or remove a folder, and select its access. The tray has `Open Duck Bot`, `Pause all Runs`, and `Quit`.
 - **Recovery today:**
-  - `Retry`: the Computers list, a failed cloud Computer, and `Check now`.
-  - `Offline`: a Desktop shows Offline. A Missed Run names one of four reasons.
-  - `Expired`: `That code expired. Get a new one in the Desktop app.` After too many tries, the User waits 10 minutes.
-  - `Denied`: a folder shows `No access`. A Desktop that the User removed shows `Pair again`.
+  - `Retry`: `Try again` for the Computers list and for a cloud Computer that does not answer, and `Check now`.
+  - `Offline`: a Desktop shows since when it is offline. A Missed Run names one of four reasons.
+  - `Expired`: `That code expired. Get a new one in the Desktop app.` After too many tries, the page shows the wait time.
+  - `Denied`: a folder shows `No access`. A rejected Instabox key shows `Fix`. A Desktop that the User removed shows `Pair again`.
 - **Missing states:**
   - Screen of the Computer and `Take control` in the Work Panel: M15. Mobile check of the computer name and the complete Coding Agent Approval: [#65].
-  - One next action for each Pairing, cloud Computer, key, and quota problem, and the time since a Desktop is offline: [#66].
   - The Run list before Remove, a page for each computer, a folder request, and its expiry: M39.
   - Waiting for a new Desktop, and a server without the Desktop app: M38. Name, color, and agent control: M40.
   - Correct platform of a Windows or Linux Desktop: M13.
@@ -445,7 +443,7 @@ When the inventory was made, these questions had no decision and no ticket. Open
 | 1 | A Bot publishes a Report behind a public link. Its tool says that the User can revoke the link, but no screen does it. Which milestone adds it? | M21. Add `Turn off link` to the Report card. The API exists. |
 | 2 | Do `create_trigger` and `pause_trigger` always ask the User? *Act freely* permits `create_trigger` without a question. `pause_trigger` also resumes a Trigger, and it never asks. | Yes. Use the rule for Routines after PR #97: a pause asks only in a background Run. |
 | 3 | An App Trigger needs a webhook address in Composio and a signing Secret in the Vault. No screen shows the address. Where does it show? | M23, on the App page of [#78]. The API exists. |
-| 4 | `Pause all Runs` is only in the Desktop tray. Do web and mobile need it? | Yes, in M23, on the Computers page. The API exists. |
+| 4 | `Pause all Runs` is only in the Desktop tray. Do web and mobile need it? | Yes, on the Computers page. Done in [#66]. |
 | 5 | Do copies of shared and ready-made Bots count in the limit of 20 Bots? | Yes. `Add` shows the limit and a link to `Your Bots`. (Not accepted: there is no limit.) |
 
 [#31]: https://github.com/AdamAbd/duckbot/issues/31

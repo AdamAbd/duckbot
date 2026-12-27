@@ -30,9 +30,16 @@ import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 export function submitOnEnter(submit: () => void): Record<string, unknown> {
   if ((PLATFORM as string) === "native") return { onSubmitEditing: submit };
   return {
-    onKeyDown: (e: { key: string; preventDefault: () => void; nativeEvent?: { isComposing?: boolean } }) => {
+    onKeyDown: (e: {
+      key: string;
+      repeat?: boolean;
+      preventDefault: () => void;
+      nativeEvent?: { isComposing?: boolean };
+    }) => {
       if (e.key !== "Enter" || e.nativeEvent?.isComposing) return;
       e.preventDefault();
+      // A key that the User holds down is one action.
+      if (e.repeat) return;
       submit();
     },
   };

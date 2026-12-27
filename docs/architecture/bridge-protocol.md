@@ -64,7 +64,7 @@ If the same User already paired the same `publicKey`, the server returns `200` w
 
    The code is single-use and expires after **10 minutes**. The server keeps only the SHA-256 hash of the code.
 2. The Desktop shows the code. The User types it on web (`?settings=computers&pair=desktop`).
-3. Web: `POST /api/desktops/pairing/confirm` with the web session. Body `{ "code": "ABCD-2345" }`. Response `200` `{ "desktop": DesktopSummary }`. Errors: `invalid_code` (400), `expired_code` (410), `rate_limited` (429; 5 wrong codes per User in 10 minutes).
+3. Web: `POST /api/desktops/pairing/confirm` with the web session. Body `{ "code": "ABCD-2345" }`. Response `200` `{ "desktop": DesktopSummary }`. Errors: `invalid_code` (400), `expired_code` (410), `rate_limited` (429; 5 wrong codes per User in 10 minutes). With `rate_limited`, `error.retryAfterSeconds` gives the wait time. A correct code and an expired code do not count.
 4. Daemon: `GET /api/desktops/pairing/<pairingId>` every `pollAfterMs`. Response `200`:
 
    ```json
@@ -118,7 +118,7 @@ All frames are UTF-8 JSON text frames. Binary frames are an error.
    }
    ```
 
-   `activeRuns` lists Runs that still run after a reconnect. The relay sends `session.cancel` with the reason `revoked` for each Run that it does not know, for example a Run of a Bot that was deleted while the Desktop was offline. `name` is optional and updates the display name.
+   `activeRuns` lists Runs that still run after a reconnect. The relay sends `session.cancel` with the reason `revoked` for each Run that it does not know or that already ended on the server. Examples: a Run of a Bot that was deleted, or a Run that the User stopped, while the Desktop was offline. `name` is optional and updates the display name.
 3. The relay verifies the signature with the stored public key (WebCrypto `Ed25519`). On success:
 
    ```json
@@ -367,7 +367,7 @@ Same payload as the `projects.list` result. Send it each time the User changes t
 { "runIds": ["run_…"], "by": "tray" }
 ```
 
-Send it when the User stops Runs from the tray ("Stop all"). Also send `session.done` (`cancelled`) for each Run.
+Send it when the User stops Runs from the Desktop app (`Pause all Runs`). Also send `session.done` (`cancelled`) for each Run.
 
 ## 8. Heartbeat and Presence
 
@@ -395,7 +395,8 @@ These routes are in `packages/data` (`contract.ts`). All use the web or Desktop 
 | `GET /api/desktops` | List Desktops with presence, agents, and folders |
 | `GET /api/desktops/<desktopId>` | One Desktop |
 | `POST /api/desktops/<desktopId>/detect` | Run `agents.detect` now |
-| `DELETE /api/desktops/<desktopId>` | Unpair. The relay sends `revoked` and closes with `4403` |
+| `DELETE /api/desktops/<desktopId>` | Unpair. The relay sends `revoked` and closes with `4403`. A repeated request is safe |
+| `POST /api/runs/pause-all` | Stop all Runs. Response `{ "stopped": 2, "computersNotAnswered": ["Mac mini"], "botsNotAnswered": [] }` |
 | `GET /api/desktops/<desktopId>/relay` | WebSocket upgrade for the daemon (device key, section 4) |
 
 Run output reaches every Surface (web, Desktop SPA, mobile) through the Thread WebSocket as `run.output`, `run.update`, and `run.done` events, never through the relay socket.

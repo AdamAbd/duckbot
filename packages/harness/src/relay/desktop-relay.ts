@@ -9,6 +9,7 @@ import {
   randomNonce,
   RelayCore,
   verifyEd25519,
+  type PairingTry,
   type RelayResult,
   type RelaySocket,
   type RelaySocketAttachment,
@@ -147,6 +148,14 @@ export class DesktopRelay extends DurableObject<HarnessEnv> {
 
   async revoke(desktopId: string): Promise<boolean> {
     return this.core.revoke(desktopId);
+  }
+
+  async startPairingTry(): Promise<PairingTry> {
+    return this.core.startPairingTry();
+  }
+
+  async forgetPairingTry(id: number): Promise<void> {
+    this.core.forgetPairingTry(id);
   }
 
   async detect(desktopId: string): Promise<RelayResult> {
