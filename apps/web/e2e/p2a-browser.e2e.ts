@@ -143,7 +143,8 @@ describe("P2A screens", () => {
     shot("I4-channel");
     sendComposer("status=open Check the price of the Pro plan");
     a.waitText("status=open", 30_000);
-    a.waitFor(`!!document.querySelector('[data-slot="reply-summary"]')`, 60_000);
+    // The welcome has a summary too, and it can come first: wait for both, then open the last one.
+    a.waitFor(`document.querySelectorAll('[data-slot="reply-summary"]').length >= 2`, 60_000);
     shot("I11-reply-summary");
     a.js(`[...document.querySelectorAll('[data-slot="reply-summary"]')].at(-1).click()`);
     a.waitFor(`location.search.includes("thread=")`, 30_000);
