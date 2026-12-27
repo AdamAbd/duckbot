@@ -35,7 +35,8 @@ export function ActionDialog({
   const change = (next: boolean) => {
     if (next || !locked) onOpenChange(next);
   };
-  const second = secondaryAction ?? (primaryAction ? { label: "Cancel", onAction: () => change(false) } : null);
+  const second =
+    secondaryAction ?? (primaryAction ? { label: "Cancel", disabled: locked, onAction: () => change(false) } : null);
   return (
     <Drawer open={open} onOpenChange={change}>
       <DrawerContent>
@@ -61,9 +62,7 @@ export function ActionDialog({
         {primaryAction || second ? (
           <DrawerFooter>
             {primaryAction ? <ActionButton action={primaryAction} tone={danger ? "danger" : "primary"} /> : null}
-            {second ? (
-              <ActionButton action={{ ...second, disabled: second.disabled || locked }} tone="secondary" />
-            ) : null}
+            {second ? <ActionButton action={second} tone="secondary" /> : null}
           </DrawerFooter>
         ) : null}
       </DrawerContent>

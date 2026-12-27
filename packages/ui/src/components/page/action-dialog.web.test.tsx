@@ -44,6 +44,13 @@ describe("on a wide screen", () => {
     expect(screen.getByRole("button", { name: "Save" }).dataset["variant"]).toBe("default");
   });
 
+  it("does not lock an action of the caller while the main action shows Loading", () => {
+    const onAction = vi.fn();
+    show({ primaryAction: save({ loading: true }), secondaryAction: { label: "Open chat", onAction } });
+    fireEvent.click(screen.getByRole("button", { name: "Open chat" }));
+    expect(onAction).toHaveBeenCalledOnce();
+  });
+
   it("shows no buttons without an action", () => {
     show({ primaryAction: undefined });
     expect(names()).toEqual(["Close"]);

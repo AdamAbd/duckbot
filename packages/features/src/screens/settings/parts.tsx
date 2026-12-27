@@ -51,81 +51,8 @@ export function isConflict(error: unknown): boolean {
   return error instanceof ApiError && error.status === 409;
 }
 
-/**
- * Masked, write-only Secret input (ADR 0008). The value never enters React state: the input is
- * uncontrolled, the value is read once on submit, the input is cleared, and the value goes to
- * `onSubmit` (which sends it straight to Vault). Nothing renders it back.
- */
-export function SecretInput({
-  label,
-  placeholder = "Paste key",
-  submitLabel = "Save",
-  pending = false,
-  error,
-  autoFocus,
-  minLength = 8,
-  onSubmit,
-}: {
-  label: string;
-  placeholder?: string;
-  submitLabel?: string;
-  pending?: boolean;
-  error?: string | null;
-  autoFocus?: boolean;
-  minLength?: number;
-  onSubmit: (value: string) => void;
-}) {
-  // The value lives in a ref (never React state) until submit, then the field remounts empty.
-  const value = useRef("");
-  const [generation, setGeneration] = useState(0);
-  const [ready, setReady] = useState(false);
-  const errorId = useId();
-  const submit = () => {
-    if (pending || value.current.length < minLength) return;
-    const secret = value.current;
-    value.current = "";
-    setReady(false);
-    setGeneration((g) => g + 1);
-    onSubmit(secret);
-  };
-  return (
-    <Box className="flex w-full flex-row items-start gap-2">
-      <Box className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <InputGroup>
-          <InputGroupInput
-            key={generation}
-            type="password"
-            name="secret"
-            autoComplete="off"
-            autoCorrect="off"
-            spellCheck={false}
-            aria-label={label}
-            placeholder={placeholder}
-            autoFocus={autoFocus}
-            disabled={pending}
-            aria-invalid={error ? true : undefined}
-            aria-describedby={error ? errorId : undefined}
-            onChange={(e: { target: { value: string } }) => {
-              value.current = e.target.value;
-              setReady(e.target.value.length >= minLength);
-            }}
-            {...submitOnEnter(submit)}
-          />
-        </InputGroup>
-        {error ? (
-          <Text id={errorId} className="text-sm text-destructive">
-            {error}
-          </Text>
-        ) : null}
-      </Box>
-      <Box className="my-1 flex flex-row gap-2">
-        <Button disabled={!ready} loading={pending} loadingLabel="Saving…" onClick={submit}>
-          {submitLabel}
-        </Button>
-      </Box>
-    </Box>
-  );
-}
+/** The shortest value that can be a key. */
+const MIN_SECRET = 8;
 
 /**
  * Write-only Secret value for a form (ADR 0008): kept in a ref, never in React state. The input
@@ -140,17 +67,82 @@ export function useMaskedValue() {
     generation,
     onChange(next: string) {
       value.current = next;
-      setReady(next.length >= 8);
+      setReady(next.length >= MIN_SECRET);
     },
     take(): string | null {
       const secret = value.current;
-      if (secret.length < 8) return null;
+      if (secret.length < MIN_SECRET) return null;
       value.current = "";
       setReady(false);
       setGeneration((g) => g + 1);
       return secret;
     },
   };
+}
+
+/**
+ * Masked, write-only Secret input (ADR 0008). The value never enters React state: the input is
+ * uncontrolled, the value is read once on submit, the input is cleared, and the value goes to
+ * `onSubmit` (which sends it straight to Vault). Nothing renders it back.
+ */
+export function SecretInput({
+  label,
+  placeholder = "Paste key",
+  submitLabel = "Save",
+  pending = false,
+  error,
+  autoFocus,
+  onSubmit,
+}: {
+  label: string;
+  placeholder?: string;
+  submitLabel?: string;
+  pending?: boolean;
+  error?: string | null;
+  autoFocus?: boolean;
+  onSubmit: (value: string) => void;
+}) {
+  const masked = useMaskedValue();
+  const errorId = useId();
+  const submit = () => {
+    if (pending) return;
+    const secret = masked.take();
+    if (secret) onSubmit(secret);
+  };
+  return (
+    <Box className="flex w-full flex-row items-start gap-2">
+      <Box className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <InputGroup>
+          <InputGroupInput
+            key={masked.generation}
+            type="password"
+            name="secret"
+            autoComplete="off"
+            autoCorrect="off"
+            spellCheck={false}
+            aria-label={label}
+            placeholder={placeholder}
+            autoFocus={autoFocus}
+            disabled={pending}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? errorId : undefined}
+            onChange={(e: { target: { value: string } }) => masked.onChange(e.target.value)}
+            {...submitOnEnter(submit)}
+          />
+        </InputGroup>
+        {error ? (
+          <Text id={errorId} className="text-sm text-destructive">
+            {error}
+          </Text>
+        ) : null}
+      </Box>
+      <Box className="my-1 flex flex-row gap-2">
+        <Button disabled={!masked.ready} loading={pending} loadingLabel="Saving…" onClick={submit}>
+          {submitLabel}
+        </Button>
+      </Box>
+    </Box>
+  );
 }
 
 /** The masked, uncontrolled input of `useMaskedValue`. */
@@ -191,11 +183,12 @@ export function MaskedField({
           autoFocus={autoFocus}
           disabled={disabled}
           aria-invalid={error ? true : undefined}
+          aria-describedby={error ? `${id}-error` : undefined}
           onChange={(e: { target: { value: string } }) => masked.onChange(e.target.value)}
           {...submitOnEnter(onEnter)}
         />
       </InputGroup>
-      {error ? <FieldError>{error}</FieldError> : null}
+      {error ? <FieldError id={`${id}-error`}>{error}</FieldError> : null}
     </Field>
   );
 }

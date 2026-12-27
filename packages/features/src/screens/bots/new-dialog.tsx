@@ -108,7 +108,8 @@ export function NewDialog({ kind }: { kind: NewKind }) {
           value={kind}
           disabled={pending}
           onValueChange={(v: string) => {
-            if (!newKindOf(v)) return;
+            // A reset would forget the request that waits. The native ToggleGroup ignores `disabled`.
+            if (pending || !newKindOf(v)) return;
             for (const request of [createBot, createGroup, createChannel]) request.reset();
             setSearch({ new: v }, { replace: true });
           }}

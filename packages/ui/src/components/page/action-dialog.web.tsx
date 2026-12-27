@@ -53,10 +53,9 @@ export function ActionDialog({
     </p>
   ) : null;
   const main = primaryAction ? <ActionButton action={primaryAction} tone={danger ? "danger" : "primary"} /> : null;
-  const second = secondaryAction ?? (primaryAction ? { label: "Cancel", onAction: () => change(false) } : null);
-  const other = second ? (
-    <ActionButton action={{ ...second, disabled: second.disabled || locked }} tone="secondary" />
-  ) : null;
+  const second =
+    secondaryAction ?? (primaryAction ? { label: "Cancel", disabled: locked, onAction: () => change(false) } : null);
+  const other = second ? <ActionButton action={second} tone="secondary" /> : null;
 
   if (phone)
     return (

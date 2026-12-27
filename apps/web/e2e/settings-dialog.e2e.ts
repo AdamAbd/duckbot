@@ -181,7 +181,7 @@ it("asks before Delete, starts at Cancel, and gives the focus back to the menu b
 });
 
 it("opens New Bot as a drawer in a narrow window, with the focus inside", () => {
-  b.resize(390, 844);
+  b.viewport(390, 844);
   b.open(`${servers.webUrl}${CHAT}?new=bot`);
   const drawer = `document.querySelector('[data-slot="drawer-content"]')`;
   b.waitFor(`!!${drawer}?.contains(document.activeElement)`);
@@ -199,7 +199,7 @@ it("opens New Bot as a drawer in a narrow window, with the focus inside", () => 
   ]);
   b.press("Escape");
   b.waitFor(`!${drawer} && !location.search.includes("new=")`);
-  b.resize(1440, 900);
+  b.viewport(1440, 900);
 });
 
 it("works above the Bot Panel, which stays open", () => {

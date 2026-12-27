@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { Toaster } from "@duckbot/ui";
 import { NavigationProvider } from "../navigation";
+import { NewOverlay } from "./bots/new-dialog";
 import { ConsentScreen } from "./control-plane/consent-screen";
 import { KeyDialog } from "./settings/key-guide";
 import { ConfirmDialog, ErrorState } from "./settings/parts";
@@ -113,6 +114,37 @@ it("a key dialog shows Loading and locks Cancel", () => {
   expect(button("Cancel").disabled).toBe(true);
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
   expect(onClose).not.toHaveBeenCalled();
+});
+
+it("a failed key dialog reads its error with the field", () => {
+  render(
+    <Providers client={fakeClient({})}>
+      <KeyDialog service="openai" label="Key" error="The key was refused." onClose={() => {}} onSubmit={() => {}} />
+    </Providers>,
+  );
+  const field = screen.getByLabelText("Key");
+  expect(document.getElementById(field.getAttribute("aria-describedby") ?? "")?.textContent).toBe(
+    "The key was refused.",
+  );
+});
+
+it("New Bot stays locked when the User selects another kind while it waits", async () => {
+  const navigate = vi.fn();
+  const createBot = vi.fn(never);
+  render(
+    <Providers client={fakeClient({ listBots: async () => [BOT], createBot })}>
+      <NavigationProvider value={{ pathname: "/", search: { new: "bot" }, hash: "", navigate, back: vi.fn() }}>
+        <NewOverlay />
+      </NavigationProvider>
+    </Providers>,
+  );
+  fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Ada" } });
+  fireEvent.click(button("Create"));
+  expect(await screen.findByRole("button", { name: "Creating…" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("radio", { name: "Group" }));
+  fireEvent.click(button("Close"));
+  expect(button("Cancel").disabled).toBe(true);
+  expect(navigate).not.toHaveBeenCalled();
 });
 
 it("a key dialog sends the key once and shows it nowhere", () => {

@@ -29,7 +29,7 @@ export interface ActionDialogProps {
   error?: string | null | undefined;
   /** At the right in the dialog, first in the drawer. */
   primaryAction?: DialogAction | undefined;
-  /** Default: `Cancel`, if there is a main action. */
+  /** Default: `Cancel`, if there is a main action. Your own action does not lock: set `disabled` if it must wait. */
   secondaryAction?: DialogAction | undefined;
   /** The main action deletes, removes or disconnects something: its button is red. Not for an action to turn off. */
   danger?: boolean;

@@ -41,10 +41,12 @@ function DialogContent({ className, children, showCloseButton = true }: BoxProps
 const DialogHeader = createBox("gap-1 pr-8");
 function DialogFooter({ className, children, showCloseButton = false }: BoxProps & { showCloseButton?: boolean }) {
   return (
-    <View className={cn("flex-row justify-end gap-2", className)}>
+    <View className={cn("flex-row gap-2", className)}>
       {showCloseButton ? (
         <DialogClose>
-          <Button variant="outline">Close</Button>
+          <Button variant="outline" size="action" className="flex-1">
+            Close
+          </Button>
         </DialogClose>
       ) : null}
       {textChildren(children)}
