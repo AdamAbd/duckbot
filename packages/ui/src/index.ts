@@ -2,7 +2,7 @@
 
 export * from "./platform";
 export { useIsMobile } from "./hooks/use-mobile";
-export { copyText } from "./lib/clipboard";
+export { copyMarkdown, copyRichText, copyText } from "./lib/clipboard";
 export { useRetry } from "./hooks/use-retry";
 export * from "./components/genui/genui";
 export * from "./lib/types";
@@ -30,6 +30,8 @@ export * from "./components/chat/chat-message";
 export * from "./components/chat/chat-message.types";
 export * from "./components/chat/chat-notices";
 export * from "./components/chat/chat-notices.types";
+export * from "./components/chat/message-actions";
+export * from "./components/chat/message-actions.types";
 export * from "./components/chat/message-list";
 export * from "./components/chat/message-list.types";
 export * from "./components/chat/thread-panel";

@@ -25,6 +25,8 @@ function dom(tag: string, map?: (props: Props) => Props) {
       else if (key === "accessibilityLabel") out["aria-label"] = value;
       else if (
         key === "onClick" ||
+        key === "onContextMenu" ||
+        key === "onSelect" ||
         key === "onChange" ||
         key === "onBlur" ||
         key === "disabled" ||
@@ -38,12 +40,20 @@ function dom(tag: string, map?: (props: Props) => Props) {
   };
 }
 
+/** A right click stands for press and hold. */
 const press = (props: Props): Props => ({
   ...props,
+  onContextMenu: props.disabled ? undefined : (props.onLongPress as (() => void) | undefined),
   onClick: props.disabled ? undefined : (props.onPress as (() => void) | undefined),
 });
 
-export const View = dom("div");
+const Host = dom("div");
+/** jsdom has no layout, so each view measures the same. */
+const layout = { measureInWindow: (done: (...rect: number[]) => void) => done(16, 100, 200, 60) };
+export function View({ ref, ...props }: Props) {
+  React.useImperativeHandle(ref as React.Ref<typeof layout>, () => layout);
+  return <Host {...props} />;
+}
 export const Text = dom("span", (props) => ({
   ...press(props),
   "data-selectable": props.selectable ? "true" : undefined,
@@ -69,6 +79,10 @@ export const TextInput = React.forwardRef(function TextInput(props: Props, ref) 
   return dom("textarea", (p) => ({
     ...p,
     disabled: p.editable === false,
+    onSelect: (e: { target: { selectionStart: number; selectionEnd: number } }) =>
+      (p.onSelectionChange as ((event: unknown) => void) | undefined)?.({
+        nativeEvent: { selection: { start: e.target.selectionStart, end: e.target.selectionEnd } },
+      }),
     onBlur: (e: { target: { value: string } }) =>
       (p.onEndEditing as ((event: unknown) => void) | undefined)?.({ nativeEvent: { text: e.target.value } }),
     onChange: (e: { target: { value: string } }) =>

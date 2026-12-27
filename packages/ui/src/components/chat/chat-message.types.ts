@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { DuckCharacter, Viewport } from "../../lib/types";
+import type { MessageAction } from "./message-actions.types";
 import type { ChatAttachmentData, MessageSender } from "./model";
 
 export interface BotMarkdownProps {
@@ -20,13 +21,16 @@ export interface ChatMessageProps {
   /** Groups and Channels: small header (16–20 px duck, name, optional meta) above the first bubble of a turn. */
   header?: { name: string; character: DuckCharacter; meta?: string };
   viewport?: Viewport;
+  /** The bar beside the bubble and the menu after press and hold. Without it, the message has no actions. */
+  actions?: readonly MessageAction[];
   className?: string;
 }
 
-export type ChatMessageFooterProps =
-  | { type: "bot-actions"; onCopy?: () => void; onRetry?: () => void; className?: string }
-  | { type: "user-actions"; onEdit?: () => void; onCopy?: () => void; className?: string }
-  | { type: "waiting"; status?: string; className?: string };
+export interface ChatMessageFooterProps {
+  type: "waiting";
+  status?: string;
+  className?: string;
+}
 
 export interface MessageAttachmentProps {
   attachment: ChatAttachmentData;

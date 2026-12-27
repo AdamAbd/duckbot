@@ -57,6 +57,24 @@ describe("Chat and replies", () => {
     await s.ask(COS, "Put the result in a **short list** with a link to each source");
     const conversation = { path: chat(COS), ready: hasText("Echo: Put the result") };
     await s.shoot("02-chat-and-replies", "conversation", conversation);
+    await s.shoot("02-chat-and-replies", "message-actions", {
+      ...conversation,
+      prepare: () => {
+        s.browser.js(
+          `(async () => { const m = [...document.querySelectorAll('[data-sender="bot"] [data-slot="message-actions"]')].at(-1); m.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse" })); await new Promise((r) => setTimeout(r, 100)); m.querySelector('button[aria-label="More actions"]').click(); return true; })()`,
+        );
+        s.browser.waitFor(`!!document.querySelector('[role="menu"][data-open] [role="menuitem"]')`);
+      },
+    });
+    await s.shoot("02-chat-and-replies", "message-menu", {
+      ...conversation,
+      prepare: () => {
+        s.browser.js(
+          `(() => { [...document.querySelectorAll('[data-sender="bot"] [data-slot="message-actions"]')].at(-1).dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" })); return true; })()`,
+        );
+        s.browser.waitFor(`!!document.querySelector('[data-slot="lifted-message"]')`);
+      },
+    });
     await s.shoot("02-chat-and-replies", "sidebar-open", { ...conversation, sidebar: "open" });
     await s.shoot("02-chat-and-replies", "mention-menu", {
       ...conversation,
