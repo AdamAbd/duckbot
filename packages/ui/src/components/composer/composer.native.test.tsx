@@ -189,7 +189,7 @@ describe("native Composer", () => {
   });
 });
 
-it("opens the picker, blocks Send on failure and offers Retry or removal", () => {
+it("opens the drawer and the picker, blocks Send on failure and offers Retry or removal", () => {
   const pick = vi.fn(),
     retry = vi.fn(),
     remove = vi.fn();
@@ -202,9 +202,14 @@ it("opens the picker, blocks Send on failure and offers Retry or removal", () =>
     />,
   );
   fireEvent.click(screen.getByLabelText("Add files"));
-  expect(pick).toHaveBeenCalledOnce();
+  expect(pick).not.toHaveBeenCalled();
+  expect(screen.getByLabelText("Photos")).toBeTruthy();
+  expect(screen.getByLabelText("Files")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Camera"));
+  expect(pick).toHaveBeenCalledExactlyOnceWith("camera");
+  expect(screen.queryByLabelText("Camera")).toBeNull();
   expect(screen.getByLabelText("Send").hasAttribute("disabled")).toBe(true);
-  fireEvent.click(screen.getByLabelText("Retry test.txt"));
+  fireEvent.click(screen.getByLabelText("Try to upload test.txt again"));
   fireEvent.click(screen.getByLabelText("Remove test.txt"));
   expect(retry).toHaveBeenCalledWith("a");
   expect(remove).toHaveBeenCalledWith("a");

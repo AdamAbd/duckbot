@@ -29,6 +29,8 @@ export type ChatFile = z.infer<typeof ChatFile>;
 export const ChatFileState = z.enum(["missing", "partial"]);
 export type ChatFileState = z.infer<typeof ChatFileState>;
 export const UploadChatFile = ChatFile.omit({ id: true }).extend({
+  /** The Surface selects the id. A second upload with the same id stores no second file. */
+  id: ChatFile.shape.id.optional(),
   data: z
     .base64()
     .min(1)
