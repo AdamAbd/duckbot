@@ -1301,16 +1301,25 @@ export function useDeleteGroup() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (group: string) => api.deleteGroup(group),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.groups }),
+    // Only the list: a refresh of the open Group returns 404 before the screen can leave it.
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.groups, exact: true }),
   });
 }
+
+/**
+ * A User message must succeed or fail now. The default mode waits for the network without an
+ * error, and the User then sees no message and no `Retry`. The refresh after the answer is not
+ * part of the send: a slow refresh must not keep the message open.
+ */
+const POST_MESSAGE = { networkMode: "always", retry: false } as const;
 
 export function usePostGroupMessage(group: string) {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (text: string) => api.postGroupMessage(group, text),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.groupState(group) }),
+    ...POST_MESSAGE,
+    mutationFn: (body: RouteBody<"postGroupMessage">) => api.postGroupMessage(group, body.text, body.idempotencyKey),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.groupState(group) }),
   });
 }
 
@@ -1374,7 +1383,8 @@ export function useDeleteChannel() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (channel: string) => api.deleteChannel(channel),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.channels }),
+    // Only the list: a refresh of the open Channel returns 404 before the screen can leave it.
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.channels, exact: true }),
   });
 }
 
@@ -1382,8 +1392,9 @@ export function usePostThread(channel: string) {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
+    ...POST_MESSAGE,
     mutationFn: (body: RouteBody<"postThread">) => api.postThread(channel, body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["channels", channel] }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["channels", channel] }),
   });
 }
 
@@ -1391,8 +1402,9 @@ export function usePostReply(channel: string, thread: string) {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
+    ...POST_MESSAGE,
     mutationFn: (body: RouteBody<"postReply">) => api.postReply(channel, thread, body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["channels", channel] }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["channels", channel] }),
   });
 }
 

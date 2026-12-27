@@ -402,7 +402,8 @@ export function createApiClient(options: ApiClientOptions) {
     updateGroup: (group: string, body: RouteBody<"updateGroup">) => call("updateGroup", { params: { group }, body }),
     deleteGroup: (group: string) => call("deleteGroup", { params: { group } }),
     groupState: (group: string) => call("groupState", { params: { group } }),
-    postGroupMessage: (group: string, text: string) => call("postGroupMessage", { params: { group }, body: { text } }),
+    postGroupMessage: (group: string, text: string, idempotencyKey?: string) =>
+      call("postGroupMessage", { params: { group }, body: { text, idempotencyKey } }),
     continueGroup: (group: string, rounds = 3) => call("continueGroup", { params: { group }, body: { rounds } }),
     summarizeGroup: (group: string) => call("summarizeGroup", { params: { group } }),
 

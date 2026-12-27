@@ -1,7 +1,7 @@
 // SQLite schema of one `ChannelDO` Durable Object (one per Channel, name `userId:channelId`).
 // Owns: Threads (`Channel -> Thread -> Message`), labels, Round Limit state per Thread, and Bots
 // working now. Channel directory rows (name, members, subscriptions) live in D1.
-import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 const ms = (name: string) => integer(name, { mode: "number" });
 
@@ -44,8 +44,13 @@ export const posts = sqliteTable(
     cards: text("cards", { mode: "json" }).notNull(),
     runId: text("run_id"),
     createdAt: ms("created_at").notNull(),
+    /** Key that the client made for this message. A retry with the same key saves nothing. */
+    idempotencyKey: text("idempotency_key"),
   },
-  (t) => [index("channel_posts_thread_idx").on(t.threadId, t.seq)],
+  (t) => [
+    index("channel_posts_thread_idx").on(t.threadId, t.seq),
+    uniqueIndex("channel_posts_idempotency_idx").on(t.idempotencyKey),
+  ],
 );
 
 /** Bots working on a reply now. */

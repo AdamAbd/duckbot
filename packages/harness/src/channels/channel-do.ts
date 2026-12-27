@@ -16,7 +16,7 @@ import type { UserHub } from "../hub/user-hub";
 import { errorFields, logEvent } from "../observability/log";
 import { encodeSyncEvent, SYNC_EVENTS } from "../surfaces/ws-hub";
 import type { SurfaceRunEvent } from "../team/surface";
-import { ChannelEngine } from "./channel-engine";
+import { ChannelEngine, type ReplyInput } from "./channel-engine";
 
 /**
  * One Durable Object per Channel (`/channels/<id>`), name `userId:channelId` built by the Worker
@@ -113,6 +113,7 @@ export class ChannelDO extends Agent<HarnessEnv> {
     attachments?: ChannelAttachment[];
     botId?: string;
     wake?: boolean;
+    idempotencyKey?: string;
   }): Promise<{ threadId: string }> {
     return rpc(async () => {
       const engine = this.ready();
@@ -131,11 +132,12 @@ export class ChannelDO extends Agent<HarnessEnv> {
     });
   }
 
-  async postReply(threadId: string, input: { markdown: string; attachments?: ChannelAttachment[] }) {
+  /** The reply is saved when this returns; Bot wake-ups run in the background. */
+  async postReply(threadId: string, input: ReplyInput) {
     return rpc(async () => {
       const engine = this.ready();
-      engine.thread(threadId);
-      this.background(() => engine.postReply(threadId, input));
+      if (engine.saveReply(threadId, input).created)
+        this.background(() => engine.answerReply(threadId, input.markdown));
       return { ok: true as const };
     });
   }

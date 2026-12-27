@@ -12,7 +12,7 @@ export const Route = createFileRoute("/api/groups/$group/messages")({
           const input = await parseBody(request, PostGroupMessageInput);
           if (input instanceof Response) return input;
           const group = await findGroup(s.userId, params.group);
-          return json(await (await groupStub(s.userId, group.id)).postMessage(input.text));
+          return json(await (await groupStub(s.userId, group.id)).postMessage(input.text, input.idempotencyKey));
         }),
     },
   },

@@ -195,6 +195,14 @@ These states have Figma screens. Each one uses the components in [ADR 0011](../a
 - **Jump button:** When the User scrolls up, a button shows `New reply`. It has no text for an Approval, because the docked Approval card already asks the User.
 - **Error in the thread:** One error card with one button. A Model key error opens its provider. An App with an expired sign-in shows `Reconnect <App>`. All other errors show `Try again`.
 - **Connection lost:** A notice shows after a short delay, not on the first dropped frame.
+- **Message not sent in a Group, a Channel, or a Thread:** The text returns to the Composer with an error and `Retry`.
+  - `Retry` uses the same [idempotency key](../../packages/data/README.md#idempotency-key). A lost answer creates no second message.
+  - If the Composer has newer text, that text stays. The failed message shows above the Composer with `Discard` and `Retry`.
+  - The message stays on the device until the server confirms it. It returns after the User leaves the page.
+  - On web and Desktop, it also returns after the User closes the app. Mobile keeps it in memory only, as it does for drafts.
+  - An edited text is a new message with a new key.
+  - An archived conversation has no Composer. The failed text shows above the archive line with `Discard`.
+- **Refresh failed in a Group, a Channel, or a Thread:** The saved messages stay. An error with `Retry` shows above them.
 - **Dividers:** System dividers (for example, a day) and a `New since you left` divider.
 - **Plan before a large job:** The Bot shows its plan (Plan pattern) before it starts.
 - **Sources:** A row of source chips under the reply (Sources pattern). Not in Phase 3, because no server data supplies them.
