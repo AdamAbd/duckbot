@@ -1399,7 +1399,12 @@ export class BotAgent extends Agent<HarnessEnv> {
       if (error instanceof ApprovalStateError && first?.status === "approved") return first;
       throw error;
     }
-    await engine.scheduleRoutine(routineId);
+    // The Routine and the answer are saved. Without its alarm, the next start adds it (`ensureSchedules`).
+    await engine
+      .scheduleRoutine(routineId)
+      .catch((error: unknown) =>
+        logEvent("error", "proactivity.schedule_failed", { botId: this.ids.botId, routineId, ...errorFields(error) }),
+      );
     return store.get(id)!;
   }
 

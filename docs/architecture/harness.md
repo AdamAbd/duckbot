@@ -294,7 +294,7 @@ Every trigger produces a **Run** counted against a daily per-Bot budget because 
 - The User must confirm each action that creates, changes, resumes, or deletes a Routine. This rule also applies with the Policy *Act freely*. Auto-Review cannot replace the confirmation.
 - A background Run includes a Routine, a Trigger, a Heartbeat, Dreaming, and inbound email. Each Routine change from a background Run needs an Approval in Desk. This includes a pause.
 - The server enforces both rules. Text from a Model, an email, or an App cannot confirm a change.
-- **Routine card in chat:** `create_routine` in chat makes a card with a maximum of three times. The Bot can propose the times. If it proposes only one, the server adds the same days one hour earlier and one hour later.
+- **Routine card in chat:** `create_routine` in chat makes a card with a maximum of three times. The Bot can propose the times. If it proposes only one, the server adds near hours on the same days. An hourly Routine has one choice.
   - The card shows the next local time, the timezone, and the offset for the selected time.
   - The Bot cannot create the Routine. The server saves it when the User selects `Create routine`. The Surface sends only the position of the selected time (`choice`), and the server reads the values from the `ApprovalStore`.
   - The server saves the Routine and the answer in one write. The Routine id comes from the Approval id, so two clicks, two Surfaces, or a retry make one Routine. A later answer gets the first result.

@@ -47,6 +47,8 @@ const routine = {
   schedule: "0 7 * * *",
   timezone: "Asia/Jakarta",
   status: "active",
+  execution: "cloud",
+  watch: { kind: "url-hash", target: watchUrl, lastHash: null },
   nextRunAt: "2027-03-27T00:00:00.000Z",
 };
 
@@ -80,7 +82,13 @@ const text = () => document.body.textContent;
 
 it("shows all values, and the next local time and timezone of the selected time", () => {
   show(approval, {});
-  for (const value of ["Email and calendar", "Before your first meeting", "Runs on: Cloud", watchUrl])
+  for (const value of [
+    "Email and calendar",
+    "Every day at 07:00 · Asia/Jakarta",
+    "Before your first meeting",
+    "Runs on: Cloud",
+    watchUrl,
+  ])
     expect(text()).toContain(value);
   // Friday 13:00 in Berlin: the next weekday is after the change to summer time.
   expect(text()).toContain("Next Run: Mon 29 Mar, 08:00 · Europe/Berlin (GMT+2)");
@@ -145,6 +153,7 @@ it("shows the created Routine from the server, also after a reload", async () =>
   expect(getRoutine).toHaveBeenCalledWith("chief", "rtn_1");
   expect(text()).toContain("Routine created");
   expect(text()).toContain("Every day at 07:00 · Asia/Jakarta");
+  expect(text()).toContain(watchUrl);
   expect(screen.queryByRole("button", { name: "Create routine" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Open routine" }));
   expect(navigate).toHaveBeenCalledWith("/routines?routine=rtn_1&rbot=chief");

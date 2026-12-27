@@ -712,6 +712,18 @@ describe("The Routine card in chat (#59)", () => {
     expect((await t.bot.listRoutines())[0]).toMatchObject({ prompt: proposal.prompt, schedule: "0 8 * * 1-5" });
   });
 
+  it("continues the chat when the alarm fails, and adds the alarm at the next start", async () => {
+    const t = await withCard();
+    const engine = engineOf(t.bot);
+    vi.spyOn(engine, "scheduleRoutine").mockRejectedValue(new Error("no alarm"));
+    expect((await t.bot.resolveApproval(t.card.id, true, { choice: 0 })).status).toBe("approved");
+    await turnsDone(t);
+    expect(await t.bot.listRoutines()).toMatchObject([{ nextRunAt: null }]);
+    await t.bot.configure({ name: "Chief of Staff" });
+    const next = t.boot();
+    await vi.waitFor(async () => expect((await next.listRoutines())[0]?.nextRunAt).not.toBeNull());
+  });
+
   it("does not make the Routine again when the User deleted it before the Bot continued", async () => {
     const t = await withCard();
     const engine = engineOf(t.bot);

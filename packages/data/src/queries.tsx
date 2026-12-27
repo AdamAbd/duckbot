@@ -713,7 +713,11 @@ export function useResolveDeskApproval() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (args: { bot: string; id: string } & RouteBody<"resolveApproval">) =>
-      api.resolveApproval(args.bot, args.id, { approved: args.approved, editedArgs: args.editedArgs }),
+      api.resolveApproval(args.bot, args.id, {
+        approved: args.approved,
+        editedArgs: args.editedArgs,
+        ...(args.choice === undefined ? {} : { choice: args.choice }),
+      }),
     onSuccess: async (_d, args) => {
       await qc.invalidateQueries({ queryKey: ["desk"] });
       await qc.invalidateQueries({ queryKey: ["bots", args.bot, "approvals"] });

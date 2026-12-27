@@ -168,7 +168,7 @@ function DeskApproval({ bot, id }: { bot: Bot; id: string }) {
       botName={bot.name}
       busy={resolve.isPending ? (resolve.variables.approved ? "approving" : "denying") : null}
       now={Date.now()}
-      onAnswer={(approved, answer) => resolve.mutate({ bot: bot.slug, id, approved, editedArgs: answer?.editedArgs })}
+      onAnswer={(approved, answer) => resolve.mutate({ bot: bot.slug, id, approved, ...answer })}
     />
   );
 }

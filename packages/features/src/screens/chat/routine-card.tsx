@@ -28,7 +28,7 @@ function nextRunText(time: Pick<RoutineTime, "schedule" | "timezone">, now: numb
 }
 
 /** The values that do not depend on the selected time, never cut. */
-function Values({ card }: { card: RoutineCard }) {
+function Values({ card }: { card: Pick<RoutineCard, "execution" | "watchUrl"> }) {
   return (
     <>
       <Text className="text-muted-foreground">{`Runs on: ${card.execution.charAt(0).toUpperCase()}${card.execution.slice(1)}`}</Text>
@@ -62,6 +62,7 @@ export function NewRoutineCard({
 }) {
   const [selected, setSelected] = useState(() => selectedRoutineTime(card));
   const time = card.choices[selected] ?? card.choices[0]!;
+  const zones = new Set(card.choices.map((c) => c.timezone));
   if (expired)
     return (
       <ThreadCard
@@ -76,7 +77,7 @@ export function NewRoutineCard({
       description={card.prompt}
       choices={card.choices.map((c, i) => ({
         id: String(i),
-        label: scheduleText(c.schedule),
+        label: `${scheduleText(c.schedule)}${zones.size > 1 ? ` · ${c.timezone}` : ""}`,
         ...(c.note ? { description: c.note } : {}),
       }))}
       value={String(selected)}
@@ -118,13 +119,16 @@ export function CreatedRoutineCard({ bot, approvalId, card }: { bot: string; app
       secondaryAction={{ label: "Open routine", onAction: () => nav.navigate(`/routines?routine=${id}&rbot=${bot}`) }}
     >
       {routine ? (
-        <Text className="text-muted-foreground">
-          {routine.status === "paused"
-            ? "Paused"
-            : routine.nextRunAt
-              ? `Next Run: ${localTime(new Date(routine.nextRunAt), routine.timezone)}`
-              : "Next Run: none"}
-        </Text>
+        <Box className="flex flex-col gap-1 [overflow-wrap:anywhere]">
+          <Text>
+            {routine.status === "paused"
+              ? "Paused"
+              : routine.nextRunAt
+                ? `Next Run: ${localTime(new Date(routine.nextRunAt), routine.timezone)}`
+                : "Next Run: none"}
+          </Text>
+          <Values card={{ execution: routine.execution, watchUrl: routine.watch?.target }} />
+        </Box>
       ) : null}
     </ThreadCard>
   );
