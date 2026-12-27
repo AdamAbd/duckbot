@@ -51,6 +51,8 @@ export const SYNC_EVENTS = {
   groupUpdated: "duckbot.group-updated",
   /** M6: a Channel or one of its Threads changed. Value `{ threadId }` (null: the Channel view). */
   channelUpdated: "duckbot.channel-updated",
+  /** The summary of this conversation changed (no content). Refetch `GET /api/conversations`. */
+  conversationUpdated: "duckbot.conversation-updated",
 } as const;
 
 /** Client frame that asks for the buffered chunks of an active turn (reconnect / resume). */

@@ -1,5 +1,5 @@
 import { webSocket } from "@tanstack/ai-client";
-import { deviceTimeZone } from "@duckbot/domain";
+import { deviceTimeZone, type ConversationKind } from "@duckbot/domain";
 import type { z } from "zod";
 import {
   API,
@@ -396,6 +396,10 @@ export function createApiClient(options: ApiClientOptions) {
       call("delegationAction", { params: { bot, id }, body }),
 
     // ---- M6 Groups ----
+    listConversations: () => call("listConversations"),
+    readConversation: (kind: ConversationKind, id: string, upTo: string) =>
+      call("readConversation", { params: { kind, id }, body: { upTo } }),
+
     listGroups: () => call("listGroups"),
     createGroup: (body: RouteBody<"createGroup">) => call("createGroup", { body }),
     getGroup: (group: string) => call("getGroup", { params: { group } }),

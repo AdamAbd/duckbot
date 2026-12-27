@@ -31,6 +31,8 @@ export interface LiveState {
   threadVersion: Record<string, number>;
   /** Bumps when a Desk item was added or changed: refetch `useDesk`. */
   deskVersion: number;
+  /** Bumps when the server wrote a new summary of this chat: refetch `useConversations`. */
+  conversationVersion?: number;
   /** Newest notification event (toast or Desktop native), with a counter so repeats show again. */
   notification: (NotificationValue & { seq: number }) | null;
   /** M3: newest state of Coding Agent Runs seen on this socket (`duckbot.coding-run`). */
@@ -117,6 +119,8 @@ export function reduceLive(state: LiveState, event: DuckbotEvent): LiveState {
       };
     case DUCKBOT_EVENTS.deskUpdated:
       return { ...state, deskVersion: (state.deskVersion ?? 0) + 1 };
+    case DUCKBOT_EVENTS.conversationUpdated:
+      return { ...state, conversationVersion: (state.conversationVersion ?? 0) + 1 };
     case DUCKBOT_EVENTS.notification:
       return { ...state, notification: { ...event.value, seq: (state.notification?.seq ?? 0) + 1 } };
     case DUCKBOT_EVENTS.codingRun:

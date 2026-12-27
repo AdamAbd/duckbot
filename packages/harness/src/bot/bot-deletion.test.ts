@@ -551,7 +551,14 @@ describe("Delete Bot", () => {
       tableNames(db).filter((t) =>
         (db.prepare(`PRAGMA table_info("${t}")`).all() as Array<{ name: string }>).some((c) => /bot_id/.test(c.name)),
       );
-    expect(withBot(w.d1)).toEqual(["channel_members", "email_threads", "group_members", "groups", "reports"]);
+    expect(withBot(w.d1)).toEqual([
+      "channel_members",
+      "email_threads",
+      "group_members",
+      "groups",
+      "open_approvals",
+      "reports",
+    ]);
     expect(withBot(w.hubDb())).toEqual([
       "bot_deletions",
       "desk_items",

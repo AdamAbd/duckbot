@@ -3,17 +3,20 @@ import {
   userHubName,
   type ChannelAttachment,
   type ChannelView,
+  type SurfaceCard,
   type ThreadLabels,
 } from "@duckbot/domain";
 import { migrateDurableObject } from "@duckbot/db";
 import * as schema from "@duckbot/db/channel";
 import { Agent, getAgentByName, type Connection } from "agents";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import type { BotAgent } from "../bot/bot-agent";
 import type { HarnessEnv } from "../env";
 import { rpc } from "../hub/errors";
 import type { UserHub } from "../hub/user-hub";
 import { errorFields, logEvent } from "../observability/log";
+import { Conversation, CONVERSATION_RETRY_SECONDS, messageLine } from "../surfaces/conversation";
 import { encodeSyncEvent, SYNC_EVENTS } from "../surfaces/ws-hub";
 import type { SurfaceRunEvent } from "../team/surface";
 import { ChannelEngine, type LinkTaskInput, type ReplyInput } from "./channel-engine";
@@ -25,9 +28,12 @@ import { ChannelEngine, type LinkTaskInput, type ReplyInput } from "./channel-en
  */
 export class ChannelDO extends Agent<HarnessEnv> {
   private engineInstance: ChannelEngine | null = null;
+  private conversationInstance: Conversation | null = null;
+  private destroyed = false;
 
   override onStart(): void {
     migrateDurableObject(this.ctx.storage, schema.migrations);
+    this.conversation().start();
   }
 
   override shouldSendProtocolMessages(): boolean {
@@ -59,12 +65,42 @@ export class ChannelDO extends Agent<HarnessEnv> {
           );
           await hub.putDeskItem(item);
         },
-        changed: (threadId) =>
-          this.broadcast(encodeSyncEvent(SYNC_EVENTS.channelUpdated, { channelId: this.ids.channelId, threadId })),
+        changed: (threadId) => {
+          this.broadcast(encodeSyncEvent(SYNC_EVENTS.channelUpdated, { channelId: this.ids.channelId, threadId }));
+          void this.conversation().changed();
+        },
         now: () => Date.now(),
       });
     }
     return this.engineInstance;
+  }
+
+  /** This Channel in the sidebar: the posts of all its Threads together. */
+  private conversation(): Conversation {
+    return (this.conversationInstance ??= new Conversation({
+      kv: this.ctx.storage.kv,
+      db: this.env.DB,
+      table: "channels",
+      userId: this.ids.userId,
+      id: this.ids.channelId,
+      recent: (limit, redact) =>
+        drizzle(this.ctx.storage, { schema })
+          .select()
+          .from(schema.posts)
+          // Insert order. `seq` counts inside one Thread only.
+          .orderBy(sql`rowid desc`)
+          .limit(limit)
+          .all()
+          .map((r) => ({
+            at: r.createdAt,
+            from: r.authorKind,
+            text: messageLine(r.authorKind, r.markdown, r.cards as SurfaceCard[], redact),
+          })),
+      announce: () =>
+        this.broadcast(encodeSyncEvent(SYNC_EVENTS.conversationUpdated, { kind: "channel", id: this.ids.channelId })),
+      retry: () => this.schedule(CONVERSATION_RETRY_SECONDS, "syncConversation"),
+      active: () => !this.destroyed,
+    }));
   }
 
   override onConnect(connection: Connection): void {
@@ -93,6 +129,16 @@ export class ChannelDO extends Agent<HarnessEnv> {
 
   async removeMember(botId: string): Promise<void> {
     return rpc(() => this.engine().removeMember(botId));
+  }
+
+  /** Alarm after a failed D1 write, and the first copy of a conversation from an earlier version. */
+  async syncConversation(): Promise<void> {
+    await this.conversation().changed();
+  }
+
+  /** The User sees the posts up to this time (ms). */
+  async readConversation(upTo: number): Promise<void> {
+    await this.conversation().read(upTo);
   }
 
   async getState() {
@@ -187,6 +233,7 @@ export class ChannelDO extends Agent<HarnessEnv> {
   }
 
   async destroyChannel(): Promise<void> {
+    this.destroyed = true;
     await this.ctx.storage.deleteAll();
     this.engineInstance = null;
   }

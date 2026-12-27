@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { ApiClientProvider, PlatformProvider, createBrowserPlatform } from "@duckbot/data";
+import type { ConversationSummary } from "@duckbot/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useMemo, useState } from "react";
@@ -44,10 +45,42 @@ let server = {
   channels: [CHANNEL],
   needsYou: [] as unknown[],
   groups: async () => [GROUP],
+  conversations: [] as ConversationSummary[],
+  read: [] as string[],
 };
 beforeEach(() => {
   values = new Map();
-  server = { user: USER, bots: [BOT, SPECIALIST], channels: [CHANNEL], needsYou: [], groups: async () => [GROUP] };
+  server = {
+    user: USER,
+    bots: [BOT, SPECIALIST],
+    channels: [CHANNEL],
+    needsYou: [],
+    groups: async () => [GROUP],
+    conversations: [],
+    read: [],
+  };
+});
+
+/** What the server knows about one conversation. */
+const summary = (kind: ConversationSummary["kind"], id: string, more: Partial<ConversationSummary> = {}) => ({
+  kind,
+  id,
+  lastMessage: null,
+  readAt: null,
+  unread: 0,
+  needsApproval: false,
+  ...more,
+});
+
+const message = (id: string, createdAt: string) => ({
+  id,
+  groupId: "grp_1",
+  author: { kind: "bot" as const, botId: "bot_2" },
+  text: `Message ${id}`,
+  kind: "normal" as const,
+  cards: [],
+  chips: [],
+  createdAt,
 });
 
 /** One start of the app on this device. */
@@ -57,6 +90,19 @@ function openApp(href: string) {
     listBots: async () => server.bots,
     listGroups: () => server.groups(),
     listChannels: async () => server.channels,
+    listConversations: async () => server.conversations,
+    readConversation: async (kind: ConversationSummary["kind"], id: string, upTo: string) => {
+      server.read.push(`${kind} ${id} ${upTo}`);
+      server.conversations = server.conversations.map((c) => (c.id === id ? { ...c, readAt: upTo, unread: 0 } : c));
+      return server.conversations.find((c) => c.id === id);
+    },
+    groupState: async () => ({
+      group: { ...GROUP, leadBotId: null, responderMode: "lead", roundLimit: 6 },
+      messages: [message("m1", "2026-12-11T09:10:00.000Z"), message("m2", "2026-12-11T09:20:00.000Z")],
+      round: { count: 0, limit: 6 },
+      roundLimitReached: false,
+      working: [],
+    }),
     channelState: async () => ({ channel: CHANNEL, threads: [], working: [] }),
     listDesk: async () => ({ needsYou: server.needsYou, doneWhileAway: [] }),
     chatSocketUrl: () => "ws://test",
@@ -220,4 +266,72 @@ it.each([
   await app.click(name);
   expect(app.path()).toBe("/tasks");
   expect(app.search()).toEqual(search);
+});
+
+it("orders Recent by the last message and shows its text and time", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-11T10:00:00Z") });
+  try {
+    server.bots = [BOT, { ...SPECIALIST, createdAt: "2026-12-01T00:00:00.000Z" }];
+    server.conversations = [
+      summary("bot", "bot_1", { lastMessage: { text: "Hi", at: "2026-01-01T00:00:00.000Z" } }),
+      // 16:30 on Friday in Jakarta, the timezone of the User.
+      summary("channel", "chn_1", { lastMessage: { text: "New terms", at: "2026-12-11T09:30:00.000Z" }, unread: 120 }),
+      summary("group", "grp_1", {
+        lastMessage: { text: "You: Done", at: "2026-12-08T20:00:00.000Z" },
+        unread: 1,
+        needsApproval: true,
+      }),
+    ];
+    openApp("/desk");
+    await screen.findByText("New terms");
+    const rows = within(screen.getByRole("region", { name: "Recent" })).getAllByRole("button");
+    expect(rows.map((r) => r.textContent)).toEqual([
+      "pricing-desk16:30New terms99+More than 99 unread messages",
+      "Launch teamWedNeeds your Approval11 unread message",
+      "Research BotKeep my week clear.",
+    ]);
+    expect(within(screen.getByRole("region", { name: "Pinned" })).getByRole("button").textContent).toBe(
+      "Chief of Staff1 JanHi",
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("an open Approval is more important than Paused, and Paused than the last message", async () => {
+  const lastMessage = { text: "Hello", at: NOW };
+  server.bots = [BOT, { ...SPECIALIST, status: "paused" as never }];
+  server.conversations = [summary("bot", "bot_2", { lastMessage })];
+  const app = openApp("/desk");
+  await screen.findByText("Paused");
+  app.close();
+  server.conversations = [summary("bot", "bot_2", { lastMessage, needsApproval: true })];
+  openApp("/desk");
+  await screen.findByText("Needs your Approval");
+  expect(screen.queryByText("Paused")).toBeNull();
+});
+
+it("marks the open conversation as read up to its newest message, but not from a hidden tab", async () => {
+  const hidden = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  const show = () => act(async () => void document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+  try {
+    await show();
+    server.conversations = [
+      summary("group", "grp_1", { lastMessage: { text: "Hi", at: "2026-12-11T09:20:00.000Z" }, unread: 2 }),
+      summary("bot", "bot_2", { lastMessage: { text: "Hi", at: "2026-12-11T09:20:00.000Z" }, unread: 1 }),
+    ];
+    openApp("/groups/grp_1");
+    await screen.findByText("Message m2");
+    await screen.findByText("2 unread messages");
+    expect(server.read).toEqual([]);
+    hidden.mockReturnValue("visible");
+    await show();
+    await waitFor(() => expect(server.read).toEqual(["group grp_1 2026-12-11T09:20:00.000Z"]));
+    expect(screen.queryByText("2 unread messages")).toBeNull();
+    // The other conversation keeps its count.
+    expect(screen.getByText("1 unread message")).toBeTruthy();
+  } finally {
+    hidden.mockRestore();
+    await show();
+  }
 });

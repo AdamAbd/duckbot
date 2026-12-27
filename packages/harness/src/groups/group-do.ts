@@ -1,12 +1,14 @@
-import { botAgentName, type GroupView, type MemberBot } from "@duckbot/domain";
+import { botAgentName, type GroupView, type MemberBot, type SurfaceCard } from "@duckbot/domain";
 import { migrateDurableObject } from "@duckbot/db";
 import * as schema from "@duckbot/db/group";
 import { Agent, getAgentByName, type Connection } from "agents";
+import { desc } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import type { BotAgent } from "../bot/bot-agent";
 import type { HarnessEnv } from "../env";
 import { rpc } from "../hub/errors";
 import { errorFields, logEvent } from "../observability/log";
+import { Conversation, CONVERSATION_RETRY_SECONDS, messageLine } from "../surfaces/conversation";
 import { encodeSyncEvent, SYNC_EVENTS } from "../surfaces/ws-hub";
 import type { StartSurfaceRunInput, SurfaceRunEvent } from "../team/surface";
 import { GroupEngine, type GroupConfig } from "./group-engine";
@@ -19,9 +21,12 @@ import { GroupEngine, type GroupConfig } from "./group-engine";
  */
 export class GroupDO extends Agent<HarnessEnv> {
   private engineInstance: GroupEngine | null = null;
+  private conversationInstance: Conversation | null = null;
+  private destroyed = false;
 
   override onStart(): void {
     migrateDurableObject(this.ctx.storage, schema.migrations);
+    this.conversation().start();
   }
 
   override shouldSendProtocolMessages(): boolean {
@@ -41,11 +46,41 @@ export class GroupDO extends Agent<HarnessEnv> {
       this.engineInstance = new GroupEngine(db, {
         startRun: (botId, input) => this.startRun(botId, input),
         route: (text, members) => this.route(text, members),
-        changed: () => this.broadcast(encodeSyncEvent(SYNC_EVENTS.groupUpdated, { groupId: this.ids.groupId })),
+        changed: () => {
+          this.broadcast(encodeSyncEvent(SYNC_EVENTS.groupUpdated, { groupId: this.ids.groupId }));
+          void this.conversation().changed();
+        },
         now: () => Date.now(),
       });
     }
     return this.engineInstance;
+  }
+
+  /** This Group in the sidebar. */
+  private conversation(): Conversation {
+    return (this.conversationInstance ??= new Conversation({
+      kv: this.ctx.storage.kv,
+      db: this.env.DB,
+      table: "groups",
+      userId: this.ids.userId,
+      id: this.ids.groupId,
+      recent: (limit, redact) =>
+        drizzle(this.ctx.storage, { schema })
+          .select()
+          .from(schema.messages)
+          .orderBy(desc(schema.messages.seq))
+          .limit(limit)
+          .all()
+          .map((r) => ({
+            at: r.createdAt,
+            from: r.authorKind,
+            text: messageLine(r.authorKind, r.text, r.cards as SurfaceCard[], redact),
+          })),
+      announce: () =>
+        this.broadcast(encodeSyncEvent(SYNC_EVENTS.conversationUpdated, { kind: "group", id: this.ids.groupId })),
+      retry: () => this.schedule(CONVERSATION_RETRY_SECONDS, "syncConversation"),
+      active: () => !this.destroyed,
+    }));
   }
 
   private bot(botId: string): Promise<DurableObjectStub<BotAgent>> {
@@ -86,6 +121,16 @@ export class GroupDO extends Agent<HarnessEnv> {
     return rpc(() => this.engine().removeMember(botId, nextLeadBotId));
   }
 
+  /** Alarm after a failed D1 write, and the first copy of a conversation from an earlier version. */
+  async syncConversation(): Promise<void> {
+    await this.conversation().changed();
+  }
+
+  /** The User sees the messages up to this time (ms). */
+  async readConversation(upTo: number): Promise<void> {
+    await this.conversation().read(upTo);
+  }
+
   async getState() {
     return rpc(() => this.engine().state());
   }
@@ -120,6 +165,7 @@ export class GroupDO extends Agent<HarnessEnv> {
 
   /** Delete: drop every message (the Worker deletes the D1 rows). */
   async destroyGroup(): Promise<void> {
+    this.destroyed = true;
     await this.ctx.storage.deleteAll();
     this.engineInstance = null;
   }

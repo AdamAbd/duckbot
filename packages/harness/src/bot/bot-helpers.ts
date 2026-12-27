@@ -1,4 +1,12 @@
-import { BotSettings, isNothingToReport, NEW_BOT_POLICY, type BotRole, type MessagePart } from "@duckbot/domain";
+import {
+  BotSettings,
+  isNothingToReport,
+  NEW_BOT_POLICY,
+  splitChatFiles,
+  type BotRole,
+  type MessagePart,
+} from "@duckbot/domain";
+import { redactLikelySecrets } from "../memory/memory-store";
 
 export const DEFAULT_SETTINGS_INPUT = { policy: NEW_BOT_POLICY, heartbeat: {}, runLimit: {} };
 
@@ -42,4 +50,22 @@ export function formatReplyPreview(raw: string, redact?: (text: string) => strin
   if (!text || isNothingToReport(text)) return null;
   if (text.length > 120) return `${text.slice(0, 119).trimEnd()}…`;
   return text;
+}
+
+/** Sidebar line of a chat message: its text, else its card or its files. Null: nothing to show. */
+export function partsLine(
+  role: "user" | "assistant",
+  parts: ReadonlyArray<MessagePart>,
+  redact: (text: string) => string,
+): string | null {
+  const clean = (text: string) => formatReplyPreview(text, (t) => redactLikelySecrets(redact(t)));
+  if (role === "user") {
+    const { text, files } = splitChatFiles(extractTextParts(parts));
+    const line = clean(text) ?? clean(files.map((f) => f.name).join(", "));
+    return line && `You: ${line}`;
+  }
+  const line = clean(extractTextParts(parts));
+  if (line) return line;
+  if (parts.some((p) => p.type === "approval")) return "Asked for your Approval";
+  return parts.some((p) => p.type === "secret-request") ? "Asked for a Secret" : null;
 }

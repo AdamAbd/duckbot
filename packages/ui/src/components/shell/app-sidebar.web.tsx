@@ -21,16 +21,20 @@ import { BrandMark } from "../brand/brand";
 import { DuckAvatar, DuckAvatarPair } from "../brand/duck-avatar";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import type {
-  AppSidebarProps,
-  ConnectAppsButtonProps,
-  SidebarDestination,
-  SidebarItem,
-  SidebarRowProps,
+import { CountBadge } from "../ui/count-badge";
+import {
+  unreadLabel,
+  type AppSidebarProps,
+  type ConnectAppsButtonProps,
+  type SidebarDestination,
+  type SidebarItem,
+  type SidebarRowProps,
 } from "./app-sidebar.types";
 
 const ITEM =
   "focus-line rounded-control text-sm text-sidebar-foreground outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50";
+
+const PREVIEW_COLOR = { default: "text-muted-foreground", approval: "text-warning", failed: "text-destructive" };
 
 /** One row of the list. Status lives in the preview line, never in a dot. */
 export function SidebarRow({
@@ -38,8 +42,8 @@ export function SidebarRow({
   name,
   preview,
   status = "default",
-  unread = false,
-  badge,
+  time,
+  unread = 0,
   characters,
   active = false,
   onSelect,
@@ -64,18 +68,19 @@ export function SidebarRow({
         ) : null}
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className={cn("truncate font-medium text-foreground", unread && "font-semibold")}>{name}</span>
-        {preview ? (
-          <span className={cn("truncate", status === "failed" ? "text-destructive" : "text-muted-foreground")}>
-            {preview}
+        <span className="flex items-baseline gap-2">
+          <span className={cn("min-w-0 flex-1 truncate font-medium text-foreground", unread > 0 && "font-semibold")}>
+            {name}
+          </span>
+          {time ? <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{time}</span> : null}
+        </span>
+        {preview || unread > 0 ? (
+          <span className="flex items-center gap-2">
+            <span className={cn("min-w-0 flex-1 truncate", PREVIEW_COLOR[status])}>{preview}</span>
+            {unread > 0 ? <CountBadge count={unread} label={unreadLabel(unread)} /> : null}
           </span>
         ) : null}
       </span>
-      {badge ? (
-        <Badge variant="secondary" className="min-w-5 px-1.5 tabular-nums">
-          {badge}
-        </Badge>
-      ) : null}
     </button>
   );
 }

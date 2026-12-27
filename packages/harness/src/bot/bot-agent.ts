@@ -53,7 +53,13 @@ import { chat, EventType, type StreamChunk } from "@tanstack/ai";
 import { Agent, getAgentByName, type Connection, type WSMessage } from "agents";
 import { and, asc, desc, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import { drizzle, type DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
-import { DEFAULT_SETTINGS_INPUT, defaultBotSettings, extractTextParts, formatReplyPreview } from "./bot-helpers";
+import {
+  DEFAULT_SETTINGS_INPUT,
+  defaultBotSettings,
+  extractTextParts,
+  formatReplyPreview,
+  partsLine,
+} from "./bot-helpers";
 import type { HarnessEnv } from "../env";
 import type { UserHub } from "../hub/user-hub";
 import { codedError, rpc } from "../hub/errors";
@@ -65,6 +71,7 @@ import { modelAutoReviewer, type AutoReviewer, type ReviewAction } from "../perm
 import { SecretLedger } from "../permissions/redaction";
 import { proactivityHooks, type BackgroundRunRequest, type BackgroundRunResult, type BotHandle } from "../seams";
 import { skillInvocation } from "../skills/github";
+import { Conversation, CONVERSATION_RETRY_SECONDS } from "../surfaces/conversation";
 import { encodeChunk, encodeSyncEvent, parseClientFrame, SYNC_EVENTS, type ResumeFrameItem } from "../surfaces/ws-hub";
 import { collectTools } from "../tools";
 import {
@@ -165,6 +172,8 @@ export class BotAgent extends Agent<HarnessEnv> {
   private memoryIndex: MemoryIndex | null = null;
   /** The User's Vault values, in memory only, to scrub every Memory write (ADR 0008, D4). */
   private vaultValues: string[] = [];
+  private vaultValuesLoaded = false;
+  private conversationInstance: Conversation | null = null;
   /** Prompt of each active background Run (by root Run), for Auto-Review. */
   private readonly backgroundRequests = new Map<string, string>();
   /** In memory only: the stored tool result already says `not_added` for each later turn. */
@@ -191,6 +200,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (this.deletion === "deleted") return;
     migrateDurableObject(this.ctx.storage, schema.migrations);
     this.db = drizzle(this.ctx.storage, { schema });
+    this.conversation().start();
     // A turn left `working` by an evicted DO cannot continue: mark it failed (once).
     if (this.active.size === 0) {
       // Handoff traces (`dlg_`) are not turns of this Bot: the receiving Bot ends them.
@@ -273,6 +283,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   protected async refreshVaultRedaction(): Promise<void> {
     try {
       this.vaultValues = await (await this.hub()).secretValuesForRedaction();
+      this.vaultValuesLoaded = true;
     } catch (error) {
       logEvent("warn", "memory.vault_redaction_failed", { botId: this.ids.botId, ...errorFields(error) });
     }
@@ -450,7 +461,11 @@ export class BotAgent extends Agent<HarnessEnv> {
       },
       computerEnv: async () => ({ env: {}, authSource: "instabox_secret" }),
       workingFolder: () => this.settings().workingFolder,
-      broadcast: (event, value) => this.broadcast(encodeSyncEvent(event, value as Record<string, unknown>)),
+      broadcast: (event, value) => {
+        this.broadcast(encodeSyncEvent(event, value as Record<string, unknown>));
+        // The end of a Coding Agent Run denies its open Approvals.
+        if (event === SYNC_EVENTS.approvalUpdated) void this.conversationChanged();
+      },
       onApproval: async (approval, background) => {
         await this.scheduleExpiry(approval.id, new Date(approval.expiresAt));
         this.broadcastApproval(approval.id, "pending", approval.runId);
@@ -1362,6 +1377,7 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   private broadcastApproval(approvalId: string, status: Approval["status"], runId: string | null): void {
     this.broadcast(encodeSyncEvent(SYNC_EVENTS.approvalUpdated, { approvalId, status, runId }));
+    void this.conversationChanged();
   }
 
   /** Answer interrupts from a WS resume frame (useChat `resolveInterrupts`). Store first, then continue. */
@@ -1407,6 +1423,8 @@ export class BotAgent extends Agent<HarnessEnv> {
         status: approval.status,
       });
     }
+    // The Surface that answered reads the conversation list next.
+    await this.conversationChanged();
     return approval;
   }
 
@@ -1571,6 +1589,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         )
         .run();
     }
+    void this.conversationChanged();
   }
 
   private closeWaitingTurnIfAny(runId: string): void {
@@ -1938,6 +1957,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       .get();
     if (existing) {
       this.db.update(schema.messages).set({ parts }).where(eq(schema.messages.id, id)).run();
+      if (threadId === DEFAULT_THREAD_ID) void this.conversationChanged();
       return { id };
     }
     const seqRow = this.db
@@ -1959,6 +1979,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         delivery,
       })
       .run();
+    if (threadId === DEFAULT_THREAD_ID) void this.conversationChanged();
     return { id };
   }
 
@@ -2111,22 +2132,72 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (!existing) this.saveSettings(defaultBotSettings(input.role));
   }
 
-  /** Lightweight sidebar subtitle: latest non-empty assistant reply in `main` (skipping NOTHING_TO_REPORT). */
-  async lastReplyPreview(): Promise<string | null> {
-    const rows = this.db
-      .select({ parts: schema.messages.parts })
-      .from(schema.messages)
-      .where(and(eq(schema.messages.threadId, DEFAULT_THREAD_ID), eq(schema.messages.role, "assistant")))
-      .orderBy(desc(schema.messages.seq))
-      .limit(20)
-      .all();
-    const redact = (t: string) => redactLikelySecrets(redactSecrets(t, this.vaultValues));
-    for (const row of rows) {
-      const raw = extractTextParts((row.parts as MessagePart[] | undefined) ?? []);
-      const preview = formatReplyPreview(raw, redact);
-      if (preview) return preview;
-    }
-    return null;
+  // ---------------------------------------------------------- conversation
+
+  /** The chat of this Bot in the sidebar: the `main` Thread, and the open Approvals of this Bot. */
+  private conversation(): Conversation {
+    return (this.conversationInstance ??= new Conversation({
+      kv: this.ctx.storage.kv,
+      db: this.env.DB,
+      table: "bots",
+      userId: this.ids.userId,
+      id: this.ids.botId,
+      recent: (limit, redact) =>
+        this.db
+          .select({ role: schema.messages.role, parts: schema.messages.parts, at: schema.messages.createdAt })
+          .from(schema.messages)
+          .where(eq(schema.messages.threadId, DEFAULT_THREAD_ID))
+          .orderBy(desc(schema.messages.seq))
+          .limit(limit)
+          .all()
+          .map((r) => ({
+            at: r.at,
+            from: r.role === "assistant" ? "bot" : r.role,
+            text: r.role === "system" ? null : partsLine(r.role, r.parts as MessagePart[], redact),
+          })),
+      approvals: () =>
+        this.approvals()
+          .open()
+          .map((a) => ({ id: a.id, shownIn: this.approvalShownIn(a.threadId), expiresAt: a.expiresAt })),
+      redactor: async () => {
+        // A turn loads the values again. After a restart, none are in memory.
+        if (!this.vaultValuesLoaded) await this.refreshVaultRedaction();
+        return (text) => redactSecrets(text, this.vaultValues);
+      },
+      announce: () =>
+        this.broadcast(encodeSyncEvent(SYNC_EVENTS.conversationUpdated, { kind: "bot", id: this.ids.botId })),
+      retry: () => this.schedule(CONVERSATION_RETRY_SECONDS, "syncConversation"),
+      active: () => !this.deletion,
+    }));
+  }
+
+  private conversationChanged(): Promise<void> {
+    return this.track(this.conversation().changed());
+  }
+
+  /** Where the card of an Approval shows: a Group, a Channel, or the Bot that handed over the work. */
+  private approvalShownIn(threadId: string | null): string | null {
+    const [kind, id] = (threadId ?? "").split(":");
+    if (!id) return null;
+    if (kind === "group" || kind === "channel") return id;
+    if (kind !== "delegation") return null;
+    const row = this.db
+      .select({ meta: schema.surfaceRuns.meta })
+      .from(schema.surfaceRuns)
+      .where(and(eq(schema.surfaceRuns.kind, "delegation"), eq(schema.surfaceRuns.targetId, id)))
+      .get();
+    const from = (row?.meta as Partial<StoredSurface> | undefined)?.meta as { fromBotId?: unknown } | undefined;
+    return typeof from?.fromBotId === "string" ? from.fromBotId : null;
+  }
+
+  /** Alarm after a failed D1 write, and the first copy of a conversation from an earlier version. */
+  async syncConversation(): Promise<void> {
+    if (!this.deletion) await this.conversationChanged();
+  }
+
+  /** The User sees the messages of this chat up to this time (ms). */
+  async readConversation(upTo: number): Promise<void> {
+    if (!this.deletion) await this.track(this.conversation().read(upTo));
   }
 
   async listMessages(threadId: string = DEFAULT_THREAD_ID): Promise<ChatMessage[]> {

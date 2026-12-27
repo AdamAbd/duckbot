@@ -146,6 +146,59 @@ describe("the sidebar", () => {
     a.waitFor(`document.querySelector('[contenteditable="true"]')?.innerText.includes("Draft for the channel")`);
   });
 
+  it("shows the last message and unread count, and an open page makes the count zero on every Surface", async () => {
+    // `api` is a second Surface of the same User.
+    const channel = async () => (await api.listConversations()).find((c) => c.kind === "channel")!;
+    const { id: channelId } = await api.getChannel("pricing-desk");
+    const { threads } = await api.channelState("pricing-desk");
+    go("/tasks", text("Ship the price page"));
+    await api.postReply("pricing-desk", threads.at(-1)!.id, "One more question");
+    await until(async () => (await channel()).unread > 0);
+    expect(await channel()).toMatchObject({ id: channelId, lastMessage: { text: expect.stringContaining("Echo:") } });
+    const row = `[...document.querySelectorAll('[data-slot="sidebar-row"]')].find((r) => r.innerText.includes("pricing-desk"))`;
+    a.waitFor(`/\\d\\d:\\d\\d/.test(${row}?.innerText) && !!${row}.querySelector('[data-slot="count-badge"]')`, 30_000);
+    shot("unread-1440");
+    go("/channels/pricing-desk", text("Pro plan"));
+    await until(async () => (await channel()).unread === 0);
+    a.waitFor(`!${row}.querySelector('[data-slot="count-badge"]')`);
+  });
+
+  it("shows Needs your Approval until the answer", async () => {
+    await api.updatePolicy(COS, { preset: "ask-for-changes" });
+    go(`/chat/${COS}`, `!!document.querySelector('[contenteditable="true"]')`);
+    a.typeInComposer("/send lina@example.com Hello");
+    a.press("Enter");
+    const waiting = `document.querySelector('[data-slot="app-sidebar"]').innerText.includes("Needs your Approval")`;
+    a.waitFor(waiting, 30_000);
+    shot("approval-1440");
+    const [approval] = await api.listApprovals(COS, "pending");
+    await api.resolveApproval(COS, approval!.id, { approved: false });
+    a.waitFor(`!${waiting}`, 30_000);
+    expect((await api.listConversations()).some((c) => c.needsApproval)).toBe(false);
+  });
+
+  it("gives a second User only the conversations of that User", async () => {
+    let token: string | null = null;
+    const other = createApiClient({
+      baseUrl: servers.webUrl,
+      auth: { kind: "bearer", getToken: () => token, onToken: (next) => void (token = next) },
+      fetch: (input, init) => {
+        const headers = new Headers(init?.headers);
+        headers.set("origin", servers.webUrl);
+        return fetch(input, { ...init, headers });
+      },
+    });
+    await other.signUpEmail({ name: "Sam", email: `other-${email}`, password });
+    const mine = await api.listConversations();
+    const theirs = await other.listConversations();
+    expect(theirs.map((c) => [c.kind, c.unread, c.needsApproval])).toEqual([["bot", 0, false]]);
+    expect(mine.map((c) => c.id)).not.toContain(theirs[0]!.id);
+    for (const c of mine)
+      await expect(other.readConversation(c.kind, c.id, new Date().toISOString())).rejects.toMatchObject({
+        status: 404,
+      });
+  });
+
   it("remembers that the User hid it, and the keyboard shows it again", () => {
     go("/tasks", text("Ship the price page"));
     a.clickButton("Hide sidebar");

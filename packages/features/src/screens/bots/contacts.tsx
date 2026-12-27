@@ -1,5 +1,5 @@
-import { useBots, useChannels, useGroups } from "@duckbot/data";
-import type { Bot, MemberBot } from "@duckbot/domain";
+import { useBots, useChannels, useConversations, useGroups, usePageVisible } from "@duckbot/data";
+import { messageTime, type Bot, type ConversationKind, type MemberBot } from "@duckbot/domain";
 import type { DuckCharacter, SidebarItem } from "@duckbot/ui";
 import { useEffect, useRef } from "react";
 import { useUserText } from "../../app/config";
@@ -21,7 +21,8 @@ const isLive = (item: { archived: boolean }) => !item.archived;
 
 /**
  * The rows of the sidebar: the Chief of Staff is pinned, then all other Bots, Groups and Channels are
- * `Recent`. Archived Groups and Channels hide.
+ * `Recent`, the newest message first (without a message: the creation time). Archived Groups and
+ * Channels hide. The status is one line: an open Approval, then `Paused`, then the last message.
  */
 export function useSidebarRows(): { pinned: SidebarItem[]; recent: SidebarItem[] } {
   const nav = useNavigation();
@@ -29,19 +30,41 @@ export function useSidebarRows(): { pinned: SidebarItem[]; recent: SidebarItem[]
   const bots = useBots();
   const groups = useGroups();
   const channels = useChannels();
-  const row = (path: string) => ({ active: nav.pathname === path, onSelect: () => nav.navigate(path) });
+  const conversations = useConversations();
+  const visible = usePageVisible();
+  const timeZone = session.me?.user.timezone ?? "UTC";
+  const now = new Date();
+  const row = (kind: ConversationKind, item: { id: string; createdAt: string }, path: string, idle?: string) => {
+    const summary = conversations.data?.find((c) => c.kind === kind && c.id === item.id);
+    const last = summary?.lastMessage;
+    const active = nav.pathname === path;
+    const preview = summary?.needsApproval ? "Needs your Approval" : last?.text || idle;
+    return {
+      at: last?.at ?? item.createdAt,
+      active,
+      onSelect: () => nav.navigate(path),
+      ...(preview ? { preview } : {}),
+      ...(summary?.needsApproval ? { status: "approval" as const } : {}),
+      ...(last ? { time: messageTime(last.at, now, timeZone) } : {}),
+      // The User sees the open conversation now. The server gets its read position a moment later.
+      unread: active && visible ? 0 : (summary?.unread ?? 0),
+    };
+  };
   const pinned: SidebarItem[] = [];
-  const recent: SidebarItem[] = [];
+  const recent: Array<SidebarItem & { at: string }> = [];
   for (const b of bots.data ?? session.me?.bots ?? []) {
-    const preview = b.status === "paused" ? "Paused" : b.lastReplyPreview || b.description;
-    (b.role === "chief-of-staff" ? pinned : recent).push({
+    const { at, ...shown } = row("bot", b, `/chat/${b.slug}`, b.lastReplyPreview || b.description);
+    const paused = b.status === "paused" && shown.status !== "approval";
+    const item = {
       id: b.slug,
       kind: "bot",
       name: b.name,
       characters: [botCharacter(b)],
-      ...(preview ? { preview } : {}),
-      ...row(`/chat/${b.slug}`),
-    });
+      ...shown,
+      ...(paused ? { preview: "Paused" } : {}),
+    } satisfies SidebarItem;
+    if (b.role === "chief-of-staff") pinned.push(item);
+    else recent.push({ ...item, at });
   }
   for (const g of (groups.data ?? []).filter(isLive))
     recent.push({
@@ -49,18 +72,22 @@ export function useSidebarRows(): { pinned: SidebarItem[]; recent: SidebarItem[]
       kind: "group",
       name: g.name,
       characters: pairOf(g.members),
-      preview: g.members.map((m) => m.name).join(", "),
-      ...row(`/groups/${g.id}`),
+      ...row("group", g, `/groups/${g.id}`, g.members.map((m) => m.name).join(", ")),
     });
   for (const c of (channels.data ?? []).filter(isLive))
     recent.push({
       id: c.id,
       kind: "channel",
       name: c.slug,
-      ...(c.description ? { preview: c.description } : {}),
-      ...row(`/channels/${c.slug}`),
+      ...row("channel", c, `/channels/${c.slug}`, c.description),
     });
-  return { pinned, recent };
+  recent.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  return { pinned, recent: recent.map(({ at: _, ...item }) => item) };
+}
+
+/** Time of the newest message on the screen, for `useMarkConversationRead`. */
+export function newestAt(times: ReadonlyArray<string | null>): string | undefined {
+  return times.reduce<string | undefined>((max, at) => (at && (!max || at > max) ? at : max), undefined);
 }
 
 const LAST_CONVERSATION = "last-conversation";

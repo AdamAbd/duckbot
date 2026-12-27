@@ -3,6 +3,7 @@ import {
   useGroupRoundActions,
   useGroupState,
   useGroups,
+  useMarkConversationRead,
   usePostGroupMessage,
   useSurfaceLive,
   useUpdateGroup,
@@ -28,7 +29,7 @@ import { NotFoundScreen, useDocumentTitle, useRouteParams } from "../../app/rout
 import { useNavigation } from "../../navigation";
 import { useOutbox, type Deliver } from "../chat/outbox";
 import { isNothingToReportMessage } from "../chat/thread-model";
-import { pairOf } from "../bots/contacts";
+import { newestAt, pairOf } from "../bots/contacts";
 import { ArchivedComposer, SurfaceComposer } from "../bots/surface-composer";
 import { SurfaceLoadError, SurfaceRefreshError, surfaceLoad } from "../bots/surface-load";
 import { SurfaceMenu } from "../bots/surface-menu";
@@ -141,6 +142,7 @@ function GroupTopBar({ group }: { group: GroupView }) {
 function GroupThread({ id, state, notice }: { id: string; state: GroupState; notice: ReactNode }) {
   const { group } = state;
   useDocumentTitle(group.name);
+  useMarkConversationRead("group", id, newestAt(state.messages.map((m) => m.createdAt)));
   const time = useSurfaceTime();
   const rounds = useGroupRoundActions(id);
   const { sendOnce } = useOutbox(draftKeyOf(id));
