@@ -15,6 +15,67 @@ Use automated tests for repeatable checks. Use mobile devices to verify platform
 
 Continuous integration must use fakes for paid third-party services. A live Cloudflare test session must cost at most US$1 per service. See the [monorepo testing notes](./architecture/monorepo.md#testing).
 
+## Pictures of every feature group
+
+One command saves a light and a dark picture of each screen in the 21 feature groups of the [UI plan](./roadmap/phase-3-ui.md). It uses 390 px and 1440 px. All services are fakes, and all data is sample data. The command starts its own servers.
+
+| Command | Result |
+|---|---|
+| `vp run web#screens` | Saves all pictures and `manifest.json`. |
+| `vp run web#screens e2e/screens/chat.screens.ts` | Saves only the groups of one file. Pictures of another commit in the folder are removed first. |
+| `vp run web#screens:compare <before> <after>` | Compares two folders. Use absolute paths. It lists each different picture. It fails when a file is only in one folder. |
+
+Set `SCREENS_OUT` to an absolute path to select the output folder. The default is `apps/web/test-results/screens`, which Git ignores. The 390 px pictures come from the web application in a narrow window with the sidebar closed.
+
+The [screen list](../apps/web/e2e/screens/groups.ts) contains each picture and each group that is not in the code. Add a new screen there and in the applicable `*.screens.ts` file.
+
+### Run on a Linux box
+
+Use Linux for each picture that you compare with the baseline. Fonts are different on macOS. The box needs Git, Node.js, Vite+, and `agent-browser` with its Chrome. Give it at least 4 CPU cores and 8 GB of memory. The box needs no account and no `.env` or `.dev.vars` file.
+
+1. Push your branch. Clone the repository on the box, then check out the branch.
+2. Run `vp install`.
+
+3. If Chrome runs as root, set its flags:
+
+   ```sh
+   export AGENT_BROWSER_ARGS=--no-sandbox,--disable-dev-shm-usage
+   ```
+
+4. Save the pictures. This step takes about three minutes:
+
+   ```sh
+   SCREENS_OUT=/tmp/screens/after vp run web#screens
+   ```
+
+5. Put the folder in one archive on the box:
+
+   ```sh
+   tar czf /tmp/after.tar.gz -C /tmp/screens after
+   ```
+
+6. Copy the archive to your computer with the copy command of the box service, for example `scp <box>:/tmp/after.tar.gz .`. Do not copy the pictures one by one. Then extract it:
+
+   ```sh
+   mkdir -p /tmp/screens
+   tar xzf after.tar.gz -C /tmp/screens
+   ```
+
+7. Delete the box.
+
+### Compare with the baseline
+
+The [Phase 3 baseline](./baseline/phase-3/README.md) records the application before the visual changes. Download its pictures on your computer, then compare them with the extracted folder:
+
+```sh
+mkdir -p /tmp/baseline
+gh release download phase-3-baseline --pattern phase-3-baseline-screens.tar.gz --dir /tmp/baseline
+tar xzf /tmp/baseline/phase-3-baseline-screens.tar.gz -C /tmp/baseline
+vp run web#screens:compare /tmp/baseline/screens /tmp/screens/after
+```
+
+The command sets fixed times, durations, and random IDs in the pictures. Dates in Desk, Memory, and Routines change with the day. Two runs on the same commit give the same files, but about 20 pictures can differ by some pixels, and a long chat can stop at a different scroll position. Examine each picture that the comparison lists.
+
 ## Mobile test workflow
 
 1. Run `vp run mobile#typecheck` to check the mobile application and shared native components.
