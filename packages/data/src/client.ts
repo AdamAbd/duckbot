@@ -237,6 +237,8 @@ export function createApiClient(options: ApiClientOptions) {
     updateMe: (body: RouteBody<"updateMe">) => call("updateMe", { body }),
     listBots: () => call("listBots"),
     getBot: (bot: string) => call("getBot", { params: { bot } }),
+    setReaction: (bot: string, id: string, emoji: string | null) =>
+      call("setReaction", { params: { bot, id }, body: { emoji } }),
     listMessages: (bot: string, thread?: string) => call("listMessages", { params: { bot }, query: { thread } }),
     wsTicket: (bot: string) => call("wsTicket", { params: { bot } }),
     listApprovals: (bot: string, status?: string) => call("listApprovals", { params: { bot }, query: { status } }),

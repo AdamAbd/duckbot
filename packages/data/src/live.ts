@@ -1,4 +1,4 @@
-import type { CodingRun, WorkStep } from "@duckbot/domain";
+import type { CodingRun, Reaction, WorkStep } from "@duckbot/domain";
 import {
   DUCKBOT_EVENTS,
   parseDuckbotEvent,
@@ -31,6 +31,8 @@ export interface LiveState {
   approvalVersion?: number;
   /** Bumps when a message was persisted: refetch `useMessages`. */
   threadVersion: Record<string, number>;
+  /** Reactions on the reply of a run while it streams. A saved message has its reactions in `useMessages`. */
+  reactions?: Record<string, Reaction[]>;
   /** Bumps when a Desk item was added or changed: refetch `useDesk`. */
   deskVersion: number;
   /** Bumps when the server wrote a new summary of this chat: refetch `useConversations`. */
@@ -115,9 +117,13 @@ export function reduceLive(state: LiveState, event: DuckbotEvent): LiveState {
         approvalVersion: (state.approvalVersion ?? 0) + 1,
         approvals: { ...state.approvals, [event.value.approvalId]: event.value.status },
       };
+    case DUCKBOT_EVENTS.reactionUpdated:
     case DUCKBOT_EVENTS.threadUpdated:
       return {
         ...state,
+        ...("reactions" in event.value && event.value.runId
+          ? { reactions: { ...state.reactions, [event.value.runId]: event.value.reactions } }
+          : {}),
         threadVersion: {
           ...state.threadVersion,
           [event.value.threadId]: (state.threadVersion[event.value.threadId] ?? 0) + 1,
