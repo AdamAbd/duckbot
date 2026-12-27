@@ -3013,8 +3013,11 @@ export class BotAgent extends Agent<HarnessEnv> {
   /** Stop: no new work, no alarms, no sockets. Returns when all running work has ended. */
   async prepareDeletion(): Promise<void> {
     if (this.deletion === "deleted") return;
+    const first = !this.deletion;
     this.ctx.storage.kv.put(DELETION_KEY, "deleting");
     this.deletion = "deleting";
+    // Only the first attempt: a later one would post again. From here this Bot starts no new Run.
+    if (first) await this.releaseDependentTasks();
     for (const s of await this.listSchedules()) await this.cancelSchedule(s.id);
     for (const connection of this.getConnections()) connection.close(1000, "Bot deleted");
     await this.coding().stopAll();
@@ -3036,8 +3039,7 @@ export class BotAgent extends Agent<HarnessEnv> {
    * Tasks of other Bots that waited only on this Bot's Tasks become ready: post in their Threads.
    * A failed post must not keep the private data of the Bot, so it is only logged.
    */
-  async releaseDependentTasks(): Promise<void> {
-    if (this.deletion === "deleted") return;
+  private async releaseDependentTasks(): Promise<void> {
     try {
       const open = this.taskStore()
         .list()

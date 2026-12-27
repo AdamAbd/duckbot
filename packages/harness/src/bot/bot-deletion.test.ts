@@ -519,6 +519,10 @@ describe("Delete Bot", () => {
       const task = await w.bot(NEIGHBOR).createTask({ title, dependsOn }, user);
       await w.bot(NEIGHBOR).linkTaskThread(task.id, { channelId: "chn_1", channelSlug: "launch", threadId });
     }
+    // The stop fails one time. The second attempt must not post again.
+    w.fault = { match: FAILURES.stop };
+    expect(await w.hub().deleteBot(VICTIM)).toEqual(DELETING);
+    w.fault = null;
     expect(await w.hub().deleteBot(VICTIM)).toEqual(DELETED);
     const posts = rows(w.storage("ChannelDO", "user_1:chn_1").db, "channel_posts").map((r) => r.markdown);
     expect(posts.filter((p) => String(p).startsWith("Task ready"))).toEqual(["Task ready: Write"]);

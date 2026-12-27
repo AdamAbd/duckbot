@@ -96,6 +96,10 @@ export class TaskBoard {
     });
   }
 
+  private async withApproval(task: TaskView): Promise<TaskView> {
+    return (await this.withApprovals([task]))[0]!;
+  }
+
   /** All Tasks of all Bots (or one Bot), newest change first, filtered. */
   async list(query: BoardQuery = {}): Promise<TaskView[]> {
     return this.withApprovals(await this.stored(query));
@@ -103,8 +107,7 @@ export class TaskBoard {
 
   /** One Task as the User sees it. */
   async get(taskId: string): Promise<TaskView> {
-    const [task] = await this.withApprovals([(await this.find(taskId)).task]);
-    return task!;
+    return this.withApproval((await this.find(taskId)).task);
   }
 
   private async stored(query: BoardQuery = {}): Promise<TaskView[]> {
@@ -146,7 +149,7 @@ export class TaskBoard {
     const depsMet = raw["status"] === "in_progress" && actor.kind !== "user" ? await this.depsMet(task) : undefined;
     const result = await owner.updateTask(taskId, raw, actor, depsMet === undefined ? {} : { depsMet });
     await this.afterChanges(result.change ? [result.change] : []);
-    return (await this.withApprovals([result.task]))[0]!;
+    return this.withApproval(result.task);
   }
 
   move(taskId: string, status: TaskStatus, actor: TaskActor): Promise<TaskView> {
@@ -157,19 +160,19 @@ export class TaskBoard {
     const { task, owner } = await this.find(taskId);
     const result = await owner.claimTask(taskId, holder, durationMs, { depsMet: await this.depsMet(task) });
     await this.afterChanges(result.change ? [result.change] : []);
-    return (await this.withApprovals([result.task]))[0]!;
+    return this.withApproval(result.task);
   }
 
   async release(taskId: string, actor: TaskActor): Promise<TaskView> {
     const { owner } = await this.find(taskId);
     const result = await owner.releaseTask(taskId, actor);
     await this.afterChanges(result.change ? [result.change] : []);
-    return (await this.withApprovals([result.task]))[0]!;
+    return this.withApproval(result.task);
   }
 
   async linkThread(taskId: string, thread: TaskThreadLink | null): Promise<TaskView> {
     const { owner } = await this.find(taskId);
-    return (await this.withApprovals([await owner.linkTaskThread(taskId, thread)]))[0]!;
+    return this.withApproval(await owner.linkTaskThread(taskId, thread));
   }
 
   /**

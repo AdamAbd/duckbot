@@ -252,8 +252,8 @@ export function proactivityTools(engine: Proactivity, { background }: { backgrou
 /**
  * Task tools. With a `board` (M7), status changes follow the Lease rules across all Bots of the
  * User, and `claim_task` / `release_task` hold a time-limited Lease so two Bots never work on the
- * same Task. `workOn` records the Task that the Run works on (null: it stopped), so an Approval of
- * the Run shows on that Task.
+ * same Task. `workOn` records that the Run works on a Task, or stopped (`working` is false), so
+ * an Approval of the Run shows on that Task.
  */
 export function taskTools(
   store: TaskStore,
@@ -318,7 +318,7 @@ export function taskTools(
       {
         name: "claim_task",
         description:
-          "Claim a Task before you work on it: it moves to in_progress and you hold a Lease (default 30 minutes). Claim again to renew. It fails when another Bot or agent holds it.",
+          "Claim a Task before you work on it: it moves to in_progress and you hold a Lease (default 30 minutes). Claim again to renew, or to continue in a later turn. It fails when another Bot or agent holds it.",
         source: "builtin",
         inputSchema: ClaimTask,
         actionClass: "read",
