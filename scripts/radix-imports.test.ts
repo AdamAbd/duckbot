@@ -29,7 +29,6 @@ const STILL_ON_RADIX = [
   "progress",
   "radio-group",
   "scroll-area",
-  "select",
   "separator",
   "sidebar",
   "slider",
