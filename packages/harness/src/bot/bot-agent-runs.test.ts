@@ -1,6 +1,7 @@
 import * as schema from "@duckbot/db/bot-agent";
 import {
   botAgentName,
+  BotUsage,
   chatFileKey,
   isRoutineChange,
   parseDreamPlan,
@@ -127,6 +128,7 @@ function setup() {
   const reviews: string[] = [];
   const dreams: string[] = [];
   const reviewer = { allow: false };
+  const chat: { vendor: TurnModel["vendor"] } = { vendor: "openai" };
   class TestBot extends BotAgent {
     protected override async createAutoReviewer(): Promise<AutoReviewer> {
       return async (_action, { userRequest }) => {
@@ -161,7 +163,7 @@ function setup() {
         seen.push(structuredClone(options.messages));
         return stream(options);
       };
-      return [{ adapter, vendor: "openai", modelId: "echo" }];
+      return [{ adapter, vendor: chat.vendor, modelId: "echo" }];
     }
   }
   const boot = () => {
@@ -189,6 +191,7 @@ function setup() {
     user,
     obey,
     dreams,
+    chat,
   };
 }
 
@@ -218,6 +221,25 @@ const send = (bot: InstanceType<typeof BotAgent>, runId: string, threadId: strin
   (
     bot as unknown as { handleUserMessage(c: null, threadId: string, runId: string, text: string): void }
   ).handleUserMessage(null, threadId, runId, text);
+
+describe("Usage of a Bot", () => {
+  it("answers with valid rows after a direct chat with a Coding Agent", async () => {
+    const t = setup();
+    const bot = t.boot();
+    t.chat.vendor = "codex";
+    send(bot, "run_1", "main", "Hello");
+    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
+    // A row from another version must not break the page.
+    const [stored] = t.db.select().from(schema.usageDaily).all();
+    t.db
+      .insert(schema.usageDaily)
+      .values({ ...stored!, vendor: "retired-vendor" })
+      .run();
+
+    const rows = BotUsage.array().parse(await bot.usage([stored!.day]));
+    expect(rows).toMatchObject([{ vendor: "codex", runs: 1 }]);
+  });
+});
 
 describe("Background Approvals and chat messages (EG-06)", () => {
   it("keeps the Approval of a background Run open when the User writes in the same thread", async () => {

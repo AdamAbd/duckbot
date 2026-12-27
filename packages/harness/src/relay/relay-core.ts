@@ -357,7 +357,7 @@ export class RelayCore {
     }
     if (kind === "event") {
       const parsed = BridgeEventFrame.safeParse(raw);
-      if (parsed.success) await this.onEvent(att.desktopId, parsed.data.name, parsed.data.payload);
+      if (parsed.success) await this.onEvent(att.desktopId, parsed.data.name, parsed.data.payload, parsed.data.at);
     }
   }
 
@@ -494,7 +494,7 @@ export class RelayCore {
     }
   }
 
-  private async onEvent(desktopId: string, name: string, payload: unknown): Promise<void> {
+  private async onEvent(desktopId: string, name: string, payload: unknown, at: number): Promise<void> {
     if (!(name in BridgeEventPayloads)) return;
     switch (name) {
       case "session.event":
@@ -535,7 +535,8 @@ export class RelayCore {
             sevenDayPercent: seven?.usedPercent ?? null,
             fiveHourResetsAt: five?.resetsAt ? new Date(five.resetsAt).toISOString() : null,
             sevenDayResetsAt: seven?.resetsAt ? new Date(seven.resetsAt).toISOString() : null,
-            checkedAt: new Date(this.p.now()).toISOString(),
+            // The Desktop checked at `at`. The event can arrive later, after a reconnect.
+            checkedAt: new Date(Math.min(at, this.p.now())).toISOString(),
           })
           .catch(() => undefined);
         return;

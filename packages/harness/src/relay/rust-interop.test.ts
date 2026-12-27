@@ -212,18 +212,19 @@ async function rustDeviceKey() {
 function setup() {
   const sockets: CaptureSocket[] = [];
   const delivered: RelayRunEvent[] = [];
+  const usage: unknown[] = [];
   const relay = new RelayCore({
     sql: fakeDoStorage().sql,
     sockets: () => sockets.filter((s) => !s.closed),
     lastPing: () => null,
     now: () => Date.now(),
     deliverToBot: async (_bot, e) => void delivered.push(e),
-    recordUsage: async () => undefined,
+    recordUsage: async (snapshot) => void usage.push(snapshot),
     onDesktopOnline: async () => undefined,
     verify: verifyEd25519,
     randomNonce,
   });
-  return { relay, sockets, delivered };
+  return { relay, sockets, delivered, usage };
 }
 
 async function handshake(t: ReturnType<typeof setup>, opts: { forge?: boolean; activeRuns?: string[] } = {}) {
@@ -280,6 +281,29 @@ describe("Rust daemon interoperability (frames exactly as the daemon emits them)
     // folders.changed event (service.rs `projects_payload`).
     await t.relay.onMessage(socket, rust.event("folders.changed", '{"folders":[],"updatedAt":1765440000123}'));
     await expect.poll(() => t.relay.getDesktop(desktopId)?.folders.length).toBe(0);
+  });
+
+  it("stores the numbers and the check time of usage.snapshot, and nothing else", async () => {
+    const t = setup();
+    const { socket, desktopId } = await handshake(t);
+    // The daemon keeps events while it is offline, so a snapshot can arrive long after the check.
+    const payload =
+      '{"accountId":"private","agent":"codex","limits":[{"name":"5h","resetsAt":1765450000000,"token":"private","usedPercent":42.0}],"source":"app_server"}';
+    await t.relay.onMessage(socket, rust.event("usage.snapshot", payload, 1765440000000));
+    expect(t.usage).toEqual([
+      {
+        desktopId,
+        agent: "codex",
+        fiveHourPercent: 42,
+        fiveHourResetsAt: new Date(1765450000000).toISOString(),
+        sevenDayPercent: null,
+        sevenDayResetsAt: null,
+        checkedAt: new Date(1765440000000).toISOString(),
+      },
+    ]);
+    // A Desktop clock that runs ahead cannot give a check time in the future.
+    await t.relay.onMessage(socket, rust.event("usage.snapshot", payload, Date.now() + 3_600_000));
+    expect(Date.parse((t.usage[1] as { checkedAt: string }).checkedAt)).toBeLessThanOrEqual(Date.now());
   });
 
   it("a signature from another key closes 4401; protocol 2 closes 4426", async () => {

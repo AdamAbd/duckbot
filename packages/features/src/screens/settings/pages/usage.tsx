@@ -1,5 +1,5 @@
 import { useBots, useUsage, useNotificationSettings, useUpdateNotificationSettings } from "@duckbot/data";
-import { checkedLabel, type BotUsage, type UsageView } from "@duckbot/domain";
+import { checkedLabel, ModelVendor, type BotUsage, type UsageView } from "@duckbot/domain";
 import { Box, ListSection, Switch, Text } from "@duckbot/ui";
 import { useTimezone } from "../../desk/shared";
 import { vendorLabel } from "../catalog";
@@ -13,16 +13,18 @@ function compact(n: number): string {
 
 /** Part 1 rows (ADR 0009): Duck Bot BYOK data only. Tokens and Runs, never money. */
 export function usageRows(rows: BotUsage[], botNames: Map<string, string>) {
-  const vendors = new Map<string, number>();
+  const vendors = new Map<ModelVendor, number>();
   const bots = new Map<string, number>();
   for (const r of rows) {
-    vendors.set(r.vendor, (vendors.get(r.vendor) ?? 0) + r.inputTokens + r.outputTokens);
+    // A Coding Agent has no BYOK Key, so its Runs count for the Bot only.
+    const vendor = ModelVendor.safeParse(r.vendor);
+    if (vendor.success) vendors.set(vendor.data, (vendors.get(vendor.data) ?? 0) + r.inputTokens + r.outputTokens);
     bots.set(r.botId, (bots.get(r.botId) ?? 0) + r.runs);
   }
   return {
     vendors: [...vendors].map(([vendor, tokens]) => ({
       id: `vendor-${vendor}`,
-      title: vendorLabel(vendor as BotUsage["vendor"]),
+      title: vendorLabel(vendor),
       description: `${compact(tokens)} tokens this week · your key`,
     })),
     bots: [...bots].map(([botId, runs]) => ({

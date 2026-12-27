@@ -189,7 +189,7 @@ Each Coding Agent has a `5-hour` limit and a `Weekly` limit. Each limit has one 
 
 Four mandatory safety rules apply to the Coding Agent usage section:
 
-1. Read vendor limits only through official interfaces (for Claude Code, statusline JSON `rate_limits.five_hour` and `rate_limits.seven_day` during an active interactive subscription session). Never read OS Keychain or local token files, and never call vendor endpoints directly.
+1. Read vendor limits only through [official interfaces](../adr/0009-usage-official-interfaces-only.md#interfaces). Read them only during a direct chat with a Coding Agent on a Desktop. Never read OS Keychain or local token files, and never call vendor endpoints directly.
 2. Routines and Heartbeats must never appear under Coding Agent vendor limits. Heartbeats use a BYOK Model ([ADR 0001](../adr/0001-bot-durable-object-schedules-computer-executes.md), [ADR 0007](../adr/0007-byok-everything.md)); scheduled Coding Agent Runs follow [ADR 0005](../adr/0005-scheduled-coding-agents-cloud-scheduler.md).
 3. Always show when vendor data was captured (for example, `checked 10:12`).
 4. Send only numeric usage percentages and reset times to the cloud, never login tokens. Show no money amounts.
