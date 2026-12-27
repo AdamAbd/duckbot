@@ -55,6 +55,19 @@ describe("Channel Task links (M7)", () => {
     expect(bots.started).toHaveLength(0);
   });
 
+  it("opens one Thread for two requests with the same key, and a new Thread for a new key", () => {
+    const { engine } = setup();
+    const input = { title: "Fix the flaky test", taskId: "task_1", bot: "code-bot", idempotencyKey: "discuss_1" };
+    const threadId = engine.linkTask(input);
+    expect(engine.linkTask(input)).toBe(threadId);
+    expect(engine.state().threads.filter((t) => t.opening.cards.length > 0)).toHaveLength(1);
+    expect(engine.linkTask({ ...input, idempotencyKey: "discuss_2" })).not.toBe(threadId);
+    const existing = { ...input, threadId, idempotencyKey: "discuss_3" };
+    engine.linkTask(existing);
+    engine.linkTask(existing);
+    expect(engine.thread(threadId).replies).toHaveLength(1);
+  });
+
   it("adds the Task card to an existing Thread", async () => {
     const { engine } = setup();
     const threadId = await engine.postThread({ markdown: "Let's talk about tests", wake: false });

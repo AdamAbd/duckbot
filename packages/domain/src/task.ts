@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { MINUTE_MS } from "./clock";
+import { IdempotencyKey } from "./collaboration";
 import { Id, Timestamp } from "./ids";
 
 export const TaskStatus = z.enum(["todo", "in_progress", "blocked", "done"]);
@@ -89,9 +90,12 @@ export function canTransition(from: TaskStatus, to: TaskStatus): boolean {
   return from === to || TRANSITIONS[from].includes(to);
 }
 
-/** A Task can start only when every dependency is `done`. */
+/**
+ * A Task can start only when every dependency is `done`. `statusById` must hold every Task of the
+ * User: a dependency that is not in it was deleted with its Bot, and it blocks nothing.
+ */
 export function dependenciesMet(task: Pick<Task, "dependsOn">, statusById: ReadonlyMap<string, TaskStatus>): boolean {
-  return task.dependsOn.every((id) => statusById.get(id) === "done");
+  return task.dependsOn.every((id) => (statusById.get(id) ?? "done") === "done");
 }
 
 export function isLeaseActive(lease: Lease | null, now: Date): boolean {
@@ -181,7 +185,7 @@ export class TaskRuleError extends Error {
 
 /**
  * Release a Lease. Only its holder or the User can release it. The Task goes back to `todo`
- * unless it is `done` or `blocked`.
+ * unless it is `done`.
  */
 export function releaseLease(
   task: Pick<Task, "status" | "lease">,
@@ -193,7 +197,7 @@ export function releaseLease(
   if (actor.kind !== "user" && current.lease.botId !== actor.id) {
     throw new LeaseConflictError(current.lease.botId, current.lease.holderName);
   }
-  return { status: current.status === "in_progress" ? "todo" : current.status, lease: null };
+  return { status: current.status === "done" ? "done" : "todo", lease: null };
 }
 
 /**
@@ -206,11 +210,11 @@ export function releaseLease(
  * - `blocked` keeps the Lease, so the holder can resume; the Lease still expires.
  */
 export function moveTask(
-  task: Pick<Task, "status" | "lease" | "dependsOn">,
+  task: Pick<Task, "status" | "lease">,
   to: TaskStatus,
   actor: TaskActor,
   now: Date,
-  options: { statusById?: ReadonlyMap<string, TaskStatus>; durationMs?: number } = {},
+  options: { depsMet?: boolean; durationMs?: number } = {},
 ): { status: TaskStatus; lease: Lease | null } {
   const current = releaseExpiredLease(task, now);
   if (!canTransition(current.status, to)) {
@@ -223,7 +227,7 @@ export function moveTask(
   if (to === "blocked") return { status: to, lease: current.lease };
   // to === "in_progress"
   if (actor.kind === "user") return { status: to, lease: current.lease };
-  if (options.statusById && !dependenciesMet(task, options.statusById)) {
+  if (options.depsMet === false) {
     throw new TaskRuleError("conflict", "This Task waits on other Tasks");
   }
   return claimTask({ status: current.status, lease: current.lease }, actor, now, options.durationMs);
@@ -270,11 +274,15 @@ export function boardLabels(tasks: ReadonlyArray<Pick<Task, "labels">>): string[
   return [...new Set(tasks.flatMap((t) => t.labels))].sort();
 }
 
-/** Plain Lease line for a card or the Task detail: `Code Bot has it until 10:32`. */
+/** Name of the holder for the User. */
+export function leaseHolderName(lease: Lease): string {
+  return lease.holderName || (lease.holderKind === "agent" ? "A coding agent" : "A Bot");
+}
+
+/** Plain Lease line for a card: `Code Bot has it until 10:32`. */
 export function leaseLine(lease: Lease | null, now: Date, formatTime: (d: Date) => string): string {
   if (!isLeaseActive(lease, now)) return "";
-  const who = lease!.holderName || (lease!.holderKind === "agent" ? "A coding agent" : "A Bot");
-  return `${who} has it until ${formatTime(new Date(lease!.expiresAt))}`;
+  return `${leaseHolderName(lease!)} has it until ${formatTime(new Date(lease!.expiresAt))}`;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -346,6 +354,7 @@ export type MoveTaskInput = z.infer<typeof MoveTaskInput>;
 export const LinkTaskThreadInput = z.object({
   channel: z.string().trim().min(1).max(64),
   threadId: Id.optional(),
+  idempotencyKey: IdempotencyKey.optional(),
 });
 export type LinkTaskThreadInput = z.infer<typeof LinkTaskThreadInput>;
 

@@ -334,4 +334,22 @@ describe("M7 Tasks link to Channel Threads", () => {
     // Unlink keeps the Thread but clears the Task's link.
     expect((await api.unlinkTaskThread(next.id)).thread).toBeNull();
   }, 60_000);
+
+  it("Discuss gives one Thread for simultaneous requests and for a retry", async () => {
+    const task = await api.createTask({ bot: "code-bot", title: "Discuss one time" });
+    const threads = async () =>
+      (await api.channelState("launch")).threads.filter((t) => t.opening.markdown === "Task: Discuss one time");
+    const body = { channel: "launch", idempotencyKey: `discuss_${crypto.randomUUID()}` };
+    const answers = await Promise.all([1, 2, 3].map(() => api.linkTaskThread(task.id, body)));
+    const threadId = answers[0]!.thread!.threadId;
+    expect(answers.map((t) => t.thread?.threadId)).toEqual([threadId, threadId, threadId]);
+    // The answer was lost: the same request again, then a new dialog with a new key.
+    expect((await api.linkTaskThread(task.id, body)).thread?.threadId).toBe(threadId);
+    const again = { channel: "launch", idempotencyKey: `discuss_${crypto.randomUUID()}` };
+    expect((await api.linkTaskThread(task.id, again)).thread?.threadId).toBe(threadId);
+    // The link was not saved, but the Channel has the Thread: the key finds it.
+    await api.unlinkTaskThread(task.id);
+    expect((await api.linkTaskThread(task.id, body)).thread?.threadId).toBe(threadId);
+    expect(await threads()).toHaveLength(1);
+  });
 });

@@ -54,6 +54,14 @@ export interface ChannelPorts {
   now(): number;
 }
 
+export interface LinkTaskInput {
+  title: string;
+  taskId: string;
+  bot: string;
+  threadId?: string;
+  idempotencyKey?: string;
+}
+
 export interface ReplyInput {
   markdown: string;
   attachments?: ChannelAttachment[];
@@ -494,8 +502,12 @@ export class ChannelEngine {
    * M7 Task detail `Discuss`: open a Thread about a Task (User author) with the Task card, or add
    * the card to an existing Thread. Does not wake Bots (the User writes next).
    */
-  linkTask(input: { title: string; taskId: string; bot: string; threadId?: string }): string {
+  linkTask(input: LinkTaskInput): string {
     const config = this.requireConfig();
+    const { idempotencyKey } = input;
+    const markdown = `${input.threadId ? "Linked Task" : "Task"}: ${input.title}`;
+    const saved = this.savedPost(idempotencyKey, markdown, input.threadId ?? null);
+    if (saved) return saved.threadId;
     this.assertOpen(config);
     const card: SurfaceCard[] = [
       { type: "task", taskId: input.taskId, title: input.title.slice(0, 200), bot: input.bot },
@@ -503,12 +515,12 @@ export class ChannelEngine {
     if (input.threadId) {
       const t = this.db.select().from(schema.threads).where(eq(schema.threads.id, input.threadId)).get();
       if (!t) throw new Error("[not_found] Thread not found");
-      this.addPost(t.id, { kind: "system" }, `Linked Task: ${input.title}`, { cards: card });
+      this.addPost(t.id, { kind: "system" }, markdown, { cards: card, idempotencyKey });
       this.ports.changed(t.id);
       return t.id;
     }
     // The Task card carries the Task id; no `task=` label, so the Thread stays calm.
-    const threadId = this.createThread({ kind: "user" }, `Task: ${input.title}`, {}, [], card);
+    const threadId = this.createThread({ kind: "user" }, markdown, {}, [], card, idempotencyKey);
     this.ports.changed(null);
     return threadId;
   }

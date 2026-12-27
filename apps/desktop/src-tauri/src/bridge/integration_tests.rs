@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use super::fake_relay::FakeRelay;
 use super::pairing::DeviceKeyStore;
 use super::relay::ConnState;
-use super::runner::tests::fixture;
+use super::runner::tests::{fixture, write_claude_with_usage, USAGE_ANSWER};
 use super::service::{Bridge, BridgeConfig, BridgeStatus, Connection, PairMethod, UiEvent, UiSink};
 use crate::token_store::MemoryTokenStore;
 
@@ -127,6 +127,26 @@ async fn pair_detect_start_stream_permission_cancel_stop_all() {
     assert!(streamed.iter().any(|e| e["payload"]["text"] == "Working on it"));
     assert!(streamed.iter().any(|e| e["payload"]["text"] == "allowed"));
     assert!(!serde_json::to_string(&relay.events()).unwrap().contains("sk-int-secret"), "secretEnv leaked");
+
+    // --- usage.snapshot: the complete frame has numbers, reset times and the check time only ---
+    write_claude_with_usage(&fx, USAGE_ANSWER);
+    let mut chat = start_payload("run_u1", "claude-code", &fx.repo);
+    chat["auth"] = json!("local_login");
+    chat["secretEnv"] = json!({});
+    let r = relay.command("session.start", chat, T).await.unwrap();
+    assert_eq!(r["ok"], true, "{r}");
+    let mut usage = relay.wait_event(T, |e| e["name"] == "usage.snapshot").await.unwrap();
+    assert!(usage["at"].take().as_u64().is_some());
+    assert_eq!(
+        usage,
+        json!({"v": 1, "kind": "event", "name": "usage.snapshot", "at": null, "payload": {
+            "agent": "claude-code", "source": "cli", "limits": [
+                {"name": "5h", "usedPercent": 42.0, "resetsAt": 1_798_394_400_000u64}, {"name": "7d", "usedPercent": 10.0}
+            ]
+        }})
+    );
+    relay.wait_event(T, |e| e["name"] == "session.done" && e["payload"]["runId"] == "run_u1").await.unwrap();
+    assert!(!serde_json::to_string(&relay.events()).unwrap().contains("canary"), "vendor data left the Desktop");
 
     // --- session.cancel one Run (kill switch, ≤ 5 s) ---
     let r = relay.command("session.start", start_payload("run_h1", "codex", &fx.repo), T).await.unwrap();

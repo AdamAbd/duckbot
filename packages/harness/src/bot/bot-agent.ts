@@ -23,6 +23,7 @@ import {
   StartCodingRunInput,
   UpdateBotSettingsInput,
   UpdatePolicyInput,
+  UsageVendor,
   type ActionClass,
   type Approval,
   type BotUsage,
@@ -31,7 +32,6 @@ import {
   type ProfileProposal,
   type ChatMessage,
   type MessagePart,
-  type ModelVendor,
   type RunOrigin,
   canonicalModelId,
   type SlotAssignment,
@@ -2231,15 +2231,19 @@ export class BotAgent extends Agent<HarnessEnv> {
       .from(schema.usageDaily)
       .where(inArray(schema.usageDaily.day, [...days]))
       .all()
-      .filter((r) => r.vendor !== "echo")
-      .map((r) => ({
-        botId: this.ids.botId,
-        vendor: r.vendor as ModelVendor,
-        day: r.day,
-        inputTokens: r.inputTokens,
-        outputTokens: r.outputTokens,
-        runs: r.runs,
-      }));
+      .flatMap((r) => {
+        // One stored row with an unknown vendor (such as the test Model) must not break the page.
+        const vendor = UsageVendor.safeParse(r.vendor);
+        if (!vendor.success) return [];
+        return {
+          botId: this.ids.botId,
+          vendor: vendor.data,
+          day: r.day,
+          inputTokens: r.inputTokens,
+          outputTokens: r.outputTokens,
+          runs: r.runs,
+        };
+      });
   }
 
   /**

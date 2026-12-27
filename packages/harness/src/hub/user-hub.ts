@@ -1378,7 +1378,7 @@ export class UserHub extends Agent<HarnessEnv> {
       }));
   }
 
-  /** M3 seam (Bridge): store one official-statusline snapshot. Numbers and reset times only. */
+  /** M3 seam (Bridge): store one snapshot of official vendor limits. Numbers and reset times only. */
   async recordCodingAgentSnapshot(snapshot: CodingAgentUsageSnapshot): Promise<void> {
     const previous = this.db
       .select()

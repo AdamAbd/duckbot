@@ -7,6 +7,7 @@
 //! - `agents`:   Coding Agent install and login detection through the vendors' own status commands.
 //! - `runner`:   one session per Run in its own git worktree (`worktree`), vendor adapters
 //!               (`vendors`), permission forwarding, timeouts, the 5-second kill switch.
+//! - `limits`:   vendor limits from official interfaces, as numbers only (`usage.snapshot`).
 //! - `service`:  ties it together and answers relay commands; `install` wires it to Tauri.
 //!
 //! Tauri commands (`BRIDGE_COMMANDS`) are listed in `build.rs`, `capabilities/main.json`, the
@@ -17,6 +18,7 @@ mod rpc;
 #[cfg(any(test, feature = "fake-relay"))]
 pub mod fake_relay;
 pub mod folders;
+mod limits;
 // Unix-only tests (shell scripts, symlinks, process groups). Windows CI runs the rest.
 #[cfg(all(test, unix))]
 mod integration_tests;

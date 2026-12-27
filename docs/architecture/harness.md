@@ -189,7 +189,7 @@ Each Coding Agent has a `5-hour` limit and a `Weekly` limit. Each limit has one 
 
 Four mandatory safety rules apply to the Coding Agent usage section:
 
-1. Read vendor limits only through official interfaces (for Claude Code, statusline JSON `rate_limits.five_hour` and `rate_limits.seven_day` during an active interactive subscription session). Never read OS Keychain or local token files, and never call vendor endpoints directly.
+1. Read vendor limits only through [official interfaces](../adr/0009-usage-official-interfaces-only.md#interfaces). Read them only during a direct chat with a Coding Agent on a Desktop. Never read OS Keychain or local token files, and never call vendor endpoints directly.
 2. Routines and Heartbeats must never appear under Coding Agent vendor limits. Heartbeats use a BYOK Model ([ADR 0001](../adr/0001-bot-durable-object-schedules-computer-executes.md), [ADR 0007](../adr/0007-byok-everything.md)); scheduled Coding Agent Runs follow [ADR 0005](../adr/0005-scheduled-coding-agents-cloud-scheduler.md).
 3. Always show when vendor data was captured (for example, `checked 10:12`).
 4. Send only numeric usage percentages and reset times to the cloud, never login tokens. Show no money amounts.
@@ -358,8 +358,8 @@ Users manage notifications in Settings -> `Notifications`. This tab is in the `Y
 
 - **Phase 1:** The Chief of Staff manages Tasks in a List view (`/tasks`).
 - **Phase 2:** Tasks gain a Kanban board view (`/tasks?view=board`) and time-limited multi-Bot Leases.
-- **Lease (M7):** A Bot (chat tools `claim_task`, `release_task`) or an MCP Control Plane agent claims a Task. The Durable Object of the Bot that owns the Task applies the rule in one step, so only one claim wins. The holder can claim again to renew. A Lease lasts 1 to 240 minutes (30 by default). An alarm at the expiry time sends the Task back to `todo`. A Bot or an agent cannot claim a Task while its dependencies are not `done`. The User can always move or release a Task. A released Task goes back to `todo`.
-- **Task and Channel Thread (M7):** A Task can link to one Channel Thread. `Discuss` in the Task detail starts a Thread with a Task card. When a linked Task becomes ready (it goes back to `todo`, or its last dependency becomes `done`), the Thread gets a `Task ready` post and the `task-ready` Channel Trigger wakes the subscribed Bots.
+- **Lease (M7):** A Bot (chat tools `claim_task`, `release_task`) or an MCP Control Plane agent claims a Task. The Durable Object of the Bot that owns the Task applies the rule in one step, so only one claim wins. The holder can claim again to renew. A Lease lasts 1 to 240 minutes (30 by default). An alarm at the expiry time sends the Task back to `todo`. A Bot or an agent cannot claim a Task while its dependencies are not `done`. A dependency that was deleted with its Bot blocks nothing. The User can always move or release a Task. A released Task goes back to `todo`, also when it was `blocked`. The Task detail shows `Claimed by` with the holder and the end time.
+- **Task and Channel Thread (M7):** A Task can link to one Channel Thread. `Discuss` in the Task detail opens a dialog. The User selects a Channel and confirms. Duck Bot then starts a Thread with a Task card and opens it. When a linked Task becomes ready (it goes back to `todo`, or its last dependency becomes `done`), the Thread gets a `Task ready` post and the `task-ready` Channel Trigger wakes the subscribed Bots.
 - **MCP Control Plane (M7):** External Coding Agents connect to `/mcp` with OAuth 2.1 (Dynamic Client Registration, PKCE, consent). Each tool needs one scope (`tasks:read`, `tasks:write`, `channels:post`, `bots:message`). No tool resolves Approvals, reads Secrets, changes Policy, or deletes Bots or Memory. Coding Agents stay tools: a `message_bot` call starts a normal Bot run under the Bot's own Policy and Run limit.
 
 ## 5. Permissions

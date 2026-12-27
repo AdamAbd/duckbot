@@ -1,7 +1,5 @@
 import {
   ApiError,
-  useChannels,
-  useLinkTaskThread,
   useMoveTask,
   usePlatform,
   useReleaseTask,
@@ -17,7 +15,17 @@ import { useNavigation } from "../../navigation";
 import { LoadFailure } from "../desk/load-failure";
 import { hm, useBotIndex, useTimezone } from "../desk/shared";
 import { errorMessage } from "../settings/parts";
-import { botNameOf, cardLease, linkLabel, originLine, STATUS_LABELS, STATUSES } from "./task-lines";
+import { DiscussTaskDialog } from "./discuss-task-dialog";
+import {
+  botNameOf,
+  claimLine,
+  linkLabel,
+  originLine,
+  REFRESH_MS,
+  STATUS_LABELS,
+  STATUSES,
+  taskActionError,
+} from "./task-lines";
 
 /**
  * Task detail (M7, 400 right panel at `/tasks?task=`): status, Lease, dependencies, labels, link,
@@ -25,7 +33,7 @@ import { botNameOf, cardLease, linkLabel, originLine, STATUS_LABELS, STATUSES } 
  * Lease and dependency rules, so a refused change shows the server's sentence.
  */
 export function TaskPanelHost({ taskId, onClose }: { taskId: string; onClose: () => void }) {
-  const detail = useTask(taskId);
+  const detail = useTask(taskId, { refetchInterval: REFRESH_MS });
   const all = useTasks({});
   const bots = useBotIndex();
   const timeZone = useTimezone();
@@ -75,7 +83,6 @@ function TaskBody({
   const update = useUpdateTask();
   const onError = (fallback: string) => (error: unknown) => toast.error(errorMessage(error, fallback));
   const now = new Date();
-  const lease = cardLease(task, now, hm);
   const byId = new Map(others.map((o) => [o.id, o]));
 
   return (
@@ -94,21 +101,25 @@ function TaskBody({
       <TaskDetailRow label="From">
         <Text className="text-sm">{originLine(task, botName)}</Text>
       </TaskDetailRow>
-      {isLeaseActive(task.lease, now) ? (
-        <TaskDetailRow label="Lease">
-          <Text className="text-sm">{lease}</Text>
+      <TaskDetailRow label="Claimed by">
+        <Text className="text-sm">{claimLine(task, now, hm)}</Text>
+        {isLeaseActive(task.lease, now) ? (
           <Box className="flex flex-row">
             <Button
               variant="outline"
               size="sm"
               disabled={release.isPending}
-              onClick={() => release.mutate(task.id, { onError: onError("Couldn't release this task.") })}
+              onClick={() =>
+                release.mutate(task.id, {
+                  onError: (e) => toast.error(taskActionError(e, "Couldn't release this task. Try again.")),
+                })
+              }
             >
               Release
             </Button>
           </Box>
-        </TaskDetailRow>
-      ) : null}
+        ) : null}
+      </TaskDetailRow>
       {task.dependsOn.length > 0 ? (
         <TaskDetailRow label="Waits on">
           {task.dependsOn.map((id) => {
@@ -197,61 +208,49 @@ function LabelsRow({
   );
 }
 
-/** The linked Channel Thread, or `Discuss` in a Channel (a new Thread with the Task card). */
+/** The linked Channel Thread, or `Discuss`: a dialog that starts a new Thread with the Task card. */
 function ThreadRow({ task, onOpen }: { task: TaskData; onOpen: (slug: string, thread: string) => void }) {
-  const channels = useChannels();
-  const link = useLinkTaskThread();
   const unlink = useUnlinkTaskThread();
-  const open = (channels.data ?? []).filter((c) => !c.archived);
-  const [channel, setChannel] = useState("");
-  const chosen = channel || open[0]?.slug || "";
-  if (task.thread) {
-    const thread = task.thread;
-    return (
-      <TaskDetailRow label="Thread">
-        <Text className="text-sm">{`#${thread.channelSlug}`}</Text>
-        <Box className="flex flex-row gap-2">
-          <Button variant="outline" size="sm" onClick={() => onOpen(thread.channelSlug, thread.threadId)}>
-            Open thread
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={unlink.isPending}
-            onClick={() =>
-              unlink.mutate(task.id, { onError: (e) => toast.error(errorMessage(e, "Couldn't unlink the thread.")) })
-            }
-          >
-            Unlink
-          </Button>
-        </Box>
-      </TaskDetailRow>
-    );
-  }
-  if (open.length === 0) return null;
+  const [discussing, setDiscussing] = useState(false);
+  const thread = task.thread;
   return (
     <TaskDetailRow label="Thread">
+      {thread ? <Text className="text-sm">{`#${thread.channelSlug}`}</Text> : null}
       <Box className="flex flex-row gap-2">
-        <FilterSelect
-          label="Channel"
-          options={open.map((c) => ({ value: c.slug, label: `#${c.slug}` }))}
-          value={chosen}
-          onValueChange={setChannel}
-        />
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={!chosen || link.isPending}
-          onClick={() =>
-            link.mutate(
-              { task: task.id, body: { channel: chosen } },
-              { onError: (e) => toast.error(errorMessage(e, "Couldn't start the thread.")) },
-            )
-          }
-        >
-          Discuss
-        </Button>
+        {thread ? (
+          <>
+            <Button variant="outline" size="sm" onClick={() => onOpen(thread.channelSlug, thread.threadId)}>
+              Open thread
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={unlink.isPending}
+              onClick={() =>
+                unlink.mutate(task.id, { onError: (e) => toast.error(errorMessage(e, "Couldn't unlink the thread.")) })
+              }
+            >
+              Unlink
+            </Button>
+          </>
+        ) : (
+          <Button variant="outline" size="sm" onClick={() => setDiscussing(true)}>
+            Discuss
+          </Button>
+        )}
       </Box>
+      {/* After a lost answer the Task can already have its Thread. The dialog stays for the retry. */}
+      {discussing ? (
+        <DiscussTaskDialog
+          task={task}
+          onClose={() => setDiscussing(false)}
+          onLinked={(linked) => {
+            // Mobile keeps this page mounted below the Channel: close the dialog first.
+            setDiscussing(false);
+            onOpen(linked.channelSlug, linked.threadId);
+          }}
+        />
+      ) : null}
     </TaskDetailRow>
   );
 }
