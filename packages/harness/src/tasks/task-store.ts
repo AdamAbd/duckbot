@@ -173,13 +173,7 @@ export class TaskStore {
     let next: { status: TaskStatus; lease: Lease | null } = { status: r.status, lease: r.lease as Lease | null };
     try {
       if (input.status !== undefined) {
-        next = moveTask(
-          { status: r.status, lease: next.lease, dependsOn: (r.dependsOn as string[]) ?? [] },
-          input.status,
-          actor,
-          now,
-          options.depsMet === false ? { statusById: new Map() } : {},
-        );
+        next = moveTask({ status: r.status, lease: next.lease }, input.status, actor, now, options);
       } else if (
         actor.kind !== "user" &&
         next.lease &&

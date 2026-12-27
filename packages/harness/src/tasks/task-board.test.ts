@@ -2,7 +2,7 @@ import * as schema from "@duckbot/db/bot-agent";
 import type { LeaseHolder, TaskThreadLink } from "@duckbot/domain";
 import { describe, expect, it } from "vite-plus/test";
 import { testDoDb } from "../testing/do-sqlite";
-import { TaskBoard, type TaskOwner } from "./task-board";
+import { TaskBoard, type TaskBoardPorts, type TaskOwner } from "./task-board";
 import { TaskStore } from "./task-store";
 
 /**
@@ -22,6 +22,7 @@ const thread: TaskThreadLink = { channelId: "chn_1", channelSlug: "repo-duckbot"
 
 function setup() {
   let now = START;
+  let bots = BOTS;
   const clock = { now: () => now };
   const stores = new Map(BOTS.map((b) => [b.id, new TaskStore(testDoDb(schema, schema.migrations), b.id, clock)]));
   const owner = (store: TaskStore): TaskOwner => ({
@@ -34,16 +35,23 @@ function setup() {
     linkTaskThread: async (id, t) => store.linkThread(id, t),
   });
   const ready: Array<{ channelId: string; taskId: string; threadId: string; bot: string }> = [];
-  const board = new TaskBoard({
-    bots: async () => BOTS,
+  const ports: TaskBoardPorts = {
+    bots: async () => bots,
     owner: async (botId) => owner(stores.get(botId)!),
     taskReady: async (channelId, input) => {
       ready.push({ channelId, taskId: input.taskId, threadId: input.threadId, bot: input.bot });
     },
     now: () => now,
-  });
+  };
+  // One request of the Worker: a new TaskBoard, as `taskBoard(userId)` makes it.
+  const request = () => new TaskBoard(ports);
+  const board = request();
   return {
     board,
+    request,
+    deleteBot: (id: string) => {
+      bots = bots.filter((b) => b.id !== id);
+    },
     stores,
     ready,
     advance: (ms: number) => {
@@ -79,6 +87,47 @@ describe("TaskBoard and Leases (M7)", () => {
     const stored = (await board.find(task.id)).task;
     expect(stored.status).toBe("in_progress");
     expect(stored.lease?.botId).toBe(holders[0]!.id);
+  });
+
+  it("gives one holder when two Bots claim one Task at the same time", async () => {
+    const { request } = setup();
+    const task = await request().create("code-bot", { title: "Ship the fix" }, { kind: "user" });
+    const results = await Promise.allSettled([request().claim(task.id, codeBot), request().claim(task.id, cos)]);
+    const winner = results.findIndex((r) => r.status === "fulfilled");
+    expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect((await request().find(task.id)).task.lease?.holderName).toBe([codeBot, cos][winner]!.name);
+  });
+
+  it("the User releases a held Task to todo, also when it is blocked", async () => {
+    const { board } = setup();
+    const task = await board.create("code-bot", { title: "Ship the fix" }, { kind: "user" });
+    await board.claim(task.id, codeBot);
+    expect(await board.release(task.id, { kind: "user" })).toMatchObject({ status: "todo", lease: null });
+    await board.claim(task.id, codeBot);
+    await board.move(task.id, "blocked", codeBot);
+    expect(await board.release(task.id, { kind: "user" })).toMatchObject({ status: "todo", lease: null });
+    expect((await board.claim(task.id, cos)).lease?.holderName).toBe("Chief of Staff");
+  });
+
+  it("shows an expired claim as todo to the next reader, without the scheduled sweep", async () => {
+    const { board, advance } = setup();
+    const task = await board.create("code-bot", { title: "Ship the fix" }, { kind: "user" });
+    await board.claim(task.id, codeBot, 10 * 60_000);
+    advance(10 * 60_000 - 1);
+    expect((await board.find(task.id)).task).toMatchObject({ status: "in_progress", lease: { botId: "bot_code" } });
+    advance(1);
+    expect((await board.find(task.id)).task).toMatchObject({ status: "todo", lease: null });
+  });
+
+  it("does not wait for a Task that was deleted with its Bot", async () => {
+    const { board, request, deleteBot } = setup();
+    const first = await board.create("chief-of-staff", { title: "Write the spec" }, { kind: "user" });
+    const claimed = await board.create("code-bot", { title: "Build it", dependsOn: [first.id] }, { kind: "user" });
+    const moved = await board.create("code-bot", { title: "Test it", dependsOn: [first.id] }, { kind: "user" });
+    await expect(board.claim(claimed.id, codeBot)).rejects.toThrow("waits on other Tasks");
+    deleteBot("bot_cos");
+    expect((await request().claim(claimed.id, codeBot)).status).toBe("in_progress");
+    expect((await request().move(moved.id, "in_progress", codeBot)).status).toBe("in_progress");
   });
 
   it("returns the Task to todo when the Lease expires, and lets the next worker claim it", async () => {

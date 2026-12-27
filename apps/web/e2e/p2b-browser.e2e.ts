@@ -233,7 +233,8 @@ describe("M7 screens", () => {
     );
     a.open(`${servers.webUrl}/tasks?view=board&task=${ids["page"]}`);
     a.waitFor(`!!document.querySelector('[data-slot="task-panel"]')`, 30_000);
-    a.waitText("Code Bot has it until");
+    a.waitText("Claimed by");
+    a.waitText("Code Bot · until");
     a.waitText("Waits on");
     shot("M7-04-task-detail-lease");
     a.clickButton("Release");
@@ -249,10 +250,9 @@ describe("M7 screens", () => {
     a.waitFor(`!!document.querySelector('[data-slot="task-panel"]')`, 30_000);
     a.waitText("From you");
     a.clickButton("Discuss");
-    a.waitText("Open thread", 30_000);
-    a.waitFor(cardIn("To do", "#launch thread"), 30_000);
-    shot("M7-05-task-detail-thread");
-    a.clickButton("Open thread");
+    a.waitText("Start a Thread in #launch about Draft launch copy.", 30_000);
+    shot("M7-05-discuss-task");
+    a.clickButton("Discuss", { last: true });
     a.waitFor(`location.pathname === "/channels/launch" && location.search.includes("thread=")`, 30_000);
     a.waitText("Task: Draft launch copy", 30_000);
     a.waitFor(`[...document.querySelectorAll("button")].some((b) => b.innerText.trim() === "Open task")`, 30_000);
