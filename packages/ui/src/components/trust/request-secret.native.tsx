@@ -25,7 +25,7 @@ export function RequestSecretCard({
   message,
   className,
 }: RequestSecretCardProps) {
-  const form = useRequestSecret({ onSave, check, status, message });
+  const form = useRequestSecret({ onSave, onCancel, check, status, message });
   if (status === "saved") {
     return (
       <ThreadCard
@@ -85,7 +85,7 @@ export function RequestSecretCard({
             onValueChange={form.changeValue}
             onSubmitEditing={form.submit}
             disabled={form.busy}
-            aria-invalid={status === "error" || form.valueError ? true : undefined}
+            aria-invalid={form.valueInvalid ? true : undefined}
           />
           {form.valueError ? <Text className="text-destructive">{form.valueError}</Text> : null}
         </View>
@@ -101,7 +101,7 @@ export function RequestSecretCard({
         {onCancel ? (
           <Button
             variant="outline"
-            onPress={onCancel}
+            onPress={form.cancel}
             disabled={form.busy}
             loading={status === "cancelling"}
             loadingLabel="Closing…"

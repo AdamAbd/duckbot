@@ -24,7 +24,7 @@ export function RequestSecretCard({
   message,
   className,
 }: RequestSecretCardProps) {
-  const form = useRequestSecret({ onSave, check, status, message });
+  const form = useRequestSecret({ onSave, onCancel, check, status, message });
   const id = useId();
   if (status === "saved") {
     return (
@@ -99,7 +99,7 @@ export function RequestSecretCard({
               value={form.value}
               onChange={(e) => form.changeValue(e.target.value)}
               disabled={form.busy}
-              aria-invalid={status === "error" || form.valueError ? true : undefined}
+              aria-invalid={form.valueInvalid ? true : undefined}
               aria-describedby={form.valueError ? `${id}-value` : undefined}
             />
           </InputGroup>
@@ -123,7 +123,7 @@ export function RequestSecretCard({
             type="button"
             className="my-1"
             variant="outline"
-            onClick={onCancel}
+            onClick={form.cancel}
             disabled={form.busy}
             loading={status === "cancelling"}
             loadingLabel="Closing…"

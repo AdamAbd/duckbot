@@ -618,11 +618,9 @@ describe("An Approval on Desk (#55)", () => {
 
 describe("Workers AI in the first run (#37)", () => {
   const ACCOUNT = "a".repeat(32);
+  const MODEL = "@cf/openai/gpt-oss-120b";
   const choose = (w: World, extra: object = {}) =>
-    w.hub.applyOnboarding(
-      { action: "choose-model", vendor: "workers-ai", model: "@cf/openai/gpt-oss-120b", ...extra },
-      "bot_1",
-    );
+    w.hub.applyOnboarding({ action: "choose-model", vendor: "workers-ai", model: MODEL, ...extra }, "bot_1");
   const baseUrl = `https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/ai/v1`;
 
   it("asks with one card, then saves the account ID and the token together", async () => {
@@ -640,6 +638,8 @@ describe("Workers AI in the first run (#37)", () => {
     expect(await w.hub.getOnboarding()).toMatchObject({ step: "a4-key-saved", secretRequestId: null });
     expect(await w.hub.listVendors()).toMatchObject([{ vendor: "workers-ai", baseUrl, hasKey: true }]);
     expect((await w.hub.getModelSlots()).main?.model.vendor).toBe("workers-ai");
+    // The Model stays in the list after the User selects another Main Model.
+    expect(dump(w.hubDb)).toContain(JSON.stringify(JSON.stringify([{ id: MODEL, enabled: true }])).slice(1, -1));
     expect(w.turns()).toHaveLength(0);
     for (const place of [dump(w.hubDb), dump(w.botDb), logged.join(), w.hub.sent.join(), w.bot.sent.join()]) {
       expect(place).not.toContain(FAKE_VALUE);

@@ -124,6 +124,14 @@ describe("Workers AI in the first run (#37)", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(message);
     expect((await account()).value).toBe(ACCOUNT);
     expect((await account()).disabled).toBe(false);
+
+    // The old message goes away with a new token, also when the account ID is now wrong.
+    type(await token(), FAKE_VALUE);
+    type(await account(), "wrong");
+    click("Save");
+    expect(errorOf(await account())).toBe("Enter the 32-character account ID.");
+    expect((await token()).getAttribute("aria-invalid")).toBeNull();
+    expect(screen.queryByText(message)).toBeNull();
   });
 
   it("another vendor has only the key field", async () => {

@@ -28,6 +28,7 @@ import {
   OnboardingAction,
   onboardingChips,
   workersAIBaseURL,
+  ACCOUNT_ID_ERROR,
   onboardingStep,
   OnboardingTransitionError,
   PutDeskItemInput,
@@ -404,13 +405,14 @@ export class UserHub extends Agent<HarnessEnv> {
     // One answer has both values of Workers AI. Check the account ID before anything is saved.
     const workersAI = request?.kind === "model-key" && request.vendor === "workers-ai";
     if (workersAI && !input.accountId && !this.hasWorkersAccount()) {
-      throw codedError("bad_request", "Enter the 32-character account ID.");
+      throw codedError("bad_request", ACCOUNT_ID_ERROR);
     }
     const accountId = workersAI ? input.accountId : undefined;
-    const write = (row: () => void) =>
+    const write = (saveRow: () => void) =>
       this.ctx.storage.transactionSync(() => {
-        if (accountId) this.setWorkersAccount(accountId);
-        row();
+        if (accountId)
+          this.setWorkersAccount(accountId, this.getSetting<StoredOnboarding>(ONBOARDING_KEY)?.model?.model);
+        saveRow();
       });
     const backend: VaultBackend =
       input.kind === "infisical" ? "built-in" : (input.backend ?? (await this.vaultStatus()).defaultBackend);
@@ -871,9 +873,9 @@ export class UserHub extends Agent<HarnessEnv> {
   }
 
   /** The account ID of Workers AI is in its base URL. */
-  private setWorkersAccount(accountId: string): void {
+  private setWorkersAccount(accountId: string, model?: string): void {
     const baseUrl = workersAIBaseURL(accountId);
-    this.ensureVendor("workers-ai", baseUrl);
+    this.ensureVendor("workers-ai", baseUrl, model ? [model] : []);
     this.db
       .update(schema.vendors)
       .set({ baseUrl, updatedAt: Date.now() })
@@ -1073,7 +1075,7 @@ export class UserHub extends Agent<HarnessEnv> {
         const model: ModelRef = { vendor: action.vendor, model: action.model };
         const workersAI = action.vendor === "workers-ai";
         // Older apps send the account ID here. Now the A3 card asks for it together with the token.
-        if (workersAI && action.accountId) this.setWorkersAccount(action.accountId);
+        if (workersAI && action.accountId) this.setWorkersAccount(action.accountId, action.model);
         const ready = !workersAI || this.hasWorkersAccount();
         // Without the account ID, Workers AI gets its vendor row when the User saves the card.
         if (ready) this.ensureVendor(action.vendor, null, [action.model]);

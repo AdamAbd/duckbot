@@ -1,5 +1,5 @@
 import { KeyHelp } from "../settings/key-guide";
-import { CloudflareAccountId, SaveSecretInput } from "@duckbot/domain";
+import { ACCOUNT_ID_ERROR, CloudflareAccountId, SaveSecretInput } from "@duckbot/domain";
 import { ApiError, useCancelSecretRequest, useSaveSecret, useSecretRequest } from "@duckbot/data";
 import {
   Item,
@@ -37,9 +37,7 @@ const cleanAccountId = (text: string) => text.trim().toLowerCase();
 function checkWorkersAI(value: string, accountId: string) {
   const token = value.trim();
   return {
-    ...(CloudflareAccountId.safeParse(cleanAccountId(accountId)).success
-      ? {}
-      : { extra: "Enter the 32-character account ID." }),
+    ...(CloudflareAccountId.safeParse(cleanAccountId(accountId)).success ? {} : { extra: ACCOUNT_ID_ERROR }),
     ...(!token
       ? { value: "Paste the API token." }
       : /\s/.test(token) || !SaveSecretInput.shape.value.safeParse(token).success
