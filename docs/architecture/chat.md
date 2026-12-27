@@ -32,8 +32,8 @@ Approvals stay outside the row.
 - `Show steps` is in the More menu of the reply. It opens the row in its usual place, above the reply. `Hide steps` closes it.
 - The choice is for one message on this screen. Duck Bot does not save it.
 - A Turn with a good reply and a failed step counts as failed, so its row stays open.
-- If a Turn ends without a reply, the folded row stays. It is the only sign of the work.
-- If the reply is only a card, there is no bubble, so there is no `Show steps`.
+- A Turn that fails after its last step also keeps its row.
+- If the reply is only a card, there is no bubble, so there is no `Show steps`. Advanced Mode shows the steps of this Turn.
 - `stepsOnRequest()` in `packages/features/src/screens/chat/thread-model.ts` is the one rule for all Surfaces.
 - Failures, Approvals, and questions from the Bot never fold. They stay visible in the thread after the turn ends.
 - When a step fails, the row keeps its error badge (for example, `1 failed`), and the failure stays visible below it.

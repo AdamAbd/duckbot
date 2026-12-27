@@ -393,7 +393,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
             onRetry: isLast && idle && !editing ? chat.retry : undefined,
           }
         : undefined;
-    const steps = !item.stepsOnRequest ? "auto" : shownSteps.has(item.id) ? "open" : "hidden";
+    const traceDisplay = !item.stepsOnRequest ? "auto" : shownSteps.has(item.id) ? "open" : "hidden";
     return (
       <ChatTurn className={dim ? "opacity-50" : undefined}>
         {item.before.map((s, i) => renderSegment(s, `b${i}`, moreFor(s)))}
@@ -405,11 +405,11 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
             initialRun={item.agentTrace.run}
             steps={item.agentTrace.steps}
             mode={mode}
-            trace={steps}
+            traceDisplay={traceDisplay}
             store={chat.store}
           />
-        ) : item.trace && steps !== "hidden" ? (
-          <WorkedTrace {...item.trace} mode={mode} defaultOpen={steps === "open" || undefined} />
+        ) : item.trace && traceDisplay !== "hidden" ? (
+          <WorkedTrace {...item.trace} mode={mode} defaultOpen={traceDisplay === "open" || undefined} />
         ) : null}
         {item.after.map((s, i) => renderSegment(s, `a${i}`, moreFor(s)))}
         {item.problem?.kind === "model-key" ? (

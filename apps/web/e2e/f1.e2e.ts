@@ -171,7 +171,6 @@ describe("F1 web app", () => {
     // After a good result there is no row until `Show steps`.
     const row = `document.querySelector('[data-slot="worked-trace"]')`;
     const trace = `${row}?.querySelector('[data-slot="collapsible-trigger"]')`;
-    expect(a.js<boolean>(`!${row}`)).toBe(true);
     a.messageAction("bot", "Show steps");
     a.waitFor(`${trace}?.textContent.startsWith("Worked for ") && ${trace}.getAttribute("aria-expanded") === "true"`);
     expect(

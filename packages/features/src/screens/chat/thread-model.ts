@@ -165,22 +165,13 @@ export function lastBubble(item: BotItem): BotSegment | undefined {
   return [...item.before, ...item.after].filter((s) => s.kind === "text" && messageText(s.message.text)).at(-1);
 }
 
-/** Hides the steps of each good result, and gives `Show steps` to the last bubble of its reply. */
-function putStepsOnRequest(items: readonly ThreadItem[], mode: ThreadInput["mode"]): void {
+/** Gives `Show steps` to the last bubble of each reply with hidden steps. */
+function placeShowSteps(items: readonly ThreadItem[]): void {
   const bots = items.filter((i) => i.kind === "bot");
   for (const item of bots) {
-    const { trace, agentTrace } = item;
-    const good = agentTrace
-      ? item.status === "done" &&
-        agentTrace.run.status === "succeeded" &&
-        agentTrace.steps.every((s) => s.status !== "error" && s.status !== "running")
-      : trace?.state === "done";
-    if (!good || !stepsOnRequest("done", mode)) continue;
+    if (!item.stepsOnRequest) continue;
     // After a steer message, the reply continues in a later item.
     const reply = [item, ...bots.filter((b) => b.continuation && item.runIds.includes(b.runIds[0]!))];
-    // Without a reply, the row is the only sign of the work.
-    if (!reply.some((r) => [...r.before, ...r.after].some((s) => s.kind === "text"))) continue;
-    item.stepsOnRequest = true;
     const last = reply.filter(lastBubble).at(-1);
     if (last) last.stepsOf = item.id;
   }
@@ -442,6 +433,8 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
         : steps.some((s) => s.status === "error") || lineage.some((t) => t.failedSteps > 0)
           ? "failed"
           : "done";
+    // A Turn can fail after its last step: then it has no failed step, and its row stays.
+    const onRequest = last.status === "done" && stepsOnRequest(state, input.mode);
     // Hidden while the lineage waits on an Approval (C1), and when there was no work at all.
     // A resumed Approval and its original turn share a single disclosure.
     if (agents) {
@@ -461,6 +454,8 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
                   : "running",
         });
       item.agentTrace = { run, steps: uiSteps };
+      item.stepsOnRequest =
+        onRequest && run.status === "succeeded" && uiSteps.every((s) => s.status !== "error" && s.status !== "running");
       continue;
     }
     if (waiting || (uiSteps.length === 0 && !anyWorking && state !== "stopped")) continue;
@@ -471,8 +466,9 @@ export function buildThread(input: ThreadInput): ThreadItem[] {
       elapsedMs: Math.max(0, end - start),
       ...(stopping ? { label: "Stopping…" } : {}),
     };
+    item.stepsOnRequest = onRequest;
   }
-  putStepsOnRequest(items, input.mode);
+  placeShowSteps(items);
   return items;
 }
 

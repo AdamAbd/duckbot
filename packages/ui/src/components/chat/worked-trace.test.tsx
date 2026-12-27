@@ -105,10 +105,10 @@ describe("WorkedTrace", () => {
 
   it("hides only the row of a Coding Agent, and opens it on request", () => {
     const props = { agent: { name: "Codex", logo: "codex" as const }, state: "done" as const, steps, elapsedMs: 3000 };
-    const { rerender } = render(<CodingAgentRun {...props} place="MacBook Pro · ~/Code" trace="hidden" />);
+    const { rerender } = render(<CodingAgentRun {...props} place="MacBook Pro · ~/Code" traceDisplay="hidden" />);
     expect(screen.queryByText(/Worked for/)).toBeNull();
     expect(screen.getByText("MacBook Pro · ~/Code")).toBeTruthy();
-    rerender(<CodingAgentRun {...props} place="MacBook Pro · ~/Code" trace="open" />);
+    rerender(<CodingAgentRun {...props} place="MacBook Pro · ~/Code" traceDisplay="open" />);
     expect(screen.getByText("Worked for 3s")).toBeTruthy();
     expect(screen.getByText("Checked Gmail")).toBeTruthy();
   });

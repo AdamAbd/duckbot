@@ -137,11 +137,12 @@ describe("buildThread", () => {
       ["Advanced Mode", { ...work(), mode: "advanced" as const }],
       ["work", work({}, "working")],
       ["a stop", work({}, "stopped")],
+      ["a failure after the last step", work({}, "failed")],
       ["a failed step with a good reply", work({ steps: [step("s1", "r1", "Couldn't reach Notion", "error")] })],
     ])("keeps the row in or after %s", (_name, over) => {
       const [bot] = botItems(over);
       expect(bot!.trace).not.toBeNull();
-      expect(bot!.stepsOnRequest).toBeUndefined();
+      expect(bot!.stepsOnRequest).toBe(false);
       expect(bot!.stepsOf).toBeUndefined();
     });
 
@@ -149,9 +150,11 @@ describe("buildThread", () => {
       expect(botItems(work({ steps: [] }))[0]!.stepsOf).toBeUndefined();
     });
 
-    it("keeps the row when the work gave no reply", () => {
+    it("hides the row of a retried Turn that lost its reply", () => {
       const { messages, turns } = work();
-      expect(botItems({ messages: messages.slice(0, 1), turns })[0]!.stepsOnRequest).toBeUndefined();
+      const [bot] = botItems({ messages: messages.slice(0, 1), turns });
+      expect(bot).toMatchObject({ stepsOnRequest: true });
+      expect(bot!.stepsOf).toBeUndefined();
     });
 
     it("hides the row above a reply that is only a card, which has no actions", () => {
@@ -176,8 +179,8 @@ describe("buildThread", () => {
 
     it.each([
       ["succeeded", true],
-      ["running", undefined],
-      ["failed", undefined],
+      ["running", false],
+      ["failed", false],
     ] as const)("follows the Coding Agent Run: %s", (status, hidden) => {
       const run = {
         id: "c1",

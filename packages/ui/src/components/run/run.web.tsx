@@ -16,7 +16,7 @@ const LINE_VARIANT = { context: "default", added: "added", removed: "removed" } 
 export function CodingAgentRun({
   agent,
   mode,
-  trace = "auto",
+  traceDisplay = "auto",
   state,
   steps,
   elapsedMs,
@@ -29,9 +29,9 @@ export function CodingAgentRun({
 }: CodingAgentRunProps) {
   return (
     <div data-slot="coding-agent-run" className={cn("flex w-full flex-col gap-3", className)}>
-      {trace === "hidden" ? null : (
+      {traceDisplay === "hidden" ? null : (
         <WorkedTrace
-          defaultOpen={trace === "open" || undefined}
+          defaultOpen={traceDisplay === "open" || undefined}
           state={state}
           steps={steps}
           elapsedMs={elapsedMs}

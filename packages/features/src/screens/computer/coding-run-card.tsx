@@ -21,7 +21,7 @@ export interface CodingRunCardProps {
   steps?: WorkStep[];
   mode?: "simple" | "advanced";
   /** See `CodingAgentRunProps`. */
-  trace?: CodingAgentRunProps["trace"];
+  traceDisplay?: CodingAgentRunProps["traceDisplay"];
   /** Thread live store: `duckbot.coding-output` / `duckbot.coding-run` arrive here. */
   store: LiveStore | null;
   onOpenRun?: () => void;
@@ -155,7 +155,7 @@ export function CodingRunCard({
   initialRun,
   steps = [],
   mode,
-  trace,
+  traceDisplay,
 }: CodingRunCardProps) {
   const { run: detail, output } = useLiveCodingRun(bot, runId, store);
   const run = detail ?? initialRun;
@@ -171,7 +171,7 @@ export function CodingRunCard({
       <CodingAgentRun
         agent={{ name: AGENT_NAMES[run.agent], logo: AGENT_LOGOS[run.agent] }}
         mode={mode}
-        trace={trace}
+        traceDisplay={traceDisplay}
         state={state === "done" && steps.some((s) => s.status === "error") ? "failed" : state}
         steps={[...steps, ...codingSteps(run, output)]}
         elapsedMs={Math.max(0, ended - started)}
