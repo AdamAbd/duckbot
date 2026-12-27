@@ -978,7 +978,7 @@ export const sections: Section[] = [
             onGitHub={() => {}}
             onSubmit={() => {}}
             onSwitch={() => {}}
-            error="That email already has an account."
+            fieldErrors={{ email: "That email already has an account." }}
           />
         </Row>
         <Row>
@@ -986,7 +986,7 @@ export const sections: Section[] = [
             <BrandPanel viewport="mobile" />
           </div>
           <div className="w-[390px] border border-border">
-            <WelcomeActions />
+            <WelcomeActions onGoogle={() => {}} onGitHub={() => {}} onEmail={() => {}} />
             <AuthEmailForm mode="sign-in" onSubmit={() => {}} onSwitch={() => {}} />
           </div>
         </Row>

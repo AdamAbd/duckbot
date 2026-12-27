@@ -28,7 +28,7 @@ describe("Account access and Page recovery", () => {
         s.browser.fill("input[type=email]", SAMPLE.email);
         s.browser.fill("input[type=password]", `${PASSWORD}-wrong`);
         s.browser.clickButton("Sign in");
-        s.browser.waitText("Wrong email or password.");
+        s.browser.waitText("Incorrect email or password. Try again.");
       },
     });
     await s.shoot("14-page-recovery", "not-found", {

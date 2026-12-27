@@ -19,7 +19,7 @@ Use `/404` and `/500` to check the pages.
 | `/` | Welcome entry screen (mobile auth) | 2 (M4) |
 | `/desktop/signed-in` | The browser opens Desktop after social sign-in. The User can select `Open Duck Bot` to retry. | 1 (M1) |
 | `/sign-up` | Sign up with Google, GitHub, or email | 1 (M1) |
-| `/sign-in` | Sign in with Google, GitHub, or email | 1 (M1) |
+| `/sign-in` | Sign in with Google, GitHub, or email. During the request, all buttons are locked. A wrong password keeps the email. | 1 (M1) |
 | `/reset-password` | Ask for a reset link by email. With `?token=`, set a new password. | 3 (M41) |
 | `/setup` | Owner setup of a new server with the code from the terminal | 3 (M10) |
 | `/keep-account` | Keep an account or let the deletion continue, during the 7 days after deletion | 3 (M42) |
