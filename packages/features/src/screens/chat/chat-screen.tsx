@@ -631,7 +631,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         {dragging ? (
           <Box
             role="status"
-            className="pointer-events-none absolute inset-4 z-30 flex items-center justify-center rounded-surface border-2 border-dashed border-primary/50 bg-background/80 backdrop-blur-xs"
+            className="pointer-events-none absolute inset-4 z-30 flex items-center justify-center rounded-surface border-2 border-dashed border-primary/50 bg-background"
           >
             <Text className="text-sm font-medium text-foreground">Drop files to attach</Text>
           </Box>

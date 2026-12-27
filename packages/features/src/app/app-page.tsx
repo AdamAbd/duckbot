@@ -160,7 +160,7 @@ export function AppPage({ active, activeBot, topBar, composer, rightPanel, child
         sidebar={<Sidebar active={active} activeBot={activeBot} />}
         topBar={topBar}
         composer={composer}
-        blurMain={botPanelOpen && rightPanel == null}
+        dimMain={botPanelOpen && rightPanel == null}
         rightPanel={rightPanel ?? (botPanelOpen ? <BotPanelOverlay /> : null)}
       >
         {children}
