@@ -91,6 +91,10 @@ export class ChannelDO extends Agent<HarnessEnv> {
     return rpc(() => this.engine().configure({ channel }, { welcome }));
   }
 
+  async removeMember(botId: string): Promise<void> {
+    return rpc(() => this.engine().removeMember(botId));
+  }
+
   async getState() {
     return rpc(() => this.ready().state());
   }

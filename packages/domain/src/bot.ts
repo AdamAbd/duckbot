@@ -80,6 +80,10 @@ export const UpdateBotSettingsInput = z.object({
 });
 export type UpdateBotSettingsInput = z.infer<typeof UpdateBotSettingsInput>;
 
+/** Answer of Delete Bot. `deleting`: a step failed and the server tries it again without the User. */
+export const BotDeletion = z.object({ status: z.enum(["deleting", "deleted"]) });
+export type BotDeletion = z.infer<typeof BotDeletion>;
+
 export const CreateBotInput = z.object({
   name: z.string().min(1).max(80),
   description: z.string().max(500).optional(),

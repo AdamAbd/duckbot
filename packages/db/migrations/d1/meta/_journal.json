@@ -43,6 +43,13 @@
       "when": 1797079224649,
       "tag": "0005_sandbox_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1798364375979,
+      "tag": "0006_same_moonstone",
+      "breakpoints": true
     }
   ]
 }

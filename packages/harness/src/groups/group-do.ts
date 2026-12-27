@@ -82,6 +82,10 @@ export class GroupDO extends Agent<HarnessEnv> {
     return rpc(() => this.engine().configure({ group, userFirstName } satisfies GroupConfig, { introduce }));
   }
 
+  async removeMember(botId: string, nextLeadBotId: string | null): Promise<void> {
+    return rpc(() => this.engine().removeMember(botId, nextLeadBotId));
+  }
+
   async getState() {
     return rpc(() => this.engine().state());
   }
