@@ -1,12 +1,10 @@
 import { useBots, useChannels, useGroups } from "@duckbot/data";
 import type { Bot, MemberBot } from "@duckbot/domain";
-import type { ContactsSection, DuckCharacter } from "@duckbot/ui";
+import type { DuckCharacter, SidebarItem } from "@duckbot/ui";
+import { useEffect } from "react";
+import { useUserText } from "../../app/config";
+import { homePath, useSession } from "../../app/session";
 import { useNavigation } from "../../navigation";
-
-/**
- * M5/M6 Contacts Panel sections (I1): `Bots`, `Groups`, `Channels`. The Chief of Staff stays the
- * pinned tile, so the `Bots` section lists the specialists only. Archived Groups and Channels hide.
- */
 
 export function botCharacter(bot: Pick<Bot, "character"> | Pick<MemberBot, "character"> | undefined): DuckCharacter {
   return bot?.character ?? "chief-of-staff";
@@ -19,56 +17,85 @@ export function pairOf(members: readonly Pick<MemberBot, "character">[]): readon
   return [a, b];
 }
 
-export function useContactsSections(): ContactsSection[] {
+const isLive = (item: { archived: boolean }) => !item.archived;
+
+/**
+ * The rows of the sidebar: the Chief of Staff is pinned, then all other Bots, Groups and Channels are
+ * `Recent`. Archived Groups and Channels hide.
+ */
+export function useSidebarRows(): { pinned: SidebarItem[]; recent: SidebarItem[] } {
   const nav = useNavigation();
+  const session = useSession();
   const bots = useBots();
   const groups = useGroups();
   const channels = useChannels();
-  const path = nav.pathname;
-  const specialists = (bots.data ?? []).filter((b) => b.role !== "chief-of-staff");
-  const liveGroups = (groups.data ?? []).filter((g) => !g.archived);
-  const liveChannels = (channels.data ?? []).filter((c) => !c.archived);
-  const sections: ContactsSection[] = [];
-  if (specialists.length > 0)
-    sections.push({
-      label: "Bots",
-      rows: specialists.map((b) => {
-        const preview = b.status === "paused" ? "Paused" : b.lastReplyPreview || b.description || undefined;
-        return {
-          id: b.slug,
-          kind: "bot" as const,
-          name: b.name,
-          characters: [botCharacter(b)] as const,
-          ...(preview ? { preview } : {}),
-          active: path === `/chat/${b.slug}`,
-          onSelect: () => nav.navigate(`/chat/${b.slug}`),
-        };
-      }),
+  const row = (path: string) => ({ active: nav.pathname === path, onSelect: () => nav.navigate(path) });
+  const pinned: SidebarItem[] = [];
+  const recent: SidebarItem[] = [];
+  for (const b of bots.data ?? session.me?.bots ?? []) {
+    const preview = b.status === "paused" ? "Paused" : b.lastReplyPreview || b.description;
+    (b.role === "chief-of-staff" ? pinned : recent).push({
+      id: b.slug,
+      kind: "bot",
+      name: b.name,
+      characters: [botCharacter(b)],
+      ...(preview ? { preview } : {}),
+      ...row(`/chat/${b.slug}`),
     });
-  if (liveGroups.length > 0)
-    sections.push({
-      label: "Groups",
-      rows: liveGroups.map((g) => ({
-        id: g.id,
-        kind: "group" as const,
-        name: g.name,
-        characters: pairOf(g.members),
-        preview: g.members.map((m) => m.name).join(", "),
-        active: path === `/groups/${g.id}`,
-        onSelect: () => nav.navigate(`/groups/${g.id}`),
-      })),
+  }
+  for (const g of (groups.data ?? []).filter(isLive))
+    recent.push({
+      id: g.id,
+      kind: "group",
+      name: g.name,
+      characters: pairOf(g.members),
+      preview: g.members.map((m) => m.name).join(", "),
+      ...row(`/groups/${g.id}`),
     });
-  if (liveChannels.length > 0)
-    sections.push({
-      label: "Channels",
-      rows: liveChannels.map((c) => ({
-        id: c.id,
-        kind: "channel" as const,
-        name: c.slug,
-        ...(c.description ? { preview: c.description } : {}),
-        active: path === `/channels/${c.slug}`,
-        onSelect: () => nav.navigate(`/channels/${c.slug}`),
-      })),
+  for (const c of (channels.data ?? []).filter(isLive))
+    recent.push({
+      id: c.id,
+      kind: "channel",
+      name: c.slug,
+      ...(c.description ? { preview: c.description } : {}),
+      ...row(`/channels/${c.slug}`),
     });
-  return sections;
+  return { pinned, recent };
+}
+
+const LAST_CONVERSATION = "last-conversation";
+
+/**
+ * Remembers the open Bot, Group or Channel of this User on this device, and returns the function that
+ * opens it again. It is in `UserText`, so sign-out deletes it and no other User reads it.
+ */
+export function useLastConversation(): () => Promise<void> {
+  const nav = useNavigation();
+  const session = useSession();
+  const text = useUserText();
+  const bots = useBots();
+  const groups = useGroups();
+  const channels = useChannels();
+  const hasBot = (path: string) => (bots.data ?? session.me?.bots ?? []).some((b) => path === `/chat/${b.slug}`);
+  const hasGroup = (path: string, list = groups.data) => list?.some((g) => isLive(g) && path === `/groups/${g.id}`);
+  const hasChannel = (path: string, list = channels.data) =>
+    list?.some((c) => isLive(c) && path === `/channels/${c.slug}`);
+
+  // Only a conversation that exists: a wrong address must not replace the last one.
+  const here = nav.pathname;
+  const known = Boolean(hasBot(here) || hasGroup(here) || hasChannel(here));
+  useEffect(() => {
+    if (known) text.set(LAST_CONVERSATION, here);
+  }, [here, known, text]);
+
+  return async () => {
+    const last = text.get(LAST_CONVERSATION) ?? homePath(session.me);
+    // Directly after the start, a list can still load. If it cannot load, the page shows the error.
+    let exists: boolean | undefined;
+    if (last.startsWith("/groups/")) exists = hasGroup(last) ?? hasGroup(last, (await groups.refetch()).data);
+    else if (last.startsWith("/channels/"))
+      exists = hasChannel(last) ?? hasChannel(last, (await channels.refetch()).data);
+    else exists = hasBot(last);
+    nav.navigate(exists === false ? homePath(session.me) : last);
+  };
 }

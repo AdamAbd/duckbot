@@ -11,7 +11,6 @@ import {
   ChatMessageFooter,
   ChatTurn,
   Composer,
-  ContactsPanel,
   DeskCard,
   FilterBar,
   FilterSelect,
@@ -20,69 +19,25 @@ import {
   NowLine,
   PageContent,
   PageHeader,
-  Rail,
   SurfaceOutput,
   TopBar,
   UsageRingButton,
   UserMenu,
   WeekStrip,
   WorkedTrace,
-  type RailDestination,
+  type SidebarDestination,
 } from "../src/index";
-import { week } from "./data";
+import { sidebarPinned, sidebarRecent, week } from "./data";
 
-function Sidebar({ active }: { active: RailDestination }) {
+function Sidebar({ active }: { active: SidebarDestination }) {
   return (
     <AppSidebar
-      rail={
-        <Rail
-          active={active}
-          usage={<UsageRingButton ringLimits={[0.3, 0.7]} botLines={["Chief of Staff · 40 of 50 Runs today"]} />}
-          user={<UserMenu name="Alex Adams" email="alex@example.com" initials="AA" />}
-        />
-      }
-      panel={
-        <ContactsPanel
-          pinned={[
-            { id: "1", label: "Chief of Staff", characters: ["chief-of-staff"], active: active === "chats" },
-            { id: "2", label: "Launch team", characters: ["research-bot", "code-bot"] },
-            { id: "3", label: "Code Bot", characters: ["code-bot"], badge: 1 },
-          ]}
-          sections={[
-            {
-              label: "Bots",
-              rows: [
-                {
-                  id: "r",
-                  kind: "bot",
-                  name: "Research Bot",
-                  preview: "3 new sources on pricing",
-                  characters: ["research-bot"],
-                },
-              ],
-            },
-            {
-              label: "Groups",
-              rows: [
-                {
-                  id: "g",
-                  kind: "group",
-                  name: "Weekly review",
-                  preview: "Chief of Staff: Summary is ready",
-                  characters: ["chief-of-staff", "research-bot"],
-                },
-              ],
-            },
-            {
-              label: "Channels",
-              rows: [
-                { id: "c1", kind: "channel", name: "pricing-desk", badge: 2, unread: true },
-                { id: "c2", kind: "channel", name: "inbox-triage" },
-              ],
-            },
-          ]}
-        />
-      }
+      active={active}
+      deskCount={3}
+      usage={<UsageRingButton ringLimits={[0.3, 0.7]} botLines={["Chief of Staff · 40 of 50 Runs today"]} />}
+      user={<UserMenu name="Alex Adams" email="alex@example.com" initials="AA" />}
+      pinned={[{ ...sidebarPinned, active: active === "chats" }]}
+      recent={sidebarRecent}
     />
   );
 }
@@ -92,7 +47,7 @@ const bots = [
   { value: "cos", label: "Chief of Staff", character: "chief-of-staff" as const },
 ];
 
-function PageScreen({ active, title, children }: { active: RailDestination; title?: string; children: ReactNode }) {
+function PageScreen({ active, title, children }: { active: SidebarDestination; title?: string; children: ReactNode }) {
   return (
     <AppShell sidebar={<Sidebar active={active} />} topBar={<TopBar title={title} />}>
       <PageContent>{children}</PageContent>

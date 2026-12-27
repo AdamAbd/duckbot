@@ -1,0 +1,192 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { createApiClient, type ApiClient } from "@duckbot/data";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import { openBrowser, type Browser } from "./f1-browser";
+import { startServers, type Servers } from "./servers";
+
+/**
+ * The one sidebar (M20-7) in a real browser: last conversation, draft, hide and show, and no cut or
+ * covered control from 390 px to 1440 px. Screenshots: set SIDEBAR_SHOTS=<dir>.
+ */
+
+const COS = "chief-of-staff";
+const SHOTS = process.env["SIDEBAR_SHOTS"];
+const email = `sidebar-${Date.now()}@example.com`;
+const password = "password-e2e-1234";
+
+let servers: Servers;
+let a: Browser;
+let api: ApiClient;
+let pages: { name: string; path: string; ready: string }[] = [];
+
+function shot(name: string) {
+  if (!SHOTS) return;
+  mkdirSync(SHOTS, { recursive: true });
+  a.screenshot(join(SHOTS, `${name}.png`));
+}
+
+/** Names of the visible controls that the window or another element cuts or covers. */
+const BAD_CONTROLS = `(() => {
+  const dialog = document.querySelector('[role="dialog"]');
+  const bad = [];
+  for (const el of (dialog ?? document).querySelectorAll('button, a[href], input, [role="combobox"], [contenteditable="true"]')) {
+    const box = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    if (!box.width || !box.height || style.visibility !== "visible" || el.closest("[inert]") || el.closest('[aria-hidden="true"]')) continue;
+    const x = box.left + box.width / 2;
+    const y = box.top + box.height / 2;
+    let scrolled = false;
+    for (let up = el.parentElement; up; up = up.parentElement) {
+      const s = getComputedStyle(up);
+      const r = up.getBoundingClientRect();
+      if (/auto|scroll/.test(s.overflowY) && (y < r.top || y > r.bottom)) scrolled = true;
+      if (/auto|scroll/.test(s.overflowX) && up.scrollWidth > up.clientWidth && (box.left < r.left || box.right > r.right)) scrolled = true;
+    }
+    if (scrolled) continue;
+    const top = document.elementFromPoint(x, y);
+    const cut = box.left < -1 || box.right > innerWidth + 1 || box.top < -1 || box.bottom > innerHeight + 1;
+    if (cut || !top || !(el.contains(top) || top.contains(el))) bad.push((cut ? "cut: " : "covered: ") + (__name(el) || el.outerHTML.slice(0, 120)));
+  }
+  return bad;
+})()`;
+
+const go = (path: string, ready: string) => {
+  a.open(servers.webUrl + path);
+  a.waitFor(ready, 60_000);
+  a.js(`new Promise((r) => setTimeout(() => r(true), 700))`);
+};
+const text = (value: string) => `document.body.innerText.includes(${JSON.stringify(value)})`;
+const until = async (fn: () => Promise<boolean>) => {
+  for (let i = 0; i < 150; i++) {
+    if (await fn()) return;
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  throw new Error("Timed out waiting for the sample data");
+};
+
+beforeAll(async () => {
+  servers = await startServers({ webPort: 3131, emulatePort: 4131, fakePort: 4231 });
+  a = openBrowser(`sidebar-${process.pid}`);
+  let token: string | null = null;
+  api = createApiClient({
+    baseUrl: servers.webUrl,
+    auth: { kind: "bearer", getToken: () => token, onToken: (next) => void (token = next) },
+    fetch: (input, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set("origin", servers.webUrl);
+      return fetch(input, { ...init, headers });
+    },
+  });
+  await api.signUpEmail({ name: "Alexandra Montgomery-Featherstone", email, password });
+  const model = { vendor: "openai", model: "duckbot-echo" } as const;
+  await api.setModelSlots({ main: { model, effort: "medium" }, background: { model, effort: "low" }, backup: null });
+  await api.saveSecret({
+    name: "OPENAI_API_KEY",
+    kind: "model-key",
+    vendor: "openai",
+    binding: { host: "api.openai.com", header: "authorization", scheme: "Bearer " },
+    value: "sample-openai-key-0001",
+  });
+  await api.applyOnboarding({ action: "skip" });
+  await api.createBot({ name: "Research Bot", character: "research-bot", description: "Finds sources." });
+  const bots = [COS, "research-bot"];
+  const group = await api.createGroup({ name: "Launch team for the spring release", bots });
+  const channel = await api.createChannel({ name: "pricing-desk", description: "Price checks.", bots });
+  const { threadId } = await api.postThread(channel.slug, {
+    markdown: "Check the price of the Pro plan",
+    labels: { status: "open" },
+  });
+  await until(async () => (await api.getThread(channel.slug, threadId)).replies.length > 0);
+  const task = await api.createTask({ bot: COS, title: "Ship the price page", labels: ["web"] });
+  const composer = `!!document.querySelector('[contenteditable="true"]')`;
+  pages = [
+    { name: "chat", path: `/chat/${COS}`, ready: composer },
+    { name: "group", path: `/groups/${group.id}`, ready: composer },
+    { name: "channel", path: "/channels/pricing-desk", ready: text("Pro plan") },
+    { name: "thread", path: `/channels/pricing-desk?thread=${threadId}`, ready: text("Echo:") },
+    { name: "desk", path: "/desk", ready: text("What your Bots finished") },
+    { name: "tasks", path: "/tasks", ready: text("Ship the price page") },
+    {
+      name: "task-details",
+      path: `/tasks?task=${task.id}`,
+      ready: `!!document.querySelector('[data-slot="task-panel"]')`,
+    },
+    { name: "routines", path: "/routines", ready: `document.querySelector("h1")?.textContent === "Routines"` },
+    { name: "settings", path: "/desk?settings=account", ready: `!!document.querySelector('[role="dialog"]')` },
+  ];
+  a.open(`${servers.webUrl}/sign-in`);
+  a.waitText("Sign in to Duck Bot", 90_000);
+  a.fill("input[type=email]", email);
+  a.fill("input[type=password]", password);
+  a.clickButton("Sign in");
+  a.waitFor(`location.pathname === "/chat/${COS}"`, 60_000);
+}, 180_000);
+
+afterAll(() => {
+  a?.close();
+  servers?.stop();
+});
+
+describe("the sidebar", () => {
+  it("opens each destination, and Chat returns to the last conversation with its draft", () => {
+    go("/channels/pricing-desk", text("Pro plan"));
+    expect(a.js<number>(`document.querySelector('[data-slot="app-sidebar"]').getBoundingClientRect().width`)).toBe(300);
+    a.typeInComposer("Draft for the channel");
+    for (const [name, path] of [
+      ["Desk", "/desk"],
+      ["Tasks", "/tasks"],
+      ["Routines", "/routines"],
+    ] as const) {
+      a.clickButton(name);
+      a.waitFor(`location.pathname === "${path}"`);
+    }
+    a.clickButton("Chat");
+    a.waitFor(`location.pathname === "/channels/pricing-desk"`);
+    a.waitFor(`document.querySelector('[contenteditable="true"]')?.innerText.includes("Draft for the channel")`);
+  });
+
+  it("remembers that the User hid it, and the keyboard shows it again", () => {
+    go("/tasks", text("Ship the price page"));
+    a.clickButton("Hide sidebar");
+    go("/desk", text("What your Bots finished"));
+    expect(a.js<string[]>(BAD_CONTROLS)).toEqual([]);
+    shot("hidden-1440");
+    a.js(`(document.querySelector('button[aria-label="Show sidebar"]').focus(), true)`);
+    a.press("Enter");
+    a.waitFor(`!!document.querySelector('nav[aria-label="Main"]')`);
+    expect(a.js<string>(`document.activeElement.getAttribute("aria-label")`)).toBe("Hide sidebar");
+  });
+
+  it.each([390, 768, 900, 1440])("cuts and covers no control at %i px", (width) => {
+    a.viewport(width, width === 390 ? 844 : 900);
+    const found: Record<string, string[]> = {};
+    for (const page of pages) {
+      go(page.path, page.ready);
+      const bad = a.js<string[]>(BAD_CONTROLS);
+      if (bad.length) found[page.name] = bad;
+      if (width !== 768) shot(`${page.name}-${width}`);
+    }
+    a.viewport(1440, 900);
+    expect(found).toEqual({});
+  });
+
+  it("starts hidden in a narrow window, opens over the page, and closes after a choice", () => {
+    a.viewport(390, 844);
+    go("/desk", text("What your Bots finished"));
+    expect(a.js<boolean>(`!!document.querySelector('nav[aria-label="Main"]')`)).toBe(false);
+    a.clickButton("Show sidebar");
+    a.waitFor(`!!document.querySelector('nav[aria-label="Main"]')`);
+    expect(a.js<string[]>(BAD_CONTROLS)).toEqual([]);
+    shot("open-390");
+    a.click('button[aria-label="Account menu"]');
+    a.waitFor(`document.querySelectorAll('[role="menuitem"]').length === 3`);
+    const inside = `(() => { const r = document.querySelector('[role="menu"]').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0; })()`;
+    expect(a.js<boolean>(inside)).toBe(true);
+    a.press("Escape");
+    a.waitFor(`!document.querySelector('[role="menu"]')`);
+    a.clickButton("Tasks");
+    a.waitFor(`location.pathname === "/tasks" && !document.querySelector('nav[aria-label="Main"]')`);
+    a.viewport(1440, 900);
+  });
+});

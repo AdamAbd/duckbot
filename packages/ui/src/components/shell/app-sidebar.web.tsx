@@ -1,0 +1,346 @@
+import { Tooltip } from "@base-ui/react/tooltip";
+import {
+  Blocks,
+  ChevronRight,
+  Hash,
+  Inbox,
+  ListChecks,
+  MessageCircle,
+  PanelLeft,
+  Plus,
+  Repeat2,
+  Search,
+  Settings,
+} from "lucide-react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { useIsMobile } from "../../hooks/use-mobile";
+import { cn } from "../../lib/cn";
+import { ShellCoverContext } from "../../lib/shell-cover";
+import { AppLogo } from "../brand/app-logo";
+import { BrandMark } from "../brand/brand";
+import { DuckAvatar, DuckAvatarPair } from "../brand/duck-avatar";
+import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
+import type {
+  AppSidebarProps,
+  ConnectAppsButtonProps,
+  SidebarDestination,
+  SidebarItem,
+  SidebarRowProps,
+} from "./app-sidebar.types";
+
+const ITEM =
+  "focus-line rounded-control text-sm text-sidebar-foreground outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50";
+
+/** One row of the list. Status lives in the preview line, never in a dot. */
+export function SidebarRow({
+  kind,
+  name,
+  preview,
+  status = "default",
+  unread = false,
+  badge,
+  characters,
+  active = false,
+  onSelect,
+}: SidebarRowProps) {
+  return (
+    <button
+      type="button"
+      data-slot="sidebar-row"
+      data-kind={kind}
+      data-active={active || undefined}
+      aria-current={active ? "page" : undefined}
+      onClick={onSelect}
+      className={cn(ITEM, "flex h-15 w-full shrink-0 items-center gap-2.5 px-2 text-left")}
+    >
+      <span className="flex size-9 shrink-0 items-center justify-center">
+        {kind === "channel" ? (
+          <Hash className="size-5 text-muted-foreground" aria-hidden />
+        ) : characters?.length === 2 ? (
+          <DuckAvatarPair characters={[characters[0], characters[1]]} size={36} />
+        ) : characters ? (
+          <DuckAvatar character={characters[0]} size={36} />
+        ) : null}
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className={cn("truncate font-medium text-foreground", unread && "font-semibold")}>{name}</span>
+        {preview ? (
+          <span className={cn("truncate", status === "failed" ? "text-destructive" : "text-muted-foreground")}>
+            {preview}
+          </span>
+        ) : null}
+      </span>
+      {badge ? (
+        <Badge variant="secondary" className="min-w-5 px-1.5 tabular-nums">
+          {badge}
+        </Badge>
+      ) : null}
+    </button>
+  );
+}
+
+/** `Connect apps` row with real app logos. */
+export function ConnectAppsButton({ apps = ["gmail", "google-calendar", "github"], onSelect }: ConnectAppsButtonProps) {
+  return (
+    <button
+      type="button"
+      data-slot="connect-apps"
+      onClick={onSelect}
+      className={cn(ITEM, "flex h-11 w-full shrink-0 items-center gap-2.5 px-2.5 font-medium")}
+    >
+      <Blocks className="size-4.5" aria-hidden />
+      Connect apps
+      <span className="ml-auto flex items-center gap-2">
+        {apps.map((app) => (
+          <AppLogo key={app} app={app} />
+        ))}
+        <ChevronRight className="size-3.5 text-muted-foreground" aria-hidden />
+      </span>
+    </button>
+  );
+}
+
+const DESTINATIONS: { id: SidebarDestination; label: string; icon: ReactNode }[] = [
+  { id: "chats", label: "Chat", icon: <MessageCircle /> },
+  { id: "desk", label: "Desk", icon: <Inbox /> },
+  { id: "tasks", label: "Tasks", icon: <ListChecks /> },
+  { id: "routines", label: "Routines", icon: <Repeat2 /> },
+];
+
+/** One main destination. The active one shows its name, the others show it in a tooltip. */
+function Destination({
+  label,
+  icon,
+  active,
+  count,
+  onSelect,
+}: {
+  label: string;
+  icon: ReactNode;
+  active: boolean;
+  count: number;
+  onSelect: () => void;
+}) {
+  return (
+    <Tooltip.Root disabled={active}>
+      <Tooltip.Trigger
+        type="button"
+        delay={400}
+        data-slot="sidebar-destination"
+        aria-label={count ? `${label}, ${count} ${count === 1 ? "item needs" : "items need"} you` : label}
+        aria-current={active ? "page" : undefined}
+        onClick={onSelect}
+        className={cn(
+          ITEM,
+          "relative flex h-9 items-center justify-center gap-2 font-medium [&_svg]:size-4.5",
+          active ? "min-w-0 flex-1 px-3" : "w-12 shrink-0",
+        )}
+      >
+        {icon}
+        {active ? <span className="truncate">{label}</span> : null}
+        {count ? (
+          <Badge
+            variant="secondary"
+            className={cn("h-4 min-w-4 px-1 tabular-nums", !active && "absolute top-0.5 left-6.5")}
+          >
+            {count > 99 ? "99+" : count}
+          </Badge>
+        ) : null}
+      </Tooltip.Trigger>
+      <Tooltip.Portal>
+        <Tooltip.Positioner side="bottom" sideOffset={6} className="z-50">
+          <Tooltip.Popup className="rounded-control bg-foreground px-3 py-1.5 text-xs text-background">
+            {label}
+          </Tooltip.Popup>
+        </Tooltip.Positioner>
+      </Tooltip.Portal>
+    </Tooltip.Root>
+  );
+}
+
+function RowSection({ label, rows, onPick }: { label: string; rows: readonly SidebarItem[]; onPick: () => void }) {
+  if (rows.length === 0) return null;
+  return (
+    <section aria-label={label} className="flex flex-col gap-0.5">
+      <h2 className="flex h-8 shrink-0 items-center px-2 text-xs font-semibold text-muted-foreground">{label}</h2>
+      {rows.map(({ id, onSelect, ...row }) => (
+        <SidebarRow
+          key={`${row.kind}-${id}`}
+          {...row}
+          onSelect={() => {
+            onPick();
+            onSelect?.();
+          }}
+        />
+      ))}
+    </section>
+  );
+}
+
+/**
+ * The one sidebar of web and Desktop (300, `size/sidebar`): main destinations, Search, `Pinned`,
+ * `Recent`, `Connect apps`, then User Menu, Usage Ring and Settings. When it is hidden, only the
+ * button that shows it stays. In a narrow window it opens over the page and closes after a choice.
+ */
+export function AppSidebar({
+  desktop,
+  open = true,
+  onOpenChange,
+  active,
+  onNavigate,
+  deskCount = 0,
+  pinned = [],
+  recent = [],
+  onNew,
+  onConnectApps,
+  connectApps,
+  user,
+  usage,
+  onOpenSettings,
+  className,
+}: AppSidebarProps) {
+  const narrow = useIsMobile();
+  const [over, setOver] = useState(false);
+  const shown = narrow ? over : open;
+  const covers = narrow && over;
+  const toggle = useRef<HTMLButtonElement>(null);
+  const setCovered = useContext(ShellCoverContext);
+  const closeOver = () => setOver(false);
+
+  // A new page under the open sidebar, for example after `New Bot`, also closes it.
+  const place = `${active}/${[...pinned, ...recent].find((row) => row.active)?.id ?? ""}`;
+  const [lastPlace, setLastPlace] = useState(place);
+  if (place !== lastPlace) {
+    setLastPlace(place);
+    setOver(false);
+  }
+
+  useEffect(() => {
+    if (!covers) return;
+    setCovered?.(true);
+    const button = toggle.current;
+    return () => {
+      setCovered?.(false);
+      // The control with the focus is gone: go to the button that opens the sidebar again.
+      if (document.activeElement === document.body) button?.focus();
+    };
+  }, [covers, setCovered]);
+
+  const drag = desktop ? { "data-tauri-drag-region": "" } : {};
+  return (
+    <>
+      {covers ? (
+        <div
+          aria-hidden="true"
+          data-slot="sidebar-backdrop"
+          onClick={closeOver}
+          className="fixed inset-0 z-40 bg-alpha-black-10"
+        />
+      ) : null}
+      <aside
+        data-slot="app-sidebar"
+        data-desktop={desktop}
+        data-collapsed={shown ? undefined : desktop ? "desktop" : "web"}
+        onKeyDown={(event) => {
+          // An open menu handles Escape first and marks the event.
+          if (covers && event.key === "Escape" && !event.defaultPrevented) closeOver();
+        }}
+        className={cn(
+          "peer flex h-full shrink-0 flex-col bg-sidebar",
+          shown && "w-sidebar",
+          covers && "fixed inset-y-0 left-0 z-40 max-w-full border-r shadow-lg",
+          className,
+        )}
+      >
+        <div
+          data-slot={desktop ? "desktop-titlebar" : "sidebar-header"}
+          {...drag}
+          className={cn(
+            "flex shrink-0 items-center gap-2 text-sm font-semibold select-none",
+            (shown || desktop) && "h-13 pr-3",
+            (shown || desktop) && (desktop === "macos" ? "pl-[88px]" : "pl-4"),
+            !shown && desktop && "absolute inset-x-0 top-0 z-10",
+            // On the empty left side of the Top Bar. A right panel that covers the page has its own controls there.
+            !shown &&
+              !desktop &&
+              "absolute top-3.5 left-4 z-10 max-lg:group-has-[[data-slot=right-panel]]/shell:hidden md:top-5.5 md:left-6",
+          )}
+        >
+          {shown || desktop ? (
+            <span {...drag} className={cn("flex items-center gap-2", shown && "min-w-0 flex-1")}>
+              <span aria-hidden="true" className="pointer-events-none">
+                <BrandMark size={22} />
+              </span>
+              Duck Bot
+            </span>
+          ) : null}
+          <Button
+            ref={toggle}
+            variant="ghost"
+            size={shown || desktop ? "icon-sm" : "icon"}
+            aria-label={shown ? "Hide sidebar" : "Show sidebar"}
+            aria-expanded={shown}
+            className={cn(!shown && "order-first")}
+            onClick={() => (narrow ? setOver(!over) : onOpenChange?.(!open))}
+          >
+            <PanelLeft />
+          </Button>
+        </div>
+        {shown ? (
+          <>
+            <nav aria-label="Main" className="flex shrink-0 gap-2 px-3 py-1">
+              {DESTINATIONS.map((item) => (
+                <Destination
+                  key={item.id}
+                  label={item.label}
+                  icon={item.icon}
+                  active={active === item.id}
+                  count={item.id === "desk" ? deskCount : 0}
+                  onSelect={() => {
+                    closeOver();
+                    onNavigate?.(item.id);
+                  }}
+                />
+              ))}
+            </nav>
+            <div className="flex shrink-0 items-center gap-2 px-3 pt-3 pb-2">
+              {/* No decision exists for Search on web, so the control says that it is not available. */}
+              <button
+                type="button"
+                data-slot="sidebar-search"
+                aria-disabled="true"
+                className="focus-line flex h-9 min-w-0 flex-1 cursor-default items-center gap-2 rounded-control bg-sidebar-accent px-3 text-sm text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+              >
+                <Search className="size-4" aria-hidden />
+                Search or ask
+              </button>
+              <Button variant="outline" size="icon-lg" aria-label="New group or channel" onClick={onNew}>
+                <Plus />
+              </Button>
+            </div>
+            <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2 pb-2">
+              <RowSection label="Pinned" rows={pinned} onPick={closeOver} />
+              <RowSection label="Recent" rows={recent} onPick={closeOver} />
+            </div>
+            <div className="shrink-0 px-2">
+              <ConnectAppsButton apps={connectApps} onSelect={onConnectApps} />
+            </div>
+            <div className="mx-4 flex shrink-0 items-center gap-1 border-t border-sidebar-border py-2">
+              <div className="flex min-w-0 flex-1">{user}</div>
+              {usage}
+              <button
+                type="button"
+                aria-label="Settings"
+                onClick={onOpenSettings}
+                className={cn(ITEM, "flex size-9 shrink-0 items-center justify-center")}
+              >
+                <Settings className="size-4.5" aria-hidden />
+              </button>
+            </div>
+          </>
+        ) : null}
+      </aside>
+    </>
+  );
+}

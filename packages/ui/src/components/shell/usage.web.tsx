@@ -84,7 +84,7 @@ export function UsagePopoverBody({ botLines, codingAgents, className }: UsagePop
   );
 }
 
-/** Rail button with the Usage Ring that opens the Usage Popover to the right. */
+/** Sidebar button with the Usage Ring that opens the Usage Popover above it. */
 export function UsageRingButton({ ringLimits, ...popover }: UsageRingButtonProps) {
   return (
     <Popover>
@@ -92,12 +92,12 @@ export function UsageRingButton({ ringLimits, ...popover }: UsageRingButtonProps
         <button
           type="button"
           aria-label="Usage"
-          className="flex size-9 items-center justify-center rounded-control outline-none hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="focus-line flex size-9 shrink-0 items-center justify-center rounded-control outline-none hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50"
         >
           <UsageRing limits={ringLimits} />
         </button>
       </PopoverTrigger>
-      <PopoverContent side="right" align="end" className="w-popover gap-0 p-4">
+      <PopoverContent side="top" align="end" className="w-popover gap-0 p-4">
         <UsagePopoverBody {...popover} />
       </PopoverContent>
     </Popover>

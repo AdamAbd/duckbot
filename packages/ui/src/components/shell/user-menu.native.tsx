@@ -13,7 +13,7 @@ import {
 } from "../ui/dropdown-menu.native";
 import type { UserMenuProps } from "./user-menu.types";
 
-/** User avatar at the bottom of the Rail with the User Menu (288): Account, Notifications, Log out. */
+/** User avatar at the bottom of the sidebar with the User Menu (288): Account, Notifications, Log out. */
 export function UserMenu({
   name,
   email,

@@ -218,7 +218,7 @@ Composer drafts and unsent messages stay on the device. Each storage key contain
 - If the session ends without sign-out, the text stays on the device. Only the same User gets it back.
 - Browser settings, for example the Theme, stay.
 
-## Contacts Panel Rows
+## Sidebar Rows
 
 - Rows have no status dots.
 - Rows keep the numeric unread badge.
