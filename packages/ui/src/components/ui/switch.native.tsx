@@ -3,7 +3,7 @@ import { useState } from "react";
 import { call, cn } from "../../lib/rn";
 import type { SwitchProps } from "./switch.types";
 
-/** Controlled (`checked` + `onCheckedChange`) or uncontrolled (`defaultChecked`), like Radix on web. */
+/** Controlled (`checked` + `onCheckedChange`) or uncontrolled (`defaultChecked`), like the web component. */
 function Switch({
   className,
   checked,

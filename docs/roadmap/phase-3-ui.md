@@ -23,7 +23,7 @@ The owner approved these items on 22 December 2026.
 | Mobile panels | Open Bot Panel and Work as drawers from the bottom. Show the full Computer screen in landscape. |
 | Mobile navigation | Use a [raised tab bar](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2356-334154) in this order: Desk, Chats, Tasks, Routines. Label only the active tab. |
 | Mobile create menu | Put New Bot, New group, New channel and Connect apps in the [`+` menu](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2357-337668). |
-| Component base (OD-10.9) | Use shadcn/ui on Base UI for new web and Desktop components. Migrate Radix UI components one at a time ([ADR 0014](../adr/0014-shadcn-base-ui.md)). |
+| Component base (OD-10.9) | Use shadcn/ui on Base UI for new web and Desktop components. The migration from Radix UI is complete ([ADR 0014](../adr/0014-shadcn-base-ui.md)). |
 
 **Rejected on 22 December 2026:** Liquid Glass and all blur effects. The [rejected studies](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2356-327490) stay in Figma as a record only.
 

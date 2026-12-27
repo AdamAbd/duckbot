@@ -32,7 +32,7 @@ The migration is complete since 27 December 2026. Dialog, Alert Dialog, Sheet, D
 
 No code imports `radix-ui`, and no `package.json` contains it. A [test](../../scripts/radix-imports.test.ts) keeps this rule without exceptions. [#91](https://github.com/AdamAbd/duckbot/issues/91) deleted eight components that no screen used: Accordion, Aspect Ratio, Context Menu, Hover Card, Menubar, Navigation Menu, Scroll Area and Slider. If a design needs one, add it again on Base UI.
 
-Drawer (`vaul`) and Command (`cmdk`) stay on their libraries, and these install [some Radix UI packages](../analysis/settings-dialog-base-ui.md#radix-ui-code-that-stays).
+Drawer (`vaul`) and Command (`cmdk`) stay on their libraries, and these install [some Radix UI packages](../analysis/settings-dialog-base-ui.md#radix-ui-code-that-stays). This code stays until Duck Bot replaces these two libraries.
 
 ## Consequences
 
@@ -42,7 +42,6 @@ Drawer (`vaul`) and Command (`cmdk`) stay on their libraries, and these install 
 - Test focus, focus return, nested popups, form reset, hydration, and screen reader output for each new component.
 - Keep the 14 / 12 / 24 text sizes, props, and look of each component ([ADR 0004](./0004-shared-ui-platform-files.md)).
 - Native files (`.native.tsx`) do not change. They use React Native Reusables.
-- `vaul` (Drawer) and `cmdk` (Command) install `@radix-ui/*` packages themselves. Some Radix code stays until Duck Bot replaces these two libraries.
 
 ## When to Review UI SDK
 

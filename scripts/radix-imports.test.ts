@@ -8,7 +8,7 @@ import { expect, it } from "vite-plus/test";
  * Web components use Base UI only (ADR 0014). This rule has no exceptions: build new components on Base UI.
  * Drawer (`vaul`) and Command (`cmdk`) install Radix UI packages themselves, but our code never imports them.
  */
-const RADIX_IMPORT = /["'](?:radix-ui|@radix-ui\/[^"'/]+)(?:\/[^"']*)?["']/;
+const RADIX_PACKAGE = /["'](?:radix-ui|@radix-ui\/[^"'/]+)(?:\/[^"']*)?["']/;
 /** `asChild` was the slot prop of Radix UI. Base UI uses `render`. */
 const AS_CHILD = /\basChild\b/;
 
@@ -32,7 +32,7 @@ it("finds the web components, the applications and the gallery", () => {
 });
 
 it("never imports Radix UI", () => {
-  expect(withMatch(code, RADIX_IMPORT)).toEqual([]);
+  expect(withMatch(code, RADIX_PACKAGE)).toEqual([]);
 });
 
 it("never uses asChild on web", () => {
@@ -44,5 +44,5 @@ it("never uses asChild on web", () => {
 it("never has Radix UI as a direct dependency", () => {
   const manifests = files.filter((file) => file.endsWith("package.json"));
   expect(manifests.length).toBeGreaterThan(1);
-  expect(withMatch(["package.json", ...manifests], RADIX_IMPORT)).toEqual([]);
+  expect(withMatch(["package.json", ...manifests], RADIX_PACKAGE)).toEqual([]);
 });

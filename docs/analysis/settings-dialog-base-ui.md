@@ -10,12 +10,12 @@
 
 ## What was compared
 
-| Library | Version in the code | Newest version on 27 December 2026 |
+| Library | Version in the comparison | Newest version on 27 December 2026 |
 |---|---|---|
 | Radix UI (`radix-ui`) | 1.9.0, with `@radix-ui/react-dialog` 1.3.5 | 1.10.1 |
 | Base UI (`@base-ui/react`) | 1.9.0 | 1.10.0 |
 
-All values are from the versions in the code, except where the text says something else. The browser tests give the same results for both libraries with the newest versions. The code does not use them yet.
+All values are from the versions in the comparison, except where the text says something else. The browser tests give the same results for both libraries with the newest versions.
 
 Both sides ran the same steps in the web application, in headless Chrome on Linux at 1440 × 900. Only the import in `settings-modal.web.tsx` was different. The steps used real keys and mouse presses. The wheel check sent the event from a script.
 
@@ -75,7 +75,7 @@ The difference is **not** the cost of the migration. It also contains the featur
 | [#90](https://github.com/AdamAbd/duckbot/issues/90), slot | `f70b34a` to `04f081f` | +94 | −1,117 |
 | [#91](https://github.com/AdamAbd/duckbot/issues/91), eight unused components | `04f081f` to `a48bc34` | 0 | +2 |
 
-- **The migration did not make the application smaller.** These four steps add about 17 KB gzip. Base UI has more code for a layer, and the Drawer keeps the Radix UI dialog in the application.
+- **The migration did not make the application smaller.** These four steps add about 17 KB gzip, with the other work in the #88 step. The first step (#24, Settings) is not in this sum. Its cost was 18.6 KB gzip. Base UI has more code for a layer, and the Drawer keeps the Radix UI dialog in the application.
 - **The deletion changes nothing for the User.** The build already left out the eight components. The two gzip bytes come from new file names.
 - **These numbers do not show** the download time, the start time or the memory of the application.
 
@@ -152,7 +152,7 @@ Our components set most values again. The last two rows are the differences that
 | Most `@rn-primitives/*` 1.5.2 packages | The package with the same name | No. Only `.native.tsx` files import them. |
 | `expo-router` 58.1.1 | `react-slot`, `react-tabs` | No. Only the mobile application uses it. |
 
-`react-dialog` 1.3.5 brings 12 more packages. Together, `vaul` and `cmdk` install these 16:
+Together, `vaul` and `cmdk` install these 16:
 
 - `react-dialog`, `react-dismissable-layer`, `react-focus-guards`, `react-focus-scope`, `react-portal` and `react-presence`
 - `react-primitive`, `react-slot`, `react-compose-refs`, `react-context`, `react-id` and `utils`
