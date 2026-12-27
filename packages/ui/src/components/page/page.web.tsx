@@ -19,7 +19,7 @@ export function PageHeader({ title, description, actions, className }: PageHeade
   return (
     <header data-slot="page-header" className={cn("flex w-full items-start justify-between gap-4", className)}>
       <div className="flex min-w-0 flex-col gap-1">
-        <h1 className="text-2xl font-semibold tracking-tight text-foreground">{title}</h1>
+        {title ? <h1 className="text-2xl font-semibold tracking-tight text-foreground">{title}</h1> : null}
         {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
       </div>
       {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}

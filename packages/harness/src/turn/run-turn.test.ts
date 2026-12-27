@@ -5,6 +5,7 @@ import {
   codingApproval,
   presetPolicy,
   setActionClassLevel,
+  standInModel,
   type ActionClass,
   type MessagePart,
   type Policy,
@@ -197,8 +198,8 @@ describe("Backup Model failover", () => {
     const usage: string[] = [];
     const { deps, chunks, steps } = base([user("hi")], {
       models: [
-        { adapter: main, vendor: "openai" },
-        { adapter: backup, vendor: "anthropic" },
+        { adapter: main, vendor: "openai", modelId: "gpt-5.5", slot: "main" },
+        { adapter: backup, vendor: "anthropic", modelId: "claude-opus-5-5", slot: "backup" },
       ],
       recordUsage: (u) => {
         usage.push(u.vendor);
@@ -210,6 +211,38 @@ describe("Backup Model failover", () => {
     expect(chunks.some((c) => c.type === EventType.RUN_ERROR)).toBe(false);
     expect([...steps.values()].some((s) => s.kind === "failover" && s.label === "Switched to Backup Model")).toBe(true);
     expect(usage).toContain("anthropic");
+    expect(standInModel([...steps.values()])).toEqual({
+      slot: "backup",
+      vendor: "anthropic",
+      model: "claude-opus-5-5",
+      instead: "openai/gpt-5.5",
+    });
+  });
+
+  it("records the Model that answers when the Coding Agent is not available", async () => {
+    spyConsole();
+    const backup = fakeText();
+    backup.setResponses([{ text: "from backup" }]);
+    const { deps, steps } = base([user("hi")], {
+      models: [
+        { adapter: backup, vendor: "anthropic", modelId: "claude-opus-5-5", slot: "backup", instead: "claude-code" },
+      ],
+    });
+    await runTurn(ctx("run_agent"), deps);
+    expect(standInModel([...steps.values()])).toMatchObject({ slot: "backup", instead: "claude-code" });
+    // The chat shows the failover card only after a failed Model call.
+    expect([...steps.values()].some((s) => s.kind === "failover")).toBe(false);
+  });
+
+  it("records nothing when the Main Model answers", async () => {
+    spyConsole();
+    const main = fakeText();
+    main.setResponses([{ text: "from main" }]);
+    const { deps, steps } = base([user("hi")], {
+      models: [{ adapter: main, vendor: "openai", modelId: "gpt-5.5", slot: "main" }],
+    });
+    await runTurn(ctx("run_main"), deps);
+    expect([...steps.values()]).toEqual([]);
   });
 
   it("does not fail over on a non-vendor error", async () => {

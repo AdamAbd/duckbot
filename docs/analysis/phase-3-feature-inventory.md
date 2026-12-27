@@ -53,7 +53,7 @@ These rules apply to all groups today:
   - Select a project folder, `Read only`, `Remember for this Bot`, and `Continue without a project`.
   - Answer a question card or a docked Approval. Pause or Reassign a handoff. Jump to the newest message.
   - [PR #97](https://github.com/AdamAbd/duckbot/pull/97) (merged later) removes `Approve` from the docked Approval of a Routine change.
-  - Open History (Activity Log) and More (Bot Panel). Each Bot keeps its own draft.
+  - Open History (Activity Log) and More (Bot Panel). The Bot Identity shows the active Model and also opens the Bot Panel. Each Bot keeps its own draft.
 - **Recovery today:**
   - `Retry`: chat history, a failed reply, a file upload. A BYOK Key error also has `Update key`. Failover shows a card.
   - `Offline`: a notice shows above the Composer after 1.5 seconds. Unsent messages wait and go out one time.

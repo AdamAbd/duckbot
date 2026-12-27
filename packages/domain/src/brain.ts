@@ -101,6 +101,40 @@ export function interactiveBrain(global: ModelSlots, bot: BrainOverrides) {
     claude: source.agent === "claude-code" ? source.claude : undefined,
   };
 }
+
+/**
+ * The Model that answers a turn in place of the one that the User selected: after a failed call, or
+ * because the Coding Agent is not available. The server saves it as JSON in the `output` of a
+ * `failover` or `notice` step.
+ */
+export const StandInModel = z.object({
+  slot: ModelSlot,
+  /** A `ModelVendor`, or `echo` for the test Model. */
+  vendor: z.string(),
+  model: z.string(),
+  /** The selected choice: `modelKey()` of a Model, or a Coding Agent. */
+  instead: z.string(),
+});
+export type StandInModel = z.infer<typeof StandInModel>;
+
+export function modelKey(ref: { vendor: string; model: string }): string {
+  return `${ref.vendor}/${ref.model}`;
+}
+
+/** The newest `StandInModel` in the steps of one turn, or null when the selected Model answers. */
+export function standInModel(steps: readonly { kind: string; output: string | null }[]): StandInModel | null {
+  for (const step of [...steps].reverse()) {
+    if ((step.kind !== "failover" && step.kind !== "notice") || !step.output?.startsWith("{")) continue;
+    try {
+      const parsed = StandInModel.safeParse(JSON.parse(step.output));
+      if (parsed.success) return parsed.data;
+    } catch {
+      // Not a record of a Model.
+    }
+  }
+  return null;
+}
+
 export const EMPTY_MODEL_SLOTS: ModelSlots = { main: null, background: null, backup: null };
 
 export interface ResolvedBrain {

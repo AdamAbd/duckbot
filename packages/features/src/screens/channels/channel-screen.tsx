@@ -141,6 +141,8 @@ function ChannelTopBar({ channel }: { channel: ChannelView }) {
   const remove = useDeleteChannel();
   return (
     <TopBar
+      identity={{ name: channel.slug }}
+      onBack={() => nav.navigate("/chat")}
       actions={
         <SurfaceMenu
           kind="Channel"

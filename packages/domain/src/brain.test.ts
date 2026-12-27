@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { interactiveBrain, ModelSlots, resolveBrain } from "./brain";
+import { interactiveBrain, ModelSlots, resolveBrain, standInModel } from "./brain";
 import { ComputerAction } from "./coding";
 const main = { model: { vendor: "openai", model: "demo" }, effort: "medium" } as const;
 const slots = ModelSlots.parse({
@@ -22,3 +22,17 @@ it.each(["/Users", "../bad", "app/../bad", "runs/temp", "x;ls", "a//b"])(
     expect(ComputerAction.safeParse({ action: "folder", folder, account: "SECOND" }).success).toBe(false);
   },
 );
+
+it("reads the stand-in Model from the newest step that records one", () => {
+  const backup = {
+    slot: "backup",
+    vendor: "google",
+    model: "gemini-3-pro",
+    instead: "anthropic/claude-opus-5-5",
+  } as const;
+  const failover = { kind: "failover", output: JSON.stringify(backup) } as const;
+  expect(standInModel([{ kind: "tool", output: JSON.stringify(backup) }, failover])).toEqual(backup);
+  // Steps from before this record, and other notices.
+  expect(standInModel([{ kind: "failover", output: null }])).toBeNull();
+  expect(standInModel([failover, { kind: "notice", output: "Still working" }])).toEqual(backup);
+});

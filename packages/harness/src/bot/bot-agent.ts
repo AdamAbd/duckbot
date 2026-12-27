@@ -23,6 +23,7 @@ import {
   INSTABOX_DEFAULT_API,
   instaboxSecret,
   interactiveBrain,
+  modelKey,
   StartCodingRunInput,
   UpdateBotSettingsInput,
   UpdatePolicyInput,
@@ -1706,6 +1707,12 @@ export class BotAgent extends Agent<HarnessEnv> {
       }
     }
     if (!models.length) throw new Error("No Model key available");
+    // The Top Bar shows the Model that answers when the choice of the User is not available.
+    if (origin === "user" && (agent || models[0]!.slot !== "main")) {
+      const { vendor, model } = brain.main.model;
+      const instead = agent ?? modelKey({ vendor, model: canonicalModelId(vendor, model) });
+      return models.map((m) => ({ ...m, instead }));
+    }
     return models;
   }
 

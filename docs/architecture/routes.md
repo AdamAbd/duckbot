@@ -189,6 +189,19 @@ Select the User avatar and name at the bottom of the Sidebar. This opens the **U
 - `Notifications` — Opens `?settings=notifications`
 - `Log out` — Ends the session and shows `/sign-in`
 
+### Top Bar
+
+- **Bot chat:** The Bot Identity shows the avatar, the name, and the active Model. It opens `?panel=profile`. The avatar shows when the Bot thinks, works, or waits.
+- **Active Model:** The Main Model of the Bot, or its Coding Agent. If a different Model answers, the pill shows that Model and its role, for example `Gemini 3 Pro · Backup`. The server records this Model in the steps of the turn.
+- **Actions in a Bot chat:** `History` opens `?panel=memory&view=activity` (the Activity Log). `More` opens `?panel=profile`.
+- **Group:** The pill shows two avatars, the name, and the number of Bots. The selector `Who replies` and the menu of the Group are at the right.
+- **Channel:** The pill shows `#` and the name. The menu of the Channel is at the right.
+- **Other pages:** A centered title and the actions of the page.
+- **Mobile:** Back is at the left of the pill and opens `/chat`. Pages without a conversation show the Sidebar button.
+- **Small width:** The pill shortens a long name. It does not cover an action.
+
+Planned for M22: the `Work` button opens the Work Panel. This panel shows the Computer screen and the activity, and it is separate from the Bot Panel. The current code does not have the button or the panel.
+
 ### Bot Panel
 
 Open `Models` and select a Coding Agent under Main model for direct chat.
