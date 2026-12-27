@@ -6,7 +6,7 @@ import {
   shouldRetryQuery,
   useApiClient,
 } from "@duckbot/data";
-import { FeaturesRoot, type FeaturesConfig } from "@duckbot/features";
+import { FeaturesRoot, browserStorage, type FeaturesConfig } from "@duckbot/features";
 import { TanstackNavigation } from "@duckbot/features/tanstack";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { useMemo, useState, type ReactNode } from "react";
@@ -21,23 +21,6 @@ function configuredSocialProviders(): NonNullable<FeaturesConfig["socialProvider
 }
 
 const initialSocialProviders = configuredSocialProviders();
-
-const webStorage: NonNullable<FeaturesConfig["storage"]> = {
-  get: (key) => {
-    try {
-      return window.localStorage.getItem(key);
-    } catch {
-      return null;
-    }
-  },
-  set: (key, value) => {
-    try {
-      window.localStorage.setItem(key, value);
-    } catch {
-      // Private mode: UI memory only.
-    }
-  },
-};
 
 const openInPlace = (url: string) => window.location.assign(url);
 const setTitle = (title: string) => {
@@ -60,7 +43,7 @@ function WebFeaturesRoot({ children }: { children: ReactNode }) {
       socialProviders,
       openInPlace,
       setTitle,
-      storage: webStorage,
+      storage: browserStorage,
     }),
     [socialProviders],
   );

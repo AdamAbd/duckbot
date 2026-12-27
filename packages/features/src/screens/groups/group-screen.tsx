@@ -48,7 +48,7 @@ const MODES: ReadonlyArray<{ value: ResponderMode; label: string }> = [
   { value: "mention", label: "Mention" },
 ];
 
-const draftKeyOf = (id: string) => `duckbot.draft.group.${id}`;
+const draftKeyOf = (id: string) => `group.${id}`;
 
 export function GroupScreen() {
   const { group = "" } = useRouteParams();

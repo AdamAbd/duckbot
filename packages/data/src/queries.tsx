@@ -193,9 +193,16 @@ export function useResolveApproval(bot: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (args: { id: string } & RouteBody<"resolveApproval">) =>
-      api.resolveApproval(bot, args.id, { approved: args.approved, editedArgs: args.editedArgs }),
-    // The card shows "Approved" only from this server-confirmed state.
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["bots", bot, "approvals"] }),
+      api.resolveApproval(bot, args.id, {
+        approved: args.approved,
+        editedArgs: args.editedArgs,
+        ...(args.choice === undefined ? {} : { choice: args.choice }),
+      }),
+    // Offline, fail now. An answer that waits would run the action later without a click.
+    networkMode: "always",
+    // The card shows "Approved" only from this server-confirmed state. After an error the server can
+    // have the answer too: another Surface was first, or the reply was lost.
+    onSettled: () => qc.invalidateQueries({ queryKey: ["bots", bot, "approvals"] }),
   });
 }
 
@@ -295,35 +302,61 @@ export function useSignIn() {
   });
 }
 
+const signOutListeners = new WeakMap<QueryClient, Set<(userId: string) => void>>();
+
+/**
+ * Runs after each successful sign-out, with the User who signed out. Delete the local data of the
+ * User here, not in a sign-out control: each control uses `useSignOut`, so none can forget it.
+ */
+export function useOnSignOut(listener: (userId: string) => void) {
+  const qc = useQueryClient();
+  useEffect(() => {
+    let listeners = signOutListeners.get(qc);
+    if (!listeners) signOutListeners.set(qc, (listeners = new Set()));
+    listeners.add(listener);
+    return () => void listeners.delete(listener);
+  }, [qc, listener]);
+}
+
+/** Forget the session in this window: `me` becomes 401 and all other cached data goes away. */
+export function clearSessionCache(qc: QueryClient) {
+  // A late answer must not bring the User back.
+  void qc.cancelQueries({ queryKey: queryKeys.me }, { revert: false, silent: true });
+  // Seed `me` with 401 first, then remove all other cached queries in one batch so mounted
+  // background screens stay gated (`isAuthAllowed === false`) instead of firing a 401 burst.
+  notifyManager.batch(() => {
+    qc.getQueryCache()
+      .build(qc, { queryKey: queryKeys.me })
+      .setState({
+        data: undefined,
+        dataUpdatedAt: 0,
+        error: new ApiError(401, "unauthorized", "Signed out"),
+        errorUpdatedAt: Date.now(),
+        fetchFailureCount: 0,
+        fetchFailureReason: null,
+        fetchStatus: "idle",
+        status: "error",
+      });
+    qc.removeQueries({ predicate: (q) => q.queryHash !== ME_QUERY_HASH });
+    qc.getMutationCache().clear();
+  });
+}
+
 export function useSignOut() {
   const api = useApiClient();
   const qc = useQueryClient();
   const { phonePush } = usePlatform();
   return useMutation({
     mutationFn: async () => {
+      const userId = qc.getQueryData<Awaited<ReturnType<typeof api.me>>>(queryKeys.me)?.user.id;
       // The device endpoint requires the current session. A push failure must not block sign-out.
       await phonePush?.(api, "sign-out").catch(() => {});
       await api.signOut();
+      return userId;
     },
-    onSuccess: () => {
-      // Seed `me` with 401 first, then remove all other cached queries in one batch so mounted
-      // background screens stay gated (`isAuthAllowed === false`) instead of firing a 401 burst.
-      notifyManager.batch(() => {
-        qc.getQueryCache()
-          .build(qc, { queryKey: queryKeys.me })
-          .setState({
-            data: undefined,
-            dataUpdatedAt: 0,
-            error: new ApiError(401, "unauthorized", "Signed out"),
-            errorUpdatedAt: Date.now(),
-            fetchFailureCount: 0,
-            fetchFailureReason: null,
-            fetchStatus: "idle",
-            status: "error",
-          });
-        qc.removeQueries({ predicate: (q) => q.queryHash !== ME_QUERY_HASH });
-        qc.getMutationCache().clear();
-      });
+    onSuccess: (userId) => {
+      if (userId) for (const listener of signOutListeners.get(qc) ?? []) listener(userId);
+      clearSessionCache(qc);
     },
   });
 }
@@ -653,6 +686,7 @@ export function useLiveInvalidation(bot: string, store: LiveStore, threadId = "m
     void qc.invalidateQueries({ queryKey: queryKeys.bots, exact: true });
     // Bot tools change Routines, Tasks, and Memory during turns.
     void qc.invalidateQueries({ queryKey: ["routines"] });
+    void qc.invalidateQueries({ queryKey: ["bots", bot, "routines"] });
     void qc.invalidateQueries({ queryKey: ["tasks"] });
     void qc.invalidateQueries({ queryKey: queryKeys.memory(bot) });
   }, [qc, bot, threadId, statuses]);
@@ -706,7 +740,11 @@ export function useResolveDeskApproval() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (args: { bot: string; id: string } & RouteBody<"resolveApproval">) =>
-      api.resolveApproval(args.bot, args.id, { approved: args.approved, editedArgs: args.editedArgs }),
+      api.resolveApproval(args.bot, args.id, {
+        approved: args.approved,
+        editedArgs: args.editedArgs,
+        ...(args.choice === undefined ? {} : { choice: args.choice }),
+      }),
     onSuccess: async (_d, args) => {
       await qc.invalidateQueries({ queryKey: ["desk"] });
       await qc.invalidateQueries({ queryKey: ["bots", args.bot, "approvals"] });

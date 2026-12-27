@@ -6,6 +6,7 @@ import {
   memoryExportFile,
   parseDreamPlan,
   reportedKey,
+  routineChoices,
   taskDetailLine,
   usageWarningDue,
   type MemoryExport,
@@ -146,5 +147,25 @@ describe("small rules", () => {
       ),
     ).toBe("From Morning brief");
     expect(taskDetailLine({ detail: "PR #42", origin: { kind: "user" }, status: "todo" })).toBe("PR #42");
+  });
+});
+
+describe("routineChoices (#59)", () => {
+  const at = (schedule: string, timezone = "Asia/Jakarta") => ({ schedule, timezone });
+  const schedules = (list: ReturnType<typeof routineChoices>) => list.map((c) => c.schedule);
+
+  it("adds near times on the same days only when the Bot proposes one time", () => {
+    expect(schedules(routineChoices(at("30 8 * * 1-5")))).toEqual(["30 8 * * 1-5", "30 7 * * 1-5", "30 9 * * 1-5"]);
+    expect(schedules(routineChoices(at("0 0 * * *")))).toEqual(["0 0 * * *", "0 1 * * *", "0 2 * * *"]);
+    expect(schedules(routineChoices(at("0 23 * * *")))).toEqual(["0 23 * * *", "0 22 * * *", "0 21 * * *"]);
+    expect(schedules(routineChoices(at("0 * * * *")))).toEqual(["0 * * * *"]);
+    const two = [{ schedule: "0 9 * * *" }, { schedule: "0 9 * * *" }];
+    expect(routineChoices(at("0 8 * * *"), two)).toEqual([at("0 8 * * *"), at("0 9 * * *")]);
+  });
+
+  it("gives the same list after the User selects one of its times", () => {
+    for (const list of [routineChoices(at("0 8 * * *")), routineChoices(at("0 8 * * *"), [at("0 7 * * 1", "UTC")])]) {
+      for (const selected of list) expect(routineChoices(selected, list)).toEqual(list);
+    }
   });
 });

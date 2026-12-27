@@ -164,12 +164,13 @@ function DeskApproval({ bot, id }: { bot: Bot; id: string }) {
   if (!approval) return <LoadFailure subject="the Approval" onRetry={() => list.refetch()} />;
   return (
     <ApprovalBlock
+      bot={bot.slug}
       approval={approval}
       botName={bot.name}
       busy={resolve.isPending ? (resolve.variables.approved ? "approving" : "denying") : null}
       now={Date.now()}
-      onAnswer={(approved, editedArgs) =>
-        resolve.mutate({ bot: bot.slug, id, approved, editedArgs }, { onError: showError })
+      onAnswer={(approved, answer) =>
+        resolve.mutate({ bot: bot.slug, id, approved, ...answer }, { onError: showError })
       }
     />
   );

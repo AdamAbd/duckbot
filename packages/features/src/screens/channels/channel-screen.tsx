@@ -91,13 +91,9 @@ function ChannelPage({ slug }: { slug: string }) {
       topBar={channel ? <ChannelTopBar channel={channel} /> : undefined}
       composer={
         !channel ? undefined : channel.archived ? (
-          <ArchivedComposer draftKey={`duckbot.draft.channel.${slug}`} label="This channel is archived." />
+          <ArchivedComposer draftKey={`channel.${slug}`} label="This channel is archived." />
         ) : (
-          <SurfaceComposer
-            draftKey={`duckbot.draft.channel.${slug}`}
-            placeholder={`Message #${channel.slug}`}
-            deliver={deliver}
-          />
+          <SurfaceComposer draftKey={`channel.${slug}`} placeholder={`Message #${channel.slug}`} deliver={deliver} />
         )
       }
       rightPanel={
@@ -276,7 +272,7 @@ function ThreadPanelHost({
   const load = surfaceLoad(detail);
   const { mutateAsync: postReply } = usePostReply(slug, thread);
   const more = useContinueThread(slug, thread);
-  const draftKey = `duckbot.draft.thread.${slug}.${thread}`;
+  const draftKey = `thread.${slug}.${thread}`;
   const { items: outbox, sendOnce } = useOutbox(draftKey);
   const summarySending = outbox.some((i) => i.status === "sending" && i.text === SUMMARY_REQUEST);
   const members = useMemo(() => memberIndex(channel.members), [channel.members]);

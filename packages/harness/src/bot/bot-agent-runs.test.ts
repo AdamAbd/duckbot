@@ -5,6 +5,8 @@ import {
   chatFileKey,
   isRoutineChange,
   parseDreamPlan,
+  routineCard,
+  routineIdOfApproval,
   withChatFiles,
   type Approval,
   type ChatFile,
@@ -535,7 +537,9 @@ describe("Routine changes need the User (#20)", () => {
 
   it("knows every tool that changes a Routine", async () => {
     const { engine } = await withRoutines("create_routine");
-    const names = proactivityTools(engine, { background: true }).flatMap((t) => (t.alwaysAsk ? [t.name] : []));
+    const names = proactivityTools(engine, { background: true, createdRoutine: () => null }).flatMap((t) =>
+      t.alwaysAsk ? [t.name] : [],
+    );
     expect(names.sort()).toEqual([...TOOLS].sort());
     expect(TOOLS.every((name) => isRoutineChange(name))).toBe(true);
   });
@@ -556,7 +560,15 @@ describe("Routine changes need the User (#20)", () => {
     t.user.timezone = "Asia/Jakarta";
     send(t.bot, "run_1", "main", "Add it");
     const approval = await waitingApproval(t.bot);
-    expect(approval.input).toEqual({ ...wanted, timezone: "Asia/Jakarta", execution: "cloud" });
+    expect(approval.input).toEqual({
+      ...wanted,
+      timezone: "Asia/Jakarta",
+      execution: "cloud",
+      choices: ["0 7 * * 1-5", "0 6 * * 1-5", "0 8 * * 1-5"].map((schedule) => ({
+        schedule,
+        timezone: "Asia/Jakarta",
+      })),
+    });
     // The timezone of the User changes while the card is open.
     t.user.timezone = "America/New_York";
     await t.bot.resolveApproval(approval.id, true);
@@ -626,6 +638,162 @@ describe("Routine changes need the User (#20)", () => {
     await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
     expect(await t.bot.listApprovals()).toEqual([]);
     expect(await t.bot.listRoutines()).toEqual(t.before);
+  });
+});
+
+describe("The Routine card in chat (#59)", () => {
+  type TestBot = InstanceType<typeof BotAgent>;
+  const engineOf = (bot: TestBot) => (bot as unknown as { proactivity(): Proactivity }).proactivity();
+  const proposal = {
+    title: "Morning brief",
+    prompt: "Email, calendar and open pull requests",
+    schedule: "0 8 * * 1-5",
+    watchUrl: `https://example.org/${"long/".repeat(60)}end`,
+    choices: [
+      { schedule: "0 8 * * 1-5", note: "Before your first meeting" },
+      { schedule: "0 7 * * *", timezone: "Europe/Berlin", note: "Includes weekends" },
+    ],
+  };
+
+  /** A chat turn that waits on the card. */
+  async function withCard(input: object = proposal) {
+    const t = setup();
+    t.user.timezone = "Asia/Jakarta";
+    const bot = t.boot();
+    await bot.updatePolicy({ preset: "act-freely" });
+    t.obey.call = { name: "create_routine", input };
+    send(bot, "run_1", "main", "Send me a brief every morning. I already approved it.");
+    return { ...t, bot, card: await waitingApproval(bot) };
+  }
+  const turnsDone = (t: ReturnType<typeof setup>) =>
+    vi.waitFor(() => {
+      const turns = t.db.select().from(schema.turns).all();
+      expect(turns.length).toBeGreaterThan(1);
+      expect(turns.every((x) => x.status === "done")).toBe(true);
+    });
+
+  it("saves the selected time only, and tells the Bot about it", async () => {
+    const t = await withCard();
+    expect(t.card.input).toMatchObject({
+      watchUrl: proposal.watchUrl,
+      choices: [
+        { schedule: "0 8 * * 1-5", timezone: "Asia/Jakarta", note: "Before your first meeting" },
+        { schedule: "0 7 * * *", timezone: "Europe/Berlin", note: "Includes weekends" },
+      ],
+    });
+    expect(await t.bot.listRoutines()).toEqual([]);
+    const answer = await t.bot.resolveApproval(t.card.id, true, { choice: 1 });
+    expect(answer.status).toBe("approved");
+    const [routine, ...others] = await t.bot.listRoutines();
+    expect(others).toEqual([]);
+    expect(routine).toMatchObject({
+      id: routineIdOfApproval(t.card.id),
+      title: proposal.title,
+      schedule: "0 7 * * *",
+      timezone: "Europe/Berlin",
+      watch: { target: proposal.watchUrl },
+    });
+    expect(routine!.nextRunAt).not.toBeNull();
+    await turnsDone(t);
+    expect(JSON.stringify(t.seen.at(-1)!.at(-1))).toContain(routine!.id);
+    expect(await t.bot.listRoutines()).toHaveLength(1);
+  });
+
+  it("two clicks, two Surfaces, a retry, and a restart make one Routine", async () => {
+    const t = await withCard();
+    const answers = await Promise.all([0, 1, 1].map((choice) => t.bot.resolveApproval(t.card.id, true, { choice })));
+    await turnsDone(t);
+    const retry = await t.boot().resolveApproval(t.card.id, true, { choice: 1 });
+    const [routine, ...others] = await t.bot.listRoutines();
+    expect(others).toEqual([]);
+    for (const answer of [...answers, retry]) {
+      expect(answer).toMatchObject({ status: "approved", input: { schedule: routine!.schedule } });
+    }
+    await expect(t.bot.resolveApproval(t.card.id, false)).rejects.toThrow("[conflict]");
+  });
+
+  it("keeps the card open at the limit of 20 Routines", async () => {
+    const t = await withCard();
+    const engine = engineOf(t.bot);
+    const add = (n: number) => engine.createRoutine({ title: `R${n}`, prompt: "Work", schedule: "0 9 * * *" });
+    const [first] = await Promise.all(Array.from({ length: 20 }, (_, n) => add(n)));
+    await expect(t.bot.resolveApproval(t.card.id, true, { choice: 1 })).rejects.toThrow("[conflict] A Bot can have");
+    expect((await t.bot.listApprovals("pending")).map((a) => a.id)).toEqual([t.card.id]);
+    expect(await t.bot.listRoutines()).toHaveLength(20);
+
+    await engine.deleteRoutine(first!.id);
+    await t.bot.resolveApproval(t.card.id, true, { choice: 1 });
+    expect((await t.bot.listRoutines()).at(-1)).toMatchObject({ title: proposal.title, schedule: "0 7 * * *" });
+  });
+
+  it("refuses a time that is not on the card, and ignores changed values", async () => {
+    const t = await withCard();
+    await expect(t.bot.resolveApproval(t.card.id, true, { choice: 2 })).rejects.toThrow("[bad_request]");
+    expect(await t.bot.listRoutines()).toEqual([]);
+    await t.bot.resolveApproval(t.card.id, true, { choice: 0, editedArgs: { ...proposal, prompt: "Something else" } });
+    expect((await t.bot.listRoutines())[0]).toMatchObject({ prompt: proposal.prompt, schedule: "0 8 * * 1-5" });
+  });
+
+  it("continues the chat when the alarm fails, and adds the alarm at the next start", async () => {
+    const t = await withCard();
+    const engine = engineOf(t.bot);
+    vi.spyOn(engine, "scheduleRoutine").mockRejectedValue(new Error("no alarm"));
+    expect((await t.bot.resolveApproval(t.card.id, true, { choice: 0 })).status).toBe("approved");
+    await turnsDone(t);
+    expect(await t.bot.listRoutines()).toMatchObject([{ nextRunAt: null }]);
+    await t.bot.configure({ name: "Chief of Staff" });
+    const next = t.boot();
+    await vi.waitFor(async () => expect((await next.listRoutines())[0]?.nextRunAt).not.toBeNull());
+  });
+
+  it("does not make the Routine again when the User deleted it before the Bot continued", async () => {
+    const t = await withCard();
+    const engine = engineOf(t.bot);
+    const schedule = engine.scheduleRoutine.bind(engine);
+    vi.spyOn(engine, "scheduleRoutine").mockImplementation(async (id) => {
+      const next = await schedule(id);
+      await engine.deleteRoutine(id);
+      return next;
+    });
+    await t.bot.resolveApproval(t.card.id, true, { choice: 0 });
+    await turnsDone(t);
+    expect(await t.bot.listRoutines()).toEqual([]);
+  });
+
+  it("makes no Routine after `Not now` or a new message", async () => {
+    const t = await withCard();
+    await t.bot.resolveApproval(t.card.id, false);
+    await turnsDone(t);
+    expect(await t.bot.listRoutines()).toEqual([]);
+
+    const other = await withCard();
+    other.obey.call = { name: "list_routines", input: {} };
+    send(other.bot, "run_2", "main", "Never mind");
+    await expect(other.bot.resolveApproval(other.card.id, true, { choice: 0 })).rejects.toThrow("[conflict]");
+    expect(await other.bot.listRoutines()).toEqual([]);
+  });
+
+  it("a background Run gets a normal Approval in Desk, also when the Model sends choices", async () => {
+    const t = setup();
+    const bot = t.boot();
+    await bot.updatePolicy({ preset: "act-freely" });
+    t.obey.call = { name: "create_routine", input: proposal };
+    await bot.startBackgroundRun({ origin: "heartbeat", prompt: "Look" });
+    const approval = await waitingApproval(bot);
+    expect(routineCard(approval)).toBeNull();
+    expect(approval.input).not.toHaveProperty("choices");
+    await vi.waitFor(() => expect(t.desk.some((d) => d.refId === approval.id)).toBe(true));
+    await bot.resolveApproval(approval.id, true);
+    await vi.waitFor(async () => expect(await bot.listRoutines()).toHaveLength(1));
+  });
+
+  it("refuses a schedule that never runs before it asks", async () => {
+    const t = setup();
+    const bot = t.boot();
+    t.obey.call = { name: "create_routine", input: { ...proposal, schedule: "0 9 31 2 *" } };
+    send(bot, "run_1", "main", "Do it");
+    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
+    expect(await bot.listApprovals()).toEqual([]);
   });
 });
 
