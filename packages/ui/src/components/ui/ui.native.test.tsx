@@ -73,7 +73,8 @@ describe("native ui fixes (device sweep)", () => {
     const column = title.closest("div")!;
     expect(column.contains(description)).toBe(true);
     expect(column.contains(screen.getByTestId("icon"))).toBe(false);
-    expect(description.className).toContain("text-destructive");
+    expect(title.className).toContain("text-destructive");
+    expect(description.className).not.toContain("text-destructive");
   });
 
   it("Card drops its bottom padding when a footer is the edge", () => {

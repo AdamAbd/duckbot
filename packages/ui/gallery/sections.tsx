@@ -1,4 +1,5 @@
 import { Fields } from "./fields";
+import { Lists } from "./lists";
 import { SolidLayers } from "./solid-layers";
 import { SwitchComparison } from "./switch-comparison";
 import { Bell, Check, Plus } from "lucide-react";
@@ -238,6 +239,7 @@ function ToolbarDemo() {
 export const sections: Section[] = [
   { id: "solid-layers", title: "Solid Layers", render: () => <SolidLayers /> },
   { id: "fields", title: "Fields and choices", render: () => <Fields /> },
+  { id: "lists", title: "Cards, list rows, badges, empty states", render: () => <Lists /> },
   { id: "switch-comparison", title: "Switch comparison", render: () => <SwitchComparison /> },
   {
     id: "primitives",
@@ -730,7 +732,7 @@ export const sections: Section[] = [
           <FilterSelect label="Bot" options={bots} value="all" />
           <FilterSelect label="Type" options={types} value="all" />
         </FilterBar>
-        <GroupHeader label="Needs you" />
+        <GroupHeader label="Needs you" count={3} size="lg" />
         <DeskCard
           kind="needs-you"
           bot="Chief of Staff"
@@ -757,7 +759,7 @@ export const sections: Section[] = [
           change={{ from: "09:00–17:00", to: "08:00–16:00" }}
           body="You started at 08:00 on 4 of the last 5 days."
         />
-        <GroupHeader label="Done while you were away" />
+        <GroupHeader label="Done while you were away" size="lg" />
         <DeskCard
           kind="done"
           bot="Chief of Staff"

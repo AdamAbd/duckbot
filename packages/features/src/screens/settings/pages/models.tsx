@@ -1,10 +1,10 @@
 import { useComputers, useModelSlots, useSetModelSlots, useVendors } from "@duckbot/data";
 import type { CodingAgent, ModelSlot, ModelSlots, SlotAssignment, VendorEntry } from "@duckbot/domain";
-import { Box, Button, Icon, ListSection, Text } from "@duckbot/ui";
+import { Box, Button, Icon, ListSection, Text, SectionHeader } from "@duckbot/ui";
 import { Plus } from "lucide-react";
 import { VENDOR_LOGOS } from "../catalog";
 import { CodexControls, ClaudeControls, EffortSelect, ModelPicker, NONE_VALUE } from "../model-picker";
-import { Drill, ErrorState, Legend, LoadingRows, Logo, errorMessage } from "../parts";
+import { ErrorState, LoadingRows, Logo, errorMessage } from "../parts";
 
 const SLOT_ROWS: { slot: ModelSlot; title: string; description: string; empty?: string }[] = [
   { slot: "main", title: "Main model", description: "Every Bot uses it unless it picks its own" },
@@ -147,16 +147,15 @@ export function ModelsPage({
         ) : null}
       </Box>
       <Box className="flex flex-col gap-3">
-        <Legend
+        <SectionHeader
+          title="Providers"
           action={
             <Button variant="ghost" size="sm" onClick={onAddProvider}>
               <Icon as={Plus} />
               Add provider
             </Button>
           }
-        >
-          Providers
-        </Legend>
+        />
         {vendors.length > 0 ? (
           <ListSection
             items={vendors.map((v) => {
@@ -165,7 +164,9 @@ export function ModelsPage({
                 id: v.vendor,
                 media: <Logo app={VENDOR_LOGOS[v.vendor] ?? null} name={v.label} />,
                 title: v.label,
-                actions: <Drill tone={status.tone}>{status.text}</Drill>,
+                value: status.text,
+                valueTone: status.tone,
+                chevron: true,
                 onSelect: () => onOpenProvider(v.vendor),
               };
             })}

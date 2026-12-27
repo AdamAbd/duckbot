@@ -18,7 +18,7 @@ describe("ApprovalCard", () => {
     const code = screen.getByRole("region", { name: "Command" });
     expect(code.textContent).toBe(value);
     expect(code.tabIndex).toBe(0);
-    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Deny", "Approve"]);
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Approve", "Deny"]);
   });
 
   it("never shows `Approved` from a local click: status comes from props", () => {

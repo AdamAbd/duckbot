@@ -406,7 +406,7 @@ export const featureSections: GallerySection[] = [
           <FilterSelect label="Bot" options={bots} value="all" />
           <FilterSelect label="Type" options={[{ value: "all", label: "All types" }]} value="all" />
         </FilterBar>
-        <GroupHeader label="Needs you" meta="2" />
+        <GroupHeader label="Needs you" count={2} size="lg" />
         <DeskCard
           kind="needs-you"
           bot="Code Bot"
@@ -425,7 +425,7 @@ export const featureSections: GallerySection[] = [
           change={{ from: "09:00–17:00", to: "10:00–18:00" }}
           body="You started later all week."
         />
-        <GroupHeader label="Done while you were away" meta="3" />
+        <GroupHeader label="Done while you were away" size="lg" />
         <DeskCard
           kind="done"
           bot="Research Bot"

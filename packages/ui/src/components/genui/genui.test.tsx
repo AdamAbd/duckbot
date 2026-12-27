@@ -56,6 +56,12 @@ describe("GenUi", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
   });
 
+  it("puts the main action first, in each order that the Model writes", () => {
+    const source = 'root = Buttons([Button("Later", "outline"), Button("Start")])';
+    render(<GenUi source={source} streaming={false} onReply={vi.fn()} />);
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Start", "Later"]);
+  });
+
   it("keeps answered plans and questions inactive after reload", () => {
     const onReply = vi.fn();
     render(

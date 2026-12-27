@@ -2,10 +2,10 @@ import { useComputerAction, useComputers, useDetectDesktopAgents, useRevokeDeskt
 import { SandboxFolder } from "@duckbot/domain";
 import { DesktopFolders } from "./desktop-folders";
 import type { CodingAgent, ComputerView, DesktopView, DetectedAgent } from "@duckbot/domain";
-import { Box, Button, Icon, Input, ListSection, Text, toast, type ListSectionItem } from "@duckbot/ui";
+import { Box, Button, Icon, Input, ListSection, Text, toast, type ListSectionItem, InlineEmpty } from "@duckbot/ui";
 import { Clock, Ellipsis, Laptop, Monitor } from "lucide-react";
 import { useState } from "react";
-import { ConfirmDialog, EmptyState, ErrorState, LoadingRows, Logo, errorMessage } from "../settings/parts";
+import { ConfirmDialog, ErrorState, LoadingRows, Logo, errorMessage } from "../settings/parts";
 import { AGENT_LOGOS, AGENT_NAMES, AGENT_ORDER, needsPairAgain, useBridge, useBridgeSessions } from "./bridge";
 
 export interface ComputersSettingsProps {
@@ -90,7 +90,7 @@ export function ComputersSettings({ onPair, missedRuns = 0, onOpenDesk, onAddIns
         {desktops.length === 0 ? (
           <Box className="flex flex-col gap-1.5">
             {local && !local.status?.desktopId ? <DesktopFolders /> : null}
-            <EmptyState title="No Desktop yet" description="Install the Duck Bot Desktop app, then pair it here." />
+            <InlineEmpty title="No Desktop yet" description="Install the Duck Bot Desktop app, then pair it here." />
           </Box>
         ) : (
           desktops.map((d) => <DesktopSection key={d.id} desktop={d} />)
