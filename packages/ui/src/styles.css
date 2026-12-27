@@ -208,7 +208,9 @@
     outline-color: Highlight;
   }
   .focus-line:is([data-state="on"], [data-state="active"], [aria-pressed="true"], [aria-current="page"]) {
-    border: 1px solid Highlight;
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
   }
   [data-slot="switch-thumb"],
   [data-slot="radio-group-indicator"] > span {
