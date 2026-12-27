@@ -39,6 +39,14 @@ export interface ApiClientOptions {
   fetch?: typeof fetch;
   /** WebSocket implementation (tests, React Native). Defaults to `globalThis.WebSocket`. */
   WebSocketImpl?: typeof WebSocket;
+  /** For uploads (tests). Defaults to `globalThis.XMLHttpRequest`, but not with a custom `fetch`. */
+  XMLHttpRequestImpl?: typeof XMLHttpRequest;
+}
+
+export interface UploadOptions {
+  /** Bytes of the request that left this device. Not called when the platform cannot tell. */
+  onProgress?: (sent: number, total: number) => void;
+  signal?: AbortSignal;
 }
 
 export class ApiError extends Error {
@@ -130,6 +138,39 @@ export function createApiClient(options: ApiClientOptions) {
     });
     if (!res.ok) throw await parseError(res);
     return (def.response as z.ZodType).parse(await res.json()) as RouteResponse<N>;
+  }
+
+  /**
+   * Upload with `XMLHttpRequest`: `fetch` tells the bytes sent in no browser, and the WebViews of Tauri and
+   * React Native both have `xhr.upload`.
+   */
+  async function upload(path: string, body: string, { onProgress, signal }: UploadOptions): Promise<Response> {
+    const Xhr = options.XMLHttpRequestImpl ?? (options.fetch ? undefined : globalThis.XMLHttpRequest);
+    if (!Xhr) return raw(path, { method: "POST", body, ...(signal ? { signal } : {}) });
+    const h = await headers({ "content-type": "application/json" });
+    return new Promise((resolve, reject) => {
+      const xhr = new Xhr();
+      const abort = () => xhr.abort();
+      const fail = (message: string) => () => {
+        signal?.removeEventListener("abort", abort);
+        reject(new TypeError(message));
+      };
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && event.total > 0) onProgress?.(event.loaded, event.total);
+      };
+      xhr.onload = () => {
+        signal?.removeEventListener("abort", abort);
+        resolve(new Response(xhr.responseText, { status: xhr.status }));
+      };
+      xhr.onerror = fail("Network request failed");
+      xhr.onabort = fail("Upload stopped");
+      xhr.open("POST", `${base}${path}`);
+      xhr.withCredentials = options.auth.kind === "cookie";
+      h.forEach((value, name) => xhr.setRequestHeader(name, value));
+      if (signal?.aborted) return fail("Upload stopped")();
+      signal?.addEventListener("abort", abort);
+      xhr.send(body);
+    });
   }
 
   async function storeToken(res: Response, required: boolean) {
@@ -229,6 +270,21 @@ export function createApiClient(options: ApiClientOptions) {
       const res = await raw(AUTH_PATHS.getSession, { method: "GET" });
       if (!res.ok) return null;
       return (await res.json()) as SessionInfo | null;
+    },
+
+    // ---- Files of a chat ----
+    async uploadChatFile(bot: string, body: RouteBody<"uploadChatFile">, options: UploadOptions = {}) {
+      const res = await upload(buildPath(API.uploadChatFile.path, { bot }), JSON.stringify(body), options);
+      if (!res.ok) throw await parseError(res);
+      return API.uploadChatFile.response.parse(await res.json());
+    },
+    removeChatFile: (bot: string, id: string) => call("removeChatFile", { params: { bot }, body: { id } }),
+    /** The bytes of a file. Never open them as a page: they come from a User. */
+    async chatFile(bot: string, id: string): Promise<Blob> {
+      const path = buildPath(API.uploadChatFile.path, { bot });
+      const res = await raw(`${path}?id=${encodeURIComponent(id)}`, { method: "GET", cache: "no-store" });
+      if (!res.ok) throw await parseError(res);
+      return res.blob();
     },
 
     // ---- Typed routes ----

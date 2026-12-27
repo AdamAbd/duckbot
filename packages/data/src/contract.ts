@@ -285,7 +285,7 @@ export const API = {
     path: "/api/bots/:bot/attachments",
     body: UploadChatFile,
     response: ChatFile,
-    summary: "Upload a file for a Bot.",
+    summary: "Upload a file for a Bot. `GET` on this path with `?id=` returns the bytes (`ApiClient.chatFile`).",
   }),
   removeChatFile: route({
     method: "DELETE",
