@@ -108,15 +108,23 @@ Our components set most values again. The last two rows are the differences that
 | Value of a Progress | In the accessibility tree | No change. Before, the bar did not give its value. |
 | Disabled tab | Can get the focus, but does not open | No change. Radix UI skipped it. The application has none. |
 
+### Parts that render as a link
+
+[#90](https://github.com/AdamAbd/duckbot/issues/90) replaced the Radix UI slot in Button, Badge, Item, Attachment, Bubble, Marker, Breadcrumb, Button Group and Sidebar. They use `useRender` from Base UI: `<Button render={<a href="/" />}>Go home</Button>`. The result is one `<a>` with the look of the part.
+
+- **Button does not use the Base UI `Button`.** That component gives each element `role="button"` and button keys. Its documentation says that a link must not use it.
+- **A Button without a `type` still submits its form.** `useRender` adds `type="button"` to its own `<button>`, so Button renders a plain `<button>`.
+- **The three buttons of Sidebar now have `type="button"`.** They do not submit a form. The application does not use them.
+
 ## Rules for the next tickets
 
-1. Use `render`, not `asChild`, on the triggers of the migrated components. Read `data-checked`, `data-pressed`, `data-active` and `data-open`, not `data-state`.
+1. Use `render`, not `asChild`, on the migrated components. Read `data-checked`, `data-pressed`, `data-active` and `data-open`, not `data-state`.
 2. Give each new layer that opens over a page the `container` from `useLayerContainer()`. A new dialog also needs `DialogLayer` and `useDialogLayer`.
 3. Keep `layers.tsx` and `return-focus.tsx` while Duck Bot uses `vaul`.
 4. In a jsdom test, open a menu or a list with a click on its trigger. Send `pointerDown` before the click on an option, because Base UI ignores a click that did not start there.
 5. Run `vp run web#e2e e2e/settings-dialog.e2e.ts` after each change to a layer. jsdom has no `inert` and no real mouse.
 
-The [import check](../../scripts/radix-imports.test.ts) permits `radix-ui` only in the 17 components that still use it. Remove a name from its list when you migrate that component.
+The [import check](../../scripts/radix-imports.test.ts) permits `radix-ui` only in the 8 components that still use it. Remove a name from its list when you migrate that component.
 
 ## Accessibility tree
 

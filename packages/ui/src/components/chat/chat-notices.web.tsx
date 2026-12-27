@@ -116,17 +116,21 @@ export function Sources({ sources, max = 3, onOpen, className }: SourcesProps) {
   return (
     <div data-slot="sources" className={cn("flex flex-wrap items-center gap-1.5", className)}>
       {shown.map((source) => (
-        <Badge key={source.id} variant="outline" asChild>
-          <a
-            href={source.href}
-            target={source.href ? "_blank" : undefined}
-            rel="noopener noreferrer"
-            onClick={onOpen ? (e) => (e.preventDefault(), onOpen(source)) : undefined}
-            className="cursor-pointer"
-          >
-            {source.kind === "web" ? <Globe data-icon="inline-start" /> : <FileText data-icon="inline-start" />}
-            {source.label}
-          </a>
+        <Badge
+          key={source.id}
+          variant="outline"
+          render={
+            <a
+              href={source.href}
+              target={source.href ? "_blank" : undefined}
+              rel="noopener noreferrer"
+              onClick={onOpen ? (e) => (e.preventDefault(), onOpen(source)) : undefined}
+              className="cursor-pointer"
+            />
+          }
+        >
+          {source.kind === "web" ? <Globe data-icon="inline-start" /> : <FileText data-icon="inline-start" />}
+          {source.label}
         </Badge>
       ))}
       {rest > 0 ? <Badge variant="outline">+{rest}</Badge> : null}
