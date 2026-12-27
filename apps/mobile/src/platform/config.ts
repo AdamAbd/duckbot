@@ -79,6 +79,7 @@ export function createUiStorage() {
         // UI memory only: losing it is harmless.
       }
     },
+    keys: () => [...memory.keys()].filter(isDraftKey),
     remove,
     clear: remove,
   };

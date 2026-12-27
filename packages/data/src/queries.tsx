@@ -294,35 +294,59 @@ export function useSignIn() {
   });
 }
 
+const signOutListeners = new WeakMap<QueryClient, Set<(userId: string) => void>>();
+
+/**
+ * Runs after each successful sign-out, with the User who signed out. Delete the local data of the
+ * User here, not in a sign-out control: each control uses `useSignOut`, so none can forget it.
+ */
+export function useOnSignOut(listener: (userId: string) => void) {
+  const qc = useQueryClient();
+  useEffect(() => {
+    let listeners = signOutListeners.get(qc);
+    if (!listeners) signOutListeners.set(qc, (listeners = new Set()));
+    listeners.add(listener);
+    return () => void listeners.delete(listener);
+  }, [qc, listener]);
+}
+
+/** Forget the session in this window: `me` becomes 401 and all other cached data goes away. */
+export function clearSession(qc: QueryClient) {
+  // Seed `me` with 401 first, then remove all other cached queries in one batch so mounted
+  // background screens stay gated (`isAuthAllowed === false`) instead of firing a 401 burst.
+  notifyManager.batch(() => {
+    qc.getQueryCache()
+      .build(qc, { queryKey: queryKeys.me })
+      .setState({
+        data: undefined,
+        dataUpdatedAt: 0,
+        error: new ApiError(401, "unauthorized", "Signed out"),
+        errorUpdatedAt: Date.now(),
+        fetchFailureCount: 0,
+        fetchFailureReason: null,
+        fetchStatus: "idle",
+        status: "error",
+      });
+    qc.removeQueries({ predicate: (q) => q.queryHash !== ME_QUERY_HASH });
+    qc.getMutationCache().clear();
+  });
+}
+
 export function useSignOut() {
   const api = useApiClient();
   const qc = useQueryClient();
   const { phonePush } = usePlatform();
   return useMutation({
     mutationFn: async () => {
+      const userId = qc.getQueryData<Awaited<ReturnType<typeof api.me>>>(queryKeys.me)?.user.id;
       // The device endpoint requires the current session. A push failure must not block sign-out.
       await phonePush?.(api, "sign-out").catch(() => {});
       await api.signOut();
+      return userId;
     },
-    onSuccess: () => {
-      // Seed `me` with 401 first, then remove all other cached queries in one batch so mounted
-      // background screens stay gated (`isAuthAllowed === false`) instead of firing a 401 burst.
-      notifyManager.batch(() => {
-        qc.getQueryCache()
-          .build(qc, { queryKey: queryKeys.me })
-          .setState({
-            data: undefined,
-            dataUpdatedAt: 0,
-            error: new ApiError(401, "unauthorized", "Signed out"),
-            errorUpdatedAt: Date.now(),
-            fetchFailureCount: 0,
-            fetchFailureReason: null,
-            fetchStatus: "idle",
-            status: "error",
-          });
-        qc.removeQueries({ predicate: (q) => q.queryHash !== ME_QUERY_HASH });
-        qc.getMutationCache().clear();
-      });
+    onSuccess: (userId) => {
+      if (userId) for (const listener of signOutListeners.get(qc) ?? []) listener(userId);
+      clearSession(qc);
     },
   });
 }

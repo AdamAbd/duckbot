@@ -2,6 +2,7 @@ import { ApiClientProvider, PlatformProvider, createBrowserPlatform, type ApiCli
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useMemo, useState, type ReactNode } from "react";
 import { vi } from "vite-plus/test";
+import type { UiStorage } from "../../app/user-text";
 import { OverlayNavigationProvider, applyParams, type OverlayNavigation } from "./navigation";
 
 /** In-memory navigation for tests. `hrefRef.current` shows the current URL. */
@@ -93,3 +94,15 @@ export const USER = {
   timezone: "Asia/Jakarta",
   createdAt: NOW,
 };
+
+/** App storage over a `Map`. Give one `Map` to more windows to test more tabs of one browser. */
+export function fakeStorage(values = new Map<string, string>()): UiStorage {
+  return {
+    get: (key) => values.get(key) ?? null,
+    set: (key, value) => {
+      if (value === "") values.delete(key);
+      else values.set(key, value);
+    },
+    keys: () => [...values.keys()],
+  };
+}

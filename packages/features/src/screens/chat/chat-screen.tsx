@@ -137,7 +137,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   const [view, setView] = useState<MessageListView>({ visibleIds: [], atEnd: true });
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const uploads = useChatFiles(bot);
-  const draftStore = useComposerDraft(`duckbot.draft.bot.${bot}`);
+  const draftStore = useComposerDraft(`bot.${bot}`);
   const [newReply, setNewReply] = useState(false);
   const dropRef = useRef<HTMLDivElement>(null);
   const dragCounter = useRef(0);

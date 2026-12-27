@@ -312,3 +312,39 @@ describe("M7 screens", () => {
     expect(new URL(a.url()).searchParams.get("error")).toBe("access_denied");
   });
 });
+
+describe("two Users in one browser", () => {
+  const channelUrl = () => `${servers.webUrl}/channels/launch`;
+  const composer = `document.querySelector('[contenteditable="true"]')`;
+  const stored = () => a.js<string>("JSON.stringify(Object.entries(localStorage))");
+
+  it("sign-out deletes the drafts, also with a second open tab", () => {
+    const other = `p2b-other-${crypto.randomUUID()}@example.test`;
+    a.open(channelUrl());
+    a.typeInComposer("Draft of the first tab");
+    a.waitFor(`JSON.stringify(Object.entries(localStorage)).includes("Draft of the first tab")`);
+    a.newTab("second", channelUrl());
+    a.waitFor(`${composer}?.innerText.includes("Draft of the first tab")`, 30_000);
+    a.typeInComposer("Second tab: ");
+    a.waitFor(`JSON.stringify(Object.entries(localStorage)).includes("Second tab: ")`);
+
+    a.switchTab("t1");
+    a.click('button[aria-label="Account menu"]');
+    a.waitFor(
+      `(() => { const item = [...document.querySelectorAll('[role="menuitem"]')].find((e) => __name(e) === "Log out"); item?.click(); return !!item; })()`,
+    );
+    a.waitFor(`location.pathname === "/sign-in"`, 30_000);
+    expect(stored()).not.toMatch(/Draft of the first tab|Second tab/);
+    a.switchTab("second");
+    a.waitFor(`location.pathname === "/sign-in"`, 30_000);
+    expect(stored()).not.toMatch(/Draft of the first tab|Second tab/);
+
+    // The second User has a Channel with the same name.
+    expect(call("/api/auth/sign-up/email", "POST", { name: "Sam Stone", email: other, password }).status).toBe(200);
+    expect(call("/api/channels", "POST", { name: "launch", bots: ["chief-of-staff"] }).status).toBeLessThan(300);
+    a.open(channelUrl());
+    a.waitFor(`!!${composer}`, 30_000);
+    expect(a.js<string>(`${composer}.innerText.trim()`)).toBe("");
+    expect(stored()).not.toMatch(/Draft of the first tab|Second tab/);
+  });
+});
