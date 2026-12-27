@@ -54,7 +54,7 @@ The owner closed the open questions of 21 tickets. The code has only the changes
 
 | Subject | Decision | Tickets |
 |---|---|---|
-| First Model key | The first run asks for the key in chat on each Surface, also on Android. Workers AI uses one card with the account ID and the API token. | [#37](https://github.com/AdamAbd/duckbot/issues/37), [#53](https://github.com/AdamAbd/duckbot/issues/53) |
+| First Model key | The first run asks for the key in chat on each Surface, also on Android. Workers AI uses one card with the account ID and the API token. Done for Workers AI on web and Desktop. | [#37](https://github.com/AdamAbd/duckbot/issues/37), [#53](https://github.com/AdamAbd/duckbot/issues/53) |
 | Approval closed without `Deny` | A new message or Stop closes a waiting chat Approval. The result says `Not approved · You sent a new message` or `Not approved · You stopped the work`. Send shows no warning. `You denied` shows only after the User selects `Deny`. | [#46](https://github.com/AdamAbd/duckbot/issues/46) |
 | Approval buttons | `Approve` is first and `Deny` is second on each card, also on the docked card. | [#46](https://github.com/AdamAbd/duckbot/issues/46) |
 | Approval status | The label is `Needs your Approval` on each screen. | [#46](https://github.com/AdamAbd/duckbot/issues/46), [#61](https://github.com/AdamAbd/duckbot/issues/61) |
