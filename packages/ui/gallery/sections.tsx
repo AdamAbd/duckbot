@@ -374,9 +374,7 @@ export const sections: Section[] = [
             </DropdownMenuContent>
           </DropdownMenu>
           <Tooltip>
-            <TooltipTrigger asChild>
-              <Button variant="outline">Tooltip</Button>
-            </TooltipTrigger>
+            <TooltipTrigger render={<Button variant="outline">Tooltip</Button>} />
             <TooltipContent>Desk</TooltipContent>
           </Tooltip>
           <Button

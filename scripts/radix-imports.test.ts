@@ -37,7 +37,6 @@ const STILL_ON_RADIX = [
   "tabs",
   "toggle",
   "toggle-group",
-  "tooltip",
 ].map((name) => `packages/ui/src/components/ui/${name}.web.tsx`);
 
 const RADIX_IMPORT = /["'](?:radix-ui|@radix-ui\/[^"']+)(?:\/[^"']*)?["']/;
