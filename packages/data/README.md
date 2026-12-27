@@ -62,7 +62,7 @@ All paths are relative to the API origin. `:bot` is a Bot slug. The server resol
 | `getOnboarding` | `GET /api/onboarding` | Onboarding step (A2 to A6, or done), chips, open card. |
 | `applyOnboarding` | `POST /api/onboarding` | `choose-model`, `connect-email-calendar`, `google-sign-in`, `skip`. |
 | `listSecrets` | `GET /api/vault/secrets` | Secret metadata only. Never values. |
-| `saveSecret` | `POST /api/vault/secrets` | Write a Secret (or answer a card with `requestId`). The value is write-only. |
+| `saveSecret` | `POST /api/vault/secrets` | Write a Secret (or answer a card with `requestId`). The value is write-only. The Workers AI card also sends `accountId`. |
 | `deleteSecret` | `DELETE /api/vault/secrets/:id` | Delete a Secret. |
 | `createSecretRequest` | `POST /api/vault/requests` | Open a host-plus-header bound `request_secret` card. |
 | `getSecretRequest` | `GET /api/vault/requests/:id` | Masked `request_secret` card. |

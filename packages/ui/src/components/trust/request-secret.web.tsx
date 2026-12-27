@@ -1,12 +1,13 @@
 import { CircleCheck } from "lucide-react";
-import { useState } from "react";
+import { useId } from "react";
 import { ThreadCard } from "../card/thread-card";
 import { Button } from "../ui/button";
 import { InputGroup, InputGroupInput } from "../ui/input-group";
 import type { RequestSecretCardProps } from "./request-secret.types";
+import { useRequestSecret } from "./use-request-secret";
 
 /**
- * Masked `request_secret` card. The value lives only in this input until Save, then goes to
+ * Masked `request_secret` card. The Secret lives only in this input until Save, then goes to
  * `onSave` and the input is cleared. The component never renders a saved value back.
  */
 export function RequestSecretCard({
@@ -16,18 +17,15 @@ export function RequestSecretCard({
   placeholder = "Paste key",
   host,
   onSave,
+  extraField,
+  check,
   onCancel,
   status = "idle",
   message,
   className,
 }: RequestSecretCardProps) {
-  const [value, setValue] = useState("");
-  const busy = status === "saving" || status === "cancelling";
-  const submit = () => {
-    if (!value || busy) return;
-    onSave?.(value);
-    setValue("");
-  };
+  const form = useRequestSecret({ onSave, onCancel, check, status, message });
+  const id = useId();
   if (status === "saved") {
     return (
       <ThreadCard
@@ -63,33 +61,58 @@ export function RequestSecretCard({
         className="flex flex-wrap items-start gap-2"
         onSubmit={(e) => {
           e.preventDefault();
-          submit();
+          form.submit();
         }}
       >
+        {extraField ? (
+          <div className="flex w-full flex-col gap-1.5">
+            <InputGroup>
+              <InputGroupInput
+                type="text"
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                aria-label={extraField.label}
+                placeholder={extraField.label}
+                value={form.extra}
+                onChange={(e) => form.changeExtra(e.target.value)}
+                disabled={form.busy}
+                aria-invalid={form.extraError ? true : undefined}
+                aria-describedby={form.extraError ? `${id}-extra` : undefined}
+              />
+            </InputGroup>
+            {form.extraError ? (
+              <p id={`${id}-extra`} role="alert" className="text-destructive">
+                {form.extraError}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
         <div className="flex min-w-48 flex-1 flex-col gap-1.5">
           <InputGroup>
             <InputGroupInput
               type="password"
               autoComplete="off"
               spellCheck={false}
-              aria-label={title}
+              aria-label={extraField ? placeholder : title}
               placeholder={placeholder}
-              value={value}
-              onChange={(e) => setValue(e.target.value)}
-              disabled={busy}
-              aria-invalid={status === "error" ? true : undefined}
+              value={form.value}
+              onChange={(e) => form.changeValue(e.target.value)}
+              disabled={form.busy}
+              aria-invalid={form.valueInvalid ? true : undefined}
+              aria-describedby={form.valueError ? `${id}-value` : undefined}
             />
           </InputGroup>
-          {status === "error" && message ? (
-            <p role="alert" className="text-destructive">
-              {message}
+          {form.valueError ? (
+            <p id={`${id}-value`} role="alert" className="text-destructive">
+              {form.valueError}
             </p>
           ) : null}
         </div>
         <Button
           type="submit"
           className="my-1"
-          disabled={!value || busy}
+          disabled={form.blocked}
           loading={status === "saving"}
           loadingLabel="Saving…"
         >
@@ -100,8 +123,8 @@ export function RequestSecretCard({
             type="button"
             className="my-1"
             variant="outline"
-            onClick={onCancel}
-            disabled={busy}
+            onClick={form.cancel}
+            disabled={form.busy}
             loading={status === "cancelling"}
             loadingLabel="Closing…"
           >

@@ -17,6 +17,7 @@ import {
   PLATFORM,
   Text,
   toast,
+  useRetry,
   type AppLogoName,
 } from "@duckbot/ui";
 import { Search } from "lucide-react";
@@ -296,20 +297,18 @@ export function LoadingRows({ rows = 3 }: { rows?: number }) {
 }
 
 /** Loads again. `onRetry` returns its promise, so the button can show Loading. */
-export function RetryButton({ label = "Try again", onRetry }: { label?: string; onRetry: () => unknown }) {
-  const [waiting, setWaiting] = useState(false);
+export function RetryButton({
+  label = "Try again",
+  variant = "outline",
+  onRetry,
+}: {
+  label?: string;
+  variant?: "default" | "outline";
+  onRetry: () => unknown;
+}) {
+  const { waiting, retry } = useRetry(onRetry);
   return (
-    <Button
-      variant="outline"
-      loading={waiting}
-      loadingLabel="Loading…"
-      onClick={() => {
-        setWaiting(true);
-        void Promise.resolve(onRetry())
-          .catch(() => undefined)
-          .finally(() => setWaiting(false));
-      }}
-    >
+    <Button variant={variant} loading={waiting} loadingLabel="Loading…" onClick={retry}>
       {label}
     </Button>
   );

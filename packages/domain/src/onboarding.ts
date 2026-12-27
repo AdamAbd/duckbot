@@ -51,6 +51,7 @@ export const OnboardingAction = z.discriminatedUnion("action", [
     action: z.literal("choose-model"),
     vendor: ModelVendor,
     model: z.string().min(1).max(200),
+    /** Only older apps send it. The A3 card asks for it now (`SaveSecretInput.accountId`). */
     accountId: CloudflareAccountId.optional(),
   }),
   /** A4 chip: opens the A5 `request_secret` card for the Composio BYOK Key. */

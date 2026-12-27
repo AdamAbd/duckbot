@@ -21,7 +21,7 @@ import {
 import { useMemo, useState } from "react";
 import { AppPage } from "../../app/app-page";
 import { useDocumentTitle } from "../../app/route-frame";
-import { LoadFailure } from "../desk/load-failure";
+import { PageFailure } from "../desk/page-recovery";
 import { useNavigation, useSearchUpdater } from "../../navigation";
 import { characterOf, hm, useBotIndex, useTimezone } from "../desk/shared";
 import { errorMessage } from "../settings/parts";
@@ -160,7 +160,11 @@ export function TasksScreen() {
             <Spinner />
           </Empty>
         ) : (all.isError || all.isPaused) && everything.length === 0 ? (
-          <LoadFailure subject="tasks" onRetry={() => all.refetch()} />
+          <PageFailure
+            subject="tasks"
+            description="We could not get your task list. Try again in a moment."
+            onRetry={() => all.refetch()}
+          />
         ) : everything.length === 0 ? (
           <InlineEmpty
             title="No tasks yet"

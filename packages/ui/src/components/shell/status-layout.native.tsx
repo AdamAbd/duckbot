@@ -1,5 +1,6 @@
 import { House, RefreshCw } from "lucide-react-native";
 import { ScrollView, View, useWindowDimensions } from "react-native";
+import { useRetry } from "../../hooks/use-retry";
 import { SafeAreaView, Text } from "../../lib/rn";
 import { BrandMark } from "../brand/brand.native";
 import { DuckAvatar } from "../brand/duck-avatar.native";
@@ -9,6 +10,7 @@ import type { StatusLayoutProps } from "./status-layout.types";
 export function StatusLayout({ status, title, description, onHome, onRetry }: StatusLayoutProps) {
   const { width } = useWindowDimensions();
   const missing = status === 404;
+  const { waiting, retry } = useRetry(onRetry);
   const size = Math.min(128, Math.round(width * 0.36));
   const duck = Math.round((size * 88) / 128);
   return (
@@ -41,7 +43,7 @@ export function StatusLayout({ status, title, description, onHome, onRetry }: St
           </View>
           <View className="flex-row flex-wrap justify-center gap-2">
             {!missing && onRetry ? (
-              <Button className="h-auto min-h-11 px-4 py-2" onPress={onRetry}>
+              <Button className="h-auto min-h-11 px-4 py-2" loading={waiting} loadingLabel="Loading…" onPress={retry}>
                 <RefreshCw />
                 Try again
               </Button>
