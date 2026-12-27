@@ -17,7 +17,7 @@ function Tabs({
   openTab,
 }: Pick<SettingsModalProps, "groups" | "tab" | "onTabChange"> & { openTab: RefObject<HTMLButtonElement | null> }) {
   return (
-    <nav aria-label="Settings" className="flex w-55 shrink-0 flex-col gap-3 overflow-y-auto p-3">
+    <nav aria-label="Settings" className="relative flex w-55 shrink-0 flex-col gap-3 overflow-y-auto p-3">
       {groups.map((group) => (
         <div key={group.label} role="group" aria-label={group.label} className="flex flex-col gap-1">
           <p className="px-2 pt-1 pb-1 text-xs font-medium text-muted-foreground">{group.label}</p>
@@ -67,7 +67,7 @@ function TabList({
         <DialogTitle className="min-w-0 flex-1 text-center">Settings</DialogTitle>
         <span className="size-11" />
       </header>
-      <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 pt-2 pb-6">
+      <div className="relative flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 pt-2 pb-6">
         {groups.map((group) => (
           <section key={group.label} className="flex flex-col gap-2">
             <SectionHeader title={group.label} />
@@ -141,7 +141,7 @@ export function SettingsModal({
       <DialogContent
         ref={popup}
         data-testid="settings"
-        className="flex h-[min(828px,calc(100vh-2rem))] w-[880px] max-w-[calc(100%-2rem)] gap-0 overflow-hidden bg-sidebar p-0 max-md:top-0 max-md:left-0 max-md:h-dvh max-md:w-full max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none max-md:bg-background sm:max-md:max-w-none md:max-w-[min(880px,calc(100%-2rem))] md:rounded-3xl"
+        className="flex h-[min(828px,calc(100vh-2rem))] w-[880px] max-w-[calc(100%-2rem)] gap-0 overflow-clip bg-sidebar p-0 max-md:top-0 max-md:left-0 max-md:h-dvh max-md:w-full max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none max-md:bg-background sm:max-md:max-w-none md:max-w-[min(880px,calc(100%-2rem))] md:rounded-3xl"
         showCloseButton={false}
         initialFocus={() => openTab.current ?? backButton.current ?? true}
       >
@@ -188,7 +188,8 @@ export function SettingsModal({
                 </DialogClose>
               )}
             </header>
-            <div key={pageKey} className="min-h-0 flex-1 overflow-y-auto px-4 pt-1 pb-6 md:px-6">
+            {/* `relative` keeps hidden inputs and screen reader text in this scroll area. Else a link to a section scrolls the window. */}
+            <div key={pageKey} className="relative min-h-0 flex-1 overflow-y-auto px-4 pt-1 pb-6 md:px-6">
               <DialogDescription className={description ? "pb-4" : "sr-only"}>
                 {description ?? current?.description}
               </DialogDescription>
