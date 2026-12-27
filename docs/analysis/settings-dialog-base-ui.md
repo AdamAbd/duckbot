@@ -29,12 +29,12 @@ Both sides ran the same steps in the web application, in headless Chrome on Linu
 | Focus return to `More apps` in Bot Panel | Lost: goes to `<body>` | Goes to the button |
 | Form reset | A reset button gives the first values. A closed dialog starts again. | Same |
 | Escape with a menu, list or dialog above | Closes only the top layer | Closes both layers. The shared layer corrects this. |
-| Press outside a menu or list | Closes only the menu or list | Same, with a check in the shared layer |
-| Settings above Bot Panel | Works | The panel keeps the focus, the pointer and the wheel. The shared layer corrects this. |
+| Press outside a menu or list | Closes only the menu or list | Closes both layers. The shared layer corrects this. |
+| Settings above Bot Panel | Works | The panel keeps the focus, and a press in Settings closes the panel. The shared layer corrects this. |
 | Hydration | No error or warning | Same |
 | Accessibility tree | Reference | Same roles, names, description, order and hidden page |
 
-The two Base UI problems with Escape and Bot Panel are from the source code of the libraries. The two focus problems occurred in the browser before the correction.
+Each problem that the shared layer corrects occurred in the browser with this layer off. All five browser tests fail without it. With the Radix UI Dialog, three of the five tests pass. The other two fail only at the focus return.
 
 Hydration has two checks: a page that opens with `?settings=account`, and a dialog that is open on the first render in the gallery test. Neither library puts an open dialog in the server HTML.
 
