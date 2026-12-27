@@ -327,9 +327,6 @@ describe("F3 screens (headless Chrome)", () => {
     b.waitText("Every Friday at 16:00");
     b.waitText("To resume a Routine, ask its Bot in chat.");
     shot("E8-paused-filtered");
-    b.resize(390, 844);
-    shot("L15-paused-filtered");
-    b.resize(1440, 900);
     b.waitFor(`(document.querySelector('[aria-label^="Remove filter"]')?.click(), !location.search.includes("bot="))`);
     b.waitText("Every Friday at 16:00");
     shot("E8-paused");
