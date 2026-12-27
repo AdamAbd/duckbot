@@ -37,5 +37,9 @@ export const migrations: DoMigration[] = [
   {
     "tag": "0008_approval_desk",
     "sql": "ALTER TABLE `approvals` ADD `closed_by` text;--> statement-breakpoint\nALTER TABLE `approvals` ADD `desk_status` text;"
+  },
+  {
+    "tag": "0009_lovely_stryfe",
+    "sql": "CREATE TABLE `reactions` (\n\t`message_id` text NOT NULL,\n\t`author` text NOT NULL,\n\t`emoji` text NOT NULL,\n\t`created_at` integer NOT NULL,\n\tPRIMARY KEY(`message_id`, `author`)\n);\n"
   }
 ];

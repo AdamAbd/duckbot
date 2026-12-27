@@ -594,6 +594,9 @@ export class ChannelEngine {
       );
       return;
     }
+    // An archive before the Run existed could not stop it.
+    const kept = this.db.select().from(schema.work).where(eq(schema.work.runId, runId)).get();
+    if (!kept) this.ports.stopRun(botId, runId);
     logEvent("info", "channel.trigger", {
       channelId: config.channel.id,
       botId,

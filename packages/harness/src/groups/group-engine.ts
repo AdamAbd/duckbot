@@ -407,6 +407,9 @@ export class GroupEngine {
         this.ports.changed();
         continue;
       }
+      // An archive before the Run existed could not stop it.
+      const kept = this.db.select().from(schema.work).where(eq(schema.work.runId, runId)).get();
+      if (!kept) this.ports.stopRun(bot.id, runId);
       this.ports.changed();
       return;
     }

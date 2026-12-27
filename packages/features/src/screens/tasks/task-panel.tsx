@@ -1,5 +1,4 @@
 import {
-  ApiError,
   useMoveTask,
   usePlatform,
   useReleaseTask,
@@ -13,9 +12,9 @@ import { Badge, Box, Button, FilterSelect, Input, Spinner, TaskDetailRow, TaskPa
 import { useState } from "react";
 import { useNavigation } from "../../navigation";
 import { LoadFailure } from "../desk/load-failure";
-import { ItemRemoved } from "../desk/page-recovery";
 import { hm, useBotIndex, useTimezone } from "../desk/shared";
 import { errorMessage } from "../settings/parts";
+import { useChannelName } from "../bots/contacts";
 import { DiscussTaskDialog } from "./discuss-task-dialog";
 import {
   botNameOf,
@@ -24,6 +23,7 @@ import {
   NEEDS_APPROVAL,
   originLine,
   REFRESH_MS,
+  showMoveError,
   STATUS_LABELS,
   STATUSES,
   taskActionError,
@@ -32,30 +32,22 @@ import {
 /**
  * Task detail (M7, 400 right panel at `/tasks?task=`): status, Lease, dependencies, labels, link,
  * and the Channel Thread. Every change goes through `packages/data` hooks; the server applies the
- * Lease and dependency rules, so a refused change shows the server's sentence.
+ * Lease and dependency rules. `TasksScreen` shows the page of a removed Task.
  */
 export function TaskPanelHost({ taskId, onClose }: { taskId: string; onClose: () => void }) {
   const detail = useTask(taskId, { refetchInterval: REFRESH_MS });
   const all = useTasks({});
   const bots = useBotIndex();
   const timeZone = useTimezone();
-  const missing = detail.error instanceof ApiError && detail.error.status === 404;
-  const t = missing ? undefined : detail.data;
+  const t = detail.data;
   const bot = t ? bots.byId.get(t.assignedBotId) : undefined;
   return (
     <TaskPanel title={t?.title ?? "Task"} {...(bot ? { description: bot.name } : {})} onClose={onClose}>
       {!t ? (
-        detail.isLoading ? (
+        detail.isLoading && detail.errorUpdateCount === 0 ? (
           <Spinner />
-        ) : !missing && (detail.isError || detail.isPending) ? (
-          <LoadFailure subject="this task" onRetry={() => detail.refetch()} />
         ) : (
-          <ItemRemoved
-            item="Task"
-            description="This task was removed or you no longer have access."
-            backLabel="Back to tasks"
-            onBack={onClose}
-          />
+          <LoadFailure subject="this task" onRetry={() => detail.refetch()} />
         )
       ) : (
         <TaskBody
@@ -88,7 +80,7 @@ function TaskBody({
 }) {
   const nav = useNavigation();
   const platform = usePlatform();
-  const move = useMoveTask();
+  const move = useMoveTask(showMoveError);
   const release = useReleaseTask();
   const update = useUpdateTask();
   const onError = (fallback: string) => (error: unknown) => toast.error(errorMessage(error, fallback));
@@ -122,9 +114,7 @@ function TaskBody({
           label="Status"
           options={STATUSES.map((s) => ({ value: s, label: STATUS_LABELS[s] }))}
           value={task.status}
-          onValueChange={(v) =>
-            move.mutate({ task: task.id, status: v as TaskStatus }, { onError: onError("Couldn't move this task.") })
-          }
+          onValueChange={(v) => move.mutate({ task: task.id, status: v as TaskStatus })}
         />
       </TaskDetailRow>
       <TaskDetailRow label="From">
@@ -241,11 +231,12 @@ function LabelsRow({
 /** The linked Channel Thread, or `Discuss`: a dialog that starts a new Thread with the Task card. */
 function ThreadRow({ task, onOpen }: { task: TaskData; onOpen: (slug: string, thread: string) => void }) {
   const unlink = useUnlinkTaskThread();
+  const channelName = useChannelName();
   const [discussing, setDiscussing] = useState(false);
   const thread = task.thread;
   return (
     <TaskDetailRow label="Thread">
-      {thread ? <Text className="text-sm">{`#${thread.channelSlug}`}</Text> : null}
+      {thread ? <Text className="text-sm">{`#${channelName(thread.channelSlug)}`}</Text> : null}
       <Box className="flex flex-row gap-2">
         {thread ? (
           <>

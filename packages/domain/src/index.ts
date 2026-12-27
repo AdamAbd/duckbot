@@ -8,6 +8,7 @@ export * from "./brain";
 export * from "./bridge";
 export * from "./capabilities";
 export * from "./chat";
+export * from "./reaction";
 export * from "./clock";
 export * from "./coding";
 export * from "./control-plane";

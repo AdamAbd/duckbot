@@ -157,6 +157,15 @@ describe("GroupEngine archive (#50)", () => {
     expect(bots.started).toHaveLength(0);
   });
 
+  it("stops a Run again when the archive came before the Run existed", async () => {
+    const { engine, bots, stopped, archive } = setup("lead");
+    const sent = engine.userMessage("Hello");
+    archive(true);
+    expect(stopped).toHaveLength(1);
+    await sent;
+    expect(stopped).toEqual([bots.started[0]!.runId, bots.started[0]!.runId]);
+  });
+
   it("adds no notice when the archive comes while a Bot starts", async () => {
     const { engine, bots, archive } = setup("lead");
     bots.paused.add(COS.id);

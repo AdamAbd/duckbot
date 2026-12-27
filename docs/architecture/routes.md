@@ -11,7 +11,7 @@ If the session check gets no answer from the server, the page shows `Could not l
 No page shows technical error details.
 The web Worker returns HTML for page errors. These documents have no client script. They use the theme of the cookie `duckbot-theme`: the theme (`light` or `dark`) that the web application showed last in this browser. Without the cookie, they are light.
 Unknown API routes return JSON.
-A failed part of Desk, Tasks, or Routines shows one shared recovery part with `Try again`, and the page stays. A removed Task or Routine shows the same part with `Back to tasks` or `Back to routines`.
+A failed part of Desk, Tasks, or Routines shows one shared recovery part with `Try again`, and the page stays. A removed Task or Routine shows the same part with `Back to tasks` or `Back to routines`. `Back to tasks` keeps the view and the filters.
 A Group or Channel address that returns `404` from the API shows the same `404` screen, without `Retry`.
 All other load errors of a Group or a Channel keep the page and show `Retry`. An error or a lost connection is not a `404`.
 Use `/404` and `/500` to check the pages.
@@ -191,7 +191,7 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `
 
 ### New Bot, Group, or Channel
 
-The `+` button next to the search field in the Sidebar opens a dialog on any route (Phase 2, M5/M6):
+The menu of the `+` button next to the search field in the Sidebar opens these dialogs on any route (Phase 2, M5/M6):
 
 - `?new=bot` — New Bot: name, description, and duck. A new Bot starts read-only
 - `?new=group` — New Group: name and two or more Bots
@@ -215,7 +215,7 @@ Select the User avatar and name at the bottom of the Sidebar. This opens the **U
 - **Actions in a Bot chat:** `History` opens `?panel=memory&view=activity` (the Activity Log). `More` opens `?panel=profile`.
 - **Group:** The pill shows two avatars, the name, and the number of Bots. The menu of the Group is at the right: `Rename`, `Who replies`, `Archive`, and `Delete`. The menu of a Channel has no `Who replies`. After `Delete`, the User goes to `/chat`.
 - **Channel:** The pill shows `#` and the name. The menu of the Channel is at the right.
-- **Other pages:** A centered title and the actions of the page.
+- **Other pages:** A centered title and the actions of the page. Tasks also shows `List` and `Board` at the left.
 - **Mobile:** Back is at the left of the pill and opens `/chat`. Pages without a conversation show the Sidebar button.
 - **Small width:** The pill shortens a long name. It does not cover an action.
 

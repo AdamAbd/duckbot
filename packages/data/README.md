@@ -43,6 +43,7 @@ All paths are relative to the API origin. `:bot` is a Bot slug. The server resol
 | `listBots` | `GET /api/bots` | Bots of the User (Phase 1: one Chief of Staff). |
 | `getBot` | `GET /api/bots/:bot` | One Bot. |
 | `listMessages` | `GET /api/bots/:bot/messages?thread=` | Persisted chat messages with `delivery` (`sent` or `waiting`). |
+| `setReaction` | `PUT /api/bots/:bot/messages/:id/reaction` | `{ emoji }`, one emoji or `null`. The one Reaction of the User on a message of the direct chat. Starts no Turn. `listMessages` returns `reactions`. |
 | `listTurns` | `GET /api/bots/:bot/turns?thread=` | Worked Traces: one per turn, with steps. |
 | `listConversations` | `GET /api/conversations` | Sidebar summary of each Bot, Group, and Channel: `lastMessage` (`text`, `at`), `readAt`, `unread` (at most 100), and `needsApproval`. |
 | `readConversation` | `POST /api/conversations/:kind/:id/read` | The User sees the messages up to `upTo`. Returns the new summary. The read position never moves back. |
@@ -260,6 +261,7 @@ Frames use the `@tanstack/ai` WebSocket encoding, so `webSocket()` from `@tansta
 | --- | --- |
 | `duckbot.hello` | `{ activeTurns }`, once on connect. Send a `SyncFrame` for each. |
 | `duckbot.thread-updated` | `{ threadId, messageId, removed? }`. Refetch `listMessages`. After Retry or Edit, `removed` has the ids of the deleted replies and their Turns: hide them at once. |
+| `duckbot.reaction-updated` | `{ threadId, messageId, reactions }`. The Reactions of one message changed. Refetch `listMessages`. |
 | `duckbot.turn-status` | `{ runId, threadId, status, step, failedSteps, origin, ... }`. `status`: `working`, `waiting`, `done`, `stopped`, `failed`. |
 | `duckbot.work-step` | `{ threadId, step }`. One Worked Trace step (labels only, never thinking text). |
 | `duckbot.approval-updated` | `{ approvalId, status, runId }`. Show "Approved" only after this event. |

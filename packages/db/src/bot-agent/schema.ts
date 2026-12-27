@@ -4,7 +4,7 @@
 // (cloudflare.md "Durable Objects"). Timestamps are epoch milliseconds.
 //
 // Tables from the `agents` SDK (`cf_agents_*`) live in the same database; never touch them.
-import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 const ms = (name: string) => integer(name, { mode: "number" });
 
@@ -42,6 +42,18 @@ export const messages = sqliteTable(
       .notNull(),
   },
   (t) => [index("messages_thread_seq_idx").on(t.threadId, t.seq)],
+);
+
+/** One Reaction for each author and message. A row can be older than its message: the reply can still stream. */
+export const reactions = sqliteTable(
+  "reactions",
+  {
+    messageId: text("message_id").notNull(),
+    author: text("author", { enum: ["user", "bot"] }).notNull(),
+    emoji: text("emoji").notNull(),
+    createdAt: ms("created_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.messageId, t.author] })],
 );
 
 export const profileEntries = sqliteTable("profile_entries", {

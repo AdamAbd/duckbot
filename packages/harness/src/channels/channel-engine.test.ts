@@ -220,6 +220,15 @@ describe("ChannelEngine", () => {
     expect(desk).toEqual([]);
   });
 
+  it("stops a Run again when the archive came before the Run existed (#50)", async () => {
+    const { engine, bots, channel, stopped } = setup();
+    const sent = engine.postThread({ markdown: "Compare plans." });
+    engine.configure({ channel: { ...channel, archived: true } });
+    expect(stopped).toHaveLength(1);
+    await sent;
+    expect(stopped).toEqual([bots.started[0]!.runId, bots.started[0]!.runId]);
+  });
+
   it("the Bots read the name and the description of the Channel (#50)", async () => {
     const { engine, bots, channel } = setup();
     engine.configure({ channel: { ...channel, name: "prices" } });

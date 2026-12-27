@@ -44,9 +44,9 @@ describe("a dialog whose request cannot stop", () => {
     const title = screen.getByRole("textbox", { name: "Title" });
     fireEvent.change(title, { target: { value: "Write the plan" } });
     fireEvent.keyDown(title, { key: "Enter" });
-    expect(await screen.findByRole("button", { name: "Adding…" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Creating…" })).toBeTruthy();
     fireEvent.keyDown(title, { key: "Enter" });
-    fireEvent.click(button("Adding…"));
+    fireEvent.click(button("Creating…"));
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     expect(createTask).toHaveBeenCalledOnce();
     expect(onOpenChange).not.toHaveBeenCalled();

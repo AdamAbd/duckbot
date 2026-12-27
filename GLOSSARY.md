@@ -83,7 +83,7 @@ The small menu opened from the User avatar and name at the bottom of the Sidebar
 *Do not use*: Profile menu, Account popover
 
 **Top Bar**
-The bar at the top of each page. In a conversation, it shows the Bot Identity and the actions. On other pages, it shows a centered title and the actions of the page.
+The bar at the top of each page. In a conversation, it shows the Bot Identity and the actions. On other pages, it shows a centered title and the actions of the page. A page with more than one view shows the view switch at the left.
 *Do not use*: Quiet-pill Top Bar, chat header bar
 
 **Bot Identity**
@@ -179,11 +179,11 @@ The one row on each Bot work turn. While the Bot works, it shows the current ste
 *Do not use*: Thinking log, tool trace, work row, streaming status
 
 **Message Actions**
-The bar beside a message bubble with React, Reply, Copy, and More. On mobile, press and hold a message to see the same actions ([chat.md](./docs/architecture/chat.md#message-actions)). Direct chat has the bar, Copy, and More. React, Reply, and the actions in Groups, Channels, and Threads are planned for M21.
+The bar beside a message bubble with React, Reply, Copy, and More. On mobile, press and hold a message to see the same actions ([chat.md](./docs/architecture/chat.md#message-actions)). Direct chat has the bar, React, Copy, and More. Reply and the actions in Groups, Channels, and Threads are planned for M21.
 *Do not use*: Message toolbar, context menu, footer actions
 
 **Reaction**
-One emoji that a User or a Bot adds to a message. It never starts a Turn and never decides an Approval. Planned for M21.
+One emoji that a User or a Bot adds to a message. It never starts a Turn and never decides an Approval. Direct chat has it. Groups, Channels, and Threads get it in M21 ([chat.md](./docs/architecture/chat.md#reactions)).
 *Do not use*: Emoticon, like, vote
 
 **Quote**

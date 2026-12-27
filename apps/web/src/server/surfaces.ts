@@ -130,6 +130,12 @@ export async function createGroup(userId: string, userName: string, input: Creat
   return view;
 }
 
+/** The saved values of the changed columns only: a change from a different device stays. */
+function oldValues<T extends object>(row: T, changes: Partial<T>): Partial<T> {
+  const keys = Object.keys(changes) as Array<keyof T>;
+  return Object.fromEntries(keys.map((key) => [key, row[key]])) as Partial<T>;
+}
+
 export async function updateGroup(
   userId: string,
   userName: string,
@@ -152,15 +158,15 @@ export async function updateGroup(
     if (!lead) throw codedError("bad_request", "The lead must be a member of the Group");
     leadBotId = lead.id;
   }
+  const changes = {
+    ...(input.name !== undefined ? { name: input.name } : {}),
+    ...(input.responderMode !== undefined ? { responderMode: input.responderMode } : {}),
+    ...(input.roundLimit !== undefined ? { roundLimit: input.roundLimit } : {}),
+    ...(input.archived !== undefined ? { archivedAt: input.archived ? new Date() : null } : {}),
+  };
   await db
     .update(schema.groups)
-    .set({
-      ...(input.name !== undefined ? { name: input.name } : {}),
-      ...(input.responderMode !== undefined ? { responderMode: input.responderMode } : {}),
-      ...(input.roundLimit !== undefined ? { roundLimit: input.roundLimit } : {}),
-      ...(input.archived !== undefined ? { archivedAt: input.archived ? new Date() : null } : {}),
-      leadBotId,
-    })
+    .set({ ...changes, leadBotId })
     .where(and(eq(schema.groups.userId, userId), eq(schema.groups.id, groupId)))
     .run();
   const view = await findGroup(userId, groupId);
@@ -168,12 +174,8 @@ export async function updateGroup(
     await (await groupStub(userId, groupId)).configure(view, firstName(userName), false);
   } catch (error) {
     // The User sees an error, so the list must not show the new values either.
-    const { name, responderMode, roundLimit, archivedAt } = row;
-    await db
-      .update(schema.groups)
-      .set({ name, responderMode, roundLimit, archivedAt })
-      .where(eq(schema.groups.id, row.id))
-      .run();
+    if (Object.keys(changes).length > 0)
+      await db.update(schema.groups).set(oldValues(row, changes)).where(eq(schema.groups.id, row.id)).run();
     throw error;
   }
   return view;
@@ -315,20 +317,21 @@ export async function updateChannel(userId: string, slug: string, input: UpdateC
       )
       .run();
   }
+  const changes = {
+    ...(newName !== undefined ? { name: newName } : {}),
+    ...(input.description !== undefined ? { description: input.description } : {}),
+    ...(input.archived !== undefined ? { archivedAt: input.archived ? new Date() : null } : {}),
+  };
   await db
     .update(schema.channels)
-    .set({
-      ...(newName !== undefined ? { name: newName } : {}),
-      ...(input.description !== undefined ? { description: input.description } : {}),
-      ...(input.archived !== undefined ? { archivedAt: input.archived ? new Date() : null } : {}),
-    })
+    .set(changes)
     .where(and(eq(schema.channels.userId, userId), eq(schema.channels.id, row.id)))
     .run();
   try {
     return await syncChannel(userId, slug);
   } catch (error) {
-    const { name, description, archivedAt } = row;
-    await db.update(schema.channels).set({ name, description, archivedAt }).where(eq(schema.channels.id, row.id)).run();
+    if (Object.keys(changes).length > 0)
+      await db.update(schema.channels).set(oldValues(row, changes)).where(eq(schema.channels.id, row.id)).run();
     throw error;
   }
 }
