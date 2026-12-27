@@ -184,13 +184,11 @@ describe.each([
   ["America/Los_Angeles", 480],
   ["Pacific/Auckland", -780],
 ])("Calendar in %s", (zone, offset) => {
-  const before = process.env["TZ"];
   beforeEach(() => {
-    process.env["TZ"] = zone;
+    vi.stubEnv("TZ", zone);
   });
   afterEach(() => {
-    if (before === undefined) delete process.env["TZ"];
-    else process.env["TZ"] = before;
+    vi.unstubAllEnvs();
   });
 
   it.each([
