@@ -76,15 +76,45 @@ export class ChannelEngine {
   }
 
   configure(config: ChannelConfig, options: { welcome?: boolean } = {}): void {
-    const isNew = this.config() === null;
+    const before = this.config();
+    const isNew = before === null;
+    const left = (before?.channel.members ?? []).filter((m) => !config.channel.members.some((n) => n.id === m.id));
+    if (left.length > 0) {
+      this.set("formerNames", { ...this.former(), ...Object.fromEntries(left.map((m) => [m.id, m.name])) });
+    }
+    this.set("config", config);
+    if (isNew && options.welcome) this.welcome(config.channel);
+    this.ports.changed(null);
+  }
+
+  private set(key: string, value: unknown): void {
     const now = this.ports.now();
     this.db
       .insert(schema.state)
-      .values({ key: "config", value: config, updatedAt: now })
-      .onConflictDoUpdate({ target: schema.state.key, set: { value: config, updatedAt: now } })
+      .values({ key, value, updatedAt: now })
+      .onConflictDoUpdate({ target: schema.state.key, set: { value, updatedAt: now } })
       .run();
-    if (isNew && options.welcome) this.welcome(config.channel);
-    this.ports.changed(null);
+  }
+
+  /** Names of Bots that left, by id: their posts stay with the name. */
+  private former(): Record<string, string> {
+    const row = this.db.select().from(schema.state).where(eq(schema.state.key, "formerNames")).get();
+    return (row?.value as Record<string, string> | undefined) ?? {};
+  }
+
+  /** The name of a Bot that is no longer a member, else undefined. */
+  private formerName(botId: string | null): string | undefined {
+    if (!botId || this.config()?.channel.members.some((m) => m.id === botId)) return undefined;
+    return this.former()[botId];
+  }
+
+  /** Delete Bot: the Bot leaves the Channel. Its posts stay; its active replies go. */
+  removeMember(botId: string): void {
+    const config = this.config();
+    if (!config) return;
+    this.db.delete(schema.work).where(eq(schema.work.botId, botId)).run();
+    const members = config.channel.members.filter((m) => m.id !== botId);
+    this.configure({ ...config, channel: { ...config.channel, members } });
   }
 
   /** I11: a welcome Thread. The first Bot opens it; the other Bots reply with one line each. */
@@ -164,13 +194,14 @@ export class ChannelEngine {
   }
 
   private toPost(channelId: string, r: typeof schema.posts.$inferSelect): ChannelPost {
+    const name = r.authorKind === "bot" ? this.formerName(r.botId) : undefined;
     return {
       id: r.id,
       channelId,
       threadId: r.threadId,
       author:
         r.authorKind === "bot"
-          ? { kind: "bot", botId: r.botId ?? "" }
+          ? { kind: "bot", botId: r.botId ?? "", ...(name ? { name } : {}) }
           : r.authorKind === "user"
             ? { kind: "user" }
             : { kind: "system" },
@@ -496,7 +527,7 @@ export class ChannelEngine {
       p.authorKind === "user"
         ? "User"
         : p.authorKind === "bot"
-          ? (channel.members.find((m) => m.id === p.botId)?.name ?? "Bot")
+          ? (channel.members.find((m) => m.id === p.botId)?.name ?? this.formerName(p.botId) ?? "Bot")
           : "Channel";
     const labels = Object.entries((t.labels as ThreadLabels) ?? {})
       .map(([k, v]) => `${k}=${v}`)

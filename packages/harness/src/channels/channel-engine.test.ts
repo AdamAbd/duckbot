@@ -65,6 +65,24 @@ describe("ChannelEngine", () => {
     ]);
   });
 
+  it("removeMember (Delete Bot) keeps the posts with the name and drops the active replies", async () => {
+    const { engine, bots } = setup();
+    const threadId = await engine.postThread({ markdown: "Compare plans." });
+    await bots.drain();
+    await engine.postThread({ markdown: "Compare again." });
+    engine.removeMember(RESEARCH.id);
+    engine.removeMember(RESEARCH.id);
+    expect(engine.thread(threadId).replies.map((r) => r.author)).toContainEqual({
+      kind: "bot",
+      botId: RESEARCH.id,
+      name: "Research Bot",
+    });
+    expect(engine.config()!.channel.members.map((m) => m.id)).toEqual([CODE.id]);
+    const started = bots.started.length;
+    await engine.postThread({ markdown: "And now?" });
+    expect(bots.started).toHaveLength(started);
+  });
+
   it("a new Thread wakes subscribed Bots (Channel Trigger) and shows a Reply Summary + Desk channel-reply", async () => {
     const { engine, bots, desk } = setup();
     const threadId = await engine.postThread({ markdown: "Compare plans of the top three competitors." });

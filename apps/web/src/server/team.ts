@@ -4,12 +4,13 @@ import {
   MAX_BOTS_PER_USER,
   slugify,
   type Bot,
+  type BotDeletion,
   type NewBotInput,
   type UpdateBotInput,
 } from "@duckbot/domain";
 import { codedError, logEvent } from "@duckbot/harness";
 import { and, eq } from "drizzle-orm";
-import { botStub, findBot, listBots, toBot } from "./bots";
+import { botStub, findBot, hubStub, listBots, NotFoundError, toBot } from "./bots";
 import { db, schema } from "./db";
 
 /**
@@ -20,7 +21,13 @@ import { db, schema } from "./db";
 
 async function uniqueSlug(userId: string, name: string): Promise<string> {
   const base = slugify(name).slice(0, 48) || "bot";
-  const taken = new Set((await listBots(userId)).map((b) => b.slug));
+  // Also the slugs of Bots in deletion: their D1 rows still exist.
+  const rows = await db
+    .select({ slug: schema.bots.slug })
+    .from(schema.bots)
+    .where(eq(schema.bots.userId, userId))
+    .all();
+  const taken = new Set(rows.map((b) => b.slug));
   // Reserved: `new` is a route word on every Surface.
   if (!taken.has(base) && base !== "new") return base;
   for (let i = 2; i < 100; i += 1) {
@@ -88,21 +95,21 @@ export async function pauseBot(userId: string, slug: string, paused: boolean): P
   return findBot(userId, slug);
 }
 
-/** Delete a specialist Bot. The Chief of Staff cannot be deleted. Its DO data is cleared. */
-export async function deleteBot(userId: string, slug: string): Promise<void> {
-  const bot = await findBot(userId, slug);
-  if (bot.role === "chief-of-staff" || bot.slug === CHIEF_OF_STAFF_SLUG) {
+/**
+ * Delete a specialist Bot and all its private data (`BotDeletions` in the `UserHub`). The same
+ * request during the deletion finds the Bot too and reports the state.
+ */
+export async function deleteBot(userId: string, slug: string): Promise<BotDeletion> {
+  const bot = await db
+    .select({ id: schema.bots.id, role: schema.bots.role })
+    .from(schema.bots)
+    .where(and(eq(schema.bots.userId, userId), eq(schema.bots.slug, slug)))
+    .get();
+  if (!bot) throw new NotFoundError("Bot not found");
+  if (bot.role === "chief-of-staff" || slug === CHIEF_OF_STAFF_SLUG) {
     throw codedError("conflict", "The Chief of Staff cannot be deleted");
   }
-  const stub = await botStub(userId, bot.id);
-  await stub.pauseAll().catch(() => undefined);
-  await stub.destroyBot().catch(() => undefined);
-  // Group and Channel memberships cascade (D1 foreign keys).
-  await db
-    .delete(schema.bots)
-    .where(and(eq(schema.bots.userId, userId), eq(schema.bots.id, bot.id)))
-    .run();
-  logEvent("info", "bot.deleted", { userId, botId: bot.id });
+  return (await hubStub(userId)).deleteBot(bot.id);
 }
 
 export { toBot };

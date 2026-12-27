@@ -30,7 +30,7 @@ export function authorHeader(
 ): { name: string; character: DuckCharacter; meta: string } | null {
   if (author.kind !== "bot") return null;
   const bot = members.byId.get(author.botId);
-  return { name: bot?.name ?? "Bot", character: botCharacter(bot), meta: hm(at, timeZone) };
+  return { name: bot?.name ?? author.name ?? "Bot", character: botCharacter(bot), meta: hm(at, timeZone) };
 }
 
 export function useSurfaceTime() {

@@ -466,3 +466,34 @@ describe("M6 Reports", () => {
     expect((await fetch(`${servers.webUrl}/api/r/not-a-token`)).status).toBe(404);
   });
 });
+
+describe("M23 Delete Bot", () => {
+  const BOT = "research-bot";
+
+  it("removes the private data, keeps the messages in Groups, and frees the name", async () => {
+    const group = await api.createGroup({ name: "Farewell", bots: [COS, BOT], responderMode: "mention" });
+    const file = await api.call("uploadChatFile", {
+      params: { bot: BOT },
+      body: { name: "note.txt", mime: "text/plain", size: 5, data: btoa("hello") },
+    });
+    expect(file.id).toBeTruthy();
+    await api.createTask({ title: "Private Task", bot: BOT });
+    const botId = (await api.listBots()).find((b) => b.slug === BOT)!.id;
+
+    expect(await api.deleteBot(BOT)).toEqual({ status: "deleted" });
+
+    expect((await api.listBots()).map((b) => b.slug)).not.toContain(BOT);
+    await expect(api.listMessages(BOT)).rejects.toMatchObject({ status: 404 });
+    await expect(api.deleteBot(BOT)).rejects.toMatchObject({ status: 404 });
+    expect(JSON.stringify(await api.listTasks())).not.toContain("Private Task");
+    const state = await api.groupState(group.id);
+    expect(state.group.members.map((m) => m.slug)).toEqual([COS]);
+    expect(state.messages.map((m) => m.author)).toContainEqual({ kind: "bot", botId, name: "Research Bot" });
+
+    // A new Bot with the same name starts empty.
+    const next = await api.createBot({ name: "Research Bot", character: "research-bot" });
+    expect(next.slug).toBe(BOT);
+    expect(next.id).not.toBe(botId);
+    expect(JSON.stringify(await api.listMessages(BOT))).not.toContain("Compare pricing");
+  });
+});

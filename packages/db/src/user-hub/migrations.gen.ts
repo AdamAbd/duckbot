@@ -17,5 +17,9 @@ export const migrations: DoMigration[] = [
   {
     "tag": "0003_nifty_madame_hydra",
     "sql": "CREATE TABLE `shared_memories` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`bot_id` text NOT NULL,\n\t`memory_id` text NOT NULL,\n\t`content` text NOT NULL,\n\t`updated_at` integer NOT NULL\n);\n--> statement-breakpoint\nCREATE TABLE `shared_profile` (\n\t`key` text PRIMARY KEY NOT NULL,\n\t`value` text NOT NULL,\n\t`updated_by_bot_id` text NOT NULL,\n\t`updated_at` integer NOT NULL\n);\n"
+  },
+  {
+    "tag": "0004_lumpy_invaders",
+    "sql": "CREATE TABLE `bot_deletions` (\n\t`bot_id` text PRIMARY KEY NOT NULL,\n\t`step` text NOT NULL,\n\t`attempts` integer DEFAULT 0 NOT NULL,\n\t`schedule_id` text,\n\t`started_at` integer NOT NULL\n);\n"
   }
 ];

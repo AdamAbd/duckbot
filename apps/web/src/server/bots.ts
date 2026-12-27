@@ -1,7 +1,7 @@
 import { botAgentName, userHubName, type Bot } from "@duckbot/domain";
 import type { BotAgent, UserHub } from "@duckbot/harness";
 import { getAgentByName } from "agents";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, isNull } from "drizzle-orm";
 import { db, schema } from "./db";
 import { env } from "./env";
 
@@ -28,11 +28,12 @@ export function toBot(row: BotRow): Bot {
   };
 }
 
+/** Without Bots in deletion: for every request, Trigger, and Run they no longer exist. */
 export async function listBots(userId: string): Promise<Bot[]> {
   const rows = await db
     .select()
     .from(schema.bots)
-    .where(eq(schema.bots.userId, userId))
+    .where(and(eq(schema.bots.userId, userId), isNull(schema.bots.deletingAt)))
     .orderBy(asc(schema.bots.createdAt));
   return Promise.all(
     rows.map(async (row) => {
@@ -49,7 +50,7 @@ export async function findBot(userId: string, slug: string): Promise<Bot> {
   const row = await db
     .select()
     .from(schema.bots)
-    .where(and(eq(schema.bots.userId, userId), eq(schema.bots.slug, slug)))
+    .where(and(eq(schema.bots.userId, userId), eq(schema.bots.slug, slug), isNull(schema.bots.deletingAt)))
     .get();
   if (!row) throw new NotFoundError("Bot not found");
   return toBot(row);

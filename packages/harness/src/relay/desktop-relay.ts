@@ -167,6 +167,10 @@ export class DesktopRelay extends DurableObject<HarnessEnv> {
     this.core.rememberBot(botName);
   }
 
+  async forgetBot(botName: string): Promise<void> {
+    await this.core.forgetBot(botName);
+  }
+
   async startSession(botName: string, desktopId: string, payload: { runId: string } & Record<string, unknown>) {
     return this.core.startSession(botName, desktopId, payload);
   }

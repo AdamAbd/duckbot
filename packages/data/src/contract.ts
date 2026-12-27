@@ -21,6 +21,7 @@ import {
   Approval,
   ApprovalStatus,
   Bot,
+  BotDeletion,
   BotSettings,
   BrainOverrides,
   ChatMessage,
@@ -1118,8 +1119,9 @@ export const API = {
     method: "DELETE",
     path: "/api/bots/:bot",
     body: undefined,
-    response: Ok,
-    summary: "Delete a specialist Bot and its data. The Chief of Staff cannot be deleted (409).",
+    response: BotDeletion,
+    summary:
+      "Delete a specialist Bot and all its private data. `deleting` (202): a step failed and the server tries it again; the same request reports the state. The Chief of Staff cannot be deleted (409).",
   }),
   pauseBot: route({
     method: "POST",

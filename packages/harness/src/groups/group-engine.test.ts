@@ -62,6 +62,34 @@ function setup(
   return { engine, bots, routed };
 }
 
+describe("GroupEngine.removeMember (Delete Bot)", () => {
+  it("keeps the messages with the name and drops the queued and active replies", async () => {
+    const { engine, bots } = setup("all");
+    await engine.userMessage("Hello");
+    expect(engine.state().working.length).toBeGreaterThan(0);
+    await engine.removeMember(RESEARCH.id, COS.id);
+    await bots.drain();
+    const state = engine.state();
+    expect(state.working).toEqual([]);
+    const own = state.messages.filter((m) => m.author.kind === "bot" && m.author.botId === RESEARCH.id);
+    expect(own.map((m) => [m.text, m.author])).toEqual([
+      [
+        "I'm Research Bot. I find facts, sources and good examples.",
+        { kind: "bot", botId: RESEARCH.id, name: "Research Bot" },
+      ],
+    ]);
+    // A member has no stored name: the Surface uses the live one.
+    expect(state.messages.find((m) => m.author.kind === "bot" && m.author.botId === COS.id)!.author).toEqual({
+      kind: "bot",
+      botId: COS.id,
+    });
+    // Safe to repeat.
+    await engine.removeMember(RESEARCH.id, COS.id);
+    expect(engine.state().messages).toEqual(state.messages);
+    expect(engine.config()!.group.members.map((m) => m.id)).toEqual([COS.id]);
+  });
+});
+
 describe("GroupEngine introductions (I10)", () => {
   it("each Bot introduces itself once; chips on the last one", () => {
     const { engine } = setup("lead");

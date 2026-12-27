@@ -1,7 +1,7 @@
 import { SuggestionsQuery } from "@duckbot/data";
 import type { ComposerSuggestion } from "@duckbot/domain";
 import { createFileRoute } from "@tanstack/react-router";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { botBySlug, hubStub } from "#/server/bots";
 import { db, schema } from "#/server/db";
 import { json, parseQuery, preflight, withUser } from "#/server/http";
@@ -21,7 +21,11 @@ export const Route = createFileRoute("/api/bots/$bot/suggestions")({
           let items: ComposerSuggestion[];
           if (query.trigger === "@") {
             // M5: other Bots first (`@Research Bot`), then Apps.
-            const bots = await db.select().from(schema.bots).where(eq(schema.bots.userId, s.userId)).all();
+            const bots = await db
+              .select()
+              .from(schema.bots)
+              .where(and(eq(schema.bots.userId, s.userId), isNull(schema.bots.deletingAt)))
+              .all();
             const botItems: ComposerSuggestion[] = bots
               .filter((b) => b.slug !== params.bot)
               .map((b) => ({
