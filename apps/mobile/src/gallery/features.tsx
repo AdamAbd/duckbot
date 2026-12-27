@@ -363,7 +363,7 @@ export const featureSections: GallerySection[] = [
           description="Notion didn't answer. Nothing was sent."
           onRetry={() => undefined}
         />
-        <ModelError />
+        <ModelError onRetry={() => undefined} />
         <RoundLimit />
         <ChoiceDemo />
       </>

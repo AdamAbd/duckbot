@@ -610,7 +610,7 @@ export const sections: Section[] = [
           ]}
         />
         <ErrorCard title="Couldn't finish" description="Notion didn't answer. Nothing was changed." />
-        <ModelError />
+        <ModelError onRetry={() => undefined} />
         <RoundLimit />
         <ChoiceListCard
           title="Which calendar?"
