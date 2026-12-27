@@ -1,11 +1,41 @@
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react-native";
+import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react-native";
 import { Pressable, View } from "react-native";
 import { Icon, Text, cn } from "../../lib/rn";
 import { DuckAvatar } from "../brand/duck-avatar.native";
+import { Badge } from "../ui/badge.native";
 import { Button } from "../ui/button.native";
 import { Calendar } from "../ui/calendar.native";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover.native";
-import type { AgendaRowProps, DateRangePopoverProps, NowLineProps, WeekStripProps } from "./routines.types";
+import type {
+  AgendaRowProps,
+  AgendaSectionProps,
+  DateRangePopoverProps,
+  NowLineProps,
+  WeekStripProps,
+} from "./routines.types";
+
+export function AgendaSection({ label, meta, count, children, hint, className }: AgendaSectionProps) {
+  return (
+    <View className={cn("w-full flex-col gap-2.5", className)}>
+      <View className="flex-row items-center gap-2">
+        <Text role="heading" className="text-lg font-semibold">
+          {label}
+        </Text>
+        {meta ? <Text className="text-muted-foreground">{meta}</Text> : null}
+        {count === undefined ? null : <Badge>{String(count)}</Badge>}
+      </View>
+      {children ? (
+        <View
+          data-slot="agenda-card"
+          className="overflow-hidden rounded-surface border border-border bg-card shadow-solid-card"
+        >
+          {children}
+        </View>
+      ) : null}
+      {hint ? <Text className="text-xs text-muted-foreground">{hint}</Text> : null}
+    </View>
+  );
+}
 
 export function AgendaRow({
   time,
@@ -14,40 +44,45 @@ export function AgendaRow({
   character,
   detail,
   state = "upcoming",
+  separator,
+  status,
   onSelect,
   className,
 }: AgendaRowProps) {
   const body = (
     <>
-      <View className="flex-row items-center gap-2">
+      {time ? <Text className="w-12 shrink-0 text-muted-foreground">{time}</Text> : null}
+      <View className="shrink-0 self-center">
         <DuckAvatar character={character} size={16} />
-        <Text numberOfLines={1} className="min-w-0 flex-1 font-medium">
-          {title}
-        </Text>
       </View>
-      <Text className="pl-6 text-muted-foreground">{[bot, detail].filter(Boolean).join(" · ")}</Text>
+      <View className="min-w-0 flex-1 flex-col">
+        <Text className={cn("font-medium", state === "done" && "text-muted-foreground")}>{title}</Text>
+        <Text className="text-muted-foreground">{[bot, detail].filter(Boolean).join(" · ")}</Text>
+      </View>
+      {status ? <View className="shrink-0 self-center">{status}</View> : null}
     </>
   );
-  const boxClass = "min-w-0 flex-1 flex-col gap-1 rounded-surface bg-sidebar px-4 py-3";
+  const rowClass = cn("w-full flex-row items-start gap-3 px-3.5 py-2.5", className);
   return (
-    <View className={cn("w-full flex-row items-start gap-3", state === "done" && "opacity-60", className)}>
-      <Text className="w-12 shrink-0 pt-3 text-muted-foreground">{time}</Text>
+    <>
+      {separator ? <View data-slot="agenda-separator" className="mx-3.5 h-px bg-border" /> : null}
       {onSelect ? (
-        <Pressable role="button" onPress={onSelect} className={cn(boxClass, "active:bg-sidebar-accent")}>
+        <Pressable role="button" onPress={onSelect} className={cn(rowClass, "active:bg-muted")}>
           {body}
         </Pressable>
       ) : (
-        <View className={boxClass}>{body}</View>
+        <View className={rowClass}>{body}</View>
       )}
-    </View>
+    </>
   );
 }
 
+/** The current time. It takes the place of the line between two rows. */
 export function NowLine({ label, className }: NowLineProps) {
   return (
-    <View className={cn("w-full flex-row items-center gap-2", className)}>
-      <Text className="shrink-0 font-medium">{label}</Text>
-      <View className="h-0.5 flex-1 rounded-full bg-foreground opacity-70" />
+    <View className={cn("w-full flex-row items-center gap-2 px-3.5 py-1", className)}>
+      <Text className="shrink-0 text-xs font-medium">{label}</Text>
+      <View className="h-0.5 flex-1 rounded-full bg-foreground opacity-20" />
     </View>
   );
 }
@@ -72,71 +107,58 @@ export function WeekStrip({
   onPrevious,
   onNext,
   onOpenRange,
-  filter,
   rangePopover,
   className,
 }: WeekStripProps) {
   const rangeButton = (
-    <Button variant="outline" size="sm" onPress={rangePopover ? undefined : onOpenRange}>
-      <Icon as={CalendarDays} />
-      {rangeLabel}
+    <Button variant="ghost" className="-ml-2.5 px-2.5" onPress={rangePopover ? undefined : onOpenRange}>
+      <Text className="text-lg font-semibold">{rangeLabel}</Text>
       <Icon as={ChevronDown} />
     </Button>
   );
   return (
-    <View className={cn("w-full flex-col gap-3 border-b border-border pb-3", className)}>
-      <View className="flex-row flex-wrap items-center gap-2">
-        {filter}
-        <View className="ml-auto flex-row items-center gap-1">
-          <Button variant="ghost" size="icon-sm" aria-label="Previous week" onPress={onPrevious}>
+    <View className={cn("w-full flex-col gap-3", className)}>
+      <View className="flex-row items-center gap-2">
+        {rangePopover ? (
+          <Popover>
+            <PopoverTrigger>{rangeButton}</PopoverTrigger>
+            <PopoverContent align="start" className="w-popover p-3">
+              {rangePopover}
+            </PopoverContent>
+          </Popover>
+        ) : (
+          rangeButton
+        )}
+        <View className="ml-auto flex-row items-center gap-2">
+          <Button variant="outline" size="icon" aria-label="Previous week" onPress={onPrevious}>
             <Icon as={ChevronLeft} />
           </Button>
-          {rangePopover ? (
-            <Popover>
-              <PopoverTrigger>{rangeButton}</PopoverTrigger>
-              <PopoverContent align="end" className="w-popover p-3">
-                {rangePopover}
-              </PopoverContent>
-            </Popover>
-          ) : (
-            rangeButton
-          )}
-          <Button variant="ghost" size="icon-sm" aria-label="Next week" onPress={onNext}>
+          <Button variant="outline" size="icon" aria-label="Next week" onPress={onNext}>
             <Icon as={ChevronRight} />
           </Button>
         </View>
       </View>
-      <View className="flex-row">
+      <View className="flex-row rounded-surface bg-track p-1">
         {days.map((d) => {
-          const selected = d.date === selectedDate;
+          // Without a selected day, the strip marks today.
+          const marked = selectedDate ? d.date === selectedDate : d.today;
           return (
             <Pressable
               key={d.date}
               role="button"
-              aria-selected={selected}
+              aria-label={`${d.weekday} ${d.day}`}
+              aria-selected={d.date === selectedDate}
               onPress={() => onSelectDate?.(d.date)}
-              className="flex-1 flex-col items-center gap-1.5 rounded-surface py-0.5 active:bg-muted"
+              className={cn(
+                "relative flex-1 flex-col items-center gap-0.5 rounded-lg pt-1.5 pb-2.5",
+                marked ? "bg-raised-active shadow-solid-thumb" : "active:bg-muted",
+              )}
             >
-              <Text className="text-muted-foreground">{d.weekday}</Text>
-              <View
-                className={cn(
-                  "relative size-7 items-center justify-center rounded-full",
-                  d.today && "bg-primary",
-                  selected && !d.today && "bg-muted",
-                )}
-              >
-                <Text
-                  className={cn(
-                    d.today && "font-medium text-primary-foreground",
-                    selected && !d.today && "font-medium",
-                  )}
-                >
-                  {d.day}
-                </Text>
-                {d.hasRoutines && !d.today ? (
-                  <View className="absolute -bottom-1 size-1 rounded-full bg-muted-foreground opacity-60" />
-                ) : null}
-              </View>
+              <Text className={cn("text-xs", !marked && "text-muted-foreground")}>{d.weekday}</Text>
+              <Text className={cn("font-medium", !marked && !d.today && "text-muted-foreground")}>{d.day}</Text>
+              {d.hasRoutines ? (
+                <View className="absolute bottom-1 size-1 rounded-full bg-muted-foreground opacity-60" />
+              ) : null}
             </Pressable>
           );
         })}

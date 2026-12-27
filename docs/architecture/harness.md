@@ -279,7 +279,9 @@ This improves on `twibbot/app`, which only kept append-only `memory_revisions` w
 
 Every trigger produces a **Run** counted against a daily per-Bot budget because the User pays BYOK Model usage. Each Bot has a daily Run limit (default 50) and a Coding Agent time limit (default 30 minutes). Limits use counts and time, never money. The User changes both in Bot Panel `Policy` -> `Runs`. A Heartbeat with nothing to report ends silently with no notification.
 
-**Chat-only Routines and Week Agenda:** Users create, edit, and pause Routines in chat only (no "New routine" form button). Phase 1 includes a read-only week-strip Routine agenda (`/routines`) with date range and Bot filter. M22 adds a section `Paused` below the agenda. The User resumes a Routine in chat.
+**Chat-only Routines and Week Agenda:** Users create, edit, and pause Routines in chat only (no "New routine" form button). Phase 1 includes a read-only week-strip Routine agenda (`/routines`) with date range and Bot filter. Each day is one card. The section `Paused` below the agenda lists paused Routines, and the User resumes them in chat. The Bot filter in the Top Bar applies to the agenda, `Paused`, and `Triggers`, and stays in the URL.
+
+If the week does not load, or the User is offline, the page says that the Routines can still run and offers `Try again`. The week, the day, and the filter stay.
 
 **Routine details and `Run now`:** The details show the schedule, the next local time, and one `Last Run` with its result. The last Run is the newest of the Runs and the Missed Runs. On a phone, the details open as a drawer.
 
@@ -306,7 +308,7 @@ Every trigger produces a **Run** counted against a daily per-Bot budget because 
 - A notification does not show these values. It has no `Approve` button for a Routine change and opens Desk.
 - The Routine tools keep the Action Class `read`, so a Bot with the read-only first look can still propose a Routine. The Approval does not depend on the Action Class.
 
-**Chat-only Triggers:** Users create, edit, and pause Triggers in chat only. Creating a Trigger is a `write` action and asks for Approval because it changes the User's App account. `/routines` lists Triggers in a `Triggers` section. Polled Composio Triggers (such as Gmail) can arrive minutes late (Composio docs).
+**Chat-only Triggers:** Users create, edit, and pause Triggers in chat only. Creating a Trigger is a `write` action and asks for Approval because it changes the User's App account. `/routines` lists the active and paused Triggers of all Bots in a `Triggers` section. Polled Composio Triggers (such as Gmail) can arrive minutes late (Composio docs).
 
 **Correct timezone handling:** `twibbot/app` ran Routines in UTC only. In Duck Bot:
 

@@ -16,6 +16,8 @@ export interface BotIdentityProps {
 export interface TopBarProps {
   /** Centred identity pill. Leave empty on non-chat pages. */
   identity?: BotIdentityProps;
+  /** Centred page title. For pages without an `identity`. */
+  title?: string;
   /** History (`clock`) and More (`ellipsis`). Leave both empty on non-chat pages. */
   onHistory?: () => void;
   onMore?: () => void;

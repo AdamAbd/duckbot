@@ -29,7 +29,7 @@ export function BotIdentity({ name, characters, onSelect, state }: BotIdentityPr
 }
 
 /** Quiet-pill Top Bar (64): centred identity, History and More on the right. No header band. */
-export function TopBar({ identity, onHistory, onMore, actions, className }: TopBarProps) {
+export function TopBar({ identity, title, onHistory, onMore, actions, className }: TopBarProps) {
   const hasThreadActions = Boolean(onHistory ?? onMore);
   return (
     <header
@@ -40,6 +40,10 @@ export function TopBar({ identity, onHistory, onMore, actions, className }: TopB
         <div className="absolute inset-x-0 top-0 flex justify-center pt-1.5">
           <BotIdentity {...identity} />
         </div>
+      ) : title ? (
+        <h1 className="pointer-events-none absolute inset-x-16 truncate text-center text-base font-semibold">
+          {title}
+        </h1>
       ) : null}
       <div data-slot="top-bar-actions" className="relative flex items-center gap-1">
         {actions ??

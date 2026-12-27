@@ -33,8 +33,8 @@ Use `/404` and `/500` to check the pages.
 | `/tasks?view=board&bot=<bot>&status=<status>&label=<label>` | Kanban filtered by Bot, status, and label (each filter is optional; the List view uses the same filters) | 2 (M7) |
 | `/tasks?task=<id>` | Tasks with the 400 px Task detail panel open (works with `view=board` and the filters) | 2 (M7) |
 | `/oauth/consent` | Consent screen for an external Coding Agent (MCP Control Plane, OAuth 2.1). Better Auth adds a signed query | 2 (M7) |
-| `/routines` | Read-only week-strip Routine agenda and Triggers section | 1 (M2) |
-| `/routines?bot=<bot>` | Routine agenda filtered by one Bot | 1 (M2) |
+| `/routines` | Read-only week-strip Routine agenda with one card for each day, and the sections `Paused` and `Triggers` | 1 (M2) |
+| `/routines?bot=<bot>` | Agenda, paused Routines, and Triggers of one Bot. The filter shows as a pill that the User can close | 1 (M2) |
 | `/routines?routine=<id>&rbot=<bot>` | Routine details above the agenda. A removed Routine shows its own page | 3 (M22) |
 | `/groups/<id>` | Synchronous Group conversation with multiple Bots | 2 (M6) |
 | `/channels/<slug>` | Asynchronous Channel view. The path uses the Channel slug (the name without `#`) | 2 (M6) |

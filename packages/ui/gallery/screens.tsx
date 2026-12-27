@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import {
   AgendaRow,
+  AgendaSection,
   AppShell,
   AppSidebar,
   AuthCard,
@@ -91,9 +92,9 @@ const bots = [
   { value: "cos", label: "Chief of Staff", character: "chief-of-staff" as const },
 ];
 
-function PageScreen({ active, children }: { active: RailDestination; children: ReactNode }) {
+function PageScreen({ active, title, children }: { active: RailDestination; title?: string; children: ReactNode }) {
   return (
-    <AppShell sidebar={<Sidebar active={active} />} topBar={<TopBar />}>
+    <AppShell sidebar={<Sidebar active={active} />} topBar={<TopBar title={title} />}>
       <PageContent>{children}</PageContent>
     </AppShell>
   );
@@ -199,15 +200,9 @@ export const screens: Record<string, { title: string; figma: string; render: () 
     title: "E3 Routines",
     figma: "screens/E3-routines.png",
     render: () => (
-      <PageScreen active="routines">
-        <PageHeader title="Routines" description="Your Bots do these on a schedule." />
-        <WeekStrip
-          days={week}
-          rangeLabel="7 – 13 Dec 2026"
-          filter={<FilterSelect label="Bot" options={bots} value="all" />}
-        />
-        <div className="flex flex-col gap-3">
-          <GroupHeader label="Today" meta="Tue 8 Dec" />
+      <PageScreen active="routines" title="Routines">
+        <WeekStrip days={week} rangeLabel="7 – 13 Dec 2026" />
+        <AgendaSection label="Today" meta="Tue 8 Dec">
           <AgendaRow
             time="08:00"
             title="Morning brief"
@@ -224,9 +219,8 @@ export const screens: Record<string, { title: string; figma: string; render: () 
             character="code-bot"
             detail="Every day · Only wakes on changes"
           />
-        </div>
-        <div className="flex flex-col gap-3">
-          <GroupHeader label="Tomorrow" meta="Wed 9 Dec" />
+        </AgendaSection>
+        <AgendaSection label="Tomorrow" meta="Wed 9 Dec">
           <AgendaRow
             time="08:00"
             title="Morning brief"
@@ -235,13 +229,14 @@ export const screens: Record<string, { title: string; figma: string; render: () 
             detail="Every weekday"
           />
           <AgendaRow
+            separator
             time="14:00"
             title="Repo watcher"
             bot="Code Bot"
             character="code-bot"
             detail="Every day · Only wakes on changes"
           />
-        </div>
+        </AgendaSection>
       </PageScreen>
     ),
   },
