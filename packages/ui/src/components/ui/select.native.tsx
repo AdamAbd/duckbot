@@ -2,10 +2,20 @@ import { Check, ChevronDown } from "lucide-react-native";
 import * as React from "react";
 import { Pressable, ScrollView, View, useWindowDimensions } from "react-native";
 import { AnchorContent, AnchorRoot, AnchorTrigger, useAnchor, type AnchorContentProps } from "../../lib/rn-popover";
-import { COLOR, Text, TextClassContext, call, cn, createBox, textChildren, type BoxProps } from "../../lib/rn";
+import {
+  COLOR,
+  Text,
+  TextClassContext,
+  call,
+  isInvalid,
+  cn,
+  createBox,
+  textChildren,
+  type BoxProps,
+} from "../../lib/rn";
 
-const VERTICAL_8 = { top: 8, bottom: 8 };
-const VERTICAL_10 = { top: 10, bottom: 10 };
+/** Visible height 32 or 28, touch area 48 dp. */
+const TOUCH = { default: { top: 8, bottom: 8 }, sm: { top: 10, bottom: 10 } };
 
 interface SelectState {
   value: string;
@@ -80,10 +90,9 @@ function SelectTrigger({
   disabled,
   ...props
 }: BoxProps & { size?: "default" | "sm" }) {
-  const invalid = props["aria-invalid"] === true || props["aria-invalid"] === "true";
+  const invalid = isInvalid(props);
   return (
-    // The touch area is 48 dp high.
-    <AnchorTrigger disabled={Boolean(disabled)} hitSlop={size === "sm" ? VERTICAL_10 : VERTICAL_8}>
+    <AnchorTrigger disabled={Boolean(disabled)} hitSlop={TOUCH[size]} className="active:opacity-80">
       <View
         className={cn(
           "flex-row items-center justify-between gap-1.5 rounded-control border border-input bg-raised py-0 pl-2.5 pr-2 shadow-solid-raised",

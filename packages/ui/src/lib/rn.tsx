@@ -127,6 +127,11 @@ export function call(handler: unknown, ...args: unknown[]): void {
   if (typeof handler === "function") (handler as (...a: unknown[]) => void)(...args);
 }
 
+/** `aria-invalid` of a contract: a boolean, or the text `true`. */
+export function isInvalid(props: Record<string, unknown>): boolean {
+  return String(props["aria-invalid"]) === "true";
+}
+
 /** `{ target: { value } }` for web-style `onChange` handlers on native inputs. */
 export function changeEvent(value: string) {
   return { target: { value }, currentTarget: { value } };

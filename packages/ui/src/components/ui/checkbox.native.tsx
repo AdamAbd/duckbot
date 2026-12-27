@@ -1,7 +1,7 @@
 import * as CheckboxPrimitive from "@rn-primitives/checkbox";
 import { Check } from "lucide-react-native";
 import { useState } from "react";
-import { COLOR, call, cn } from "../../lib/rn";
+import { COLOR, call, isInvalid, cn } from "../../lib/rn";
 import type { CheckboxProps } from "./checkbox.types";
 
 function Checkbox({ className, checked, defaultChecked, onCheckedChange, disabled, ...props }: CheckboxProps) {
@@ -19,8 +19,8 @@ function Checkbox({ className, checked, defaultChecked, onCheckedChange, disable
       hitSlop={16}
       className={cn(
         "size-4 shrink-0 items-center justify-center overflow-hidden rounded-[4px] border border-input bg-raised active:bg-accent",
-        on && "border-primary bg-primary active:opacity-80",
-        (props["aria-invalid"] === true || props["aria-invalid"] === "true") && !on && "border-destructive",
+        on && "border-primary bg-primary active:bg-primary active:opacity-80",
+        isInvalid(props) && !on && "border-destructive",
         Boolean(disabled) && "opacity-50",
         className,
       )}

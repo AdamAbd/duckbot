@@ -147,8 +147,11 @@ function FieldStates() {
           <InputGroupInput placeholder="Search chats" />
           <InputGroupAddon align="inline-end">12 results</InputGroupAddon>
         </InputGroup>
-        <InputGroup className="border-destructive">
-          <InputGroupInput defaultValue="Invalid" />
+        <InputGroup>
+          <InputGroupInput defaultValue="Invalid" aria-invalid />
+        </InputGroup>
+        <InputGroup>
+          <InputGroupInput placeholder="Disabled" disabled />
         </InputGroup>
         <Combobox items={["English", "Indonesian"]}>
           <ComboboxInput placeholder="Language" />
@@ -162,6 +165,9 @@ function FieldStates() {
       </Block>
       <Block label="Invalid">
         <Textarea defaultValue="Invalid" aria-invalid />
+        <Combobox>
+          <ComboboxInput placeholder="Combobox" aria-invalid />
+        </Combobox>
         <View className="flex-row gap-6">
           <Checkbox aria-label="Invalid" aria-invalid />
           <RadioGroup>
@@ -194,6 +200,9 @@ function FieldStates() {
           <ToggleGroupItem value="simple">Simple</ToggleGroupItem>
           <ToggleGroupItem value="custom">Custom</ToggleGroupItem>
         </ToggleGroup>
+        <Button variant="secondary" size="sm" aria-pressed>
+          Active filter
+        </Button>
       </Block>
     </>
   );

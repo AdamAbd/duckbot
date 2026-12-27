@@ -83,12 +83,19 @@ export function RequestSecretCard({
             </p>
           ) : null}
         </div>
-        <Button type="submit" disabled={!value || busy} loading={status === "saving"} loadingLabel="Saving…">
+        <Button
+          type="submit"
+          className="my-1"
+          disabled={!value || busy}
+          loading={status === "saving"}
+          loadingLabel="Saving…"
+        >
           Save
         </Button>
         {onCancel ? (
           <Button
             type="button"
+            className="my-1"
             variant="outline"
             onClick={onCancel}
             disabled={busy}

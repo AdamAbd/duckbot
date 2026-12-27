@@ -129,7 +129,7 @@ export function SecretInput({
           </Text>
         ) : null}
       </Box>
-      <Box className={onCancel ? "flex flex-row justify-end gap-2" : "flex h-10 flex-row items-center gap-2"}>
+      <Box className={onCancel ? "flex flex-row justify-end gap-2" : "my-1 flex flex-row gap-2"}>
         {onCancel ? (
           <Button variant="outline" disabled={pending} onClick={onCancel}>
             Cancel

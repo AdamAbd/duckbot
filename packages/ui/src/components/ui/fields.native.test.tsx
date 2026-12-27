@@ -18,6 +18,7 @@ vi.mock("react-native-svg", () => import("../../test/native-mocks").then((m) => 
 vi.mock("react-native-safe-area-context", () => import("../../test/native-mocks").then((m) => m.safeArea));
 
 const { Input } = await import("./input.native");
+const { InputGroup, InputGroupInput } = await import("./input-group.native");
 const { Button } = await import("./button.native");
 const { Select, SelectTrigger, SelectValue } = await import("./select.native");
 const { Toggle } = await import("./toggle.native");
@@ -88,4 +89,16 @@ it("shows an active filter in grey", () => {
     </Button>,
   );
   expect(screen.getByRole("button").className).toContain("bg-accent shadow-none");
+});
+
+it("shows an invalid field in the line of its Input Group", () => {
+  const view = (invalid: boolean) => (
+    <InputGroup>
+      <InputGroupInput aria-invalid={invalid} />
+    </InputGroup>
+  );
+  const { rerender } = render(view(true));
+  expect(screen.getByRole("group").className).toContain("border-destructive");
+  rerender(view(false));
+  expect(screen.getByRole("group").className).toContain("border-input");
 });

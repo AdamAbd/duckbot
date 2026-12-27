@@ -104,7 +104,7 @@ export function AnchorTrigger({
       collapsable={false}
       disabled={disabled}
       hitSlop={hitSlop}
-      className={cn("active:opacity-80", className)}
+      className={className}
       onPress={mode === "toggle" ? toggle : undefined}
       onLongPress={mode === "long-press" ? () => setOpen(true) : undefined}
     >

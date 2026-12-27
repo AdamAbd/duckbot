@@ -255,6 +255,7 @@ export function AddSkillPage({ onReview }: { onReview: (slug: string) => void })
                   onBlur={field.handleBlur}
                 />
                 <Button
+                  className="my-1"
                   onClick={() => void form.handleSubmit()}
                   disabled={!field.state.value || field.state.meta.errors.length > 0 || start.pending}
                   loading={start.checkingLink}

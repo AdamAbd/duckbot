@@ -1,5 +1,5 @@
 import { TextInput, type TextInputProps } from "react-native";
-import { AUTOFILL, COLOR, NO_AUTOFILL, call, changeEvent, cn } from "../../lib/rn";
+import { AUTOFILL, COLOR, NO_AUTOFILL, call, isInvalid, changeEvent, cn } from "../../lib/rn";
 import type { TextareaProps } from "./textarea.types";
 
 function Textarea({ className, onChange, onValueChange, onChangeText, disabled, ...props }: TextareaProps) {
@@ -17,7 +17,7 @@ function Textarea({ className, onChange, onValueChange, onChangeText, disabled, 
       }}
       className={cn(
         "min-h-16 w-full rounded-surface border border-input bg-card px-2.5 py-2 font-sans text-sm text-foreground focus:border-ring",
-        (props["aria-invalid"] === true || props["aria-invalid"] === "true") && "border-destructive",
+        isInvalid(props) && "border-destructive",
         disabled && "opacity-50",
         className,
       )}

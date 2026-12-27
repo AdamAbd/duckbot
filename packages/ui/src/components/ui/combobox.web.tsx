@@ -188,7 +188,7 @@ function ComboboxChips({
     <ComboboxPrimitive.Chips
       data-slot="combobox-chips"
       className={cn(
-        "focus-line-within flex min-h-8 flex-wrap items-center gap-1 rounded-surface border border-input bg-card bg-clip-padding px-2.5 py-1 text-sm transition-colors hover:border-muted-foreground focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 has-aria-invalid:border-destructive has-aria-invalid:ring-3 has-aria-invalid:ring-destructive/20 has-data-[slot=combobox-chip]:px-1 dark:has-aria-invalid:ring-destructive/40",
+        "focus-line-within flex min-h-8 flex-wrap items-center gap-1 rounded-surface border border-input bg-card bg-clip-padding px-2.5 py-1 text-sm transition-colors not-focus-within:not-has-aria-invalid:hover:border-muted-foreground focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 has-aria-invalid:border-destructive has-aria-invalid:ring-3 has-aria-invalid:ring-destructive/20 has-data-[slot=combobox-chip]:px-1 dark:has-aria-invalid:ring-destructive/40",
         className,
       )}
       {...props}

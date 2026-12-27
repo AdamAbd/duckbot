@@ -130,7 +130,7 @@ function QuestionnaireInput({ className, ...props }: React.ComponentProps<typeof
       <QuestionnairePrimitive.Input
         data-slot="questionnaire-input"
         className={cn(
-          "focus-line h-10 min-h-11 w-full min-w-0 rounded-surface border border-input bg-card px-2.5 py-1 text-base transition-colors outline-none enabled:hover:border-muted-foreground enabled:focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 sm:min-h-0 md:text-sm dark:aria-invalid:ring-destructive/40",
+          "focus-line h-10 min-h-11 w-full min-w-0 rounded-surface border border-input bg-card px-2.5 py-1 text-base transition-colors outline-none enabled:not-aria-invalid:not-focus-visible:hover:border-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 sm:min-h-0 md:text-sm dark:aria-invalid:ring-destructive/40",
           "selection:bg-primary selection:text-primary-foreground placeholder:text-muted-foreground",
           className,
         )}

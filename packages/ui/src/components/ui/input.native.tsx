@@ -1,5 +1,5 @@
 import { TextInput, type TextInputProps } from "react-native";
-import { AUTOFILL, COLOR, NO_AUTOFILL, call, changeEvent, cn } from "../../lib/rn";
+import { AUTOFILL, COLOR, NO_AUTOFILL, call, isInvalid, changeEvent, cn } from "../../lib/rn";
 import type { InputProps } from "./input.types";
 
 const KEYBOARD: Record<string, TextInputProps["keyboardType"]> = {
@@ -11,7 +11,7 @@ const KEYBOARD: Record<string, TextInputProps["keyboardType"]> = {
 
 /** 40 px input. Web-style `onChange(event)` and `type="password"` work too. */
 function Input({ className, type, onBlur, onChange, onValueChange, onChangeText, disabled, ...props }: InputProps) {
-  const invalid = props["aria-invalid"] === true || props["aria-invalid"] === "true";
+  const invalid = isInvalid(props);
   return (
     <TextInput
       importantForAutofill={AUTOFILL}

@@ -22,7 +22,7 @@ type ToggleProps = BoxProps & {
   pressed?: boolean;
   defaultPressed?: boolean;
   onPressedChange?: unknown;
-  variant?: "default" | "outline";
+  variant?: "default" | "outline" | "track";
   size?: "default" | "sm" | "lg";
   disabled?: boolean;
 };
