@@ -1,9 +1,9 @@
-import { AuthLayout, Button, Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@duckbot/ui";
+import { AuthNotice } from "@duckbot/features";
 
 const messages = {
   startup: ["Desktop could not start", "Restart Desktop to connect to Duck Bot.", "Try again"],
   offline: ["You’re offline", "Check your connection to load your account.", "Try again"],
-  server: ["Could not load your account", "Check your connection and try again.", "Try again"],
+  server: ["Service error", "Duck Bot cannot start the service. Try again.", "Try again"],
   expired: ["Sign-in link expired", "Start again in Desktop. Use the latest browser window.", "Sign in again"],
   cancelled: ["Sign-in did not finish", "Choose the same sign-in method you use on the web.", "Sign in again"],
   session: ["Sign in to continue", "Use your web account to open your Bots on this Desktop.", "Sign in"],
@@ -33,17 +33,5 @@ export type RecoveryState = keyof typeof messages | "keychain";
 
 export function Recovery({ state, retry }: { state: RecoveryState; retry: () => void }) {
   const [title, description, label] = state === "keychain" ? credentialStoreMessage() : messages[state];
-  return (
-    <AuthLayout>
-      <Empty>
-        <EmptyHeader>
-          <EmptyTitle>{title}</EmptyTitle>
-          <EmptyDescription>{description}</EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <Button onClick={retry}>{label}</Button>
-        </EmptyContent>
-      </Empty>
-    </AuthLayout>
-  );
+  return <AuthNotice icon="alert" title={title} description={description} action={{ label, onClick: retry }} />;
 }

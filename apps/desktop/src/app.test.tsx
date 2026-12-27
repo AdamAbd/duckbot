@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { App } from "./app";
 import { PRODUCTION_API_URL } from "./config";
 import { createMemoryPlatform } from "./platform";
+import { Recovery, type RecoveryState } from "./recovery";
 
 afterEach(() => {
   cleanup();
@@ -108,6 +109,24 @@ describe("Desktop sign-in", () => {
     expect(lastHeaders.get("authorization")).toBeNull();
   });
 
+  it("rejects a callback with a wrong state", async () => {
+    window.history.replaceState(null, "", "#/sign-in");
+    const { fetchSpy, openExternal, send } = start(null);
+    fireEvent.click(await screen.findByText("GitHub"));
+    await waitFor(() => expect(openExternal).toHaveBeenCalledOnce());
+    send(`duckbot://auth/callback?code=${"a".repeat(43)}&state=wrong-state`);
+    await screen.findByText("Sign-in link expired");
+    expect(fetchSpy.mock.calls.some(([url]) => String(url).includes("/exchange"))).toBe(false);
+  });
+
+  it("keeps the form and the email after a wrong password", async () => {
+    window.history.replaceState(null, "", "#/sign-in");
+    const { container } = start(null);
+    await fillAndSignIn(container);
+    await screen.findByText("Incorrect email or password. Try again.");
+    expect(container.querySelector<HTMLInputElement>("input[type=email]")!.value).toBe("alex@example.com");
+  });
+
   it("prevents default file navigation on window dragover and drop", async () => {
     window.history.replaceState(null, "", "#/");
     const { unmount } = start(null);
@@ -127,6 +146,42 @@ describe("Desktop sign-in", () => {
     window.dispatchEvent(afterUnmount);
     expect(afterUnmount.defaultPrevented).toBe(false);
   });
+});
+
+async function fillAndSignIn(container: HTMLElement) {
+  const button = await screen.findByRole("button", { name: "Sign in" });
+  const fill = (type: string, value: string) =>
+    fireEvent.change(container.querySelector(`input[type=${type}]`)!, { target: { value } });
+  fill("email", "alex@example.com");
+  fill("password", "password-1");
+  fireEvent.click(button);
+}
+
+describe("Desktop recovery", () => {
+  it("gives each state its own text and one action", () => {
+    const states: RecoveryState[] = ["startup", "keychain", "offline", "server", "expired", "cancelled", "session"];
+    const texts = states.map((state) => {
+      const { container, unmount } = render(<Recovery state={state} retry={() => {}} />);
+      expect(screen.getAllByRole("button")).toHaveLength(1);
+      const text = container.querySelector('[data-slot="empty-header"]')!.textContent;
+      unmount();
+      return text;
+    });
+    expect(new Set(texts).size).toBe(states.length);
+  });
+
+  it("shows a service error, and opens sign-in when the service answers again", async () => {
+    window.history.replaceState(null, "", "#/sign-in");
+    let status = 503;
+    start(null, {
+      fetch: async (url) => (url.endsWith("/providers") ? Response.json([]) : new Response(null, { status })),
+    });
+    const retry = await screen.findByRole("button", { name: "Try again" }, { timeout: 15_000 });
+    expect(screen.getByText("Service error")).toBeTruthy();
+    status = 401;
+    fireEvent.click(retry);
+    await screen.findByText("Sign in to Duck Bot");
+  }, 20_000);
 });
 
 describe("Desktop error routes", () => {

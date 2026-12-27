@@ -34,6 +34,7 @@ export function WelcomeScreen({ auth }: { auth: AuthController }) {
         onGitHub={auth.onGitHub}
         onEmail={() => setOpen(true)}
         pendingProvider={auth.pendingProvider}
+        locked={auth.status === "submitting"}
       />
       <Drawer open={open} onOpenChange={setOpen}>
         <DrawerContent>

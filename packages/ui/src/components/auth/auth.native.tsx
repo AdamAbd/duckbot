@@ -10,6 +10,7 @@ import { Field, FieldError, FieldGroup, FieldLabel, FieldSeparator } from "../ui
 import { Input } from "../ui/input.native";
 import {
   BRAND_PROMISE,
+  checkAuthForm,
   type AuthCardProps,
   type AuthFormProps,
   type AuthEmailFormProps,
@@ -70,6 +71,7 @@ function PasswordInput({
         onValueChange={onChange}
         autoComplete={signUp ? "new-password" : "current-password"}
         autoCapitalize="none"
+        placeholder={signUp ? "At least 8 characters" : "••••••••"}
         aria-invalid={invalid || undefined}
         className="pr-10"
       />
@@ -99,18 +101,31 @@ function EmailForm({
   const [password, setPassword] = useState("");
   const submitting = status === "submitting";
   const signUp = mode === "sign-up";
-  const submit = () => onSubmit({ name: signUp ? name : undefined, email, password });
+  const [checked, setChecked] = useState<ReturnType<typeof checkAuthForm>>({});
+  const errors = { ...fieldErrors, ...checked };
+  const submit = () => {
+    const values = { name: signUp ? name : undefined, email, password };
+    const invalid = checkAuthForm(mode, values);
+    setChecked(invalid);
+    if (Object.keys(invalid).length === 0) onSubmit(values);
+  };
   return (
     <View className="flex-col gap-6">
       <FieldGroup className="gap-4">
         {signUp ? (
-          <Field data-invalid={Boolean(fieldErrors?.name) || undefined}>
+          <Field data-invalid={Boolean(errors.name) || undefined}>
             <FieldLabel>Name</FieldLabel>
-            <Input value={name} onValueChange={setName} autoComplete="name" />
-            {fieldErrors?.name ? <FieldError>{fieldErrors.name}</FieldError> : null}
+            <Input
+              value={name}
+              onValueChange={setName}
+              autoComplete="name"
+              placeholder="Full name"
+              aria-invalid={Boolean(errors.name) || undefined}
+            />
+            {errors.name ? <FieldError>{errors.name}</FieldError> : null}
           </Field>
         ) : null}
-        <Field data-invalid={Boolean(fieldErrors?.email) || undefined}>
+        <Field data-invalid={Boolean(errors.email) || undefined}>
           <FieldLabel>Email</FieldLabel>
           <Input
             value={email}
@@ -118,19 +133,14 @@ function EmailForm({
             type="email"
             autoComplete="email"
             placeholder="name@email.com"
-            aria-invalid={Boolean(fieldErrors?.email) || undefined}
+            aria-invalid={Boolean(errors.email) || undefined}
           />
-          {fieldErrors?.email ? <FieldError>{fieldErrors.email}</FieldError> : null}
+          {errors.email ? <FieldError>{errors.email}</FieldError> : null}
         </Field>
-        <Field data-invalid={Boolean(fieldErrors?.password) || undefined}>
+        <Field data-invalid={Boolean(errors.password) || undefined}>
           <FieldLabel>Password</FieldLabel>
-          <PasswordInput
-            value={password}
-            onChange={setPassword}
-            invalid={Boolean(fieldErrors?.password)}
-            signUp={signUp}
-          />
-          {fieldErrors?.password ? <FieldError>{fieldErrors.password}</FieldError> : null}
+          <PasswordInput value={password} onChange={setPassword} invalid={Boolean(errors.password)} signUp={signUp} />
+          {errors.password ? <FieldError>{errors.password}</FieldError> : null}
         </Field>
       </FieldGroup>
       <View className="flex-col gap-3">
@@ -143,7 +153,7 @@ function EmailForm({
           onPress={submit}
           disabled={locked}
           loading={submitting}
-          loadingLabel={signUp ? "Creating account…" : "Signing in…"}
+          loadingLabel={signUp ? "Creating…" : "Signing in…"}
           size="lg"
           className="w-full"
         >
@@ -154,7 +164,7 @@ function EmailForm({
             <Text className="text-muted-foreground">
               {signUp ? "Already have an account? " : "Don't have an account? "}
             </Text>
-            <Pressable role="button" onPress={onSwitch}>
+            <Pressable role="button" onPress={onSwitch} disabled={submitting || locked}>
               <Text className="text-muted-foreground">{signUp ? "Sign in" : "Sign up"}</Text>
             </Pressable>
           </View>
@@ -170,7 +180,10 @@ export function AuthCard({ mode, onGoogle, onGitHub, pendingProvider, className,
   const locked = Boolean(pendingProvider) || form.status === "submitting";
   return (
     <View
-      className={cn("w-full max-w-panel flex-col gap-6 rounded-surface border border-border bg-card p-6", className)}
+      className={cn(
+        "w-full max-w-panel flex-col gap-6 rounded-surface border border-border bg-raised p-6 shadow-solid-card",
+        className,
+      )}
     >
       <Text role="heading" className="text-2xl font-semibold tracking-tight">
         {mode === "sign-up" ? "Create your Duck Bot account" : "Sign in to Duck Bot"}
@@ -222,7 +235,15 @@ export function AuthEmailForm({ mode, className, ...form }: AuthEmailFormProps) 
   );
 }
 
-export function WelcomeActions({ onGoogle, onGitHub, onEmail, pendingProvider, className }: WelcomeActionsProps) {
+export function WelcomeActions({
+  onGoogle,
+  onGitHub,
+  onEmail,
+  pendingProvider,
+  locked = false,
+  className,
+}: WelcomeActionsProps) {
+  const disabled = locked || pendingProvider !== undefined;
   return (
     <View className={cn("w-full flex-col gap-3 p-4", className)}>
       {/* A provider shows only when the server enables it (the app passes a handler). */}
@@ -231,10 +252,9 @@ export function WelcomeActions({ onGoogle, onGitHub, onEmail, pendingProvider, c
           variant="outline"
           size="lg"
           onPress={onGoogle}
-          disabled={pendingProvider !== undefined}
+          disabled={disabled}
           loading={pendingProvider === "google"}
           loadingLabel="Opening Google…"
-          className="h-9 bg-background"
         >
           <AppLogo app="google" />
           Continue with Google
@@ -245,16 +265,15 @@ export function WelcomeActions({ onGoogle, onGitHub, onEmail, pendingProvider, c
           variant="outline"
           size="lg"
           onPress={onGitHub}
-          disabled={pendingProvider !== undefined}
+          disabled={disabled}
           loading={pendingProvider === "github"}
           loadingLabel="Opening GitHub…"
-          className="h-9 bg-background"
         >
           <AppLogo app="github" />
           Continue with GitHub
         </Button>
       ) : null}
-      <Button variant="ghost" size="lg" onPress={onEmail} disabled={pendingProvider !== undefined} className="h-9">
+      <Button variant="ghost" size="lg" onPress={onEmail} disabled={disabled}>
         <Icon as={Mail} />
         Continue with email
       </Button>
@@ -281,7 +300,7 @@ export function AuthLayout({ children, brand, viewport = "mobile", className }: 
     );
   }
   return (
-    <View className={cn("flex-1 items-center justify-center bg-muted p-4", className)}>
+    <View className={cn("flex-1 items-center justify-center bg-sidebar p-4", className)}>
       <View className="absolute top-8 left-6 flex-row items-center gap-2">
         <BrandMark size={32} />
         <Text className="font-medium">Duck Bot</Text>

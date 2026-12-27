@@ -1,0 +1,104 @@
+// @vitest-environment jsdom
+import { ApiError } from "@duckbot/data";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeAll, expect, it, vi } from "vite-plus/test";
+import { FeaturesRoot, type FeaturesConfig } from "../../app/config";
+import { NavigationProvider } from "../../navigation";
+import { Providers, fakeClient, fakeStorage, stubDom } from "../settings/test-utils";
+import { SignInScreen, SignUpScreen } from "./auth-screen";
+
+beforeAll(stubDom);
+afterEach(cleanup);
+
+function open(
+  Screen: () => React.ReactNode,
+  methods: Parameters<typeof fakeClient>[0],
+  config: Partial<FeaturesConfig> = {},
+) {
+  const navigate = vi.fn();
+  const me = () => Promise.reject(new ApiError(401, "unauthorized", "Signed out"));
+  render(
+    <Providers client={fakeClient({ me, ...methods })}>
+      <NavigationProvider value={{ pathname: "/sign-in", search: {}, hash: "", navigate, back: () => {} }}>
+        <FeaturesRoot config={{ storage: fakeStorage(), socialProviders: ["google", "github"], ...config }}>
+          <Screen />
+        </FeaturesRoot>
+      </NavigationProvider>
+    </Providers>,
+  );
+  return { navigate };
+}
+const input = (name: string) => document.querySelector<HTMLInputElement>(`input[name=${name}]`)!;
+const fill = (name: string, value: string) => fireEvent.change(input(name), { target: { value } });
+const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+const submitTwice = () => {
+  // Two events before React can lock the button.
+  act(() => {
+    for (let i = 0; i < 2; i++)
+      document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+};
+
+it("sends one request for more clicks, and stays locked until the next page", async () => {
+  let done!: () => void;
+  const signInEmail = vi.fn(() => new Promise((resolve) => (done = () => resolve({}))));
+  const signInSocial = vi.fn();
+  const { navigate } = open(SignInScreen, { signInEmail, signInSocial });
+  fill("email", "alex@example.com");
+  fill("password", "password-1");
+  submitTwice();
+  await screen.findByRole("button", { name: "Signing in…" });
+  submitTwice();
+  click("Signing in…");
+  click("Google");
+  expect(signInEmail).toHaveBeenCalledOnce();
+  expect(signInSocial).not.toHaveBeenCalled();
+  await act(async () => done());
+  await waitFor(() => expect(navigate).toHaveBeenCalledExactlyOnceWith("/", { replace: true }));
+  submitTwice();
+  expect(signInEmail).toHaveBeenCalledOnce();
+});
+
+it("keeps the email after a wrong password, and permits a new try", async () => {
+  const signInEmail = vi.fn(() => Promise.reject(new ApiError(401, "unauthorized", "Invalid")));
+  open(SignInScreen, { signInEmail });
+  fill("email", "alex@example.com");
+  fill("password", "wrong");
+  click("Sign in");
+  await screen.findByText("Incorrect email or password. Try again.");
+  expect(input("email").value).toBe("alex@example.com");
+  fill("password", "password-1");
+  click("Sign in");
+  await waitFor(() => expect(signInEmail).toHaveBeenCalledTimes(2));
+});
+
+it("shows Creating… and puts the error of the server below its field", async () => {
+  let fail!: (error: Error) => void;
+  const signUpEmail = vi.fn(() => new Promise((_, reject) => (fail = reject)));
+  open(SignUpScreen, { signUpEmail });
+  fill("name", "Alex Adams");
+  fill("email", "alex@example.com");
+  fill("password", "password-1");
+  submitTwice();
+  await screen.findByRole("button", { name: "Creating…" });
+  expect(signUpEmail).toHaveBeenCalledOnce();
+  await act(async () => fail(new ApiError(422, "conflict", "User already exists")));
+  const error = await screen.findByText("That email already has an account.");
+  expect(input("email").getAttribute("aria-describedby")).toBe(error.id);
+});
+
+it("locks the form while a provider opens, and unlocks it after an error", async () => {
+  let fail!: (error: Error) => void;
+  const signInSocial = vi.fn(() => new Promise((_, reject) => (fail = reject)));
+  const signInEmail = vi.fn();
+  open(SignInScreen, { signInSocial, signInEmail }, { socialProviders: ["github"] });
+  expect(screen.queryByRole("button", { name: "Google" })).toBeNull();
+  fill("email", "alex@example.com");
+  fill("password", "password-1");
+  click("GitHub");
+  submitTwice();
+  expect(signInEmail).not.toHaveBeenCalled();
+  await act(async () => fail(new Error("network")));
+  await screen.findByText("Couldn't open GitHub. Try again.");
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "GitHub" }).disabled).toBe(false);
+});

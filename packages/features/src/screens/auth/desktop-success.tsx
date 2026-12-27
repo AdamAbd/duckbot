@@ -1,16 +1,6 @@
 import { DESKTOP_CALLBACK_URL } from "@duckbot/data";
-import {
-  AuthLayout,
-  Button,
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@duckbot/ui";
-import { CircleCheck, Clock } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { AuthNotice } from "./auth-notice";
 
 /** Accept only the two fields that the Desktop callback needs. */
 export function desktopCallback(fragment: string) {
@@ -36,24 +26,20 @@ export function DesktopSuccess() {
     return () => window.clearTimeout(timer);
   }, [callback]);
 
+  if (!callback)
+    return (
+      <AuthNotice
+        icon="expired"
+        title="This sign-in link expired"
+        description="If Desktop did not open, start sign-in again from the app."
+      />
+    );
   return (
-    <AuthLayout>
-      <Empty>
-        <EmptyHeader>
-          <EmptyMedia variant="icon">{callback ? <CircleCheck /> : <Clock />}</EmptyMedia>
-          <EmptyTitle>{callback ? "You’re signed in" : "This sign-in link expired"}</EmptyTitle>
-          <EmptyDescription>
-            {callback
-              ? "Return to Duck Bot Desktop. You can close this tab."
-              : "If Desktop did not open, start sign-in again from the app."}
-          </EmptyDescription>
-        </EmptyHeader>
-        {callback ? (
-          <EmptyContent>
-            <Button onClick={() => window.location.assign(callback)}>Open Duck Bot</Button>
-          </EmptyContent>
-        ) : null}
-      </Empty>
-    </AuthLayout>
+    <AuthNotice
+      icon="success"
+      title="You’re signed in"
+      description="Return to Duck Bot Desktop. You can close this tab."
+      action={{ label: "Open Duck Bot", onClick: () => window.location.assign(callback) }}
+    />
   );
 }

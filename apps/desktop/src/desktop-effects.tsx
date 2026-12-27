@@ -8,7 +8,7 @@ import {
   usePlatform,
   type BridgePauseAllResult,
 } from "@duckbot/data";
-import { ErrorScreen, useNavigation } from "@duckbot/features";
+import { useNavigation } from "@duckbot/features";
 import { toast } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -157,8 +157,6 @@ export function DesktopEffects({ children }: { children: ReactNode }) {
         />
       );
   } else if (!me.data && (me.error || me.fetchStatus === "paused")) {
-    if (me.error instanceof ApiError && me.error.status >= 500)
-      return <ErrorScreen onRetry={() => void me.refetch()} />;
     const state = me.error instanceof KeychainError ? "keychain" : navigator.onLine ? "server" : "offline";
     return <Recovery state={state} retry={() => void me.refetch()} />;
   }
