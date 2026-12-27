@@ -64,7 +64,6 @@ import {
   emailSummary,
   extractTextParts,
   formatReplyPreview,
-  type EmailSurface,
 } from "./bot-helpers";
 import type { HarnessEnv } from "../env";
 import type { UserHub } from "../hub/user-hub";
@@ -855,7 +854,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         : this.history(
             active.threadId,
             input.resume && background ? input.parentRunId : undefined,
-            surface?.kind === "email" ? surface : null,
+            emailContext(surface),
           );
     const systemPrompts = [chiefOfStaffSystemPrompt(this.botName())];
     if (settings.instructions.trim()) {
@@ -2106,13 +2105,13 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   /**
    * History for the Model: only messages the Bot has read (`sent`). `resumedRunId`: stop at the
-   * message of this run, so a late Approval continues from where it asked. `emailRun`: only the
-   * messages of its own email thread, because the sender does not have to be the User.
+   * message of this run, so a late Approval continues from where it asked. `context` of an
+   * email Run: only the messages of its own emails, because the sender does not have to be the User.
    */
   private history(
     threadId: string,
     resumedRunId?: string,
-    emailRun: EmailSurface | null = null,
+    context: string | null = null,
   ): Array<Pick<ChatMessage, "role" | "parts">> {
     const asked = resumedRunId
       ? this.db
@@ -2122,14 +2121,14 @@ export class BotAgent extends Agent<HarnessEnv> {
           .where(eq(schema.turns.runId, resumedRunId))
           .get()
       : undefined;
-    const context = emailContext(emailRun);
     const own = new Set(
-      emailRun
+      context
         ? this.db
-            .select({ id: schema.surfaceRuns.rootRunId })
+            .select({ id: schema.surfaceRuns.rootRunId, stored: schema.surfaceRuns.meta })
             .from(schema.surfaceRuns)
-            .where(and(eq(schema.surfaceRuns.kind, "email"), eq(schema.surfaceRuns.targetId, emailRun.targetId)))
+            .where(eq(schema.surfaceRuns.kind, "email"))
             .all()
+            .filter((r) => emailContext({ stored: r.stored as Partial<StoredSurface> }) === context)
             .map((r) => r.id)
         : [],
     );

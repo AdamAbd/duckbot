@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { withChatFiles, type ChatFile } from "@duckbot/domain";
-import { afterAll, beforeAll, describe, it } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { startServers } from "../servers";
 import { COS, PASSWORD, Studio, hasText, until } from "./studio";
 import { SAMPLE } from "./sample";

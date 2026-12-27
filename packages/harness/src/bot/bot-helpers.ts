@@ -36,14 +36,12 @@ export function emailSummary(email: IncomingEmail): string {
   return `Email from ${email.name ?? email.from}: ${email.subject || "(no subject)"}`;
 }
 
-export interface EmailSurface {
-  targetId: string;
-  stored: StoredSurface;
-}
-
-/** The thread with the earlier messages of an email thread. Null: this is not an email Run with a card. */
-export function emailContext(surface: EmailSurface | null): string | null {
-  const id = surface?.stored.meta.contextThreadId;
+/**
+ * What an email Run knows: all email Runs with the same value share their messages. It is also the id of
+ * the thread with the messages from before the cards. Null: this is not an email Run with a card.
+ */
+export function emailContext(surface: { stored: Partial<StoredSurface> } | null): string | null {
+  const id = surface?.stored.meta?.contextThreadId;
   return typeof id === "string" ? id : null;
 }
 
