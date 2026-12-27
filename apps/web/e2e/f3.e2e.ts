@@ -459,7 +459,7 @@ describe("F3 screens (headless Chrome)", () => {
     );
     b.open(`${servers.webUrl}/chat/${BOT}`);
     for (const text of ["Every weekday at 08:00", "Asia/Jakarta (GMT+7)", watchUrl]) b.waitText(text);
-    b.click('[role="radio"][value="1"]');
+    b.click('[role="radio"][aria-label*="Europe/London"]');
     b.waitText("Europe/London (GMT");
     shot("E2-routine-card");
     expect(await named()).toEqual([]);

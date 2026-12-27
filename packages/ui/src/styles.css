@@ -206,7 +206,7 @@
   [data-slot="input-otp-slot"][data-active="true"] {
     outline-color: Highlight;
   }
-  .focus-line:is([data-state="on"], [data-state="active"], [aria-pressed="true"], [aria-current="page"]) {
+  .focus-line:is([data-pressed], [role="tab"][data-active], [aria-pressed="true"], [aria-current="page"]) {
     forced-color-adjust: none;
     background: Highlight;
     color: HighlightText;

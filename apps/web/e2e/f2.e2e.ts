@@ -110,6 +110,32 @@ function replaceValue(id: string, value: string): void {
   ab("keyboard", "inserttext", value);
 }
 
+const focus = (selector: string) =>
+  until(() =>
+    evalJs<boolean>(
+      `(() => { const e = document.querySelector(${JSON.stringify(selector)}); e?.focus(); return !!e && document.activeElement === e; })()`,
+    ),
+  );
+const FOCUSED = `(document.activeElement.getAttribute("aria-label") ?? document.activeElement.textContent).trim()`;
+/** Press a real key, then wait until the control with this name has the focus. */
+async function pressTo(key: string, name: string): Promise<void> {
+  ab("press", key);
+  await until(() => evalJs<string>(FOCUSED) === name);
+}
+/** Enter opens a foldable part and Space closes it. Its button tells the state. */
+async function foldsWithKeys(selector: string): Promise<void> {
+  await focus(selector);
+  for (const [key, open] of [
+    ["Enter", "true"],
+    ["Space", "false"],
+  ] as const) {
+    ab("press", key);
+    await until(() => evalJs<string>(`document.activeElement.getAttribute("aria-expanded")`) === open);
+    const content = `document.getElementById(document.activeElement.getAttribute("aria-controls"))`;
+    if (open === "true") expect(evalJs<boolean>(`!!${content}?.textContent`)).toBe(true);
+  }
+}
+
 /** Same-origin API call from the signed-in page (cookie auth). */
 function api(method: string, path: string, body?: unknown): { status: number; json: unknown } {
   return evalJs(`(async () => {
@@ -370,6 +396,7 @@ describe("Settings (lanes G, H)", () => {
     expect(review).toContain("SKILL.md");
     expect(review).toContain("scripts/collect.sh");
     expect(ab("get", "text", "body")).toContain("pinned to commit");
+    await foldsWithKeys('[data-testid="skill-review"] [data-slot="collapsible-trigger"]');
     click("button", "Install");
     await until(() => url().endsWith("settings=skills"));
     await until(() => snapshot().includes('button "Weekly Review options"'));
@@ -412,6 +439,59 @@ describe("Bot Panel (lane J)", () => {
     // The server refuses it too.
     const refused = api("PATCH", `/api/bots/${BOT}/policy`, { levels: { spend: "allow" } });
     expect(refused.status).toBe(409);
+  });
+
+  it("works with the keyboard: Toggle Group, Radio Group, Tabs and Worked Trace", async () => {
+    open(`/chat/${BOT}?panel=policy`);
+    waitText("Before it acts");
+    click("radio", "Simple");
+    await until(() => evalJs<boolean>(`!!document.querySelector('[data-slot="radio-group"] [aria-checked="true"]')`));
+
+    // The arrows only move in a Toggle Group. Space chooses.
+    await focus('[aria-label="Policy mode"] [aria-checked="true"]');
+    await pressTo("ArrowRight", "Advanced");
+    expect(evalJs(`document.activeElement.getAttribute("aria-checked")`)).toBe("false");
+    await pressTo("Home", "Simple");
+    await pressTo("End", "Advanced");
+    ab("press", "Space");
+    await until(() => evalJs(`document.activeElement.getAttribute("aria-checked")`) === "true");
+    await pressTo("ArrowLeft", "Simple");
+    ab("press", "Space");
+
+    // In a Radio Group, Home and End only move, and an arrow also chooses.
+    const radios = '[data-slot="radio-group"] [role="radio"]';
+    await until(() => evalJs<boolean>(`!!document.querySelector('${radios}[aria-checked="true"]')`));
+    const names = evalJs<string[]>(
+      `[...document.querySelectorAll('${radios}')].map((e) => e.getAttribute("aria-label"))`,
+    );
+    const chosen = () =>
+      evalJs<string>(`document.querySelector('${radios}[aria-checked="true"]').getAttribute("aria-label")`);
+    const before = chosen();
+    await focus(`${radios}[aria-checked="true"]`);
+    await pressTo("Home", names[0]!);
+    await pressTo("End", names.at(-1)!);
+    expect(chosen()).toBe(before);
+    await pressTo("ArrowDown", names[0]!);
+    await until(() => chosen() === names[0]);
+    await pressTo("ArrowDown", names[1]!);
+    await until(() => chosen() === names[1]);
+    await pressTo("Home", names[0]!);
+    ab("press", "Space");
+    await until(() => chosen() === names[0]);
+
+    await focus('[role="tab"][aria-selected="true"]');
+    for (const [key, tab] of [
+      ["End", "Memory"],
+      ["Home", "Profile"],
+      ["ArrowRight", "Policy"],
+    ] as const) {
+      await pressTo(key, tab);
+      await until(() => evalJs(`document.activeElement.getAttribute("aria-selected")`) === "true");
+    }
+
+    // The message with the Skill above left a Worked Trace.
+    open(`/chat/${BOT}`);
+    await foldsWithKeys('[data-slot="worked-trace"] [data-slot="collapsible-trigger"]');
   });
 });
 

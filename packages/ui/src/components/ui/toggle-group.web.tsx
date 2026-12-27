@@ -1,14 +1,35 @@
 import * as React from "react";
 import { type VariantProps } from "class-variance-authority";
+import type { Styled } from "../../lib/base-ui";
 import { cn } from "../../lib/cn";
-import { ToggleGroup as ToggleGroupPrimitive } from "radix-ui";
+import { TOGGLE_KEYS, focusChecked, moveFocus } from "../../lib/roving-focus";
+import { Toggle as TogglePrimitive } from "@base-ui/react/toggle";
+import { ToggleGroup as ToggleGroupPrimitive } from "@base-ui/react/toggle-group";
 
 import { toggleVariants } from "./toggle";
+
+type Choice =
+  | {
+      type: "single";
+      value?: string | undefined;
+      defaultValue?: string | undefined;
+      /** An empty value means that no item is on. */
+      onValueChange?: ((value: string) => void) | undefined;
+    }
+  | {
+      type: "multiple";
+      value?: string[] | undefined;
+      defaultValue?: string[] | undefined;
+      onValueChange?: ((value: string[]) => void) | undefined;
+    };
+
+const toList = (value: string | string[] | undefined) => (typeof value === "string" ? (value ? [value] : []) : value);
 
 const ToggleGroupContext = React.createContext<
   VariantProps<typeof toggleVariants> & {
     spacing?: number;
     orientation?: "horizontal" | "vertical";
+    single?: boolean;
   }
 >({
   size: "default",
@@ -24,19 +45,43 @@ function ToggleGroup({
   spacing = 2,
   orientation = "horizontal",
   children,
+  onKeyDown,
+  onFocus,
+  type,
+  value,
+  defaultValue,
+  onValueChange,
   ...props
-}: React.ComponentProps<typeof ToggleGroupPrimitive.Root> &
+}: Omit<Styled<ToggleGroupPrimitive.Props>, "value" | "defaultValue" | "onValueChange" | "multiple"> &
+  Choice &
   VariantProps<typeof toggleVariants> & {
     spacing?: number;
     orientation?: "horizontal" | "vertical";
   }) {
+  const single = type === "single";
   return (
-    <ToggleGroupPrimitive.Root
+    <ToggleGroupPrimitive
+      role={single ? "radiogroup" : "toolbar"}
+      multiple={!single}
+      value={toList(value)}
+      defaultValue={toList(defaultValue)}
+      onValueChange={(next) => {
+        if (type === "single") onValueChange?.(next[0] ?? "");
+        else onValueChange?.(next);
+      }}
+      onKeyDown={(event) => {
+        onKeyDown?.(event);
+        moveFocus(event, TOGGLE_KEYS[orientation]);
+      }}
+      onFocus={(event) => {
+        onFocus?.(event);
+        focusChecked(event);
+      }}
       data-slot="toggle-group"
       data-variant={variant}
       data-size={size}
       data-spacing={spacing}
-      data-orientation={orientation}
+      orientation={orientation}
       style={{ "--gap": spacing } as React.CSSProperties}
       className={cn(
         "group/toggle-group flex w-fit flex-row items-center gap-[--spacing(var(--gap))] rounded-control data-[size=sm]:rounded-control data-vertical:flex-col data-vertical:items-stretch",
@@ -45,10 +90,10 @@ function ToggleGroup({
       )}
       {...props}
     >
-      <ToggleGroupContext.Provider value={{ variant, size, spacing, orientation }}>
+      <ToggleGroupContext.Provider value={{ variant, size, spacing, orientation, single }}>
         {children}
       </ToggleGroupContext.Provider>
-    </ToggleGroupPrimitive.Root>
+    </ToggleGroupPrimitive>
   );
 }
 
@@ -58,11 +103,18 @@ function ToggleGroupItem({
   variant = "default",
   size = "default",
   ...props
-}: React.ComponentProps<typeof ToggleGroupPrimitive.Item> & VariantProps<typeof toggleVariants>) {
+}: Omit<Styled<TogglePrimitive.Props>, "render" | "value"> & { value: string } & VariantProps<typeof toggleVariants>) {
   const context = React.useContext(ToggleGroupContext);
 
   return (
-    <ToggleGroupPrimitive.Item
+    <TogglePrimitive
+      render={(item, { pressed }) =>
+        context.single ? (
+          <button {...item} type="button" role="radio" aria-checked={pressed} aria-pressed={undefined} />
+        ) : (
+          <button {...item} type="button" />
+        )
+      }
       data-slot="toggle-group-item"
       data-variant={context.variant || variant}
       data-size={context.size || size}
@@ -79,7 +131,7 @@ function ToggleGroupItem({
       {...props}
     >
       {children}
-    </ToggleGroupPrimitive.Item>
+    </TogglePrimitive>
   );
 }
 

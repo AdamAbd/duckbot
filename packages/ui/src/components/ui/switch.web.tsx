@@ -1,16 +1,27 @@
-import * as React from "react";
+import type { Styled } from "../../lib/base-ui";
 import { cn } from "../../lib/cn";
-import { Switch as SwitchPrimitive } from "radix-ui";
+import { useFormValue } from "../../lib/form-reset";
+import { Switch as SwitchPrimitive } from "@base-ui/react/switch";
 
 function Switch({
   className,
   size = "default",
+  checked,
+  defaultChecked = false,
+  onCheckedChange,
   ...props
-}: React.ComponentProps<typeof SwitchPrimitive.Root> & {
+}: Omit<Styled<SwitchPrimitive.Root.Props>, "onCheckedChange" | "inputRef"> & {
+  onCheckedChange?: ((checked: boolean) => void) | undefined;
   size?: "sm" | "default";
 }) {
+  const { current, change, ref } = useFormValue(checked, defaultChecked, onCheckedChange);
   return (
     <SwitchPrimitive.Root
+      nativeButton
+      render={<button type="button" />}
+      checked={current}
+      onCheckedChange={(next) => change(next)}
+      inputRef={ref}
       data-slot="switch"
       data-size={size}
       className={cn(

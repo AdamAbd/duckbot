@@ -89,15 +89,34 @@ Our components set most values again. The last two rows are the differences that
 | Focus ring on `Cancel` of an Alert Dialog | Only after the keyboard. Radix UI also showed it after the mouse. | No change. `Cancel` has the focus in both cases. |
 | Closed Select | Its list stays in the page, hidden | No change. A browser test must look for `[data-open]`. |
 
+### Choice controls and small display parts
+
+[#89](https://github.com/AdamAbd/duckbot/issues/89) moved Switch, Checkbox, Radio Group, Tabs, Toggle, Toggle Group, Progress, Collapsible, Avatar and Separator. Label is now a plain `<label>`. Names, props and roles stay the same.
+
+| Subject | Base UI default | Our value |
+|---|---|---|
+| Element of Switch, Checkbox and Radio | `<span>` | `<button>`, so `enabled:` and `disabled:` styles still work |
+| Switch, Checkbox and Radio Group after a form reset | Keep the new value | Go back to the first value ([`form-reset.ts`](../../packages/ui/src/lib/form-reset.ts)) |
+| Enter key on a Checkbox | Submits the form | Does nothing |
+| Home and End in a Radio Group | Do nothing | Move the focus, and do not select ([`roving-focus.ts`](../../packages/ui/src/lib/roving-focus.ts)) |
+| Up and Down in a horizontal Toggle Group | Do nothing | Move the focus |
+| Page Up and Page Down in the three groups | Do nothing | Move to the first or the last item |
+| Tab key into a group after its value changed | Can go to the old item | Goes to the item that is on |
+| Arrow keys in Tabs | Move the focus only | `activateOnFocus` opens the tab |
+| Items of a Toggle Group with one value | `button` with `aria-pressed` | `radio` with `aria-checked` in a `radiogroup` |
+| Separator | Always in the accessibility tree | `decorative` hides it |
+| Value of a Progress | In the accessibility tree | No change. Before, the bar did not give its value. |
+| Disabled tab | Can get the focus, but does not open | No change. Radix UI skipped it. The application has none. |
+
 ## Rules for the next tickets
 
-1. Use `render`, not `asChild`, on the triggers of the seven components.
+1. Use `render`, not `asChild`, on the triggers of the migrated components. Read `data-checked`, `data-pressed`, `data-active` and `data-open`, not `data-state`.
 2. Give each new layer that opens over a page the `container` from `useLayerContainer()`. A new dialog also needs `DialogLayer` and `useDialogLayer`.
 3. Keep `layers.tsx` and `return-focus.tsx` while Duck Bot uses `vaul`.
 4. In a jsdom test, open a menu or a list with a click on its trigger. Send `pointerDown` before the click on an option, because Base UI ignores a click that did not start there.
 5. Run `vp run web#e2e e2e/settings-dialog.e2e.ts` after each change to a layer. jsdom has no `inert` and no real mouse.
 
-The [import check](../../scripts/radix-imports.test.ts) permits `radix-ui` only in the 28 components that still use it. Remove a name from its list when you migrate that component.
+The [import check](../../scripts/radix-imports.test.ts) permits `radix-ui` only in the 17 components that still use it. Remove a name from its list when you migrate that component.
 
 ## Accessibility tree
 
