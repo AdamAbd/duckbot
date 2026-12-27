@@ -40,6 +40,7 @@ export function AgentsSection() {
         title={`Remove ${confirm?.name ?? ""}?`}
         description="It loses access to Duck Bot at once. Connect it again to give access back."
         confirmLabel="Remove"
+        pendingLabel="Removing…"
         pending={revoke.isPending}
         error={revoke.error ? errorMessage(revoke.error) : null}
         onConfirm={() => confirm && revoke.mutate(confirm.clientId, { onSuccess: () => setConfirm(null) })}

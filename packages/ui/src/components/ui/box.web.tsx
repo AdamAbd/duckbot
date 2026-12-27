@@ -1,4 +1,4 @@
-import { cn } from "cn";
+import { cn } from "../../lib/cn";
 import type { BoxProps, IconProps, TextProps } from "./box.types";
 
 /** Layout container for shared screens (`div`). */

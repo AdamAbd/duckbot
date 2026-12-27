@@ -150,7 +150,7 @@ export function RoutinesScreen() {
             <Spinner />
           </Empty>
         ) : (data.isError || data.isPaused) && empty ? (
-          <LoadFailure subject="routines" onRetry={() => void data.refetch()} />
+          <LoadFailure subject="routines" onRetry={() => data.refetch()} />
         ) : empty ? (
           <Empty className="border border-border">
             <EmptyHeader>
@@ -387,7 +387,7 @@ function RoutineDetails({ id, bot, detail }: { id: string; bot: string; detail: 
       {...(r
         ? {
             primaryAction: (
-              <Button disabled={runNow.isPending} onClick={start}>
+              <Button loading={runNow.isPending} loadingLabel="Starting…" onClick={start}>
                 Run now
               </Button>
             ),
@@ -402,7 +402,7 @@ function RoutineDetails({ id, bot, detail }: { id: string; bot: string; detail: 
       {detail.isLoading ? (
         <Spinner />
       ) : !r ? (
-        <LoadFailure subject="this Routine" onRetry={() => void detail.refetch()} />
+        <LoadFailure subject="this Routine" onRetry={() => detail.refetch()} />
       ) : (
         <>
           <ListSection

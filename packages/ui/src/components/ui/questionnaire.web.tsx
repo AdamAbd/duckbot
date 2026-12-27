@@ -1,6 +1,6 @@
 import * as React from "react";
 import { Questionnaire as QuestionnairePrimitive } from "@shadcn/react/questionnaire";
-import { cn } from "cn";
+import { cn } from "../../lib/cn";
 
 import { buttonVariants, type Button } from "./button";
 import { CheckIcon } from "lucide-react";

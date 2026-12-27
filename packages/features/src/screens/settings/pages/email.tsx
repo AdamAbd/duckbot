@@ -14,8 +14,8 @@ import {
   FieldLabel,
   Input,
   ListSection,
-  Spinner,
   Text,
+  toast,
 } from "@duckbot/ui";
 import { useState } from "react";
 import { errorMessage, submitOnEnter } from "../parts";
@@ -28,10 +28,17 @@ export function EmailSection() {
   const email = useEmailSettings();
   const update = useUpdateEmailSettings();
   const [adding, setAdding] = useState(false);
+  const [removing, setRemoving] = useState<string | null>(null);
   if (!email.data?.configured) return null;
   const data = email.data;
   const extra = data.allowedSenders.filter((a) => a !== data.accountEmail);
-  const remove = (address: string) => update.mutate({ allowedSenders: extra.filter((a) => a !== address) });
+  const remove = (address: string) => {
+    setRemoving(address);
+    update.mutate(
+      { allowedSenders: extra.filter((a) => a !== address) },
+      { onError: (e) => toast.error(errorMessage(e, "Could not remove this sender. Try again.")) },
+    );
+  };
 
   return (
     <Box className="flex flex-col gap-3">
@@ -58,7 +65,14 @@ export function EmailSection() {
             id: `sender-${address}`,
             title: address,
             actions: (
-              <Button variant="outline" size="sm" disabled={update.isPending} onClick={() => remove(address)}>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={update.isPending}
+                loading={update.isPending && removing === address}
+                loadingLabel="Removing…"
+                onClick={() => remove(address)}
+              >
                 Remove
               </Button>
             ),
@@ -68,7 +82,16 @@ export function EmailSection() {
             title: "Allowed senders",
             description: "Mail from these addresses can give your Bots work.",
             actions: (
-              <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
+              <Button
+                variant="outline"
+                size="sm"
+                // Each request sends the full list, so only one can wait.
+                disabled={update.isPending}
+                onClick={() => {
+                  setRemoving(null);
+                  setAdding(true);
+                }}
+              >
                 Add sender
               </Button>
             ),
@@ -96,6 +119,7 @@ function AddSenderDialog({ onClose, onAdd }: { onClose: () => void; onAdd: (addr
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const submit = async () => {
+    if (pending) return;
     const parsed = EmailAddressText.safeParse(value);
     if (!parsed.success) {
       setError("Enter an email address.");
@@ -111,7 +135,8 @@ function AddSenderDialog({ onClose, onAdd }: { onClose: () => void; onAdd: (addr
     }
   };
   return (
-    <Dialog open onOpenChange={(open: boolean) => (open ? undefined : onClose())}>
+    // A request that started cannot stop, so the dialog waits for its answer.
+    <Dialog open onOpenChange={(open: boolean) => (open || pending ? undefined : onClose())}>
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
           <DialogTitle>Add sender</DialogTitle>
@@ -133,11 +158,10 @@ function AddSenderDialog({ onClose, onAdd }: { onClose: () => void; onAdd: (addr
             {error ? <FieldError>{error}</FieldError> : null}
           </Field>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
+            <Button type="button" variant="outline" disabled={pending} onClick={onClose}>
               Cancel
             </Button>
-            <Button onClick={() => void submit()} disabled={pending}>
-              {pending ? <Spinner data-icon="inline-start" aria-hidden /> : null}
+            <Button onClick={() => void submit()} loading={pending} loadingLabel="Adding…">
               Add
             </Button>
           </DialogFooter>
