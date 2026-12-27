@@ -24,6 +24,7 @@ export function EmailCard({ meta, subject, route, preview, onShowEmail, classNam
 
 /** The one 3-action card (documented exception): `Send`, `Deny`, then `Edit` (ghost). */
 export function EmailSendPreview({
+  meta,
   title,
   description,
   to,
@@ -33,6 +34,7 @@ export function EmailSendPreview({
   state,
   edited,
   status = "pending",
+  error,
   onEdit,
   onBodyChange,
   onCancel,
@@ -44,7 +46,7 @@ export function EmailSendPreview({
   const editing = state === "edit";
   const busy = status !== "pending";
   return (
-    <ThreadCard className={className} title={title} description={description}>
+    <ThreadCard className={className} meta={meta} title={title} description={description}>
       <View className={cn("flex-col gap-1 rounded-surface bg-muted px-3 py-3", editing && "border border-ring")}>
         <Text>To: {to}</Text>
         <Text className="text-muted-foreground">Subject: {subject}</Text>
@@ -65,6 +67,11 @@ export function EmailSendPreview({
       {details ? <ApprovalDetails details={details} /> : null}
       {state === "limit" ? (
         <Text className="text-destructive">Daily email limit reached. Send again tomorrow.</Text>
+      ) : null}
+      {error ? (
+        <Text role="alert" className="text-destructive">
+          {error}
+        </Text>
       ) : null}
       {editing ? (
         <View className="flex-row flex-wrap items-center gap-2">

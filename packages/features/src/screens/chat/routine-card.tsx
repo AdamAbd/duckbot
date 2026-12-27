@@ -8,7 +8,7 @@ import {
   type RoutineTime,
 } from "@duckbot/domain";
 import { Badge, Box, ChoiceListCard, Text, ThreadCard } from "@duckbot/ui";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useNavigation } from "../../navigation";
 import { dayKey, hm, shortDay } from "../desk/shared";
 import { scheduleText } from "./thread-model";
@@ -45,6 +45,7 @@ function Values({ card }: { card: Pick<RoutineCard, "execution" | "watchUrl"> })
  */
 export function NewRoutineCard({
   card,
+  meta,
   expired,
   busy,
   error,
@@ -53,6 +54,8 @@ export function NewRoutineCard({
   onCancel,
 }: {
   card: RoutineCard;
+  /** Desk: the header of a Desk card. */
+  meta?: ReactNode;
   expired: boolean;
   busy: "approving" | "denying" | null;
   error: string | null;
@@ -73,6 +76,7 @@ export function NewRoutineCard({
     );
   return (
     <ChoiceListCard
+      meta={meta}
       title={card.title}
       description={card.prompt}
       choices={card.choices.map((c, i) => ({

@@ -460,6 +460,65 @@ describe("Missed Run and Catch-up", () => {
   });
 });
 
+describe("Missed Run: at most one Run", () => {
+  /** One Missed Run, and an executor that is back. */
+  async function missedOne() {
+    const t = setup({ tz: "UTC", start: "2026-12-10T06:00:00Z" });
+    const r = await t.engine.createRoutine({ title: "Brief", prompt: "Brief", schedule: "0 7 * * *" });
+    registerExecutorProbe(async () => false);
+    await t.advanceTo("2026-12-10T08:00:00Z");
+    registerExecutorProbe(async () => true);
+    const [missed] = t.engine.missedRuns(r.id);
+    return { t, id: missed!.id, saved: () => t.engine.missedRuns(r.id)[0]!.resolution };
+  }
+
+  it("two `Run now` clicks at the same time start one Run", async () => {
+    const { t, id, saved } = await missedOne();
+    const results = await Promise.allSettled([t.engine.resolveMissed(id, "run"), t.engine.resolveMissed(id, "run")]);
+    expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(results.find((r) => r.status === "rejected")?.reason).toMatchObject({
+      message: "[conflict] This Missed Run is already handled",
+    });
+    expect(t.turns).toHaveLength(1);
+    expect(t.engine.runs()).toHaveLength(1);
+    expect(saved()).toBe("caught-up");
+  });
+
+  it("`Run now` and the Catch-up at the same time start one Run", async () => {
+    const { t, id, saved } = await missedOne();
+    await Promise.allSettled([t.engine.resolveMissed(id, "run"), t.engine.catchUp()]);
+    expect(t.turns).toHaveLength(1);
+    expect(saved()).toBe("caught-up");
+  });
+
+  it("`Skip` during `Run now` leaves one answer, and a skipped Missed Run starts nothing", async () => {
+    const { t, id, saved } = await missedOne();
+    const results = await Promise.allSettled([t.engine.resolveMissed(id, "run"), t.engine.resolveMissed(id, "skip")]);
+    expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(t.turns).toHaveLength(saved() === "caught-up" ? 1 : 0);
+  });
+
+  it("stays open after a refusal", async () => {
+    const { t, id, saved } = await missedOne();
+    t.setSettings({ runLimit: { runsPerDay: 1 } });
+    await t.engine.startRun({ origin: "trigger", prompt: "x" });
+    await expect(t.engine.resolveMissed(id, "run")).rejects.toThrow("Run limit");
+    expect(saved()).toBe("pending");
+    expect(t.desk.get(`missed-run:${id}`)!.state).toBe("open");
+    expect(t.turns).toHaveLength(1);
+  });
+
+  it("closes the Desk card on the next answer when Desk did not get the first one", async () => {
+    const { t, id } = await missedOne();
+    await t.engine.resolveMissed(id, "run");
+    const item = t.desk.get(`missed-run:${id}`)!;
+    t.desk.set(`missed-run:${id}`, { ...item, state: "open" });
+    await expect(t.engine.resolveMissed(id, "run")).rejects.toThrow("already handled");
+    expect(t.desk.get(`missed-run:${id}`)!.state).toBe("resolved");
+    expect(t.turns).toHaveLength(1);
+  });
+});
+
 describe("Run now", () => {
   const start = "2026-12-10T08:00:00Z";
   const brief = { title: "Brief", prompt: "Brief", schedule: "0 7 * * *" };

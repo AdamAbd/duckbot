@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { ApiError } from "@duckbot/data";
 import type { SecretRequest } from "@duckbot/domain";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { onlineManager } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { NavigationProvider } from "../../navigation";
@@ -113,6 +114,23 @@ describe("SecretRequestBlock", () => {
     expect(cancelSecretRequest).toHaveBeenLastCalledWith(REQUEST.id);
     expect(screen.queryByRole("button")).toBeNull();
   });
+
+  it.each(["Save", "Not now"])(
+    "fails now and sends nothing later when the device is offline at `%s`",
+    async (label) => {
+      const answer = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+      show({ getSecretRequest: async () => REQUEST, saveSecret: answer, cancelSecretRequest: answer });
+      fireEvent.change(await field(), { target: { value: FAKE_VALUE } });
+      act(() => onlineManager.setOnline(false));
+      try {
+        fireEvent.click(button(label));
+        expect(await screen.findByText(/^Couldn't (save|cancel)\./)).toBeTruthy();
+      } finally {
+        act(() => onlineManager.setOnline(true));
+      }
+      expect(answer).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("shows Not added after a reload", async () => {
     show({ getSecretRequest: async () => cancelled });

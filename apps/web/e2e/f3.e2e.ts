@@ -288,7 +288,6 @@ describe("F3 screens (headless Chrome)", () => {
     b.waitFor(`location.pathname.startsWith("/chat/")`, 30_000);
 
     b.open(`${servers.webUrl}/desk`);
-    b.waitText("What your Bots finished and what needs you.");
     b.waitText("Done while you were away");
     b.waitText("Memory updated overnight");
     shot("D1-desk");
@@ -499,7 +498,7 @@ describe("F3 screens (headless Chrome)", () => {
     b.waitText("To do");
     shot("I8-tasks-board");
     b.open(`${servers.webUrl}/desk?type=secret-request`);
-    b.waitText("All caught up");
-    shot("D6-all-caught-up");
+    b.waitText("Nothing matches this filter");
+    shot("D6-no-match");
   });
 });

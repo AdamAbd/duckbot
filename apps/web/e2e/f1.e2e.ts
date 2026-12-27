@@ -376,7 +376,7 @@ describe("F1 web app", () => {
     a.fill("input[type=password]", password);
     a.clickButton("Sign in");
     a.waitFor(`location.pathname === "/desk" && new URLSearchParams(location.search).get("type") === "usage-warning"`);
-    a.waitText("What your Bots finished");
+    a.waitFor(`!!document.querySelector('button[aria-label="Remove filter: Usage"]')`);
     shot(a, "ER1-protected-return");
   });
 });
