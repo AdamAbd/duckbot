@@ -170,7 +170,7 @@ function GroupThread({ id, state, notice }: { id: string; state: GroupState; not
       <>
         <ChatMessage sender="bot" text={m.text} {...(header ? { header } : {})} />
         <SurfaceCards cards={m.cards} members={members} />
-        {!userSent && m.id === lastIntro?.id && m.chips.length > 0 ? (
+        {!group.archived && !userSent && m.id === lastIntro?.id && m.chips.length > 0 ? (
           <SuggestionChips suggestions={m.chips} onPick={send} />
         ) : null}
       </>
