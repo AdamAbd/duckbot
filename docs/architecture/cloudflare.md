@@ -71,7 +71,7 @@ flowchart LR
 Mandatory DO rules:
 
 - **Derive every DO name from the authenticated session**, never from URL parameters (`twibbot/app` security rule).
-- **Never rename scheduler callback methods** (`fireRoutine`, `heartbeat`, `dream`, `continueBotDeletion`) because stored alarms depend on exact method names.
+- **Never rename scheduler callback methods** (`fireRoutine`, `heartbeat`, `dream`, `continueBotDeletion`, `syncConversation`) because stored alarms depend on exact method names.
 - **WebSocket Hibernation is always active (~10s idle) and DOs evict after ~70–140s idle.** Never keep durable state in JavaScript memory. Persist state to SQLite or `connection.state`, and wrap long operations in `keepAliveWhile()`.
 - **Accept only HTTPS and WSS.** Reject plain HTTP and WS connections.
 - **DO alarms have a 15-minute wall-time limit.** Dispatch long tasks asynchronously to Computer or Desktop and receive results as messages.
@@ -81,10 +81,25 @@ Mandatory DO rules:
 | Store | Data | Reason |
 |---|---|---|
 | **D1** | Better Auth tables, `bots` directory, `desktops` and `pairings` (hashes only), `computers`, installed Skill metadata; Phase 2: `groups`, `channels`, `channel_members` | Requires cross-Bot queries and list views |
+| **D1** (copy) | Summary of each conversation (`last_message_text`, `last_message_at`, `unread_count`, `read_at`) and `open_approvals` | The Sidebar reads all conversations without a call to each DO. See [Conversation Summary](#conversation-summary) |
 | **DO SQLite** | All per-Bot, per-User, and per-Group or Channel state (up to 10 GB per DO) | Transactional consistency with active turns and zero D1 latency |
 | **KV** | Coding Agent vendor policy and feature flags | Fast global reads and instant updates without deploys |
 | **R2** | Skill file contents, attachments, Activity Log archives | Large objects read infrequently |
 | **Vectorize** | Long-term Memory embeddings | Vector similarity search |
+
+## Conversation Summary
+
+The Sidebar shows the last message, its time, the unread count, and an open Approval of each Bot, Group, and Channel. `packages/harness/src/surfaces/conversation.ts` makes this summary.
+
+- **Owner:** `BotAgent`, `GroupDO`, or `ChannelDO` owns the messages and the read position of its conversation. The read position is in the KV storage of the DO. No other code writes the summary.
+- **Copy:** After each change, the owner writes the summary to its own D1 row (`bots`, `groups`, or `channels`). `GET /api/conversations` reads only D1 and wakes no DO. If a write fails, the `syncConversation` alarm tries again after one minute.
+- **Approvals:** The `ApprovalStore` is the only truth. `BotAgent` copies the id, the place of the card, and the expiry time of its open Approvals to `open_approvals`. A reader ignores a row past its expiry time. The Bot that asks shows `Needs your Approval`. The Group, the Channel, or the Bot that handed over the work also shows it, because the card is there.
+- **Read position:** Each conversation has one read position for all Surfaces of the User. It is the time of the newest message that the User read. It never moves back, and never past the newest message. `POST /api/conversations/:kind/:id/read` moves it. A Surface sends it only while the page is visible.
+- **Unread:** Messages of Bots after the read position, up to 100. Messages of the User and system lines do not count. A Bot reply without visible text or card does not count.
+- **Channel:** One summary for the posts of all Threads. An open Channel is read, also when its Threads are closed.
+- **Conversations from before this version:** All messages that exist at the first start of the DO are read. The first request of the list calls each owner one time, because `read_at` is null. An empty conversation has `read_at` 0.
+- **Privacy:** The text is User content. Before the write, `UserHub` removes the Vault values, and the owner removes texts that look like Secrets. If `UserHub` does not answer, the owner writes nothing and tries again. The text is never in a log, an event, or an error. `duckbot.conversation-updated` has only the kind and the id.
+- **`New since you left`:** The divider still uses the time on the device (`duckbot.seen.<bot>`). `readAt` of `GET /api/conversations` can replace it. The page must read `readAt` before it moves the read position.
 
 ## Bot Deletion
 
@@ -101,7 +116,7 @@ Mandatory DO rules:
 | `directory` | D1 `reports`, `email_threads`, `email_messages` | Report links and email threads |
 | `hub` | `UserHub` `desk_items`, `secret_requests`, `shared_memories`, `shared_profile.updated_by_bot_id` | Desk items, Secret requests, copies of shared Memories, and the id of the last writer of a Profile entry |
 | `relay` | `DesktopRelay` `runs`, `bots` | Run routes. A Desktop that was offline stops its Runs of this Bot when it connects |
-| `record` | D1 `bots` | The Bot itself |
+| `record` | D1 `bots`, `open_approvals` | The Bot itself, with its conversation summary and the copies of its open Approvals |
 
 Rules:
 

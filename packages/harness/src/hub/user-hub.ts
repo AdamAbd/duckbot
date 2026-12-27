@@ -507,6 +507,11 @@ export class UserHub extends Agent<HarnessEnv> {
     return (await this.infisicalClient()).getSecretValue(name);
   }
 
+  /** The text without Vault values, for a conversation summary. The values stay here. */
+  async redactVaultValues(text: string): Promise<string> {
+    return redactSecrets(text, await this.secretValuesForRedaction());
+  }
+
   /**
    * Every stored Secret value of this User, for redaction only (ADR 0008, D4). The User's own
    * BotAgent keeps the list in memory and scrubs Memory writes with it. Never log or persist it.

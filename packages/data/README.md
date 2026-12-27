@@ -44,6 +44,8 @@ All paths are relative to the API origin. `:bot` is a Bot slug. The server resol
 | `getBot` | `GET /api/bots/:bot` | One Bot. |
 | `listMessages` | `GET /api/bots/:bot/messages?thread=` | Persisted chat messages with `delivery` (`sent` or `waiting`). |
 | `listTurns` | `GET /api/bots/:bot/turns?thread=` | Worked Traces: one per turn, with steps. |
+| `listConversations` | `GET /api/conversations` | Sidebar summary of each Bot, Group, and Channel: `lastMessage` (`text`, `at`), `readAt`, `unread` (at most 100), and `needsApproval`. |
+| `readConversation` | `POST /api/conversations/:kind/:id/read` | The User sees the messages up to `upTo`. Returns the new summary. The read position never moves back. |
 | `wsTicket` | `POST /api/bots/:bot/ws-ticket` | Single-use WebSocket ticket (60 seconds) for bearer clients. |
 | `submitGenUiForm` | `POST /api/genui/forms` | Checks a submitted OpenUI form (`{ formName, fields: { name: { value } } }`, Zod `GenUiFormSubmission`) and returns the values plus one message line the Surface sends as the User message. Never approves anything. |
 | `stopRun` | `POST /api/bots/:bot/runs/:runId/stop` | Stop one working or waiting turn. |
@@ -214,7 +216,7 @@ Better Auth endpoints live under `/api/auth/*` (`AUTH_PATHS`). `GET /api/auth/de
 
 ## Hooks
 
-`useMe`, `useUpdateMe`, `useBots`, `useMessages`, `useTurns`, `useStopRun`, `usePauseAll`, `useApprovals`, `useResolveApproval`, `useBotSettings`, `useUpdateBotSettings`, `useUpdatePolicy`, `useSetBotBrain`, `useSuggestions`, `useDesk`, `useUsage`, `useOnboarding`, `useApplyOnboarding`, `useSecrets`, `useSaveSecret`, `useDeleteSecret`, `useSecretRequest`, `useCreateSecretRequest`, `useCancelSecretRequest`, `useVaultStatus`, `useConnectInfisical`, `useDisconnectInfisical`, `useSetVaultDefault`, `useModelSlots`, `useSetModelSlots`, `useVendors`, `useAddVendor`, `useUpdateVendor`, `useRemoveVendor`, `useApps`, `useConnectApp`, `useRefreshApps`, `useDisconnectApp`, `useAppsWebhook`, `useMcpServers`, `useAddMcpServer`, `useConfirmMcpTools`, `useRefreshMcpServer`, `useRemoveMcpServer`, `useSkills`, `useReviewSkill`, `useReviewSkillUpdate`, `useInstallSkill`, `useRemoveSkill`, `useSignUp`, `useSignIn`, `useSignOut`.
+`useMe`, `useUpdateMe`, `useBots`, `useConversations` (refreshes every 15 s while the page is visible), `useMarkConversationRead(kind, id, seenAt)`, `useMessages`, `useTurns`, `useStopRun`, `usePauseAll`, `useApprovals`, `useResolveApproval`, `useBotSettings`, `useUpdateBotSettings`, `useUpdatePolicy`, `useSetBotBrain`, `useSuggestions`, `useDesk`, `useUsage`, `useOnboarding`, `useApplyOnboarding`, `useSecrets`, `useSaveSecret`, `useDeleteSecret`, `useSecretRequest`, `useCreateSecretRequest`, `useCancelSecretRequest`, `useVaultStatus`, `useConnectInfisical`, `useDisconnectInfisical`, `useSetVaultDefault`, `useModelSlots`, `useSetModelSlots`, `useVendors`, `useAddVendor`, `useUpdateVendor`, `useRemoveVendor`, `useApps`, `useConnectApp`, `useRefreshApps`, `useDisconnectApp`, `useAppsWebhook`, `useMcpServers`, `useAddMcpServer`, `useConfirmMcpTools`, `useRefreshMcpServer`, `useRemoveMcpServer`, `useSkills`, `useReviewSkill`, `useReviewSkillUpdate`, `useInstallSkill`, `useRemoveSkill`, `useSignUp`, `useSignIn`, `useSignOut`.
 
 M2: `useDeskItem`, `useDismissDeskItem`, `useResolveDeskApproval`, `useResolveMissedRun`, `useMemorySummary`, `useProfile`, `useSetProfileEntry`, `useProfileProposals`, `useResolveProposal`, `useLongTermMemory`, `useAddLongTerm`, `useUpdateLongTerm`, `useDeleteLongTerm`, `useMemoryChangelog`, `useUndoMemoryChange`, `useActivityLog`, `useExportMemory`, `useDreamNow`, `useRoutines`, `useRoutine`, `useRunRoutineNow`, `useRuns`, `useTasks`, `useNotificationSettings`, `useUpdateNotificationSettings`, `usePushDevice` (this browser: `permission`, `enable`, `disable`), `useNotificationPrompt(needsYouCount)` (D7: ask only when the first `Needs you` item arrives, never at sign-up), `useLiveNotifications(store, onNotify)` (toast on web, `usePlatform().notify` on Desktop).
 
@@ -282,6 +284,7 @@ Frames use the `@tanstack/ai` WebSocket encoding, so `webSocket()` from `@tansta
 | --- | --- |
 | `duckbot.group-updated` | `{ groupId }`. Refetch `groupState`. |
 | `duckbot.channel-updated` | `{ channelId, threadId }`. Refetch `channelState` and the open Thread. |
+| `duckbot.conversation-updated` | `{ kind, id }`. Also on the chat socket. Refetch `listConversations`. |
 
 `RUN_ERROR` with `code: "model_key_missing"` means the User has no Main Model or Model BYOK Key.
 

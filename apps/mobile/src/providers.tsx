@@ -8,9 +8,10 @@ import {
 } from "@duckbot/data";
 import { FeaturesRoot, type FeaturesConfig } from "@duckbot/features";
 import { tokens } from "@duckbot/tokens";
-import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { focusManager, QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { LucideProvider } from "lucide-react-native";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { AppState } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { Uniwind, useUniwind } from "uniwind";
 import {
@@ -99,6 +100,11 @@ export function AppProviders({ children }: { children: ReactNode }) {
         },
       }),
   );
+  // React Native has no `visibilitychange`: an app in the background reads no messages and does not poll.
+  useEffect(() => {
+    const listener = AppState.addEventListener("change", (state) => focusManager.setFocused(state === "active"));
+    return () => listener.remove();
+  }, []);
   return (
     <SafeAreaProvider>
       <PlatformProvider platform={platform}>

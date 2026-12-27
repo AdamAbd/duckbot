@@ -1,6 +1,7 @@
 import {
   useApplyOnboarding,
   useBotSettings,
+  useBots,
   useModelSlots,
   useNotificationPrompt,
   useOnboarding,
@@ -65,6 +66,7 @@ import {
   type ThreadItem,
 } from "./thread-model";
 import { composerText } from "./composer-text";
+import { useSeenMessages } from "../bots/contacts";
 import { useBotChat } from "./use-bot-chat";
 import { useComposerDraft } from "./use-composer-draft";
 import { HandoffDock, useOpenHandoffs } from "../bots/handoff";
@@ -116,6 +118,12 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   const setSearch = useSearchUpdater();
   const { storage } = useFeaturesConfig();
   const chat = useBotChat(bot);
+  const botId = useBots().data?.find((b) => b.slug === bot)?.id;
+  useSeenMessages(
+    "bot",
+    botId,
+    chat.input.messages.map((m) => m.createdAt),
+  );
   const platform = usePlatform();
   const settings = useBotSettings(bot);
   const onboarding = useOnboarding();

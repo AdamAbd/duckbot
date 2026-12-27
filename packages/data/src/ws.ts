@@ -1,4 +1,4 @@
-import { CodingOutputChunk, CodingRun, TurnState, TurnStatus, WorkStep } from "@duckbot/domain";
+import { CodingOutputChunk, CodingRun, ConversationKind, TurnState, TurnStatus, WorkStep } from "@duckbot/domain";
 import { z } from "zod";
 
 /**
@@ -102,6 +102,8 @@ export const DUCKBOT_EVENTS = {
   groupUpdated: "duckbot.group-updated",
   /** `{ channelId, threadId }` — M6: a Channel (threadId null) or one Thread changed. Channel socket only. */
   channelUpdated: "duckbot.channel-updated",
+  /** `{ kind, id }` — M20: the summary of this Bot, Group, or Channel changed; refetch `GET /api/conversations`. */
+  conversationUpdated: "duckbot.conversation-updated",
 } as const;
 export type DuckbotEventName = (typeof DUCKBOT_EVENTS)[keyof typeof DUCKBOT_EVENTS];
 
@@ -161,6 +163,7 @@ export type CodingOutputValue = z.infer<typeof CodingOutputValue>;
 export const CodingRunValue = z.object({ run: CodingRun });
 export const GroupUpdatedValue = z.object({ groupId: z.string() });
 export const ChannelUpdatedValue = z.object({ channelId: z.string(), threadId: z.string().nullable() });
+export const ConversationUpdatedValue = z.object({ kind: ConversationKind, id: z.string() });
 
 /** Typed Duck Bot event, parsed from a CUSTOM chunk. */
 export type DuckbotEvent =
@@ -180,7 +183,8 @@ export type DuckbotEvent =
   | { name: typeof DUCKBOT_EVENTS.codingOutput; value: CodingOutputValue }
   | { name: typeof DUCKBOT_EVENTS.codingRun; value: z.infer<typeof CodingRunValue> }
   | { name: typeof DUCKBOT_EVENTS.groupUpdated; value: z.infer<typeof GroupUpdatedValue> }
-  | { name: typeof DUCKBOT_EVENTS.channelUpdated; value: z.infer<typeof ChannelUpdatedValue> };
+  | { name: typeof DUCKBOT_EVENTS.channelUpdated; value: z.infer<typeof ChannelUpdatedValue> }
+  | { name: typeof DUCKBOT_EVENTS.conversationUpdated; value: z.infer<typeof ConversationUpdatedValue> };
 
 const EVENT_SCHEMAS: Record<string, z.ZodType> = {
   [DUCKBOT_EVENTS.threadUpdated]: ThreadUpdatedValue,
@@ -200,6 +204,7 @@ const EVENT_SCHEMAS: Record<string, z.ZodType> = {
   [DUCKBOT_EVENTS.codingRun]: CodingRunValue,
   [DUCKBOT_EVENTS.groupUpdated]: GroupUpdatedValue,
   [DUCKBOT_EVENTS.channelUpdated]: ChannelUpdatedValue,
+  [DUCKBOT_EVENTS.conversationUpdated]: ConversationUpdatedValue,
 };
 
 /** Parse a server frame (string or object) into a typed Duck Bot event, or null. */

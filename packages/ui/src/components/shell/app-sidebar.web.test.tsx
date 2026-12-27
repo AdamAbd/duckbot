@@ -210,3 +210,27 @@ it("shows one solid work panel on the canvas, with the right panel as a second p
   expect(thread.classList).toContain("bg-background");
   expect(thread.parentElement).toBe(panel.parentElement);
 });
+
+it("a row says its status, time, and unread count in words", () => {
+  render(
+    <AppSidebar
+      recent={[
+        {
+          id: "1",
+          kind: "bot",
+          name: "A",
+          preview: "Needs your Approval",
+          status: "approval",
+          time: "09:41",
+          unread: 2,
+        },
+        { id: "2", kind: "channel", name: "b", preview: "Text", time: "Mon", unread: 0 },
+      ]}
+    />,
+  );
+  const [first, second] = within(screen.getByRole("region", { name: "Recent" })).getAllByRole("button");
+  for (const text of ["09:41", "Needs your Approval", "2 unread messages"])
+    expect(within(first!).getByText(text)).toBeTruthy();
+  expect(screen.getByText("Needs your Approval").className).toContain("text-warning");
+  expect(second!.textContent).toBe("bMonText");
+});

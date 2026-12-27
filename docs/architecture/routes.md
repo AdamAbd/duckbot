@@ -91,7 +91,7 @@ Web and Desktop have one 300 px Sidebar on each signed-in route. It has no route
 | `Search or ask` | Nothing yet on web and Desktop. On mobile, the field is `Search chats` and filters the rows |
 | `+` | `?new=bot` on the current route |
 | `Pinned` | `/chat/chief-of-staff`. Only the Chief of Staff is pinned |
-| `Recent` | All other Bots, Groups, and Channels |
+| `Recent` | All other Bots, Groups, and Channels, with the newest last message first |
 | `Connect apps` | `?settings=apps` on the current route |
 | User Menu, Usage Ring, and Settings | See [User Menu](#user-menu). The Usage Ring opens a popover, and Settings opens `?settings=account` (on mobile, `?settings`) |
 

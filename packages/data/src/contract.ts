@@ -8,6 +8,7 @@ import {
   ComputersView,
   ComputerView,
   ConfirmPairingInput,
+  ConversationSummary,
   DesktopView,
   PairingPollResponse,
   PairingStartRequest,
@@ -34,6 +35,7 @@ import {
   DeskItemType,
   DeskView,
   LongTermMemoryEntry,
+  MarkReadInput,
   MemoryChangelogEntry,
   MemoryContentInput,
   MemoryExportFile,
@@ -1144,6 +1146,22 @@ export const API = {
     body: DelegationAction,
     response: DelegationActionResponse,
     summary: "Handoff `Pause` or `Reassign` (to another Bot slug).",
+  }),
+
+  // ---- M20 Conversation list ----
+  listConversations: route({
+    method: "GET",
+    path: "/api/conversations",
+    body: undefined,
+    response: z.array(ConversationSummary),
+    summary: "Last message, unread count, and open Approval of each Bot, Group, and Channel of the session User.",
+  }),
+  readConversation: route({
+    method: "POST",
+    path: "/api/conversations/:kind/:id/read",
+    body: MarkReadInput,
+    response: ConversationSummary,
+    summary: "The User sees the messages up to `upTo`. The read position never moves back.",
   }),
 
   // ---- M6 Groups ----
