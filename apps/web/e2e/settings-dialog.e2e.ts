@@ -36,7 +36,8 @@ function clickOn(selector: string) {
 const settle = () => execFileSync("sleep", ["0.3"]);
 
 const SETTINGS = `document.querySelector('nav[aria-label="Settings"]')?.closest('[role="dialog"]')`;
-const MENU = `document.querySelector('[role="listbox"],[role="menu"]')`;
+/** Base UI keeps a closed list in the page. */
+const MENU = `document.querySelector('[data-slot="select-content"][data-open],[role="menu"][data-open]')`;
 const settingsOpen = () => b.js<boolean>(`!!${SETTINGS}`);
 const FOCUS_INSIDE = `!!${SETTINGS}?.contains(document.activeElement)`;
 const focusInSettings = () => b.js<boolean>(FOCUS_INSIDE);
@@ -96,7 +97,7 @@ it("hydrates, keeps the focus inside, and gives it back to the control that open
 });
 
 it.each([
-  ["list", "settings=account", "Time zone", '[aria-label="Theme"]', '[role="option"]'],
+  ["list", "settings=account", "Time zone", '[aria-label="Theme"]', '[data-open] [role="option"]'],
   ["menu", "settings=vault", "SAMPLE_TOKEN", '[aria-label="SAMPLE_TOKEN options"]', '[role="menuitem"]'],
 ])("closes only the %s that is open in Settings", (_, query, ready, trigger, item) => {
   openSettings(query, ready);
@@ -242,7 +243,7 @@ it("chooses from a list in a drawer with the mouse, and closes only the list", (
     expect(b.js(`document.activeElement === document.querySelector(${JSON.stringify(bot)})`)).toBe(true);
   };
   openList();
-  clickOn('[role="option"]');
+  clickOn('[data-open] [role="option"]');
   onlyListClosed();
   openList();
   b.press("Escape");
