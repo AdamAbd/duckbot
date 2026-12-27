@@ -73,10 +73,14 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function show(listRoutines: (query: { bot?: string; from?: string }) => Promise<unknown>, initial = {}) {
+function show(
+  listRoutines: (query: { bot?: string; from?: string }) => Promise<unknown>,
+  initial = {},
+  timezone = "UTC",
+) {
   const search = { current: initial as Record<string, string | undefined> };
   const client = fakeClient({
-    me: async () => ({ user: { ...USER, timezone: "UTC" }, bots: [BOT, CODE] }),
+    me: async () => ({ user: { ...USER, timezone }, bots: [BOT, CODE] }),
     listBots: async () => [BOT, CODE],
     listRoutines,
   });
@@ -117,6 +121,19 @@ describe("Agenda", () => {
     expect(card(await section("Tomorrow"))).toHaveLength(1);
   });
 
+  it("says in text that a Run failed or stopped", async () => {
+    show(async () => ({
+      ...WEEK,
+      agenda: [
+        item("2026-12-08T08:00:00.000Z", "Morning brief", { state: "failed" }),
+        item("2026-12-08T09:00:00.000Z", "Repo watcher", { state: "failed", stopped: true }),
+      ],
+    }));
+    const today = within(await section("Today"));
+    expect(today.getByText("Chief of Staff · Every day · Failed")).toBeTruthy();
+    expect(today.getByText("Chief of Staff · Every day · Stopped")).toBeTruthy();
+  });
+
   it("has the title and the filter in the Top Bar", async () => {
     show(async () => WEEK);
     await section("Today");
@@ -133,6 +150,63 @@ describe("Agenda", () => {
     expect(screen.queryByRole("region", { name: "Today" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Next week" }));
     expect(search.current).toMatchObject({ week: "2026-12-14", day: undefined });
+  });
+});
+
+describe("Week and day in the URL", () => {
+  it("shows the week of a day without a week, and stays in it when the User closes the day", async () => {
+    const search = show(async () => WEEK, { day: "2026-12-16" });
+    await section("Wed");
+    expect(screen.getByRole("button", { name: /14 – 20 Dec 2026/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Wed 16" }));
+    expect(search.current).toEqual({ week: "2026-12-14", day: undefined });
+  });
+
+  it.each([
+    ["an invalid week", { week: "2026-99-99" }],
+    ["an invalid day", { day: "2026-02-30" }],
+    ["a week out of range", { week: "9999-12-31" }],
+    ["a day out of the week", { week: "2026-12-07", day: "2026-12-20" }],
+  ])("shows the current week for %s", async (_name, search) => {
+    show(async () => WEEK, search);
+    expect(await section("Today")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /7 – 13 Dec 2026/ })).toBeTruthy();
+  });
+
+  it("goes to the Monday of a week that starts on a different day", async () => {
+    show(async () => WEEK, { week: "2026-12-17" });
+    expect(await screen.findByRole("button", { name: /14 – 20 Dec 2026/ })).toBeTruthy();
+  });
+});
+
+describe.each([
+  ["Asia/Jakarta", -420],
+  ["America/Los_Angeles", 480],
+  ["Pacific/Auckland", -780],
+])("Calendar in %s", (zone, offset) => {
+  const before = process.env["TZ"];
+  beforeEach(() => {
+    process.env["TZ"] = zone;
+  });
+  afterEach(() => {
+    if (before === undefined) delete process.env["TZ"];
+    else process.env["TZ"] = before;
+  });
+
+  it.each([
+    ["an earlier Monday", 7, "2026-12-07"],
+    ["an earlier Sunday", 13, "2026-12-07"],
+    ["the first day of this week", 14, "2026-12-14"],
+    ["the last day of this week", 20, "2026-12-14"],
+    ["a later Monday", 21, "2026-12-21"],
+    ["a later Sunday", 27, "2026-12-21"],
+  ])("opens the week of %s", async (_name, day, week) => {
+    expect(new Date("2026-12-14T12:00:00").getTimezoneOffset()).toBe(offset);
+    const search = show(async () => WEEK, { week: "2026-12-14" }, zone);
+    fireEvent.click(await screen.findByRole("button", { name: /14 – 20 Dec 2026/ }));
+    const calendar = within(await screen.findByRole("dialog"));
+    fireEvent.click(calendar.getByRole("button", { name: new RegExp(`December ${day}(st|nd|rd|th), 2026`) }));
+    expect(search.current).toEqual({ week, day: undefined });
   });
 });
 

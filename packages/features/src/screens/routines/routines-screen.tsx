@@ -76,6 +76,18 @@ function appName(app: string): string {
   return APP_NAMES[app.toLowerCase()] ?? app.charAt(0).toUpperCase() + app.slice(1);
 }
 
+/** A real date from the URL, else `undefined`. */
+function validDay(value: string | undefined): string | undefined {
+  if (!value || !/^[12]\d{3}-\d{2}-\d{2}$/.test(value)) return undefined;
+  const date = new Date(`${value}T12:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value) ? value : undefined;
+}
+
+/** The calendar gives dates in the time zone of the device. */
+function deviceDay(date: Date): string {
+  return dayKey(date, Intl.DateTimeFormat().resolvedOptions().timeZone);
+}
+
 function isMissing(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404;
 }
@@ -87,9 +99,10 @@ export function RoutinesScreen() {
   const tz = useTimezone();
   const bots = useBotIndex();
   const today = dayKey(new Date(), tz);
-  const week = /^\d{4}-\d{2}-\d{2}$/.test(nav.search.week ?? "") ? mondayOf(nav.search.week!) : mondayOf(today);
-  const selected = /^\d{4}-\d{2}-\d{2}$/.test(nav.search.day ?? "") ? nav.search.day! : undefined;
+  const day = validDay(nav.search.day);
+  const week = mondayOf(validDay(nav.search.week) ?? day ?? today);
   const weekEnd = addDays(week, 6);
+  const selected = day && day >= week && day <= weekEnd ? day : undefined;
   const from = startOfLocalDay(week, tz).toISOString();
   const to = startOfLocalDay(addDays(week, 7), tz).toISOString();
   const botSlug = nav.search.bot;
@@ -160,15 +173,18 @@ export function RoutinesScreen() {
             days={days}
             rangeLabel={rangeLabel(week, weekEnd)}
             {...(selected ? { selectedDate: selected } : {})}
-            onSelectDate={(date) => setSearch({ day: date === selected ? undefined : date })}
+            onSelectDate={(date) => setSearch({ week, day: date === selected ? undefined : date })}
             onPrevious={() => setSearch({ week: addDays(week, -7), day: undefined })}
             onNext={() => setSearch({ week: addDays(week, 7), day: undefined })}
             rangePopover={
               <DateRangePopover
-                from={new Date(`${week}T12:00:00Z`)}
-                to={new Date(`${weekEnd}T12:00:00Z`)}
+                from={new Date(`${week}T12:00:00`)}
+                to={new Date(`${weekEnd}T12:00:00`)}
                 onSelect={(r) => {
-                  if (r.from) setSearch({ week: mondayOf(r.from.toISOString().slice(0, 10)), day: undefined });
+                  // The calendar moves one end of the range to the selected day.
+                  const end = r.to && deviceDay(r.to);
+                  const picked = end && end !== weekEnd ? end : r.from && deviceDay(r.from);
+                  if (picked) setSearch({ week: mondayOf(picked), day: undefined });
                 }}
               />
             }
@@ -293,6 +309,7 @@ function detailLine(item: AgendaItem, tz: string): string {
   if (item.state === "done" && item.doneAt) parts.push(`Done ${hm(item.doneAt, tz)}`);
   else if (item.state === "missed") parts.push("Missed");
   else if (item.state === "running") parts.push("Running");
+  else if (item.state === "failed") parts.push(item.stopped ? "Stopped" : "Failed");
   if (item.watches && item.state === "upcoming") parts.push("Only wakes on changes");
   return parts.filter(Boolean).join(" · ");
 }
