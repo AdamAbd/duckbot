@@ -308,10 +308,11 @@ export function isRoutineChange(toolName: string | undefined): boolean {
 }
 
 /** Tools that change a Trigger. They follow the rule for Routines (harness.md §4). */
-const TRIGGER_CHANGE_TOOLS: ReadonlySet<string> = new Set(["create_trigger", "pause_trigger", "resume_trigger"]);
+const TRIGGER_CHANGE_TOOLS = ["create_trigger", "pause_trigger", "resume_trigger"] as const;
+export type TriggerChangeTool = (typeof TRIGGER_CHANGE_TOOLS)[number];
 
-export function isTriggerChange(toolName: string | undefined): boolean {
-  return toolName !== undefined && TRIGGER_CHANGE_TOOLS.has(toolName);
+export function isTriggerChange(toolName: string | undefined): toolName is TriggerChangeTool {
+  return TRIGGER_CHANGE_TOOLS.some((name) => name === toolName);
 }
 
 /** Tool that runs an App tool after an Approval. The real tool and its values are inside the input. */

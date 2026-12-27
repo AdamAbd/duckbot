@@ -1183,6 +1183,19 @@ describe("Trigger changes need the User (#120)", () => {
     },
   );
 
+  it("saves the approved Trigger when the App disconnects before the other answer of the Run", async () => {
+    const t = await withTriggers("create_trigger");
+    t.obey.times = 2;
+    send(t.bot, "run_1", "main", "Add it");
+    await waitingApproval(t.bot);
+    const [first, second] = await t.bot.listApprovals("pending");
+    await t.bot.resolveApproval(first!.id, true);
+    t.apps.clear();
+    await t.bot.resolveApproval(second!.id, false);
+    await t.turnsDone();
+    await t.expectChanged();
+  });
+
   it("refuses the second of two requests to resume one Trigger", async () => {
     const t = await withTriggers("resume_trigger");
     send(t.bot, "run_1", "main", "Do it");

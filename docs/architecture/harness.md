@@ -311,7 +311,7 @@ If the week does not load, or the User is offline, the page says that the Routin
 
 **Chat-only Triggers:** Users create, edit, and pause Triggers in chat only. `/routines` lists the active and paused Triggers of all Bots in a `Triggers` section. Polled Composio Triggers (such as Gmail) can arrive minutes late (Composio docs).
 
-**Confirmation of Trigger changes** (owner decision, 27 December 2026): the rule for Routines applies.
+**Approval of Trigger changes** (owner decision, 27 December 2026): the rule for Routines applies.
 
 - `create_trigger` and `resume_trigger` always ask the User, with each Policy. Auto-Review cannot replace the answer. `pause_trigger` asks only in a background Run, or when the Policy asks for `read`.
 - The card shows all saved values: the name, the App, the event, the Bot, what the Bot does, and the shortest time between two starts. It is a normal Approval card, in chat and in Desk.

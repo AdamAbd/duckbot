@@ -51,7 +51,7 @@ All paths are relative to the API origin. `:bot` is a Bot slug. The server resol
 | `stopRun` | `POST /api/bots/:bot/runs/:runId/stop` | Stop one working or waiting turn. |
 | `pauseAll` | `POST /api/runs/pause-all` | Kill switch: stop every active turn and Run of every Bot. |
 | `listApprovals` | `GET /api/bots/:bot/approvals?status=` | Approvals from the server ApprovalStore. |
-| `resolveApproval` | `POST /api/bots/:bot/approvals/:id` | Approve, deny, or approve with `editedArgs`. Returns the confirmed server state. A Routine card takes `choice` (the index of the selected time), and a second approval of it returns the first answer. Any other second answer is `409`. `400` says why the server refused an approval of a Trigger change, for example an App that is not connected. The Approval stays open. |
+| `resolveApproval` | `POST /api/bots/:bot/approvals/:id` | Approve, deny, or approve with `editedArgs`. Returns the confirmed server state. A Routine card takes `choice` (the index of the selected time), and a second approval of it returns the first answer. Any other second answer is `409`. `400` says why the server refused an answer, for example a Trigger whose App is not connected. The Approval stays open. |
 | `getBotSettings` | `GET /api/bots/:bot/settings` | Brain overrides, Policy, Mode, Heartbeat, Run budget, toggles. |
 | `updateBotSettings` | `PATCH /api/bots/:bot/settings` | Mode (Simple or Advanced), Heartbeat, Run budget, App, Skill, and MCP toggles. |
 | `updatePolicy` | `PATCH /api/bots/:bot/policy` | Preset or Action Class levels. `spend` and `destructive` can never be Allow (`409`). |

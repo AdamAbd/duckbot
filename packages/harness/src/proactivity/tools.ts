@@ -149,6 +149,11 @@ export function proactivityTools(
     trigger: engine.triggerSnapshot(triggerId),
   });
   const triggerTitle = ({ triggerId }: TriggerCall) => engine.triggerSnapshot(triggerId)?.title || "Trigger";
+  const assertSeenTrigger = ({ triggerId, trigger }: TriggerCall) => {
+    if (!trigger || canonicalJson(trigger) !== canonicalJson(engine.triggerSnapshot(triggerId))) {
+      throw new Error("[conflict] The Trigger changed after the User saw it. Nothing changed. Ask again.");
+    }
+  };
   const setTrigger = (triggerId: string, status: "active" | "paused") => {
     const t = engine.setTriggerStatus(triggerId, status);
     return { id: t.id, title: t.title, status: t.status };
@@ -260,7 +265,6 @@ export function proactivityTools(
       label: () => "Adding a trigger",
       summary: (input: z.infer<typeof CreateTrigger>) => `Add a Trigger: ${input.title}`,
       execute: async (input: z.infer<typeof CreateTrigger>) => {
-        await engine.assertTriggerChange("create_trigger", input);
         const t = engine.createTrigger(input);
         return { id: t.id, title: t.title, status: t.status };
       },
@@ -278,7 +282,7 @@ export function proactivityTools(
       summary: (input: TriggerCall) => `Pause a Trigger: ${triggerTitle(input)}`,
       execute: async (input: TriggerCall) => {
         // In chat, a pause can run with no question: then there are no values to compare.
-        if (background || input.trigger) await engine.assertTriggerChange("pause_trigger", input);
+        if (background || input.trigger) assertSeenTrigger(input);
         return setTrigger(input.triggerId, "paused");
       },
     },
@@ -293,7 +297,7 @@ export function proactivityTools(
       label: () => "Resuming a trigger",
       summary: (input: TriggerCall) => `Resume a Trigger: ${triggerTitle(input)}`,
       execute: async (input: TriggerCall) => {
-        await engine.assertTriggerChange("resume_trigger", input);
+        assertSeenTrigger(input);
         return setTrigger(input.triggerId, "active");
       },
     },

@@ -35,6 +35,7 @@ import {
   type RunOrigin,
   type RunNowStatus,
   type RunRecord,
+  type TriggerChangeTool,
   type TriggerEventInput,
   type TriggerSnapshot,
   type TriggerView,
@@ -1012,31 +1013,32 @@ export class Proactivity {
   }
 
   /**
-   * Checks an approved Trigger change against the values that the User saw. It runs when the User
-   * answers, so an error shows on the card and the card stays open, and again before the change. An
-   * Approval from an older version does not have all values, so it never passes.
+   * Checks an `Approve` of a Trigger change before the answer is saved, so an error shows on the card
+   * and the card stays open. An Approval from an older version does not have all values: it never passes.
    */
-  async assertTriggerChange(toolName: string, shown: unknown): Promise<void> {
-    const created = toolName === "create_trigger" ? NewTrigger.safeParse(shown).data : undefined;
+  async checkTriggerApproval(toolName: TriggerChangeTool, shown: unknown): Promise<void> {
     const seen = toolName === "create_trigger" ? undefined : SeenTrigger.safeParse(shown).data;
-    const app = created?.app ?? seen?.trigger.app;
+    const app = (seen?.trigger ?? NewTrigger.safeParse(shown).data)?.app;
     if (!app) {
       throw codedError("bad_request", "This request does not have all values. Select Deny, then ask the Bot again.");
     }
-    const state = toolName === "pause_trigger" ? "connected" : await this.p.appState?.(app);
-    if (state !== "connected") {
-      const name = DEFAULT_APP_CATALOG.find((c) => c.toolkit === app)?.name ?? app;
-      throw codedError(
-        "bad_request",
-        state === "off"
-          ? `${name} is off for this Bot. Turn it on, then approve again.`
-          : `${name} is not connected. Connect it in Settings, then approve again.`,
-      );
-    }
-    // Last, with no `await` before the change. Only the status of a Trigger can change.
+    if (toolName !== "pause_trigger") await this.checkTriggerApp(app);
+    // Only the status of a saved Trigger can change.
     if (seen && this.triggerSnapshot(seen.triggerId)?.status !== seen.trigger.status) {
       throw codedError("bad_request", "The Trigger changed after this request. Select Deny, then ask the Bot again.");
     }
+  }
+
+  private async checkTriggerApp(app: string): Promise<void> {
+    const state = await this.p.appState?.(app);
+    if (state === "connected") return;
+    const name = DEFAULT_APP_CATALOG.find((c) => c.toolkit === app)?.name ?? app;
+    throw codedError(
+      "bad_request",
+      state === "off"
+        ? `${name} is off for this Bot. Turn it on, then approve again.`
+        : `${name} is not connected. Connect it in Settings, then approve again.`,
+    );
   }
 
   /** Only after an Approval (the Bot calls this through `create_trigger`). */

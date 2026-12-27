@@ -1433,7 +1433,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     const card = approved && asked ? routineCard(asked) : null;
     if (approved && asked?.status === "pending" && isTriggerChange(asked.toolName)) {
       // An error leaves the card open. The User approves only the values on the card, never edited ones.
-      await this.proactivity().assertTriggerChange(asked.toolName, asked.input);
+      await this.proactivity().checkTriggerApproval(asked.toolName, asked.input);
       answer = {};
     }
     // A retry, a second click, or a second Surface: the Routine exists, so show the first answer.
