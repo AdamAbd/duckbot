@@ -9,6 +9,7 @@
 export { appRoutes, featureRoutes, matchRoute, RegistryOutlet } from "./routes";
 export * from "./navigation";
 export { FeaturesRoot, useFeaturesConfig, type FeaturesConfig } from "./app/config";
+export { browserStorage } from "./app/browser-storage";
 export {
   RouteFrame,
   HomeRedirect,

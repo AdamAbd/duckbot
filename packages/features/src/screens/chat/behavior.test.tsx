@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@t
 import { afterEach, it, expect, vi } from "vite-plus/test";
 import { splitChatFiles } from "@duckbot/domain";
 import { FeaturesRoot } from "../../app/config";
-import { Providers, fakeClient } from "../settings/test-utils";
+import { Providers, Signed, USER, fakeClient, fakeStorage } from "../settings/test-utils";
 import { NotificationsSection } from "../settings/pages/account";
 import { routineClosePatch } from "../routines/routines-screen";
 import { isNothingToReportMessage } from "./thread-model";
@@ -15,6 +15,7 @@ import { useApprovalActions } from "./approval-block";
 import type { ReactNode } from "react";
 
 afterEach(cleanup);
+
 const file = { id: "00000000-0000-4000-8000-000000000001", name: "test.txt", size: 2, mime: "text/plain" };
 const source = {
   ...file,
@@ -218,23 +219,24 @@ it("uses Mobile previewUri for picked image thumbnails without revoking non-blob
   }
 });
 
-it("preserves Composer drafts across edit-mode remounts, flushes synchronously, and flushes on key switch", () => {
+it("preserves Composer drafts across edit-mode remounts, flushes synchronously, and flushes on key switch", async () => {
   const store = new Map<string, string>();
-  const storage = {
-    get: (k: string) => store.get(k) ?? null,
-    set: (k: string, v: string) => void store.set(k, v),
-  };
-  const client = fakeClient({ me: async () => null });
+  const storage = fakeStorage(store);
+  const saved = (name: string) => store.get(`duckbot.draft.user.${USER.id}.${name}`);
+  const client = fakeClient({ me: async () => ({ user: USER, bots: [] }) });
   const wrapper = ({ children }: { children: ReactNode }) => (
     <Providers client={client}>
-      <FeaturesRoot config={{ storage }}>{children}</FeaturesRoot>
+      <FeaturesRoot config={{ storage }}>
+        <Signed>{children}</Signed>
+      </FeaturesRoot>
     </Providers>
   );
 
   const { result, rerender, unmount } = renderHook(({ key }: { key: string }) => useComposerDraft(key), {
-    initialProps: { key: "duckbot.draft.bot.chief" },
+    initialProps: { key: "bot.chief" },
     wrapper,
   });
+  await waitFor(() => expect(result.current).not.toBeNull());
 
   // Typing updates getCurrent() immediately even before debounce writes to storage.
   act(() => result.current.onChange("work in progress"));
@@ -242,22 +244,22 @@ it("preserves Composer drafts across edit-mode remounts, flushes synchronously, 
 
   // Entering edit mode flushes synchronously so storage is up to date.
   act(() => result.current.flush());
-  expect(storage.get("duckbot.draft.bot.chief")).toBe("work in progress");
+  expect(saved("bot.chief")).toBe("work in progress");
   // Exiting edit mode reads getCurrent() instead of stale initialValue ("").
   expect(result.current.initialValue).toBe("");
   expect(result.current.getCurrent()).toBe("work in progress");
 
   // Switching threads flushes any pending draft on the previous key and loads the new key.
   act(() => result.current.onChange("updated before switch"));
-  storage.set("duckbot.draft.bot.research", "research draft");
-  rerender({ key: "duckbot.draft.bot.research" });
-  expect(storage.get("duckbot.draft.bot.chief")).toBe("updated before switch");
+  store.set(`duckbot.draft.user.${USER.id}.bot.research`, "research draft");
+  rerender({ key: "bot.research" });
+  expect(saved("bot.chief")).toBe("updated before switch");
   expect(result.current.getCurrent()).toBe("research draft");
 
   // Unmounting flushes pending draft.
   act(() => result.current.onChange("final research draft"));
   unmount();
-  expect(storage.get("duckbot.draft.bot.research")).toBe("final research draft");
+  expect(saved("bot.research")).toBe("final research draft");
 });
 
 it("filters legacy NOTHING_TO_REPORT strings and parts without hiding empty or normal messages", () => {

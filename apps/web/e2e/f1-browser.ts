@@ -27,6 +27,9 @@ export interface Browser {
   /** Focus the Composer editor and type. */
   typeInComposer(text: string): void;
   press(key: string): void;
+  /** Open a second tab of the same browser with this label, or go to an open tab (`t1` is the first). */
+  newTab(label: string, url: string): void;
+  switchTab(tab: string): void;
   screenshot(path: string): void;
   close(): void;
 }
@@ -116,6 +119,8 @@ export function openBrowser(session: string): Browser {
       run(["keyboard", "type", text]);
     },
     press: (key) => void run(["press", key]),
+    newTab: (label, url) => void run(["tab", "new", "--label", label, url]),
+    switchTab: (tab) => void run(["tab", tab]),
     screenshot: (path) => void run(["screenshot", path]),
     close: () => {
       try {

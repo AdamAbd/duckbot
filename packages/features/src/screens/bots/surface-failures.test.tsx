@@ -10,7 +10,7 @@ import { RouteFrame } from "../../app/route-frame";
 import { NavigationProvider } from "../../navigation";
 import { ChannelScreen } from "../channels/channel-screen";
 import { GroupScreen } from "../groups/group-screen";
-import { BOT, NOW, Providers, USER, fakeClient, stubDom } from "../settings/test-utils";
+import { BOT, NOW, Providers, USER, fakeClient, fakeStorage, stubDom } from "../settings/test-utils";
 
 vi.mock("../../app/app-page", () => ({
   AppPage: ({
@@ -172,13 +172,14 @@ function Refresher() {
   return null;
 }
 
-function open(place: Place) {
+/** `public`: the test has no network from the start, so the session does not load. */
+function open(place: Place, access: "user" | "public" = "user") {
   const { path, search } = PLACES[place];
-  const storage = { get: (k: string) => store.get(k) ?? null, set: (k: string, v: string) => void store.set(k, v) };
+  const storage = fakeStorage(store);
   const route =
     place === "group"
-      ? { path: "/groups/$group", component: GroupScreen, access: "public" as const }
-      : { path: "/channels/$channel", component: ChannelScreen, access: "public" as const };
+      ? { path: "/groups/$group", component: GroupScreen, access }
+      : { path: "/channels/$channel", component: ChannelScreen, access };
   return render(
     <Providers client={fakeClient(server.methods as Parameters<typeof fakeClient>[0])}>
       <NavigationProvider value={{ pathname: path, search, hash: "", navigate, back: vi.fn() }}>
@@ -374,11 +375,11 @@ describe("the returned text", () => {
     open("group");
     await editorOf("group");
     const other = JSON.stringify([{ key: "msg_other_tab", markdown: "Other tab", text: "Other tab" }]);
-    store.set("duckbot.draft.group.grp_1.outbox", other);
+    store.set("duckbot.draft.user.u_1.group.grp_1.outbox", other);
     await type("group", "This tab");
     await press("group", "Send");
     await waitFor(() => expect(server.saved.group).toContain("This tab"));
-    expect(store.get("duckbot.draft.group.grp_1.outbox")).toBe(other);
+    expect(store.get("duckbot.draft.user.u_1.group.grp_1.outbox")).toBe(other);
   });
 
   it("shows why the server refused the message", async () => {
@@ -447,7 +448,7 @@ describe.each(ALL)("load states (%s)", (place) => {
         return channelState;
       });
     } else onlineManager.setOnline(false);
-    open(place);
+    open(place, "public");
     expect(await screen.findByRole("button", { name: "Retry" })).toBeTruthy();
     expect(screen.queryByText(gone)).toBeNull();
     act(() => onlineManager.setOnline(true));
