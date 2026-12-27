@@ -325,7 +325,7 @@ If the week does not load, or the User is offline, the page says that the Routin
 - If a check or the request fails, the server does not read the page. The Routine wakes the Model on each Run. This also applies to a Routine saved earlier with an address that is not public HTTPS.
 - **Remaining risk:** Workers has `resolve4` and `resolve6` from `node:dns` (DNS over HTTPS to 1.1.1.1), but no `lookup`. `fetch` resolves the name again, and a Worker cannot select the IP address of a request. A host that changes its DNS answer between the two steps can pass the check (DNS rebinding). In production, the request starts from the Cloudflare network, not from the network of the User.
 
-**Desk** is the single proactive view on desktop and mobile (`/desk`). Desk shows two sections in one list with Bot and Type filters and no tabs. **Needs you** holds all pending Approvals (the current code adds only the ones from background work; M22 adds the ones from chat), `request_secret` cards, Missed Runs, Profile Proposals, and Usage warnings. **Done while you were away** holds expired Approvals, Routine results, Channel replies, and Dreaming summaries. Important `Needs you` items trigger notifications.
+**Desk** is the single proactive view on desktop and mobile (`/desk`). Desk shows two sections in one list with Bot and Type filters and no tabs. **Needs you** holds all pending Approvals, from background work and from chat, `request_secret` cards, Missed Runs, Profile Proposals, and Usage warnings. **Done while you were away** holds answered and expired Approvals, Routine results, Channel replies, and Dreaming summaries. Important `Needs you` items trigger notifications.
 
 ### Notifications
 
@@ -395,6 +395,11 @@ Users manage notifications in Settings -> `Notifications`. This tab is in the `Y
 - **TanStack AI interrupt narrowing:** Use `useChat` (`threadId` required) with `interrupts` and `resolveInterrupts`, and call per-item `resolveInterrupt(approved, { editedArgs? })`. Server-only tools without `approvalSchema` emit `kind: 'server-tool-approval'`. Server tools with `approvalSchema` emit `kind: 'generic'`. Client-registered tools emit `kind: 'tool-approval'`. Model-generated Generative UI events count as ordinary User input and must pass server Zod validation.
 - **When the User is online:** Approval appears as an inline chat card. Approving authorizes exactly one call with the exact same inputs. When the inline Approval card is out of view, a docked Approval card shows above the Composer.
 - **During a background Run:** Approval enters Desk (`Needs you`) and sends a push notification. The Bot can continue other work while the Run stays in `waiting` state until resolved.
+- **Desk copy:** `ApprovalDesk` (`permissions/approval-desk.ts`) copies the saved status of each Approval to Desk. It never decides. If Desk does not answer, chat continues and an alarm tries again after 30 seconds. The store keeps the last status that Desk got, so the next start of the Bot finishes a copy that a restart stopped.
+  - An Approval from chat sends no push while a Surface has the chat of this Bot open. A chat in a hidden tab or window is open too. An Approval from background work always sends one.
+  - Chat and Desk use one presenter (`approvalRows` and `approvalResult`). It shows every field with the same labels, and the same result text for each Action Class. Vault values stay redacted.
+  - The Approval saves why it closed without an answer: a new message, Stop, or the end of the Run. `You denied` shows only after the User selects `Deny`.
+  - Desk loads again every 10 seconds while the page is visible, and after each answer.
 - Unresolved Approvals expire after 24 hours. An expired Approval counts as Deny, and Desk moves it to `Done while you were away` (Cloudflare Agents HITL docs).
   - A read reports an Approval past its time as expired, and writes nothing. The server refuses a late answer from this time.
   - Only `BotAgent.finishExpiry` saves an expiry. First it sends Deny to the Coding Agent and changes the Desk item. Then it saves the expiry and continues the Run in one write. The alarm starts this work one second after the expiry time, because the scheduler drops the milliseconds. Each start of the Bot also starts it, so a restart loses nothing. If a step fails, a new alarm tries it again after five minutes.
@@ -403,7 +408,7 @@ Users manage notifications in Settings -> `Notifications`. This tab is in the `Y
 - **Values of a Coding Agent Approval:** The card shows the full command or task, each other value of the tool call, the computer, the folder, the branch, and the account.
   - The values come from the server and the Desktop, never from the text of a Coding Agent or a Model. A value that is not known shows `Not known`.
   - The account is one of four fixed texts, for example `Your API key`. It never contains a token, a key, or an account name.
-  - A notification, the docked card, and the short Desk card have no `Approve` button. The User answers on the full card.
+  - A notification and the docked card have no `Approve` button. The User answers on the full card, in chat or on Desk.
   - If the computer, the folder, the branch, or the account changes before the answer, the Run does not start.
   - `Run folder` is the folder where the Run started. If the Desktop knows that the command uses another folder, the card shows that folder too.
 - **Task length:** A task for a Coding Agent has a maximum of 64,000 characters. The computer can set a lower limit, because it counts bytes. In a direct chat, the Bot replies that a longer message is too long, and no Run starts.

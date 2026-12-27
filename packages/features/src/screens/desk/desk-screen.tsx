@@ -4,13 +4,13 @@ import {
   useDismissDeskItem,
   useMemoryChangelog,
   useNotificationPrompt,
-  useResolveDeskApproval,
   useResolveMissedRun,
   useResolveProposal,
   useUndoMemoryChange,
 } from "@duckbot/data";
 import {
-  mustReadApproval,
+  effectiveApprovalStatus,
+  routineCard,
   type Bot,
   type DeskItem,
   type DeskItemType,
@@ -30,13 +30,15 @@ import {
   PageHeader,
   Spinner,
   TopBar,
+  type ActionProps,
   type DeskCardProps,
   type DreamingChange,
 } from "@duckbot/ui";
 import { useEffect, useRef, useState } from "react";
 import { AppPage } from "../../app/app-page";
 import { useDocumentTitle } from "../../app/route-frame";
-import { ApprovalBlock } from "../chat/approval-block";
+import { ApprovalBlock, useApprovalActions } from "../chat/approval-block";
+import { approvalDescription, approvalResult, approvalRows, emailPreview } from "../chat/thread-model";
 import { SecretRequestBlock } from "../chat/secret-card";
 import { showError } from "../settings/parts";
 import { LoadFailure } from "./load-failure";
@@ -45,8 +47,8 @@ import { characterOf, dayKey, hm, shortDay, useBotIndex, useTimezone } from "./s
 
 /**
  * `/desk` (lane D): `Needs you` and `Done while you were away`, Bot and Type filters
- * (`?bot=&type=`). Every card comes from the server Desk store; approve/deny here runs exactly the
- * one action of that Approval (the server ApprovalStore decides).
+ * (`?bot=&type=`). Every card comes from the server Desk store. It looks for changes each 10 seconds.
+ * Approve or Deny runs exactly the one action of that Approval (the server ApprovalStore decides).
  */
 
 const TYPE_OPTIONS: ReadonlyArray<{ value: DeskItemType | "all"; label: string }> = [
@@ -67,7 +69,7 @@ export function DeskScreen() {
   const bots = useBotIndex();
   const botSlug = nav.search.bot;
   const type = TYPE_OPTIONS.some((t) => t.value === nav.search.type) ? (nav.search.type as DeskItemType) : undefined;
-  const desk = useDesk({ ...(botSlug ? { bot: botSlug } : {}), ...(type ? { type } : {}) });
+  const desk = useDesk({ ...(botSlug ? { bot: botSlug } : {}), ...(type ? { type } : {}) }, { live: true });
   const needsYou = desk.data?.needsYou ?? [];
   const done = desk.data?.doneWhileAway ?? [];
   useAskNotificationsOnce(needsYou.length);
@@ -153,38 +155,105 @@ function useAskNotificationsOnce(needsYouCount: number) {
   }, [prompt]);
 }
 
-/** The full chat card in Desk, for an Approval whose values the User must see first. */
-function DeskApproval({ bot, id }: { bot: Bot; id: string }) {
+/**
+ * An Approval on Desk. The Desk item only says that it exists: the request, its status, and its
+ * result come from the `ApprovalStore`, with the same rows and texts as in chat.
+ */
+function DeskApproval({ item, bot, gotIt }: { item: DeskItem; bot: Bot; gotIt: ActionProps }) {
+  const nav = useNavigation();
+  const tz = useTimezone();
   const list = useApprovals(bot.slug);
-  const resolve = useResolveDeskApproval();
-  const approval = list.data?.find((a) => a.id === id);
-  if (list.isPending) return <Spinner />;
+  const actions = useApprovalActions(bot.slug);
+  const now = useNowAt(list.data?.find((a) => a.id === item.refId)?.expiresAt);
+  const approval = list.data?.find((a) => a.id === item.refId);
+  const status = approval && effectiveApprovalStatus(approval, new Date(now));
+  // Desk knows the answer first: the Approvals here are from before it, or this item is new.
+  const { refetch } = list;
+  const needsRefetch = list.isSuccess && (item.state === "open" ? !approval : status === "pending");
+  useEffect(() => {
+    if (needsRefetch) void refetch();
+  }, [needsRefetch, refetch]);
+
+  const source = item.meta.source ?? "Inbox";
+  const common = { bot: bot.name, character: characterOf(bot), title: approval?.summary || item.title };
+  if (item.state !== "open" || (status && status !== "pending")) {
+    const expired = status === "expired" || item.state === "expired";
+    return (
+      <DeskCard
+        {...common}
+        kind={expired ? "expired" : "done"}
+        source={`${source} · ${expired ? "Expired " : ""}${hm(item.updatedAt, tz)}`}
+        {...(approval && status && status !== "pending" ? { body: approvalResult({ ...approval, status }) } : {})}
+        secondaryAction={gotIt}
+        primaryAction={{ label: "Open chat", onAction: () => nav.navigate(`/chat/${bot.slug}`) }}
+      />
+    );
+  }
+  if (list.isPending || (needsRefetch && list.isFetching)) return <Spinner />;
   if (!approval) return <LoadFailure subject="the Approval" onRetry={() => list.refetch()} />;
+  const busy = actions.busy[approval.id] ?? null;
+  const answer = (approved: boolean, values?: Parameters<typeof actions.answer>[2]) =>
+    actions.answer(approval.id, approved, values);
+  // An email can change before `Send`, and a new Routine has times to select: both keep the chat card.
+  if (emailPreview(approval) || routineCard(approval))
+    return (
+      <ApprovalBlock
+        bot={bot.slug}
+        approval={approval}
+        botName={bot.name}
+        busy={busy}
+        error={actions.errors[approval.id] ?? null}
+        now={now}
+        onAnswer={answer}
+      />
+    );
   return (
-    <ApprovalBlock
-      bot={bot.slug}
-      approval={approval}
-      botName={bot.name}
-      busy={resolve.isPending ? (resolve.variables.approved ? "approving" : "denying") : null}
-      now={Date.now()}
-      onAnswer={(approved, answer) =>
-        resolve.mutate({ bot: bot.slug, id, approved, ...answer }, { onError: showError })
-      }
+    <DeskCard
+      {...common}
+      kind="needs-you"
+      source={`${source} · Waiting since ${hm(item.meta.waitingSince ?? item.createdAt, tz)}`}
+      body={approvalDescription(bot.name, approval)}
+      details={approvalRows(approval)}
+      primaryAction={{
+        label: "Approve",
+        disabled: busy !== null,
+        loading: busy === "approving",
+        loadingLabel: "Approving…",
+        onAction: () => answer(true),
+      }}
+      secondaryAction={{
+        label: "Deny",
+        disabled: busy !== null,
+        loading: busy === "denying",
+        loadingLabel: "Denying…",
+        onAction: () => answer(false),
+      }}
     />
   );
+}
+
+/** The current time, updated when `at` passes, so an expired Approval loses its buttons. */
+function useNowAt(at: string | undefined): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const wait = at ? Date.parse(at) - Date.now() : -1;
+    if (wait < 0) return;
+    const timer = setTimeout(() => setNow(Date.now()), wait + 50);
+    return () => clearTimeout(timer);
+  }, [at]);
+  return now;
 }
 
 function DeskItemCard({ item, bot }: { item: DeskItem; bot: Bot | undefined }) {
   const nav = useNavigation();
   const tz = useTimezone();
   const dismiss = useDismissDeskItem();
-  const approval = useResolveDeskApproval();
   const missed = useResolveMissedRun();
   const proposal = useResolveProposal(bot?.slug ?? "");
   const slug = bot?.slug ?? "";
   const open = item.state === "open";
   const at = hm(item.updatedAt, tz);
-  const busy = dismiss.isPending || approval.isPending || missed.isPending || proposal.isPending;
+  const busy = dismiss.isPending || missed.isPending || proposal.isPending;
   const common = {
     bot: bot?.name ?? "Your Bot",
     character: characterOf(bot),
@@ -203,36 +272,7 @@ function DeskItemCard({ item, bot }: { item: DeskItem; bot: Bot | undefined }) {
 
   switch (item.type) {
     case "approval":
-      if (open && (item.meta.toolName === "send_email" || mustReadApproval(item.meta.toolName)))
-        return bot ? <DeskApproval bot={bot} id={item.refId} /> : <Spinner />;
-      props = open
-        ? {
-            ...common,
-            kind: "needs-you",
-            source: `${item.meta.source ?? "Inbox"} · Waiting since ${hm(item.meta.waitingSince ?? item.createdAt, tz)}`,
-            secondaryAction: {
-              label: "Deny",
-              disabled: busy,
-              loading: approval.isPending && !approval.variables.approved,
-              loadingLabel: "Denying…",
-              onAction: () => approval.mutate({ bot: slug, id: item.refId, approved: false }, { onError: showError }),
-            },
-            primaryAction: {
-              label: "Approve",
-              disabled: busy,
-              loading: approval.isPending && approval.variables.approved,
-              loadingLabel: "Approving…",
-              onAction: () => approval.mutate({ bot: slug, id: item.refId, approved: true }, { onError: showError }),
-            },
-          }
-        : {
-            ...common,
-            kind: item.state === "expired" ? "expired" : "done",
-            source: `${item.meta.source ?? "Inbox"} · ${at}`,
-            secondaryAction: gotIt,
-            primaryAction: openChat,
-          };
-      break;
+      return bot ? <DeskApproval item={item} bot={bot} gotIt={gotIt} /> : <Spinner />;
     case "secret-request":
       if (open)
         return (

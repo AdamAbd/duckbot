@@ -420,3 +420,40 @@ it("does not move a Desk item when the same state comes again (#111)", async () 
     vi.useRealTimers();
   }
 });
+
+describe("An Approval on Desk (#55)", () => {
+  const put = (w: World, refId: string, notify: boolean) =>
+    w.hub.putDeskItem({
+      type: "approval",
+      botId: "bot_1",
+      refId,
+      title: "Send the reply",
+      body: "Approve or deny within 24 hours.",
+      state: "open",
+      meta: {},
+      notify,
+    });
+
+  it("is one item for each Approval, moves when it expires, and stays with its User", async () => {
+    const w = world();
+    const other = world();
+    await put(w, "apr_1", false);
+    await put(w, "apr_1", false);
+    expect((await w.hub.listDesk({})).needsYou.map((i) => i.refId)).toEqual(["apr_1"]);
+    expect((await other.hub.listDesk({})).needsYou).toEqual([]);
+    await w.hub.setDeskItemState("approval", "apr_1", "expired");
+    expect(await w.hub.listDesk({})).toMatchObject({
+      needsYou: [],
+      doneWhileAway: [{ refId: "apr_1", state: "expired" }],
+    });
+  });
+
+  it("sends no notification while the User reads the chat", async () => {
+    const w = world();
+    const notify = vi.spyOn(w.hub as unknown as { notify(item: unknown): Promise<void> }, "notify");
+    await put(w, "apr_1", false);
+    expect(notify).not.toHaveBeenCalled();
+    await put(w, "apr_2", true);
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+});

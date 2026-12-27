@@ -1115,7 +1115,7 @@ export class UserHub extends Agent<HarnessEnv> {
   }
 
   private async putDeskItemImpl(raw: unknown): Promise<DeskItem> {
-    const input = PutDeskItemInput.parse(raw);
+    const { notify = true, ...input } = PutDeskItemInput.parse(raw);
     this.refuseDeletedBot(input.botId);
     const nowMs = Date.now();
     const existing = this.db
@@ -1144,7 +1144,9 @@ export class UserHub extends Agent<HarnessEnv> {
     if (row.notifiedAt === null && (deskItemNotifies(item) || deskSectionFor(item) === "done-while-away")) {
       this.db.update(schema.deskItems).set({ notifiedAt: nowMs }).where(eq(schema.deskItems.id, row.id)).run();
       this.ctx.waitUntil(
-        this.notify(item).catch((error: unknown) => logEvent("warn", "notify.failed", errorFields(error))),
+        (notify ? this.notify(item) : this.broadcastDesk(item.botId, { deskItemId: item.id, kind: null })).catch(
+          (error: unknown) => logEvent("warn", "notify.failed", errorFields(error)),
+        ),
       );
     }
     return item;
