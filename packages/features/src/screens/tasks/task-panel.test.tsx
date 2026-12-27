@@ -121,9 +121,11 @@ it("lists the open Channels in the Discuss dialog; Cancel changes nothing", asyn
   const { navigate } = show(FREE, { linkTaskThread });
   const dialog = await openDiscuss();
   expect(within(dialog).getByText("Start a Thread in #general about Compare pricing.")).toBeTruthy();
-  fireEvent.keyDown(within(dialog).getByRole("combobox", { name: "Channel" }), { key: "ArrowDown" });
+  fireEvent.click(within(dialog).getByRole("combobox", { name: "Channel" }));
   expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual(["#general", "#launch"]);
-  fireEvent.click(screen.getByRole("option", { name: "#launch" }));
+  const launch = screen.getByRole("option", { name: "#launch" });
+  fireEvent.pointerDown(launch);
+  fireEvent.click(launch);
   expect(await screen.findByText("Start a Thread in #launch about Compare pricing.")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

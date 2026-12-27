@@ -107,7 +107,7 @@ const section = (name: string) => screen.findByRole("region", { name });
 const card = (region: HTMLElement) => region.querySelectorAll('[data-slot="agenda-card"]');
 const lines = (region: HTMLElement) => region.querySelectorAll('[data-slot="agenda-separator"]');
 const topBar = () => within(screen.getByTestId("top-bar"));
-const openFilter = () => fireEvent.keyDown(topBar().getByRole("button", { name: "Filter by Bot" }), { key: "Enter" });
+const openFilter = () => fireEvent.click(topBar().getByRole("button", { name: "Filter by Bot" }));
 
 describe("Agenda", () => {
   it("shows one card for each day, with a line between the rows", async () => {

@@ -24,19 +24,21 @@ export function UserMenu({
 }: UserMenuProps) {
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange}>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          aria-label="Account menu"
-          className="focus-line -ml-1 flex h-9 min-w-0 items-center gap-2 rounded-control px-1 text-sm font-medium text-sidebar-foreground outline-none hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50"
-        >
-          <Avatar className="size-7">
-            <AvatarFallback className="text-xs text-foreground">{initials}</AvatarFallback>
-          </Avatar>
-          <span className="truncate">{name}</span>
-          <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-        </button>
-      </DropdownMenuTrigger>
+      <DropdownMenuTrigger
+        render={
+          <button
+            type="button"
+            aria-label="Account menu"
+            className="focus-line -ml-1 flex h-9 min-w-0 items-center gap-2 rounded-control px-1 text-sm font-medium text-sidebar-foreground outline-none hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            <Avatar className="size-7">
+              <AvatarFallback className="text-xs text-foreground">{initials}</AvatarFallback>
+            </Avatar>
+            <span className="truncate">{name}</span>
+            <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+          </button>
+        }
+      />
       <DropdownMenuContent side="top" align="start" className="w-popover">
         <DropdownMenuLabel className="flex flex-col px-2 py-1.5 text-sm font-normal">
           <span className="font-medium text-foreground">{name}</span>

@@ -285,8 +285,13 @@ describe("M8 Theme", () => {
     // The parts that load move the select, and the click then misses it.
     a.waitText(address, 30_000);
     a.click(`[aria-label="Theme"]`);
-    a.waitFor(`[...document.querySelectorAll("[role=option]")].some((o) => o.textContent.trim() === "Light")`, 10_000);
-    a.js(`[...document.querySelectorAll("[role=option]")].find((o) => o.textContent.trim() === "Light").click()`);
+    a.waitFor(
+      `[...document.querySelectorAll("[data-open] [role=option]")].some((o) => o.textContent.trim() === "Light")`,
+      10_000,
+    );
+    a.js(
+      `[...document.querySelectorAll("[data-open] [role=option]")].find((o) => o.textContent.trim() === "Light").click()`,
+    );
     a.waitFor(`!document.documentElement.classList.contains("dark")`, 10_000);
     await until(() => call<{ user: { theme: string } }>("/api/me").body.user.theme === "light", 15_000, "theme stored");
     a.open(`${servers.webUrl}/chat/${COS}`);

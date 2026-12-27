@@ -47,24 +47,29 @@ const open = (path: string) => ab("open", `${servers.webUrl}${path}`);
 const waitText = (text: string) => ab("wait", "--text", text);
 const click = (role: string, name: string) => retry(() => ab("find", "role", role, "click", "--name", name, "--exact"));
 const fill = (label: string, value: string) => retry(() => ab("find", "label", label, "fill", value));
-const openSelect = (name: string) => retry(() => ab("find", "role", "combobox", "click", "--name", name));
+/** Base UI keeps a closed list in the page. */
+const OPEN_LIST = '[data-slot="select-content"][data-open]';
+const openSelect = (name: string) => {
+  retry(() => ab("find", "role", "combobox", "click", "--name", name));
+  ab("wait", "--fn", `!!document.querySelector('${OPEN_LIST} [role="option"]')`);
+};
 /**
  * Choose one option of the Select `name`. The list moves to its place after it opens, so a mouse click at a
  * measured position can miss the option on a busy machine. This click goes to the element itself.
  */
 function choose(name: string, option: string): void {
   retry(() => {
-    if (!evalJs<boolean>(`!!document.querySelector('[role="listbox"]')`)) openSelect(name);
+    if (!evalJs<boolean>(`!!document.querySelector('${OPEN_LIST}')`)) openSelect(name);
     const clicked = evalJs<boolean>(`(() => {
       const label = (e) => [...e.querySelectorAll("img[alt]")].map((i) => i.alt).concat(e.textContent).join(" ").trim();
-      const item = [...document.querySelectorAll('[role="option"]')].find((e) => label(e) === ${JSON.stringify(option)});
+      const item = [...document.querySelectorAll('${OPEN_LIST} [role="option"]')].find((e) => label(e) === ${JSON.stringify(option)});
       if (!item) return false;
       item.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }));
       item.click();
       return true;
     })()`);
     if (!clicked) throw new Error(`No option: ${option}`);
-    return ab("wait", "--fn", `!document.querySelector('[role="listbox"]')`);
+    return ab("wait", "--fn", `!document.querySelector('${OPEN_LIST}')`);
   });
 }
 const url = () => ab("get", "url");
@@ -240,7 +245,7 @@ describe("Settings (lanes G, H)", () => {
     click("button", "Back");
     waitText("Main model");
     openSelect("Main model");
-    checkVercelLogo('[role="option"]');
+    checkVercelLogo(`${OPEN_LIST} [role="option"]`);
     choose("Main model", "Anthropic Sonnet 5.5");
     await until(() => {
       const slots = api("GET", "/api/settings/models").json as { main: { model: { model: string } } | null };

@@ -386,11 +386,12 @@ The counts include alternatives and repeated screens. The `Existing` lanes show 
 1. Build one Base UI Dialog in Settings with the current props. Done.
 2. Compare focus, form reset, nested menus, hydration, bundle size and screen reader output with Radix UI. Done, but a person must listen with VoiceOver.
 3. Record the results before you migrate the next component. Done: [continue the migration](../analysis/settings-dialog-base-ui.md).
+4. Migrate the dialogs, menus and lists that open over a page. Done in [#88](https://github.com/AdamAbd/duckbot/issues/88). Drawer (`vaul`) and Command (`cmdk`) stay on their libraries.
 
 | Library | Evidence in the code | Proposed use |
 |---|---|---|
-| [Radix UI](https://www.radix-ui.com/primitives/docs/components/dialog) | 35 web files in `packages/ui/src` import `radix-ui`. | Replace it one component at a time. |
-| [Base UI](https://base-ui.com/react/components/dialog) | `combobox.web.tsx` and `base-dialog.tsx` (Settings Modal) import `@base-ui/react`. | Use it for new web and Desktop controls. |
+| [Radix UI](https://www.radix-ui.com/primitives/docs/components/dialog) | 28 web files in `packages/ui/src` import `radix-ui`. | Replace it one component at a time. |
+| [Base UI](https://base-ui.com/react/components/dialog) | The seven components of #88 and `combobox.web.tsx` import `@base-ui/react`. | Use it for new web and Desktop controls. |
 | [UI SDK](https://github.com/vercel-labs/ui) | Only the gallery uses it, at `0.1.0-beta.25`. | Keep the beta out of the application. |
 | RN Primitives | Native files use `@rn-primitives` packages. | Keep native controls. Test them on devices. |
 

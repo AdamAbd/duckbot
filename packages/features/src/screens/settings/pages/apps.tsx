@@ -172,11 +172,13 @@ function AppTile({
   } else if (c) {
     action = (
       <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-sm" aria-label={`${tile.name} options`}>
-            <Icon as={ChevronRight} />
-          </Button>
-        </DropdownMenuTrigger>
+        <DropdownMenuTrigger
+          render={
+            <Button variant="ghost" size="icon-sm" aria-label={`${tile.name} options`}>
+              <Icon as={ChevronRight} />
+            </Button>
+          }
+        />
         <DropdownMenuContent align="end">
           <DropdownMenuItem onSelect={onConnect}>Add another account</DropdownMenuItem>
           <DropdownMenuItem variant="destructive" onSelect={onDisconnect}>

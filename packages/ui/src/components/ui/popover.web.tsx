@@ -1,39 +1,66 @@
 import * as React from "react";
+import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
+import { COLLISION, type Root, type Styled } from "../../lib/base-ui";
 import { cn } from "../../lib/cn";
-import { Popover as PopoverPrimitive } from "radix-ui";
+import { useLayerContainer } from "../../lib/layers";
 
-function Popover({ ...props }: React.ComponentProps<typeof PopoverPrimitive.Root>) {
-  return <PopoverPrimitive.Root data-slot="popover" {...props} />;
+/** Base UI takes the anchor in the content, not as a part. */
+const AnchorContext = React.createContext<{
+  anchor: Element | null;
+  setAnchor: (anchor: Element | null) => void;
+} | null>(null);
+
+function Popover({ ...props }: Root<PopoverPrimitive.Root.Props>) {
+  const [anchor, setAnchor] = React.useState<Element | null>(null);
+  const value = React.useMemo(() => ({ anchor, setAnchor }), [anchor]);
+  return (
+    <AnchorContext value={value}>
+      <PopoverPrimitive.Root {...props} />
+    </AnchorContext>
+  );
 }
 
-function PopoverTrigger({ ...props }: React.ComponentProps<typeof PopoverPrimitive.Trigger>) {
+function PopoverTrigger({ ...props }: PopoverPrimitive.Trigger.Props) {
   return <PopoverPrimitive.Trigger data-slot="popover-trigger" {...props} />;
 }
 
 function PopoverContent({
   className,
+  side = "bottom",
   align = "center",
   sideOffset = 4,
+  alignOffset = 0,
   ...props
-}: React.ComponentProps<typeof PopoverPrimitive.Content>) {
+}: Styled<PopoverPrimitive.Popup.Props> &
+  Pick<PopoverPrimitive.Positioner.Props, "side" | "align" | "sideOffset" | "alignOffset">) {
+  const anchor = React.use(AnchorContext)?.anchor ?? undefined;
   return (
-    <PopoverPrimitive.Portal>
-      <PopoverPrimitive.Content
-        data-slot="popover-content"
+    <PopoverPrimitive.Portal container={useLayerContainer()}>
+      <PopoverPrimitive.Positioner
+        anchor={anchor}
+        side={side}
         align={align}
         sideOffset={sideOffset}
-        className={cn(
-          "z-50 flex w-72 origin-(--radix-popover-content-transform-origin) flex-col gap-2.5 rounded-surface bg-popover p-2.5 text-sm text-popover-foreground shadow-solid-menu ring-1 ring-border outline-hidden duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
-          className,
-        )}
-        {...props}
-      />
+        alignOffset={alignOffset}
+        collisionPadding={0}
+        collisionAvoidance={COLLISION}
+        className="isolate z-50"
+      >
+        <PopoverPrimitive.Popup
+          data-slot="popover-content"
+          className={cn(
+            "flex w-72 origin-(--transform-origin) flex-col gap-2.5 rounded-surface bg-popover p-2.5 text-sm text-popover-foreground shadow-solid-menu ring-1 ring-border outline-hidden duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+            className,
+          )}
+          {...props}
+        />
+      </PopoverPrimitive.Positioner>
     </PopoverPrimitive.Portal>
   );
 }
 
-function PopoverAnchor({ ...props }: React.ComponentProps<typeof PopoverPrimitive.Anchor>) {
-  return <PopoverPrimitive.Anchor data-slot="popover-anchor" {...props} />;
+function PopoverAnchor({ ...props }: React.ComponentProps<"div">) {
+  return <div ref={React.use(AnchorContext)?.setAnchor} data-slot="popover-anchor" {...props} />;
 }
 
 function PopoverHeader({ className, ...props }: React.ComponentProps<"div">) {
