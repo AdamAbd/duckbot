@@ -1,6 +1,7 @@
 # Phase 3 Feature Inventory
 
-Inventory date 27 December 2026. It describes the application before the visual change, at commit `462677d`.
+Inventory date 27 December 2026. It describes the application before the visual change.
+`Today` always means commit `462677d`. The state of each pull request is from the inventory date.
 
 Use the list of your feature group before you change a screen. Keep each route, action, and recovery path in the list.
 The [Figma feature pages](../roadmap/phase-3-ui.md#feature-groups) stay the reference for content, fields, and order.
@@ -10,13 +11,13 @@ The [Figma feature pages](../roadmap/phase-3-ui.md#feature-groups) stay the refe
 - **Routes** has the routes from the [canonical route table](../architecture/routes.md). `Planned` routes do not exist in the code. They show the default page of the overlay, or the 404 page.
 - **Actions** has what the User can do today.
 - **Recovery today** marks four paths: `Retry`, `Offline`, `Expired`, and `Denied`. `Denied` means that the User, a Policy, or the device refuses permission. A path that is not in the line does not exist.
-- **Missing states** names the ticket or the milestone that adds each state. If a state has no Figma screen, build it from the shared components ([decision](../roadmap/phase-3-ui.md#design-reference)).
+- **Missing states** names the ticket or the milestone that adds each state, or its new design. If a state has no Figma screen, build it from the shared components ([decision](../roadmap/phase-3-ui.md#design-reference)).
 - The code supplies each line. [Checks on the running application](#checks-on-the-running-application) names the points that a test also confirmed.
 
 These rules apply to all groups today:
 
-- A failed read shows its error after three automatic retries, about 7 seconds.
-- A page that needs an account sends a guest to `/sign-in?redirect=<path>`. The User returns to the path and the query. The hash is lost ([#36]).
+- A failed read shows its error after three automatic retries on web and Desktop, about 7 seconds. Mobile retries one time. The account request does not retry.
+- A page that needs an account sends a guest to `/sign-in?redirect=<path>`. The User returns to the path and the query. The redirect loses the hash ([#36]).
 - Web, Desktop, and mobile use the same routes and screens. The lists name each exception.
 
 ## Lists
@@ -27,7 +28,7 @@ These rules apply to all groups today:
 
 - **Routes:** `/`, `/sign-in`, `/sign-up`, `/desktop/signed-in` (web only). Mobile also has `/auth/callback`.
 - **Planned routes:** `/reset-password` with `?token=` (M41), `/setup` (M10), `/keep-account` (M42).
-- **Actions:** Sign up or sign in with Google, GitHub, or email and password. Open Desktop from the browser with `Open Duck Bot`. In the first chat, add a Model key and connect email and calendar.
+- **Actions:** Sign up or sign in with Google, GitHub, or email and password. Open Desktop from the browser with `Open Duck Bot`. In the first chat, add a BYOK Key and connect email and calendar.
 - **Recovery today:**
   - `Retry`: a wrong password keeps the form and the email. Desktop has one action for each startup, server, session, and Keychain problem.
   - `Offline`: Desktop keeps the session and offers `Try again`. Web and mobile show the error page of group 14.
@@ -48,32 +49,35 @@ These rules apply to all groups today:
 - **Actions:**
   - Send, add instructions during work, Stop, and select a Suggestion Chip.
   - Copy and Retry the last Bot reply. Edit and Copy the last User message. Open the Worked Trace.
-  - Attach up to four files of 5 MB each, and Retry or Remove each file. Use `@`, `/`, and `/project`.
+  - Attach up to four files of 5 MB each, and Retry or Remove each file. Drop files on the chat. Use `@`, `/`, and `/project`.
   - Select a project folder, `Read only`, `Remember for this Bot`, and `Continue without a project`.
   - Answer a question card or a docked Approval. Pause or Reassign a handoff. Jump to the newest message.
+  - [PR #97](https://github.com/AdamAbd/duckbot/pull/97) (merged later) removes `Approve` from the docked Approval of a Routine change.
   - Open History (Activity Log) and More (Bot Panel). Each Bot keeps its own draft.
 - **Recovery today:**
-  - `Retry`: chat history, a failed reply, a file upload. A Model key error also has `Update key`. Failover shows a card.
+  - `Retry`: chat history, a failed reply, a file upload. A BYOK Key error also has `Update key`. Failover shows a card.
   - `Offline`: a notice shows above the Composer after 1.5 seconds. Unsent messages wait and go out one time.
   - `Denied`: a folder without access says `Check folder access and try again.`
 - **Missing states:**
   - Waiting, percent, and preview for a file: [#43], [#44]. One file that is `Not available` or `Read in part`: [#42].
   - A send during an upload that goes out later: [#44].
-  - `Reconnect` for an App with an expired sign-in, a final layout of `Couldn't load this chat`, and a kept draft and scroll position in each state: [#53].
+  - `Reconnect` for an App with an expired sign-in: [#53].
+  - New design for `Couldn't load this chat`: [#53].
+  - Draft and scroll position that stay in each state: [#53].
 
 ### 03 · Approvals and Secrets
 
 [Gap brief](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2255-421609)
 
 - **Routes:** No own route. The cards show in `/chat/<bot>`, Groups, Channels, Threads, and Desk.
-- **Actions:** Approve, Deny. For an email: read, Edit, Save, and Send. For a Secret: enter the value and save it to the Vault.
+- **Actions:** Approve, Deny. For an email: read, Edit, Save, and Send. For a Secret: enter the value and save it to the Vault. PR #97 shows all values of a Routine change, also on Desk, and says `Nothing changed` after Deny.
 - **Recovery today:**
   - `Retry`: a failed answer shows a Toast in chat and keeps the card. A Secret that does not save keeps its form.
   - `Expired`: after 24 hours, the card shows `Expired` without buttons.
   - `Denied`: Deny shows a result row. A second answer shows `This was already answered.` The daily email limit disables Send.
 - **Missing states:**
   - Full request, status label, result of the first answer, correct result text for each Action Class, and closure without `Deny`: [#46].
-  - `Denying...`, and an error on the card instead of only a Toast: [#46].
+  - Error on the card instead of only a Toast: [#46]. The busy text `Denying...` exists.
   - Secret request that does not load, `Not now`, and the host: [#47]. Today the card disappears after a load error.
 
 ### 04 · Desk and Memory
@@ -83,9 +87,9 @@ These rules apply to all groups today:
 - **Routes (Desk):** `/desk`, `/desk?bot=<bot>`, `/desk?type=<type>`, `/desk?item=<id>`. Types today: `approval`, `secret-request`, `missed-run`, `profile-proposal`, `usage-warning`, `routine`, `dreaming`. The type `channel-reply` shows all types ([#54]).
 - **Routes (Memory):** `/chat/<bot>?panel=memory`, `/chat/<bot>?panel=memory&view=activity`, `/chat/<bot>?panel=memory&export=memory`. The code also has `view=profile`, `view=long-term`, and `view=changes`.
 - **Actions (Desk):** Approve, Deny, Run now, Skip, `Got it`, Open chat, View usage, Change limit, See changes, Undo. Filter by Bot and type.
-- **Actions (Memory):** Remove a Profile entry, answer a Profile Proposal, search and Forget, Undo a change, select a day, search the Activity Log, export as Markdown or JSON.
+- **Actions (Memory):** Remove a Profile entry and answer a Profile Proposal. Search Long-term Memory and Forget an entry. Undo a change. Select a day and search the Activity Log. Export as Markdown or JSON.
 - **Recovery today:**
-  - `Retry`: Desk load and Memory export. An Undo in Changes shows its error.
+  - `Retry`: Desk load, the email preview on Desk, and Memory export. An Undo in Changes shows its error.
   - `Offline`: Desk keeps the last result below the error.
   - `Expired`: an expired Approval is in `Done while you were away`.
   - `Denied`: the User can deny a Profile Proposal.
@@ -104,13 +108,13 @@ These rules apply to all groups today:
 - **Routes:** `/routines`, `/routines?bot=<bot>`. The code also has `week`, `day`, `routine`, and `rbot`.
 - **Actions:** Change the week and the day, filter by Bot, open a Routine, Run now, Open chat. Create, change, pause, resume, and delete are in chat only.
 - **Recovery today:**
-  - `Retry`: the week.
-  - `Offline`: the load error above. The last result stays when it exists.
-  - `Denied`: at `462677d`, a Bot saves a Routine without a question. [PR #97](https://github.com/AdamAbd/duckbot/pull/97) (merged later) makes the User approve each create, change, resume, and delete.
+  - `Retry`: the week and the details of one Routine.
+  - `Offline`: `Could not load routines` with `Try again`. The last result stays when it exists.
+  - `Denied`: at `462677d`, a Bot saves a Routine without a question. PR #97 makes the User approve each create, change, resume, and delete.
   - A removed Routine shows `This Routine is no longer available.` and Close.
 - **Missing states:**
-  - Result of Run now, for example the Run limit or no available Desktop. Last Run result, and the page of a removed Routine: [#58]. Today a failed request keeps the dialog without a message.
-  - Confirmation card with the next local time: [#59].
+  - Result of Run now, for example the Run Limit or no available Desktop. Last Run result, and the page of a removed Routine: [#58]. Today a failed request keeps the dialog without a message.
+  - Card in chat that shows the next local time before the User saves: [#59].
   - Loading, offline, `Paused`, and day cards: [#57].
 
 ### 06 · Computers and Coding Agents
@@ -120,13 +124,13 @@ These rules apply to all groups today:
 - **Routes:** `?settings=computers`, `?settings=computers&pair=desktop`. The folder allowlist is a Desktop-only screen without a web route.
 - **Planned routes:**
   - M38: `?settings=computers&add=desktop` with `&type=app`.
-  - M39: `?settings=computers&desktop=<id>`, `?settings=computers&computer=<id>` with `&edit=folder`, `?settings=computers&desktop=<id>&remove=1`, `?settings=computers&desktop=<id>&add=folder` with `&allow=folder` and `&remove=folder`.
-  - M40: `?settings=computers&desktop=<id>&edit=name`, `?settings=computers&desktop=<id>&add=agent` with `&agent=<agent>`.
+  - M39: `?settings=computers&desktop=<id>`, `?settings=computers&computer=<id>` with `&edit=folder`, `?settings=computers&desktop=<id>&remove=1` or `&computer=<id>`, `?settings=computers&desktop=<id>&add=folder` with `&allow=folder` and `&remove=folder`.
+  - M40: `?settings=computers&desktop=<id>&edit=name` or `&computer=<id>`, `?settings=computers&desktop=<id>&add=agent` with `&agent=<agent>` and `&remove=1`.
   - `?settings=computers&add=cloud`: [#66]. Today a dialog without a route does this work.
 - **Actions:**
   - Pair, Pair again, Remove, and Stop all for a Desktop. Check a Coding Agent again with `Sign in`.
   - Connect Instabox, then Create, Wake, Pause, or link a cloud Computer. Change its folder and key. Add accounts.
-  - In chat: read the steps, the diff, and the output of a Coding Run. `Review changes` and Stop. Run now or Skip a Missed Run.
+  - In chat: read the steps, the diff, and the output of a Coding Agent Run. `Review changes` and Stop. Run now or Skip a Missed Run.
   - On Desktop: Pair, Use a code, and Disconnect. Add or remove a folder, and select its access. The tray has `Open Duck Bot`, `Pause all Runs`, and `Quit`.
 - **Recovery today:**
   - `Retry`: the Computers list, a failed cloud Computer, and `Check now`.
@@ -147,30 +151,30 @@ These rules apply to all groups today:
 - **Routes:** `/groups/<id>`, `/channels/<slug>`, `/channels/<slug>?thread=<id>`, `?new=bot`, `?new=group`, `?new=channel`.
 - **Actions:**
   - Group: send, select `Who replies` (Lead, Auto, All, Mention), Continue 3 rounds, Request summary.
-  - Channel: start a Thread, reply, add labels with `key=value`, open the Reply Summary, a Report, or a Task.
+  - Channel: start a Thread, reply, Continue 3 rounds, Request summary, add labels with `key=value`, open the Reply Summary, a Report, or a Task.
   - Both: Rename, Archive, Unarchive, Delete, answer an Approval.
   - Create a Bot, a Group, or a Channel in one dialog.
 - **Recovery today:**
   - `Retry`: a Group or a Channel that does not load.
-  - `Offline`: only the load error above.
+  - `Offline`: none. In the code, a first load without a network opens the 404 page, and a Thread says that it is gone.
   - `Denied`: an archived conversation has no Composer. The create dialog shows a refused request beside the form, for example at 20 Bots.
 - **Missing states:**
   - Failed message that keeps the text, load error above saved messages, Not found page, loading, and offline: [#48].
   - Thread load error. Today each error shows `This thread is gone.`: [#48].
-  - Bot tint and handoff progress: [#49]. Separate create dialogs and archived state: [#50]. Attached files: [#51]. Message actions: [#52].
+  - Bot Tint and handoff progress: [#49]. Separate create dialogs and archived state: [#50]. Attached files: [#51]. Message actions: [#52].
 
 ### 08 · Tasks
 
 [Gap brief](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2255-421769)
 
 - **Routes:** `/tasks`, `/tasks?view=board`, `/tasks?view=board&bot=<bot>&status=<status>&label=<label>`, `/tasks?task=<id>`.
-- **Actions:** Select List or Board, filter, create a Task, drag a card on web and Desktop. In the panel: change the status, Release, set `Waits on`, labels, and notes, copy the link, Discuss, open or unlink the Thread.
+- **Actions:** Select List or Board, filter, create a Task, drag a card on web and Desktop. In the panel: change the status and the labels, Release, open the link, Discuss, open or unlink the Thread. `Waits on` and notes are text only.
 - **Recovery today:**
-  - `Retry`: the Task list. A failed change shows a Toast, and the card returns to its column.
-  - `Offline`: the load error above. The last result stays when it exists.
+  - `Retry`: the Task list and one Task. A failed change shows a Toast, and the card returns to its column.
+  - `Offline`: `Could not load tasks` with `Try again`. The last result stays when it exists.
   - A missing Task shows `This task is gone.`
 - **Missing states:**
-  - Final loading, empty, no match, offline, failed move, and removed Task: [#60].
+  - New design for loading, empty, no match, offline, failed move, and removed Task: [#60].
   - `Needs your Approval` on a card: [#61]. Holder and Release text: [#62].
   - Move without a drag on a phone: [#63].
 
@@ -204,7 +208,7 @@ These rules apply to all groups today:
   - M23: `?settings=models&slot=<slot>` ([#76]). M37 and M44 add more slots.
   - M36: `?settings=models&agent=<agent>&computer=<id>`, `?settings=models&add=provider&type=custom`.
   - M37: `?settings=models&view=advanced`, `?settings=models&provider=<id>&show=<list>`, `?settings=models&provider=<id>&q=<query>`, `?settings=models&provider=<id>&add=model`. Search and `Add model` exist today without a route.
-- **Actions:** Select a Model and Effort for three slots. Select a Coding Agent as Main Model. Add, replace, or remove a provider key. Refresh, search, switch, and add Models by ID. Open Computers.
+- **Actions:** Select a Model and Effort for three slots. Select a Coding Agent as Main Model. Add, replace, or remove a BYOK Key of a provider. Refresh, search, switch, and add Models by ID. Open Computers.
 - **Recovery today:**
   - `Retry`: the Models tab and one provider. A failed live list shows suggested Models.
   - `Denied`: a provider without a key shows `Key missing`. A rejected key stays in the form with its reason.
@@ -226,14 +230,14 @@ These rules apply to all groups today:
   - Vault: search, add, replace, or delete a Secret. Connect or disconnect Infisical, and select where new Secrets go.
 - **Recovery today:**
   - `Retry`: Apps, one MCP server, and the Vault.
-  - `Expired`: an App shows `Sign-in expired` with Reconnect. A new connection waits for up to 10 minutes.
+  - `Expired`: an App shows `Sign-in expired` or `Not working` with Reconnect. A new connection waits for up to 10 minutes.
   - `Denied`: an MCP server shows `Needs a key`. The server refuses to disconnect Infisical while it holds Secrets.
   - A removed MCP server shows `This server is gone`. A search with no result has a text.
 - **Missing states:**
   - Catalog loading, error, and empty search in the new layout: [#77]. Rejected Composio Key: [#78].
-  - Empty Vault, last use, and Infisical Secrets that stop: [#80].
+  - New design for an empty Vault, last use, and Infisical Secrets that stop: [#80].
   - Failed MCP sign-in or connection: M34. Expired account of an App with several accounts: M35.
-  - Vendor quota limit of an App: [question 6](#new-questions-for-the-owner).
+  - Vendor quota limit of an App: [M34](../roadmap/phase-3-apps.md).
 
 ### 12 · Bot settings
 
@@ -261,14 +265,14 @@ These rules apply to all groups today:
 
 - **Routes:** `?settings=notifications`. On web and Desktop it opens the section in Account, also with `?settings=account#notifications`. Mobile has its own page.
 - **Planned routes:** `?settings=notifications` with `&edit=quiet-hours` (M43), `?settings=notifications&view=telegram` (M27).
-- **Actions:** Turn on this device. Select `Needs you` and `Done while you were away`. Approve or Deny from an alert on web, Desktop, and Android. Open Desk from an alert.
+- **Actions:** Turn on this device. Select `Needs you` and `Done while you were away`. Approve or Deny from an alert on web, Desktop, and Android. Open Desk from an alert. PR #97 makes `Approve` open Desk for a Routine change.
 - **Recovery today:**
-  - `Retry`: the preferences, and a device that does not register.
+  - `Retry`: the preferences, a failed save, and a device that does not register.
   - `Denied`: a blocked permission and an unsupported device each show a text.
   - A failed answer opens Desk on web. Mobile says `Couldn't answer. Open Desk to try again.` or `That request was already answered.`
 - **Missing states:**
   - Desktop alerts on each page, alerts for results, device list, quiet hours, and a test alert: M43.
-  - Tab loading, load error, failed save, and an offline answer: M43.
+  - New design for loading, load error, and failed save. An offline answer: M43.
   - Bot name on Android, and an alert that waits for an offline phone: M25. iPhone alerts: M26. Telegram: M27.
 
 ### 14 · Page recovery
@@ -313,7 +317,7 @@ These rules apply to all groups today:
 
 - **Routes:** None today. `?settings=email` shows Account, which has an Email section when the server has an email domain.
 - **Planned routes (M47):** `?settings=email`, `?settings=email&add=cloudflare` with `&step=domain`, `?settings=email&add=resend`, `?settings=email&view=setup`, `?settings=email&view=service` with `&remove=1`, `?settings=email&bot=<bot>`, `?settings=email&add=sender`.
-- **Actions:** Copy a Bot address. Add or remove an allowed sender. Edit, Send, or Deny an email (group 03).
+- **Actions:** Read the address of each Bot. Add or remove an allowed sender. Edit, Send, or Deny an email (group 03).
 - **Recovery today:** `Denied`: the daily limit disables Send, and Account shows the limit. An unknown sender starts no Run.
 - **Missing states:**
   - Incoming email in the chat: [#67].
@@ -373,7 +377,7 @@ These rules apply to all groups today:
 - **Recovery today:** None.
 - **Missing states:**
   - Picture, dictation, and Read aloud: loading, no Model, error, blocked microphone, and offline: M37.
-  - Live call: connecting, no Model, lost connection, and an Approval in a call: M44.
+  - Live Call: connecting, no Model, lost connection, and an Approval in a call: M44.
 
 ## Routes that no group owns
 
@@ -385,7 +389,7 @@ These parts of the shell are on each page. M20 changes them.
 
 ## Differences from the Gap briefs
 
-These points of a brief do not agree with the application, a ticket, or a decision. Figma is not changed.
+These points of a brief do not agree with the application, a ticket, or a decision. This document does not change Figma.
 
 | Brief | The brief says | Correct at `462677d` |
 |---|---|---|
@@ -400,8 +404,9 @@ These points of a brief do not agree with the application, a ticket, or a decisi
 | 12 | The Profile screen has no Routines row. | The code has a `Routines` row that opens the agenda. |
 | 12 | `DELETE /api/bots/:bot` ignores errors and leaves data. | Correct at this commit. PR #96 changes it. |
 | 14 | A failed session check without a network is a question. | [#36] gives the answer: an offline text from the shared components. |
-| 15 | A listed page returns 200 before the client checks access. | Correct for registered pages. The Admin pages are not registered and return 404 today. |
+| 15 | A listed page returns 200 before the client checks access. | Correct for registered pages. The code does not register the Admin pages, so they return 404 today. |
 | 18 | No milestone owns the Desktop sender. | [#75] in M23 owns it. |
+| 18 | The meaning of the Usage Ring and the warning at 80% of the daily Runs are open. | [#72] keeps Runs today in the Usage Ring. [#74] keeps the warning. |
 
 The check found no other difference in the 21 briefs.
 
@@ -426,7 +431,12 @@ A test read the pages below on one Linux box, on web with sample data. It blocke
 - Silent errors: Approve on Desk, Run now, and a Group message. The Group message is lost.
 - False states: a failed Activity Log looks empty, and a failed Bot list loads without an end.
 
-The test did not confirm these points. They come only from the code: errors of the Profile, Long-term Memory, and Changes, the error of a Thread, the mark on a Desk item, the hidden Email section, Desktop, and mobile.
+The test did not confirm these points. They come only from the code:
+
+- Errors of the Profile, Long-term Memory, Changes, and a Thread.
+- The 404 page of a Group or a Channel without a network.
+- The mark on a Desk item, and the hidden Email section.
+- All lines about Desktop and mobile.
 
 ## New questions for the owner
 
@@ -435,13 +445,10 @@ These questions have no decision and no ticket. Open `OD` decisions and the open
 | # | Question | Recommended answer |
 |---|---|---|
 | 1 | A Bot publishes a Report behind a public link. Its tool says that the User can revoke the link, but no screen does it. Which milestone adds it? | M21. Add `Turn off link` to the Report card. The API exists. |
-| 2 | Do `create_trigger` and `pause_trigger` always ask the User? *Act freely* permits them without a question. | Yes, the same rule as Routines after PR #97. |
+| 2 | Do `create_trigger` and `pause_trigger` always ask the User? *Act freely* permits `create_trigger` without a question. `pause_trigger` also resumes a Trigger, and it never asks. | Yes. Use the rule for Routines after PR #97: a pause asks only in a background Run. |
 | 3 | An App Trigger needs a webhook address in Composio and a signing Secret in the Vault. No screen shows the address. Where does it show? | M23, on the App page of [#78]. The API exists. |
 | 4 | `Pause all Runs` is only in the Desktop tray. Do web and mobile need it? | Yes, in M23, on the Computers page. The API exists. |
 | 5 | Do copies of shared and ready-made Bots count in the limit of 20 Bots? | Yes. `Add` shows the limit and a link to `Your Bots`. |
-| 6 | An App can refuse work because its vendor quota is used. Which milestone shows it? | M34. Show the vendor and the reset time in the reply, without a retry button. |
-| 7 | What does the Usage Ring show? Today it shows Runs today against a fixed 50. | The Coding Agent limit with the least left. Without a limit, Runs today against the Bot limit. Add it to [#72]. |
-| 8 | A Bot also warns at 80% of its daily Runs. The new Usage design does not show this warning. Does it stay? | Yes. It protects against a stop of all Routines. Keep the Desk card. |
 
 [#31]: https://github.com/AdamAbd/duckbot/issues/31
 [#32]: https://github.com/AdamAbd/duckbot/issues/32
