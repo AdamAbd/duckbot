@@ -74,7 +74,7 @@ tar xzf /tmp/baseline/phase-3-baseline-screens.tar.gz -C /tmp/baseline
 vp run web#screens:compare /tmp/baseline/screens /tmp/screens/after
 ```
 
-The command sets fixed times, durations, and random IDs in the pictures. Dates in Desk, Memory, and Routines change with the day. Two runs on the same commit give the same files, but about 20 pictures can differ by some pixels, and a long chat can stop at a different scroll position. Examine each picture that the comparison lists.
+The command sets fixed times, durations, and random IDs in the pictures. Dates in Desk, Memory, and Routines change with the day. Two runs on the same commit give the same files, but about 20 pictures can differ by some pixels. Examine each picture that the comparison lists.
 
 ## Mobile test workflow
 
