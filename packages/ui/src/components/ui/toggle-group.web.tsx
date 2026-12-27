@@ -2,7 +2,7 @@ import * as React from "react";
 import { type VariantProps } from "class-variance-authority";
 import type { Styled } from "../../lib/base-ui";
 import { cn } from "../../lib/cn";
-import { TOGGLE_KEYS, focusChecked, moveFocus } from "../../lib/roving-focus";
+import { TOGGLE_KEYS, useRovingFocus } from "../../lib/roving-focus";
 import { Toggle as TogglePrimitive } from "@base-ui/react/toggle";
 import { ToggleGroup as ToggleGroupPrimitive } from "@base-ui/react/toggle-group";
 
@@ -47,6 +47,7 @@ function ToggleGroup({
   children,
   onKeyDown,
   onFocus,
+  onBlur,
   type,
   value,
   defaultValue,
@@ -59,6 +60,7 @@ function ToggleGroup({
     orientation?: "horizontal" | "vertical";
   }) {
   const single = type === "single";
+  const roving = useRovingFocus(TOGGLE_KEYS[orientation], { onKeyDown, onFocus, onBlur });
   return (
     <ToggleGroupPrimitive
       role={single ? "radiogroup" : "toolbar"}
@@ -69,14 +71,7 @@ function ToggleGroup({
         if (type === "single") onValueChange?.(next[0] ?? "");
         else onValueChange?.(next);
       }}
-      onKeyDown={(event) => {
-        onKeyDown?.(event);
-        moveFocus(event, TOGGLE_KEYS[orientation]);
-      }}
-      onFocus={(event) => {
-        onFocus?.(event);
-        focusChecked(event);
-      }}
+      {...roving}
       data-slot="toggle-group"
       data-variant={variant}
       data-size={size}

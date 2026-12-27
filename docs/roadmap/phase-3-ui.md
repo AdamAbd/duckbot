@@ -392,7 +392,7 @@ The counts include alternatives and repeated screens. The `Existing` lanes show 
 | Library | Evidence in the code | Proposed use |
 |---|---|---|
 | [Radix UI](https://www.radix-ui.com/primitives/docs/components/dialog) | 17 web files in `packages/ui/src` import `radix-ui`. | Replace it one component at a time. |
-| [Base UI](https://base-ui.com/react/components/dialog) | The components of #88 and #89 and `combobox.web.tsx` import `@base-ui/react`. | Use it for new web and Desktop controls. |
+| [Base UI](https://base-ui.com/react/components/dialog) | The components of #88 and #89, except Label, and `combobox.web.tsx` import `@base-ui/react`. | Use it for new web and Desktop controls. |
 | [UI SDK](https://github.com/vercel-labs/ui) | Only the gallery uses it, at `0.1.0-beta.25`. | Keep the beta out of the application. |
 | RN Primitives | Native files use `@rn-primitives` packages. | Keep native controls. Test them on devices. |
 

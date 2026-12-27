@@ -1,4 +1,4 @@
-import type { FocusEvent, KeyboardEvent } from "react";
+import { useRef, type FocusEvent, type KeyboardEvent } from "react";
 
 type Step = (index: number, count: number) => number;
 type Keys = Record<string, Step>;
@@ -16,7 +16,32 @@ export const TOGGLE_KEYS: Record<"horizontal" | "vertical", Keys> = {
   vertical: { ...TAB_KEYS, ArrowLeft: previous, ArrowRight: next },
 };
 
-/** For `onKeyDown` of a group of buttons. */
+type Handler<Event> = ((event: Event) => void) | undefined;
+
+/** The handlers of a group of buttons where the arrow keys move the focus. They call the handlers of the caller first. */
+export function useRovingFocus<Key extends KeyboardEvent<HTMLElement>, Focus extends FocusEvent<HTMLElement>>(
+  keys: Keys,
+  on: { onKeyDown: Handler<Key>; onFocus: Handler<Focus>; onBlur: Handler<Focus> },
+) {
+  /** The item that has the focus while the User is in another window. */
+  const away = useRef<EventTarget | null>(null);
+  return {
+    onKeyDown(event: Key) {
+      on.onKeyDown?.(event);
+      moveFocus(event, keys);
+    },
+    onBlur(event: Focus) {
+      on.onBlur?.(event);
+      away.current = event.target === event.target.ownerDocument.activeElement ? event.target : null;
+    },
+    onFocus(event: Focus) {
+      on.onFocus?.(event);
+      if (event.target !== away.current) focusChecked(event);
+      away.current = null;
+    },
+  };
+}
+
 export function moveFocus(event: KeyboardEvent<HTMLElement>, keys: Keys) {
   const step = keys[event.key];
   if (!step || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
@@ -28,10 +53,10 @@ export function moveFocus(event: KeyboardEvent<HTMLElement>, keys: Keys) {
 }
 
 /**
- * For `onFocus` of a group: the Tab key goes to the item that is on. Base UI looks for it only when the group mounts,
- * but the value can change later.
+ * The Tab key goes to the item that is on. Base UI looks for it only when the group mounts, but the value can change
+ * later.
  */
-export function focusChecked(event: FocusEvent<HTMLElement>) {
+function focusChecked(event: FocusEvent<HTMLElement>) {
   const { currentTarget, relatedTarget, target } = event;
   if (currentTarget.contains(relatedTarget) || !target.matches(":focus-visible")) return;
   const checked = currentTarget.querySelector<HTMLElement>(

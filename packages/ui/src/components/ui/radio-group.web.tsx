@@ -1,7 +1,7 @@
 import type { Styled } from "../../lib/base-ui";
 import { cn } from "../../lib/cn";
 import { useFormValue } from "../../lib/form-reset";
-import { RADIO_KEYS, focusChecked, moveFocus } from "../../lib/roving-focus";
+import { RADIO_KEYS, useRovingFocus } from "../../lib/roving-focus";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group";
 
@@ -12,25 +12,20 @@ function RadioGroup({
   onValueChange,
   onKeyDown,
   onFocus,
+  onBlur,
   ...props
 }: Omit<Styled<RadioGroupPrimitive.Props<string>>, "onValueChange" | "ref"> & {
   onValueChange?: ((value: string) => void) | undefined;
 }) {
   const { current, change, ref } = useFormValue(value, defaultValue, onValueChange);
+  const roving = useRovingFocus(RADIO_KEYS, { onKeyDown, onFocus, onBlur });
   return (
     <RadioGroupPrimitive
       ref={ref}
       data-slot="radio-group"
       value={current}
       onValueChange={(next) => change(next)}
-      onKeyDown={(event) => {
-        onKeyDown?.(event);
-        moveFocus(event, RADIO_KEYS);
-      }}
-      onFocus={(event) => {
-        onFocus?.(event);
-        focusChecked(event);
-      }}
+      {...roving}
       className={cn("grid w-full gap-2", className)}
       {...props}
     />

@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { WorkedTrace } from "../chat/worked-trace.web";
 import { Checkbox } from "./checkbox.web";
@@ -183,6 +185,21 @@ it("goes to the item that is on when the focus enters the group", () => {
   expect(focused()).toBe("b");
 });
 
+it("stays at the item with the focus when the User comes back from another window", async () => {
+  render(
+    <ToggleGroup type="single" defaultValue="a">
+      <ToggleGroupItem value="a">a</ToggleGroupItem>
+      <ToggleGroupItem value="b">b</ToggleGroupItem>
+    </ToggleGroup>,
+  );
+  act(() => screen.getByRole("radio", { name: "a" }).focus());
+  await press("ArrowRight", "b");
+  // The browser sends both events and keeps `document.activeElement`.
+  fireEvent.focusOut(screen.getByRole("radio", { name: "b" }));
+  fireEvent.focusIn(screen.getByRole("radio", { name: "b" }));
+  expect(focused()).toBe("b");
+});
+
 it("keeps more than one item on in a Toggle Group of type `multiple`", () => {
   const onValueChange = vi.fn();
   render(
@@ -227,4 +244,36 @@ it("opens and closes the Worked Trace, and announces its state", () => {
   fireEvent.click(trigger);
   expect(trigger.getAttribute("aria-expanded")).toBe("false");
   expect(screen.queryByText("Read a file")).toBeNull();
+});
+
+it("has the same HTML on the server and in the first browser render", async () => {
+  const page = (
+    <>
+      <Choices />
+      <Tabs defaultValue="b">
+        <TabsList>
+          <TabsTrigger value="a">a</TabsTrigger>
+          <TabsTrigger value="b">b</TabsTrigger>
+        </TabsList>
+      </Tabs>
+      <ToggleGroup type="single" defaultValue="b">
+        <ToggleGroupItem value="a">a</ToggleGroupItem>
+        <ToggleGroupItem value="b">b</ToggleGroupItem>
+      </ToggleGroup>
+      <Progress value={40} />
+      <WorkedTrace state="done" elapsedMs={1000} steps={[]} />
+    </>
+  );
+  const container = document.createElement("div");
+  container.innerHTML = renderToString(page);
+  document.body.append(container);
+  expect(on("tab")).toEqual(["b"]);
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  const recovered = vi.fn();
+  const root = await act(async () => hydrateRoot(container, page, { onRecoverableError: recovered }));
+  expect(recovered).not.toHaveBeenCalled();
+  expect(errors.mock.calls.filter(([text]) => /hydrat|did not match/i.test(String(text)))).toEqual([]);
+  errors.mockRestore();
+  act(() => root.unmount());
+  container.remove();
 });

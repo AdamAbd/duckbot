@@ -91,7 +91,7 @@ Our components set most values again. The last two rows are the differences that
 
 ### Choice controls and small display parts
 
-[#89](https://github.com/AdamAbd/duckbot/issues/89) moved Switch, Checkbox, Radio Group, Tabs, Toggle, Toggle Group, Progress, Collapsible, Avatar and Separator. Label is now a plain `<label>`. Names, props and roles stay the same.
+[#89](https://github.com/AdamAbd/duckbot/issues/89) moved Switch, Checkbox, Radio Group, Tabs, Toggle, Toggle Group, Progress, Collapsible, Avatar and Separator. Label is now a plain `<label>`. The names, the roles and the props that the application uses stay the same.
 
 | Subject | Base UI default | Our value |
 |---|---|---|
