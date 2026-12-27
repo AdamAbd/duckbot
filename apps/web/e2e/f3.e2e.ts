@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { createApiClient, type ApiClient } from "@duckbot/data";
@@ -310,6 +311,40 @@ describe("F3 screens (headless Chrome)", () => {
     b.waitText("Draft launch post");
     b.waitText("From you");
     shot("I8-tasks-list");
+  });
+
+  it("Run now tells the truth, and a removed Routine opens its page (#58)", async () => {
+    const b = browser!;
+    const details = `${servers.webUrl}/routines?routine=${routineId}&rbot=${BOT}`;
+    const runs = async () => (await api.listRuns(BOT, { routine: routineId })).length;
+    await until(async () => (await api.listRuns(BOT, { routine: routineId })).every((r) => r.status !== "running"));
+    const before = await runs();
+    await api.updateBotSettings(BOT, { runLimit: { runsPerDay: 1 } });
+    b.open(details);
+    b.waitText("Next Run");
+    b.waitText("Every weekday at 07:00 · Asia/Jakarta");
+    b.waitFor(`/\\d\\d:\\d\\d · (Done|Failed|Stopped)/.test(document.querySelector("[role=dialog]").innerText)`);
+    b.clickButton("Run now");
+    b.waitText("reached its Run limit for today");
+    shot("D0501A-run-limit");
+    b.resize(390, 844);
+    b.waitFor(`!!document.querySelector("[data-slot=drawer-content]")`);
+    execFileSync("sleep", ["1"]);
+    shot("D0504A-drawer");
+    b.resize(1440, 900);
+    expect(await runs()).toBe(before);
+
+    await api.updateBotSettings(BOT, { runLimit: { runsPerDay: 50 } });
+    b.waitFor(`!!document.querySelector("[data-slot=dialog-content]")`);
+    b.clickButton("Run now");
+    b.waitFor(`!document.querySelector("[role=dialog]") && !location.search.includes("routine=")`);
+    expect(await runs()).toBe(before + 1);
+
+    b.open(`${servers.webUrl}/routines?week=2026-01-05&routine=gone&rbot=${BOT}`);
+    b.waitText("Routine no longer available");
+    shot("X5-routine-removed");
+    b.clickButton("Back to routines");
+    b.waitText("Today");
   });
 
   it("approves a background send from Desk: exactly one action runs", async () => {

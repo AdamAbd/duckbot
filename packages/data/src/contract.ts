@@ -50,6 +50,7 @@ import {
   ResolveProposalInput,
   RoutineDetail,
   RoutinesView,
+  RunNowStatus,
   RunRecord,
   SetProfileEntryInput,
   TaskStatus,
@@ -200,7 +201,7 @@ export const ConsentInfoQuery = z.object({
 });
 export { ActivityQuery };
 export const DreamNowResponse = z.object({ outcome: z.enum(["done", "skipped-empty", "off", "already", "run-limit"]) });
-export const RunRoutineResponse = z.object({ runId: z.string(), status: z.enum(["started", "run-limit"]) });
+export const RunRoutineResponse = z.object({ runId: z.string(), status: RunNowStatus });
 export const UsageQuery = z.object({ days: z.coerce.number().int().min(1).max(31).optional() });
 export const SuggestionsQuery = z.object({ trigger: SuggestionTrigger, q: z.string().max(64).optional() });
 
@@ -553,7 +554,7 @@ export const API = {
     path: "/api/bots/:bot/routines/:id/run",
     body: undefined,
     response: RunRoutineResponse,
-    summary: "Start a Routine now (counts against the daily Run budget).",
+    summary: "Start a Routine now (counts against the daily Run budget). `status` says if the Run started, or why not.",
   }),
   resolveMissedRun: route({
     method: "POST",

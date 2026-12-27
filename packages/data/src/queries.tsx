@@ -833,9 +833,14 @@ export function useRoutines(query: { bot?: string; from?: string; to?: string } 
   });
 }
 
+/** One Routine with its Runs and Missed Runs. An empty `id` or `bot` loads nothing. */
 export function useRoutine(bot: string, id: string) {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.routine(bot, id), queryFn: () => api.getRoutine(bot, id) });
+  return useAuthQuery({
+    queryKey: queryKeys.routine(bot, id),
+    queryFn: () => api.getRoutine(bot, id),
+    enabled: Boolean(bot && id),
+  });
 }
 
 export function useRunRoutineNow(bot: string) {
@@ -843,7 +848,13 @@ export function useRunRoutineNow(bot: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.runRoutineNow(bot, id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["routines"] }),
+    // Offline, fail now. A request that waits would start the Run later without a click.
+    networkMode: "always",
+    // Not awaited: the dialog closes when the Run started, not when the lists are fresh.
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["routines"] });
+      void qc.invalidateQueries({ queryKey: ["bots", bot, "routines"] });
+    },
   });
 }
 
