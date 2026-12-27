@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ChatFileState } from "./chat-files";
+import { IncomingEmail } from "./email";
 import { Id, Timestamp } from "./ids";
 import { MessageDelivery } from "./work";
 
@@ -17,6 +18,11 @@ export const TextPart = z.object({
   content: z.string(),
   /** File id → what the Bot could not read. Only the server sets it, when it reads the files. */
   fileStates: z.record(z.string(), ChatFileState).optional(),
+  /**
+   * This User message is an incoming email. `content` is what the Bot reads, and it is what an older app
+   * shows. A value from another version must not break the list of messages.
+   */
+  email: IncomingEmail.optional().catch(undefined),
 });
 export const ThinkingPart = z.object({ type: z.literal("thinking"), content: z.string() });
 

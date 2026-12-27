@@ -1,4 +1,12 @@
-import { BotSettings, isNothingToReport, NEW_BOT_POLICY, type BotRole, type MessagePart } from "@duckbot/domain";
+import {
+  BotSettings,
+  isNothingToReport,
+  NEW_BOT_POLICY,
+  type BotRole,
+  type IncomingEmail,
+  type MessagePart,
+} from "@duckbot/domain";
+import type { StoredSurface } from "../team/surface";
 
 export const DEFAULT_SETTINGS_INPUT = { policy: NEW_BOT_POLICY, heartbeat: {}, runLimit: {} };
 
@@ -15,6 +23,28 @@ export function extractTextParts(parts: ReadonlyArray<MessagePart>): string {
     .filter((p): p is Extract<MessagePart, { type: "text" }> => p.type === "text")
     .map((p) => p.content)
     .join("\n\n");
+}
+
+/** The incoming email that this saved message shows as a card. */
+export function emailOf(parts: unknown): IncomingEmail | null {
+  for (const p of parts as MessagePart[]) if (p.type === "text" && p.email) return p.email;
+  return null;
+}
+
+/** The line of an incoming email in the sidebar. */
+export function emailSummary(email: IncomingEmail): string {
+  return `Email from ${email.name ?? email.from}: ${email.subject || "(no subject)"}`;
+}
+
+export interface EmailSurface {
+  targetId: string;
+  stored: StoredSurface;
+}
+
+/** The thread with the earlier messages of an email thread. Null: this is not an email Run with a card. */
+export function emailContext(surface: EmailSurface | null): string | null {
+  const id = surface?.stored.meta.contextThreadId;
+  return typeof id === "string" ? id : null;
 }
 
 /**

@@ -1,4 +1,4 @@
-import { copyMarkdown, copyRichText, toast, type MessageAction } from "@duckbot/ui";
+import { copyMarkdown, copyRichText, copyText, toast, type MessageAction } from "@duckbot/ui";
 
 function tell(copied: Promise<boolean>) {
   void copied.then((ok) => (ok ? toast("Copied") : toast.error("Couldn't copy. Try again.")));
@@ -13,6 +13,11 @@ export const copySelection: MessageAction = {
     if (part) tell(copyRichText(part));
   },
 };
+
+/** The only action of an email card. It copies plain text, because Markdown in an email must not become a link or a picture. */
+export function emailActions(text: string): MessageAction[] {
+  return [{ id: "copy", label: "Copy", places: ["bar", "touch"], shortcut: "c", onAction: () => tell(copyText(text)) }];
+}
 
 /**
  * The one list of actions of a message. The bar, the More menu and the mobile menu read it, in this order.

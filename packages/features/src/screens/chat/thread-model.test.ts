@@ -1,6 +1,7 @@
-import type { ChatMessage, CodingRun, TurnState } from "@duckbot/domain";
+import { ChatMessage as ChatMessageSchema, type ChatMessage, type CodingRun, type TurnState } from "@duckbot/domain";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  answersEmail,
   buildThread,
   firstNewIndex,
   lastUserMessage,
@@ -923,5 +924,60 @@ describe("One presenter for chat and Desk (#55)", () => {
       "Not approved · The work ended",
       "Not approved",
     ]);
+  });
+});
+
+describe("incoming email (#67)", () => {
+  const email = { name: null, from: "pa@example.com", to: "b.a@x.test", subject: "Hi", text: "Hi", cut: false };
+  const mail = (id: string, runId: string | null, s: number, value: unknown = email) =>
+    ChatMessageSchema.parse({
+      ...msg(id, "user", "Email from pa@example.com\nSubject: Hi\n\nHi", runId, s),
+      parts: [{ type: "text", content: "Email from pa@example.com\nSubject: Hi\n\nHi", email: value }],
+    });
+
+  it("puts the answer and its Approval after the card, and offers no Edit or Retry", () => {
+    const items = buildThread(
+      input({
+        messages: [mail("e1", "r1", 1), msg("a1", "assistant", "I wrote an answer.", "r1", 2)],
+        turns: [turn("r1", "waiting", 1, { origin: "email" })],
+        approvals: [
+          {
+            id: "apr_1",
+            runId: "r1",
+            toolName: "send_email",
+            actionClass: "send",
+            summary: "Send email to pa@example.com",
+            input: {},
+            status: "pending",
+            createdAt: T(2),
+            expiresAt: T(600),
+          },
+        ],
+      }),
+    );
+    expect(items.map((i) => i.kind)).toEqual(["email", "bot"]);
+    expect((items[1] as { after: { kind: string }[] }).after.map((s) => s.kind)).toEqual(["text", "approval"]);
+    expect(lastUserMessage(items)).toBeNull();
+    expect(answersEmail(items)).toBe(true);
+    expect(firstNewIndex(items, Date.parse(T(0)))).toBe(0);
+  });
+
+  it("keeps the reply of the chat below its question when an email comes in between", () => {
+    const items = buildThread(
+      input({
+        messages: [
+          msg("u1", "user", "Question", "r1", 1),
+          mail("e1", null, 2),
+          msg("a1", "assistant", "Answer", "r1", 3),
+        ],
+        turns: [turn("r1", "done", 1)],
+      }),
+    );
+    expect(items.map((i) => i.kind)).toEqual(["user", "bot", "email"]);
+  });
+
+  it("shows the saved text when the email comes from another version", () => {
+    const items = buildThread(input({ messages: [mail("e1", null, 1, { sender: "new shape" })] }));
+    expect(items).toMatchObject([{ kind: "user", text: expect.stringContaining("Email from pa@example.com") }]);
   });
 });

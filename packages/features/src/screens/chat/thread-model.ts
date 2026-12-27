@@ -12,6 +12,7 @@ import {
   type ChatMessage,
   type CodingPlace,
   type CodingRun,
+  type IncomingEmail,
   type TurnState,
   type WorkStep as DomainStep,
 } from "@duckbot/domain";
@@ -131,7 +132,20 @@ export interface BotItem {
   createdAt: number;
 }
 
-export type ThreadItem = UserItem | BotItem;
+/** An incoming email. The User did not write it, so it has no Edit, and no Retry of its answer. */
+export interface EmailItem {
+  kind: "email";
+  id: string;
+  email: IncomingEmail;
+  createdAt: number;
+}
+
+export type ThreadItem = UserItem | BotItem | EmailItem;
+
+/** The answer at the end of the thread is for an email. An email Run can have sent something, so it never repeats. */
+export function answersEmail(items: readonly ThreadItem[]): boolean {
+  return [...items].reverse().find((i) => i.kind !== "bot")?.kind === "email";
+}
 
 const ACTIVE = new Set(["working", "waiting"]);
 
@@ -266,6 +280,12 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
   for (const m of input.messages) {
     if (m.runId && hiddenHeartbeatRuns.has(m.runId)) continue;
     const created = time(m.createdAt);
+    const email = m.parts.find((p) => p.type === "text" && p.email);
+    if (m.role === "user" && email?.type === "text" && email.email) {
+      items.push({ kind: "email", id: m.id, email: email.email, createdAt: created });
+      if (m.runId && turns.has(m.runId)) itemFor(m.runId, created);
+      continue;
+    }
     if (m.role === "user") {
       items.push({
         kind: "user",
@@ -517,6 +537,7 @@ function lineageSteps(lineage: readonly AnyTurn[], lastStatus: AnyTurn["status"]
 export function lastUserMessage(items: readonly ThreadItem[]): UserItem | null {
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i]!;
+    if (item.kind === "email") return null;
     if (item.kind === "user") return item.pending ? null : item;
   }
   return null;
@@ -525,7 +546,7 @@ export function lastUserMessage(items: readonly ThreadItem[]): UserItem | null {
 /** Index of the first item that arrived after `lastSeen` and is not the User's own. */
 export function firstNewIndex(items: readonly ThreadItem[], lastSeen: number | null): number {
   if (lastSeen === null) return -1;
-  const i = items.findIndex((it) => it.kind === "bot" && it.createdAt > lastSeen);
+  const i = items.findIndex((it) => it.kind !== "user" && it.createdAt > lastSeen);
   return i;
 }
 

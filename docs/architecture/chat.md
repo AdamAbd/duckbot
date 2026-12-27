@@ -243,11 +243,24 @@ Composer drafts and unsent messages stay on the device. Each storage key contain
 - If the session ends without sign-out, the text stays on the device. Only the same User gets it back.
 - Browser settings, for example the Theme, stay.
 
+## Incoming Email
+
+An allowed email shows as a card in the chat of the Bot. The answer of the Bot and its Approval follow the card, in the same chat.
+
+- The card shows the time, the subject, the name and address of the sender, the Bot address, and the first lines. `Show email` opens the full text, up to 20,000 characters.
+- All values come from outside, so each Surface shows them as plain text. HTML, Markdown, links, and remote pictures do not work. The server removes characters that hide or reorder text.
+- The server saves the values in the field `email` of the text part ([chat.ts](../../packages/domain/src/chat.ts)). The card needs no email service. An older app shows the text of the message.
+- `Copy` is the only action. There is no `Edit` and no `Retry`, because the Run can already have sent something.
+- The Run reads only its own email thread, because an allowed sender can be a different person. Other Turns in this chat read the email as marked text from outside.
+- A refused email leaves nothing in the chat. A second delivery of the same email adds nothing.
+- When the Bot is paused, or has no Runs left today, the card shows and no work starts. The Bot does not start it later.
+- The card does not count as unread. The answer does.
+
 ## Sidebar Rows
 
 - Rows have no status dots.
 - Rows keep the numeric unread badge. Above 99 it shows `99+`. The open conversation has no badge while its page is visible.
-- The description line shows the first of these: `Needs your Approval` (orange), `Paused`, or the last message. A message of the User starts with `You:`. Without a message, it shows the description or the members.
+- The description line shows the first of these: `Needs your Approval` (orange), `Paused`, or the last message. A message of the User starts with `You:`. An incoming email shows `Email from <name>: <subject>`. Without a message, it shows the description or the members.
 - The list does not show the current step or a failed Run yet.
 - The time of the last message is on the right, in the timezone of the User: `09:41` today, `Mon` in the six days before, and `8 Dec` for an older day.
 - `Recent` has the newest last message first. A conversation without a message uses its creation time.

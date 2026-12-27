@@ -38,6 +38,8 @@ export const GROUPS = [
       "file-preview",
       "file-drop",
       "file-refused",
+      "incoming-email",
+      "incoming-email-text",
     ],
   },
   { id: "03-approvals-and-secrets", name: "Approvals and Secrets", screens: ["approval", "denied", "secret-request"] },

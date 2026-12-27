@@ -1,4 +1,4 @@
-import type { SurfaceCard } from "@duckbot/domain";
+import type { IncomingEmail, SurfaceCard } from "@duckbot/domain";
 
 /**
  * Surface Runs (M5, M6): a Bot works for a Surface other than its own 1:1 chat. Three kinds:
@@ -30,6 +30,11 @@ export interface StartSurfaceRunInput {
   systemPrompt: string;
   /** Plain JSON for the caller (Channel thread id, delegation chain). */
   meta: Record<string, unknown>;
+  /**
+   * `email` only: the Run and the card go to the chat of the Bot. `threadId` then only holds the earlier
+   * messages of this email thread.
+   */
+  email?: IncomingEmail;
 }
 
 export interface StartSurfaceRunResult {

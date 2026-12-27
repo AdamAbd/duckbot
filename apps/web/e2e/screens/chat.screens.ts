@@ -212,6 +212,45 @@ describe("Approvals and Secrets", () => {
     });
   });
 
+  it("saves an incoming email, and its full text", async () => {
+    const bot = "research-bot";
+    const settings = await s.api.updateEmailSettings({});
+    const to = settings.addresses.find((a) => a.botSlug === bot)!.address;
+    const raw = [
+      `From: ${SAMPLE.user} <${SAMPLE.email}>`,
+      `To: ${to}`,
+      "Subject: Weekly report",
+      "Message-ID: <chat-weekly-report@example.test>",
+      `Date: ${new Date().toUTCString()}`,
+      "Content-Type: text/plain; charset=utf-8",
+      "",
+      "Please send me the weekly report.",
+      "",
+      "I need the numbers for the three open tasks, and one line about the next step.",
+      "The last report is here: https://example.test/reports/a-very-long-address-that-does-not-fit-on-one-line-of-a-phone",
+      "",
+      "Thank you,",
+      SAMPLE.user,
+      `/tool send_email ${JSON.stringify({ to: SAMPLE.email, subject: "Re: Weekly report", body: "Three tasks are open." })}`,
+      "",
+    ].join("\r\n");
+    const res = await fetch(
+      `${s.servers.webUrl}/cdn-cgi/local/email?${new URLSearchParams({ from: SAMPLE.email, to })}`,
+      { method: "POST", headers: { "content-type": "message/rfc822" }, body: raw },
+    );
+    expect(res.ok).toBe(true);
+    await until(async () => (await s.api.listApprovals(bot, "pending"))[0]);
+    const card = { path: chat(bot), ready: `${button("Show email")} && ${button("Send")}` };
+    await s.shoot("02-chat-and-replies", "incoming-email", card);
+    await s.shoot("02-chat-and-replies", "incoming-email-text", {
+      ...card,
+      prepare: () => {
+        s.browser.clickButton("Show email");
+        s.browser.waitFor(`!!document.querySelector('[data-slot="file-preview"]')`);
+      },
+    });
+  });
+
   // Last: this Run works for 60 seconds.
   it("saves a Bot that works, and has every picture", async () => {
     await s.send(COS, "/slowstep 60");

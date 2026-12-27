@@ -1,7 +1,9 @@
 import {
   authorizeSender,
   bareAddress,
-  EMAIL_SUBJECT_MAX,
+  cleanEmailText,
+  EMAIL_BODY_MAX,
+  emailLine,
   emailPrompt,
   htmlToText,
   normalizeMessageId,
@@ -47,13 +49,14 @@ export interface InboundEmailPort {
   findThread(userId: string, botId: string, messageIds: ReadonlyArray<string>): Promise<EmailThreadRef | null>;
   hasMessage(userId: string, messageId: string): Promise<boolean>;
   createThread(input: { userId: string; botId: string; subject: string; counterpart: string }): Promise<EmailThreadRef>;
+  /** False: this message is already there (the provider delivered it two times). */
   recordMessage(input: {
     userId: string;
     emailThreadId: string;
     messageId: string;
     direction: "in" | "out";
     references: string[];
-  }): Promise<void>;
+  }): Promise<boolean>;
   startRun(userId: string, botId: string, input: StartSurfaceRunInput): Promise<StartSurfaceRunResult>;
   newId(): string;
 }
@@ -92,6 +95,19 @@ export function rejectText(reason: InboundRejectReason): string {
 
 function header(email: Email, key: string): string | null {
   return email.headers.find((h) => h.key === key)?.value ?? null;
+}
+
+/** The full text of the email. Markup, links, and pictures of an HTML email do not stay. */
+function fullText(email: Pick<Email, "text" | "html">): string {
+  return cleanEmailText(email.text?.trim() ? email.text : email.html ? htmlToText(email.html) : "").trim();
+}
+
+/** An email without a `Message-ID`: the same date and content give the same id. */
+async function contentId(email: Email, to: string): Promise<string | null> {
+  if (!email.date) return null;
+  const content = JSON.stringify([email.date, fromAddress(email), to, email.subject, email.text, email.html]);
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(content));
+  return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 function fromAddress(email: Email): string | null {
@@ -144,19 +160,20 @@ export async function processInboundEmail(
   });
   if (!verdict.ok) return { status: "rejected", reason: verdict.reason };
 
-  const messageId = normalizeMessageId(email.messageId) ?? `local-${port.newId()}@${port.domain}`;
+  const messageId =
+    normalizeMessageId(email.messageId) ?? `local-${(await contentId(email, input.to)) ?? port.newId()}@${port.domain}`;
   const parents = threadParentIds(email.inReplyTo, email.references);
   if (await port.hasMessage(owner.userId, messageId)) {
     const known = await port.findThread(owner.userId, bot.id, [messageId]);
     return { status: "duplicate", emailThreadId: known?.id ?? null };
   }
 
-  const subject = (email.subject ?? "").trim().slice(0, EMAIL_SUBJECT_MAX);
+  const subject = emailLine(email.subject);
   const existing = parents.length > 0 ? await port.findThread(owner.userId, bot.id, parents) : null;
   const thread =
     existing ??
     (await port.createThread({ userId: owner.userId, botId: bot.id, subject, counterpart: verdict.sender }));
-  await port.recordMessage({
+  const recorded = await port.recordMessage({
     userId: owner.userId,
     emailThreadId: thread.id,
     messageId,
@@ -165,7 +182,11 @@ export async function processInboundEmail(
     references: [...parents].reverse(),
   });
 
+  // Two deliveries at the same time: only the first one starts work.
+  if (!recorded) return { status: "duplicate", emailThreadId: thread.id };
+
   const sender = bareAddress(verdict.sender) ?? verdict.sender;
+  const text = fullText(email);
   const result = await port.startRun(owner.userId, bot.id, {
     kind: "email",
     targetId: thread.id,
@@ -173,6 +194,14 @@ export async function processInboundEmail(
     prompt: emailPrompt({ from: sender, subject, body: readableBody(email) }),
     systemPrompt: emailSystemPrompt({ sender, subject: subject || thread.subject, emailThreadId: thread.id }),
     meta: { emailThreadId: thread.id, messageId, subject: subject || thread.subject },
+    email: {
+      name: emailLine(email.from?.name) || null,
+      from: sender,
+      to: bareAddress(input.to) ?? input.to,
+      subject,
+      text: text.slice(0, EMAIL_BODY_MAX),
+      cut: text.length > EMAIL_BODY_MAX,
+    },
   });
   return {
     status: result.status,

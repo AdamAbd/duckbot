@@ -57,8 +57,10 @@ import { CodingRunCard } from "../computer/coding-run-card";
 import { activeModel, isWork } from "./active-model";
 import { ApprovalBlock, useApprovalActions } from "./approval-block";
 import { A4_CHIP_LABELS, useOnboardingItems } from "./onboarding";
+import { IncomingEmailCard } from "./email-card";
 import { SecretRequestBlock } from "./secret-card";
 import {
+  answersEmail,
   buildThread,
   dockedDescription,
   firstNewIndex,
@@ -241,6 +243,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   }, [view.atEnd]);
 
   const lastUser = lastUserMessage(items);
+  const canRetry = !answersEmail(items);
   const idle = !chat.active;
   const step = onboarding.data?.step;
 
@@ -414,7 +417,10 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         ) : null}
         {item.after.map((s, i) => renderSegment(s, `a${i}`, moreFor(s)))}
         {item.problem?.kind === "model-key" ? (
-          <ModelError onRetry={chat.retry} onUpdateKey={() => setSearch({ settings: "models" })} />
+          <ModelError
+            onRetry={canRetry ? chat.retry : undefined}
+            onUpdateKey={() => setSearch({ settings: "models" })}
+          />
         ) : item.problem?.kind === "model" ? (
           <ErrorCard
             title="Couldn't finish"
@@ -441,7 +447,9 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   };
 
   const renderItem = (item: ThreadItem, index: number): ReactNode => {
-    if (item.kind === "bot") return renderBot(item, index === lastBotIndex, Boolean(editing) && index > editIndex);
+    if (item.kind === "bot")
+      return renderBot(item, index === lastBotIndex && canRetry, Boolean(editing) && index > editIndex);
+    if (item.kind === "email") return <IncomingEmailCard email={item.email} createdAt={item.createdAt} />;
     const { text, files } = splitChatFiles(item.text);
     const isLast = lastUser?.id === item.id;
     const actions = messageActions({
