@@ -5,6 +5,7 @@ import {
   HOUR_MS,
   isInQuietHours,
   lastRoutineRun,
+  nextFireTime,
   NEW_BOT_POLICY,
   parseDreamPlan,
   type PutDeskItemInput,
@@ -125,6 +126,31 @@ function setup(options: {
 afterEach(() => {
   registerExecutorProbe(async (target) => target === "cloud");
   vi.restoreAllMocks();
+});
+
+describe("Routine card (#59)", () => {
+  it("saves the next time that the card showed, across a daylight saving change", async () => {
+    // Berlin changes its clocks on 28 March 2027 at 02:00.
+    const t = setup({ tz: "Europe/Berlin", start: "2027-03-27T12:00:00Z" });
+    const card = await t.engine.resolveRoutineCard({ title: "Brief", prompt: "Brief", schedule: "0 8 * * *" } as never);
+    expect(card.choices.map((c) => c.schedule)).toEqual(["0 8 * * *", "0 7 * * *", "0 9 * * *"]);
+    const shown = card.choices.map((c) => nextFireTime(c.schedule, c.timezone, t.clock.now())!.toISOString());
+    expect(shown).toEqual(["2027-03-28T06:00:00.000Z", "2027-03-28T05:00:00.000Z", "2027-03-28T07:00:00.000Z"]);
+    t.engine.addRoutineFromCard("rtn_1", { ...card, ...card.choices[1]! });
+    await t.engine.scheduleRoutine("rtn_1");
+    expect(t.engine.getRoutine("rtn_1")?.nextRunAt).toBe(shown[1]);
+  });
+
+  it("gets its alarm after a restart that came before the alarm", async () => {
+    const t = setup({ tz: "UTC", start: "2027-03-27T12:00:00Z" });
+    const card = await t.engine.resolveRoutineCard({ title: "Brief", prompt: "Brief", schedule: "0 8 * * *" } as never);
+    t.engine.addRoutineFromCard("rtn_1", card);
+    await t.engine.ensureSchedules();
+    await t.engine.ensureSchedules();
+    expect([...t.alarms.values()].filter((a) => a.callback === "fireRoutine").map((a) => a.at.toISOString())).toEqual([
+      "2027-03-28T08:00:00.000Z",
+    ]);
+  });
 });
 
 describe("Routine at 07:00 User time across DST", () => {

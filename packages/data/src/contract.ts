@@ -354,7 +354,7 @@ export const API = {
     body: ResolveApprovalInput,
     response: Approval,
     summary:
-      "Approve, deny, or approve with `editedArgs`. The response is the confirmed server state; the run continues when every Approval of it is answered.",
+      "Approve, deny, or approve with `editedArgs`. A Routine card takes `choice`, the index of the selected time, and the approval creates the Routine. The response is the confirmed server state; the run continues when every Approval of it is answered.",
   }),
   listTurns: route({
     method: "GET",

@@ -14,7 +14,7 @@ export const Route = createFileRoute("/api/bots/$bot/approvals/$id")({
           const bot = await findBot(s.userId, params.bot);
           const stub = await botStub(s.userId, bot.id);
           // Promise.resolve: the RPC stub type of this method is not inferred as a Promise.
-          return json(await Promise.resolve(stub.resolveApproval(params.id, input.approved, input.editedArgs)));
+          return json(await Promise.resolve(stub.resolveApproval(params.id, input.approved, input)));
         }),
     },
   },

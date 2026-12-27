@@ -319,6 +319,77 @@ export const RoutineSnapshot = z.object({
 });
 export type RoutineSnapshot = z.infer<typeof RoutineSnapshot>;
 
+/** One time on the Routine card in chat. The note comes from the Bot. */
+export const RoutineTime = z.object({
+  schedule: ScheduleExpression,
+  timezone: TimeZone,
+  note: z.string().trim().max(80).optional(),
+});
+export type RoutineTime = z.infer<typeof RoutineTime>;
+
+export const MAX_ROUTINE_CHOICES = 3;
+
+/**
+ * What the Routine card in chat shows. The server makes it and saves only these values. Only a
+ * request from chat has `choices`: a background Run gets a normal Approval in Desk.
+ */
+export const RoutineCard = z.object({
+  title: z.string().trim().min(1).max(120),
+  prompt: z.string().trim().min(1).max(4000),
+  /** The selected time. Before the answer, the proposal of the Bot. */
+  schedule: ScheduleExpression,
+  timezone: TimeZone,
+  execution: ExecutionTarget,
+  watchUrl: WatchUrl.optional(),
+  choices: z.array(RoutineTime).min(1).max(MAX_ROUTINE_CHOICES),
+});
+export type RoutineCard = z.infer<typeof RoutineCard>;
+
+/** The Routine card of an Approval, or null when the Approval is not a new Routine from chat. */
+export function routineCard(approval: { toolName: string; input: unknown }): RoutineCard | null {
+  if (approval.toolName !== "create_routine") return null;
+  return RoutineCard.safeParse(approval.input).data ?? null;
+}
+
+/** One card makes one Routine: its id comes from the Approval, so a second answer finds the first Routine. */
+export function routineIdOfApproval(approvalId: string): string {
+  return `rtn_${approvalId.replace(/^apr_/, "")}`;
+}
+
+/** Position of the selected time of a card. */
+export function selectedRoutineTime(card: Pick<RoutineCard, "schedule" | "timezone" | "choices">): number {
+  return Math.max(
+    0,
+    card.choices.findIndex((c) => c.schedule === card.schedule && c.timezone === card.timezone),
+  );
+}
+
+/**
+ * Times for the Routine card: the proposal first, then the other times of the Bot. Without other
+ * times, the same days one hour earlier and later. The same input always gives the same list, and
+ * the list does not change when the User selects one of its times.
+ */
+export function routineChoices(
+  proposal: RoutineTime,
+  offered: ReadonlyArray<Omit<RoutineTime, "timezone"> & { timezone?: string | undefined }> = [],
+): RoutineTime[] {
+  const times = offered.map((o) => ({ ...o, timezone: o.timezone ?? proposal.timezone }));
+  const same = (a: RoutineTime, b: RoutineTime) => a.schedule === b.schedule && a.timezone === b.timezone;
+  if (!times.some((t) => same(t, proposal))) times.unshift(proposal);
+  const unique = times.filter((t, i) => times.findIndex((x) => same(x, t)) === i).slice(0, MAX_ROUTINE_CHOICES);
+  if (unique.length > 1) return unique;
+  const [minute, hour = "", ...days] = proposal.schedule.trim().split(/\s+/);
+  if (!/^\d+$/.test(hour)) return unique;
+  const near = [-1, 1, 2, -2].map((step) => Number(hour) + step).filter((h) => h >= 0 && h <= 23);
+  return [
+    ...unique,
+    ...near.slice(0, MAX_ROUTINE_CHOICES - 1).map((h) => ({
+      schedule: [minute, h, ...days].join(" "),
+      timezone: proposal.timezone,
+    })),
+  ];
+}
+
 export const CreateRoutineInput = z.object({
   title: z.string().trim().min(1).max(120),
   prompt: z.string().trim().min(1).max(4000),

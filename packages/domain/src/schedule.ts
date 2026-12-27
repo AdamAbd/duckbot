@@ -128,6 +128,12 @@ export function nextFireTime(expression: string | ParsedSchedule, timeZone: stri
   return null;
 }
 
+/** A schedule with a next time. For example, 31 February never comes. */
+export const FiringSchedule = ScheduleExpression.refine(
+  (value) => !ScheduleExpression.safeParse(value).success || nextFireTime(value, "UTC", new Date(0)) !== null,
+  { error: "This schedule has no date on which it can run" },
+);
+
 /** All fire times in `[from, to)`, in order. Used by the read-only week-strip agenda. */
 export function fireTimesBetween(expression: string, timeZone: string, from: Date, to: Date, limit = 500): Date[] {
   const parsed = parseSchedule(expression);

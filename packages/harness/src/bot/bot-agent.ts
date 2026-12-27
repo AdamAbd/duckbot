@@ -17,6 +17,9 @@ import {
   parseBotAgentName,
   presetPolicy,
   resolveBrain,
+  routineCard,
+  routineIdOfApproval,
+  selectedRoutineTime,
   INSTABOX_DEFAULT_API,
   instaboxSecret,
   interactiveBrain,
@@ -32,6 +35,8 @@ import {
   type ProfileProposal,
   type ChatMessage,
   type MessagePart,
+  type ResolveApprovalInput,
+  type RoutineCard,
   type RunOrigin,
   canonicalModelId,
   type SlotAssignment,
@@ -55,7 +60,7 @@ import { codedError, rpc } from "../hub/errors";
 import { ExecutorError } from "../coding/executors";
 import { chatFileKey, splitChatFiles } from "@duckbot/domain";
 import { errorFields, logEvent, redactSecrets } from "../observability/log";
-import { ApprovalStore } from "../permissions/approval-store";
+import { ApprovalStateError, ApprovalStore } from "../permissions/approval-store";
 import { modelAutoReviewer, type AutoReviewer, type ReviewAction } from "../permissions/auto-review";
 import { SecretLedger } from "../permissions/redaction";
 import { proactivityHooks, type BackgroundRunRequest, type BackgroundRunResult, type BotHandle } from "../seams";
@@ -100,6 +105,9 @@ import { hashReportToken, newReportToken, renderReportHtml, REPORT_PATH, reportR
 import type { StartSurfaceRunInput, StartSurfaceRunResult, StoredSurface, SurfaceRunEvent } from "../team/surface";
 import { teamTools, type TeamPort } from "../team/tools";
 import { emailConfig, emailSenderFor, EmailStore, emailTools, sendBotEmail } from "../surfaces/email";
+
+/** What the User sends with `approved`: changed arguments, or the selected time of a Routine card. */
+type ApprovalAnswer = Pick<ResolveApprovalInput, "editedArgs" | "choice">;
 
 /**
  * `BotAgent` DO: one per Bot, name `${userId}:${botId}` (derived by the Worker from the session,
@@ -1337,14 +1345,25 @@ export class BotAgent extends Agent<HarnessEnv> {
       runs.add(row.runId);
       if (row.status !== "pending") continue;
       const approved = item.status === "resolved" && item.payload?.approved === true;
-      await this.resolveAndSync(row.id, approved, approved ? item.payload?.editedArgs : undefined);
+      try {
+        await this.resolveAndSync(row.id, approved, approved ? { editedArgs: item.payload?.editedArgs } : {});
+      } catch (error) {
+        // The Approval stays open, for example at the limit of 20 Routines.
+        logEvent("warn", "approval.resolve_failed", { botId: this.ids.botId, ...errorFields(error) });
+      }
     }
     for (const runId of runs) await this.maybeContinue(runId, connectionId);
   }
 
-  private async resolveAndSync(id: string, approved: boolean, editedArgs?: unknown): Promise<Approval> {
+  private async resolveAndSync(id: string, approved: boolean, answer: ApprovalAnswer = {}): Promise<Approval> {
     const store = this.approvals();
-    const approval = await store.resolve(id, approved, editedArgs);
+    const asked = store.get(id);
+    const card = approved && asked ? routineCard(asked) : null;
+    // A retry, a second click, or a second Surface: the Routine exists, so show the first answer.
+    if (card && asked?.status === "approved") return asked;
+    const approval = card
+      ? await this.createRoutineFromCard(id, card, answer.choice)
+      : await store.resolve(id, approved, answer.editedArgs);
     this.broadcastApproval(id, approval.status, approval.runId);
     await this.coding().onApprovalResolved(id, approval.status);
     const row = store.getRow(id);
@@ -1360,6 +1379,33 @@ export class BotAgent extends Agent<HarnessEnv> {
       });
     }
     return approval;
+  }
+
+  /**
+   * `Create routine` on the card in chat. The first answer saves the Routine and the Approval in one
+   * write, so one card makes one Routine. An error (for example the limit) leaves the card open.
+   */
+  private async createRoutineFromCard(id: string, card: RoutineCard, choice?: number): Promise<Approval> {
+    const time = card.choices[choice ?? selectedRoutineTime(card)];
+    if (!time) throw codedError("bad_request", "Select one of the times on the card");
+    const engine = this.proactivity();
+    const routineId = routineIdOfApproval(id);
+    const selected = { ...card, schedule: time.schedule, timezone: time.timezone };
+    const store = this.approvals();
+    try {
+      await store.resolve(id, true, selected, () => engine.addRoutineFromCard(routineId, selected));
+    } catch (error) {
+      const first = store.get(id);
+      if (error instanceof ApprovalStateError && first?.status === "approved") return first;
+      throw error;
+    }
+    // The Routine and the answer are saved. Without its alarm, the next start adds it (`ensureSchedules`).
+    await engine
+      .scheduleRoutine(routineId)
+      .catch((error: unknown) =>
+        logEvent("error", "proactivity.schedule_failed", { botId: this.ids.botId, routineId, ...errorFields(error) }),
+      );
+    return store.get(id)!;
   }
 
   /** Continue a waiting run once every Approval of it is answered (one continuation only). */
@@ -1693,7 +1739,13 @@ export class BotAgent extends Agent<HarnessEnv> {
     const tools: HarnessTool[] = [
       requestSecretTool(port),
       ...memoryTools(this.memory(ledger ? ledger.redact.bind(ledger) : undefined)),
-      ...proactivityTools(engine, { background }),
+      ...proactivityTools(engine, {
+        background,
+        createdRoutine: (toolCallId) => {
+          const approval = this.approvals().byToolCall(toolCallId);
+          return approval ? engine.getRoutine(routineIdOfApproval(approval.id)) : null;
+        },
+      }),
       ...taskTools(this.taskStore(), engine, this.ids.botId, {
         board: () => this.taskBoard(),
         self: await this.selfHolder(),
@@ -2161,17 +2213,17 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   /** HTTP path (`POST /approvals/:id`): resolve in the store, then continue the run when all are answered. */
-  async resolveApproval(id: string, approved: boolean, editedArgs?: unknown): Promise<Approval> {
-    return rpc(() => this.resolveApprovalImpl(id, approved, editedArgs));
+  async resolveApproval(id: string, approved: boolean, answer?: ApprovalAnswer): Promise<Approval> {
+    return rpc(() => this.resolveApprovalImpl(id, approved, answer));
   }
 
-  private async resolveApprovalImpl(id: string, approved: boolean, editedArgs?: unknown): Promise<Approval> {
+  private async resolveApprovalImpl(id: string, approved: boolean, answer?: ApprovalAnswer): Promise<Approval> {
     if (!this.approvals().getRow(id)) {
       // An Approval mirrored from a Bot this Bot handed work to: that Bot's store decides.
       const mirrored = this.delegations().mirroredApproval(id);
-      if (mirrored) return (await this.peerStub(mirrored.peerBotId)).resolveApproval(id, approved, editedArgs);
+      if (mirrored) return (await this.peerStub(mirrored.peerBotId)).resolveApproval(id, approved, answer);
     }
-    const approval = await this.resolveAndSync(id, approved, editedArgs);
+    const approval = await this.resolveAndSync(id, approved, answer);
     if (approval.runId) await this.maybeContinue(approval.runId, null);
     return approval;
   }
