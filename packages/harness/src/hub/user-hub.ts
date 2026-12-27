@@ -152,6 +152,8 @@ const NO_ONBOARDING: StoredOnboarding = {
 export class UserHub extends Agent<HarnessEnv> {
   private db!: DrizzleSqliteDODatabase<typeof schema>;
   private deletions!: BotDeletions;
+  /** Answers in progress, by Secret request id. */
+  private readonly answering = new Map<string, Promise<unknown>>();
 
   override onStart(): void {
     migrateDurableObject(this.ctx.storage, schema.migrations);
@@ -380,11 +382,15 @@ export class UserHub extends Agent<HarnessEnv> {
    * returned. A `requestId` answers a masked card: the card's name, kind, and binding win.
    */
   async saveSecret(raw: unknown): Promise<SecretMetadata> {
-    return rpc(() => this.saveSecretImpl(raw));
+    return rpc(() => {
+      const input = SaveSecretInput.parse(raw);
+      const save = () => this.saveSecretImpl(input);
+      return input.requestId ? this.answerInTurn(input.requestId, save) : save();
+    });
   }
 
-  private async saveSecretImpl(raw: unknown): Promise<SecretMetadata> {
-    let input = SaveSecretInput.parse(raw);
+  private async saveSecretImpl(raw: SaveSecretInput): Promise<SecretMetadata> {
+    let input = raw;
     let request: SecretRequest | null = null;
     if (input.requestId) {
       request = await this.getSecretRequest(input.requestId);
@@ -442,13 +448,13 @@ export class UserHub extends Agent<HarnessEnv> {
       meta = this.toMetadata(row);
     }
     if (request) {
-      this.db
-        .update(schema.secretRequests)
-        .set({ status: "saved", resolvedAt: nowMs })
-        .where(eq(schema.secretRequests.id, request.id))
-        .run();
-      this.resolveDeskItemByRef("secret-request", request.id, "resolved");
+      this.closeSecretRequest(request, "saved");
       await this.afterSecretRequestSaved(request);
+      this.ctx.waitUntil(
+        this.reportSecretAnswer(request, "saved").catch((error: unknown) =>
+          logEvent("warn", "vault.answer_report_failed", { userId: this.userId, ...errorFields(error) }),
+        ),
+      );
     }
     if (input.kind === "model-key" && input.vendor) this.ensureVendor(input.vendor);
     logEvent("info", "vault.saved", { userId: this.userId, secretId: meta.id, kind: input.kind, backend });
@@ -690,18 +696,75 @@ export class UserHub extends Agent<HarnessEnv> {
     return row ? this.toRequest(row) : null;
   }
 
+  /**
+   * `Not now`: close the card and tell the Bot, so that it does not wait. The first answer wins:
+   * a card that another Surface already answered comes back with that answer.
+   */
   async cancelSecretRequest(id: string): Promise<SecretRequest | null> {
-    const row = this.db.select().from(schema.secretRequests).where(eq(schema.secretRequests.id, id)).get();
-    if (!row) return null;
-    if (row.status === "pending") {
-      this.db
-        .update(schema.secretRequests)
-        .set({ status: "cancelled", resolvedAt: Date.now() })
-        .where(eq(schema.secretRequests.id, id))
-        .run();
-      this.resolveDeskItemByRef("secret-request", id, "resolved");
+    return this.answerInTurn(id, async () => {
+      const request = await this.getSecretRequest(id);
+      if (request?.status !== "pending") return request;
+      this.closeSecretRequest(request, "cancelled");
+      // Onboarding goes back one step: choose a Model (A2), or the chips (A4).
+      const stored = this.getSetting<StoredOnboarding>(ONBOARDING_KEY);
+      if (stored?.secretRequestId === id) {
+        this.putSetting(ONBOARDING_KEY, { ...stored, step: null, secretRequestId: null });
+      }
+      logEvent("info", "vault.request_cancelled", { userId: this.userId, botId: request.botId, kind: request.kind });
+      try {
+        await this.reportSecretAnswer(request, "cancelled");
+      } catch (error) {
+        logEvent("warn", "vault.answer_report_failed", { userId: this.userId, ...errorFields(error) });
+        await this.schedule(30, "retrySecretAnswer", { requestId: id });
+      }
+      return this.getSecretRequest(id);
+    });
+  }
+
+  /** Scheduled when the Bot did not get a `Not now`. Never rename: stored alarms use this name. */
+  async retrySecretAnswer(payload: { requestId: string }): Promise<void> {
+    const request = await this.getSecretRequest(payload.requestId);
+    if (request?.status === "cancelled") await this.reportSecretAnswer(request, "cancelled");
+  }
+
+  /** One answer at a time for each card. Saving can take a moment, and `Not now` must not mix with it. */
+  private async answerInTurn<T>(requestId: string, answer: () => Promise<T>): Promise<T> {
+    const before = this.answering.get(requestId) ?? Promise.resolve();
+    const mine = before.catch(() => undefined).then(answer);
+    this.answering.set(requestId, mine);
+    try {
+      return await mine;
+    } finally {
+      if (this.answering.get(requestId) === mine) this.answering.delete(requestId);
     }
-    return this.getSecretRequest(id);
+  }
+
+  private closeSecretRequest(request: SecretRequest, status: "saved" | "cancelled"): void {
+    const nowMs = Date.now();
+    this.db
+      .update(schema.secretRequests)
+      .set({ status, resolvedAt: nowMs })
+      .where(eq(schema.secretRequests.id, request.id))
+      .run();
+    this.db
+      .update(schema.deskItems)
+      .set({
+        state: "resolved",
+        title: request.name,
+        body: status === "saved" ? "Saved to your Vault" : "Not added",
+        updatedAt: nowMs,
+      })
+      .where(and(eq(schema.deskItems.type, "secret-request"), eq(schema.deskItems.refId, request.id)))
+      .run();
+  }
+
+  /** Tell the Bot and its open Surfaces how the User answered. Name and status only, never the value. */
+  private async reportSecretAnswer(request: SecretRequest, status: "saved" | "cancelled"): Promise<void> {
+    const bot = (await getAgentByName(
+      this.env.BotAgent as unknown as DurableObjectNamespace<Agent<HarnessEnv>>,
+      `${this.userId}:${request.botId}`,
+    )) as unknown as Pick<BotAgent, "secretRequestAnswered">;
+    await bot.secretRequestAnswered({ requestId: request.id, name: request.name, status });
   }
 
   private toRequest(row: typeof schema.secretRequests.$inferSelect): SecretRequest {

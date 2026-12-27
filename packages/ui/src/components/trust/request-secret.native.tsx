@@ -16,14 +16,17 @@ export function RequestSecretCard({
   title,
   description = "Saved to your Vault. Chat, Memory and logs never see the value.",
   placeholder = "Paste key",
+  host,
   onSave,
+  onCancel,
   status = "idle",
   message,
   className,
 }: RequestSecretCardProps) {
   const [value, setValue] = useState("");
+  const busy = status === "saving" || status === "cancelling";
   const submit = () => {
-    if (!value) return;
+    if (!value || busy) return;
     onSave?.(value);
     setValue("");
   };
@@ -42,9 +45,22 @@ export function RequestSecretCard({
     );
   }
   return (
-    <ThreadCard className={className} title={title} description={description}>
-      <View className="flex-row items-start gap-2">
-        <View className="flex-1 flex-col gap-1.5">
+    <ThreadCard
+      className={className}
+      title={title}
+      description={
+        host ? (
+          <>
+            <Text className="text-muted-foreground">{description}</Text>
+            <Text className="text-muted-foreground">Used only with {host}</Text>
+          </>
+        ) : (
+          description
+        )
+      }
+    >
+      <View className="flex-row flex-wrap items-start justify-end gap-2">
+        <View className="min-w-48 flex-1 flex-col gap-1.5">
           <Input
             type="password"
             autoComplete="off"
@@ -54,15 +70,21 @@ export function RequestSecretCard({
             value={value}
             onValueChange={setValue}
             onSubmitEditing={submit}
-            disabled={status === "saving"}
+            disabled={busy}
             aria-invalid={status === "error" ? true : undefined}
           />
           {status === "error" && message ? <Text className="text-destructive">{message}</Text> : null}
         </View>
-        <Button onPress={submit} disabled={!value || status === "saving"} className="h-9">
+        <Button onPress={submit} disabled={!value || busy} className="h-9">
           {status === "saving" ? <Spinner className="size-4" color={COLOR.primaryForeground} /> : null}
-          Save
+          {status === "saving" ? "Saving…" : "Save"}
         </Button>
+        {onCancel ? (
+          <Button variant="outline" onPress={onCancel} disabled={busy} className="h-9">
+            {status === "cancelling" ? <Spinner className="size-4" /> : null}
+            Not now
+          </Button>
+        ) : null}
       </View>
     </ThreadCard>
   );

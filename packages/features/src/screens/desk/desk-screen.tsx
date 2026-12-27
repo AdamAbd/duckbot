@@ -39,6 +39,7 @@ import { useEffect, useRef, useState } from "react";
 import { AppPage } from "../../app/app-page";
 import { useDocumentTitle } from "../../app/route-frame";
 import { ApprovalBlock } from "../chat/approval-block";
+import { SecretRequestBlock } from "../chat/secret-card";
 import { LoadFailure } from "./load-failure";
 import { useNavigation, useSearchUpdater } from "../../navigation";
 import { characterOf, dayKey, hm, shortDay, useBotIndex, useTimezone } from "./shared";
@@ -221,9 +222,18 @@ function DeskItemCard({ item, bot }: { item: DeskItem; bot: Bot | undefined }) {
           };
       break;
     case "secret-request":
+      if (open)
+        return (
+          <Box className="flex flex-col gap-3">
+            <SecretRequestBlock
+              requestId={item.refId}
+              description={`${common.bot} asked for it. Saved to your Vault. Chat, Memory and logs never see the value.`}
+            />
+          </Box>
+        );
       props = {
         ...common,
-        kind: open ? "needs-you" : "done",
+        kind: "done",
         source: `Key · ${at}`,
         secondaryAction: gotIt,
         primaryAction: openChat,

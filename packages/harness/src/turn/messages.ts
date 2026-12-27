@@ -84,6 +84,29 @@ export function toModelMessages(
   return out;
 }
 
+/**
+ * The User selected `Not now` on a `request_secret` card: its stored tool result says so, and each
+ * later turn reads it. Returns the same array when nothing changes.
+ */
+export function declineSecretRequest(parts: MessagePart[], requestId: string): MessagePart[] {
+  const content = JSON.stringify({
+    status: "not_added",
+    requestId,
+    note: "The User selected Not now. Do not wait for this Secret, and do not ask again unless the User wants it.",
+  });
+  // After an Approval, the call is in an earlier message: read only the result.
+  const asked = (p: MessagePart): p is ToolResultPart =>
+    p.type === "tool-result" &&
+    p.content.includes('"status":"requested"') &&
+    p.content.includes(`"requestId":"${requestId}"`);
+  return parts.some(asked) ? parts.map((p) => (asked(p) ? { ...p, content } : p)) : parts;
+}
+
+/** Fixed sentence for the turn that continues after `Not now`. Secret names only. */
+export function notAddedNote(names: ReadonlyArray<string>): string {
+  return `Duck Bot: the User selected Not now for ${names.join(", ")}. It is not in Vault. Continue without it, or say in one sentence what you cannot do. Do not ask for it again unless the User wants it.`;
+}
+
 /** Builds the ordered parts of one assistant message from the AG-UI stream. */
 export class PartsBuilder {
   readonly parts: MessagePart[] = [];

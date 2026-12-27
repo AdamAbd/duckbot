@@ -218,6 +218,7 @@ export function useSaveSecret() {
       await qc.invalidateQueries({ queryKey: queryKeys.secrets });
       await qc.invalidateQueries({ queryKey: queryKeys.computers });
       await qc.invalidateQueries({ queryKey: queryKeys.me });
+      await qc.invalidateQueries({ queryKey: ["desk"] });
     },
   });
 }
@@ -419,7 +420,10 @@ export function useCancelSecretRequest() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.cancelSecretRequest(id),
-    onSuccess: (data) => qc.setQueryData(queryKeys.secretRequest(data.id), data),
+    onSuccess: async (data) => {
+      qc.setQueryData(queryKeys.secretRequest(data.id), data);
+      await qc.invalidateQueries({ queryKey: ["desk"] });
+    },
   });
 }
 
