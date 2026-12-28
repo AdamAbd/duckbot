@@ -297,6 +297,7 @@ export const emailThreads = sqliteTable(
 /**
  * Message ids seen or sent in a thread (normalized: lowercase, no angle brackets). Threading
  * matches `In-Reply-To` / `References` against these. Metadata only: never the body.
+ * One email to two Bots has one row in the thread of each Bot.
  */
 export const emailMessages = sqliteTable(
   "email_messages",
@@ -309,7 +310,12 @@ export const emailMessages = sqliteTable(
     direction: text("direction", { enum: ["in", "out"] }).notNull(),
     /** JSON array of ancestor ids (for the `References` of a reply). */
     references: text("references", { mode: "json" }).$type<string[]>().notNull(),
+    /**
+     * The Run of an inbound email. The next delivery uses the same id, and the Bot starts it one time.
+     * Null: an outbound email, or an inbound email from before this column. It never starts work.
+     */
+    runId: text("run_id"),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).default(now).notNull(),
   },
-  (t) => [primaryKey({ columns: [t.userId, t.messageId] }), index("email_messages_thread_idx").on(t.emailThreadId)],
+  (t) => [primaryKey({ columns: [t.userId, t.messageId, t.emailThreadId] }), index("email_messages_thread_idx").on(t.emailThreadId)],
 );

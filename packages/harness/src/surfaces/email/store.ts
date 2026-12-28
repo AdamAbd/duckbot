@@ -11,7 +11,7 @@ import { EmailSendError, markDailyLimit, type EmailSender } from "./sender";
 
 /**
  * D1 access for the Email Surface (tables `email_settings`, `email_threads`, `email_messages`,
- * migration `0004`). Every query is scoped by `user_id` resolved from the handle (inbound) or
+ * migrations `0004` and `0010`). Every query is scoped by `user_id` resolved from the handle (inbound) or
  * from the Bot's own Durable Object name (outbound), never from Model text.
  */
 export class EmailStore {
@@ -87,12 +87,20 @@ export class EmailStore {
     );
   }
 
-  async hasMessage(userId: string, messageId: string): Promise<boolean> {
+  /**
+   * The record of this message for this Bot. An inbound record without a Run id is from before migration `0010`:
+   * the email was handled, or it failed for good, so it counts for each Bot and never starts work.
+   */
+  async findMessage(userId: string, botId: string, messageId: string) {
     const row = await this.db
-      .prepare("SELECT 1 AS x FROM email_messages WHERE user_id = ?1 AND message_id = ?2")
-      .bind(userId, messageId)
-      .first();
-    return row !== null;
+      .prepare(
+        "SELECT t.id AS id, t.thread_id AS threadId, t.subject AS subject, m.run_id AS runId FROM email_messages m JOIN email_threads t ON t.id = m.email_thread_id WHERE m.user_id = ?1 AND m.message_id = ?2 AND (t.bot_id = ?3 OR (m.direction = 'in' AND m.run_id IS NULL)) ORDER BY m.run_id IS NULL DESC LIMIT 1",
+      )
+      .bind(userId, messageId, botId)
+      .first<EmailThreadRef & { runId: string | null }>();
+    if (!row) return null;
+    const { runId, ...thread } = row;
+    return { thread, runId };
   }
 
   async createThread(input: {
@@ -100,14 +108,15 @@ export class EmailStore {
     botId: string;
     subject: string;
     counterpart: string;
+    id?: string;
     threadId?: string;
   }): Promise<EmailThreadRef> {
-    const id = `eml_${crypto.randomUUID()}`;
+    const id = input.id ?? `eml_${crypto.randomUUID()}`;
     const threadId = input.threadId ?? `email_${crypto.randomUUID()}`;
     const at = this.now().getTime();
     await this.db
       .prepare(
-        "INSERT INTO email_threads (id, user_id, bot_id, thread_id, subject, counterpart, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+        "INSERT INTO email_threads (id, user_id, bot_id, thread_id, subject, counterpart, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7) ON CONFLICT (id) DO NOTHING",
       )
       .bind(id, input.userId, input.botId, threadId, input.subject, input.counterpart, at)
       .run();
@@ -120,12 +129,14 @@ export class EmailStore {
     messageId: string;
     direction: "in" | "out";
     references: string[];
-  }): Promise<boolean> {
+    /** Inbound only. */
+    runId?: string;
+  }): Promise<void> {
     const at = this.now().getTime();
-    const [inserted] = await this.db.batch([
+    await this.db.batch([
       this.db
         .prepare(
-          'INSERT OR IGNORE INTO email_messages (user_id, message_id, email_thread_id, direction, "references", created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)',
+          'INSERT OR IGNORE INTO email_messages (user_id, message_id, email_thread_id, direction, "references", run_id, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)',
         )
         .bind(
           input.userId,
@@ -133,11 +144,11 @@ export class EmailStore {
           input.emailThreadId,
           input.direction,
           JSON.stringify(input.references),
+          input.runId ?? null,
           at,
         ),
       this.db.prepare("UPDATE email_threads SET updated_at = ?1 WHERE id = ?2").bind(at, input.emailThreadId),
     ]);
-    return (inserted?.meta.changes ?? 0) > 0;
   }
 
   /** Newest message of a thread (the parent of a reply) with its ancestor chain. */
@@ -163,7 +174,7 @@ export class EmailStore {
       findOwner: (handle) => this.owner(handle),
       findBot: (userId, slug) => this.bot(userId, { slug }),
       findThread: (userId, botId, ids) => this.findThread(userId, botId, ids),
-      hasMessage: (userId, id) => this.hasMessage(userId, id),
+      findMessage: (userId, botId, id) => this.findMessage(userId, botId, id),
       createThread: (input) => this.createThread(input),
       recordMessage: (input) => this.recordMessage(input),
       startRun: opts.startRun,

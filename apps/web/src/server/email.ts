@@ -60,7 +60,9 @@ export async function handleInboundEmail(message: ForwardableEmailMessage): Prom
     });
   } catch (error) {
     logEvent("error", "email.failed", errorFields(error));
-    message.setReject("Message could not be processed");
+    // Email Routing then answers with a temporary error, and the mail server delivers the email again.
+    // `setReject()` is permanent: the email would be lost.
+    throw error;
   }
 }
 

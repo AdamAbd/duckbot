@@ -72,6 +72,11 @@ M21 notes (Message Actions in Groups and Channels):
 
 - The `GroupDO` migration `0002_unique_tusk` and the `ChannelDO` migration `0002_soft_marvel_apes` add the reactions and the quote of each message. They run by themselves in each Durable Object. Old messages have no `Show steps`.
 
+Email notes (one Run in each Bot, #191):
+
+- D1 migration `0010_email_each_bot` adds `email_messages.run_id` and lets one email have a row for each Bot. The new version reads this column, so apply it with `vp run web#db:migrate:remote` before the deploy that uses it. The earlier version continues to work after the migration.
+- Rows that exist before the deploy have no Run ID. A new delivery of these emails starts no work.
+
 Email go-live (owner steps; do them in the Cloudflare dashboard or with `cf`, not from an agent):
 
 1. Pick a domain (or subdomain) on a Cloudflare zone, for example `bots.example.com`. Set `DUCKBOT_EMAIL_DOMAIN=bots.example.com` for the deploy.

@@ -38,7 +38,7 @@ function fakeKv() {
 /** In-memory D1 stand-in with the same behavior as `EmailStore` for one User and one Bot. */
 function memoryEmail() {
   const threads = new Map<string, EmailThreadRef & { botId: string; counterpart: string }>();
-  const messages = new Map<string, { threadId: string; references: string[]; at: number }>();
+  const messages = new Map<string, { threadId: string; references: string[]; at: number; runId: string | null }>();
   const runs: Array<{ userId: string; botId: string; input: StartSurfaceRunInput }> = [];
   let seq = 0;
   const store: Pick<
@@ -64,8 +64,11 @@ function memoryEmail() {
     },
     createThread: async (input) => {
       seq += 1;
+      const id = input.id ?? `eml_${seq}`;
+      const same = threads.get(id);
+      if (same) return same;
       const ref = {
-        id: `eml_${seq}`,
+        id,
         threadId: input.threadId ?? `email_${seq}`,
         subject: input.subject,
         botId: input.botId,
@@ -76,9 +79,9 @@ function memoryEmail() {
     },
     recordMessage: async (input) => {
       seq += 1;
-      if (messages.has(input.messageId)) return false;
-      messages.set(input.messageId, { threadId: input.emailThreadId, references: input.references, at: seq });
-      return true;
+      if (messages.has(input.messageId)) return;
+      const { emailThreadId: threadId, references, runId = null } = input;
+      messages.set(input.messageId, { threadId, references, at: seq, runId });
     },
   };
   const port: InboundEmailPort = {
@@ -97,12 +100,18 @@ function memoryEmail() {
       }
       return null;
     },
-    hasMessage: async (_userId, id) => messages.has(id),
+    findMessage: async (_userId, botId, id) => {
+      const m = messages.get(id);
+      const thread = m && threads.get(m.threadId);
+      return thread?.botId === botId ? { thread, runId: m!.runId } : null;
+    },
     createThread: (input) => store.createThread(input),
     recordMessage: (input) => store.recordMessage(input),
     startRun: async (userId, botId, input) => {
+      const runId = input.runId!;
+      if (runs.some((r) => r.input.runId === runId)) return { status: "started", runId, repeated: true };
       runs.push({ userId, botId, input });
-      return { status: "started", runId: `run_${runs.length}` };
+      return { status: "started", runId };
     },
     newId: () => `id${++seq}`,
   };
