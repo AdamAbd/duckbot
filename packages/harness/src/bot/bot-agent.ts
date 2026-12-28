@@ -17,6 +17,7 @@ import {
   parseBotAgentName,
   presetPolicy,
   resolveBrain,
+  isTriggerChange,
   routineCard,
   routineIdOfApproval,
   selectedRoutineTime,
@@ -373,6 +374,12 @@ export class BotAgent extends Agent<HarnessEnv> {
         return (await hub.listApps())
           .filter((a) => a.status === "connected" && !disabled.includes(a.toolkit))
           .map((a) => a.name || a.toolkit);
+      },
+      appState: async (app) => {
+        const hub = await this.hub();
+        const usable = (await hub.appsConfigured()) && (await hub.listApps()).find((a) => a.toolkit === app);
+        if (!usable || usable.status !== "connected") return "not-connected";
+        return this.settings().disabledApps.includes(app) ? "off" : "connected";
       },
       putDesk: async (input) => {
         await (await this.hub()).putDeskItem(input);
@@ -1446,6 +1453,11 @@ export class BotAgent extends Agent<HarnessEnv> {
     const store = this.approvals();
     const asked = store.get(id);
     const card = approved && asked ? routineCard(asked) : null;
+    if (approved && asked?.status === "pending" && isTriggerChange(asked.toolName)) {
+      // An error leaves the card open. The User approves only the values on the card, never edited ones.
+      await this.proactivity().checkTriggerApproval(asked.toolName, asked.input);
+      answer = {};
+    }
     // A retry, a second click, or a second Surface: the Routine exists, so show the first answer.
     if (card && asked?.status === "approved") return { approval: asked, desk: Promise.resolve() };
     const approval = card

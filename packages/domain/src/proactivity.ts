@@ -307,13 +307,26 @@ export function isRoutineChange(toolName: string | undefined): boolean {
   return toolName !== undefined && ROUTINE_CHANGE_TOOLS.has(toolName);
 }
 
+/** Tools that change a Trigger. They follow the rule for Routines (harness.md §4). */
+const TRIGGER_CHANGE_TOOLS = ["create_trigger", "pause_trigger", "resume_trigger"] as const;
+export type TriggerChangeTool = (typeof TRIGGER_CHANGE_TOOLS)[number];
+
+export function isTriggerChange(toolName: string | undefined): toolName is TriggerChangeTool {
+  return TRIGGER_CHANGE_TOOLS.some((name) => name === toolName);
+}
+
 /** Tool that runs an App tool after an Approval. The real tool and its values are inside the input. */
 export const APP_APPROVAL_TOOL = "use_app_tool_with_approval";
 export const SEND_EMAIL_TOOL = "send_email";
 
 /** The User must read the values on the card first: no `Approve` in a notification, the dock, or a short card. */
 export function mustReadApproval(toolName: string | undefined): boolean {
-  return isRoutineChange(toolName) || toolName === "coding_agent" || toolName === SEND_EMAIL_TOOL;
+  return (
+    isRoutineChange(toolName) ||
+    isTriggerChange(toolName) ||
+    toolName === "coding_agent" ||
+    toolName === SEND_EMAIL_TOOL
+  );
 }
 
 /** Saved values of a Routine that an Approval shows. */
@@ -459,6 +472,18 @@ export const CreateTriggerInput = z.object({
   debounceMs: z.number().int().min(0).max(86_400_000).optional(),
 });
 export type CreateTriggerInput = z.infer<typeof CreateTriggerInput>;
+
+/** All values of a new Trigger that an Approval shows. An Approval from an older version has no `debounceMs`. */
+export const NewTrigger = CreateTriggerInput.required();
+export type NewTrigger = z.infer<typeof NewTrigger>;
+
+/** Saved values of a Trigger that an Approval shows. */
+export const TriggerSnapshot = NewTrigger.extend({ title: z.string(), status: z.enum(["active", "paused"]) });
+export type TriggerSnapshot = z.infer<typeof TriggerSnapshot>;
+
+/** A pause or a resume, with the values that the User saw. */
+export const SeenTrigger = z.object({ triggerId: z.string().min(1), trigger: TriggerSnapshot });
+export type SeenTrigger = z.infer<typeof SeenTrigger>;
 
 /** Stored Run record (Routine, Trigger, Heartbeat, Dreaming). User chat turns are not Runs. */
 export const RunRecord = z.object({
