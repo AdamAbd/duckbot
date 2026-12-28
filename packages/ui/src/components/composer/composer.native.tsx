@@ -15,7 +15,8 @@ import { Button } from "../ui/button.native";
 import { AddFilesDrawer } from "./add-files-drawer.native";
 import ComposerEditor, { type ComposerEditorRef, type EditorStatus, type EditorTrigger } from "./composer-editor.dom";
 import type { ComposerMention, ComposerProps, ComposerSubmit } from "./composer.types";
-import { filterPickerItems } from "./filter";
+import { splitFileNames } from "./file-names";
+import { filterPickerItems, knownFiles } from "./filter";
 import { useOnePress } from "./one-press";
 import { Picker } from "./picker.native";
 import type { PickerItem } from "./picker.types";
@@ -48,6 +49,7 @@ function plainMentions(
     ["/", skillItems],
   ] as const) {
     for (const item of items) {
+      if (item.file) continue;
       if (text.includes(`${trigger}${item.label}`)) out.push({ trigger, id: item.id, label: item.label });
     }
   }
@@ -89,7 +91,12 @@ export function Composer({
   const [height, setHeight] = React.useState(40);
   const [status, setStatus] = React.useState<EditorStatus>({ empty: !defaultValue, multiline: false, inCode: false });
   const [suggest, setSuggest] = React.useState<{ trigger: EditorTrigger; query: string } | null>(null);
-  const [text, setText] = React.useState(defaultValue ?? "");
+  const [text, setText] = React.useState(() =>
+    // The fallback has no File Names, only text.
+    splitFileNames(defaultValue ?? "")
+      .map((part) => (typeof part === "string" ? part : part.name))
+      .join(""),
+  );
 
   React.useEffect(() => {
     if (ready) return;
@@ -147,6 +154,9 @@ export function Composer({
   const multiline = useFallback ? text.includes("\n") || text.length > 40 : height > 44 || status.multiline;
   const expanded = attachments.length > 0 || multiline;
 
+  const known = [...knownFiles(mentionItems)].join(" ");
+  // The same array until the files change: it goes over the bridge.
+  const fileIds = React.useMemo(() => known.split(" ").filter(Boolean), [known]);
   const items = suggest ? filterPickerItems(suggest.trigger === "@" ? mentionItems : skillItems, suggest.query) : [];
 
   const send = () => {
@@ -274,6 +284,7 @@ export function Composer({
                   uploadFailed={failed}
                   locked={locked}
                   hasSkills={skillItems.length > 0}
+                  fileIds={fileIds}
                   theme={theme}
                   {...actions}
                 />

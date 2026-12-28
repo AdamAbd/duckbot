@@ -31,7 +31,7 @@ export async function copyRichText({ text, html }: { text: string; html?: string
   return copyText(text);
 }
 
-/** Copy Markdown as it is, and as rich text. */
-export function copyMarkdown(markdown: string): Promise<boolean> {
-  return copyRichText({ text: markdown, html: renderHtml(markdown, { allowHtml: false }) });
+/** Copy Markdown as it is, and as rich text. `source`: the Markdown of the rich text, if it is different. */
+export function copyMarkdown(markdown: string, source = markdown): Promise<boolean> {
+  return copyRichText({ text: markdown, html: renderHtml(source, { allowHtml: false }) });
 }
