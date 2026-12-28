@@ -73,7 +73,11 @@ export const GROUPS = [
     screens: ["empty", "list", "board", "filter", "no-match", "task-details", "removed", "new-task"],
   },
   { id: "09-account-settings", name: "Account settings", screens: ["settings-list", "account", "agent-consent"] },
-  { id: "10-models-and-providers", name: "Models and providers", screens: ["models", "provider", "add-provider"] },
+  {
+    id: "10-models-and-providers",
+    name: "Models and providers",
+    screens: ["models", "model-picker", "provider", "add-provider"],
+  },
   {
     id: "11-apps-and-vault",
     name: "Apps and Vault",

@@ -3,6 +3,7 @@ import { useEffect, useRef, type RefObject } from "react";
 import { useIsMobile } from "../../hooks/use-mobile";
 import { cn } from "../../lib/cn";
 import { ListCard, ListRow, SectionHeader } from "../list/list";
+import { ActionBar } from "../page/action-bar";
 import { Button } from "../ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
 import { currentTab, type SettingsModalProps } from "./settings-modal.types";
@@ -110,6 +111,7 @@ export function SettingsModal({
   action,
   actionVariant = "outline",
   children,
+  bottomBar,
   showIndex = false,
   onShowIndex,
   onLogOut,
@@ -195,6 +197,7 @@ export function SettingsModal({
               </DialogDescription>
               {children}
             </div>
+            {narrow && bottomBar ? <ActionBar>{bottomBar}</ActionBar> : null}
           </section>
         )}
       </DialogContent>
