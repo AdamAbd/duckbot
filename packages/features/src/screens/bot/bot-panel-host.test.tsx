@@ -3,7 +3,7 @@ import { duckAvatarSrc } from "@duckbot/ui";
 import { ApiError } from "@duckbot/data";
 import { presetPolicy, type BotSettings } from "@duckbot/domain";
 import { onlineManager } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { BOT, MemoryNavigation, Providers, USER, fakeClient, stubDom } from "../settings/test-utils";
 import { BotPanelHost } from "./bot-panel-host";
@@ -208,6 +208,20 @@ describe("BotPanelHost · name and instructions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     expect(api.saved.instructions).toBe("Write short answers.");
+  });
+
+  it("without a connection, a save fails at once and offers a retry", async () => {
+    const api = server();
+    api.updateBot.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    mount(PROFILE, api);
+    type(await field("Name"), "Planner");
+    act(() => onlineManager.setOnline(false));
+    save();
+    await screen.findByRole("button", { name: "Try again" });
+    expect((await field("Name")).value).toBe("Planner");
+    act(() => onlineManager.setOnline(true));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(api.saved.name).toBe("Planner"));
   });
 
   it("does not show an empty field when the instructions did not load", async () => {

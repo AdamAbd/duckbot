@@ -6,7 +6,7 @@ import { Button } from "../ui/button.native";
 import { Tabs, TabsList, TabsTrigger } from "../ui/tabs.native";
 import type { BotPanelProps, BotPanelView } from "./bot-panel.types";
 
-/** Mobile: the content of the Bot drawer. Same parts and copy as on web. */
+/** Mobile: the content of the Bot Panel, in a drawer. Same parts and copy as on web. */
 export function BotPanel({ bot, character, view, onViewChange, drillIn, onClose, children, className }: BotPanelProps) {
   return (
     <View aria-label={drillIn ? drillIn.title : bot} className={cn("min-h-0 w-full flex-1 flex-col", className)}>

@@ -3,6 +3,7 @@ import type { Bot, BotSettings } from "@duckbot/domain";
 import {
   Box,
   Button,
+  ButtonAction,
   Field,
   FieldError,
   FieldLabel,
@@ -14,6 +15,7 @@ import {
   Skeleton,
   Text,
   Textarea,
+  useIsMobile,
 } from "@duckbot/ui";
 import { BookOpen, BrainCircuit, Calendar, Laptop, Link2 } from "lucide-react";
 import { LoadFailure } from "../../desk/load-failure";
@@ -33,6 +35,9 @@ type Change = { target: { value: string } };
 /** Name and Instructions. `Save` and `Cancel` show only when there is a change. */
 function Identity({ profile }: { profile: ReturnType<typeof useBotProfile> }) {
   const { settings, name, instructions, nameError, instructionsError, saving } = profile;
+  const phone = useIsMobile();
+  // In a drawer, the buttons are 44 px high and use the full width.
+  const SaveButton = phone ? ButtonAction : Button;
   return (
     <Box className="flex flex-col gap-4">
       <Field data-invalid={nameError ? true : undefined}>
@@ -78,18 +83,18 @@ function Identity({ profile }: { profile: ReturnType<typeof useBotProfile> }) {
         </Box>
       ) : null}
       {profile.changed ? (
-        <Box className="flex flex-row gap-2">
-          <Button
+        <Box className={phone ? "flex flex-col gap-2" : "flex flex-row gap-2"}>
+          <SaveButton
             disabled={Boolean(nameError ?? instructionsError)}
             loading={saving}
             loadingLabel="Saving…"
             onClick={() => void profile.save()}
           >
             {profile.failed ? "Try again" : "Save"}
-          </Button>
-          <Button variant="outline" disabled={saving} onClick={profile.cancel}>
+          </SaveButton>
+          <SaveButton {...(phone ? { tone: "secondary" } : { variant: "outline" })} disabled={saving} onClick={profile.cancel}>
             Cancel
-          </Button>
+          </SaveButton>
         </Box>
       ) : null}
     </Box>

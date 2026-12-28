@@ -1484,7 +1484,14 @@ export function useUpdateBot(bot: string) {
   const invalidate = useInvalidateBots();
   const qc = useQueryClient();
   return useMutation({
+    // Without a connection, the save must fail and not wait: the User then sees the error and can try again.
+    networkMode: "always",
     mutationFn: (body: RouteBody<"updateBot">) => api.updateBot(bot, body),
+    // The server can save the name and then fail on the instructions.
+    onError: () => {
+      void invalidate();
+      void qc.invalidateQueries({ queryKey: queryKeys.botSettings(bot) });
+    },
     onSuccess: async (saved, { instructions }) => {
       // The screens show the saved text also when the reads below fail.
       qc.setQueryData<Bot[]>(queryKeys.bots, (all) => all?.map((b) => (b.id === saved.id ? saved : b)));
