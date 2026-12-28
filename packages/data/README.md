@@ -146,7 +146,8 @@ M5 (Multi-Bot) and M6 (Group and Channel). Group and Channel ids come from the s
 |---|---|---|
 | `createBot` | `POST /api/bots` | New specialist Bot (`name`, `description`, `instructions`, `character`). It starts read-only. `201`. The number of Bots has no limit. |
 | `updateBot` | `PATCH /api/bots/:bot` | Name, description, instructions, character. |
-| `deleteBot` | `DELETE /api/bots/:bot` | Stop its Runs and delete its Durable Object and row. The Chief of Staff cannot be deleted (`409`). |
+| `deleteBot` | `DELETE /api/bots/:bot` | Delete the Bot and all its private data. `200 deleted`, or `202 deleting` when a step failed: send it again, or wait. `?id=` is the id of the Bot that the User saw (`404` if a different Bot has this address). The Chief of Staff cannot be deleted (`409`). |
+| `exportBot` | `GET /api/bots/:bot/export` | `{ filename, mimeType, content }`: one Markdown file with the chats and the Memory, without Secret values. |
 | `pauseBot` | `POST /api/bots/:bot/pause` | `{ paused }`. A paused Bot starts no turn, Routine, Heartbeat, or Handoff. |
 | `listDelegations` | `GET /api/bots/:bot/delegations` | Handoffs that this Bot started (`delegate_task`, `message_bot`), newest first. |
 | `delegationAction` | `POST /api/bots/:bot/delegations/:id` | Handoff `{ action: "pause" }` or `{ action: "reassign", bot }`. |
@@ -239,6 +240,8 @@ M3: `useComputers` (polls presence every 15 s), `useComputerAction`, `useConfirm
 M5/M6: `useCreateBot`, `useUpdateBot`, `useDeleteBot`, `usePauseBot`, `useOpenHandoffs(bots, workKey)`, `useDelegationAction`, `useShareLongTerm`, `useGroups`, `useGroupState`, `useCreateGroup`, `useUpdateGroup`, `useDeleteGroup`, `usePostGroupMessage`, `useGroupRoundActions` (`continueRounds`, `requestSummary`), `useChannels`, `useChannelState`, `useThread(channel, thread | null)`, `useCreateChannel`, `useUpdateChannel`, `useDeleteChannel`, `usePostThread`, `usePostReply`, `useSetThreadLabels`, `useContinueThread`, `useSetChannelSubscriptions`, `useReports`, `useRevokeReport`, `useSurfaceLive(kind, key)` (opens the Group or Channel socket, refetches on each event and each connection, reconnects after 2 s).
 
 M7: `useTasks(query, { refetchInterval? })` (`label` filter), `useTask(task | null)`, `useCreateTask`, `useMoveTask` (moves the card at once and rolls back when the server refuses), `useUpdateTask`, `useReleaseTask`, `useLinkTaskThread`, `useUnlinkTaskThread`, `useAgents`, `useRevokeAgent`, `useConsentInfo`, `useDecideConsent`. Helper: `signedOAuthQuery(search)` (the signed query of a sign-in or consent page; the client `signInEmail` with `oauthQuery` continues an agent's authorization and returns `{ url }`).
+
+M23: `useDeleteBot({ onDone, onFailed })` (`onDone` gets `deleted` or `deleting`; only `deleted` is success), `useExportBot`, `useRefreshBots`, `useWork(bot, { enabled, refreshMs })`.
 
 M8: `useEmailSettings({ enabled? })`, `useUpdateEmailSettings`. Theme: `useUpdateMe` with `{ theme }`. `FeaturesRoot` applies the stored Theme through `Platform.applyTheme?(choice)` (web and Desktop: `createDocumentTheme()` toggles `.dark`, `color-scheme`, and `data-theme`, and follows `prefers-color-scheme` under `system`; Desktop also sets the native window theme; mobile: `Uniwind.setTheme`). The last choice is cached in storage key `duckbot.theme` so the first paint is right.
 

@@ -4,7 +4,7 @@ import type { ConversationSummary } from "@duckbot/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useMemo, useState } from "react";
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { NavigationProvider, parseSearch, resolveHref, type Navigation } from "../navigation";
 import { RegistryOutlet } from "../routes";
 import { BOT, NOW, USER, fakeClient, fakeStorage, stubDom } from "../screens/settings/test-utils";
@@ -84,7 +84,7 @@ const message = (id: string, createdAt: string) => ({
 });
 
 /** One start of the app on this device. */
-function openApp(href: string) {
+function openApp(href: string, methods: Parameters<typeof fakeClient>[0] = {}) {
   const client = fakeClient({
     me: async () => ({ user: server.user, bots: server.bots }),
     listBots: async () => server.bots,
@@ -108,6 +108,7 @@ function openApp(href: string) {
     listDelegations: async () => [],
     listDesk: async () => ({ needsYou: server.needsYou, doneWhileAway: [] }),
     chatSocketUrl: () => "ws://test",
+    ...methods,
   });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   const platform = createBrowserPlatform();
@@ -465,4 +466,79 @@ it("the Thread Panel and the Bot Panel never open together (#49)", async () => {
   expect(await screen.findByText("Thread")).toBeTruthy();
   expect(document.querySelectorAll('[data-slot="right-panel"]')).toHaveLength(1);
   expect(screen.queryByRole("tab", { name: "Policy" })).toBeNull();
+});
+
+describe("Delete Bot (#86)", () => {
+  const withBots = (...bots: (typeof server.bots)[number][]) => {
+    server.bots = bots;
+    server.conversations = bots.map((b) => summary("bot", b.id));
+  };
+  const lists = {
+    listRoutines: async () => ({ routines: [], triggers: [], agenda: [] }),
+    activeWork: async () => [],
+  };
+
+  it("the Bot leaves the sidebar, its draft goes, and the User goes to the Chief of Staff", async () => {
+    withBots(BOT, SPECIALIST);
+    values.set("duckbot.draft.user.u_1.bot.research-bot", "An old draft");
+    values.set("duckbot.draft.user.u_1.bot.research-bot-2", "Another Bot");
+    const app = openApp("/chat/research-bot?panel=profile&delete=1", {
+      ...lists,
+      deleteBot: async () => {
+        withBots(BOT);
+        return { status: "deleted" };
+      },
+    });
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete Research Bot?" });
+    const confirm = within(dialog).getByRole<HTMLButtonElement>("button", { name: "Delete Bot" });
+    await waitFor(() => expect(confirm.disabled).toBe(false));
+    // The Composer saves its text 150 ms after a change.
+    await act(async () => {
+      await new Promise((done) => setTimeout(done, 250));
+    });
+    await act(async () => void fireEvent.click(confirm));
+    await waitFor(() => expect(app.path()).toBe("/chat/chief-of-staff"));
+    expect(app.search()).toEqual({});
+    await waitFor(() => expect(screen.queryByText("Research Bot")).toBeNull());
+    expect(values.has("duckbot.draft.user.u_1.bot.research-bot")).toBe(false);
+    expect(values.get("duckbot.draft.user.u_1.bot.research-bot-2")).toBe("Another Bot");
+  });
+
+  it("a deletion that is not complete stays visible, also when the list has no such Bot", async () => {
+    withBots(BOT, SPECIALIST);
+    const app = openApp("/chat/research-bot?panel=profile&delete=1", {
+      ...lists,
+      deleteBot: async () => {
+        withBots(BOT);
+        return { status: "deleting" };
+      },
+    });
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete Research Bot?" });
+    const confirm = within(dialog).getByRole<HTMLButtonElement>("button", { name: "Delete Bot" });
+    await waitFor(() => expect(confirm.disabled).toBe(false));
+    await act(async () => void fireEvent.click(confirm));
+    expect((await within(dialog).findByRole("alert")).textContent).toContain("Some data is not deleted yet");
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    await waitFor(() => expect(screen.getByRole("alertdialog", { name: "Delete Research Bot?" })).toBeTruthy());
+    expect(app.path()).toBe("/chat/research-bot");
+    fireEvent.click(within(screen.getByRole("alertdialog")).getAllByRole("button", { name: "Close" })[0]!);
+    await waitFor(() => expect(app.path()).toBe("/chat/chief-of-staff"));
+  });
+
+  it("another Surface removes the Bot from the sidebar and leaves its chat", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      withBots(BOT, SPECIALIST);
+      const app = openApp("/chat/research-bot", lists);
+      await waitFor(() => expect(screen.getAllByText("Research Bot").length).toBeGreaterThan(0));
+      withBots(BOT);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(16_000);
+      });
+      await waitFor(() => expect(app.path()).toBe("/chat/chief-of-staff"));
+      await waitFor(() => expect(screen.queryByText("Research Bot")).toBeNull());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

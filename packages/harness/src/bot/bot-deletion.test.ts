@@ -5,6 +5,9 @@ import { botAgentName, type BotDeletion, type ChannelView, type GroupView, type 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { HarnessEnv } from "../env";
 import { RelayCore } from "../relay/relay-core";
+import { DEV_VAULT_MASTER_KEY } from "../permissions/vault-crypto";
+import { EmailStore } from "../surfaces/email/store";
+import { processInboundEmail } from "../surfaces/email/inbound";
 import { fakeDoStorage, tableNames } from "../testing/do-sqlite";
 import { echoModel } from "../turn/echo-model";
 import type { TurnModel } from "../turn/run-turn";
@@ -508,6 +511,24 @@ describe("Delete Bot", () => {
     );
   });
 
+  it("keeps the Secrets, the Apps, the settings and the Tasks that are not of this Bot", async () => {
+    const w = await seeded();
+    const hub = w.hubDb();
+    for (const table of tableNames(hub)) {
+      if (/^cf_agents|^__|migrations|^bot_deletions$/.test(table) || rows(hub, table).length > 0) continue;
+      seed(hub, table, "the User");
+    }
+    const { shared_profile: _, cf_agents_schedules: _alarms, bot_deletions: _state, ...before } = dump(hub);
+    expect(Object.keys(before)).toEqual(expect.arrayContaining(["secrets", "settings"]));
+    const ofOthers = (list: Row[]) => list.filter((r) => !MENTION.test(JSON.stringify(r)));
+    const tasks = rows(w.botDb(NEIGHBOR), "tasks");
+    expect(tasks.length).toBeGreaterThan(0);
+    expect(await w.hub().deleteBot(VICTIM)).toEqual(DELETED);
+    const after = dump(hub);
+    for (const [table, list] of Object.entries(before)) expect(after[table], table).toEqual(ofOthers(list));
+    expect(rows(w.botDb(NEIGHBOR), "tasks")).toEqual(tasks);
+  });
+
   it("posts Task ready in the Thread of a Task that waited only on a Task of the Bot", async () => {
     const w = await seeded();
     for (const id of [CHIEF, VICTIM, NEIGHBOR]) w.botDb(id).exec("DELETE FROM tasks");
@@ -732,5 +753,144 @@ describe("A Bot in deletion", () => {
       w.hub().putDeskItem({ type: "routine", botId: VICTIM, refId: "ref_9", title: "Late" }),
     ).rejects.toThrow("[not_found]");
     expect(JSON.stringify(rows(w.hubDb(), "desk_items"))).not.toMatch(MENTION);
+  });
+});
+
+describe("Late work after the deletion", () => {
+  const surfaceRun = {
+    kind: "group" as const,
+    runId: "run_late",
+    targetId: "grp_1",
+    threadId: "group:grp_1",
+    prompt: "private late prompt",
+    systemPrompt: "",
+    meta: {},
+  };
+
+  it("a Heartbeat, a Routine, a Trigger, a Desktop or a Coding Agent makes no data", async () => {
+    const w = await seeded();
+    expect(await w.hub().deleteBot(VICTIM)).toEqual(DELETED);
+    const late: Array<[string, (bot: Instance<"BotAgent">) => Promise<unknown>]> = [
+      ["heartbeat", (bot) => bot.heartbeat()],
+      ["dream", (bot) => bot.dream()],
+      ["fireRoutine", (bot) => bot.fireRoutine({ routineId: "rtn_1" })],
+      ["receiveTriggerEvent", (bot) => bot.receiveTriggerEvent({ eventId: "evt_1" } as never)],
+      ["codingRunEvent", (bot) => bot.codingRunEvent({ runId: "run_bot_1" } as never)],
+      ["onExecutorOnline", (bot) => bot.onExecutorOnline()],
+      ["startSurfaceRun", (bot) => bot.startSurfaceRun(surfaceRun)],
+      ["startCodingRun", (bot) => bot.startCodingRun({ agent: "codex", prompt: "private" })],
+      ["exportBot", (bot) => bot.exportBot("bot-1")],
+      ["addLongTerm", (bot) => bot.addLongTerm("private late fact")],
+    ];
+    for (const [name, call] of late) {
+      // Before the Durable Object restarts, and after it.
+      for (const restart of [false, true]) {
+        if (restart) w.crash("BotAgent", "user_1:bot_1");
+        await call(w.bot(VICTIM)).catch(() => undefined);
+        expect(dump(w.botDb(VICTIM))["cf_agents_schedules"] ?? [], name).toEqual([]);
+        w.expectNothingLeft();
+      }
+    }
+  });
+
+  it("an email finds no Bot, and an email that found it before makes no data", async () => {
+    const w = await seeded();
+    seed(w.d1, "email_settings", "user_1", { user_id: "user_1", handle: "alex", allowed_senders: "[]" });
+    const port = new EmailStore(w.env.DB as never).inboundPort({
+      domain: "duckbot.test",
+      requireAuth: false,
+      startRun: (_user, id, input) => w.bot(id).startSurfaceRun(input),
+    });
+    const send = (id: string, inbound = port) =>
+      processInboundEmail(
+        {
+          to: "bot-1.alex@duckbot.test",
+          raw: `From: user_1@example.com\r\nTo: bot-1.alex@duckbot.test\r\nMessage-ID: <${id}@x>\r\nSubject: private\r\n\r\nprivate text`,
+        },
+        inbound,
+      );
+    // The deletion runs between the lookup of the Bot and the start of the Run.
+    const slow = {
+      ...port,
+      createThread: async (input: Parameters<typeof port.createThread>[0]) => {
+        expect(await w.hub().deleteBot(VICTIM)).toEqual(DELETED);
+        return port.createThread(input);
+      },
+    };
+    await send("m1", slow).catch(() => undefined);
+    w.expectNothingLeft();
+    expect(await send("m2")).toEqual({ status: "rejected", reason: "unknown-bot" });
+    w.expectNothingLeft();
+  });
+});
+
+describe("Download first", () => {
+  /** A value with a quote and lines, a value that is a part of another one, and a value like a normal word. */
+  const VALUES = {
+    CHAT_KEY: 'chat"value\nsecond-line-4711',
+    SHORT_KEY: "harbor-77",
+    TOOL_KEY: "harbor-77-lantern-9921",
+    MEMORY_KEY: "quiet-meadow-3308",
+  };
+
+  async function withSecrets() {
+    const w = await seeded();
+    w.env.VAULT_MASTER_KEY = DEV_VAULT_MASTER_KEY;
+    const db = w.botDb(VICTIM);
+    // The seeded rows have no real message parts.
+    for (const table of ["messages", "long_term_memory", "activity_log", "memory_changelog"])
+      db.exec(`DELETE FROM "${table}"`);
+    const binding = { host: "api.example.com", header: "authorization", scheme: "Bearer " };
+    for (const [name, value] of Object.entries(VALUES))
+      await w.hub().saveSecret({ name, kind: "tool", vendor: null, binding, value, backend: "built-in" });
+    const message = (id: string, thread: string, role: string, parts: unknown[]) =>
+      seed(db, "messages", VICTIM, { id, thread_id: thread, role, parts: JSON.stringify(parts), seq: 1 });
+    message("m1", "main", "user", [{ type: "text", content: `My key is ${VALUES.CHAT_KEY}, keep it` }]);
+    message("m2", "main", "assistant", [
+      {
+        type: "tool-call",
+        id: "c1",
+        name: "http",
+        arguments: JSON.stringify({ key: VALUES.CHAT_KEY }),
+        state: "complete",
+      },
+      {
+        type: "tool-result",
+        toolCallId: "c1",
+        content: JSON.stringify({ token: VALUES.TOOL_KEY, basic: btoa(VALUES.TOOL_KEY) }),
+      },
+      { type: "text", content: "The build passed" },
+    ]);
+    message("m3", "group:grp_1", "assistant", [{ type: "text", content: "Said in the Group" }]);
+    // Saved before the User added the Secret, so the write did not remove it.
+    seed(db, "long_term_memory", VICTIM, {
+      id: "mem_9",
+      content: `The door code is ${VALUES.MEMORY_KEY}`,
+      source: "user",
+    });
+    return w;
+  }
+
+  it("has the chats and the Memory, and no Secret value", async () => {
+    const w = await withSecrets();
+    const { content, filename } = await w.bot(VICTIM).exportBot("bot-1");
+    expect(filename).toMatch(/^bot-1-\d{4}-\d\d-\d\d\.md$/);
+    expect(content).toContain("My key is [secret], keep it");
+    expect(content).toContain("The build passed");
+    expect(content).toContain("The door code is [secret]");
+    // This message stays in the Group.
+    expect(content).not.toContain("Said in the Group");
+    const parts = ["second-line-4711", "harbor", "lantern", "9921", btoa(VALUES.TOOL_KEY), "quiet-meadow", "3308"];
+    for (const part of parts) expect(content).not.toContain(part);
+    expect(content).not.toContain('chat"value');
+    expect(content).not.toContain('chat\\"value');
+    // The download changes nothing.
+    expect(rows(w.botDb(VICTIM), "messages")).toHaveLength(3);
+  });
+
+  it("gives no file when the Secret values cannot be read", async () => {
+    const w = await withSecrets();
+    vi.spyOn(w.hub(), "secretValuesForRedaction").mockRejectedValue(new Error("not reachable"));
+    await expect(w.bot(VICTIM).exportBot("bot-1")).rejects.toThrow("not reachable");
   });
 });

@@ -632,8 +632,9 @@ export class UserHub extends Agent<HarnessEnv> {
    * Every stored Secret value of this User, for redaction only (ADR 0008, D4). The User's own
    * BotAgent keeps the list in memory and scrubs Memory writes with it. Never log or persist it.
    * Infisical values are best effort: an unreachable Infisical skips them, pattern redaction still runs.
+   * `complete`: throw instead, for a file that leaves Duck Bot.
    */
-  async secretValuesForRedaction(): Promise<string[]> {
+  async secretValuesForRedaction({ complete = false }: { complete?: boolean } = {}): Promise<string[]> {
     const values: string[] = [];
     const rows = this.db.select().from(schema.secrets).all();
     if (rows.length > 0) {
@@ -651,10 +652,14 @@ export class UserHub extends Agent<HarnessEnv> {
       try {
         const { client } = await this.infisical();
         for (const ext of external) {
-          const value = await client.getSecretValue(ext.name).catch(() => null);
+          const value = await client.getSecretValue(ext.name).catch((error: unknown) => {
+            if (complete) throw error;
+            return null;
+          });
           if (value) values.push(value);
         }
       } catch (error) {
+        if (complete) throw error;
         logEvent("warn", "vault.redaction_values_failed", { userId: this.userId, ...errorFields(error) });
       }
     }

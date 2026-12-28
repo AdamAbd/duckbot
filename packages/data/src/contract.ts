@@ -196,6 +196,8 @@ export const ChangelogQuery = z.object({
   limit: z.coerce.number().int().min(1).max(500).optional(),
 });
 export const LongTermQuery = z.object({ q: z.string().max(200).optional() });
+/** The ID keeps a late second request away from a new Bot with the same name. */
+export const DeleteBotQuery = z.object({ id: z.string().optional() });
 export const ExportQuery = z.object({ format: MemoryExportFormat.default("markdown") });
 export const RoutinesQuery = z.object({
   bot: z.string().optional(),
@@ -1185,13 +1187,20 @@ export const API = {
     response: Bot,
     summary: "Bot Panel Profile: name, description, instructions, duckvatar character.",
   }),
+  exportBot: route({
+    method: "GET",
+    path: "/api/bots/:bot/export",
+    body: undefined,
+    response: MemoryExportFile,
+    summary: "`Download first`: the chats and the Memory of one Bot in one Markdown file, without Secret values.",
+  }),
   deleteBot: route({
     method: "DELETE",
     path: "/api/bots/:bot",
     body: undefined,
     response: BotDeletion,
     summary:
-      "Delete a specialist Bot and all its private data. `deleting` (202): a step failed and the server tries it again; the same request reports the state. The Chief of Staff cannot be deleted (409).",
+      "Delete a specialist Bot and all its private data. `deleting` (202): a step failed and the server tries it again; the same request reports the state. With `?id=`, the Bot must also have this ID. The Chief of Staff cannot be deleted (409).",
   }),
   pauseBot: route({
     method: "POST",

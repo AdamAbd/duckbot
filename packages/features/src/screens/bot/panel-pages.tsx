@@ -33,6 +33,7 @@ export const BOT_TABS: Record<Exclude<BotPanelView, "memory">, ComponentType<Bot
     <ProfileTab
       bot={bot}
       onDrill={(view) => open("profile", { view })}
+      onDelete={() => open("profile", { delete: "1" })}
       onOpenRoutines={() => navigate(`/routines?bot=${encodeURIComponent(bot.slug)}`)}
     />
   ),

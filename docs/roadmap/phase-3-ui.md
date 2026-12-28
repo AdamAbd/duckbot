@@ -135,7 +135,7 @@ The `In the code today` column comes from the code. It names the phase that adde
 | Routine changes | Phase 1: a Bot can create, change, resume, or delete a Routine without a question, also in a background Run | The User confirms each change, also with *Act freely*. A change from a background Run needs an Approval ([harness.md](../architecture/harness.md)) | M22 |
 | Policy tabs | Phase 1: Advanced Mode shows the controls for each Action Class | The tabs `Simple` and `Custom` are always there. Advanced Mode controls only the detail of the work steps | M23 |
 | Vault | Phase 1: a list of Secrets and a separate Infisical part | The same rows, search, and `+` as Models and Skills | M23 |
-| Delete Bot | Phase 2: the server can delete a Bot, but no screen uses it | A last row in `Profile` and in `Your Bots`, with one dialog. Permanent, with `Download first` | M23. The row in `Your Bots` needs [M28](phase-3-expansion.md#m28-shared-bots) |
+| Delete Bot | Phase 2: the server can delete a Bot, but no screen uses it. Since [#86](https://github.com/AdamAbd/duckbot/issues/86), `Profile` has it | A last row in `Profile` and in `Your Bots`, with one dialog. Permanent, with `Download first` | M23. The row in `Your Bots` needs [M28](phase-3-expansion.md#m28-shared-bots) |
 | Activity Log | Phase 1: plain text rows in Bot Panel | One card with an icon, a title, one line of detail, and the time for each event. A day filter and a search ([harness.md](../architecture/harness.md)) | M23 |
 | Buttons that wait | Phase 1 and Phase 2: some buttons in Settings show a dimmed spinner. Other buttons are only dimmed | One `Loading` state in Button: a spinner and a short label, not dimmed ([rule](#button-states)) | M20 |
 | Account | Phase 1: all parts on one page. Phase 2: `Agents with access` in Apps | [phase-3-account.md](phase-3-account.md) | M41 and M42 |
@@ -312,7 +312,7 @@ Each shared component must keep one prop contract with `.web.tsx` and `.native.t
 
 - Move the existing functions of account settings, Models, Apps, Skills, Vault, Bot settings and notifications to the new layout. M36 to M47 add the new functions.
 - Add the two tab groups, the settings search, the `General` tab, the Usage tabs, and the catalog layout from the same table.
-- Add the new Bot Panel, the Policy tabs `Simple` and `Custom`, and `Delete Bot`. The deletion is permanent. `Download first` exports the chats and Memory. The current export has only Memory.
+- Add the new Bot Panel, the Policy tabs `Simple` and `Custom`, and `Delete Bot`. The deletion is permanent. `Download first` exports the chats and Memory. `Delete Bot` in `Profile` is done in [#86](https://github.com/AdamAbd/duckbot/issues/86).
 - Complete the deletion on the server. Done in [#85](https://github.com/AdamAbd/duckbot/issues/85): see [Bot Deletion](../architecture/cloudflare.md#bot-deletion).
 - Show all four Effort levels where the Model supports them.
 

@@ -303,3 +303,13 @@ it("leaves no value in the list, the errors, the logs, or plain storage", async 
   for (const place of places)
     for (const value of ["value-one-0001", "value-two-0002", CLIENT_SECRET]) expect(place).not.toContain(value);
 });
+
+it("a list for a file that leaves Duck Bot is complete, or there is no list", async () => {
+  const { hub } = start();
+  await hub.connectInfisical(connection);
+  await hub.saveSecret(token("value-one-0001"));
+  expect(await hub.secretValuesForRedaction({ complete: true })).toContain("value-one-0001");
+  fake.state.infisicalSecrets.clear();
+  expect(await hub.secretValuesForRedaction()).toEqual(expect.not.arrayContaining(["value-one-0001"]));
+  await expect(hub.secretValuesForRedaction({ complete: true })).rejects.toThrow();
+});

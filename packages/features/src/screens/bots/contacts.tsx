@@ -5,6 +5,7 @@ import {
   useGroups,
   useMarkConversationRead,
   usePageVisible,
+  useRefreshBots,
 } from "@duckbot/data";
 import {
   messageTime,
@@ -62,6 +63,14 @@ export function useSidebarRows(): { pinned: SidebarItem[]; recent: SidebarItem[]
   const channels = useChannels();
   const conversations = useConversations();
   const visible = usePageVisible();
+  const refreshBots = useRefreshBots();
+  // Only the conversations poll. A Bot that is not in a newer list was deleted on another Surface.
+  const isGone =
+    conversations.dataUpdatedAt > bots.dataUpdatedAt &&
+    Boolean(bots.data?.some((b) => !conversations.data?.some((c) => c.kind === "bot" && c.id === b.id)));
+  useEffect(() => {
+    if (isGone) refreshBots();
+  }, [isGone, refreshBots]);
   const timeZone = session.me?.user.timezone ?? "UTC";
   const now = new Date();
   const row = (kind: ConversationKind, item: { id: string; createdAt: string }, path: string, idle?: string) => {

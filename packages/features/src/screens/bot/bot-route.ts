@@ -1,8 +1,8 @@
 import type { BotPanelView } from "@duckbot/ui";
 
 /**
- * Bot Panel address (routes.md "Bot Panel"): `/chat/<bot>?panel=<tab>` plus `&view=`, `&mode=`
- * and `&export=memory`. The Memory views belong to the Memory screens; this host only links them.
+ * Bot Panel address (routes.md "Bot Panel"): `/chat/<bot>?panel=<tab>` plus `&view=`, `&mode=`,
+ * `&export=memory` and `&delete=1`. The Memory views belong to the Memory screens; this host only links them.
  */
 export type ProfileView = "models" | "apps" | "skills" | "computers";
 export type MemoryDrill = "profile" | "long-term" | "changes" | "activity" | "export";
@@ -13,7 +13,7 @@ export type BotPanelState =
   | { tab: "memory"; drill: MemoryDrill | null };
 
 /** Every query param the Bot Panel owns (removed on close). */
-export const BOT_PANEL_PARAMS = ["panel", "view", "mode", "export"] as const;
+export const BOT_PANEL_PARAMS = ["panel", "view", "mode", "export", "delete"] as const;
 
 /** The names in the address. `brain` and `computer` are earlier names, which old links still have. */
 const PROFILE_VIEWS = new Map<string | null, ProfileView>([
@@ -51,12 +51,16 @@ export function resolveBotPanel(search: URLSearchParams): BotPanelState | null {
   return null;
 }
 
-export function botPanelParams(tab: BotPanelView, extra: { view?: string; mode?: string; export?: string } = {}) {
+export function botPanelParams(
+  tab: BotPanelView,
+  extra: { view?: string; mode?: string; export?: string; delete?: string } = {},
+) {
   return {
     panel: tab,
     view: extra.view ?? null,
     mode: extra.mode ?? null,
     export: extra.export ?? null,
+    delete: extra.delete ?? null,
   };
 }
 

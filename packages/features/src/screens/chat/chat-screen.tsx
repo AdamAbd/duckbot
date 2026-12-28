@@ -64,9 +64,9 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AppPage } from "../../app/app-page";
 import { BotTextWithGenUi, useGenUiFormSubmit } from "./genui-block";
 import { useFeaturesConfig } from "../../app/config";
-import { NotFoundScreen, useDocumentTitle, useRouteParams } from "../../app/route-frame";
+import { NotFoundScreen, Redirect, useDocumentTitle, useRouteParams } from "../../app/route-frame";
 import { useSendWith } from "../../app/send-with";
-import { useSession } from "../../app/session";
+import { homePath, useSession } from "../../app/session";
 import { useNavigation, useSearchUpdater } from "../../navigation";
 import { appLogo } from "../settings/catalog";
 import { CodingRunCard } from "../computer/coding-run-card";
@@ -131,7 +131,15 @@ const B1_CHIPS = ["Triage my inbox", "Plan my week", "Find a time with Sam"] as 
 export function ChatScreen() {
   const { bot = "" } = useRouteParams();
   const session = useSession();
-  const row = session.me?.bots.find((b) => b.slug === bot);
+  const { search } = useNavigation();
+  const found = session.me?.bots.find((b) => b.slug === bot);
+  const [last, setLast] = useState(found);
+  if (found && found !== last) setLast(found);
+  // The Bot was deleted while its chat was open, here or on another Surface. The Delete Bot dialog closes first:
+  // it can still show that the deletion is not complete.
+  const gone = !found && last?.slug === bot;
+  if (gone && search["delete"] === undefined) return <Redirect to={homePath(session.me)} />;
+  const row = found ?? (gone ? last : undefined);
   if (!row) return <NotFoundScreen />;
   return <ChatThread key={bot} bot={bot} botName={row.name} character={row.character ?? "chief-of-staff"} />;
 }

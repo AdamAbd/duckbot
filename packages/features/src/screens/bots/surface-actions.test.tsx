@@ -259,7 +259,15 @@ describe.each(PLACES)("Message Actions in a %s (#52)", (_name, place, thread) =>
     await t.actionsOf("The price is 12.");
     expect(within(t.area()).getByRole("img", { name: `Scout and ${BOT.name} reacted 👍` }).textContent).toBe("👍2");
     await t.key("The price is 12.", "e");
+    // The reaction must not disappear between the answer of the server and the new list.
+    const shown: boolean[] = [];
+    const watch = new MutationObserver(() => shown.push(t.area().querySelector('[aria-label^="You, Scout"]') !== null));
+    watch.observe(document.body, { subtree: true, childList: true, attributes: true });
     await act(async () => void fireEvent.click(await screen.findByRole("button", { name: "React 👍" })));
+    await act(() => new Promise((done) => setTimeout(done, 50)));
+    watch.disconnect();
+    expect(shown.slice(shown.indexOf(true))).not.toContain(false);
+    expect(shown).toContain(true);
     expect(t.react).toHaveBeenCalledExactlyOnceWith(place === "group" ? "grp_1" : "prices", "m_bot", "👍");
     const mine = within(t.area()).getByRole("button", {
       name: `You, Scout and ${BOT.name} reacted 👍. Remove`,

@@ -59,7 +59,7 @@ function CenterSpinner() {
  */
 const RouteMatchesAddressContext = createContext(true);
 
-function Redirect({ to }: { to: string }) {
+export function Redirect({ to }: { to: string }) {
   const nav = useNavigation();
   const current = useContext(RouteMatchesAddressContext);
   useEffect(() => {

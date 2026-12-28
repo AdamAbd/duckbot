@@ -15,6 +15,7 @@ import {
 import type {
   Approval,
   Bot,
+  BotDeletion,
   BotSettings,
   BrainOverrides,
   ChannelView,
@@ -38,7 +39,7 @@ import {
   type ReactNode,
 } from "react";
 import { ApiError, type ApiClient, type SignInInput, type SignUpInput } from "./client";
-import type { PauseAllResponse, RouteBody } from "./contract";
+import type { MeResponse, PauseAllResponse, RouteBody } from "./contract";
 import { activeTurn, type LiveState, type LiveStore } from "./live";
 import { usePlatform, type PushPermission } from "./platform";
 
@@ -574,6 +575,18 @@ export function useActiveWork(bot: string, store: LiveStore, refreshMs: number) 
     refetchInterval: refreshMs,
     // An old answer can say that work still runs.
     staleTime: 0,
+  });
+}
+
+/** The same work, for a page without the live store of the chat. */
+export function useWork(bot: string, { enabled, refreshMs }: { enabled: boolean; refreshMs: number }) {
+  const api = useApiClient();
+  return useAuthQuery({
+    queryKey: queryKeys.work(bot),
+    queryFn: () => api.activeWork(bot),
+    refetchInterval: refreshMs,
+    staleTime: 0,
+    enabled,
   });
 }
 
@@ -1221,9 +1234,13 @@ export function useDreamNow(bot: string) {
 // -------------------------------------------------- Routines, Runs, Tasks (M2)
 
 /** Read-only week agenda, Routines, and Triggers. Routines change only through chat. */
-export function useRoutines(query: { bot?: string; from?: string; to?: string } = {}) {
+export function useRoutines(
+  query: { bot?: string; from?: string; to?: string } = {},
+  { enabled = true }: { enabled?: boolean } = {},
+) {
   const api = useApiClient();
   return useAuthQuery({
+    enabled,
     queryKey: queryKeys.routines(query.bot, query.from, query.to),
     queryFn: () => api.listRoutines(query),
   });
@@ -1695,10 +1712,66 @@ export function useUpdateBot(bot: string) {
   });
 }
 
-export function useDeleteBot() {
+/** `Download first`: returns `{ filename, mimeType, content }`. The Surface saves it. */
+export function useExportBot() {
   const api = useApiClient();
-  const invalidate = useInvalidateBots();
-  return useMutation({ mutationFn: (bot: string) => api.deleteBot(bot), onSuccess: invalidate });
+  return useMutation({
+    mutationFn: (bot: string) => api.exportBot(bot),
+    networkMode: "always",
+  });
+}
+
+type DeletedBot = Pick<Bot, "id" | "slug" | "name">;
+
+/**
+ * Delete Bot. `deleting`: a step failed. The server tries it again, and the same request reports the state.
+ * `onDone` and `onFailed` also run when the page that sent the request is closed.
+ */
+export function useDeleteBot(options: {
+  onDone: (status: BotDeletion["status"], bot: DeletedBot) => void;
+  onFailed: (bot: DeletedBot) => void;
+}) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    // Offline, fail now. A deletion that waits would go out later without a click.
+    networkMode: "always",
+    mutationFn: async (bot: DeletedBot): Promise<BotDeletion> => {
+      try {
+        return await api.deleteBot(bot.slug, bot.id);
+      } catch (error) {
+        // The answer to an earlier request was lost, or the server finished the deletion by itself.
+        if (error instanceof ApiError && error.status === 404) return { status: "deleted" };
+        throw error;
+      }
+    },
+    onSuccess: ({ status }, bot) => {
+      if (status === "deleted") {
+        // At once: no list shows the Bot when the refresh fails.
+        const others = <T extends { id: string }>(list: T[] | undefined) => list?.filter((b) => b.id !== bot.id);
+        qc.setQueryData<Bot[]>(queryKeys.bots, others);
+        qc.setQueryData<MeResponse>(queryKeys.me, (me) => me && { ...me, bots: others(me.bots) ?? [] });
+        // A new Bot with the same name must not show the old chats.
+        qc.removeQueries({ queryKey: queryKeys.bot(bot.slug) });
+        void qc.invalidateQueries({ queryKey: queryKeys.bots, exact: true });
+        void qc.invalidateQueries({ queryKey: queryKeys.me });
+        for (const queryKey of [queryKeys.conversations, queryKeys.groups, queryKeys.channels, ["desk"], ["tasks"]])
+          void qc.invalidateQueries({ queryKey });
+        void qc.invalidateQueries({ queryKey: ["routines"] });
+      }
+      options.onDone(status, bot);
+    },
+    onError: (_error, bot) => options.onFailed(bot),
+  });
+}
+
+/** Load the list of Bots again, for example after another Surface deleted one. */
+export function useRefreshBots() {
+  const qc = useQueryClient();
+  return useCallback(() => {
+    void qc.invalidateQueries({ queryKey: queryKeys.bots, exact: true });
+    void qc.invalidateQueries({ queryKey: queryKeys.me });
+  }, [qc]);
 }
 
 /** Bot Panel `Pause this Bot`. `onDone` also runs when the panel is closed. */

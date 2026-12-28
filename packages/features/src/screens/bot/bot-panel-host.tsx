@@ -24,6 +24,7 @@ import {
   resolveBotPanel,
   type MemoryDrill,
 } from "./bot-route";
+import { DeleteBotDialog } from "./delete-bot-dialog";
 import { MemoryTab } from "./pages/memory";
 import { BOT_PAGES, BOT_TABS, type BotPageProps } from "./panel-pages";
 
@@ -133,7 +134,21 @@ function OpenPanel({ slug, renderMemory }: { slug: string; renderMemory?: BotPan
     view: state.tab,
     onViewChange: (view) => set(botPanelParams(view)),
     ...(drillTitle ? { drillIn: { title: drillTitle, onBack: back } } : {}),
-    children: body,
+    children: (
+      <>
+        {body}
+        {/* It stays when the list loses the Bot, so that a failure stays visible. */}
+        {state.tab === "profile" && !state.drill ? (
+          <DeleteBotDialog
+            key={slug}
+            bot={bot}
+            open={nav.search.get("delete") === "1"}
+            onClose={() => nav.setParams({ delete: null }, { replace: true })}
+            onDeleted={() => nav.setParams(closedBotPanelParams(), { replace: true })}
+          />
+        ) : null}
+      </>
+    ),
   };
   if (!phone) return <BotPanel {...panel} onClose={close} onEscape={drillTitle ? back : close} />;
   const web = (PLATFORM as string) === "web";
