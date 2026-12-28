@@ -364,6 +364,13 @@ export class GroupEngine {
     return this.db.select().from(schema.messages).where(eq(schema.messages.id, id)).get();
   }
 
+  /** The saved text of one Bot message, and its Bot. Also in an archived Group: it only reads data. */
+  botReply(messageId: string): { botId: string; text: string } {
+    const message = this.row(messageId);
+    if (message?.authorKind !== "bot" || !message.botId) throw new Error("[not_found] Message not found");
+    return { botId: message.botId, text: message.text };
+  }
+
   /** The User adds, changes or removes one reaction. It only saves data: it wakes no Bot and counts no round. */
   setReaction(messageId: string, sent: string | null): SurfaceMessageReactions {
     this.requireOpen();

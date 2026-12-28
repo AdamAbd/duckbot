@@ -659,6 +659,161 @@ describe("Speak to type (#213)", () => {
   });
 });
 
+describe("Read aloud (#216)", () => {
+  const KEY = "sample-speech-key-0001";
+  const TEXT = "Move the **meeting** to [Friday](https://example.com/a).\n\n```\ncode\n```";
+  const SPOKEN = "Move the meeting to Friday.";
+  const echo = { model: { vendor: "openai", model: ECHO_MODEL_ID }, effort: "low" };
+  const openai = { model: { vendor: "openai", model: "gpt-4o-mini-tts" }, voice: "coral" };
+  const eleven = { model: { vendor: "elevenlabs", model: "eleven_v4" }, voice: "voice_1" };
+  const mp3 = () => new Response("sample mp3", { headers: { "content-type": "audio/mpeg" } });
+  const voices = (...ids: string[]) =>
+    Response.json({ voices: ids.map((id) => ({ voice_id: id, name: id })), has_more: false });
+
+  function start(
+    speech: object | null,
+    answer: (url: string, init: RequestInit) => Response | Promise<Response> = mp3,
+    markdown = TEXT,
+  ) {
+    const t = setup();
+    const requests: { url: string; headers: Headers; body: unknown; redirect: unknown }[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      const body = typeof init.body === "string" ? JSON.parse(init.body) : null;
+      requests.push({ url: String(url), headers: new Headers(init.headers), body, redirect: init.redirect });
+      return answer(String(url), init);
+    });
+    const report = vi.fn(async () => undefined);
+    Object.assign(t.hub, {
+      getModelSlots: async () => ({ main: echo, background: echo, backup: null, advanced: { speech } }),
+      resolveModelKey: async () => KEY,
+      reportModelRequest: report,
+      secretValuesForRedaction: async () => ["vault-value-0001"],
+    });
+    const bot = t.boot();
+    let seq = 0;
+    const save = (id: string, role: "user" | "assistant", threadId = "main") =>
+      t.db
+        .insert(schema.messages)
+        .values({ id, threadId, role, parts: [{ type: "text", content: markdown }], seq: (seq += 1), createdAt: 1 })
+        .run();
+    save("reply", "assistant");
+    save("question", "user");
+    save("work", "assistant", "group:1");
+    const usage = async () =>
+      (await bot.usage([new Date().toISOString().slice(0, 10)], "UTC")).rows.map((r) => [r.vendor, r.inputTokens]);
+    return { bot, requests, report, usage, read: () => bot.readMessage("reply") };
+  }
+  const logs = () =>
+    JSON.stringify([console.log, console.info, console.warn, console.error].map((log) => vi.mocked(log).mock?.calls));
+  const heard = ({ audio }: { audio: ArrayBuffer }) => new TextDecoder().decode(audio);
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it("sends the words of the saved reply to OpenAI, and counts the call for the Bot", async () => {
+    const { read, requests, usage } = start(openai);
+    const reply = await read();
+    expect([heard(reply), reply.cut]).toEqual(["sample mp3", false]);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({
+      url: "https://api.openai.com/v1/audio/speech",
+      body: { model: "gpt-4o-mini-tts", voice: "coral", input: SPOKEN, response_format: "mp3" },
+      redirect: "manual",
+    });
+    expect(requests[0]!.headers.get("authorization")).toBe(`Bearer ${KEY}`);
+    expect(await usage()).toEqual([["openai", 0]]);
+    expect(logs()).not.toMatch(/meeting|sample-speech-key/);
+  });
+
+  it("sends the words to ElevenLabs with its own key header", async () => {
+    const { read, requests, usage } = start(eleven, (url) => (url.includes("/v2/voices") ? voices("voice_1") : mp3()));
+    expect(heard(await read())).toBe("sample mp3");
+    const [list, speech] = requests;
+    expect(new URL(list!.url).searchParams.get("voice_ids")).toBe("voice_1");
+    expect(speech).toMatchObject({
+      url: "https://api.elevenlabs.io/v1/text-to-speech/voice_1?output_format=mp3_44100_128",
+      body: { text: SPOKEN, model_id: "eleven_v4" },
+      redirect: "manual",
+    });
+    expect([speech!.headers.get("xi-api-key"), speech!.headers.get("authorization")]).toEqual([KEY, null]);
+    expect(await usage()).toEqual([["elevenlabs", 0]]);
+  });
+
+  it("uses a voice that the Model has when the saved one is gone", async () => {
+    const tts1 = start({ model: { vendor: "openai", model: "tts-1" }, voice: "marin" });
+    await tts1.read();
+    expect(tts1.requests[0]!.body).toMatchObject({ voice: "alloy" });
+    const gone = start(eleven, (url) =>
+      !url.includes("/v2/voices") ? mp3() : url.includes("voice_ids") ? voices() : voices("voice_9", "voice_2"),
+    );
+    await gone.read();
+    expect(gone.requests.at(-1)!.url).toContain("/text-to-speech/voice_2?");
+    // The key cannot read the list.
+    const noList = start(eleven, (url) => (url.includes("/v2/voices") ? new Response("", { status: 401 }) : mp3()));
+    await noList.read();
+    expect(noList.requests.at(-1)!.url).toContain("/text-to-speech/voice_1?");
+    expect(noList.report).not.toHaveBeenCalledWith("elevenlabs", "key_refused", expect.any(Number));
+  });
+
+  it.each([
+    ["OpenAI", openai, "openai"],
+    ["ElevenLabs", eleven, "elevenlabs"],
+  ])("does not send a failed request to %s again, and hides the text of the vendor", async (_name, model, vendor) => {
+    const { read, requests, report, usage } = start(model, (url) =>
+      url.includes("/v2/voices") ? voices("voice_1") : new Response(`${KEY} ${SPOKEN}`, { status: 503 }),
+    );
+    await expect(read()).rejects.toThrow("[conflict] The Speech Model did not answer.");
+    expect(requests.filter((r) => !r.url.includes("/v2/voices"))).toHaveLength(1);
+    expect(report).toHaveBeenCalledWith(vendor, "unavailable", expect.any(Number));
+    expect(await usage()).toEqual([]);
+    expect(logs()).toContain("speech.failed");
+    expect(logs()).not.toMatch(/meeting|sample-speech-key/);
+  });
+
+  it("reads only a saved reply of this chat", async () => {
+    const { bot, requests } = start(openai);
+    for (const id of ["question", "work", "other"]) await expect(bot.readMessage(id)).rejects.toThrow("[not_found]");
+    expect(requests).toEqual([]);
+  });
+
+  it("redacts Vault values, and refuses a reply with only code", async () => {
+    const secret = start(openai, mp3, "The key is `vault-value-0001`.");
+    await secret.read();
+    expect(JSON.stringify(secret.requests[0]!.body)).not.toContain("vault-value-0001");
+    const code = start(openai, mp3, "```\ncode\n```");
+    await expect(code.read()).rejects.toThrow("[bad_request] This reply has no text to read.");
+    expect(code.requests).toEqual([]);
+  });
+
+  it("reads the first part of a long reply", async () => {
+    const { bot, requests } = start(openai);
+    expect((await bot.readReply("One more sentence. ".repeat(400))).cut).toBe(true);
+    expect((requests[0]!.body as { input: string }).input.length).toBeLessThanOrEqual(4096);
+  });
+
+  it("uses the own Model of the Bot, also `None`, and nothing without a Speech Model", async () => {
+    const { bot, read, requests } = start(openai);
+    await bot.setBrain({ advanced: { speech: { model: { vendor: "openai", model: "tts-1" }, voice: "nova" } } });
+    await read();
+    expect(requests[0]!.body).toMatchObject({ model: "tts-1", voice: "nova" });
+    await bot.setBrain({ advanced: { speech: null } });
+    await expect(read()).rejects.toThrow("[conflict] Select a Speech Model in Settings first.");
+    expect(requests).toHaveLength(1);
+  });
+
+  it("a pause stops the request", async () => {
+    let signal: AbortSignal | undefined;
+    const { bot, read, usage } = start(openai, (_url, init) => {
+      signal = init.signal!;
+      return new Promise<Response>(() => {});
+    });
+    const result = expect(read()).rejects.toThrow("[conflict]");
+    await vi.waitFor(() => expect(signal).toBeDefined());
+    await bot.setPaused(true);
+    await result;
+    expect(signal!.aborted).toBe(true);
+    expect(await usage()).toEqual([]);
+  });
+});
+
 describe("A message that the Surface sends again (#53)", () => {
   const frame = (runId: string, text: string) =>
     JSON.stringify({

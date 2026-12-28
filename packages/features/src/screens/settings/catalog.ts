@@ -16,6 +16,8 @@ export const VENDOR_STARTER_MODELS: Record<ModelVendor, string[]> = {
   "workers-ai": ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/openai/gpt-oss-120b"],
   "vercel-ai-gateway": ["openai/gpt-5-mini", "anthropic/claude-sonnet-4.5"],
   "openai-compatible": [],
+  // The page of each Model in https://elevenlabs.io/docs/overview/models, 29 December 2026.
+  elevenlabs: ["eleven_v4", "eleven_v4_turbo", "eleven_multilingual_v2", "eleven_flash_v2_5"],
 };
 
 export const SUGGESTED_MODELS: Partial<Record<ModelVendor, string[]>> = {
@@ -39,6 +41,11 @@ const MODEL_LABELS: Record<string, { label: string; note?: string }> = {
   "meta-llama/llama-3.3-70b-instruct": { label: "Llama 3.3 70B", note: "Meta" },
   "typesafe/jev-1.16": { label: "Jev 1.16" },
   "typesafe/jev-1.13": { label: "Jev 1.13" },
+  "gpt-4o-mini-tts": { label: "GPT-4o mini TTS" },
+  eleven_v4: { label: "Eleven v4" },
+  eleven_v4_turbo: { label: "Eleven v4 Turbo" },
+  eleven_multilingual_v2: { label: "Multilingual v2" },
+  eleven_flash_v2_5: { label: "Flash v2.5" },
   "duckbot-echo": { label: "Echo", note: "Test model" },
 };
 
@@ -68,6 +75,7 @@ export const VENDOR_LOGOS: Partial<Record<ModelVendor, AppLogoName>> = {
   openrouter: "openrouter",
   "workers-ai": "cloudflare",
   "vercel-ai-gateway": "vercel",
+  elevenlabs: "elevenlabs",
 };
 
 /** Model-family marks for model rows and pickers (Figma: Claude starburst, not the Anthropic mark). */
@@ -78,6 +86,7 @@ export const MODEL_LOGOS: Partial<Record<ModelVendor, AppLogoName>> = {
   openrouter: "openrouter",
   "workers-ai": "cloudflare",
   "vercel-ai-gateway": "vercel",
+  elevenlabs: "elevenlabs",
 };
 
 /** The problem beside the name of a provider, and what repairs it. */
@@ -102,6 +111,7 @@ export const ADDABLE_VENDORS: ModelVendor[] = [
   "openrouter",
   "workers-ai",
   "vercel-ai-gateway",
+  "elevenlabs",
 ];
 
 export const VENDOR_BLURBS: Record<ModelVendor, string> = {
@@ -112,6 +122,7 @@ export const VENDOR_BLURBS: Record<ModelVendor, string> = {
   "workers-ai": "Cloudflare account ID and API token",
   "vercel-ai-gateway": "Multiple providers with one gateway key",
   "openai-compatible": "Your own endpoint",
+  elevenlabs: "Voices that read answers aloud",
 };
 
 // ------------------------------------------------------------------------ Apps

@@ -41,6 +41,7 @@ import { NotFoundScreen, useDocumentTitle, useRouteParams } from "../../app/rout
 import { useNavigation, useSearchUpdater } from "../../navigation";
 import { useUserText } from "../../app/config";
 import { copySelection } from "../chat/message-actions";
+import { useReadAloud } from "../chat/use-read-aloud";
 import { useOutbox, type Deliver } from "../chat/outbox";
 import { saveQuoteDraft } from "../chat/quote-draft";
 import { useSurfaceReactions } from "../chat/reaction-outbox";
@@ -284,6 +285,11 @@ function ChannelThreads({
   const time = useSurfaceTime();
   const members = useMemo(() => memberIndex(channel.members), [channel.members]);
   const handoffs = useHandoffRows(channel.members, state.working);
+  const readAloud = useReadAloud(
+    `channel.${channel.slug}`,
+    placeOf(channel.slug),
+    channel.members.map((m) => m.slug),
+  );
 
   const visibleThreads = state.threads.filter((t) => !isHiddenChannelPost(t.opening));
   const items: MessageListItem[] = visibleThreads.map((t) => {
@@ -297,7 +303,7 @@ function ChannelThreads({
             post={t.opening}
             members={members}
             timeZone={time.timeZone}
-            surface={{ archived: channel.archived, reactionsOf, onReply: (quote) => onReply(t.id, quote) }}
+            surface={{ archived: channel.archived, reactionsOf, readAloud, onReply: (quote) => onReply(t.id, quote) }}
           />
           <Labels labels={t.labels} />
           {t.replies.replyCount > 0 ? (
@@ -358,6 +364,11 @@ function ThreadPanelHost({
   const members = useMemo(() => memberIndex(channel.members), [channel.members]);
   const time = useSurfaceTime();
   const handoffs = useHandoffRows(channel.members, detail.data?.working ?? [])(`channel:${channel.id}:${thread}`);
+  const readAloud = useReadAloud(
+    draftKey,
+    placeOf(slug),
+    channel.members.map((m) => m.slug),
+  );
   const d = load === "missing" ? undefined : detail.data;
   const retry = () => detail.refetch();
   const deliver: Deliver = (message, idempotencyKey, quote) => {
@@ -369,6 +380,7 @@ function ThreadPanelHost({
   const surface: SurfaceActions = {
     archived: channel.archived,
     reactionsOf,
+    readAloud,
     onReply: (quote) => composer.current?.reply(quote),
     // The mobile app has no way to scroll the panel to a message.
     linkTo: (messageId) =>

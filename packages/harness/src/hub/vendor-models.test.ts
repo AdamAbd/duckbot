@@ -117,3 +117,18 @@ it("asks OpenRouter for each type, and reads the main output", async () => {
     "typesafe/jev-1.16 decision",
   ]);
 });
+
+it("lists only the speech Models of ElevenLabs, with its own key header (#216)", async () => {
+  const request: typeof fetch = async (url, init) => {
+    expect(url).toBe("https://api.elevenlabs.io/v1/models");
+    const headers = new Headers(init?.headers);
+    expect([headers.get("xi-api-key"), headers.get("authorization")]).toEqual(["fake", null]);
+    return Response.json([
+      { model_id: "eleven_v4", name: "Eleven v4", can_do_text_to_speech: true },
+      { model_id: "eleven_voice_changer_v2", can_do_text_to_speech: false },
+    ]);
+  };
+  expect(await discoverModels("elevenlabs", null, async () => "fake", request)).toEqual([
+    { id: "eleven_v4", type: "speech" },
+  ]);
+});

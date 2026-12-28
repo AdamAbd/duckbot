@@ -25,6 +25,7 @@ import type {
   GroupView,
   ModelCatalog,
   ModelFavorites,
+  ModelRef,
   ModelSlots,
   TaskStatus,
   TaskView,
@@ -922,6 +923,16 @@ export function useSetVaultDefault() {
 }
 
 // ------------------------------------------------------------------ Model vendors
+
+/** The voices of a Speech Model. */
+export function useSpeechVoices(model: ModelRef | null) {
+  const api = useApiClient();
+  return useAuthQuery({
+    queryKey: ["settings", "voices", model?.vendor, model?.model],
+    queryFn: () => api.listSpeechVoices(model!),
+    enabled: model !== null,
+  });
+}
 
 export function useVendors() {
   const api = useApiClient();

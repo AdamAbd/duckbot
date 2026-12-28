@@ -51,6 +51,7 @@ export function messageActions({
   text,
   source,
   onlyFiles = false,
+  onReadAloud,
   onEdit,
   steps,
   onRetry,
@@ -65,6 +66,8 @@ export function messageActions({
   source?: string | undefined;
   /** The text is the file names, because the message has no words. It has no paragraph to copy or select. */
   onlyFiles?: boolean;
+  /** Only for a saved Bot reply, when its Bot has a Speech Model (`useReadAloud`). */
+  onReadAloud?: (() => void) | undefined;
   /** Only for the last message of the User. */
   onEdit?: (() => void) | undefined;
   /** Only for a reply with hidden steps (`stepsOf` in `thread-model.ts`). */
@@ -109,6 +112,11 @@ export function messageActions({
             onAction: (part) => part && tell(copyRichText(part)),
           },
           { id: "select-text", label: "Select text", places: ["touch"] },
+        ] satisfies MessageAction[])
+      : []),
+    ...(onReadAloud
+      ? ([
+          { id: "read-aloud", label: "Read aloud", places: ["more", "touch"], onAction: () => onReadAloud() },
         ] satisfies MessageAction[])
       : []),
     ...(onEdit

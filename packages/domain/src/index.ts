@@ -40,4 +40,5 @@ export * from "./vendor-policy";
 export * from "./web-address";
 export * from "./work";
 export * from "./audio";
+export * from "./speech";
 export * from "./chat-files";

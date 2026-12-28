@@ -70,7 +70,7 @@ import {
   type ActionClass,
   type McpServerInfo,
   type McpToolReview,
-  type ModelRef,
+  ModelRef,
   type ModelVendor,
   type OnboardingState,
   type OnboardingStep,
@@ -78,6 +78,8 @@ import {
   type SecretBinding,
   type SecretMetadata,
   type SecretRequest,
+  SPEECH_ONLY_VENDORS,
+  type SpeechVoice,
   type TriggerEventInput,
   type VaultStatus,
   type VendorEntry,
@@ -114,6 +116,7 @@ import { errorFields, logEvent, redactSecrets } from "../observability/log";
 import type { SkillReviewPayload } from "../skills/github";
 import { openSecret, resolveMasterKey, sealSecret, secretAad } from "../permissions/vault-crypto";
 import { readModelCatalog } from "../turn/remote-catalog";
+import { listVoices } from "../turn/speech";
 import { catalogNeedsKey, CatalogError, discoverModels, withSlotModels, withSuggestedModels } from "./vendor-models";
 import { gatewayHosts, workersBase } from "../turn/model-router";
 import { InfisicalClient, infisicalSource } from "../vault/infisical";
@@ -1115,9 +1118,10 @@ export class UserHub extends Agent<HarnessEnv> {
     const existing = this.db.select().from(schema.vendors).where(eq(schema.vendors.vendor, input.vendor)).get();
     if (existing) throw new HubConflictError("This vendor is already added");
     const catalog = await this.modelCatalog();
-    // A Model that is not for chat starts off.
-    const chat = (model: string) => isChatModel({ vendor: input.vendor, model }, catalog);
-    this.ensureVendor(input.vendor, input.baseUrl ?? null, input.models, chat);
+    // A Model that is not for chat starts off, but not when the vendor has no Model for chat.
+    const startsOn = (model: string) =>
+      SPEECH_ONLY_VENDORS.includes(input.vendor) || isChatModel({ vendor: input.vendor, model }, catalog);
+    this.ensureVendor(input.vendor, input.baseUrl ?? null, input.models, startsOn);
     return this.listVendors();
   }
 
@@ -1311,6 +1315,18 @@ export class UserHub extends Agent<HarnessEnv> {
       if (modelType(ref, catalog, listed?.type) !== type)
         throw new HubConflictError(`${ref.model} is not a ${type} model. Choose a different model.`);
     }
+  }
+
+  /** The voices of a Speech Model. ElevenLabs gives its list only with the key of the User. */
+  async speechVoices(raw: unknown): Promise<SpeechVoice[]> {
+    return rpc(async () => {
+      const ref = ModelRef.parse(raw);
+      if (!ADVANCED_SLOT_VENDORS.speech.includes(ref.vendor)) return [];
+      return listVoices(this.env, ref, (url) => this.resolveModelKey(ref.vendor, url)).catch((error: unknown) => {
+        logEvent("warn", "models.voices_failed", { vendor: ref.vendor, ...errorFields(error) });
+        throw new HubConflictError("The voices are not available. Try again later.");
+      });
+    });
   }
 
   private modelFavorites(): ModelFavorites {

@@ -102,7 +102,8 @@ import { useSeenMessages } from "../bots/contacts";
 import type { ReadyMessage } from "./chat-uploads";
 import { useBotChat } from "./use-bot-chat";
 import { useComposerDraft } from "./use-composer-draft";
-import { useDictation } from "./use-dictation";
+import { isRecording, useDictation } from "./use-dictation";
+import { useReadAloud, useSpeechPlayer } from "./use-read-aloud";
 import { useFileDrop } from "./use-file-drop";
 import { HandoffRow } from "../bots/handoff";
 import { UnsentMessages, removeRefusedFiles } from "../bots/surface-composer";
@@ -196,6 +197,13 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   const draftStore = useComposerDraft(draftKey);
   const [quote, setQuote] = useQuoteDraft(draftKey);
   const dictation = useDictation(draftKey, [bot]);
+  const player = useSpeechPlayer(draftKey, isRecording(dictation.dictation));
+  const readAloud = useReadAloud(
+    draftKey,
+    bot,
+    [bot],
+    chat.load === "ready" ? chat.input.messages.map((m) => m.id) : undefined,
+  );
   /** The message in the editor. The Composer shows its File Names as tokens. */
   const original = useMemo(() => {
     if (!editing) return null;
@@ -426,6 +434,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
                 text: messageText(segment.message.text),
               }),
               text: segment.message.streaming ? undefined : messageText(segment.message.text),
+              onReadAloud: segment.message.streaming ? undefined : readAloud(bot, segment.react?.messageId),
               ...more,
             })}
           />
@@ -620,17 +629,20 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
     priorityDock ??
     (questionSource ? <GenUi key={latest?.id} source={questionSource} onReply={sendText} /> : undefined);
   const dockedNode =
-    chat.failed.length > 0 ? (
+    chat.failed.length > 0 || player ? (
       <Box className="flex w-full flex-col gap-2">
-        <UnsentMessages
-          items={chat.failed}
-          onRetry={(item) => chat.resend(item.key)}
-          onDiscard={(item) => {
-            chat.discard(item.key);
-            removeRefusedFiles(api, bot, item);
-          }}
-        />
+        {chat.failed.length > 0 ? (
+          <UnsentMessages
+            items={chat.failed}
+            onRetry={(item) => chat.resend(item.key)}
+            onDiscard={(item) => {
+              chat.discard(item.key);
+              removeRefusedFiles(api, bot, item);
+            }}
+          />
+        ) : null}
         {topDock}
+        {player}
       </Box>
     ) : (
       topDock

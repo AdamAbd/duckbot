@@ -501,6 +501,13 @@ export class ChannelEngine {
     return this.db.select().from(schema.posts).where(eq(schema.posts.id, id)).get();
   }
 
+  /** The saved text of one Bot post or reply, and its Bot. Also in an archived Channel: it only reads data. */
+  savedReply(messageId: string): { botId: string; text: string } {
+    const post = this.row(messageId);
+    if (post?.authorKind !== "bot" || !post.botId) throw new Error("[not_found] Message not found");
+    return { botId: post.botId, text: post.markdown };
+  }
+
   /** The User adds, changes or removes one reaction. It only saves data: it wakes no Bot and counts no round. */
   setReaction(messageId: string, sent: string | null): SurfaceMessageReactions {
     const { channel } = this.requireOpen();

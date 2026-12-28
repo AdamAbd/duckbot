@@ -222,7 +222,7 @@ it("sends one request to Duck Bot for Refresh, and tells the User what to do whe
   refresh();
   await waitFor(() => expect(help()).toBe("No newer numbers. Chat with Claude Code or Codex on MacBook Pro."));
   expect(screen.getByText("60%")).toBeTruthy();
-  expect(requests).toEqual(["https://duckbot.test/api/usage?days=7"]);
+  expect(requests).toEqual(["https://duckbot.test/api/usage?days=7&vendors=2"]);
 
   // The button ignores a click until its loading state ends.
   await pass(1000);

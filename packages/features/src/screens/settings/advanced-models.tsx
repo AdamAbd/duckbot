@@ -1,11 +1,12 @@
 import { AdvancedSlot, type ModelSlots } from "@duckbot/domain";
 import { Box, Collapsible, CollapsibleContent, CollapsibleTrigger, Icon, Text, useIsMobile } from "@duckbot/ui";
-import { ChevronDown, ChevronUp, ListChecks, Mic, SlidersHorizontal, type LucideIcon } from "lucide-react";
+import { ChevronDown, ChevronUp, ListChecks, Mic, SlidersHorizontal, Volume2, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { MODEL_LOGOS, modelLabel, vendorLabel } from "./catalog";
 import { Logo } from "./parts";
 import { CardBody, PickerButton, type Choice } from "./slot-cards";
 import { SlotPicker, type SlotPickerProps } from "./slot-picker";
+import { VoiceName } from "./voices";
 
 const ROWS: Record<
   AdvancedSlot,
@@ -18,6 +19,16 @@ const ROWS: Record<
     about: [
       { title: "Used for", text: "Picks the Bots that reply in a Group in Auto mode." },
       { title: "Not sure?", text: "The Background model decides." },
+    ],
+  },
+  speech: {
+    title: "Speech model",
+    description: "Reads answers aloud.",
+    icon: Volume2,
+    about: [
+      { title: "Used for", text: "Read aloud in the menu of an answer." },
+      { title: "Your text", text: "The answer goes to the provider of this model. Duck Bot does not store the audio." },
+      { title: "Not set", text: "Read aloud is hidden." },
     ],
   },
   transcription: {
@@ -109,15 +120,19 @@ export function AdvancedModels({ open, onOpenChange, slot, onSlot, ...picker }: 
         {open
           ? AdvancedSlot.options.map((id) => {
               const { title, description, icon, about } = ROWS[id];
-              const model = picker.slots.advanced?.[id]?.model;
+              const saved = picker.slots.advanced?.[id];
+              const model = saved?.model;
               const choice = (
                 <Box
                   className={phone ? "mt-2 flex flex-row items-center gap-2" : "flex w-48 flex-row items-center gap-2"}
                 >
                   {model ? <Logo app={MODEL_LOGOS[model.vendor] ?? null} name={vendorLabel(model.vendor)} /> : null}
-                  <Text as="span" className="min-w-0 truncate text-left text-sm font-medium">
-                    {model ? modelLabel(model.model) : "None"}
-                  </Text>
+                  <Box className="flex min-w-0 flex-col">
+                    <Text as="span" className="min-w-0 truncate text-left text-sm font-medium">
+                      {model ? modelLabel(model.model) : "None"}
+                    </Text>
+                    {id === "speech" && saved ? <VoiceName choice={saved} /> : null}
+                  </Box>
                 </Box>
               );
               return (

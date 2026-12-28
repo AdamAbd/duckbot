@@ -21,6 +21,7 @@ import {
   audioMime,
   MAX_AUDIO_BYTES,
   resolveAdvancedModel,
+  speechText,
   type AdvancedSlot,
   type Transcription,
   resolveBrain,
@@ -151,6 +152,7 @@ import { createModelAdapter, resolveAdvancedEndpoint, resolveModelEndpoint } fro
 import { watchProvider } from "../turn/provider-problem";
 import { chiefOfStaffSystemPrompt, runTurn, type ResumeItem, type TurnModel, type TurnResult } from "../turn/run-turn";
 import type { ChannelDO } from "../channels/channel-do";
+import { speak, voiceForCall } from "../turn/speech";
 import { transcribe } from "../turn/transcription";
 import { decideGroupBots } from "../groups/decide-bots";
 import type { GroupDO } from "../groups/group-do";
@@ -237,14 +239,20 @@ const STOP_WAIT_MS = 10_000;
 /** Ids per Vectorize delete call. */
 const INDEX_BATCH = 100;
 
+/** The audio of one reply, as MP3. `cut`: only its first part, because the reply is too long. */
+export interface SpokenReply {
+  audio: ArrayBuffer;
+  cut: boolean;
+}
+
 export class BotAgent extends Agent<HarnessEnv> {
   private db!: DrizzleSqliteDODatabase<typeof schema>;
   /** Running turns by runId. In memory only; a hibernated DO has no running turn. */
   private readonly active = new Map<string, ActiveTurn>();
   /** Groups for which this Bot selects the Bots that reply now. */
   private readonly routings = new Set<{ groupId: string; abortController: AbortController }>();
-  /** Recordings that a Transcription Model writes as text now. */
-  private readonly transcriptions = new Set<AbortController>();
+  /** Calls of the User to a Transcription Model or a Speech Model that run now. */
+  private readonly voiceCalls = new Set<AbortController>();
   private memoryIndex: MemoryIndex | null = null;
   /** The User's Vault values, in memory only, to scrub every Memory write (ADR 0008, D4). */
   private vaultValues: string[] = [];
@@ -2958,7 +2966,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     // The Desktop or Computer stops its Coding Agent Runs within 5 seconds. The turns stop now, so
     // that no turn starts new work after its Run stopped.
     const coding = this.coding().cancelAll("pause_all");
-    for (const abort of this.transcriptions) abort.abort();
+    for (const abort of this.voiceCalls) abort.abort();
     let stopped = 0;
     for (const a of this.active.values()) {
       a.abort.abort();
@@ -3983,11 +3991,12 @@ export class BotAgent extends Agent<HarnessEnv> {
   /** The Advanced Model that this Bot uses for one slot, with its endpoint and its key. */
   private async advancedModel(slot: AdvancedSlot) {
     const hub = await this.hub();
-    const ref = resolveAdvancedModel(await hub.getModelSlots(), this.settings().brain, slot)?.model;
-    if (!ref) return null;
+    const choice = resolveAdvancedModel(await hub.getModelSlots(), this.settings().brain, slot);
+    if (!choice) return null;
+    const { model: ref, voice } = choice;
     const endpoint = resolveAdvancedEndpoint(this.env, slot, ref);
     const access = await this.vendorAccess(ref.vendor, endpoint.baseURL, new SecretLedger());
-    return { vendor: ref.vendor, endpoint, access };
+    return { ref, vendor: ref.vendor, voice, endpoint, access };
   }
 
   /**
@@ -4003,6 +4012,26 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (!mime) throw codedError("bad_request", "Duck Bot cannot read this recording.");
     if (audio.byteLength === 0) throw codedError("bad_request", "The recording is empty.");
     if (audio.byteLength > MAX_AUDIO_BYTES) throw codedError("bad_request", "The recording is above 25 MB.");
+    return this.voiceCall(async (signal, check) => {
+      const hub = await this.hub();
+      const model = await this.advancedModel("transcription");
+      if (!model) throw codedError("conflict", "Select a Transcription Model in Settings first.");
+      const timezone = await hub.getTimezone().catch(() => "UTC");
+      check();
+      const result = await transcribe(model.endpoint, model.access, audio, mime, signal).catch((error: unknown) => {
+        check();
+        // The error can have the text of the vendor, so only its name goes out of here.
+        logEvent("warn", "transcription.failed", { botId: this.ids.botId, ...errorFields(error) });
+        throw codedError("conflict", "The Transcription Model did not answer.");
+      });
+      // A Model that counts seconds has no tokens. The Bot still gets its row for the day.
+      this.recordUsage(timezone, model.vendor, result.usage?.promptTokens ?? 0, result.usage?.completionTokens ?? 0);
+      return { text: result.text };
+    });
+  }
+
+  /** One paid call that the User waits for. A pause and `Pause all Runs` stop it. `check` throws after a stop. */
+  private async voiceCall<T>(work: (signal: AbortSignal, check: () => void) => Promise<T>): Promise<T> {
     const abort = new AbortController();
     const check = () => {
       if (this.deletion) throw codedError("not_found", "Bot not found");
@@ -4010,27 +4039,64 @@ export class BotAgent extends Agent<HarnessEnv> {
       if (abort.signal.aborted) throw codedError("conflict", "The work stopped.");
     };
     check();
-    this.transcriptions.add(abort);
+    this.voiceCalls.add(abort);
     try {
-      const hub = await this.hub();
-      const model = await this.advancedModel("transcription");
-      if (!model) throw codedError("conflict", "Select a Transcription Model in Settings first.");
-      const timezone = await hub.getTimezone().catch(() => "UTC");
-      check();
-      const result = await transcribe(model.endpoint, model.access, audio, mime, abort.signal).catch(
-        (error: unknown) => {
-          check();
-          // The error can have the text of the vendor, so only its name goes out of here.
-          logEvent("warn", "transcription.failed", { botId: this.ids.botId, ...errorFields(error) });
-          throw codedError("conflict", "The Transcription Model did not answer.");
-        },
-      );
-      // A Model that counts seconds has no tokens. The Bot still gets its row for the day.
-      this.recordUsage(timezone, model.vendor, result.usage?.promptTokens ?? 0, result.usage?.completionTokens ?? 0);
-      return { text: result.text };
+      return await work(abort.signal, check);
     } finally {
-      this.transcriptions.delete(abort);
+      this.voiceCalls.delete(abort);
     }
+  }
+
+  /** `Read aloud` for one saved reply in the direct chat of this Bot. */
+  async readMessage(messageId: string): Promise<SpokenReply> {
+    return this.readText(() => {
+      const message = this.db.select().from(schema.messages).where(eq(schema.messages.id, messageId)).get();
+      if (message?.role !== "assistant" || message.threadId !== DEFAULT_THREAD_ID)
+        throw codedError("not_found", "Message not found");
+      return this.messageText(messageId);
+    });
+  }
+
+  /** `Read aloud` for one reply of this Bot in a Group or a Channel. The Worker reads `markdown` there. */
+  async readReply(markdown: string): Promise<SpokenReply> {
+    return this.readText(() => markdown);
+  }
+
+  /**
+   * The Speech Model reads a reply of this Bot. The Bot does not save or log the audio, and starts no Run. The User
+   * pays, so the call counts for this Bot, and a failed call never starts again by itself.
+   */
+  private async readText(reply: () => string): Promise<SpokenReply> {
+    const read = () =>
+      this.voiceCall(async (signal, check) => {
+        const markdown = reply();
+        const hub = await this.hub();
+        const model = await this.advancedModel("speech");
+        if (!model) throw codedError("conflict", "Select a Speech Model in Settings first.");
+        const resolveKey = (url: string) => hub.resolveModelKey(model.vendor, url);
+        const [timezone, voice] = await Promise.all([
+          hub.getTimezone().catch(() => "UTC"),
+          voiceForCall(this.env, model.ref, model.voice, resolveKey),
+          this.refreshVaultRedaction(),
+        ]);
+        if (!voice) throw codedError("conflict", "Select a voice in Settings first.");
+        // Redact first: the text without Markdown can have a different form.
+        const { text, cut } = speechText(redactLikelySecrets(redactSecrets(markdown, this.vaultValues)));
+        if (!text) throw codedError("bad_request", "This reply has no text to read.");
+        check();
+        const result = await speak(model.ref, model.endpoint, model.access, text, voice, signal).catch(
+          (error: unknown) => {
+            check();
+            // The error can have the text of the vendor, so only its name goes out of here.
+            logEvent("warn", "speech.failed", { botId: this.ids.botId, ...errorFields(error) });
+            throw codedError("conflict", "The Speech Model did not answer.");
+          },
+        );
+        // Most Speech Models count no tokens. The Bot still gets its row for the day.
+        this.recordUsage(timezone, model.vendor, result.usage?.promptTokens ?? 0, result.usage?.completionTokens ?? 0);
+        return { audio: result.audio, cut };
+      });
+    return rpc(() => this.track(this.keepAliveWhile(read)));
   }
 
   private async routeInBackground(

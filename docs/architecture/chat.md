@@ -88,6 +88,19 @@ Figma reference: screens `B51` to `B55` on lane 21.04. Web and Desktop only. Mob
 - `×`, sign-out, and `Delete Bot` remove the recording. Duck Bot does not store the audio on the server.
 - The code is `dictation.ts` and `use-dictation.ts` in `packages/features/src/screens/chat`, and `dictation-bar.web.tsx` in `packages/ui`.
 
+### Read aloud
+
+Figma reference: screens `B47` to `B50` on lane 21.03. Web and Desktop only. Mobile has no audio player yet.
+
+- `Read aloud` shows in both menus of a Bot reply when that Bot has a [Speech Model](../roadmap/phase-3-models.md#rules-for-the-speech-model) and is not paused. In a Group, Channel, or Thread, each Bot reads its own replies.
+- The player is above the Composer where the User started it. It has pause, speed, and Close, and always says `AI voice`. A small text tells which vendor gets the text.
+- One reply plays at a time. The player closes at the end of the reply, when the message goes away, when the User leaves the conversation, and on sign-out.
+- The speed changes on the device. A pause, or a second `Read aloud` of the same reply, makes no new call. The audio stays in the memory of the page until a reload or sign-out.
+- A failure shows one line with `Try again`. No call starts by itself, because the User pays.
+- While the microphone records, the voice stops. `Play` works again after the recording.
+- A browser can refuse to play sound after a slow answer. The player then waits with `Play`.
+- The code is `read-aloud.ts` and `use-read-aloud.tsx` in `packages/features/src/screens/chat`, and `speech-player.web.tsx` in `packages/ui`.
+
 ## Attachments
 
 Approved on 2026-12-23. Figma reference: screens `B24`, `B25`, `B29` to `B34`, `L35`, `L36`, and `L44` to `L49` on page `02 · Chat and replies`.
@@ -224,15 +237,15 @@ Approved on 2026-12-23. Figma reference: screens `B35` to `B40` and `L50` to `L5
 
 | Message | Desktop More menu | Mobile menu |
 |---|---|---|
-| Bot reply | `Copy this part`, `Show steps`, `Retry` | `Reply`, `Copy`, `Select text`, `Show steps`, `Retry` |
+| Bot reply | `Copy this part`, `Read aloud`, `Show steps`, `Retry` | `Reply`, `Copy`, `Select text`, `Read aloud`, `Show steps`, `Retry` |
 | User message | `Copy this part`, `Edit` | `Reply`, `Copy`, `Select text`, `Edit` |
 
-- [M37](../roadmap/phase-3-models.md) adds `Read aloud` to both menus of a Bot reply.
+- `Read aloud` shows only with a Speech Model ([Read aloud](#read-aloud)).
 - `Retry` replaces the earlier reply. The thread does not keep the earlier attempt.
 - In Groups, Channels, and Threads, the menus have no `Retry` and no `Edit`. Other Bots can have replied to the message.
 - `Edit` shows only on the last message of the User. `↑` in the Composer does the same.
 - In Groups, Channels, and Threads, `Show steps` shows the steps below the bubble. They load only then. It also shows in Advanced Mode, because these conversations have no Worked Trace row after the work ends.
-- In an archived Group or Channel, a message has only the copy actions and `Show steps`.
+- In an archived Group or Channel, a message has only the copy actions, `Read aloud`, and `Show steps`.
 - While a reply streams in, React and Reply work. Copy waits for the end of the reply.
 
 ### Reactions

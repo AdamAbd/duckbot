@@ -36,6 +36,8 @@ import {
   CodingAgentRun,
   Composer,
   type ComposerDictation,
+  SpeechPlayer,
+  type SpeechPlayerProps,
   ConnectionNotice,
   AppSidebar,
   DateRangePopover,
@@ -313,6 +315,15 @@ const DICTATIONS: ComposerDictation[] = [
   },
 ];
 
+const POSITION = () => ({ at: 8, length: 21 });
+/** Read aloud (Figma 21.03 B48, B49, B50). */
+const PLAYERS: Pick<SpeechPlayerProps, "state" | "problem" | "onRetry">[] = [
+  { state: "loading" },
+  { state: "playing" },
+  { state: "paused" },
+  { state: "failed", problem: "Can’t read this aloud right now.", onRetry: NOTHING },
+];
+
 export const sections: Section[] = [
   { id: "solid-layers", title: "Solid Layers", render: () => <SolidLayers /> },
   { id: "fields", title: "Fields and choices", render: () => <Fields /> },
@@ -467,6 +478,7 @@ export const sections: Section[] = [
               "notion",
               "openai",
               "openrouter",
+              "elevenlabs",
               "slack",
             ] as const
           ).map((app) => (
@@ -796,6 +808,18 @@ export const sections: Section[] = [
         <Picker items={mentionItems} activeIndex={1} onPick={() => {}} />
         {DICTATIONS.map((dictation, i) => (
           <Composer key={i} dictation={dictation} />
+        ))}
+        {PLAYERS.map((player) => (
+          <SpeechPlayer
+            key={player.state}
+            {...player}
+            note="OpenAI gets the text of this reply."
+            position={POSITION}
+            speed={1}
+            onToggle={NOTHING}
+            onSpeed={NOTHING}
+            onClose={NOTHING}
+          />
         ))}
       </div>
     ),
