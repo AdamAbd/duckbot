@@ -224,6 +224,8 @@ it("sends one request to Duck Bot for Refresh, and tells the User what to do whe
   expect(screen.getByText("60%")).toBeTruthy();
   expect(requests).toEqual(["https://duckbot.test/api/usage?days=7"]);
 
+  // The button ignores a click until its loading state ends.
+  await pass(1000);
   checks = [{ five: [45, NOW + 2 * HOUR], at: NOW + 1000 }, checks[1]!];
   refresh();
   await screen.findByText("55%");
@@ -280,7 +282,8 @@ const openBots = async () => {
   fireEvent.click(tab);
 };
 const bars = () => screen.getAllByRole("img", { name: /: \d+ runs?$/ }).map((bar) => bar.getAttribute("aria-label"));
-const list = (name: string) => within(screen.getByRole("group", { name })).getAllByRole("listitem");
+const list = (name: string) =>
+  within(within(screen.getByRole("tabpanel")).getByRole("group", { name })).getAllByRole("listitem");
 const texts = (name: string) => list(name).map((row) => row.textContent);
 async function choose(period: string) {
   const menu = screen.getByRole("combobox", { name: "Period" });
@@ -350,7 +353,8 @@ it("shows the Runs of each day and Bot and the tokens of each Model vendor, for 
   await screen.findByText("30 runs");
   expect(bars()).toHaveLength(30);
   expect(texts("Bots")).toEqual([`${BOT.name}22 runs`, "Deleted Bot8 runs"]);
-  for (const text of ["30 Nov", "7 Dec", "21 Dec", "Today"]) expect(screen.getByText(text)).toBeTruthy();
+  const chart = within(screen.getByRole("list", { name: "Runs for each day" }));
+  for (const text of ["30 Nov", "7 Dec", "21 Dec", "Today"]) expect(chart.getByText(text)).toBeTruthy();
 
   await choose("Today");
   await waitFor(() => expect(bars()).toEqual(["Mon 28 Dec: 2 runs"]));
