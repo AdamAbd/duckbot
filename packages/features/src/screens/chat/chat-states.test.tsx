@@ -1,0 +1,392 @@
+// @vitest-environment jsdom
+import { ApiClientProvider, ApiError, PlatformProvider, createBrowserPlatform } from "@duckbot/data";
+import { toast } from "@duckbot/ui";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { FeaturesRoot } from "../../app/config";
+import { deleteUserText } from "../../app/user-text";
+import { NavigationProvider, parseSearch, type Navigation } from "../../navigation";
+import { RegistryOutlet } from "../../routes";
+import { BOT, NOW, USER, fakeClient, fakeStorage, stubDom } from "../settings/test-utils";
+
+/** Each state of a direct chat (#53): the draft, the messages, and the reply stay, and there is one next step. */
+
+type Editor = {
+  view: { dispatch(tr: unknown): void };
+  state: { tr: { insertText(text: string): unknown } };
+};
+
+class FakeWebSocket {
+  static all: FakeWebSocket[] = [];
+  readyState = 0;
+  sent: string[] = [];
+  onopen: (() => void) | null = null;
+  onclose: (() => void) | null = null;
+  onmessage: ((e: { data: string }) => void) | null = null;
+  constructor(readonly url: string) {
+    FakeWebSocket.all.push(this);
+  }
+  send(data: string) {
+    this.sent.push(data);
+  }
+  close() {
+    this.readyState = 3;
+  }
+}
+const newest = () => FakeWebSocket.all.at(-1)!;
+const openSocket = () =>
+  act(async () => {
+    newest().readyState = 1;
+    newest().onopen?.();
+  });
+const push = (...chunks: object[]) =>
+  act(async () => {
+    for (const chunk of chunks) newest().onmessage?.({ data: JSON.stringify(chunk) });
+  });
+const event = (name: string, value: object) => ({ type: "CUSTOM", name: `duckbot.${name}`, value });
+
+vi.setConfig({ testTimeout: 20_000 });
+beforeAll(() => {
+  stubDom();
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
+  Range.prototype.getClientRects = () =>
+    ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as never;
+  document.elementFromPoint = () => null;
+});
+let values: Map<string, string>;
+let storage: ReturnType<typeof fakeStorage>;
+beforeEach(() => {
+  values = new Map();
+  storage = fakeStorage(values);
+  FakeWebSocket.all = [];
+  vi.stubGlobal("WebSocket", FakeWebSocket);
+});
+afterEach(async () => {
+  act(() => void toast.dismiss());
+  await act(() => new Promise((done) => setTimeout(done, 300)));
+  cleanup();
+  deleteUserText(storage, USER.id);
+  vi.unstubAllGlobals();
+});
+
+const message = (id: string, role: "user" | "assistant", content: string, runId: string | null = null) => ({
+  id,
+  role,
+  parts: [{ type: "text", content }],
+  runId,
+  delivery: "sent",
+  createdAt: NOW,
+});
+const turn = (runId: string, status: string, more: object = {}) => ({
+  runId,
+  threadId: "main",
+  origin: "user",
+  status,
+  step: null,
+  steps: [],
+  failedSteps: 0,
+  assistantMessageId: null,
+  parentRunId: null,
+  startedAt: NOW,
+  endedAt: status === "working" || status === "waiting" ? null : NOW,
+  ...more,
+});
+const ASK = message("m1", "user", "Read my inbox.", "r1");
+
+/** The answers of the server. A test changes them and then refreshes. */
+interface Server {
+  messages: object[] | Error;
+  turns: object[];
+  approvals: object[];
+  vendors: object[];
+  connections: object[];
+}
+
+async function openChat(over: Partial<Server> = {}, connect = true) {
+  const server: Server = { messages: [ASK], turns: [], approvals: [], vendors: [], connections: [], ...over };
+  const stopRun = vi.fn(async () => ({ ok: true }));
+  const resolveApproval = vi.fn(async () => ({ ok: true }));
+  const client = fakeClient({
+    me: async () => ({ user: USER, bots: [BOT] }),
+    listBots: async () => [BOT],
+    chatSocketUrl: () => "ws://test",
+    listMessages: async () => {
+      if (server.messages instanceof Error) throw server.messages;
+      return server.messages;
+    },
+    listTurns: async () => server.turns,
+    listApprovals: async () => server.approvals,
+    listCodingRuns: async () => [],
+    listVendors: async () => server.vendors,
+    listApps: async () => ({ configured: true, catalog: [], connections: server.connections }),
+    stopRun,
+    resolveApproval,
+  } as never);
+  const navigate = vi.fn();
+  const nav: Navigation = {
+    pathname: "/chat/chief-of-staff",
+    search: parseSearch(""),
+    hash: "",
+    navigate,
+    back: () => {},
+  };
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  const view = render(
+    <QueryClientProvider client={qc}>
+      <ApiClientProvider client={client}>
+        <PlatformProvider platform={createBrowserPlatform()}>
+          <NavigationProvider value={nav}>
+            <FeaturesRoot config={{ storage }}>
+              <RegistryOutlet />
+            </FeaturesRoot>
+          </NavigationProvider>
+        </PlatformProvider>
+      </ApiClientProvider>
+    </QueryClientProvider>,
+  );
+  const editor = () => view.container.querySelector<HTMLElement & { editor?: Editor }>(".tiptap")!;
+  await waitFor(() => expect(editor()?.editor).toBeTruthy());
+  if (connect) {
+    await waitFor(() => expect(FakeWebSocket.all.length).toBeGreaterThan(0));
+    await openSocket();
+    if (!(server.messages instanceof Error)) await screen.findByText("Read my inbox.");
+  }
+  return {
+    view,
+    server,
+    stopRun,
+    resolveApproval,
+    navigate,
+    refresh: () => act(() => qc.invalidateQueries()),
+    draft: () => editor().textContent,
+    type: (text: string) =>
+      act(() => {
+        const e = editor().editor!;
+        e.view.dispatch(e.state.tr.insertText(text));
+      }),
+    enter: () => act(async () => void fireEvent.keyDown(editor(), { key: "Enter" })),
+  };
+}
+const sentRuns = () =>
+  FakeWebSocket.all.flatMap((ws) =>
+    ws.sent
+      .map((raw) => JSON.parse(raw) as { runId: string; messages?: { content: string }[] })
+      .filter((f) => f.messages)
+      .map((f) => ({ runId: f.runId, text: f.messages![0]!.content })),
+  );
+const stream = (runId: string, text: string) => [
+  event("turn-status", turn(runId, "working")),
+  { type: "RUN_STARTED", runId, threadId: "main" },
+  { type: "TEXT_MESSAGE_START", messageId: `a_${runId}`, role: "assistant" },
+  { type: "TEXT_MESSAGE_CONTENT", messageId: `a_${runId}`, delta: text },
+];
+/** The card with this title, and the names of its buttons. */
+async function card(title: string) {
+  const found = (await screen.findByText(title)).closest<HTMLElement>('[data-slot="thread-card"]')!;
+  return within(found)
+    .queryAllByRole("button")
+    .map((b) => b.textContent);
+}
+
+describe("streaming and Stop", () => {
+  it("keeps the draft and the part of the reply", async () => {
+    const c = await openChat({ turns: [turn("r1", "working")] });
+    await push(...stream("r1", "You have two new"));
+    await screen.findByText("You have two new");
+    c.type("And my calendar?");
+    expect(c.draft()).toBe("And my calendar?");
+
+    fireEvent.click(screen.getByRole("button", { name: /^Stop/ }));
+    await waitFor(() => expect(c.stopRun).toHaveBeenCalledOnce());
+    // The server ends the Turn. Its saved reply is not in the list yet.
+    c.server.turns = [turn("r1", "stopped")];
+    await push(event("turn-status", turn("r1", "stopped")));
+    expect(screen.getByText("You have two new")).toBeTruthy();
+    expect(c.draft()).toBe("And my calendar?");
+
+    c.server.messages = [ASK, message("a_r1", "assistant", "You have two new", "r1")];
+    await c.refresh();
+    expect(screen.getAllByText("You have two new")).toHaveLength(1);
+    expect(c.draft()).toBe("And my calendar?");
+    expect(screen.queryByText("Couldn't finish")).toBeNull();
+  });
+});
+
+const APPROVAL = {
+  id: "apr_1",
+  runId: "r1",
+  toolName: "send_email",
+  actionClass: "send",
+  summary: "Send an email to Sam",
+  input: { to: "sam@example.com" },
+  status: "pending",
+  createdAt: NOW,
+  expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+};
+
+describe("Approvals", () => {
+  it("a refusal keeps the draft, and the card tells that nothing was sent", async () => {
+    const c = await openChat({ turns: [turn("r1", "waiting")], approvals: [APPROVAL] });
+    c.type("Use my work address");
+    fireEvent.click((await screen.findAllByRole("button", { name: "Deny" }))[0]!);
+    await waitFor(() => expect(c.resolveApproval).toHaveBeenCalledOnce());
+    c.server.approvals = [{ ...APPROVAL, status: "denied" }];
+    c.server.turns = [turn("r1", "done")];
+    await push(event("approval-updated", { approvalId: "apr_1", status: "denied" }));
+    expect(await screen.findByText("You denied · Nothing was sent")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(c.draft()).toBe("Use my work address");
+  });
+
+  it("an expired Approval has no buttons, and the draft stays", async () => {
+    const c = await openChat({ turns: [turn("r1", "waiting")], approvals: [APPROVAL] });
+    c.type("Still there?");
+    await screen.findAllByRole("button", { name: "Deny" });
+    c.server.approvals = [{ ...APPROVAL, status: "expired" }];
+    c.server.turns = [turn("r1", "stopped")];
+    await push(event("approval-updated", { approvalId: "apr_1", status: "expired" }));
+    expect(await screen.findByText("No answer in 24 hours, so nothing was sent.")).toBeTruthy();
+    for (const name of ["Approve", "Deny"]) expect(screen.queryByRole("button", { name })).toBeNull();
+    expect(c.draft()).toBe("Still there?");
+  });
+});
+
+describe("a lost connection", () => {
+  it("keeps the draft, sends a message one time, and drops work that ended meanwhile", async () => {
+    const c = await openChat({ turns: [turn("r1", "working")] });
+    await push(...stream("r1", "Working on it"));
+    newest().readyState = 3;
+    await act(async () => newest().onclose?.());
+    c.type("Send this once");
+    await c.enter();
+    expect(await screen.findByText("Send this once")).toBeTruthy();
+    expect(sentRuns()).toEqual([]);
+    c.type("The next draft");
+    await waitFor(() => expect(FakeWebSocket.all).toHaveLength(2));
+
+    c.server.messages = [ASK, message("a_r1", "assistant", "All done", "r1")];
+    c.server.turns = [turn("r1", "done")];
+    await openSocket();
+    await push(event("hello", { activeTurns: [] }));
+    const [sent] = sentRuns();
+    expect(sentRuns()).toEqual([{ runId: sent!.runId, text: "Send this once" }]);
+    expect(await screen.findByText("All done")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Stop/ })).toBeNull();
+
+    c.server.messages = [...(c.server.messages as object[]), message(`usr_${sent!.runId}`, "user", "Send this once")];
+    await push(event("thread-updated", { threadId: "main", messageId: `usr_${sent!.runId}` }));
+    await c.refresh();
+    expect(screen.getAllByText("Send this once")).toHaveLength(1);
+    expect(c.draft()).toBe("The next draft");
+    expect([...values.keys()].filter((k) => k.includes("outbox"))).toEqual([]);
+  });
+
+  it("sends a message after the User left the chat", async () => {
+    const c = await openChat();
+    newest().readyState = 3;
+    await act(async () => newest().onclose?.());
+    c.type("Do not lose me");
+    await c.enter();
+    c.view.unmount();
+    await waitFor(() => expect(FakeWebSocket.all).toHaveLength(2));
+    await openSocket();
+    expect(sentRuns().map((f) => f.text)).toEqual(["Do not lose me"]);
+    await push(event("thread-updated", { threadId: "main", messageId: `usr_${sentRuns()[0]!.runId}` }));
+    expect(newest().readyState).toBe(3);
+  });
+
+  it("shows a message from before the app closed, and sends it again with the same key", async () => {
+    values.set(
+      `duckbot.draft.user.${USER.id}.bot.chief-of-staff.outbox`,
+      JSON.stringify([{ key: "run_old", markdown: "Unsent", text: "Unsent", createdAt: Date.now() }]),
+    );
+    await openChat();
+    expect(await card("Unsent")).toEqual(["Retry", "Discard"]);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(sentRuns()).toEqual([{ runId: "run_old", text: "Unsent" }]));
+  });
+
+  it("keeps a message that is too long, and does not send it", async () => {
+    const c = await openChat();
+    c.type("x".repeat(32_001));
+    await c.enter();
+    expect(await screen.findByText("This message is too long.")).toBeTruthy();
+    expect(sentRuns()).toEqual([]);
+  });
+
+  it("does not show a message as unsent when the server has it", async () => {
+    values.set(
+      `duckbot.draft.user.${USER.id}.bot.chief-of-staff.outbox`,
+      JSON.stringify([{ key: "run_old", markdown: "Hi", text: "Hi", createdAt: Date.now() }]),
+    );
+    await openChat({ messages: [ASK, message("usr_run_old", "user", "Hi")] });
+    await waitFor(() => expect(screen.queryByText("Could not send your message")).toBeNull());
+    expect(screen.getAllByText("Hi")).toHaveLength(1);
+  });
+});
+
+describe("history that does not load", () => {
+  it("shows an error with Try again, and never an empty chat", async () => {
+    const c = await openChat({ messages: new ApiError(500, "internal", "Oops") });
+    expect(await card("Couldn't load this chat")).toEqual(["Try again"]);
+    c.server.messages = [ASK];
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Read my inbox.")).toBeTruthy();
+    expect(screen.queryByText("Couldn't load this chat")).toBeNull();
+  });
+
+  it("keeps the messages on the screen when a later load fails", async () => {
+    const c = await openChat();
+    c.type("My draft");
+    c.server.messages = new ApiError(500, "internal", "Oops");
+    await c.refresh();
+    expect(await card("Couldn't load new messages")).toEqual(["Try again"]);
+    expect(screen.getByText("Read my inbox.")).toBeTruthy();
+    expect(c.draft()).toBe("My draft");
+  });
+});
+
+describe("an error in the thread", () => {
+  const failed = (problem: object | null) => ({ turns: [turn("r1", "failed", { problem })] });
+  const openai = { vendor: "openai", label: "OpenAI", models: [], hasKey: true, usedBySlots: [], createdAt: NOW };
+
+  it("opens the provider with the wrong key, and offers Try again after the repair", async () => {
+    const c = await openChat({
+      ...failed({ code: "model_key", vendor: "openai" }),
+      vendors: [{ ...openai, problem: { code: "key_refused", at: NOW } }],
+    });
+    expect(await card("Model key unavailable")).toEqual(["Update key"]);
+    fireEvent.click(screen.getByRole("button", { name: "Update key" }));
+    expect(c.navigate.mock.calls.at(-1)![0]).toMatchObject({ search: { settings: "models", provider: "openai" } });
+    c.server.vendors = [{ ...openai, problem: null }];
+    await c.refresh();
+    expect(await card("Couldn't finish")).toEqual(["Try again"]);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(sentRuns()).toHaveLength(1));
+  });
+
+  it("names the App whose sign-in expired", async () => {
+    const gmail = { toolkit: "gmail", name: "Gmail", connectedAt: NOW, accountLabel: null };
+    const c = await openChat({
+      ...failed({ code: "app_sign_in", app: "gmail", name: "Gmail" }),
+      connections: [{ ...gmail, status: "needs-sign-in" }],
+    });
+    expect(await card("Gmail is disconnected")).toEqual(["Reconnect Gmail"]);
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect Gmail" }));
+    expect(c.navigate.mock.calls.at(-1)![0]).toMatchObject({ search: { settings: "apps", app: "gmail" } });
+    c.server.connections = [{ ...gmail, status: "connected" }];
+    await c.refresh();
+    expect(await card("Couldn't finish")).toEqual(["Try again"]);
+  });
+
+  it("has only Try again for each other error, also below a part of the reply", async () => {
+    await openChat({
+      ...failed(null),
+      messages: [ASK, message("a1", "assistant", "I started", "r1")],
+    });
+    expect(screen.getByText("I started")).toBeTruthy();
+    expect(await card("Couldn't finish")).toEqual(["Try again"]);
+    expect(screen.queryByRole("button", { name: "Model settings" })).toBeNull();
+  });
+});

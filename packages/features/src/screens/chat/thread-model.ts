@@ -12,6 +12,7 @@ import {
   routineCard,
   isNothingToReport,
   looksLikeEmoji,
+  userMessageId,
   type Approval,
   type BotCharacter,
   type PublishedReport,
@@ -127,7 +128,10 @@ export type BotSegment =
   | ({ kind: "report" } & PublishedReport);
 
 export type TurnProblem =
-  | { kind: "model-key" }
+  /** `vendor`: the provider that refused the key. Null for a Coding Agent, which has its own key. */
+  | { kind: "model-key"; vendor: string | null }
+  /** The sign-in of an App expired. The Bot can have finished the rest of the work. */
+  | { kind: "app"; app: string; name: string }
   | { kind: "model"; description: string }
   | { kind: "failed" }
   | { kind: "failover"; label: string };
@@ -391,7 +395,8 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
     if (hiddenHeartbeatRuns.has(o.runId) || isNothingToReportMessage(o.parts) || isReactionReply(o.parts)) continue;
     const turn = turns.get(o.runId);
     const ended = turn !== undefined && !ACTIVE.has(turn.status);
-    if (ended && (turn.status !== "done" || savedReplies.has(o.runId) || isGone(turn))) continue;
+    // Also after Stop or a failure, the part of the reply that the User read stays until its saved message loads.
+    if (ended && (savedReplies.has(o.runId) || isGone(turn))) continue;
     const item = replyItemFor(o.runId, input.now, o.id);
     const replyId = replyIds.get(o.runId) ?? o.id;
     const segments = textOf(o, !ended, replyId);
@@ -413,14 +418,8 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
   }
 
   // Optimistic User messages, each followed by its turn.
-  const persistedUserTexts = input.messages.filter((m) => m.role === "user");
   for (const p of input.pending) {
-    const landed = persistedUserTexts.some(
-      (m) =>
-        m.runId === p.runId ||
-        (time(m.createdAt) >= p.createdAt - 5000 && m.parts.some((x) => x.type === "text" && x.content === p.text)),
-    );
-    if (landed) continue;
+    if (persistedIds.has(userMessageId(p.runId))) continue;
     items.push({
       kind: "user",
       id: `pending:${p.runId}`,
@@ -508,12 +507,16 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
     const steps = lineageSteps(lineage, last.status);
     const failover = steps.find((s) => s.kind === "failover");
     if (failover) item.problem = { kind: "failover", label: failover.label };
-    const hasText = [...item.before, ...item.after].some((s) => s.kind === "text");
-    if (last.status === "failed" && !hasText && steps.every((s) => s.status !== "error")) {
+    const agents = agentsByItem.get(item);
+    const signIn = [...lineage].reverse().find((t) => t.problem?.code === "app_sign_in")?.problem;
+    if (signIn?.code === "app_sign_in" && (last.status === "done" || last.status === "failed")) {
+      item.problem = { kind: "app", app: signIn.app, name: signIn.name };
+    } else if (last.status === "failed" && !agents?.some((r) => r.status === "failed" || r.status === "timed_out")) {
+      // The card of a failed Coding Agent Run already shows its error.
       const code = input.runErrors[last.runId];
       item.problem =
-        code === "model_key_missing"
-          ? { kind: "model-key" }
+        last.problem?.code === "model_key" || code === "model_key_missing"
+          ? { kind: "model-key", vendor: last.problem?.code === "model_key" ? last.problem.vendor : null }
           : code === "model_request" || code === "model_access"
             ? {
                 kind: "model",
@@ -524,7 +527,6 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
               }
             : { kind: "failed" };
     }
-    const agents = agentsByItem.get(item);
     const uiSteps: WorkStep[] = steps
       .filter((s) => !agents || s.toolName !== "coding_agent")
       .filter((s) => s.kind !== "failover" && s.kind !== "notice")

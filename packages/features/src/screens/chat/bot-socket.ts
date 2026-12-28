@@ -1,6 +1,13 @@
 import type { SubscribeConnectionAdapter } from "@tanstack/ai-client";
-import { DUCKBOT_EVENTS, editForwardedProps, retryForwardedProps, syncFrame, type ApiClient } from "@duckbot/data";
-import type { Quote } from "@duckbot/domain";
+import {
+  ApiError,
+  DUCKBOT_EVENTS,
+  editForwardedProps,
+  retryForwardedProps,
+  syncFrame,
+  type ApiClient,
+} from "@duckbot/data";
+import { userMessageId, type Quote } from "@duckbot/domain";
 import type { OutgoingMessage } from "./chat-uploads";
 
 /**
@@ -12,6 +19,7 @@ import type { OutgoingMessage } from "./chat-uploads";
  *   (`duckbot.sync`) from the last chunk it saw, so a dropped stream resumes without duplicates.
  * - Unwraps `duckbot.run-chunk` (a run started on another Surface, or a replay) into plain
  *   AG-UI chunks, so `useChat` streams every run of the thread the same way.
+ * - `deliver` sends a User message until the server confirms it, also after the User left the chat.
  * - Bearer clients (Desktop, mobile) get a single-use ticket before each connect.
  *
  * `connection()` is the `SubscribeConnectionAdapter` for `useChat({ connection, live: true })`.
@@ -34,6 +42,15 @@ export interface BotSocketOptions {
   WebSocketImpl?: typeof WebSocket;
   /** Backoff steps in ms. */
   backoff?: readonly number[];
+  /** False after sign-out: another User can have the session now, so no message goes out. */
+  maySend?: () => boolean;
+}
+
+interface Unconfirmed {
+  frame: string;
+  confirmed: Promise<void>;
+  resolve: () => void;
+  reject: (error: Error) => void;
 }
 
 export interface SendTextInput {
@@ -91,12 +108,19 @@ function lastUserText(messages: ReadonlyArray<unknown>): string {
 
 export class BotSocket {
   private ws: WebSocket | null = null;
-  private stopped = false;
+  private running = false;
+  /** Only the newest `connect` can open a socket. */
+  private connectId = 0;
   private attempt = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private readonly sinks = new Set<Sink>();
   private readonly statusListeners = new Set<(s: SocketStatus) => void>();
-  private readonly outbox: string[] = [];
+  /** Frames without a confirmation (stop, sync, Retry, Edit). They wait here for the socket. */
+  private readonly queue: string[] = [];
+  /** User messages by run id, in the order that the User sent them. */
+  private readonly unconfirmed = new Map<string, Unconfirmed>();
+  /** The User left the chat: stop after the last confirmation. */
+  private leaving = false;
   /** Last chunk seq seen per run (server `turn_chunks.seq`), for `duckbot.sync` replays. */
   private readonly seen = new Map<string, number>();
   /** Raw chunks arrive without seq: count them from their RUN_STARTED. */
@@ -109,8 +133,20 @@ export class BotSocket {
   constructor(private readonly options: BotSocketOptions) {}
 
   start(): void {
-    this.stopped = false;
-    if (!this.ws) void this.connect();
+    this.leaving = false;
+    this.run();
+  }
+
+  private run(): void {
+    if (this.running) return;
+    this.running = true;
+    void this.connect();
+  }
+
+  /** The User left the chat. The socket stays until the server has each message. */
+  leave(): void {
+    this.leaving = true;
+    if (this.unconfirmed.size === 0) this.stop();
   }
 
   /**
@@ -118,13 +154,58 @@ export class BotSocket {
    * signal ends them. `useChat` does not subscribe again after React repeats the effects (StrictMode).
    */
   stop(): void {
-    this.stopped = true;
+    this.running = false;
+    this.connectId += 1;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     const ws = this.ws;
     this.ws = null;
     ws?.close();
     this.setStatus("closed");
+  }
+
+  /** Sign-out: close the socket and forget the messages. */
+  discard(): void {
+    this.stop();
+    this.queue.length = 0;
+    for (const message of this.unconfirmed.values()) message.reject(new Error("Signed out."));
+    this.unconfirmed.clear();
+  }
+
+  /**
+   * Send a User message until the server confirms it. A socket can close with a message on its way, so
+   * each new connection sends the message again. The server saves a run id only one time. Rejects when
+   * the server refuses the message.
+   */
+  deliver(input: SendTextInput & { runId: string }): Promise<void> {
+    const known = this.unconfirmed.get(input.runId);
+    if (known) return known.confirmed;
+    const frame = runFrame(input);
+    const { promise: confirmed, resolve, reject } = deferred();
+    this.unconfirmed.set(input.runId, { frame, confirmed, resolve, reject });
+    if (this.isOpen) this.ws!.send(frame);
+    if (!this.running) {
+      this.leaving = true;
+      this.run();
+    }
+    return confirmed;
+  }
+
+  /** The server has this message. */
+  confirm(runId: string): void {
+    this.settle(runId)?.resolve();
+  }
+
+  private settle(runId: string): Unconfirmed | undefined {
+    const message = this.unconfirmed.get(runId);
+    if (!message) return undefined;
+    this.unconfirmed.delete(runId);
+    if (this.leaving && this.unconfirmed.size === 0) this.stop();
+    return message;
+  }
+
+  private get isOpen(): boolean {
+    return this.ws?.readyState === 1;
   }
 
   /** Every AG-UI chunk after unwrapping, with its run id when known. */
@@ -223,8 +304,8 @@ export class BotSocket {
   }
 
   private sendRaw(frame: string): void {
-    if (this.ws && this.ws.readyState === 1) this.ws.send(frame);
-    else this.outbox.push(frame);
+    if (this.isOpen) this.ws!.send(frame);
+    else this.queue.push(frame);
   }
 
   private setStatus(status: SocketStatus): void {
@@ -234,15 +315,20 @@ export class BotSocket {
   }
 
   private async connect(): Promise<void> {
-    const { api, bot, bearer } = this.options;
+    const { api, bot, bearer, maySend } = this.options;
+    const id = ++this.connectId;
     let url: string;
     try {
       url = bearer ? api.chatSocketUrl(bot, (await api.wsTicket(bot)).ticket) : api.chatSocketUrl(bot);
     } catch {
-      this.scheduleReconnect();
+      if (id === this.connectId) this.scheduleReconnect();
       return;
     }
-    if (this.stopped) return;
+    if (id !== this.connectId) return;
+    if (this.unconfirmed.size > 0 && maySend && !maySend()) {
+      this.discard();
+      return;
+    }
     const Impl = this.options.WebSocketImpl ?? WebSocket;
     const ws = new Impl(url);
     this.ws = ws;
@@ -250,7 +336,8 @@ export class BotSocket {
       if (ws !== this.ws) return;
       this.attempt = 0;
       this.setStatus("open");
-      for (const frame of this.outbox.splice(0)) ws.send(frame);
+      for (const frame of this.queue.splice(0)) ws.send(frame);
+      for (const { frame } of this.unconfirmed.values()) ws.send(frame);
     };
     ws.onmessage = (event: MessageEvent) => {
       if (ws !== this.ws) return;
@@ -259,7 +346,7 @@ export class BotSocket {
     ws.onclose = () => {
       if (ws !== this.ws) return;
       this.ws = null;
-      if (!this.stopped) this.scheduleReconnect();
+      this.scheduleReconnect();
     };
     ws.onerror = () => {
       // `onclose` follows and schedules the reconnect.
@@ -267,7 +354,7 @@ export class BotSocket {
   }
 
   private scheduleReconnect(): void {
-    if (this.stopped) return;
+    if (!this.running) return;
     this.setStatus(this.status === "connecting" && this.attempt === 0 ? "connecting" : "reconnecting");
     const steps = this.options.backoff ?? DEFAULT_BACKOFF;
     const delay = steps[Math.min(this.attempt, steps.length - 1)] ?? 5000;
@@ -324,5 +411,28 @@ export class BotSocket {
     }
     for (const l of this.chunkListeners) l(chunk, runId);
     for (const s of this.sinks) s.push(chunk);
+    this.readAnswer(chunk);
   }
+
+  /** Looks for the answer to a User message in a chunk. */
+  private readAnswer(chunk: Chunk): void {
+    if (chunk.type === "RUN_STARTED" && typeof chunk.runId === "string") this.confirm(chunk.runId);
+    else if (chunk.type === "RUN_ERROR" && chunk.code === "bad_request" && typeof chunk.runId === "string") {
+      const message = typeof chunk.message === "string" ? chunk.message : "Invalid message.";
+      this.settle(chunk.runId)?.reject(new ApiError(400, "bad_request", message));
+    } else if (chunk.type === "CUSTOM" && chunk.name === DUCKBOT_EVENTS.threadUpdated) {
+      const { messageId } = (chunk.value ?? {}) as { messageId?: string | null };
+      for (const runId of this.unconfirmed.keys()) if (messageId === userMessageId(runId)) this.confirm(runId);
+    }
+  }
+}
+
+function deferred() {
+  let resolve!: () => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<void>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
 }

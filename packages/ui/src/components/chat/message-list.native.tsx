@@ -28,6 +28,7 @@ function ThreadViewport({
   onViewChange,
   handleRef,
   hideScrollButton,
+  startAt = "end",
 }: MessageListProps) {
   const scroller = useNativeScroller();
   const bounds = useRef(new Map<string, { y: number; height: number }>());
@@ -70,14 +71,15 @@ function ThreadViewport({
         }}
       >
         <MessageScrollerContent className="w-full items-center gap-6 px-4 py-4">
-          {items.map((item) => (
+          {items.map((item, index) => (
             <MessageScrollerItem
               key={item.id}
               onLayout={({ nativeEvent }) => {
                 bounds.current.set(item.id, nativeEvent.layout);
                 report();
               }}
-              className="w-full max-w-mobile-content"
+              // A short chat starts directly above the Composer.
+              className={cn("w-full max-w-mobile-content", index === 0 && startAt === "end" && "mt-auto")}
             >
               {item.node}
             </MessageScrollerItem>
