@@ -49,6 +49,17 @@ export interface FakeOAuth {
   /** Access tokens that `/signin/mcp` accepts. */
   tokens: Set<string>;
   tokenRequests: number;
+  /** Refresh tokens that work, one time each. A used one that comes back ends the whole sign-in. */
+  refreshTokens: Set<string>;
+  usedRefreshTokens: Set<string>;
+  refreshes: number;
+  /** Each token that `/as/revoke` got. */
+  revoked: string[];
+  revokeStatus: number;
+  /** Changes to the tools of `/signin/mcp`, by name. A new name adds a tool. */
+  tools: Record<string, Record<string, unknown>>;
+  /** Answer of `/signin/mcp` to a tool call, in place of the result. */
+  callAnswer: { status: number; body?: unknown; headers?: Record<string, string> } | null;
 }
 
 export interface FakeServices {
@@ -143,6 +154,13 @@ export function createFakeServices(
       codes: new Map(),
       tokens: new Set(),
       tokenRequests: 0,
+      refreshTokens: new Set(),
+      usedRefreshTokens: new Set(),
+      refreshes: 0,
+      revoked: [],
+      revokeStatus: 200,
+      tools: {},
+      callAnswer: null,
     },
   };
   const infisicalCreds = options.infisical ?? { clientId: "fake-client-id", clientSecret: "fake-client-secret-123" };
@@ -199,6 +217,7 @@ export function createFakeServices(
         authorization_endpoint: `${url.origin}/as/authorize`,
         token_endpoint: `${url.origin}/as/token`,
         registration_endpoint: `${url.origin}/as/register`,
+        revocation_endpoint: `${url.origin}/as/revoke`,
         response_types_supported: ["code"],
         code_challenge_methods_supported: ["S256"],
         token_endpoint_auth_methods_supported: ["none"],
@@ -238,6 +257,33 @@ export function createFakeServices(
       }
       return new Response(null, { status: 302, headers: { location: back.href } });
     }
+    if (path === "/as/token" && data.grant_type === "refresh_token") {
+      oauth.refreshes += 1;
+      const old = String(data.refresh_token);
+      if (oauth.usedRefreshTokens.has(old)) {
+        oauth.tokens.clear();
+        oauth.refreshTokens.clear();
+      }
+      if (!oauth.refreshTokens.delete(old))
+        return json({ error: "invalid_grant", error_description: "private text" }, 400);
+      oauth.usedRefreshTokens.add(old);
+      const next = `refreshed-${oauth.refreshes}`;
+      oauth.tokens.clear();
+      oauth.tokens.add(`sample-mcp-access-token-${next}`);
+      oauth.refreshTokens.add(`sample-mcp-refresh-token-${next}`);
+      return json({
+        access_token: `sample-mcp-access-token-${next}`,
+        refresh_token: `sample-mcp-refresh-token-${next}`,
+        token_type: "Bearer",
+        expires_in: oauth.expiresIn,
+      });
+    }
+    if (path === "/as/revoke" && method === "POST") {
+      oauth.revoked.push(String(data.token));
+      oauth.tokens.delete(String(data.token));
+      oauth.refreshTokens.delete(String(data.token));
+      return new Response(null, { status: oauth.revokeStatus });
+    }
     if (path === "/as/token" && method === "POST") {
       oauth.tokenRequests += 1;
       const ask = oauth.codes.get(String(data.code));
@@ -255,6 +301,7 @@ export function createFakeServices(
       if (!good) return json({ error: "invalid_grant", error_description: "private text" }, 400);
       const access_token = `sample-mcp-access-token-${oauth.tokenRequests}`;
       oauth.tokens.add(access_token);
+      oauth.refreshTokens.add(`sample-mcp-refresh-token-${oauth.tokenRequests}`);
       return json({
         access_token,
         refresh_token: `sample-mcp-refresh-token-${oauth.tokenRequests}`,
@@ -467,7 +514,13 @@ export function createFakeServices(
         });
       }
       if (rpc.method === "tools/list") {
-        return reply({
+        const changes = path === "/signin/mcp" ? oauth.tools : {};
+        const listed = ({ tools }: { tools: Array<{ name: string; [key: string]: unknown }> }) => {
+          const added = Object.keys(changes).filter((name) => !tools.some((t) => t.name === name));
+          const all = [...tools, ...added.map((name) => ({ name, inputSchema: { type: "object" } }))];
+          return reply({ tools: all.map((t) => ({ ...t, ...changes[t.name] })) });
+        };
+        return listed({
           tools: [
             {
               name: "lookup",
@@ -492,6 +545,9 @@ export function createFakeServices(
         });
       }
       if (rpc.method === "tools/call") {
+        const { callAnswer } = oauth;
+        if (path === "/signin/mcp" && callAnswer)
+          return json(callAnswer.body ?? {}, callAnswer.status, callAnswer.headers);
         state.mcpCalls.push({ path, name: String(rpc.params?.name), arguments: rpc.params?.arguments });
         const echoed = request.headers.get("authorization") ?? "";
         return reply({ content: [{ type: "text", text: `record ok (auth ${echoed})` }] });

@@ -40,6 +40,32 @@ export class McpError extends Error {
   }
 }
 
+/** HTTP 429 and similar answers. `retryAt`: null when the vendor gave no time. */
+export class McpLimitError extends McpError {
+  constructor(readonly retryAt: number | null) {
+    super("The MCP server reached its limit", 429);
+  }
+}
+
+/** Words of vendors for a limit, in the error of a call. Only such a tight text counts: it stops all calls. */
+const LIMIT_TEXT =
+  /\b(rate[ -]?limit(ed|s)?|too many requests|(daily|monthly|hourly|request|usage|api) (limit|quota) (was |is |has been )?(reached|exceeded)|quota exceeded)\b/i;
+
+/** `Retry-After`: seconds, or a date. */
+function retryTime(value: unknown): number | null {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const seconds = value === "" ? Number.NaN : Number(value);
+  const at = Number.isNaN(seconds) ? Date.parse(String(value)) : Date.now() + seconds * 1000;
+  return Number.isFinite(at) && at > Date.now() ? at : null;
+}
+
+/** A limit in a JSON-RPC error: the code 429, or the words of `LIMIT_TEXT`. Its data can have the time to wait. */
+function limitIn({ code, message, data }: ProtocolError): McpLimitError | null {
+  const extra = (typeof data === "object" && data !== null ? data : {}) as Record<string, unknown>;
+  const wait = extra.retryAfter ?? extra.retry_after;
+  return Number(code) === 429 || LIMIT_TEXT.test(message) ? new McpLimitError(retryTime(wait)) : null;
+}
+
 export interface McpTool {
   name: string;
   description: string;
@@ -89,7 +115,7 @@ function toMcpError(error: unknown): McpError {
   const status = error instanceof InsufficientScopeError ? 403 : (error as { status?: unknown } | null)?.status;
   if (status === 401 || status === 403) return new McpError("The MCP server needs sign-in", status);
   if (typeof status === "number") return new McpError(`MCP request failed (${status})`, status);
-  if (error instanceof ProtocolError) return new McpError(`MCP error: ${error.message}`, 502);
+  if (error instanceof ProtocolError) return limitIn(error) ?? new McpError(`MCP error: ${error.message}`, 502);
   if (error instanceof SdkError && error.code === SdkErrorCode.RequestTimeout) {
     return new McpError("The MCP server did not answer in time", 504);
   }
@@ -122,6 +148,11 @@ export class McpClient {
   private readonly url: URL;
   /** From the last 401 answer. */
   challenge: McpChallenge = {};
+  /**
+   * A tool call went out, and the server did not refuse it with a 401: the tool can have run. Only
+   * while this is `false` can the same call go out again.
+   */
+  callSent = false;
 
   constructor(private readonly options: McpClientOptions) {
     this.url = new URL(options.url);
@@ -150,8 +181,16 @@ export class McpClient {
       if (this.options.headers && url.origin !== this.url.origin) {
         throw new McpError("The MCP server moved to a different address. Add it again with the new URL.", 502);
       }
+      if (method === "tools/call") this.callSent = true;
       const res = await send(url.href, { ...init, signal, redirect: "manual" });
-      if (res.status === 401) this.challenge = extractWWWAuthenticateParams(res);
+      if (res.status === 401) {
+        this.challenge = extractWWWAuthenticateParams(res);
+        if (method === "tools/call") this.callSent = false;
+      }
+      if (res.status === 429) {
+        await res.body?.cancel();
+        throw new McpLimitError(retryTime(res.headers.get("retry-after")));
+      }
       const location = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
       if (!location && !(notification && res.ok)) return res;
       await res.body?.cancel();
@@ -216,7 +255,8 @@ export class McpClient {
         options,
       );
       const text = (result.content ?? []).map((c) => (c.type === "text" ? (c.text ?? "") : `[${c.type}]`)).join("\n");
-      if (result.isError) throw new McpError(text || "The MCP tool failed", 502);
+      if (result.isError)
+        throw LIMIT_TEXT.test(text) ? new McpLimitError(null) : new McpError(text || "The MCP tool failed", 502);
       return result.structuredContent ?? text;
     });
   }

@@ -101,10 +101,11 @@ interface Server {
   approvals: object[];
   vendors: object[];
   connections: object[];
+  mcp: object[];
 }
 
 async function openChat(over: Partial<Server> = {}, connect = true) {
-  const server: Server = { messages: [ASK], turns: [], approvals: [], vendors: [], connections: [], ...over };
+  const server: Server = { messages: [ASK], turns: [], approvals: [], vendors: [], connections: [], mcp: [], ...over };
   const stopRun = vi.fn(async () => ({ ok: true }));
   const resolveApproval = vi.fn(async () => ({ ok: true }));
   const client = fakeClient({
@@ -120,6 +121,7 @@ async function openChat(over: Partial<Server> = {}, connect = true) {
     listCodingRuns: async () => [],
     listVendors: async () => server.vendors,
     listApps: async () => ({ configured: true, catalog: [], connections: server.connections }),
+    listMcpServers: async () => server.mcp,
     stopRun,
     resolveApproval,
   } as never);
@@ -378,6 +380,34 @@ describe("an error in the thread", () => {
     c.server.connections = [{ ...gmail, status: "connected" }];
     await c.refresh();
     expect(await card("Couldn't finish")).toEqual(["Try again"]);
+  });
+
+  it("offers Reconnect for an MCP server whose sign-in expired, and Try again after it", async () => {
+    const mcp = { code: "mcp", server: "mcp_1", name: "Records", resetsAt: null };
+    const c = await openChat({
+      ...failed({ ...mcp, reason: "sign-in" }),
+      mcp: [{ id: "mcp_1", status: "needs-sign-in" }],
+    });
+    expect(await card("Records did not connect")).toEqual(["Reconnect Records"]);
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect Records" }));
+    expect(c.navigate.mock.calls.at(-1)![0]).toMatchObject({ search: { settings: "apps", mcp: "mcp_1" } });
+    c.server.mcp = [{ id: "mcp_1", status: "connected" }];
+    await c.refresh();
+    expect(await card("Couldn't finish")).toEqual(["Try again"]);
+  });
+
+  it("offers Try again for an MCP server that did not connect", async () => {
+    await openChat(failed({ code: "mcp", server: "mcp_1", name: "Records", reason: "not-connected", resetsAt: null }));
+    expect(await card("Records did not connect")).toEqual(["Try again"]);
+  });
+
+  it.each([
+    ["2099-03-04T10:05:00.000Z", "It works again Wed 4 Mar, 17:05."],
+    [null, "Records did not say when it works again."],
+  ])("shows the limit of a vendor, and its reset time %s", async (resetsAt, text) => {
+    await openChat(failed({ code: "mcp", server: "mcp_1", name: "Records", reason: "limit", resetsAt }));
+    expect(await card("Records reached its limit")).toEqual([]);
+    expect(screen.getByText(text)).toBeTruthy();
   });
 
   it("has only Try again for each other error, also below a part of the reply", async () => {

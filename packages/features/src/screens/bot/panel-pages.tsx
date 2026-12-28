@@ -63,7 +63,12 @@ export const BOT_PAGES: Record<ProfileView | "runs", BotPage> = {
   apps: {
     title: "Apps",
     Page: ({ bot, openSettings }) => (
-      <BotAppsView bot={bot} onMore={() => openSettings("apps")} onApp={(app) => openSettings("apps", { app })} />
+      <BotAppsView
+        bot={bot}
+        onMore={() => openSettings("apps")}
+        onApp={(app) => openSettings("apps", { app })}
+        onMcp={(mcp) => openSettings("apps", { mcp })}
+      />
     ),
   },
   skills: {

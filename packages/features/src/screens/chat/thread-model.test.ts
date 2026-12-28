@@ -685,6 +685,17 @@ describe("buildThread", () => {
     expect(items[1]).toMatchObject({ problem: { kind: "app", app: "gmail", name: "Gmail" } });
   });
 
+  it("names the custom MCP server that gave no result", () => {
+    const more = { server: "mcp_1", name: "Records", reason: "limit" as const, resetsAt: T(9) };
+    const items = buildThread(
+      input({
+        messages: [msg("u1", "user", "hi", "r1", 1), msg("a1", "assistant", "Later", "r1", 2)],
+        turns: [turn("r1", "done", 1, { problem: { code: "mcp", ...more } })],
+      }),
+    );
+    expect(items[1]).toMatchObject({ problem: { kind: "mcp", ...more } });
+  });
+
   it("shows Waiting… for unread steer messages and finds the first new Bot item", () => {
     const items = buildThread(
       input({

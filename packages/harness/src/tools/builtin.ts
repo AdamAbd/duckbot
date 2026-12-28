@@ -16,6 +16,7 @@ import {
 import { z } from "zod";
 import type { AppToolMatch, ComposioSessionConfig } from "../apps/composio";
 import type { HarnessTool, ToolRuntime } from "./types";
+import { type McpProblem, mcpProblemText, readMcpProblem } from "../mcp/problem";
 
 /**
  * Built-in tools of every turn: `request_secret`, App tools (Composio BYOK), the search
@@ -312,6 +313,8 @@ async function callMcpTool(hub: HubPort, tool: McpToolRef, input: unknown, ctx: 
 }
 
 export interface McpToolsOptions {
+  /** A server gave no result, and the User must know why. */
+  onMcpProblem?: ((problem: McpProblem) => void) | undefined;
   /** Servers that are off for this Bot, read again for each call. */
   disabledServers: () => ReadonlyArray<string>;
   /**
@@ -346,10 +349,23 @@ export async function mcpTools(hub: HubPort, policy: Policy, options: McpToolsOp
     const tool = known.get(toolName);
     return tool ? `${tool.serverName}: ${tool.name}` : "An MCP tool that is not available";
   };
+  /** Servers with a problem in this turn. The Model gets the same answer again, and no call goes out. */
+  const problems = new Map<string, string>();
   const run = async (toolName: string, input: unknown, ctx: ToolRuntime) => {
     const tool = await resolve(toolName);
+    const before = problems.get(tool?.serverId ?? known.get(toolName)?.serverId ?? "");
+    if (before) throw new Error(before);
     if (!tool) throw new Error("This tool is not available.");
-    return callMcpTool(hub, tool, input, ctx);
+    try {
+      return await callMcpTool(hub, tool, input, ctx);
+    } catch (error) {
+      const found = readMcpProblem(error);
+      if (!found) throw error;
+      const text = mcpProblemText(found.problem, found.detail);
+      problems.set(tool.serverId, text);
+      options.onMcpProblem?.(found.problem);
+      throw new Error(text, { cause: error });
+    }
   };
 
   const tools: HarnessTool[] = [];

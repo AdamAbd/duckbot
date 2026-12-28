@@ -460,6 +460,8 @@ export function createApiClient(options: ApiClientOptions) {
     confirmMcpTools: (id: string, body: RouteBody<"confirmMcpTools">) =>
       call("confirmMcpTools", { params: { id }, body }),
     refreshMcpServer: (id: string) => call("refreshMcpServer", { params: { id } }),
+    signInMcpServer: (id: string, body: RouteBody<"signInMcpServer">) =>
+      call("signInMcpServer", { params: { id }, body }),
     removeMcpServer: (id: string) => call("removeMcpServer", { params: { id } }),
 
     // ---- Skills ----

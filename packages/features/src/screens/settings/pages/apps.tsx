@@ -224,6 +224,7 @@ interface ConnectedRow {
 
 function serverLine(server: McpServerInfo): { text: string; needsUser: boolean } {
   if (server.status === "needs-sign-in") return { text: "Sign in again", needsUser: true };
+  if (server.limit) return { text: "Reached its limit", needsUser: false };
   if (server.status === "error") return { text: "Not working", needsUser: true };
   const review = server.tools.filter((t) => t.actionClass === null).length;
   if (review > 0) return { text: `${review} ${review === 1 ? "tool" : "tools"} to review`, needsUser: true };
@@ -287,6 +288,18 @@ export function ConnectedAppsPage({
             description={line.text}
             tone={line.needsUser ? "destructive" : "muted"}
             onSelect={() => onOpenMcp(server.id)}
+            action={
+              server.signedIn && server.status === "needs-sign-in" ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-label={`Sign in to ${server.name}`}
+                  onClick={() => onOpenMcp(server.id)}
+                >
+                  Sign in
+                </Button>
+              ) : undefined
+            }
           />
         ),
       };

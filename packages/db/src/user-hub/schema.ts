@@ -150,6 +150,15 @@ export const mcpServers = sqliteTable(
     oauth: text("oauth", { mode: "json" }),
     /** The access token stops at this time. Null: the server gave no time. */
     oauthExpiresAt: ms("oauth_expires_at"),
+    /** `false`: the server gave no refresh token, so the sign-in ends with the access token. Null: not known (#205). */
+    oauthRenews: integer("oauth_renews", { mode: "boolean" }),
+    /**
+     * A refresh was sent, and its answer is not saved. After a restart nobody knows if the server used
+     * the refresh token, so the sign-in ends: an old refresh token never goes out two times.
+     */
+    oauthRefreshSentAt: ms("oauth_refresh_sent_at"),
+    /** JSON `{ until, resetsAt }`: the vendor reported a limit. No call before `until`. `resetsAt`: null when the vendor gave no time. */
+    limit: text("vendor_limit", { mode: "json" }),
     /** Start of each tool name of this server. It never changes. Null only until the next start (#195). */
     toolPrefix: text("tool_prefix"),
     /** JSON `McpToolReview[]` plus input schemas. */

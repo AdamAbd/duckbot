@@ -4,15 +4,19 @@ import {
   discoverOAuthServerInfo,
   exchangeAuthorization,
   IssuerMismatchError,
+  OAuthError,
   type OAuthClientInformationMixed,
   type OAuthClientMetadata,
   type OAuthTokens,
+  refreshAuthorization,
   registerClient,
   resourceUrlFromServerUrl,
+  selectClientAuthMethod,
   startAuthorization,
   validateAuthorizationResponseIssuer,
 } from "@modelcontextprotocol/client";
 import { publicHttpsAddress } from "@duckbot/domain";
+import { z } from "zod";
 import { isPublicIp, type ResolveHost, resolveWithDns } from "../proactivity/watch-page";
 import { type McpChallenge, McpError } from "./client";
 
@@ -28,6 +32,7 @@ import { type McpChallenge, McpError } from "./client";
  */
 
 const REQUEST_TIMEOUT_MS = 15_000;
+const REVOKE_TIMEOUT_MS = 5_000;
 
 const UNSAFE = "The sign-in data of this server has an address that is not a public HTTPS address.";
 const NO_ANSWER = "The sign-in of this server did not answer. Try again later.";
@@ -68,7 +73,15 @@ class SafeRequests {
   /** The client can hide an error of the discovery and continue. A refused address must stop the sign-in. */
   refused: McpSignInError | null = null;
 
-  constructor(private readonly options: McpOAuthOptions) {}
+  /** Status of the last answer. `null`: the last request has no answer. */
+  status: number | null = null;
+
+  constructor(
+    private readonly options: McpOAuthOptions,
+    private readonly timeoutMs = REQUEST_TIMEOUT_MS,
+    /** Runs after the check, directly before the request goes out. */
+    private readonly beforeSend: () => void = () => undefined,
+  ) {}
 
   async check(address: string): Promise<void> {
     if (await this.isSafe(address)) return;
@@ -87,8 +100,12 @@ class SafeRequests {
   readonly fetch = async (input: string | URL, init?: RequestInit): Promise<Response> => {
     const url = new URL(input).href;
     await this.check(url);
-    const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
-    return (this.options.fetch ?? fetch)(url, { ...init, redirect: "manual", signal });
+    this.beforeSend();
+    this.status = null;
+    const signal = AbortSignal.timeout(this.timeoutMs);
+    const res = await (this.options.fetch ?? fetch)(url, { ...init, redirect: "manual", signal });
+    this.status = res.status;
+    return res;
   };
 
   /** The error for the User. The text of a server never goes in it. */
@@ -220,6 +237,105 @@ export async function finishMcpSignIn(
   } catch (error) {
     throw requests.problem(error, NOT_ACCEPTED);
   }
+}
+
+/**
+ * Why a refresh gave no token. `ended`: the refresh token does not work any more, or nobody knows if
+ * the server used it. The User must sign in. Otherwise the connection stays, and a later try can work.
+ */
+export class McpRefreshError extends McpError {
+  constructor(readonly ended: boolean) {
+    super(ended ? "The MCP server needs sign-in" : NO_ANSWER, ended ? 401 : 504);
+  }
+}
+
+/** OAuth error codes for a problem of the server, not of the refresh token. */
+const TEMPORARY = ["server_error", "temporarily_unavailable", "too_many_requests", "slow_down"];
+
+/**
+ * Gets a new access token. It sends the refresh token one time and never tries again, because many
+ * servers accept it only one time and end the sign-in when it comes back.
+ *
+ * `beforeSend` runs directly before the refresh token goes out.
+ */
+export async function refreshMcpSignIn(
+  connection: McpOAuthConnection,
+  beforeSend: () => void,
+  options: McpOAuthOptions = {},
+): Promise<McpOAuthConnection> {
+  const { authorizationServerUrl, metadata, client, resource, tokens } = connection;
+  if (!tokens.refresh_token) throw new McpRefreshError(true);
+  // A request without a token first: when the server is down, the refresh token stays unused.
+  const probe = new SafeRequests(options);
+  try {
+    const res = await probe.fetch(metadata.token_endpoint);
+    await res.body?.cancel();
+  } catch {
+    throw new McpRefreshError(false);
+  }
+  if ([502, 503, 504].includes(probe.status!)) throw new McpRefreshError(false);
+
+  let sent = false;
+  const requests = new SafeRequests(options, REQUEST_TIMEOUT_MS, () => {
+    beforeSend();
+    sent = true;
+  });
+  try {
+    const next = await refreshAuthorization(authorizationServerUrl, {
+      metadata,
+      clientInformation: client,
+      refreshToken: tokens.refresh_token,
+      resource,
+      fetchFn: requests.fetch,
+    });
+    return { ...connection, tokens: next };
+  } catch (error) {
+    if (!sent) throw new McpRefreshError(false);
+    const { status } = requests;
+    const code = error instanceof OAuthError ? String(error.code) : null;
+    const refused = code !== null && !TEMPORARY.includes(code);
+    // These answers say that the server did not use the token.
+    const unused = status !== null && ((status >= 300 && status < 500) || status === 503);
+    // The rest: no answer, an answer that nobody can read, or an error in the middle of the work.
+    throw new McpRefreshError(status === 429 || status === 503 ? false : refused || !unused);
+  }
+}
+
+/** The type of the client does not have these fields of RFC 8414, and it does not check them. */
+const Revocation = z.object({
+  revocation_endpoint: z.string().optional(),
+  revocation_endpoint_auth_methods_supported: z.array(z.string()).optional(),
+});
+
+/** Ends the sign-in at the vendor (RFC 7009), when the vendor supports it. It tries one time. */
+export async function revokeMcpSignIn(
+  { metadata, client, tokens }: McpOAuthConnection,
+  options: McpOAuthOptions = {},
+): Promise<"revoked" | "not-supported" | "failed"> {
+  const { data } = Revocation.safeParse(metadata);
+  const endpoint = data?.revocation_endpoint;
+  if (!endpoint) return "not-supported";
+  const methods =
+    data.revocation_endpoint_auth_methods_supported ?? metadata.token_endpoint_auth_methods_supported ?? [];
+  const method = selectClientAuthMethod(client, methods);
+  const requests = new SafeRequests(options, REVOKE_TIMEOUT_MS);
+  const revoke = async (token: string, hint: string) => {
+    const body = new URLSearchParams({ token, token_type_hint: hint });
+    const headers = new Headers({ accept: "application/json" });
+    if (method === "client_secret_basic")
+      headers.set("authorization", `Basic ${btoa(`${client.client_id}:${client.client_secret}`)}`);
+    else body.set("client_id", client.client_id);
+    if (method === "client_secret_post" && client.client_secret) body.set("client_secret", client.client_secret);
+    const res = await requests.fetch(endpoint, { method: "POST", headers, body });
+    await res.body?.cancel();
+    if (!res.ok) throw new Error(`Revocation failed (${res.status})`);
+  };
+  // The end of the refresh token does not end the access token at each vendor.
+  const results = await Promise.allSettled([
+    ...(tokens.refresh_token ? [revoke(tokens.refresh_token, "refresh_token")] : []),
+    revoke(tokens.access_token, "access_token"),
+  ]);
+  return results.every((r) => r.status === "fulfilled") ? "revoked" : "failed";
 }
 
 /** Each value of a sign-in that must not leave `UserHub`. */

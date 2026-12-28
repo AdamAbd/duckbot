@@ -37,5 +37,9 @@ export const migrations: DoMigration[] = [
   {
     "tag": "0008_mcp_sign_in",
     "sql": "CREATE TABLE `mcp_sign_ins` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`name` text NOT NULL,\n\t`url` text NOT NULL,\n\t`status` text NOT NULL,\n\t`sealed` text,\n\t`problem` text,\n\t`expires_at` integer NOT NULL\n);\n--> statement-breakpoint\nALTER TABLE `mcp_servers` ADD `oauth` text;--> statement-breakpoint\nALTER TABLE `mcp_servers` ADD `oauth_expires_at` integer;"
+  },
+  {
+    "tag": "0009_mcp_refresh",
+    "sql": "ALTER TABLE `mcp_servers` ADD `oauth_renews` integer;--> statement-breakpoint\nALTER TABLE `mcp_servers` ADD `oauth_refresh_sent_at` integer;--> statement-breakpoint\nALTER TABLE `mcp_servers` ADD `vendor_limit` text;"
   }
 ];

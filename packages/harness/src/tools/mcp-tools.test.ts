@@ -1,5 +1,6 @@
 import { LOOP_GUARDS, presetPolicy } from "@duckbot/domain";
 import { expect, it } from "vite-plus/test";
+import { McpProblemError, type McpProblem } from "../mcp/problem";
 import { mcpTools, searchMcpTools, type HubPort, type McpTurnTool } from "./builtin";
 
 const tool = (name: string, description = "", inputSchema: unknown = {}): McpTurnTool => ({
@@ -42,4 +43,36 @@ it("keeps the result inside the size limit as correct JSON, and the exact name g
   // Many other tools of the server never take the place of a large schema.
   const large = { ...schema, title: "y".repeat(8000) };
   expect((await find([...tools, tool("big", "", large)], "mcp_notes_big"))[0]).toMatchObject({ inputSchema: large });
+});
+
+it("gives the Model the same answer for a server with a problem, and calls it one time", async () => {
+  const problem: McpProblem = {
+    code: "mcp",
+    server: "mcp_1",
+    name: "Notes",
+    reason: "limit",
+    resetsAt: "2026-12-29T10:00:00.000Z",
+  };
+  let calls = 0;
+  const seen: McpProblem[] = [];
+  const hub = {
+    customMcpToolsForTurn: async () => [tool("list"), tool("remove")],
+    customMcpTool: async (name: string) => tool(name.replace("mcp_notes_", "")),
+    callCustomMcpTool: async () => {
+      calls += 1;
+      // Only the message goes through Durable Object RPC.
+      throw new Error(new McpProblemError(problem, "The MCP server reached its limit").message);
+    },
+  } as unknown as HubPort;
+  const [, use] = await mcpTools(hub, presetPolicy("ask-for-changes"), {
+    disabledServers: () => [],
+    onMcpProblem: (p) => void seen.push(p),
+  });
+  const run = async (name: string) =>
+    use!.execute({ tool: name, arguments: {} }, { signal: new AbortController().signal } as never);
+  const text = "Notes reached its limit. It works again at 2026-12-29T10:00:00.000Z.";
+  await expect(run("mcp_notes_list")).rejects.toThrow(text);
+  await expect(run("mcp_notes_remove")).rejects.toThrow(text);
+  expect(calls).toBe(1);
+  expect(seen).toEqual([problem]);
 });

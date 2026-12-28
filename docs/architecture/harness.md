@@ -53,9 +53,9 @@ Duck Bot follows **API over Browser**. A Bot always selects the most structured 
 
 **Connection order:** The table shows the current code. [ADR 0015](../adr/0015-direct-mcp-first.md) puts the official MCP server of a vendor before Composio, except for Google. M34 makes this change.
 
-**Custom HTTPS MCP:** The User adds a custom MCP server with `+` in Settings `Apps`. It accepts a server without sign-in, with OAuth sign-in, or with one Vault Secret in the `Authorization` header. [M34](../roadmap/phase-3-apps.md) adds refresh and revocation. MCP tool annotations are untrusted hints (MCP spec 2026-07-28; `destructiveHint` defaults to `true`). The User confirms each tool's Action Class before Bots use it.
+**Custom HTTPS MCP:** The User adds a custom MCP server with `+` in Settings `Apps`. It accepts a server without sign-in, with OAuth sign-in, or with one Vault Secret in the `Authorization` header. MCP tool annotations are untrusted hints (MCP spec 2026-07-28; `destructiveHint` defaults to `true`). The User confirms each tool's Action Class before Bots use it.
 
-- **Client:** `UserHub` uses the official client (`@modelcontextprotocol/client`) through `packages/harness/src/mcp/client.ts`. It opens one connection for each call and never sends a call a second time.
+- **Client:** `UserHub` uses the official client (`@modelcontextprotocol/client`) through `packages/harness/src/mcp/client.ts`. It opens one connection for each call. It sends a call a second time only when the server refused it with a 401, before the tool ran. A call with an unknown result never runs again.
 - **URL checks:** Each request must use HTTPS, also after a redirect. A Vault Secret never goes to a different origin: the call fails.
 - **OAuth sign-in (#199):** `packages/harness/src/mcp/oauth.ts` uses the OAuth functions of the official client.
   - **Start:** A 401 answer starts the discovery. Duck Bot registers with its hosted client metadata document (`/api/mcp/client-metadata`). If the server does not accept this type, Duck Bot tries automatic registration. If both are not possible, the page says that the server needs a client ID.
@@ -65,7 +65,17 @@ Duck Bot follows **API over Browser**. A Bot always selects the most structured 
   - **Known limit:** An authorization server can send no `iss` value. Duck Bot then cannot detect a bad MCP server that sends the User to the sign-in page of a different vendor. The code of that vendor can go to the bad server. The page shows the host of the first sign-in page.
   - **Storage:** `UserHub` encrypts the tokens, the client secret, the PKCE verifier, and the `state` with the Vault encryption. Duck Bot removes these tokens from tool texts, results, and errors.
   - **Stop:** `Back` during `Connecting` stops the sign-in and saves no connection. Duck Bot saves a server only after the sign-in gives its tool list.
-  - **End:** An expired or refused token sets `needs-sign-in`. Duck Bot never sends an expired token.
+- **Refresh (#205):** When the access token expires or the server refuses it, `UserHub` gets a new one. All calls at the same time wait for one refresh.
+  - **One use:** Duck Bot sends a refresh token one time. It first sends a request without a token, to find out if the server answers. It saves a mark before the refresh token goes out, and the new tokens before a call uses them.
+  - **Refused:** The state becomes `needs-sign-in`. Each surface shows `Sign in`.
+  - **No answer to the first request, or an answer that the server is busy (`429`, `503`):** The connection stays. The refresh token did not go out, or the server did not use it. The reply shows `Try again`.
+  - **Unknown result:** The refresh token went out, and no clear answer came back, also after a restart. The state becomes `needs-sign-in`, because the server can have used the token.
+- **New sign-in (#205):** `Sign in` uses the same server ID, URL, tool names, Action Classes, and Bot access. The server does not change until the sign-in finishes. `Back` or a failure keeps it as it was.
+- **Changed tools (#205):** A new tool list keeps the Action Class of a tool only when its description, input schema, and suggested class are the same. All other tools need a new confirmation. The order of tools, of JSON keys, and of the lists `required`, `enum`, and `type` does not count.
+- **Limit of a vendor (#205):** HTTP `429`, an MCP error with the code `429`, or an error text that names a limit stops all calls to this server, for all Bots.
+  - Duck Bot reads `Retry-After` or `retryAfter`. It waits a maximum of 24 hours, and 15 minutes when the vendor gives no time. It does not retry on its own.
+- **Disconnect (#205):** Duck Bot deletes the local copy, and then asks the vendor to revoke both tokens (RFC 7009). It tries one time, for a maximum of 5 seconds for each token. The User does not wait. The address check is the same as for the sign-in.
+- **Result for the Bot (#205):** An expired sign-in, a failed connection, or a limit gives one clear answer. In the same Turn, the next calls to this server get the same answer, and no request goes out.
 - **Forms of a server:** Duck Bot offers no elicitation. A form of a server gets an error and never resolves an Approval.
 - **Search and run:** A turn gets two tools for all servers: `find_mcp_tools` and `use_mcp_tool`. It gets no schema of an MCP tool.
   - The search compares words and calls no Model. It gives a maximum of 20 confirmed tools of the servers that are on for the Bot. The result omits a schema that does not fit. The Model then searches for the exact name.
