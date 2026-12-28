@@ -97,11 +97,10 @@ Desktop and web Surfaces use one calm shell:
   - **Planned:** The current code shows all parts on one page, with the Bot addresses and allowed senders. It has `Agents with access` in Apps. [phase-3-account.md](../roadmap/phase-3-account.md) covers the picture, devices, password change and reset, download, and deletion.
 - **General tab:**
   - **Theme:** Three pictures show `System`, `Light`, and `Dark`. The page changes when the User selects one. The choice applies to all Surfaces.
-  - **Chat:** `Send with` selects `Enter` or `⌘ Enter` (`Ctrl Enter` on Windows and Linux). With `Enter`, `Shift + Enter` adds a new line. With `⌘ Enter`, `Enter` adds a new line. Mobile has no `Send with`. `Advanced Mode` is in the same group.
+  - **Chat:** `Send with` selects `Enter` or `⌘ Enter` (`Ctrl Enter` on Windows and Linux). With `Enter`, `Shift + Enter` adds a new line. With `⌘ Enter`, `Enter` and `Shift + Enter` add a new line. In a list or a code block, `Enter` always stays in it. The choice is saved in the account and applies to web and Desktop. Mobile has no `Send with`. `Advanced Mode` is in the same group. It applies to all Bots on all Surfaces.
   - **Time zone:** Routines use this clock. The User searches or selects a city. If the device is in a different time zone, a notice offers `Keep` and `Use`. Duck Bot never changes the time zone without this answer. `Keep` hides the notice until the zone of the device changes again.
   - **Open at login:** Shows only in the Desktop app and applies only to that Desktop. If the operating system blocks it, the row shows the reason and `Open settings`.
   - **Not saved:** The old choice comes back, and one Toast offers `Try again`.
-  - **Planned:** The group `Chat`. The current code has no `Send with`, and each Bot has its own Advanced Mode switch in Bot Panel `Policy`.
 - **Apps tab:**
   - **Catalog:** The tab opens the catalog. Three rows of names move slowly at the top. They stop on hover, on touch, and when Reduce Motion is on. Categories and the lists `Start here` and `Most used` follow. On desktop, Search and `+` are two buttons beside the categories, and an open search field replaces the rows and the categories. On mobile, the search bar is at the bottom with `+` beside it.
   - **What the User has:** A button at the top right shows the count, for example `5 connected`. It opens a page with the same layout, without the moving rows. An App that needs the User is first.
@@ -209,7 +208,7 @@ The **`Warn me`** section has one menu for the 5-hour limit and one for the week
 | `@` | Name a file that is attached to this message ([chat.md](./chat.md#attachments)). Mention Bots (Phase 2) and Apps (`@gmail`). Coding Agents are reached through Bot delegation, not direct `@` mentions |
 | `/` | Invoke a Skill |
 | Auto-markdown | `- ` bullet list, `1. ` numbered list, ```` ``` ```` code block, `> ` quote, and `**`, `_`, `` ` `` inline formatting |
-| Shortcuts | `⌘B`, `⌘I`, `⌘E`, `⌘↵` send, `↑` edit last message, paste URL to link, paste image to attach |
+| Shortcuts | `⌘B`, `⌘I`, `⌘E`, `Enter` or `⌘↵` send (`Send with` in Settings → `General`), `↑` edit last message, paste URL to link, paste image to attach |
 
 Mention (`@`) and Skill (`/`) chips in the Composer use neutral colors only, with no amber or blue.
 

@@ -1,5 +1,5 @@
 import { ApiError, useMe, usePlatform, useUpdateMe, type LaunchAtLogin } from "@duckbot/data";
-import type { ThemeChoice, UpdateAccountInput } from "@duckbot/domain";
+import type { SendWith, ThemeChoice, UpdateAccountInput } from "@duckbot/domain";
 import {
   Alert,
   AlertDescription,
@@ -19,6 +19,8 @@ import {
   Switch,
   Text,
   ThemePicker,
+  ToggleGroup,
+  ToggleGroupItem,
   toast,
 } from "@duckbot/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -27,6 +29,7 @@ import { useMemo, useState } from "react";
 import { useFeaturesConfig } from "../../../app/config";
 import { isTimeZoneKept, keepTimeZone, useDeviceTimeZone } from "../../../app/device-zone";
 import { useOnAppFocus } from "../../../app/focus";
+import { modEnterLabel } from "../../../app/send-with";
 import { ErrorState, LoadingRows } from "../parts";
 import { cityOf, matchesCity, sameClock, timeZoneChoices, timeZoneLabel, zoneOffset } from "../time-zones";
 
@@ -37,11 +40,12 @@ export function GeneralPage() {
   if (me.isPending) return <LoadingRows rows={4} />;
   // A failed refresh, for example without a network, keeps the page.
   if (!me.data) return <ErrorState error={me.error} onRetry={() => me.refetch()} />;
-  const { id, theme, timezone } = me.data.user;
+  const { id, theme, timezone, sendWith, advancedMode } = me.data.user;
   return (
     <Box className="flex flex-col gap-6">
       <TimeZoneNotice userId={id} zone={timezone} />
       <ThemeSetting value={theme} />
+      <ChatSettings sendWith={sendWith} advancedMode={advancedMode} />
       <TimeZoneSetting value={timezone} />
       {launchAtLogin ? <OpenAtLogin launch={launchAtLogin} /> : null}
     </Box>
@@ -54,7 +58,7 @@ const failed = new Map<string, string | number>();
 /** The choice shows at once. If the save fails, the old choice comes back and one Toast offers `Try again`. */
 function useSave() {
   const { mutateAsync } = useUpdateMe();
-  return function save(what: "theme" | "time zone", body: UpdateAccountInput) {
+  return function save(what: "the theme" | "the time zone" | "Send with" | "Advanced Mode", body: UpdateAccountInput) {
     const closeToast = () => {
       if (failed.has(what)) toast.dismiss(failed.get(what));
       failed.delete(what);
@@ -65,7 +69,7 @@ function useSave() {
       closeToast();
       failed.set(
         what,
-        toast.error(`Couldn’t save the ${what}`, {
+        toast.error(`Couldn’t save ${what}`, {
           description: error instanceof ApiError && error.message ? error.message : "Check your connection.",
           action: { label: "Try again", onClick: () => save(what, body) },
         }),
@@ -83,10 +87,58 @@ function ThemeSetting({ value }: { value: ThemeChoice }) {
         label="Theme"
         value={value}
         onValueChange={(theme) => {
-          if (theme !== value) save("theme", { theme });
+          if (theme !== value) save("the theme", { theme });
         }}
       />
     </Box>
+  );
+}
+
+function ChatSettings({ sendWith, advancedMode }: { sendWith: SendWith; advancedMode: boolean }) {
+  const save = useSave();
+  const mobile = usePlatform().kind === "mobile";
+  return (
+    <ListSection
+      legend="Chat"
+      items={[
+        ...(mobile
+          ? []
+          : [
+              {
+                id: "send-with",
+                title: "Send with",
+                description: `${sendWith === "enter" ? "Shift + Enter" : "Enter"} adds a new line`,
+                actions: (
+                  <ToggleGroup
+                    type="single"
+                    variant="track"
+                    size="sm"
+                    aria-label="Send with"
+                    value={sendWith}
+                    onValueChange={(next: string) => {
+                      if (next && next !== sendWith) save("Send with", { sendWith: next as SendWith });
+                    }}
+                  >
+                    <ToggleGroupItem value="enter">Enter</ToggleGroupItem>
+                    <ToggleGroupItem value="mod-enter">{modEnterLabel()}</ToggleGroupItem>
+                  </ToggleGroup>
+                ),
+              },
+            ]),
+        {
+          id: "advanced-mode",
+          title: "Advanced Mode",
+          description: mobile ? "Show steps and thinking" : "Show the steps and thinking for each reply",
+          actions: (
+            <Switch
+              aria-label="Advanced Mode"
+              checked={advancedMode}
+              onCheckedChange={(on: boolean) => save("Advanced Mode", { advancedMode: on })}
+            />
+          ),
+        },
+      ]}
+    />
   );
 }
 
@@ -119,7 +171,7 @@ function TimeZonePicker({ value }: { value: string }) {
       itemToStringLabel={cityOf}
       filter={matchesCity}
       onValueChange={(timezone: string | null) => {
-        if (timezone && timezone !== value) save("time zone", { timezone });
+        if (timezone && timezone !== value) save("the time zone", { timezone });
       }}
     >
       <ComboboxTrigger
@@ -172,7 +224,7 @@ function TimeZoneNotice({ userId, zone }: { userId: string; zone: string }) {
         >
           {`Keep ${cityOf(zone)}`}
         </Button>
-        <Button size="sm" onClick={() => save("time zone", { timezone: device })}>
+        <Button size="sm" onClick={() => save("the time zone", { timezone: device })}>
           {`Use ${cityOf(device)}`}
         </Button>
       </Box>

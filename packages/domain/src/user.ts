@@ -5,6 +5,10 @@ import { Id, TimeZone, Timestamp } from "./ids";
 export const ThemeChoice = z.enum(["light", "dark", "system"]);
 export type ThemeChoice = z.infer<typeof ThemeChoice>;
 
+/** Composer on web and Desktop. `mod-enter`: `⌘ Enter` on macOS, `Ctrl Enter` on Windows and Linux. */
+export const SendWith = z.enum(["enter", "mod-enter"]);
+export type SendWith = z.infer<typeof SendWith>;
+
 /** One person with one Duck Bot login (ADR 0006: no Workspace, Team, or members). */
 export const User = z.object({
   id: Id,
@@ -13,6 +17,9 @@ export const User = z.object({
   timezone: TimeZone,
   /** M8 Theme (Settings > General > Theme). Applies to every Surface of the User. */
   theme: ThemeChoice.default("system"),
+  sendWith: SendWith.default("enter"),
+  /** More detail of the work steps, for all Bots. It never changes what a Bot can do. */
+  advancedMode: z.boolean().default(false),
   createdAt: Timestamp,
 });
 export type User = z.infer<typeof User>;
@@ -23,6 +30,8 @@ export const UpdateAccountInput = z.object({
   name: z.string().min(1).max(120).optional(),
   timezone: TimeZone.optional(),
   theme: ThemeChoice.optional(),
+  sendWith: SendWith.optional(),
+  advancedMode: z.boolean().optional(),
 });
 export type UpdateAccountInput = z.infer<typeof UpdateAccountInput>;
 

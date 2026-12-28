@@ -14,7 +14,7 @@ import { BotSkillsView } from "./pages/skills";
 export interface BotPageProps {
   bot: Bot;
   /** From `&mode=`. `null`: the saved Mode. */
-  advanced: boolean | null;
+  advanced: boolean;
   /** Open a tab of this panel, or one of its pages with `{ view }`. */
   open: (tab: BotPanelView, extra?: Parameters<typeof botPanelParams>[1]) => void;
   /** Open Settings above the panel. */

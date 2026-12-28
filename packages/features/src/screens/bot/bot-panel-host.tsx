@@ -102,7 +102,7 @@ function OpenPanel({ slug, renderMemory }: { slug: string; renderMemory?: BotPan
     const Page = page?.Page ?? BOT_TABS[state.tab];
     const props: BotPageProps = {
       bot,
-      advanced: state.tab === "policy" ? state.advanced : null,
+      advanced: state.tab === "policy" && state.advanced,
       open: (tab, extra) => set(botPanelParams(tab, extra)),
       openSettings: (tab) => set(settingsParams(tab)),
       navigate: nav.navigate,

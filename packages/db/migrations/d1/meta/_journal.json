@@ -57,6 +57,13 @@
       "when": 1798374874682,
       "tag": "0007_narrow_riptide",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1798421325920,
+      "tag": "0009_chat_settings",
+      "breakpoints": true
     }
   ]
 }

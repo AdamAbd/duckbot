@@ -4,7 +4,7 @@ import { splitChatFiles, withChatFiles, type ChatFile, type Quote } from "@duckb
 import { toast } from "@duckbot/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { FeaturesRoot } from "../../app/config";
 import { deleteUserText } from "../../app/user-text";
 import { NavigationProvider, parseSearch, type Navigation } from "../../navigation";
@@ -84,14 +84,14 @@ const HISTORY = [
 ];
 const SAM: Quote = { messageId: "m2", author: "bot", kind: "message", text: "Sam is free on Friday." };
 
-async function openChat(messages = HISTORY) {
+async function openChat(messages: object[] = HISTORY, { user = {}, turns = [] as object[] } = {}) {
   const uploads: (() => Promise<void>)[] = [];
   const client = fakeClient({
-    me: async () => ({ user: USER, bots: [BOT] }),
+    me: async () => ({ user: { ...USER, ...user }, bots: [BOT] }),
     listBots: async () => [BOT],
     chatSocketUrl: () => "ws://test",
     listMessages: async () => messages,
-    listTurns: async () => [],
+    listTurns: async () => turns,
     listApprovals: async () => [],
     listCodingRuns: async () => [],
     removeChatFile: async () => ({ ok: true }),
@@ -124,7 +124,8 @@ async function openChat(messages = HISTORY) {
   const editor = () => view.container.querySelector<HTMLElement & { editor?: Editor }>(".tiptap")!;
   await waitFor(() => expect(editor()?.editor).toBeTruthy());
   await waitFor(() => expect(view.container.querySelectorAll('[data-slot="message-actions"]').length).toBeTruthy());
-  const press = (target: Element, key: string) => act(async () => void fireEvent.keyDown(target, { key }));
+  const press = (target: Element, key: string, init = {}) =>
+    act(async () => void fireEvent.keyDown(target, { key, ...init }));
   return {
     view,
     uploads,
@@ -262,4 +263,41 @@ it("Edit keeps the Quote of the message, and the draft keeps its own", async () 
   await c.press(c.editor(), "Escape");
   await c.press(c.editor(), "Enter");
   await waitFor(() => expect(c.sent().at(-1)).toEqual({ text: "Yes", quote: undefined }));
+});
+
+describe("Settings > General", () => {
+  it("uses the send key of the User in the chat and in the edit of a sent message", async () => {
+    const c = await openChat([message("m3", "user", "Yes")], { user: { sendWith: "mod-enter" } });
+    c.type("One");
+    await c.press(c.editor(), "Enter");
+    c.type("Two");
+    expect(c.sent()).toEqual([]);
+    await c.press(c.editor(), "Enter", { ctrlKey: true });
+    await waitFor(() => expect(c.sent()).toEqual([{ text: "One\n\nTwo", quote: undefined }]));
+    cleanup();
+
+    const edit = await openChat([message("m3", "user", "Yes")], { user: { sendWith: "mod-enter" } });
+    await edit.press(edit.editor(), "ArrowUp");
+    await waitFor(() => expect(edit.text()).toBe("Yes"));
+    const before = edit.sent().length;
+    await edit.press(edit.editor(), "Enter");
+    expect(edit.sent()).toHaveLength(before);
+    await edit.press(edit.editor(), "Enter", { ctrlKey: true });
+    await waitFor(() => expect(edit.sent()).toHaveLength(before + 1));
+  });
+
+  it.each([true, false])("shows the steps of a finished reply only in Advanced Mode (%s)", async (advancedMode) => {
+    const messages = [
+      { ...message("m1", "user", "Check my mail"), runId: "r1" },
+      { ...message("m2", "assistant", "Nothing new."), runId: "r1" },
+    ];
+    const step = { id: "s1", runId: "r1", label: "Checked Gmail", status: "done", startedAt: NOW, endedAt: NOW };
+    const turns = [
+      { runId: "r1", threadId: "main", status: "done", origin: "chat", startedAt: NOW, endedAt: NOW, steps: [step] },
+    ];
+    const c = await openChat(messages, { user: { advancedMode }, turns });
+    await screen.findByText("Nothing new.");
+    if (advancedMode) await screen.findByText(/^Worked for/);
+    else expect(c.view.queryByText(/^Worked for/)).toBeNull();
+  });
 });

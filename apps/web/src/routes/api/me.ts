@@ -1,19 +1,29 @@
-import { ThemeChoice, UpdateAccountInput, type User } from "@duckbot/domain";
+import { ThemeChoice, UpdateAccountInput, type SendWith, type User } from "@duckbot/domain";
 import { createFileRoute } from "@tanstack/react-router";
 import { eq } from "drizzle-orm";
+import { advancedMode } from "#/server/advanced-mode";
 import type { SessionInfo } from "#/server/auth";
 import { forEachBot, hubStub, listBots } from "#/server/bots";
 import { db, schema } from "#/server/db";
 import { json, parseBody, preflight, withUser } from "#/server/http";
 
-function toUser(u: SessionInfo["user"], theme?: string | null): User {
-  const parsed = ThemeChoice.safeParse(theme ?? u.theme);
+/** From D1, not the session cache: a change on one Surface shows on the others. */
+interface Preferences {
+  theme: string;
+  sendWith: SendWith;
+  advancedMode: boolean | null;
+}
+
+async function toUser(u: SessionInfo["user"], saved: Preferences | undefined): Promise<User> {
+  const parsed = ThemeChoice.safeParse(saved?.theme ?? u.theme);
   return {
     id: u.id,
     name: u.name,
     email: u.email,
     timezone: u.timezone ?? "UTC",
     theme: parsed.success ? parsed.data : "system",
+    sendWith: saved?.sendWith ?? "enter",
+    advancedMode: await advancedMode(u.id, saved?.advancedMode),
     createdAt: new Date(u.createdAt).toISOString(),
   };
 }
@@ -28,10 +38,17 @@ export const Route = createFileRoute("/api/me")({
           const [bots, state, row] = await Promise.all([
             listBots(s.userId),
             hub.onboardingState(),
-            // Theme from D1, not the session cache: a change on one Surface shows on the others.
-            db.select({ theme: schema.user.theme }).from(schema.user).where(eq(schema.user.id, s.userId)).get(),
+            db
+              .select({
+                theme: schema.user.theme,
+                sendWith: schema.user.sendWith,
+                advancedMode: schema.user.advancedMode,
+              })
+              .from(schema.user)
+              .where(eq(schema.user.id, s.userId))
+              .get(),
           ]);
-          return json({ user: toUser(s.user, row?.theme), bots, hasModelKey: state.hasModelKey });
+          return json({ user: await toUser(s.user, row), bots, hasModelKey: state.hasModelKey });
         }),
       PATCH: ({ request }) =>
         withUser(request, "/api/me", async (s) => {
@@ -57,7 +74,7 @@ export const Route = createFileRoute("/api/me")({
             .where(eq(schema.user.id, s.userId))
             .returning()
             .get();
-          return json(toUser(row, row.theme));
+          return json(await toUser(row, row));
         }),
     },
   },

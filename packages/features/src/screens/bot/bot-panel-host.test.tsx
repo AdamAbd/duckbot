@@ -23,7 +23,6 @@ function settings(over: Partial<BotSettings> = {}): BotSettings {
     policy: presetPolicy("ask-for-changes"),
     heartbeat: { enabled: true, quietHours: { start: "22:00", end: "07:00" } },
     runLimit: { runsPerDay: 50, codingAgentMinutes: 30 },
-    mode: "simple",
     execution: "cloud",
     workingFolder: null,
     disabledApps: [],
