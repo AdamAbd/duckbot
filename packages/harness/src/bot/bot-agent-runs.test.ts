@@ -372,7 +372,7 @@ describe("A message that the Surface sends again (#53)", () => {
   it("names the message that it refuses", async () => {
     const t = setup();
     const { connection, sent } = connect("c1");
-    await t.boot().onMessage(connection, frame("run_1", "x".repeat(200_000)));
+    await t.boot().onMessage(connection, frame("run_1", "x".repeat(32_001)));
     expect(sent).toMatchObject([{ type: "RUN_ERROR", code: "bad_request", runId: "run_1" }]);
     expect(userMessages(t)).toEqual([]);
   });

@@ -274,6 +274,8 @@ describe("Settings > General", () => {
     expect(c.sent()).toEqual([]);
     await c.press(c.editor(), "Enter", { ctrlKey: true });
     await waitFor(() => expect(c.sent()).toEqual([{ text: "One\n\nTwo", quote: undefined }]));
+    // The server of this test never confirms the message, so the chat would show it again.
+    deleteUserText(storage, USER.id);
     cleanup();
 
     const edit = await openChat([message("m3", "user", "Yes")], { user: { sendWith: "mod-enter" } });

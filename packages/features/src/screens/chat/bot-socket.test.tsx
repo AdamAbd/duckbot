@@ -195,7 +195,7 @@ describe("BotSocket", () => {
       first.open();
       const done = vi.fn();
       void s.deliver({ runId: "r1", text: "One" }).then(done);
-      void s.deliver({ runId: "r2", text: "Two" });
+      const unsent = s.deliver({ runId: "r2", text: "Two" });
       expect(runs(first)).toEqual(["r1", "r2"]);
       // The socket closes, and nobody knows if the messages arrived.
       first.close();
@@ -209,6 +209,7 @@ describe("BotSocket", () => {
       third.open();
       expect(runs(third)).toEqual(["r2"]);
       s.discard();
+      await expect(unsent).rejects.toThrow("Signed out.");
     });
 
     it("sends the message after the User left the chat, and then closes the socket", async () => {
