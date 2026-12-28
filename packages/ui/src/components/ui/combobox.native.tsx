@@ -41,8 +41,9 @@ function Combobox({
   defaultValue?: unknown;
   onValueChange?: unknown;
   multiple?: boolean;
-  itemToStringLabel?: (item: unknown) => string;
-  filter?: (item: unknown, query: string) => boolean;
+  // Methods: a caller can name the type of its items.
+  itemToStringLabel?(item: unknown): string;
+  filter?(item: unknown, query: string): boolean;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
@@ -187,12 +188,15 @@ function ComboboxContent({ className, children, ...props }: AnchorContentProps) 
 }
 
 /** Render prop children get each filtered item, like Base UI. */
-function ComboboxList({ className, children }: BoxProps) {
+function ComboboxList({
+  className,
+  children,
+}: {
+  className?: string;
+  children?: React.ReactNode | ((item: never, index: number) => React.ReactNode);
+}) {
   const ctx = useCombo();
-  const content =
-    typeof children === "function"
-      ? ctx.filtered.map((item, i) => (children as (item: unknown, i: number) => React.ReactNode)(item, i))
-      : children;
+  const content = typeof children === "function" ? ctx.filtered.map((item, i) => children(item as never, i)) : children;
   return (
     <ScrollView keyboardShouldPersistTaps="handled" className={className}>
       {content}
