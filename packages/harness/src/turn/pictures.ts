@@ -215,7 +215,9 @@ class GooglePictures extends PictureAdapter {
     const { text, images } = inputOf(prompt);
     const { quality, shape } = modelOptions;
     // Google and AI Gateway need the version. `MODEL_BASE_URL` has its own.
-    const base = this.endpoint.baseURL.replace(/(?:\.googleapis\.com|\/google-ai-studio)$/, "$&/v1beta");
+    const base = this.endpoint.baseURL
+      .replace(/\/openai$/, "")
+      .replace(/(?:\.googleapis\.com|\/google-ai-studio)$/, "$&/v1beta");
     const body = await this.post(
       `${base}/interactions`,
       { "x-goog-api-key": this.access.apiKey, "api-revision": "2026-05-20" },

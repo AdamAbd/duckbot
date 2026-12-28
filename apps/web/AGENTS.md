@@ -16,7 +16,7 @@ The web Surface and the only Cloudflare Worker. Follow the root [AGENTS.md](../.
 - Resolve the User from the session (`withUser`). Build every DO name with `botAgentName()` or `userHubName()` from session IDs and a D1 lookup scoped to that User. Never use URL params as DO names.
 - Add a route to `packages/data/src/contract.ts` first, then implement it here.
 - Log only through `logEvent()` from `@duckbot/harness`. Never log request bodies, chat text, or Secret values.
-- Dev and E2E send every Model call to `emulate` (`MODEL_BASE_URL`). Never call a paid Model API in tests.
+- Dev and E2E send every Model call to `emulate` (`MODEL_BASE_URL`). `native-adapters.e2e.ts` also uses a strict local copy of Google and OpenRouter behind `AI_GATEWAY_URL`, because `emulate` does not check their rules. Never call a paid Model API in tests.
 
 ## Commands
 

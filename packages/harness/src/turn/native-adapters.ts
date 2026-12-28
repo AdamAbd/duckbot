@@ -15,6 +15,16 @@ export interface NativeOptions {
   fetch: typeof fetch;
 }
 
+/** The status of an error is in `code` when the answer had already started. `run-turn.ts` reads only the message. */
+function withStatus<T extends { type: string }>(chunk: T): T {
+  if (chunk.type !== EventType.RUN_ERROR) return chunk;
+  const { code, message } = chunk as unknown as { code?: string; message: string };
+  // The connection ended before the answer did.
+  const status = code === "truncated-stream" || code === "incomplete-stream" ? "network" : code;
+  if (!status || !/^(\d{3}|network)$/.test(status) || message.startsWith(status)) return chunk;
+  return { ...chunk, message: `${status} ${message}` };
+}
+
 // ------------------------------------------------------------------- Google
 
 const geminiId = (model: string) => model.replace(/^models\//, "");
@@ -57,11 +67,23 @@ type GeminiModel = ConstructorParameters<typeof GeminiTextAdapter>[1];
 class GeminiAdapter extends GeminiTextAdapter<GeminiModel> {
   override async *chatStream(options: Parameters<GeminiTextAdapter<GeminiModel>["chatStream"]>[0]) {
     const messages = needsSignature(this.model) ? withSignatures(options.messages) : options.messages;
-    for await (const chunk of super.chatStream({ ...options, messages }))
-      // The connection ended before the answer did, so the Backup Model can take over.
-      if (chunk.type === EventType.RUN_ERROR && chunk.code === "truncated-stream")
-        yield { ...chunk, message: `network ${chunk.message}` };
-      else yield chunk;
+    for await (const chunk of super.chatStream({ ...options, messages })) {
+      // An answer at the token limit is an answer, as in Chat Completions.
+      if (chunk.type === EventType.RUN_ERROR && chunk.code === "max_tokens")
+        yield {
+          type: EventType.RUN_FINISHED as const,
+          runId: options.runId ?? "",
+          threadId: options.threadId ?? "",
+          model: this.model,
+          timestamp: Date.now(),
+          finishReason: "length" as const,
+          ...(chunk.usage ? { usage: chunk.usage } : {}),
+        };
+      // Without an ID from Google, the adapter makes one from the name of the tool. OpenAI takes 40 characters.
+      else if ("toolCallId" in chunk && chunk.toolCallId && chunk.toolCallId.length > 40)
+        yield { ...chunk, toolCallId: chunk.toolCallId.slice(-40) };
+      else yield withStatus(chunk);
+    }
   }
 }
 
@@ -96,7 +118,7 @@ class OpenRouterAdapter extends OpenRouterTextAdapter<OpenRouterModel> {
     super(config, model);
     const { chat } = this.orClient;
     const send = chat.send.bind(chat) as (...args: unknown[]) => Promise<unknown>;
-    const withStatus = async (...args: unknown[]) => {
+    const sendOnce = async (...args: unknown[]) => {
       try {
         return await send(...args);
       } catch (error) {
@@ -107,20 +129,11 @@ class OpenRouterAdapter extends OpenRouterTextAdapter<OpenRouterModel> {
         throw error;
       }
     };
-    this.orClient = { chat: { send: withStatus } } as unknown as typeof this.orClient;
+    this.orClient = { chat: { send: sendOnce } } as unknown as typeof this.orClient;
   }
 
   override async *chatStream(options: Parameters<OpenRouterTextAdapter<OpenRouterModel>["chatStream"]>[0]) {
-    for await (const chunk of super.chatStream(options)) {
-      // An error after the stream started has its status in `code` only.
-      if (
-        chunk.type === EventType.RUN_ERROR &&
-        /^\d{3}$/.test(chunk.code ?? "") &&
-        !chunk.message.startsWith(chunk.code!)
-      )
-        yield { ...chunk, message: `${chunk.code} ${chunk.message}` };
-      else yield chunk;
-    }
+    for await (const chunk of super.chatStream(options)) yield withStatus(chunk);
   }
 
   /** The adapter refuses a PDF, but the API takes it: https://openrouter.ai/docs/guides/overview/multimodal/pdfs */

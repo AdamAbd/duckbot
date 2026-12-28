@@ -20,7 +20,8 @@ export interface VendorCall {
 }
 
 export type VendorAnswer =
-  | { text: string; thinking?: string }
+  /** `cut`: the answer stops at the token limit. */
+  | { text: string; thinking?: string; cut?: boolean }
   | { calls: Array<{ name: string; input: unknown }> }
   | { status: number; body: unknown }
   /** Status 200, and then an error in the stream. */
@@ -152,7 +153,10 @@ export function strictVendors(answers: VendorAnswer[] = []) {
     const parts: Json[][] =
       "calls" in answer
         ? answer.calls.map(({ name, input }, i) => {
-            const part: Json = { functionCall: { id: `fc${(ids += 1)}`, name, args: input } };
+            ids += 1;
+            // Before Gemini 3, a call has no ID.
+            const id = /^gemini-[12]/.test(model) ? {} : { id: `fc${ids}` };
+            const part: Json = { functionCall: { ...id, name, args: input } };
             // Only the first of parallel calls has a signature.
             if (i === 0) {
               part.thoughtSignature = btoa(`signature ${ids} ${"x".repeat(60)}`);
@@ -168,7 +172,13 @@ export function strictVendors(answers: VendorAnswer[] = []) {
     return sse([
       ...parts.map((p) => ({ candidates: [{ content: { role: "model", parts: p }, index: 0 }], modelVersion: model })),
       {
-        candidates: [{ content: { role: "model", parts: [{ text: "" }] }, finishReason: "STOP", index: 0 }],
+        candidates: [
+          {
+            content: { role: "model", parts: [{ text: "" }] },
+            finishReason: "cut" in answer && answer.cut ? "MAX_TOKENS" : "STOP",
+            index: 0,
+          },
+        ],
         usageMetadata: { promptTokenCount: 11, candidatesTokenCount: 5, thoughtsTokenCount: 2, totalTokenCount: 18 },
       },
     ]);
@@ -211,7 +221,7 @@ export function strictVendors(answers: VendorAnswer[] = []) {
     return sse(
       [
         ...deltas.map((d) => chunk(d)),
-        chunk({}, "calls" in answer ? "tool_calls" : "stop"),
+        chunk({}, "calls" in answer ? "tool_calls" : answer.cut ? "length" : "stop"),
         { ...chunk({}), choices: [], usage: { prompt_tokens: 11, completion_tokens: 7, total_tokens: 18 } },
       ],
       true,

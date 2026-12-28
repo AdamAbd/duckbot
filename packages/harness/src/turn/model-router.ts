@@ -188,19 +188,17 @@ export function createModelAdapter(
   const common = { apiKey: options.apiKey, defaultHeaders: endpoint.headers, fetch: direct };
   const effort = effortForModel(assignment.model, assignment.effort, options.catalog);
 
-  if (protocol === "gemini" || protocol === "openrouter") {
-    const { baseURL, headers } = endpoint;
-    const native = { apiKey: options.apiKey, baseURL, headers, fetch: direct };
-    if (protocol === "gemini")
-      return {
-        adapter: geminiAdapter(model, native),
-        ...(effort ? { modelOptions: geminiThinking(model, effort) } : {}),
-      };
+  const native = { apiKey: options.apiKey, baseURL: endpoint.baseURL, headers: endpoint.headers, fetch: direct };
+  if (protocol === "gemini")
+    return {
+      adapter: geminiAdapter(model, native),
+      ...(effort ? { modelOptions: geminiThinking(model, effort) } : {}),
+    };
+  if (protocol === "openrouter")
     return {
       adapter: openRouterAdapter(model, native),
       ...(effort ? { modelOptions: { reasoning: { effort } } } : {}),
     };
-  }
 
   if (protocol === "anthropic-messages") {
     const known = (id: string) => (ANTHROPIC_MODELS as readonly string[]).includes(id);

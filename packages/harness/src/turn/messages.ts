@@ -29,9 +29,6 @@ export function toModelMessages(
   const resolved = new Map<string, ToolResultPart>();
   for (const m of history) for (const p of m.parts) if (p.type === "tool-result") resolved.set(p.toolCallId, p);
   const moved = new Set<string>();
-  // A vendor can refuse a long ID or a special character that a different vendor made. A call that waits keeps its ID.
-  const wireId = (id: string) =>
-    options.pendingToolCallIds?.has(id) || /^[\w-]{1,40}$/.test(id) ? id : id.replace(/[^\w-]/g, "_").slice(-40);
   const keep = (id: string) => resolved.has(id) || options.pendingToolCallIds?.has(id) === true;
 
   const out: ModelMessage[] = [];
@@ -60,7 +57,7 @@ export function toModelMessages(
           ...(calls.length > 0
             ? {
                 toolCalls: calls.map((c) => ({
-                  id: wireId(c.id),
+                  id: c.id,
                   type: "function" as const,
                   function: { name: c.name, arguments: c.arguments || "{}" },
                   ...(c.signature && c.signature.model === options.model
@@ -74,7 +71,7 @@ export function toModelMessages(
           const result = own.has(c.id) ? undefined : resolved.get(c.id);
           if (!result || moved.has(c.id)) continue;
           moved.add(c.id);
-          out.push({ role: "tool", content: result.content, toolCallId: wireId(c.id) });
+          out.push({ role: "tool", content: result.content, toolCallId: c.id });
         }
       }
       text = "";
@@ -92,7 +89,7 @@ export function toModelMessages(
         calls.push(p);
       } else if (p.type === "tool-result") {
         flush();
-        if (!moved.has(p.toolCallId)) out.push({ role: "tool", content: p.content, toolCallId: wireId(p.toolCallId) });
+        if (!moved.has(p.toolCallId)) out.push({ role: "tool", content: p.content, toolCallId: p.toolCallId });
       }
     }
     flush();

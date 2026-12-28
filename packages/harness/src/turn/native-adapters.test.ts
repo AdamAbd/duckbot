@@ -137,6 +137,14 @@ describe("Chat with the native adapters", () => {
     expect(usage).toEqual([{ vendor: model.vendor, inputTokens: 11, outputTokens: 7 }]);
   });
 
+  it.each(NATIVE)("keeps an answer of $vendor that stops at the token limit", async (model) => {
+    const vendors = strictVendors([{ text: "Half of an ans", cut: true }]);
+    const { result, usage } = await turn([model], vendors.fetch);
+    expect(result.status).toBe("done");
+    expect(reply(result.parts)).toBe("Half of an ans");
+    expect(usage).toHaveLength(1);
+  });
+
   it.each([...NATIVE, GEMINI_25])("runs parallel and sequential tool calls at $vendor $model", async (model) => {
     const call = (q: string) => ({ name: "echo_read", input: { q } });
     const vendors = strictVendors([
@@ -272,16 +280,23 @@ describe("Approval continuation and saved history", () => {
     else expect(sent).not.toMatch(/thought|signature|metadata/i);
   });
 
-  it("changes a tool call ID that a different vendor refuses", async () => {
-    const vendors = strictVendors();
-    const id = "a_tool_with_a_long_name_1767000000000_0:x";
-    const parts: MessagePart[] = [
-      { type: "tool-call", id, name: "echo_read", arguments: "{}", state: "complete" },
-      { type: "tool-result", toolCallId: id, content: "{}", state: "complete", outcome: "ok" },
-    ];
-    await turn([LUNA], vendors.fetch, { history: [user("Hi"), { role: "assistant", parts }, user("And now?")] });
-    expect(vendors.refusals()).toEqual([]);
-    expect(vendors.calls).toHaveLength(1);
+  it("asks for an Approval with an ID that each vendor takes, when Google gives none", async () => {
+    const name = "a_tool_with_a_long_name_that_asks_the_user";
+    const tools = devEchoTools().map((t) => (t.name === "echo_send" ? { ...t, name } : t));
+    const vendors = strictVendors([
+      {
+        calls: [
+          { ...ask, name },
+          { ...ask, name },
+        ],
+      },
+    ]);
+    const { result } = await turn([GEMINI_25], vendors.fetch, { tools });
+    expect(result.status).toBe("waiting");
+    const ids = result.interrupts.map((i) => i.toolCallId);
+    expect(new Set(ids).size).toBe(2);
+    for (const id of ids) expect(id).toMatch(/^[\w-]{1,40}$/);
+    expect(result.parts.flatMap((p) => (p.type === "tool-call" ? [p.id] : []))).toEqual(ids);
   });
 });
 
@@ -311,14 +326,30 @@ describe("A failed request", () => {
     },
   );
 
-  it("fails over when Google closes the connection before the answer", async () => {
+  it.each(NATIVE)("fails over when $vendor closes the connection before the answer", async (model) => {
     const vendors = strictVendors([{ text: "From the backup" }]);
-    const { result } = await turn([GEMINI, LUNA], async (url, init) =>
-      new URL(url as string).host === "api.openai.com"
+    const { result } = await turn([model, LUNA], async (url, init) =>
+      new URL(url instanceof Request ? url.url : url).host === "api.openai.com"
         ? vendors.fetch(url, init)
         : new Response("", { headers: { "content-type": "text/event-stream" } }),
     );
     expect(result).toMatchObject({ status: "done", usedBackup: true });
+  });
+
+  it("counts the tokens of an answer that failed", async () => {
+    const body = [
+      { usageMetadata: { promptTokenCount: 3, candidatesTokenCount: 4, totalTokenCount: 7 } },
+      { candidates: [{ content: { role: "model", parts: [] }, finishReason: "MALFORMED_FUNCTION_CALL" }] },
+    ];
+    const { result, usage } = await turn(
+      [GEMINI],
+      async () =>
+        new Response(body.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(""), {
+          headers: { "content-type": "text/event-stream" },
+        }),
+    );
+    expect(result.status).toBe("failed");
+    expect(usage).toEqual([{ vendor: "google", inputTokens: 3, outputTokens: 4 }]);
   });
 
   it.each(NATIVE)("fails over when $vendor is not reachable", async (model) => {

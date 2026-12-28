@@ -21,6 +21,7 @@ import {
   type AnyTextAdapter,
   type ChatMiddleware,
   type StreamChunk,
+  type TokenUsage,
 } from "@tanstack/ai";
 import { errorFields, logEvent } from "../observability/log";
 import { buildGatedTools, type GateDeps, type GateErrorCode } from "../permissions/policy-gate";
@@ -308,6 +309,17 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
     },
   };
 
+  const countTokens = async (chunk: { usage?: unknown }, model: TurnModel) => {
+    const raw = chunk.usage as Parameters<typeof fromSpecTokenUsage>[0] | TokenUsage | undefined;
+    const usage = Array.isArray(raw) ? fromSpecTokenUsage(raw) : (raw as TokenUsage | undefined);
+    if (usage)
+      await deps.recordUsage?.({
+        vendor: model.vendor,
+        inputTokens: usage.promptTokens,
+        outputTokens: usage.completionTokens,
+      });
+  };
+
   const handleChunk = async (chunk: StreamChunk, model: TurnModel) => {
     builder.add(chunk, signerOf(model));
     switch (chunk.type) {
@@ -396,14 +408,7 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
         break;
       }
       case EventType.RUN_FINISHED: {
-        const usage = Array.isArray(chunk.usage) ? fromSpecTokenUsage(chunk.usage) : chunk.usage;
-        if (usage && deps.recordUsage) {
-          await deps.recordUsage({
-            vendor: model.vendor,
-            inputTokens: usage.promptTokens,
-            outputTokens: usage.completionTokens,
-          });
-        }
+        await countTokens(chunk, model);
         const outcome = (chunk as { outcome?: { type?: string; interrupts?: unknown[] } }).outcome;
         if (outcome?.type === "interrupt") {
           for (const raw of outcome.interrupts ?? []) {
@@ -481,7 +486,8 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
         if (deps.abortController.signal.aborted) break;
         if (chunk.type === EventType.RUN_ERROR) {
           errorMessage = (chunk as { message?: string }).message ?? "Model error";
-
+          // The User pays also for an answer that failed.
+          await countTokens(chunk as { usage?: unknown }, model);
           continue;
         }
         await handleChunk(chunk, model);
