@@ -222,3 +222,20 @@ it("reads the Model Slots and providers of an earlier version without a change",
   await w.ask();
   expect(await w.problem()).toBeNull();
 });
+
+it("shows the last result when requests with one key run at the same time", async () => {
+  const w = await ready();
+  const { watchProvider } = await import("../turn/provider-problem");
+  const readAt = Date.now() + 1;
+  const reports: Promise<void>[] = [];
+  const turn = () =>
+    watchProvider((code) => void reports.push(w.hub.reportModelRequest("openai", code, readAt)))("https://api.test");
+  provider.answer = reply;
+  await turn();
+  provider.answer = refuse(429, "");
+  await turn();
+  provider.answer = reply;
+  await turn();
+  await Promise.all(reports);
+  expect(await w.problem()).toBeNull();
+});

@@ -141,6 +141,26 @@ describe("Model picker", () => {
     expect(await within(dialog).findByRole("radiogroup", { name: "Backup model effort" })).toBeTruthy();
   });
 
+  it("saves two fast choices, also when the first answer is slow", async () => {
+    const bodies: ModelSlots[] = [];
+    let answer = () => {};
+    open("&slot=main", {
+      setModelSlots: async (next: ModelSlots) => {
+        bodies.push(next);
+        if (bodies.length === 1) await new Promise<void>((resolve) => (answer = resolve));
+        return next;
+      },
+    });
+    const dialog = await picker("Main model");
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Anthropic" }));
+    fireEvent.click(within(dialog).getByRole("radio", { name: /Opus 5\.5/ }));
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Low" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    answer();
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]!.main).toEqual({ model: { vendor: "anthropic", model: "claude-opus-5-5" }, effort: "low" });
+  });
+
   it("changes nothing for a search, a cleared search, or a second press on the Model in use", async () => {
     const { setModelSlots } = open("&slot=main");
     const dialog = await picker("Main model");

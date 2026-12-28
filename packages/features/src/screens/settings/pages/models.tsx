@@ -12,6 +12,7 @@ import {
   ActionDialog,
   Box,
   Button,
+  CardButton,
   Icon,
   InlineEmpty,
   ListRow,
@@ -26,7 +27,8 @@ import {
 } from "@duckbot/ui";
 import { ChevronDown, MessageSquare, Moon, Plus, ShieldCheck, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { AGENT_LOGOS, MODEL_LOGOS, VENDOR_LOGOS, modelLabel, providerProblem, vendorLabel } from "../catalog";
+import { AGENT_LOGOS } from "../../computer/bridge";
+import { MODEL_LOGOS, VENDOR_LOGOS, modelLabel, providerProblem, vendorLabel } from "../catalog";
 import { ErrorState, LoadingRows, Logo, SearchField, errorMessage } from "../parts";
 import type { SettingsPageProps } from "../settings-tab";
 import { SlotPicker } from "../slot-picker";
@@ -165,13 +167,14 @@ function ProviderRow({
   vendor,
   title,
   description,
-  onFix,
+  broken,
   onOpen,
 }: {
   vendor: VendorEntry;
   title: string;
   description: ReactNode;
-  onFix?: () => void;
+  /** Shows `Fix` instead of the arrow. Both open the provider. */
+  broken?: boolean;
   onOpen: () => void;
 }) {
   return (
@@ -185,10 +188,10 @@ function ProviderRow({
         }
         title={title}
         description={description}
-        {...(onFix
+        {...(broken
           ? {
               actions: (
-                <Button variant="outline" size="sm" aria-label={`Fix ${vendor.label}`} onClick={onFix}>
+                <Button variant="outline" size="sm" aria-label={`Fix ${vendor.label}`} onClick={onOpen}>
                   Fix
                 </Button>
               ),
@@ -313,9 +316,6 @@ export function ModelsPage({
     setSlots.reset();
     onSlot(open ? card : null);
   };
-  const cardClass = phone
-    ? "h-auto w-full flex-row items-start justify-start gap-3 rounded-surface bg-card p-4 whitespace-normal shadow-solid-card"
-    : "h-auto min-w-0 flex-1 flex-col items-start justify-start gap-0 rounded-surface bg-card p-4 whitespace-normal shadow-solid-card";
 
   return (
     <Box className="flex flex-col gap-6">
@@ -337,7 +337,7 @@ export function ModelsPage({
                 phone={phone}
                 pending={setSlots.isPending}
                 error={setSlots.error}
-                onChange={(next) => setSlots.mutate(next)}
+                onChange={(edit) => setSlots.mutate(edit)}
                 onAddProvider={onAddProvider}
                 onOpenProvider={onOpenProvider}
               />
@@ -345,14 +345,13 @@ export function ModelsPage({
             if (phone)
               return (
                 <Box key={card.slot}>
-                  <Button
-                    variant="outline"
+                  <CardButton
                     aria-haspopup="dialog"
-                    className={cardClass}
+                    className="w-full flex-row gap-3"
                     onClick={() => change(true, card.slot)}
                   >
                     {body}
-                  </Button>
+                  </CardButton>
                   <ActionDialog open={open} onOpenChange={(next) => change(next, card.slot)} title={card.title}>
                     {picker}
                   </ActionDialog>
@@ -361,7 +360,7 @@ export function ModelsPage({
             // The cards have one width, so each `align` puts the picker below the full row.
             return (
               <Popover key={card.slot} open={open} onOpenChange={(next: boolean) => change(next, card.slot)}>
-                <PopoverTrigger render={<Button variant="outline" className={cardClass} />}>{body}</PopoverTrigger>
+                <PopoverTrigger render={<CardButton className="flex-1 flex-col gap-0" />}>{body}</PopoverTrigger>
                 <PopoverContent
                   aria-label={card.title}
                   align={card.align}
@@ -400,7 +399,6 @@ export function ModelsPage({
           <Rows>
             {vendors.map((v) => {
               const problem = providerProblem(v);
-              const open = () => onOpenProvider(v.vendor);
               return (
                 <ProviderRow
                   key={v.vendor}
@@ -415,8 +413,8 @@ export function ModelsPage({
                       modelsOn(v)
                     )
                   }
-                  {...(problem ? { onFix: open } : {})}
-                  onOpen={open}
+                  broken={Boolean(problem)}
+                  onOpen={() => onOpenProvider(v.vendor)}
                 />
               );
             })}

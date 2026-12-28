@@ -1,11 +1,4 @@
-import type {
-  CodingAgent,
-  ModelVendor,
-  ProviderProblemCode,
-  SecretKind,
-  SecretMetadata,
-  VendorEntry,
-} from "@duckbot/domain";
+import type { ModelVendor, ProviderProblemCode, SecretKind, SecretMetadata, VendorEntry } from "@duckbot/domain";
 import { VENDOR_LABELS } from "@duckbot/domain";
 import type { AppLogoName } from "@duckbot/ui";
 
@@ -78,18 +71,12 @@ export const MODEL_LOGOS: Partial<Record<ModelVendor, AppLogoName>> = {
   "vercel-ai-gateway": "vercel",
 };
 
-export const AGENT_LOGOS: Record<CodingAgent, AppLogoName> = {
-  "claude-code": "claude-code",
-  codex: "codex",
-  agy: "antigravity",
-};
-
 /** The problem beside the name of a provider, and what repairs it. */
 const PROBLEMS: Record<ProviderProblemCode | "key_missing", { label: string; help: string }> = {
   key_missing: { label: "Key missing", help: "Bots can't use these models without a key." },
   key_refused: { label: "Key not accepted", help: "The provider refused this key. Replace it." },
   limit_reached: { label: "Key limit reached", help: "Raise the limit at the provider, or use a different key." },
-  no_access: { label: "Key has no access", help: "This key cannot use the model. Use a different key." },
+  no_access: { label: "Key has no access", help: "This key does not have permission. Use a different key." },
   unavailable: { label: "Not available", help: "The provider did not answer the last request." },
 };
 

@@ -157,16 +157,19 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
                 : "Live list unavailable. There are no additional suggestions."
               : "New models start off. Access depends on your provider."}
           </Text>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={update.isPending}
-            loading={refreshing}
-            loadingLabel="Refreshing…"
-            onClick={refresh}
-          >
-            Refresh models
-          </Button>
+          {/* `Try again` above does the same. */}
+          {retry ? null : (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={update.isPending}
+              loading={refreshing}
+              loadingLabel="Refreshing…"
+              onClick={refresh}
+            >
+              Refresh models
+            </Button>
+          )}
         </Box>
       ) : null}
       <SearchField

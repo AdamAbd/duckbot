@@ -420,11 +420,12 @@ export class UserHub extends Agent<HarnessEnv> {
       });
     const backend: VaultBackend =
       input.kind === "infisical" ? "built-in" : (input.backend ?? (await this.vaultStatus()).defaultBackend);
-    const nowMs = Date.now();
     let meta: SecretMetadata;
     if (backend === "infisical") {
       const client = await this.infisicalClient();
       await client.setSecretValue(input.name, input.value);
+      // The time after the write: a Model request that read the old key during the write is older.
+      const nowMs = Date.now();
       const existing = this.db
         .select()
         .from(schema.externalSecrets)
@@ -454,6 +455,7 @@ export class UserHub extends Agent<HarnessEnv> {
       const id = existing?.id ?? `sec_${crypto.randomUUID()}`;
       const master = await resolveMasterKey(this.env);
       const sealed = await sealSecret(master, input.value, secretAad(this.userId, id, input.name));
+      const nowMs = Date.now();
       const row = {
         id,
         name: input.name,
@@ -631,11 +633,13 @@ export class UserHub extends Agent<HarnessEnv> {
     const key = this.modelKeyRow(vendor);
     if (!key || key.updatedAt > keyReadAt) return;
     if (!code) return this.clearProviderProblem(vendor);
+    const problems = this.providerProblems();
+    const known = problems[vendor]?.code === code;
     this.putSetting(PROVIDER_PROBLEMS_KEY, {
-      ...this.providerProblems(),
+      ...problems,
       [vendor]: { code, at: new Date().toISOString() },
     });
-    logEvent("warn", "models.provider_problem", { userId: this.userId, vendor, code });
+    if (!known) logEvent("warn", "models.provider_problem", { userId: this.userId, vendor, code });
   }
 
   // ------------------------------------------------- Infisical (Vault v2)

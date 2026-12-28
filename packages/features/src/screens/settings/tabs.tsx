@@ -153,7 +153,8 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
           <ModelsPage
             slot={params["slot"]}
             q={params["q"] ?? ""}
-            onSlot={(slot) => open(slot ? { slot } : {}, { replace: !slot })}
+            // Not a new history entry: Back would open the same page again after the picker closes.
+            onSlot={(slot) => open(slot ? { slot } : {}, { replace: true })}
             onClearSearch={() => open({}, { replace: true })}
             onOpenProvider={(provider) => open({ provider })}
             onAddProvider={() => open({ add: "provider" })}

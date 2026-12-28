@@ -12,7 +12,8 @@ import {
 import { Box, Button, Icon, InlineEmpty, Text, ToggleGroup, ToggleGroupItem } from "@duckbot/ui";
 import { Check, Plus } from "lucide-react";
 import { useState } from "react";
-import { AGENT_LOGOS, MODEL_LOGOS, modelLabel } from "./catalog";
+import { AGENT_LOGOS } from "../computer/bridge";
+import { MODEL_LOGOS, modelLabel } from "./catalog";
 import { ClaudeControls, CodexControls, decodeModel, encodeModel, NONE_VALUE } from "./model-picker";
 import { errorMessage, Logo, SearchField } from "./parts";
 
@@ -37,7 +38,8 @@ export interface SlotPickerProps {
   phone: boolean;
   pending: boolean;
   error: unknown;
-  onChange: (slots: ModelSlots) => void;
+  /** Changes the saved Model Slots, which can be newer than `slots`. */
+  onChange: (change: (saved: ModelSlots) => ModelSlots) => void;
   onAddProvider: () => void;
   onOpenProvider: (vendor: string) => void;
 }
@@ -68,16 +70,21 @@ export function SlotPicker({
   const vendor = vendors.find((v) => v.vendor === source);
 
   const setModel = (model: ModelRef | null) =>
-    onChange({
-      ...slots,
+    onChange((saved) => ({
+      ...saved,
       ...(slot === "main" ? { agent: undefined, claude: undefined } : {}),
-      [slot]: model ? { model, effort: value?.effort ?? "medium" } : null,
-    });
+      [slot]: model ? { model, effort: saved[slot]?.effort ?? "medium" } : null,
+    }));
   const setAgent = (next: CodingAgent) =>
-    onChange({
-      ...slots,
+    onChange((saved) => ({
+      ...saved,
       agent: next,
       claude: next === "claude-code" ? { model: "sonnet", effort: "medium" } : undefined,
+    }));
+  const setEffort = (effort: Effort) =>
+    onChange((saved) => {
+      const current = saved[slot];
+      return current ? { ...saved, [slot]: { ...current, effort } } : saved;
     });
 
   const rows = (query ? vendors : vendor ? [vendor] : []).flatMap((v) =>
@@ -86,6 +93,8 @@ export function SlotPicker({
       .map((id) => ({ v, ref: { vendor: v.vendor, model: id } })),
   );
   const selected = agent ? "" : value ? encodeModel(value.model) : empty ? NONE_VALUE : "";
+  // A phone needs 44 px for a finger. `hitSlop` makes an item only higher, not wider.
+  const round = phone ? "size-11 rounded-full p-0" : "size-9 rounded-full p-0";
   const line = "h-auto min-h-9 w-full justify-start gap-2.5 px-2.5 font-normal";
 
   const sources = (
@@ -101,18 +110,13 @@ export function SlotPicker({
       className={phone ? "w-full flex-row flex-wrap" : "flex-col"}
     >
       {vendors.map((v) => (
-        <ToggleGroupItem key={v.vendor} value={v.vendor} aria-label={v.label} className="size-9 rounded-full p-0">
+        <ToggleGroupItem key={v.vendor} value={v.vendor} aria-label={v.label} className={round}>
           <Logo app={MODEL_LOGOS[v.vendor] ?? null} name={v.label} />
         </ToggleGroupItem>
       ))}
       {slot === "main"
         ? CodingAgent.options.map((a) => (
-            <ToggleGroupItem
-              key={a}
-              value={AGENT + a}
-              aria-label={CODING_AGENT_LABELS[a]}
-              className="size-9 rounded-full p-0"
-            >
+            <ToggleGroupItem key={a} value={AGENT + a} aria-label={CODING_AGENT_LABELS[a]} className={round}>
               <Logo app={AGENT_LOGOS[a]} name={CODING_AGENT_LABELS[a]} />
             </ToggleGroupItem>
           ))
@@ -120,7 +124,7 @@ export function SlotPicker({
     </ToggleGroup>
   );
   const add = (
-    <Button variant="ghost" size="icon-lg" aria-label="Add a provider" className="rounded-full" onClick={onAddProvider}>
+    <Button variant="ghost" size="icon-lg" aria-label="Add a provider" className={round} onClick={onAddProvider}>
       <Icon as={Plus} />
     </Button>
   );
@@ -138,7 +142,7 @@ export function SlotPicker({
           value={selected}
           onValueChange={(next: string) => {
             // An empty value is a second press on the Model in use.
-            if (next && !pending) setModel(next === NONE_VALUE ? null : decodeModel(next));
+            if (next) setModel(next === NONE_VALUE ? null : decodeModel(next));
           }}
           className="w-full flex-col items-stretch gap-1"
         >
@@ -198,7 +202,7 @@ export function SlotPicker({
         aria-label={title}
         value={agent === shownAgent ? shownAgent : ""}
         onValueChange={(next: string) => {
-          if (next && !pending) setAgent(shownAgent);
+          if (next) setAgent(shownAgent);
         }}
         className="w-full flex-col items-stretch"
       >
@@ -211,10 +215,18 @@ export function SlotPicker({
         </ToggleGroupItem>
       </ToggleGroup>
       {agent === "codex" && shownAgent === "codex" ? (
-        <CodexControls value={slots.codex} disabled={pending} onChange={(codex) => onChange({ ...slots, codex })} />
+        <CodexControls
+          value={slots.codex}
+          disabled={pending}
+          onChange={(codex) => onChange((saved) => ({ ...saved, codex }))}
+        />
       ) : null}
       {agent === "claude-code" && shownAgent === "claude-code" ? (
-        <ClaudeControls value={slots.claude} disabled={pending} onChange={(claude) => onChange({ ...slots, claude })} />
+        <ClaudeControls
+          value={slots.claude}
+          disabled={pending}
+          onChange={(claude) => onChange((saved) => ({ ...saved, claude }))}
+        />
       ) : null}
       <Text className="text-sm text-muted-foreground">
         Used in chat only. Routines use a provider model. Each Bot needs a Computer and permission to run code.
@@ -234,7 +246,7 @@ export function SlotPicker({
             aria-label={`${title} effort`}
             value={value.effort}
             onValueChange={(next: string) => {
-              if (next && !pending) onChange({ ...slots, [slot]: { ...value, effort: Effort.parse(next) } });
+              if (next) setEffort(Effort.parse(next));
             }}
             className={phone ? "w-full" : "w-full flex-col items-stretch gap-1"}
           >
