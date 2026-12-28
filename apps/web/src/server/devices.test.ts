@@ -29,6 +29,8 @@ vi.mock("./bots", () => {
   return {
     NotFoundError: class extends Error {},
     findBot: async () => ({ id: "bot_1" }),
+    listBots: async () => [],
+    hubStub: async () => ({ onboardingState: async () => ({ hasModelKey: false }) }),
     botStub: stub("bot"),
     groupStub: stub("group"),
     channelStub: stub("channel"),
@@ -51,14 +53,14 @@ const { changePassword, checkPassword } = await import("./password");
 const { desktopExchange } = await import("./desktop-auth");
 const { handleChatSocket } = await import("./ws");
 const { handleSurfaceSocket } = await import("./surfaces");
-const { withUser } = await import("./http");
-const [all, one, current] = (
+const [all, one, current, me] = (
   await Promise.all([
     import("../routes/api/devices"),
     import("../routes/api/devices.$id"),
     import("../routes/api/devices.current"),
+    import("../routes/api/me"),
   ])
-).map((m) => m.Route as unknown as AnyRoute) as [AnyRoute, AnyRoute, AnyRoute];
+).map((m) => m.Route as unknown as AnyRoute) as [AnyRoute, AnyRoute, AnyRoute, AnyRoute];
 
 const DAY = 86_400_000;
 const CHROME =
@@ -282,13 +284,7 @@ describe("the browser that signs in an app", () => {
     expect(await names()).toEqual(["Chrome on Windows", "Mac", "Pixel 9"]);
     expect(row(app)).toMatchObject({ app: "desktop", app_session_id: null });
     // `/desktop/signed-in` reads only `/api/me`.
-    const page = (route: string) =>
-      withUser(
-        new Request("http://localhost:3000", { headers: { authorization: "Bearer token-s_browser" } }),
-        route,
-        async () => new Response(),
-      );
-    await page("/api/me");
+    expect((await send(me, "GET", "s_browser")).status).toBe(200);
     expect(await names()).toHaveLength(3);
     await send(one, "DELETE", "s_mine", { id: app });
     expect(sessions()).not.toContain("s_browser");
