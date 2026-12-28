@@ -1,4 +1,4 @@
-import { fnv1a } from "../memory/vector-index";
+import { fnv1a } from "../text-hash";
 
 /**
  * Names of MCP tools for the Model: `mcp_<prefix>_<tool>`, at most 64 characters. Approvals and
@@ -43,19 +43,11 @@ export function prefixesOfOldServers(servers: ReadonlyArray<{ id: string; name: 
 }
 
 /**
- * Name of each tool of one server. `tools` must be the full list, also the tools that are not
- * confirmed: the User must not change the name of one tool when they confirm another one.
+ * Name of one tool. It depends on this tool only, so another tool of the server never changes it or
+ * gets it. A name that must become shorter or lose a character gets a hash of the full name.
  */
-export function mcpToolNames(prefix: string, tools: ReadonlyArray<string>): Map<string, string> {
-  const short = (tool: string) => tool.replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, MAX_TOOL);
-  const unique = [...new Set(tools)];
-  const count = new Map<string, number>();
-  for (const tool of unique) count.set(short(tool), (count.get(short(tool)) ?? 0) + 1);
-  return new Map(
-    unique.map((tool) => {
-      const hash = fnv1a(tool).toString(16).padStart(8, "0");
-      const part = count.get(short(tool)) === 1 ? short(tool) : `${short(tool).slice(0, MAX_TOOL - 9)}_${hash}`;
-      return [tool, `mcp_${prefix}_${part}`];
-    }),
-  );
+export function mcpToolName(prefix: string, tool: string): string {
+  const short = tool.replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, MAX_TOOL);
+  const hash = () => fnv1a(tool).toString(16).padStart(8, "0");
+  return `mcp_${prefix}_${short === tool ? short : `${short.slice(0, MAX_TOOL - 9)}_${hash()}`}`;
 }

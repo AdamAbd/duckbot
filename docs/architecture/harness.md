@@ -57,7 +57,7 @@ Duck Bot follows **API over Browser**. A Bot always selects the most structured 
 
 - **Client:** `UserHub` uses the official client (`@modelcontextprotocol/client`) through `packages/harness/src/mcp/client.ts`. It opens one connection for each call and never sends a call a second time.
 - **URL checks:** Each request must use HTTPS, also after a redirect. A Vault Secret never goes to a different origin: the call fails.
-- **Tool names:** The Model sees `mcp_<prefix>_<tool>`. The prefix contains a part of the server ID, so it is unique. It never changes. A server from before #195 keeps its old prefix, unless two old names could be the same.
+- **Tool names:** The Model sees `mcp_<prefix>_<tool>`. The prefix contains a part of the server ID, so it is unique. It never changes. A server from before #195 keeps its old prefix, unless two old names could be the same. A tool name that is longer than 38 characters, or that has other characters than letters, digits, `_` and `-`, gets a hash.
 - **Limits:** 10 pages and 500 tools for each server, 60 seconds to connect or to list, and 5 minutes for each call. When a Run stops, the call stops and the server gets a cancel message.
 
 **Skills:** Duck Bot uses the standard Agent Skills format (`SKILL.md` plus optional files):

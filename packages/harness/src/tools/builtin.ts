@@ -200,7 +200,7 @@ export function appTools(
 export interface McpTurnTool {
   serverId: string;
   serverName: string;
-  /** Unique name for the Model (`mcpToolNames`). */
+  /** Unique name for the Model (`mcpToolName`). */
   toolName: string;
   /** Name at the server. */
   name: string;

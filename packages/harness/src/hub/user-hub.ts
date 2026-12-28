@@ -102,7 +102,7 @@ import {
 import type { HarnessEnv } from "../env";
 import { codedError, rpc } from "./errors";
 import { McpClient, McpError, type McpTool } from "../mcp/client";
-import { mcpToolNames, mcpToolPrefix, prefixesOfOldServers } from "../mcp/tool-names";
+import { mcpToolName, mcpToolPrefix, prefixesOfOldServers } from "../mcp/tool-names";
 import { errorFields, logEvent, redactSecrets } from "../observability/log";
 import type { SkillReviewPayload } from "../skills/github";
 import { openSecret, resolveMasterKey, sealSecret, secretAad } from "../permissions/vault-crypto";
@@ -2088,9 +2088,9 @@ export class UserHub extends Agent<HarnessEnv> {
   }): Promise<{ client: McpClient; secret: string | null }> {
     let secret: string | null = null;
     if (row.authSecretName) secret = await this.resolveSecretValue(row.authSecretName, row.url);
-    const headers = secret === null ? {} : { headers: { authorization: `Bearer ${secret}` } };
+    const auth = secret === null ? {} : { headers: { authorization: `Bearer ${secret}` } };
     return {
-      client: new McpClient({ url: row.url, ...headers, allowInsecureLocalhost: this.allowInsecureLocalhost }),
+      client: new McpClient({ url: row.url, ...auth, allowInsecureLocalhost: this.allowInsecureLocalhost }),
       secret,
     };
   }
@@ -2234,16 +2234,13 @@ export class UserHub extends Agent<HarnessEnv> {
     for (const row of this.db.select().from(schema.mcpServers).all()) {
       if (row.status !== "connected") continue;
       const tools = row.tools as Array<McpToolReview & { inputSchema?: unknown }>;
-      const names = mcpToolNames(
-        row.toolPrefix ?? mcpToolPrefix(row),
-        tools.map((t) => t.name),
-      );
+      const prefix = row.toolPrefix ?? mcpToolPrefix(row);
       for (const t of tools) {
         if (!t.actionClass) continue;
         out.push({
           serverId: row.id,
           serverName: row.name,
-          toolName: names.get(t.name)!,
+          toolName: mcpToolName(prefix, t.name),
           name: t.name,
           description: t.description,
           actionClass: t.actionClass,

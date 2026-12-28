@@ -2812,10 +2812,16 @@ describe("Apps, Skills and folders of one Bot", () => {
           { ...notes, serverId: "mcp_2", toolName: "mcp_notes_22222222_save", actionClass: "read" },
         );
       await bot.resolveApproval(approval.id, true);
-      await vi.waitFor(() => expect(t.turn("run_1")?.status).not.toMatch(/waiting|running/));
-      await vi.waitFor(async () => expect(await bot.listApprovals("pending")).toEqual([]));
-      if (renamed) expect(t.mcpCalls.filter((c) => c.serverId === "mcp_2")).toEqual([]);
-      else expect(t.mcpCalls).toMatchObject([{ serverId: "mcp_1", name: "save" }]);
+      // The Run that continues ended: the tool ran, or nothing ran.
+      await vi.waitFor(() => {
+        const next = t.db
+          .select()
+          .from(schema.turns)
+          .all()
+          .find((turn) => turn.runId !== "run_1");
+        expect(next?.status).toMatch(/^(done|failed)$/);
+      });
+      expect(t.mcpCalls.map((c) => [c.serverId, c.name])).toEqual(renamed ? [] : [["mcp_1", "save"]]);
     }
   });
 

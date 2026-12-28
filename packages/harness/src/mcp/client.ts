@@ -27,6 +27,7 @@ const MAX_REDIRECTS = 5;
 /** The SDK needs a limit for each call. After this time, a Run can start no tool. */
 const CALL_TIMEOUT_MS = LOOP_GUARDS.removeToolsAtMs;
 const CANCEL_TIMEOUT_MS = 5_000;
+const NOTIFY_TIMEOUT_MS = 60_000;
 
 export class McpError extends Error {
   constructor(
@@ -87,7 +88,7 @@ function toMcpError(error: unknown): McpError {
   const status = error instanceof InsufficientScopeError ? 403 : (error as { status?: unknown } | null)?.status;
   if (status === 401 || status === 403) return new McpError("The MCP server needs sign-in", status);
   if (typeof status === "number") return new McpError(`MCP request failed (${status})`, status);
-  if (error instanceof ProtocolError) return new McpError(`MCP error: ${error.message.slice(0, 200)}`, 502);
+  if (error instanceof ProtocolError) return new McpError(`MCP error: ${error.message}`, 502);
   if (error instanceof SdkError && error.code === SdkErrorCode.RequestTimeout) {
     return new McpError("The MCP server did not answer in time", 504);
   }
@@ -122,16 +123,20 @@ export class McpClient {
   }
 
   /** Each request of the SDK comes here. It follows redirects itself, so that it can check each address. */
-  private async request(input: string | URL, init: RequestInit = {}): Promise<Response> {
+  private async request(input: string | URL, init: RequestInit = {}, stop?: AbortSignal): Promise<Response> {
     const send = this.options.fetch ?? fetch;
     const read = (init.method ?? "GET") === "GET";
     // Duck Bot uses no messages that a server starts, so do not hold a stream open for them.
     if (read && !new Headers(init.headers).has("last-event-id")) return new Response(null, { status: 405 });
     let signal = init.signal;
-    if (typeof init.body === "string") {
-      const { method } = JSON.parse(init.body) as { method?: string };
-      // The connection closes immediately after a stop. The server must still get this message.
-      if (method === "notifications/cancelled") signal = AbortSignal.timeout(CANCEL_TIMEOUT_MS);
+    const method = typeof init.body === "string" ? (JSON.parse(init.body) as { method?: string }).method : undefined;
+    const notification = method?.startsWith("notifications/") === true;
+    // The connection closes immediately after a stop. The server must still get this message.
+    if (method === "notifications/cancelled") signal = AbortSignal.timeout(CANCEL_TIMEOUT_MS);
+    else if (notification) {
+      // The SDK gives a notification no time limit and no stop.
+      const limits = [signal, stop, AbortSignal.timeout(NOTIFY_TIMEOUT_MS)];
+      signal = AbortSignal.any(limits.filter((s) => s != null));
     }
     let url = new URL(input);
     for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
@@ -141,8 +146,10 @@ export class McpClient {
       }
       const res = await send(url.href, { ...init, signal, redirect: "manual" });
       const location = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
-      if (!location) return res;
+      if (!location && !(notification && res.ok)) return res;
       await res.body?.cancel();
+      // A notification has no answer, and the SDK would read an open body to its end.
+      if (!location) return new Response(null, { status: 202 });
       // Only these two keep the method and the body.
       if (!read && res.status !== 307 && res.status !== 308) throw new McpError("MCP request failed", 502);
       url = new URL(location, url);
@@ -156,7 +163,7 @@ export class McpClient {
       ...(this.options.headers ? { requestInit: { headers: this.options.headers } } : {}),
       redirectPolicy: "follow", // `request` follows them.
       fetch: async (input, init) => {
-        const res = await this.request(input, init);
+        const res = await this.request(input, init, signal);
         transport.streamed = res.headers.get("content-type")?.includes("text/event-stream") === true;
         return res;
       },

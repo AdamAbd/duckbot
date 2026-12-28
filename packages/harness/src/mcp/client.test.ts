@@ -140,3 +140,21 @@ it("stops a call and tells the server, one time", async () => {
     .poll(() => w.sent.map((s) => s.rpc))
     .toEqual(["initialize", "notifications/initialized", "tools/call", "notifications/cancelled"]);
 });
+
+it("stops while the server holds the message after the handshake, and ignores an open body of it", async () => {
+  const stop = new AbortController();
+  const held = new McpClient({
+    url: URL_,
+    fetch: ((_url: string, init: RequestInit) => {
+      const rpc = JSON.parse(init.body as string) as { id?: number };
+      if (rpc.id !== undefined) return createFakeServices().fetch(URL_, init);
+      queueMicrotask(() => stop.abort());
+      return new Promise((_, reject) => init.signal!.addEventListener("abort", () => reject(new Error("aborted"))));
+    }) as typeof fetch,
+  });
+  await expect(held.callTool("lookup", {}, stop.signal)).rejects.toThrow("The MCP call was stopped");
+  const open = world((_req, rpc) =>
+    rpc.method === "notifications/initialized" ? new Response(new ReadableStream()) : undefined,
+  );
+  expect(await open.client().callTool("lookup", {})).toContain("record ok");
+});

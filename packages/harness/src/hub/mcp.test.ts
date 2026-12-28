@@ -5,7 +5,7 @@ import type { HarnessEnv } from "../env";
 import { DEV_VAULT_MASTER_KEY } from "../permissions/vault-crypto";
 import { fakeDoStorage } from "../testing/do-sqlite";
 import { createFakeServices } from "../testing/fake-services";
-import { mcpToolNames } from "../mcp/tool-names";
+import { mcpToolName } from "../mcp/tool-names";
 
 /** Custom MCP servers in the real `UserHub`, on fake Durable Object storage and a fake MCP server. */
 
@@ -112,7 +112,7 @@ it("keeps the names, the classes, and the tools that are off of a server from be
   );
   const before = [
     ["mcp_11111111-a", "mcp_my_notes_lookup", "lookup", "read"],
-    ["mcp_11111111-a", "mcp_my_notes_files_write", "files.write", "write"],
+    ["mcp_11111111-a", mcpToolName("my_notes", "files.write"), "files.write", "write"],
     ["mcp_22222222-b", "mcp_wiki_lookup", "lookup", "destructive"],
   ];
   expect(await read(w.hub)).toEqual(before);
@@ -142,11 +142,11 @@ it("gives a new name to each old server whose names could be the same, so an old
 
 it("keeps two tools of one server apart when their short names are the same", () => {
   const long = "a_tool_with_a_name_that_is_longer_than_the_limit_";
-  const names = mcpToolNames("notes_12345678", ["a.b", "a_b", `${long}1`, `${long}2`, "ok"]);
-  expect(new Set(names.values()).size).toBe(5);
-  expect(names.get("ok")).toBe("mcp_notes_12345678_ok");
-  for (const name of [...names.values(), ...mcpToolNames("abcdefghijkl_12345678", [...names.keys()]).values()])
-    expect(name).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
+  const tools = ["a.b", "a_b", "a/b", `${long}1`, `${long}2`];
+  const names = tools.map((tool) => mcpToolName("abcdefghijkl_12345678", tool));
+  expect(new Set(names).size).toBe(tools.length);
+  expect(names[1]).toBe("mcp_abcdefghijkl_12345678_a_b");
+  for (const name of names) expect(name).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
 });
 
 it("keeps the Secret out of the result and out of an error", async () => {
