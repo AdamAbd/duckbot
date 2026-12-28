@@ -19,3 +19,23 @@ export function copyRichText({ text }: { text: string; html?: string }): Promise
 export function copyMarkdown(markdown: string, _source?: string): Promise<boolean> {
   return copyText(markdown);
 }
+
+export function canCopyPicture(): boolean {
+  return true;
+}
+
+/** Copy a picture (Expo takes base64 without the type). Resolves `false` when the system refuses. */
+export async function copyPicture(picture: Blob): Promise<boolean> {
+  try {
+    const url = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("Cannot read this file."));
+      reader.onload = () => resolve(reader.result as string);
+      reader.readAsDataURL(picture);
+    });
+    await Clipboard.setImageAsync(url.slice(url.indexOf(",") + 1));
+    return true;
+  } catch {
+    return false;
+  }
+}

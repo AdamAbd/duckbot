@@ -26,6 +26,7 @@ vi.mock("../../lib/emojis.gen", () => ({
 const { ChatMessage } = await import("./chat-message.native");
 const { Toaster, toast } = await import("../ui/sonner.native");
 const { AttachmentTile } = await import("./attachment-tile.native");
+const { FilePreview } = await import("./file-preview.native");
 const { WorkedTrace } = await import("./worked-trace.native");
 const { MessageList } = await import("./message-list.native");
 const { ChoiceListCard } = await import("./chat-cards.native");
@@ -121,6 +122,26 @@ describe("native Toast", () => {
       vi.useRealTimers();
     }
   });
+});
+
+it("copies and downloads a picture from the native preview", () => {
+  const onCopy = vi.fn();
+  const onDownload = vi.fn();
+  render(
+    <FilePreview
+      open
+      onOpenChange={() => {}}
+      name="photo.png"
+      meta="PNG · 4 KB"
+      picture={{ width: 4, height: 3 }}
+      content={{ kind: "image", src: "data:image/png;base64,AQI=" }}
+      onCopy={onCopy}
+      onDownload={onDownload}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Copy photo.png" }));
+  fireEvent.click(screen.getByRole("button", { name: "Download photo.png" }));
+  expect([onCopy.mock.calls.length, onDownload.mock.calls.length]).toEqual([1, 1]);
 });
 
 describe("native ChatMessage", () => {

@@ -558,11 +558,50 @@ describe("M21 attached files", () => {
     expect(await (await api.chatFile(COS, id)).text()).toBe("hello");
 
     const res = await fetch(url, { headers: { authorization: `Bearer ${token}`, origin: servers.webUrl } });
-    expect(res.headers.get("content-disposition")).toBe("attachment");
+    expect(res.headers.get("content-disposition")).toBe(`attachment; filename="note.txt"; filename*=UTF-8''note.txt`);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(res.headers.get("content-security-policy")).toContain("sandbox");
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
     await api.removeChatFile(COS, id);
     await expect(api.chatFile(COS, id)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("measures a picture, corrects its type, and gives it only from its own conversation (#214)", async () => {
+    // 1 × 1. The Surface says JPEG, and the bytes are PNG.
+    const data = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    const size = atob(data).length;
+    const name = `f"o'to 🦆.png`;
+    const group = await api.createGroup({ name: "Pictures", bots: [COS, "research-bot"] });
+    const { slug } = await api.createChannel({ name: "pictures", description: "", bots: [COS] });
+    const places = [COS, "research-bot", `group:${group.id}`, `channel:${slug}`];
+    for (const place of places) {
+      const id = crypto.randomUUID();
+      const file = await api.uploadChatFile(place, { id, name, mime: "image/jpeg", size, data });
+      expect(file).toEqual({ id, name, mime: "image/png", size, width: 1, height: 1 });
+      const picture = await api.chatFile(place, id);
+      expect([picture.type, picture.size]).toEqual(["image/png", size]);
+      // Another conversation of the same User gets the same answer as for no file.
+      const answers = await Promise.all(
+        [...places.filter((p) => p !== place).map((p) => [p, id] as const), [place, crypto.randomUUID()] as const].map(
+          ([p, file]) => api.chatFile(p, file).catch((e: { status: number; message: string }) => [e.status, e.message]),
+        ),
+      );
+      expect(new Set(answers.map((a) => JSON.stringify(a)))).toEqual(new Set(['[404,"Not found"]']));
+    }
+    const id = crypto.randomUUID();
+    await api.uploadChatFile(COS, { id, name, mime: "image/png", size, data });
+    const { token } = await otherUser();
+    const get = (auth: string | null) =>
+      fetch(`${servers.webUrl}/api/bots/${COS}/attachments?id=${id}`, {
+        headers: { authorization: `Bearer ${auth}`, origin: servers.webUrl },
+      });
+    expect((await get(token)).status).toBe(404);
+    const svg = "<svg xmlns='http://www.w3.org/2000/svg'/>";
+    for (const mime of ["image/png", "image/svg+xml"])
+      await expect(
+        api.uploadChatFile(COS, { name: "a.svg", mime: mime as "image/png", size: svg.length, data: btoa(svg) }),
+      ).rejects.toMatchObject({ status: 400 });
+    await api.deleteGroup(group.id);
   });
 });
 

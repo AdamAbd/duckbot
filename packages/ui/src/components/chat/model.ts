@@ -52,6 +52,8 @@ export interface ChatAttachmentData {
    * `missing` = the Bot could not read the file, `partial` = the Bot read only the start of the text.
    */
   state?: "idle" | "uploading" | "waiting" | "error" | "loading" | "missing" | "partial";
+  /** A sent picture did not come. Its tile keeps the size that it had, so the chat does not move. */
+  lost?: boolean;
   /** Percentage of the bytes sent. Without it, the platform cannot tell, and the tile shows no number. */
   progress?: number;
 }
@@ -66,9 +68,14 @@ export function attachmentNote({ state, meta, progress }: ChatAttachmentData): s
   return meta;
 }
 
-/** A picture fills the tile. A picture that nobody can show gets the tile of a file, with its name. */
+/** Second line of a picture that did not come. */
+export function lostNote({ state }: ChatAttachmentData): string {
+  return state === "missing" ? "Not available" : "Couldn't load";
+}
+
+/** A picture fills the tile, also when the Bot could not read it. */
 export function isPictureTile({ kind, src, state }: ChatAttachmentData): boolean {
-  return kind === "image" && state !== "missing" && (src !== undefined || state === "loading");
+  return kind === "image" && (src !== undefined || state === "loading");
 }
 
 /**

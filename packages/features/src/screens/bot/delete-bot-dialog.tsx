@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Hash, MessageSquare, Repeat, SquareTerminal } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useUserText } from "../../app/config";
+import { tellSaved } from "../../app/saved";
 import { saveExport } from "../memory/memory-views";
 
 const WORK_REFRESH_MS = 5000;
@@ -89,8 +90,9 @@ export function DeleteBotDialog({
     try {
       const file = await download.mutateAsync(slug);
       // `saveFile` gives false when the User closes the share sheet.
-      if (platform.saveFile) await platform.saveFile(file);
-      else if (!saveExport(platform, file)) setSaveFailed(true);
+      if (platform.saveFile) {
+        if ((await platform.saveFile(file)) && platform.kind === "desktop") tellSaved(platform.kind);
+      } else if (!saveExport(platform, file)) setSaveFailed(true);
     } catch {
       setSaveFailed(true);
     }

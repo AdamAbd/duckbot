@@ -14,6 +14,7 @@
     "allow-app-info",
     "allow-notify",
     "allow-open-external",
+    "allow-save-file",
     "allow-deep-link-take-pending",
     "allow-autostart-status",
     "allow-autostart-set-enabled",

@@ -4,6 +4,7 @@
 mod autostart;
 pub mod bridge;
 mod commands;
+mod downloads;
 mod microphone;
 pub mod notify_actions;
 mod runs;
@@ -62,6 +63,7 @@ pub fn run() {
             commands::app_info,
             commands::notify,
             commands::open_external,
+            commands::save_file,
             commands::deep_link_take_pending,
             commands::autostart_status,
             commands::autostart_set_enabled,

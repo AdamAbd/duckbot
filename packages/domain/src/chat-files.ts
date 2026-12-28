@@ -8,6 +8,8 @@ export const MAX_PROMPT_FILES = 20;
 export const MAX_READ_BYTES = MAX_CHAT_FILES * MAX_CHAT_BYTES;
 /** The Bot reads this many characters of a text file. */
 export const MAX_CHAT_FILE_CHARS = 32_000;
+/** Pixels. Absent: not a picture, or a file from before the server measured pictures. */
+const Side = z.number().int().positive().max(65_535).optional().catch(undefined);
 export const ChatFile = z.object({
   id: z.uuid(),
   name: z
@@ -27,12 +29,15 @@ export const ChatFile = z.object({
     "image/webp",
   ]),
   size: z.number().int().positive().max(MAX_CHAT_BYTES),
+  /** The size of a picture as it shows, from the server (`pictureInfo`). A Surface keeps this space free. */
+  width: Side,
+  height: Side,
 });
 export type ChatFile = z.infer<typeof ChatFile>;
 /** `missing`: the Bot cannot read the file (not in storage, changed, or a storage error). `partial`: the text is longer than `MAX_CHAT_FILE_CHARS`. */
 export const ChatFileState = z.enum(["missing", "partial"]);
 export type ChatFileState = z.infer<typeof ChatFileState>;
-export const UploadChatFile = ChatFile.omit({ id: true }).extend({
+export const UploadChatFile = ChatFile.omit({ id: true, width: true, height: true }).extend({
   /** The Surface selects the id. A second upload with the same id stores no second file. */
   id: ChatFile.shape.id.optional(),
   data: z
@@ -145,6 +150,13 @@ export function withFileNames(parts: readonly (string | { id: string })[], files
   }
   return withChatFiles(
     text.trimEnd(),
-    files.map(({ id, name, mime, size }) => ({ id, name, mime, size, ...(at.has(id) ? { at: at.get(id)! } : {}) })),
+    files.map(({ id, name, mime, size, width, height }) => ({
+      id,
+      name,
+      mime,
+      size,
+      ...(width && height ? { width, height } : {}),
+      ...(at.has(id) ? { at: at.get(id)! } : {}),
+    })),
   );
 }

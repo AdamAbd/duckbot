@@ -1,13 +1,31 @@
-import { X } from "lucide-react-native";
+import { Copy, Download, X } from "lucide-react-native";
+import { useState } from "react";
 import { ActivityIndicator, Image, Modal, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { COLOR, Icon, Text } from "../../lib/rn";
+import { COLOR, Icon, Text, cn } from "../../lib/rn";
 import { Button } from "../ui/button.native";
+import { Toaster } from "../ui/sonner.native";
 import type { FilePreviewProps } from "./attachment-tile.types";
 
 function Content({ content, name, onRetry }: Pick<FilePreviewProps, "content" | "name" | "onRetry">) {
+  const [broken, setBroken] = useState(false);
+  if (broken) {
+    return (
+      <View className="flex-1 items-center justify-center p-6">
+        <Text>This picture can't be shown.</Text>
+      </View>
+    );
+  }
   if (content.kind === "image") {
-    return <Image source={{ uri: content.src }} accessibilityLabel={name} className="flex-1" resizeMode="contain" />;
+    return (
+      <Image
+        source={{ uri: content.src }}
+        accessibilityLabel={name}
+        onError={() => setBroken(true)}
+        className="flex-1"
+        resizeMode="contain"
+      />
+    );
   }
   if (content.kind === "text") {
     return (
@@ -37,8 +55,17 @@ function Content({ content, name, onRetry }: Pick<FilePreviewProps, "content" | 
   );
 }
 
-/** The preview of one file (L47). Android Back and × close it. */
-export function FilePreview({ open, onOpenChange, name, meta, content, onRetry }: FilePreviewProps) {
+/** The preview of one file (L47). A picture fills the page, so its size does not matter. Android Back and × close it. */
+export function FilePreview({
+  open,
+  onOpenChange,
+  name,
+  meta,
+  content,
+  onDownload,
+  onCopy,
+  onRetry,
+}: FilePreviewProps) {
   const insets = useSafeAreaInsets();
   const close = () => onOpenChange(false);
   return (
@@ -48,15 +75,33 @@ export function FilePreview({ open, onOpenChange, name, meta, content, onRetry }
           <Button variant="outline" size="icon" aria-label="Close" onPress={close} className="rounded-full">
             <Icon as={X} />
           </Button>
-          <View className="min-w-0 flex-1 items-center pr-10">
+          <View className={cn("min-w-0 flex-1 items-center", !onDownload && !onCopy && "pr-10")}>
             <Text numberOfLines={1} ellipsizeMode="middle" className="font-medium">
               {name}
             </Text>
             <Text className="text-xs text-muted-foreground">{meta}</Text>
           </View>
+          {onCopy ? (
+            <Button variant="outline" size="icon" aria-label={`Copy ${name}`} onPress={onCopy} className="rounded-full">
+              <Icon as={Copy} />
+            </Button>
+          ) : null}
+          {onDownload ? (
+            <Button
+              variant="outline"
+              size="icon"
+              aria-label={`Download ${name}`}
+              onPress={onDownload}
+              className="rounded-full"
+            >
+              <Icon as={Download} />
+            </Button>
+          ) : null}
         </View>
         <Content content={content} name={name} onRetry={onRetry} />
       </View>
+      {/* A Modal covers the Toasts of the page. */}
+      <Toaster />
     </Modal>
   );
 }

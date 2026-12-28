@@ -40,7 +40,14 @@ export interface FilePreviewProps {
   /** For example `PDF · 1.8 MB`. */
   meta: string;
   content: FilePreviewContent;
+  /**
+   * The file is a picture, which opens large on a dark page. `width` and `height` in pixels: the frame has its final
+   * size before the picture comes. Without them, the frame has a fixed size.
+   */
+  picture?: { width?: number | undefined; height?: number | undefined };
   /** Without it, there is no download button. */
   onDownload?: () => void;
+  /** Pictures only. Without it, there is no copy button. */
+  onCopy?: () => void;
   onRetry?: () => void;
 }
