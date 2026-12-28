@@ -191,10 +191,11 @@ describe("F1 web app", () => {
   });
 
   it("steers while working (Waiting…)", () => {
-    // Long enough to type the second message on a slow machine.
-    send(a, "/slowstep 25");
+    send(a, "/slowstep 10");
     a.waitFor(`!!document.querySelector('[aria-label="Add to this while it works"]')`);
     a.waitFor(`!!document.querySelector('button[aria-label="Stop"]')`);
+    // The Bot reads a message that comes before its first Model call immediately, without `Waiting…`.
+    a.waitText("Waiting 10s");
     shot(a, "B2-working");
     send(a, "also this");
     a.waitText("Waiting…", 10_000);
