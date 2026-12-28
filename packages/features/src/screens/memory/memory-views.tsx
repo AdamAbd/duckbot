@@ -385,6 +385,7 @@ export function ActivityView({ bot }: { bot: string }) {
                 time={search && e.day !== today ? `${shortDay(e.day)} ${hm(e.createdAt, tz)}` : hm(e.createdAt, tz)}
                 title={e.summary}
                 {...(e.detail ? { detail: e.detail } : {})}
+                waiting={e.waiting}
               />
             ))}
           </Box>
