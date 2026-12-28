@@ -160,7 +160,7 @@ describe("SettingsHost", () => {
     await waitFor(() => expect(screen.queryByText("This review ended")).toBeNull());
   });
 
-  it("opens Vault without a render loop and the header action still works (D13)", async () => {
+  it("opens Vault without a render loop, and `+` works (D13)", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const client = fakeClient({
       listSecrets: async () => [],

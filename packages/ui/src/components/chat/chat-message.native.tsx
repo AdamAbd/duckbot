@@ -1,11 +1,23 @@
 import { View } from "react-native";
 import { Text, cn } from "../../lib/rn";
+import type { BotTint } from "../../lib/types";
 import { NativeMarkdown } from "../../lib/rn-markdown";
 import { DuckAvatar } from "../brand/duck-avatar.native";
 import { Bubble, BubbleContent } from "../ui/bubble.native";
 import { Message, MessageContent, MessageHeader } from "../ui/message.native";
 import type { BotMarkdownProps, ChatMessageFooterProps, ChatMessageProps, ChatTurnProps } from "./chat-message.types";
 import { MessageActions } from "./message-actions.native";
+
+const TINT: Record<BotTint, string> = {
+  "chief-of-staff": "bg-tint-chief-of-staff",
+  "research-bot": "bg-tint-research-bot",
+  "code-bot": "bg-tint-code-bot",
+  blue: "bg-tint-blue",
+  violet: "bg-tint-violet",
+  pink: "bg-tint-pink",
+  cyan: "bg-tint-cyan",
+  yellow: "bg-tint-yellow",
+};
 
 /** Bot Markdown: same `@tanstack/markdown` parser as web, drawn with native text (typeset-chat look). */
 export function BotMarkdown({ children, fileNames, onOpenFile, streaming = false, className }: BotMarkdownProps) {
@@ -21,7 +33,7 @@ export function BotMarkdown({ children, fileNames, onOpenFile, streaming = false
 }
 
 /**
- * One chat message. Bot = grey bubble on the left (Markdown). User = dark bubble on the right.
+ * One chat message. Bot = grey or tinted bubble on the left (Markdown). User = dark bubble on the right.
  * Radius `bubble` (24): one line renders as a pill, several lines as a rounded rect.
  */
 export function ChatMessage({
@@ -32,6 +44,7 @@ export function ChatMessage({
   children,
   streaming,
   header,
+  tint,
   viewport = "mobile",
   actions,
   reactions,
@@ -49,7 +62,7 @@ export function ChatMessage({
       align={bot ? "start" : "end"}
       className={actions ? "max-w-full" : width}
     >
-      <BubbleContent className="rounded-bubble px-3 py-2.5">
+      <BubbleContent className={cn("rounded-bubble px-3 py-2.5", bot && tint && TINT[tint])}>
         {children ??
           (bot ? (
             <NativeMarkdown source={text ?? ""} streaming={streaming} selectable={selectable} />

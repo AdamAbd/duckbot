@@ -29,6 +29,7 @@ The web Surface and the only Cloudflare Worker. Follow the root [AGENTS.md](../.
 | Five task times and the frame times, not in CI ([steps](../../docs/testing.md#task-times-and-frame-times)) | `vp run web#measure` |
 | Local D1 migrations | `vp run web#db:migrate` |
 | Update the App catalog file with your own `COMPOSIO_API_KEY` ([steps](../../docs/architecture/harness.md)) | `vp run web#apps:update` |
+| Update the tool list of each App after `apps:update`. It needs no key | `vp run web#apps:tools` |
 | Build check without upload | `vp run web#deploy:check` |
 
 ## Deploy
@@ -62,6 +63,10 @@ M20 notes (conversation list):
 
 - D1 migration `0007_narrow_riptide` adds the conversation summary to `bots`, `groups`, and `channels`, and the table `open_approvals`. Each Bot lookup reads the new columns, so apply it with `vp run web#db:migrate:remote` before the deploy that uses it. It only adds, so the earlier version continues to work.
 - The first list request of each User after the deploy wakes each conversation of this User one time. Old messages then count as read.
+
+M21 notes (Bot Tint):
+
+- D1 migration `0008_foamy_mulholland_black` adds `bots.tint` and gives each Bot that exists a tint. Each Bot lookup reads it, so apply it with `vp run web#db:migrate:remote` before the deploy that uses it. A Bot that the earlier version makes between the migration and the deploy has no saved tint. It shows the first tint.
 
 Email go-live (owner steps; do them in the Cloudflare dashboard or with `cf`, not from an agent):
 

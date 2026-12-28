@@ -81,7 +81,7 @@ Duck Bot explicitly rejects these patterns from competitor research:
 
 - **Per-Bot spend or money amounts in the UI:** Conflicts with the calm UI rule (no costs shown on Kanban cards, Worked Trace, or Usage).
 - **Slack "Also send to Channel" and separate Threads view:** Creates duplicate noise; replies appear in Desk (`Done while you were away`).
-- **Per-Bot themes or identity colors:** Conflicts with the unified calm design system ([phase-2.md](./roadmap/phase-2.md#theme-and-avatars)).
+- **Per-Bot themes or identity colors:** The Bot Tint in Groups and Channels is the only exception. Conflicts with the unified calm design system ([phase-2.md](./roadmap/phase-2.md#theme-and-avatars)).
 - **Model selector pill in the chat header:** The Bot Identity in the Top Bar shows the active Model but does not change it. The User selects Models in Settings and Bot Panel.
 - **Free fallback Model.** The User must supply a BYOK Model for background work and failover.
 - **Indonesian-first UI copy:** Duck Bot UI copy is English only.

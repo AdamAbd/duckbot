@@ -104,6 +104,7 @@ describe("the tab list", () => {
   it("owns each parameter, and each search entry opens a page that exists", () => {
     expect(settingsParamNames().sort()).toEqual([
       "add",
+      "app",
       "mcp",
       "pair",
       "provider",

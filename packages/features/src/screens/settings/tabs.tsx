@@ -6,6 +6,7 @@ import { PairDesktop } from "../computer";
 import { providerProblem, vendorLabel } from "./catalog";
 import { AccountPage, NotificationsSection } from "./pages/account";
 import { AddProviderPage } from "./pages/add-provider";
+import { AppDetailsPage } from "./pages/app";
 import { AppsPage, ConnectedAppsPage } from "./pages/apps";
 import { ComputersPage } from "./pages/computers";
 import { GeneralPage } from "./pages/general";
@@ -15,7 +16,7 @@ import { ProviderPage } from "./pages/provider";
 import { AddSkillPage, SkillReviewPage, SkillsPage, skillReviewKey } from "./pages/skills";
 import { UsagePage } from "./pages/usage";
 import { VaultPage } from "./pages/vault";
-import { useCached, type SettingsParams, type SettingsTab } from "./settings-tab";
+import { useCached, type SettingsPage, type SettingsParams, type SettingsTab } from "./settings-tab";
 
 /** `1 key missing`, `2 keys missing`. */
 const count = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
@@ -91,6 +92,20 @@ const PairDescription = () =>
 
 /** Not `view`: the Bot Panel and Tasks have a parameter with that name on the page below Settings. */
 const CONNECTED_APPS = { show: "connected" };
+
+/** One App. Back goes to the list that opened it. */
+const appDetails = (from: SettingsParams): SettingsPage => ({
+  when: { ...from, app: true },
+  back: from,
+  Page: ({ params, open }) => (
+    <AppDetailsPage
+      key={params["app"]}
+      toolkit={params["app"]!}
+      onBrowse={() => open({})}
+      onOpenVault={() => open({}, { tab: "vault" })}
+    />
+  ),
+});
 
 /**
  * All Settings tabs, in the order of the design (Figma 09.01 G1 and 09.04 M1). A tab is here only
@@ -215,10 +230,13 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
             q={params["q"] ?? ""}
             onQueryChange={(q) => open({ q }, { replace: true })}
             onAddCustom={() => open({ add: "mcp" })}
+            onOpenApp={(app) => open({ app })}
             onOpenConnected={() => open(CONNECTED_APPS)}
           />
         ),
       },
+      appDetails(CONNECTED_APPS),
+      appDetails({}),
       {
         when: CONNECTED_APPS,
         reads: ["q"],
@@ -229,6 +247,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
             q={params["q"] ?? ""}
             onQueryChange={(q) => open({ ...CONNECTED_APPS, q }, { replace: true })}
             onAddCustom={() => open({ add: "mcp" })}
+            onOpenApp={(app) => open({ ...CONNECTED_APPS, app })}
             onOpenMcp={(mcp) => open({ mcp })}
             onBrowse={() => open({})}
           />
@@ -299,7 +318,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     description: "Keys your Bots use. Bots never see the values.",
     icon: KeyRound,
     useStatus: useVaultStatus,
-    pages: [{ Page: () => <VaultPage /> }],
+    pages: [{ fill: true, Page: () => <VaultPage /> }],
     settings: [
       { label: "Secrets", words: ["keys", "tokens"] },
       { label: "Secret manager", words: ["Infisical"] },

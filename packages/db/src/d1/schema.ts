@@ -39,6 +39,10 @@ export const bots = sqliteTable(
     status: text("status", { enum: ["active", "paused"] })
       .default("active")
       .notNull(),
+    /** Bot Tint of the bubbles in Groups and Channels. Null only for a Bot that an old server version made. */
+    tint: text("tint", {
+      enum: ["chief-of-staff", "research-bot", "code-bot", "blue", "violet", "pink", "cyan", "yellow"],
+    }),
     /** M5: `duckvatar` character (`chief-of-staff`, `code-bot`, `research-bot`). */
     character: text("character", { enum: ["chief-of-staff", "code-bot", "research-bot"] })
       .default("chief-of-staff")

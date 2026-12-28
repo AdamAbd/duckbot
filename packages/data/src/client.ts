@@ -306,7 +306,8 @@ export function createApiClient(options: ApiClientOptions) {
       call("resolveApproval", { params: { bot, id }, body }),
     listSecrets: () => call("listSecrets"),
     saveSecret: (body: RouteBody<"saveSecret">) => call("saveSecret", { body }),
-    deleteSecret: (id: string) => call("deleteSecret", { params: { id } }),
+    deleteSecret: (id: string, keepValue = false) =>
+      call("deleteSecret", { params: { id }, query: { keepValue: keepValue ? "1" : undefined } }),
     getSecretRequest: (id: string) => call("getSecretRequest", { params: { id } }),
     getModelSlots: () => call("getModelSlots"),
     setModelSlots: (body: RouteBody<"setModelSlots">) => call("setModelSlots", { body }),
@@ -404,6 +405,7 @@ export function createApiClient(options: ApiClientOptions) {
 
     // ---- Apps (Composio) ----
     listApps: () => call("listApps"),
+    getApp: (toolkit: string) => call("getApp", { params: { toolkit } }),
     refreshApps: () => call("refreshApps"),
     connectApp: (toolkit: string) => call("connectApp", { params: { toolkit } }),
     disconnectApp: (toolkit: string) => call("disconnectApp", { params: { toolkit } }),

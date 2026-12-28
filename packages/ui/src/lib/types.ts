@@ -7,6 +7,9 @@ import type { ReactNode } from "react";
 /** The three drawn Duck Bot characters (Figma `Feature / Shell / Duck Avatar › Bot`). */
 export type DuckCharacter = "chief-of-staff" | "code-bot" | "research-bot";
 
+/** Bot Tint of the bubbles in Groups and Channels (tokens `tint/*`). */
+export type BotTint = "chief-of-staff" | "research-bot" | "code-bot" | "blue" | "violet" | "pink" | "cyan" | "yellow";
+
 /** App and vendor logos (Figma `icon/brand-*`). */
 export type AppLogoName =
   | "anthropic"

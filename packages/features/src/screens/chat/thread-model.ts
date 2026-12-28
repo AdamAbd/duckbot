@@ -13,6 +13,7 @@ import {
   isNothingToReport,
   looksLikeEmoji,
   type Approval,
+  type BotCharacter,
   type PublishedReport,
   type ChatFileState,
   type ChatMessage,
@@ -131,6 +132,16 @@ export type TurnProblem =
   | { kind: "failed" }
   | { kind: "failover"; label: string };
 
+/** An open Handoff as its progress row shows it. */
+export interface OpenHandoff {
+  id: string;
+  toBotId: string;
+  toName: string;
+  character: BotCharacter;
+  step: string | null;
+  startedAt: string;
+}
+
 export interface BotItem {
   kind: "bot";
   /** Root run id of the lineage (or the message id for a message without a run). */
@@ -144,6 +155,8 @@ export interface BotItem {
   stepsOnRequest?: boolean;
   /** The last bubble of this item has `Show steps` for the steps of the item with this id. */
   stepsOf?: string;
+  /** Another Bot does this work now: its progress row replaces the trace. */
+  handoff?: OpenHandoff;
   /** Segments of the last turn (after the trace). */
   after: BotSegment[];
   status: TurnState["status"] | null;
@@ -486,6 +499,12 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
     if (lineage.length === 0) continue;
     const last = lineage[lineage.length - 1]!;
     item.status = last.status;
+    if (last.actor && ACTIVE.has(last.status)) {
+      const { delegationId, botId, name, character } = last.actor;
+      const { step, startedAt } = last;
+      item.handoff = { id: delegationId, toBotId: botId, toName: name, character, step, startedAt };
+      continue;
+    }
     const steps = lineageSteps(lineage, last.status);
     const failover = steps.find((s) => s.kind === "failover");
     if (failover) item.problem = { kind: "failover", label: failover.label };

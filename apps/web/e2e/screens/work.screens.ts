@@ -283,7 +283,7 @@ describe("Groups and Channels", () => {
     await s.ask(COS, `/tool delegate_task ${JSON.stringify(handoff)}`);
     await s.shoot("07-groups-and-channels", "handoff", {
       path: `/chat/${COS}`,
-      ready: hasText("Handed to Research Bot"),
+      ready: `!!document.querySelector('button[aria-label="Handoff options for Research Bot"]')`,
     });
     s.expectComplete();
   });

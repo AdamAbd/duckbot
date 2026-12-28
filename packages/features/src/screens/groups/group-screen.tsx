@@ -27,7 +27,8 @@ import { NotFoundScreen, useDocumentTitle, useRouteParams } from "../../app/rout
 import { useNavigation } from "../../navigation";
 import { useOutbox, type Deliver } from "../chat/outbox";
 import { isNothingToReportMessage } from "../chat/thread-model";
-import { pairOf, useSeenMessages } from "../bots/contacts";
+import { pairOf, useBotTints, useSeenMessages } from "../bots/contacts";
+import { useHandoffRows } from "../bots/handoff";
 import { ArchivedComposer, SurfaceComposer } from "../bots/surface-composer";
 import { SurfaceLoadError, SurfaceRefreshError, surfaceLoad } from "../bots/surface-load";
 import { SurfaceMenu } from "../bots/surface-menu";
@@ -145,6 +146,9 @@ function GroupThread({ id, state, notice }: { id: string; state: GroupState; not
   const { sendOnce } = useOutbox(draftKeyOf(id));
   const deliver = useDeliver(id);
   const members = useMemo(() => memberIndex(group.members), [group.members]);
+  const tintOf = useBotTints();
+  const handoffs = useHandoffRows(group.members, state.working)(`group:${id}`);
+  const next = (state.next ?? []).flatMap((botId) => members.byId.get(botId)?.name ?? []);
   const lead = group.members.find((m) => m.id === group.leadBotId);
   const memberLine = [
     "You",
@@ -155,7 +159,7 @@ function GroupThread({ id, state, notice }: { id: string; state: GroupState; not
   );
   const userSent = visibleMessages.some((m) => m.author.kind === "user");
   const lastIntro = [...visibleMessages].reverse().find((m) => m.kind === "intro");
-  const busy = state.working.length > 0;
+  const busy = state.working.length + handoffs.length > 0;
 
   const send = (text: string) => {
     if (!group.archived) sendOnce(text, deliver);
@@ -168,7 +172,7 @@ function GroupThread({ id, state, notice }: { id: string; state: GroupState; not
     const header = authorHeader(m.author, members, m.createdAt, time.timeZone);
     return (
       <>
-        <ChatMessage sender="bot" text={m.text} {...(header ? { header } : {})} />
+        <ChatMessage sender="bot" text={m.text} tint={tintOf(m.author.botId)} {...(header ? { header } : {})} />
         <SurfaceCards cards={m.cards} members={members} />
         {!group.archived && !userSent && m.id === lastIntro?.id && m.chips.length > 0 ? (
           <SuggestionChips suggestions={m.chips} onPick={send} />
@@ -206,6 +210,8 @@ function GroupThread({ id, state, notice }: { id: string; state: GroupState; not
       node: (
         <ChatTurn>
           <WorkingLines working={state.working} members={members} />
+          {next.length > 0 ? <Text className="text-sm text-muted-foreground">{`Next: ${next.join(", ")}`}</Text> : null}
+          {handoffs}
         </ChatTurn>
       ),
     });

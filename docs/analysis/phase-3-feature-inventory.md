@@ -51,7 +51,7 @@ These rules apply to all groups today:
   - Copy and Retry the last Bot reply. Edit and Copy the last User message. Open the Worked Trace.
   - Attach up to four files of 5 MB each, and Retry or Remove each file. Drop files on the chat. Use `@`, `/`, and `/project`.
   - Select a project folder, `Read only`, `Remember for this Bot`, and `Continue without a project`.
-  - Answer a question card or a docked Approval. Pause or Reassign a handoff. Jump to the newest message.
+  - Answer a question card or a docked Approval. Pause or Reassign a handoff from the `…` menu of its progress row. Jump to the newest message.
   - [PR #97](https://github.com/AdamAbd/duckbot/pull/97) (merged later) removes `Approve` from the docked Approval of a Routine change.
   - Open Work (Work Panel) and More (Bot Panel). The Work Panel shows the current step, the time, and the computer. It stops work, and it shows the activity of one day ([#64]). The Bot Identity shows the active Model and also opens the Bot Panel. Each Bot keeps its own draft.
 - **Recovery today:**
@@ -157,7 +157,7 @@ These rules apply to all groups today:
 - **Missing states:**
   - Failed message that keeps the text, load error above saved messages, Not found page, loading, and offline: [#48].
   - Thread load error. Today each error shows `This thread is gone.`: [#48].
-  - Bot Tint and handoff progress: [#49]. Attached files: [#51]. Message actions: [#52].
+  - Bot Tint and handoff progress: done in [#49]. Attached files: [#51]. Message actions: [#52].
 
 ### 08 · Tasks
 
@@ -217,20 +217,20 @@ These rules apply to all groups today:
 
 [Gap brief](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2255-421865)
 
-- **Routes:** `?settings=apps`, `?settings=apps&show=connected`, `?settings=apps&q=<query>`, `?settings=apps&add=mcp`, `?settings=apps&mcp=<id>`, `?settings=vault`.
-- **Planned routes:** `?settings=apps&app=<id>` ([#78]), `?settings=apps&add=key` ([#78]).
+- **Routes:** `?settings=apps`, `?settings=apps&show=connected`, `?settings=apps&app=<id>`, `?settings=apps&q=<query>`, `?settings=apps&add=mcp`, `?settings=apps&mcp=<id>`, `?settings=vault`.
+- **Planned routes:** `?settings=apps&add=key`. The dialog has no URL now.
 - **Actions:**
-  - Apps: save the Composio Key, search, filter by category, Connect, Reconnect, Add another account, Disconnect.
+  - Apps: save the Composio Key, search, filter by category, Connect, Sign in again, start a prompt, copy the webhook address, Disconnect.
   - Custom MCP: add a server, confirm the Action Class of each tool, Save, Disconnect.
   - Vault: search, add, replace, or delete a Secret. Connect or disconnect Infisical, and select where new Secrets go.
 - **Recovery today:**
   - `Retry`: Apps, one MCP server, and the Vault.
-  - `Expired`: an App shows `Sign-in expired` or `Not working` with Reconnect. A new connection waits for up to 10 minutes.
-  - `Denied`: an MCP server shows `Needs a key`. The server refuses to disconnect Infisical while it holds Secrets.
-  - A removed MCP server shows `This server is gone`. A search with no result has a text.
+  - `Expired`: an App shows `Sign in again` or `Not working` with `Sign in`. A new connection waits for up to 10 minutes.
+  - `Denied`: an MCP server shows `Needs a key`. When Infisical does not delete a Secret, the row stays with the reason and `Try again` ([#80]).
+  - `Not available`: a Secret of an Infisical project that is not connected. The same project makes it available again.
+  - A removed MCP server shows `This server is gone`. A search with no result has a text. An empty Vault has its own state.
 - **Missing states:**
-  - Catalog loading, error, and empty search in the new layout: [#77]. Rejected Composio Key: [#78].
-  - New design for an empty Vault, last use, and Infisical Secrets that stop: [#80].
+  - Catalog loading, error, and empty search in the new layout: [#77].
   - Failed MCP sign-in or connection: M34. Expired account of an App with several accounts: M35.
   - Vendor quota limit of an App: [M34](../roadmap/phase-3-apps.md).
 

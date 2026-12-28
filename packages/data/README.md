@@ -64,13 +64,13 @@ All paths are relative to the API origin. `:bot` is a Bot slug. The server resol
 | `applyOnboarding` | `POST /api/onboarding` | `choose-model`, `connect-email-calendar`, `google-sign-in`, `skip`. |
 | `listSecrets` | `GET /api/vault/secrets` | Secret metadata only. Never values. |
 | `saveSecret` | `POST /api/vault/secrets` | Write a Secret (or answer a card with `requestId`). The value is write-only. The Workers AI card also sends `accountId`. |
-| `deleteSecret` | `DELETE /api/vault/secrets/:id` | Delete a Secret. |
+| `deleteSecret` | `DELETE /api/vault/secrets/:id` | Delete a Secret, also in Infisical. If Infisical fails, the Secret stays. `keepValue=1` removes only the row. |
 | `createSecretRequest` | `POST /api/vault/requests` | Open a host-plus-header bound `request_secret` card. |
 | `getSecretRequest` | `GET /api/vault/requests/:id` | Masked `request_secret` card. |
 | `cancelSecretRequest` | `POST /api/vault/requests/:id/cancel` | `Not now`: cancel a card and tell the Bot. The answer is the card. If another Surface answered first, its status is that answer. |
 | `getVaultStatus` | `GET /api/vault/status` | Default backend and the Infisical connection. |
 | `connectInfisical` | `PUT /api/vault/infisical` | Connect Infisical (Universal Auth). The client secret is write-only. |
-| `disconnectInfisical` | `DELETE /api/vault/infisical` | Disconnect (`409` while Secrets live there). |
+| `disconnectInfisical` | `DELETE /api/vault/infisical` | Delete the sign-in data without a call to Infisical. Its Secrets stay as `available: false`. |
 | `setVaultDefault` | `PUT /api/vault/default` | `built-in` or `infisical` for new Secrets. |
 | `getModelSlots` | `GET /api/settings/models` | Main, Background, and Backup Model Slots. |
 | `setModelSlots` | `PUT /api/settings/models` | Replace Model Slots. Each vendor needs a saved Model BYOK Key. |
@@ -79,6 +79,7 @@ All paths are relative to the API origin. `:bot` is a Bot slug. The server resol
 | `updateVendor` | `PATCH /api/settings/vendors/:vendor` | Change models or base URL. |
 | `removeVendor` | `DELETE /api/settings/vendors/:vendor` | Remove a vendor and its key (`409` while a slot uses it). |
 | `listApps` | `GET /api/apps` | Composio BYOK: `configured`, catalog, connections. |
+| `getApp` | `GET /api/apps/:toolkit` | What one App can do, by Action Class. It needs no Composio Key. |
 | `refreshApps` | `POST /api/apps/refresh` | Sync connections (call after the sign-in tab closes). The first App moves Bots out of read-only. |
 | `connectApp` | `POST /api/apps/:toolkit/connect` | Sign-in link (10 minutes). Open it in the system browser. |
 | `disconnectApp` | `DELETE /api/apps/:toolkit` | Disconnect one App. |
@@ -150,7 +151,7 @@ M5 (Multi-Bot) and M6 (Group and Channel). Group and Channel ids come from the s
 | `shareLongTerm` | `PATCH /api/bots/:bot/memory/long-term/:id` | `{ shared: true }` copies one Long-term Memory to every Bot. Profile is always shared. |
 | `listGroups` / `createGroup` | `GET` / `POST /api/groups` | Groups. A Group has two or more Bots, a lead, a Responder Mode, and a Round Limit. |
 | `getGroup` / `updateGroup` / `deleteGroup` | `GET` / `PATCH` / `DELETE /api/groups/:group` | Rename, members, lead, Responder Mode (`lead`, `auto`, `all`, `mention`), Round Limit (1 to 20), archive. An archive stops the replies that are active, and each new message returns `409`. |
-| `groupState` | `GET /api/groups/:group/state` | Messages, round count, `roundLimitReached`, working Bots. |
+| `groupState` | `GET /api/groups/:group/state` | Messages, round count, `roundLimitReached`, working Bots, and the Bots that reply next. |
 | `postGroupMessage` | `POST /api/groups/:group/messages` | A User message. It is saved before the answer. `409` when the Group is archived. See [idempotency key](#idempotency-key). |
 | `continueGroup` / `summarizeGroup` | `POST /api/groups/:group/continue`, `POST /api/groups/:group/summary` | Round Limit card: `Continue` (3 more rounds) and `Request summary` (the lead answers). |
 | `groupWsTicket` | `POST /api/groups/:group/ws-ticket` | Ticket for bearer clients. |
@@ -229,7 +230,7 @@ Linking does not start the Computer. A Run can start it later.
 
 M3: `useComputers` (polls presence every 15 s), `useComputerAction`, `useConfirmPairing`, `useRevokeDesktop`, `useDetectDesktopAgents`, `useCodingRuns`, `useCodingRun`, `useStartCodingRun`, `useStopCodingRun`, `useLiveCodingRun(bot, runId, store)` (stored output plus live `duckbot.coding-output` chunks, in `seq` order).
 
-M5/M6: `useCreateBot`, `useUpdateBot`, `useDeleteBot`, `usePauseBot`, `useDelegations(bot, { refetchInterval? })`, `useDelegationAction`, `useShareLongTerm`, `useGroups`, `useGroupState`, `useCreateGroup`, `useUpdateGroup`, `useDeleteGroup`, `usePostGroupMessage`, `useGroupRoundActions` (`continueRounds`, `requestSummary`), `useChannels`, `useChannelState`, `useThread(channel, thread | null)`, `useCreateChannel`, `useUpdateChannel`, `useDeleteChannel`, `usePostThread`, `usePostReply`, `useSetThreadLabels`, `useContinueThread`, `useSetChannelSubscriptions`, `useReports`, `useRevokeReport`, `useSurfaceLive(kind, key)` (opens the Group or Channel socket, refetches on each event, reconnects after 2 s).
+M5/M6: `useCreateBot`, `useUpdateBot`, `useDeleteBot`, `usePauseBot`, `useOpenHandoffs(bots, workKey)`, `useDelegationAction`, `useShareLongTerm`, `useGroups`, `useGroupState`, `useCreateGroup`, `useUpdateGroup`, `useDeleteGroup`, `usePostGroupMessage`, `useGroupRoundActions` (`continueRounds`, `requestSummary`), `useChannels`, `useChannelState`, `useThread(channel, thread | null)`, `useCreateChannel`, `useUpdateChannel`, `useDeleteChannel`, `usePostThread`, `usePostReply`, `useSetThreadLabels`, `useContinueThread`, `useSetChannelSubscriptions`, `useReports`, `useRevokeReport`, `useSurfaceLive(kind, key)` (opens the Group or Channel socket, refetches on each event, reconnects after 2 s).
 
 M7: `useTasks(query, { refetchInterval? })` (`label` filter), `useTask(task | null)`, `useCreateTask`, `useMoveTask` (moves the card at once and rolls back when the server refuses), `useUpdateTask`, `useReleaseTask`, `useLinkTaskThread`, `useUnlinkTaskThread`, `useAgents`, `useRevokeAgent`, `useConsentInfo`, `useDecideConsent`. Helper: `signedOAuthQuery(search)` (the signed query of a sign-in or consent page; the client `signInEmail` with `oauthQuery` continues an agent's authorization and returns `{ url }`).
 

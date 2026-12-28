@@ -102,3 +102,14 @@ it("shows only gray shapes while it loads", () => {
   expect(screen.queryByText("Writer card")).toBeNull();
   expect(names()).toBeNull();
 });
+
+it("a card can open a page and have its own button", () => {
+  const open = vi.fn();
+  const connect = vi.fn();
+  render(<CatalogCard media={null} title="Acme" onSelect={open} action={<button onClick={connect}>Connect</button>} />);
+  fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+  expect(open).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Acme" }));
+  expect(open).toHaveBeenCalledOnce();
+  expect(connect).toHaveBeenCalledOnce();
+});
