@@ -382,3 +382,55 @@ it("offers a suggested Model of the remote catalog, after the live list and the 
   await hub.saveSecret({ ...key, value: "sample-openai-key-0002" });
   expect(await list()).toContain("gpt-9-b on");
 });
+
+it("keeps the type of each Model, and refuses a Model that is not for chat in a Model Slot", async () => {
+  const { hub, storage } = start();
+  const key = { kind: "model-key", vendor: "openrouter", binding: MODEL_KEY_BINDINGS.openrouter, backend: "built-in" };
+  await hub.addVendor({ vendor: "openrouter", models: ["example/banana", "example/chat", "openai/gpt-image-2"] });
+  await hub.saveSecret({ ...key, name: "OPENROUTER_API_KEY", value: "sample-openrouter-key-0001" });
+  const slot = (model: string) => ({ model: { vendor: "openrouter", model }, effort: "medium" });
+  // Saved before the vendor gave a type.
+  await hub.setModelSlots({ main: slot("example/banana"), background: null, backup: null });
+
+  const output = {
+    "example/banana": "image",
+    "example/chat": "text",
+    "example/new": "text",
+    "example/voice": "speech",
+  };
+  vi.stubGlobal("fetch", async () =>
+    Response.json({
+      data: Object.entries(output)
+        .reverse()
+        .map(([id, first]) => ({ id, architecture: { output_modalities: [first] } })),
+    }),
+  );
+  const list = async () =>
+    (await hub.listVendors())[0]!.models.map((m) => `${m.id} ${m.type} ${m.enabled ? "on" : "off"}`);
+  await hub.updateVendor("openrouter", { refresh: true });
+  const listed = [
+    "example/banana image on",
+    "example/chat chat on",
+    "openai/gpt-image-2 undefined off",
+    "example/new chat off",
+    "example/voice speech off",
+  ];
+  expect(await list()).toEqual(listed);
+
+  // An older app sends the list back without types.
+  const models = (await hub.listVendors())[0]!.models.map(({ id, enabled }) => ({ id, enabled }));
+  await hub.updateVendor("openrouter", { models });
+  expect(await list()).toEqual(listed);
+
+  // The saved slot stays valid, and the User can change the other slots.
+  const saved = { main: slot("example/banana"), background: slot("example/chat"), backup: null };
+  const again = start(storage).hub;
+  expect(await again.setModelSlots(saved)).toEqual(saved);
+  for (const model of ["example/voice", "openai/gpt-image-2", "typesafe/jev-1.16"])
+    for (const name of ["main", "background", "backup"])
+      await expect(again.setModelSlots({ ...saved, [name]: slot(model) })).rejects.toThrow("is not a chat model");
+  await expect(again.setModelSlots({ ...saved, backup: saved.main })).rejects.toThrow("is not a chat model");
+  expect(await again.getModelSlots()).toEqual(saved);
+  // One Bot asks with its own slots.
+  await expect(again.assertChatModels({ main: slot("example/voice") as never })).rejects.toThrow("[conflict]");
+});

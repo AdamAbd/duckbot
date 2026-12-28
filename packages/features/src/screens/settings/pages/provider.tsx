@@ -11,29 +11,127 @@ import {
 import {
   canonicalModelId,
   catalogModelIds,
+  isVisibleModelType,
+  MODEL_SLOT_LABELS,
+  ModelSlot,
+  modelType,
+  supportedEfforts,
+  VISIBLE_MODEL_TYPES,
   MODEL_KEY_BINDINGS,
   MODEL_KEY_NAMES,
   type ModelVendor,
   type VendorEntry,
+  type VisibleModelType,
 } from "@duckbot/domain";
 import {
   Box,
   Button,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
   Icon,
+  ListRow,
   ListSection,
+  SectionHeader,
   Switch,
+  Tabs,
+  TabsList,
+  TabsTrigger,
   Text,
   InlineEmpty,
+  useIsMobile,
 } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { Ellipsis, KeyRound, TriangleAlert } from "lucide-react";
-import { useState } from "react";
-import { SUGGESTED_MODELS, MODEL_LOGOS, modelLabel, modelNote, providerProblem } from "../catalog";
-import { ConfirmDialog, Logo, NotReady, SearchField, errorMessage } from "../parts";
+import {
+  ChevronDown,
+  ChevronUp,
+  Ellipsis,
+  Image,
+  KeyRound,
+  ListChecks,
+  MessageSquare,
+  Mic,
+  TriangleAlert,
+  Volume2,
+  type LucideIcon,
+} from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { SUGGESTED_MODELS, modelLabel, modelNote, providerProblem, visibleModels } from "../catalog";
+import { ConfirmDialog, NotReady, SearchField, errorMessage } from "../parts";
+import type { SettingsPageProps } from "../settings-tab";
+
+const GROUPS: Record<VisibleModelType, { label: string; icon: LucideIcon }> = {
+  chat: { label: "Chat", icon: MessageSquare },
+  image: { label: "Image", icon: Image },
+  speech: { label: "Speech", icon: Volume2 },
+  transcription: { label: "Transcription", icon: Mic },
+  decision: { label: "Decision", icon: ListChecks },
+};
+
+const LISTS = [
+  { value: "all", label: "All" },
+  { value: "on", label: "On" },
+  { value: "off", label: "Off" },
+] as const;
+type List = (typeof LISTS)[number]["value"];
+
+/** One type of Model in a card that folds. */
+function ModelGroup({
+  type,
+  count,
+  open,
+  onOpenChange,
+  children,
+}: {
+  type: VisibleModelType;
+  count: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  children: ReactNode;
+}) {
+  const { label, icon } = GROUPS[type];
+  return (
+    <Collapsible
+      open={open}
+      onOpenChange={onOpenChange}
+      className="w-full overflow-hidden rounded-surface border border-border bg-card shadow-solid-card"
+    >
+      <CollapsibleTrigger className="focus-line flex min-h-12 w-full flex-row items-center gap-3 px-3.5 py-2 text-left text-sm hover:bg-muted/50 focus-visible:ring-inset">
+        <Icon as={icon} className="size-4 shrink-0" />
+        <Text as="span" className="min-w-0 flex-1 text-sm font-medium">
+          {label}
+        </Text>
+        <Text as="span" className="text-sm text-muted-foreground">
+          {count}
+        </Text>
+        <Icon as={open ? ChevronUp : ChevronDown} className="size-4 shrink-0" />
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        {open ? (
+          <Box role="list" aria-label={label} className="pl-10 pr-3.5">
+            {children}
+          </Box>
+        ) : null}
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+/** Phone: the search below the page (Figma 10.08 M48). */
+export function ProviderBar({ params, open }: Pick<SettingsPageProps, "params" | "open">) {
+  return (
+    <SearchField
+      className="h-11"
+      value={params["q"] ?? ""}
+      onChange={(q) => open({ ...params, q }, { replace: true })}
+      placeholder="Search models"
+    />
+  );
+}
 
 /** Save a Model BYOK Key straight to Vault (write-only). */
 export function useSaveModelKey(vendor: ModelVendor) {
@@ -57,7 +155,21 @@ export function useSaveModelKey(vendor: ModelVendor) {
   };
 }
 
-export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved: () => void }) {
+export function ProviderPage({
+  vendor,
+  show,
+  q,
+  onView,
+  onRemoved,
+}: {
+  vendor: string;
+  /** `on` or `off`. All other values show each Model. */
+  show?: string;
+  q: string;
+  onView: (view: { show?: string; q?: string }) => void;
+  onRemoved: () => void;
+}) {
+  const phone = useIsMobile();
   const vendors = useVendors();
   const slots = useModelSlots();
   const modelCatalog = useModelCatalog();
@@ -65,13 +177,15 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
   const remove = useRemoveVendor();
   const qc = useQueryClient();
   const [fallback, setFallback] = useState(false);
-  const [q, setQ] = useState("");
+  // The groups that the User opened or closed in one view. A new search or tab starts again.
+  const [folds, setFolds] = useState<{ view: string; open: Partial<Record<VisibleModelType, boolean>> }>();
   const [replacing, setReplacing] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const entry = vendors.data?.find((v) => v.vendor === vendor);
   const key = useSaveModelKey((entry?.vendor ?? "openai") as ModelVendor);
 
-  if (!vendors.data) return <NotReady queries={[vendors]} rows={4} />;
+  // Without the Model Slots, a Model in use would have a switch.
+  if (!vendors.data || !slots.data) return <NotReady queries={[vendors, slots]} rows={4} />;
   if (!entry)
     return (
       <InlineEmpty title="Unknown provider" description="This provider ID is not available.">
@@ -81,7 +195,17 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
       </InlineEmpty>
     );
 
-  const mainModel = slots.data?.main?.model.vendor === entry.vendor ? slots.data.main.model.model : null;
+  const list: List = show === "on" || show === "off" ? show : "all";
+  const setQ = (next: string) => onView({ show, q: next });
+  /** `Main model`, or `Main model, Backup model`. Empty: no Model Slot uses it. */
+  const usedAs = (id: string) =>
+    ModelSlot.options
+      .filter((slot) => {
+        const model = slots.data?.[slot]?.model;
+        return model?.vendor === entry.vendor && model.model === id;
+      })
+      .map((slot) => MODEL_SLOT_LABELS[slot].replace("Model", "model"))
+      .join(", ");
   const query = q.trim().toLowerCase();
   const candidate = canonicalModelId(entry.vendor, q);
   const known = new Set(entry.models.map((m) => canonicalModelId(entry.vendor, m.id).toLowerCase()));
@@ -90,13 +214,36 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
         .filter((id) => !known.has(id.toLowerCase()))
         .map((id) => ({ id, enabled: false }))
     : [];
-  const catalog = [...entry.models, ...suggestions];
-  const shown = catalog.filter(
+  const suggested = new Set(suggestions.map((m) => m.id));
+  const catalog = visibleModels({ vendor: entry.vendor, models: [...entry.models, ...suggestions] }, modelCatalog).map(
+    (m) => {
+      const use = usedAs(m.id);
+      return { ...m, use, on: m.enabled || use !== "" };
+    },
+  );
+  const found = catalog.filter(
     (m) =>
       !query ||
       canonicalModelId(entry.vendor, m.id).toLowerCase() === candidate.toLowerCase() ||
       `${m.id} ${modelLabel(m.id)}`.toLowerCase().includes(query),
   );
+  const lists: Record<List, typeof found> = {
+    all: found,
+    on: found.filter((m) => m.on),
+    off: found.filter((m) => !m.on),
+  };
+  const shown = lists[list];
+  const groups = VISIBLE_MODEL_TYPES.map((type) => ({ type, models: shown.filter((m) => m.type === type) })).filter(
+    (g) => g.models.length > 0,
+  );
+  const view = `${list}/${query}`;
+  const opened = folds?.view === view ? folds.open : {};
+  const countOf = (models: typeof found) => {
+    if (list !== "all") return `${models.length} ${list}`;
+    if (query) return `${models.length} ${models.length === 1 ? "model" : "models"}`;
+    return `${models.filter((m) => m.on).length} of ${models.length} on`;
+  };
+  const addType = modelType({ vendor: entry.vendor, model: candidate }, modelCatalog);
   const valid =
     candidate.length <= 200 &&
     !/\s/.test(candidate) &&
@@ -104,6 +251,7 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
   const canAdd =
     query.length > 1 &&
     valid &&
+    isVisibleModelType(addType) &&
     !catalog.some((m) => canonicalModelId(entry.vendor, m.id).toLowerCase() === candidate.toLowerCase());
 
   // Harmless toggle: optimistic, rolled back on error.
@@ -128,7 +276,6 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
   // A new key does not repair a provider that does not answer.
   const retry = problem?.code === "unavailable" && canRefresh;
 
-  const logo = <Logo app={MODEL_LOGOS[entry.vendor] ?? null} name={entry.label} />;
   return (
     <Box className="flex flex-col gap-4">
       {problem ? (
@@ -183,43 +330,76 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
           )}
         </Box>
       ) : null}
-      <SearchField
-        value={q}
-        onChange={setQ}
-        placeholder="Search models"
-        count={
-          query
-            ? `${shown.length} ${shown.length === 1 ? "result" : "results"}`
-            : `${catalog.length} ${catalog.length === 1 ? "model" : "models"}`
-        }
-      />
-      {shown.length > 0 ? (
-        <ListSection
-          items={shown.map((m) => {
-            const isMain = m.id === mainModel;
-            return {
-              id: m.id,
-              media: logo,
-              title: modelLabel(m.id),
-              description: isMain ? "Main model · Always on" : suggestions.includes(m) ? m.id : modelNote(m.id),
-              actions: (
-                <Switch
-                  aria-label={modelLabel(m.id)}
-                  checked={m.enabled || isMain}
-                  disabled={isMain || update.isPending}
-                  onCheckedChange={(on: boolean) =>
-                    setModels(
-                      suggestions.includes(m)
-                        ? [...entry.models, { ...m, enabled: on }]
-                        : entry.models.map((x) => (x.id === m.id ? { ...x, enabled: on } : x)),
-                    )
-                  }
-                />
-              ),
-            };
-          })}
-        />
-      ) : null}
+      <Box className="flex flex-col gap-3">
+        <SectionHeader title="Models" />
+        <Box className="flex flex-row items-center gap-3">
+          <Tabs
+            value={list}
+            onValueChange={(next: string) => onView({ show: next === "all" ? undefined : next, q })}
+            className={phone ? "w-full" : "shrink-0"}
+          >
+            <TabsList aria-label="Models" className={phone ? "w-full" : undefined}>
+              {LISTS.map(({ value, label }) => (
+                <TabsTrigger key={value} value={value} className={phone ? "flex-1" : "px-3"}>
+                  {`${label} ${lists[value].length}`}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+          {phone ? null : <SearchField value={q} onChange={setQ} placeholder="Search models" />}
+        </Box>
+        {groups.map(({ type, models }, i) => (
+          <ModelGroup
+            key={type}
+            type={type}
+            count={countOf(models)}
+            open={opened[type] ?? (i === 0 || view !== "all/")}
+            onOpenChange={(open) => setFolds({ view, open: { ...opened, [type]: open } })}
+          >
+            {models.map((m) => {
+              const levels = supportedEfforts({ vendor: entry.vendor, model: m.id }, modelCatalog).length;
+              const effort = levels ? `${levels} effort ${levels === 1 ? "level" : "levels"}` : "";
+              const note = suggested.has(m.id) ? m.id : modelNote(m.id);
+              return (
+                <Box key={m.id} role="listitem" className="border-t border-divider">
+                  <ListRow
+                    className="px-0"
+                    title={modelLabel(m.id)}
+                    description={[m.use, note, effort].filter(Boolean).join(" · ") || undefined}
+                    {...(m.use
+                      ? { value: "In use" }
+                      : {
+                          actions: (
+                            <Switch
+                              aria-label={modelLabel(m.id)}
+                              checked={m.enabled}
+                              disabled={update.isPending}
+                              onCheckedChange={(enabled: boolean) =>
+                                setModels(
+                                  suggested.has(m.id)
+                                    ? [...entry.models, { id: m.id, enabled }]
+                                    : entry.models.map((x) => (x.id === m.id ? { ...x, enabled } : x)),
+                                )
+                              }
+                            />
+                          ),
+                        })}
+                  />
+                </Box>
+              );
+            })}
+          </ModelGroup>
+        ))}
+        {groups.length === 0 ? (
+          <InlineEmpty title={query ? "No models match" : list === "all" ? "No models yet" : `No models ${list}`}>
+            {query ? (
+              <Button variant="outline" onClick={() => setQ("")}>
+                Clear search
+              </Button>
+            ) : null}
+          </InlineEmpty>
+        ) : null}
+      </Box>
       {query && !valid && !shown.length ? (
         <Text className="text-sm text-muted-foreground">
           {entry.vendor === "workers-ai"
@@ -242,7 +422,7 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
                   size="sm"
                   disabled={update.isPending}
                   onClick={() => {
-                    setModels([...entry.models, { id: candidate, enabled: true }]);
+                    setModels([...entry.models, { id: candidate, enabled: addType === "chat" }]);
                     setQ("");
                   }}
                 >

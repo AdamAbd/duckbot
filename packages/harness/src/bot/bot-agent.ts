@@ -2771,6 +2771,8 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   private async setBrainImpl(raw: unknown): Promise<BotSettings> {
     const brain = BrainOverrides.parse(raw);
+    if (brain.main || brain.background || brain.backup)
+      await (await this.hub()).assertChatModels(brain, this.settings().brain);
     return this.saveSettings({ ...this.settings(), brain });
   }
 

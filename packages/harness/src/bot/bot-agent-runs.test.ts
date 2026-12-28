@@ -129,6 +129,9 @@ function setup() {
     appsConfigured: async () => apps.size > 0,
     listApps: async () => [...apps].map(([toolkit, status]) => ({ toolkit, name: toolkit, status })),
     getTimezone: async () => user.timezone,
+    assertChatModels: async (next: { main?: { model: { model: string } } }) => {
+      if (next.main?.model.model === "paint") throw new Error("[conflict] paint is not a chat model.");
+    },
     putDeskItem: async (item: PutDeskItemInput) => {
       await answer();
       desk.push(item);
@@ -2827,6 +2830,14 @@ describe("Apps, Skills and folders of one Bot", () => {
     expect(await bot.getSettings()).toEqual(before);
     t.desktops.length = 0;
     await expect(bot.updateSettings({ workingFolder: "/Users/sam/app" })).rejects.toThrow("[conflict]");
+  });
+
+  it("refuses an own Model that is not for chat, and keeps the last choice", async () => {
+    const bot = setup().boot();
+    const main = (model: string) => ({ main: { model: { vendor: "openai", model }, effort: "medium" } });
+    await bot.setBrain(main("gpt-5.5"));
+    await expect(bot.setBrain(main("paint"))).rejects.toThrow("[conflict] paint is not a chat model");
+    expect((await bot.getSettings()).brain).toEqual(main("gpt-5.5"));
   });
 
   it("keeps the computer and the folder of a Bot after a restart and after other changes", async () => {

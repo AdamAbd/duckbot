@@ -364,6 +364,121 @@ describe("Favorite Models", () => {
   });
 });
 
+describe("Models of one provider", () => {
+  const MIXED = {
+    ...OPENAI,
+    models: [
+      ...OPENAI.models,
+      { id: "gpt-image-2", enabled: true },
+      { id: "gpt-image-1", enabled: false },
+      { id: "whisper-1", enabled: false },
+      { id: "nova-voice", enabled: false, type: "speech" as const },
+      { id: "gpt-realtime", enabled: true },
+      { id: "nova-live", enabled: true, type: "realtime" as const },
+    ],
+  };
+  const vendors = [MIXED, ANTHROPIC];
+  const groups = () =>
+    screen
+      .getAllByRole("button")
+      .filter((b) => b.getAttribute("data-slot") === "collapsible-trigger")
+      .map((b) => `${b.textContent} ${b.getAttribute("aria-expanded") === "true" ? "open" : "closed"}`);
+  const tabs = () => screen.getAllByRole("tab").map((t) => t.textContent);
+  const search = (value: string) =>
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search models" }), { target: { value } });
+
+  it("are in groups by type, with `Chat` open and without `Realtime`", async () => {
+    open("&provider=openai", { vendors });
+    await screen.findByRole("tab", { name: "All 7" });
+    expect(tabs()).toEqual(["All 7", "On 3", "Off 4"]);
+    expect(groups()).toEqual([
+      "Chat2 of 3 on open",
+      "Image1 of 2 on closed",
+      "Speech0 of 1 on closed",
+      "Transcription0 of 1 on closed",
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: /^Image/ }));
+    expect(screen.getByRole("switch", { name: "gpt-image-2" })).toBeTruthy();
+    expect(screen.queryByText(/realtime|nova-live/)).toBeNull();
+  });
+
+  it("shows `In use` without a switch for each Model Slot", async () => {
+    open("&provider=openai", { vendors });
+    const chat = within(await screen.findByRole("list", { name: "Chat" }));
+    expect(chat.getAllByText("In use")).toHaveLength(2);
+    expect(chat.getByText(/^Main model/)).toBeTruthy();
+    expect(chat.getByText(/^Background model/)).toBeTruthy();
+    expect(chat.getAllByRole("switch").map((s) => s.getAttribute("aria-label"))).toEqual(["gpt-5-nano"]);
+  });
+
+  it("the search opens each group with results, and the tabs count the results", async () => {
+    const { href } = open("&provider=openai", { vendors });
+    await screen.findByRole("tab", { name: "All 7" });
+    search("gpt");
+    await waitFor(() => expect(tabs()).toEqual(["All 5", "On 3", "Off 2"]));
+    expect(groups()).toEqual(["Chat3 models open", "Image2 models open"]);
+    expect(href.current).toContain("q=gpt");
+    search("no such model");
+    expect(await screen.findByText("No models match")).toBeTruthy();
+    expect(tabs()).toEqual(["All 0", "On 0", "Off 0"]);
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    await waitFor(() => expect(tabs()).toEqual(["All 7", "On 3", "Off 4"]));
+  });
+
+  it("the tab `Off` is in the address and shows only the Models that are off", async () => {
+    const { href, updateVendor } = open("&provider=openai", { vendors });
+    fireEvent.click(await screen.findByRole("tab", { name: "Off 4" }));
+    await waitFor(() => expect(href.current).toBe("/?settings=models&provider=openai&show=off"));
+    expect(groups()).toEqual(["Chat1 off open", "Image1 off open", "Speech1 off open", "Transcription1 off open"]);
+    fireEvent.click(screen.getByRole("switch", { name: "whisper-1" }));
+    // The hidden Models stay in the saved list.
+    await waitFor(() =>
+      expect(updateVendor).toHaveBeenCalledWith("openai", {
+        models: MIXED.models.map((m) => (m.id === "whisper-1" ? { ...m, enabled: true } : m)),
+      }),
+    );
+  });
+
+  it("a typed Model that is not for chat starts off, and a Realtime Model is not offered", async () => {
+    const { updateVendor } = open("&provider=openai", { vendors });
+    await screen.findByRole("tab", { name: "All 7" });
+    search("gpt-realtime-2");
+    expect(await screen.findByText("No models match")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
+    search("tts-1");
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+    await waitFor(() =>
+      expect(updateVendor).toHaveBeenCalledWith("openai", {
+        models: [...MIXED.models, { id: "tts-1", enabled: false }],
+      }),
+    );
+  });
+
+  it.each(["Main", "Background", "Backup"])("the %s picker shows chat Models only", async (name) => {
+    open(`&slot=${name.toLowerCase()}`, { vendors });
+    const dialog = await picker(`${name} model`);
+    fireEvent.click(within(dialog).getByRole("radio", { name: "OpenAI" }));
+    const names = () =>
+      within(dialog)
+        .getAllByRole("radio")
+        .map((r) => r.textContent);
+    expect(names().join()).toContain("GPT-5.5");
+    expect(names().join()).not.toMatch(/image|whisper|nova|realtime/);
+    fireEvent.change(within(dialog).getByRole("searchbox"), { target: { value: "gpt-image" } });
+    expect(within(dialog).getByText("No models match")).toBeTruthy();
+  });
+
+  it("the page of a phone has the search below it", async () => {
+    width.phone = true;
+    open("&provider=openai", { vendors });
+    await screen.findByRole("tab", { name: "All 7" });
+    const field = screen.getByRole("searchbox", { name: "Search models" });
+    expect(field.closest('[data-slot="action-bar"]')).toBeTruthy();
+    search("whisper");
+    await waitFor(() => expect(groups()).toEqual(["Transcription1 model open"]));
+  });
+});
+
 describe("Provider problems", () => {
   const broken = { ...OPENAI, problem: { code: "limit_reached" as const, at: NOW } };
 
