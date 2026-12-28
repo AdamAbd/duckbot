@@ -187,7 +187,7 @@ Decisions for [#213](https://github.com/AdamAbd/duckbot/issues/213) (28 December
 
 Decisions for [#216](https://github.com/AdamAbd/duckbot/issues/216) (29 December 2026). The owner can change them.
 
-- The providers are OpenAI and ElevenLabs. ElevenLabs has its own BYOK Key, and the key goes only to `api.elevenlabs.io`. It has only Speech Models, so onboarding and the chat pickers do not offer it.
+- The providers are OpenAI and ElevenLabs. ElevenLabs has its own BYOK Key, and the key goes only to `api.elevenlabs.io`, or through AI Gateway when the server uses it. It has only Speech Models, so onboarding and the chat pickers do not offer it.
 - The voice is part of the choice. Without a saved voice, or when the Model does not have it, the first voice in the list speaks.
 - OpenAI has no voice list, so its voices are in `packages/domain/src/speech.ts`. ElevenLabs gives the voices of the User. A professional voice shows only when the vendor trained it for the Model.
 - When the key cannot read the voice list, a call uses the saved voice. The picker then shows that it cannot load the voices.

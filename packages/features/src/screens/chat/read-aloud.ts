@@ -2,7 +2,7 @@ import type { ChatFilePlace } from "@duckbot/data";
 import type { ModelVendor } from "@duckbot/domain";
 
 /** One saved reply, and the voice that reads it. */
-export interface SpokenReply {
+export interface ReplyToRead {
   /** The Composer that shows the player: the key of its draft. */
   where: string;
   place: ChatFilePlace;
@@ -17,7 +17,7 @@ export interface SpokenAudio {
 }
 
 export interface ReadAloudState {
-  reply: SpokenReply | null;
+  reply: ReplyToRead | null;
   step: "loading" | "playing" | "paused" | "failed";
   /** Only the first part is in the audio, because the reply is long. */
   cut: boolean;
@@ -29,7 +29,7 @@ export interface ReadAloudState {
 }
 
 const SPEEDS = [1, 1.25, 1.5, 2, 0.75] as const;
-const keyOf = ({ place, id, source }: SpokenReply) => JSON.stringify([place, id, source]);
+const keyOf = ({ place, id, source }: ReplyToRead) => JSON.stringify([place, id, source]);
 
 /**
  * The one player of a signed-in User (#216). It plays one reply at a time. It keeps the audio in memory until
@@ -47,6 +47,8 @@ export class ReadAloud {
   };
   private readonly listeners = new Set<() => void>();
   private readonly calls = new Map<string, Promise<SpokenAudio>>();
+  /** The messages of each open conversation. */
+  private readonly shown = new Map<string, ReadonlySet<string>>();
   /** The Composers with a microphone that records. */
   private readonly recording = new Set<string>();
   private readonly signedOut = new AbortController();
@@ -54,7 +56,7 @@ export class ReadAloud {
   private element: HTMLAudioElement | null = null;
   private url: string | null = null;
 
-  constructor(private readonly load: (reply: SpokenReply, signal: AbortSignal) => Promise<SpokenAudio>) {}
+  constructor(private readonly load: (reply: ReplyToRead, signal: AbortSignal) => Promise<SpokenAudio>) {}
 
   readonly get = () => this.state;
   readonly subscribe = (listener: () => void) => {
@@ -101,7 +103,7 @@ export class ReadAloud {
   }
 
   /** Call it in the press of the User. */
-  start(reply: SpokenReply) {
+  start(reply: ReplyToRead) {
     if (this.signedOut.signal.aborted || this.state.held) return;
     const { reply: old, step } = this.state;
     if (old && old.where === reply.where && keyOf(old) === keyOf(reply) && step !== "failed") {
@@ -115,7 +117,7 @@ export class ReadAloud {
     void this.prepare(reply);
   }
 
-  private async prepare(reply: SpokenReply) {
+  private async prepare(reply: ReplyToRead) {
     const key = keyOf(reply);
     let call = this.calls.get(key);
     if (!call) {
@@ -185,13 +187,17 @@ export class ReadAloud {
   /** The User left the conversation. */
   leave(where: string) {
     this.hold(where, false);
+    this.shown.delete(where);
     if (this.state.reply?.where === where) this.close();
   }
 
   /** Stops a reply that the conversation does not have now, for example after `Retry`. */
   keep(where: string, ids: ReadonlySet<string>) {
     const { reply } = this.state;
-    if (reply?.where === where && !ids.has(reply.id)) this.close();
+    // A reply that just ended shows before the list has it. It did not go away.
+    const before = this.shown.get(where);
+    this.shown.set(where, ids);
+    if (reply?.where === where && before?.has(reply.id) && !ids.has(reply.id)) this.close();
   }
 
   /** The microphone must not hear the voice. After the recording, the User presses Play. */

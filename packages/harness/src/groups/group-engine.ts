@@ -365,7 +365,7 @@ export class GroupEngine {
   }
 
   /** The saved text of one Bot message, and its Bot. Also in an archived Group: it only reads data. */
-  botReply(messageId: string): { botId: string; text: string } {
+  savedReply(messageId: string): { botId: string; text: string } {
     const message = this.row(messageId);
     if (message?.authorKind !== "bot" || !message.botId) throw new Error("[not_found] Message not found");
     return { botId: message.botId, text: message.text };

@@ -562,8 +562,8 @@ describe("GroupEngine Message Actions (#52)", () => {
     await t.bots.drain();
     t.archive(true);
     const reply = t.engine.state().messages.at(-1)!;
-    expect(t.engine.botReply(reply.id)).toEqual({ botId: RESEARCH.id, text: reply.text });
-    expect(() => t.engine.botReply(byUser(t.engine, "@research-bot find sources").id)).toThrow("[not_found]");
+    expect(t.engine.savedReply(reply.id)).toEqual({ botId: RESEARCH.id, text: reply.text });
+    expect(() => t.engine.savedReply(byUser(t.engine, "@research-bot find sources").id)).toThrow("[not_found]");
   });
 
   it("refuses a reaction on an unknown message, on a notice, with text, and in an archived Group", async () => {

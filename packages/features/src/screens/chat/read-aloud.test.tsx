@@ -270,6 +270,17 @@ it.each<[string, Partial<Page>]>([
   expect(player()).toBeNull();
 });
 
+it("plays a reply that just ended, before the list of messages has it", async () => {
+  const { calls, show } = open();
+  await press("Read m2 of cos");
+  await act(async () => show({ ids: ["m1", "m2", "m3"] }));
+  await press("Read m3 of cos");
+  await calls[1]!.give();
+  expect(player()!.dataset.state).toBe("playing");
+  await act(async () => show({ ids: ["m1", "m2"] }));
+  expect(player()).toBeNull();
+});
+
 it("stops on sign-out, and forgets the audio", async () => {
   const { calls } = open();
   await press("Read m1 of cos");

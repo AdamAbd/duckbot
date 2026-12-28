@@ -5,7 +5,7 @@ const h = vi.hoisted(() => ({
   session: { userId: "user_1" } as { userId: string } | null,
   readMessage: vi.fn(),
   readReply: vi.fn(),
-  botReply: vi.fn(),
+  savedReply: vi.fn(),
   vendors: vi.fn(),
 }));
 vi.mock("./auth", () => ({ getSession: () => h.session }));
@@ -31,8 +31,8 @@ vi.mock("./surfaces", async () => {
   return {
     findGroup: find,
     findChannel: find,
-    groupStub: async () => ({ botReply: h.botReply }),
-    channelStub: async () => ({ savedReply: h.botReply }),
+    groupStub: async () => ({ savedReply: h.savedReply }),
+    channelStub: async () => ({ savedReply: h.savedReply }),
   };
 });
 vi.mock("@duckbot/harness", async () => ({
@@ -57,7 +57,7 @@ beforeEach(() => {
   h.session = { userId: "user_1" };
   h.readMessage.mockReset().mockResolvedValue({ audio, cut: false });
   h.readReply.mockReset().mockResolvedValue({ audio, cut: true });
-  h.botReply.mockReset().mockResolvedValue({ botId: "bot_1", text: "A private answer" });
+  h.savedReply.mockReset().mockResolvedValue({ botId: "bot_1", text: "A private answer" });
   for (const level of ["log", "info", "warn", "error"] as const) vi.spyOn(console, level).mockImplementation(() => {});
 });
 
@@ -87,7 +87,7 @@ it.each([
 it("refuses a request without a session, a conversation of another User, and a deleted Bot", async () => {
   expect((await post(bots, { bot: "other", id: "m1" })).status).toBe(404);
   expect((await post(groups, { group: "other", id: "m1" })).status).toBe(404);
-  h.botReply.mockResolvedValue({ botId: "bot_gone", text: "Old" });
+  h.savedReply.mockResolvedValue({ botId: "bot_gone", text: "Old" });
   expect((await post(groups, { group: "g1", id: "m1" })).status).toBe(404);
   h.session = null;
   for (const route of [bots, groups, channels]) expect((await post(route, {})).status).toBe(401);

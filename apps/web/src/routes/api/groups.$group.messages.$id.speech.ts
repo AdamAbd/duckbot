@@ -11,7 +11,7 @@ export const Route = createFileRoute("/api/groups/$group/messages/$id/speech")({
       POST: ({ request, params }) =>
         withUser(request, "/api/groups/:group/messages/:id/speech", async (s) => {
           const group = await findGroup(s.userId, params.group);
-          return readReplyOfBot(s.userId, await (await groupStub(s.userId, group.id)).botReply(params.id));
+          return readReplyOfBot(s.userId, await (await groupStub(s.userId, group.id)).savedReply(params.id));
         }),
     },
   },

@@ -175,11 +175,16 @@ export async function voiceForCall(
   saved: string | undefined,
   resolveKey: (url: string) => Promise<string>,
 ): Promise<string | null> {
-  try {
-    if (saved && (await listVoices(config, ref, resolveKey, saved)).some((v) => v.id === saved)) return saved;
-    return voiceInUse(await listVoices(config, ref, resolveKey), saved)?.id ?? null;
-  } catch {
-    // The key can have no right to read the list. The vendor then says if the voice is good.
-    return saved ?? null;
+  if (saved) {
+    try {
+      if ((await listVoices(config, ref, resolveKey, saved)).some((v) => v.id === saved)) return saved;
+    } catch {
+      // The key can have no right to read the list. The vendor then says if the voice is good.
+      return saved;
+    }
   }
+  return listVoices(config, ref, resolveKey).then(
+    (voices) => voiceInUse(voices, saved)?.id ?? null,
+    () => null,
+  );
 }
