@@ -1,7 +1,7 @@
 /**
  * @duckbot/tokens: typed Duck Bot design tokens (Figma "Duck Bot" variables).
  * Web uses `@duckbot/tokens/theme.css` (Tailwind CSS v4). React Native (Uniwind) and TypeScript
- * read the same values here. `color.dark` is the M8 Theme (Settings > Account > Theme).
+ * read the same values here. `color.dark` is the M8 Theme (Settings > General > Theme).
  */
 import { tokens } from "./tokens.gen";
 

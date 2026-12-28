@@ -24,7 +24,7 @@ export function ThemePicker({ label, value, onValueChange }: ThemePickerProps) {
           >
             <View className={cn("rounded-[16px] border-2 p-0.5", on ? "border-primary" : "border-transparent")}>
               <View className="h-21 overflow-hidden rounded-surface border border-border">
-                <ThemePreview value={o.value} />
+                <ThemePreview value={o.value} Part={View} />
               </View>
             </View>
             <View className="flex-row items-center justify-center gap-1.5">

@@ -126,7 +126,7 @@ In a window below 1024 px, the right panel covers the page until the User closes
 
 Open the Settings Modal on any route using `?settings=<tab>` (full-screen on mobile; `?settings` opens the mobile settings list). The text in `Search settings` is not in the URL.
 
-The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `add=skill`, `add=cloud`, `q` and `show` (Apps), `mcp`, `review`, and `pair`. It has no `general`, `bots`, or `email` tab. An unknown value of `settings` opens Account, and an unknown parameter opens the first page of the tab. The other parameters below are planned for M11, M23, M27, M28, and M35 to M47:
+The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `add=skill`, `add=cloud`, `q` and `show` (Apps), `mcp`, `review`, and `pair`. It has no `bots` or `email` tab. An unknown value of `settings` opens Account, and an unknown parameter opens the first page of the tab. The other parameters below are planned for M11, M23, M27, M28, and M35 to M47:
 
 - `?settings` — The list of tabs, on mobile and in a web window below 768 px. A wider window shows Account beside the list
 - `?settings=account` — Account: name, picture, and email, then one row for each part, and log out
@@ -136,7 +136,7 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `
 - `?settings=account&view=agents` — Coding Agents with access through the MCP Control Plane
 - `?settings=account&data=download` — Download the User data. `&data=delete` deletes the account in two steps ([M42](../roadmap/phase-3-account.md))
 - `?settings=account&view=server` — The User's own server: version, backups, and commands. Hidden on the Duck Bot server ([M11](../roadmap/phase-3.md))
-- `?settings=general` — General (Theme, Send with, Advanced Mode, Time zone, and Open at login). Planned for M23. The current code has Theme and Time zone in `Account`
+- `?settings=general` — General (Theme, Send with, Advanced Mode, Time zone, and Open at login). Send with and Advanced Mode are planned
 - `?settings=notifications` — Notifications: what to hear about, devices, and quiet hours. `&edit=quiet-hours` opens the time range ([M43](../roadmap/phase-3-notifications.md)). In the current code, this link and `?settings=account#notifications` open the section in `Account` on web and Desktop, and the page `Notifications` in the mobile app
 - `?settings=notifications&view=telegram` — Telegram: account, Bot, and what it sends ([M27](../roadmap/phase-3-expansion.md))
 - `?settings=bots` — Bots: the catalog of ready-made Bots. `&q=<query>` searches it. The button at the top opens `Your Bots`. Planned for [M46](../roadmap/phase-3-ready-made-bots.md)

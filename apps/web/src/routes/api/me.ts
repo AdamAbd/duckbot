@@ -37,12 +37,6 @@ export const Route = createFileRoute("/api/me")({
         withUser(request, "/api/me", async (s) => {
           const input = await parseBody(request, UpdateAccountInput);
           if (input instanceof Response) return input;
-          const row = await db
-            .update(schema.user)
-            .set({ ...input, updatedAt: new Date() })
-            .where(eq(schema.user.id, s.userId))
-            .returning()
-            .get();
           // The UserHub keeps its own copy for local days (Usage, Run budget, Routines).
           if (input.timezone) {
             const previous = s.user.timezone ?? "UTC";
@@ -50,6 +44,13 @@ export const Route = createFileRoute("/api/me")({
             // Heartbeat, Dreaming, and Routines in the old zone move to local times of the new one.
             await forEachBot(s.userId, (stub) => Promise.resolve(stub.onTimezoneChanged(previous, input.timezone!)));
           }
+          // Last: after a failure above, the old zone stays here and `Try again` moves every Routine.
+          const row = await db
+            .update(schema.user)
+            .set({ ...input, updatedAt: new Date() })
+            .where(eq(schema.user.id, s.userId))
+            .returning()
+            .get();
           return json(toUser(row, row.theme));
         }),
     },

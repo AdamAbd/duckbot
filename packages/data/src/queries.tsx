@@ -181,8 +181,6 @@ export function useMe() {
     // Without a network, the start fails at once and does not load forever.
     networkMode: "always",
     refetchOnReconnect: true,
-    // Theme and Time zone can change on another Surface.
-    refetchOnWindowFocus: true,
   });
 }
 
@@ -381,19 +379,24 @@ export function useUpdateMe() {
       await qc.cancelQueries({ queryKey: queryKeys.me });
       const before = qc.getQueryData<Me>(queryKeys.me)?.user;
       qc.setQueryData<Me>(queryKeys.me, (me) => me && { ...me, user: { ...me.user, ...body } });
-      return before;
+      return { before };
     },
-    onError: (_error, body, before) => {
-      if (!before) return;
-      qc.setQueryData<Me>(queryKeys.me, (me) => {
-        if (!me) return me;
-        const user = { ...me.user };
-        // A newer choice stays.
-        if (body.name !== undefined && user.name === body.name) user.name = before.name;
-        if (body.theme !== undefined && user.theme === body.theme) user.theme = before.theme;
-        if (body.timezone !== undefined && user.timezone === body.timezone) user.timezone = before.timezone;
-        return { ...me, user };
+    onError: (_error, body, saved) => {
+      const old = saved?.before;
+      if (!old) return;
+      // A newer choice stays.
+      const restore = (user: Me["user"]) => ({
+        ...user,
+        ...(body.name !== undefined && user.name === body.name ? { name: old.name } : {}),
+        ...(body.theme !== undefined && user.theme === body.theme ? { theme: old.theme } : {}),
+        ...(body.timezone !== undefined && user.timezone === body.timezone ? { timezone: old.timezone } : {}),
       });
+      qc.setQueryData<Me>(queryKeys.me, (me) => me && { ...me, user: restore(me.user) });
+      // A newer save that waits must not go back to the value that failed.
+      for (const m of qc.getMutationCache().findAll({ mutationKey: UPDATE_ME, status: "pending" })) {
+        const waiting = m.state.context as typeof saved;
+        if (waiting?.before) waiting.before = restore(waiting.before);
+      }
     },
     // While a newer save waits, the answer of the server is older than the choice on the screen.
     onSettled: () =>

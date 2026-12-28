@@ -87,6 +87,6 @@ Duck Bot protects Bridge data in these ways:
 
 - **Transport encryption:** Web, Desktop, and mobile Surfaces must connect to the Worker over HTTPS and WSS. The Desktop daemon must connect to `DesktopRelay` DO over WSS only.
 - **Closed command protocol:** The daemon accepts only allowlisted commands and folders that the User allows in the Desktop app.
-- **Device authentication:** Each Desktop authenticates its outbound WebSocket with an Ed25519 private key stored in the macOS Keychain via Rust `keyring`.
+- **Device authentication:** Each Desktop authenticates its outbound WebSocket with an Ed25519 private key stored in the macOS Keychain via Rust `keyring`. If the Keychain does not answer at a start, for example directly after a login, the daemon keeps the Pairing and tries again for about one minute.
 - **Vault Secret isolation:** Built-in Vault encrypts Secrets at rest in `UserHub` DO SQLite using a master key in Cloudflare Secrets Store. Secret values never enter prompts, chat messages, Memory, or logs, and the harness redacts them from tool output.
 - **Local Coding Agent logins:** The Bridge never reads, copies, or transmits Coding Agent login tokens from the Desktop.

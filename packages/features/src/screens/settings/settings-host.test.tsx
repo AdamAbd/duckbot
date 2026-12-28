@@ -495,6 +495,24 @@ describe("the Settings shell", () => {
     expect(other).not.toHaveBeenCalled();
   });
 
+  it("closes only the city list with Escape and with a click outside", async () => {
+    const href = openAt("/?settings=general");
+    const list = () => screen.queryByPlaceholderText("Search a city");
+    const trigger = await screen.findByRole("combobox", { name: "Time zone" });
+    fireEvent.click(trigger);
+    await waitFor(() => expect(list()).toBeTruthy());
+    fireEvent.keyDown(list()!, { key: "Escape" });
+    await waitFor(() => expect(list()).toBeNull());
+    fireEvent.click(trigger);
+    await waitFor(() => expect(list()).toBeTruthy());
+    const outside = document.querySelector('[data-slot="combobox-content"]')!.parentElement!.previousElementSibling!;
+    fireEvent.pointerDown(outside);
+    fireEvent.mouseDown(outside);
+    fireEvent.click(outside);
+    await waitFor(() => expect(list()).toBeNull());
+    expect(href.current).toBe("/?settings=general");
+  });
+
   it("goes back from a detail page one level at a time", async () => {
     const href = openAt("/?settings=skills&add=skill&review=ghost", "connected", { listSkills: async () => [] });
     fireEvent.click(await screen.findByRole("button", { name: "Back" }));

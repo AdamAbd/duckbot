@@ -22,7 +22,7 @@ export function ThemePicker({ label, value, onValueChange }: ThemePickerProps) {
             aria-hidden
             className="relative block h-21 overflow-hidden rounded-surface border border-border outline-offset-2 outline-primary group-has-data-checked/theme:outline-2 group-has-[:focus-visible]/theme:ring-3 group-has-[:focus-visible]/theme:ring-ring/50 md:h-29"
           >
-            <ThemePreview value={o.value} />
+            <ThemePreview value={o.value} Part="span" />
           </span>
           <span aria-hidden className="flex items-center justify-center gap-1.5">
             {o.label}

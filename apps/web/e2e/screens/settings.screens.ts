@@ -206,6 +206,7 @@ describe("Account settings", () => {
       // The text of the amber dot, or the narrow page.
       ready: `${hasText("Sign-in methods")} && (innerWidth < 768 || ${hasText("1 needs sign-in")})`,
     });
+    await s.shoot("09-account-settings", "general", { path: settings("general"), ready: hasText("Time zone") });
     await s.shoot("09-account-settings", "agent-consent", {
       path: await consentUrl(),
       ready: hasText("Allow Release Agent to use Duck Bot?"),

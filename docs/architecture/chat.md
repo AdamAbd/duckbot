@@ -238,7 +238,7 @@ The bar, the More menu, the mobile menu, all copy actions, and reactions are in 
 - The bar and the menus in Groups, Channels, and Threads
 - Reactions in Groups, Channels, and Threads
 - Reply and Quote
-- The `General` tab in Settings, with `Send with`. Today, Theme and Time zone are in `Account`, and Advanced Mode is in Bot Panel -> `Policy`
+- `Send with` in Settings -> `General`, and Advanced Mode there. Today, Advanced Mode is in Bot Panel -> `Policy`
 
 ## Other Designed States
 

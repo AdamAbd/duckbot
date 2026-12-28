@@ -60,6 +60,8 @@ export interface SearchableSetting {
   words?: readonly string[];
   /** The page that has it. Default: the first page of the tab. */
   params?: SettingsParams;
+  /** The setting shows only in the Desktop app. */
+  desktopOnly?: true;
 }
 
 export const SETTINGS_GROUPS = ["You", "Bots"] as const;

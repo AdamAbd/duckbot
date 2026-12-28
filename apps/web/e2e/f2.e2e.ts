@@ -510,7 +510,8 @@ describe.skipIf(!process.env["F2_SCREENS"])("Proof screenshots (F2_SCREENS)", ()
     const mcp = (api("GET", "/api/mcp").json as Array<{ id: string }>)[0]!;
 
     const screens: Array<[string, string, string]> = [
-      ["G1-account", "?settings=account", "Time zone"],
+      ["G1-account", "?settings=account", "Sign-in methods"],
+      ["G8-general", "?settings=general", "Time zone"],
       ["G2-models", "?settings=models", "Main model"],
       ["G3-apps", "?settings=apps", "Start here"],
       ["G4-skills", "?settings=skills", "Weekly Review"],

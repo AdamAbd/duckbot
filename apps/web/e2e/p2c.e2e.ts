@@ -251,7 +251,6 @@ describe("M8 Theme", () => {
     const me = call<{ user: { theme: string } }>("/api/me");
     expect(me.body.user.theme).toBe("system");
     a.open(`${servers.webUrl}/chat/${COS}?settings=account`);
-    a.waitText("Theme", 30_000);
     a.waitText(address, 30_000);
     // System follows the browser's colour scheme.
     const prefersDark = a.js<boolean>(`matchMedia("(prefers-color-scheme: dark)").matches`);
@@ -278,20 +277,12 @@ describe("M8 Theme", () => {
     shot("chat-dark");
   });
 
-  it("Light from the Settings Theme select paints at once and is stored", async () => {
+  it("Light from the Theme pictures in General paints at once and is stored", async () => {
     expect(call<{ user: { theme: string } }>("/api/me").body.user.theme).toBe("dark");
-    a.open(`${servers.webUrl}/chat/${COS}?settings=account`);
-    a.waitText("Theme", 30_000);
-    // The parts that load move the select, and the click then misses it.
-    a.waitText(address, 30_000);
-    a.click(`[aria-label="Theme"]`);
-    a.waitFor(
-      `[...document.querySelectorAll("[data-open] [role=option]")].some((o) => o.textContent.trim() === "Light")`,
-      10_000,
-    );
-    a.js(
-      `[...document.querySelectorAll("[data-open] [role=option]")].find((o) => o.textContent.trim() === "Light").click()`,
-    );
+    a.open(`${servers.webUrl}/chat/${COS}?settings=general`);
+    a.waitFor(`document.querySelector('[role="radio"][aria-label="Dark"]')?.ariaChecked === "true"`, 30_000);
+    shot("settings-general-dark");
+    a.js(`document.querySelector('[role="radio"][aria-label="Light"]').click()`);
     a.waitFor(`!document.documentElement.classList.contains("dark")`, 10_000);
     await until(() => call<{ user: { theme: string } }>("/api/me").body.user.theme === "light", 15_000, "theme stored");
     a.open(`${servers.webUrl}/chat/${COS}`);
