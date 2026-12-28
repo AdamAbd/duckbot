@@ -6,6 +6,7 @@ import { useUserText } from "../../app/config";
 import { vendorLabel } from "../settings/catalog";
 import { canRecord, Dictation, type DictationState } from "./dictation";
 
+const NO_BOTS: readonly string[] = [];
 const KEPT = "The recording is kept on this device.";
 const PROBLEMS = {
   "no-microphone": "Duck Bot can’t find a microphone.",
@@ -32,7 +33,8 @@ export function useDictation(
   const platform = usePlatform();
   const userText = useUserText();
   const slots = useModelSlots().data;
-  const settings = useSettingsOfBots(bots);
+  // Mobile has no microphone button yet, so it does not load the settings.
+  const settings = useSettingsOfBots(PLATFORM === "web" ? bots : NO_BOTS);
   const writers = bots.flatMap((bot, i) => {
     const own = settings[i]?.data;
     const vendor = slots && own && resolveAdvancedModel(slots, own.brain, "transcription")?.model.vendor;
@@ -40,15 +42,15 @@ export function useDictation(
   });
   const writer = writers.find((w) => !w.paused);
   // For a kept recording, a paused Bot is better than no Bot: the server tells the User about the pause.
-  const live = useRef<string | undefined>(undefined);
-  live.current = (writer ?? writers[0])?.bot ?? bots[0];
+  const writerSlug = useRef<string | undefined>(undefined);
+  writerSlug.current = (writer ?? writers[0])?.bot ?? bots[0];
 
   const dictation = useMemo(
     () =>
       new Dictation({
         write: async (audio, signal) => {
-          if (!live.current) throw new Error("No Bot");
-          return (await api.transcribe(live.current, audio, signal)).text;
+          if (!writerSlug.current) throw new Error("No Bot");
+          return (await api.transcribe(writerSlug.current, audio, signal)).text;
         },
         load: () => userText.recording(draftKey),
         save: (audio) => userText.setRecording(draftKey, audio),
@@ -57,7 +59,7 @@ export function useDictation(
   );
   useEffect(() => {
     if (PLATFORM !== "web") return;
-    void dictation.enter();
+    dictation.enter();
     const forget = userText.onClose(dictation.leave);
     return () => {
       forget();
@@ -68,7 +70,11 @@ export function useDictation(
   const open = platform.openMicrophoneSettings;
 
   return {
-    onMic: PLATFORM === "web" && writer && canRecord() ? () => void dictation.start() : undefined,
+    // A kept recording comes first: `Try again` or `×`.
+    onMic:
+      (state.step === "idle" || state.step === "problem") && writer && canRecord()
+        ? () => void dictation.start()
+        : undefined,
     dictation: view(state, dictation, (writer ?? writers[0])?.vendor, open),
     addText: state.step === "written" ? state.text : undefined,
     onAdded: dictation.taken,
@@ -88,6 +94,7 @@ function view(
     case "written":
       return undefined;
     case "starting":
+    case "saving":
     case "writing":
       return { state: state.step, note, onCancel };
     case "recording":

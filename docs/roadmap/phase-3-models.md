@@ -174,10 +174,13 @@ Decisions for [#213](https://github.com/AdamAbd/duckbot/issues/213) (28 December
 - OpenAI is the only provider for now. The server refuses a Transcription Model of a different provider.
 - In a Group, the first Bot that has a Transcription Model and is not paused writes the words. The lead Bot is the first one. In a Channel and a Thread, the order is the order of the members. The call counts in the Usage of that Bot.
 - A paused Bot has no microphone button. Pause also stops a request that is in progress, and the recording stays on the device.
+- OpenAI stops `whisper-1` and the `gpt-4o` transcription models on 2027-02-26. It recommends `gpt-transcribe`, which the catalog already has ([OpenAI](https://developers.openai.com/api/docs/guides/speech-to-text), read on 2026-12-29).
 - A model that counts seconds, such as `whisper-1`, has no tokens. Its row in Usage shows 0 tokens.
 - The recording stops at 25 MB, and Duck Bot keeps the part before the limit. The User selects `Write words` or `×`. The limit is 25,000,000 bytes.
 - A web page cannot open the settings of its browser. The line tells the User to allow the microphone there, and has `Try again`. Desktop on macOS and Windows has `Open settings`.
-- Figma does not show the line about the vendor above the wave, and the lines for a missing microphone, a recording without words, and the limit.
+- The wave replaces the Composer. A line about a problem shows above the Composer, so that the User can still type or stop the Bot. In Figma, this line replaces the Composer.
+- Figma does not show the text about the vendor. It also has no line for a missing microphone, for a recording without words, or for the limit.
+- During an edit of a sent message, the microphone button is hidden. Words that come during an edit wait for the draft.
 
 ### Rules for the Decision Model
 

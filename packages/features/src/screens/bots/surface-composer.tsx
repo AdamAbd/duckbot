@@ -148,6 +148,9 @@ export function SurfaceComposer({
   const [draftQuote, setDraftQuote] = useQuoteDraft(draftKey);
   const draftQuoteRef = useRef(draftQuote);
   const dictation = useDictation(draftKey, voiceBots);
+  // The spoken words must not go into a failed message that returns to the Composer.
+  const speaking = useRef(false);
+  speaking.current = dictation.dictation !== undefined || dictation.addText !== undefined;
   const sendWith = useSendWith();
   const { outbox, items } = useOutbox(draftKey);
   const failed = items.filter((i) => i.status === "failed");
@@ -238,7 +241,7 @@ export function SurfaceComposer({
   useEffect(
     () =>
       outbox.onFailed((item) => {
-        if (hasFiles(item) || !noFiles.current) return;
+        if (hasFiles(item) || !noFiles.current || speaking.current) return;
         if (slotRef.current.returned === null && getCurrent() === "" && !draftQuoteRef.current) show(item, true);
       }),
     [outbox, getCurrent, show],

@@ -81,11 +81,12 @@ Figma reference: screens `B51` to `B55` on lane 21.04. Web and Desktop only. Mob
 
 - The microphone button shows when the Bot has a [Transcription Model](../roadmap/phase-3-models.md#rules-for-the-transcription-model), and the device can record.
 - A line with a wave replaces the Composer. A small text above it tells which vendor gets the recording.
+- A line about a problem, such as a failed request, shows above the Composer. The User can still type.
 - `✓` writes the words after the text that is already in the Composer. Duck Bot never sends the message by itself.
 - `×`, another conversation, and sign-out close the microphone. Nothing goes to the vendor before `✓`.
 - After `✓`, the recording is in IndexedDB of this device until its words are in the Composer. After a failure, a reload, or a visit to another conversation, the line shows `Try again` and `×`. No request starts by itself.
 - `×`, sign-out, and `Delete Bot` remove the recording. Duck Bot does not store the audio on the server.
-- The code is `dictation.ts` and `use-dictation.ts` in `packages/features/src/screens/chat`, and `dictation-bar.tsx` in `packages/ui`.
+- The code is `dictation.ts` and `use-dictation.ts` in `packages/features/src/screens/chat`, and `dictation-bar.web.tsx` in `packages/ui`.
 
 ## Attachments
 

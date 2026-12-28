@@ -258,7 +258,49 @@ it("stops at 25 MB before the upload, and the User decides about the recording",
   expect(mic.open()).toBe(0);
   expect(answers).toHaveLength(0);
   await press("Write words");
-  expect(await answers[0]!.audio.size).toBe("first".length);
+  expect(answers[0]!.audio.size).toBe("first".length);
+});
+
+it("does not get stuck when `✓` comes while the recording ends by itself", async () => {
+  const { answers } = open();
+  await press("Dictate");
+  const done = await button("Write my words");
+  mic.speak();
+  await act(async () => {
+    mic.endNow();
+    fireEvent.click(done);
+  });
+  await press("Write words");
+  expect(answers).toHaveLength(1);
+});
+
+it("keeps the recording when the User leaves just after `✓`, but not after `×`", async () => {
+  const { goTo } = open();
+  await press("Dictate");
+  const done = await button("Write my words");
+  mic.speak();
+  act(() => void fireEvent.click(done));
+  goTo("two");
+  await waitFor(() => expect(saved.size).toBe(1));
+  goTo("one");
+  await press("Close");
+  await press("Dictate");
+  const again = await button("Write my words");
+  mic.speak();
+  act(() => void fireEvent.click(again));
+  await press("Cancel");
+  await act(() => new Promise((ready) => setTimeout(ready, 50)));
+  expect(saved.size).toBe(0);
+});
+
+it("lets the User type and send while a recording waits for `Try again`", async () => {
+  const { answers } = open();
+  await dictate();
+  await answers[0]!.fail(new Error("offline"));
+  await button("Try again");
+  expect(screen.getByRole("textbox")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Send" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Dictate" })).toBeNull();
 });
 
 it("keeps the recording when the microphone goes away", async () => {

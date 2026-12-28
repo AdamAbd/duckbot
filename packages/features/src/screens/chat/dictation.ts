@@ -4,6 +4,8 @@ export type DictationState =
   | { step: "idle" }
   | { step: "starting" }
   | { step: "recording"; startedAt: number }
+  /** The recording ended by itself, and the device saves it. */
+  | { step: "saving" }
   /** The recording ended by itself. The User decides if the words go into the Composer. */
   | { step: "stopped"; reason: "limit" | "microphone" }
   | { step: "writing" }
@@ -65,6 +67,10 @@ export class Dictation {
   private take: Take | null = null;
   private audio: Blob | null = null;
   private request: AbortController | null = null;
+  /** The search for a kept recording. A new one must not replace it. */
+  private entering: Promise<void> = Promise.resolve();
+  /** How many times the User discarded a recording. */
+  private discards = 0;
 
   constructor(private readonly deps: DictationDeps) {}
 
@@ -82,12 +88,16 @@ export class Dictation {
   }
 
   /** The User opens the conversation: a recording from before shows again. */
-  readonly enter = async (): Promise<void> => {
+  readonly enter = (): void => {
     const turn = ++this.turn;
-    const audio = await this.deps.load().catch(() => null);
-    if (turn !== this.turn || !audio) return;
-    this.audio = audio;
-    this.set({ step: "failed" });
+    this.entering = this.deps
+      .load()
+      .catch(() => null)
+      .then((audio) => {
+        if (turn !== this.turn || !audio) return;
+        this.audio = audio;
+        this.set({ step: "failed" });
+      });
   };
 
   /** The User leaves the conversation or signs out. */
@@ -98,6 +108,7 @@ export class Dictation {
   };
 
   readonly start = async (): Promise<void> => {
+    await this.entering;
     if (this.state.step !== "idle" && this.state.step !== "problem") return;
     const turn = ++this.turn;
     this.set({ step: "starting" });
@@ -129,6 +140,7 @@ export class Dictation {
   /** `×`: the recording goes away. */
   readonly discard = (): void => {
     this.stopAll();
+    this.discards += 1;
     this.audio = null;
     void this.deps.save(null);
     this.set(IDLE);
@@ -149,25 +161,27 @@ export class Dictation {
 
   private async endedByItself(turn: number, reason: "limit" | "microphone"): Promise<void> {
     if (turn !== this.turn || this.state.step !== "recording") return;
+    this.set({ step: "saving" });
     if (await this.closeTake(turn, reason === "limit")) this.set({ step: "stopped", reason });
   }
 
   /** Closes the microphone and keeps the recording. `false`: nothing to send. */
   private async closeTake(turn: number, full = false): Promise<boolean> {
-    const { take } = this;
+    const { take, discards } = this;
     if (!take) return false;
     this.take = null;
     take.close();
     await take.ended;
-    if (turn !== this.turn) return false;
+    if (discards !== this.discards) return false;
     const type = audioMime(take.recorder.mimeType || take.chunks[0]?.type);
     if (!type || take.size === 0) {
-      this.set({ step: "problem", problem: full ? "too-large" : "cannot-record" });
+      if (turn === this.turn) this.set({ step: "problem", problem: full ? "too-large" : "cannot-record" });
       return false;
     }
-    this.audio = new Blob(take.chunks, { type });
-    // Before the request: a reload or a lost connection must not lose it.
-    await this.deps.save(this.audio).catch(() => {});
+    const audio = new Blob(take.chunks, { type });
+    if (turn === this.turn) this.audio = audio;
+    // Before the request: a reload, a lost connection, or another conversation must not lose it.
+    await this.deps.save(audio).catch(() => {});
     return turn === this.turn;
   }
 

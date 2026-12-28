@@ -3,6 +3,12 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "../ui/button";
 import type { ComposerDictation } from "./composer.types";
 
+const STATUS = {
+  starting: "Starting the microphone…",
+  saving: "Saving the recording…",
+  writing: "Writing your words…",
+} as const;
+
 const STEP_MS = 100;
 /** More than the widest Composer can show. */
 const MAX_BARS = 160;
@@ -43,8 +49,12 @@ function Wave({ startedAt, level }: { startedAt: number; level: () => number }) 
 export function DictationBar({ dictation }: { dictation: ComposerDictation }) {
   const { state, note, onCancel } = dictation;
   const bar = useRef<HTMLDivElement>(null);
-  // The editor is hidden, so the keyboard continues on the main button of the line.
+  // The editor is hidden, so the keyboard continues on the main button. A line that shows after a reload takes no focus.
+  const before = useRef<string | undefined>(undefined);
   useEffect(() => {
+    const first = before.current === undefined;
+    before.current = state;
+    if (first && state === "line") return;
     const buttons = [...(bar.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
     (buttons.find((b) => b.dataset.main !== undefined) ?? buttons[0])?.focus();
   }, [state]);
@@ -84,18 +94,14 @@ export function DictationBar({ dictation }: { dictation: ComposerDictation }) {
         ) : (
           <>
             {cancel}
-            {state === "recording" ? <Wave startedAt={dictation.startedAt} level={dictation.level} /> : null}
-            {state === "writing" ? (
+            {state === "recording" ? (
+              <Wave startedAt={dictation.startedAt} level={dictation.level} />
+            ) : (
               <span role="status" className="flex min-w-0 flex-1 items-center gap-2">
-                <LoaderCircle className="size-4 shrink-0 animate-spin" aria-hidden />
-                Writing your words…
+                <LoaderCircle className="size-4 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden />
+                {STATUS[state]}
               </span>
-            ) : null}
-            {state === "starting" ? (
-              <span role="status" className="min-w-0 flex-1">
-                Starting the microphone…
-              </span>
-            ) : null}
+            )}
             {state === "recording" ? (
               <Button
                 size="icon-sm"

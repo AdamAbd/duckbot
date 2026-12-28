@@ -26,7 +26,7 @@ export type SendWith = "enter" | "mod-enter";
 
 /**
  * Web and Desktop: the line that replaces the Composer while the User speaks. The text of the Composer stays.
- * `line`: something that the User must read, with one action at most.
+ * `line`: something that the User must read, with one action at most. It shows above the Composer.
  */
 export type ComposerDictation = {
   /** Which vendor gets the audio. A small line above. */
@@ -34,7 +34,7 @@ export type ComposerDictation = {
   /** `×` */
   onCancel: () => void;
 } & (
-  | { state: "starting" | "writing" }
+  | { state: "starting" | "saving" | "writing" }
   | {
       state: "recording";
       startedAt: number;

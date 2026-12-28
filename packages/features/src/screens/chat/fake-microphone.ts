@@ -43,6 +43,8 @@ export function fakeMicrophone() {
         recorders.at(-1)!.ondataavailable?.({ data });
       });
     },
+    /** The browser ends the recording, without `act`. */
+    endNow: () => recorders.at(-1)!.onstop?.(),
     unplug: () => act(async () => recorders.at(-1)!.stop()),
     remove: () => Reflect.deleteProperty(navigator, "mediaDevices"),
   };

@@ -774,7 +774,9 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
           }
           docked={dockedNode}
           {...dictation}
-          onMic={uploads.sending ? undefined : dictation.onMic}
+          onMic={uploads.sending || editing ? undefined : dictation.onMic}
+          // The words are for the draft. They wait until the edit ends.
+          addText={editing ? undefined : dictation.addText}
         />
       }
     >

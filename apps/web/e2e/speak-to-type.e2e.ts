@@ -150,6 +150,26 @@ it("writes the words after the text of the User, and never sends them", async ()
     .toContain(`Hello. ${WORDS}`);
 }, 120_000);
 
+it("holds the words for the draft while the User edits a sent message", async () => {
+  await answerWith({ error: { status: 500, message: "Injected failure" } });
+  openChat();
+  b.waitFor(`!!${button("Dictate")}`);
+  speak();
+  b.waitFor(`!!${button("Try again")}`);
+  b.messageAction("user", "Edit");
+  b.waitFor(`${composerText} === "Hello. ${WORDS}"`);
+  await answerWith({ reply: [{ type: "text", text: "For the draft" }] });
+  click(button("Try again"));
+  b.waitFor(`!${button("Try again")} && !!${button("Send")}`);
+  expect(b.js<string>(composerText)).toBe(`Hello. ${WORDS}`);
+  b.messageAction("user", "Edit");
+  b.waitFor(`${composerText} === "For the draft"`);
+  b.clickButton("Send");
+  await expect
+    .poll(async () => JSON.stringify(await api.listMessages(COS)), { timeout: 30_000 })
+    .toContain("For the draft");
+}, 120_000);
+
 it("keeps a failed recording over a reload, and `Try again` uses it", async () => {
   await answerWith({ error: { status: 500, message: "Injected failure" } });
   const before = await voiceCalls();

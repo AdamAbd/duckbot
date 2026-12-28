@@ -324,11 +324,13 @@ export function Composer({
     onAdded?.();
   }, [editor, addText, locked, onAdded]);
 
-  const dictating = useRef(false);
+  // A `line` stays above the Composer, so the User can still type and stop the Bot.
+  const speaking = dictation !== undefined && dictation.state !== "line";
+  const spoke = useRef(false);
   useEffect(() => {
-    if (dictating.current && !dictation) editor?.commands.focus("end");
-    dictating.current = dictation !== undefined;
-  }, [editor, dictation]);
+    if (spoke.current && !dictation) editor?.commands.focus("end");
+    spoke.current = speaking;
+  }, [editor, dictation, speaking]);
 
   const shownQuote = useRef(quote);
   useEffect(() => {
@@ -356,7 +358,7 @@ export function Composer({
     >
       {docked}
       {dictation ? <DictationBar dictation={dictation} /> : null}
-      <div className="relative" hidden={dictation !== undefined}>
+      <div className="relative" hidden={speaking}>
         {picker ? (
           <div className="absolute inset-x-0 bottom-full z-50 mb-2">
             <Picker

@@ -69,11 +69,11 @@ function useDeliver(id: string): Deliver {
   };
 }
 
-/** One page for all load states, so a Retry that works does not reset the Composer. */
 /** The lead writes the words of the User, as it also selects who replies. */
 const leadFirst = ({ members, leadBotId }: Pick<GroupView, "members" | "leadBotId">) =>
   [...members].sort((a, b) => Number(b.id === leadBotId) - Number(a.id === leadBotId)).map((m) => m.slug);
 
+/** One page for all load states, so a Retry that works does not reset the Composer. */
 function GroupPage({ id }: { id: string }) {
   const state = useGroupState(id);
   const load = surfaceLoad(state);
