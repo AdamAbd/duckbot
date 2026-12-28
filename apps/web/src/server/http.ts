@@ -1,4 +1,5 @@
 import { CONFIRM_SIGN_IN, type ApiErrorBody, type ApiErrorCode } from "@duckbot/data";
+import { KNOWS_VENDORS, LATER_VENDORS, SPEECH_CUT_HEADER } from "@duckbot/domain";
 import { errorFields, logEvent, ModelKeyMissingError, RPC_ERROR, SkillSourceError } from "@duckbot/harness";
 import type { z } from "zod";
 import { getSession, type SessionInfo } from "./auth";
@@ -11,12 +12,18 @@ export const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization",
-  "Access-Control-Expose-Headers": "set-auth-token",
+  "Access-Control-Expose-Headers": `set-auth-token, ${SPEECH_CUT_HEADER}`,
   "Access-Control-Max-Age": "86400",
 };
 
 export function json(body: unknown, status = 200): Response {
   return Response.json(body, { status, headers: CORS_HEADERS });
+}
+
+/** The entries that the app of this request can read. See `KNOWS_VENDORS`. */
+export function readableBy<T extends { vendor: string | null }>(request: Request, entries: readonly T[]): T[] {
+  const all = new URL(request.url).searchParams.get(KNOWS_VENDORS.name) === KNOWS_VENDORS.value;
+  return entries.filter((entry) => all || !LATER_VENDORS.includes(entry.vendor ?? ""));
 }
 
 export function preflight(): Response {

@@ -10,6 +10,7 @@ import {
   modelType,
   nearestEffort,
   sameEffortAs,
+  SPEECH_ONLY_VENDORS,
   supportedEfforts,
   type AdvancedSlot,
   type ModelCatalog,
@@ -25,6 +26,7 @@ import { AGENT_LOGOS } from "../computer/bridge";
 import { MODEL_LOGOS, modelLabel, vendorLabel, visibleModels } from "./catalog";
 import { ClaudeControls, CodexControls, decodeModel, encodeModel, NONE_VALUE } from "./model-picker";
 import { errorMessage, Logo, NotReady, SearchField, showError } from "./parts";
+import { VoiceList } from "./voices";
 
 const FAVORITES = "favorites";
 const DEFAULT_VALUE = "__default";
@@ -92,7 +94,9 @@ export function SlotPicker({
 }: SlotPickerProps) {
   const agent = slot === "main" ? slots.agent : undefined;
   const advanced = isAdvancedSlot(slot) ? slot : null;
-  const vendors = advanced ? allVendors.filter((v) => ADVANCED_SLOT_VENDORS[advanced].includes(v.vendor)) : allVendors;
+  const vendors = allVendors.filter((v) =>
+    advanced ? ADVANCED_SLOT_VENDORS[advanced].includes(v.vendor) : !SPEECH_ONLY_VENDORS.includes(v.vendor),
+  );
   const assignment = isAdvancedSlot(slot) ? null : slots[slot];
   const current = advanced ? (slots.advanced?.[advanced]?.model ?? null) : (assignment?.model ?? null);
   const [picked, setPicked] = useState<string | null>(null);
@@ -116,7 +120,13 @@ export function SlotPicker({
 
   const setModel = (model: ModelRef | null | undefined) =>
     onChange((saved) => {
-      if (isAdvancedSlot(slot)) return { ...saved, advanced: { ...saved.advanced, [slot]: model ? { model } : model } };
+      if (isAdvancedSlot(slot)) {
+        // Models of one vendor share most voices. A voice that the new Model does not have is not used.
+        const old = saved.advanced?.[slot];
+        const voice = old?.model.vendor === model?.vendor ? old?.voice : undefined;
+        const choice = model ? { model, ...(voice ? { voice } : {}) } : model;
+        return { ...saved, advanced: { ...saved.advanced, [slot]: choice } };
+      }
       const old = saved[slot];
       // Start from the level that the User sees, not from a saved level that the old Model does not support.
       const effort = old ? (nearestEffort(old.model, old.effort, catalog) ?? old.effort) : "medium";
@@ -364,8 +374,15 @@ export function SlotPicker({
     ? supportedEfforts(assignment.model, catalog).map((e) => ({ e, same: sameEffortAs(assignment.model, e, catalog) }))
     : [];
   const level = assignment && nearestEffort(assignment.model, assignment.effort, catalog);
+  const speech = slot === "speech" ? slots.advanced?.speech : null;
+  const setVoice = (voice: string) =>
+    onChange((saved) => {
+      const old = saved.advanced?.speech;
+      return old ? { ...saved, advanced: { ...saved.advanced, speech: { ...old, voice } } } : saved;
+    });
   const options = about ? (
     <Box className="flex flex-col gap-3">
+      {speech ? <VoiceList choice={speech} itemClass={line} onChange={setVoice} /> : null}
       {about.map(({ title: heading, text }) => (
         <Box key={heading} className="flex flex-col gap-1">
           <Text className="text-sm font-medium">{heading}</Text>

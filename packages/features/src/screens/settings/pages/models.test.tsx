@@ -567,7 +567,8 @@ describe("Advanced (#209)", () => {
     expect((await card(/^Decision model/)).textContent).toMatch(/Picks who replies in a Group\..*None/);
     expect(href.current).toContain("show=advanced");
     expect((await card(/^Transcription model/)).textContent).toMatch(/Turns voice into text\..*None/);
-    for (const later of ["Image model", "Speech model"]) expect(screen.queryByText(later)).toBeNull();
+    expect((await card(/^Speech model/)).textContent).toMatch(/Reads answers aloud\..*None/);
+    expect(screen.queryByText("Image model")).toBeNull();
   });
 
   it("selects a Decision Model, and removes it again", async () => {
@@ -602,6 +603,52 @@ describe("Advanced (#209)", () => {
     fireEvent.click(dialog.getByRole("radio", { name: /whisper/i }));
     const transcription = { model: { vendor: "openai", model: "whisper-1" } };
     await waitFor(() => expect(setModelSlots).toHaveBeenLastCalledWith({ ...SLOTS, advanced: { transcription } }));
+  });
+
+  const ELEVEN = vendor({
+    vendor: "elevenlabs",
+    label: "ElevenLabs",
+    models: [{ id: "eleven_v4", enabled: true, type: "speech" }],
+  });
+  const SPEAKS = {
+    ...OPENAI,
+    models: [...OPENAI.models, ...["gpt-4o-mini-tts", "tts-1"].map((id) => ({ id, enabled: true }))],
+  };
+
+  it("selects a Speech Model and one of its voices (#216)", async () => {
+    const { setModelSlots } = open("&show=advanced", { vendors: [SPEAKS, OPENROUTER] });
+    fireEvent.click(await card(/^Speech model/));
+    const dialog = within(await picker("Speech model"));
+    expect(dialog.getByText(/^The answer goes to the provider of this model\./)).toBeTruthy();
+    expect(dialog.queryByRole("radiogroup", { name: "Voice" })).toBeNull();
+    fireEvent.click(dialog.getByRole("radio", { name: /GPT-4o mini TTS/ }));
+    const model = { vendor: "openai", model: "gpt-4o-mini-tts" };
+    fireEvent.click(await dialog.findByRole("radio", { name: "Marin" }));
+    await waitFor(() =>
+      expect(setModelSlots).toHaveBeenLastCalledWith({ ...SLOTS, advanced: { speech: { model, voice: "marin" } } }),
+    );
+    expect((await card(/^Speech model/)).textContent).toContain("Marin");
+    // `tts-1` does not have this voice, so its first voice shows.
+    fireEvent.click(dialog.getByRole("radio", { name: /tts-1/ }));
+    await waitFor(() => expect(dialog.queryByRole("radio", { name: "Marin" })).toBeNull());
+    expect(dialog.getByRole("radio", { name: "Alloy" }).getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("offers the voices that ElevenLabs lists for the Model, and never ElevenLabs for chat (#216)", async () => {
+    const model = { vendor: "elevenlabs" as const, model: "eleven_v4" };
+    const listSpeechVoices = vi.fn(async () => [{ id: "v1", name: "Ada" }]);
+    const { setModelSlots } = open("&slot=speech", {
+      vendors: [OPENAI, ELEVEN],
+      slots: { ...SLOTS, advanced: { speech: { model } } },
+      listSpeechVoices,
+    });
+    const dialog = within(await picker("Speech model"));
+    fireEvent.click(await dialog.findByRole("radio", { name: "Ada" }));
+    expect(listSpeechVoices).toHaveBeenCalledWith(model);
+    expect(setModelSlots).not.toHaveBeenCalled();
+    cleanup();
+    open("&slot=main", { vendors: [OPENAI, ELEVEN] });
+    expect(within(await picker("Main model")).queryByRole("radio", { name: "ElevenLabs" })).toBeNull();
   });
 
   it("selects a Decision Model on a phone", async () => {

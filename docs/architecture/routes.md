@@ -175,7 +175,7 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `
 - `?settings=bots&bot=<bot>` — One Bot: details and `Add`, or sharing for the User's own Bot. `&share=1` opens the share dialog. `&delete=1` opens the Delete Bot dialog
 - `?settings=models` — Three Model Slot cards (`Main Model`, `Background Model`, `Backup Model`), vendors, and one row for each Coding Agent on each computer
 - `?settings=models&q=<query>` — Search in all vendors and their Models, on a phone only. It does not change a Model Slot
-- `?settings=models&slot=<slot>` — Model picker for one slot: `main`, `background`, `backup`, `decision`, or `transcription`. Planned for [M37](../roadmap/phase-3-models.md): `image` and `speech`. M44 adds `realtime`
+- `?settings=models&slot=<slot>` — Model picker for one slot: `main`, `background`, `backup`, `decision`, `speech`, or `transcription`. Planned for [M37](../roadmap/phase-3-models.md): `image`. M44 adds `realtime`
 - `?settings=models&show=advanced` — Models with the `Advanced` part open. Not `view`, because the Bot Panel uses that parameter
 - `?settings=models&provider=<id>` — One vendor: BYOK Key and its Models in foldable groups
 - `?settings=models&provider=<id>&show=<list>` — The same page with the `on` or `off` list selected
@@ -310,7 +310,7 @@ The earlier names `view=brain` and `view=computer` open `Models` and `Computers`
 
 Bot Panel drill-ins add `&view=<name>` (or `&export=memory` for export). On a phone, each Memory page is a drawer over the `Memory` tab, and Back returns to that tab. The other pages open in the drawer of the panel:
 
-- `/chat/<bot>?panel=profile&view=models` — Per-Bot Model Slots (`Main Model`, `Background Model`, `Backup Model`), Effort overrides, and the Advanced Models. The code has `Decision Model` and `Transcription Model`. [M37](../roadmap/phase-3-models.md) adds the others
+- `/chat/<bot>?panel=profile&view=models` — Per-Bot Model Slots (`Main Model`, `Background Model`, `Backup Model`), Effort overrides, and the Advanced Models. The code has `Decision Model`, `Speech Model`, and `Transcription Model`. [M37](../roadmap/phase-3-models.md) adds `Image Model`
 - `/chat/<bot>?panel=profile&view=apps` — Per-Bot App toggles
 - `/chat/<bot>?panel=profile&view=apps&app=<id>` — One App: one switch for each account ([M35](../roadmap/phase-3-apps.md))
 - `/chat/<bot>?panel=profile&view=skills` — Per-Bot Skill toggles

@@ -7,6 +7,7 @@ import {
   Reply,
   SmilePlus,
   TextCursor,
+  Volume2,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -47,6 +48,7 @@ const ICONS: Record<MessageActionId, LucideIcon> = {
   copy: Copy,
   "copy-part": TextCursor,
   "select-text": TextCursor,
+  "read-aloud": Volume2,
   edit: Pencil,
   steps: ListChecks,
   retry: RefreshCw,

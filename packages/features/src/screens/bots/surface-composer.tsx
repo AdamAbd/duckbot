@@ -19,8 +19,9 @@ import { sameMessage, useOutbox, type Deliver, type OutboxItem } from "../chat/o
 import { useQuoteDraft } from "../chat/quote-draft";
 import { useChatFiles } from "../chat/use-chat-files";
 import { useComposerDraft } from "../chat/use-composer-draft";
-import { useDictation } from "../chat/use-dictation";
+import { isRecording, useDictation } from "../chat/use-dictation";
 import { useFileDrop } from "../chat/use-file-drop";
+import { useSpeechPlayer } from "../chat/use-read-aloud";
 
 const PREVIEW = 200;
 const short = (text: string) => (text.length > PREVIEW ? `${text.slice(0, PREVIEW)}…` : text);
@@ -102,12 +103,14 @@ export function UnsentMessages({
 export function ArchivedComposer({ draftKey, label }: { draftKey: string; label?: string }) {
   const { outbox, items } = useOutbox(draftKey);
   const failed = items.filter((i) => i.status === "failed");
-  if (!label && failed.length === 0) return null;
+  const player = useSpeechPlayer(draftKey);
+  if (!label && failed.length === 0 && !player) return null;
   return (
     <Box className="flex w-full max-w-chat-column flex-col gap-2">
       {failed.map((item) => (
         <UnsentCard key={item.key} text={messageLine(item)} onDiscard={() => outbox.remove(item.key)} />
       ))}
+      {player}
       {label ? <Text className="text-center text-sm text-muted-foreground">{label}</Text> : null}
     </Box>
   );
@@ -151,6 +154,7 @@ export function SurfaceComposer({
   // The spoken words must not go into a failed message that returns to the Composer.
   const speaking = useRef(false);
   speaking.current = dictation.dictation !== undefined || dictation.addText !== undefined;
+  const player = useSpeechPlayer(draftKey, isRecording(dictation.dictation));
   const sendWith = useSendWith();
   const { outbox, items } = useOutbox(draftKey);
   const failed = items.filter((i) => i.status === "failed");
@@ -322,27 +326,32 @@ export function SurfaceComposer({
           )
         }
         docked={
-          failed.length > 0 ? (
-            <Box role="alert" className="flex w-full flex-col gap-2">
-              {failed.map((item) =>
-                item.key === slot.returned?.key ? (
-                  <ErrorCard
-                    key={item.key}
-                    title="Could not send your message"
-                    description={reason(item.error)}
-                    retryLabel="Retry"
-                    onRetry={() => retry(item)}
-                  />
-                ) : (
-                  <UnsentCard
-                    key={item.key}
-                    text={short(messageLine(item))}
-                    description={reason(item.error)}
-                    onDiscard={() => discard(item)}
-                    onRetry={() => retry(item)}
-                  />
-                ),
-              )}
+          failed.length > 0 || player ? (
+            <Box className="flex w-full flex-col gap-2">
+              {failed.length > 0 ? (
+                <Box role="alert" className="flex w-full flex-col gap-2">
+                  {failed.map((item) =>
+                    item.key === slot.returned?.key ? (
+                      <ErrorCard
+                        key={item.key}
+                        title="Could not send your message"
+                        description={reason(item.error)}
+                        retryLabel="Retry"
+                        onRetry={() => retry(item)}
+                      />
+                    ) : (
+                      <UnsentCard
+                        key={item.key}
+                        text={short(messageLine(item))}
+                        description={reason(item.error)}
+                        onDiscard={() => discard(item)}
+                        onRetry={() => retry(item)}
+                      />
+                    ),
+                  )}
+                </Box>
+              ) : null}
+              {player}
             </Box>
           ) : undefined
         }

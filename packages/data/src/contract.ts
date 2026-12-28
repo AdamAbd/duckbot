@@ -1,6 +1,7 @@
 import {
   ActiveWork,
   ChatFile,
+  SpeechVoice,
   Transcription,
   UploadChatFile,
   AutoPairResponse,
@@ -343,6 +344,27 @@ export const API = {
     body: undefined,
     response: Transcription,
     summary: "The words of one recording. The body is the audio, not JSON. Use `ApiClient.transcribe`.",
+  }),
+  readAloud: route({
+    method: "POST",
+    path: "/api/bots/:bot/messages/:id/speech",
+    body: undefined,
+    response: z.instanceof(Blob),
+    summary: "The audio of one saved Bot reply (MP3, not JSON). Use `ApiClient.readAloud`.",
+  }),
+  readGroupReply: route({
+    method: "POST",
+    path: "/api/groups/:group/messages/:id/speech",
+    body: undefined,
+    response: z.instanceof(Blob),
+    summary: "As `readAloud`, for a Bot message of a Group.",
+  }),
+  readChannelReply: route({
+    method: "POST",
+    path: "/api/channels/:channel/messages/:id/speech",
+    body: undefined,
+    response: z.instanceof(Blob),
+    summary: "As `readAloud`, for a Bot post or reply of a Channel.",
   }),
   health: route({
     method: "GET",
@@ -964,6 +986,13 @@ export const API = {
     }),
     response: z.object({ url: z.string() }),
     summary: "Confirm it's you with a linked method, in the browser. The answer is the address of the provider.",
+  }),
+  listSpeechVoices: route({
+    method: "GET",
+    path: "/api/settings/voices",
+    body: undefined,
+    response: z.array(SpeechVoice),
+    summary: "The voices of one Speech Model (`?vendor=&model=`).",
   }),
   listVendors: route({
     method: "GET",

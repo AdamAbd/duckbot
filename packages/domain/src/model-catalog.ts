@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { canonicalModelId, Effort, type ModelRef, type ModelVendor } from "./brain";
+import { canonicalModelId, Effort, SPEECH_ONLY_VENDORS, type ModelRef, type ModelVendor } from "./brain";
 
 /** The Effort values that vendors accept in a request, from lowest to highest. */
 export const VendorEffortValue = z.enum(["minimal", "low", "medium", "high", "xhigh", "max"]);
@@ -233,6 +233,7 @@ export function modelType(ref: ModelRef, catalog: ModelCatalog = MODEL_CATALOG, 
   const known = modelCapabilities(ref, catalog)?.type;
   if (known) return known;
   if (ref.vendor === "openai-compatible") return listed ?? "chat";
+  if (SPEECH_ONLY_VENDORS.includes(ref.vendor)) return listed ?? "speech";
   const id = ref.model.toLowerCase();
   const inId = TYPE_IN_ID.find(([, pattern]) => pattern.test(id))?.[0] ?? "chat";
   // Vendors list live voice as speech or transcription, and research agents as language Models.

@@ -556,6 +556,16 @@ describe("GroupEngine Message Actions (#52)", () => {
     expect(t.engine.state().messages.at(-1)!.reactions).toBeUndefined();
   });
 
+  it("gives a saved Bot message and its Bot, also in an archived Group (#216)", async () => {
+    const t = setup("mention");
+    await t.engine.userMessage("@research-bot find sources");
+    await t.bots.drain();
+    t.archive(true);
+    const reply = t.engine.state().messages.at(-1)!;
+    expect(t.engine.savedReply(reply.id)).toEqual({ botId: RESEARCH.id, text: reply.text });
+    expect(() => t.engine.savedReply(byUser(t.engine, "@research-bot find sources").id)).toThrow("[not_found]");
+  });
+
   it("refuses a reaction on an unknown message, on a notice, with text, and in an archived Group", async () => {
     const t = setup("lead");
     t.bots.paused.add(COS.id);

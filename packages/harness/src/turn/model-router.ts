@@ -50,6 +50,7 @@ const VENDOR_BASE_URLS: Record<ModelVendor, string | null> = {
   openrouter: "https://openrouter.ai/api/v1",
   // Needs MODEL_BASE_URL or a gateway; there is no default host.
   "openai-compatible": null,
+  elevenlabs: "https://api.elevenlabs.io/v1",
 };
 
 const GATEWAY_PROVIDER: Record<ModelVendor, string> = {
@@ -60,6 +61,7 @@ const GATEWAY_PROVIDER: Record<ModelVendor, string> = {
   "workers-ai": "workers-ai",
   "vercel-ai-gateway": "vercel-ai-gateway",
   "openai-compatible": "openai",
+  elevenlabs: "elevenlabs",
 };
 
 export interface RouterConfig {

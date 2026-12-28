@@ -30,8 +30,19 @@ export const ModelVendor = z.enum([
   "workers-ai",
   "vercel-ai-gateway",
   "openai-compatible",
+  "elevenlabs",
 ]);
 export type ModelVendor = z.infer<typeof ModelVendor>;
+
+/**
+ * The query parameter of an app that knows each vendor of this version. An earlier app refuses a full list that has a
+ * vendor that it does not know, so the server leaves out the entries of `LATER_VENDORS` when the parameter is absent.
+ */
+export const KNOWS_VENDORS = { name: "vendors", value: "2" } as const;
+export const LATER_VENDORS: readonly string[] = ["elevenlabs"];
+
+/** The vendors that have speech Models only. They are never in a list for the Main Model. */
+export const SPEECH_ONLY_VENDORS: readonly ModelVendor[] = ["elevenlabs"];
 
 export const ACCOUNT_ID_ERROR = "Enter the 32-character account ID.";
 export const CloudflareAccountId = z.string().regex(/^[a-f0-9]{32}$/, ACCOUNT_ID_ERROR);
@@ -98,24 +109,29 @@ export type CodexOptions = z.infer<typeof CodexOptions>;
  * Optional Models for one type of work (M37). The name of a slot is also the `ModelType` of its Models. A slot
  * comes here only when its function ships, because Settings shows each slot of this list.
  */
-export const AdvancedSlot = z.enum(["decision", "transcription"]);
+export const AdvancedSlot = z.enum(["decision", "speech", "transcription"]);
 export type AdvancedSlot = z.infer<typeof AdvancedSlot>;
 
 export const ADVANCED_SLOT_LABELS: Record<AdvancedSlot, string> = {
   decision: "Decision Model",
+  speech: "Speech Model",
   transcription: "Transcription Model",
 };
 
 /** The vendors that Duck Bot can call for each slot. */
 export const ADVANCED_SLOT_VENDORS: Record<AdvancedSlot, readonly ModelVendor[]> = {
   decision: ["openrouter"],
+  speech: ["openai", "elevenlabs"],
   transcription: ["openai"],
 };
 
 export const isAdvancedSlot = (slot: string | undefined): slot is AdvancedSlot => AdvancedSlot.safeParse(slot).success;
 
-/** An Advanced Model has no Effort. The options of a later slot, for example a voice, go here. */
-export const AdvancedAssignment = z.object({ model: ModelRef });
+/** The ID of a voice at its vendor: a name at OpenAI, and a random ID at ElevenLabs. */
+export const VoiceId = z.string().regex(/^[\w-]{1,100}$/);
+
+/** An Advanced Model has no Effort. `voice` is for the Speech Model. Absent: the first voice of the Model. */
+export const AdvancedAssignment = z.object({ model: ModelRef, voice: VoiceId.optional() });
 export type AdvancedAssignment = z.infer<typeof AdvancedAssignment>;
 
 /** One optional entry for each slot of `AdvancedSlot`. A new slot needs no other change of the saved data. */

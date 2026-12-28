@@ -19,6 +19,8 @@ export class CatalogError extends Error {
 }
 interface CatalogModel {
   id?: string;
+  model_id?: string;
+  can_do_text_to_speech?: boolean;
   name?: string;
   type?: string;
   task?: { name?: string };
@@ -56,6 +58,7 @@ const OPENROUTER_OUTPUTS: Record<string, ModelType> = {
 
 /** The type that the vendor gives. OpenAI, Google, and Anthropic give none. */
 function listedType(vendor: ModelVendor, m: CatalogModel): ModelType | undefined {
+  if (vendor === "elevenlabs") return m.can_do_text_to_speech ? "speech" : "other";
   if (vendor === "workers-ai") return m.task?.name ? (WORKERS_TASKS[m.task.name] ?? "other") : undefined;
   if (vendor === "vercel-ai-gateway") {
     // The gateway lists a chat Model that makes pictures as a language Model.
@@ -96,19 +99,21 @@ export async function discoverModels(
     if (vendor === "anthropic") {
       headers.set("x-api-key", key);
       headers.set("anthropic-version", "2023-06-01");
-    } else headers.set("authorization", "Bearer " + key);
+    } else if (vendor === "elevenlabs") headers.set("xi-api-key", key);
+    else headers.set("authorization", "Bearer " + key);
   }
   const lists = await Promise.all(
     urls.map(async (url) => {
       const res = await request(url, { headers, redirect: "manual", signal: AbortSignal.timeout(10000) });
       if (!res.ok) throw new CatalogError(res.status);
-      const body = (await res.json()) as { data?: CatalogModel[]; result?: CatalogModel[] };
+      const body = (await res.json()) as CatalogModel[] | { data?: CatalogModel[]; result?: CatalogModel[] };
+      if (Array.isArray(body)) return body;
       return (vendor === "workers-ai" ? body.result : body.data) ?? [];
     }),
   );
   const models = new Map<string, ListedModel>();
   for (const m of lists.flat()) {
-    const id = vendor === "workers-ai" ? m.name : m.id?.replace(/^models\//, "");
+    const id = vendor === "workers-ai" ? m.name : (m.id ?? m.model_id)?.replace(/^models\//, "");
     if (!id || id.length > 200 || /\s/.test(id)) continue;
     // These lists also have Models that Duck Bot cannot use, and they give no type.
     if (vendor === "openai" && !/^(gpt-|o\d|chatgpt-|whisper-|tts-|dall-e-)/.test(id)) continue;

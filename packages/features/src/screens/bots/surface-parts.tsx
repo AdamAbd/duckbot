@@ -29,6 +29,7 @@ import { ChatFilePreview, SentFiles, type PreviewFile } from "../chat/file-tiles
 import { messageActions, userMessageText } from "../chat/message-actions";
 import type { useSurfaceReactions } from "../chat/reaction-outbox";
 import { ReportCard } from "../chat/report-card";
+import type { ReadAloudAction } from "../chat/use-read-aloud";
 import { SecretRequestBlock } from "../chat/secret-card";
 import { hm, useNowAt, useTimezone } from "../desk/shared";
 import { buildThread } from "../chat/thread-model";
@@ -82,11 +83,12 @@ export interface SurfaceMessageData {
 
 /** What the Message Actions of one Surface need. */
 export interface SurfaceActions {
-  /** An archived conversation is read-only: only `Copy` and `Show steps` stay. */
+  /** An archived conversation is read-only: only `Copy`, `Read aloud` and `Show steps` stay. */
   archived: boolean;
   reactionsOf: ReturnType<typeof useSurfaceReactions>;
   /** Not for the opening messages in the Channel view: their Reply opens the Thread. */
   onReply: (quote: SurfaceQuote) => void;
+  readAloud: ReadAloudAction;
   /** Goes to the original message. `undefined`: it does not show here. */
   linkTo?: ((messageId: string) => (() => void) | undefined) | undefined;
 }
@@ -124,7 +126,7 @@ export function SurfaceMessage({
             if (next) surface.onReply({ ...next, ...(botId ? { botId } : {}) });
           },
         }),
-    ...(botId ? { text } : userMessageText(text, files)),
+    ...(botId ? { text, onReadAloud: surface.readAloud(bot, id) } : userMessageText(text, files)),
     steps: steps && { shown: stepsShown, onToggle: () => setStepsShown((shown) => !shown) },
   });
   if (!botId)

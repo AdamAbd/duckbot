@@ -178,6 +178,11 @@ export class GroupDO extends Agent<HarnessEnv> {
     });
   }
 
+  /** For `Read aloud`. */
+  async savedReply(messageId: string) {
+    return rpc(() => this.engine().savedReply(messageId));
+  }
+
   /** The reaction of the User on one message of this Group. It starts no Run. */
   async setReaction(messageId: string, emoji: string | null) {
     return rpc(() => this.engine().setReaction(messageId, emoji));

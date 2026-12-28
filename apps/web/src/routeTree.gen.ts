@@ -62,6 +62,7 @@ import { Route as ApiSettingsModelsRouteImport } from './routes/api/settings.mod
 import { Route as ApiSettingsNotificationsRouteImport } from './routes/api/settings.notifications'
 import { Route as ApiSettingsPasswordRouteImport } from './routes/api/settings.password'
 import { Route as ApiSettingsVendorsRouteImport } from './routes/api/settings.vendors'
+import { Route as ApiSettingsVoicesRouteImport } from './routes/api/settings.voices'
 import { Route as ApiSkillsSlugRouteImport } from './routes/api/skills.$slug'
 import { Route as ApiSkillsReviewRouteImport } from './routes/api/skills.review'
 import { Route as ApiTasksTaskRouteImport } from './routes/api/tasks.$task'
@@ -144,14 +145,17 @@ import { Route as ApiBotsBotCodingRunsIdStopRouteImport } from './routes/api/bot
 import { Route as ApiBotsBotMemoryLongTermIdRouteImport } from './routes/api/bots.$bot.memory.long-term.$id'
 import { Route as ApiBotsBotMemoryProposalsIdRouteImport } from './routes/api/bots.$bot.memory.proposals.$id'
 import { Route as ApiBotsBotMessagesIdReactionRouteImport } from './routes/api/bots.$bot.messages.$id.reaction'
+import { Route as ApiBotsBotMessagesIdSpeechRouteImport } from './routes/api/bots.$bot.messages.$id.speech'
 import { Route as ApiBotsBotRoutinesIdRunRouteImport } from './routes/api/bots.$bot.routines.$id.run'
 import { Route as ApiBotsBotRunsRunIdStopRouteImport } from './routes/api/bots.$bot.runs.$runId.stop'
 import { Route as ApiChannelsChannelMembersMemberSubscriptionsRouteImport } from './routes/api/channels.$channel.members.$member.subscriptions'
 import { Route as ApiChannelsChannelMessagesIdReactionRouteImport } from './routes/api/channels.$channel.messages.$id.reaction'
+import { Route as ApiChannelsChannelMessagesIdSpeechRouteImport } from './routes/api/channels.$channel.messages.$id.speech'
 import { Route as ApiChannelsChannelThreadsThreadContinueRouteImport } from './routes/api/channels.$channel.threads.$thread.continue'
 import { Route as ApiChannelsChannelThreadsThreadLabelsRouteImport } from './routes/api/channels.$channel.threads.$thread.labels'
 import { Route as ApiChannelsChannelThreadsThreadRepliesRouteImport } from './routes/api/channels.$channel.threads.$thread.replies'
 import { Route as ApiGroupsGroupMessagesIdReactionRouteImport } from './routes/api/groups.$group.messages.$id.reaction'
+import { Route as ApiGroupsGroupMessagesIdSpeechRouteImport } from './routes/api/groups.$group.messages.$id.speech'
 import { Route as ApiBotsBotMemoryChangelogIdUndoRouteImport } from './routes/api/bots.$bot.memory.changelog.$id.undo'
 
 const IndexRoute = IndexRouteImport.update({
@@ -420,6 +424,11 @@ const ApiSettingsPasswordRoute = ApiSettingsPasswordRouteImport.update({
 const ApiSettingsVendorsRoute = ApiSettingsVendorsRouteImport.update({
   id: '/api/settings/vendors',
   path: '/api/settings/vendors',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiSettingsVoicesRoute = ApiSettingsVoicesRouteImport.update({
+  id: '/api/settings/voices',
+  path: '/api/settings/voices',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiSkillsSlugRoute = ApiSkillsSlugRouteImport.update({
@@ -859,6 +868,12 @@ const ApiBotsBotMessagesIdReactionRoute =
     path: '/$id/reaction',
     getParentRoute: () => ApiBotsBotMessagesRoute,
   } as any)
+const ApiBotsBotMessagesIdSpeechRoute =
+  ApiBotsBotMessagesIdSpeechRouteImport.update({
+    id: '/$id/speech',
+    path: '/$id/speech',
+    getParentRoute: () => ApiBotsBotMessagesRoute,
+  } as any)
 const ApiBotsBotRoutinesIdRunRoute = ApiBotsBotRoutinesIdRunRouteImport.update({
   id: '/run',
   path: '/run',
@@ -879,6 +894,12 @@ const ApiChannelsChannelMessagesIdReactionRoute =
   ApiChannelsChannelMessagesIdReactionRouteImport.update({
     id: '/messages/$id/reaction',
     path: '/messages/$id/reaction',
+    getParentRoute: () => ApiChannelsChannelRoute,
+  } as any)
+const ApiChannelsChannelMessagesIdSpeechRoute =
+  ApiChannelsChannelMessagesIdSpeechRouteImport.update({
+    id: '/messages/$id/speech',
+    path: '/messages/$id/speech',
     getParentRoute: () => ApiChannelsChannelRoute,
   } as any)
 const ApiChannelsChannelThreadsThreadContinueRoute =
@@ -903,6 +924,12 @@ const ApiGroupsGroupMessagesIdReactionRoute =
   ApiGroupsGroupMessagesIdReactionRouteImport.update({
     id: '/$id/reaction',
     path: '/$id/reaction',
+    getParentRoute: () => ApiGroupsGroupMessagesRoute,
+  } as any)
+const ApiGroupsGroupMessagesIdSpeechRoute =
+  ApiGroupsGroupMessagesIdSpeechRouteImport.update({
+    id: '/$id/speech',
+    path: '/$id/speech',
     getParentRoute: () => ApiGroupsGroupMessagesRoute,
   } as any)
 const ApiBotsBotMemoryChangelogIdUndoRoute =
@@ -966,6 +993,7 @@ export interface FileRoutesByFullPath {
   '/api/settings/notifications': typeof ApiSettingsNotificationsRoute
   '/api/settings/password': typeof ApiSettingsPasswordRoute
   '/api/settings/vendors': typeof ApiSettingsVendorsRouteWithChildren
+  '/api/settings/voices': typeof ApiSettingsVoicesRoute
   '/api/skills/$slug': typeof ApiSkillsSlugRouteWithChildren
   '/api/skills/review': typeof ApiSkillsReviewRoute
   '/api/tasks/$task': typeof ApiTasksTaskRouteWithChildren
@@ -1048,14 +1076,17 @@ export interface FileRoutesByFullPath {
   '/api/bots/$bot/memory/long-term/$id': typeof ApiBotsBotMemoryLongTermIdRoute
   '/api/bots/$bot/memory/proposals/$id': typeof ApiBotsBotMemoryProposalsIdRoute
   '/api/bots/$bot/messages/$id/reaction': typeof ApiBotsBotMessagesIdReactionRoute
+  '/api/bots/$bot/messages/$id/speech': typeof ApiBotsBotMessagesIdSpeechRoute
   '/api/bots/$bot/routines/$id/run': typeof ApiBotsBotRoutinesIdRunRoute
   '/api/bots/$bot/runs/$runId/stop': typeof ApiBotsBotRunsRunIdStopRoute
   '/api/channels/$channel/members/$member/subscriptions': typeof ApiChannelsChannelMembersMemberSubscriptionsRoute
   '/api/channels/$channel/messages/$id/reaction': typeof ApiChannelsChannelMessagesIdReactionRoute
+  '/api/channels/$channel/messages/$id/speech': typeof ApiChannelsChannelMessagesIdSpeechRoute
   '/api/channels/$channel/threads/$thread/continue': typeof ApiChannelsChannelThreadsThreadContinueRoute
   '/api/channels/$channel/threads/$thread/labels': typeof ApiChannelsChannelThreadsThreadLabelsRoute
   '/api/channels/$channel/threads/$thread/replies': typeof ApiChannelsChannelThreadsThreadRepliesRoute
   '/api/groups/$group/messages/$id/reaction': typeof ApiGroupsGroupMessagesIdReactionRoute
+  '/api/groups/$group/messages/$id/speech': typeof ApiGroupsGroupMessagesIdSpeechRoute
   '/api/bots/$bot/memory/changelog/$id/undo': typeof ApiBotsBotMemoryChangelogIdUndoRoute
 }
 export interface FileRoutesByTo {
@@ -1112,6 +1143,7 @@ export interface FileRoutesByTo {
   '/api/settings/notifications': typeof ApiSettingsNotificationsRoute
   '/api/settings/password': typeof ApiSettingsPasswordRoute
   '/api/settings/vendors': typeof ApiSettingsVendorsRouteWithChildren
+  '/api/settings/voices': typeof ApiSettingsVoicesRoute
   '/api/skills/$slug': typeof ApiSkillsSlugRouteWithChildren
   '/api/skills/review': typeof ApiSkillsReviewRoute
   '/api/tasks/$task': typeof ApiTasksTaskRouteWithChildren
@@ -1194,14 +1226,17 @@ export interface FileRoutesByTo {
   '/api/bots/$bot/memory/long-term/$id': typeof ApiBotsBotMemoryLongTermIdRoute
   '/api/bots/$bot/memory/proposals/$id': typeof ApiBotsBotMemoryProposalsIdRoute
   '/api/bots/$bot/messages/$id/reaction': typeof ApiBotsBotMessagesIdReactionRoute
+  '/api/bots/$bot/messages/$id/speech': typeof ApiBotsBotMessagesIdSpeechRoute
   '/api/bots/$bot/routines/$id/run': typeof ApiBotsBotRoutinesIdRunRoute
   '/api/bots/$bot/runs/$runId/stop': typeof ApiBotsBotRunsRunIdStopRoute
   '/api/channels/$channel/members/$member/subscriptions': typeof ApiChannelsChannelMembersMemberSubscriptionsRoute
   '/api/channels/$channel/messages/$id/reaction': typeof ApiChannelsChannelMessagesIdReactionRoute
+  '/api/channels/$channel/messages/$id/speech': typeof ApiChannelsChannelMessagesIdSpeechRoute
   '/api/channels/$channel/threads/$thread/continue': typeof ApiChannelsChannelThreadsThreadContinueRoute
   '/api/channels/$channel/threads/$thread/labels': typeof ApiChannelsChannelThreadsThreadLabelsRoute
   '/api/channels/$channel/threads/$thread/replies': typeof ApiChannelsChannelThreadsThreadRepliesRoute
   '/api/groups/$group/messages/$id/reaction': typeof ApiGroupsGroupMessagesIdReactionRoute
+  '/api/groups/$group/messages/$id/speech': typeof ApiGroupsGroupMessagesIdSpeechRoute
   '/api/bots/$bot/memory/changelog/$id/undo': typeof ApiBotsBotMemoryChangelogIdUndoRoute
 }
 export interface FileRoutesById {
@@ -1259,6 +1294,7 @@ export interface FileRoutesById {
   '/api/settings/notifications': typeof ApiSettingsNotificationsRoute
   '/api/settings/password': typeof ApiSettingsPasswordRoute
   '/api/settings/vendors': typeof ApiSettingsVendorsRouteWithChildren
+  '/api/settings/voices': typeof ApiSettingsVoicesRoute
   '/api/skills/$slug': typeof ApiSkillsSlugRouteWithChildren
   '/api/skills/review': typeof ApiSkillsReviewRoute
   '/api/tasks/$task': typeof ApiTasksTaskRouteWithChildren
@@ -1341,14 +1377,17 @@ export interface FileRoutesById {
   '/api/bots/$bot/memory/long-term/$id': typeof ApiBotsBotMemoryLongTermIdRoute
   '/api/bots/$bot/memory/proposals/$id': typeof ApiBotsBotMemoryProposalsIdRoute
   '/api/bots/$bot/messages/$id/reaction': typeof ApiBotsBotMessagesIdReactionRoute
+  '/api/bots/$bot/messages/$id/speech': typeof ApiBotsBotMessagesIdSpeechRoute
   '/api/bots/$bot/routines/$id/run': typeof ApiBotsBotRoutinesIdRunRoute
   '/api/bots/$bot/runs/$runId/stop': typeof ApiBotsBotRunsRunIdStopRoute
   '/api/channels/$channel/members/$member/subscriptions': typeof ApiChannelsChannelMembersMemberSubscriptionsRoute
   '/api/channels/$channel/messages/$id/reaction': typeof ApiChannelsChannelMessagesIdReactionRoute
+  '/api/channels/$channel/messages/$id/speech': typeof ApiChannelsChannelMessagesIdSpeechRoute
   '/api/channels/$channel/threads/$thread/continue': typeof ApiChannelsChannelThreadsThreadContinueRoute
   '/api/channels/$channel/threads/$thread/labels': typeof ApiChannelsChannelThreadsThreadLabelsRoute
   '/api/channels/$channel/threads/$thread/replies': typeof ApiChannelsChannelThreadsThreadRepliesRoute
   '/api/groups/$group/messages/$id/reaction': typeof ApiGroupsGroupMessagesIdReactionRoute
+  '/api/groups/$group/messages/$id/speech': typeof ApiGroupsGroupMessagesIdSpeechRoute
   '/api/bots/$bot/memory/changelog/$id/undo': typeof ApiBotsBotMemoryChangelogIdUndoRoute
 }
 export interface FileRouteTypes {
@@ -1407,6 +1446,7 @@ export interface FileRouteTypes {
     | '/api/settings/notifications'
     | '/api/settings/password'
     | '/api/settings/vendors'
+    | '/api/settings/voices'
     | '/api/skills/$slug'
     | '/api/skills/review'
     | '/api/tasks/$task'
@@ -1489,14 +1529,17 @@ export interface FileRouteTypes {
     | '/api/bots/$bot/memory/long-term/$id'
     | '/api/bots/$bot/memory/proposals/$id'
     | '/api/bots/$bot/messages/$id/reaction'
+    | '/api/bots/$bot/messages/$id/speech'
     | '/api/bots/$bot/routines/$id/run'
     | '/api/bots/$bot/runs/$runId/stop'
     | '/api/channels/$channel/members/$member/subscriptions'
     | '/api/channels/$channel/messages/$id/reaction'
+    | '/api/channels/$channel/messages/$id/speech'
     | '/api/channels/$channel/threads/$thread/continue'
     | '/api/channels/$channel/threads/$thread/labels'
     | '/api/channels/$channel/threads/$thread/replies'
     | '/api/groups/$group/messages/$id/reaction'
+    | '/api/groups/$group/messages/$id/speech'
     | '/api/bots/$bot/memory/changelog/$id/undo'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -1553,6 +1596,7 @@ export interface FileRouteTypes {
     | '/api/settings/notifications'
     | '/api/settings/password'
     | '/api/settings/vendors'
+    | '/api/settings/voices'
     | '/api/skills/$slug'
     | '/api/skills/review'
     | '/api/tasks/$task'
@@ -1635,14 +1679,17 @@ export interface FileRouteTypes {
     | '/api/bots/$bot/memory/long-term/$id'
     | '/api/bots/$bot/memory/proposals/$id'
     | '/api/bots/$bot/messages/$id/reaction'
+    | '/api/bots/$bot/messages/$id/speech'
     | '/api/bots/$bot/routines/$id/run'
     | '/api/bots/$bot/runs/$runId/stop'
     | '/api/channels/$channel/members/$member/subscriptions'
     | '/api/channels/$channel/messages/$id/reaction'
+    | '/api/channels/$channel/messages/$id/speech'
     | '/api/channels/$channel/threads/$thread/continue'
     | '/api/channels/$channel/threads/$thread/labels'
     | '/api/channels/$channel/threads/$thread/replies'
     | '/api/groups/$group/messages/$id/reaction'
+    | '/api/groups/$group/messages/$id/speech'
     | '/api/bots/$bot/memory/changelog/$id/undo'
   id:
     | '__root__'
@@ -1699,6 +1746,7 @@ export interface FileRouteTypes {
     | '/api/settings/notifications'
     | '/api/settings/password'
     | '/api/settings/vendors'
+    | '/api/settings/voices'
     | '/api/skills/$slug'
     | '/api/skills/review'
     | '/api/tasks/$task'
@@ -1781,14 +1829,17 @@ export interface FileRouteTypes {
     | '/api/bots/$bot/memory/long-term/$id'
     | '/api/bots/$bot/memory/proposals/$id'
     | '/api/bots/$bot/messages/$id/reaction'
+    | '/api/bots/$bot/messages/$id/speech'
     | '/api/bots/$bot/routines/$id/run'
     | '/api/bots/$bot/runs/$runId/stop'
     | '/api/channels/$channel/members/$member/subscriptions'
     | '/api/channels/$channel/messages/$id/reaction'
+    | '/api/channels/$channel/messages/$id/speech'
     | '/api/channels/$channel/threads/$thread/continue'
     | '/api/channels/$channel/threads/$thread/labels'
     | '/api/channels/$channel/threads/$thread/replies'
     | '/api/groups/$group/messages/$id/reaction'
+    | '/api/groups/$group/messages/$id/speech'
     | '/api/bots/$bot/memory/changelog/$id/undo'
   fileRoutesById: FileRoutesById
 }
@@ -1832,6 +1883,7 @@ export interface RootRouteChildren {
   ApiSettingsNotificationsRoute: typeof ApiSettingsNotificationsRoute
   ApiSettingsPasswordRoute: typeof ApiSettingsPasswordRoute
   ApiSettingsVendorsRoute: typeof ApiSettingsVendorsRouteWithChildren
+  ApiSettingsVoicesRoute: typeof ApiSettingsVoicesRoute
   ApiVaultDefaultRoute: typeof ApiVaultDefaultRoute
   ApiVaultInfisicalRoute: typeof ApiVaultInfisicalRoute
   ApiVaultRequestsRoute: typeof ApiVaultRequestsRouteWithChildren
@@ -2216,6 +2268,13 @@ declare module '@tanstack/react-router' {
       path: '/api/settings/vendors'
       fullPath: '/api/settings/vendors'
       preLoaderRoute: typeof ApiSettingsVendorsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/settings/voices': {
+      id: '/api/settings/voices'
+      path: '/api/settings/voices'
+      fullPath: '/api/settings/voices'
+      preLoaderRoute: typeof ApiSettingsVoicesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/skills/$slug': {
@@ -2792,6 +2851,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiBotsBotMessagesIdReactionRouteImport
       parentRoute: typeof ApiBotsBotMessagesRoute
     }
+    '/api/bots/$bot/messages/$id/speech': {
+      id: '/api/bots/$bot/messages/$id/speech'
+      path: '/$id/speech'
+      fullPath: '/api/bots/$bot/messages/$id/speech'
+      preLoaderRoute: typeof ApiBotsBotMessagesIdSpeechRouteImport
+      parentRoute: typeof ApiBotsBotMessagesRoute
+    }
     '/api/bots/$bot/routines/$id/run': {
       id: '/api/bots/$bot/routines/$id/run'
       path: '/run'
@@ -2820,6 +2886,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiChannelsChannelMessagesIdReactionRouteImport
       parentRoute: typeof ApiChannelsChannelRoute
     }
+    '/api/channels/$channel/messages/$id/speech': {
+      id: '/api/channels/$channel/messages/$id/speech'
+      path: '/messages/$id/speech'
+      fullPath: '/api/channels/$channel/messages/$id/speech'
+      preLoaderRoute: typeof ApiChannelsChannelMessagesIdSpeechRouteImport
+      parentRoute: typeof ApiChannelsChannelRoute
+    }
     '/api/channels/$channel/threads/$thread/continue': {
       id: '/api/channels/$channel/threads/$thread/continue'
       path: '/continue'
@@ -2846,6 +2919,13 @@ declare module '@tanstack/react-router' {
       path: '/$id/reaction'
       fullPath: '/api/groups/$group/messages/$id/reaction'
       preLoaderRoute: typeof ApiGroupsGroupMessagesIdReactionRouteImport
+      parentRoute: typeof ApiGroupsGroupMessagesRoute
+    }
+    '/api/groups/$group/messages/$id/speech': {
+      id: '/api/groups/$group/messages/$id/speech'
+      path: '/$id/speech'
+      fullPath: '/api/groups/$group/messages/$id/speech'
+      preLoaderRoute: typeof ApiGroupsGroupMessagesIdSpeechRouteImport
       parentRoute: typeof ApiGroupsGroupMessagesRoute
     }
     '/api/bots/$bot/memory/changelog/$id/undo': {
@@ -3003,10 +3083,12 @@ const ApiBotsBotMemoryRouteWithChildren =
 
 interface ApiBotsBotMessagesRouteChildren {
   ApiBotsBotMessagesIdReactionRoute: typeof ApiBotsBotMessagesIdReactionRoute
+  ApiBotsBotMessagesIdSpeechRoute: typeof ApiBotsBotMessagesIdSpeechRoute
 }
 
 const ApiBotsBotMessagesRouteChildren: ApiBotsBotMessagesRouteChildren = {
   ApiBotsBotMessagesIdReactionRoute: ApiBotsBotMessagesIdReactionRoute,
+  ApiBotsBotMessagesIdSpeechRoute: ApiBotsBotMessagesIdSpeechRoute,
 }
 
 const ApiBotsBotMessagesRouteWithChildren =
@@ -3137,6 +3219,7 @@ interface ApiChannelsChannelRouteChildren {
   ApiChannelsChannelWsTicketRoute: typeof ApiChannelsChannelWsTicketRoute
   ApiChannelsChannelMembersMemberSubscriptionsRoute: typeof ApiChannelsChannelMembersMemberSubscriptionsRoute
   ApiChannelsChannelMessagesIdReactionRoute: typeof ApiChannelsChannelMessagesIdReactionRoute
+  ApiChannelsChannelMessagesIdSpeechRoute: typeof ApiChannelsChannelMessagesIdSpeechRoute
 }
 
 const ApiChannelsChannelRouteChildren: ApiChannelsChannelRouteChildren = {
@@ -3148,6 +3231,8 @@ const ApiChannelsChannelRouteChildren: ApiChannelsChannelRouteChildren = {
     ApiChannelsChannelMembersMemberSubscriptionsRoute,
   ApiChannelsChannelMessagesIdReactionRoute:
     ApiChannelsChannelMessagesIdReactionRoute,
+  ApiChannelsChannelMessagesIdSpeechRoute:
+    ApiChannelsChannelMessagesIdSpeechRoute,
 }
 
 const ApiChannelsChannelRouteWithChildren =
@@ -3239,12 +3324,14 @@ const ApiDesktopsRouteWithChildren = ApiDesktopsRoute._addFileChildren(
 
 interface ApiGroupsGroupMessagesRouteChildren {
   ApiGroupsGroupMessagesIdReactionRoute: typeof ApiGroupsGroupMessagesIdReactionRoute
+  ApiGroupsGroupMessagesIdSpeechRoute: typeof ApiGroupsGroupMessagesIdSpeechRoute
 }
 
 const ApiGroupsGroupMessagesRouteChildren: ApiGroupsGroupMessagesRouteChildren =
   {
     ApiGroupsGroupMessagesIdReactionRoute:
       ApiGroupsGroupMessagesIdReactionRoute,
+    ApiGroupsGroupMessagesIdSpeechRoute: ApiGroupsGroupMessagesIdSpeechRoute,
   }
 
 const ApiGroupsGroupMessagesRouteWithChildren =
@@ -3521,6 +3608,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiSettingsNotificationsRoute: ApiSettingsNotificationsRoute,
   ApiSettingsPasswordRoute: ApiSettingsPasswordRoute,
   ApiSettingsVendorsRoute: ApiSettingsVendorsRouteWithChildren,
+  ApiSettingsVoicesRoute: ApiSettingsVoicesRoute,
   ApiVaultDefaultRoute: ApiVaultDefaultRoute,
   ApiVaultInfisicalRoute: ApiVaultInfisicalRoute,
   ApiVaultRequestsRoute: ApiVaultRequestsRouteWithChildren,

@@ -120,7 +120,7 @@ it("shows what is left, removes it at the reset time, and asks only Duck Bot on 
     b.js<string[]>(
       `performance.getEntriesByType("resource").map((e) => new URL(e.name)).filter((u) => u.pathname === "/api/usage" || u.origin !== location.origin).map((u) => u.href)`,
     );
-  expect(asked()).toEqual([`${servers.webUrl}/api/usage?days=7`]);
+  expect(asked()).toEqual([`${servers.webUrl}/api/usage?days=7&vendors=2`]);
 
   await vi.waitFor(() => expect(settings()).not.toContain("Refreshing"), { timeout: 20_000, interval: 300 });
   b.clickButton("Refresh");

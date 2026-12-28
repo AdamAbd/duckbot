@@ -27,6 +27,7 @@ import { AppPage } from "../../app/app-page";
 import { NotFoundScreen, useDocumentTitle, useRouteParams } from "../../app/route-frame";
 import { useNavigation } from "../../navigation";
 import { copySelection } from "../chat/message-actions";
+import { useReadAloud } from "../chat/use-read-aloud";
 import { useOutbox, type Deliver } from "../chat/outbox";
 import { useSurfaceReactions } from "../chat/reaction-outbox";
 import { isNothingToReportMessage } from "../chat/thread-model";
@@ -191,6 +192,12 @@ function GroupThread({
   const members = useMemo(() => memberIndex(group.members), [group.members]);
   const nameOf = useCallback((botId: string) => members.byId.get(botId)?.name ?? "A Bot", [members]);
   const reactionsOf = useSurfaceReactions({ kind: "group", id }, connected, nameOf);
+  const readAloud = useReadAloud(
+    draftKeyOf(id),
+    placeOf(id),
+    group.members.map((m) => m.slug),
+    state.messages.map((m) => m.id),
+  );
   const list = useRef<MessageListHandle>(null);
   const handoffs = useHandoffRows(group.members, state.working)(`group:${id}`);
   const next = (state.next ?? []).flatMap((botId) => members.byId.get(botId)?.name ?? []);
@@ -213,6 +220,7 @@ function GroupThread({
   const surface = {
     archived: group.archived,
     reactionsOf,
+    readAloud,
     onReply: (quote: SurfaceQuote) => composer.current?.reply(quote),
     linkTo: (messageId: string) =>
       visibleMessages.some((m) => m.id === messageId) ? () => list.current?.scrollToItem(messageId) : undefined,
