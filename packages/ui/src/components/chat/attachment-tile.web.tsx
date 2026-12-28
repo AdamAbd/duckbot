@@ -13,36 +13,7 @@ import { Skeleton } from "../ui/skeleton";
 import { Spinner } from "../ui/spinner";
 import type { AttachmentTileProps, AttachmentTilesProps } from "./attachment-tile.types";
 import { attachmentNote, isPictureTile, tileAction, type ChatAttachmentData } from "./model";
-
-const RADIUS = 9;
-const LENGTH = 2 * Math.PI * RADIUS;
-
-function ProgressRing({ value, label }: { value: number; label: string }) {
-  return (
-    <svg
-      role="progressbar"
-      aria-label={label}
-      aria-valuenow={value}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      viewBox="0 0 22 22"
-      className="size-5.5 -rotate-90"
-      fill="none"
-      strokeWidth={2.5}
-    >
-      <circle cx={11} cy={11} r={RADIUS} className="stroke-border" />
-      <circle
-        cx={11}
-        cy={11}
-        r={RADIUS}
-        className="stroke-foreground"
-        strokeLinecap="round"
-        strokeDasharray={LENGTH}
-        strokeDashoffset={LENGTH * (1 - value / 100)}
-      />
-    </svg>
-  );
-}
+import { ProgressRing } from "./progress-ring";
 
 function StateMark({ state, progress, name }: ChatAttachmentData): ReactNode {
   if (state === "uploading") {

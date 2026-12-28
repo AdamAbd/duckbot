@@ -110,6 +110,120 @@ describe("Composer", () => {
     expect(onStop).toHaveBeenCalledTimes(1);
   });
 
+  const uploading = [{ id: "a", kind: "file" as const, name: "plan.pdf", state: "uploading" as const }];
+
+  it("keeps the text when files are not ready, and empties when the message goes out", async () => {
+    const onSubmit = vi.fn();
+    const onCancelSend = vi.fn();
+    const props = { onSubmit, onCancelSend, attachments: uploading, clearKey: 0 };
+    const view = render(<Composer {...props} defaultValue="Read this" />);
+    const dom = await waitFor(() => {
+      const el = view.container.querySelector<HTMLElement & { editor?: Editor }>(".tiptap");
+      if (!el?.editor) throw new Error("editor not ready");
+      return el;
+    });
+    const now = vi.spyOn(Date, "now").mockReturnValue(10_000);
+    try {
+      const send = screen.getByRole("button", { name: "Send" });
+      send.focus();
+      fireEvent.click(send);
+      expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ markdown: "Read this", mentions: [], kept: true });
+
+      view.rerender(<Composer {...props} sending={{ progress: 62 }} />);
+      const cancel = screen.getByRole("button", { name: "Cancel send" });
+      // The same button: a keyboard User keeps the focus.
+      expect(document.activeElement).toBe(cancel);
+      expect(screen.getByRole("progressbar", { name: "Uploading files" }).getAttribute("aria-valuenow")).toBe("62");
+      act(() => void dom.editor!.commands.insertContent("more"));
+      fireEvent.keyDown(dom, { key: "Enter" });
+      expect(dom.textContent).toBe("Read this");
+      expect(dom.getAttribute("aria-readonly")).toBe("true");
+      expect(onSubmit).toHaveBeenCalledOnce();
+
+      // The second click of a double click.
+      fireEvent.click(cancel);
+      expect(onCancelSend).not.toHaveBeenCalled();
+      now.mockReturnValue(11_000);
+      fireEvent.click(cancel);
+      expect(onCancelSend).toHaveBeenCalledOnce();
+    } finally {
+      now.mockRestore();
+    }
+    view.rerender(<Composer {...props} />);
+    expect(dom.textContent).toBe("Read this");
+    act(() => void dom.editor!.commands.insertContent("!"));
+    expect(dom.textContent).toContain("!");
+    view.rerender(<Composer {...props} attachments={[]} clearKey={1} />);
+    expect(dom.textContent).toBe("");
+  });
+
+  it("sends new text at once, and a double click sends one time without cancel or Stop", async () => {
+    const onSubmit = vi.fn();
+    const onStop = vi.fn();
+    const onCancelSend = vi.fn();
+    const props = { onSubmit, onStop, onCancelSend };
+    const view = render(<Composer {...props} />);
+    const dom = await waitFor(() => {
+      const el = view.container.querySelector<HTMLElement & { editor?: Editor }>(".tiptap");
+      if (!el?.editor) throw new Error("editor not ready");
+      return el;
+    });
+    const write = (text: string) => act(() => void dom.editor!.commands.insertContent(text));
+    const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+    const now = vi.spyOn(Date, "now").mockReturnValue(10_000);
+    try {
+      write("Hello");
+      click("Send");
+      write("Hello");
+      now.mockReturnValue(10_100);
+      click("Send");
+      expect(onSubmit).toHaveBeenCalledTimes(2);
+
+      // Send became Stop below the pointer. Ignored clicks do not make the time longer.
+      view.rerender(<Composer {...props} state="running" />);
+      for (const at of [10_200, 10_400, 10_590]) {
+        now.mockReturnValue(at);
+        click("Stop");
+      }
+      expect(onStop).not.toHaveBeenCalled();
+      now.mockReturnValue(10_600);
+      click("Stop");
+      click("Stop");
+      expect(onStop).toHaveBeenCalledTimes(2);
+
+      // A double click on the cancel button does not send again, but new text goes out.
+      now.mockReturnValue(20_000);
+      view.rerender(<Composer {...props} attachments={uploading} sending={{}} />);
+      click("Cancel send");
+      view.rerender(<Composer {...props} attachments={uploading} />);
+      click("Send");
+      expect(onCancelSend).toHaveBeenCalledOnce();
+      expect(onSubmit).toHaveBeenCalledTimes(2);
+      write("New");
+      click("Send");
+      expect(onSubmit).toHaveBeenCalledTimes(3);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it("turns Send off after a failed upload", async () => {
+    await setup({ defaultValue: "Read", attachments: [{ ...uploading[0]!, state: "error" }] });
+    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("offers both stops when the Bot works and a message waits", async () => {
+    const onStop = vi.fn();
+    const onCancelSend = vi.fn();
+    await setup({ state: "running", attachments: uploading, sending: {}, onStop, onCancelSend });
+    expect(screen.getByRole("progressbar", { name: "Uploading files" }).hasAttribute("aria-valuenow")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel send" }));
+    expect(onCancelSend).toHaveBeenCalledOnce();
+    expect(onStop).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(onStop).toHaveBeenCalledOnce();
+  });
+
   it("`@` opens the picker fed by props and inserts a mention", async () => {
     const { type, key, onSubmit } = await setup({
       mentionItems: [

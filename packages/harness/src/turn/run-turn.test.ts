@@ -6,6 +6,7 @@ import {
   presetPolicy,
   setActionClassLevel,
   standInModel,
+  withChatFiles,
   type ActionClass,
   type MessagePart,
   type Policy,
@@ -617,6 +618,29 @@ describe("Worked Trace and guards", () => {
     expect(result.status).toBe("stopped");
     expect([...steps.values()].every((s) => s.status !== "running")).toBe(true);
   });
+});
+
+it("reads the files of every message that the Bot did not answer yet", async () => {
+  spyConsole();
+  const file = (n: number) => ({
+    id: `00000000-0000-4000-8000-00000000000${n}`,
+    mime: "text/plain" as const,
+    name: `${n}.txt`,
+    size: 2,
+  });
+  const readChatFile = vi.fn(async (_file: { name: string }) => new TextEncoder().encode("hi").buffer);
+  const { deps } = base(
+    [
+      user(withChatFiles("Old", [file(1)])),
+      { role: "assistant", parts: [{ type: "text", content: "Done" }] },
+      user(withChatFiles("First", [file(2)])),
+      user("No file"),
+      user(withChatFiles("Second", [file(3)])),
+    ],
+    { readChatFile },
+  );
+  await runTurn(ctx("run_files"), deps);
+  expect(readChatFile.mock.calls.map(([f]) => f.name)).toEqual(["2.txt", "3.txt"]);
 });
 
 describe("Echo Model", () => {

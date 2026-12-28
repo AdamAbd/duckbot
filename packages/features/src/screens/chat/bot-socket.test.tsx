@@ -245,4 +245,28 @@ describe("BotSocket", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  // A chat that the User opens again shows its messages from the cache. The socket sends only new events.
+  it("loads a message that came before the socket opened", async () => {
+    vi.stubGlobal("WebSocket", FakeWebSocket);
+    try {
+      const none = async () => [];
+      let stored: unknown[] = [];
+      const client = fakeClient({
+        chatSocketUrl: api.chatSocketUrl,
+        listMessages: async () => stored,
+        listTurns: none,
+        listApprovals: none,
+      });
+      const { result } = renderHook(() => useBotChat("chief-of-staff"), {
+        wrapper: ({ children }) => <Providers client={client}>{children}</Providers>,
+      });
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      stored = [{ id: "m1", role: "user", parts: [{ type: "text", content: "Hi" }], runId: "r1", createdAt: "" }];
+      act(() => FakeWebSocket.instances.at(-1)!.open());
+      await waitFor(() => expect(result.current.input.messages.map((m) => m.id)).toEqual(["m1"]));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
