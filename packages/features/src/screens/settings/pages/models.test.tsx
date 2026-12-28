@@ -589,6 +589,17 @@ describe("Advanced (#209)", () => {
     expect((await advanced()).getAttribute("aria-expanded")).toBe("true");
   });
 
+  it("selects a Decision Model on a phone", async () => {
+    width.phone = true;
+    const { setModelSlots } = open("&show=advanced", { vendors });
+    fireEvent.click(await card(/^Decision model/));
+    fireEvent.click(await screen.findByRole("radio", { name: /Jev 1\.16/ }));
+    await waitFor(() =>
+      expect(setModelSlots).toHaveBeenLastCalledWith({ ...SLOTS, advanced: { decision: { model: JEV } } }),
+    );
+    expect(screen.getByText("The Background model decides.")).toBeTruthy();
+  });
+
   it("does not offer the Decision Model as the Main Model, and keeps it when another slot changes", async () => {
     const slots = { ...SLOTS, advanced: { decision: { model: JEV } } };
     const { setModelSlots } = open("&slot=main", { vendors, slots });

@@ -2918,10 +2918,17 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   /** Kill switch: stop every working and waiting turn and Run of this Bot now. M3 Runs plug in here. */
   async pauseAll(): Promise<{ stopped: number; unanswered: string[] }> {
+    const routings = this.stopRouting();
+    const { stopped, unanswered } = await this.stopOwnWork();
+    return { stopped: stopped + routings, unanswered };
+  }
+
+  /** Not the selection of Bots for a Group: that is work of the Group, and its other Bots can still reply. */
+  private async stopOwnWork(): Promise<{ stopped: number; unanswered: string[] }> {
     // The Desktop or Computer stops its Coding Agent Runs within 5 seconds. The turns stop now, so
     // that no turn starts new work after its Run stopped.
     const coding = this.coding().cancelAll("pause_all");
-    let stopped = this.stopRouting();
+    let stopped = 0;
     for (const a of this.active.values()) {
       a.abort.abort();
       stopped += 1;
@@ -3874,7 +3881,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       // First the setting, so that nothing starts while the work stops.
       this.saveSettings({ ...this.settings(), paused });
       logEvent("info", "bot.paused", { botId: this.ids.botId, paused });
-      return { unanswered: paused ? (await this.pauseAll()).unanswered : [] };
+      return { unanswered: paused ? (await this.stopOwnWork()).unanswered : [] };
     });
   }
 
@@ -3883,6 +3890,11 @@ export class BotAgent extends Agent<HarnessEnv> {
    * is not set, not sure, or fails, the Background Model decides. The answer is only a list of members.
    */
   async routeGroup(text: string, members: MemberBot[], groupId: string): Promise<GroupRoute> {
+    // Tracked, so that `Delete Bot` waits for the answer and its Usage.
+    return this.track(this.keepAliveWhile(() => this.selectBots(text, members, groupId)));
+  }
+
+  private async selectBots(text: string, members: MemberBot[], groupId: string): Promise<GroupRoute> {
     const abortController = new AbortController();
     const { signal } = abortController;
     const routing = { groupId, abortController };
@@ -3987,7 +3999,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     for (const s of await this.listSchedules()) await this.cancelSchedule(s.id);
     for (const connection of this.getConnections()) connection.close(1000, "Bot deleted");
     await this.coding().stopAll();
-    await this.pauseAll();
+    await this.stopOwnWork();
     const end = Date.now() + STOP_WAIT_MS;
     const ended = async (working: () => boolean) => {
       while (working()) {

@@ -146,7 +146,7 @@ A synchronous conversation between one User and multiple Bots, controlled by one
 *Do not use*: Group chat, room, party
 
 **Responder Modes**
-The four reply-routing modes in a Group: `Lead` (lead Bot picks speakers), `Auto` (Decision Model routes, or the Background Model when the Decision Model is not set, is not sure, or fails), `All` (each Bot replies once), and `Mention` (`@Bot` only).
+The four reply-routing modes in a Group: `Lead` (lead Bot picks speakers), `Auto` (a Model routes), `All` (each Bot replies once), and `Mention` (`@Bot` only). In `Auto`, the Decision Model routes. The Background Model routes when no Decision Model is set, or when it is not sure or fails.
 *Do not use*: Group modes, routing rules
 
 **Round Limit**

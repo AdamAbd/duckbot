@@ -139,13 +139,13 @@ export class ModelKeyMissingError extends Error {
   }
 }
 
-/** The three slots, global or of one Bot. */
 type SlotModel = { model: ModelRef } | null | undefined;
+/** The three slots, global or of one Bot. */
 type ChatSlots = Partial<Record<ModelSlot, SlotModel>>;
 
 /** The Model of a slot, when it is not the saved one. */
-const changedModel = (next: SlotModel, saved: SlotModel): ModelRef[] =>
-  next && !(saved && modelKey(saved.model) === modelKey(next.model)) ? [next.model] : [];
+const changedModel = (next: SlotModel, saved: SlotModel): ModelRef | null =>
+  next && !(saved && modelKey(saved.model) === modelKey(next.model)) ? next.model : null;
 
 /** A rule conflict the Worker maps to HTTP 409 (`conflict`). */
 export class HubConflictError extends Error {
@@ -1259,14 +1259,14 @@ export class UserHub extends Agent<HarnessEnv> {
     const saved = await this.getModelSlots();
     await this.assertChatModels(slots, saved);
     for (const slot of AdvancedSlot.options) {
-      const [model] = changedModel(slots.advanced?.[slot], saved.advanced?.[slot]);
+      const model = changedModel(slots.advanced?.[slot], saved.advanced?.[slot]);
       if (!model) continue;
       await this.assertModelType([model], slot);
       if (!ADVANCED_SLOT_VENDORS[slot].includes(model.vendor))
         throw new HubConflictError(`Duck Bot cannot use a ${slot} model of this provider yet.`);
       if (!(await this.hasModelKey(model.vendor))) throw new ModelKeyMissingError(model.vendor);
     }
-    // An older app sends no Advanced Models, so the saved ones stay.
+    // An older app sends no Advanced Models, so the saved ones stay. Read them again: they can change during the checks.
     const advanced = { ...(await this.getModelSlots()).advanced, ...slots.advanced };
     const next = Object.keys(advanced).length ? { ...slots, advanced } : slots;
     this.writeModelSlots(next);
@@ -1279,7 +1279,7 @@ export class UserHub extends Agent<HarnessEnv> {
    */
   async assertChatModels(next: ChatSlots, saved: ChatSlots = {}): Promise<void> {
     return rpc(async () => {
-      const changed = ModelSlot.options.flatMap((slot) => changedModel(next[slot], saved[slot]));
+      const changed = ModelSlot.options.flatMap((slot) => changedModel(next[slot], saved[slot]) ?? []);
       await this.assertModelType(changed, "chat");
     });
   }

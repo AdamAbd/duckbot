@@ -482,6 +482,16 @@ describe("Selection of the Bots in a Group (#209)", () => {
     expect(await usage()).toEqual([]);
   });
 
+  it("`Pause this Bot` for the lead does not stop the selection: the other Bots can reply", async () => {
+    let answer: (response: Response) => void = () => {};
+    const { bot, route, requests } = start(() => new Promise<Response>((resolve) => (answer = resolve)));
+    const result = route();
+    await vi.waitFor(() => expect(requests).toHaveLength(1));
+    await bot.setPaused(true);
+    answer(answers(0.01, 0.99));
+    expect(await result).toEqual(["research-bot"]);
+  });
+
   it("Auto-Review never asks the Decision Model", async () => {
     const { bot, requests } = start(() => answers(1, 1));
     const create = (
