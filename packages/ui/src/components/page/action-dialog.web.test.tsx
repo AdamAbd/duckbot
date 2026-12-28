@@ -165,4 +165,25 @@ describe("focus return", () => {
     endDrawerAnimation();
     await waitFor(() => expect(document.activeElement).toBe(opener));
   });
+
+  it("goes to the new button when the page draws it again while the dialog is open", async () => {
+    function Moving({ place }: { place: string }) {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button key={place} type="button" aria-label="Add secret" onClick={() => setOpen(true)} />
+          <ActionDialog open={open} onOpenChange={setOpen} title="Add secret" primaryAction={save()} />
+        </>
+      );
+    }
+    const view = render(<Moving place="top" />);
+    const first = screen.getByRole("button", { name: "Add secret" });
+    first.focus();
+    fireEvent.click(first);
+    await screen.findByRole("dialog");
+    view.rerender(<Moving place="bottom" />);
+    expect(first.isConnected).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add secret" })));
+  });
 });

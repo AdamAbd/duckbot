@@ -53,12 +53,23 @@ export function ReturnFocus({
   return <OpenerContext value={value}>{children}</OpenerContext>;
 }
 
+/** A page can draw its button at another place when the window becomes narrow. The first button is gone then. */
+function sameName(gone: HTMLElement): HTMLElement | undefined {
+  const name = gone.getAttribute("aria-label");
+  if (!name) return undefined;
+  return [...gone.ownerDocument.querySelectorAll<HTMLElement>(gone.tagName)].find(
+    (e) => e.getAttribute("aria-label") === name && !e.closest("[inert],[hidden]"),
+  );
+}
+
 /** The `finalFocus` of Base UI: the control, `true` for the default of Base UI, or `false` for no change. */
 export function useOpener() {
   const opener = React.use(OpenerContext);
   return () => {
     if (opener?.stays?.current) return false;
-    return opener?.control?.isConnected ? opener.control : true;
+    const control = opener?.control;
+    if (!control) return true;
+    return control.isConnected ? control : (sameName(control) ?? true);
   };
 }
 

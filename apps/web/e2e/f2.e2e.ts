@@ -124,7 +124,10 @@ function checkVercelLogo(scope: string) {
 
 /** Replace a pre-filled input's value (select all, then insert). */
 function replaceValue(id: string, value: string): void {
-  ab("eval", `const e = document.getElementById(${JSON.stringify(id)}); e.focus(); e.select(); true`);
+  ab(
+    "eval",
+    `(() => { const e = document.getElementById(${JSON.stringify(id)}); e.focus(); e.select(); return true; })()`,
+  );
   ab("keyboard", "inserttext", value);
 }
 
