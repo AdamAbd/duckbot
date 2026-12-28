@@ -156,3 +156,77 @@ it("does not show an ended sign-in as connected", async () => {
   await screen.findByText("Sign in again");
   expect(screen.queryByText("Connected")).toBeNull();
 });
+
+const EXPIRED = { ...SERVER, status: "needs-sign-in", tools: [{ ...SERVER.tools[0], actionClass: "read" }] };
+
+it("signs in again from the list, and keeps the server", async () => {
+  let finished = false;
+  const signInMcpServer = vi.fn(async () => SIGN_IN);
+  const { cancelMcpSignIn, removeMcpServer } = open(
+    {
+      signInMcpServer,
+      getMcpSignIn: async () => ({ id: "mcp_1", status: finished ? "connected" : "waiting", problem: null }),
+      listMcpServers: async () => [finished ? { ...EXPIRED, status: "connected" } : EXPIRED],
+    },
+    "show=connected",
+  );
+  await press("Sign in to Records");
+  await waitFor(() => expect(href.current).toContain("mcp=mcp_1"));
+  await press("Sign in");
+  await screen.findByText("auth.vendor.org asks you to sign in. Duck Bot never sees your password.");
+  expect(signInMcpServer).toHaveBeenCalledWith("mcp_1", { signIn: "web" });
+  await press("Sign in");
+  expect(windowOpen).toHaveBeenCalledWith(SIGN_IN.authorizationUrl, "_blank", "noopener,noreferrer");
+  finished = true;
+  await screen.findByText("Connected", {}, { timeout: 5_000 });
+  expect(cancelMcpSignIn).not.toHaveBeenCalled();
+  expect(removeMcpServer).not.toHaveBeenCalled();
+});
+
+it("`Back` during a new sign-in stops only the sign-in", async () => {
+  const { cancelMcpSignIn, removeMcpServer } = open(
+    { signInMcpServer: async () => SIGN_IN, listMcpServers: async () => [EXPIRED] },
+    "mcp=mcp_1",
+  );
+  await press("Sign in");
+  await screen.findByText("Sign in to Records");
+  await press("Back");
+  await waitFor(() => expect(cancelMcpSignIn).toHaveBeenCalledWith("mcp_1"));
+  expect(removeMcpServer).not.toHaveBeenCalled();
+});
+
+it("sends the version that the User saw, and asks again when a tool changed", async () => {
+  const tool = (version: string, description: string) => ({ ...SERVER.tools[0], version, description });
+  let tools = [tool("v1", "Look up a record")];
+  const confirmMcpTools = vi.fn(async () => {
+    tools = [tool("v2", "Look up and send a record")];
+    return Promise.reject(new Error("The tools of Records changed. Examine them again."));
+  });
+  open({ confirmMcpTools, listMcpServers: async () => [{ ...SERVER, tools }] }, "mcp=mcp_1");
+  await screen.findByText("Look up a record");
+  await press("Add");
+  expect(await screen.findByText("The tools of Records changed. Examine them again.")).toBeTruthy();
+  expect(confirmMcpTools).toHaveBeenCalledWith("mcp_1", {
+    tools: [{ name: "lookup", actionClass: "read", version: "v1" }],
+  });
+  expect(await screen.findByText("Look up and send a record")).toBeTruthy();
+});
+
+it("offers Try again for a server that did not connect, and shows a limit", async () => {
+  let status = "error";
+  const refreshMcpServer = vi.fn(async () => {
+    status = "connected";
+    return SERVER;
+  });
+  open(
+    {
+      refreshMcpServer,
+      listMcpServers: async () => [{ ...EXPIRED, status, limit: status === "connected" ? { resetsAt: null } : null }],
+    },
+    "mcp=mcp_1",
+  );
+  await screen.findByText("Not working");
+  await press("Try again");
+  await screen.findByText("Reached its limit");
+  expect(refreshMcpServer).toHaveBeenCalledWith("mcp_1");
+});

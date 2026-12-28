@@ -144,12 +144,23 @@ export const mcpServers = sqliteTable(
     id: text("id").primaryKey(),
     name: text("name").notNull(),
     url: text("url").notNull(),
+    /** App of the catalog (`app-mcp.ts`). Null: the User added the address (#224). */
+    catalogId: text("catalog_id"),
     status: text("status", { enum: ["connected", "needs-sign-in", "error"] }).notNull(),
     authSecretName: text("auth_secret_name"),
     /** OAuth tokens and client of this server, sealed (`SealedSecret`). Null: it has no sign-in (#199). */
     oauth: text("oauth", { mode: "json" }),
     /** The access token stops at this time. Null: the server gave no time. */
     oauthExpiresAt: ms("oauth_expires_at"),
+    /** `false`: the server gave no refresh token, so the sign-in ends with the access token. Null: not known (#205). */
+    oauthRenews: integer("oauth_renews", { mode: "boolean" }),
+    /**
+     * A refresh was sent, and its answer is not saved. After a restart nobody knows if the server used
+     * the refresh token, so the sign-in ends: an old refresh token never goes out two times.
+     */
+    oauthRefreshSentAt: ms("oauth_refresh_sent_at"),
+    /** JSON `{ until, resetsAt }`: the vendor reported a limit. No call before `until`. `resetsAt`: null when the vendor gave no time. */
+    limit: text("vendor_limit", { mode: "json" }),
     /** Start of each tool name of this server. It never changes. Null only until the next start (#195). */
     toolPrefix: text("tool_prefix"),
     /** JSON `McpToolReview[]` plus input schemas. */
@@ -168,6 +179,8 @@ export const mcpSignIns = sqliteTable("mcp_sign_ins", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
   url: text("url").notNull(),
+  /** The new server gets it. Null: not an App of the catalog. */
+  catalogId: text("catalog_id"),
   /** `finishing`: the one callback that counts is here. */
   status: text("status", { enum: ["waiting", "finishing", "failed"] }).notNull(),
   /** `state`, browser session, PKCE verifier and OAuth client, sealed (`SealedSecret`). Null after its one use. */

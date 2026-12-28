@@ -714,6 +714,29 @@ describe("BotPanelHost · Apps", () => {
     expect(await checked("switch", "Slack")).toBe("true");
   });
 
+  it("names the source of an App with two connections, and each one has its own switch", async () => {
+    const notion = { id: "mcp_2", name: "Notion", app: "notion", status: "connected", signedIn: true, tools: [] };
+    const { api } = open(
+      {},
+      {
+        listApps: async () => ({
+          configured: true,
+          catalog: [],
+          connections: [app("notion", "Notion", { accountLabel: null })],
+        }),
+        listMcpServers: async () => [notion],
+      },
+    );
+    expect(await screen.findByText("Notion MCP server")).toBeTruthy();
+    expect(screen.getByText("Composio · Connected")).toBeTruthy();
+    fireEvent.click(screen.getByRole("switch", { name: "Notion" }));
+    expect(await screen.findByText("Notion MCP server · Off")).toBeTruthy();
+    await waitFor(() =>
+      expect(api.updateBotSettings).toHaveBeenLastCalledWith(BOT.slug, { disabledMcpServers: ["mcp_2"] }),
+    );
+    expect(await checked("switch", "Notion through Composio")).toBe("true");
+  });
+
   it("without a connection, quick changes return to the saved choices, also after the panel closes", async () => {
     const { api, href } = open();
     expect(await checked("switch", "Gmail")).toBe("true");
@@ -746,10 +769,10 @@ describe("BotPanelHost · Apps", () => {
     }
   });
 
-  it("says when the custom MCP servers did not load", async () => {
+  it("says when the MCP servers did not load", async () => {
     const listMcpServers = vi.fn(async () => [{ id: "mcp_1", name: "Notes" }]).mockRejectedValueOnce(REFUSED);
     open({}, { listMcpServers });
-    expect(await screen.findByText("Could not load your custom MCP servers")).toBeTruthy();
+    expect(await screen.findByText("Could not load your MCP servers")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("switch", { name: "Notes" })).toBeTruthy();
   });

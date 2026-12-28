@@ -51,13 +51,25 @@ Use this order for each App:
 
 MCPku can help a User who needs Midtrans, Xendit, or Moota. The User can add it as a custom MCP server after M34.
 
+### Notion and Linear (checked on 2026-12-29)
+
+The addresses come from the vendor documentation. The sign-in facts come from the public metadata at `/.well-known/`. We did not sign in.
+
+| Fact | Notion | Linear |
+|---|---|---|
+| Address | `https://mcp.notion.com/mcp` | `https://mcp.linear.app/mcp` |
+| Source | [Notion documentation](https://developers.notion.com/guides/mcp/get-started-with-mcp) | [Linear documentation](https://linear.app/docs/mcp) |
+| Hosted client document | Yes | Yes |
+| Automatic registration | Yes | Yes |
+| PKCE `S256` and `iss` | Yes | Yes |
+| Tool list in the documentation | Yes | No |
+
 ## Current State
 
-The code does not follow this order yet.
-
-- The catalog in Settings `Apps` uses Composio only.
-- A custom MCP server accepts no sign-in, OAuth sign-in, or one static Vault Secret. Duck Bot does not refresh or revoke OAuth tokens yet.
-- Duck Bot stores one connection for each App.
+- Notion and Linear connect through the MCP servers of their vendors ([#224](https://github.com/AdamAbd/duckbot/issues/224)). They need no Composio Key. All other Apps of the catalog use Composio.
+- `packages/domain/src/app-mcp.ts` contains these servers. Each entry has its address, source, and check date. A new server needs only a new entry.
+- A custom MCP server accepts no sign-in, OAuth sign-in, or one static Vault Secret.
+- Duck Bot stores one Composio connection and one MCP connection for each App.
 
 [M34 and M35](../roadmap/phase-3-apps.md) contain the work.
 

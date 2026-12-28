@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AppCategory } from "./app-catalog";
+import { AppCategory, AppConnectionType } from "./app-catalog";
 import { ModelVendor } from "./brain";
 import { Id, Slug, Timestamp } from "./ids";
 import { OptionalModelType } from "./model-catalog";
@@ -46,6 +46,8 @@ export const AppCatalogItem = z.object({
   category: AppCategory.nullable().default(null),
   /** Position by usage, from 0. `null` when the catalog file has no usage order. */
   usageRank: z.number().int().min(0).nullable().default(null),
+  /** Only `composio` needs a Composio Key. */
+  connection: AppConnectionType.default("composio"),
 });
 export type AppCatalogItem = z.infer<typeof AppCatalogItem>;
 
@@ -69,6 +71,15 @@ export const AppDetails = z.object({
   tools: z.array(AppToolGroup).nullable(),
   /** Day of the public Composio list. */
   toolsCheckedOn: z.string(),
+  /** Only for an App that connects through the MCP server of its vendor. `tools` is then `null`: the server gives them. */
+  mcp: z
+    .object({
+      developer: z.string(),
+      website: z.string(),
+      /** What the server can do, from the documentation of the vendor. */
+      scope: z.array(z.object({ actionClass: ActionClass, text: z.string() })),
+    })
+    .nullish(),
 });
 export type AppDetails = z.infer<typeof AppDetails>;
 
@@ -126,6 +137,8 @@ export const McpToolReview = z.object({
   suggestedActionClass: ActionClass,
   /** Confirmed by the User. `null` = not confirmed: Bots cannot use the tool yet. */
   actionClass: ActionClass.nullable(),
+  /** Changes with the definition of the tool. Send it back with the confirmation. */
+  version: z.string().optional(),
 });
 export type McpToolReview = z.infer<typeof McpToolReview>;
 
@@ -133,11 +146,15 @@ export const McpServerInfo = z.object({
   id: Id,
   name: z.string().min(1).max(80),
   url: z.string(),
+  /** The App of the catalog that this server is. Without it, the User added the address. */
+  app: z.string().nullish(),
   status: z.enum(["connected", "needs-sign-in", "error"]),
   /** Vault Secret name injected as the auth header (host-bound), or null. */
   authSecretName: z.string().nullable(),
   /** The User signed in on the page of the vendor (OAuth). */
   signedIn: z.boolean().optional(),
+  /** The vendor reported a limit. Duck Bot sends no call until it ends. `resetsAt`: null when the vendor gave no time. */
+  limit: z.object({ resetsAt: Timestamp.nullable() }).nullish(),
   tools: z.array(McpToolReview),
   createdAt: Timestamp,
   updatedAt: Timestamp,
@@ -160,6 +177,17 @@ export const AddMcpServerInput = z.object({
   signIn: z.enum(["web", "app"]).optional(),
 });
 export type AddMcpServerInput = z.infer<typeof AddMcpServerInput>;
+
+/** Connect an App of the catalog through the MCP server of its vendor. The address comes from the catalog. */
+export const ConnectMcpAppInput = z.strictObject({
+  app: z.string().regex(/^[a-z0-9_-]{1,64}$/),
+  signIn: z.enum(["web", "app"]),
+});
+export type ConnectMcpAppInput = z.infer<typeof ConnectMcpAppInput>;
+
+/** A new sign-in to a server that the User has. The server keeps its id and its confirmed tools. */
+export const McpSignInAgainInput = z.object({ signIn: z.enum(["web", "app"]) });
+export type McpSignInAgainInput = z.infer<typeof McpSignInAgainInput>;
 
 /** The server needs a sign-in (OAuth). Nothing is saved. The connection gets the same `id` after the sign-in. */
 export const McpSignIn = z.object({
@@ -188,7 +216,16 @@ export const McpSignInCallback = z.object({
 export type McpSignInCallback = z.infer<typeof McpSignInCallback>;
 
 export const ConfirmMcpToolsInput = z.object({
-  tools: z.array(z.object({ name: z.string().min(1), actionClass: ActionClass.nullable() })).max(500),
+  tools: z
+    .array(
+      z.object({
+        name: z.string().min(1),
+        actionClass: ActionClass.nullable(),
+        /** The version that the User saw. Duck Bot refuses the confirmation when it changed. Older apps do not send it. */
+        version: z.string().max(100).optional(),
+      }),
+    )
+    .max(500),
 });
 export type ConfirmMcpToolsInput = z.infer<typeof ConfirmMcpToolsInput>;
 

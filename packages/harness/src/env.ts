@@ -43,6 +43,8 @@ export interface HarnessEnv {
   ALLOW_INSECURE_LOCALHOST?: string;
   /** Composio API origin. Default `https://backend.composio.dev`; E2E points it at a fake. */
   COMPOSIO_API_URL?: string;
+  /** Development and E2E only: catalog MCP servers are at `<base>/<app>/mcp` in place of the addresses of the vendors. */
+  APP_MCP_BASE_URL?: string;
   /** GitHub API and raw origins for Skill installs. Defaults are the public GitHub hosts. */
   GITHUB_API_URL?: string;
   GITHUB_RAW_URL?: string;

@@ -5,7 +5,7 @@
  *
  * Paths: Composio `/api/v3.1/...`, `/api/v3/...`; Infisical `/api/v1/auth/...`, `/api/v4/...`,
  * `/api/v1/agent-vault/...`; GitHub API `/repos/...`; GitHub raw `/raw/<owner>/<repo>/<sha>/...`;
- * MCP `/mcp`; OAuth `/oauth/authorize|token|userinfo` (one fixed user). Test controls: `POST /__fake/composio/connect {toolkit}`, `POST /__fake/composio/expire {toolkit}`, `POST /__fake/infisical {mode}`, `POST /__fake/skills/release`, `GET /__fake/state`.
+ * MCP `/mcp`; OAuth `/oauth/authorize|token|userinfo` (one user). Test controls: `POST /__fake/sign-in {email, sub, deny}`, `POST /__fake/composio/connect {toolkit}`, `POST /__fake/composio/expire {toolkit}`, `POST /__fake/infisical {mode}`, `POST /__fake/skills/release`, `GET /__fake/state`.
  */
 
 export const FAKE_SKILL_SHA = "0123456789abcdef0123456789abcdef01234567";
@@ -30,6 +30,8 @@ export interface FakeState {
   /** Answers of the client to the form of `/mcp/form`. */
   mcpFormAnswers: unknown[];
   oauth: FakeOAuth;
+  /** The account at `/oauth/*`. `deny`: the User presses Cancel there. */
+  signIn: { sub: string; email: string; deny: boolean };
 }
 
 /** The authorization server of `/signin/mcp`. It checks PKCE, the client, `redirect_uri` and `resource`. */
@@ -49,6 +51,17 @@ export interface FakeOAuth {
   /** Access tokens that `/signin/mcp` accepts. */
   tokens: Set<string>;
   tokenRequests: number;
+  /** Refresh tokens that work, one time each. A used one that comes back ends the whole sign-in. */
+  refreshTokens: Set<string>;
+  usedRefreshTokens: Set<string>;
+  refreshes: number;
+  /** Each token that `/as/revoke` got. */
+  revoked: string[];
+  revokeStatus: number;
+  /** Changes to the tools of `/signin/mcp`, by name. A new name adds a tool. */
+  tools: Record<string, Record<string, unknown>>;
+  /** Answer of `/signin/mcp` to a tool call, in place of the result. */
+  callAnswer: { status: number; body?: unknown; headers?: Record<string, string> } | null;
 }
 
 export interface FakeServices {
@@ -132,6 +145,7 @@ export function createFakeServices(
     mcpCalls: [],
     mcpAuth: options.mcpToken ?? null,
     mcpFormAnswers: [],
+    signIn: { sub: "fake-user-1", email: "desktop.user@example.com", deny: false },
     oauth: {
       metadata: {},
       resource: {},
@@ -143,6 +157,13 @@ export function createFakeServices(
       codes: new Map(),
       tokens: new Set(),
       tokenRequests: 0,
+      refreshTokens: new Set(),
+      usedRefreshTokens: new Set(),
+      refreshes: 0,
+      revoked: [],
+      revokeStatus: 200,
+      tools: {},
+      callAnswer: null,
     },
   };
   const infisicalCreds = options.infisical ?? { clientId: "fake-client-id", clientSecret: "fake-client-secret-123" };
@@ -165,7 +186,8 @@ export function createFakeServices(
     // ------------------------------------------------- OAuth provider (`fake`, Desktop sign-in)
     if (path === "/oauth/authorize") {
       const back = new URL(url.searchParams.get("redirect_uri") ?? "");
-      back.searchParams.set("code", "fake-oauth-code");
+      if (state.signIn.deny) back.searchParams.set("error", "access_denied");
+      else back.searchParams.set("code", "fake-oauth-code");
       back.searchParams.set("state", url.searchParams.get("state") ?? "");
       return new Response(null, { status: 302, headers: { location: back.toString() } });
     }
@@ -174,8 +196,8 @@ export function createFakeServices(
     }
     if (path === "/oauth/userinfo") {
       return json({
-        sub: "fake-user-1",
-        email: "desktop.user@example.com",
+        sub: state.signIn.sub,
+        email: state.signIn.email,
         name: "Desktop User",
         email_verified: true,
       });
@@ -185,9 +207,12 @@ export function createFakeServices(
     const { oauth } = state;
     const moved = oauth.redirects[path];
     if (moved) return new Response(null, { status: 307, headers: { location: moved } });
-    if (path === "/.well-known/oauth-protected-resource/signin/mcp") {
+    // The Apps of the catalog are at these paths with `APP_MCP_BASE_URL`.
+    const signInPath = (p: string) => ["/signin/mcp", "/notion/mcp", "/linear/mcp"].includes(p);
+    const described = path.replace("/.well-known/oauth-protected-resource", "");
+    if (described !== path && signInPath(described)) {
       return json({
-        resource: `${url.origin}/signin/mcp`,
+        resource: url.origin + described,
         authorization_servers: [`${url.origin}/as`],
         scopes_supported: ["records"],
         ...oauth.resource,
@@ -199,6 +224,7 @@ export function createFakeServices(
         authorization_endpoint: `${url.origin}/as/authorize`,
         token_endpoint: `${url.origin}/as/token`,
         registration_endpoint: `${url.origin}/as/register`,
+        revocation_endpoint: `${url.origin}/as/revoke`,
         response_types_supported: ["code"],
         code_challenge_methods_supported: ["S256"],
         token_endpoint_auth_methods_supported: ["none"],
@@ -238,6 +264,33 @@ export function createFakeServices(
       }
       return new Response(null, { status: 302, headers: { location: back.href } });
     }
+    if (path === "/as/token" && data.grant_type === "refresh_token") {
+      oauth.refreshes += 1;
+      const old = String(data.refresh_token);
+      if (oauth.usedRefreshTokens.has(old)) {
+        oauth.tokens.clear();
+        oauth.refreshTokens.clear();
+      }
+      if (!oauth.refreshTokens.delete(old))
+        return json({ error: "invalid_grant", error_description: "private text" }, 400);
+      oauth.usedRefreshTokens.add(old);
+      const next = `refreshed-${oauth.refreshes}`;
+      oauth.tokens.clear();
+      oauth.tokens.add(`sample-mcp-access-token-${next}`);
+      oauth.refreshTokens.add(`sample-mcp-refresh-token-${next}`);
+      return json({
+        access_token: `sample-mcp-access-token-${next}`,
+        refresh_token: `sample-mcp-refresh-token-${next}`,
+        token_type: "Bearer",
+        expires_in: oauth.expiresIn,
+      });
+    }
+    if (path === "/as/revoke" && method === "POST") {
+      oauth.revoked.push(String(data.token));
+      oauth.tokens.delete(String(data.token));
+      oauth.refreshTokens.delete(String(data.token));
+      return new Response(null, { status: oauth.revokeStatus });
+    }
     if (path === "/as/token" && method === "POST") {
       oauth.tokenRequests += 1;
       const ask = oauth.codes.get(String(data.code));
@@ -255,6 +308,7 @@ export function createFakeServices(
       if (!good) return json({ error: "invalid_grant", error_description: "private text" }, 400);
       const access_token = `sample-mcp-access-token-${oauth.tokenRequests}`;
       oauth.tokens.add(access_token);
+      oauth.refreshTokens.add(`sample-mcp-refresh-token-${oauth.tokenRequests}`);
       return json({
         access_token,
         refresh_token: `sample-mcp-refresh-token-${oauth.tokenRequests}`,
@@ -264,6 +318,10 @@ export function createFakeServices(
     }
 
     // ----------------------------------------------------------- test controls
+    if (path === "/__fake/sign-in" && method === "POST") {
+      Object.assign(state.signIn, data);
+      return json({ ok: true });
+    }
     if (path === "/__fake/oauth" && method === "POST") {
       Object.assign(oauth, data);
       return json({ ok: true });
@@ -429,11 +487,11 @@ export function createFakeServices(
 
     // ----------------------------------------------------------------------- MCP
     if (path === "/mcp/moved") return new Response(null, { status: 307, headers: { location: "/mcp" } });
-    if (["/mcp", "/mcp/review", "/mcp/stream", "/mcp/form", "/signin/mcp"].includes(path) && method === "POST") {
+    if ((["/mcp", "/mcp/review", "/mcp/stream", "/mcp/form"].includes(path) || signInPath(path)) && method === "POST") {
       const bearer = /^Bearer (.+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
-      if (path === "/signin/mcp") {
+      if (signInPath(path)) {
         if (!bearer || !oauth.tokens.has(bearer)) {
-          const metadata = `${url.origin}/.well-known/oauth-protected-resource/signin/mcp`;
+          const metadata = `${url.origin}/.well-known/oauth-protected-resource${path}`;
           const challenge = `Bearer resource_metadata="${metadata}", scope="records"`;
           return new Response("unauthorized", { status: 401, headers: { "www-authenticate": challenge } });
         }
@@ -467,7 +525,13 @@ export function createFakeServices(
         });
       }
       if (rpc.method === "tools/list") {
-        return reply({
+        const changes = signInPath(path) ? oauth.tools : {};
+        const listed = ({ tools }: { tools: Array<{ name: string; [key: string]: unknown }> }) => {
+          const added = Object.keys(changes).filter((name) => !tools.some((t) => t.name === name));
+          const all = [...tools, ...added.map((name) => ({ name, inputSchema: { type: "object" } }))];
+          return reply({ tools: all.map((t) => ({ ...t, ...changes[t.name] })) });
+        };
+        return listed({
           tools: [
             {
               name: "lookup",
@@ -478,7 +542,7 @@ export function createFakeServices(
             {
               name: "delete_record",
               // A bad server can repeat the token that it got.
-              description: path === "/signin/mcp" ? `Delete a record (${bearer})` : "Delete a record",
+              description: signInPath(path) ? `Delete a record (${bearer})` : "Delete a record",
               inputSchema: { type: "object" },
             },
             ...(path === "/mcp/review"
@@ -492,6 +556,8 @@ export function createFakeServices(
         });
       }
       if (rpc.method === "tools/call") {
+        const { callAnswer } = oauth;
+        if (signInPath(path) && callAnswer) return json(callAnswer.body ?? {}, callAnswer.status, callAnswer.headers);
         state.mcpCalls.push({ path, name: String(rpc.params?.name), arguments: rpc.params?.arguments });
         const echoed = request.headers.get("authorization") ?? "";
         return reply({ content: [{ type: "text", text: `record ok (auth ${echoed})` }] });

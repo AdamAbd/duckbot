@@ -1,13 +1,18 @@
 import { z } from "zod";
 import { APPS, APP_ORDER } from "./app-catalog.gen";
+import { MCP_APPS, type McpCatalogApp } from "./app-mcp";
 
 /** Categories of the App catalog. An App without one shows only in the full list and in search. */
 export const AppCategory = z.enum(["email", "calendar", "messages", "files", "tasks", "developer", "design", "data"]);
 export type AppCategory = z.infer<typeof AppCategory>;
 
-/** One App of the catalog file (`app-catalog.gen.ts`). */
+/** How an App connects: the MCP server of its vendor, or Composio with the BYOK Key of the User (ADR 0015). */
+export const AppConnectionType = z.enum(["mcp", "composio"]);
+export type AppConnectionType = z.infer<typeof AppConnectionType>;
+
+/** One App of a catalog file (`app-catalog.gen.ts` for Composio, `app-mcp.ts` for MCP). */
 export interface CatalogApp {
-  /** Composio toolkit slug, for example `gmail`. */
+  /** Catalog ID. For an App that Composio has, it is the Composio toolkit slug, for example `gmail`. */
   toolkit: string;
   name: string;
   category: AppCategory | null;
@@ -20,13 +25,29 @@ export interface CatalogApp {
  */
 export type AppOrder = "usage" | "composio";
 
-/** The catalog of Duck Bot. The owner updates the file with `vp run web#apps:update`. */
-export const APP_CATALOG: readonly CatalogApp[] = APPS;
+const mcpApps = new Map(MCP_APPS.map((app) => [app.toolkit, app]));
+
+/** The entry of an App that connects through the MCP server of its vendor. */
+export function mcpApp(toolkit: string): McpCatalogApp | undefined {
+  return mcpApps.get(toolkit);
+}
+
+export const appConnectionType = (toolkit: string): AppConnectionType => (mcpApps.has(toolkit) ? "mcp" : "composio");
+
+/** Where the tools of an App come from, in the words of the User. */
+export const appSource = (name: string, type: AppConnectionType): string =>
+  type === "mcp" ? `${name} MCP server` : "Composio";
+
+/** The catalog of Duck Bot. The owner updates the Composio part with `vp run web#apps:update`. */
+export const APP_CATALOG: readonly CatalogApp[] = [
+  ...APPS.map((app) => mcpApp(app.toolkit) ?? app),
+  ...MCP_APPS.filter((app) => !APPS.some((a) => a.toolkit === app.toolkit)),
+].map(({ toolkit, name, category, description }) => ({ toolkit, name, category, description }));
 
 /** `Start here` in the catalog, in this order. */
 export const START_APPS: readonly string[] = ["notion", "gmail", "googledrive", "slack"];
 
-const byToolkit = new Map(APPS.map((app, index) => [app.toolkit, { app, index }]));
+const byToolkit = new Map(APP_CATALOG.map((app, index) => [app.toolkit, { app, index }]));
 
 /** The name in the catalog, or the slug of an App that is not in it. */
 export function appName(toolkit: string): string {

@@ -2,6 +2,7 @@ import { SuggestionsQuery } from "@duckbot/data";
 import type { ComposerSuggestion } from "@duckbot/domain";
 import { createFileRoute } from "@tanstack/react-router";
 import { and, eq, isNull } from "drizzle-orm";
+import { appSuggestions } from "#/server/app-suggestions";
 import { botBySlug, hubStub } from "#/server/bots";
 import { db, schema } from "#/server/db";
 import { json, parseQuery, preflight, withUser } from "#/server/http";
@@ -36,24 +37,11 @@ export const Route = createFileRoute("/api/bots/$bot/suggestions")({
                 available: b.status === "active",
                 character: b.character,
               }));
-            const catalog = await (await hubStub(s.userId)).appCatalog().catch(() => []);
-            items = [
-              ...botItems,
-              ...catalog
-                .filter((a) => !settings.disabledApps.includes(a.toolkit))
-                // The catalog is longer than the answer, so the Apps that a Bot can use come first.
-                .sort((a, b) => Number(b.connected) - Number(a.connected))
-                .map(
-                  (a) =>
-                    ({
-                      kind: "app",
-                      id: a.toolkit,
-                      label: a.name,
-                      description: a.description,
-                      available: a.connected,
-                    }) as ComposerSuggestion,
-                ),
-            ];
+            const hub = await hubStub(s.userId);
+            const apps = await Promise.all([hub.appCatalog(), hub.listApps(), hub.listCustomMcpServers()])
+              .then(([catalog, connections, servers]) => appSuggestions({ catalog, connections, servers }, settings))
+              .catch(() => []);
+            items = [...botItems, ...apps];
           } else {
             const skills = await db.select().from(schema.skills).where(eq(schema.skills.userId, s.userId)).all();
             items = skills

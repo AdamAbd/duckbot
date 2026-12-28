@@ -1,5 +1,8 @@
+import { createHash } from "node:crypto";
 import {
   AddMcpServerInput,
+  ConnectMcpAppInput,
+  canonicalJson,
   canonicalModelId,
   AddVendorInput,
   APP_LINK_TTL_MS,
@@ -9,6 +12,8 @@ import {
   ConfirmMcpToolsInput,
   CreateSecretRequestInput,
   APP_CATALOG,
+  appConnectionType,
+  mcpApp,
   appName,
   appUsageRank,
   DeskFilter,
@@ -71,6 +76,7 @@ import {
   type ActionClass,
   type McpServerInfo,
   type McpSignIn,
+  McpSignInAgainInput,
   McpSignInCallback,
   type McpSignInStatus,
   type McpToolReview,
@@ -102,7 +108,7 @@ import { APP_TOOLS_CHECKED_ON, appTools as appToolGroups } from "@duckbot/domain
 import { migrateDurableObject } from "@duckbot/db";
 import * as schema from "@duckbot/db/user-hub";
 import { Agent, getAgentByName } from "agents";
-import { and, asc, eq, isNull, lt, lte } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, lt, lte } from "drizzle-orm";
 import { drizzle, type DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import {
   ComposioClient,
@@ -116,17 +122,21 @@ import {
 } from "../apps/composio";
 import type { HarnessEnv } from "../env";
 import { codedError, rpc } from "./errors";
-import { type McpChallenge, McpClient, McpError, type McpTool } from "../mcp/client";
+import { McpAnswerError, type McpChallenge, McpClient, McpError, McpLimitError, type McpTool } from "../mcp/client";
 import {
   finishMcpSignIn,
   type McpOAuthConnection,
   type McpOAuthOptions,
   type McpSignInPlan,
+  McpRefreshError,
   McpSignInError,
   NOT_FINISHED,
   secretsOf,
+  refreshMcpSignIn,
+  revokeMcpSignIn,
   startMcpSignIn,
 } from "../mcp/oauth";
+import { type McpProblem, McpProblemError } from "../mcp/problem";
 import type { McpToolRef, McpTurnTool } from "../tools/builtin";
 import { mcpToolName, mcpToolPrefix, prefixesOfOldServers } from "../mcp/tool-names";
 import { errorFields, logEvent, redactSecrets } from "../observability/log";
@@ -212,6 +222,50 @@ const MCP_SIGN_IN = "mcp-sign-in";
 const MCP_OAUTH = "mcp-oauth";
 
 type McpServerRow = typeof schema.mcpServers.$inferSelect;
+/** `annotations`: a tool from before #205 has none until its server gives a new list. */
+type StoredMcpTool = McpToolReview & { inputSchema?: unknown; annotations?: McpTool["annotations"] };
+
+/** `until`: no call goes out before this time. `resetsAt`: the time of the vendor, if it gave one. */
+interface McpLimit {
+  until: number;
+  resetsAt: number | null;
+}
+/** The longest pause after a limit. Then one call finds out if the limit is over. */
+const MAX_MCP_LIMIT_MS = 24 * 3600_000;
+/** The pause when the vendor gives no time. */
+const UNKNOWN_MCP_LIMIT_MS = 15 * 60_000;
+
+/** What a call to an MCP server uses. `version`: the sign-in that the token is from. */
+interface McpAccess {
+  token: string | null;
+  secrets: string[];
+  version: string | null;
+}
+const oauthVersion = (row: Pick<McpServerRow, "oauth"> | undefined): string => JSON.stringify(row?.oauth ?? null);
+
+/**
+ * What the User confirmed about a tool: its description, its input, and its hints. The order of keys, and of the lists that JSON Schema reads as sets, is not a part of it.
+ */
+function toolDefinition({ description, inputSchema, suggestedActionClass }: StoredMcpTool, hints: unknown): string {
+  const sorted = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(sorted);
+    if (typeof value !== "object" || value === null) return value;
+    return Object.fromEntries(
+      Object.entries(value).map(([key, v]) => [
+        key,
+        ["required", "enum", "type"].includes(key) && Array.isArray(v)
+          ? v.map(canonicalJson).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+          : sorted(v),
+      ]),
+    );
+  };
+  return canonicalJson([description, sorted(inputSchema ?? { type: "object" }), suggestedActionClass, hints]);
+}
+/** A server can choose its texts, so a short hash is not enough here. */
+const toolVersion = (tool: StoredMcpTool): string =>
+  createHash("sha256")
+    .update(toolDefinition(tool, tool.annotations ?? null))
+    .digest("hex");
 const infisicalWork = (name: string) => `infisical:${name}`;
 const ONBOARDING_KEY = "onboarding";
 /** The catalog Models that the last live list of a vendor did not have. */
@@ -252,6 +306,7 @@ export class UserHub extends Agent<HarnessEnv> {
     this.placeOldSecrets();
     this.nameOldMcpServers();
     this.removeOldMcpSignIns();
+    this.endBrokenMcpRefreshes();
     this.deletions = this.createDeletions();
     void this.deletions
       .recover()
@@ -1977,14 +2032,23 @@ export class UserHub extends Agent<HarnessEnv> {
   async appCatalog(): Promise<AppCatalogItem[]> {
     const apps = await this.listApps();
     const connected = new Set(apps.filter((a) => a.status === "connected").map((a) => a.toolkit));
+    const servers = new Set(
+      this.db
+        .select()
+        .from(schema.mcpServers)
+        .where(isNotNull(schema.mcpServers.catalogId))
+        .all()
+        .flatMap((row) => (this.mcpStatus(row) === "connected" ? [row.catalogId!] : [])),
+    );
     const listed = new Set(APP_CATALOG.map((c) => c.toolkit));
     const others = apps
       .filter((a) => !listed.has(a.toolkit))
       .map((a) => ({ toolkit: a.toolkit, name: a.name, category: null, description: "" }));
     return [...APP_CATALOG, ...others].map((c) => ({
       ...c,
-      connected: connected.has(c.toolkit),
+      connected: connected.has(c.toolkit) || servers.has(c.toolkit),
       usageRank: appUsageRank(c.toolkit),
+      connection: appConnectionType(c.toolkit),
     }));
   }
 
@@ -1993,13 +2057,16 @@ export class UserHub extends Agent<HarnessEnv> {
     const app = (await this.appCatalog()).find((a) => a.toolkit === toolkit);
     if (!app) return null;
     const { name, description, category } = app;
+    const mcp = mcpApp(toolkit)?.mcp;
     return {
       toolkit,
       name,
       description,
       category,
-      tools: appToolGroups(toolkit),
+      // The Composio tools are not the tools of the MCP server.
+      tools: mcp ? null : appToolGroups(toolkit),
       toolsCheckedOn: APP_TOOLS_CHECKED_ON,
+      mcp: mcp ? { developer: mcp.developer, website: mcp.website, scope: [...mcp.scope] } : null,
     };
   }
 
@@ -2206,20 +2273,206 @@ export class UserHub extends Agent<HarnessEnv> {
     return JSON.parse(await openSecret(master, sealed as SealedSecret, secretAad(this.userId, id, purpose))) as T;
   }
 
-  private async mcpClient(
-    row: Pick<McpServerRow, "id" | "url" | "authSecretName"> & { oauth?: unknown },
-  ): Promise<{ client: McpClient; secrets: string[] }> {
-    let token: string | null = null;
-    let secrets: string[] = [];
-    if (row.oauth) {
-      const connection = await this.unseal<McpOAuthConnection>(row.oauth, row.id, MCP_OAUTH);
-      token = connection.tokens.access_token;
-      secrets = secretsOf(connection);
-    } else if (row.authSecretName) {
-      token = await this.resolveSecretValue(row.authSecretName, row.url);
-      secrets = [token];
+  private findMcpRow(id: string): McpServerRow | undefined {
+    return this.db.select().from(schema.mcpServers).where(eq(schema.mcpServers.id, id)).get();
+  }
+
+  private mcpRow(id: string): McpServerRow {
+    const row = this.findMcpRow(id);
+    if (!row) throw new HubConflictError("MCP server not found");
+    return row;
+  }
+
+  private mcpProblem(row: McpServerRow, reason: McpProblem["reason"], detail: string, cause?: unknown) {
+    const resetsAt = reason === "limit" ? ((row.limit as McpLimit | null)?.resetsAt ?? null) : null;
+    return new McpProblemError(
+      {
+        code: "mcp",
+        server: row.id,
+        name: row.name,
+        reason,
+        resetsAt: resetsAt === null ? null : new Date(resetsAt).toISOString(),
+      },
+      detail,
+      cause,
+    );
+  }
+
+  /** Reads of a sign-in, by server. A refresh runs in the read, so calls at the same time wait for the same one. */
+  private readonly mcpReads = new Map<string, Promise<McpAccess>>();
+
+  /** The token for a call. `refused`: the server did not accept this token, so it needs a new one. */
+  private async mcpAccess(row: McpServerRow, refused?: string): Promise<McpAccess> {
+    if (!row.oauth) {
+      const token = row.authSecretName ? await this.resolveSecretValue(row.authSecretName, row.url) : null;
+      return { token, secrets: token === null ? [] : [token], version: null };
     }
-    return { client: this.mcpClientWith(row.url, token), secrets };
+    for (;;) {
+      const running = this.mcpReads.get(row.id);
+      if (running) {
+        const access = await running;
+        // The other call did not know that the server refused this token.
+        if (access.token !== refused) return access;
+        continue;
+      }
+      const read = this.keepAliveWhile(() => this.readMcpSignIn(row.id, refused));
+      this.mcpReads.set(row.id, read);
+      try {
+        return await read;
+      } finally {
+        this.mcpReads.delete(row.id);
+      }
+    }
+  }
+
+  /**
+   * The saved token, or a new one when it ended or the server refused it.
+   *
+   * SQLite holds each request to the network until the writes before it are on the disk. So the mark
+   * is saved before the refresh token goes out, and the new tokens before a call uses them.
+   */
+  private async readMcpSignIn(id: string, refused?: string): Promise<McpAccess> {
+    const row = this.mcpRow(id);
+    if (this.mcpStatus(row) === "needs-sign-in") throw this.mcpProblem(row, "sign-in", "The MCP server needs sign-in");
+    const version = oauthVersion(row);
+    const now = () => oauthVersion(this.findMcpRow(id));
+    const connection = await this.unseal<McpOAuthConnection>(row.oauth, id, MCP_OAUTH);
+    const { access_token: token } = connection.tokens;
+    const expired = row.oauthExpiresAt !== null && row.oauthExpiresAt <= Date.now();
+    if (!expired && token !== refused) return { token, secrets: secretsOf(connection), version };
+
+    const save = (values: Partial<typeof schema.mcpServers.$inferInsert>) =>
+      this.db.update(schema.mcpServers).set(values).where(eq(schema.mcpServers.id, id)).run();
+    let next: McpOAuthConnection | null = null;
+    try {
+      const sentAt = Date.now();
+      next = await refreshMcpSignIn(
+        connection,
+        () => {
+          // `Disconnect` or a new sign-in came first: this refresh token must not go out.
+          if (now() !== version) throw new McpRefreshError(false);
+          save({ oauthRefreshSentAt: Date.now() });
+        },
+        this.mcpOAuthOptions(),
+      );
+      const oauth = await this.seal(next, id, MCP_OAUTH);
+      if (now() === version) {
+        save({ oauth, ...this.mcpTokenTimes(next, sentAt), oauthRefreshSentAt: null });
+        logEvent("info", "mcp.token_refreshed", { userId: this.userId, serverId: id });
+        return { token: next.tokens.access_token, secrets: secretsOf(next), version: oauthVersion(this.mcpRow(id)) };
+      }
+    } catch (error) {
+      if (now() === version) {
+        const ended = !(error instanceof McpRefreshError) || error.ended;
+        save({ oauthRefreshSentAt: null, ...(ended ? { status: "needs-sign-in" as const } : {}) });
+        logEvent("warn", "mcp.refresh_failed", { userId: this.userId, serverId: id, ended, ...errorFields(error) });
+        throw ended
+          ? this.mcpProblem(row, "sign-in", "The MCP server needs sign-in")
+          : this.mcpProblem(row, "not-connected", (error as McpRefreshError).message);
+      }
+    }
+    // The row changed during the refresh. After `Disconnect`, the new tokens must not stay alive.
+    if (next && !this.db.select().from(schema.mcpServers).where(eq(schema.mcpServers.id, id)).get())
+      this.revokeInBackground(id, next);
+    return this.readMcpSignIn(id, refused);
+  }
+
+  private mcpTokenTimes({ tokens }: McpOAuthConnection, now: number) {
+    return {
+      oauthExpiresAt: tokens.expires_in === undefined ? null : now + tokens.expires_in * 1000,
+      oauthRenews: tokens.refresh_token !== undefined,
+    };
+  }
+
+  /** Duck Bot stopped between a refresh and its answer. Nobody knows if the server used the refresh token. */
+  private endBrokenMcpRefreshes(): void {
+    const { oauthRefreshSentAt } = schema.mcpServers;
+    this.db
+      .update(schema.mcpServers)
+      .set({ status: "needs-sign-in", oauthRefreshSentAt: null })
+      .where(isNotNull(oauthRefreshSentAt))
+      .run();
+  }
+
+  /** The User does not wait for the vendor. */
+  private revokeInBackground(id: string, connection: McpOAuthConnection): void {
+    this.ctx.waitUntil(
+      this.keepAliveWhile(() => revokeMcpSignIn(connection, this.mcpOAuthOptions())).then(
+        (result) => logEvent("info", "mcp.sign_in_revoked", { userId: this.userId, serverId: id, result }),
+        (error: unknown) =>
+          logEvent("warn", "mcp.revoke_failed", { userId: this.userId, serverId: id, ...errorFields(error) }),
+      ),
+    );
+  }
+
+  /** The limit that is still on, or null. */
+  private mcpLimit(row: McpServerRow): McpLimit | null {
+    const limit = row.limit as McpLimit | null;
+    return limit && limit.until > Date.now() ? limit : null;
+  }
+
+  private saveMcpLimit(id: string, { retryAt }: McpLimitError): McpServerRow {
+    const now = Date.now();
+    const until = Math.min(retryAt ?? now + UNKNOWN_MCP_LIMIT_MS, now + MAX_MCP_LIMIT_MS);
+    const before = this.mcpLimit(this.mcpRow(id));
+    // Two calls at the same time can get different answers. The longer pause counts.
+    if (before && before.until >= until) return this.mcpRow(id);
+    const limit: McpLimit = { until, resetsAt: retryAt };
+    this.db.update(schema.mcpServers).set({ limit }).where(eq(schema.mcpServers.id, id)).run();
+    logEvent("info", "mcp.limit_reached", { userId: this.userId, serverId: id });
+    return this.mcpRow(id);
+  }
+
+  /**
+   * Runs one operation at a server of the User. After a 401 it gets a new token and runs the operation
+   * one more time, only when the server refused the call before it ran. `check` runs again before each try.
+   */
+  private async withMcpServer<T>(
+    id: string,
+    run: (client: McpClient) => Promise<T>,
+    check: (row: McpServerRow) => void = () => undefined,
+  ): Promise<{ result: T; secrets: string[] }> {
+    const ready = () => {
+      const row = this.mcpRow(id);
+      check(row);
+      if (this.mcpLimit(row)) throw this.mcpProblem(row, "limit", "The MCP server reached its limit");
+      return row;
+    };
+    let refused: string | undefined;
+    for (;;) {
+      const access = await this.mcpAccess(ready(), refused);
+      // The User can change the server or a tool during the refresh.
+      const row = ready();
+      const client = this.mcpClientWith(row.url, access.token);
+      try {
+        return { result: await run(client), secrets: access.secrets };
+      } catch (error) {
+        if (error instanceof McpLimitError) throw this.mcpProblem(this.saveMcpLimit(id, error), "limit", error.message);
+        if (!(error instanceof McpError) || error.status === 499) throw error;
+        const detail = redactSecrets(error.message, access.secrets);
+        if (client.callSent) {
+          // The server answered, also with a refusal. All other errors give no result.
+          if (error instanceof McpAnswerError || error.status < 500) throw new McpError(detail, error.status);
+          throw this.mcpProblem(row, "not-connected", `${detail}. Nobody knows if the tool ran.`);
+        }
+        if (error.status === 401 && access.version !== null && access.token !== null) {
+          if (refused === undefined) {
+            refused = access.token;
+            continue;
+          }
+          // The server also refused the new token.
+          const current = this.mcpRow(id);
+          if (oauthVersion(current) === access.version)
+            this.db
+              .update(schema.mcpServers)
+              .set({ status: "needs-sign-in" })
+              .where(eq(schema.mcpServers.id, id))
+              .run();
+          throw this.mcpProblem(current, "sign-in", detail);
+        }
+        throw this.mcpProblem(row, "not-connected", detail, error);
+      }
+    }
   }
 
   private mcpClientWith(url: string, token: string | null): McpClient {
@@ -2227,26 +2480,27 @@ export class UserHub extends Agent<HarnessEnv> {
     return new McpClient({ url, ...auth, allowInsecureLocalhost: this.allowInsecureLocalhost });
   }
 
-  private mcpSignInEnded(row: McpServerRow): boolean {
-    return row.oauth !== null && row.oauthExpiresAt !== null && row.oauthExpiresAt <= Date.now();
-  }
-
-  /** An access token stops without a message. Duck Bot then must not show `connected`. */
+  /** Without a refresh token, the sign-in ends with its access token. Duck Bot then must not show `connected`. */
   private mcpStatus(row: McpServerRow): McpServerRow["status"] {
-    return this.mcpSignInEnded(row) ? "needs-sign-in" : row.status;
+    const ended = row.oauth !== null && row.oauthExpiresAt !== null && row.oauthExpiresAt <= Date.now();
+    return ended && row.oauthRenews === false ? "needs-sign-in" : row.status;
   }
 
-  private toMcp(row: typeof schema.mcpServers.$inferSelect): McpServerInfo {
-    const tools = (row.tools as Array<McpToolReview & { inputSchema?: unknown }>).map(
-      ({ inputSchema: _schema, ...t }) => t,
-    );
+  private toMcp(row: McpServerRow): McpServerInfo {
+    const tools = (row.tools as StoredMcpTool[]).map((tool) => {
+      const { inputSchema: _schema, annotations: _hints, ...t } = tool;
+      return { ...t, version: toolVersion(tool) };
+    });
+    const limit = this.mcpLimit(row);
     return {
       id: row.id,
       name: row.name,
       url: row.url,
+      app: row.catalogId,
       status: this.mcpStatus(row),
       authSecretName: row.authSecretName,
       signedIn: row.oauth !== null,
+      limit: limit && { resetsAt: limit.resetsAt === null ? null : new Date(limit.resetsAt).toISOString() },
       tools,
       createdAt: new Date(row.createdAt).toISOString(),
       updatedAt: new Date(row.updatedAt).toISOString(),
@@ -2261,23 +2515,30 @@ export class UserHub extends Agent<HarnessEnv> {
       .map((r) => this.toMcp(r));
   }
 
-  /** `secrets`: a server can put the token that it got in the text of a tool. */
-  private reviewTools(
-    found: McpTool[],
-    secrets: string[],
-    previous: Array<McpToolReview & { inputSchema?: unknown }> = [],
-  ) {
+  /**
+   * `secrets`: a server can put the token that it got in the text of a tool.
+   *
+   * A tool keeps its confirmed class only when its definition is the same. A changed description can
+   * carry instructions for the Model, so each change needs a new confirmation.
+   */
+  private reviewTools(found: McpTool[], secrets: string[], previous: StoredMcpTool[] = []): StoredMcpTool[] {
     const tools = JSON.parse(redactSecrets(JSON.stringify(found), secrets)) as McpTool[];
     return tools.map((t) => {
-      const before = previous.find((p) => p.name === t.name);
-      return {
+      const tool = {
         name: t.name,
         description: t.description,
         suggestedActionClass: suggestMcpActionClass(t.annotations),
-        // A tool is unusable until the User confirms its class.
-        actionClass: before?.actionClass ?? null,
         inputSchema: t.inputSchema,
+        annotations: t.annotations,
+        // A tool is unusable until the User confirms its class.
+        actionClass: null,
       };
+      const before = previous.find((p) => p.name === t.name);
+      if (!before) return tool;
+      // An old tool has only its suggested class to compare.
+      const hints = before.annotations ? [before.annotations, t.annotations] : [null, null];
+      const same = toolDefinition(before, hints[0]) === toolDefinition(tool, hints[1]);
+      return same ? { ...tool, actionClass: before.actionClass } : tool;
     });
   }
 
@@ -2292,22 +2553,28 @@ export class UserHub extends Agent<HarnessEnv> {
   }
 
   private async addCustomMcpServerImpl(raw: unknown, start: McpSignInStart | null): Promise<McpServerInfo | McpSignIn> {
-    const input = AddMcpServerInput.parse(raw);
+    const { app: catalogId = null, ...input } = this.mcpServerInput(raw);
+    if (catalogId && this.hasMcpApp(catalogId)) throw new HubConflictError(`${input.name} is already connected.`);
     const id = `mcp_${crypto.randomUUID()}`;
     const row = {
       id,
       name: input.name,
       toolPrefix: mcpToolPrefix({ id, name: input.name }),
       url: input.url,
+      catalogId,
       authSecretName: input.authSecretName ?? null,
       status: "connected" as const,
       oauth: null,
       oauthExpiresAt: null,
+      oauthRenews: null,
+      oauthRefreshSentAt: null,
+      limit: null,
       tools: [] as unknown[],
       createdAt: Date.now(),
       updatedAt: Date.now(),
     };
-    const { client, secrets } = await this.mcpClient(row);
+    const { token, secrets } = await this.mcpAccess({ ...row, status: "connected" });
+    const client = this.mcpClientWith(row.url, token);
     let status: "connected" | "needs-sign-in" | "error" = "connected";
     try {
       row.tools = this.reviewTools(await client.listTools(), secrets);
@@ -2316,9 +2583,17 @@ export class UserHub extends Agent<HarnessEnv> {
         const signIn = await this.startMcpSignIn(row, input.signIn, client.challenge, start);
         if (signIn) return signIn;
       }
+      if (catalogId) {
+        // Without a sign-in there is nothing to repair later, so Duck Bot saves nothing.
+        logEvent("warn", "mcp.app_not_connected", { userId: this.userId, app: catalogId, ...errorFields(error) });
+        const what =
+          error instanceof McpLimitError ? "reached its limit. Try again later." : "did not connect. Try again.";
+        throw new HubConflictError(`${input.name} ${what}`);
+      }
       status = (error as { status?: number }).status === 401 ? "needs-sign-in" : "error";
       logEvent("warn", "mcp.discover_failed", { userId: this.userId, ...errorFields(error) });
     }
+    if (catalogId && this.hasMcpApp(catalogId)) throw new HubConflictError(`${input.name} is already connected.`);
     this.db
       .insert(schema.mcpServers)
       .values({ ...row, status })
@@ -2326,13 +2601,30 @@ export class UserHub extends Agent<HarnessEnv> {
     return this.toMcp({ ...row, status });
   }
 
+  /** The User sends an address, or an App of the catalog. The address of an App comes only from the catalog. */
+  private mcpServerInput(raw: unknown): AddMcpServerInput & { app?: string } {
+    const chosen = ConnectMcpAppInput.safeParse(raw);
+    if (!chosen.success) return AddMcpServerInput.parse(raw);
+    const { app, signIn } = chosen.data;
+    const entry = mcpApp(app);
+    if (!entry) throw codedError("bad_request", "This App does not connect through an MCP server");
+    const base = this.env.APP_MCP_BASE_URL;
+    return { app, name: entry.name, url: base ? `${base}/${app}/mcp` : entry.mcp.url, signIn };
+  }
+
+  /** One server for each App of the catalog. More accounts come with M35. */
+  private hasMcpApp(catalogId: string): boolean {
+    const { mcpServers } = schema;
+    return this.db.select().from(mcpServers).where(eq(mcpServers.catalogId, catalogId)).get() !== undefined;
+  }
+
   private async startMcpSignIn(
-    server: { id: string; name: string; url: string },
+    server: { id: string; name: string; url: string; catalogId: string | null },
     surface: "web" | "app",
     challenge: McpChallenge,
     { sessionId, redirectUrl, clientMetadataUrl }: McpSignInStart,
   ): Promise<McpSignIn | null> {
-    const { id, name, url } = server;
+    const { id, name, url, catalogId } = server;
     // The callback finds the sign-in with the id. The random part proves that it comes from this sign-in.
     const random = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
     const secret = random.replaceAll("+", "-").replaceAll("/", "_").replace("=", "");
@@ -2344,11 +2636,53 @@ export class UserHub extends Agent<HarnessEnv> {
     if (!page) return null;
     const stored: StoredMcpSignIn = { ...page.plan, state, sessionId };
     const sealed = await this.seal(stored, id, MCP_SIGN_IN);
-    const expiresAt = Date.now() + MCP_SIGN_IN_TTL_MS;
     this.removeOldMcpSignIns();
-    this.db.insert(schema.mcpSignIns).values({ id, name, url, status: "waiting", sealed, expiresAt }).run();
+    // Two sign-ins to one server have the same id. This time is different for each of them.
+    const { mcpSignIns } = schema;
+    const other = this.db.select().from(mcpSignIns).where(eq(mcpSignIns.id, id)).get();
+    const expiresAt = Math.max(Date.now() + MCP_SIGN_IN_TTL_MS, (other?.expiresAt ?? 0) + 1);
+    const values = { name, url, catalogId, status: "waiting" as const, sealed, problem: null, expiresAt };
+    // The User can start a second sign-in to the same server. Only the newest one counts.
+    this.db
+      .insert(schema.mcpSignIns)
+      .values({ id, ...values })
+      .onConflictDoUpdate({ target: schema.mcpSignIns.id, set: values })
+      .run();
     logEvent("info", "mcp.sign_in_started", { userId: this.userId, serverId: id });
     return { id, authorizationUrl: page.authorizationUrl, expiresAt: new Date(expiresAt).toISOString() };
+  }
+
+  /**
+   * A new sign-in to a server that the User has. The row of the server does not change until the
+   * sign-in is finished, so a failure or `Back` loses nothing.
+   */
+  async signInToMcpServer(id: string, raw: unknown, start: McpSignInStart): Promise<McpSignIn> {
+    return rpc(() => this.signInToMcpServerImpl(id, raw, start));
+  }
+
+  private async signInToMcpServerImpl(id: string, raw: unknown, start: McpSignInStart): Promise<McpSignIn> {
+    const { signIn: surface } = McpSignInAgainInput.parse(raw);
+    const row = this.mcpRow(id);
+    if (!row.oauth) throw new HubConflictError("This server has no sign-in page");
+    if (this.mcpLimit(row)) throw new HubConflictError(`${row.name} reached its limit. Try again later.`);
+    // Only a request without a token gives the data of the sign-in.
+    const client = this.mcpClientWith(row.url, null);
+    const asked = await client.listTools().then(
+      () => false,
+      (error: unknown) => (error as McpError).status === 401,
+    );
+    const signIn = asked ? await this.startMcpSignIn(row, surface, client.challenge, start) : null;
+    if (!signIn) throw new HubConflictError(`${row.name} did not connect. Try again.`);
+    // `cancelMcpSignIn` knows a new server from its two equal times.
+    const updatedAt = Math.max(Date.now(), row.createdAt + 1);
+    const { mcpServers } = schema;
+    const kept = this.db.update(mcpServers).set({ updatedAt }).where(eq(mcpServers.id, id)).returning().all();
+    if (kept.length === 0) {
+      // `Disconnect` came first.
+      await this.cancelMcpSignIn(id);
+      throw new HubConflictError("MCP server not found");
+    }
+    return signIn;
   }
 
   private removeOldMcpSignIns(): void {
@@ -2361,9 +2695,11 @@ export class UserHub extends Agent<HarnessEnv> {
     const row = this.db.select().from(schema.mcpSignIns).where(eq(schema.mcpSignIns.id, id)).get();
     if (row?.status === "failed") return { id, status: "failed", problem: row.problem };
     if (row) return { id, status: "waiting", problem: null };
-    const { id: serverId } = schema.mcpServers;
-    const server = this.db.select({ id: serverId }).from(schema.mcpServers).where(eq(serverId, id)).get();
-    return server ? { id, status: "connected", problem: null } : { id, status: "failed", problem: NOT_FINISHED };
+    const server = this.db.select().from(schema.mcpServers).where(eq(schema.mcpServers.id, id)).get();
+    // A server that needs a sign-in was there before this one.
+    return server && this.mcpStatus(server) !== "needs-sign-in"
+      ? { id, status: "connected", problem: null }
+      : { id, status: "failed", problem: NOT_FINISHED };
   }
 
   /** The User left the page. A connection that finished in the same moment goes too, before its review. */
@@ -2371,7 +2707,8 @@ export class UserHub extends Agent<HarnessEnv> {
     this.db.delete(schema.mcpSignIns).where(eq(schema.mcpSignIns.id, id)).run();
     const row = this.db.select().from(schema.mcpServers).where(eq(schema.mcpServers.id, id)).get();
     const reviewed = (row?.tools as McpToolReview[] | undefined)?.some((t) => t.actionClass !== null);
-    if (row?.oauth && !reviewed) await this.removeCustomMcpServer(id);
+    // A server from before this sign-in stays.
+    if (row?.oauth && !reviewed && row.createdAt === row.updatedAt) await this.removeCustomMcpServer(id);
   }
 
   /**
@@ -2400,36 +2737,60 @@ export class UserHub extends Agent<HarnessEnv> {
       .returning({ id: mcpSignIns.id })
       .all();
     if (mine.length === 0) throw refused;
+    const thisSignIn = and(eq(mcpSignIns.id, id), eq(mcpSignIns.expiresAt, row.expiresAt));
     try {
       const connection = await finishMcpSignIn(plan, answer, this.mcpOAuthOptions());
       const now = Date.now();
-      const { access_token: token, expires_in: seconds } = connection.tokens;
-      const tools = this.reviewTools(await this.mcpClientWith(row.url, token).listTools(), secretsOf(connection));
+      const { access_token: token } = connection.tokens;
+      const secrets = secretsOf(connection);
+      const found = await this.mcpClientWith(row.url, token).listTools();
       const oauth = await this.seal(connection, id, MCP_OAUTH);
-      // `Back` deletes the row. Then nothing is saved.
-      if (this.db.delete(mcpSignIns).where(eq(mcpSignIns.id, id)).returning({ id: mcpSignIns.id }).all().length === 0)
+      const server = this.findMcpRow(id);
+      // `Back` deletes the row, and a newer sign-in replaces it. Then nothing is saved.
+      const finished = this.db.delete(mcpSignIns).where(thisSignIn).returning({ id: mcpSignIns.id }).all();
+      if (finished.length === 0) {
+        // With a server, the end of these tokens can also end its old sign-in at the vendor.
+        if (!server) this.revokeInBackground(id, connection);
         return { id, status: "failed", problem: NOT_FINISHED };
-      this.db
-        .insert(schema.mcpServers)
-        .values({
-          id,
-          name: row.name,
-          url: row.url,
-          toolPrefix: mcpToolPrefix(row),
-          status: "connected",
-          oauth,
-          oauthExpiresAt: seconds === undefined ? null : now + seconds * 1000,
-          tools,
-          createdAt: now,
-          updatedAt: now,
-        })
-        .run();
+      }
+      const values = {
+        status: "connected" as const,
+        oauth,
+        ...this.mcpTokenTimes(connection, now),
+        oauthRefreshSentAt: null,
+        tools: this.reviewTools(found, secrets, server?.tools as StoredMcpTool[] | undefined),
+        updatedAt: now,
+      };
+      // Two sign-ins to one App can run at the same time. The first one counts. Duck Bot does not revoke the
+      // tokens of the second one: at some vendors this also ends the first one, for the same account.
+      if (!server && row.catalogId && this.hasMcpApp(row.catalogId)) {
+        const problem = `${row.name} is already connected.`;
+        this.db
+          .insert(mcpSignIns)
+          .values({ ...row, status: "failed", sealed: null, problem })
+          .run();
+        return { id, status: "failed", problem };
+      }
+      if (server) this.db.update(schema.mcpServers).set(values).where(eq(schema.mcpServers.id, id)).run();
+      else
+        this.db
+          .insert(schema.mcpServers)
+          .values({
+            id,
+            name: row.name,
+            url: row.url,
+            catalogId: row.catalogId,
+            toolPrefix: mcpToolPrefix(row),
+            createdAt: now,
+            ...values,
+          })
+          .run();
       logEvent("info", "mcp.sign_in_finished", { userId: this.userId, serverId: id });
       return { id, status: "connected", problem: null };
     } catch (error) {
       // A tool list can fail with the text of the server in the message. The messages of the sign-in are fixed.
       const problem = error instanceof McpSignInError ? error.message : "The server did not give its tools. Try again.";
-      this.db.update(mcpSignIns).set({ status: "failed", problem }).where(eq(mcpSignIns.id, id)).run();
+      this.db.update(mcpSignIns).set({ status: "failed", problem }).where(thisSignIn).run();
       logEvent("warn", "mcp.sign_in_failed", { userId: this.userId, serverId: id, ...errorFields(error) });
       return { id, status: "failed", problem };
     }
@@ -2440,24 +2801,27 @@ export class UserHub extends Agent<HarnessEnv> {
   }
 
   private async refreshCustomMcpServerImpl(id: string): Promise<McpServerInfo> {
-    const row = this.db.select().from(schema.mcpServers).where(eq(schema.mcpServers.id, id)).get();
-    if (!row) throw new HubConflictError("MCP server not found");
-    // The token stopped, so do not send it. The row shows it.
-    if (this.mcpSignInEnded(row)) return this.toMcp(row);
-    const { client, secrets } = await this.mcpClient(row);
-    let status: "connected" | "needs-sign-in" | "error" = "connected";
-    let tools = row.tools as Array<McpToolReview & { inputSchema?: unknown }>;
+    const values: { status: McpServerRow["status"]; tools?: StoredMcpTool[] } = { status: "connected" };
     try {
-      tools = this.reviewTools(await client.listTools(), secrets, tools);
+      const { result, secrets } = await this.withMcpServer(id, (client) => client.listTools());
+      values.tools = this.reviewTools(result, secrets, this.mcpRow(id).tools as StoredMcpTool[]);
     } catch (error) {
-      status = (error as { status?: number }).status === 401 ? "needs-sign-in" : "error";
+      const reason = error instanceof McpProblemError ? error.problem.reason : null;
+      if (error instanceof HubConflictError) throw error;
+      // The row shows a limit and an ended sign-in.
+      if (reason === "limit" || reason === "sign-in") return this.toMcp(this.mcpRow(id));
+      const { status } = ((error as Error).cause ?? error) as { status?: number };
+      values.status = status === 401 ? "needs-sign-in" : "error";
     }
+    // Another call can end the sign-in while the list loads. This answer is then too old.
+    const now = this.mcpRow(id);
+    if (now.oauth && this.mcpStatus(now) === "needs-sign-in") return this.toMcp(now);
     this.db
       .update(schema.mcpServers)
-      .set({ tools, status, updatedAt: Date.now() })
+      .set({ ...values, updatedAt: Date.now() })
       .where(eq(schema.mcpServers.id, id))
       .run();
-    return this.toMcp({ ...row, tools, status });
+    return this.toMcp(this.mcpRow(id));
   }
 
   /** The User confirms (or clears) the Action Class of each tool. */
@@ -2469,7 +2833,14 @@ export class UserHub extends Agent<HarnessEnv> {
     const input = ConfirmMcpToolsInput.parse(raw);
     const row = this.db.select().from(schema.mcpServers).where(eq(schema.mcpServers.id, id)).get();
     if (!row) throw new HubConflictError("MCP server not found");
-    const tools = (row.tools as Array<McpToolReview & { inputSchema?: unknown }>).map((t) => {
+    const saved = row.tools as StoredMcpTool[];
+    // The list can change while the User looks at an old one. They must see the new definition first.
+    const changed = saved.some((t) => {
+      const seen = input.tools.find((c) => c.name === t.name)?.version;
+      return seen !== undefined && seen !== toolVersion(t);
+    });
+    if (changed) throw new HubConflictError(`The tools of ${row.name} changed. Examine them again.`);
+    const tools = saved.map((t) => {
       const change = input.tools.find((c) => c.name === t.name);
       return change ? { ...t, actionClass: change.actionClass } : t;
     });
@@ -2477,23 +2848,38 @@ export class UserHub extends Agent<HarnessEnv> {
     return this.toMcp({ ...row, tools });
   }
 
+  /**
+   * `Disconnect`. The local copy goes first, so nothing at the vendor can keep it. Then Duck Bot asks the
+   * vendor one time to end the sign-in, and the User does not wait for the answer.
+   */
   async removeCustomMcpServer(id: string): Promise<boolean> {
-    const row = this.db
-      .select({ id: schema.mcpServers.id })
-      .from(schema.mcpServers)
-      .where(eq(schema.mcpServers.id, id))
-      .get();
+    const row = this.findMcpRow(id);
     if (!row) return false;
+    let connection = row.oauth
+      ? await this.unseal<McpOAuthConnection>(row.oauth, id, MCP_OAUTH).catch(() => null)
+      : null;
+    const last = this.findMcpRow(id);
+    // A refresh can finish during the decryption.
+    if (last?.oauth && oauthVersion(last) !== oauthVersion(row))
+      connection = await this.unseal<McpOAuthConnection>(last.oauth, id, MCP_OAUTH).catch(() => null);
     this.db.delete(schema.mcpServers).where(eq(schema.mcpServers.id, id)).run();
+    this.db.delete(schema.mcpSignIns).where(eq(schema.mcpSignIns.id, id)).run();
+    if (connection) this.revokeInBackground(id, connection);
     return true;
   }
 
   /** Confirmed tools of the connected MCP servers, with input schemas (`find_mcp_tools`). */
   async customMcpToolsForTurn(): Promise<McpTurnTool[]> {
+    return this.confirmedMcpTools(false);
+  }
+
+  /** `ended`: also the tools of a server whose sign-in ended. A call to one tells the User to sign in. */
+  private confirmedMcpTools(ended: boolean): McpTurnTool[] {
     const out: McpTurnTool[] = [];
     for (const row of this.db.select().from(schema.mcpServers).all()) {
-      if (this.mcpStatus(row) !== "connected") continue;
-      const tools = row.tools as Array<McpToolReview & { inputSchema?: unknown }>;
+      const status = this.mcpStatus(row);
+      if (status !== "connected" && !(ended && row.oauth && status === "needs-sign-in")) continue;
+      const tools = row.tools as StoredMcpTool[];
       const prefix = row.toolPrefix ?? mcpToolPrefix(row);
       for (const t of tools) {
         if (!t.actionClass) continue;
@@ -2513,7 +2899,7 @@ export class UserHub extends Agent<HarnessEnv> {
 
   /** One of these tools by its name for the Model (`use_mcp_tool`). `null` when no confirmed tool has the name. */
   async customMcpTool(toolName: string): Promise<McpToolRef | null> {
-    const tool = (await this.customMcpToolsForTurn()).find((t) => t.toolName === toolName);
+    const tool = this.confirmedMcpTools(true).find((t) => t.toolName === toolName);
     if (!tool) return null;
     const { description: _description, inputSchema: _schema, ...ref } = tool;
     return ref;
@@ -2547,27 +2933,19 @@ export class UserHub extends Agent<HarnessEnv> {
     signal: AbortSignal,
     actionClass?: ActionClass,
   ): Promise<unknown> {
-    const row = this.db.select().from(schema.mcpServers).where(eq(schema.mcpServers.id, serverId)).get();
-    if (!row) throw new HubConflictError("MCP server not found");
-    const tool = (row.tools as McpToolReview[]).find((t) => t.name === name);
-    if (!tool?.actionClass) throw new HubConflictError("This MCP tool is not confirmed");
-    // The User can change the class after the Policy Gate decided.
-    if (actionClass && tool.actionClass !== actionClass)
-      throw new HubConflictError("The Action Class of this MCP tool changed");
-    if (this.mcpStatus(row) === "needs-sign-in" && row.oauth) throw new McpError("The MCP server needs sign-in", 401);
-    const { client, secrets } = await this.mcpClient(row);
-    try {
-      const result = await client.callTool(name, args, signal);
-      return secrets.length ? JSON.parse(redactSecrets(JSON.stringify(result ?? null), secrets)) : result;
-    } catch (error) {
-      if (row.oauth && error instanceof McpError && error.status === 401) {
-        const { mcpServers } = schema;
-        this.db.update(mcpServers).set({ status: "needs-sign-in" }).where(eq(mcpServers.id, serverId)).run();
-      }
-      if (secrets.length && error instanceof McpError)
-        throw new McpError(redactSecrets(error.message, secrets), error.status);
-      throw error;
-    }
+    const { result, secrets } = await this.withMcpServer(
+      serverId,
+      (client) => client.callTool(name, args, signal),
+      (row) => {
+        if (signal.aborted) throw new McpError("The MCP call was stopped", 499);
+        const tool = (row.tools as McpToolReview[]).find((t) => t.name === name);
+        if (!tool?.actionClass) throw new HubConflictError("This MCP tool is not confirmed");
+        // The User can change the class after the Policy Gate decided.
+        if (actionClass && tool.actionClass !== actionClass)
+          throw new HubConflictError("The Action Class of this MCP tool changed");
+      },
+    );
+    return secrets.length ? JSON.parse(redactSecrets(JSON.stringify(result ?? null), secrets)) : result;
   }
 
   // ------------------------------------------------------------- Skills

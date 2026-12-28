@@ -127,7 +127,7 @@ export function visibleTools(granted: ReadonlySet<string>): ControlPlaneToolSpec
   return CONTROL_PLANE_TOOLS.filter((t) => granted.has(t.scope));
 }
 
-/** An agent (OAuth client) that has access, for Settings `Apps` → `Agents with access`. */
+/** An agent (OAuth client) that has access, for Settings `Account` → `Agents with access`. */
 export const ControlPlaneClient = z.object({
   clientId: z.string(),
   name: z.string(),
@@ -155,5 +155,6 @@ export const ConsentDecision = z.object({
 });
 export type ConsentDecision = z.infer<typeof ConsentDecision>;
 
-export const ConsentResult = z.object({ url: z.string() });
+/** Where the browser goes with the answer. Null: Deny, and the agent has no safe address. */
+export const ConsentResult = z.object({ url: z.string().nullable() });
 export type ConsentResult = z.infer<typeof ConsentResult>;

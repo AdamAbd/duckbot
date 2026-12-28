@@ -1052,7 +1052,8 @@ function useMcpMutation<B, R>(fn: (api: ApiClient, body: B) => Promise<R>) {
   return useMutation({
     mutationFn: (body: B) => fn(api, body),
     networkMode: "always",
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.mcp }),
+    // Also after an error: a tool that changed must show its new definition.
+    onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.mcp }),
   });
 }
 
@@ -1090,6 +1091,13 @@ export function useConfirmMcpTools() {
 
 export function useRefreshMcpServer() {
   return useMcpMutation((api, id: string) => api.refreshMcpServer(id));
+}
+
+/** Starts a new sign-in. The server does not change until the User finishes it. */
+export function useSignInMcpServer() {
+  return useMcpMutation((api, args: { id: string } & RouteBody<"signInMcpServer">) =>
+    api.signInMcpServer(args.id, { signIn: args.signIn }),
+  );
 }
 
 export function useRemoveMcpServer() {

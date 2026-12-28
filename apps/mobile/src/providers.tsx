@@ -65,7 +65,7 @@ function MobileFeaturesRoot({
     () => ({
       socialProviders,
       storage,
-      openWebAccount: () => platform.openExternal(API_URL + "/?settings=account"),
+      openWebAccount: () => platform.openExternal(API_URL + "/?settings=account&show=sign-in"),
       // Dev: the GitHub button runs the server's fake OAuth provider (round trip without real secrets).
       signInWithProvider: (provider) =>
         signInWithProvider(client, FAKE_OAUTH && provider === "github" ? "fake" : provider),

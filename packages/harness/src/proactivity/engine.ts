@@ -1,4 +1,5 @@
 import {
+  appConnectionType,
   appName,
   buildAgenda,
   canStartRun,
@@ -1048,7 +1049,9 @@ export class Proactivity {
       "bad_request",
       state === "off"
         ? `${name} is off for this Bot. Turn it on, then approve again.`
-        : `${name} is not connected. Connect it in Settings, then approve again.`,
+        : appConnectionType(app) === "mcp"
+          ? `A Trigger of ${name} needs Composio. Connect ${name} through Composio in Settings, then approve again.`
+          : `${name} is not connected. Connect it in Settings, then approve again.`,
     );
   }
 

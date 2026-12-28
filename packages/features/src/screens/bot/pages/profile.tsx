@@ -1,4 +1,4 @@
-import { useApps, useSkills } from "@duckbot/data";
+import { useApps, useMcpServers, useSkills } from "@duckbot/data";
 import type { Bot, BotSettings } from "@duckbot/domain";
 import {
   Box,
@@ -121,12 +121,26 @@ export function ProfileTab({
   const settings = profile.settings.data;
   const skills = useSkills().data;
   const apps = useApps().data;
+  const servers = useMcpServers().data;
   // No value before the data is here: `None yet` would be wrong.
   const { agent, main, background, backup, advanced = {} } = settings?.brain ?? {};
   // `None` for an Advanced Model is an own choice too.
   const overrides = [agent ?? main, background, backup].filter(Boolean).length + Object.keys(advanced).length;
   const onApps =
-    settings && apps ? apps.connections.filter((c) => !settings.disabledApps.includes(c.toolkit)) : undefined;
+    settings && apps && servers
+      ? [
+          ...apps.connections
+            .filter((c) => !settings.disabledApps.includes(c.toolkit))
+            .map((c) => ({ id: c.toolkit, app: c.toolkit, name: c.name })),
+          // An App with two connections shows one logo.
+          ...servers
+            .filter((m) => !settings.disabledMcpServers.includes(m.id))
+            .filter(
+              (m) => !apps.connections.some((c) => c.toolkit === m.app && !settings.disabledApps.includes(c.toolkit)),
+            )
+            .map((m) => ({ id: m.id, app: m.app ?? "", name: m.name })),
+        ]
+      : undefined;
   const onSkills =
     settings && skills ? skills.filter((s) => !settings.disabledSkills.includes(s.slug)).length : undefined;
   return (
@@ -155,7 +169,7 @@ export function ProfileTab({
               onApps?.length ? (
                 <Box className="flex flex-row items-center gap-1">
                   {onApps.slice(0, 3).map((c) => (
-                    <Logo key={c.toolkit} app={appLogo(c.toolkit)} name={c.name} />
+                    <Logo key={c.id} app={appLogo(c.app)} name={c.name} />
                   ))}
                 </Box>
               ) : onApps ? (

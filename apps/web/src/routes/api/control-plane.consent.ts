@@ -18,10 +18,10 @@ export const Route = createFileRoute("/api/control-plane/consent")({
         }),
       // Allow or deny. The signed query proves the request came from the authorization server.
       POST: ({ request }) =>
-        withUser(request, "/api/control-plane/consent", async () => {
+        withUser(request, "/api/control-plane/consent", async (s) => {
           const input = await parseBody(request, ConsentDecision);
           if (input instanceof Response) return input;
-          return json(await decideConsent(request.headers, input));
+          return json(await decideConsent(s.userId, request.headers, input));
         }),
     },
   },

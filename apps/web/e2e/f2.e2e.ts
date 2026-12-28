@@ -236,14 +236,25 @@ afterAll(() => {
 });
 
 describe("Settings (lanes G, H)", () => {
+  /** This server has no OAuth client, so the browser answers with both providers. */
+  const PROVIDERS = "**/api/auth/desktop/providers";
+  const showProviders = () => ab("network", "route", PROVIDERS, "--body", JSON.stringify(["google", "github"]));
   it("shows the current sign-in method and prevents password replacement", () => {
+    showProviders();
     open(`/chat/${BOT}?settings=account`);
-    waitText("Sign-in methods");
-    expect(snapshot()).toContain("Linked · Email and password");
+    waitText("You only use your email and password now.");
+    evalJs(
+      `[...document.querySelectorAll("button")].find((b) => b.textContent.startsWith("Ways to sign in")).click() ?? true`,
+    );
+    waitText("Every way must use");
+    expect(evalJs("location.search")).toBe("?settings=account&show=sign-in");
+    const page = snapshot();
+    expect(page).toContain("Link · GitHub");
+    expect(page).not.toContain("Email and password options");
     expect(
       evalJs(`(() => {
-      const section = document.querySelector('[aria-label="Linked · Email and password"]').closest('[data-slot="list-section"]');
-      const identity = section.querySelector('[data-slot="item-description"]')?.textContent;
+      const section = document.querySelector('[aria-label="Link · GitHub"]').closest('[data-slot="list-section"]');
+      const identity = section.querySelectorAll('[data-slot="item-description"]')[1]?.textContent;
       const [google, github] = section.querySelectorAll('img[data-slot="app-logo"]');
       const root = document.documentElement;
       const dark = root.classList.contains("dark");
@@ -259,6 +270,28 @@ describe("Settings (lanes G, H)", () => {
     })()`),
     ).toEqual([expect.stringMatching(/^f2-.*@example\.test$/), true, true, true, "none", "none", "invert(1)"]);
     expect(api("POST", "/api/settings/password", { newPassword: "another-e2e-password" }).status).toBe(403);
+  });
+  it("shows why a provider is not linked, and its button works above Settings", () => {
+    open(`/chat/${BOT}?settings=account&show=sign-in&linkFailed=github&error=email_does_not_match`);
+    waitText("GitHub uses another email");
+    expect(evalJs("location.search")).toBe("?settings=account&show=sign-in");
+    // The Toast slides in, and a mouse click at a measured position misses a button that moves.
+    ab(
+      "wait",
+      "--fn",
+      `(() => {
+        const { y } = document.querySelector("[data-sonner-toast]").getBoundingClientRect();
+        const still = window.toastY === y;
+        window.toastY = y;
+        return still;
+      })()`,
+    );
+    click("button", "Try again");
+    // This server has no GitHub client, so the second attempt fails at once.
+    waitText("Could not link GitHub");
+    waitText("Every way must use");
+    expect(snapshot()).toContain("Link · GitHub");
+    ab("network", "unroute", PROVIDERS);
   });
   it("filters OpenRouter without changing the main Model", async () => {
     open(`/chat/${BOT}?settings=models&add=provider`);
@@ -722,7 +755,7 @@ describe.skipIf(!process.env["F2_SCREENS"])("Proof screenshots (F2_SCREENS)", ()
     const mcp = (api("GET", "/api/mcp").json as Array<{ id: string }>)[0]!;
 
     const screens: Array<[string, string, string]> = [
-      ["G1-account", "?settings=account", "Sign-in methods"],
+      ["G1-account", "?settings=account", "Ways to sign in"],
       ["G8-general", "?settings=general", "Time zone"],
       ["G2-models", "?settings=models", "Main model"],
       ["G3-apps", "?settings=apps", "Start here"],

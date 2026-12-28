@@ -717,6 +717,33 @@ describe("buildThread", () => {
     expect(items[1]).toMatchObject({ problem: { kind: "app", app: "gmail", name: "Gmail" } });
   });
 
+  it("names the custom MCP server that gave no result", () => {
+    const more = { server: "mcp_1", name: "Records", reason: "limit" as const, resetsAt: T(9) };
+    const items = buildThread(
+      input({
+        messages: [msg("u1", "user", "hi", "r1", 1), msg("a1", "assistant", "Later", "r1", 2)],
+        turns: [turn("r1", "done", 1, { problem: { code: "mcp", ...more } })],
+      }),
+    );
+    expect(items[1]).toMatchObject({ problem: { kind: "mcp", ...more } });
+  });
+
+  it.each([
+    ["not-connected", null],
+    ["sign-in", { kind: "mcp", reason: "sign-in" }],
+  ] as const)("after a continuation that worked, the problem `%s` of the first Run is %o", (reason, shown) => {
+    const problem = { code: "mcp" as const, server: "mcp_1", name: "Records", reason, resetsAt: null };
+    const items = buildThread(
+      input({
+        messages: [msg("u1", "user", "hi", "r1", 1), msg("a1", "assistant", "Done", "r1", 2)],
+        turns: [turn("r1", "done", 1, { problem }), turn("r2", "done", 3, { parentRunId: "r1" })],
+      }),
+    );
+    const found = (items[1] as { problem?: unknown }).problem ?? null;
+    if (shown) expect(found).toMatchObject(shown);
+    else expect(found).toBeNull();
+  });
+
   it("shows Waiting… for unread steer messages and finds the first new Bot item", () => {
     const items = buildThread(
       input({

@@ -68,6 +68,7 @@ describe("native ui fixes (device sweep)", () => {
         <span data-testid="icon" />
         <AlertTitle>Your model key was rejected</AlertTitle>
         <AlertDescription>Update it in Settings.</AlertDescription>
+        <button type="button">Open Settings</button>
       </Alert>,
     );
     const title = screen.getByText("Your model key was rejected");
@@ -75,6 +76,7 @@ describe("native ui fixes (device sweep)", () => {
     const column = title.closest("div")!;
     expect(column.contains(description)).toBe(true);
     expect(column.contains(screen.getByTestId("icon"))).toBe(false);
+    expect(column.contains(screen.getByRole("button"))).toBe(true);
     expect(title.className).toContain("text-destructive");
     expect(description.className).not.toContain("text-destructive");
   });

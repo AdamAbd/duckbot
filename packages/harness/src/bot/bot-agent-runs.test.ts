@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { McpProblemError } from "../mcp/problem";
 import * as schema from "@duckbot/db/bot-agent";
 import {
   botAgentName,
@@ -1462,6 +1463,24 @@ describe("An App with an expired sign-in (#53)", () => {
     send(bot, "run_1", "main", "Read my email");
     await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
     expect((await bot.listTurns("main"))[0]?.problem ?? null).toBeNull();
+  });
+});
+
+describe("A custom MCP server that gave no result (#205)", () => {
+  it("is the problem of the Turn", async () => {
+    const t = setup();
+    const ref = { serverId: "mcp_1", serverName: "Records", toolName: "mcp_records_lookup", name: "lookup" };
+    t.mcp.push({ ...ref, description: "", actionClass: "read", inputSchema: {} });
+    t.obey.call = { name: "use_mcp_tool", input: { tool: ref.toolName, arguments: {} } };
+    const problem = { code: "mcp", server: "mcp_1", name: "Records", reason: "sign-in", resetsAt: null } as const;
+    t.mcpAnswer.run = async () => {
+      throw new Error(new McpProblemError(problem, "The MCP server needs sign-in").message);
+    };
+    const bot = t.boot();
+    send(bot, "run_1", "main", "Look it up");
+    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
+    expect((await bot.listTurns("main"))[0]).toMatchObject({ problem });
+    expect(t.mcpCalls).toHaveLength(1);
   });
 });
 

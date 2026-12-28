@@ -41,6 +41,8 @@ describe("Settings Modal address (routes.md)", () => {
     ]);
     expect(detail("settings=models&add=provider")).toEqual(["models", { add: "provider" }, { add: "provider" }]);
     expect(detail("settings=apps&add=mcp")).toEqual(["apps", { add: "mcp" }, { add: "mcp" }]);
+    for (const show of ["sign-in", "agents"])
+      expect(detail(`settings=account&show=${show}`)).toEqual(["account", { show }, { show }]);
     // Tasks and the Bot Panel keep `view` of the page below Settings.
     expect(detail("settings=apps&show=connected&view=board")).toEqual([
       "apps",
@@ -109,9 +111,13 @@ describe("the tab list", () => {
   });
 
   it("owns each parameter, and each search entry opens a page that exists", () => {
-    expect(settingsParamNames().sort()).toEqual([
+    expect(settingsParamNames().sort((a, b) => (a < b ? -1 : 1))).toEqual([
       "add",
       "app",
+      "edit",
+      "error",
+      "error_description",
+      "linkFailed",
       "mcp",
       "pair",
       "provider",

@@ -51,6 +51,14 @@ export const TurnProblem = z.discriminatedUnion("code", [
   z.object({ code: z.literal("model_key"), vendor: z.string().nullable() }),
   /** The sign-in of the App expired. `app`: its toolkit slug. */
   z.object({ code: z.literal("app_sign_in"), app: z.string(), name: z.string() }),
+  /** A custom MCP server gave no result. `server`: its id. `resetsAt`: only for a limit, when the vendor gave a time. */
+  z.object({
+    code: z.literal("mcp"),
+    server: z.string(),
+    name: z.string(),
+    reason: z.enum(["sign-in", "not-connected", "limit"]),
+    resetsAt: Timestamp.nullable(),
+  }),
 ]);
 export type TurnProblem = z.infer<typeof TurnProblem>;
 

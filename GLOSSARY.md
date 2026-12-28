@@ -269,7 +269,7 @@ A time-limited lock on a Task. A Bot, or an external Coding Agent through the MC
 *Do not use*: Claim lock, reservation
 
 **MCP Control Plane**
-The Phase 2 authenticated Worker MCP server at `/mcp` (OAuth 2.1). External Coding Agents can query and claim Tasks, post to Channels, and message Bots. It never resolves Approvals, reads Vault Secrets, changes Policy, or deletes Bots or Memory. The User allows each agent on the consent screen and can remove it in Settings → Account → `Agents with access` (in Settings → Apps until M41).
+The Phase 2 authenticated Worker MCP server at `/mcp` (OAuth 2.1). External Coding Agents can query and claim Tasks, post to Channels, and message Bots. It never resolves Approvals, reads Vault Secrets, changes Policy, or deletes Bots or Memory. The User allows each agent on the consent screen and can remove it in Settings → Account → `Agents with access`.
 *Do not use*: External API, control server
 
 ## Memory

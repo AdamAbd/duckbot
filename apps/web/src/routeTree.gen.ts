@@ -110,6 +110,7 @@ import { Route as ApiGroupsGroupStateRouteImport } from './routes/api/groups.$gr
 import { Route as ApiGroupsGroupSummaryRouteImport } from './routes/api/groups.$group.summary'
 import { Route as ApiGroupsGroupWsTicketRouteImport } from './routes/api/groups.$group.ws-ticket'
 import { Route as ApiMcpIdRefreshRouteImport } from './routes/api/mcp.$id.refresh'
+import { Route as ApiMcpIdSignInRouteImport } from './routes/api/mcp.$id.sign-in'
 import { Route as ApiMcpIdToolsRouteImport } from './routes/api/mcp.$id.tools'
 import { Route as ApiMcpSignInsIdRouteImport } from './routes/api/mcp.sign-ins.$id'
 import { Route as ApiSettingsModelsCatalogRouteImport } from './routes/api/settings.models.catalog'
@@ -675,6 +676,11 @@ const ApiMcpIdRefreshRoute = ApiMcpIdRefreshRouteImport.update({
   path: '/refresh',
   getParentRoute: () => ApiMcpIdRoute,
 } as any)
+const ApiMcpIdSignInRoute = ApiMcpIdSignInRouteImport.update({
+  id: '/sign-in',
+  path: '/sign-in',
+  getParentRoute: () => ApiMcpIdRoute,
+} as any)
 const ApiMcpIdToolsRoute = ApiMcpIdToolsRouteImport.update({
   id: '/tools',
   path: '/tools',
@@ -1035,6 +1041,7 @@ export interface FileRoutesByFullPath {
   '/api/groups/$group/summary': typeof ApiGroupsGroupSummaryRoute
   '/api/groups/$group/ws-ticket': typeof ApiGroupsGroupWsTicketRoute
   '/api/mcp/$id/refresh': typeof ApiMcpIdRefreshRoute
+  '/api/mcp/$id/sign-in': typeof ApiMcpIdSignInRoute
   '/api/mcp/$id/tools': typeof ApiMcpIdToolsRoute
   '/api/mcp/sign-ins/$id': typeof ApiMcpSignInsIdRoute
   '/api/settings/models/catalog': typeof ApiSettingsModelsCatalogRoute
@@ -1184,6 +1191,7 @@ export interface FileRoutesByTo {
   '/api/groups/$group/summary': typeof ApiGroupsGroupSummaryRoute
   '/api/groups/$group/ws-ticket': typeof ApiGroupsGroupWsTicketRoute
   '/api/mcp/$id/refresh': typeof ApiMcpIdRefreshRoute
+  '/api/mcp/$id/sign-in': typeof ApiMcpIdSignInRoute
   '/api/mcp/$id/tools': typeof ApiMcpIdToolsRoute
   '/api/mcp/sign-ins/$id': typeof ApiMcpSignInsIdRoute
   '/api/settings/models/catalog': typeof ApiSettingsModelsCatalogRoute
@@ -1334,6 +1342,7 @@ export interface FileRoutesById {
   '/api/groups/$group/summary': typeof ApiGroupsGroupSummaryRoute
   '/api/groups/$group/ws-ticket': typeof ApiGroupsGroupWsTicketRoute
   '/api/mcp/$id/refresh': typeof ApiMcpIdRefreshRoute
+  '/api/mcp/$id/sign-in': typeof ApiMcpIdSignInRoute
   '/api/mcp/$id/tools': typeof ApiMcpIdToolsRoute
   '/api/mcp/sign-ins/$id': typeof ApiMcpSignInsIdRoute
   '/api/settings/models/catalog': typeof ApiSettingsModelsCatalogRoute
@@ -1485,6 +1494,7 @@ export interface FileRouteTypes {
     | '/api/groups/$group/summary'
     | '/api/groups/$group/ws-ticket'
     | '/api/mcp/$id/refresh'
+    | '/api/mcp/$id/sign-in'
     | '/api/mcp/$id/tools'
     | '/api/mcp/sign-ins/$id'
     | '/api/settings/models/catalog'
@@ -1634,6 +1644,7 @@ export interface FileRouteTypes {
     | '/api/groups/$group/summary'
     | '/api/groups/$group/ws-ticket'
     | '/api/mcp/$id/refresh'
+    | '/api/mcp/$id/sign-in'
     | '/api/mcp/$id/tools'
     | '/api/mcp/sign-ins/$id'
     | '/api/settings/models/catalog'
@@ -1783,6 +1794,7 @@ export interface FileRouteTypes {
     | '/api/groups/$group/summary'
     | '/api/groups/$group/ws-ticket'
     | '/api/mcp/$id/refresh'
+    | '/api/mcp/$id/sign-in'
     | '/api/mcp/$id/tools'
     | '/api/mcp/sign-ins/$id'
     | '/api/settings/models/catalog'
@@ -2594,6 +2606,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiMcpIdRefreshRouteImport
       parentRoute: typeof ApiMcpIdRoute
     }
+    '/api/mcp/$id/sign-in': {
+      id: '/api/mcp/$id/sign-in'
+      path: '/sign-in'
+      fullPath: '/api/mcp/$id/sign-in'
+      preLoaderRoute: typeof ApiMcpIdSignInRouteImport
+      parentRoute: typeof ApiMcpIdRoute
+    }
     '/api/mcp/$id/tools': {
       id: '/api/mcp/$id/tools'
       path: '/tools'
@@ -3358,11 +3377,13 @@ const ApiGroupsRouteWithChildren = ApiGroupsRoute._addFileChildren(
 
 interface ApiMcpIdRouteChildren {
   ApiMcpIdRefreshRoute: typeof ApiMcpIdRefreshRoute
+  ApiMcpIdSignInRoute: typeof ApiMcpIdSignInRoute
   ApiMcpIdToolsRoute: typeof ApiMcpIdToolsRoute
 }
 
 const ApiMcpIdRouteChildren: ApiMcpIdRouteChildren = {
   ApiMcpIdRefreshRoute: ApiMcpIdRefreshRoute,
+  ApiMcpIdSignInRoute: ApiMcpIdSignInRoute,
   ApiMcpIdToolsRoute: ApiMcpIdToolsRoute,
 }
 

@@ -37,7 +37,7 @@ Use `/404` and `/500` to check the pages.
 | `/tasks?view=board` | Task Kanban board view | 2 (M7) |
 | `/tasks?view=board&bot=<bot>&status=<status>&label=<label>` | Kanban filtered by Bot, status, and label (each filter is optional; the List view uses the same filters) | 2 (M7) |
 | `/tasks?task=<id>` | Tasks with the 400 px Task detail panel open (works with `view=board` and the filters) | 2 (M7) |
-| `/oauth/consent` | Consent screen for an external Coding Agent (MCP Control Plane, OAuth 2.1). Better Auth adds a signed query | 2 (M7) |
+| `/oauth/consent` | Consent screen for an external Coding Agent (MCP Control Plane, OAuth 2.1). Better Auth adds a signed query. `Allow` and `Deny` send the browser back to the registered address of the agent (`Deny` with `access_denied`). `Access denied` shows only when no safe address exists. An old or changed link shows `This link has expired` | 2 (M7) |
 | `/routines` | Read-only week-strip Routine agenda with one card for each day, and the sections `Paused` and `Triggers` | 1 (M2) |
 | `/routines?bot=<bot>` | Agenda, paused Routines, and Triggers of one Bot. The filter shows as a pill that the User can close | 1 (M2) |
 | `/routines?week=<date>&day=<date>` | The week of a date (`YYYY-MM-DD`), and one selected day. `day` without `week` shows its week. An invalid date shows the current week | 1 (M2) |
@@ -156,14 +156,14 @@ In a window below 1024 px, the right panel covers the page until the User closes
 
 Open the Settings Modal on any route using `?settings=<tab>` (full-screen on mobile; `?settings` opens the mobile settings list). The text in `Search settings` is not in the URL.
 
-The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `add=skill`, `add=cloud`, `slot`, `q` (Apps, Skills, one vendor, and Models on a phone), `show` (Apps, Usage, Models, and one vendor), `app` (Apps), `skill`, `mcp`, `review`, and `pair`. It has no `bots` or `email` tab. An unknown value of `settings` opens Account, and an unknown parameter opens the first page of the tab. The other parameters below are planned for M11, M23, M27, M28, and M35 to M47:
+The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `add=skill`, `add=cloud`, `slot`, `q` (Apps, Skills, one vendor, and Models on a phone), `show` (Account, Apps, Usage, Models, and one vendor), `edit`, `linkFailed`, `error`, and `error_description` (Ways to sign in), `app` (Apps), `skill`, `mcp`, `review`, and `pair`. It has no `bots` or `email` tab. An unknown value of `settings` opens Account, and an unknown parameter opens the first page of the tab. The other parameters below are planned for M11, M23, M27, M28, and M35 to M47:
 
 - `?settings` — The list of tabs, on mobile and in a web window below 768 px. A wider window shows Account beside the list
 - `?settings=account` — Account: name, picture, and email, then one row for each part, and log out
 - `?settings=account&edit=name` — Name and picture. The picture is planned for [M41](../roadmap/phase-3-account.md)
-- `?settings=account&view=sign-in` — Ways to sign in: link and unlink. `&edit=password` changes the password (M41)
+- `?settings=account&show=sign-in` — Ways to sign in: link and unlink. `&edit=password` sets the first password, and M41 adds its change. The name is `show`, because `view` belongs to Tasks and to the Bot Panel. After a link that failed, the provider sends the browser here with `&linkFailed=<provider>&error=<code>`. The page shows the reason one time and removes these parameters. The mobile app and the Desktop open this address in the browser, without a session token
 - `?settings=account&view=devices` — Where the User is logged in. `&confirm=others` logs out all other devices (M41)
-- `?settings=account&view=agents` — Coding Agents with access through the MCP Control Plane
+- `?settings=account&show=agents` — Coding Agents with access through the MCP Control Plane. Before #217, this list was in `?settings=apps`, and that address opens the App catalog
 - `?settings=account&data=download` — Download the User data. `&data=delete` deletes the account in two steps ([M42](../roadmap/phase-3-account.md))
 - `?settings=account&view=server` — The User's own server: version, backups, and commands. Hidden on the Duck Bot server ([M11](../roadmap/phase-3.md))
 - `?settings=general` — General (Theme, Send with, Advanced Mode, Time zone, and Open at login)
@@ -190,7 +190,7 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `
 - `?settings=apps&add=key` — Add the Composio BYOK Key (dialog on desktop, bottom sheet on mobile). Planned. In the current code, the dialog has no URL
 - `?settings=apps&q=<query>` — Filtered App catalog search results
 - `?settings=apps&add=mcp` — Add a custom HTTPS MCP server, with a Vault Secret or an OAuth sign-in if it needs one
-- `?settings=apps&mcp=<id>` — One custom MCP server: status and per-tool Action Class review
+- `?settings=apps&mcp=<id>` — One MCP server, custom or from the catalog: status and per-tool Action Class review
 - `?settings=skills` — Skill catalog: topics and the most installed Skills. The button at the top opens installed Skills. The catalog and the four parameters `view=topics`, `topic`, `q`, and `add=upload` are planned for [M45](../roadmap/phase-3-skills.md)
 - `?settings=skills&view=topics` — All topics
 - `?settings=skills&topic=<topic>` — One topic, for example `official` or `writing`

@@ -234,22 +234,22 @@ describe("SettingsHost", () => {
     });
     render(
       <Providers client={client}>
-        <MemoryNavigation initial="/?settings=account">
+        <MemoryNavigation initial="/?settings=account&show=sign-in">
           <SettingsHost />
         </MemoryNavigation>
       </Providers>,
     );
     expect(await screen.findByText("@alexdev", {}, { timeout: 5000 })).toBeTruthy();
     expect(await screen.findByText("Account ID 123456")).toBeTruthy();
-    expect(screen.getAllByText(USER.email)).toHaveLength(2);
-    fireEvent.click(await screen.findByRole("button", { name: "Unlink · GitHub" }));
+    expect(screen.getByText(USER.email)).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "GitHub options" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Unlink" }));
     expect(unlinkAccount).not.toHaveBeenCalled();
     fireEvent.click(await screen.findByRole("button", { name: "Unlink" }));
     await waitFor(() => expect(unlinkAccount).toHaveBeenCalledWith("github-row"));
     await waitFor(() => expect(screen.queryByText("@alexdev")).toBeNull());
-    expect(
-      ((await screen.findByRole("button", { name: "Linked · Email and password" })) as HTMLButtonElement).disabled,
-    ).toBe(true);
+    // No provider is on, so the password is the last method that works.
+    expect(screen.queryByRole("button", { name: "Email and password options" })).toBeNull();
   });
   it("saves a Model key straight to Vault and never shows it", async () => {
     const saveSecret = vi.fn(async (body: { value: string }) => ({

@@ -292,7 +292,7 @@ export function createApiClient(options: ApiClientOptions) {
       authPost(AUTH_PATHS.linkSocial, {
         provider,
         callbackURL,
-        errorCallbackURL: callbackURL + "&linkFailed=1",
+        errorCallbackURL: `${callbackURL}&linkFailed=${provider}`,
         disableRedirect: true,
       }) as Promise<{ url?: string }>,
     signInSocial: (provider: "google" | "github", callbackURL: string) =>
@@ -501,6 +501,8 @@ export function createApiClient(options: ApiClientOptions) {
     confirmMcpTools: (id: string, body: RouteBody<"confirmMcpTools">) =>
       call("confirmMcpTools", { params: { id }, body }),
     refreshMcpServer: (id: string) => call("refreshMcpServer", { params: { id } }),
+    signInMcpServer: (id: string, body: RouteBody<"signInMcpServer">) =>
+      call("signInMcpServer", { params: { id }, body }),
     removeMcpServer: (id: string) => call("removeMcpServer", { params: { id } }),
 
     // ---- Skills ----

@@ -959,6 +959,9 @@ export class BotAgent extends Agent<HarnessEnv> {
         onSignInExpired: (app) => {
           active.problem = { code: "app_sign_in", app: app.toolkit, name: app.name };
         },
+        onMcpProblem: (problem) => {
+          active.problem = problem;
+        },
         resumedTools:
           input.resume && input.parentRunId
             ? this.approvals()
@@ -2187,7 +2190,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     settings: BotSettings,
     background: boolean,
     ledger?: SecretLedger,
-    options: Pick<AppToolsOptions, "onSignInExpired"> & Pick<McpToolsOptions, "resumedTools"> = {},
+    options: Pick<AppToolsOptions, "onSignInExpired"> & Pick<McpToolsOptions, "resumedTools" | "onMcpProblem"> = {},
   ): Promise<HarnessTool[]> {
     const hub = await this.hub();
     const port = hub as unknown as HubPort;
@@ -2232,6 +2235,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       ...(await mcpTools(port, settings.policy, {
         disabledServers: () => this.settings().disabledMcpServers,
         resumedTools: options.resumedTools ?? [],
+        onMcpProblem: options.onMcpProblem,
       })),
     );
     tools.push(
