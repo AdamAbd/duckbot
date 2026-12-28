@@ -32,7 +32,7 @@ export interface SlotPickerProps {
   title: string;
   slots: ModelSlots;
   vendors: VendorEntry[];
-  /** The first choice of a slot that can be empty: `Same as main` or `None`. */
+  /** The first choice of a slot that can be empty: `Same as main`, `None`, or `Default` for one Bot. */
   empty?: string;
   /** Phone: providers in a row, and Effort below the Models. */
   phone: boolean;
@@ -129,6 +129,15 @@ export function SlotPicker({
     </Button>
   );
 
+  const emptyItem = empty ? (
+    <ToggleGroupItem value={NONE_VALUE} className={line}>
+      <Text as="span" className="min-w-0 flex-1 text-left text-sm">
+        {empty}
+      </Text>
+      {selected === NONE_VALUE ? <Icon as={Check} /> : null}
+    </ToggleGroupItem>
+  ) : null;
+
   const models = (
     <>
       <Text className="text-sm text-muted-foreground">
@@ -146,14 +155,7 @@ export function SlotPicker({
           }}
           className="w-full flex-col items-stretch gap-1"
         >
-          {empty && !query ? (
-            <ToggleGroupItem value={NONE_VALUE} className={line}>
-              <Text as="span" className="min-w-0 flex-1 text-left text-sm">
-                {empty}
-              </Text>
-              {selected === NONE_VALUE ? <Icon as={Check} /> : null}
-            </ToggleGroupItem>
-          ) : null}
+          {query ? null : emptyItem}
           {rows.map(({ v, ref }) => {
             const key = encodeModel(ref);
             return (
@@ -200,12 +202,14 @@ export function SlotPicker({
         type="single"
         orientation="vertical"
         aria-label={title}
-        value={agent === shownAgent ? shownAgent : ""}
+        value={agent === shownAgent ? shownAgent : selected}
         onValueChange={(next: string) => {
-          if (next) setAgent(shownAgent);
+          if (next === NONE_VALUE) setModel(null);
+          else if (next) setAgent(shownAgent);
         }}
-        className="w-full flex-col items-stretch"
+        className="w-full flex-col items-stretch gap-1"
       >
+        {emptyItem}
         <ToggleGroupItem value={shownAgent} className={line}>
           <Logo app={AGENT_LOGOS[shownAgent]} name={CODING_AGENT_LABELS[shownAgent]} />
           <Text as="span" className="min-w-0 flex-1 text-left text-sm">

@@ -1,77 +1,92 @@
 import { useApps, useBotSettings, useMcpServers } from "@duckbot/data";
 import type { Bot } from "@duckbot/domain";
-import { Box, Button, Icon, Switch, Text, type ListSectionItem } from "@duckbot/ui";
-import { Monitor, Plus } from "lucide-react";
+import { Box, Button, Icon, ListSection, Switch, Text, type ListSectionItem } from "@duckbot/ui";
+import { Blocks, Plus } from "lucide-react";
+import { LoadFailure } from "../../desk/load-failure";
 import { appLogo } from "../../settings/catalog";
+import { connectionProblem } from "../../settings/pages/app-connect";
 import { ErrorState, LoadingRows, Logo, errorMessage } from "../../settings/parts";
-import { Cards, Lead, useOptimisticSettings } from "./parts";
+import { Lead, useOptimisticSettings } from "./parts";
 
-export function BotAppsView({ bot, onMore }: { bot: Bot; onMore: () => void }) {
+/** `Apps` of one Bot (Figma 12.02 J6). An App that is off stays connected for the other Bots. */
+export function BotAppsView({
+  bot,
+  onMore,
+  onApp,
+}: {
+  bot: Bot;
+  onMore: () => void;
+  /** The page of one App in Settings. */
+  onApp: (toolkit: string) => void;
+}) {
   const settings = useBotSettings(bot.slug);
   const apps = useApps();
   const mcp = useMcpServers();
   const optimistic = useOptimisticSettings(bot.slug);
-  if (settings.isPending || apps.isPending) return <LoadingRows rows={3} />;
+  if (settings.isPending || apps.isPending || mcp.isPending) return <LoadingRows rows={3} />;
   if (settings.isError) return <ErrorState error={settings.error} onRetry={() => settings.refetch()} />;
   if (apps.isError) return <ErrorState error={apps.error} onRetry={() => apps.refetch()} />;
   const s = settings.data;
-  const toggle = (key: "disabledApps" | "disabledMcpServers", id: string, on: boolean) => {
-    const next = on ? s[key].filter((x) => x !== id) : [...new Set([...s[key], id])];
+  const toggle = (key: "disabledApps" | "disabledMcpServers", id: string) => (on: boolean) => {
+    const others = (optimistic.latest() ?? s)[key].filter((x) => x !== id);
+    const next = on ? others : [...others, id];
     optimistic.update({ [key]: next }, { [key]: next });
   };
   const items: ListSectionItem[] = [
-    ...apps.data.connections.map((c) => ({
-      id: c.toolkit,
-      media: <Logo app={appLogo(c.toolkit)} name={c.name} />,
-      title: c.name,
-      description:
-        c.status === "connected" ? (
+    ...apps.data.connections.map((c) => {
+      const on = !s.disabledApps.includes(c.toolkit);
+      const ready = c.status === "connected";
+      return {
+        id: c.toolkit,
+        media: <Logo app={appLogo(c.toolkit)} name={c.name} />,
+        title: c.name,
+        description: !ready ? (
+          <Text as="span" className="text-destructive">
+            {connectionProblem(c)}
+          </Text>
+        ) : on ? (
           (c.accountLabel ?? "Connected")
         ) : (
-          <Text as="span" className="text-destructive">
-            Sign-in expired
-          </Text>
+          "Off"
         ),
-      actions:
-        c.status === "connected" ? (
-          <Switch
-            aria-label={c.name}
-            checked={!s.disabledApps.includes(c.toolkit)}
-            onCheckedChange={(on: boolean) => toggle("disabledApps", c.toolkit, on)}
-          />
+        actions: ready ? (
+          <Switch aria-label={c.name} checked={on} onCheckedChange={toggle("disabledApps", c.toolkit)} />
         ) : (
-          <Button variant="outline" size="sm" onClick={onMore}>
-            Reconnect
+          <Button variant="outline" size="sm" aria-label={`Sign in to ${c.name}`} onClick={() => onApp(c.toolkit)}>
+            Sign in
           </Button>
         ),
-    })),
-    ...(mcp.data ?? []).map((m) => ({
-      id: `mcp-${m.id}`,
-      media: <Icon as={Monitor} className="size-4" />,
-      title: m.name,
-      description: "Custom MCP",
-      actions: (
-        <Switch
-          aria-label={m.name}
-          checked={!s.disabledMcpServers.includes(m.id)}
-          onCheckedChange={(on: boolean) => toggle("disabledMcpServers", m.id, on)}
-        />
-      ),
-    })),
-    {
-      id: "more",
-      media: <Icon as={Plus} className="size-4" />,
-      title: "More apps",
-      description: "Connect in Settings",
-      chevron: true,
-      onSelect: onMore,
-    },
+      };
+    }),
+    ...(mcp.data ?? []).map((m) => {
+      const on = !s.disabledMcpServers.includes(m.id);
+      return {
+        id: `mcp-${m.id}`,
+        media: <Icon as={Blocks} className="size-4" />,
+        title: m.name,
+        description: on ? "Custom MCP" : "Off",
+        actions: <Switch aria-label={m.name} checked={on} onCheckedChange={toggle("disabledMcpServers", m.id)} />,
+      };
+    }),
   ];
   return (
     <Box className="flex flex-col gap-5">
       <Lead>Pick the apps {bot.name} can use.</Lead>
-      <Cards items={items} />
+      {items.length > 0 ? <ListSection items={items} /> : null}
+      {mcp.isError ? <LoadFailure subject="your custom MCP servers" onRetry={() => mcp.refetch()} /> : null}
       {optimistic.error ? <Text className="text-sm text-destructive">{errorMessage(optimistic.error)}</Text> : null}
+      <ListSection
+        items={[
+          {
+            id: "more",
+            media: <Icon as={Plus} className="size-4" />,
+            title: "More apps",
+            description: "Connect in Settings",
+            chevron: true,
+            onSelect: onMore,
+          },
+        ]}
+      />
     </Box>
   );
 }

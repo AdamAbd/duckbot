@@ -1,7 +1,14 @@
 // @vitest-environment jsdom
 import { Toaster, duckAvatarSrc } from "@duckbot/ui";
 import { ApiError } from "@duckbot/data";
-import { applyPolicyUpdate, presetPolicy, type BotSettings, type UpdatePolicyInput } from "@duckbot/domain";
+import {
+  applyPolicyUpdate,
+  presetPolicy,
+  type BotSettings,
+  type BrainOverrides,
+  type ModelSlots,
+  type UpdatePolicyInput,
+} from "@duckbot/domain";
 import { onlineManager } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
@@ -417,59 +424,343 @@ describe("BotPanelHost · Policy", () => {
   });
 });
 
-describe("BotPanelHost · Computer", () => {
-  it("shows the read-only folder list from the Desktop app allowlist", async () => {
-    mount("/chat/chief-of-staff?panel=profile&view=computers", {
-      getBotSettings: async () => settings({ execution: "desktop" }),
+/** A server that keeps the settings of the Bot. */
+function botServer(over: Partial<BotSettings> = {}) {
+  let saved = settings(over);
+  const api = {
+    getBotSettings: vi.fn(async () => saved),
+    updateBotSettings: vi.fn(async (_bot: string, body: Partial<BotSettings>) => (saved = { ...saved, ...body })),
+    setBotBrain: vi.fn(async (_bot: string, brain: BrainOverrides) => (saved = { ...saved, brain })),
+  };
+  return { api, saved: () => saved };
+}
+const REFUSED = new ApiError(500, "internal", "Internal error");
+const checked = async (role: "switch" | "radio", name: string | RegExp) =>
+  (await screen.findByRole(role, { name })).getAttribute("aria-checked");
+
+describe("BotPanelHost · Models", () => {
+  const model = (vendor: "openai" | "anthropic", id: string) => ({ vendor, model: id });
+  const entry = (vendor: "openai" | "anthropic", label: string, id: string) => ({
+    vendor,
+    label,
+    baseUrl: null,
+    models: [{ id, enabled: true }],
+    hasKey: true,
+    keyHint: null,
+    usedBySlots: [],
+    createdAt: BOT.createdAt,
+  });
+  const defaults: ModelSlots = {
+    main: { model: model("openai", "gpt-5.5"), effort: "high" },
+    background: null,
+    backup: null,
+  };
+  const OPUS = { model: model("anthropic", "claude-opus-5-5"), effort: "medium" as const };
+  function open(brain: BrainOverrides = {}, methods: object = {}) {
+    const server = botServer({ brain });
+    const href = mount(`${PROFILE}&view=models`, {
+      ...server.api,
+      getModelSlots: async () => defaults,
+      listVendors: async () => [
+        entry("openai", "OpenAI", "gpt-5.5"),
+        entry("anthropic", "Anthropic", "claude-opus-5-5"),
+      ],
       getComputers: async () => ({
-        desktops: [
-          {
-            id: "dsk_0123456789abcdefghijklmnop",
-            name: "Test Mac",
-            platform: "macos",
-            appVersion: "0.1.0",
-            presence: "online",
-            pairedAt: "2026-01-01T00:00:00.000Z",
-            lastSeenAt: "2026-01-01T00:00:00.000Z",
-            folders: [{ path: "/tmp/proof-repo", name: "proof-repo" }],
-            foldersUpdatedAt: "2026-01-01T00:00:00.000Z",
-            agents: [],
-            agentsCheckedAt: null,
-            activeRuns: 0,
-          },
-        ],
+        desktops: [],
         computer: { hasKey: false, status: "none", computer: null, agents: [], checkedAt: null },
       }),
+      ...methods,
     });
-    expect(await screen.findByText("Test Mac")).toBeTruthy();
-    expect(screen.getByText("Private to this Bot. Choose a project only when needed.")).toBeTruthy();
-    expect(screen.getByRole("combobox", { name: "Working folder" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Add folder" })).toBeNull();
+    return { ...server, href };
+  }
+  const card = (name: RegExp) => screen.findByRole("button", { name });
+  const openPicker = async (name: string) => {
+    fireEvent.click(await card(new RegExp(`^${name}`)));
+    return within(await screen.findByRole("dialog", { name }));
+  };
+  const models = (picker: ReturnType<typeof within>, name: string) =>
+    within(picker.getByRole("radiogroup", { name })).getAllByRole("radio");
+
+  it("shows the three cards, with the Models of Settings as `Default`", async () => {
+    open({ backup: OPUS });
+    expect(await screen.findByText(`What ${BOT.name} thinks with`)).toBeTruthy();
+    expect((await card(/^Main model/)).textContent).toMatch(/Chat and main work\..*GPT-5\.5.*Default/);
+    expect((await card(/^Background model/)).textContent).toMatch(/Same as main.*Default/);
+    expect((await card(/^Backup model/)).textContent).toMatch(/Opus 5\.5.*Medium/);
+  });
+
+  it("has `Default` first in each picker, and it removes the own choice", async () => {
+    const { api, saved } = open({ main: OPUS, background: OPUS, backup: OPUS });
+    for (const name of ["Main model", "Background model", "Backup model"]) {
+      const picker = await openPicker(name);
+      const [first] = models(picker, name);
+      expect(first!.textContent).toBe("Default");
+      fireEvent.click(first!);
+      await waitFor(() => expect(first!.getAttribute("aria-checked")).toBe("true"));
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("dialog", { name })).toBeNull());
+    }
+    expect(api.setBotBrain).toHaveBeenCalledTimes(3);
+    expect(saved().brain).toEqual({});
+  });
+
+  it("saves a Model and its Effort in two quick steps, only for this Bot", async () => {
+    const { api, saved } = open();
+    const picker = await openPicker("Main model");
+    fireEvent.click(picker.getByRole("radio", { name: "Anthropic" }));
+    fireEvent.click(picker.getByRole("radio", { name: /Opus 5\.5/ }));
+    fireEvent.click(await picker.findByRole("radio", { name: "Low" }));
+    await waitFor(() => expect(saved().brain).toEqual({ main: { ...OPUS, effort: "low" } }));
+    expect(api.setBotBrain).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not lose a choice while an earlier save waits", async () => {
+    let answer = () => {};
+    const { api, saved } = open();
+    const save = api.setBotBrain.getMockImplementation()!;
+    api.setBotBrain.mockImplementationOnce(async (bot, brain) => {
+      await new Promise<void>((resolve) => (answer = resolve));
+      return save(bot, brain);
+    });
+    for (const name of ["Main model", "Backup model"]) {
+      const picker = await openPicker(name);
+      fireEvent.click(picker.getByRole("radio", { name: "Anthropic" }));
+      fireEvent.click(picker.getByRole("radio", { name: /Opus 5\.5/ }));
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("dialog", { name })).toBeNull());
+    }
+    await waitFor(() => expect(api.setBotBrain).toHaveBeenCalledTimes(1));
+    answer();
+    await waitFor(() => expect(saved().brain).toEqual({ main: OPUS, backup: OPUS }));
+  });
+
+  it("a failed change shows the saved Model and an error", async () => {
+    const { api, saved } = open({ main: OPUS });
+    api.setBotBrain.mockRejectedValueOnce(REFUSED);
+    const picker = await openPicker("Main model");
+    fireEvent.click(models(picker, "Main model")[0]!);
+    expect(await picker.findByText("Internal error")).toBeTruthy();
+    expect(models(picker, "Main model")[1]!.getAttribute("aria-checked")).toBe("true");
+    expect(saved().brain).toEqual({ main: OPUS });
+  });
+
+  it("offers Coding Agents only in Main model, with `Default` before them, and links to Computers", async () => {
+    const { saved, href } = open();
+    let picker = await openPicker("Main model");
+    fireEvent.click(picker.getByRole("radio", { name: "Codex" }));
+    const [first, codex] = models(picker, "Main model");
+    expect(first!.textContent).toBe("Default");
+    fireEvent.click(codex!);
+    await waitFor(() => expect(saved().brain).toEqual({ agent: "codex" }));
+    expect(await screen.findByText(/Choose a Desktop or Instabox/)).toBeTruthy();
+    fireEvent.click(models(picker, "Main model")[0]!);
+    await waitFor(() => expect(saved().brain).toEqual({}));
+    fireEvent.click(models(picker, "Main model")[1]!);
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Main model" })).toBeNull());
+    picker = await openPicker("Backup model");
+    expect(picker.queryByRole("radio", { name: "Codex" })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Open Computers" }));
+    await waitFor(() => expect(href.current).toBe(`${PROFILE}&view=computers`));
   });
 });
 
-it("offers Coding Agents only in Main model and links to Computer setup", async () => {
-  const save = vi.fn(async () => settings({ brain: { agent: "codex" } }));
-  mount("/chat/chief-of-staff?panel=profile&view=models", {
-    getBotSettings: async () => settings(),
-    getModelSlots: async () => ({ main: null, backup: null, background: null }),
-    getComputers: async () => ({
-      desktops: [],
-      computer: { hasKey: false, status: "none", computer: null, agents: [], checkedAt: null },
-    }),
-    listVendors: async () => [],
-    setBotBrain: save,
+describe("BotPanelHost · Apps", () => {
+  const app = (toolkit: string, name: string, over: object = {}) => ({
+    toolkit,
+    name,
+    status: "connected",
+    accountLabel: "Work",
+    connectedAt: BOT.createdAt,
+    updatedAt: BOT.createdAt,
+    ...over,
   });
-  const trigger = await screen.findByRole("combobox", { name: "Main model" });
-  fireEvent.click(trigger);
-  const codex = await screen.findByRole("option", { name: "Codex" });
-  fireEvent.pointerDown(codex);
-  fireEvent.click(codex);
-  await waitFor(() => expect(save).toHaveBeenCalledWith("chief-of-staff", { agent: "codex" }));
-  expect(await screen.findByText(/Choose a Desktop or Instabox/)).toBeTruthy();
-  fireEvent.click(screen.getByRole("combobox", { name: "Background model" }));
-  await screen.findByRole("listbox");
-  expect(screen.queryByRole("option", { name: "Codex" })).toBeNull();
+  function open(over: Partial<BotSettings> = {}, methods: object = {}) {
+    const server = botServer(over);
+    const href = mount(`${PROFILE}&view=apps`, {
+      ...server.api,
+      listApps: async () => ({
+        configured: true,
+        catalog: [],
+        connections: [app("gmail", "Gmail"), app("slack", "Slack"), app("github", "GitHub", { status: "expired" })],
+      }),
+      listMcpServers: async () => [{ id: "mcp_1", name: "Notes" }],
+      ...methods,
+    });
+    return { ...server, href };
+  }
+
+  it("has one switch for each App and custom MCP server, and changes only this Bot", async () => {
+    const { api, saved } = open({ disabledApps: ["slack"] });
+    expect(await checked("switch", "Gmail")).toBe("true");
+    expect(await checked("switch", "Slack")).toBe("false");
+    // Two quick changes: the second one keeps the first.
+    fireEvent.click(screen.getByRole("switch", { name: "Gmail" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Slack" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Notes" }));
+    await waitFor(() => expect(api.updateBotSettings).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(saved()).toMatchObject({ disabledApps: ["gmail"], disabledMcpServers: ["mcp_1"] }));
+    expect(await checked("switch", "Gmail")).toBe("false");
+    expect(await checked("switch", "Slack")).toBe("true");
+  });
+
+  it("opens the page of an App that needs a new sign-in", async () => {
+    const { href } = open();
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in to GitHub" }));
+    await waitFor(() => expect(href.current).toBe(`${PROFILE}&view=apps&settings=apps&app=github`));
+  });
+
+  it("a failed change returns to the saved choice", async () => {
+    const { api } = open();
+    api.updateBotSettings.mockRejectedValue(REFUSED);
+    for (const name of ["Gmail", "Notes"]) {
+      fireEvent.click(await screen.findByRole("switch", { name }));
+      expect(await screen.findByText("Internal error")).toBeTruthy();
+      await waitFor(async () => expect(await checked("switch", name)).toBe("true"));
+    }
+  });
+
+  it("says when the custom MCP servers did not load", async () => {
+    const listMcpServers = vi.fn(async () => [{ id: "mcp_1", name: "Notes" }]).mockRejectedValueOnce(REFUSED);
+    open({}, { listMcpServers });
+    expect(await screen.findByText("Could not load your custom MCP servers")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("switch", { name: "Notes" })).toBeTruthy();
+  });
+});
+
+describe("BotPanelHost · Skills", () => {
+  const skill = (slug: string, name: string, repo: string) => ({
+    slug,
+    name,
+    repo,
+    description: "Text",
+    commitSha: "a",
+  });
+  function open(over: Partial<BotSettings> = {}) {
+    const server = botServer(over);
+    mount(`${PROFILE}&view=skills`, {
+      ...server.api,
+      listSkills: async () => [
+        skill("weekly-report", "Weekly report", "acme/skills"),
+        skill("pr-review", "Pull request review", "northwind/tools"),
+      ],
+      listSkillUpdates: async () => [{ slug: "weekly-report", fromCommitSha: "a", toCommitSha: "b", version: null }],
+    });
+    return server;
+  }
+
+  it("shows the name and the publisher of each Skill, with one switch", async () => {
+    const { saved } = open({ disabledSkills: ["pr-review"] });
+    expect(await screen.findByText("By acme · Update ready")).toBeTruthy();
+    expect(screen.getByText("By northwind")).toBeTruthy();
+    expect(screen.queryByText("Text")).toBeNull();
+    expect(await checked("switch", "Pull request review")).toBe("false");
+    fireEvent.click(screen.getByRole("switch", { name: "Weekly report" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Pull request review" }));
+    await waitFor(() => expect(saved().disabledSkills).toEqual(["weekly-report"]));
+  });
+
+  it("a failed change returns to the saved choice", async () => {
+    const { api } = open();
+    api.updateBotSettings.mockRejectedValueOnce(REFUSED);
+    fireEvent.click(await screen.findByRole("switch", { name: "Weekly report" }));
+    expect(await screen.findByText("Internal error")).toBeTruthy();
+    await waitFor(async () => expect(await checked("switch", "Weekly report")).toBe("true"));
+  });
+});
+
+describe("BotPanelHost · Computers", () => {
+  const ID = "dsk_0123456789abcdefghijklmnop";
+  const APP = "/Users/sam/Code/app";
+  const SITE = "/Users/sam/Code/site";
+  function open(over: Partial<BotSettings> = {}, paths = [APP, SITE]) {
+    const server = botServer({ execution: "desktop", desktopId: ID, ...over });
+    const getComputers = vi.fn(async () => ({
+      desktops: [
+        {
+          id: ID,
+          name: "Test Mac",
+          platform: "macos",
+          appVersion: "0.1.0",
+          presence: "online",
+          pairedAt: BOT.createdAt,
+          lastSeenAt: BOT.createdAt,
+          folders: paths.map((path) => ({ path, name: path.split("/").at(-1) })),
+          foldersUpdatedAt: BOT.createdAt,
+          agents: [],
+          agentsCheckedAt: null,
+          activeRuns: 0,
+        },
+      ],
+      computer: {
+        hasKey: true,
+        status: "paused",
+        computer: { id: "cmp_1", name: "box", autoPauseMinutes: 30, createdAt: BOT.createdAt },
+        agents: [],
+        checkedAt: null,
+      },
+    }));
+    mount(`${PROFILE}&view=computers`, { ...server.api, getComputers });
+    return { ...server, getComputers };
+  }
+  const folders = async () => within(await screen.findByRole("group", { name: "Folders" }));
+  /** The text of the folder that has `Starts here`. */
+  const startsAt = async () => (await folders()).getAllByText("Starts here").map((e) => e.parentElement!.textContent);
+
+  it("shows the computer with its state, and all allowed folders with one start folder", async () => {
+    open({ workingFolder: SITE });
+    expect(await checked("radio", "Test Mac")).toBe("true");
+    expect(screen.getByText("Online")).toBeTruthy();
+    expect(screen.getByText("Cloud computer · Paused")).toBeTruthy();
+    expect((await folders()).getAllByRole("radio").map((r) => r.getAttribute("aria-label"))).toEqual([
+      "Private folder",
+      "~/Code/app",
+      "~/Code/site",
+    ]);
+    expect(await startsAt()).toEqual(["~/Code/siteStarts here"]);
+    // Only the Desktop app can allow a folder.
+    expect(screen.queryByRole("button", { name: "Add folder" })).toBeNull();
+  });
+
+  it("changes the start folder, and the private folder is the choice without a project", async () => {
+    const { api } = open();
+    expect(await startsAt()).toEqual(["Private folderStarts here"]);
+    fireEvent.click(await screen.findByRole("radio", { name: "~/Code/app" }));
+    await waitFor(async () => expect(await startsAt()).toEqual(["~/Code/appStarts here"]));
+    expect(api.updateBotSettings).toHaveBeenLastCalledWith(BOT.slug, { desktopId: ID, workingFolder: APP });
+    fireEvent.click(screen.getByRole("radio", { name: "Private folder" }));
+    await waitFor(() =>
+      expect(api.updateBotSettings).toHaveBeenLastCalledWith(BOT.slug, { desktopId: ID, workingFolder: null }),
+    );
+  });
+
+  it("a refused folder returns to the saved one and reads the folders again", async () => {
+    const { api, getComputers } = open({ workingFolder: SITE });
+    api.updateBotSettings.mockRejectedValueOnce(new ApiError(409, "conflict", "This folder is not allowed."));
+    fireEvent.click(await screen.findByRole("radio", { name: "~/Code/app" }));
+    expect(await screen.findByText("This folder is not allowed.")).toBeTruthy();
+    expect(await startsAt()).toEqual(["~/Code/siteStarts here"]);
+    await waitFor(() => expect(getComputers).toHaveBeenCalledTimes(2));
+  });
+
+  it("keeps a saved folder that the Desktop does not allow now, but the User cannot select it", async () => {
+    const { api } = open({ workingFolder: "/Users/sam/Code/old" });
+    expect(await screen.findByText(/Test Mac does not allow ~\/Code\/old now/)).toBeTruthy();
+    const old = screen.getByRole("radio", { name: "~/Code/old" });
+    expect(old.getAttribute("aria-disabled") ?? old.getAttribute("data-disabled")).not.toBeNull();
+    expect((await folders()).queryByText("Starts here")).toBeNull();
+    fireEvent.click(old);
+    expect(api.updateBotSettings).not.toHaveBeenCalled();
+  });
+
+  it("a failed change of the computer returns to the saved one", async () => {
+    const { api } = open();
+    api.updateBotSettings.mockRejectedValueOnce(REFUSED);
+    fireEvent.click(await screen.findByRole("radio", { name: "Duck Bot cloud" }));
+    expect(await screen.findByText("Internal error")).toBeTruthy();
+    expect(await checked("radio", "Test Mac")).toBe("true");
+  });
 });
 
 it("reads the saved review switch when the User opens Act freely again", async () => {
