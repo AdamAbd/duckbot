@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createApiClient, type ApiClient } from "@duckbot/data";
 import { toast } from "@duckbot/ui";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, expect, it, vi } from "vite-plus/test";
 import { SettingsHost } from "../settings-host";
 import { BOT, MemoryNavigation, Providers, Signed, USER, fakeClient, stubDom } from "../test-utils";
@@ -40,7 +40,8 @@ const check = ({ agent = "claude-code", desktopId = DESKTOP.id, five, week, at =
 const view = (checks: Check[], desktops = [DESKTOP]) => ({
   bots: {
     days: ["2026-12-28"],
-    rows: [{ botId: BOT.id, vendor: "openai", day: "2026-12-28", inputTokens: 5, outputTokens: 5, runs: 3 }],
+    rows: [{ botId: BOT.id, vendor: "openai", day: "2026-12-28", inputTokens: 5, outputTokens: 5, runs: 9 }],
+    runs: [{ botId: BOT.id, day: "2026-12-28", runs: 3 }],
   },
   codingAgents: {
     source: "desktop-statusline",
@@ -272,17 +273,131 @@ it("shows Loading, then an error with Try again", async () => {
   await screen.findByText("60%");
 });
 
-it("keeps the Duck Bot data in the Bots tab, with the time of the User", async () => {
+const DAYS = Array.from({ length: 30 }, (_, i) => iso(Date.parse("2026-11-29T12:00:00Z") + i * DAY).slice(0, 10));
+const openBots = async () => {
+  const tab = await screen.findByRole("tab", { name: "Bots" });
+  fireEvent.mouseDown(tab);
+  fireEvent.click(tab);
+};
+const bars = () => screen.getAllByRole("img", { name: /: \d+ runs?$/ }).map((bar) => bar.getAttribute("aria-label"));
+const list = (name: string) => within(screen.getByRole("group", { name })).getAllByRole("listitem");
+const texts = (name: string) => list(name).map((row) => row.textContent);
+async function choose(period: string) {
+  const menu = screen.getByRole("combobox", { name: "Period" });
+  fireEvent.mouseDown(menu);
+  fireEvent.click(menu);
+  const option = await screen.findByRole("option", { name: period });
+  fireEvent.pointerMove(option);
+  fireEvent.mouseMove(option);
+  fireEvent.click(option);
+}
+
+/** Runs and tokens of a period, as the server sends them. */
+const botsView = (days: string[], today = "2026-12-28") => {
+  const token = { inputTokens: 1_000_000, outputTokens: 200_000, runs: 40 };
+  return {
+    ...view([{ five: [40, NOW + 2 * HOUR] }]),
+    bots: {
+      days,
+      rows: [
+        { botId: BOT.id, day: today, vendor: "openai", inputTokens: 100_000, outputTokens: 40_000, runs: 1 },
+        ...(days.length > 1 ? [{ botId: "bot_gone", day: today, vendor: "anthropic", ...token }] : []),
+        { botId: BOT.id, day: today, vendor: "codex", inputTokens: 0, outputTokens: 0, runs: 1 },
+      ],
+      runs: [
+        { botId: BOT.id, day: today, runs: 2 },
+        ...(days.length > 1 ? [{ botId: "bot_gone", day: "2026-12-24", runs: 8 }] : []),
+        ...(days.length > 7 ? [{ botId: BOT.id, day: "2026-11-30", runs: 20 }] : []),
+      ],
+    },
+  };
+};
+
+it("shows the Runs of each day and Bot and the tokens of each Model vendor, for the period of the menu", async () => {
   clock();
-  show(() => view([{ five: [40, NOW + 2 * HOUR] }]));
+  const asked: number[] = [];
+  const client = fakeClient({
+    me: async () => ({ user: USER, bots: [BOT], hasModelKey: true }),
+    listBots: async () => [BOT],
+    getNotificationSettings: async () => PREFS,
+    getUsage: async (days: number) => (asked.push(days), botsView(DAYS.slice(-days))),
+  });
+  const { href } = show(() => null, { client });
   await screen.findByText("60%");
-  const bots = screen.getByRole("tab", { name: "Bots" });
-  fireEvent.mouseDown(bots);
-  fireEvent.click(bots);
-  await screen.findByText("3 runs this week");
-  expect(screen.getByText("10 tokens this week · your key")).toBeTruthy();
-  expect(screen.getByText(/^Updated 17:0/)).toBeTruthy();
+  expect(screen.queryByRole("combobox", { name: "Period" })).toBeNull();
+  await openBots();
+  expect(href.current).toContain("show=bots");
+
+  // 7 days. A Bot that is not in the list any more keeps its Runs, and Codex has no tokens of a key.
+  await screen.findByText("10 runs");
+  expect(screen.getByRole("combobox", { name: "Period" }).textContent).toBe("7 days");
+  expect(page()).toContain("10 runs in the last 7 days");
+  expect(bars()).toEqual([
+    "Tue 22 Dec: 0 runs",
+    "Wed 23 Dec: 0 runs",
+    "Thu 24 Dec: 8 runs",
+    "Fri 25 Dec: 0 runs",
+    "Sat 26 Dec: 0 runs",
+    "Sun 27 Dec: 0 runs",
+    "Mon 28 Dec: 2 runs",
+  ]);
+  expect(texts("Bots")).toEqual(["Deleted Bot8 runs", `${BOT.name}2 runs`]);
+  expect(texts("Models")).toEqual(["Anthropic1.2M tokens", "OpenAI140K tokens"]);
   expect(screen.queryByText("60%")).toBeNull();
+  expect(page()).not.toMatch(/\$|Codex/);
+
+  await choose("30 days");
+  await screen.findByText("30 runs");
+  expect(bars()).toHaveLength(30);
+  expect(texts("Bots")).toEqual([`${BOT.name}22 runs`, "Deleted Bot8 runs"]);
+  for (const text of ["30 Nov", "7 Dec", "21 Dec", "Today"]) expect(screen.getByText(text)).toBeTruthy();
+
+  await choose("Today");
+  await waitFor(() => expect(bars()).toEqual(["Mon 28 Dec: 2 runs"]));
+  expect(page()).toContain("2 runs today");
+  expect(texts("Models")).toEqual(["OpenAI140K tokens"]);
+  expect([...new Set(asked)]).toEqual([7, 30, 1]);
+});
+
+it("does not change the limits when a Bot has more Runs", async () => {
+  clock();
+  let runs = 0;
+  show(() => ({
+    ...view([{ five: [40, NOW + 2 * HOUR] }]),
+    bots: { days: ["2026-12-28"], rows: [], runs: [{ botId: BOT.id, day: "2026-12-28", runs }] },
+  }));
+  await screen.findByText("60%");
+  const before = screen.getByRole("tabpanel").textContent;
+  runs = 5;
+  refresh();
+  await screen.findByText(/^No newer numbers/);
+  expect(screen.getByRole("tabpanel").textContent).toBe(`${help()}${before}`);
+  await openBots();
+  await screen.findByText("5 runs", { selector: "p span" });
+});
+
+it("shows No runs yet, and keeps the period menu", async () => {
+  clock();
+  show(() => ({ ...view([]), bots: { days: DAYS.slice(-7), rows: [], runs: [] } }));
+  await openBots();
+  await screen.findByText("No runs yet");
+  expect(screen.getByText("Runs from the last 7 days show here.")).toBeTruthy();
+  expect(screen.queryByRole("list", { name: "Runs for each day" })).toBeNull();
+  await choose("Today");
+  await screen.findByText("Runs from today show here.");
+});
+
+it("reads the new days at midnight in the Time zone of the User", async () => {
+  clock(Date.parse("2026-12-28T16:59:00Z")); // 23:59 on Monday in Jakarta
+  let days = DAYS.slice(-7);
+  const { calls } = show(() => botsView(days));
+  await openBots();
+  await screen.findByRole("img", { name: "Mon 28 Dec: 2 runs" });
+  const reads = calls.filter((c) => c === "getUsage").length;
+  days = [...days.slice(1), "2026-12-29"];
+  await pass(61_000);
+  await screen.findByRole("img", { name: "Tue 29 Dec: 0 runs" });
+  expect(calls.filter((c) => c === "getUsage")).toHaveLength(reads + 1);
 });
 
 it("saves the warning preference", async () => {

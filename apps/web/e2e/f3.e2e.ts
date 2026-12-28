@@ -381,6 +381,59 @@ describe("F3 screens (headless Chrome)", () => {
     b.waitText("Today");
   });
 
+  it("counts a Routine in Usage › Bots only, with the days of the account and only for its User (#73)", async () => {
+    const b = browser!;
+    const total = (usage: Awaited<ReturnType<ApiClient["getUsage"]>>) =>
+      usage.bots.runs.reduce((n, r) => n + r.runs, 0);
+    // A new Bot without Runs, and then without the Bot.
+    const extra = await api.createBot({ name: "Short Lived", character: "code-bot" });
+    const before = await api.getUsage(7);
+    expect(total(before)).toBeGreaterThan(0);
+    expect((await api.runRoutineNow(BOT, routineId)).status).toBe("started");
+    await api.deleteBot(extra.slug);
+    const after = await api.getUsage(7);
+    expect(total(after)).toBe(total(before) + 1);
+    expect(after.codingAgents).toEqual(before.codingAgents);
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
+    expect(after.bots.days.at(-1)).toBe(today);
+
+    b.open(`${servers.webUrl}/chat/${BOT}?settings=usage`);
+    b.waitText("No limits yet");
+    b.open(`${servers.webUrl}/chat/${BOT}?settings=usage&show=bots`);
+    b.waitText(`${total(after)} runs in the last 7 days`);
+    const bars = `document.querySelectorAll('[aria-label="Runs for each day"] [role="img"]').length`;
+    expect(b.js<number>(bars)).toBe(7);
+    shot("G20-usage-bots");
+    b.click('[role="combobox"][aria-label="Period"]');
+    b.waitFor(`(() => {
+      const item = [...document.querySelectorAll('[data-slot="select-content"][data-open] [role="option"]')].find((o) => o.textContent.trim() === "30 days");
+      item?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }));
+      item?.click();
+      return !!item;
+    })()`);
+    b.waitText("in the last 30 days");
+    expect(b.js<number>(bars)).toBe(30);
+    shot("G20-usage-bots-30-days");
+    b.resize(390, 844);
+    b.waitText("in the last 30 days");
+    expect(b.js<boolean>(`document.documentElement.scrollWidth <= innerWidth`)).toBe(true);
+    shot("M17-usage-bots");
+    b.resize(1440, 900);
+
+    let token: string | null = null;
+    const other = createApiClient({
+      baseUrl: servers.webUrl,
+      auth: { kind: "bearer", getToken: () => token, onToken: (t) => void (token = t) },
+      fetch: (input, init) => {
+        const headers = new Headers(init?.headers);
+        headers.set("origin", servers.webUrl);
+        return fetch(input, { ...init, headers });
+      },
+    });
+    await other.signUpEmail({ name: "Kim Lee", email: `usage-${email}`, password });
+    expect(total(await other.getUsage(30))).toBe(0);
+  });
+
   it("approves a background send from Desk: exactly one action runs", async () => {
     const b = browser!;
     await approveRoutine(

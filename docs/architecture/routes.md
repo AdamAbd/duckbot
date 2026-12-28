@@ -189,7 +189,7 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `
 - `?settings=computers&desktop=<id>&remove=1` — Remove a computer. With active Runs, the button is `Stop Runs and remove`. A Computer uses `&computer=<id>`
 - `?settings=computers&desktop=<id>&add=folder` — Request a folder. `&allow=folder` confirms it on a trusted phone, and `&remove=folder` removes it ([M39](../roadmap/phase-3-cli.md))
 - `?settings=computers&desktop=<id>&add=agent` — Add a Coding Agent. `&agent=<agent>` shows its details, and `&remove=1` removes it ([M40](../roadmap/phase-3-cli.md))
-- `?settings=usage` — Two tabs: `Limits` (official vendor snapshots for each Coding Agent, opens first) and `Bots` (Duck Bot BYOK data)
+- `?settings=usage` — Two tabs: `Limits` (official vendor snapshots for each Coding Agent, opens first) and `Bots` (Duck Bot data: Runs for each day and Bot, and BYOK tokens). `&show=bots` opens the `Bots` tab
 
 #### Add a Settings tab
 

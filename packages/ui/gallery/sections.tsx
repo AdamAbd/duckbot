@@ -72,6 +72,7 @@ import {
   Progress,
   RepliesDivider,
   ReplySummary,
+  RunsChart,
   RequestSecretCard,
   RoundLimit,
   Select,
@@ -510,6 +511,22 @@ export const sections: Section[] = [
                 <LimitMeter name="5-hour" label="5-hour limit" left={0} evenLeft={40} detail="Resets 13:00" />
                 <LimitMeter name="Weekly" label="Weekly limit" left={null} detail="Waiting for next check" />
               </ListCard>
+            </Row>
+            <Row label="Runs chart: 7 days, 30 days">
+              {[7, 30].map((days) => (
+                <RunsChart
+                  key={days}
+                  className="w-[602px]"
+                  total="69 runs"
+                  period={`in the last ${days} days`}
+                  bars={Array.from({ length: days }, (_, i) => {
+                    const left = days - 1 - i;
+                    const value = [12, 16, 14, 3, 0, 12, 8][left % 7]!;
+                    const label = left === 0 ? "Today" : days === 7 ? "Mon" : left % 7 === 0 ? "7 Dec" : null;
+                    return { id: String(i), label, value, description: `${left} days ago: ${value} runs` };
+                  })}
+                />
+              ))}
             </Row>
             <Row label="Usage Ring + popover body">
               <UsageRing limits={[0.3, 0.7]} />

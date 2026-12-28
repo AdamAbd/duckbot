@@ -774,7 +774,7 @@ export const API = {
     path: "/api/usage",
     body: undefined,
     response: UsageView,
-    summary: "Usage (ADR 0009): Part 1 BYOK tokens/Runs per Bot, Part 2 Coding Agent limits (separate).",
+    summary: "Usage (ADR 0009): Part 1 Runs per day and Bot and BYOK tokens, Part 2 Coding Agent limits (separate).",
   }),
   getOnboarding: route({
     method: "GET",

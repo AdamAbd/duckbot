@@ -188,10 +188,21 @@ Desktop and web Surfaces use one calm shell:
 
 The **Usage** Settings tab and Sidebar **Usage Ring** strictly separate two data sources ([ADR 0009](../adr/0009-usage-official-interfaces-only.md)).
 
-**Planned (M23):** The `Limits` tab is in the code ([#72](https://github.com/AdamAbd/duckbot/issues/72)). The `Bots` tab shows totals for 7 days, without the chart and the period ([#73](https://github.com/AdamAbd/duckbot/issues/73)). One switch, `Warn me at 20% left`, is in place of the two `Warn me` menus ([#74](https://github.com/AdamAbd/duckbot/issues/74)). The design is:
+**Planned (M23):** Both tabs are in the code. One switch, `Warn me at 20% left`, is in place of the two `Warn me` menus ([#74](https://github.com/AdamAbd/duckbot/issues/74)). The design is:
 
 1. **`Limits` tab:** Vendor limits of each Coding Agent, from interactive Desktop sessions. This tab opens first.
 2. **`Bots` tab:** Duck Bot data. It shows Runs for each day, Runs for each Bot, and BYOK tokens for each Model vendor. Routines and Heartbeats appear only here. The User selects the period: `Today`, `7 days` (default), or `30 days`.
+
+The `Bots` tab has one source for all Surfaces, `GET /api/usage?days=`:
+
+- The server counts the saved Runs of each Bot of the User. A Run counts one time, on the day of its start. A Run that continues after an Approval or a Secret is still one Run. A Handoff is a Run of the Bot that does the work.
+- A chat Run that the User replaces with `Retry` or an edit does not count, because Duck Bot deletes it.
+- The days use the Time zone of the account, not of the device. A new Time zone also moves earlier Runs to their correct day. Tokens stay on the day on which Duck Bot saved them.
+- The chart has one bar for each day, and each bar has a text alternative. Only the highest bar shows its number.
+- `Bots` lists each Bot with Runs, and `Models` lists each vendor with tokens. The highest is first. A direct chat with a Coding Agent counts as a Run, but it has no tokens here.
+- A deleted Bot and its Runs do not show. If the User deletes a Bot while the page is open, its row shows `Deleted Bot` until the next load.
+- Without Runs and tokens in the period, the page shows `No runs yet`. The period menu stays, because an earlier Run can be in a longer period.
+- The open page loads the new days at midnight.
 
 Each Coding Agent has a `5-hour` limit and a `Weekly` limit. Each limit has one wide bar:
 

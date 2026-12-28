@@ -94,6 +94,9 @@ const PairDescription = () =>
 /** Not `view`: the Bot Panel and Tasks have a parameter with that name on the page below Settings. */
 const CONNECTED_APPS = { show: "connected" };
 
+/** The `Bots` tab of Usage. */
+const USAGE_BOTS = { show: "bots" };
+
 /** One App. Back goes to the list that opened it. */
 const appDetails = (from: SettingsParams): SettingsPage => ({
   when: { ...from, app: true },
@@ -165,10 +168,24 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     label: "Usage",
     description: "What your Bots used and what your coding agents have left.",
     icon: Gauge,
-    pages: [{ Page: ({ open }) => <UsagePage onPair={() => open({ pair: "desktop" }, { tab: "computers" })} /> }],
+    pages: [
+      {
+        reads: ["show"],
+        Page: ({ params, open }) => (
+          <UsagePage
+            tab={params["show"] === USAGE_BOTS.show ? "bots" : "limits"}
+            onTab={(tab) => open(tab === "bots" ? USAGE_BOTS : {}, { replace: true })}
+            onPair={() => open({ pair: "desktop" }, { tab: "computers" })}
+          />
+        ),
+      },
+    ],
     settings: [
       { label: "Limits", words: ["Coding Agent", "percent left"] },
       { label: "Warn me at 20% left", words: ["limits"] },
+      { label: "Runs for each day", words: ["chart", "period", "Today", "7 days", "30 days"], params: USAGE_BOTS },
+      { label: "Runs for each Bot", words: ["period"], params: USAGE_BOTS },
+      { label: "Tokens for each provider", words: ["Models", "vendor", "period"], params: USAGE_BOTS },
     ],
   },
   {
