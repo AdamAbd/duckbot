@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, notExists, sql } from "drizzle-orm";
 import { db, schema } from "./db";
 import { networkOf, startTry, tryId } from "./tries";
 
@@ -23,18 +23,45 @@ export async function startSignInTry(email: string, headers: Headers | undefined
   ]);
 }
 
+/** The password hash of now, or an empty text. `finishSignIn` compares it. */
+export async function passwordHashOf(email: string): Promise<string> {
+  const row = await db
+    .select({ hash: schema.account.password })
+    .from(schema.account)
+    .innerJoin(schema.user, eq(schema.user.id, schema.account.userId))
+    .where(and(eq(schema.user.email, email.toLowerCase()), eq(schema.account.providerId, "credential")))
+    .get();
+  return row?.hash ?? "";
+}
+
 /**
- * The password was correct. The count of the email starts again. The count of the network only loses this try, so a
+ * The password was correct, and Better Auth made a session. If a reset or a change wrote a different password during
+ * the sign-in, it could not end this session, so the session ends here. False: the sign-in failed.
+ *
+ * The count of the email starts again. The count of the network only loses this try, so a
  * person cannot use an own account to start it again.
  */
-export async function forgetSignInTry(email: string, headers: Headers | undefined): Promise<void> {
+export async function finishSignIn(
+  { email, headers, hash }: { email: string; headers: Headers | undefined; hash: string },
+  session: { id: string; userId: string },
+): Promise<boolean> {
   const network = networkOf(headers);
   const { id, value } = schema.verification;
-  await db.batch([
+  const { account } = schema;
+  const samePassword = db
+    .select({ id: account.id })
+    .from(account)
+    .where(and(eq(account.userId, session.userId), eq(account.providerId, "credential"), eq(account.password, hash)));
+  const [ended] = await db.batch([
+    db
+      .delete(schema.session)
+      .where(and(eq(schema.session.id, session.id), notExists(samePassword)))
+      .returning({ id: schema.session.id }),
     db.delete(schema.verification).where(eq(id, await signInTriesId(email, network))),
     db
       .update(schema.verification)
       .set({ value: sql`cast(max(cast(${value} as integer) - 1, 0) as text)` })
       .where(eq(id, await networkId(network))),
   ]);
+  return ended.length === 0;
 }

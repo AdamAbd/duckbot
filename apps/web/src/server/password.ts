@@ -26,7 +26,16 @@ async function forgetPasswordTries(session: Session): Promise<void> {
 }
 
 /** All reset links of a User have this identifier. */
-export const resetLinksOf = (userId: string) => `password-reset:${userId}`;
+export const resetLinksId = (userId: string) => `password-reset:${userId}`;
+
+/**
+ * The first password. A link from a password that the User removed must not change the new one. The links end first:
+ * a User without a password gets no new link.
+ */
+export async function addPassword(session: Session, headers: Headers, newPassword: string): Promise<void> {
+  await db.delete(schema.verification).where(eq(schema.verification.identifier, resetLinksId(session.userId)));
+  await auth.api.setPassword({ headers, body: { newPassword } });
+}
 
 /** The password account of the User if `password` is correct, or the answer for the client. */
 export async function checkPassword(
@@ -73,7 +82,7 @@ export async function changePassword(
   // A reset link from before must not change the new password.
   const endLinks = db
     .delete(schema.verification)
-    .where(and(eq(schema.verification.identifier, resetLinksOf(session.userId)), exists(changed)));
+    .where(and(eq(schema.verification.identifier, resetLinksId(session.userId)), exists(changed)));
   if (!logOutOthers) return (await db.batch([update, endLinks]))[0].length > 0;
   const [updated] = await db.batch([
     update,

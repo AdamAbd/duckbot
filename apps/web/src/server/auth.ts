@@ -15,7 +15,7 @@ import { controlPlaneIssuer, controlPlaneResource } from "./control-plane-config
 import { env, isDevelopment } from "./env";
 import { CLOSED_AUTH_PATHS, isRecentSignIn, RECENT_SIGN_IN_SECONDS, SENSITIVE_AUTH_PATHS } from "./recent-sign-in";
 import { removeSignInMethod } from "./sign-in-methods";
-import { forgetSignInTry, startSignInTry } from "./sign-in-tries";
+import { finishSignIn, passwordHashOf, startSignInTry } from "./sign-in-tries";
 import { signUpTimezone } from "./sign-up-timezone";
 import { tooManyTriesText } from "./tries";
 
@@ -119,10 +119,11 @@ export const auth = betterAuth({
     // By the path of the endpoint, so another form of the URL cannot skip it.
     before: createAuthMiddleware(async (ctx) => {
       if (ctx.path === "/sign-in/email") {
-        const waitMs = await startSignInTry(signInEmailOf(ctx.body), ctx.headers);
+        const email = signInEmailOf(ctx.body);
+        const [waitMs, signInHash] = await Promise.all([startSignInTry(email, ctx.headers), passwordHashOf(email)]);
         if (waitMs !== null)
           throw APIError.from("TOO_MANY_REQUESTS", { code: "TOO_MANY_TRIES", message: tooManyTriesText(waitMs) });
-        return;
+        return { context: { signInHash } };
       }
       if (!SENSITIVE_AUTH_PATHS.has(ctx.path)) return;
       if (ctx.path === "/link-social" && (await markConfirmation())) return;
@@ -132,8 +133,16 @@ export const auth = betterAuth({
         throw APIError.from("FORBIDDEN", { code: "SESSION_NOT_FRESH", message: "Confirm it's you first" });
     }),
     after: createAuthMiddleware(async (ctx) => {
-      if (ctx.path === "/sign-in/email" && ctx.context.newSession)
-        return forgetSignInTry(signInEmailOf(ctx.body), ctx.headers);
+      if (ctx.path === "/sign-in/email" && ctx.context.newSession) {
+        // From the hook above.
+        const hash = (ctx as { signInHash?: string }).signInHash ?? "";
+        const tried = { email: signInEmailOf(ctx.body), headers: ctx.headers, hash };
+        if (await finishSignIn(tried, ctx.context.newSession.session)) return;
+        throw APIError.from("UNAUTHORIZED", {
+          code: "INVALID_EMAIL_OR_PASSWORD",
+          message: "Invalid email or password",
+        });
+      }
       if (ctx.path !== "/oauth2/token") return;
       const token = (ctx.context.returned as { access_token?: unknown } | undefined)?.access_token;
       const error = typeof token === "string" ? await newTokenProblem(token) : null;

@@ -5,10 +5,11 @@ import { AccountEmailError, accountEmailSender, type SendAccountEmail } from "./
 import { auth } from "./auth";
 import { publicOrigin } from "./control-plane-config";
 import { db, schema } from "./db";
+import { sha256Hex } from "./hash";
 import { apiError, json, parseBody, withGuest } from "./http";
-import { resetLinksOf } from "./password";
+import { resetLinksId } from "./password";
 import { signInTriesId } from "./sign-in-tries";
-import { networkOf, sha256, startTry, tooManyTries, tryId } from "./tries";
+import { networkOf, startTry, tooManyTries, tryId } from "./tries";
 
 /**
  * `Forgot password?` (docs/roadmap/phase-3-account.md). The reset of Better Auth 1.7.30 is closed: it saves the token
@@ -21,7 +22,7 @@ const LIMIT_WINDOW_MS = LINK_MS;
 
 const { verification, user, account, session } = schema;
 
-const linkId = async (token: string) => `password-reset:${await sha256(token)}`;
+const linkId = async (token: string) => `password-reset:${await sha256Hex(token)}`;
 const requestsId = (email: string) => tryId("reset-tries:email", email);
 
 function newToken(): string {
@@ -91,7 +92,7 @@ If you did not ask for this, you can ignore this email. Nothing changed.
   const token = newToken();
   await db.insert(verification).values({
     id: await linkId(token),
-    identifier: resetLinksOf(owner.userId),
+    identifier: resetLinksId(owner.userId),
     value: owner.userId,
     expiresAt: new Date(Date.now() + LINK_MS),
   });
@@ -163,7 +164,7 @@ export function saveNewPassword(request: Request): Promise<Response> {
         .where(and(mine, exists(db.select({ id: verification.id }).from(verification).where(validLink(id)))))
         .returning({ id: account.id }),
       db.delete(session).where(and(eq(session.userId, owner.userId), changed)),
-      db.delete(verification).where(and(eq(verification.identifier, resetLinksOf(owner.userId)), changed)),
+      db.delete(verification).where(and(eq(verification.identifier, resetLinksId(owner.userId)), changed)),
       db.delete(verification).where(and(inArray(verification.id, counts), changed)),
     ]);
     if (updated.length === 0) return expired();

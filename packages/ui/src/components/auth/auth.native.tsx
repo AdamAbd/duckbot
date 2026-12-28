@@ -97,7 +97,7 @@ function TextButton({ label, onPress, disabled }: { label: string; onPress: () =
       role="button"
       onPress={onPress}
       disabled={disabled}
-      hitSlop={8}
+      hitSlop={14}
       className={cn("self-center", disabled && "opacity-50")}
     >
       <Text className="text-muted-foreground">{label}</Text>

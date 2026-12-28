@@ -1,6 +1,7 @@
 import { getIP } from "better-auth/api";
 import { sql } from "drizzle-orm";
 import { db, schema } from "./db";
+import { sha256Hex } from "./hash";
 import { apiError } from "./http";
 
 export interface TryLimit {
@@ -42,13 +43,8 @@ export function tooManyTriesText(waitMs: number): string {
 export const tooManyTries = (waitMs: number) =>
   apiError("rate_limited", tooManyTriesText(waitMs), { retryAfterSeconds: Math.ceil(waitMs / 1000) });
 
-export async function sha256(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
 /** The ID of a count for an email or a network address. The table gets only the hash. */
-export const tryId = async (kind: string, ...parts: string[]) => `${kind}:${await sha256(parts.join("\n"))}`;
+export const tryId = async (kind: string, ...parts: string[]) => `${kind}:${await sha256Hex(parts.join("\n"))}`;
 
 /**
  * The network of a request. Cloudflare writes `CF-Connecting-IP`, and a client cannot change it. `X-Forwarded-For`

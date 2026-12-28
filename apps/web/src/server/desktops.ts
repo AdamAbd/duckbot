@@ -18,6 +18,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { hubStub } from "./bots";
 import { db, schema } from "./db";
 import { env } from "./env";
+import { sha256Hex } from "./hash";
 import { apiError, json } from "./http";
 
 /**
@@ -34,11 +35,6 @@ const POLL_AFTER_MS = 2000;
 export function relayStub(userId: string): DurableObjectStub<DesktopRelay> {
   const ns = env.DesktopRelay as unknown as DurableObjectNamespace<DesktopRelay>;
   return ns.get(ns.idFromName(userId));
-}
-
-export async function sha256Hex(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 function randomId(prefix: string): string {

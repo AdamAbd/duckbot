@@ -23,7 +23,8 @@ h.env["ENVIRONMENT"] = "development";
 const { auth } = await import("./auth");
 const { checkResetLink, requestReset, resetAvailable, saveNewPassword } = await import("./password-reset");
 const { accountEmailSender } = await import("./account-email");
-const { changePassword, checkPassword } = await import("./password");
+const { addPassword, changePassword, checkPassword } = await import("./password");
+const { desktopExchange } = await import("./desktop-auth");
 
 interface Mail {
   from: { email: string; name: string };
@@ -166,6 +167,34 @@ describe("reset link", () => {
     if (account instanceof Response) throw new Error("refused");
     await changePassword(me, account, "new-password", false);
     expect((await check(other.token)).status).toBe(410);
+  });
+
+  it("ends the links of a removed password when the User adds a new one", async () => {
+    const { token } = await linkFor("u1@example.com");
+    d1.exec("DELETE FROM account WHERE user_id = 'user_1'");
+    const me = { userId: "user_1", sessionId: "s_1_web" };
+    await addPassword(me, new Headers({ authorization: "Bearer t_1_web" }), "first-password");
+    expect((await signIn("u1@example.com", "first-password")).status).toBe(200);
+    expect((await check(token)).status).toBe(410);
+  });
+
+  it("ends the session of a sign-in that used the old password during the reset", async () => {
+    d1.exec(`CREATE TRIGGER race AFTER INSERT ON session BEGIN
+      UPDATE account SET password = 'changed' WHERE user_id = NEW.user_id; END`);
+    const answer = await signIn("u1@example.com", "old-password").finally(() => d1.exec("DROP TRIGGER race"));
+    expect(answer.status).toBe(401);
+    expect(count("session", "user_id = 'user_1'")).toBe(2);
+  });
+
+  it("gives an app no session if the reset ended the session of the browser", async () => {
+    h.env["KV"] = { get: async () => ({ token: "t_1_web" }), delete: async () => {} };
+    expect((await desktopExchange("code")).status).toBe(200);
+    expect(count("session", "user_id = 'user_1'")).toBe(3);
+    d1.exec("CREATE TRIGGER race AFTER INSERT ON session BEGIN DELETE FROM session WHERE id = 's_1_web'; END");
+    const answer = await desktopExchange("code").finally(() => d1.exec("DROP TRIGGER race"));
+    expect(answer.status).toBe(401);
+    expect(answer.headers.get("set-auth-token")).toBeNull();
+    expect(count("session", "user_id = 'user_1'")).toBe(2);
   });
 
   it("has the address of the configuration, and D1 has no token", async () => {

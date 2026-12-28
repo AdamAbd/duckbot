@@ -133,7 +133,7 @@ This is the behavior of Better Auth 1.7.30 and of Duck Bot (#221).
 
 ## Password reset by email on the server
 
-This is the behavior of Better Auth 1.7.30 and of Duck Bot (#218). Duck Bot has [its own routes](../../apps/web/src/server/password-reset.ts) for the reset. The two routes of Better Auth answer 404.
+This is the behavior of Better Auth 1.7.30 and of Duck Bot (#218). Duck Bot has [its own routes](../../apps/web/src/server/password-reset.ts) for the reset. The two POST routes of Better Auth answer 404. Its `GET /reset-password/:token` still answers, but it only redirects, and no token of Duck Bot matches it.
 
 | Subject | Better Auth 1.7.30 | Duck Bot |
 |---|---|---|
@@ -149,8 +149,8 @@ This is the behavior of Better Auth 1.7.30 and of Duck Bot (#218). Duck Bot has 
 - It works one time and for 1 hour. Its address comes from `DUCKBOT_PUBLIC_URL`, never from the request.
 - The token is after `#`: `/reset-password#token=…`. The browser does not send this part. Thus Workers Logs, which keep the query of an address, and the `Referer` do not get it. This replaces `?token=` in the first design.
 - The page moves the token to its memory and removes it from the address bar and the history. It loads nothing from a different site, and has `Referrer-Policy: no-referrer`.
-- A new link does not end the links from before. If a different person asks for links, the User can still use each one. A reset or a password change ends all of them.
-- A reset ends all sessions of web, Desktop, and mobile. The User then signs in with the new password.
+- A new link does not end the links from before. If a different person asks for links, the User can still use each one. A reset, a password change, or a first password ends all of them.
+- A reset ends all sessions of web, Desktop, and mobile. The User then signs in with the new password. If a sign-in with the old password runs at the same time, its session ends too.
 - Desktop Pairings and the access of Coding Agents stay. Each has its own `Remove`.
 
 **Who has an account**
@@ -168,7 +168,7 @@ This is the behavior of Better Auth 1.7.30 and of Duck Bot (#218). Duck Bot has 
 | Wrong password in the sign-in form | Network | 100 in 15 minutes |
 
 - The network is the value of `CF-Connecting-IP`. An IPv6 network (/64) is one network.
-- At the limit for one email, the last link in the inbox still works.
+- At the limit for one email, the last link in the inbox still works. A stranger can use up this limit.
 - The sign-in form has no limit for one email over all networks. A stranger could then lock the User out. Thus a person with many networks has more tries.
 - A correct password, or a reset, starts the count of this email on this network again.
 
@@ -176,13 +176,13 @@ This is the behavior of Better Auth 1.7.30 and of Duck Bot (#218). Duck Bot has 
 
 - One function sends email about the account: [`accountEmailSender`](../../apps/web/src/server/account-email.ts). The first service is Cloudflare Email Service. M42 uses the same function.
 - `DUCKBOT_ACCOUNT_EMAIL_FROM` has the address. The binding `ACCOUNT_EMAIL` can send only from it. Without the address, `Forgot password?` does not show, and the server answers 404 for each email.
-- Bots and tools do not know this binding. A test examines this.
+- Bots and tools do not use this binding. A test runs the email sender of the Bots and searches the code of the harness for the name. The Bots run in the same Worker, so the platform itself does not hide the binding from their code.
 - The logs have the User ID and the error code of the service. They have no link, no token, and no email address.
 
 **Left for #226**
 
 - A chat WebSocket that is already open stays open until it disconnects.
-- Push notifications continue on a device that the reset logged out. A subscription has no session yet, and the web page would still show notifications as on.
+- Push notifications continue on a device that the reset logged out. A subscription has no session yet, and the web page still shows notifications as on.
 
 ---
 

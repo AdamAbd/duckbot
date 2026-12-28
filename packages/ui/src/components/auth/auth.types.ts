@@ -23,6 +23,7 @@ export type AuthFieldErrors = Partial<Record<keyof AuthFormValues, string>>;
 
 /** The server uses the same minimum. */
 const MIN_PASSWORD = 8;
+const MAX_PASSWORD = 128;
 
 const emailError = (email: string) => (/^[^\s@]+@[^\s@]+$/.test(email.trim()) ? undefined : "Enter a valid email.");
 
@@ -130,7 +131,7 @@ export const RESET_PASSWORD_TEXT: Record<
   },
   expired: {
     title: "This link has expired",
-    description: () => "Ask for a new one. Your old password still works.",
+    description: () => "A link works one time and for 1 hour. Ask for a new one.",
     action: "Send a new link",
     pending: "Sending…",
   },
@@ -141,5 +142,5 @@ export function checkResetPassword(view: ResetPasswordView, value: string): stri
   if (view === "request") return emailError(value);
   if (view !== "new-password") return undefined;
   if (value.length < MIN_PASSWORD) return "Use at least 8 characters.";
-  return value.length > 128 ? "Use 128 characters or fewer." : undefined;
+  return value.length > MAX_PASSWORD ? `Use ${MAX_PASSWORD} characters or fewer.` : undefined;
 }
