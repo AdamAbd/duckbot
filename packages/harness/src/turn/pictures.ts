@@ -205,8 +205,8 @@ const GoogleAnswer = z.object({
 
 /**
  * The Interactions API of Google: https://ai.google.dev/gemini-api/docs/image-generation
- * `geminiImage` of `@tanstack/ai-gemini` starts a failed request again four times, and the User pays for each one. It
- * also does not send the headers of AI Gateway, so the gateway saves the description.
+ * `geminiImage` of `@tanstack/ai-gemini` starts a failed request again four times, and the User pays for each one.
+ * AI Gateway does not document this API, so the request goes to Google (`GATEWAY_PATHS` in `model-router.ts`).
  */
 class GooglePictures extends PictureAdapter {
   readonly name = "google";
@@ -214,10 +214,8 @@ class GooglePictures extends PictureAdapter {
   async generateImages({ prompt, modelOptions = {}, abortSignal }: ImageGenerationOptions<PictureChoice>) {
     const { text, images } = inputOf(prompt);
     const { quality, shape } = modelOptions;
-    // Google and AI Gateway need the version. `MODEL_BASE_URL` has its own.
-    const base = this.endpoint.baseURL
-      .replace(/\/openai$/, "")
-      .replace(/(?:\.googleapis\.com|\/google-ai-studio)$/, "$&/v1beta");
+    // Google needs the version. `MODEL_BASE_URL` has its own.
+    const base = this.endpoint.baseURL.replace(/\/openai$/, "").replace(/\.googleapis\.com$/, "$&/v1beta");
     const body = await this.post(
       `${base}/interactions`,
       { "x-goog-api-key": this.access.apiKey, "api-revision": "2026-05-20" },

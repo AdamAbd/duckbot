@@ -8,6 +8,7 @@
     "vitest.e2e.config.ts",
     "vitest.screens.config.ts",
     "vitest.measure.config.ts",
+    "vitest.live.config.ts",
     "cloudflare.config.ts"
   ],
   "compilerOptions": {

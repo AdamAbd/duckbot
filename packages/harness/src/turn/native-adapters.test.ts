@@ -13,6 +13,14 @@ const GEMINI_25 = { vendor: "google", model: "gemini-2.5-flash" } as const;
 const ROUTER = { vendor: "openrouter", model: "anthropic/claude-sonnet-5.5" } as const;
 const LUNA = { vendor: "openai", model: "gpt-5-mini" } as const;
 const NATIVE = [GEMINI, ROUTER] as const;
+/** One Model for each protocol. */
+const PROTOCOLS = [
+  LUNA,
+  { vendor: "openai", model: "gpt-6-luna" },
+  { vendor: "anthropic", model: "claude-sonnet-5-5" },
+  GEMINI,
+  ROUTER,
+] as const;
 
 const logs: string[] = [];
 beforeEach(() => {
@@ -399,6 +407,69 @@ describe("A failed request", () => {
       });
       expect(result.status).toBe("failed");
       expect(seen).toEqual(["manual"]);
+    },
+  );
+});
+
+describe("AI Gateway gives the same result as the vendor", () => {
+  const call = (q: string) => ({ name: "echo_read", input: { q } });
+  /** The SDKs of OpenAI and Anthropic send a request two more times after a limit or an error of the server. */
+  const failed = (model: ModelRef, answer: VendorAnswer): VendorAnswer[] =>
+    Array.from({ length: model.vendor === "openai" || model.vendor === "anthropic" ? 3 : 1 }, () => answer);
+  const error = (status: number) => ({ status, body: { error: { code: status, message: "No" } } });
+  const cases: Record<string, (model: ModelRef) => VendorAnswer[]> = {
+    "tools and a streamed answer": () => [{ calls: [call("one"), call("two")] }, { text: "Hello from the pond" }],
+    "an answer at the token limit": () => [{ text: "Half of an ans", cut: true }],
+    "a refused key": () => [error(401)],
+    "a used limit and the Backup Model": (model) => [...failed(model, error(429)), { text: "From the backup" }],
+    "an error page and the Backup Model": (model) => [
+      ...failed(model, { status: 502, body: "<html></html>" }),
+      { text: "From the backup" },
+    ],
+    "an error in the stream": () => [
+      { streamError: { code: 502, message: "Provider failed" } },
+      { text: "From the backup" },
+    ],
+  };
+
+  async function at(config: RouterConfig, model: ModelRef, answers: VendorAnswer[]) {
+    const vendors = strictVendors([...answers]);
+    const backup = model.vendor === "openrouter" ? GEMINI : ROUTER;
+    const { result, chunks, usage } = await turn([model, backup], vendors.fetch, { config, effort: "high" });
+    expect(vendors.refusals()).toEqual([]);
+    return {
+      gateway: vendors.calls.map((c) => c.url.startsWith(GATEWAY.AI_GATEWAY_URL)),
+      reply: reply(result.parts),
+      same: {
+        status: result.status,
+        usedBackup: result.usedBackup,
+        problem: result.problem,
+        parts: result.parts,
+        usage,
+        bodies: vendors.calls.map((c) => c.body),
+        stream: chunks.map((c) => [c.type, "delta" in c ? c.delta : null]),
+      },
+    };
+  }
+
+  it.each(PROTOCOLS.flatMap((model) => Object.keys(cases).map((name) => ({ model, name }))))(
+    "$model.vendor $model.model: $name",
+    async ({ model, name }) => {
+      const answers = cases[name]!(model);
+      const direct = await at({}, model, answers);
+      const gateway = await at(GATEWAY, model, answers);
+      expect(gateway.same).toEqual(direct.same);
+      expect(direct.gateway).not.toContain(true);
+      expect(gateway.gateway).not.toContain(false);
+      if (name === "tools and a streamed answer") {
+        expect(gateway.reply).toBe("Hello from the pond");
+        expect(gateway.same.status).toBe("done");
+        expect(gateway.same.usage).toEqual(
+          Array.from({ length: 2 }, () => ({ vendor: model.vendor, inputTokens: 11, outputTokens: 7 })),
+        );
+        expect(gateway.same.parts.filter((p) => p.type === "tool-result")).toHaveLength(2);
+      }
+      if (name.includes("Backup")) expect(gateway.same).toMatchObject({ status: "done", usedBackup: true });
     },
   );
 });

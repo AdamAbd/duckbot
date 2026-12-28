@@ -99,9 +99,28 @@ Commit `62bc666` closed EG-11 after this check. [harness.md](../architecture/har
 
 - The packages are `@tanstack/ai-gemini` 1.7.0 and `@tanstack/ai-openrouter` 1.4.0. The later versions need `@tanstack/ai` 1.16, and Duck Bot has 1.15. For this reason, the version of `@tanstack/ai-openrouter` is exact.
 - The fields come from the pages of [Google](https://aistudio.google.com/docs/thinking) and [OpenRouter](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens), read on 29 December 2026. The token budgets of Gemini 2.5 are the values in the [table of Google](https://aistudio.google.com/docs/openai).
-- Gemini and OpenRouter do not use `/compat` now. OpenAI Models before GPT-5.4 still use it.
+- Gemini and OpenRouter do not use `/compat` now.
 - `packages/harness/src/testing/strict-vendors.ts` is a strict local copy of the vendor APIs. It refuses a wrong Effort value and a missing thought signature.
 - `apps/web/e2e/native-adapters.e2e.ts` reads the request body with `MODEL_BASE_URL` set (EG-11), and it also uses a local AI Gateway address.
+
+**Effort-4 (29 December 2026):** [#206](https://github.com/AdamAbd/duckbot/issues/206) moves each call to one Model from `/compat` to the path of its vendor. It is the last ticket of this group, which comes before M36 and M37 (OD-11.1).
+
+The paths come from the [provider pages of AI Gateway](https://developers.cloudflare.com/ai-gateway/usage/providers/), read on 29 December 2026:
+
+| Vendor | Path in AI Gateway | Calls that go directly to the vendor |
+|---|---|---|
+| [OpenAI](https://developers.cloudflare.com/ai-gateway/usage/providers/openai/) | `/openai`: chat, Responses, pictures, speech, and transcription | None |
+| [Anthropic](https://developers.cloudflare.com/ai-gateway/usage/providers/anthropic/) | `/anthropic/v1/messages` | None |
+| [Google](https://developers.cloudflare.com/ai-gateway/usage/providers/google-ai-studio/) | `/google-ai-studio`: chat | Pictures. The page has no `/interactions` |
+| [OpenRouter](https://developers.cloudflare.com/ai-gateway/usage/providers/openrouter/) | `/openrouter/chat/completions` | Pictures and decisions. The page has only chat |
+| [ElevenLabs](https://developers.cloudflare.com/ai-gateway/usage/providers/elevenlabs/) | `/elevenlabs/v1/text-to-speech` | None |
+| [Workers AI](https://developers.cloudflare.com/ai-gateway/usage/providers/workersai/) | Not used | Chat. The key is for the account of the User, and the gateway is in the account of the server |
+| Vercel AI Gateway | None | Chat |
+| OpenAI-compatible | Only as a [custom provider](https://developers.cloudflare.com/ai-gateway/configuration/custom-providers/) that the owner of the gateway makes for each address | Chat |
+
+- An OpenAI-compatible provider without an address now gives an error. Before, its key went to OpenAI through the gateway.
+- `gateway-paths.test.ts` has one row for each vendor and each kind of call. A new vendor without a row fails the test.
+- The owner can do the [live test](../testing.md#live-ai-gateway-test). It is not done yet.
 
 ### Scope
 

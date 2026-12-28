@@ -1,12 +1,14 @@
 /**
- * A strict local copy of the chat APIs of five vendors. It refuses a request that the vendor refuses because of Effort,
- * tool calls, or thought signatures. Unit tests pass `vendors.fetch`; E2E serves `vendors.handle` over HTTP.
+ * A strict local copy of the Model APIs of the vendors, and of AI Gateway before them. It refuses a request that the
+ * vendor refuses because of Effort, tool calls, or thought signatures, and a path that AI Gateway does not document.
+ * Unit tests pass `vendors.fetch`; E2E serves `vendors.handle` over HTTP.
  *
  * The rules come from the pages of the vendors, not from the Model catalog of Duck Bot. Checked on 29 December 2026:
  * - Google: https://aistudio.google.com/docs/thinking and https://aistudio.google.com/docs/thought-signatures
  * - OpenRouter: https://openrouter.ai/docs/guides/best-practices/reasoning-tokens
  * - OpenAI: https://developers.openai.com/api/docs/guides/reasoning
  * - Anthropic: https://platform.claude.com/docs/en/build-with-claude/effort
+ * - AI Gateway: https://developers.cloudflare.com/ai-gateway/usage/providers/ and the page of each vendor below it
  */
 
 type Json = Record<string, any>;
@@ -26,6 +28,49 @@ export type VendorAnswer =
   | { status: number; body: unknown }
   /** Status 200, and then an error in the stream. */
   | { streamError: { code: number; message: string } };
+
+/** The address of the gateway in the tests: `https://gateway.ai.cloudflare.com/v1/acc/gw`, or the same path at localhost. */
+const GATEWAY = /^\/v1\/acc\/gw(\/.*)$/;
+/** The paths in the documentation of AI Gateway. Not `/compat`: it is deprecated for a call to one Model. */
+const GATEWAY_PATHS = [
+  // This page replaces the base address of OpenAI, so it has each API.
+  /^\/openai\/(chat\/completions|responses|images\/(generations|edits)|audio\/(speech|transcriptions))$/,
+  /^\/anthropic\/v1\/messages$/,
+  /^\/google-ai-studio\/v1(beta)?\/models\/[^/:]+:\w+$/,
+  /^\/openrouter\/chat\/completions$/,
+  /^\/elevenlabs\/v1\/text-to-speech\/[\w-]+$/,
+];
+
+function gatewayProblem(pathname: string, headers: Headers): string | null {
+  const path = GATEWAY.exec(pathname)?.[1];
+  const payload = headers.get("cf-aig-collect-log-payload");
+  if (!path) return payload === null ? null : "Only AI Gateway gets its headers.";
+  if (!GATEWAY_PATHS.some((known) => known.test(path))) return `AI Gateway does not document ${path}.`;
+  return payload === "false" ? null : "AI Gateway saves the prompt of this request.";
+}
+
+/** 1 x 1 pixel. */
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+/** The answer of an API that is not a chat. `null`: this path is a chat. */
+function mediaAnswer(pathname: string, body: Json): Response | null {
+  if (/\/(audio\/speech|text-to-speech\/[\w-]+)$/.test(pathname))
+    return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "audio/mpeg" } });
+  if (pathname.endsWith("/audio/transcriptions")) return Response.json({ text: "Hello duck" });
+  if (/\/images(\/generations|\/edits)?$/.test(pathname))
+    return Response.json({ created: 1, data: [{ b64_json: PNG }] });
+  if (pathname.endsWith("/interactions"))
+    return Response.json({
+      status: "completed",
+      steps: [{ type: "model_output", content: [{ type: "image", data: PNG }] }],
+    });
+  if (pathname.endsWith("/decisions"))
+    return Response.json({
+      answers: Object.fromEntries(Object.keys(body.questions as Json).map((id) => [id, { type: "noul", noul: 0.9 }])),
+      usage: { input_tokens: 11, output_tokens: 7 },
+    });
+  return null;
+}
 
 const SKIP_SIGNATURE = "skip_thought_signature_validator";
 const only = (value: Json, keys: string) => Object.keys(value).find((key) => !keys.split(" ").includes(key));
@@ -88,6 +133,7 @@ function chatProblem(vendor: "openai" | "openrouter" | "compatible", body: Json)
   } else {
     if ("reasoning" in body) return "Unknown parameter: 'reasoning'.";
     const effort = body.reasoning_effort as string | undefined;
+    if (vendor === "openai" && String(body.model).includes("/")) return `The model '${body.model}' does not exist.`;
     const id = String(body.model).replace(/^openai\//, "");
     if (effort && !openaiEfforts(id).includes(effort)) return `Unsupported value: 'reasoning_effort' ${effort}.`;
     if (effort && vendor === "openai" && body.tools?.length && newerOpenAI(id))
@@ -228,18 +274,110 @@ export function strictVendors(answers: VendorAnswer[] = []) {
     );
   };
 
+  const responsesAnswer = (model: string, answer: Exclude<VendorAnswer, { status: number }>) => {
+    const response = { id: "resp_1", object: "response", model, output: [] };
+    const usage = { input_tokens: 11, output_tokens: 7, total_tokens: 18 };
+    if ("streamError" in answer)
+      return sse([
+        { type: "response.created", response },
+        { type: "response.failed", response: { ...response, status: "failed", error: answer.streamError } },
+      ]);
+    const events: Json[] = [];
+    if ("calls" in answer)
+      for (const [output_index, { name, input }] of answer.calls.entries()) {
+        const id = `fc_${(ids += 1)}`;
+        const item = { type: "function_call", id, call_id: `call_${ids}`, name, arguments: "" };
+        const args = JSON.stringify(input);
+        events.push(
+          { type: "response.output_item.added", output_index, item },
+          { type: "response.function_call_arguments.delta", output_index, item_id: id, delta: args },
+          { type: "response.function_call_arguments.done", output_index, item_id: id, arguments: args },
+          { type: "response.output_item.done", output_index, item: { ...item, arguments: args } },
+        );
+      }
+    else
+      for (const delta of [answer.text.slice(0, 5), answer.text.slice(5)])
+        events.push({ type: "response.output_text.delta", output_index: 0, content_index: 0, item_id: "msg_1", delta });
+    const cut = "cut" in answer && answer.cut;
+    return sse([
+      { type: "response.created", response },
+      ...events,
+      {
+        type: cut ? "response.incomplete" : "response.completed",
+        response: {
+          ...response,
+          status: cut ? "incomplete" : "completed",
+          ...(cut ? { incomplete_details: { reason: "max_output_tokens" } } : {}),
+          usage,
+        },
+      },
+    ]);
+  };
+
+  const anthropicAnswer = (model: string, answer: Exclude<VendorAnswer, { status: number }>) => {
+    const blocks: Array<{ block: Json; deltas: Json[] }> =
+      "calls" in answer
+        ? answer.calls.map(({ name, input }) => ({
+            block: { type: "tool_use", id: `toolu_${(ids += 1)}`, name, input: {} },
+            deltas: [{ type: "input_json_delta", partial_json: JSON.stringify(input) }],
+          }))
+        : "text" in answer
+          ? [
+              {
+                block: { type: "text", text: "" },
+                deltas: [answer.text.slice(0, 5), answer.text.slice(5)].map((text) => ({ type: "text_delta", text })),
+              },
+            ]
+          : [];
+    const stop = "calls" in answer ? "tool_use" : "cut" in answer && answer.cut ? "max_tokens" : "end_turn";
+    const events: Json[] = [
+      {
+        type: "message_start",
+        message: {
+          id: "msg_1",
+          type: "message",
+          role: "assistant",
+          model,
+          content: [],
+          stop_reason: null,
+          usage: { input_tokens: 11, output_tokens: 1 },
+        },
+      },
+      ...blocks.flatMap(({ block, deltas }, index) => [
+        { type: "content_block_start", index, content_block: block },
+        ...deltas.map((delta) => ({ type: "content_block_delta", index, delta })),
+        { type: "content_block_stop", index },
+      ]),
+      ...("streamError" in answer
+        ? [{ type: "error", error: { type: "overloaded_error", message: answer.streamError.message } }]
+        : [
+            { type: "message_delta", delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: 7 } },
+            { type: "message_stop" },
+          ]),
+    ];
+    // This API gives each event its name.
+    return new Response(events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(""), {
+      headers: { "content-type": "text/event-stream" },
+    });
+  };
+
   async function handle(request: Request): Promise<Response> {
     const url = new URL(request.url);
-    const body = (await request.json()) as Json;
+    const form = request.headers.get("content-type")?.startsWith("multipart/form-data");
+    const body = (form ? Object.fromEntries(await request.formData()) : await request.json()) as Json;
+    const media = mediaAnswer(url.pathname, body);
     const google = /\/v1beta\/models\/([^/:]+):streamGenerateContent$/.exec(url.pathname)?.[1];
     const auth = request.headers.get("authorization");
-    let refused: string | null;
-    if (google) {
+    let refused = gatewayProblem(url.pathname, request.headers);
+    if (refused || media) {
+      // The path is wrong, or this file has no more rules for this API.
+    } else if (google) {
       refused =
         url.searchParams.get("alt") !== "sse" || !request.headers.get("x-goog-api-key") || auth
           ? "Wrong request"
           : googleProblem(google, body, issued);
-    } else if (url.pathname.endsWith("/messages")) refused = anthropicProblem(body);
+    } else if (url.pathname.endsWith("/messages"))
+      refused = auth || !request.headers.get("x-api-key") ? "Wrong request" : anthropicProblem(body);
     else if (url.pathname.endsWith("/responses")) refused = responsesProblem(body);
     else if (!url.pathname.endsWith("/chat/completions") || !auth) refused = "Wrong request";
     else {
@@ -251,14 +389,17 @@ export function strictVendors(answers: VendorAnswer[] = []) {
     if (refused)
       return Response.json({ error: { code: 400, message: refused, status: "INVALID_ARGUMENT" } }, { status: 400 });
     const answer = answers.shift() ?? { text: "Hello there" };
-    if ("status" in answer)
+    if (media && !("status" in answer)) return media;
+    if ("status" in answer) {
+      // Two SDKs send the request again. With this header, they do not wait.
+      const headers = { "retry-after-ms": "1" };
       return typeof answer.body === "string"
-        ? new Response(answer.body, { status: answer.status, headers: { "content-type": "text/html" } })
-        : Response.json(answer.body, { status: answer.status });
+        ? new Response(answer.body, { status: answer.status, headers: { ...headers, "content-type": "text/html" } })
+        : Response.json(answer.body, { status: answer.status, headers });
+    }
     if (google) return googleAnswer(google, answer);
-    // Duck Bot tests only the request of these two APIs here.
-    if (!url.pathname.endsWith("/chat/completions"))
-      return Response.json({ error: { message: "No answer here" } }, { status: 404 });
+    if (url.pathname.endsWith("/responses")) return responsesAnswer(body.model as string, answer);
+    if (url.pathname.endsWith("/messages")) return anthropicAnswer(body.model as string, answer);
     return chatAnswer(body.model as string, answer);
   }
 
