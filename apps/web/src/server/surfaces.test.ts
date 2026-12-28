@@ -9,6 +9,8 @@ const h = vi.hoisted(() => ({
   env: { DB: null as unknown, BotAgent: "bot", GroupDO: "group", ChannelDO: "channel" },
   calls: [] as string[],
   fails: false,
+  /** The Durable Object has no data. */
+  empty: false,
   files: new Map<string, { size: number; httpMetadata: { contentType: string } }>(),
   /** Called for each list of the stored files, before it. */
   onList: () => {},
@@ -18,7 +20,7 @@ vi.mock("./env", () => ({ env: h.env }));
 vi.mock("./auth", () => ({ getSession: () => null }));
 vi.mock("@duckbot/harness", async () => ({
   ...(await import("../../../../packages/harness/src/surfaces/stored-files")),
-  codedError: (code: string, message: string) => new Error(`[${code}] ${message}`),
+  ...(await import("../../../../packages/harness/src/hub/errors")),
   errorFields: () => ({}),
   logEvent: () => {},
 }));
@@ -33,6 +35,7 @@ vi.mock("agents", () => ({
             : async () => {
                 h.calls.push(`${namespace} ${name} ${String(method)}`);
                 if (h.fails) throw new Error("Not reachable");
+                if (h.empty && method === "getState") throw new Error("[not_found] Group not found");
                 return { unanswered: ["Studio Mac"] };
               },
       },
@@ -78,6 +81,7 @@ const { requireChatFiles } = await import("./chat-files");
 beforeEach(() => {
   h.calls.length = 0;
   h.fails = false;
+  h.empty = false;
   h.files.clear();
   h.onList = () => {};
   d1.exec("DELETE FROM user");
@@ -192,12 +196,12 @@ it.each([
 ] as const)("deletes the files of a %s, also when the first try fails (#51)", async (_kind, id, remove, find) => {
   store("user_1", id);
   const others = [store("user_1", `${id}0`), store("user_1", "bot_1"), store("user_2", id)];
-  // Storage does not answer: nothing else is deleted, so the User can select Delete again.
+  // Storage does not answer: the work stopped, but nothing is deleted, so the User can select Delete again.
   h.onList = () => {
     throw new Error("No storage");
   };
   await expect(remove()).rejects.toThrow("No storage");
-  expect(h.calls).toEqual([]);
+  expect(h.calls).toEqual([expect.stringContaining("stopWork")]);
   h.onList = () => {};
   // The conversation does not answer: it stays in the list.
   h.fails = true;
@@ -207,10 +211,63 @@ it.each([
 
   // An upload ends while the conversation goes away.
   h.onList = () => {
-    if (h.calls.length > 1 && !h.files.has("late")) h.files.set("late", store("user_1", id) as never);
+    if (h.calls.at(-1)?.includes("destroy") && !h.files.has("late")) h.files.set("late", store("user_1", id) as never);
   };
   await remove();
   h.files.delete("late");
   expect([...h.files.keys()].sort()).toEqual(others.sort());
   await expect(find()).rejects.toThrow("not found");
+});
+
+it.each([
+  [
+    "Group",
+    "grp_1",
+    "groups",
+    () => surfaces.deleteGroup("user_1", "grp_1"),
+    async () => (await surfaces.groupState("user_1", "grp_1")).group,
+    () => surfaces.listGroups("user_1"),
+  ],
+  [
+    "Channel",
+    "chn_1",
+    "channels",
+    () => surfaces.deleteChannel("user_1", "prices-1"),
+    async () => (await surfaces.channelState("user_1", "prices-1")).channel,
+    () => surfaces.listChannels("user_1"),
+  ],
+] as const)(
+  "stops the work of a %s first, and a second Delete finishes after a failed last step (#189)",
+  async (_kind, id, table, remove, open, list) => {
+    const file = store("user_1", id);
+    let filesAtStop: boolean | undefined;
+    h.onList = () => {
+      if (h.calls.length === 1) filesAtStop ??= h.files.has(file);
+    };
+    d1.exec(`CREATE TRIGGER broken BEFORE DELETE ON ${table} BEGIN SELECT RAISE(ABORT, 'no database'); END`);
+    try {
+      await expect(remove()).rejects.toThrow();
+    } finally {
+      d1.exec("DROP TRIGGER broken");
+    }
+    expect(filesAtStop).toBe(true);
+    expect(h.calls.map((c) => c.split(" ")[2])).toEqual([
+      "stopWork",
+      table === "groups" ? "destroyGroup" : "destroyChannel",
+    ]);
+    // The messages are gone, but the page opens with its menu, so the User can select Delete again.
+    h.empty = true;
+    expect(await open()).toMatchObject({ id, archived: true });
+    expect((await list()).map((c) => c.id)).toContain(id);
+    await remove();
+    expect((await list()).map((c) => c.id)).not.toContain(id);
+    await expect(open()).rejects.toThrow("not found");
+  },
+);
+
+it("shows other errors of a conversation as they are (#189)", async () => {
+  h.fails = true;
+  await expect(surfaces.groupState("user_1", "grp_1")).rejects.toThrow("Not reachable");
+  await expect(surfaces.channelState("user_1", "prices-1")).rejects.toThrow("Not reachable");
+  await expect(surfaces.groupState("user_1", "grp_2")).rejects.toThrow("Group not found");
 });

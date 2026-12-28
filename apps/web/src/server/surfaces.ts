@@ -5,10 +5,12 @@ import {
   groupObjectName,
   slugify,
   type ChannelMember,
+  type ChannelState,
   type ChannelTriggerKind,
   type ChannelView,
   type CreateChannelInput,
   type CreateGroupInput,
+  type GroupState,
   type GroupView,
   type MemberBot,
   type Report,
@@ -22,6 +24,7 @@ import {
   hashReportToken,
   logEvent,
   REPORT_PATH,
+  RPC_ERROR,
   type ChannelDO,
   type GroupDO,
 } from "@duckbot/harness";
@@ -61,23 +64,36 @@ export function firstName(name: string | null | undefined): string {
 }
 
 /**
- * Delete a Group or a Channel with its files. The files go first: if that fails, the conversation is still
- * there and the User deletes it again. An upload that ends before `deleteRow` can store one more file, so
- * the files go again after it. A later upload finds no conversation and deletes its own file.
+ * Delete a Group or a Channel with its files. First its work stops, so that no Run uses the data. The D1 row
+ * goes last: if an earlier step fails, the conversation is still there and the User deletes it again. An upload
+ * that ends before `deleteRow` can store one more file, so the files go again after it. A later upload finds no
+ * conversation and deletes its own file.
  */
 async function deleteConversation(
   userId: string,
   id: string,
+  stopWork: () => Promise<void>,
   destroy: () => Promise<void>,
   deleteRow: () => Promise<unknown>,
 ): Promise<void> {
   const files = chatFileKey(userId, id, "");
+  await stopWork();
   await deleteStoredFiles(env.R2, files);
   await destroy();
   await deleteRow();
   await deleteStoredFiles(env.R2, files).catch((error: unknown) =>
     logEvent("warn", "chat_files.delete_failed", { userId, ...errorFields(error) }),
   );
+}
+
+/** `null`: the Durable Object has no data, because the last step of a deletion failed. */
+async function stateOrNull<T>(load: () => Promise<T>): Promise<T | null> {
+  try {
+    return await load();
+  } catch (error) {
+    if (error instanceof Error && RPC_ERROR.exec(error.message)?.[1] === "not_found") return null;
+    throw error;
+  }
 }
 
 // ---------------------------------------------------------------- Groups
@@ -118,6 +134,22 @@ async function toGroupView(row: typeof schema.groups.$inferSelect): Promise<Grou
 
 export async function findGroup(userId: string, groupId: string): Promise<GroupView> {
   return toGroupView(await groupRow(userId, groupId));
+}
+
+/** After a deletion that failed at its last step, the Group opens empty and archived: its menu has `Delete`. */
+export async function groupState(userId: string, groupId: string): Promise<GroupState> {
+  const group = await findGroup(userId, groupId);
+  const state = await stateOrNull(async () => (await groupStub(userId, group.id)).getState());
+  return (
+    state ?? {
+      group: { ...group, archived: true },
+      messages: [],
+      round: { count: 0, limit: group.roundLimit },
+      roundLimitReached: false,
+      working: [],
+      next: [],
+    }
+  );
 }
 
 export async function listGroups(userId: string): Promise<GroupView[]> {
@@ -216,6 +248,7 @@ export async function deleteGroup(userId: string, groupId: string): Promise<void
   await deleteConversation(
     userId,
     groupId,
+    async () => (await groupStub(userId, groupId)).stopWork(),
     async () => (await groupStub(userId, groupId)).destroyGroup(),
     () =>
       db
@@ -269,6 +302,13 @@ async function toChannelView(row: typeof schema.channels.$inferSelect): Promise<
 
 export async function findChannel(userId: string, slug: string): Promise<ChannelView> {
   return toChannelView(await channelRow(userId, slug));
+}
+
+/** As `groupState`. */
+export async function channelState(userId: string, slug: string): Promise<ChannelState> {
+  const channel = await findChannel(userId, slug);
+  const state = await stateOrNull(async () => (await channelStub(userId, channel.id)).getState());
+  return state ?? { channel: { ...channel, archived: true }, threads: [], working: [] };
 }
 
 export async function listChannels(userId: string): Promise<ChannelView[]> {
@@ -393,6 +433,7 @@ export async function deleteChannel(userId: string, slug: string): Promise<void>
   await deleteConversation(
     userId,
     row.id,
+    async () => (await channelStub(userId, row.id)).stopWork(),
     async () => (await channelStub(userId, row.id)).destroyChannel(),
     () =>
       db
