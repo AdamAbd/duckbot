@@ -363,7 +363,9 @@ describe("an email from before the deploy", () => {
       expect(w.turns(id)).toEqual([]);
       expect(await w.cards(id)).toEqual([]);
     }
-    expect(w.d1.prepare('SELECT message_id, direction, "references", run_id, created_at FROM email_messages').all()).toEqual([
+    expect(
+      w.d1.prepare('SELECT message_id, direction, "references", run_id, created_at FROM email_messages').all(),
+    ).toEqual([
       { message_id: "m1@x", direction: "in", references: '["m0@x"]', run_id: null, created_at: 1 },
       { message_id: "sent@x", direction: "out", references: '["m1@x"]', run_id: null, created_at: 2 },
     ]);
@@ -372,6 +374,17 @@ describe("an email from before the deploy", () => {
       emailThreadId: "eml_old",
     });
     await w.ended("bot_a");
+  });
+
+  it("the earlier version keeps its duplicate check between the migration and the deploy", () => {
+    const w = new World(old);
+    w.d1.exec(`
+      INSERT INTO email_threads (id, user_id, bot_id, thread_id, subject, counterpart, created_at, updated_at)
+        VALUES ('eml_2', 'user_1', 'bot_a', 'email_2', 'Report', 'alex@example.com', 1, 1);
+      INSERT OR IGNORE INTO email_messages (user_id, message_id, email_thread_id, direction, "references", created_at)
+        VALUES ('user_1', 'm1@x', 'eml_2', 'in', '[]', 3);
+    `);
+    expect(w.d1.prepare("SELECT count(*) AS n FROM email_messages WHERE message_id = 'm1@x'").get()!.n).toBe(1);
   });
 
   it("an email that Bot A sent starts work in Bot B, and not in Bot A", async () => {

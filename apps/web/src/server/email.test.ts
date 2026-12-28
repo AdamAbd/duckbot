@@ -25,9 +25,9 @@ beforeEach(() => setReject.mockClear());
 
 it("lets the mail server deliver again after a failure", async () => {
   h.process = async () => {
-    throw new Error("D1 is not reachable");
+    throw new Error("Failed query with private text");
   };
-  await expect(handleInboundEmail(message)).rejects.toThrow();
+  await expect(handleInboundEmail(message)).rejects.toThrow(/^Email delivery failed$/);
   expect(setReject).not.toHaveBeenCalled();
 });
 

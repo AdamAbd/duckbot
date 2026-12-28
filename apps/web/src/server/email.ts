@@ -61,8 +61,9 @@ export async function handleInboundEmail(message: ForwardableEmailMessage): Prom
   } catch (error) {
     logEvent("error", "email.failed", errorFields(error));
     // Email Routing then answers with a temporary error, and the mail server delivers the email again.
-    // `setReject()` is permanent: the email would be lost.
-    throw error;
+    // `setReject()` is permanent: the email would be lost. The first error can hold text of the email, and Workers
+    // Logs saves the message of this one.
+    throw new Error("Email delivery failed");
   }
 }
 

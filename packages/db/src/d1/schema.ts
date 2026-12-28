@@ -317,5 +317,12 @@ export const emailMessages = sqliteTable(
     runId: text("run_id"),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).default(now).notNull(),
   },
-  (t) => [primaryKey({ columns: [t.userId, t.messageId, t.emailThreadId] }), index("email_messages_thread_idx").on(t.emailThreadId)],
+  (t) => [
+    primaryKey({ columns: [t.userId, t.messageId, t.emailThreadId] }),
+    index("email_messages_thread_idx").on(t.emailThreadId),
+    // The Worker from before `run_id` runs for a short time after the migration. This keeps its duplicate check.
+    uniqueIndex("email_messages_no_run_uq")
+      .on(t.userId, t.messageId)
+      .where(sql`run_id IS NULL AND direction = 'in'`),
+  ],
 );

@@ -178,7 +178,7 @@ export class EmailStore {
       createThread: (input) => this.createThread(input),
       recordMessage: (input) => this.recordMessage(input),
       startRun: opts.startRun,
-      newId: () => crypto.randomUUID(),
+      now: this.now,
     };
   }
 }

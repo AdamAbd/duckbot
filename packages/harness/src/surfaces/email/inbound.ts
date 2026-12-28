@@ -51,7 +51,10 @@ export interface InboundEmailPort {
   findBot(userId: string, botSlug: string): Promise<{ id: string; slug: string; name: string } | null>;
   /** A thread of this Bot that holds one of these message ids (newest parent first). */
   findThread(userId: string, botId: string, messageIds: ReadonlyArray<string>): Promise<EmailThreadRef | null>;
-  /** The record of this message for this Bot. `runId` null: it never starts work. */
+  /**
+   * The record of this message for this Bot, or a record from before Run ids, which counts for each Bot.
+   * `runId` null: it never starts work.
+   */
   findMessage(
     userId: string,
     botId: string,
@@ -77,7 +80,7 @@ export interface InboundEmailPort {
   }): Promise<void>;
   /** Starts one `runId` only one time. A repeated call answers `repeated`. */
   startRun(userId: string, botId: string, input: StartSurfaceRunInput): Promise<StartSurfaceRunResult>;
-  newId(): string;
+  now(): Date;
 }
 
 export type InboundRejectReason =
@@ -121,10 +124,19 @@ function fullText(email: Pick<Email, "text" | "html">): string {
   return cleanEmailText(plainBody(email)).trim();
 }
 
-/** An email without a `Message-ID`: the same date and content give the same id. */
-async function contentId(email: Email, to: string): Promise<string | null> {
-  if (!email.date) return null;
-  const content = JSON.stringify([email.date, fromAddress(email), to, email.subject, email.text, email.html]);
+/**
+ * An email without a `Message-ID`: the same date and content give the same id. Without a date, the day of the
+ * delivery counts, so a later delivery starts no second Run, and the same text on a different day is a new email.
+ */
+function contentId(email: Email, to: string, now: Date): Promise<string> {
+  const content = JSON.stringify([
+    email.date ?? now.toISOString().slice(0, 10),
+    fromAddress(email),
+    to,
+    email.subject,
+    email.text,
+    email.html,
+  ]);
   return sha256(content);
 }
 
@@ -172,9 +184,11 @@ export async function processInboundEmail(
   const bot = await port.findBot(owner.userId, route.botSlug);
   if (!bot) return { status: "rejected", reason: "unknown-bot" };
 
+  // Outside `try`: a connection that breaks is not a bad message, so the sender must deliver it again.
+  const raw = input.raw instanceof ReadableStream ? await new Response(input.raw).arrayBuffer() : input.raw;
   let email: Email;
   try {
-    email = await PostalMime.parse(input.raw);
+    email = await PostalMime.parse(raw);
   } catch {
     return { status: "rejected", reason: "bad-message" };
   }
@@ -188,7 +202,7 @@ export async function processInboundEmail(
   if (!verdict.ok) return { status: "rejected", reason: verdict.reason };
 
   const messageId =
-    normalizeMessageId(email.messageId) ?? `local-${(await contentId(email, input.to)) ?? port.newId()}@${port.domain}`;
+    normalizeMessageId(email.messageId) ?? `local-${await contentId(email, input.to, port.now())}@${port.domain}`;
   const parents = threadParentIds(email.inReplyTo, email.references);
   const known = await port.findMessage(owner.userId, bot.id, messageId);
   if (known && !known.runId) return { status: "duplicate", emailThreadId: known.thread.id };
@@ -197,8 +211,7 @@ export async function processInboundEmail(
   const key = await sha256(JSON.stringify([bot.id, messageId]));
   const runId = known?.runId ?? `run_${key}`;
   const subject = emailLine(email.subject);
-  const existing =
-    known?.thread ?? (parents.length > 0 ? await port.findThread(owner.userId, bot.id, parents) : null);
+  const existing = known?.thread ?? (parents.length > 0 ? await port.findThread(owner.userId, bot.id, parents) : null);
   const thread =
     existing ??
     (await port.createThread({

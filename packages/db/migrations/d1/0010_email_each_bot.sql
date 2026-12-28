@@ -16,4 +16,5 @@ CREATE TABLE `__new_email_messages` (
 INSERT INTO `__new_email_messages`("user_id", "message_id", "email_thread_id", "direction", "references", "run_id", "created_at") SELECT "user_id", "message_id", "email_thread_id", "direction", "references", NULL, "created_at" FROM `email_messages`;--> statement-breakpoint
 DROP TABLE `email_messages`;--> statement-breakpoint
 ALTER TABLE `__new_email_messages` RENAME TO `email_messages`;--> statement-breakpoint
-CREATE INDEX `email_messages_thread_idx` ON `email_messages` (`email_thread_id`);
+CREATE INDEX `email_messages_thread_idx` ON `email_messages` (`email_thread_id`);--> statement-breakpoint
+CREATE UNIQUE INDEX `email_messages_no_run_uq` ON `email_messages` (`user_id`,`message_id`) WHERE run_id IS NULL AND direction = 'in';

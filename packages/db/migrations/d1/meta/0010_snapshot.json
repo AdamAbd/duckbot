@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "bbd0eb36-ca6b-4fcd-83d8-c14e62081303",
+  "id": "6d0dc02a-768b-4643-ad92-0398b702d206",
   "prevId": "f77a347f-f7ed-4d47-8b62-e85eeb922256",
   "tables": {
     "bots": {
@@ -715,6 +715,15 @@
             "email_thread_id"
           ],
           "isUnique": false
+        },
+        "email_messages_no_run_uq": {
+          "name": "email_messages_no_run_uq",
+          "columns": [
+            "user_id",
+            "message_id"
+          ],
+          "isUnique": true,
+          "where": "run_id IS NULL AND direction = 'in'"
         }
       },
       "foreignKeys": {

@@ -113,7 +113,7 @@ function memoryEmail() {
       runs.push({ userId, botId, input });
       return { status: "started", runId };
     },
-    newId: () => `id${++seq}`,
+    now: () => new Date("2026-12-28T10:00:00Z"),
   };
   return { store, port, runs, threads, messages };
 }
@@ -312,6 +312,17 @@ describe("M8 inbound email", () => {
     expect((await deliver(t, noId)).status).toBe("started");
     expect((await deliver(t, noId)).status).toBe("duplicate");
     expect((await deliver(t, noId.replace("Monday", "Friday"))).status).toBe("started");
+    const noDate = noId.replace(/Date: .*\r\n/, "");
+    expect((await deliver(t, noDate)).status).toBe("started");
+    expect((await deliver(t, noDate)).status).toBe("duplicate");
+    t.port.now = () => new Date("2026-12-29T10:00:00Z");
+    expect((await deliver(t, noDate)).status).toBe("started");
+  });
+
+  it("does not refuse an email when its connection breaks", async () => {
+    const t = memoryEmail();
+    const raw = new ReadableStream({ pull: (c) => c.error(new Error("Connection lost")) });
+    await expect(processInboundEmail({ to: `chief-of-staff.alex@${DOMAIN}`, raw }, t.port)).rejects.toThrow();
   });
 
   it("reads HTML-only mail as text", () => {
