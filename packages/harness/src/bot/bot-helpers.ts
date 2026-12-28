@@ -1,4 +1,13 @@
-import { BotSettings, isNothingToReport, NEW_BOT_POLICY, type BotRole, type MessagePart } from "@duckbot/domain";
+import {
+  BotSettings,
+  CODING_AGENT_LABELS,
+  isNothingToReport,
+  NEW_BOT_POLICY,
+  type BotRole,
+  type CodingRun,
+  type CodingRunStatus,
+  type MessagePart,
+} from "@duckbot/domain";
 
 export const DEFAULT_SETTINGS_INPUT = { policy: NEW_BOT_POLICY, heartbeat: {}, runLimit: {} };
 
@@ -42,4 +51,28 @@ export function formatReplyPreview(raw: string, redact?: (text: string) => strin
   if (!text || isNothingToReport(text)) return null;
   if (text.length > 120) return `${text.slice(0, 119).trimEnd()}…`;
   return text;
+}
+
+/** Current step of a Run that belongs to no turn. Its own title is the text of the User. */
+export function codingWorkTitle(run: Pick<CodingRun, "agent" | "kind">): string {
+  if (run.agent) return `Working with ${CODING_AGENT_LABELS[run.agent]}`;
+  return run.kind === "terminal" ? "Running a command" : "Running a Skill";
+}
+
+const RUN_END: Partial<Record<CodingRunStatus, string>> = {
+  succeeded: "Done",
+  cancelled: "Stopped",
+  timed_out: "Stopped at the time limit",
+};
+
+/** Activity Log entry of a Run that ended: a plain title, then the result and the task. */
+export function codingActivity(run: Pick<CodingRun, "agent" | "kind" | "status" | "title">) {
+  return {
+    summary: run.agent
+      ? `Worked with ${CODING_AGENT_LABELS[run.agent]}`
+      : run.kind === "terminal"
+        ? "Ran a command"
+        : "Ran a Skill",
+    detail: `${RUN_END[run.status] ?? "Did not finish"} · ${run.title.slice(0, 120)}`,
+  };
 }

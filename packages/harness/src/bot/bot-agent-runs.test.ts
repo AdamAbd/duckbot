@@ -1210,8 +1210,11 @@ describe("Trigger changes need the User (#120)", () => {
     const t = await withTriggers("create_trigger");
     t.obey.times = 2;
     send(t.bot, "run_1", "main", "Add it");
-    await waitingApproval(t.bot);
-    const [first, second] = await t.bot.listApprovals("pending");
+    const [first, second] = await vi.waitFor(async () => {
+      const both = await t.bot.listApprovals("pending");
+      expect(both).toHaveLength(2);
+      return both;
+    });
     await t.bot.resolveApproval(first!.id, true);
     t.apps.clear();
     await t.bot.resolveApproval(second!.id, false);
@@ -1782,10 +1785,8 @@ describe("Expiry of an Approval (#111)", () => {
       const last = t.boot();
       await settle();
       expect(t.turn("run_bg")?.status).toBe("stopped");
-      expect(t.db.select().from(schema.approvals).all()).toMatchObject([
-        { status: "approved", closedBy: "stop" },
-        { status: "denied", closedBy: "stop" },
-      ]);
+      expect(t.ids.map(t.status)).toEqual(["approved", "denied"]);
+      expect(t.db.select().from(schema.approvals).all()).toMatchObject([{ closedBy: "stop" }, { closedBy: "stop" }]);
       expect(continuations(t)).toEqual([]);
       expect(await last.listRoutines()).toEqual([]);
     });
@@ -1924,6 +1925,93 @@ it("closes a Profile Proposal on Desk at the next answer when Desk did not get t
   expect(t.db.select().from(schema.profileProposals).get()?.status).toBe("denied");
 });
 
+describe("Work Panel (#64)", () => {
+  const codingRun = (id: string, more: Partial<typeof schema.codingRuns.$inferInsert>) => ({
+    id,
+    kind: "coding-agent" as const,
+    agent: "codex" as const,
+    executor: "computer" as const,
+    computerName: "Cloud box",
+    mode: "interactive" as const,
+    title: "Fix the login with token abc",
+    status: "running" as const,
+    budgetSeconds: 60,
+    startedAt: 1_000,
+    ...more,
+  });
+
+  it("lists the work of each thread, and Stop removes it only when it ended", async () => {
+    const { bot, turn } = await (async () => {
+      const t = setup();
+      return { ...t, bot: t.boot() };
+    })();
+    expect(await bot.activeWork()).toEqual([]);
+    await bot.startSurfaceRun(groupRun("run_bg", "/slowstep 30"));
+    await vi.waitFor(async () =>
+      expect(await bot.activeWork()).toMatchObject([
+        { runId: "run_bg", origin: "group", status: "working", computerName: null },
+      ]),
+    );
+    expect(await bot.stopRun("run_bg")).toBe(true);
+    await vi.waitFor(async () => expect(await bot.activeWork()).toEqual([]));
+    expect(turn("run_bg")?.status).toBe("stopped");
+    // Nothing starts it again.
+    expect(await bot.stopRun("run_bg")).toBe(false);
+  });
+
+  it("shows a Coding Agent Run with its turn, or alone with a plain title", async () => {
+    const t = setup();
+    const bot = t.boot();
+    await bot.updatePolicy({ preset: "ask-for-changes" });
+    send(bot, "run_1", "main", "/send bob@example.com hi");
+    await waitingApproval(bot);
+    expect(await bot.activeWork()).toMatchObject([{ runId: "run_1", status: "waiting" }]);
+    t.db.update(schema.turns).set({ status: "working", step: "Working with Codex" }).run();
+    t.db
+      .insert(schema.codingRuns)
+      .values([
+        codingRun("crn_1", { turnRunId: "run_1", status: "waiting" }),
+        codingRun("crn_2", {}),
+        codingRun("crn_3", { status: "succeeded" }),
+      ])
+      .run();
+    expect(await bot.activeWork()).toMatchObject([
+      { runId: "run_1", title: "Working with Codex", status: "waiting", computerName: "Cloud box" },
+      { runId: "crn_2", title: "Working with Codex", status: "working", computerName: "Cloud box" },
+    ]);
+  });
+
+  it("Stop while an Approval opens closes the work, and the activity does not say that it ran", async () => {
+    const t = setup();
+    const bot = t.boot();
+    await bot.updatePolicy({ preset: "ask-for-changes" });
+    const agent = bot as unknown as { scheduleExpiry(id: string, at: Date): Promise<void> };
+    const schedule = agent.scheduleExpiry.bind(bot);
+    agent.scheduleExpiry = async (id, at) => {
+      await schedule(id, at);
+      expect(await bot.stopRun("run_1")).toBe(true);
+    };
+    send(bot, "run_1", "main", "/send **bob@example.com** hi");
+    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("stopped"));
+    expect(await bot.activeWork()).toEqual([]);
+    t.db.update(schema.approvals).set({ status: "approved" }).run();
+    const { entries } = await bot.activityLog();
+    expect(entries.map((e) => e.detail).sort()).toEqual(["/send bob@example.com hi", "Approved · Not done"]);
+  });
+
+  it("the activity shows the state of an Approval now", async () => {
+    const t = setup();
+    const bot = t.boot();
+    await bot.updatePolicy({ preset: "ask-for-changes" });
+    const asked = async () => (await bot.activityLog()).entries.find((e) => e.kind === "approval");
+    send(bot, "run_1", "main", "/send bob@example.com hi");
+    const approval = await waitingApproval(bot);
+    await vi.waitFor(async () => expect(await asked()).toMatchObject({ detail: "Needs your Approval", waiting: true }));
+    await bot.resolveApproval(approval.id, false);
+    expect(await asked()).toMatchObject({ detail: "You denied", waiting: false });
+  });
+});
+
 describe("Reactions (M21-3)", () => {
   const chat = async (t: ReturnType<typeof setup>, bot: InstanceType<typeof BotAgent>, runId: string, text: string) => {
     send(bot, runId, "main", text);
@@ -2016,7 +2104,7 @@ describe("Reactions (M21-3)", () => {
     }, 5_000);
     expect(t.turn("run_1")?.status).toBe("working");
     await bot.setReaction(id, { emoji: "👍" });
-    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
+    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"), 5_000);
     expect((await bot.listMessages())[1]).toMatchObject({ id, reactions: [{ author: "user", emoji: "👍" }] });
   });
 

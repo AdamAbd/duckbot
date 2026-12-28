@@ -91,7 +91,7 @@ The raised pill in the Top Bar of a conversation. It shows the avatar, the name,
 *Do not use*: Model selector pill, chat title
 
 **Work Panel**
-The 400 px right-side panel that shows the Computer screen and the activity of one Bot, with Stop. The `Work` button in the Top Bar opens it. A Group does not have this button. It is separate from the Bot Panel. On mobile, it is a drawer from the bottom. Planned for M22.
+The 400 px right-side panel that shows the current work and the activity of one Bot, with Stop. The `Work` button in the Top Bar opens it. A Group does not have this button. It is separate from the Bot Panel. On mobile, it is a drawer from the bottom. The Computer screen comes with M15.
 *Do not use*: Activity drawer, computer panel
 
 **Brand Panel**

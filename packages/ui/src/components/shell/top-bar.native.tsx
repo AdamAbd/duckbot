@@ -1,4 +1,4 @@
-import { ChevronLeft, Ellipsis, Hash, History, Menu } from "lucide-react-native";
+import { ChevronLeft, Ellipsis, Hash, Menu, Monitor } from "lucide-react-native";
 import * as React from "react";
 import { Pressable, View } from "react-native";
 import { Icon, Text, cn } from "../../lib/rn";
@@ -57,7 +57,8 @@ export function BotIdentity({ name, characters, detail, logo, onSelect, state }:
 export function TopBar({
   identity,
   title,
-  onHistory,
+  onWork,
+  workOpen = false,
   onMore,
   onBack,
   onMenu,
@@ -100,15 +101,21 @@ export function TopBar({
       <View
         className={cn(
           "shrink-0 flex-row items-center gap-1",
-          (actions || onHistory || onMore) &&
-            "rounded-control border border-border bg-raised p-0.5 shadow-solid-raised",
+          (actions || onWork || onMore) && "rounded-control border border-border bg-raised p-0.5 shadow-solid-raised",
         )}
       >
         {actions ?? (
           <>
-            {onHistory ? (
-              <Button variant="ghost" size="icon" aria-label="History" onPress={onHistory} className="size-10">
-                <Icon as={History} className="size-5" />
+            {onWork ? (
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Work"
+                aria-expanded={workOpen}
+                onPress={onWork}
+                className="size-10"
+              >
+                <Icon as={Monitor} className="size-5" />
               </Button>
             ) : null}
             {onMore ? (
