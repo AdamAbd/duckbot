@@ -182,7 +182,8 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     ],
     settings: [
       { label: "Limits", words: ["Coding Agent", "percent left"] },
-      { label: "Warn me at 20% left", words: ["limits"] },
+      { label: "5-hour limit", words: ["Warn me", "warning", "percent left"] },
+      { label: "Weekly limit", words: ["Warn me", "warning", "percent left"] },
       { label: "Runs for each day", words: ["chart", "period", "Today", "7 days", "30 days"], params: USAGE_BOTS },
       { label: "Runs for each Bot", words: ["period"], params: USAGE_BOTS },
       { label: "Tokens for each provider", words: ["Models", "vendor", "period"], params: USAGE_BOTS },

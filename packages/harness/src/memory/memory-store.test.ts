@@ -96,4 +96,23 @@ describe("MemoryStore", () => {
     expect(view.entries.map((e) => e.summary)).toEqual(["Heartbeat"]);
     expect(memory.activity({ q: "nothing" }, "Asia/Jakarta").entries).toHaveLength(1);
   });
+
+  it("the day of an event follows the Time zone of the User, also after a change", () => {
+    const { memory, clock } = store();
+    const log = (summary: string) => memory.logActivity({ kind: "message", summary, timezone: "UTC" });
+    clock.set("2026-12-10T16:59:00Z");
+    log("before midnight in Jakarta");
+    clock.set("2026-12-10T17:00:00Z");
+    log("after midnight in Jakarta");
+    const titles = (timezone: string, day?: string) =>
+      memory.activity(day ? { day } : {}, timezone).entries.map((e) => `${e.day} ${e.summary}`);
+
+    expect(titles("UTC")).toHaveLength(2);
+    expect(memory.countActivityToday("UTC")).toBe(2);
+    expect(titles("Asia/Jakarta")).toEqual(["2026-12-11 after midnight in Jakarta"]);
+    expect(memory.countActivityToday("Asia/Jakarta")).toBe(1);
+    expect(titles("Asia/Jakarta", "2026-12-10")).toEqual(["2026-12-10 before midnight in Jakarta"]);
+    expect(memory.activity({}, "Asia/Jakarta").days).toEqual(["2026-12-11", "2026-12-10"]);
+    expect(memory.activity({ q: "before" }, "Asia/Jakarta").entries[0]!.day).toBe("2026-12-10");
+  });
 });

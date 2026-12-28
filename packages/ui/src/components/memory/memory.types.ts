@@ -1,5 +1,18 @@
-/** One Activity Log entry: time in a fixed 40 px column, title, optional muted detail. No icons. */
+/** The type of an Activity Log entry. It selects the icon. */
+export type ActivityLogKind =
+  | "message"
+  | "run"
+  | "tool"
+  | "approval"
+  | "memory"
+  | "routine"
+  | "trigger"
+  | "heartbeat"
+  | "dreaming";
+
+/** One Activity Log entry: an icon for its type, a title, one line of detail, and the time. Put it in a `ListCard`. */
 export interface ActivityLogRowProps {
+  kind: ActivityLogKind;
   time: string;
   title: string;
   /** For example `Approved`. */

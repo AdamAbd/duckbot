@@ -3033,7 +3033,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       return {
         profileCount: store.profile().length,
         longTermCount: store.countLongTerm(),
-        activityToday: store.countActivityOn(localDayKey(this.clock.now(), timezone)),
+        activityToday: store.countActivityToday(timezone),
         pendingProposals: store.proposals("pending").length,
         dreaming: this.settings().dreaming,
         lastDreamAt: this.proactivity().lastDreamAt(),

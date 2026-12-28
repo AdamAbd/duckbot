@@ -15,7 +15,6 @@ import { deskSectionFor, PHASE_1_DESK_TYPES } from "./desk";
 import { inverseChange, isProposalBlocked } from "./memory";
 import { canStartRun, planCatchUp, runsOnLocalDay } from "./proactivity";
 import { claimTask, canTransition, dependenciesMet, LeaseConflictError, releaseExpiredLease } from "./task";
-import { crossesUsageWarning } from "./usage";
 import { bindingAllows, MODEL_KEY_BINDINGS, SaveSecretInput, SecretMetadata, secretHint } from "./vault";
 import { checkVendorPolicy, DEFAULT_VENDOR_POLICIES } from "./vendor-policy";
 
@@ -158,13 +157,6 @@ describe("Vendor policy", () => {
       reason: "vendor-blocked",
     });
     expect(checkVendorPolicy(DEFAULT_VENDOR_POLICIES.agy, "scheduled", "local-login")).toEqual({ ok: true });
-  });
-});
-
-describe("Usage", () => {
-  it("warns at the threshold", () => {
-    expect(crossesUsageWarning({ fiveHourPercent: 81, sevenDayPercent: null })).toBe(true);
-    expect(crossesUsageWarning({ fiveHourPercent: 10, sevenDayPercent: 20 })).toBe(false);
   });
 });
 

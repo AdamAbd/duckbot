@@ -10,7 +10,7 @@ vi.mock("react-native-safe-area-context", () => import("../../test/native-mocks"
 vi.mock("@rn-primitives/separator", () => ({ Root: () => null }));
 vi.mock("@rn-primitives/radio-group", () => ({}));
 
-const { DreamingDiffCard } = await import("./memory.native");
+const { ActivityLogRow, DreamingDiffCard } = await import("./memory.native");
 
 afterEach(cleanup);
 
@@ -25,4 +25,13 @@ it("shows the count, one Undo for each change, and the error of a failed Undo", 
   expect(screen.getByRole("alert").textContent).toBe("Could not undo.");
   fireEvent.click(screen.getAllByRole("button", { name: "Undo" })[1]!);
   expect(onUndo).toHaveBeenCalledWith("b");
+});
+
+it("shows an event with its time, and orange only while it waits", () => {
+  const row = { kind: "approval" as const, time: "09:12", title: "Asked to send a reply" };
+  const { rerender } = render(<ActivityLogRow {...row} detail="Needs your Approval" waiting />);
+  expect(screen.getByText("09:12")).toBeTruthy();
+  expect(screen.getByText("Needs your Approval").className).toContain("text-warning");
+  rerender(<ActivityLogRow {...row} detail="Approved" />);
+  expect(screen.getByText("Approved").className).not.toContain("text-warning");
 });

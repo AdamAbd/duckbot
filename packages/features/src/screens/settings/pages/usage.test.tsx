@@ -50,7 +50,7 @@ const view = (checks: Check[], desktops = [DESKTOP]) => ({
     desktops,
   },
 });
-const PREFS = { usageWarning: false, needsYou: true, doneWhileAway: false };
+const PREFS = { fiveHourWarning: 20, weeklyWarning: null, usageWarning: true, needsYou: true, doneWhileAway: false };
 
 function clock(at = NOW) {
   vi.useFakeTimers({ shouldAdvanceTime: true, now: at });
@@ -285,11 +285,11 @@ const bars = () => screen.getAllByRole("img", { name: /: \d+ runs?$/ }).map((bar
 const list = (name: string) =>
   within(within(screen.getByRole("tabpanel")).getByRole("group", { name })).getAllByRole("listitem");
 const texts = (name: string) => list(name).map((row) => row.textContent);
-async function choose(period: string) {
-  const menu = screen.getByRole("combobox", { name: "Period" });
+async function choose(value: string, label = "Period") {
+  const menu = screen.getByRole("combobox", { name: label });
   fireEvent.mouseDown(menu);
   fireEvent.click(menu);
-  const option = await screen.findByRole("option", { name: period });
+  const option = await screen.findByRole("option", { name: value });
   fireEvent.pointerMove(option);
   fireEvent.mouseMove(option);
   fireEvent.click(option);
@@ -404,8 +404,13 @@ it("reads the new days at midnight in the Time zone of the User", async () => {
   expect(calls.filter((c) => c === "getUsage")).toHaveLength(reads + 1);
 });
 
-it("saves the warning preference", async () => {
-  const updateNotificationSettings = vi.fn(async (patch: object) => ({ ...PREFS, ...patch }));
+it("saves one warning level for each limit, and shows the saved level after a failed save", async () => {
+  let fail = false;
+  let saved: object = PREFS;
+  const updateNotificationSettings = vi.fn(async (patch: object) => {
+    if (fail) throw new Error("No connection");
+    return (saved = { ...saved, ...patch });
+  });
   const client = fakeClient({
     me: async () => ({ user: USER, bots: [BOT], hasModelKey: true }),
     getUsage: async () => view([{ five: [40, null], at: Date.now() }]),
@@ -413,8 +418,25 @@ it("saves the warning preference", async () => {
     updateNotificationSettings,
   });
   show(() => null, { client });
-  const warning = await screen.findByRole("switch", { name: "Warn me at 20% left" });
-  fireEvent.click(warning);
-  await waitFor(() => expect(warning.getAttribute("aria-checked")).toBe("true"));
-  expect(updateNotificationSettings).toHaveBeenCalledWith({ usageWarning: true });
+  await screen.findByRole("group", { name: "Warn me" });
+  const level = (limit: string) => screen.getByRole("combobox", { name: limit }).textContent;
+  expect(level("5-hour limit")).toBe("20% left");
+  expect(level("Weekly limit")).toBe("Off");
+
+  await choose("10% left", "Weekly limit");
+  await waitFor(() => expect(level("Weekly limit")).toBe("10% left"));
+  expect(updateNotificationSettings).toHaveBeenLastCalledWith({ weeklyWarning: 10 });
+  await choose("Off", "5-hour limit");
+  await waitFor(() => expect(level("5-hour limit")).toBe("Off"));
+  expect(updateNotificationSettings).toHaveBeenLastCalledWith({ fiveHourWarning: null });
+  expect(level("Weekly limit")).toBe("10% left");
+
+  fail = true;
+  await choose("50% left", "5-hour limit");
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  expect(level("5-hour limit")).toBe("Off");
+  fail = false;
+  fireEvent.click(retry);
+  await waitFor(() => expect(level("5-hour limit")).toBe("50% left"));
+  await waitFor(() => expect(saved).toMatchObject({ fiveHourWarning: 50, weeklyWarning: 10 }));
 });

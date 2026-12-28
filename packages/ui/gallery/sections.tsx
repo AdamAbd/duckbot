@@ -914,11 +914,17 @@ export const sections: Section[] = [
     title: "Memory, Page blocks, Run, Computer",
     render: () => (
       <div className={`${W} flex flex-col gap-6`}>
-        <div className="flex flex-col">
-          <ActivityLogRow time="09:12" title="Asked to send a reply to Dana Lee" detail="Needs your Approval" waiting />
-          <Separator />
-          <ActivityLogRow time="08:02" title="Ran Morning brief" />
-        </div>
+        <ListCard>
+          <ActivityLogRow
+            kind="approval"
+            time="09:12"
+            title="Asked to send a reply to Dana Lee"
+            detail="Needs your Approval"
+            waiting
+          />
+          <ActivityLogRow kind="routine" time="08:02" title="Morning brief" detail="Routine Run · sent to Desk" />
+          <ActivityLogRow kind="dreaming" time="03:00" title="Dreaming" detail="3 changes to long-term memory" />
+        </ListCard>
         <DreamingDiffCard
           changes={[
             { id: "1", kind: "added", text: "Prefers meetings after 13:00" },

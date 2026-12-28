@@ -1,4 +1,6 @@
 import {
+  addDays,
+  fromLocal,
   isProposalBlocked,
   localDayKey,
   type ActivityDayView,
@@ -13,7 +15,7 @@ import {
   type ProfileProposal,
 } from "@duckbot/domain";
 import { activityLog, longTermMemory, memoryChangelog, profileEntries, profileProposals } from "@duckbot/db/bot-agent";
-import { and, asc, desc, eq, gte, inArray, isNull, like, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, like, lt, or, sql } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import type { MemoryIndex } from "./vector-index";
 
@@ -76,6 +78,14 @@ function approvalDetail(approval: Pick<Approval, "status" | "closedBy"> | null |
       return "Approval";
   }
 }
+
+function startOfDay(day: string, timezone: string, plusDays = 0): number {
+  const [year, month, date] = day.split("-").map(Number) as [number, number, number];
+  return fromLocal({ ...addDays({ year, month, day: date }, plusDays), hour: 0, minute: 0 }, timezone).getTime();
+}
+
+const onDay = (day: string, timezone: string) =>
+  and(gte(activityLog.createdAt, startOfDay(day, timezone)), lt(activityLog.createdAt, startOfDay(day, timezone, 1)));
 
 export class MemoryStore {
   private readonly db: Db;
@@ -316,36 +326,36 @@ export class MemoryStore {
     };
   }
 
-  /** One local day (newest first), or search hits across every day (archived days included). */
+  /**
+   * One local day (newest first), or search hits across every day (archived days included). The day of an entry
+   * comes from its time: the User can have changed the Time zone after the entry.
+   */
   activity(query: { day?: string; q?: string }, timezone: string): ActivityDayView {
     const day = query.day ?? localDayKey(this.clock.now(), timezone);
-    const rows = query.q
-      ? this.db
-          .select()
-          .from(activityLog)
-          .where(
-            or(
-              like(activityLog.summary, `%${query.q.replace(/[%_]/g, "")}%`),
-              like(activityLog.detail, `%${query.q.replace(/[%_]/g, "")}%`),
-            ),
-          )
-          .orderBy(desc(activityLog.createdAt), desc(sql`rowid`))
-          .limit(200)
-          .all()
-      : this.db
-          .select()
-          .from(activityLog)
-          .where(eq(activityLog.day, day))
-          .orderBy(desc(activityLog.createdAt), desc(sql`rowid`))
-          .all();
-    const days = this.db
-      .selectDistinct({ day: activityLog.day })
+    const text = `%${query.q?.replace(/[%_]/g, "")}%`;
+    const found = this.db
+      .select()
       .from(activityLog)
-      .orderBy(desc(activityLog.day))
-      .limit(366)
-      .all()
-      .map((r) => r.day);
-    return { day, entries: rows.map((r) => this.toActivity(r)), days };
+      .where(query.q ? or(like(activityLog.summary, text), like(activityLog.detail, text)) : onDay(day, timezone))
+      .orderBy(desc(activityLog.createdAt), desc(sql`rowid`));
+    const rows = query.q ? found.limit(200).all() : found.all();
+    const entries = rows.map((r) => ({ ...this.toActivity(r), day: localDayKey(r.createdAt, timezone) }));
+    return { day, entries, days: this.activityDays(timezone) };
+  }
+
+  /** Local days that have entries, newest first. */
+  private activityDays(timezone: string): string[] {
+    const days: string[] = [];
+    let start = Infinity;
+    const times = this.db.select({ at: activityLog.createdAt }).from(activityLog).orderBy(desc(activityLog.createdAt));
+    for (const { at } of times.all()) {
+      if (at >= start) continue;
+      const day = localDayKey(at, timezone);
+      days.push(day);
+      if (days.length === 366) break;
+      start = startOfDay(day, timezone);
+    }
+    return days;
   }
 
   activitySince(sinceMs: number): ActivityLogEntry[] {
@@ -358,8 +368,9 @@ export class MemoryStore {
       .map((r) => this.toActivity(r));
   }
 
-  countActivityOn(day: string): number {
-    return this.db.select({ id: activityLog.id }).from(activityLog).where(eq(activityLog.day, day)).all().length;
+  countActivityToday(timezone: string): number {
+    const today = localDayKey(this.clock.now(), timezone);
+    return this.db.select({ id: activityLog.id }).from(activityLog).where(onDay(today, timezone)).all().length;
   }
 
   /** Rows older than `beforeDay` that are not archived yet (Dreaming copies them to R2). */

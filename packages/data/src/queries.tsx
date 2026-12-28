@@ -438,7 +438,10 @@ export function useUpdateMe() {
     },
     // The Time zone decides on which day a Run counts.
     onSuccess: (_user, body) => {
-      if (body.timezone) void qc.invalidateQueries({ queryKey: ["usage"] });
+      if (!body.timezone) return;
+      void qc.invalidateQueries({ queryKey: ["usage"] });
+      // Also the day of each event in the Activity Log.
+      void qc.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] === "bots" && queryKey[2] === "memory" });
     },
     // While a newer save waits, the answer of the server is older than the choice on the screen.
     onSettled: () =>
@@ -986,6 +989,8 @@ export function useLiveInvalidation(bot: string, store: LiveStore, threadId = "m
   useEffect(() => {
     if (approvalVersion === 0) return;
     refreshLive(qc, { queryKey: ["bots", bot, "approvals"] });
+    // An event of the Activity Log shows if its Approval still waits.
+    refreshLive(qc, { queryKey: ["bots", bot, "memory", "activity"] });
     // A Task shows the open Approval of the Run that works on it.
     refreshLive(qc, { queryKey: ["tasks"] });
   }, [qc, bot, approvalVersion]);
@@ -1075,9 +1080,16 @@ export function useResolveMissedRun() {
 
 // ----------------------------------------------------------- Memory (M2)
 
+const ACTIVITY_REFRESH_MS = 15_000;
+
 export function useMemorySummary(bot: string) {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: [...queryKeys.memory(bot), "summary"], queryFn: () => api.memorySummary(bot) });
+  return useAuthQuery({
+    queryKey: [...queryKeys.memory(bot), "summary"],
+    queryFn: () => api.memorySummary(bot),
+    // Background work and a new day change the counts without an event on the socket.
+    refetchInterval: ACTIVITY_REFRESH_MS,
+  });
 }
 
 export function useProfile(bot: string) {
@@ -1178,7 +1190,9 @@ export function useActivityLog(
   return useAuthQuery({
     queryKey: queryKeys.activity(bot, query.day, query.q),
     queryFn: () => api.activityLog(bot, query),
-    ...(options.refreshMs ? { refetchInterval: options.refreshMs } : {}),
+    // An answer on another Surface ends the wait of an event, also on a past day and in a search.
+    refetchInterval: ({ state }) =>
+      options.refreshMs ?? (state.data?.entries.some((e) => e.waiting) ? ACTIVITY_REFRESH_MS : false),
   });
 }
 
@@ -1457,6 +1471,8 @@ export function useUpdateNotificationSettings() {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
+    // One at a time: an older answer must not replace a newer one.
+    scope: { id: queryKeys.notificationSettings.join("/") },
     mutationFn: (body: RouteBody<"updateNotificationSettings">) => api.updateNotificationSettings(body),
     onSuccess: (data) => qc.setQueryData(queryKeys.notificationSettings, data),
   });

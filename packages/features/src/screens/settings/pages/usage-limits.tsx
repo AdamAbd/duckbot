@@ -2,6 +2,7 @@ import { useNotificationSettings, usePageVisible, useUpdateNotificationSettings 
 import {
   CODING_AGENT_LABELS,
   LIMIT_WINDOW_MS,
+  WARNING_LEVELS,
   limitState,
   type CodingAgent,
   type CodingAgentUsageSnapshot,
@@ -12,12 +13,12 @@ import {
   AppLogo,
   Box,
   Button,
+  FilterSelect,
   InlineEmpty,
   LimitMeter,
   ListCard,
   ListSection,
   SectionHeader,
-  Switch,
   Text,
   type AppLogoName,
 } from "@duckbot/ui";
@@ -98,40 +99,54 @@ function useUsageClock(snapshots: readonly CodingAgentUsageSnapshot[], timeZone:
 const agentNames = (snapshots: readonly CodingAgentUsageSnapshot[]) =>
   [...new Set(snapshots.map((s) => CODING_AGENT_LABELS[s.agent]))].join(" or ");
 
-function WarningPreference() {
+const LEVELS = [
+  { value: "off", label: "Off" },
+  ...WARNING_LEVELS.map((level) => ({ value: String(level), label: `${level}% left` })),
+];
+
+/** One menu for each limit. It applies to all Coding Agents. */
+function WarnMe() {
   const settings = useNotificationSettings();
-  const update = useUpdateNotificationSettings();
-  if (settings.isPending) return <LoadingRows rows={1} />;
+  const fiveHour = useUpdateNotificationSettings();
+  const weekly = useUpdateNotificationSettings();
+  if (settings.isPending) return <LoadingRows rows={2} />;
   if (!settings.data) return <ErrorState error={settings.error} onRetry={() => settings.refetch()} />;
-  const title = "Warn me at 20% left";
-  return (
-    <>
-      <ListSection
-        items={[
-          {
-            id: "usage-warning",
-            title,
-            description: "Show a note in Desk when a Coding Agent has 20% of a limit left.",
-            actions: (
-              <Switch
-                aria-label={title}
-                checked={settings.data.usageWarning}
-                disabled={update.isPending}
-                onCheckedChange={(usageWarning: boolean) => update.mutate({ usageWarning })}
-              />
-            ),
-          },
-        ]}
-      />
-      {update.error ? (
-        <ErrorState
-          error={update.error}
-          onRetry={() => {
-            if (update.variables) update.mutate(update.variables);
-          }}
+  const saved = settings.data;
+  const row = (title: string, field: "fiveHourWarning" | "weeklyWarning", update: typeof weekly) => {
+    // The choice shows at once. After a failed save, the saved level comes back.
+    const shown = (update.isPending ? update.variables : saved)[field] ?? null;
+    return {
+      id: field,
+      title,
+      actions: (
+        <FilterSelect
+          label={title}
+          options={LEVELS}
+          value={shown === null ? "off" : String(shown)}
+          onValueChange={(value) =>
+            update.mutate({ [field]: WARNING_LEVELS.find((option) => String(option) === value) ?? null })
+          }
         />
-      ) : null}
-    </>
+      ),
+    };
+  };
+  return (
+    <Box className="flex flex-col gap-2">
+      <ListSection
+        legend="Warn me"
+        items={[row("5-hour limit", "fiveHourWarning", fiveHour), row("Weekly limit", "weeklyWarning", weekly)]}
+      />
+      <Text className="text-sm text-muted-foreground">Adds a note to Desk</Text>
+      {[fiveHour, weekly].map((update, i) =>
+        update.error ? (
+          <ErrorState
+            key={i === 0 ? "fiveHour" : "weekly"}
+            error={update.error}
+            onRetry={() => update.mutate(update.variables)}
+          />
+        ) : null,
+      )}
+    </Box>
   );
 }
 
@@ -222,7 +237,7 @@ export function LimitsTab({
           </Box>
         );
       })}
-      <WarningPreference />
+      <WarnMe />
     </Box>
   );
 }

@@ -249,7 +249,7 @@ function Activity({ bot, botName }: Pick<WorkPanelProps, "bot" | "botName">) {
   const earlier = days.filter((d) => d < today);
   const entries = log.data?.entries ?? [];
   return (
-    <Box className="flex flex-col gap-1">
+    <Box className="flex flex-col gap-3">
       <SectionHeader
         title={day === today ? "Activity today" : `Activity on ${shortDay(day)}`}
         action={
@@ -282,15 +282,20 @@ function Activity({ bot, botName }: Pick<WorkPanelProps, "bot" | "botName">) {
           ) : null
         }
       >
-        {entries.map((e) => (
-          <ActivityLogRow
-            key={e.id}
-            time={hm(e.createdAt, timeZone)}
-            title={e.summary}
-            {...(e.detail ? { detail: e.detail } : {})}
-            waiting={e.waiting}
-          />
-        ))}
+        {entries.length > 0 ? (
+          <ListCard>
+            {entries.map((e) => (
+              <ActivityLogRow
+                key={e.id}
+                kind={e.kind}
+                time={hm(e.createdAt, timeZone)}
+                title={e.summary}
+                detail={e.detail}
+                waiting={e.waiting}
+              />
+            ))}
+          </ListCard>
+        ) : null}
       </Loaded>
     </Box>
   );

@@ -361,6 +361,25 @@ describe("useLiveInvalidation", () => {
   });
 });
 
+it("an answered Approval loads the Activity Log again", async () => {
+  const store = createLiveStore();
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const key = queryKeys.activity("chief-of-staff", "2026-12-28");
+  qc.setQueryData(key, {});
+  function Watcher() {
+    useLiveInvalidation("chief-of-staff", store, "main");
+    return null;
+  }
+  render(
+    <Wrapper client={makeClient({})} queryClient={qc}>
+      <Watcher />
+    </Wrapper>,
+  );
+  expect(qc.getQueryState(key)!.isInvalidated).toBe(false);
+  act(() => store.dispatch(DUCKBOT_EVENTS.approvalUpdated, { approvalId: "apr_1", status: "approved" }));
+  await waitFor(() => expect(qc.getQueryState(key)!.isInvalidated).toBe(true));
+});
+
 describe("useLiveState after a reconnect", () => {
   it("drops a Turn that ended while the socket was down, and keeps the others", () => {
     const store = createLiveStore();
@@ -646,7 +665,7 @@ describe("useUpdateMe", () => {
       </Wrapper>,
     );
     await screen.findByText("system Asia/Jakarta");
-    return { answers, updateMe, save: (body: Parameters<typeof save>[0]) => act(async () => save(body)) };
+    return { answers, updateMe, queryClient, save: (body: Parameters<typeof save>[0]) => act(async () => save(body)) };
   };
 
   it("shows the new value at once, and the old value after a failure", async () => {
@@ -656,6 +675,18 @@ describe("useUpdateMe", () => {
     expect(t.updateMe).toHaveBeenCalledTimes(1);
     await act(async () => t.answers[0]!.fail());
     expect(await screen.findByText("system Asia/Jakarta")).toBeTruthy();
+  });
+
+  it("a new Time zone loads the days of Memory again", async () => {
+    const t = await start();
+    const summary = ["bots", "chief-of-staff", "memory", "summary"];
+    t.queryClient.setQueryData(summary, {});
+    await t.save({ theme: "dark" });
+    await act(async () => t.answers[0]!.ok());
+    expect(t.queryClient.getQueryState(summary)!.isInvalidated).toBe(false);
+    await t.save({ timezone: "Europe/London" });
+    await act(async () => t.answers[1]!.ok());
+    await waitFor(() => expect(t.queryClient.getQueryState(summary)!.isInvalidated).toBe(true));
   });
 
   it("sends one save at a time and keeps the newer choice", async () => {
