@@ -45,10 +45,10 @@ export function useRovingFocus<Key extends KeyboardEvent<HTMLElement>, Focus ext
 export function moveFocus(event: KeyboardEvent<HTMLElement>, keys: Keys) {
   const step = keys[event.key];
   if (!step || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-  // A `Button` beside an item, for example a star, is not an item.
+  // A `Button` with its own Tab stop beside an item, for example a star, is not an item.
   const items = [
     ...event.currentTarget.querySelectorAll<HTMLElement>(
-      'button:not(:disabled, [aria-disabled="true"], [data-slot="button"])',
+      'button:not(:disabled, [aria-disabled="true"], [data-slot="button"]:not([tabindex="-1"]))',
     ),
   ];
   const index = items.findIndex((item) => item === event.target);
