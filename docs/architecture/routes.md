@@ -136,7 +136,7 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `
 - `?settings=account&view=agents` — Coding Agents with access through the MCP Control Plane
 - `?settings=account&data=download` — Download the User data. `&data=delete` deletes the account in two steps ([M42](../roadmap/phase-3-account.md))
 - `?settings=account&view=server` — The User's own server: version, backups, and commands. Hidden on the Duck Bot server ([M11](../roadmap/phase-3.md))
-- `?settings=general` — General (Theme, Send with, Advanced Mode, Time zone, and Open at login). Send with and Advanced Mode are planned
+- `?settings=general` — General (Theme, Send with, Advanced Mode, Time zone, and Open at login)
 - `?settings=notifications` — Notifications: what to hear about, devices, and quiet hours. `&edit=quiet-hours` opens the time range ([M43](../roadmap/phase-3-notifications.md)). In the current code, this link and `?settings=account#notifications` open the section in `Account` on web and Desktop, and the page `Notifications` in the mobile app
 - `?settings=notifications&view=telegram` — Telegram: account, Bot, and what it sends ([M27](../roadmap/phase-3-expansion.md))
 - `?settings=bots` — Bots: the catalog of ready-made Bots. `&q=<query>` searches it. The button at the top opens `Your Bots`. Planned for [M46](../roadmap/phase-3-ready-made-bots.md)
@@ -202,7 +202,7 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `
 - **Header action:** the page calls `useHeaderAction`. `media` shows logos before the label. Keep its value with `useMemo`.
 - **`fill`:** the page fills the height, and scrolls its own content. The catalog uses it to keep the mobile search bar at the bottom.
 - **`useStatus`:** the short value and the text of the amber dot. Read data that the app has already, with `useCached`. `Apps` and `Models` read their list one time when Settings opens, because their dot must show before the User opens the tab. Do not add a poll. The text says what the User must do, because a color alone is not sufficient.
-- **`settings`:** the names that `Search settings` finds (#69).
+- **`settings`:** the names that `Search settings` finds. Use the same name as on the page. `words` has related words, and `params` opens a detail page. `desktopOnly` and `notOnMobile` hide a setting on a Surface that does not have it. This search is separate from `q`, the search in one page.
 - **Notifications:** remove `mobileOnly` from its entry to show the tab on each Surface, and remove `NotificationsSection` from the Account page. Both current links then open it.
 - **Parameter names:** Settings clears each parameter of its pages when it opens or closes. Planned names such as `view`, `bot`, and `app` also belong to the Bot Panel and to Tasks. The first ticket that adds one of them must keep the value of the page below.
 
@@ -257,7 +257,7 @@ Use `?panel=<tab>` on `/chat/<bot>` to open the panel. Escape goes back from a p
 The User changes the name and the instructions in `Profile`. `Save` and `Cancel` show when there is a change. Text that is not saved stays until the User closes the app, reloads, or signs out.
 To add a page, add its name to `bot-route.ts` and an entry to `panel-pages.tsx` in `packages/features/src/screens/bot`.
 
-The earlier names `view=brain` and `view=computer` open `Models` and `Computers`. `mode=custom` and `delete=1` are planned for M23. The current code uses `mode=advanced`. M35 adds `app=<id>`.
+The earlier names `view=brain` and `view=computer` open `Models` and `Computers`. The earlier name `mode=advanced` opens `Custom`. `delete=1` is planned for M23. M35 adds `app=<id>`.
 
 - `/chat/<bot>?panel=profile` — Name, instructions, the links `Models`, `Apps`, `Skills`, `Computers`, and `Routines`, and `Delete Bot`
 - `/chat/<bot>?panel=policy` — Policy (`Simple` presets, `Runs` link for Heartbeat and limits, Pause this Bot)

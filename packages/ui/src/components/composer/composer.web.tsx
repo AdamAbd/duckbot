@@ -59,6 +59,7 @@ function collectMentions(editor: Editor): ComposerMention[] {
 export function Composer({
   placeholder = "Message",
   state = "idle",
+  sendWith = "enter",
   onSubmit,
   onChange,
   onStop,
@@ -94,6 +95,7 @@ export function Composer({
   // Live values for the editor extensions, which are created once.
   const live = useRef({
     placeholder,
+    sendWith,
     items: { "@": mentionItems, "/": skillItems } as Record<Trigger, readonly PickerItem[]>,
     picker: null as PickerState | null,
     command: null as PickCommand | null,
@@ -112,6 +114,7 @@ export function Composer({
   live.current.files = files;
   live.current.locked = locked;
   live.current.placeholder = placeholder;
+  live.current.sendWith = sendWith;
   live.current.items = { "@": mentionItems, "/": skillItems };
   live.current.picker = picker;
   live.current.onEditLast = onEditLast;
@@ -183,9 +186,12 @@ export function Composer({
         name: "composerKeys",
         addKeyboardShortcuts() {
           return {
-            "Mod-Enter": () => live.current.submit(),
+            // In an open list, each Enter selects a row.
+            "Mod-Enter": () => (live.current.picker?.items.length ? false : live.current.submit()),
+            // Always a new line, also while a list is open.
             "Shift-Enter": ({ editor: e }) => {
-              if (e.isActive("codeBlock") || e.isActive("listItem") || e.isActive("blockquote")) return false;
+              if (e.isActive("codeBlock")) return e.commands.newlineInCode();
+              if (e.isActive("listItem") || e.isActive("blockquote")) return e.commands.setHardBreak();
               return e.commands.splitBlock();
             },
             Enter: ({ editor: e }) => {
@@ -201,7 +207,7 @@ export function Composer({
                   .setCodeBlock(match[1] ? { language: match[1] } : undefined)
                   .run();
               }
-              return live.current.submit();
+              return live.current.sendWith === "enter" ? live.current.submit() : false;
             },
             Escape: () => {
               // The first Esc closes the open list.

@@ -13,9 +13,6 @@ export const CHIEF_OF_STAFF_NAME = "Chief of Staff";
 export const BotRole = z.enum(["chief-of-staff", "specialist"]);
 export type BotRole = z.infer<typeof BotRole>;
 
-export const UiMode = z.enum(["simple", "advanced"]);
-export type UiMode = z.infer<typeof UiMode>;
-
 /** Directory row (D1 `bots`). Per-Bot state lives in the `BotAgent` DO. */
 export const Bot = z.object({
   id: Id,
@@ -42,7 +39,6 @@ export const BotSettings = z.object({
   runLimit: RunLimit,
   /** Nightly Dreaming (03:00 local by default). */
   dreaming: DreamingSettings.default({ enabled: true, time: "03:00" }),
-  mode: UiMode.default("simple"),
   execution: ExecutionTarget.default("cloud"),
   /** Read-only list of Desktop folders allowed in the Desktop app. */
   desktopId: z.string().nullable().optional(),
@@ -64,7 +60,6 @@ export type BotSettings = z.infer<typeof BotSettings>;
 
 /** Partial update from the Bot Panel. Policy changes go through `UpdatePolicyInput`. */
 export const UpdateBotSettingsInput = z.object({
-  mode: UiMode.optional(),
   heartbeat: HeartbeatSettings.optional(),
   runLimit: RunLimit.optional(),
   dreaming: DreamingSettings.optional(),

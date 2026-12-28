@@ -1,5 +1,13 @@
-import { useBotSettings, useUpdatePolicy } from "@duckbot/data";
-import type { ActionClass, BotSettings, PolicyLevel } from "@duckbot/domain";
+import { useBotSettings, usePauseBot, useUpdatePolicy } from "@duckbot/data";
+import {
+  ACTION_CLASS_LABELS,
+  DELETE_DESCRIPTION,
+  followsPreset,
+  type ActionClass,
+  type Bot,
+  type BotSettings,
+  type PolicyLevel,
+} from "@duckbot/domain";
 import {
   Box,
   ChoiceSection,
@@ -14,6 +22,7 @@ import {
   Text,
   ToggleGroup,
   ToggleGroupItem,
+  toast,
 } from "@duckbot/ui";
 import {
   CircleMinus,
@@ -28,15 +37,9 @@ import {
   Trash2,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { ErrorState, LoadingRows, errorMessage, isConflict } from "../../settings/parts";
-import {
-  ACTION_CLASS_LABELS,
-  LEVEL_LABELS,
-  PRESET_OPTIONS,
-  policyRows,
-  presetValue,
-  type OfferedPreset,
-} from "../policy-model";
+import { showPauseResult } from "../../computer/pause-all";
+import { ErrorState, LoadingRows, isConflict } from "../../settings/parts";
+import { LEVEL_LABELS, PRESET_OPTIONS, policyRows, presetValue, type OfferedPreset } from "../policy-model";
 import { Cards, Lead, useOptimisticSettings } from "./parts";
 
 const CLASS_ICONS: Record<ActionClass, ReactNode> = {
@@ -48,6 +51,11 @@ const CLASS_ICONS: Record<ActionClass, ReactNode> = {
   destructive: <Icon as={Trash2} className="size-4" />,
 };
 
+const CLASS_DESCRIPTIONS: Partial<Record<ActionClass, string>> = {
+  spend: "Ask requires your Approval. Deny blocks spending without a prompt.",
+  destructive: DELETE_DESCRIPTION,
+};
+
 const PRESET_ICONS: Record<OfferedPreset, ReactNode> = {
   "ask-for-changes": <Icon as={ShieldCheck} />,
   "act-freely": <Icon as={Sparkles} />,
@@ -56,28 +64,32 @@ const PRESET_ICONS: Record<OfferedPreset, ReactNode> = {
 
 export function heartbeatLine(s: BotSettings): string {
   if (!s.heartbeat.enabled) return "Off";
-  return `Every 4 hours · quiet ${s.heartbeat.quietHours.start}–${s.heartbeat.quietHours.end}`;
+  const { start, end, enabled } = s.heartbeat.quietHours;
+  return enabled === false ? "Every 4 hours" : `Every 4 hours · quiet ${start}–${end}`;
 }
 
 export function PolicyTab({
   bot,
-  advanced,
+  custom,
   onModeChange,
   onRuns,
 }: {
-  bot: string;
-  /** From `&mode=`; `null` = use the saved Mode. */
-  advanced: boolean | null;
-  onModeChange: (advanced: boolean) => void;
+  bot: Bot;
+  /** From `&mode=`. It does not depend on Advanced Mode in Settings. */
+  custom: boolean;
+  onModeChange: (custom: boolean) => void;
   onRuns: () => void;
 }) {
-  const settings = useBotSettings(bot);
-  const policy = useUpdatePolicy(bot);
-  const optimistic = useOptimisticSettings(bot);
+  const settings = useBotSettings(bot.slug);
+  // One toast at a time. It names the Bot, because the User can open another Bot before the answer.
+  const policy = useUpdatePolicy(bot.slug, () => toast(`Policy saved for ${bot.name}.`, { id: "policy-saved" }));
+  const pause = usePauseBot(bot.slug, ({ computersNotAnswered }) => {
+    if (computersNotAnswered?.length) showPauseResult({ computersNotAnswered });
+  });
+  const optimistic = useOptimisticSettings(bot.slug);
   if (settings.isPending) return <LoadingRows rows={4} />;
   if (settings.isError) return <ErrorState error={settings.error} onRetry={() => settings.refetch()} />;
   const s = settings.data;
-  const isAdvanced = advanced ?? s.mode === "advanced";
 
   const setLevel = (actionClass: ActionClass, level: PolicyLevel) =>
     // A refused change (409) leaves the server state. The hook reads it again, so the control snaps back.
@@ -94,20 +106,17 @@ export function PolicyTab({
             type="single"
             variant="track"
             size="sm"
-            value={isAdvanced ? "advanced" : "simple"}
+            value={custom ? "custom" : "simple"}
             onValueChange={(v: string) => {
-              if (!v) return;
-              const next = v === "advanced";
-              onModeChange(next);
-              optimistic.update({ mode: next ? "advanced" : "simple" }, { mode: next ? "advanced" : "simple" });
+              if (v) onModeChange(v === "custom");
             }}
             aria-label="Policy mode"
           >
             <ToggleGroupItem value="simple">Simple</ToggleGroupItem>
-            <ToggleGroupItem value="advanced">Advanced</ToggleGroupItem>
+            <ToggleGroupItem value="custom">Custom</ToggleGroupItem>
           </ToggleGroup>
         </Box>
-        {isAdvanced ? (
+        {custom ? (
           policyRows(s.policy).map((row) => (
             <ListSection
               key={row.actionClass}
@@ -116,10 +125,7 @@ export function PolicyTab({
                   id: row.actionClass,
                   media: CLASS_ICONS[row.actionClass],
                   title: ACTION_CLASS_LABELS[row.actionClass],
-                  description:
-                    row.actionClass === "spend"
-                      ? "Ask requires your Approval. Deny blocks spending without a prompt."
-                      : undefined,
+                  description: CLASS_DESCRIPTIONS[row.actionClass],
                   actions: (
                     <Select
                       value={row.level}
@@ -151,40 +157,48 @@ export function PolicyTab({
             className="[&>legend]:sr-only"
             value={presetValue(s.policy)}
             onValueChange={(preset: string) => policy.mutate({ preset: preset as OfferedPreset })}
-            options={PRESET_OPTIONS.map((o) => ({ ...o, icon: PRESET_ICONS[o.value] }))}
+            options={PRESET_OPTIONS.map((o) => ({
+              ...o,
+              icon: PRESET_ICONS[o.value],
+              after:
+                o.value === "act-freely" && s.policy.preset === "act-freely" ? (
+                  <ListSection
+                    items={[
+                      {
+                        id: "auto-review",
+                        title: "Double-check risky steps",
+                        description: "The Background model checks each step first.",
+                        actions: (
+                          <Switch
+                            aria-label="Double-check risky steps"
+                            checked={s.policy.autoReview}
+                            onCheckedChange={(on: boolean) => policy.mutate({ autoReview: on })}
+                          />
+                        ),
+                      },
+                    ]}
+                  />
+                ) : null,
+            }))}
           />
         )}
-        {s.policy.preset === "read-only" && !isAdvanced ? <Lead>It only reads until you pick one.</Lead> : null}
-        {s.policy.preset === "act-freely" && !isAdvanced ? (
-          <ListSection
-            items={[
-              {
-                id: "auto-review",
-                title: "Double-check risky steps",
-                description: "The Background model checks a step before it runs.",
-                actions: (
-                  <Switch
-                    aria-label="Double-check risky steps"
-                    checked={s.policy.autoReview}
-                    onCheckedChange={(on: boolean) => policy.mutate({ autoReview: on })}
-                  />
-                ),
-              },
-            ]}
-          />
+        {custom ? null : !followsPreset(s.policy) ? (
+          <Lead>{bot.name} uses the levels in Custom. A preset replaces them.</Lead>
+        ) : s.policy.preset === "read-only" ? (
+          <Lead>{bot.name} only reads until you pick one.</Lead>
         ) : null}
         {policy.error ? (
           <Text className="text-sm text-destructive">
             {isConflict(policy.error)
-              ? "Choose Ask or Deny for Spend and Destructive. Allow is unavailable."
-              : errorMessage(policy.error)}
+              ? `Choose Ask or Deny for ${ACTION_CLASS_LABELS.spend} and ${ACTION_CLASS_LABELS.destructive}. Allow is unavailable.`
+              : `Could not save the Policy of ${bot.name}. Try again.`}
           </Text>
         ) : null}
       </Box>
       <Cards
         legend="On its own"
         items={[
-          isAdvanced
+          custom
             ? {
                 id: "heartbeat",
                 media: <Icon as={Clock} className="size-4" />,
@@ -216,11 +230,23 @@ export function PolicyTab({
             media: <Icon as={CircleMinus} className="size-4" />,
             title: "Pause this Bot",
             description: "Stops Routines and Heartbeats",
-            // No per-Bot pause API yet (only the global kill switch).
-            actions: <Switch aria-label="Pause this Bot" checked={false} disabled />,
+            actions: (
+              <Switch
+                aria-label="Pause this Bot"
+                checked={pause.isPending ? pause.variables : s.paused}
+                disabled={pause.isPending}
+                onCheckedChange={(on: boolean) => pause.mutate(on)}
+              />
+            ),
           },
         ]}
       />
+      {pause.error ? (
+        <Text className="text-sm text-destructive">
+          Could not {pause.variables ? "pause" : "resume"} {bot.name}. Try again.
+        </Text>
+      ) : null}
+      {optimistic.error ? <Text className="text-sm text-destructive">Could not save Heartbeat. Try again.</Text> : null}
     </Box>
   );
 }

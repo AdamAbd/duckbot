@@ -64,6 +64,7 @@ import { AppPage } from "../../app/app-page";
 import { BotTextWithGenUi, useGenUiFormSubmit } from "./genui-block";
 import { useFeaturesConfig } from "../../app/config";
 import { NotFoundScreen, useDocumentTitle, useRouteParams } from "../../app/route-frame";
+import { useSendWith } from "../../app/send-with";
 import { useSession } from "../../app/session";
 import { useNavigation, useSearchUpdater } from "../../navigation";
 import { appLogo } from "../settings/catalog";
@@ -220,7 +221,8 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
 
   const working = chat.active?.status === "working";
   const now = useNow(working ? 1000 : 30_000);
-  const mode = settings.data?.mode ?? "simple";
+  const sendWith = useSendWith();
+  const mode = session.me?.user.advancedMode ? "advanced" : "simple";
   const items = useMemo(() => buildThread({ ...chat.input, mode, now }), [chat.input, mode, now]);
 
   // "New since you left" (B26): Bot replies that arrived since the thread was last seen at the
@@ -699,6 +701,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
           key={composerKey}
           placeholder={placeholder}
           state={working ? "running" : "idle"}
+          sendWith={sendWith}
           onSubmit={onSubmit}
           onStop={chat.stop}
           defaultValue={original ? original.text : (draft ?? draftStore.getCurrent()) || undefined}

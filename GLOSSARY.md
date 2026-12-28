@@ -115,7 +115,7 @@ Up to three small action buttons shown outside a card to guide the next step.
 *Do not use*: Quick replies, prompt pills
 
 **Settings Modal**
-The global settings dialog with eleven tabs in two groups: `You` (`Account`, `General`, `Notifications`, `Usage`) and `Bots` (`Bots`, `Models`, `Apps`, `Skills`, `Email`, `Vault`, `Computers`). `Account` holds the name, picture, sign-in methods, devices, Agents with access, data download, and account deletion. `General` holds Theme, Send with, Advanced Mode, Time zone, and Open at login (Desktop app only). `Notifications` holds what to hear about, the devices, and quiet hours. `Search settings` finds a setting by name on all tabs. `Bots` holds ready-made Bots to add (planned for M46), and `Your Bots` with the User's Bots and copies (planned for M28). `Email` holds the email service, the Bot addresses, and the allowed senders (planned for M47). A tab shows only when its page exists. The current code has the two groups, without `Bots`, `Email`, `Send with`, and the search. Only the mobile app has the tab `Notifications`; web and Desktop show this part in `Account`.
+The global settings dialog with eleven tabs in two groups: `You` (`Account`, `General`, `Notifications`, `Usage`) and `Bots` (`Bots`, `Models`, `Apps`, `Skills`, `Email`, `Vault`, `Computers`). `Account` holds the name, picture, sign-in methods, devices, Agents with access, data download, and account deletion. `General` holds Theme, Send with, Advanced Mode, Time zone, and Open at login (Desktop app only). `Notifications` holds what to hear about, the devices, and quiet hours. `Search settings` finds a setting by name on all tabs. `Bots` holds ready-made Bots to add (planned for M46), and `Your Bots` with the User's Bots and copies (planned for M28). `Email` holds the email service, the Bot addresses, and the allowed senders (planned for M47). A tab shows only when its page exists. The current code has the two groups, without `Bots`, `Email`, and `Send with`. Only the mobile app has the tab `Notifications`; web and Desktop show this part in `Account`.
 *Do not use*: Preferences dialog, global drawer
 
 **Live Call**
@@ -174,7 +174,7 @@ One progress row for the work that one Bot gives to another Bot. It shows the Bo
 *Do not use*: Delegation banner, transfer card
 
 **Simple Mode and Advanced Mode**
-Two disclosure levels in the UI. Simple Mode is the default; Advanced Mode shows more detail of the work steps in the `Worked` trace, for all Bots. It does not change what a Bot can do. Policy does that, and its tabs `Simple` and `Custom` do not depend on Advanced Mode. The User turns on Advanced Mode in Settings -> `General` (planned for M23). In the current code, each Bot has its own switch in Bot Panel -> `Policy`, and this switch also shows the per-Action-Class controls.
+Two disclosure levels in the UI. Simple Mode is the default; Advanced Mode shows more detail of the work steps in the `Worked` trace, for all Bots. It does not change what a Bot can do. Policy does that, and its tabs `Simple` and `Custom` do not depend on Advanced Mode. The User turns on Advanced Mode in Settings -> `General`.
 *Do not use*: Basic mode, expert mode
 
 **Worked Trace**
@@ -328,11 +328,11 @@ A chronological list of notable outcomes produced by a Routine or Task, suppress
 ## Permissions
 
 **Action Class**
-The risk category of a Bot action: `read`, `write`, `send`, `spend`, `destructive`, or `execute`. The User sees `destructive` as `Delete` and `execute` as `Run code` (planned for M23).
+The risk category of a Bot action: `read`, `write`, `send`, `spend`, `destructive`, or `execute`. The User sees `destructive` as `Delete` and `execute` as `Run code`.
 *Do not use*: Scope, permission level
 
 **Policy**
-An `Allow`, `Ask`, or `Deny` level for each Action Class on one Bot. Policy offers three presets: *Ask for changes* (default), *Act freely*, and *Ask everything*. In Bot Panel, the tab `Simple` has the presets, and the tab `Custom` has one level for each Action Class (planned for M23).
+An `Allow`, `Ask`, or `Deny` level for each Action Class on one Bot. Policy offers three presets: *Ask for changes* (default), *Act freely*, and *Ask everything*. In Bot Panel, the tab `Simple` has the presets, and the tab `Custom` has one level for each Action Class.
 *Do not use*: Rule, Rules
 
 **Auto-Review**

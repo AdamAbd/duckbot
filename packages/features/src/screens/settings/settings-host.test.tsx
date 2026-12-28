@@ -106,7 +106,7 @@ describe("SettingsHost", () => {
     expect(href.current).toContain("review=release-notes");
     expect(screen.getByText("SKILL.md")).toBeTruthy();
     expect(screen.getByText("scripts/collect_prs.py")).toBeTruthy();
-    expect(screen.getByText("Runs a script")).toBeTruthy();
+    expect(screen.getByText("Run code")).toBeTruthy();
     expect(screen.getByText(/pinned to commit 4f2a9c1/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Install" }));
     await waitFor(() => expect(installSkill).toHaveBeenCalledWith({ reviewId: "rev_1" }));
@@ -454,6 +454,28 @@ describe("the Settings shell", () => {
     await screen.findByRole("button", { name: "Apps" });
     await act(async () => {});
     expect(other).not.toHaveBeenCalled();
+  });
+
+  it("finds a setting on another tab, opens its page, and keeps the text out of the address", async () => {
+    const href = openAt("/?settings=account");
+    const field = await screen.findByRole("searchbox", { name: "Search settings" });
+    fireEvent.change(field, { target: { value: "add provider" } });
+    expect(href.current).toBe("/?settings=account");
+    const result = screen.getByRole("button", { name: /Add provider\s*Models/ });
+    expect(result.getAttribute("aria-current")).toBeNull();
+    fireEvent.click(result);
+    expect(href.current).toBe("/?settings=models&add=provider");
+    expect(screen.getByRole("dialog", { name: "Add provider" })).toBeTruthy();
+    // The results stay, so the User can open the next one.
+    expect(screen.getByRole("button", { name: /Add provider\s*Models/ }).getAttribute("aria-current")).toBe("page");
+  });
+
+  it("does not find a Desktop setting on web", async () => {
+    openAt("/?settings=account");
+    fireEvent.change(await screen.findByRole("searchbox", { name: "Search settings" }), {
+      target: { value: "open at login" },
+    });
+    expect(screen.getByText("No settings found")).toBeTruthy();
   });
 
   it("closes only the city list with Escape and with a click outside", async () => {

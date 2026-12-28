@@ -609,14 +609,18 @@ export function useSettingsOfBots(bots: readonly string[]) {
   });
 }
 
+/** All saves of one Bot use this key and its scope. */
+const botSettingsSave = (bot: string) => [...queryKeys.botSettings(bot), "save"];
+
 function useBotSettingsMutation<B>(
   bot: string,
   fn: (api: ApiClient, body: B) => ReturnType<ApiClient["getBotSettings"]>,
+  onSaved?: () => void,
 ) {
   const api = useApiClient();
   const qc = useQueryClient();
   const queryKey = queryKeys.botSettings(bot);
-  const mutationKey = [...queryKey, "save"];
+  const mutationKey = botSettingsSave(bot);
   /** False while a newer save waits. An older answer must not replace a newer choice on the screen. */
   const isLast = () => qc.isMutating({ mutationKey }) === 1;
   return useMutation({
@@ -625,6 +629,7 @@ function useBotSettingsMutation<B>(
     scope: { id: mutationKey.join("/") },
     mutationFn: (body: B) => fn(api, body),
     onSuccess: (data) => {
+      onSaved?.();
       if (isLast()) qc.setQueryData(queryKey, data);
     },
     // The answers to the older saves were not used, so read the settings again.
@@ -638,9 +643,12 @@ export function useUpdateBotSettings(bot: string) {
   return useBotSettingsMutation(bot, (api, body: RouteBody<"updateBotSettings">) => api.updateBotSettings(bot, body));
 }
 
-/** Policy preset or levels. The server refuses permanent Allow for spend/destructive (ApiError `conflict`). */
-export function useUpdatePolicy(bot: string) {
-  return useBotSettingsMutation(bot, (api, body: RouteBody<"updatePolicy">) => api.updatePolicy(bot, body));
+/**
+ * Policy preset or levels. The server refuses permanent Allow for spend/destructive (ApiError `conflict`).
+ * `onSaved` runs for each saved change, also when the panel is closed.
+ */
+export function useUpdatePolicy(bot: string, onSaved?: () => void) {
+  return useBotSettingsMutation(bot, (api, body: RouteBody<"updatePolicy">) => api.updatePolicy(bot, body), onSaved);
 }
 
 export function useSetBotBrain(bot: string) {
@@ -1668,16 +1676,26 @@ export function useDeleteBot() {
   return useMutation({ mutationFn: (bot: string) => api.deleteBot(bot), onSuccess: invalidate });
 }
 
-/** Bot Panel `Pause this Bot`. */
-export function usePauseBot(bot: string) {
+/** Bot Panel `Pause this Bot`. `onDone` also runs when the panel is closed. */
+export function usePauseBot(bot: string, onDone?: (result: Awaited<ReturnType<ApiClient["pauseBot"]>>) => void) {
   const api = useApiClient();
   const invalidate = useInvalidateBots();
   const qc = useQueryClient();
+  const mutationKey = botSettingsSave(bot);
   return useMutation({
+    mutationKey,
+    scope: { id: mutationKey.join("/") },
+    // Offline, fail now. A pause that waits would go out later without a click.
+    networkMode: "always",
     mutationFn: (paused: boolean) => api.pauseBot(bot, paused),
-    onSuccess: async () => {
-      await invalidate();
-      await qc.invalidateQueries({ queryKey: queryKeys.botSettings(bot) });
+    onSuccess: (result) => {
+      onDone?.(result);
+      return Promise.all([invalidate(), qc.invalidateQueries({ queryKey: queryKeys.botSettings(bot) })]);
+    },
+    // The answer can be lost after the server saved the change. No wait: offline, these reads do not end.
+    onError: () => {
+      void invalidate();
+      void qc.invalidateQueries({ queryKey: queryKeys.botSettings(bot) });
     },
   });
 }

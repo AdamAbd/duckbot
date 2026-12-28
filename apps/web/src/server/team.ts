@@ -82,16 +82,28 @@ export async function updateBot(userId: string, slug: string, input: UpdateBotIn
   return findBot(userId, slug);
 }
 
-/** `Pause this Bot`: D1 status (other Bots see it) and the DO setting (no new turns or Runs). */
-export async function pauseBot(userId: string, slug: string, paused: boolean): Promise<Bot> {
+/**
+ * `Pause this Bot`: the DO setting (no new turns or Runs; the switch shows it) and the D1 status (other Bots
+ * see it). The DO decides. If one of the two fails, the Bot stays paused and the switch says so: a pause
+ * writes the DO first, and a resume writes it last.
+ */
+export async function pauseBot(
+  userId: string,
+  slug: string,
+  paused: boolean,
+): Promise<Bot & { computersNotAnswered: string[] }> {
   const bot = await findBot(userId, slug);
-  await db
-    .update(schema.bots)
-    .set({ status: paused ? "paused" : "active" })
-    .where(and(eq(schema.bots.userId, userId), eq(schema.bots.id, bot.id)))
-    .run();
-  await (await botStub(userId, bot.id)).setPaused(paused);
-  return findBot(userId, slug);
+  const stub = await botStub(userId, bot.id);
+  const saveStatus = () =>
+    db
+      .update(schema.bots)
+      .set({ status: paused ? "paused" : "active" })
+      .where(and(eq(schema.bots.userId, userId), eq(schema.bots.id, bot.id)))
+      .run();
+  if (!paused) await saveStatus();
+  const { unanswered } = await stub.setPaused(paused);
+  if (paused) await saveStatus();
+  return { ...(await findBot(userId, slug)), computersNotAnswered: unanswered };
 }
 
 /**

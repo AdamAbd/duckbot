@@ -2248,6 +2248,45 @@ it("uses a changed name and changed instructions in the next turn (#81)", async 
   expect(next).not.toContain("Write long answers.");
 });
 
+describe("Advanced Mode of a Bot before #71", () => {
+  const stored = (t: ReturnType<typeof setup>) =>
+    t.db.select().from(schema.settings).where(eq(schema.settings.key, "botSettings")).get()?.value as object;
+  const withOldMode = async (mode: string) => {
+    const t = setup();
+    const bot = t.boot();
+    await bot.updateSettings({ instructions: "Short." });
+    t.db
+      .update(schema.settings)
+      .set({ value: { ...stored(t), mode } })
+      .where(eq(schema.settings.key, "botSettings"))
+      .run();
+    return { t, bot };
+  };
+
+  it("keeps the old value through a save until the account has it", async () => {
+    const { t, bot } = await withOldMode("advanced");
+    await bot.updateSettings({ instructions: "Long." });
+    expect(await bot.oldAdvancedMode()).toBe(true);
+    expect(await bot.getSettings()).not.toHaveProperty("mode");
+    const before = await bot.getSettings();
+    await bot.forgetOldMode();
+    await bot.forgetOldMode();
+    expect(stored(t)).not.toHaveProperty("mode");
+    expect(await bot.oldAdvancedMode()).toBe(false);
+    expect(await bot.getSettings()).toEqual(before);
+  });
+
+  it("takes no new value from an older app, and its Policy stays the same", async () => {
+    const { t, bot } = await withOldMode("simple");
+    await bot.forgetOldMode();
+    const { policy } = await bot.getSettings();
+    await bot.updateSettings({ mode: "advanced" });
+    expect(await bot.oldAdvancedMode()).toBe(false);
+    expect(stored(t)).not.toHaveProperty("mode");
+    expect((await bot.getSettings()).policy).toEqual(policy);
+  });
+});
+
 describe("Work Panel (#64)", () => {
   const codingRun = (id: string, more: Partial<typeof schema.codingRuns.$inferInsert>) => ({
     id,
@@ -2465,5 +2504,50 @@ describe("Reactions (M21-3)", () => {
     expect((await bot.listMessages())[1]!.reactions).toEqual([{ author: "bot", emoji: "🎉" }]);
     expect(retry()).toBe(true);
     expect((await bot.listMessages())[1]!.reactions).toBeUndefined();
+  });
+});
+
+describe("Policy and pause of one Bot (#82)", () => {
+  it("a Policy change does not answer an Approval that waits", async () => {
+    const t = setup();
+    const bot = t.boot();
+    await bot.updatePolicy({ preset: "ask-for-changes" });
+    send(bot, "run_1", "main", "/send bob@example.com hi");
+    const approval = await waitingApproval(bot);
+    await bot.updatePolicy({ preset: "act-freely" });
+    await bot.updatePolicy({ levels: { send: "ask" } });
+    await bot.updatePolicy({ levels: { send: "allow" } });
+    expect(await bot.listApprovals("pending")).toMatchObject([{ id: approval.id, status: "pending" }]);
+    expect(t.turn("run_1")?.status).toBe("waiting");
+  });
+
+  it("refuses Allow for spend and destructive and changes nothing", async () => {
+    const bot = setup().boot();
+    await bot.updatePolicy({ preset: "ask-for-changes" });
+    const before = await bot.getSettings();
+    for (const c of ["spend", "destructive"])
+      for (const update of [{ levels: { [c]: "allow" } }, { preset: "act-freely", levels: { [c]: "allow" } }])
+        await expect(bot.updatePolicy(update)).rejects.toThrow("never be permanent Allow");
+    // The other settings request cannot change the Policy or the pause.
+    await bot.updateSettings({ policy: { preset: "act-freely" }, paused: true });
+    expect(await bot.getSettings()).toMatchObject({ policy: before.policy, paused: false });
+  });
+
+  it("a new App keeps the levels that the User set on a read-only Bot", async () => {
+    const bot = setup().boot();
+    await bot.updatePolicy({ levels: { write: "allow" } });
+    expect((await bot.elevateFromReadOnly()).policy.levels).toMatchObject({ write: "allow", send: "deny" });
+  });
+
+  it("Pause all Runs and Pause this Bot do not change each other", async () => {
+    const bot = setup().boot();
+    await bot.pauseAll();
+    expect((await bot.getSettings()).paused).toBe(false);
+    expect(await bot.setPaused(true)).toEqual({ unanswered: [] });
+    await bot.pauseAll();
+    expect((await bot.getSettings()).paused).toBe(true);
+    expect((await bot.startBackgroundRun({ origin: "heartbeat", prompt: "Heartbeat" })).status).toBe("paused");
+    await bot.setPaused(false);
+    expect((await bot.getSettings()).paused).toBe(false);
   });
 });

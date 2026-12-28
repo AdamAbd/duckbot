@@ -18,6 +18,11 @@ export const user = sqliteTable("user", {
   theme: text("theme", { enum: ["light", "dark", "system"] })
     .default("system")
     .notNull(),
+  sendWith: text("send_with", { enum: ["enter", "mod-enter"] })
+    .default("enter")
+    .notNull(),
+  /** Null: a User from before this column. The old value is still in the Bots (`advancedMode()` in apps/web). */
+  advancedMode: integer("advanced_mode", { mode: "boolean" }).default(false),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).default(now).notNull(),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" })
     .default(now)

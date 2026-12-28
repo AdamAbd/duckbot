@@ -50,6 +50,8 @@ export interface ChoiceOption {
   /** Optional 16 px icon before the title (Policy presets). */
   icon?: ReactNode;
   disabled?: boolean;
+  /** Below the card, before the next option: a setting of this option. */
+  after?: ReactNode;
 }
 
 /** Field Legend + Choice Cards, single choice (Policy preset, Vault backend, Routine catch-up). */

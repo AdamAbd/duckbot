@@ -191,8 +191,8 @@ describe("Bot settings and Notifications", () => {
       keepClock: true,
     });
     await s.shoot("12-bot-settings", "policy-advanced", {
-      path: panel("policy&mode=advanced"),
-      ready: hasText("Destructive"),
+      path: panel("policy&mode=custom"),
+      ready: hasText("Run code"),
     });
     await s.shoot("12-bot-settings", "runs", {
       path: panel("policy&view=runs"),

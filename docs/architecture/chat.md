@@ -39,7 +39,7 @@ Approvals stay outside the row.
 - When a step fails, the row keeps its error badge (for example, `1 failed`), and the failure stays visible below it.
 - The Worked Trace replaces the separate "is writing…" status line. The Handoff Card stays separate (see [Bot Tint and Handoffs](#bot-tint-and-handoffs)).
 - Simple Mode shows the steps as sentences only.
-- The User turns on Advanced Mode in Settings -> `General` (planned for M23). In the current code, each Bot has its own switch in Bot Panel -> `Policy`.
+- The User turns on Advanced Mode in Settings -> `General`. One switch applies to all Bots.
 - Advanced Mode can open a step to show its input and output (Tool pattern). It also shows the thinking text of the Bot between the steps (Reasoning pattern). The thinking text shows only in the open Worked Trace, never in the working row.
 
 ## Bot Tint and Handoffs
@@ -186,7 +186,7 @@ The Composer of a Group, a Channel, and a Thread has the same files, limits, sta
 - The Model input says which file is not available. It also says when it has only the first part of a text.
 - The server keeps `Not available` and `Read in part` with the message, so they stay after a reload. Each new read of the files updates them.
 
-### Not in the Code Yet
+### In the Code
 
 These parts are design only:
 
@@ -270,11 +270,9 @@ Approved on 2026-12-23. Figma reference: screens `B35` to `B40` and `L50` to `L5
 - **Mobile:** `Select text` shows two handles. Move them to crop the text, then select `Reply` or `Copy`.
 - A Toast shows `Copied`.
 
-### Not in the Code Yet
+### In the Code
 
-The bar, the More menu, the mobile menu, all copy actions, reactions, and Reply are in the code for direct chat, Groups, Channels, and Threads. These parts are design only:
-
-- `Send with` in Settings -> `General`, and Advanced Mode there. Today, Advanced Mode is in Bot Panel -> `Policy`
+The bar, the More menu, the mobile menu, all copy actions, reactions, and Reply are in the code for direct chat, Groups, Channels, and Threads. `Send with` and Advanced Mode are in Settings -> `General`.
 
 ## Other Designed States
 
