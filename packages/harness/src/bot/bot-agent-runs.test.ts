@@ -34,6 +34,7 @@ import type { TaskBoard } from "../tasks/task-board";
 import type { SurfaceRunEvent } from "../team/surface";
 import { fakeDoStorage } from "../testing/do-sqlite";
 import { SecretLedger } from "../permissions/redaction";
+import type { McpTurnTool } from "../tools/builtin";
 import { AgentChat } from "../turn/agent-chat";
 import { echoModel } from "../turn/echo-model";
 import type { TurnModel } from "../turn/run-turn";
@@ -108,8 +109,17 @@ function setup() {
   /** Connected Apps of the User. */
   const apps = new Map<string, string>();
   const appCalls = { execute: async (): Promise<unknown> => ({}), expired: false };
+  /** The Apps that each App call can use. */
+  const appToolkits: Array<string[] | undefined> = [];
+  /** Tools of the custom MCP servers of the User. */
+  const mcp: McpTurnTool[] = [];
+  /** Paired Desktops of the User. */
+  const desktops: Array<{ id: string; presence: string; folders: Array<{ path: string; name: string }> }> = [];
   const hub = fake({
-    executeAppTool: async () => appCalls.execute(),
+    executeAppTool: async (_slug: string, _args: unknown, config: { toolkits?: string[] }) => {
+      appToolkits.push(config.toolkits);
+      return appCalls.execute();
+    },
     appSignInExpired: async () => appCalls.expired,
     appsConfigured: async () => apps.size > 0,
     listApps: async () => [...apps].map(([toolkit, status]) => ({ toolkit, name: toolkit, status })),
@@ -120,7 +130,7 @@ function setup() {
     },
     secretValuesForRedaction: async () => [],
     redactVaultValues: async (text: string) => text,
-    customMcpToolsForTurn: async () => [],
+    customMcpToolsForTurn: async () => mcp,
     sharedProfile: async () => ({ seeded: true, entries: [] }),
     setDeskItemState: async (type: string, id: string, state: string) => {
       await answer();
@@ -146,7 +156,15 @@ function setup() {
     run: async () => ({ success: true }),
   };
   const files = new Map<string, () => { body: string; mime: string }>();
+  /** Installed Skills. The files are in `files`. */
+  const skills = new Map<string, { name: string; r2_prefix: string; files: string }>();
+  const skillStatement = {
+    bind: (_user: string, slug: string) => ({ first: async () => skills.get(slug) ?? null }),
+  };
   const relay = fake({
+    listDesktops: async () => desktops,
+    getDesktop: async (id: string) => desktops.find((d) => d.id === id) ?? null,
+    pickDesktop: async () => desktops.find((d) => d.presence === "online")?.id ?? null,
     sessionInput: async (_desktopId: string, input: { requestId?: string; decision?: string }) => {
       await answer();
       codingAnswers.push([input.requestId, input.decision]);
@@ -158,7 +176,7 @@ function setup() {
     DesktopRelay: { idFromName: () => "relay", get: () => relay },
     GroupDO: "group",
     DB: {
-      prepare: () => statement,
+      prepare: (sql: string) => (sql.includes("FROM skills") ? skillStatement : statement),
       batch: async () => {
         if (outside.d1Hangs) await new Promise<never>(() => {});
         return [];
@@ -174,6 +192,7 @@ function setup() {
           size: bytes.length,
           httpMetadata: { contentType: stored.mime },
           arrayBuffer: async () => bytes.buffer,
+          text: async () => stored.body,
         };
       },
     },
@@ -245,6 +264,10 @@ function setup() {
   return {
     apps,
     appCalls,
+    appToolkits,
+    mcp,
+    desktops,
+    skills,
     bots,
     boot,
     db,
@@ -2694,5 +2717,120 @@ describe("Policy and pause of one Bot (#82)", () => {
     expect((await bot.startBackgroundRun({ origin: "heartbeat", prompt: "Heartbeat" })).status).toBe("paused");
     await bot.setPaused(false);
     expect((await bot.getSettings()).paused).toBe(false);
+  });
+});
+
+describe("Apps, Skills and folders of one Bot", () => {
+  type Setup = ReturnType<typeof setup>;
+  /** One Run. `call`: the tool that the Model asks for. */
+  async function runOf(t: Setup, bot: InstanceType<typeof BotAgent>, text: string, call: Setup["obey"]["call"] = null) {
+    t.obey.call = call;
+    const id = `run_${crypto.randomUUID()}`;
+    send(bot, id, "main", text);
+    await vi.waitFor(() => expect(t.turn(id)?.status).toBe("done"));
+  }
+
+  it("an App that is off is not in the next Run, and the other App stays", async () => {
+    const t = setup();
+    const bot = t.boot();
+    const call = { name: "use_app_tool", input: { slug: "GMAIL_FETCH_EMAILS", arguments: {} } };
+    t.apps.set("gmail", "connected").set("slack", "connected");
+    await runOf(t, bot, "Read my email", call);
+    await bot.updateSettings({ disabledApps: ["slack"] });
+    await runOf(t, bot, "Read my email", call);
+    expect(t.appToolkits).toEqual([["gmail", "slack"], ["gmail"]]);
+    await bot.updateSettings({ disabledApps: ["slack", "gmail"] });
+    await runOf(t, bot, "Read my email", call);
+    expect(t.offered.at(-1)).not.toContain("use_app_tool");
+    expect(t.appToolkits).toHaveLength(2);
+  });
+
+  it("the tools of a custom MCP server that is off are not in the next Run", async () => {
+    const t = setup();
+    const bot = t.boot();
+    const tool = { name: "search", description: "Search", actionClass: "read" as const, inputSchema: {} };
+    t.mcp.push({ ...tool, serverId: "mcp_1", serverName: "Notes" }, { ...tool, serverId: "mcp_2", serverName: "Wiki" });
+    const call = { name: "get_current_model", input: {} };
+    await runOf(t, bot, "Search", call);
+    expect(t.offered.at(-1)).toEqual(expect.arrayContaining(["mcp_notes_search", "mcp_wiki_search"]));
+    await bot.updateSettings({ disabledMcpServers: ["mcp_1"] });
+    await runOf(t, bot, "Search", call);
+    expect(t.offered.at(-1)).not.toContain("mcp_notes_search");
+    expect(t.offered.at(-1)).toContain("mcp_wiki_search");
+  });
+
+  it("a Skill that is off gives no instructions and no script to the next Run", async () => {
+    const t = setup();
+    const bot = t.boot();
+    t.skills.set("weekly-report", {
+      name: "Weekly report",
+      r2_prefix: "skill/",
+      files: JSON.stringify([{ path: "run.sh", isScript: true }]),
+    });
+    t.files.set("skill/SKILL.md", () => ({ body: "Write five lines.", mime: "text/markdown" }));
+    t.files.set("skill/run.sh", () => ({ body: "echo hi", mime: "text/plain" }));
+    await bot.updatePolicy({ preset: "act-freely" });
+    const script = { name: "run_skill_script", input: { skill: "weekly-report", script: "run.sh" } };
+    const answer = () => JSON.stringify(t.seen.at(-1)!.at(-1));
+
+    await runOf(t, bot, "/weekly-report now");
+    expect(t.prompts.at(-1)).toContain("Write five lines.");
+    await runOf(t, bot, "Run the script", script);
+    expect(answer()).not.toContain("no such script");
+
+    await bot.updateSettings({ disabledSkills: ["weekly-report"] });
+    await runOf(t, bot, "/weekly-report now");
+    expect(t.prompts.at(-1)).not.toContain("Write five lines.");
+    await runOf(t, bot, "Run the script", script);
+    expect(answer()).toContain("no such script");
+  });
+
+  const desktop = (id: string, presence: string, ...paths: string[]) => ({
+    id,
+    presence,
+    folders: paths.map((path) => ({ path, name: path.split("/").at(-1)! })),
+  });
+
+  it("refuses a start folder that the Desktop does not allow, for each request", async () => {
+    const t = setup();
+    const bot = t.boot();
+    t.desktops.push(desktop("dsk_1", "offline", "/Users/sam/old"), desktop("dsk_2", "online", "/Users/sam/app"));
+    await bot.updateSettings({ execution: "desktop", workingFolder: "/Users/sam/app" });
+    const before = await bot.getSettings();
+    for (const body of [
+      { workingFolder: "/etc" },
+      { workingFolder: "/Users/sam" },
+      { workingFolder: "/Users/sam/app/../.ssh" },
+      // The folder of the other Desktop.
+      { workingFolder: "/Users/sam/old" },
+      { desktopId: null, workingFolder: "/etc" },
+      { desktopId: "dsk_1", workingFolder: "/Users/sam/app" },
+      { desktopId: "dsk_unknown", workingFolder: "/Users/sam/app" },
+    ])
+      await expect(bot.updateSettings(body), JSON.stringify(body)).rejects.toThrow(
+        "[conflict] This folder is not allowed",
+      );
+    expect(await bot.getSettings()).toEqual(before);
+    t.desktops.length = 0;
+    await expect(bot.updateSettings({ workingFolder: "/Users/sam/app" })).rejects.toThrow("[conflict]");
+  });
+
+  it("keeps the computer and the folder of a Bot after a restart and after other changes", async () => {
+    const t = setup();
+    const bot = t.boot();
+    t.desktops.push(desktop("dsk_1", "online", "/Users/sam/app"), desktop("dsk_2", "online", "/Users/sam/site"));
+    await bot.updateSettings({ execution: "desktop", desktopId: "dsk_1", workingFolder: "/Users/sam/app" });
+    // The Desktop is off and allows nothing now: the saved choice stays.
+    t.desktops.splice(0, 1, desktop("dsk_1", "offline"));
+    const next = t.boot();
+    await next.updateSettings({ disabledSkills: ["weekly-report"] });
+    await next.setBrain({});
+    expect(await next.getSettings()).toMatchObject({
+      execution: "desktop",
+      desktopId: "dsk_1",
+      workingFolder: "/Users/sam/app",
+    });
+    await next.updateSettings({ desktopId: "dsk_2", workingFolder: "/Users/sam/site" });
+    expect(await next.updateSettings({ desktopId: "dsk_1" })).toMatchObject({ workingFolder: "/Users/sam/app" });
   });
 });

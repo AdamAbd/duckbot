@@ -1,26 +1,18 @@
 import { useBotSettings, useComputers, useModelSlots, useSetBotBrain, useVendors } from "@duckbot/data";
 import {
+  interactiveBrain,
   type Bot,
   type BotSettings,
   type BrainOverrides,
   type ComputersView,
   type ModelSlot,
-  type SlotAssignment,
-  interactiveBrain,
+  type ModelSlots,
 } from "@duckbot/domain";
-import { Box, Button, Icon, ListSection, Text, SectionHeader } from "@duckbot/ui";
-import { BrainCircuit, Clock, RotateCcw } from "lucide-react";
-import type { ReactNode } from "react";
-import { modelLabel } from "../../settings/catalog";
-import { CodexControls, ClaudeControls, DEFAULT_VALUE, EffortSelect, ModelPicker } from "../../settings/model-picker";
+import { Box, Button, SectionHeader, Text } from "@duckbot/ui";
+import { useState } from "react";
 import { ErrorState, LoadingRows, errorMessage } from "../../settings/parts";
+import { SlotCards } from "../../settings/slot-cards";
 import { Lead } from "./parts";
-
-const MODEL_ROWS: { slot: ModelSlot; title: string; icon: ReactNode }[] = [
-  { slot: "main", title: "Main model", icon: <Icon as={BrainCircuit} className="size-4" /> },
-  { slot: "background", title: "Background model", icon: <Icon as={Clock} className="size-4" /> },
-  { slot: "backup", title: "Backup model", icon: <Icon as={RotateCcw} className="size-4" /> },
-];
 
 function agentHint(settings: BotSettings, computers?: ComputersView) {
   const { agent } = settings.brain;
@@ -58,30 +50,85 @@ function agentHint(settings: BotSettings, computers?: ComputersView) {
     : "Uses your Desktop sign-in and a private Bot folder.";
 }
 
-export function BotModelsView({ bot, onComputers }: { bot: Bot; onComputers?: () => void }) {
+/** The own Models of a Bot as Model Slots: an empty slot uses the choice in Settings. */
+const toSlots = ({ main, background, backup, ...agent }: BrainOverrides): ModelSlots => ({
+  ...agent,
+  main: main ?? null,
+  background: background ?? null,
+  backup: backup ?? null,
+});
+
+function toBrain({ main, background, backup, agent, claude, codex }: ModelSlots): BrainOverrides {
+  return {
+    ...(agent ? { agent, ...(claude ? { claude } : {}), ...(codex ? { codex } : {}) } : {}),
+    ...(main ? { main } : {}),
+    ...(background ? { background } : {}),
+    ...(backup ? { backup } : {}),
+  };
+}
+
+/** `Models` of one Bot: the cards of Settings, with `Default` first in each picker (Figma 12.02 J5, 12.04 N5). */
+export function BotModelsView({
+  bot,
+  onComputers,
+  onAddProvider,
+  onOpenProvider,
+}: {
+  bot: Bot;
+  onComputers: () => void;
+  onAddProvider: () => void;
+  onOpenProvider: (vendor: string) => void;
+}) {
   const computers = useComputers();
   const settings = useBotSettings(bot.slug);
   const vendors = useVendors();
-  const slots = useModelSlots();
+  const defaults = useModelSlots();
   const setBrain = useSetBotBrain(bot.slug);
-  if (settings.isPending || vendors.isPending) return <LoadingRows rows={3} />;
+  const [open, setOpen] = useState<ModelSlot | null>(null);
+  if (settings.isPending || vendors.isPending || defaults.isPending) return <LoadingRows rows={3} />;
   if (settings.isError) return <ErrorState error={settings.error} onRetry={() => settings.refetch()} />;
   if (vendors.isError) return <ErrorState error={vendors.error} onRetry={() => vendors.refetch()} />;
+  if (defaults.isError) return <ErrorState error={defaults.error} onRetry={() => defaults.refetch()} />;
   const brain = settings.data.brain;
-  const active = slots.data ? interactiveBrain(slots.data, brain) : brain;
-  const change = (slot: ModelSlot, value: SlotAssignment | undefined) => {
-    const next: BrainOverrides = { ...brain };
-    if (slot === "main") {
-      delete next.agent;
-      delete next.claude;
-    }
-    if (value) next[slot] = value;
-    else delete next[slot];
-    setBrain.mutate(next);
+  const own = toSlots(brain);
+  const active = interactiveBrain(defaults.data, brain);
+  const used: ModelSlots = {
+    ...active,
+    main: own.main ?? defaults.data.main,
+    background: own.background ?? defaults.data.background,
+    backup: own.backup ?? defaults.data.backup,
   };
   return (
     <Box className="flex flex-col gap-5">
-      <Lead>{active.agent ? "Agent mode · Direct chat" : "Model mode · Duck Bot tools"}</Lead>
+      <Box className="flex flex-col gap-3">
+        <SectionHeader title={`What ${bot.name} thinks with`} />
+        <SlotCards
+          slots={own}
+          used={used}
+          vendors={vendors.data}
+          open={open}
+          onOpen={(slot) => {
+            setBrain.reset();
+            setOpen(slot);
+          }}
+          pending={setBrain.isPending}
+          error={setBrain.error}
+          onChange={(edit) => setBrain.mutate((saved) => toBrain(edit(toSlots(saved))))}
+          onAddProvider={() => {
+            setOpen(null);
+            onAddProvider();
+          }}
+          onOpenProvider={(vendor) => {
+            setOpen(null);
+            onOpenProvider(vendor);
+          }}
+        />
+        {/* The picker shows its own error while it is open. */}
+        {setBrain.error && !open ? (
+          <Text className="text-sm text-destructive">{errorMessage(setBrain.error)}</Text>
+        ) : null}
+        <Lead>Default uses your choice in Settings.</Lead>
+      </Box>
       {active.agent ? (
         <Box className="flex flex-col items-start gap-2">
           <Text className="text-sm">
@@ -91,95 +138,11 @@ export function BotModelsView({ bot, onComputers }: { bot: Bot; onComputers?: ()
             The agent receives recent chat text. If unavailable before it starts, Duck Bot tries Backup, then
             Background.
           </Text>
-          {onComputers ? (
-            <Button size="sm" variant="outline" onClick={onComputers}>
-              Open Computers
-            </Button>
-          ) : null}
+          <Button size="sm" variant="outline" onClick={onComputers}>
+            Open Computers
+          </Button>
         </Box>
       ) : null}
-      <Box className="flex flex-col gap-2">
-        <SectionHeader title="Models" />
-        {MODEL_ROWS.map((row) => {
-          const selected = row.slot === "main" ? active.agent : undefined;
-          const own = brain[row.slot];
-          const global =
-            slots.data?.[row.slot] ?? (row.slot === "background" ? (brain.main ?? slots.data?.main) : null);
-          return (
-            <ListSection
-              key={row.slot}
-              items={[
-                {
-                  id: row.slot,
-                  stackActionsOnMobile: true,
-                  media: row.icon,
-                  title: row.title,
-                  description: selected
-                    ? brain.agent
-                      ? "Coding Agent"
-                      : "Global Coding Agent"
-                    : own
-                      ? undefined
-                      : global
-                        ? modelLabel(global.model.model)
-                        : "Default",
-                  actions: (
-                    <Box className="flex flex-row flex-wrap items-center gap-2">
-                      <ModelPicker
-                        label={row.title}
-                        value={own?.model ?? null}
-                        agent={selected}
-                        onAgent={
-                          row.slot === "main"
-                            ? (agent) =>
-                                setBrain.mutate({
-                                  ...brain,
-                                  agent,
-                                  claude: agent === "claude-code" ? { model: "sonnet", effort: "medium" } : undefined,
-                                })
-                            : undefined
-                        }
-                        vendors={vendors.data}
-                        disabled={setBrain.isPending}
-                        emptyOption={{ value: DEFAULT_VALUE, label: global ? "Default" : "Default (none)" }}
-                        onChange={(model) =>
-                          change(
-                            row.slot,
-                            model ? { model, effort: own?.effort ?? global?.effort ?? "medium" } : undefined,
-                          )
-                        }
-                      />
-                      {own && !selected ? (
-                        <EffortSelect
-                          label={`${row.title} effort`}
-                          value={own.effort}
-                          disabled={setBrain.isPending}
-                          onChange={(effort) => change(row.slot, { ...own, effort })}
-                        />
-                      ) : null}
-                    </Box>
-                  ),
-                },
-              ]}
-            />
-          );
-        })}
-        {active.agent === "codex" ? (
-          <CodexControls
-            value={active.codex}
-            disabled={setBrain.isPending}
-            onChange={(codex) => setBrain.mutate({ ...brain, agent: "codex", codex })}
-          />
-        ) : null}
-        {active.agent === "claude-code" ? (
-          <ClaudeControls
-            value={active.claude}
-            disabled={setBrain.isPending}
-            onChange={(claude) => setBrain.mutate({ ...brain, agent: "claude-code", claude })}
-          />
-        ) : null}
-        {setBrain.error ? <Text className="text-sm text-destructive">{errorMessage(setBrain.error)}</Text> : null}
-      </Box>
     </Box>
   );
 }

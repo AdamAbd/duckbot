@@ -16,6 +16,7 @@ import type {
   Approval,
   Bot,
   BotSettings,
+  BrainOverrides,
   ChannelView,
   ConversationKind,
   Delegation,
@@ -659,8 +660,11 @@ export function useUpdatePolicy(bot: string, onSaved?: () => void) {
   return useBotSettingsMutation(bot, (api, body: RouteBody<"updatePolicy">) => api.updatePolicy(bot, body), onSaved);
 }
 
+/** Changes the saved Models of the Bot. It reads them first: the request replaces all of them, and an earlier save can be new. */
 export function useSetBotBrain(bot: string) {
-  return useBotSettingsMutation(bot, (api, body: RouteBody<"setBotBrain">) => api.setBotBrain(bot, body));
+  return useBotSettingsMutation(bot, async (api, change: (saved: BrainOverrides) => RouteBody<"setBotBrain">) =>
+    api.setBotBrain(bot, change((await api.getBotSettings(bot)).brain)),
+  );
 }
 
 /** Composer suggestions: `@` Apps, `/` Skills. */

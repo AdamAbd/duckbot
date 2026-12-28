@@ -69,23 +69,30 @@ export function ListSection({ legend, action, items, children, className }: List
   );
 }
 
-export function ChoiceSection({ legend, options, value, onValueChange, className }: ChoiceSectionProps) {
+export function ChoiceSection({ legend, action, options, value, onValueChange, className }: ChoiceSectionProps) {
   return (
     <View className={cn("w-full flex-col gap-1.5", className)}>
-      <Text className="font-medium">{legend}</Text>
+      <View className="flex-row items-center justify-between gap-2">
+        <Text className="font-medium">{legend}</Text>
+        {action}
+      </View>
       <RadioGroup value={value} onValueChange={onValueChange} className="gap-2">
         {options.map((o) => (
           <Fragment key={o.value}>
             <Pressable
               role="radio"
               aria-checked={value === o.value}
+              aria-disabled={o.disabled}
+              disabled={o.disabled}
               onPress={() => onValueChange?.(o.value)}
               className={cn(
                 "flex-row items-start gap-3 rounded-surface border bg-card p-4 shadow-solid-card",
                 value === o.value ? "border-foreground" : "border-border",
+                o.disabled && "opacity-50",
               )}
             >
-              <RadioGroupItem value={o.value} className="mt-0.5" />
+              <RadioGroupItem value={o.value} disabled={o.disabled} className="mt-0.5" />
+              {o.icon}
               <View className="min-w-0 flex-1 flex-col gap-1">
                 <Text className="font-medium">{o.title}</Text>
                 {o.description ? <Text className="text-muted-foreground">{o.description}</Text> : null}

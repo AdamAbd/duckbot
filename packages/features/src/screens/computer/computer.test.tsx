@@ -579,7 +579,7 @@ describe("DesktopFolders (F3)", () => {
 });
 
 describe("BotComputer (J8)", () => {
-  it("shows Runs on and the Working folder from the Desktop allowlist", async () => {
+  it("shows Runs on and the folders from the Desktop allowlist", async () => {
     const update = vi.fn(async () => ({}));
     render(
       <Providers
@@ -595,9 +595,8 @@ describe("BotComputer (J8)", () => {
     expect(await screen.findByText("Where Chief of Staff runs commands and Skills.")).toBeTruthy();
     expect(screen.getByText("Runs on")).toBeTruthy();
     expect(screen.getByText("Online")).toBeTruthy();
-    expect(screen.getByText("Working folder")).toBeTruthy();
-    expect(screen.getByText("Only this Bot uses this selection.")).toBeTruthy();
-    expect(screen.getAllByText("~/Code/duckbot").length).toBeGreaterThan(0);
+    expect(screen.getByText("~/Code/duckbot")).toBeTruthy();
+    expect(screen.getByText("Starts here")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Connect" })).toBeTruthy();
   });
 });

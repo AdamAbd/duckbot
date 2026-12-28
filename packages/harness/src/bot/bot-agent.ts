@@ -2169,8 +2169,9 @@ export class BotAgent extends Agent<HarnessEnv> {
     return collectTools({ userId: this.ids.userId, botId: this.ids.botId, background }, tools);
   }
 
-  /** A Skill script from R2, only when the reviewed install marked the file `isScript`. */
+  /** A Skill script from R2, only when the Skill is on and the reviewed install marked the file `isScript`. */
   private async skillScript(slug: string, path: string): Promise<string | null> {
+    if (this.settings().disabledSkills.includes(slug)) return null;
     const row = await this.env.DB.prepare("SELECT r2_prefix, files FROM skills WHERE user_id = ?1 AND slug = ?2")
       .bind(this.ids.userId, slug)
       .first<{ r2_prefix: string; files: string }>();
@@ -2704,13 +2705,15 @@ export class BotAgent extends Agent<HarnessEnv> {
           : desktopId && Object.hasOwn(projectFolders, desktopId)
             ? projectFolders[desktopId]
             : null;
-    if (desktopId && input.workingFolder !== undefined) {
-      if (input.workingFolder) {
-        const device = await this.relayStub().getDesktop(desktopId);
-        if (!device?.folders.some((f) => f.path === input.workingFolder)) throw new Error("Folder access removed");
-        projectFolders[desktopId] = input.workingFolder;
-      } else delete projectFolders[desktopId];
-    }
+    if (input.workingFolder) {
+      // A Bot without a selected Desktop uses the one that is online.
+      const relay = this.relayStub() as unknown as DesktopRelay;
+      const id = desktopId ?? (await relay.pickDesktop()) ?? (await relay.listDesktops())[0]?.id;
+      const device = id ? await relay.getDesktop(id) : null;
+      if (!device?.folders.some((f) => f.path === input.workingFolder))
+        throw codedError("conflict", "This folder is not allowed on the Desktop. Choose another folder.");
+      if (desktopId) projectFolders[desktopId] = input.workingFolder;
+    } else if (desktopId && input.workingFolder === null) delete projectFolders[desktopId];
     const saved = this.saveSettings({
       // Read again: the User can pause the Bot or change its Policy while the computer answers.
       ...this.settings(),
