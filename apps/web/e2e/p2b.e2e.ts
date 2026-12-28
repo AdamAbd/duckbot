@@ -83,7 +83,9 @@ async function approve(authorizationUrl: URL, accept = true, scope?: string): Pr
   expect(info.scopes.length).toBeGreaterThan(0);
   const oauthQuery = signedOAuthQuery(consent.search);
   if (!oauthQuery) throw new Error(`no signed query in ${consent.search}`);
-  return (await api.decideConsent({ accept, oauthQuery, ...(scope ? { scope } : {}) })).url;
+  const { url } = await api.decideConsent({ accept, oauthQuery, ...(scope ? { scope } : {}) });
+  if (!url) throw new Error("the agent has no safe address");
+  return url;
 }
 
 /** Connect an agent; `allow` narrows the scopes on the consent screen (default: all requested). */
@@ -293,24 +295,126 @@ describe("M7 MCP Control Plane (OAuth 2.1)", () => {
     expect((await full.call("message_bot", { bot: "nobody", message: "hi" })).isError).toBe(true);
   });
 
-  it("Remove in Settings cuts the agent's access at once", async () => {
+  const removeAgent = async (name: string) => {
+    const { clientId } = (await api.listAgents()).find((a) => a.name === name)!;
+    await api.revokeAgent(clientId);
+    expect((await api.listAgents()).some((a) => a.name === name)).toBe(false);
+  };
+  const mcpStatus = async (accessToken: string) =>
+    (
+      await fetch(`${servers.webUrl}/mcp`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${accessToken}`,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      })
+    ).status;
+  const refresh = async (a: ConnectedAgent, refreshToken: string) => {
+    const res = await fetch(`${servers.webUrl}/api/auth/oauth2/token`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: refreshToken,
+        client_id: a.provider.info!.client_id,
+        resource: `${servers.webUrl}/mcp`,
+      }),
+    });
+    return { status: res.status, body: (await res.json()) as Record<string, string | undefined> };
+  };
+
+  it("Remove in Settings cuts the agent's access at once, and it gets no new token", async () => {
     const victim = await agent("Old Agent");
     expect((await victim.call("list_tasks")).isError).toBe(false);
-    const accessToken = victim.provider.saved!.access_token;
-    const client = (await api.listAgents()).find((a) => a.name === "Old Agent")!;
-    await api.revokeAgent(client.clientId);
-    expect((await api.listAgents()).some((a) => a.name === "Old Agent")).toBe(false);
-    const raw = await fetch(`${servers.webUrl}/mcp`, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${accessToken}`,
-        "content-type": "application/json",
-        accept: "application/json, text/event-stream",
-      },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    const next = await refresh(victim, victim.provider.saved!.refresh_token!);
+    expect(next.status).toBe(200);
+    const accessToken = next.body["access_token"]!;
+    expect(await mcpStatus(accessToken)).toBe(200);
+
+    await removeAgent("Old Agent");
+    expect(await mcpStatus(accessToken)).toBe(401);
+    expect(await refresh(victim, next.body["refresh_token"]!)).toMatchObject({
+      status: 400,
+      body: { error: "invalid_grant" },
     });
-    expect(raw.status).toBe(401);
     await expect(victim.call("list_tasks")).rejects.toThrow();
+
+    // The User allows it again. The access tokens from before the removal stay invalid.
+    await new Promise((r) => setTimeout(r, 1100));
+    expect(new URL(await approve(victim.provider.authorizationUrl!)).searchParams.get("code")).toBeTruthy();
+    expect((await api.listAgents()).some((a) => a.name === "Old Agent")).toBe(true);
+    expect(await mcpStatus(accessToken)).toBe(401);
+  });
+
+  it("a removed agent cannot use an authorization code that it still has", async () => {
+    await expect(
+      connectAgent({
+        mcpUrl: `${servers.webUrl}/mcp`,
+        name: "Late Agent",
+        scope: ALL,
+        authorize: async (u) => {
+          const url = await approve(u);
+          expect(new URL(url).searchParams.get("code")).toBeTruthy();
+          await removeAgent("Late Agent");
+          return url;
+        },
+      }),
+    ).rejects.toThrow(/invalid/i);
+    expect((await api.listAgents()).some((a) => a.name === "Late Agent")).toBe(false);
+  });
+
+  it("a changed consent link gives no access, and another User cannot remove an agent", async () => {
+    let signed = "";
+    await expect(
+      connectAgent({
+        mcpUrl: `${servers.webUrl}/mcp`,
+        name: "Changed Agent",
+        scope: ALL,
+        authorize: async (u) => {
+          const res = await fetch(u, {
+            headers: { authorization: `Bearer ${token}`, origin: servers.webUrl },
+            redirect: "manual",
+          });
+          const location = res.headers.get("location") ?? ((await res.json()) as { url: string }).url;
+          signed = signedOAuthQuery(new URL(location, servers.webUrl).search)!;
+          throw new Error("stop");
+        },
+      }),
+    ).rejects.toThrow("stop");
+    const change = (name: string, value: string) => {
+      const query = new URLSearchParams(signed);
+      expect(query.has(name)).toBe(true);
+      query.set(name, value);
+      return query.toString();
+    };
+    const links = [
+      change("redirect_uri", "https://evil.example.org/callback"),
+      change("exp", String(Math.floor(Date.now() / 1000) + 86_400)),
+      change("sig", "AAAA"),
+    ];
+    for (const oauthQuery of links)
+      for (const accept of [true, false])
+        await expect(api.decideConsent({ accept, oauthQuery })).rejects.toMatchObject({ status: 400 });
+    expect((await api.listAgents()).some((a) => a.name === "Changed Agent")).toBe(false);
+
+    const { clientId } = (await api.listAgents()).find((a) => a.name === "Release Agent")!;
+    let otherToken: string | null = null;
+    const other = createApiClient({
+      baseUrl: servers.webUrl,
+      auth: { kind: "bearer", getToken: () => otherToken, onToken: (t) => void (otherToken = t) },
+      fetch: (input, init) => {
+        const headers = new Headers(init?.headers);
+        headers.set("origin", servers.webUrl);
+        return fetch(input, { ...init, headers });
+      },
+    });
+    const email = `p2b-other-${crypto.randomUUID()}@example.test`;
+    await other.signUpEmail({ name: "Other", email, password: "password-e2e-1" });
+    await expect(other.revokeAgent(clientId)).rejects.toMatchObject({ status: 404 });
+    expect((await full.call("list_tasks")).isError).toBe(false);
   });
 
   it("Deny on the consent screen gives no code", async () => {
@@ -327,6 +431,7 @@ describe("M7 MCP Control Plane (OAuth 2.1)", () => {
         },
       }),
     ).rejects.toThrow("denied");
+    expect((await api.listAgents()).some((a) => a.name === "Denied Agent")).toBe(false);
   });
 });
 

@@ -1,16 +1,18 @@
 import { CHIEF_OF_STAFF_NAME, CHIEF_OF_STAFF_SLUG, DEFAULT_TIMEZONE } from "@duckbot/domain";
 import { logEvent } from "@duckbot/harness";
 import { betterAuth } from "better-auth";
-import { getOAuthState } from "better-auth/api";
+import { APIError, createAuthMiddleware, getOAuthState } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { mcp } from "@better-auth/mcp";
 import { CONTROL_PLANE_OAUTH_SCOPES, CONTROL_PLANE_SCOPES, OFFLINE_ACCESS_SCOPE } from "@duckbot/domain";
 import { bearer, jwt } from "better-auth/plugins";
 import { genericOAuth } from "better-auth/plugins/generic-oauth";
+import { dropTokensOfRemovedAgent } from "./agent-access";
 import { botStub, hubStub, leastUsedTint } from "./bots";
 import { db, schema } from "./db";
 import { controlPlaneIssuer, controlPlaneResource } from "./control-plane-config";
 import { env, isDevelopment } from "./env";
+import { removeSignInMethod } from "./sign-in-methods";
 import { signUpTimezone } from "./sign-up-timezone";
 
 /** DEV ONLY. Production must set BETTER_AUTH_SECRET (Secrets Store). */
@@ -101,7 +103,27 @@ export const auth = betterAuth({
       theme: { type: "string", required: false, defaultValue: "system", input: false },
     },
   },
+  hooks: {
+    after: createAuthMiddleware(async (ctx) => {
+      if (ctx.path !== "/oauth2/token") return;
+      const token = (ctx.context.returned as { access_token?: unknown } | undefined)?.access_token;
+      if (typeof token !== "string" || !(await dropTokensOfRemovedAgent(token))) return;
+      throw new APIError("BAD_REQUEST", { error: "invalid_grant", error_description: "Access was removed" });
+    }),
+  },
   databaseHooks: {
+    account: {
+      delete: {
+        // `/unlink-account` examined the session. The deletion of Better Auth after this hook finds no row.
+        before: async (account, ctx) => {
+          if (ctx?.path !== "/unlink-account" || (await removeSignInMethod(account, desktopProviders))) return;
+          throw APIError.from("BAD_REQUEST", {
+            code: "FAILED_TO_UNLINK_LAST_ACCOUNT",
+            message: "You can't unlink your last sign-in method",
+          });
+        },
+      },
+    },
     user: {
       create: {
         before: async (user) => {

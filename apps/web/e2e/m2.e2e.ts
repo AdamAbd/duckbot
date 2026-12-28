@@ -539,4 +539,90 @@ describe("Desktop auth", () => {
     const deepLink = new URL("duckbot://auth/callback?" + success.hash.slice(1));
     await checkExchange(deepLink, { state, jar }, { origin: "tauri://localhost" });
   });
+
+  describe("sign-in methods (#217)", () => {
+    const PASSWORD = "password-e2e-1";
+    const AT = "/chat/chief-of-staff?settings=account&show=sign-in";
+    const atProvider = (user: object) =>
+      fetch(`${servers.fakeUrl}/__fake/sign-in`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(user),
+      });
+    afterAll(() => atProvider({ sub: "fake-user-1", email: "desktop.user@example.com", deny: false }));
+
+    async function newUser() {
+      const email = `methods-${crypto.randomUUID()}@example.test`;
+      const jar = new Map<string, string>();
+      const send = async (url: string, body?: unknown) => {
+        const res = await fetch(new URL(url, servers.webUrl), {
+          method: body === undefined ? "GET" : "POST",
+          redirect: "manual",
+          headers: {
+            origin: servers.webUrl,
+            cookie: [...jar].map(([k, v]) => `${k}=${v}`).join("; "),
+            ...(body === undefined ? {} : { "content-type": "application/json" }),
+          },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        });
+        for (const cookie of res.headers.getSetCookie()) {
+          const [name, ...value] = cookie.split(";")[0]!.split("=");
+          jar.set(name!, value.join("="));
+        }
+        return res;
+      };
+      expect((await send("/api/auth/sign-up/email", { name: "Alex", email, password: PASSWORD })).status).toBe(200);
+      const methods = async () =>
+        (await (await send("/api/auth/list-accounts")).json()) as { id: string; providerId: string }[];
+      /** The full way through the provider. Returns the page of Duck Bot that opens at the end. */
+      const link = async () => {
+        const start = await send("/api/auth/link-social", {
+          provider: "fake",
+          callbackURL: AT,
+          errorCallbackURL: `${AT}&linkFailed=fake`,
+          disableRedirect: true,
+        });
+        expect(start.status).toBe(200);
+        const provider = await fetch(((await start.json()) as { url: string }).url, { redirect: "manual" });
+        const callback = await send(provider.headers.get("location")!);
+        return new URL(callback.headers.get("location")!, servers.webUrl).searchParams;
+      };
+      const unlink = (accountId: string) => send("/api/auth/unlink-account", { accountId });
+      return { email, methods, link, unlink };
+    }
+
+    it("links a provider with the same email, and keeps one method when two requests unlink both", async () => {
+      const user = await newUser();
+      await atProvider({ sub: `sub-${user.email}`, email: user.email, deny: false });
+      expect((await user.link()).get("linkFailed")).toBeNull();
+      const linked = await user.methods();
+      expect(linked.map((m) => m.providerId).sort((a, b) => a.localeCompare(b))).toEqual(["credential", "fake"]);
+      const answers = await Promise.all(linked.map((m) => user.unlink(m.id)));
+      expect(answers.map((r) => r.status).sort((a, b) => a - b)).toEqual([200, 400]);
+      const left = await user.methods();
+      expect(left).toHaveLength(1);
+      expect((await user.unlink(left[0]!.id)).status).toBe(400);
+      expect(await user.methods()).toEqual(left);
+    });
+
+    it("does not link another email, an account of another User, or a sign-in that the User cancels", async () => {
+      const user = await newUser();
+      await atProvider({ sub: `sub-${user.email}`, email: "someone.else@example.com", deny: false });
+      const other = await user.link();
+      expect([other.get("linkFailed"), other.get("error")]).toEqual(["fake", "email_does_not_match"]);
+
+      const owner = await newUser();
+      await atProvider({ sub: `sub-${owner.email}`, email: owner.email });
+      expect((await owner.link()).get("linkFailed")).toBeNull();
+      await atProvider({ email: user.email });
+      expect((await user.link()).get("linkFailed")).toBe("fake");
+
+      await atProvider({ deny: true });
+      expect((await user.link()).get("error")).toBe("access_denied");
+      expect((await user.methods()).map((m) => m.providerId)).toEqual(["credential"]);
+      // A method of another User.
+      expect((await user.unlink((await owner.methods())[0]!.id)).status).toBe(400);
+      expect(await owner.methods()).toHaveLength(2);
+    });
+  });
 });
