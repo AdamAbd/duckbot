@@ -2,7 +2,7 @@ import {
   applyPolicyUpdate,
   followsPreset,
   BotSettings,
-  BrainOverrides,
+  SetBotBrainInput,
   canonicalJson,
   channelObjectName,
   DEFAULT_THREAD_ID,
@@ -18,7 +18,9 @@ import {
   botAgentName,
   parseBotAgentName,
   presetPolicy,
+  resolveAdvancedModel,
   resolveBrain,
+  withAdvancedChanges,
   quotedEmail,
   emailOf,
   isTriggerChange,
@@ -59,11 +61,13 @@ import {
   type WorkStep,
   type BotCharacter,
   type BotRole,
+  type GroupRoute,
   type MemberBot,
+  type ModelVendor,
 } from "@duckbot/domain";
 import { migrateDurableObject } from "@duckbot/db";
 import * as schema from "@duckbot/db/bot-agent";
-import { chat, EventType, type StreamChunk } from "@tanstack/ai";
+import { chat, EventType, fromSpecTokenUsage, type StreamChunk } from "@tanstack/ai";
 import { Agent, getAgentByName, type Connection, type WSMessage } from "agents";
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, ne, sql } from "drizzle-orm";
 import { drizzle, type DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
@@ -138,10 +142,12 @@ import { ComputerService } from "../computer/computer-service";
 import type { DesktopRelay } from "../relay/desktop-relay";
 import type { RelayRunEvent } from "../relay/relay-core";
 import { readModelCatalog } from "../turn/remote-catalog";
-import { createModelAdapter, resolveModelEndpoint } from "../turn/model-router";
+import { createDecisionAdapter } from "../turn/decision-model";
+import { createModelAdapter, resolveDecisionEndpoint, resolveModelEndpoint } from "../turn/model-router";
 import { watchProvider } from "../turn/provider-problem";
 import { chiefOfStaffSystemPrompt, runTurn, type ResumeItem, type TurnModel, type TurnResult } from "../turn/run-turn";
 import type { ChannelDO } from "../channels/channel-do";
+import { decideGroupBots } from "../groups/decide-bots";
 import type { GroupDO } from "../groups/group-do";
 import { Delegations, isTraceRun, type PeerBot } from "../team/delegation";
 import { hashReportToken, newReportToken, renderReportHtml, REPORT_PATH, reportR2Key } from "../team/report";
@@ -230,6 +236,8 @@ export class BotAgent extends Agent<HarnessEnv> {
   private db!: DrizzleSqliteDODatabase<typeof schema>;
   /** Running turns by runId. In memory only; a hibernated DO has no running turn. */
   private readonly active = new Map<string, ActiveTurn>();
+  /** Groups for which this Bot selects the Bots that reply now. */
+  private readonly routings = new Set<{ groupId: string; abortController: AbortController }>();
   private memoryIndex: MemoryIndex | null = null;
   /** The User's Vault values, in memory only, to scrub every Memory write (ADR 0008, D4). */
   private vaultValues: string[] = [];
@@ -2036,21 +2044,29 @@ export class BotAgent extends Agent<HarnessEnv> {
     ]);
     const vendor = assignment.model.vendor;
     const endpoint = resolveModelEndpoint(this.env, assignment.model, await hub.vendorBaseUrl(vendor));
-    const keyReadAt = Date.now();
-    const apiKey = await hub.resolveModelKey(vendor, endpoint.baseURL);
-    ledger.add(apiKey);
     return {
       ...createModelAdapter(assignment, endpoint, {
-        apiKey,
         catalog,
-        fetch: watchProvider((code) => {
-          void hub.reportModelRequest(vendor, code, keyReadAt).catch((error: unknown) => {
-            logEvent("warn", "models.report_failed", { botId: this.ids.botId, vendor, ...errorFields(error) });
-          });
-        }),
+        ...(await this.vendorAccess(vendor, endpoint.baseURL, ledger)),
       }),
       vendor,
       modelId: canonicalModelId(vendor, assignment.model.model),
+    };
+  }
+
+  /** The BYOK Key for one endpoint, and a `fetch` that reports the problems of the provider. */
+  private async vendorAccess(vendor: ModelVendor, baseURL: string, ledger: SecretLedger) {
+    const hub = await this.hub();
+    const keyReadAt = Date.now();
+    const apiKey = await hub.resolveModelKey(vendor, baseURL);
+    ledger.add(apiKey);
+    return {
+      apiKey,
+      fetch: watchProvider((code) => {
+        void hub.reportModelRequest(vendor, code, keyReadAt).catch((error: unknown) => {
+          logEvent("warn", "models.report_failed", { botId: this.ids.botId, vendor, ...errorFields(error) });
+        });
+      }),
     };
   }
 
@@ -2764,16 +2780,24 @@ export class BotAgent extends Agent<HarnessEnv> {
     return this.saveSettings({ ...current, policy: applyPolicyUpdate(current.policy, input) });
   }
 
-  /** Per-Bot Brain overrides (Main, Background, Backup Model and Effort). */
+  /** Per-Bot Brain overrides (Main, Background, Backup Model and Effort, and the Advanced Models). */
   async setBrain(raw: unknown): Promise<BotSettings> {
     return rpc(() => this.setBrainImpl(raw));
   }
 
   private async setBrainImpl(raw: unknown): Promise<BotSettings> {
-    const brain = BrainOverrides.parse(raw);
-    if (brain.main || brain.background || brain.backup)
-      await (await this.hub()).assertChatModels(brain, this.settings().brain);
-    return this.saveSettings({ ...this.settings(), brain });
+    const { advanced: changes, ...brain } = SetBotBrainInput.parse(raw);
+    const saved = this.settings().brain;
+    if (brain.main || brain.background || brain.backup) await (await this.hub()).assertChatModels(brain, saved);
+    if (changes)
+      await (await this.hub()).assertAdvancedModels(withAdvancedChanges(saved.advanced, changes), saved.advanced);
+    // An older app sends no Advanced Models, so the own ones stay. Read them again: they can change during the checks.
+    const current = this.settings();
+    const advanced = withAdvancedChanges(current.brain.advanced, changes);
+    return this.saveSettings({
+      ...current,
+      brain: Object.keys(advanced).length ? { ...brain, advanced } : brain,
+    });
   }
 
   /** Connecting an App ends the read-only first look: the Bot moves to "Ask for changes". */
@@ -2908,6 +2932,13 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   /** Kill switch: stop every working and waiting turn and Run of this Bot now. M3 Runs plug in here. */
   async pauseAll(): Promise<{ stopped: number; unanswered: string[] }> {
+    const routings = this.stopRouting();
+    const { stopped, unanswered } = await this.stopOwnWork();
+    return { stopped: stopped + routings, unanswered };
+  }
+
+  /** Not the selection of Bots for a Group: that is work of the Group, and its other Bots can still reply. */
+  private async stopOwnWork(): Promise<{ stopped: number; unanswered: string[] }> {
     // The Desktop or Computer stops its Coding Agent Runs within 5 seconds. The turns stop now, so
     // that no turn starts new work after its Run stopped.
     const coding = this.coding().cancelAll("pause_all");
@@ -3785,6 +3816,7 @@ export class BotAgent extends Agent<HarnessEnv> {
    */
   async stopSurfaceWork(kind: "group" | "channel", targetId: string): Promise<void> {
     if (this.deletion === "deleted") return;
+    if (kind === "group") this.stopRouting(targetId);
     const { surfaceRuns } = schema;
     const rows = this.db
       .select({ id: surfaceRuns.rootRunId })
@@ -3883,25 +3915,81 @@ export class BotAgent extends Agent<HarnessEnv> {
       // First the setting, so that nothing starts while the work stops.
       this.saveSettings({ ...this.settings(), paused });
       logEvent("info", "bot.paused", { botId: this.ids.botId, paused });
-      return { unanswered: paused ? (await this.pauseAll()).unanswered : [] };
+      return { unanswered: paused ? (await this.stopOwnWork()).unanswered : [] };
     });
   }
 
-  /** `auto` Responder Mode: the Background Model picks the Bots that reply (Group lead only). */
-  async routeGroup(text: string, members: MemberBot[]): Promise<string[] | null> {
+  /**
+   * `auto` Responder Mode: select the Bots that reply (Group lead only). The Decision Model of this Bot is first. When it
+   * is not set, not sure, or fails, the Background Model decides. The answer is only a list of members.
+   */
+  async routeGroup(text: string, members: MemberBot[], groupId: string): Promise<GroupRoute> {
+    // Tracked, so that `Delete Bot` waits for the answer and its Usage.
+    return this.track(this.keepAliveWhile(() => this.selectBots(text, members, groupId)));
+  }
+
+  private async selectBots(text: string, members: MemberBot[], groupId: string): Promise<GroupRoute> {
+    const abortController = new AbortController();
+    const { signal } = abortController;
+    const routing = { groupId, abortController };
+    this.routings.add(routing);
+    try {
+      const picked = await this.decideGroup(text, members, signal);
+      if (signal.aborted) return "stopped";
+      const route = picked ?? (await this.routeInBackground(text, members, abortController));
+      return signal.aborted ? "stopped" : route;
+    } finally {
+      this.routings.delete(routing);
+    }
+  }
+
+  private async decideGroup(text: string, members: MemberBot[], signal: AbortSignal): Promise<string[] | null> {
+    try {
+      const hub = await this.hub();
+      const ref = resolveAdvancedModel(await hub.getModelSlots(), this.settings().brain, "decision")?.model;
+      if (!ref) return null;
+      const endpoint = resolveDecisionEndpoint(this.env, ref);
+      const access = await this.vendorAccess(ref.vendor, endpoint.baseURL, new SecretLedger());
+      const timezone = await hub.getTimezone().catch(() => "UTC");
+      if (signal.aborted) return null;
+      const picked = await decideGroupBots(createDecisionAdapter(endpoint, access), text, members, {
+        signal,
+        onUsage: (u) => this.recordUsage(timezone, ref.vendor, u.promptTokens, u.completionTokens),
+      });
+      if (!picked) logEvent("info", "group.decision_unsure", { botId: this.ids.botId });
+      return picked;
+    } catch (error) {
+      if (!signal.aborted) logEvent("warn", "group.decision_failed", { botId: this.ids.botId, ...errorFields(error) });
+      return null;
+    }
+  }
+
+  private async routeInBackground(
+    text: string,
+    members: MemberBot[],
+    abortController: AbortController,
+  ): Promise<string[] | null> {
     try {
       const settings = this.settings();
-      const brain = resolveBrain(await (await this.hub()).getModelSlots(), settings.brain);
+      const hub = await this.hub();
+      const brain = resolveBrain(await hub.getModelSlots(), settings.brain);
       const model = await this.modelFor(brain.background, new SecretLedger());
+      const timezone = await hub.getTimezone().catch(() => "UTC");
+      if (abortController.signal.aborted) return null;
       let answer = "";
       const stream = chat({
         adapter: model.adapter,
         threadId: `route_${crypto.randomUUID()}`,
+        abortController,
         systemPrompts: ["You route messages in a group chat. Answer with JSON only."],
         messages: [{ role: "user", content: groupRoutingPrompt(text, members) }],
       }) as AsyncIterable<StreamChunk>;
       for await (const chunk of stream) {
         if (chunk.type === EventType.TEXT_MESSAGE_CONTENT) answer += chunk.delta;
+        if (chunk.type === EventType.RUN_FINISHED && chunk.usage) {
+          const usage = Array.isArray(chunk.usage) ? fromSpecTokenUsage(chunk.usage) : chunk.usage;
+          if (usage) this.recordUsage(timezone, model.vendor, usage.promptTokens, usage.completionTokens);
+        }
       }
       return parseGroupRouting(
         answer,
@@ -3911,6 +3999,13 @@ export class BotAgent extends Agent<HarnessEnv> {
       logEvent("warn", "group.route_failed", { botId: this.ids.botId, ...errorFields(error) });
       return null;
     }
+  }
+
+  /** A stop while a Model selects the Bots of a Group: no Bot starts. */
+  private stopRouting(groupId?: string): number {
+    const stopped = [...this.routings].filter((r) => !groupId || r.groupId === groupId);
+    for (const r of stopped) r.abortController.abort();
+    return stopped.length;
   }
 
   // ----------------------------------------------------------- Delete Bot
@@ -3938,7 +4033,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     for (const s of await this.listSchedules()) await this.cancelSchedule(s.id);
     for (const connection of this.getConnections()) connection.close(1000, "Bot deleted");
     await this.coding().stopAll();
-    await this.pauseAll();
+    await this.stopOwnWork();
     const end = Date.now() + STOP_WAIT_MS;
     const ended = async (working: () => boolean) => {
       while (working()) {

@@ -37,6 +37,8 @@ const MODEL_LABELS: Record<string, { label: string; note?: string }> = {
   "meta-llama/llama-4-maverick": { label: "Llama 4 Maverick", note: "Meta" },
   "meta-llama/llama-4-scout": { label: "Llama 4 Scout", note: "Meta" },
   "meta-llama/llama-3.3-70b-instruct": { label: "Llama 3.3 70B", note: "Meta" },
+  "typesafe/jev-1.16": { label: "Jev 1.16" },
+  "typesafe/jev-1.13": { label: "Jev 1.13" },
   "duckbot-echo": { label: "Echo", note: "Test model" },
 };
 

@@ -1,8 +1,9 @@
 import { useComputers, useModelCatalog, useModelSlots, useSetModelSlots, useVendors } from "@duckbot/data";
-import { ModelSlot, type ModelCatalog, type VendorEntry } from "@duckbot/domain";
+import { type AdvancedSlot, isAdvancedSlot, ModelSlot, type ModelCatalog, type VendorEntry } from "@duckbot/domain";
 import { Box, Button, Icon, InlineEmpty, ListRow, ListSection, SectionHeader, Text, useIsMobile } from "@duckbot/ui";
 import { Plus } from "lucide-react";
 import type { ReactNode } from "react";
+import { AdvancedModels } from "../advanced-models";
 import { VENDOR_LOGOS, modelLabel, providerProblem, visibleModels } from "../catalog";
 import { Logo, NotReady, SearchField, errorMessage } from "../parts";
 import type { SettingsPageProps } from "../settings-tab";
@@ -130,7 +131,9 @@ export function ModelsBar({ params, open }: Pick<SettingsPageProps, "params" | "
 export function ModelsPage({
   slot,
   q,
+  advanced,
   onSlot,
+  onAdvanced,
   onClearSearch,
   onOpenProvider,
   onAddProvider,
@@ -139,7 +142,10 @@ export function ModelsPage({
   /** The card with the open picker. */
   slot: string | undefined;
   q: string;
-  onSlot: (slot: ModelSlot | null) => void;
+  /** The `Advanced` part is open. */
+  advanced: boolean;
+  onSlot: (slot: ModelSlot | AdvancedSlot | null) => void;
+  onAdvanced: (open: boolean) => void;
   onClearSearch: () => void;
   onOpenProvider: (vendor: string) => void;
   onAddProvider: () => void;
@@ -165,26 +171,35 @@ export function ModelsPage({
     ),
   ];
 
+  const picker = {
+    slots,
+    vendors,
+    pending: setSlots.isPending,
+    error: setSlots.error,
+    onChange: (edit: Parameters<typeof setSlots.mutate>[0]) => setSlots.mutate(edit),
+    onAddProvider,
+    onOpenProvider,
+  };
+  const openSlot = (next: ModelSlot | AdvancedSlot | null) => {
+    setSlots.reset();
+    onSlot(next);
+  };
+  const advancedSlot = isAdvancedSlot(slot) ? slot : null;
+
   return (
     <Box className="flex flex-col gap-6">
       <Box className="flex flex-col gap-3">
         <SectionHeader title="What your Bots think with" />
-        <SlotCards
-          slots={slots}
-          vendors={vendors}
-          open={slot}
-          onOpen={(next) => {
-            setSlots.reset();
-            onSlot(next);
-          }}
-          pending={setSlots.isPending}
-          error={setSlots.error}
-          onChange={(edit) => setSlots.mutate(edit)}
-          onAddProvider={onAddProvider}
-          onOpenProvider={onOpenProvider}
+        <SlotCards {...picker} open={slot} onOpen={openSlot} />
+        <AdvancedModels
+          {...picker}
+          open={advanced || advancedSlot !== null}
+          onOpenChange={onAdvanced}
+          slot={advancedSlot}
+          onSlot={openSlot}
         />
         {/* The picker shows its own error while it is open. */}
-        {setSlots.error && !ModelSlot.safeParse(slot).success ? (
+        {setSlots.error && !advancedSlot && !ModelSlot.safeParse(slot).success ? (
           <Text className="text-sm text-destructive">{errorMessage(setSlots.error)}</Text>
         ) : null}
       </Box>

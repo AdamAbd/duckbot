@@ -5,6 +5,7 @@ import {
   withChatFiles,
   withoutFileNames,
   type ChatFileState,
+  type GroupRoute,
   type GroupMessage,
   type GroupState,
   type GroupView,
@@ -46,7 +47,7 @@ import { reactionViews, SurfaceReactions } from "../team/surface-reactions";
  * Responder Modes:
  * - `lead` (default): the lead Bot replies (or the `@mentioned` Bots). Bots may wake other Bots
  *   by `@mention` in their replies.
- * - `auto`: the Background Model picks the Bots (or the `@mentioned` ones). Mentions chain.
+ * - `auto`: the Decision Model, else the Background Model, picks the Bots (or the `@mentioned` ones). Mentions chain.
  * - `all`: every Bot replies once, lead first. Replies never wake other Bots.
  * - `mention`: only `@mentioned` Bots reply. Mentions in Bot replies chain.
  *
@@ -67,8 +68,8 @@ export interface GroupPorts {
   stopRun(botId: string, runId: string): void;
   /** Archive and Delete: stop all work of these Bots for this Group. The Group does not wait for the answer. */
   stopAll(botIds: string[]): void;
-  /** `auto` mode: Background Model routing (Bot slugs). Null = could not decide. */
-  route(text: string, members: ReadonlyArray<MemberBot>): Promise<string[] | null>;
+  /** `auto` mode: the Decision Model or the Background Model selects the Bots. */
+  route(text: string, members: ReadonlyArray<MemberBot>): Promise<GroupRoute>;
   /** Tell connected Surfaces to refetch (`duckbot.group-updated`). */
   changed(): void;
   now(): number;
@@ -416,13 +417,14 @@ export class GroupEngine {
         else {
           const topic = text || `Attached files: ${files.map((f) => f.name).join(", ")}`;
           const slugs = await this.ports.route(topic, members).catch(() => null);
+          if (slugs === "stopped") return;
           const picked = (slugs ?? []).map((s) => members.find((m) => m.slug === s)?.id).filter(Boolean) as string[];
           responders = picked.length > 0 ? picked : lead ? [lead] : [];
         }
         break;
       }
     }
-    // The User can archive the Group while the Background Model selects the Bots.
+    // The User can archive the Group while a Model selects the Bots.
     if (this.requireConfig().group.archived) return;
     for (const botId of responders) this.enqueue(botId, "reply", chain);
     this.ports.changed();

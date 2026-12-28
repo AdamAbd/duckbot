@@ -5,6 +5,8 @@ import {
   applyPolicyUpdate,
   presetPolicy,
   type BotSettings,
+  type SetBotBrainInput,
+  withAdvancedChanges,
   type BrainOverrides,
   type ModelSlots,
   type UpdatePolicyInput,
@@ -430,7 +432,10 @@ function botServer(over: Partial<BotSettings> = {}) {
   const api = {
     getBotSettings: vi.fn(async () => saved),
     updateBotSettings: vi.fn(async (_bot: string, body: Partial<BotSettings>) => (saved = { ...saved, ...body })),
-    setBotBrain: vi.fn(async (_bot: string, brain: BrainOverrides) => (saved = { ...saved, brain })),
+    setBotBrain: vi.fn(async (_bot: string, { advanced: changes, ...brain }: SetBotBrainInput) => {
+      const advanced = withAdvancedChanges(saved.brain.advanced, changes);
+      return (saved = { ...saved, brain: Object.keys(advanced).length ? { ...brain, advanced } : brain });
+    }),
   };
   return { api, saved: () => saved };
 }
@@ -560,6 +565,85 @@ describe("BotPanelHost · Models", () => {
     expect(await picker.findByText("Internal error")).toBeTruthy();
     expect(models(picker, "Main model")[1]!.getAttribute("aria-checked")).toBe("true");
     expect(saved().brain).toEqual({ main: OPUS });
+  });
+
+  describe("Advanced (#211)", () => {
+    const jev = (version: string) => ({ model: { vendor: "openrouter" as const, model: `typesafe/jev-${version}` } });
+    const openrouter = {
+      ...entry("openai", "OpenRouter", ""),
+      vendor: "openrouter",
+      models: ["1.16", "1.13"].map((v) => ({ id: jev(v).model.model, enabled: true, type: "decision" })),
+    };
+    const openAdvanced = (
+      brain: BrainOverrides = {},
+      global: ModelSlots = { ...defaults, advanced: { decision: jev("1.16") } },
+    ) => open(brain, { getModelSlots: async () => global, listVendors: async () => [openrouter] });
+    const NAME = "Decision model";
+
+    it("is an open list that shows the choice in Settings, the own one, or `None`", async () => {
+      openAdvanced();
+      expect((await card(/^Decision model/)).textContent).toMatch(/Picks who replies in a Group\..*Jev 1\.16.*Default/);
+      expect(screen.queryByRole("button", { name: /^Advanced/ })).toBeNull();
+      cleanup();
+      openAdvanced({ advanced: { decision: jev("1.13") } });
+      expect((await card(/^Decision model/)).textContent).toMatch(/Jev 1\.13$/);
+      cleanup();
+      openAdvanced({ advanced: { decision: null } });
+      expect((await card(/^Decision model/)).textContent).toMatch(/None$/);
+    });
+
+    it("selects a Model, `None` and `Default` for this Bot only", async () => {
+      const { api } = openAdvanced({ main: OPUS });
+      const picker = await openPicker(NAME);
+      expect(models(picker, NAME).map((r) => r.textContent)).toEqual([
+        "DefaultJev 1.16",
+        "None",
+        "Jev 1.16",
+        "Jev 1.13",
+      ]);
+      expect(models(picker, NAME)[0]!.getAttribute("aria-checked")).toBe("true");
+      for (const [index, decision] of [
+        [3, jev("1.13")],
+        [1, null],
+        [0, "default"],
+      ] as const) {
+        fireEvent.click(models(picker, NAME)[index]!);
+        await waitFor(() =>
+          expect(api.setBotBrain).toHaveBeenLastCalledWith(BOT.slug, { main: OPUS, advanced: { decision } }),
+        );
+        await waitFor(() => expect(models(picker, NAME)[index]!.getAttribute("aria-checked")).toBe("true"));
+      }
+    });
+
+    it("opens the same list on a phone", async () => {
+      phone(true);
+      const { api } = openAdvanced();
+      const picker = await openPicker(NAME);
+      expect(models(picker, NAME)[0]!.textContent).toBe("DefaultJev 1.16");
+      fireEvent.click(models(picker, NAME)[3]!);
+      await waitFor(() =>
+        expect(api.setBotBrain).toHaveBeenLastCalledWith(BOT.slug, { advanced: { decision: jev("1.13") } }),
+      );
+    });
+
+    it("counts the own Advanced Models in the profile of the Bot", async () => {
+      mount(PROFILE, { getBotSettings: async () => settings({ brain: { main: OPUS, advanced: { decision: null } } }) });
+      expect(await screen.findByText("2 own models")).toBeTruthy();
+    });
+
+    it("has no `None` when Settings has no Model: `Default` is the same", async () => {
+      openAdvanced({}, defaults);
+      expect((await card(/^Decision model/)).textContent).toMatch(/Not set$/);
+      const picker = await openPicker(NAME);
+      expect(models(picker, NAME).map((r) => r.textContent)).toEqual(["DefaultNot set", "Jev 1.16", "Jev 1.13"]);
+    });
+
+    it("does not send the Advanced Models when another Model changes", async () => {
+      const { api } = openAdvanced({ backup: OPUS, advanced: { decision: jev("1.13") } });
+      const picker = await openPicker("Backup model");
+      fireEvent.click(models(picker, "Backup model")[0]!);
+      await waitFor(() => expect(api.setBotBrain).toHaveBeenLastCalledWith(BOT.slug, {}));
+    });
   });
 
   it("offers Coding Agents only in Main model, with `Default` before them, and links to Computers", async () => {

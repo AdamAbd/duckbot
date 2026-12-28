@@ -20,6 +20,7 @@ import {
   useIsMobile,
   type AppLogoName,
 } from "@duckbot/ui";
+import type { ReactNode } from "react";
 import { ChevronDown, MessageSquare, Moon, ShieldCheck, type LucideIcon } from "lucide-react";
 import { AGENT_LOGOS } from "../computer/bridge";
 import { MODEL_LOGOS, modelLabel, vendorLabel } from "./catalog";
@@ -58,7 +59,7 @@ const effortLabel = (value: SlotAssignment, catalog: ModelCatalog) => {
   return effort ? EFFORT_LABELS[effort] : "No effort";
 };
 
-interface Choice {
+export interface Choice {
   logo?: { app: AppLogoName | null; name: string };
   name: string;
   options?: string;
@@ -95,7 +96,15 @@ function slotChoice(slot: ModelSlot, slots: ModelSlots, catalog: ModelCatalog, e
   return { name: slot === "backup" ? empty! : "Choose a model" };
 }
 
-function CardBody({ card, choice, stacked }: { card: (typeof CARDS)[number]; choice: Choice; stacked: boolean }) {
+export function CardBody({
+  card,
+  choice,
+  stacked,
+}: {
+  card: Pick<(typeof CARDS)[number], "title" | "description" | "icon">;
+  choice: Choice;
+  stacked: boolean;
+}) {
   const head = (
     <>
       <Text as="span" className="text-left text-sm font-medium">
@@ -165,6 +174,52 @@ export interface SlotCardsProps extends Pick<
   onOpen: (slot: ModelSlot | null) => void;
 }
 
+/** A button that opens a Model picker: a popover, or a sheet on a phone. */
+export function PickerButton({
+  title,
+  phone,
+  align,
+  className,
+  open,
+  onOpenChange,
+  picker,
+  children,
+}: {
+  title: string;
+  phone: boolean;
+  align: "start" | "center" | "end";
+  className: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  picker: ReactNode;
+  children: ReactNode;
+}) {
+  if (phone)
+    return (
+      <Box>
+        <CardButton aria-haspopup="dialog" className={className} onClick={() => onOpenChange(true)}>
+          {children}
+        </CardButton>
+        <ActionDialog open={open} onOpenChange={onOpenChange} title={title}>
+          {picker}
+        </ActionDialog>
+      </Box>
+    );
+  return (
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <PopoverTrigger render={<CardButton className={className} />}>{children}</PopoverTrigger>
+      <PopoverContent
+        aria-label={title}
+        align={align}
+        sideOffset={8}
+        className="h-[488px] max-h-(--available-height) w-[600px] max-w-(--available-width) flex-row gap-0 overflow-hidden rounded-2xl p-0"
+      >
+        {picker}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 /** The three Model Slot cards of Settings and of one Bot. A card opens its picker. */
 export function SlotCards({ slots, used, vendors, open, onOpen, ...picker }: SlotCardsProps) {
   const phone = useIsMobile();
@@ -196,35 +251,20 @@ export function SlotCards({ slots, used, vendors, open, onOpen, ...picker }: Slo
             {...picker}
           />
         );
-        const change = (next: boolean) => onOpen(next ? card.slot : null);
-        if (phone)
-          return (
-            <Box key={card.slot}>
-              <CardButton aria-haspopup="dialog" className="w-full flex-row gap-3" onClick={() => change(true)}>
-                {body}
-              </CardButton>
-              <ActionDialog open={open === card.slot} onOpenChange={change} title={card.title}>
-                {content}
-              </ActionDialog>
-            </Box>
-          );
         // In a row, the cards have one width, so each `align` puts the picker below the full row.
         return (
-          <Popover key={card.slot} open={open === card.slot} onOpenChange={change}>
-            <PopoverTrigger
-              render={<CardButton className={stacked ? "w-full flex-row gap-3" : "flex-1 flex-col gap-0"} />}
-            >
-              {body}
-            </PopoverTrigger>
-            <PopoverContent
-              aria-label={card.title}
-              align={stacked ? "end" : card.align}
-              sideOffset={8}
-              className="h-[488px] max-h-(--available-height) w-[600px] max-w-(--available-width) flex-row gap-0 overflow-hidden rounded-2xl p-0"
-            >
-              {content}
-            </PopoverContent>
-          </Popover>
+          <PickerButton
+            key={card.slot}
+            title={card.title}
+            phone={phone}
+            align={stacked ? "end" : card.align}
+            className={stacked ? "w-full flex-row gap-3" : "flex-1 flex-col gap-0"}
+            open={open === card.slot}
+            onOpenChange={(next) => onOpen(next ? card.slot : null)}
+            picker={content}
+          >
+            {body}
+          </PickerButton>
         );
       })}
     </Box>

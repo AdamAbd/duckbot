@@ -544,3 +544,81 @@ describe("Phone", () => {
     expect(within(drawer).getByText("Max: same as High")).toBeTruthy();
   });
 });
+
+describe("Advanced (#209)", () => {
+  const JEV = { vendor: "openrouter", model: "typesafe/jev-1.16" } as const;
+  const OPENROUTER = vendor({
+    vendor: "openrouter",
+    label: "OpenRouter",
+    models: [
+      { id: "example/chat", enabled: true, type: "chat" },
+      { id: JEV.model, enabled: true, type: "decision" },
+      { id: "typesafe/jev-1.13", enabled: false, type: "decision" },
+    ],
+  });
+  const vendors = [OPENAI, OPENROUTER];
+  const advanced = () => card(/^Advanced/);
+
+  it("is closed, and has only the Decision model", async () => {
+    const { href } = open("", { vendors });
+    expect((await advanced()).getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText("Decision model")).toBeNull();
+    fireEvent.click(await advanced());
+    expect((await card(/^Decision model/)).textContent).toMatch(/Picks who replies in a Group\..*None/);
+    expect(href.current).toContain("show=advanced");
+    for (const later of ["Image model", "Speech model", "Transcription model"])
+      expect(screen.queryByText(later)).toBeNull();
+  });
+
+  it("selects a Decision Model, and removes it again", async () => {
+    const { setModelSlots, href } = open("&show=advanced", { vendors });
+    fireEvent.click(await card(/^Decision model/));
+    const dialog = within(await picker("Decision model"));
+    expect(dialog.queryByRole("radio", { name: "OpenAI" })).toBeNull();
+    expect(dialog.queryByRole("radio", { name: /chat|1\.13/ })).toBeNull();
+    expect(dialog.getByText("The Background model decides.")).toBeTruthy();
+    fireEvent.click(dialog.getByRole("radio", { name: /Jev 1\.16/ }));
+    await waitFor(() =>
+      expect(setModelSlots).toHaveBeenLastCalledWith({ ...SLOTS, advanced: { decision: { model: JEV } } }),
+    );
+    fireEvent.click(await dialog.findByRole("radio", { name: "None" }));
+    await waitFor(() => expect(setModelSlots).toHaveBeenLastCalledWith({ ...SLOTS, advanced: { decision: null } }));
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    await waitFor(() => expect(href.current).not.toContain("slot="));
+    // The part stays open after the picker closes.
+    expect((await advanced()).getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("selects a Decision Model on a phone", async () => {
+    width.phone = true;
+    const { setModelSlots } = open("&show=advanced", { vendors });
+    fireEvent.click(await card(/^Decision model/));
+    fireEvent.click(await screen.findByRole("radio", { name: /Jev 1\.16/ }));
+    await waitFor(() =>
+      expect(setModelSlots).toHaveBeenLastCalledWith({ ...SLOTS, advanced: { decision: { model: JEV } } }),
+    );
+    expect(screen.getByText("The Background model decides.")).toBeTruthy();
+  });
+
+  it("does not offer the Decision Model as the Main Model, and keeps it when another slot changes", async () => {
+    const slots = { ...SLOTS, advanced: { decision: { model: JEV } } };
+    const { setModelSlots } = open("&slot=main", { vendors, slots });
+    const dialog = within(await picker("Main model"));
+    fireEvent.click(dialog.getByRole("radio", { name: "OpenRouter" }));
+    expect(dialog.queryByRole("radio", { name: /Jev/ })).toBeNull();
+    fireEvent.click(dialog.getByRole("radio", { name: /chat/ }));
+    await waitFor(() => expect(setModelSlots.mock.lastCall![0].advanced).toEqual(slots.advanced));
+  });
+
+  it("asks for a provider when no provider has Decision Models", async () => {
+    open("&slot=decision");
+    const dialog = within(await picker("Decision model"));
+    expect(dialog.getByText("Add OpenRouter with your own key.")).toBeTruthy();
+  });
+
+  it("shows the Decision Model as in use on the page of its provider", async () => {
+    open("&provider=openrouter&q=jev-1.16", { vendors, slots: { ...SLOTS, advanced: { decision: { model: JEV } } } });
+    expect(await screen.findByText("In use")).toBeTruthy();
+    expect(screen.queryByRole("switch", { name: "Jev 1.16" })).toBeNull();
+  });
+});
