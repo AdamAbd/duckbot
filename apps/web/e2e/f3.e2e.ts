@@ -464,6 +464,8 @@ describe("F3 screens (headless Chrome)", () => {
     await until(async () => {
       b.waitFor(`(async () => {
         const top = () => ${london}?.getBoundingClientRect().top;
+        // The Composer covers the end of the thread.
+        ${london}?.scrollIntoView({ block: "center" });
         const before = top();
         await new Promise((done) => setTimeout(done, 300));
         return before !== undefined && before === top();
