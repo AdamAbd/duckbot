@@ -30,7 +30,6 @@ import { copySelection } from "../chat/message-actions";
 import { useReadAloud } from "../chat/use-read-aloud";
 import { useOutbox, type Deliver } from "../chat/outbox";
 import { useSurfaceReactions } from "../chat/reaction-outbox";
-import { isNothingToReportMessage } from "../chat/thread-model";
 import { pairOf, useSeenMessages } from "../bots/contacts";
 import { useHandoffRows } from "../bots/handoff";
 import { ArchivedComposer, SurfaceComposer, type SurfaceComposerHandle } from "../bots/surface-composer";
@@ -41,6 +40,7 @@ import { WhoRepliesDialog } from "./who-replies-dialog";
 import {
   SurfaceCards,
   SurfaceMessage,
+  isEmptyBotMessage,
   WorkingLines,
   memberIndex,
   quoteAuthor,
@@ -206,9 +206,7 @@ function GroupThread({
     "You",
     ...group.members.map((m) => (m.id === group.leadBotId ? `${m.name} (lead)` : m.name)),
   ].join(", ");
-  const visibleMessages = state.messages.filter(
-    (m) => !(m.author.kind === "bot" && m.cards.length === 0 && isNothingToReportMessage(m.text)),
-  );
+  const visibleMessages = state.messages.filter((m) => !isEmptyBotMessage(m, m.cards.length));
   const userSent = visibleMessages.some((m) => m.author.kind === "user");
   const lastIntro = [...visibleMessages].reverse().find((m) => m.kind === "intro");
   const busy = state.working.length + handoffs.length > 0;

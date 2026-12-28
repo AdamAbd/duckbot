@@ -12,6 +12,7 @@ import {
   sameEffortAs,
   SPEECH_ONLY_VENDORS,
   supportedEfforts,
+  type AdvancedAssignment,
   type AdvancedSlot,
   type ModelCatalog,
   type ModelRef,
@@ -25,6 +26,7 @@ import { useState } from "react";
 import { AGENT_LOGOS } from "../computer/bridge";
 import { MODEL_LOGOS, modelLabel, vendorLabel, visibleModels } from "./catalog";
 import { ClaudeControls, CodexControls, decodeModel, encodeModel, NONE_VALUE } from "./model-picker";
+import { PictureOptionsPicker } from "./picture-options";
 import { errorMessage, Logo, NotReady, SearchField, showError } from "./parts";
 import { VoiceList } from "./voices";
 
@@ -121,10 +123,9 @@ export function SlotPicker({
   const setModel = (model: ModelRef | null | undefined) =>
     onChange((saved) => {
       if (isAdvancedSlot(slot)) {
-        // Models of one vendor share most voices. A voice that the new Model does not have is not used.
+        // Models of one vendor share most options. An option that the new Model does not have is not used.
         const old = saved.advanced?.[slot];
-        const voice = old?.model.vendor === model?.vendor ? old?.voice : undefined;
-        const choice = model ? { model, ...(voice ? { voice } : {}) } : model;
+        const choice = model ? { ...(old?.model.vendor === model.vendor ? old : {}), model } : model;
         return { ...saved, advanced: { ...saved.advanced, [slot]: choice } };
       }
       const old = saved[slot];
@@ -374,15 +375,18 @@ export function SlotPicker({
     ? supportedEfforts(assignment.model, catalog).map((e) => ({ e, same: sameEffortAs(assignment.model, e, catalog) }))
     : [];
   const level = assignment && nearestEffort(assignment.model, assignment.effort, catalog);
-  const speech = slot === "speech" ? slots.advanced?.speech : null;
-  const setVoice = (voice: string) =>
+  const own = advanced && slots.advanced?.[advanced];
+  const setOption = (option: Partial<Omit<AdvancedAssignment, "model">>) =>
     onChange((saved) => {
-      const old = saved.advanced?.speech;
-      return old ? { ...saved, advanced: { ...saved.advanced, speech: { ...old, voice } } } : saved;
+      const old = advanced && saved.advanced?.[advanced];
+      return old ? { ...saved, advanced: { ...saved.advanced, [advanced]: { ...old, ...option } } } : saved;
     });
   const options = about ? (
     <Box className="flex flex-col gap-3">
-      {speech ? <VoiceList choice={speech} itemClass={line} onChange={setVoice} /> : null}
+      {own && slot === "speech" ? (
+        <VoiceList choice={own} itemClass={line} onChange={(voice) => setOption({ voice })} />
+      ) : null}
+      {own && slot === "image" ? <PictureOptionsPicker choice={own} itemClass={line} onChange={setOption} /> : null}
       {about.map(({ title: heading, text }) => (
         <Box key={heading} className="flex flex-col gap-1">
           <Text className="text-sm font-medium">{heading}</Text>

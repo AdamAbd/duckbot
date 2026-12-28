@@ -22,6 +22,7 @@ import {
   type CodingPlace,
   type CodingRun,
   type IncomingEmail,
+  type PictureView,
   type Quote,
   type Reaction,
   type TurnState,
@@ -126,7 +127,8 @@ export type BotSegment =
     }
   | { kind: "approval"; approval: ApprovalView & { status: Approval["status"] } }
   | { kind: "secret"; requestId: string }
-  | ({ kind: "report" } & PublishedReport);
+  | ({ kind: "report" } & PublishedReport)
+  | { kind: "pictures"; pictures: readonly PictureView[] };
 
 export type TurnProblem =
   /** `vendor`: the provider that refused the key. Null for a Coding Agent, which has its own key. */
@@ -367,8 +369,8 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
     );
     // A Bot that has nothing to say can still have published a Report: its link needs the card.
     const silent = isNothingToReportMessage(m.parts);
-    if (silent && reports.length === 0) continue;
     const runId = m.runId ?? m.id;
+    if (silent && reports.length === 0 && !turns.get(runId)?.pictures?.length) continue;
     const item = replyItemFor(runId, created, m.id);
     const segments = silent ? [] : textOf(m as unknown as SourceMessage, false);
     addReactions(segments, m.id, m.reactions);
@@ -495,6 +497,16 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
     if (placedSecrets.has(requestId)) continue;
     const item = runId ? lineageOf.get(runId) : undefined;
     if (item && runId) pushSegments(item, runId, [{ kind: "secret", requestId }]);
+  }
+
+  // The pictures of a Run are above its text, so the text that streams does not move them.
+  for (const { runId, pictures } of visibleTurns) {
+    const placed = pictures?.length ? placedTurn(runId) : undefined;
+    const item = placed && lineageOf.get(placed);
+    if (!pictures || !item) continue;
+    let byRun = assistantSegments.get(item.id);
+    if (!byRun) assistantSegments.set(item.id, (byRun = new Map()));
+    byRun.set(placed, [{ kind: "pictures", pictures }, ...(byRun.get(placed) ?? [])]);
   }
 
   // Finish each Bot item: order segments, build the one Worked Trace.

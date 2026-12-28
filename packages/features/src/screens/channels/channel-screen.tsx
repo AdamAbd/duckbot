@@ -45,7 +45,6 @@ import { useReadAloud } from "../chat/use-read-aloud";
 import { useOutbox, type Deliver } from "../chat/outbox";
 import { saveQuoteDraft } from "../chat/quote-draft";
 import { useSurfaceReactions } from "../chat/reaction-outbox";
-import { isNothingToReportMessage } from "../chat/thread-model";
 import { splitLabels } from "./labels";
 import { botCharacter, useSeenMessages } from "../bots/contacts";
 import { useHandoffRows } from "../bots/handoff";
@@ -56,6 +55,7 @@ import { showError } from "../settings/parts";
 import {
   SurfaceCards,
   SurfaceMessage,
+  isEmptyBotMessage,
   WorkingLines,
   memberIndex,
   quoteAuthor,
@@ -228,14 +228,8 @@ function Labels({ labels }: { labels: Record<string, string> }) {
   );
 }
 
-function isHiddenChannelPost(post: ChannelPost): boolean {
-  return (
-    post.author.kind === "bot" &&
-    post.cards.length === 0 &&
-    post.attachments.length === 0 &&
-    isNothingToReportMessage(post.markdown)
-  );
-}
+const isHiddenChannelPost = (post: ChannelPost) =>
+  isEmptyBotMessage({ ...post, text: post.markdown }, post.cards.length);
 
 function Post({
   slug,

@@ -1,5 +1,6 @@
 import { Clock3, FileText, ImageOff, RotateCw, X } from "lucide-react";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
+import { useOnShow } from "../../hooks/use-on-show";
 import { cn } from "../../lib/cn";
 import {
   Attachment,
@@ -41,22 +42,7 @@ export function AttachmentTile({
   className,
 }: AttachmentTileProps) {
   const tile = useRef<HTMLDivElement>(null);
-  const show = useRef(onShow);
-  show.current = onShow;
-  const waits = onShow !== undefined;
-  useEffect(() => {
-    const element = tile.current;
-    if (!waits || !element) return;
-    if (typeof IntersectionObserver === "undefined") {
-      show.current?.();
-      return;
-    }
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting)) show.current?.();
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [waits]);
+  useOnShow(tile, onShow);
 
   const { name, src, state = "idle" } = attachment;
   const picture = isPictureTile(attachment);

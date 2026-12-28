@@ -33,7 +33,7 @@ export function ProblemCard({ problem, onRetry }: { problem: TurnProblem; onRetr
   }
 }
 
-function useOpenSettings() {
+export function useOpenSettings() {
   const setSearch = useSearchUpdater();
   return (tab: string, params?: SettingsParams) =>
     setSearch(Object.fromEntries(Object.entries(settingsParams(tab, params)).map(([k, v]) => [k, v ?? undefined])));

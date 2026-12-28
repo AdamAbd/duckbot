@@ -165,6 +165,7 @@ export function useBotChat(bot: string, draftKey = `bot.${bot}`, threadId = "mai
         ...t,
         origin: t.origin as TurnState["origin"],
         steps: t.steps.length > 0 ? t.steps : (http?.steps ?? []),
+        pictures: t.pictures ?? http?.pictures,
         assistantMessageId: http?.assistantMessageId ?? null,
       });
     }
