@@ -107,7 +107,7 @@ describe("Model Slot cards", () => {
 });
 
 describe("Model picker", () => {
-  it("offers four Effort levels, or `No effort`", async () => {
+  it("offers the Effort levels of the Model, or `No effort`", async () => {
     const { setModelSlots } = open("&slot=main");
     const main = await picker("Main model");
     const effort = within(main).getByRole("radiogroup", { name: "Main model effort" });
@@ -115,8 +115,9 @@ describe("Model picker", () => {
       within(effort)
         .getAllByRole("radio")
         .map((r) => r.getAttribute("aria-label")),
-    ).toEqual(["Low", "Medium", "High", "Max"]);
-    fireEvent.click(within(effort).getByRole("radio", { name: "Max" }));
+    ).toEqual(["Low", "Medium", "High", "Max, same as high"]);
+    expect(within(effort).getByText("Same as High")).toBeTruthy();
+    fireEvent.click(within(effort).getByRole("radio", { name: /^Max/ }));
     await waitFor(() =>
       expect(setModelSlots).toHaveBeenCalledWith({ ...SLOTS, main: { ...SLOTS.main, effort: "max" } }),
     );
@@ -124,7 +125,46 @@ describe("Model picker", () => {
     open("&slot=background");
     const background = await picker("Background model");
     expect(within(background).getByText("No effort")).toBeTruthy();
-    expect(within(background).queryByRole("radio", { name: "Max" })).toBeNull();
+    expect(within(background).queryByRole("radio", { name: /^Max/ })).toBeNull();
+  });
+
+  it("changes a level that the new Model does not support to the nearest one", async () => {
+    const pro = { ...OPENAI, models: [...OPENAI.models, { id: "gpt-5.5-pro", enabled: true }] };
+    const { setModelSlots } = open("&slot=main", {
+      vendors: [pro, ANTHROPIC],
+      slots: { ...SLOTS, main: { ...SLOTS.main!, effort: "low" } },
+    });
+    const dialog = await picker("Main model");
+    fireEvent.click(within(dialog).getByRole("radio", { name: /gpt-5\.5-pro/ }));
+    await waitFor(() =>
+      expect(setModelSlots).toHaveBeenCalledWith({
+        ...SLOTS,
+        main: { model: { vendor: "openai", model: "gpt-5.5-pro" }, effort: "medium" },
+      }),
+    );
+    const medium = await within(dialog).findByRole("radio", { name: "Medium" });
+    await waitFor(() => expect(medium.getAttribute("aria-checked")).toBe("true"));
+    expect(within(dialog).queryByRole("radio", { name: "Low" })).toBeNull();
+  });
+
+  it("shows the level in use when the saved one is not supported", async () => {
+    const main = { model: { vendor: "openai" as const, model: "gpt-5-pro" }, effort: "low" as const };
+    const { setModelSlots } = open("&slot=main", { slots: { ...SLOTS, main } });
+    const effort = within(await picker("Main model")).getByRole("radiogroup", { name: "Main model effort" });
+    const [high, ...others] = within(effort).getAllByRole("radio");
+    expect(high!.getAttribute("aria-label")).toBe("High");
+    expect(high!.getAttribute("aria-checked")).toBe("true");
+    expect(others).toEqual([]);
+    expect(document.body.textContent).toMatch(/Main model.*gpt-5-pro.*High/);
+    expect(setModelSlots).not.toHaveBeenCalled();
+  });
+
+  it("does not repeat `Same as` for a Model with its own `Max`", async () => {
+    const main = { model: { vendor: "anthropic" as const, model: "claude-opus-5-5" }, effort: "max" as const };
+    open("&slot=main", { slots: { ...SLOTS, main } });
+    const dialog = within(await picker("Main model"));
+    expect(dialog.getByRole("radio", { name: "Max" }).getAttribute("aria-checked")).toBe("true");
+    expect(dialog.queryByText(/Same as/)).toBeNull();
   });
 
   it("selects a Model of a different provider and stays open", async () => {
@@ -251,5 +291,6 @@ describe("Phone", () => {
     const drawer = await picker("Main model");
     expect(drawer.getAttribute("data-slot")).toBe("drawer-content");
     expect(within(drawer).getByRole("radiogroup", { name: "Main model effort" })).toBeTruthy();
+    expect(within(drawer).getByText("Max: same as high")).toBeTruthy();
   });
 });
