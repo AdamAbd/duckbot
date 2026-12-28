@@ -414,7 +414,8 @@ describe("Settings (lanes G, H)", () => {
     fill("Composio key", "ck-e2e-fake-rejected-0001");
     click("button", "Save and continue");
     // The fake Composio runs in this process, so the checks must not wait in the page.
-    await until(() => snapshot().includes("Composio did not accept this key"), 30_000);
+    // `snapshot` has only controls, so it does not have this text.
+    await until(() => ab("get", "text", "body").includes("Composio did not accept this key"), 30_000);
     const names = () => (api("GET", "/api/vault/secrets").json as Array<{ name: string }>).map((secret) => secret.name);
     expect(names()).not.toContain("COMPOSIO_API_KEY");
     expect(ab("get", "html", "body")).not.toContain("ck-e2e-fake-rejected-0001");
@@ -469,8 +470,14 @@ describe("Settings (lanes G, H)", () => {
     const messages = () => api("GET", `/api/bots/${BOT}/messages`).json as Array<{ role: string }>;
     const isPrompt = (m: { role: string }) =>
       m.role === "user" && JSON.stringify(m).includes("Sum up my open GitHub issues.");
-    // The answer comes after the prompt, so a second prompt would be in the list too.
-    await until(() => messages().at(-1)?.role === "assistant" && messages().some(isPrompt), 30_000);
+    const turns = () => api("GET", `/api/bots/${BOT}/turns`).json as Array<{ status: string }>;
+    // The fake Model service does not have the Model of the earlier test, so the Turn ends without an answer.
+    // After its end, a second prompt would be in the list too.
+    await until(
+      () =>
+        messages().some(isPrompt) && turns().length > 0 && turns().every((t) => ["done", "failed"].includes(t.status)),
+      30_000,
+    );
     expect(messages().filter(isPrompt)).toHaveLength(1);
   });
 
