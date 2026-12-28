@@ -12,6 +12,7 @@ import {
   type ComposerSubmit,
 } from "@duckbot/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useSendWith } from "../../app/send-with";
 import { composerText } from "../chat/composer-text";
 import { ChatFilePreview, draftPreview, filePickerItem, type PreviewFile } from "../chat/file-tiles";
 import { useOutbox, type Deliver, type OutboxItem } from "../chat/outbox";
@@ -96,6 +97,7 @@ export function SurfaceComposer({
   deliver: Deliver;
 }) {
   const draft = useComposerDraft(draftKey);
+  const sendWith = useSendWith();
   const { outbox, items } = useOutbox(draftKey);
   const failed = items.filter((i) => i.status === "failed");
   // The failed message whose text is in the Composer now. A new `mount` puts another text there.
@@ -207,6 +209,7 @@ export function SurfaceComposer({
         key={slot.mount}
         placeholder={placeholder}
         state="idle"
+        sendWith={sendWith}
         defaultValue={(slot.returned?.markdown ?? getCurrent()) || undefined}
         onChange={onChange}
         onSubmit={onSubmit}

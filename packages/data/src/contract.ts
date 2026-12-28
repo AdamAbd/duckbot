@@ -431,7 +431,7 @@ export const API = {
     path: "/api/bots/:bot/settings",
     body: UpdateBotSettingsInput,
     response: BotSettings,
-    summary: "Change Mode (Simple/Advanced), Heartbeat, Run budget, execution, or App/Skill/MCP toggles.",
+    summary: "Change Heartbeat, Run budget, execution, or App/Skill/MCP toggles.",
   }),
   updatePolicy: route({
     method: "PATCH",

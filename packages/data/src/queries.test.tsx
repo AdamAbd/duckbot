@@ -366,7 +366,7 @@ describe("Bot settings saves", () => {
   function setup() {
     const answers: Answer[] = [];
     const save = () => new Promise((resolve, reject) => answers.push({ resolve, reject }));
-    const getBotSettings = vi.fn(async () => ({ mode: "advanced" }));
+    const getBotSettings = vi.fn(async () => ({ execution: "desktop" }));
     const client = makeClient({ getBotSettings, updateBotSettings: vi.fn(save), updatePolicy: vi.fn(save) });
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     qc.setQueryData(queryKeys.me, { user: { id: "u1" } });
@@ -376,16 +376,16 @@ describe("Bot settings saves", () => {
       const settings = useBotSettings("a");
       const update = useUpdateBotSettings("a");
       const policy = useUpdatePolicy("a");
-      seen.push((settings.data as { mode?: string } | undefined)?.mode);
-      const optimistic = (mode: "simple" | "advanced") => () => {
-        qc.setQueryData(queryKeys.botSettings("a"), { mode });
-        update.mutate({ mode });
+      seen.push((settings.data as { execution?: string } | undefined)?.execution);
+      const optimistic = (execution: "cloud" | "desktop") => () => {
+        qc.setQueryData(queryKeys.botSettings("a"), { execution });
+        update.mutate({ execution });
       };
       return (
         <>
-          <span>mode:{(settings.data as { mode?: string } | undefined)?.mode}</span>
-          <button onClick={optimistic("advanced")}>Advanced</button>
-          <button onClick={optimistic("simple")}>Simple</button>
+          <span>execution:{(settings.data as { execution?: string } | undefined)?.execution}</span>
+          <button onClick={optimistic("desktop")}>Desktop</button>
+          <button onClick={optimistic("cloud")}>Cloud</button>
           <button onClick={() => policy.mutate({ preset: "act-freely" })}>Preset</button>
         </>
       );
@@ -400,33 +400,33 @@ describe("Bot settings saves", () => {
 
   it("keeps the newest choice when the answer to an older save arrives late", async () => {
     const { answers, seen } = setup();
-    await screen.findByText("mode:advanced");
-    fireEvent.click(screen.getByText("Advanced"));
-    fireEvent.click(screen.getByText("Simple"));
-    await screen.findByText("mode:simple");
+    await screen.findByText("execution:desktop");
+    fireEvent.click(screen.getByText("Desktop"));
+    fireEvent.click(screen.getByText("Cloud"));
+    await screen.findByText("execution:cloud");
     seen.length = 0;
 
     // The second save waits for the first, so the server keeps the last choice too.
     expect(answers).toHaveLength(1);
-    await act(async () => answers[0]!.resolve({ mode: "advanced" }));
+    await act(async () => answers[0]!.resolve({ execution: "desktop" }));
     await waitFor(() => expect(answers).toHaveLength(2));
-    await act(async () => answers[1]!.resolve({ mode: "simple" }));
-    expect(screen.getByText("mode:simple")).toBeTruthy();
-    expect(seen).not.toContain("advanced");
+    await act(async () => answers[1]!.resolve({ execution: "cloud" }));
+    expect(screen.getByText("execution:cloud")).toBeTruthy();
+    expect(seen).not.toContain("desktop");
   });
 
-  it("orders a Mode save and a Policy save, and reads the settings again when the last one fails", async () => {
+  it("orders an execution save and a Policy save, and reads the settings again when the last one fails", async () => {
     const { answers, getBotSettings } = setup();
-    await screen.findByText("mode:advanced");
-    fireEvent.click(screen.getByText("Simple"));
+    await screen.findByText("execution:desktop");
+    fireEvent.click(screen.getByText("Cloud"));
     fireEvent.click(screen.getByText("Preset"));
     await waitFor(() => expect(answers).toHaveLength(1));
-    getBotSettings.mockResolvedValue({ mode: "from server" });
-    await act(async () => answers[0]!.resolve({ mode: "ignored" }));
+    getBotSettings.mockResolvedValue({ execution: "from server" });
+    await act(async () => answers[0]!.resolve({ execution: "ignored" }));
     await waitFor(() => expect(answers).toHaveLength(2));
-    expect(screen.getByText("mode:simple")).toBeTruthy();
+    expect(screen.getByText("execution:cloud")).toBeTruthy();
     await act(async () => answers[1]!.reject(new Error("refused")));
-    await screen.findByText("mode:from server");
+    await screen.findByText("execution:from server");
   });
 });
 

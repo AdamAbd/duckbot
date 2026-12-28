@@ -39,7 +39,7 @@ Approvals stay outside the row.
 - When a step fails, the row keeps its error badge (for example, `1 failed`), and the failure stays visible below it.
 - The Worked Trace replaces the separate "is writing…" status line. The Handoff Card stays separate (see [Bot Tint and Handoffs](#bot-tint-and-handoffs)).
 - Simple Mode shows the steps as sentences only.
-- The User turns on Advanced Mode in Settings -> `General` (planned for M23). In the current code, each Bot has its own switch in Bot Panel -> `Policy`.
+- The User turns on Advanced Mode in Settings -> `General`. One switch applies to all Bots.
 - Advanced Mode can open a step to show its input and output (Tool pattern). It also shows the thinking text of the Bot between the steps (Reasoning pattern). The thinking text shows only in the open Worked Trace, never in the working row.
 
 ## Bot Tint and Handoffs
@@ -269,7 +269,6 @@ The bar, the More menu, the mobile menu, all copy actions, reactions, and Reply 
 - The bar and the menus in Groups, Channels, and Threads
 - Reactions in Groups, Channels, and Threads
 - Reply in Groups, Channels, and Threads
-- `Send with` in Settings -> `General`, and Advanced Mode there. Today, Advanced Mode is in Bot Panel -> `Policy`
 
 ## Other Designed States
 

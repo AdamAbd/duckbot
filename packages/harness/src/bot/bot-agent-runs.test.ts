@@ -2236,6 +2236,45 @@ it("uses a changed name and changed instructions in the next turn (#81)", async 
   expect(next).not.toContain("Write long answers.");
 });
 
+describe("Advanced Mode of a Bot before #71", () => {
+  const stored = (t: ReturnType<typeof setup>) =>
+    t.db.select().from(schema.settings).where(eq(schema.settings.key, "botSettings")).get()?.value as object;
+  const withOldMode = async (mode: string) => {
+    const t = setup();
+    const bot = t.boot();
+    await bot.updateSettings({ instructions: "Short." });
+    t.db
+      .update(schema.settings)
+      .set({ value: { ...stored(t), mode } })
+      .where(eq(schema.settings.key, "botSettings"))
+      .run();
+    return { t, bot };
+  };
+
+  it("keeps the old value through a save until the account has it", async () => {
+    const { t, bot } = await withOldMode("advanced");
+    await bot.updateSettings({ instructions: "Long." });
+    expect(await bot.oldAdvancedMode()).toBe(true);
+    expect(await bot.getSettings()).not.toHaveProperty("mode");
+    const before = await bot.getSettings();
+    await bot.forgetOldMode();
+    await bot.forgetOldMode();
+    expect(stored(t)).not.toHaveProperty("mode");
+    expect(await bot.oldAdvancedMode()).toBe(false);
+    expect(await bot.getSettings()).toEqual(before);
+  });
+
+  it("takes no new value from an older app, and its Policy stays the same", async () => {
+    const { t, bot } = await withOldMode("simple");
+    await bot.forgetOldMode();
+    const { policy } = await bot.getSettings();
+    await bot.updateSettings({ mode: "advanced" });
+    expect(await bot.oldAdvancedMode()).toBe(false);
+    expect(stored(t)).not.toHaveProperty("mode");
+    expect((await bot.getSettings()).policy).toEqual(policy);
+  });
+});
+
 describe("Work Panel (#64)", () => {
   const codingRun = (id: string, more: Partial<typeof schema.codingRuns.$inferInsert>) => ({
     id,

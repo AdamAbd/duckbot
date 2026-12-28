@@ -9,7 +9,7 @@ export type MemoryDrill = "profile" | "long-term" | "changes" | "activity" | "ex
 
 export type BotPanelState =
   | { tab: "profile"; drill: ProfileView | null }
-  | { tab: "policy"; drill: "runs" | null; advanced: boolean | null }
+  | { tab: "policy"; drill: "runs" | null; advanced: boolean }
   | { tab: "memory"; drill: MemoryDrill | null };
 
 /** Every query param the Bot Panel owns (removed on close). */
@@ -37,11 +37,10 @@ export function resolveBotPanel(search: URLSearchParams): BotPanelState | null {
     return { tab: "profile", drill: PROFILE_VIEWS.get(view) ?? null };
   }
   if (panel === "policy") {
-    const mode = search.get("mode");
     return {
       tab: "policy",
       drill: view === "runs" ? "runs" : null,
-      advanced: mode === "advanced" ? true : mode === "simple" ? false : null,
+      advanced: search.get("mode") === "advanced",
     };
   }
   if (panel === "memory") {

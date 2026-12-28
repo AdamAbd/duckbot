@@ -61,13 +61,13 @@ export function heartbeatLine(s: BotSettings): string {
 
 export function PolicyTab({
   bot,
-  advanced,
+  advanced: isAdvanced,
   onModeChange,
   onRuns,
 }: {
   bot: string;
-  /** From `&mode=`; `null` = use the saved Mode. */
-  advanced: boolean | null;
+  /** From `&mode=`. It does not depend on Advanced Mode in Settings. */
+  advanced: boolean;
   onModeChange: (advanced: boolean) => void;
   onRuns: () => void;
 }) {
@@ -77,7 +77,6 @@ export function PolicyTab({
   if (settings.isPending) return <LoadingRows rows={4} />;
   if (settings.isError) return <ErrorState error={settings.error} onRetry={() => settings.refetch()} />;
   const s = settings.data;
-  const isAdvanced = advanced ?? s.mode === "advanced";
 
   const setLevel = (actionClass: ActionClass, level: PolicyLevel) =>
     // A refused change (409) leaves the server state. The hook reads it again, so the control snaps back.
@@ -96,10 +95,7 @@ export function PolicyTab({
             size="sm"
             value={isAdvanced ? "advanced" : "simple"}
             onValueChange={(v: string) => {
-              if (!v) return;
-              const next = v === "advanced";
-              onModeChange(next);
-              optimistic.update({ mode: next ? "advanced" : "simple" }, { mode: next ? "advanced" : "simple" });
+              if (v) onModeChange(v === "advanced");
             }}
             aria-label="Policy mode"
           >

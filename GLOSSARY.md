@@ -174,7 +174,7 @@ One progress row for the work that one Bot gives to another Bot. It shows the Bo
 *Do not use*: Delegation banner, transfer card
 
 **Simple Mode and Advanced Mode**
-Two disclosure levels in the UI. Simple Mode is the default; Advanced Mode shows more detail of the work steps in the `Worked` trace, for all Bots. It does not change what a Bot can do. Policy does that, and its tabs `Simple` and `Custom` do not depend on Advanced Mode. The User turns on Advanced Mode in Settings -> `General` (planned for M23). In the current code, each Bot has its own switch in Bot Panel -> `Policy`, and this switch also shows the per-Action-Class controls.
+Two disclosure levels in the UI. Simple Mode is the default; Advanced Mode shows more detail of the work steps in the `Worked` trace, for all Bots. It does not change what a Bot can do. Policy does that, and its tabs `Simple` and `Custom` do not depend on Advanced Mode. The User turns on Advanced Mode in Settings -> `General`.
 *Do not use*: Basic mode, expert mode
 
 **Worked Trace**

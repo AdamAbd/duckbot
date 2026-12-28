@@ -2180,13 +2180,21 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   private saveSettings(settings: BotSettings): BotSettings {
-    const value = BotSettings.parse(settings);
+    const saved = BotSettings.parse(settings);
+    // The old Advanced Mode of this Bot stays until the account has it (`oldAdvancedMode`).
+    const mode = this.oldMode();
+    const value = mode === undefined ? saved : { ...saved, mode };
     this.db
       .insert(schema.settings)
       .values({ key: "botSettings", value, updatedAt: Date.now() })
       .onConflictDoUpdate({ target: schema.settings.key, set: { value, updatedAt: Date.now() } })
       .run();
-    return value;
+    return saved;
+  }
+
+  private oldMode(): unknown {
+    const row = this.db.select().from(schema.settings).where(eq(schema.settings.key, "botSettings")).get();
+    return (row?.value as { mode?: unknown } | undefined)?.mode;
   }
 
   private botName(): string {
@@ -2587,6 +2595,22 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   async getSettings(): Promise<BotSettings> {
     return this.settings();
+  }
+
+  /** Before #71, each Bot had its own Advanced Mode. Now the account has one, and the Worker moves the old value. */
+  async oldAdvancedMode(): Promise<boolean> {
+    return this.oldMode() === "advanced";
+  }
+
+  /** The account has the value now. */
+  async forgetOldMode(): Promise<void> {
+    if (this.oldMode() === undefined) return;
+    const { settings } = schema;
+    this.db
+      .update(settings)
+      .set({ value: sql`json_remove(${settings.value}, '$.mode')` })
+      .where(eq(settings.key, "botSettings"))
+      .run();
   }
 
   async updateSettings(raw: unknown): Promise<BotSettings> {

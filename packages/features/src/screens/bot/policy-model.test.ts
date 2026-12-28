@@ -33,7 +33,7 @@ describe("Bot Panel address (routes.md)", () => {
     expect(at("panel=profile")).toEqual({ tab: "profile", drill: null });
     expect(at("panel=profile&view=models")).toEqual({ tab: "profile", drill: "models" });
     expect(at("panel=policy&mode=advanced")).toEqual({ tab: "policy", drill: null, advanced: true });
-    expect(at("panel=policy&view=runs")).toEqual({ tab: "policy", drill: "runs", advanced: null });
+    expect(at("panel=policy&view=runs")).toEqual({ tab: "policy", drill: "runs", advanced: false });
     expect(at("panel=memory&export=memory")).toEqual({ tab: "memory", drill: "export" });
     expect(at("panel=memory&view=activity")).toEqual({ tab: "memory", drill: "activity" });
     expect(at("thread=t1")).toBeNull();

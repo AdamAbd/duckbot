@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { PlatformProvider, createBrowserPlatform, type LaunchAtLoginStatus } from "@duckbot/data";
+import { PlatformProvider, createBrowserPlatform, type LaunchAtLoginStatus, type PlatformKind } from "@duckbot/data";
 import { focusManager } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -20,6 +20,7 @@ afterEach(cleanup);
 function open({
   updateMe = vi.fn(async (_body: object): Promise<unknown> => ({})),
   storage = fakeStorage(),
+  kind = "web" as PlatformKind,
   launchAtLogin = null as null | Parameters<typeof launch>[0],
 } = {}) {
   let user = { ...USER, theme: "system" };
@@ -35,6 +36,7 @@ function open({
       <PlatformProvider
         platform={{
           ...createBrowserPlatform(),
+          kind,
           applyTheme,
           launchAtLogin: launchAtLogin && launch(launchAtLogin),
         }}
@@ -94,6 +96,60 @@ describe("Theme", () => {
     await focusApp();
     await waitFor(() => expect(checked(theme("Dark"))).toBe(true));
     expect(t.applyTheme).toHaveBeenLastCalledWith("dark");
+  });
+});
+
+describe("Chat", () => {
+  it.each([
+    ["MacIntel", "⌘ Enter"],
+    ["Win32", "Ctrl Enter"],
+    ["Linux x86_64", "Ctrl Enter"],
+  ])("shows the send key of %s and saves the choice", async (platform, label) => {
+    vi.stubGlobal("navigator", { ...navigator, platform, userAgent: navigator.userAgent });
+    try {
+      const t = open();
+      expect(await screen.findByText("Shift + Enter adds a new line")).toBeTruthy();
+      expect(checked(screen.getByRole("radio", { name: "Enter" }))).toBe(true);
+      fireEvent.click(screen.getByRole("radio", { name: label }));
+      expect(await screen.findByText("Enter adds a new line")).toBeTruthy();
+      expect(t.updateMe).toHaveBeenCalledExactlyOnceWith({ sendWith: "mod-enter" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not show Send with in the mobile app", async () => {
+    open({ kind: "mobile" });
+    expect(await screen.findByRole("switch", { name: "Advanced Mode" })).toBeTruthy();
+    expect(screen.queryByText("Send with")).toBeNull();
+  });
+
+  // The client refuses each other call, so this also shows that no Policy and no Bot changes.
+  it("saves Advanced Mode in the account and nowhere else", async () => {
+    const t = open();
+    const toggle = await screen.findByRole("switch", { name: "Advanced Mode" });
+    expect(checked(toggle)).toBe(false);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(checked(toggle)).toBe(true));
+    expect(t.updateMe.mock.calls).toEqual([[{ advancedMode: true }]]);
+  });
+
+  it.each([
+    ["Send with", () => screen.getByRole("radio", { name: /(⌘|Ctrl) Enter/ })],
+    ["Advanced Mode", () => screen.getByRole("switch", { name: "Advanced Mode" })],
+  ])("brings the old %s back after a failed save, and one Toast tries again", async (name, control) => {
+    const updateMe = vi.fn(async (_body: object): Promise<unknown> => ({}));
+    updateMe.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    open({ updateMe });
+    await screen.findByText("Send with");
+    fireEvent.click(control());
+    expect(await screen.findByText(`Couldn’t save ${name}`)).toBeTruthy();
+    expect(checked(control())).toBe(false);
+    const again = screen.getAllByRole("button", { name: "Try again" });
+    expect(again).toHaveLength(1);
+    fireEvent.click(again[0]!);
+    await waitFor(() => expect(checked(control())).toBe(true));
+    expect(updateMe).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -174,7 +230,7 @@ describe("Open at login", () => {
     const openSettings = vi.fn(async () => {});
     open({ launchAtLogin: { status: async () => ({ state: "blocked", system: "macOS" }), openSettings } });
     expect(await screen.findByText("macOS turned this off")).toBeTruthy();
-    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Open at login" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
     expect(openSettings).toHaveBeenCalledTimes(1);
   });

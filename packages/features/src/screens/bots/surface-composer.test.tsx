@@ -27,14 +27,14 @@ afterEach(() => {
   mounts.length = 0;
 });
 
-async function setup() {
+async function setup(user: object = USER) {
   let fail!: (error: Error) => void;
   const deliver = vi
     .fn<(text: string, key: string) => Promise<unknown>>()
     .mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)))
     .mockResolvedValue({ ok: true });
   render(
-    <Providers client={fakeClient({ me: async () => ({ user: USER, bots: [] }) })}>
+    <Providers client={fakeClient({ me: async () => ({ user, bots: [] }) })}>
       <FeaturesRoot config={{ storage: fakeStorage() }}>
         <Signed>
           <SurfaceComposer place="group:grp_1" draftKey="draft" placeholder="Message" deliver={deliver} />
@@ -76,6 +76,11 @@ it("does not put the text back when its first report comes after Retry", async (
   expect(mounts[2]!.defaultValue).toBeUndefined();
   expect(deliver.mock.calls.map(([text]) => text)).toEqual(["First", "First"]);
   expect(deliver.mock.calls[1]![1]).toBe(deliver.mock.calls[0]![1]);
+});
+
+it("uses the send key of the account (Group, Channel post, and Thread reply)", async () => {
+  await setup({ ...USER, sendWith: "mod-enter" });
+  expect(mounts[0]!.sendWith).toBe("mod-enter");
 });
 
 describe("files (#51)", () => {
