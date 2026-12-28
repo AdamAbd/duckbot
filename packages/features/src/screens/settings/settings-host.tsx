@@ -95,6 +95,7 @@ function OpenSettings({
         onBack={page === tab.pages[0] ? undefined : () => open(page.back ?? {})}
         action={action ?? undefined}
         actionVariant={action?.variant}
+        bottomBar={page.BottomBar ? <page.BottomBar params={params} open={open} /> : undefined}
         fill={page.fill}
         showIndex={nav.search.get("settings") === ""}
         onShowIndex={() => open({}, { tab: "" })}

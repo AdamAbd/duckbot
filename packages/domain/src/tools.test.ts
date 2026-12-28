@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { classifyAppTool } from "./tools";
+import { classifyAppTool, VendorEntry } from "./tools";
 
 describe("classifyAppTool (EG-02)", () => {
   it.each(["TRELLO_CREATE_LIST", "GITHUB_UPDATE_CHECK_RUN", "SPOTIFY_ADD_ITEMS_TO_LIST", "GMAIL_MARK_AS_READ"])(
@@ -23,4 +23,21 @@ describe("classifyAppTool (EG-02)", () => {
   ])("%s is %s", (slug, actionClass) => {
     expect(classifyAppTool(slug)).toBe(actionClass);
   });
+});
+
+it("reads a vendor without a problem, and one with a code that this version does not know", () => {
+  const vendor = {
+    vendor: "openai",
+    label: "OpenAI",
+    baseUrl: null,
+    models: [],
+    hasKey: true,
+    keyHint: null,
+    usedBySlots: [],
+    createdAt: "2026-12-28T00:00:00.000Z",
+  };
+  expect(VendorEntry.parse(vendor).problem).toBeUndefined();
+  const problem = { code: "limit_reached", at: "2026-12-28T00:00:00.000Z" };
+  expect(VendorEntry.parse({ ...vendor, problem }).problem).toEqual(problem);
+  expect(VendorEntry.parse({ ...vendor, problem: { ...problem, code: "new_code" } }).problem).toBeNull();
 });

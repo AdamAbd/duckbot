@@ -21,9 +21,9 @@ import {
   InlineEmpty,
 } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { Ellipsis, KeyRound } from "lucide-react";
+import { Ellipsis, KeyRound, TriangleAlert } from "lucide-react";
 import { useState } from "react";
-import { SUGGESTED_MODELS, MODEL_LOGOS, modelLabel, modelNote } from "../catalog";
+import { SUGGESTED_MODELS, MODEL_LOGOS, modelLabel, modelNote, providerProblem } from "../catalog";
 import { ConfirmDialog, ErrorState, LoadingRows, Logo, SearchField, errorMessage } from "../parts";
 
 /** Save a Model BYOK Key straight to Vault (write-only). */
@@ -65,7 +65,7 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
   if (vendors.isError) return <ErrorState error={vendors.error} onRetry={() => vendors.refetch()} />;
   if (!entry)
     return (
-      <InlineEmpty title="This provider is not added" description="Go back and add it first.">
+      <InlineEmpty title="Unknown provider" description="This provider ID is not available.">
         <Button variant="outline" onClick={onRemoved}>
           Back to Models
         </Button>
@@ -106,10 +106,49 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
     update.mutate({ vendor: entry.vendor, models }, { onError: () => qc.setQueryData(queryKeys.vendors, previous) });
   };
 
+  const canRefresh = entry.hasKey && entry.vendor !== "openai-compatible";
+  const refreshing = update.isPending && Boolean(update.variables?.refresh);
+  const refresh = () =>
+    update.mutate(
+      { vendor: entry.vendor, refresh: true },
+      { onSuccess: () => setFallback(false), onError: () => setFallback(true) },
+    );
+  const problem = providerProblem(entry);
+  // A new key does not repair a provider that does not answer.
+  const retry = problem?.code === "unavailable" && canRefresh;
+
   const logo = <Logo app={MODEL_LOGOS[entry.vendor] ?? null} name={entry.label} />;
   return (
     <Box className="flex flex-col gap-4">
-      {entry.hasKey && entry.vendor !== "openai-compatible" ? (
+      {problem ? (
+        <ListSection
+          items={[
+            {
+              id: "problem",
+              media: <Icon as={TriangleAlert} className="size-4 text-destructive" />,
+              title: problem.label,
+              description: problem.help,
+              actions: retry ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={update.isPending}
+                  loading={refreshing}
+                  loadingLabel="Loading…"
+                  onClick={refresh}
+                >
+                  Try again
+                </Button>
+              ) : (
+                <Button size="sm" variant="outline" onClick={() => setReplacing(true)}>
+                  {entry.hasKey ? "Replace key" : "Add key"}
+                </Button>
+              ),
+            },
+          ]}
+        />
+      ) : null}
+      {canRefresh ? (
         <Box className="flex flex-row items-center justify-between gap-2">
           <Text className="text-sm text-muted-foreground">
             {fallback
@@ -118,21 +157,19 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
                 : "Live list unavailable. There are no additional suggestions."
               : "New models start off. Access depends on your provider."}
           </Text>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={update.isPending}
-            loading={update.isPending && Boolean(update.variables?.refresh)}
-            loadingLabel="Refreshing…"
-            onClick={() =>
-              update.mutate(
-                { vendor: entry.vendor, refresh: true },
-                { onSuccess: () => setFallback(false), onError: () => setFallback(true) },
-              )
-            }
-          >
-            Refresh models
-          </Button>
+          {/* `Try again` above does the same. */}
+          {retry ? null : (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={update.isPending}
+              loading={refreshing}
+              loadingLabel="Refreshing…"
+              onClick={refresh}
+            >
+              Refresh models
+            </Button>
+          )}
         </Box>
       ) : null}
       <SearchField
@@ -220,11 +257,6 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
               : "No key yet. Bots can't use these models.",
             actions: (
               <Box className="flex flex-row items-center gap-2">
-                {!entry.hasKey ? (
-                  <Button size="sm" variant="outline" onClick={() => setReplacing(true)}>
-                    Add key
-                  </Button>
-                ) : null}
                 <DropdownMenu>
                   <DropdownMenuTrigger
                     render={

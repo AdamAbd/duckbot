@@ -1,9 +1,10 @@
 import { ChevronLeft, LogOut, X } from "lucide-react-native";
 import * as React from "react";
-import { Modal, ScrollView, View } from "react-native";
+import { KeyboardAvoidingView, Modal, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon, Text } from "../../lib/rn";
 import { ListCard, ListRow, SectionHeader } from "../list/list.native";
+import { ActionBar } from "../page/action-bar.native";
 import { Button } from "../ui/button.native";
 import { Toaster } from "../ui/sonner.native";
 import { currentTab, type SettingsModalProps } from "./settings-modal.types";
@@ -28,6 +29,7 @@ export function SettingsModal({
   action,
   actionVariant,
   children,
+  bottomBar,
   fill = false,
   showIndex,
   onShowIndex,
@@ -40,6 +42,7 @@ export function SettingsModal({
     if (!open) setPage(false);
   }, [open]);
   const page = showIndex === undefined ? localPage : !showIndex;
+  const bar = page ? bottomBar : undefined;
   const close = () => onOpenChange(false);
   const back = onBack ?? onShowIndex ?? (() => setPage(false));
   return (
@@ -50,7 +53,13 @@ export function SettingsModal({
       navigationBarTranslucent
       onRequestClose={() => (page ? back() : close())}
     >
-      <View className="flex-1 bg-background" style={{ paddingTop: insets.top, paddingBottom: insets.bottom }}>
+      {/* Edge to edge: nothing resizes for the keyboard, which would cover the bar. */}
+      <KeyboardAvoidingView
+        behavior="padding"
+        enabled={Boolean(bar)}
+        className="flex-1 bg-background"
+        style={{ paddingTop: insets.top }}
+      >
         <View className="flex-row items-center gap-2 px-4 py-2">
           <Button
             variant="outline"
@@ -128,7 +137,9 @@ export function SettingsModal({
             )}
           </ScrollView>
         )}
-      </View>
+        {/* The bar keeps clear of the system bar itself. */}
+        {bar ? <ActionBar>{bar}</ActionBar> : <View style={{ height: insets.bottom }} />}
+      </KeyboardAvoidingView>
       {/* The Toaster of the app is behind this window. */}
       <Toaster position="bottom" />
     </Modal>

@@ -118,6 +118,7 @@ import { ComputerService } from "../computer/computer-service";
 import type { DesktopRelay } from "../relay/desktop-relay";
 import type { RelayRunEvent } from "../relay/relay-core";
 import { createModelAdapter, resolveModelEndpoint } from "../turn/model-router";
+import { watchProvider } from "../turn/provider-problem";
 import { chiefOfStaffSystemPrompt, runTurn, type ResumeItem, type TurnModel, type TurnResult } from "../turn/run-turn";
 import type { ChannelDO } from "../channels/channel-do";
 import type { GroupDO } from "../groups/group-do";
@@ -1919,10 +1920,18 @@ export class BotAgent extends Agent<HarnessEnv> {
     const hub = await this.hub();
     const vendor = assignment.model.vendor;
     const endpoint = resolveModelEndpoint(this.env, assignment.model, await hub.vendorBaseUrl(vendor));
+    const keyReadAt = Date.now();
     const apiKey = await hub.resolveModelKey(vendor, endpoint.baseURL);
     ledger.add(apiKey);
     return {
-      ...createModelAdapter(assignment, endpoint, { apiKey }),
+      ...createModelAdapter(assignment, endpoint, {
+        apiKey,
+        fetch: watchProvider((code) => {
+          void hub.reportModelRequest(vendor, code, keyReadAt).catch((error: unknown) => {
+            logEvent("warn", "models.report_failed", { botId: this.ids.botId, vendor, ...errorFields(error) });
+          });
+        }),
+      }),
       vendor,
       modelId: canonicalModelId(vendor, assignment.model.model),
     };
