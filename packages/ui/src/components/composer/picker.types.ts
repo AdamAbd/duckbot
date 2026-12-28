@@ -5,11 +5,13 @@ export interface PickerItem {
   id: string;
   label: string;
   description?: string;
-  /** Group heading, for example `Bots`, `Apps` or `Skills`. */
+  /** Group heading, for example `Files in this message`, `Bots`, `Apps` or `Skills`. */
   group: string;
   /** Bots show a duck, Apps a logo, Skills nothing. */
   character?: DuckCharacter;
   logo?: AppLogoName;
+  /** An attached file. The Composer adds its name to the text (File Name). */
+  file?: "image" | "file";
 }
 
 export interface PickerProps {

@@ -8,6 +8,7 @@ export * from "./components/genui/genui";
 export * from "./lib/types";
 export * from "./components/chat/model";
 export * from "./components/chat/mapping";
+export * from "./components/composer/file-names";
 export * from "./components/composer/filter";
 export * from "./components/brand/duck-avatar-src";
 export { LOGO_SRC } from "./assets/logos.gen";

@@ -282,7 +282,10 @@ describe("the sidebar", () => {
     for (const width of [1440, 390]) {
       a.viewport(width, width === 390 ? 844 : 900);
       settle();
-      a.js(`(${viewport}.scrollTop = 200, true)`);
+      // The wheel tells the thread that the User scrolls. Without it, the thread goes back to the last message.
+      a.js(
+        `(${viewport}.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: -100 })), (${viewport}.scrollTop = 200), true)`,
+      );
       settle();
       expect(a.js<number>(`${viewport}.scrollTop`)).toBe(200);
       a.click('button[aria-label="Work"]');

@@ -26,6 +26,7 @@ export function emailActions(text: string): MessageAction[] {
 export function messageActions({
   react,
   text,
+  source,
   onlyFiles = false,
   onEdit,
   steps,
@@ -35,6 +36,8 @@ export function messageActions({
   react?: ReactionPicker | undefined;
   /** The full message as Markdown. Leave it out while the reply streams. */
   text?: string | undefined;
+  /** The Markdown for rich text, if it is not `text`. In it, the file names cannot become Markdown. */
+  source?: string | undefined;
   /** The text is the file names, because the message has no words. It has no paragraph to copy or select. */
   onlyFiles?: boolean;
   /** Only for the last message of the User. */
@@ -55,7 +58,8 @@ export function messageActions({
             label: "Copy",
             places: ["bar", "touch", "selection"],
             shortcut: "c",
-            onAction: (part) => tell(part ? copyRichText(part) : copyMarkdown(text)),
+            onAction: (part) =>
+              tell(part ? copyRichText(part) : source ? copyMarkdown(text, source) : copyMarkdown(text)),
           },
         ] satisfies MessageAction[])
       : []),
