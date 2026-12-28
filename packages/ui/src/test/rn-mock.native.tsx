@@ -60,15 +60,47 @@ export const Text = dom("span", (props) => ({
 }));
 export const Pressable = dom("button", press);
 export const TouchableOpacity = Pressable;
+/** The width of a view with pages: jsdom has no layout. */
+export const PAGE_WIDTH = 390;
 export const ScrollView = React.forwardRef(function ScrollView(
   { children, contentContainerClassName, ...props }: Props,
   ref,
 ) {
-  React.useImperativeHandle(ref, () => ({ scrollTo: () => {}, scrollToEnd: () => {} }));
+  const paging = Boolean(props.pagingEnabled);
+  const pager = React.useRef<HTMLDivElement>(null);
+  const onLayout = props.onLayout as ((event: unknown) => void) | undefined;
+  React.useImperativeHandle(ref, () => ({
+    scrollTo: ({ x }: { x?: number }) => {
+      if (paging && pager.current && x !== undefined) pager.current.scrollLeft = x;
+    },
+    scrollToEnd: () => {},
+  }));
+  React.useLayoutEffect(() => {
+    if (paging) onLayout?.({ nativeEvent: { layout: { x: 0, y: 0, width: PAGE_WIDTH, height: 600 } } });
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- one layout, when it mounts
+  }, []);
+  const content = dom("div")({ className: contentContainerClassName, children });
+  // The scroll event of the element stands for the end of a swipe.
+  if (paging)
+    return (
+      <div
+        ref={pager}
+        className={props.className as string}
+        data-horizontal="true"
+        data-testid="pager"
+        onScroll={(e) =>
+          (props.onMomentumScrollEnd as ((event: unknown) => void) | undefined)?.({
+            nativeEvent: { contentOffset: { x: e.currentTarget.scrollLeft, y: 0 } },
+          })
+        }
+      >
+        {content}
+      </div>
+    );
   return dom("div")({
     ...props,
     "data-horizontal": props.horizontal ? "true" : undefined,
-    children: dom("div")({ className: contentContainerClassName, children }),
+    children: content,
   });
 });
 export const FlatList = (props: Props) => {

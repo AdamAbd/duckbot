@@ -67,7 +67,7 @@ function show(task: TaskView, methods: Parameters<typeof fakeClient>[0] = {}) {
   render(
     <Providers client={client}>
       <NavigationProvider value={{ pathname: "/tasks", search: {}, hash: "", navigate, back: vi.fn() }}>
-        <TaskPanelHost taskId={task.id} onClose={vi.fn()} />
+        <TaskPanelHost taskId={task.id} onClose={vi.fn()} onMoved={vi.fn()} />
         <Toaster />
       </NavigationProvider>
     </Providers>,

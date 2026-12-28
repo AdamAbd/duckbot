@@ -8,7 +8,18 @@ import {
   useUpdateTask,
 } from "@duckbot/data";
 import { isLeaseActive, type TaskStatus } from "@duckbot/domain";
-import { Badge, Box, Button, FilterSelect, Input, Spinner, TaskDetailRow, TaskPanel, Text, toast } from "@duckbot/ui";
+import {
+  Badge,
+  Box,
+  Button,
+  Input,
+  Spinner,
+  TaskDetailRow,
+  TaskPanel,
+  TaskStatusSelect,
+  Text,
+  toast,
+} from "@duckbot/ui";
 import { useState } from "react";
 import { useNavigation } from "../../navigation";
 import { LoadFailure } from "../desk/load-failure";
@@ -34,7 +45,16 @@ import {
  * and the Channel Thread. Every change goes through `packages/data` hooks; the server applies the
  * Lease and dependency rules. `TasksScreen` shows the page of a removed Task.
  */
-export function TaskPanelHost({ taskId, onClose }: { taskId: string; onClose: () => void }) {
+export function TaskPanelHost({
+  taskId,
+  onClose,
+  onMoved,
+}: {
+  taskId: string;
+  onClose: () => void;
+  /** The server moved the Task. */
+  onMoved: (status: TaskStatus) => void;
+}) {
   const detail = useTask(taskId, { refetchInterval: REFRESH_MS });
   const all = useTasks({});
   const bots = useBotIndex();
@@ -57,6 +77,7 @@ export function TaskPanelHost({ taskId, onClose }: { taskId: string; onClose: ()
           botName={botNameOf(bots.byId)}
           botSlug={(id) => bots.byId.get(id)?.slug}
           hm={(d) => hm(d, timeZone)}
+          onMoved={onMoved}
         />
       )}
     </TaskPanel>
@@ -71,12 +92,14 @@ function TaskBody({
   botName,
   botSlug,
   hm,
+  onMoved,
 }: {
   task: TaskData;
   others: readonly TaskData[];
   botName: (id: string) => string | undefined;
   botSlug: (id: string) => string | undefined;
   hm: (d: Date) => string;
+  onMoved: (status: TaskStatus) => void;
 }) {
   const nav = useNavigation();
   const platform = usePlatform();
@@ -110,11 +133,17 @@ function TaskBody({
       ) : null}
       {task.detail ? <Text className="text-sm text-muted-foreground">{task.detail}</Text> : null}
       <TaskDetailRow label="Status">
-        <FilterSelect
-          label="Status"
+        <TaskStatusSelect
+          title={task.title}
           options={STATUSES.map((s) => ({ value: s, label: STATUS_LABELS[s] }))}
           value={task.status}
-          onValueChange={(v) => move.mutate({ task: task.id, status: v as TaskStatus })}
+          onValueChange={(v) =>
+            // `showMoveError` tells the User about a refused move. The answer can come after the panel closed.
+            void move.mutateAsync({ task: task.id, status: v as TaskStatus }).then(
+              (moved) => onMoved(moved.status),
+              () => {},
+            )
+          }
         />
       </TaskDetailRow>
       <TaskDetailRow label="From">

@@ -5,7 +5,7 @@ import { ShellCoverContext } from "../../lib/shell-cover";
 import { ChevronLeft, X } from "lucide-react";
 import { Button } from "../ui/button";
 import { TooltipProvider } from "../ui/tooltip";
-import type { AppShellProps, ColumnProps, RightPanelProps } from "./app-shell.types";
+import type { AppShellProps, ColumnProps, PageContentProps, RightPanelProps } from "./app-shell.types";
 
 /**
  * App shell (Figma Solid Layers): a neutral canvas with the sidebar, one solid work panel (Top Bar,
@@ -57,7 +57,7 @@ export function PageTarget({ children }: Pick<ColumnProps, "children">) {
   );
 }
 
-export function PageContent({ children, className }: ColumnProps) {
+export function PageContent({ children, className }: PageContentProps) {
   return (
     <div data-slot="page-content" className="min-h-0 flex-1 overflow-y-auto px-10 py-4">
       <Column className={cn("flex flex-col gap-6", className)}>{children}</Column>

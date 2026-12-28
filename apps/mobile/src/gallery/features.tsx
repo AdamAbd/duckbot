@@ -77,6 +77,7 @@ import {
   SuggestionChips,
   SurfaceOutput,
   Switch,
+  TaskBoard,
   TaskCard,
   TasksViewTabs,
   Trace,
@@ -93,7 +94,7 @@ import {
 } from "@duckbot/ui";
 import { File, Loader } from "lucide-react-native";
 import { useState } from "react";
-import { ScrollView, View } from "react-native";
+import { View } from "react-native";
 import { failedSteps, mentionItems, skillItems, steps, week } from "../../../../packages/ui/gallery/data";
 import { Block, type GallerySection } from "./frame";
 
@@ -220,6 +221,29 @@ function ComposerDemo() {
         <Picker items={mentionItems} activeIndex={0} onPick={() => undefined} />
       </Block>
     </>
+  );
+}
+
+function TaskBoardDemo() {
+  const [column, setColumn] = useState(0);
+  return (
+    <View className="h-96">
+      <TaskBoard column={column} onColumnChange={setColumn}>
+        <BoardColumn label="To do" count={2}>
+          <TaskCard
+            title="Draft launch email"
+            detail="Due Friday"
+            bot="Chief of Staff"
+            character="chief-of-staff"
+            onSelect={() => undefined}
+          />
+          <TaskCard title="Compare pricing pages" bot="Research Bot" character="research-bot" />
+        </BoardColumn>
+        <BoardColumn label="Done" count={1}>
+          <TaskCard title="Fix flaky test" bot="Code Bot" character="code-bot" state="done" />
+        </BoardColumn>
+      </TaskBoard>
+    </View>
   );
 }
 
@@ -496,21 +520,7 @@ export const featureSections: GallerySection[] = [
     render: () => (
       <>
         <TasksViewTabs view="board" />
-        <ScrollView horizontal className="grow-0" contentContainerClassName="gap-3">
-          <BoardColumn label="To do" count={2}>
-            <TaskCard
-              title="Draft launch email"
-              detail="Due Friday"
-              bot="Chief of Staff"
-              character="chief-of-staff"
-              onSelect={() => undefined}
-            />
-            <TaskCard title="Compare pricing pages" bot="Research Bot" character="research-bot" />
-          </BoardColumn>
-          <BoardColumn label="Done" count={1}>
-            <TaskCard title="Fix flaky test" bot="Code Bot" character="code-bot" state="done" />
-          </BoardColumn>
-        </ScrollView>
+        <TaskBoardDemo />
       </>
     ),
   },

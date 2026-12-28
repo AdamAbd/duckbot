@@ -8,6 +8,8 @@ vi.mock("uniwind", () => import("../../test/native-mocks").then((m) => m.uniwind
 vi.mock("lucide-react-native", () => import("../../test/native-mocks").then((m) => m.lucide));
 vi.mock("react-native-svg", () => import("../../test/native-mocks").then((m) => m.svg));
 vi.mock("react-native-safe-area-context", () => import("../../test/native-mocks").then((m) => m.safeArea));
+// Its ES module does not load in Node.
+vi.mock("@rn-primitives/separator", () => ({ Root: () => null }));
 
 const { cn } = await import("../../lib/rn");
 const { Alert, AlertTitle, AlertDescription } = await import("./alert.native");

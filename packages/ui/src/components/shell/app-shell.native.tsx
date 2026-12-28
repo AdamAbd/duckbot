@@ -9,7 +9,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon, SafeAreaView, Text, cn } from "../../lib/rn";
 import { ShellContext, type ShellState } from "../../lib/rn-shell";
 import { Button } from "../ui/button.native";
-import type { AppShellProps, ColumnProps, RightPanelProps } from "./app-shell.types";
+import type { AppShellProps, ColumnProps, PageContentProps, RightPanelProps } from "./app-shell.types";
 import { TopBar } from "./top-bar.native";
 
 /** The space between the tab bar and the system bar of Android or the home indicator of iOS. */
@@ -106,8 +106,14 @@ export function PageTarget({ children }: Pick<ColumnProps, "children">) {
 }
 
 /** Scrolling content area (16 px sides on mobile) around the column. */
-export function PageContent({ children, className }: ColumnProps) {
+export function PageContent({ children, className, fill = false }: PageContentProps) {
   const scroll = React.useRef<React.ComponentRef<typeof ScrollView>>(null);
+  if (fill)
+    return (
+      <View className="min-h-0 flex-1 px-4 pt-4">
+        <Column className="min-h-0 flex-1">{children}</Column>
+      </View>
+    );
   return (
     <ScrollView
       ref={scroll}
