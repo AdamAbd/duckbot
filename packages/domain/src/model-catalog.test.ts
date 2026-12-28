@@ -4,9 +4,9 @@ import type { ClaudeOptions, CodexOptions, ModelRef } from "./brain";
 import {
   catalogModelIds,
   claudeCommand,
-  claudeOptions,
+  claudeCapabilities,
   codexCommand,
-  codexOptions,
+  codexCapabilities,
   effortForModel,
   effortForNewModel,
   EffortLevels,
@@ -136,6 +136,7 @@ describe("Model catalog", () => {
     ["anthropic", "claude-opus-5", false],
     ["anthropic", "claude-opus-5-6", false],
     ["openrouter", "openai/gpt-5.5", true],
+    ["openrouter", "openai/gpt-4o", false],
     ["openrouter", "anthropic/claude-fable-5.2", true],
     ["openrouter", "anthropic/claude-opus-5.6", false],
     // No document confirms a field for these.
@@ -175,10 +176,10 @@ describe("Model catalog", () => {
 describe("Coding Agent options", () => {
   it("Claude Code has `Extra` and `Max` for Sonnet and Opus, no Effort for Haiku, and no Fast", () => {
     for (const model of ["sonnet", "opus"] as const) {
-      expect(claudeOptions(model)).toMatchObject({ efforts: ALL, fast: false });
-      expect(claudeOptions(model).sameAs("max")).toBeNull();
+      expect(claudeCapabilities(model)).toMatchObject({ efforts: ALL, fast: false });
+      expect(claudeCapabilities(model).sameAs("max")).toBeNull();
     }
-    expect(claudeOptions("haiku")).toMatchObject({ efforts: [], fast: false });
+    expect(claudeCapabilities("haiku")).toMatchObject({ efforts: [], fast: false });
   });
 
   it.each<[string | undefined, string[], string | null, boolean]>([
@@ -191,7 +192,7 @@ describe("Coding Agent options", () => {
     ["gpt-6-luna", ALL, null, true],
     ["gpt-5.6-sol", ALL, null, false],
   ])("Codex with the Model %s", (model, efforts, max, fast) => {
-    const options = codexOptions(model);
+    const options = codexCapabilities(model);
     expect(options).toMatchObject({ efforts, fast });
     expect(options.sameAs("max")).toBe(max);
   });

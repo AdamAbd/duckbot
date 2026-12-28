@@ -95,6 +95,8 @@ import {
   botAgentName,
   channelObjectName,
   groupObjectName,
+  effortOf,
+  slotEffort,
 } from "@duckbot/domain";
 import { APP_TOOLS_CHECKED_ON, appTools as appToolGroups } from "@duckbot/domain/app-tools";
 import { migrateDurableObject } from "@duckbot/db";
@@ -1469,7 +1471,10 @@ export class UserHub extends Agent<HarnessEnv> {
         if (ready && this.modelKeyRow(action.vendor)) {
           // The key already exists: set Main Model now (A3 is skipped).
           const slots = await this.getModelSlots();
-          this.writeModelSlots({ ...slots, main: { model, effort: slots.main?.effort ?? "medium" } });
+          this.writeModelSlots({
+            ...slots,
+            main: { model, ...slotEffort(slots.main ? effortOf(slots.main) : "medium") },
+          });
           this.putSetting(ONBOARDING_KEY, { ...stored, step: null, model, secretRequestId: null });
           break;
         }

@@ -1,8 +1,8 @@
 import { useModelCatalog } from "@duckbot/data";
 import {
-  claudeOptions,
+  claudeCapabilities,
   CODING_AGENT_LABELS,
-  codexOptions,
+  codexCapabilities,
   EFFORT_LABELS,
   effortOf,
   nearestEffort,
@@ -76,9 +76,9 @@ function slotChoice(slot: ModelSlot, slots: ModelSlots, catalog: ModelCatalog, e
   if (slot === "main" && agent) {
     const can =
       agent === "claude-code"
-        ? claudeOptions(claude?.model ?? "sonnet")
+        ? claudeCapabilities(claude?.model ?? "sonnet")
         : agent === "codex"
-          ? codexOptions(codex?.model)
+          ? codexCapabilities(codex?.model)
           : null;
     const saved = agent === "codex" ? codex && effortOf(codex) : ((claude && effortOf(claude)) ?? "medium");
     const level = saved && can?.levelFor(saved);

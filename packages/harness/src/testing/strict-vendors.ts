@@ -129,7 +129,7 @@ function tierProblem(model: string, body: Json): string | null {
   if (!("service_tier" in body)) return null;
   if (body.service_tier !== "fast") return `Invalid value for 'service_tier': ${body.service_tier}.`;
   const openai =
-    /^gpt-(4o|4\.1|5\.4)(-mini)?$|^gpt-(5\.[1235]|5\.3-codex|5\.6-(luna|sol|terra)|6(\.\d)?-(astra|luna|sol|terra))$/;
+    /^gpt-(4o|4\.1|5\.4)(-mini)?$|^gpt-(5\.[1235]|5\.3-codex|5\.6-(luna|sol|terra)|6(\.\d)?-(astra|luna|sol|terra)(-healthcare)?)$/;
   return openai.test(model) || /^claude-(opus-5\.5|fable-5\.2)$/.test(model)
     ? null
     : `Fast is not available for ${model}.`;
@@ -143,7 +143,9 @@ function chatProblem(vendor: "openai" | "openrouter" | "compatible", body: Json)
       if (!["max", "xhigh", "high", "medium", "low", "minimal", "none"].includes(body.reasoning.effort))
         return "Invalid value for 'reasoning.effort'.";
     }
-    const tier = tierProblem(String(body.model).replace(/^\w+\//, ""), body);
+    const tier = body.model.startsWith("openai/gpt-4")
+      ? "service_tier" in body && "No endpoints found."
+      : tierProblem(String(body.model).replace(/^\w+\//, ""), body);
     if (tier) return tier;
   } else {
     if ("reasoning" in body) return "Unknown parameter: 'reasoning'.";

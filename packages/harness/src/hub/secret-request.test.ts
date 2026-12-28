@@ -326,6 +326,16 @@ describe("Not now", () => {
     expect(w.turns()).toHaveLength(2);
   });
 
+  it("keeps the Extra Effort of the Main Model when the User selects a Model again", async () => {
+    const w = world();
+    const state = await pendingModelKey(w);
+    await w.hub.saveSecret(saveBody(state.secretRequestId!));
+    const { main, ...slots } = await w.hub.getModelSlots();
+    await w.hub.setModelSlots({ ...slots, main: { ...main!, effort: "high", exactEffort: "extra" } });
+    await pendingModelKey(w);
+    expect((await w.hub.getModelSlots()).main).toMatchObject({ effort: "high", exactEffort: "extra" });
+  });
+
   it("goes back one step in onboarding, so the User is not stuck", async () => {
     const w = world();
     const state = await pendingModelKey(w);

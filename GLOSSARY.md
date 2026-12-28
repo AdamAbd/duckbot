@@ -53,7 +53,7 @@ The reasoning depth selected for a Model slot or Coding Agent (`Low`, `Medium`, 
 *Do not use*: Thinking level, reasoning budget
 
 **Speed**
-The speed selected for a Model slot or for Codex: `Standard` or `Fast`. Fast can cost more. Only some Models have it.
+The speed selected for a Model Slot or for Codex: `Standard` or `Fast`. Fast can cost more. Only some Models have it.
 *Do not use*: Priority, service tier, turbo
 
 **Model catalog**

@@ -1,6 +1,6 @@
 import {
-  claudeOptions,
-  codexOptions,
+  claudeCapabilities,
+  codexCapabilities,
   codingAgentEffort,
   Effort,
   EFFORT_LABELS,
@@ -103,7 +103,7 @@ export function ClaudeControls({
   onChange: (v: ClaudeOptions) => void;
 }) {
   const model = value?.model ?? "sonnet";
-  const options = claudeOptions(model);
+  const options = claudeCapabilities(model);
   return (
     <Box className="flex flex-col gap-2">
       <Box className="flex flex-row items-center justify-between">
@@ -185,7 +185,7 @@ export function CodexControls({
   disabled: boolean;
   onChange: (v: CodexOptions) => void;
 }) {
-  const options = codexOptions(value?.model);
+  const options = codexCapabilities(value?.model);
   const saved = value && effortOf(value);
   return (
     <Box className="flex flex-col gap-2">
@@ -201,7 +201,7 @@ export function CodexControls({
           onBlur={(e: { currentTarget: { value: string } }) => {
             const model = e.currentTarget.value.trim() || undefined;
             if (model !== value?.model)
-              onChange({ ...value, model, speed: codexOptions(model).fast ? value?.speed : undefined });
+              onChange({ ...value, model, speed: codexCapabilities(model).fast ? value?.speed : undefined });
           }}
         />
       </Box>

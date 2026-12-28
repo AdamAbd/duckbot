@@ -155,10 +155,10 @@ const SNAPSHOT: [vendor: "anthropic" | "openai" | "google", levels: EffortLevels
 const keys = (vendor: ModelVendor, ids: string) => ids.split(/\s+/).map((id) => `${vendor}/${id}`);
 
 /**
- * The Models with a Fast speed. OpenRouter has it for the same Models. Checked on 29 December 2026 against:
+ * The Models with a Fast speed. Checked on 29 December 2026 against:
  * - https://developers.openai.com/api/docs/guides/fast-mode and https://developers.openai.com/api/docs/pricing
  * - https://platform.claude.com/docs/en/build-with-claude/fast-mode. Opus 5 needs a separate agreement with Anthropic.
- * - https://openrouter.ai/docs/guides/features/service-tiers
+ * - https://openrouter.ai/docs/guides/features/service-tiers and the endpoint list of each Model at OpenRouter
  *
  * Google has priority processing, but its page confirms it only for the Interactions API, which chat does not use.
  */
@@ -358,9 +358,12 @@ export function effortForModel(ref: ModelRef, effort: Effort, catalog?: ModelCat
 /** The vendors with a documented field for Fast in the API that chat uses. */
 const FAST_VENDORS: readonly ModelVendor[] = ["openai", "anthropic", "openrouter"];
 
+/** OpenRouter has no fast endpoint for the GPT-4 Models. */
+const noFastEndpoint = (ref: ModelRef) => ref.vendor === "openrouter" && /^openai\/gpt-4/i.test(ref.model);
+
 /** True when the User can select Fast for a Model. A saved Fast has no function for a different Model. */
 export const supportsFast = (ref: ModelRef, catalog?: ModelCatalog): boolean =>
-  FAST_VENDORS.includes(ref.vendor) && modelCapabilities(ref, catalog)?.fast === true;
+  FAST_VENDORS.includes(ref.vendor) && !noFastEndpoint(ref) && modelCapabilities(ref, catalog)?.fast === true;
 
 // ------------------------------------------------------------------- Coding Agents
 
@@ -409,8 +412,8 @@ const agentOptions = (levels: EffortLevels, fast: boolean): AgentOptions => ({
   fast,
 });
 
-export const claudeOptions = (model: ClaudeOptions["model"]) => agentOptions(claudeLevels(model), false);
-export const codexOptions = (model: string | undefined) =>
+export const claudeCapabilities = (model: ClaudeOptions["model"]) => agentOptions(claudeLevels(model), false);
+export const codexCapabilities = (model: string | undefined) =>
   agentOptions(codexLevels(model), model !== undefined && CODEX_FAST.includes(`openai/${model.toLowerCase()}`));
 
 /** The values for the command of a Coding Agent. An absent value is not in the command. */
@@ -434,5 +437,5 @@ export const claudeCommand = (saved: ClaudeOptions): AgentCommand => ({
 export const codexCommand = (saved: CodexOptions): AgentCommand => ({
   model: saved.model,
   effort: agentValue(codexLevels(saved.model), saved),
-  speed: saved.speed && codexOptions(saved.model).fast ? "fast" : undefined,
+  speed: saved.speed && codexCapabilities(saved.model).fast ? "fast" : undefined,
 });
