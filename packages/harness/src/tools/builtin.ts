@@ -274,7 +274,9 @@ function foundMcpTools(tools: ReadonlyArray<McpTurnTool>, policy: Policy): unkno
     policy: decide(policy, t.actionClass),
     ...(full
       ? { inputSchema: t.inputSchema ?? null }
-      : { inputSchema: null, note:
+      : {
+          inputSchema: null,
+          note:
             tools.length > 1
               ? "Search for this exact tool name to see its input schema."
               : "The input schema is too large to show.",
