@@ -482,6 +482,19 @@ describe("Desktop auth", () => {
     expect(token).toBeTruthy();
     const me = await fetch(`${servers.webUrl}/api/me`, { headers: { authorization: `Bearer ${token}` } });
     expect(((await me.json()) as { user: { email: string } }).user.email).toBe("desktop.user@example.com");
+    // The app has its own session: its log out does not log out the browser.
+    const browserToken = decodeURIComponent(jar.get("better-auth.session_token")!);
+    expect(browserToken.split(".")[0]).not.toBe(token!.split(".")[0]);
+    const signOut = await fetch(`${servers.webUrl}/api/auth/sign-out`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...origin, authorization: `Bearer ${token}` },
+      body: "{}",
+    });
+    expect(signOut.status).toBe(200);
+    const status = async (headers: Record<string, string>) =>
+      (await fetch(`${servers.webUrl}/api/me`, { headers })).status;
+    expect(await status({ authorization: `Bearer ${token}` })).toBe(401);
+    expect(await status({ cookie: `better-auth.session_token=${jar.get("better-auth.session_token")}` })).toBe(200);
 
     const again = await fetch(`${servers.webUrl}/api/auth/desktop/exchange`, {
       method: "POST",

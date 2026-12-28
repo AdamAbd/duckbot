@@ -438,6 +438,8 @@ it.each([
   const press = (label: string) => {
     const button = `[...document.querySelectorAll('[role="dialog"] button')].findLast((x) => x.textContent === ${JSON.stringify(label)})`;
     b.waitFor(`!!${button} && !${button}.disabled`);
+    // `clickOn` uses the first match, so the mark of an earlier button must go.
+    b.js(`document.querySelectorAll('[data-e2e="press"]').forEach((x) => x.removeAttribute("data-e2e"))`);
     b.js(`${button}.setAttribute("data-e2e", "press")`);
     clickOn('[data-e2e="press"]');
   };

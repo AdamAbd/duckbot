@@ -167,14 +167,6 @@ export function SignInMethodsPage({ params, open }: Pick<SettingsPageProps, "par
       description: `You can still sign in with ${others.join(" or ")}.${stays}`,
     });
   };
-  /** Opens a form or a question. The User confirms before it, and not after the text is there. */
-  const start = (action: string, show: () => void) =>
-    confirm
-      .run(action, async () => {
-        await api.checkSignIn();
-        show();
-      })
-      .catch(showError);
   const savePassword = async (value: string) => {
     setSaving(true);
     setPasswordError(null);
@@ -223,19 +215,25 @@ export function SignInMethodsPage({ params, open }: Pick<SettingsPageProps, "par
                 <DropdownMenu>
                   <DropdownMenuTrigger
                     render={
-                      <Button variant="ghost" size="icon-sm" aria-label={`${title} options`}>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={`${title} options`}
+                        disabled={linking !== null}
+                        loading={confirm.checking === (id === "credential" ? "password" : `unlink:${id}`)}
+                      >
                         <Icon as={Ellipsis} />
                       </Button>
                     }
                   />
                   <DropdownMenuContent align="end">
                     {id === "credential" ? (
-                      <DropdownMenuItem onSelect={() => void start("password", openPassword)}>
+                      <DropdownMenuItem onSelect={() => void confirm.check("password", openPassword)}>
                         Change password
                       </DropdownMenuItem>
                     ) : null}
                     {canUnlink ? (
-                      <DropdownMenuItem onSelect={() => void start(`unlink:${id}`, () => askUnlink(id))}>
+                      <DropdownMenuItem onSelect={() => void confirm.check(`unlink:${id}`, () => askUnlink(id))}>
                         Unlink
                       </DropdownMenuItem>
                     ) : null}
@@ -247,11 +245,13 @@ export function SignInMethodsPage({ params, open }: Pick<SettingsPageProps, "par
               <Button
                 variant="outline"
                 size="sm"
-                disabled={saving}
+                disabled={saving || linking !== null}
+                loading={confirm.checking === "password"}
+                loadingLabel="Opening…"
                 onClick={() => {
                   if (config.openWebAccount) config.openWebAccount().catch(showError);
                   else if (editing) edit(false);
-                  else void start("password", openPassword);
+                  else void confirm.check("password", openPassword);
                 }}
               >
                 {onWeb ? "Set on web" : editing ? "Cancel" : "Set password"}
@@ -263,7 +263,7 @@ export function SignInMethodsPage({ params, open }: Pick<SettingsPageProps, "par
                 variant="outline"
                 size="sm"
                 aria-label={`${onWeb ? "Link on web" : "Link"} · ${title}`}
-                disabled={linking !== null}
+                disabled={linking !== null || confirm.checking !== null}
                 loading={linking === id}
                 loadingLabel="Opening…"
                 onClick={() => void link(id)}

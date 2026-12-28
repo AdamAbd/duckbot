@@ -305,6 +305,37 @@ describe("Confirm it's you", () => {
     expect(screen.queryByText(TITLE)).toBeNull();
   });
 
+  it("opens one form when the User selects two times before the answer", async () => {
+    let answer = () => {};
+    const checkSignIn = vi.fn(() => new Promise<{ ok: true }>((resolve) => (answer = () => resolve({ ok: true }))));
+    const href = open(ACCOUNT, { checkSignIn, listAccounts: async () => [method("google")] });
+    const set = await button("Set password");
+    fireEvent.click(set);
+    fireEvent.click(set);
+    expect(checkSignIn).toHaveBeenCalledOnce();
+    expect(set.getAttribute("aria-busy")).toBe("true");
+    await act(async () => answer());
+    expect(href.current).toBe(`${SIGN_IN}&edit=password`);
+  });
+
+  it("does not open the provider after the User cancels", async () => {
+    const { checkSignIn } = oldSignIn();
+    const storage = fakeStorage();
+    const openInPlace = vi.fn();
+    let answer = () => {};
+    const confirmProvider = () =>
+      new Promise<{ url: string }>((resolve) => (answer = () => resolve({ url: "https://accounts.example.com/o" })));
+    open(SIGN_IN, { checkSignIn, confirmProvider }, { openInPlace, storage });
+    await chooseUnlink("Google");
+    const dialog = await screen.findByRole("dialog", { name: TITLE });
+    pressIn(dialog, "Use Google");
+    pressIn(dialog, "Close");
+    await waitFor(() => expect(screen.queryByText(TITLE)).toBeNull());
+    await act(async () => answer());
+    expect(openInPlace).not.toHaveBeenCalled();
+    expect(storage.get("duckbot.confirmIdentity")).toBeNull();
+  });
+
   it("changes nothing after Close", async () => {
     const { checkSignIn, confirmPassword } = oldSignIn();
     const unlinkAccount = vi.fn();
@@ -413,6 +444,11 @@ describe("Confirm it's you", () => {
     const dialog = await screen.findByRole("dialog", { name: TITLE });
     expect(within(dialog).getByText(/You stay logged in/)).toBeTruthy();
     expect(within(dialog).queryByRole("button", { name: /Use|Continue/ })).toBeNull();
+    // The × and a button, because a phone has no ×.
+    const close = within(dialog).getAllByRole("button", { name: "Close" });
+    expect(close).toHaveLength(2);
+    fireEvent.click(close[0]!);
+    await waitFor(() => expect(screen.queryByText(TITLE)).toBeNull());
   });
 });
 

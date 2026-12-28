@@ -1,4 +1,4 @@
-import { useAgents, useApiClient, useMe, usePlatform, useUpdateMe } from "@duckbot/data";
+import { useAgents, useMe, usePlatform, useUpdateMe } from "@duckbot/data";
 import { UpdateAccountInput } from "@duckbot/domain";
 import {
   Alert,
@@ -258,16 +258,9 @@ function LoadFailed({ onRetry }: { onRetry: () => unknown }) {
 function SecondMethodNotice({ open }: Pick<SettingsPageProps, "open">) {
   const { openWebAccount } = useFeaturesConfig();
   const { accounts, methods, usable } = useSignInMethods();
-  const api = useApiClient();
   const confirm = useConfirmIdentity({ page: "settings=account&show=sign-in" });
   const { link, linking, onWeb } = useLinkMethod(confirm);
-  const setPassword = () =>
-    confirm
-      .run("password", async () => {
-        await api.checkSignIn();
-        open({ show: "sign-in", edit: "password" });
-      })
-      .catch(showError);
+  const setPassword = () => confirm.check("password", () => open({ show: "sign-in", edit: "password" }));
   const only = usable[0];
   if (!accounts.data || !only || usable.length > 1) return null;
   const provider = methods.find((m) => !m.linked && m.id !== "credential");
@@ -277,6 +270,8 @@ function SecondMethodNotice({ open }: Pick<SettingsPageProps, "open">) {
       <Button
         variant="outline"
         size="sm"
+        loading={confirm.checking !== null}
+        loadingLabel="Opening…"
         onClick={() => void (openWebAccount ? openWebAccount().catch(showError) : setPassword())}
       >
         {onWeb ? "Set password on web" : "Set password"}

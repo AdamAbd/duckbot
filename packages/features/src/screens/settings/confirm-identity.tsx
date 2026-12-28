@@ -1,10 +1,10 @@
 import { ApiError, CONFIRM_SIGN_IN, useApiClient } from "@duckbot/data";
 import { ActionDialog, toast, type DialogAction } from "@duckbot/ui";
-import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { useFeaturesConfig } from "../../app/config";
 import { useOverlayNavigation } from "./navigation";
 import { titleOf, useSignInMethods, type Provider } from "./pages/use-sign-in-methods";
-import { MaskedField, errorMessage, useMaskedValue } from "./parts";
+import { MaskedField, errorMessage, showError, useMaskedValue } from "./parts";
 import type { SettingsParams } from "./settings-tab";
 
 /** The action that continues after the return from the provider. It never has a password. */
@@ -18,6 +18,10 @@ export interface ConfirmIdentity {
    * `action` is its name for `resume`. False: the User canceled. All other errors go to the caller.
    */
   run: (action: string, work: () => Promise<unknown>) => Promise<boolean>;
+  /** Asks the server first, and the User if necessary. Then it opens a form or a question. One at a time. */
+  check: (action: string, show: () => void) => Promise<void>;
+  /** The action that waits for the answer of the server in `check`. */
+  checking: string | null;
   asking: boolean;
   /** Render it one time, and inside another open dialog if there is one. */
   dialog: ReactNode;
@@ -44,7 +48,9 @@ export function useConfirmIdentity({
   clear?: () => void;
   resume?: (action: string) => void;
 }): ConfirmIdentity {
+  const api = useApiClient();
   const { storage } = useFeaturesConfig();
+  const [checking, setChecking] = useState<string | null>(null);
   const [pending, setPending] = useState<{ action: string; answer: (confirmed: boolean) => void } | null>(null);
 
   const failed = params["confirmFailed"];
@@ -62,9 +68,12 @@ export function useConfirmIdentity({
       description:
         params["error"] === "access_denied"
           ? "The sign-in was canceled."
-          : name
-            ? `Use the ${name} account that you linked to Duck Bot.`
-            : "The sign-in did not finish.",
+          : !name
+            ? "The sign-in did not finish."
+            : params["error"] === "email_does_not_match"
+              ? // Also the linked account, if its email changed. A new sign-in works then.
+                `Use the ${name} account that you linked to Duck Bot. If its email changed, log out and sign in again.`
+              : `Use the ${name} account that you linked to Duck Bot.`,
       duration: Infinity,
       action: { label: "Try again", onClick: () => resume?.(action) },
     });
@@ -86,8 +95,20 @@ export function useConfirmIdentity({
       if (!confirmed) return false;
     }
   };
+  const check: ConfirmIdentity["check"] = async (action, show) => {
+    if (checking) return;
+    setChecking(action);
+    try {
+      if (await run(action, () => api.checkSignIn())) show();
+    } catch (error) {
+      showError(error);
+    }
+    setChecking(null);
+  };
   return {
     run,
+    check,
+    checking: pending ? null : checking,
     asking: pending !== null,
     dialog: pending ? <ConfirmIdentityDialog page={page} action={pending.action} onAnswer={pending.answer} /> : null,
   };
@@ -119,6 +140,14 @@ function ConfirmIdentityDialog({
   const [waiting, setWaiting] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const hasPassword = usable.some((m) => m.id === "credential");
+  // The User can cancel while the server prepares the address of the provider.
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
 
   const attempt = async (name: string, work: () => Promise<unknown>) => {
     if (waiting) return;
@@ -141,6 +170,7 @@ function ConfirmIdentityDialog({
   const leave = (provider: Provider) =>
     attempt(provider, async () => {
       const { url } = await api.confirmProvider(provider, `${pathname}?${page}`);
+      if (!open.current) return;
       if (!openInPlace) throw new Error("");
       storage.set(STORAGE_KEY, JSON.stringify({ action, at: Date.now() }));
       // The button waits until the browser leaves the page.
@@ -183,7 +213,8 @@ function ConfirmIdentityDialog({
         onAction: submit,
       }
     : providers.shift();
-  const second = providers[0];
+  // On a phone, the dialog has no other button to close it.
+  const second = main ? providers[0] : { label: "Close", onAction: () => onAnswer(false) };
   const stuck = accounts.data !== undefined && usable.length === 0;
 
   return (

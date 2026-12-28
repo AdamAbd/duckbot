@@ -32,8 +32,8 @@ h.env.DB = {
 const { consentedClient, rememberConsent, removeAgentAccess } = await import("./agent-access");
 const { removeSignInMethod } = await import("./sign-in-methods");
 const { auth } = await import("./auth");
-const { changePassword, checkPassword } = await import("./password");
-const { confirmSession, forgetPasswordTries, startPasswordTry } = await import("./confirm-session");
+const { changePassword, checkPassword, startPasswordTry } = await import("./password");
+const { confirmSession } = await import("./confirm-session");
 
 /** The User approved the agent at this second. */
 const APPROVED = 1_798_000_000;
@@ -239,7 +239,7 @@ describe("password and Confirm it's you (#221)", () => {
     expect(sessions()).toEqual(["s_mine", "s_phone", "s_theirs"]);
   });
 
-  it("limits wrong passwords for each User, also at the same time, and starts again later", async () => {
+  it("limits wrong passwords for each session, also at the same time, and starts again later", async () => {
     const before = passwordOf("user_1");
     const answers = await Promise.all(Array.from({ length: 7 }, () => checkPassword(me, "wrong-password")));
     const reasons = await Promise.all(answers.map((a) => reasonOf(a as Response)));
@@ -248,10 +248,27 @@ describe("password and Confirm it's you (#221)", () => {
     // Also the correct password waits.
     expect(await reasonOf((await checkPassword(me, "old-password")) as Response)).toBe(429);
     expect(passwordOf("user_1")).toBe(before);
-    expect(await checkPassword({ userId: "user_2" }, "old-password")).not.toBeInstanceOf(Response);
-    expect(await startPasswordTry("user_1", Date.now() + 16 * 60_000)).toBeNull();
-    await forgetPasswordTries("user_1");
-    expect(count("verification")).toBe(0);
+    expect(await startPasswordTry(me, Date.now() + 16 * 60_000)).toBeNull();
+    // A stolen session does not stop the User on another device. A correct password starts the count again.
+    const phone = { userId: "user_1", sessionId: "s_phone" };
+    expect(await checkPassword(phone, "old-password")).not.toBeInstanceOf(Response);
+    expect(count("verification", "id LIKE '%:user:%' OR id LIKE '%s_phone'")).toBe(0);
+  });
+
+  it("limits the wrong passwords of all sessions of one User together", async () => {
+    const tries = async (sessionId: string, times: number) => {
+      const reasons = [];
+      for (let i = 0; i < times; i++)
+        reasons.push(
+          await reasonOf((await checkPassword({ userId: "user_1", sessionId }, "wrong-password")) as Response),
+        );
+      return reasons;
+    };
+    for (const id of ["a", "b", "c", "d"]) expect(new Set(await tries(id, 5))).toEqual(new Set(["wrong_password"]));
+    expect(await tries("e", 1)).toEqual([429]);
+    expect(await checkPassword({ userId: "user_2", sessionId: "s_theirs" }, "old-password")).not.toBeInstanceOf(
+      Response,
+    );
   });
 
   it("confirms only this session", async () => {
