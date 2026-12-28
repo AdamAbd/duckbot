@@ -95,7 +95,7 @@ it("shows what the App can do by Action Class before the User connects it", asyn
   expect(screen.getByText("Composio")).toBeTruthy();
   expect(screen.getByText("Public Composio list, 28 December 2026")).toBeTruthy();
   expect((await enabledConnect()).disabled).toBe(false);
-  expect(screen.queryByText("Used by")).toBeNull();
+  expect(screen.getByText("Bots that can use it")).toBeTruthy();
   expect(screen.queryByText("Account", { selector: "h3,legend,h2" })).toBeNull();
 });
 
@@ -121,6 +121,18 @@ it("connects without a key question when there is a key, and accepts no second c
   await waitFor(() => expect(opened).toHaveBeenCalledTimes(2));
   expect(opened.mock.calls.map((c: unknown[]) => c[0])).toEqual([LINK.redirectUrl, LINK.redirectUrl]);
   expect(connectApp).toHaveBeenCalledOnce();
+});
+
+it("opens no sign-in page after the User leaves the page of the App", async () => {
+  let answer: (link: object) => void = () => {};
+  open({}, { connectApp: () => new Promise((resolve) => (answer = resolve)) });
+  fireEvent.click(await enabledConnect());
+  await screen.findByRole("button", { name: "Connecting…" });
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  await waitFor(() => expect(screen.queryByText("What it can do")).toBeNull());
+  answer(LINK);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(opened).not.toHaveBeenCalled();
 });
 
 it("shows why a key is not accepted, then saves the good key and starts one sign-in", async () => {
@@ -184,6 +196,21 @@ it("gives the prompt to a Bot that has the App on", async () => {
   expect(give).toHaveBeenCalledExactlyOnceWith("research", expect.any(String));
 });
 
+it("gives no prompt to another Bot while it does not know if the Chief of Staff can use the App", async () => {
+  open(
+    { connections: [connection()] },
+    {
+      getBotSettings: async (bot: string) => {
+        if (bot === "research") return { disabledApps: [] };
+        throw new Error("no answer");
+      },
+    },
+  );
+  expect(await screen.findByText("Bots did not load")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Sum up my unread Gmail threads/ })).toBeNull();
+  expect((screen.getByRole("button", { name: "Try in chat" }) as HTMLButtonElement).disabled).toBe(true);
+});
+
 it("names the App before it disconnects, and `Cancel` changes nothing", async () => {
   const disconnectApp = vi.fn(async () => ({ configured: true, catalog: [GMAIL], connections: [] }));
   open({ connections: [connection()] }, { disconnectApp });
@@ -208,8 +235,9 @@ it("shows the webhook address of an App with a Trigger, and never a Secret value
   const writeText = vi.fn(async () => {});
   vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { clipboard: { writeText } }));
   const url = "https://duck.test/api/webhooks/composio/abc";
+  // Also without a connection: the Trigger stays after `Disconnect`.
   const href = open(
-    { connections: [connection()] },
+    { connections: [] },
     {
       listRoutines: async () => ({ routines: [], agenda: [], triggers: [{ id: "t1", app: "gmail" }] }),
       getAppsWebhook: async () => ({ url }),

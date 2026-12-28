@@ -19,7 +19,7 @@ import { AgentsSection } from "../../control-plane/agents-section";
 import { APP_CATEGORIES, CATALOG_CATEGORIES, appLogo } from "../catalog";
 import { useHeaderAction } from "../header";
 import { Logo, RetryButton } from "../parts";
-import { ConnectButton, NotLoaded, useConnectFlow, useSyncConnections } from "./app-connect";
+import { ConnectButton, NotLoaded, useConnectFlow, useSyncConnections, connectionProblem } from "./app-connect";
 
 /** Names that move at the top, and Apps in the list before `Show all`. */
 const MOVING_NAMES = 24;
@@ -249,14 +249,13 @@ export function ConnectedAppsPage({
   const categoryOf = new Map(apps.data?.catalog.map((a) => [a.toolkit, a.category]));
   const appCard = (c: AppConnection) => {
     const connected = c.status === "connected";
-    const problem = c.status === "error" ? "Not working" : c.connectedAt ? "Sign in again" : "Sign-in not finished";
     return (
       <CatalogCard
         key={c.toolkit}
         data-testid={`app-${c.toolkit}`}
         media={<Logo app={appLogo(c.toolkit)} name={c.name} />}
         title={c.name}
-        description={connected ? (c.accountLabel ?? "1 account") : problem}
+        description={connected ? (c.accountLabel ?? "1 account") : connectionProblem(c)}
         tone={connected ? "muted" : "destructive"}
         onSelect={() => onOpenApp(c.toolkit)}
         action={connected ? undefined : <ConnectButton label="Sign in" name={c.name} toolkit={c.toolkit} flow={flow} />}

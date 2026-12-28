@@ -186,6 +186,26 @@ describe("an App with an expired sign-in", () => {
     expect(await w.app()).toEqual(before);
   });
 
+  it("stays disconnected when the answer is older than the `Disconnect`", async () => {
+    const w = world();
+    await w.connected();
+    let send!: (response: Response) => void;
+    const asked = new Promise<void>((resolve) => {
+      Object.assign(w.override, {
+        path: "/toolkits",
+        answer: () => (resolve(), new Promise<Response>((r) => (send = r))),
+      });
+    });
+    const old = w.hub.refreshApps();
+    await asked;
+    w.override.answer = undefined;
+    later();
+    await w.hub.disconnectApp("gmail");
+    send(Response.json({ items: [{ slug: "gmail", connected_account: { id: "ca_gmail", status: "ACTIVE" } }] }));
+    await old;
+    expect(await w.app()).toBeUndefined();
+  });
+
   it("stays connected when it connected after the question", async () => {
     const w = world();
     await w.save();

@@ -9,7 +9,8 @@ import type { ActionClass } from "./policy";
  *
  * A write verb wins over a read verb and over a read-only tag: `TRELLO_CREATE_LIST` changes data
  * although `LIST` is also a read verb. `SET`, `DRAFT`, and `LABEL` can be nouns (`GET_LABEL`), so
- * for these the first verb of the slug decides.
+ * for these the first verb of the slug decides. `EXECUTE_SQL_QUERY` can do anything that the query says,
+ * so its name says nothing.
  */
 export function classifyAppTool(slug: string, tags: ReadonlyArray<string> = []): ActionClass {
   return knownAppToolClass(slug, tags) ?? "destructive";
@@ -23,10 +24,12 @@ export function knownAppToolClass(slug: string, tags: ReadonlyArray<string> = []
   if (/(^|_)(DELETE|REMOVE|TRASH|DESTROY|PURGE|CANCEL|REVOKE|ARCHIVE)(_|$)/.test(s)) return "destructive";
   if (/(^|_)(PAY|PURCHASE|CHARGE|BUY|SUBSCRIBE|REFUND|TRANSFER)(_|$)/.test(s)) return "spend";
   if (/(^|_)(SEND|REPLY|FORWARD|POST|PUBLISH|SHARE|INVITE|NOTIFY)(_|$)/.test(s)) return "send";
-  if (/(^|_)(CREATE|UPDATE|ADD|EDIT|PATCH|MOVE|INSERT|UPLOAD|MODIFY|RENAME|MARK)(_|$)/.test(s)) return "write";
+  if (/(^|_)(CREATE|UPDATE|ADD|EDIT|PATCH|MOVE|INSERT|UPLOAD|MODIFY|RENAME|MARK|REPLACE)(_|$)/.test(s)) return "write";
   const read = s.search(/(^|_)(GET|LIST|FETCH|SEARCH|FIND|READ|QUERY|DESCRIBE|LOOKUP|CHECK)(_|$)/);
   const write = s.search(/(^|_)(SET|DRAFT|LABEL)(_|$)/);
   if (write >= 0 && (read < 0 || write < read)) return "write";
-  if (read >= 0 || t.has("readonlyhint") || t.has("read_only")) return "read";
+  if (t.has("readonlyhint") || t.has("read_only")) return "read";
+  const run = s.search(/(^|_)(EXECUTE|RUN)(_|$)/);
+  if (read >= 0 && (run < 0 || read < run)) return "read";
   return null;
 }

@@ -160,6 +160,8 @@ export class UserHub extends Agent<HarnessEnv> {
   private db!: DrizzleSqliteDODatabase<typeof schema>;
   private deletions!: BotDeletions;
   /** Answers in progress, by Secret request id. */
+  /** The last `Disconnect` of each App: an answer from before it must not bring the App back. */
+  private readonly disconnectedAt = new Map<string, number>();
   private readonly answering = new Map<string, Promise<unknown>>();
 
   override onStart(): void {
@@ -1503,15 +1505,19 @@ export class UserHub extends Agent<HarnessEnv> {
 
   // ------------------------------------------------------- Apps (Composio)
 
+  private composioClient(apiKey: string): ComposioClient {
+    return new ComposioClient({ apiKey, baseUrl: this.env.COMPOSIO_API_URL || DEFAULT_COMPOSIO_API_URL });
+  }
+
   private async composio(): Promise<ComposioClient> {
     const apiKey = await this.internalSecret(COMPOSIO_KEY_NAME);
     if (!apiKey) throw new AppsNotConfiguredError();
-    return new ComposioClient({ apiKey, baseUrl: this.env.COMPOSIO_API_URL || DEFAULT_COMPOSIO_API_URL });
+    return this.composioClient(apiKey);
   }
 
   /** Before the key goes into the Vault. The errors never have the key or the text of Composio. */
   private async testComposioKey(apiKey: string): Promise<void> {
-    const client = new ComposioClient({ apiKey, baseUrl: this.env.COMPOSIO_API_URL || DEFAULT_COMPOSIO_API_URL });
+    const client = this.composioClient(apiKey);
     const accepted = await client.acceptsKey().catch(() => null);
     if (accepted) return;
     logEvent("info", "apps.key_not_saved", {
@@ -1653,6 +1659,8 @@ export class UserHub extends Agent<HarnessEnv> {
       const existing = this.db.select().from(schema.apps).where(eq(schema.apps.toolkit, c.toolkit)).get();
       const name = appName(c.toolkit);
       if (!existing) {
+        // The answer is older than the `Disconnect` of the User.
+        if ((this.disconnectedAt.get(c.toolkit) ?? 0) >= askedAt) continue;
         this.db
           .insert(schema.apps)
           .values({
@@ -1701,6 +1709,7 @@ export class UserHub extends Agent<HarnessEnv> {
       });
     }
     this.db.delete(schema.apps).where(eq(schema.apps.toolkit, toolkit)).run();
+    this.disconnectedAt.set(toolkit, Date.now());
     return this.listApps();
   }
 

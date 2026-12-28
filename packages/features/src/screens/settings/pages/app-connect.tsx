@@ -16,7 +16,8 @@ import { KeyDialog } from "../key-guide";
 import { ConfirmDialog, RetryButton, errorMessage } from "../parts";
 
 /** Composio's API host: the Composio key is only ever sent there. */
-const COMPOSIO_BINDING = { host: "backend.composio.dev", header: "x-api-key", scheme: "" };
+export const COMPOSIO_HOST = "backend.composio.dev";
+const COMPOSIO_BINDING = { host: COMPOSIO_HOST, header: "x-api-key", scheme: "" };
 const POLL_MS = 3_000;
 const LINK_TTL_MS = 10 * 60_000;
 
@@ -36,7 +37,14 @@ function useAppConnect() {
   const refreshRef = useRef(refresh.mutateAsync);
   refreshRef.current = refresh.mutateAsync;
 
-  useEffect(() => () => (timer.current ? clearInterval(timer.current) : undefined), []);
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+      if (timer.current) clearInterval(timer.current);
+    };
+  }, []);
 
   const start = async (toolkit: string) => {
     if (busy.current) return;
@@ -44,6 +52,8 @@ function useAppConnect() {
     setError(null);
     try {
       const { redirectUrl: url } = await connect.mutateAsync(toolkit);
+      // The User left the page: do not open a sign-in over the page that they use now.
+      if (!open.current) return;
       setWaiting({ toolkit, url });
       const until = Date.now() + LINK_TTL_MS;
       const stop = () => {
@@ -68,6 +78,10 @@ function useAppConnect() {
   };
   return { start, waiting, connecting: connect.isPending ? connect.variables : null, error };
 }
+
+/** What is wrong with an App that is not connected. */
+export const connectionProblem = (c: AppConnection) =>
+  c.status === "error" ? "Not working" : c.connectedAt ? "Sign in again" : "Sign-in not finished";
 
 /** The User opened a sign-in page in the last 10 minutes and did not finish it. */
 const isSigningIn = (c: AppConnection) =>

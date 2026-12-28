@@ -18,6 +18,7 @@ import {
 import {
   Box,
   Button,
+  DetailHeader,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -28,6 +29,7 @@ import {
   ListCard,
   ListRow,
   ListSection,
+  LogoTile,
   Text,
   copyText,
   toast,
@@ -41,8 +43,16 @@ import { useGiveFirstPrompt } from "../../chat/first-prompt";
 import { appPrompts } from "../app-prompts";
 import { appLogo, relativeDay } from "../catalog";
 import { useOverlayNavigation } from "../navigation";
-import { LoadingRows, Logo, RetryButton } from "../parts";
-import { ConnectButton, DisconnectDialog, NotLoaded, useConnectFlow, useSyncConnections } from "./app-connect";
+import { LoadingRows, RetryButton } from "../parts";
+import {
+  COMPOSIO_HOST,
+  ConnectButton,
+  DisconnectDialog,
+  NotLoaded,
+  connectionProblem,
+  useConnectFlow,
+  useSyncConnections,
+} from "./app-connect";
 
 /** The Bots that can use one App: it is on for a Bot until the User turns it off. */
 function useBotsWithApp(toolkit: string) {
@@ -64,7 +74,8 @@ function toolRow({ actionClass, count, examples }: AppToolGroup): ListSectionIte
     return {
       id: "other",
       title: "Other",
-      description: "Duck Bot cannot tell what these change. A Bot never runs one without your Approval.",
+      description:
+        "The names do not say what these change. A Bot asks you first, unless Composio marks the tool as read-only.",
       value: toolCount(count),
     };
   const more = count > examples.length && examples.length > 0 ? " and more" : "";
@@ -132,10 +143,18 @@ function Prompts({ prompts, onStart }: { prompts: readonly string[]; onStart: (p
   );
 }
 
-function UsedBy({ used, onOpen }: { used: ReturnType<typeof useBotsWithApp>; onOpen: (bot: Bot) => void }) {
+function UsedBy({
+  legend,
+  used,
+  onOpen,
+}: {
+  legend: string;
+  used: ReturnType<typeof useBotsWithApp>;
+  onOpen: (bot: Bot) => void;
+}) {
   if (used.isPending)
     return (
-      <ListSection legend="Used by">
+      <ListSection legend={legend}>
         <LoadingRows rows={1} />
       </ListSection>
     );
@@ -147,13 +166,13 @@ function UsedBy({ used, onOpen }: { used: ReturnType<typeof useBotsWithApp>; onO
     );
   if (used.bots.length === 0)
     return (
-      <ListSection legend="Used by">
+      <ListSection legend={legend}>
         <Text className="text-sm text-muted-foreground">No Bot uses it. Turn it on in the Apps page of a Bot.</Text>
       </ListSection>
     );
   return (
     <ListSection
-      legend="Used by"
+      legend={legend}
       items={used.bots.map((bot) => ({
         id: bot.id,
         media: <DuckAvatar character={botCharacter(bot)} size={20} />,
@@ -206,7 +225,7 @@ function Webhook({ onOpenVault }: { onOpenVault: () => void }) {
           title: "Signing Secret",
           description: saved
             ? "It is in the Vault."
-            : `Composio shows it when you add the address. Save it in the Vault with the name ${COMPOSIO_WEBHOOK_SECRET_NAME} and the site backend.composio.dev.`,
+            : `Composio shows it when you add the address. Save it in the Vault with the name ${COMPOSIO_WEBHOOK_SECRET_NAME} and the site ${COMPOSIO_HOST}.`,
           actions: (
             <Button variant="outline" size="sm" onClick={onOpenVault}>
               Open Vault
@@ -220,7 +239,14 @@ function Webhook({ onOpenVault }: { onOpenVault: () => void }) {
 
 /** Only an App with a Trigger needs the webhook. */
 function TriggerWebhook({ toolkit, onOpenVault }: { toolkit: string; onOpenVault: () => void }) {
-  const triggers = useRoutines().data?.triggers ?? [];
+  const routines = useRoutines();
+  if (routines.isError)
+    return (
+      <InlineEmpty title="Triggers did not load">
+        <RetryButton onRetry={() => routines.refetch()} />
+      </InlineEmpty>
+    );
+  const triggers = routines.data?.triggers ?? [];
   return triggers.some((t) => t.app.toLowerCase() === toolkit) ? <Webhook onOpenVault={onOpenVault} /> : null;
 }
 
@@ -235,7 +261,7 @@ function accountRow(app: AppConnection): ListSectionItem {
   return {
     id: "account",
     title,
-    value: app.status === "error" ? "Not working" : app.connectedAt ? "Sign in again" : "Sign-in not finished",
+    value: connectionProblem(app),
     valueTone: "destructive",
   };
 }
@@ -288,7 +314,9 @@ export function AppDetailsPage({
   const connection = apps.data.connections.find((c) => c.toolkit === toolkit);
   const connected = connection?.status === "connected";
   const prompts = appPrompts(app);
-  const bot = used.bots.find((b) => b.role === "chief-of-staff") ?? used.bots[0];
+  const chief = used.bots.find((b) => b.role === "chief-of-staff");
+  // Another Bot gets the prompt only when all settings say that the Chief of Staff cannot use the App.
+  const bot = chief ?? (used.isPending || used.isError ? undefined : used.bots[0]);
   const openChat = (prompt?: string) => {
     if (!bot || started.current) return;
     started.current = true;
@@ -298,49 +326,45 @@ export function AppDetailsPage({
   const waiting = flow.waiting;
   return (
     <Box className="flex flex-col gap-6">
-      <Box className="flex flex-row flex-wrap items-center gap-4">
-        <Box className="flex size-14 shrink-0 flex-row items-center justify-center rounded-full border border-border bg-card">
-          <Logo app={appLogo(toolkit)} name={app.name} size={28} />
-        </Box>
-        <Box className="flex min-w-0 flex-1 flex-col">
-          <Text as="h3" className="text-2xl font-semibold">
-            {app.name}
-          </Text>
-          <Text className="text-sm text-muted-foreground">{app.description}</Text>
-        </Box>
-        <Box className="flex flex-row items-center gap-2">
-          {connected ? (
-            <Button size="sm" disabled={!bot} onClick={() => openChat()}>
-              Try in chat
-            </Button>
-          ) : (
-            <ConnectButton
-              primary
-              label={connection ? "Sign in" : "Connect"}
-              name={app.name}
-              toolkit={toolkit}
-              flow={flow}
-              disabled={!details.data}
-            />
-          )}
-          {connection ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button variant="ghost" size="icon-sm" aria-label={`${app.name} options`}>
-                    <Icon as={Ellipsis} />
-                  </Button>
-                }
+      <DetailHeader
+        media={<LogoTile app={appLogo(toolkit)} name={app.name} size={56} />}
+        title={app.name}
+        description={app.description}
+        action={
+          <Box className="flex flex-row items-center gap-2">
+            {connected ? (
+              <Button size="sm" disabled={!bot} onClick={() => openChat()}>
+                Try in chat
+              </Button>
+            ) : (
+              <ConnectButton
+                primary
+                label={connection ? "Sign in" : "Connect"}
+                name={app.name}
+                toolkit={toolkit}
+                flow={flow}
+                disabled={!details.data}
               />
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem variant="destructive" onSelect={() => setDisconnecting(connection)}>
-                  Disconnect
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : null}
-        </Box>
-      </Box>
+            )}
+            {connection ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button variant="ghost" size="icon-sm" aria-label={`${app.name} options`}>
+                      <Icon as={Ellipsis} />
+                    </Button>
+                  }
+                />
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem variant="destructive" onSelect={() => setDisconnecting(connection)}>
+                    Disconnect
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : null}
+          </Box>
+        }
+      />
       {flow.error ? (
         <Box role="alert">
           <Text className="text-sm text-destructive">{flow.error}</Text>
@@ -359,10 +383,12 @@ export function AppDetailsPage({
       {!connected ? <Example prompt={prompts[0]} /> : bot ? <Prompts prompts={prompts} onStart={openChat} /> : null}
       {connection ? <ListSection legend="Account" items={[accountRow(connection)]} /> : null}
       <WhatItCanDo details={details} />
-      {connection ? (
-        <UsedBy used={used} onOpen={(b) => nav.navigate(`/chat/${b.slug}?panel=profile&view=apps`)} />
-      ) : null}
-      {connection ? <TriggerWebhook toolkit={toolkit} onOpenVault={onOpenVault} /> : null}
+      <UsedBy
+        legend={connection ? "Used by" : "Bots that can use it"}
+        used={used}
+        onOpen={(b) => nav.navigate(`/chat/${b.slug}?panel=profile&view=apps`)}
+      />
+      <TriggerWebhook toolkit={toolkit} onOpenVault={onOpenVault} />
       <ListSection legend="Information" items={information(details.data)} />
       {flow.dialog}
       <DisconnectDialog app={disconnecting} onClose={() => setDisconnecting(null)} />

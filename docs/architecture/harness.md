@@ -115,12 +115,12 @@ Desktop and web Surfaces use one calm shell:
   - **Dialogs:** A mobile sheet has a grabber and no ×. It closes when the User drags it down or taps outside. A desktop dialog has ×.
   - **Details in the current code:** `Connect` in the catalog opens the page of the App, so the User sees what the App can do first.
     - **What it can do:** The tools by Action Class, each with a count and at most three names. The page needs no key for this. The source is `packages/domain/src/app-tools.gen.ts`, which comes from the public Composio list. The page shows the date of that list.
-    - **`Other`:** The name of these tools does not tell what they change. A Bot never runs one without an Approval. The list has names only. After the connection, the tags from Composio can put a tool in a different Action Class.
+    - **`Other`:** The name of these tools does not tell what they change. The list has names only. After the connection, the tags from Composio can put a tool in a different Action Class. Without a tag, a Bot never runs one without an Approval.
     - **Update:** The owner runs `vp run web#apps:tools` after `web#apps:update`. It needs no key.
     - **Prompts:** A prompt goes to the Chief of Staff if the App is on for it, or else to the first Bot that has the App on. The prompt is never in the URL.
     - **Webhook:** An App with a Trigger shows the webhook address with `Copy`, and says that the signing Secret goes in the Vault. The page never shows the value.
     - **Not in the current code:** Rename, a second account, and the picture for each App. Accounts are in [M35](../roadmap/phase-3-apps.md).
-  - **Expired sign-in:** Duck Bot reads the connections one time when `Apps` opens. A connected App becomes `Sign in again` only when Composio gives its complete list and the App is not active in it. An error, a timeout, or an incomplete list changes nothing. A Trigger of that App stays on. Its event still starts a Run, but the Run cannot use that App.
+  - **Expired sign-in:** Duck Bot reads the connections one time when the page of an App or the connected list opens. The catalog shows the saved state. A connected App becomes `Sign in again` only when Composio gives its complete list and the App is not active in it. An error, a timeout, or an incomplete list changes nothing. A Trigger of that App stays on. Its event still starts a Run, but the Run cannot use that App.
 - **Skills tab:** A Skill has no logo. It shows its publisher.
   - **Catalog:** Topic cards are first, each with an icon. `Official` is the first card and `All topics` is the last card. Desktop shows six cards and mobile shows four. The most installed Skills follow in a ranked list. `Add` opens the details page.
   - **Search:** One field accepts words or a GitHub link. On mobile, it is at the bottom.

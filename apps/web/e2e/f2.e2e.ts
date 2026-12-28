@@ -340,6 +340,8 @@ describe("Settings (lanes G, H)", () => {
     await fake("connect");
     await until(() => snapshot().includes('button "Try in chat"'), 30_000);
     waitText("Used by");
+    // No second sign-in page opened in that time.
+    expect(ab("tab", "list")).not.toContain("connect.composio.example");
 
     // The sign-in expires at Composio. The connected list asks one time when it opens.
     await fake("expire");
@@ -364,13 +366,12 @@ describe("Settings (lanes G, H)", () => {
     open(`/chat/${BOT}?settings=apps&app=github`);
     click("button", "Sum up my open GitHub issues.");
     await until(() => !url().includes("settings="));
-    const sent = () =>
-      (api("GET", `/api/bots/${BOT}/messages`).json as Array<{ role: string }>).filter(
-        (m) => m.role === "user" && JSON.stringify(m).includes("Sum up my open GitHub issues."),
-      ).length;
-    await until(() => sent() > 0, 30_000);
-    await until(() => !snapshot().includes('button "Stop"'), 30_000);
-    expect(sent()).toBe(1);
+    const messages = () => api("GET", `/api/bots/${BOT}/messages`).json as Array<{ role: string }>;
+    const isPrompt = (m: { role: string }) =>
+      m.role === "user" && JSON.stringify(m).includes("Sum up my open GitHub issues.");
+    // The answer comes after the prompt, so a second prompt would be in the list too.
+    await until(() => messages().at(-1)?.role === "assistant" && messages().some(isPrompt), 30_000);
+    expect(messages().filter(isPrompt)).toHaveLength(1);
   });
 
   it("saves notification categories for the User without changing browser permission", async () => {
