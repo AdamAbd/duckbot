@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { withChatFiles, withFileNames, type ChatFile } from "@duckbot/domain";
-import { afterAll, beforeAll, describe, it } from "vite-plus/test";
+import { quoteOf, withChatFiles, withFileNames, type ChatFile } from "@duckbot/domain";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { startServers } from "../servers";
 import { COS, PASSWORD, Studio, hasText, until } from "./studio";
 import { SAMPLE } from "./sample";
@@ -126,6 +126,26 @@ describe("Chat and replies", () => {
         s.browser.waitFor(`!!document.querySelector('[data-slot="lifted-message"]')`);
       },
     });
+    await s.shoot("02-chat-and-replies", "selected-text", {
+      ...conversation,
+      prepare: () => {
+        s.browser.js(
+          `(() => { getSelection().selectAllChildren([...document.querySelectorAll('[data-sender="bot"] strong')].at(-1)); return true; })()`,
+        );
+        s.browser.waitFor(`document.querySelector('[data-slot="message-selection-bar"]')?.textContent === "ReplyCopy"`);
+      },
+    });
+    await s.shoot("02-chat-and-replies", "reply-quote", {
+      ...conversation,
+      prepare: () => {
+        s.browser.js(
+          `[...document.querySelectorAll('[data-sender="bot"] [data-slot="message-actions"]')].at(-1).focus() ?? true`,
+        );
+        s.browser.press("r");
+        s.browser.waitFor(`!!document.querySelector('[data-slot="composer"] [data-slot="quote"]')`);
+        s.browser.typeInComposer("Which one is cheaper?");
+      },
+    });
     const [question, reply] = (await s.api.listMessages(COS)).slice(-2);
     await s.api.setReaction(COS, question!.id, "👀");
     await s.api.setReaction(COS, reply!.id, "👍");
@@ -175,6 +195,17 @@ describe("Chat and replies", () => {
           s.browser.waitFor(menu);
         }
       },
+    });
+    const quote = quoteOf({ messageId: reply!.id, author: "bot", text: "The first tool costs $12 for each person." });
+    await s.ask(COS, "Which one is cheaper?", { duckbotQuote: quote });
+    await s.shoot("02-chat-and-replies", "sent-quote", {
+      path: chat(COS),
+      ready: `!!document.querySelector('button[data-slot="quote"]') && ${hasText("Duck Bot quote")}`,
+    });
+    // Before the failed step, so that the list has one clear day.
+    await s.shoot("02-chat-and-replies", "work-idle", {
+      path: `${chat(COS)}?panel=work`,
+      ready: `${hasText("Not working right now")} && ${hasText("Activity today")}`,
     });
     await s.ask(COS, "/fail");
     await s.shoot("02-chat-and-replies", "failed-step", { path: chat(COS), ready: hasText("/fail") });
@@ -326,6 +357,45 @@ describe("Approvals and Secrets", () => {
     });
   });
 
+  it("saves an incoming email, and its full text", async () => {
+    const bot = "research-bot";
+    const settings = await s.api.updateEmailSettings({});
+    const to = settings.addresses.find((a) => a.botSlug === bot)!.address;
+    const raw = [
+      `From: ${SAMPLE.user} <${SAMPLE.email}>`,
+      `To: ${to}`,
+      "Subject: Weekly report",
+      "Message-ID: <chat-weekly-report@example.test>",
+      `Date: ${new Date().toUTCString()}`,
+      "Content-Type: text/plain; charset=utf-8",
+      "",
+      "Please send me the weekly report.",
+      "",
+      "I need the numbers for the three open tasks, and one line about the next step.",
+      "The last report is here: https://example.test/reports/a-very-long-address-that-does-not-fit-on-one-line-of-a-phone",
+      "",
+      "Thank you,",
+      SAMPLE.user,
+      `/tool send_email ${JSON.stringify({ to: SAMPLE.email, subject: "Re: Weekly report", body: "Three tasks are open." })}`,
+      "",
+    ].join("\r\n");
+    const res = await fetch(
+      `${s.servers.webUrl}/cdn-cgi/local/email?${new URLSearchParams({ from: SAMPLE.email, to })}`,
+      { method: "POST", headers: { "content-type": "message/rfc822" }, body: raw },
+    );
+    expect(res.ok).toBe(true);
+    await until(async () => (await s.api.listApprovals(bot, "pending"))[0]);
+    const card = { path: chat(bot), ready: `${button("Show email")} && ${button("Send")}` };
+    await s.shoot("02-chat-and-replies", "incoming-email", card);
+    await s.shoot("02-chat-and-replies", "incoming-email-text", {
+      ...card,
+      prepare: () => {
+        s.browser.clickButton("Show email");
+        s.browser.waitFor(`!!document.querySelector('[data-slot="file-preview"]')`);
+      },
+    });
+  });
+
   it("saves a Report with its link on, the confirmation, and the link off", async () => {
     const bot = "code-bot";
     await s.send(bot, `/tool publish_report ${JSON.stringify({ title: "Project tool prices", markdown: "# Prices" })}`);
@@ -353,6 +423,10 @@ describe("Approvals and Secrets", () => {
     await s.shoot("02-chat-and-replies", "working", {
       path: chat(COS),
       ready: `!!document.querySelector('button[aria-label="Stop"]')`,
+    });
+    await s.shoot("02-chat-and-replies", "work-panel", {
+      path: `${chat(COS)}?panel=work`,
+      ready: hasText("Working for"),
     });
     await s.shoot("02-chat-and-replies", "working-send-waits", {
       path: chat(COS),

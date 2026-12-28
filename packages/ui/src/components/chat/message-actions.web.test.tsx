@@ -248,6 +248,38 @@ describe("selected text", () => {
     expect(screen.queryByRole("toolbar", { name: "Selected text" })).toBeNull();
   });
 
+  it("has the actions of the message only when all words are in one message", () => {
+    const reply = vi.fn();
+    const copy: MessageAction = { id: "copy", label: "Copy", places: ["selection"] };
+    const actions: MessageAction[] = [
+      { id: "reply", label: "Reply", places: ["bar", "selection"], onAction: reply },
+      copy,
+    ];
+    render(
+      <MessageSelection actions={[copy]}>
+        <ChatMessage sender="bot" text="Friday at 14:00" actions={actions} />
+        <ChatMessage sender="user" text="Thanks" actions={actions} />
+      </MessageSelection>,
+    );
+    const names = () =>
+      [...(screen.queryByRole("toolbar", { name: "Selected text" })?.children ?? [])].map((b) => b.textContent);
+    const first = screen.getByText("Friday at 14:00").firstChild!;
+    const second = screen.getByText("Thanks").firstChild!;
+    const pick = (end: Node, offset: number) =>
+      act(() => {
+        document.getSelection()!.setBaseAndExtent(first, 0, end, offset);
+        fireEvent(document, new Event("selectionchange"));
+      });
+    pick(second, 3);
+    expect(names()).toEqual(["Copy"]);
+    // Three clicks: the selection ends at the start of the next message.
+    pick(second, 0);
+    expect(names()).toEqual(["Reply", "Copy"]);
+    pick(first, 6);
+    fireEvent.click(screen.getByRole("button", { name: "Reply" }));
+    expect(reply).toHaveBeenCalledWith(expect.objectContaining({ text: "Friday" }));
+  });
+
   it("ignores text outside the bubbles", () => {
     setup();
     select(screen.getByText("After"));
