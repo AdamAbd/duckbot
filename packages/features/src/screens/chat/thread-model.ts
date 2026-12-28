@@ -838,7 +838,9 @@ export function codingDetails(a: Pick<ApprovalView, "toolName" | "input">): Appr
 export function approvalRows(a: Pick<ApprovalView, "toolName" | "input">, botName: string): ApprovalDetail[] {
   if (isTriggerChange(a.toolName)) return triggerDetails(a.input, botName);
   if (isRoutineChange(a.toolName)) return routineDetails(a.input);
-  return a.toolName === "coding_agent" ? codingDetails(a) : (appDetails(a) ?? mcpDetails(a) ?? approvalDetails(a.input));
+  return a.toolName === "coding_agent"
+    ? codingDetails(a)
+    : (appDetails(a) ?? mcpDetails(a) ?? approvalDetails(a.input));
 }
 
 /** `emailThreadId` and `email_thread_id` → `Email thread id`. */

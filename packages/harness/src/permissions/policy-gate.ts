@@ -24,7 +24,13 @@ import { toolOutputText } from "./redaction";
  *    the size, before the result reaches the Model, the stream, storage, or logs.
  */
 
-export type GateErrorCode = "policy_denied" | "not_approved" | "loop_guard" | "time_limit" | "needs_approval" | "not_available";
+export type GateErrorCode =
+  | "policy_denied"
+  | "not_approved"
+  | "loop_guard"
+  | "time_limit"
+  | "needs_approval"
+  | "not_available";
 
 export interface GateDeps {
   policy: Policy;
@@ -216,7 +222,9 @@ export function buildGatedTools(deps: GateDeps): GatedTools {
       if (level === "ask") {
         // A per-call `ask` on a tool without `needsApproval` cannot have an Approval yet.
         const hasApprovalPath =
-          tool.alwaysAsk === true || tool.asksPerCall === true || (!tool.classify && toolLevel(deps.policy, tool) === "ask");
+          tool.alwaysAsk === true ||
+          tool.asksPerCall === true ||
+          (!tool.classify && toolLevel(deps.policy, tool) === "ask");
         if (!hasApprovalPath) return block("needs_approval");
         if (!(await consume(tool, toolCallId, args, actionClass))) return block("not_approved");
       } else if (needsAutoReview(deps.policy, actionClass, tool)) {

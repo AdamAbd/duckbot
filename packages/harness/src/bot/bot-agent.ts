@@ -1062,8 +1062,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         emit: (chunk) => this.emit(active, chunk),
         resolveSecret: (name, url) => hub.resolveSecretValue(name, url),
         review: (action) => this.autoReview(settings, action, reviewRequest, active.abort.signal),
-        consumeApproval: (toolCallId, args, actionClass) =>
-          approvals.consumeForToolCall(toolCallId, args, actionClass),
+        consumeApproval: (toolCallId, args, actionClass) => approvals.consumeForToolCall(toolCallId, args, actionClass),
         ...(input.resume ? { resume: input.resume } : {}),
         takeSteer: () => {
           const steer = this.takeSteer(active);

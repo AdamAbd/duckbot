@@ -14,7 +14,11 @@ const tool = (name: string, description = "", inputSchema: unknown = {}): McpTur
 const find = async (tools: McpTurnTool[], query: string) => {
   const hub = { customMcpToolsForTurn: async () => tools } as unknown as HubPort;
   const [search] = await mcpTools(hub, presetPolicy("ask-for-changes"), { disabledServers: () => [] });
-  return (await search!.execute({ query }, {} as never)) as Array<{ tool: string; inputSchema: unknown; policy: string }>;
+  return (await search!.execute({ query }, {} as never)) as Array<{
+    tool: string;
+    inputSchema: unknown;
+    policy: string;
+  }>;
 };
 
 it("puts a match in the name before a match in the description", () => {

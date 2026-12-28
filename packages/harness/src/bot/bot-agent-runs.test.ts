@@ -2916,7 +2916,11 @@ describe("Apps, Skills and folders of one Bot", () => {
       const parts = (m.parts as Array<{ type: string }>).map((p) =>
         p.type === "tool-call" ? { ...p, name: toolName, arguments: JSON.stringify(input) } : p,
       );
-      t.db.update(schema.messages).set({ parts: parts as never }).where(eq(schema.messages.id, m.id)).run();
+      t.db
+        .update(schema.messages)
+        .set({ parts: parts as never })
+        .where(eq(schema.messages.id, m.id))
+        .run();
     }
   }
 
@@ -2931,7 +2935,9 @@ describe("Apps, Skills and folders of one Bot", () => {
     Object.assign(t.mcp[0]!, { toolName: nameNow, actionClass: classNow });
     await bot.resolveApproval(approval.id, true);
     await continued(t);
-    expect(t.mcpCalls.map((c) => [c.serverId, c.name, c.args])).toEqual(runs ? [["mcp_1", "save", { text: "Hi" }]] : []);
+    expect(t.mcpCalls.map((c) => [c.serverId, c.name, c.args])).toEqual(
+      runs ? [["mcp_1", "save", { text: "Hi" }]] : [],
+    );
     await expect(bot.resolveApproval(approval.id, true)).rejects.toThrow();
     // The old name is not there for the next Run.
     await runOf(t, bot, "Hi", { name: "get_current_model", input: {} });
