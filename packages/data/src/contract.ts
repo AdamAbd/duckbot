@@ -1031,6 +1031,20 @@ export const API = {
     response: Ok,
     summary: "Stop a sign-in. No connection stays.",
   }),
+  mcpCallback: route({
+    method: "GET",
+    path: "/api/mcp/callback",
+    body: undefined,
+    response: z.unknown(),
+    summary: "The authorization server of an MCP server returns here. It redirects to a page. Not for Surfaces.",
+  }),
+  mcpClientMetadata: route({
+    method: "GET",
+    path: "/api/mcp/client-metadata",
+    body: undefined,
+    response: z.looseObject({ client_id: z.url(), redirect_uris: z.array(z.url()) }),
+    summary: "The OAuth client of Duck Bot (Client ID Metadata Document). Public. Not for Surfaces.",
+  }),
   confirmMcpTools: route({
     method: "PUT",
     path: "/api/mcp/:id/tools",
@@ -1599,13 +1613,19 @@ export const CONSENT_PAGE_PATH = "/oauth/consent";
 export const DESKTOP_CALLBACK_URL = "duckbot://auth/callback";
 
 /** Sign-in to an MCP server (M34). The authorization server returns to this route in the browser. */
-export const MCP_CALLBACK_PATH = "/api/mcp/callback";
+export const MCP_CALLBACK_PATH = API.mcpCallback.path;
 /** The OAuth client of Duck Bot (Client ID Metadata Document). Its address is the client ID. */
-export const MCP_CLIENT_METADATA_PATH = "/api/mcp/client-metadata";
+export const MCP_CLIENT_METADATA_PATH = API.mcpClientMetadata.path;
 /** Page in the browser after the sign-in: it opens the app, or it says that the sign-in did not finish. */
 export const MCP_RETURN_PATH = "/mcp/signed-in";
 /** Deep link that gives the answer to the app. The code in it needs the PKCE verifier and the session of the app. */
 export const MCP_APP_CALLBACK_URL = "duckbot://mcp/callback";
+
+/** The answer as a query, without empty fields. `parseMcpAppCallback` reads it. */
+export function mcpCallbackQuery({ state, code, iss, error }: McpSignInCallback): string {
+  const fields = Object.entries({ state, code, iss, error }).filter((f): f is [string, string] => f[1] !== undefined);
+  return new URLSearchParams(fields).toString();
+}
 
 /** Read `duckbot://mcp/callback?state=…`. `null` for any other link. */
 export function parseMcpAppCallback(link: string): McpSignInCallback | null {

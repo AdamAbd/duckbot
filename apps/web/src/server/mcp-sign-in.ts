@@ -1,4 +1,4 @@
-import { MCP_CALLBACK_PATH, MCP_CLIENT_METADATA_PATH, MCP_RETURN_PATH } from "@duckbot/data";
+import { MCP_CALLBACK_PATH, MCP_CLIENT_METADATA_PATH, MCP_RETURN_PATH, mcpCallbackQuery } from "@duckbot/data";
 import { McpSignInCallback, type McpSignInStatus } from "@duckbot/domain";
 import { errorFields, logEvent, mcpClientMetadata, type McpSignInStart } from "@duckbot/harness";
 import type { SessionInfo } from "./auth";
@@ -52,12 +52,8 @@ export async function mcpCallback(
   const failed = `${MCP_RETURN_PATH}#failed`;
   const answer = McpSignInCallback.safeParse(Object.fromEntries(new URL(request.url).searchParams));
   if (!answer.success) return goTo(failed);
-  if (answer.data.state.startsWith("app.")) {
-    const { state, code, iss, error } = answer.data;
-    const fields = Object.entries({ state, code, iss, error }).filter((f): f is [string, string] => f[1] !== undefined);
-    // The browser keeps the fragment out of HTTP requests.
-    return goTo(`${MCP_RETURN_PATH}#${new URLSearchParams(fields).toString()}`);
-  }
+  // The browser keeps the fragment out of HTTP requests.
+  if (answer.data.state.startsWith("app.")) return goTo(`${MCP_RETURN_PATH}#${mcpCallbackQuery(answer.data)}`);
   try {
     const session = await deps.session();
     if (!session) return goTo(failed);

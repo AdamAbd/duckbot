@@ -99,6 +99,28 @@ it("`Back` during `Connecting` stops the sign-in and does not ask", async () => 
   expect(href.current).not.toContain("add=mcp");
 });
 
+it("`Back` in the last moment, while the list of servers loads, also keeps nothing", async () => {
+  let slow = false;
+  let list: ((value: unknown) => void) | undefined;
+  const { cancelMcpSignIn } = open({
+    getMcpSignIn: async () => ({ id: "mcp_1", status: "connected", problem: null }),
+    listMcpServers: () => {
+      if (!slow) return Promise.resolve([]);
+      return new Promise((resolve) => (list = resolve));
+    },
+  });
+  await connect();
+  await screen.findByText("Sign in to Records");
+  slow = true;
+  await press("Sign in");
+  await waitFor(() => expect(list).toBeDefined());
+  await press("Back");
+  await waitFor(() => expect(cancelMcpSignIn).toHaveBeenCalledWith("mcp_1"));
+  list!([SERVER]);
+  await new Promise((r) => setTimeout(r, 50));
+  expect(href.current).not.toContain("mcp=mcp_1");
+});
+
 it.each([
   ["a sign-in", SIGN_IN, "cancelMcpSignIn"],
   ["a server", SERVER, "removeMcpServer"],

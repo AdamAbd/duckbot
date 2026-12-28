@@ -1,5 +1,5 @@
-import { useApiClient } from "@duckbot/data";
-import { Spinner } from "@duckbot/ui";
+import { ApiError, useApiClient } from "@duckbot/data";
+import { Spinner, toast } from "@duckbot/ui";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef } from "react";
 import { View } from "react-native";
@@ -29,7 +29,9 @@ export default function McpCallback() {
     sent.current = true;
     void api
       .finishMcpSignIn({ state, code, iss, error })
-      .catch(() => undefined)
+      .catch((e: unknown) =>
+        toast.error(e instanceof ApiError ? e.message : "Could not finish the sign-in. Try again."),
+      )
       .then(() => returnFromAuth(router));
   }, [api, state, code, iss, error]);
   return (

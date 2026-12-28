@@ -92,7 +92,7 @@ import { APP_TOOLS_CHECKED_ON, appTools as appToolGroups } from "@duckbot/domain
 import { migrateDurableObject } from "@duckbot/db";
 import * as schema from "@duckbot/db/user-hub";
 import { Agent, getAgentByName } from "agents";
-import { and, asc, eq, isNull, lt } from "drizzle-orm";
+import { and, asc, eq, isNull, lt, lte } from "drizzle-orm";
 import { drizzle, type DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import {
   ComposioClient,
@@ -234,6 +234,7 @@ export class UserHub extends Agent<HarnessEnv> {
     this.db = drizzle(this.ctx.storage, { schema });
     this.placeOldSecrets();
     this.nameOldMcpServers();
+    this.removeOldMcpSignIns();
     this.deletions = this.createDeletions();
     void this.deletions
       .recover()
@@ -2154,10 +2155,13 @@ export class UserHub extends Agent<HarnessEnv> {
     return new McpClient({ url, ...auth, allowInsecureLocalhost: this.allowInsecureLocalhost });
   }
 
+  private mcpSignInEnded(row: McpServerRow): boolean {
+    return row.oauth !== null && row.oauthExpiresAt !== null && row.oauthExpiresAt <= Date.now();
+  }
+
   /** An access token stops without a message. Duck Bot then must not show `connected`. */
   private mcpStatus(row: McpServerRow): McpServerRow["status"] {
-    const expired = row.oauth && row.oauthExpiresAt !== null && row.oauthExpiresAt <= Date.now();
-    return expired && row.status === "connected" ? "needs-sign-in" : row.status;
+    return this.mcpSignInEnded(row) ? "needs-sign-in" : row.status;
   }
 
   private toMcp(row: typeof schema.mcpServers.$inferSelect): McpServerInfo {
@@ -2269,17 +2273,22 @@ export class UserHub extends Agent<HarnessEnv> {
     const stored: StoredMcpSignIn = { ...page.plan, state, sessionId };
     const sealed = await this.seal(stored, id, MCP_SIGN_IN);
     const expiresAt = Date.now() + MCP_SIGN_IN_TTL_MS;
-    this.db.delete(schema.mcpSignIns).where(lt(schema.mcpSignIns.expiresAt, Date.now())).run();
+    this.removeOldMcpSignIns();
     this.db.insert(schema.mcpSignIns).values({ id, name, url, status: "waiting", sealed, expiresAt }).run();
     logEvent("info", "mcp.sign_in_started", { userId: this.userId, serverId: id });
     return { id, authorizationUrl: page.authorizationUrl, expiresAt: new Date(expiresAt).toISOString() };
   }
 
+  private removeOldMcpSignIns(): void {
+    this.db.delete(schema.mcpSignIns).where(lte(schema.mcpSignIns.expiresAt, Date.now())).run();
+  }
+
   /** A sign-in that is not here any more, and has no server, expired or was stopped. */
   async mcpSignInStatus(id: string): Promise<McpSignInStatus> {
+    this.removeOldMcpSignIns();
     const row = this.db.select().from(schema.mcpSignIns).where(eq(schema.mcpSignIns.id, id)).get();
     if (row?.status === "failed") return { id, status: "failed", problem: row.problem };
-    if (row && row.expiresAt > Date.now()) return { id, status: "waiting", problem: null };
+    if (row) return { id, status: "waiting", problem: null };
     const { id: serverId } = schema.mcpServers;
     const server = this.db.select({ id: serverId }).from(schema.mcpServers).where(eq(serverId, id)).get();
     return server ? { id, status: "connected", problem: null } : { id, status: "failed", problem: NOT_FINISHED };
@@ -2298,7 +2307,7 @@ export class UserHub extends Agent<HarnessEnv> {
    * the sign-in. `sessionId` comes from the Worker, never from the callback.
    */
   async finishMcpSignIn(raw: unknown, sessionId: string): Promise<McpSignInStatus> {
-    return rpc(() => this.finishMcpSignInImpl(raw, sessionId));
+    return rpc(() => this.keepAliveWhile(() => this.finishMcpSignInImpl(raw, sessionId)));
   }
 
   private async finishMcpSignInImpl(raw: unknown, sessionId: string): Promise<McpSignInStatus> {
@@ -2362,7 +2371,7 @@ export class UserHub extends Agent<HarnessEnv> {
     const row = this.db.select().from(schema.mcpServers).where(eq(schema.mcpServers.id, id)).get();
     if (!row) throw new HubConflictError("MCP server not found");
     // The token stopped, so do not send it. The row shows it.
-    if (this.mcpStatus(row) !== row.status) return this.toMcp(row);
+    if (this.mcpSignInEnded(row)) return this.toMcp(row);
     const { client, secrets } = await this.mcpClient(row);
     let status: "connected" | "needs-sign-in" | "error" = "connected";
     let tools = row.tools as Array<McpToolReview & { inputSchema?: unknown }>;

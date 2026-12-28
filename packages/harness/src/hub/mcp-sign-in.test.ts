@@ -43,6 +43,7 @@ function world(user = "user_1", fake = createFakeServices()) {
   });
   const storage = fakeDoStorage();
   class Hub extends UserHub {
+    override keepAliveWhile = <T>(run: () => Promise<T>) => run();
     protected override mcpOAuthOptions() {
       return { resolveHost: async (host: string) => HOSTS[host] ?? ["93.184.216.35"] };
     }
@@ -179,7 +180,10 @@ it("refuses an expired state", async () => {
   const answer = await w.allow(signIn);
   vi.useFakeTimers({ now: Date.now() + 10 * 60_000, toFake: ["Date"] });
   await expect(w.finish(answer)).rejects.toThrow(refused);
+  expect(w.disk()).toContain('"status":"waiting"');
   expect(await w.hub.mcpSignInStatus(signIn.id)).toMatchObject({ status: "failed" });
+  // Its sealed values go too.
+  expect(w.disk()).not.toContain('"status":"waiting"');
   await noConnection(w);
 });
 
@@ -383,6 +387,12 @@ it("shows a connection whose token stopped as `needs-sign-in`, and gives its too
   w.oauth.tokens.clear();
   await expect(w.hub.callCustomMcpTool(id, "lookup", {}, "c1")).rejects.toThrow("needs sign-in");
   expect(await status()).toEqual(["needs-sign-in"]);
+  // Also after a refused token, an expired one is never sent.
+  vi.useFakeTimers({ now: Date.now() + 3600_000, toFake: ["Date"] });
+  const count = w.sent.length;
+  expect((await w.hub.refreshCustomMcpServer(id)).status).toBe("needs-sign-in");
+  expect(w.sent).toHaveLength(count);
+  vi.useRealTimers();
 
   const second = world();
   const other = await second.connect();

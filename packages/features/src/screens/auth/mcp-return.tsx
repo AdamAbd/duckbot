@@ -1,4 +1,4 @@
-import { MCP_APP_CALLBACK_URL, parseMcpAppCallback } from "@duckbot/data";
+import { MCP_APP_CALLBACK_URL, mcpCallbackQuery, parseMcpAppCallback } from "@duckbot/data";
 import { useEffect, useRef, useState } from "react";
 import { AuthNotice } from "./auth-notice";
 
@@ -6,8 +6,7 @@ import { AuthNotice } from "./auth-notice";
 export function mcpAppCallback(fragment: string): string | null {
   const answer = parseMcpAppCallback(`${MCP_APP_CALLBACK_URL}?${fragment.slice(1)}`);
   if (!answer?.state.startsWith("app.")) return null;
-  const fields = Object.entries(answer).filter((f): f is [string, string] => f[1] !== undefined);
-  return `${MCP_APP_CALLBACK_URL}?${new URLSearchParams(fields).toString()}`;
+  return `${MCP_APP_CALLBACK_URL}?${mcpCallbackQuery(answer)}`;
 }
 
 /**

@@ -94,12 +94,16 @@ function useSignIn(onDone: (id: string) => void) {
   );
   useEffect(() => {
     if (!data || data.id !== running.current || data.status === "waiting") return;
-    running.current = null;
     if (data.status === "connected") {
-      // The review reads the list, and an old list does not have this server.
-      void qc.refetchQueries({ queryKey: queryKeys.mcp, exact: true, type: "all" }).then(() => done.current(data.id));
+      // The review reads the list, and an old list does not have this server. `Back` still stops it here.
+      void qc.refetchQueries({ queryKey: queryKeys.mcp, exact: true, type: "all" }).then(() => {
+        if (running.current !== data.id) return;
+        running.current = null;
+        done.current(data.id);
+      });
       return;
     }
+    running.current = null;
     setSignIn(null);
     setOpened(false);
     setError(data.problem);

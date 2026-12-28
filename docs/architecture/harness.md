@@ -62,6 +62,7 @@ Duck Bot follows **API over Browser**. A Bot always selects the most structured 
   - **Checks:** Each address in the sign-in data must be public HTTPS, and its DNS answer must be a public IP. No request follows a redirect to a different origin. The `issuer` and the `resource` must match. The server must list PKCE `S256`.
   - **Callback:** `/api/mcp/callback` accepts one `state` for 10 minutes, one time. It must come from the User and the session that started the sign-in.
   - **Desktop and mobile:** The vendor page opens in the system browser, which has a different session. The callback gives the answer to the app in `duckbot://mcp/callback`. The app finishes the sign-in with its own session.
+  - **Known limit:** An authorization server can send no `iss` value. Duck Bot then cannot detect a bad MCP server that sends the User to the sign-in page of a different vendor. The code of that vendor can go to the bad server. The page shows the host of the first sign-in page.
   - **Storage:** `UserHub` encrypts the tokens, the client secret, the PKCE verifier, and the `state` with the Vault encryption. Duck Bot removes these tokens from tool texts, results, and errors.
   - **Stop:** `Back` during `Connecting` stops the sign-in and saves no connection. Duck Bot saves a server only after the sign-in gives its tool list.
   - **End:** An expired or refused token sets `needs-sign-in`. Duck Bot never sends an expired token.
