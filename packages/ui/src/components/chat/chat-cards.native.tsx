@@ -1,9 +1,8 @@
-import { ChevronDown, ChevronUp, CircleAlert, TriangleAlert } from "lucide-react-native";
+import { ChevronDown, ChevronUp, TriangleAlert } from "lucide-react-native";
 import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { Icon, Text, cn } from "../../lib/rn";
-import { CardActions, ThreadCard } from "../card/thread-card.native";
-import { Alert, AlertDescription, AlertTitle } from "../ui/alert.native";
+import { ThreadCard } from "../card/thread-card.native";
 import { Button } from "../ui/button.native";
 import { Checkbox } from "../ui/checkbox.native";
 import { Field, FieldError, FieldLabel } from "../ui/field.native";
@@ -16,43 +15,19 @@ import type {
   DockedQuestionProps,
   ErrorCardProps,
   FormCardProps,
-  ModelErrorProps,
   PlanCardProps,
   RoundLimitProps,
 } from "./chat-cards.types";
 
-/** A turn or Routine run failed: one card, a red status text, one Outline button. */
+/** A turn or Routine run failed: one card, a red status text, and at most one Outline button. */
 export function ErrorCard({ title, description, onRetry, retryLabel = "Try again", className }: ErrorCardProps) {
   return (
     <ThreadCard
       className={className}
       title={<Text className="font-medium text-destructive">{title}</Text>}
       description={description}
-      secondaryAction={{ label: retryLabel, onAction: onRetry }}
+      secondaryAction={onRetry ? { label: retryLabel, onAction: onRetry } : undefined}
     />
-  );
-}
-
-/** Model call failed: Alert, then `Update key` and `Try again` (Outline). */
-export function ModelError({
-  title = "Your model key was rejected",
-  description = "Update it in Settings. Your message is saved.",
-  onRetry,
-  onUpdateKey,
-  className,
-}: ModelErrorProps) {
-  return (
-    <View className={cn("w-full flex-col gap-3", className)}>
-      <Alert variant="destructive">
-        <Icon as={CircleAlert} className="text-destructive" />
-        <AlertTitle>{title}</AlertTitle>
-        <AlertDescription>{description}</AlertDescription>
-      </Alert>
-      <CardActions
-        primaryAction={{ label: "Update key", onAction: onUpdateKey }}
-        {...(onRetry ? { secondaryAction: { label: "Try again", onAction: onRetry } } : {})}
-      />
-    </View>
   );
 }
 

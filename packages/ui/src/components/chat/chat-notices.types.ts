@@ -30,8 +30,6 @@ export interface ConnectionNoticeProps {
 }
 
 export interface JumpButtonProps {
-  /** `needs-you` wins over `new-reply`. */
-  kind: "new-reply" | "needs-you";
   onJump?: () => void;
   className?: string;
 }

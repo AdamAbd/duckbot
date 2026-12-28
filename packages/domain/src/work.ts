@@ -44,6 +44,21 @@ export const WorkStep = z.object({
 });
 export type WorkStep = z.infer<typeof WorkStep>;
 
+/** Why a turn needs the User. The Error Card gets its one button from it (chat.md "Other Designed States"). */
+export const TurnProblem = z.discriminatedUnion("code", [
+  /** The key is missing, or the vendor refused it. `vendor`: the provider to open in Settings. */
+  z.object({ code: z.literal("model_key"), vendor: z.string().nullable() }),
+  /** The sign-in of the App expired. `app`: its toolkit slug. */
+  z.object({ code: z.literal("app_sign_in"), app: z.string(), name: z.string() }),
+]);
+export type TurnProblem = z.infer<typeof TurnProblem>;
+
+/** The longest text of one User message in direct chat. */
+export const MAX_USER_MESSAGE_CHARS = 32_000;
+
+/** The id of a User message in direct chat. The run id of its frame is the idempotency key. */
+export const userMessageId = (runId: string) => `usr_${runId}`;
+
 /** One work turn (one Worked Trace row). */
 export const TurnState = z.object({
   runId: Id,
@@ -61,6 +76,8 @@ export const TurnState = z.object({
   startedAt: Timestamp,
   endedAt: Timestamp.nullable().default(null),
   steps: z.array(WorkStep).default([]),
+  /** Absent from an older server. An older app reads a code that it does not know as no problem. */
+  problem: TurnProblem.nullish().catch(null),
   /**
    * M5 Handoff: the Bot that does delegated work shown in this thread (Worked Trace `actor`).
    * Null for the thread's own Bot.

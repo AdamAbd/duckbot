@@ -41,5 +41,9 @@ export const migrations: DoMigration[] = [
   {
     "tag": "0009_lovely_stryfe",
     "sql": "CREATE TABLE `reactions` (\n\t`message_id` text NOT NULL,\n\t`author` text NOT NULL,\n\t`emoji` text NOT NULL,\n\t`created_at` integer NOT NULL,\n\tPRIMARY KEY(`message_id`, `author`)\n);\n"
+  },
+  {
+    "tag": "0010_classy_scarecrow",
+    "sql": "ALTER TABLE `turns` ADD `problem` text;"
   }
 ];

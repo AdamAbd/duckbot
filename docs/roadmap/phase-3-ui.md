@@ -59,8 +59,8 @@ The owner closed the open questions of 21 tickets. The code has only the changes
 | Approval buttons | `Approve` is first and `Deny` is second on each card, also on the docked card. | [#46](https://github.com/AdamAbd/duckbot/issues/46) |
 | Approval status | The label is `Needs your Approval` on each screen. | [#46](https://github.com/AdamAbd/duckbot/issues/46), [#61](https://github.com/AdamAbd/duckbot/issues/61) |
 | Secret request | The card shows `Not now`, in chat and on Desk. It cancels the request and shows `Not added`. The Bot gets this result. The card also shows the host, for example `Used only with api.github.com`. After `Save`, the Bot also gets the result. A Group and a Channel show the card in the conversation. Done on web and Desktop. | [#47](https://github.com/AdamAbd/duckbot/issues/47), [#128](https://github.com/AdamAbd/duckbot/issues/128) |
-| Jump button | The button shows only `New reply`. The docked Approval already asks the User. | [#53](https://github.com/AdamAbd/duckbot/issues/53) |
-| Error actions | A Model key error opens its provider. An App with an expired sign-in shows `Reconnect <App>`. All other errors show `Try again`. | [#53](https://github.com/AdamAbd/duckbot/issues/53) |
+| Jump button | The button shows only `New reply`. The docked Approval already asks the User. Done. | [#53](https://github.com/AdamAbd/duckbot/issues/53) |
+| Error actions | A Model key error opens its provider. An App with an expired sign-in shows `Reconnect <App>`. All other errors show `Try again`. Done on web and Desktop. | [#53](https://github.com/AdamAbd/duckbot/issues/53) |
 | Sources | Not in this phase. No server data supplies them. A later ticket can add them. | [#53](https://github.com/AdamAbd/duckbot/issues/53) |
 | Number of Bots | A User can have any number of Bots. Copies of shared and ready-made Bots have no limit. Done on the server. | M28, M46 |
 | Bot tint | The palette has eight tints. The server gives a new Bot the tint that the Bots of the User use least, and saves it. A User with more than eight Bots sees a tint two times. The User cannot change the tint in M21. Done. | [#49](https://github.com/AdamAbd/duckbot/issues/49) |
@@ -280,8 +280,8 @@ Each shared component must keep one prop contract with `.web.tsx` and `.native.t
 **Exit criteria**
 
 - [x] Bot bubbles have a tint in Groups and stay grey in direct chat, in light and dark.
-- [ ] The draft and the scroll position stay when the User stops a turn.
-- [ ] Streaming, refusal, reconnect and an expired Approval pass on each Surface.
+- [ ] The draft and the scroll position stay when the User stops a turn. Web and Desktop Linux: done ([#53](https://github.com/AdamAbd/duckbot/issues/53)). Mobile: not tested on a device.
+- [ ] Streaming, refusal, reconnect and an expired Approval pass on each Surface. Web and Desktop Linux: done ([#53](https://github.com/AdamAbd/duckbot/issues/53)). Mobile: not tested on a device.
 - [ ] Deny stays visible, and the Approval card shows its result.
 
 ### M22 · Work

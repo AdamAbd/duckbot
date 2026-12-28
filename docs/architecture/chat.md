@@ -280,10 +280,22 @@ These states have Figma screens. Each one uses the components in [ADR 0011](../a
 
 - **Approval during a Turn**. Show one inline card. Dock it above the Composer only when the card leaves the visible area. The docked card shows `Approve`, `Deny`, and `Show all values`, which opens the inline card. If the User must read the values first, it shows `Show` and `Deny`.
 - **Question from the Bot:** The question attaches to the Composer, and the User answers there.
-- **Scroll position:** Chat opens at the latest message. New text stays above the Composer until the User scrolls up.
-- **Jump button:** When the User scrolls up, a button shows `New reply`. It has no text for an Approval, because the docked Approval card already asks the User.
-- **Error in the thread:** One error card with one button. A Model key error opens its provider. An App with an expired sign-in shows `Reconnect <App>`. All other errors show `Try again`.
-- **Connection lost:** A notice shows after a short delay, not on the first dropped frame.
+- **Scroll position:** Chat opens at the latest message. A short chat starts directly above the Composer, with the empty space at the top. New text stays above the Composer until the User scrolls up. After that, no new text and no `Stop` moves the messages.
+- **Stop:** The draft, the scroll position, and the part of the reply that the Bot wrote stay.
+- **Jump button:** The User scrolled up, and a reply comes or becomes longer. A button shows `New reply` and goes to the end. It has no text for an Approval, because the docked Approval card already asks the User.
+- **Error in the thread:** One error card with one button. A Model key error shows `Update key` and opens its provider. An App with an expired sign-in shows `Reconnect <App>`. All other errors show `Try again`.
+  - The server saves the reason with the Turn (`problem` of `TurnState` in [work.ts](../../packages/domain/src/work.ts)), so the card stays after a reload.
+  - After a failed App tool, the server asks Composio one time if the sign-in still works.
+  - After the User repairs the key or the sign-in, the card shows `Try again`. An older reply has no `Try again`, because a new try repeats only the newest message.
+  - A switch to the Backup Model is a notice without a button. The Bot answered.
+- **History does not load:** An error with `Try again`, and not an empty chat. If the chat already shows messages, they stay below the error.
+- **Connection lost:** A notice shows after 1.5 seconds, not on the first dropped frame. The Composer continues to work.
+  - After the reconnection, each Surface reads the messages and the state again. An event that came while the socket was down is not sent again.
+  - `Retry` and `Edit` delete the old reply, so they do not wait for the connection. A message tells the User to try again.
+- **Message not sent in direct chat:** The message stays on the device until the server confirms it.
+  - The Run ID of the message is its idempotency key. A new connection sends the message again, and the server saves it one time.
+  - A message also goes out after the User leaves the chat.
+  - If the app closed before the confirmation, the message shows above the Composer with `Discard` and `Retry`.
 - **Message not sent in a Group, a Channel, or a Thread:** The text returns to the Composer with an error and `Retry`.
   - `Retry` uses the same [idempotency key](../../packages/data/README.md#idempotency-key). A lost answer creates no second message.
   - If the Composer has newer text, that text stays. The failed message shows above the Composer with `Discard` and `Retry`.

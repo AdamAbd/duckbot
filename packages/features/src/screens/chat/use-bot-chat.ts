@@ -1,4 +1,5 @@
 import {
+  ApiError,
   DUCKBOT_EVENTS,
   activeTurn,
   createLiveStore,
@@ -14,13 +15,16 @@ import {
   useStopRun,
   useTurns,
 } from "@duckbot/data";
-import type { CodingRun, Quote, TurnState } from "@duckbot/domain";
+import { MAX_USER_MESSAGE_CHARS, userMessageId, type CodingRun, type Quote, type TurnState } from "@duckbot/domain";
 import { useChat } from "@tanstack/ai-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "@duckbot/ui";
+import { useUserText } from "../../app/config";
 import type { ReadyMessage } from "./chat-uploads";
-import { BotSocket, messageProps, type SocketStatus } from "./bot-socket";
+import { BotSocket, messageProps, newId, type SocketStatus } from "./bot-socket";
+import { surfaceLoad } from "../bots/surface-load";
+import { useOutbox, type Deliver } from "./outbox";
 import type { OverlayMessage, PendingUserMessage, ThreadInput } from "./thread-model";
 
 /**
@@ -28,14 +32,19 @@ import type { OverlayMessage, PendingUserMessage, ThreadInput } from "./thread-m
  * live events) plus a live overlay of the streaming reply from `useChat` over one persistent
  * socket. Every send, steer, retry, edit and stop goes through the socket or REST; the hook never
  * marks anything done on its own.
+ *
+ * `draftKey` is the key of the Composer draft. The outbox with this key keeps each User message until
+ * the server confirms it.
  */
-export function useBotChat(bot: string, threadId = "main") {
+export function useBotChat(bot: string, draftKey = `bot.${bot}`, threadId = "main") {
   const api = useApiClient();
   const platform = usePlatform();
   const qc = useQueryClient();
+  const userText = useUserText();
+  const { outbox, items: unsent } = useOutbox(draftKey);
   const socket = useMemo(
-    () => new BotSocket({ api, bot, bearer: platform.tokens !== null }),
-    [api, bot, platform.tokens],
+    () => new BotSocket({ api, bot, bearer: platform.tokens !== null, maySend: () => userText.isOpen }),
+    [api, bot, platform.tokens, userText],
   );
   const store = useMemo(() => createLiveStore(), [socket]);
   const [status, setStatus] = useState<SocketStatus>(socket.status);
@@ -82,7 +91,7 @@ export function useBotChat(bot: string, threadId = "main") {
     return () => {
       offStatus();
       offChunk();
-      socket.stop();
+      socket.leave();
     };
   }, [socket, store, qc, bot, threadId]);
 
@@ -116,23 +125,30 @@ export function useBotChat(bot: string, threadId = "main") {
   const everPersisted = useRef(new Set<string>());
   for (const m of messages.data ?? []) everPersisted.current.add(m.id);
 
-  // Drop optimistic messages once the server has them.
+  // Drop optimistic and unsent messages once the server has them.
   useEffect(() => {
-    const persisted = messages.data ?? [];
+    const saved = new Set((messages.data ?? []).map((m) => m.id));
+    for (const { key } of outbox.getItems()) {
+      if (!saved.has(userMessageId(key))) continue;
+      socket.confirm(key);
+      outbox.remove(key);
+    }
     setPending((list) => {
-      const next = list.filter(
-        (p) =>
-          !persisted.some(
-            (m) =>
-              m.role === "user" &&
-              (m.runId === p.runId ||
-                (Date.parse(m.createdAt) >= p.createdAt - 5000 &&
-                  m.parts.some((x) => x.type === "text" && x.content === p.text))),
-          ),
-      );
+      const next = list.filter((p) => !saved.has(userMessageId(p.runId)));
       return next.length === list.length ? list : next;
     });
-  }, [messages.data]);
+  }, [messages.data, outbox, socket, unsent]);
+
+  // Messages from before the User left this chat are only in the outbox.
+  const allPending = useMemo(() => {
+    const failed = new Set(unsent.flatMap((i) => (i.status === "failed" ? [i.key] : [])));
+    const shown = pending.filter((p) => !failed.has(p.runId));
+    const known = new Set(shown.map((p) => p.runId));
+    const others = unsent
+      .filter((i) => i.status === "sending" && !known.has(i.key))
+      .map(({ key, text, quote, createdAt }) => ({ runId: key, text, quote, createdAt }));
+    return [...shown, ...others].sort((a, b) => a.createdAt - b.createdAt);
+  }, [pending, unsent]);
 
   const mergedTurns = useMemo(() => {
     const byRun = new Map<string, ThreadInput["turns"][number]>();
@@ -172,17 +188,47 @@ export function useBotChat(bot: string, threadId = "main") {
     if (still.length !== stopping.size) setStopping(new Set(still));
   }, [mergedTurns, stopping]);
 
-  const send = useCallback(
-    ({ text, project, quote }: ReadyMessage) => {
-      const runId = socket.sendText({
-        text,
-        threadId,
-        forwardedProps: messageProps({ project, quote }),
-      });
-      setPending((list) => [...list, { runId, text, quote, createdAt: Date.now() }]);
-      return runId;
+  const deliver: Deliver = useCallback(
+    async (text, runId, quote, project) => {
+      // A frame that is too large can close the socket, so it must not go out again and again.
+      if (text.length > MAX_USER_MESSAGE_CHARS) throw new ApiError(400, "bad_request", "This message is too long.");
+      const off = userText.onClose(() => socket.discard());
+      try {
+        await socket.deliver({ text, runId, threadId, forwardedProps: messageProps({ project, quote }) });
+      } finally {
+        off();
+      }
     },
-    [socket, threadId],
+    [socket, threadId, userText],
+  );
+  /** The outbox has the message before `first` starts, so the message stays when the User leaves the chat. */
+  const send = useCallback(
+    ({ text, project, quote }: ReadyMessage, first?: () => Promise<unknown>) => {
+      const key = newId("run");
+      setPending((list) => [...list, { runId: key, text, quote, createdAt: Date.now() }]);
+      outbox.send({ key, markdown: text, text, quote, ...(project ? { project } : {}) }, async (...message) => {
+        await first?.().catch(() => {});
+        await deliver(...message);
+      });
+    },
+    [outbox, deliver],
+  );
+  const resend = useCallback(
+    (key: string) => {
+      const item = outbox.getItems().find((i) => i.key === key);
+      if (!item) return;
+      const { text, quote, createdAt } = item;
+      setPending((list) => [...list.filter((p) => p.runId !== key), { runId: key, text, quote, createdAt }]);
+      outbox.retry(key, deliver);
+    },
+    [outbox, deliver],
+  );
+  const discard = useCallback(
+    (key: string) => {
+      setPending((list) => list.filter((p) => p.runId !== key));
+      outbox.remove(key);
+    },
+    [outbox],
   );
   const retry = useCallback(() => socket.retry(threadId), [socket, threadId]);
   const edit = useCallback(
@@ -218,8 +264,14 @@ export function useBotChat(bot: string, threadId = "main") {
 
   return {
     status,
-    loading: messages.isPending || turns.isPending,
-    loadError: messages.error ?? turns.error,
+    load:
+      messages.data && turns.data
+        ? "ready"
+        : surfaceLoad(messages) === "failed" || surfaceLoad(turns) === "failed"
+          ? "failed"
+          : "loading",
+    /** The messages on the screen can be old. */
+    refreshFailed: Boolean(messages.error ?? turns.error),
     refetchAll,
     input: {
       messages: messages.data ?? [],
@@ -229,7 +281,7 @@ export function useBotChat(bot: string, threadId = "main") {
       overlay,
       everPersisted: everPersisted.current,
       removedIds: live.removedIds,
-      pending,
+      pending: allPending,
       readIds,
       liveSecrets,
       liveReactions: live.reactions,
@@ -241,6 +293,9 @@ export function useBotChat(bot: string, threadId = "main") {
     store,
     active,
     send,
+    failed: unsent.filter((i) => i.status === "failed"),
+    resend,
+    discard,
     retry,
     edit,
     stop: stopActive,

@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ComponentType, ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { ThreadCardProps } from "../components/card/thread-card.types";
-import type { ErrorCardProps, ModelErrorProps } from "../components/chat/chat-cards.types";
+import type { ErrorCardProps } from "../components/chat/chat-cards.types";
 import type { DeskCardProps } from "../components/desk/desk-card.types";
 import type { ActionBarProps } from "../components/page/action-bar.types";
 import type { DetailHeaderProps, LogoTileProps } from "../components/page/detail-header.types";
@@ -31,7 +31,6 @@ export interface SharedParts {
   ListRow: ComponentType<ListRowProps>;
   ListSection: ComponentType<ListSectionProps>;
   LogoTile: ComponentType<LogoTileProps>;
-  ModelError: ComponentType<ModelErrorProps>;
   SectionHeader: ComponentType<SectionHeaderProps>;
   ThreadCard: ComponentType<ThreadCardProps>;
 }
@@ -121,11 +120,11 @@ export function sharedPartsSuite(platform: string, p: SharedParts) {
       expect(buttons()).toEqual(["Go", "Change"]);
       expect(document.querySelector(".justify-end")).toBeNull();
       cleanup();
-      const { rerender } = render(<p.ModelError onRetry={() => undefined} />);
-      expect(buttons()).toEqual(["Update key", "Try again"]);
+      const { rerender } = render(<p.ErrorCard title="Failed" description="No answer." onRetry={() => undefined} />);
+      expect(buttons()).toEqual(["Try again"]);
       // Work that cannot start again, for example an email Run.
-      rerender(<p.ModelError />);
-      expect(buttons()).toEqual(["Update key"]);
+      rerender(<p.ErrorCard title="Failed" description="No answer." />);
+      expect(screen.queryByRole("button")).toBeNull();
     });
 
     it.each([

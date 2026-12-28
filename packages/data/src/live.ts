@@ -67,7 +67,10 @@ export function emptyLiveState(): LiveState {
 export function reduceLive(state: LiveState, event: DuckbotEvent): LiveState {
   switch (event.name) {
     case DUCKBOT_EVENTS.hello: {
-      const turns = { ...state.turns };
+      // A Turn that is not in the list ended while the socket was down. The HTTP query has its result.
+      const turns = Object.fromEntries(
+        Object.entries(state.turns).filter(([, t]) => t.status !== "working" && t.status !== "waiting"),
+      );
       for (const t of event.value.activeTurns) {
         turns[t.runId] = { ...t, origin: t.origin, steps: t.steps };
       }

@@ -236,7 +236,7 @@ Linking does not start the Computer. A Run can start it later.
 
 M3: `useComputers` (polls presence every 15 s), `useComputerAction`, `useConfirmPairing`, `useRevokeDesktop`, `useDetectDesktopAgents`, `useCodingRuns`, `useCodingRun`, `useStartCodingRun`, `useStopCodingRun`, `useLiveCodingRun(bot, runId, store)` (stored output plus live `duckbot.coding-output` chunks, in `seq` order).
 
-M5/M6: `useCreateBot`, `useUpdateBot`, `useDeleteBot`, `usePauseBot`, `useOpenHandoffs(bots, workKey)`, `useDelegationAction`, `useShareLongTerm`, `useGroups`, `useGroupState`, `useCreateGroup`, `useUpdateGroup`, `useDeleteGroup`, `usePostGroupMessage`, `useGroupRoundActions` (`continueRounds`, `requestSummary`), `useChannels`, `useChannelState`, `useThread(channel, thread | null)`, `useCreateChannel`, `useUpdateChannel`, `useDeleteChannel`, `usePostThread`, `usePostReply`, `useSetThreadLabels`, `useContinueThread`, `useSetChannelSubscriptions`, `useReports`, `useRevokeReport`, `useSurfaceLive(kind, key)` (opens the Group or Channel socket, refetches on each event, reconnects after 2 s).
+M5/M6: `useCreateBot`, `useUpdateBot`, `useDeleteBot`, `usePauseBot`, `useOpenHandoffs(bots, workKey)`, `useDelegationAction`, `useShareLongTerm`, `useGroups`, `useGroupState`, `useCreateGroup`, `useUpdateGroup`, `useDeleteGroup`, `usePostGroupMessage`, `useGroupRoundActions` (`continueRounds`, `requestSummary`), `useChannels`, `useChannelState`, `useThread(channel, thread | null)`, `useCreateChannel`, `useUpdateChannel`, `useDeleteChannel`, `usePostThread`, `usePostReply`, `useSetThreadLabels`, `useContinueThread`, `useSetChannelSubscriptions`, `useReports`, `useRevokeReport`, `useSurfaceLive(kind, key)` (opens the Group or Channel socket, refetches on each event and each connection, reconnects after 2 s).
 
 M7: `useTasks(query, { refetchInterval? })` (`label` filter), `useTask(task | null)`, `useCreateTask`, `useMoveTask` (moves the card at once and rolls back when the server refuses), `useUpdateTask`, `useReleaseTask`, `useLinkTaskThread`, `useUnlinkTaskThread`, `useAgents`, `useRevokeAgent`, `useConsentInfo`, `useDecideConsent`. Helper: `signedOAuthQuery(search)` (the signed query of a sign-in or consent page; the client `signInEmail` with `oauthQuery` continues an agent's authorization and returns `{ url }`).
 
@@ -254,6 +254,8 @@ Frames use the `@tanstack/ai` WebSocket encoding, so `webSocket()` from `@tansta
 
 - **Client to server:**
   - `RunFrame`: an AG-UI `RunAgentInput`. The server uses only the newest user message. History comes from DO SQLite.
+    - The `runId` is the idempotency key of the message. The server saves the message with the id `userMessageId(runId)`. The same `runId` again saves nothing and starts nothing. It returns `duckbot.thread-updated` with that id.
+    - A message that is too long returns `RUN_ERROR` with the code `bad_request` and its `runId`.
     - A message sent while a turn works is a steer: it is stored as `waiting` (the UI shows `Waiting…`) and the Bot reads it before its next step (`duckbot.steer-read`). There is no queue.
     - `resume` answers Approvals (useChat `resolveInterrupts`). The ApprovalStore confirms first; the run then continues once.
     - `forwardedProps: retryForwardedProps()` replaces the last Bot reply. `editForwardedProps(messageId)` changes the last User message. Both are refused (`duckbot.error`) while a turn works.
@@ -270,7 +272,7 @@ Frames use the `@tanstack/ai` WebSocket encoding, so `webSocket()` from `@tansta
 | `duckbot.hello` | `{ activeTurns }`, once on connect. Send a `SyncFrame` for each. |
 | `duckbot.thread-updated` | `{ threadId, messageId, removed? }`. Refetch `listMessages`. After Retry or Edit, `removed` has the ids of the deleted replies and their Turns: hide them at once. |
 | `duckbot.reaction-updated` | `{ threadId, messageId, reactions }`. The Reactions of one message changed. Refetch `listMessages`. |
-| `duckbot.turn-status` | `{ runId, threadId, status, step, failedSteps, origin, ... }`. `status`: `working`, `waiting`, `done`, `stopped`, `failed`. |
+| `duckbot.turn-status` | `{ runId, threadId, status, step, failedSteps, origin, problem?, ... }`. `status`: `working`, `waiting`, `done`, `stopped`, `failed`. `problem`: what the User must repair (a Model key, or the sign-in of an App). |
 | `duckbot.work-step` | `{ threadId, step }`. One Worked Trace step (labels only, never thinking text). |
 | `duckbot.approval-updated` | `{ approvalId, status, runId }`. Show "Approved" only after this event. |
 | `duckbot.secret-requested` | `{ requestId, runId }`. Show the masked card. |

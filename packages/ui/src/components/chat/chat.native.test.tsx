@@ -27,6 +27,7 @@ const { ChatMessage } = await import("./chat-message.native");
 const { Toaster, toast } = await import("../ui/sonner.native");
 const { AttachmentTile } = await import("./attachment-tile.native");
 const { WorkedTrace } = await import("./worked-trace.native");
+const { MessageList } = await import("./message-list.native");
 const { ChoiceListCard } = await import("./chat-cards.native");
 const { ApprovalCard } = await import("../trust/approval.native");
 const { DeskCard } = await import("../desk/desk-card.native");
@@ -36,6 +37,15 @@ const { Quote } = await import("./quote.native");
 const { PanResponder } = await import("../../test/rn-mock.native");
 
 afterEach(cleanup);
+
+it("native: a short chat starts directly above the Composer", () => {
+  const items = ["one", "two"].map((id) => ({ id, node: id }));
+  const { rerender } = render(<MessageList items={items} label="Chat" />);
+  const top = () => ["one", "two"].map((id) => screen.getByText(id).closest(".mt-auto") !== null);
+  expect(top()).toEqual([true, false]);
+  rerender(<MessageList items={items} label="Thread" startAt="start" />);
+  expect(top()).toEqual([false, false]);
+});
 
 describe("native Reply and Quote", () => {
   type Swipe = Record<string, (event: null, move: { dx: number; dy: number }) => unknown>;
