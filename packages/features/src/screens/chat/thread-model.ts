@@ -379,6 +379,38 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
     pushSegments(item, runId, segments);
   }
 
+  // Optimistic User messages, each followed by its turn.
+  const unsaved = input.pending.filter((p) => !persistedIds.has(userMessageId(p.runId)));
+  let placed = 0;
+  const placePending = (count: number) => {
+    for (; placed < count; placed++) {
+      const p = unsaved[placed]!;
+      items.push({
+        kind: "user",
+        id: `pending:${p.runId}`,
+        text: p.text,
+        quote: p.quote,
+        waiting: false,
+        pending: true,
+        createdAt: p.createdAt,
+      });
+      if (turns.has(p.runId)) itemFor(p.runId, p.createdAt);
+    }
+  };
+  /** This run, then the runs that it continues. */
+  const withParents = (runId: string): string[] => {
+    const ids: string[] = [];
+    for (let id: string | null | undefined = runId; id && ids.length < 16; id = turns.get(id)?.parentRunId)
+      ids.push(id);
+    return ids;
+  };
+  /** The reply can come before the list has the User message that it answers: that message goes first. */
+  const placeQuestionOf = (runId: string) => {
+    for (const id of withParents(runId)) placePending(unsaved.findIndex((p) => p.runId === id) + 1);
+  };
+  // The Bot read these steer messages, so its next text answers them.
+  placePending(unsaved.map((p) => input.readIds.has(userMessageId(p.runId))).lastIndexOf(true) + 1);
+
   // Live overlay: assistant messages still streaming, or done while the saved message still loads.
   const reactable = new Map<string, BotSegment>();
   // A reply can stream as more messages. The server saves them as one, with the id of the first.
@@ -398,6 +430,7 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
     const ended = turn !== undefined && !ACTIVE.has(turn.status);
     // Also after Stop or a failure, the part of the reply that the User read stays until its saved message loads.
     if (ended && (savedReplies.has(o.runId) || isGone(turn))) continue;
+    placeQuestionOf(o.runId);
     const item = replyItemFor(o.runId, input.now, o.id);
     const replyId = replyIds.get(o.runId) ?? o.id;
     const segments = textOf(o, !ended, replyId);
@@ -413,25 +446,13 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
   // while their parent is still the newest item: their status ends the lineage.
   for (const t of visibleTurns) {
     if (lineageOf.has(t.runId) || input.pending.some((p) => p.runId === t.runId)) continue;
+    placeQuestionOf(t.runId);
     const parent = t.parentRunId ? lineageOf.get(t.parentRunId) : undefined;
     if (ACTIVE.has(t.status) || (parent && (parent === lastItem() || isEmailRun(t.runId))))
       itemFor(t.runId, time(t.startedAt));
   }
 
-  // Optimistic User messages, each followed by its turn.
-  for (const p of input.pending) {
-    if (persistedIds.has(userMessageId(p.runId))) continue;
-    items.push({
-      kind: "user",
-      id: `pending:${p.runId}`,
-      text: p.text,
-      quote: p.quote,
-      waiting: false,
-      pending: true,
-      createdAt: p.createdAt,
-    });
-    if (turns.has(p.runId)) itemFor(p.runId, p.createdAt);
-  }
+  placePending(unsaved.length);
 
   // Approvals and live Secret requests attach to their run's lineage.
   const placedSecrets = new Set<string>();
@@ -440,13 +461,7 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
   // Approvals of the turn first, then each Coding Agent Run it started, with that Run's own
   // permission Approvals (they carry the Coding Run id) right under its card.
   // A continuation turn with no message of its own is not placed: use its nearest placed parent.
-  const placedTurn = (runId: string): string | undefined => {
-    for (let id: string | null | undefined = runId, hops = 0; id && hops < 16; hops++) {
-      if (lineageOf.has(id)) return id;
-      id = turns.get(id)?.parentRunId;
-    }
-    return undefined;
-  };
+  const placedTurn = (runId: string) => withParents(runId).find((id) => lineageOf.has(id));
   const codingRunIds = new Set((input.codingRuns ?? []).map((r) => r.id));
   const sortedApprovals = [...input.approvals].sort((x, y) => time(x.createdAt) - time(y.createdAt));
   const placeApproval = (a: ApprovalView, runId: string) => {

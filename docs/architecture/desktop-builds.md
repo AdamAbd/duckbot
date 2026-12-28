@@ -43,6 +43,7 @@ The local certificate does not provide Apple notarization. This setting does not
 | Coding Agent lookup | `PATH`, then user folders (`~/.local/bin`, `~/.claude/local`, `~/.npm-global/bin`, `~/.bun/bin`, `~/.volta/bin`, ...) and `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin` | `PATH` with `PATHEXT`: `.exe` first, then `.cmd` (npm wrappers), then the rest; then `%APPDATA%\npm`, `%LOCALAPPDATA%\Programs`, `%LOCALAPPDATA%\Volta\bin`, `~\.local\bin`, `~\.bun\bin` | Same as macOS |
 | Agent environment | `PATH`, `HOME`, `LANG`, `TMPDIR`, `USER` | Also `SYSTEMROOT`, `SYSTEMDRIVE`, `WINDIR`, `COMSPEC`, `PATHEXT`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `PROGRAMDATA`, `PROGRAMFILES`, `TEMP`, `TMP`, `USERNAME` (no secrets) | Same as macOS |
 | Stop a Run | `killpg` on the Run's own process group | `taskkill /T` (then `/F`) on the process tree; the child starts in a new process group | `killpg` |
+| Microphone | `Info.plist` has the usage text, and `Entitlements.plist` has `audio-input`. macOS asks the User | `on_permission_request` permits it. Windows privacy settings can block it | `on_permission_request` permits it. Recording needs the GStreamer plugins `good` and `bad`: deb and rpm recommend them |
 
 The Windows `.cmd` choice and `PATH` order are unit-tested on macOS through `bridge::platform::executable_candidates` (pure function). A real Windows spawn of a `.cmd` wrapper is proven only when the Windows CI job runs the app; it is not proven on this Mac.
 
@@ -58,5 +59,7 @@ Do these only when you want signed builds. Without them, CI makes unsigned test 
 ## Not Verified Yet
 
 - No Windows or Linux build has run from this repository yet. The configs were checked against the Tauri 2.13 config schema only.
+- The microphone was not tested in a built app on any system. On Debian 13, WebKitGTK 2.54 recorded WebM with Opus from its mock microphone in a small test page. Without `gstreamer1.0-plugins-bad`, `MediaRecorder.start()` failed, and Duck Bot then shows that it cannot record.
+- The AppImage does not contain the GStreamer plugins, so recording there is not expected to work.
 - Linux Secret Service needs a running keyring daemon. On a desktop without one, sign-in cannot store the token.
 - Notification buttons on Windows (Toast actions) and Linux (`notify-send` actions) are not built.

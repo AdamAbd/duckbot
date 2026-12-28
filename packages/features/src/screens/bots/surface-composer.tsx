@@ -19,6 +19,7 @@ import { sameMessage, useOutbox, type Deliver, type OutboxItem } from "../chat/o
 import { useQuoteDraft } from "../chat/quote-draft";
 import { useChatFiles } from "../chat/use-chat-files";
 import { useComposerDraft } from "../chat/use-composer-draft";
+import { useDictation } from "../chat/use-dictation";
 import { useFileDrop } from "../chat/use-file-drop";
 
 const PREVIEW = 200;
@@ -36,6 +37,8 @@ function messageLine(item: OutboxItem): string {
   const { text, files } = splitChatFiles(item.text);
   return text || files.map((f) => f.name).join(", ");
 }
+
+const NO_BOTS: readonly string[] = [];
 
 interface Slot {
   mount: number;
@@ -125,6 +128,7 @@ export function SurfaceComposer({
   place,
   draftKey,
   placeholder,
+  voiceBots = NO_BOTS,
   deliver,
   authorOf,
   handleRef,
@@ -133,6 +137,8 @@ export function SurfaceComposer({
   place: ChatFilePlace;
   draftKey: string;
   placeholder: string;
+  /** Speak to type: the Bots whose Transcription Model can write the words, best first (`useDictation`). */
+  voiceBots?: readonly string[];
   deliver: Deliver;
   /** The name in front of a Quote. */
   authorOf?: ((quote: SurfaceQuote) => string) | undefined;
@@ -141,6 +147,10 @@ export function SurfaceComposer({
   const draft = useComposerDraft(draftKey);
   const [draftQuote, setDraftQuote] = useQuoteDraft(draftKey);
   const draftQuoteRef = useRef(draftQuote);
+  const dictation = useDictation(draftKey, voiceBots);
+  // The spoken words must not go into a failed message that returns to the Composer.
+  const speaking = useRef(false);
+  speaking.current = dictation.dictation !== undefined || dictation.addText !== undefined;
   const sendWith = useSendWith();
   const { outbox, items } = useOutbox(draftKey);
   const failed = items.filter((i) => i.status === "failed");
@@ -231,7 +241,7 @@ export function SurfaceComposer({
   useEffect(
     () =>
       outbox.onFailed((item) => {
-        if (hasFiles(item) || !noFiles.current) return;
+        if (hasFiles(item) || !noFiles.current || speaking.current) return;
         if (slotRef.current.returned === null && getCurrent() === "" && !draftQuoteRef.current) show(item, true);
       }),
     [outbox, getCurrent, show],
@@ -336,6 +346,8 @@ export function SurfaceComposer({
             </Box>
           ) : undefined
         }
+        {...dictation}
+        onMic={uploads.sending ? undefined : dictation.onMic}
       />
       {dragging ? <FileDropOverlay /> : null}
       {preview ? (

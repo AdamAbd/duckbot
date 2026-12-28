@@ -1,5 +1,12 @@
 import { queryKeys, useApps, useMcpServers, usePlatform, useVendors } from "@duckbot/data";
-import type { ComputersView, ModelVendor, SecretMetadata, Skill, SkillReview } from "@duckbot/domain";
+import {
+  isAdvancedSlot,
+  type ComputersView,
+  type ModelVendor,
+  type SecretMetadata,
+  type Skill,
+  type SkillReview,
+} from "@duckbot/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { Bell, Blocks, BookOpen, Brain, Gauge, KeyRound, Monitor, SlidersHorizontal, UserRound } from "lucide-react";
 import { PairDesktop } from "../computer";
@@ -93,6 +100,9 @@ const PairDescription = () =>
 
 /** Not `view`: the Bot Panel and Tasks have a parameter with that name on the page below Settings. */
 const CONNECTED_APPS = { show: "connected" };
+
+/** Settings → Models with the `Advanced` part open. */
+const ADVANCED = "advanced";
 
 /** The `Bots` tab of Usage. */
 const USAGE_BOTS = { show: "bots" };
@@ -198,14 +208,24 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     useStatus: useModelsStatus,
     pages: [
       {
-        reads: ["slot", "q"],
+        reads: ["slot", "q", "show"],
         BottomBar: ModelsBar,
         Page: ({ params, open }) => (
           <ModelsPage
             slot={params["slot"]}
             q={params["q"] ?? ""}
             // Not a new history entry: Back would open the same page again after the picker closes.
-            onSlot={(slot) => open(slot ? { slot } : {}, { replace: true })}
+            onSlot={(slot) =>
+              open(
+                {
+                  ...(slot ? { slot } : {}),
+                  ...(params["show"] === ADVANCED || isAdvancedSlot(params["slot"]) ? { show: ADVANCED } : {}),
+                },
+                { replace: true },
+              )
+            }
+            advanced={params["show"] === ADVANCED}
+            onAdvanced={(next) => open(next ? { show: ADVANCED } : {}, { replace: true })}
             onClearSearch={() => open({}, { replace: true })}
             onOpenProvider={(provider) => open({ provider })}
             onAddProvider={() => open({ add: "provider" })}
@@ -241,6 +261,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
       { label: "Main model", words: ["Effort"] },
       { label: "Background model" },
       { label: "Backup model" },
+      { label: "Decision model", words: ["advanced", "Group", "Auto"], params: { show: ADVANCED } },
       { label: "Add provider", words: ["key", "vendor"], params: { add: "provider" } },
     ],
   },

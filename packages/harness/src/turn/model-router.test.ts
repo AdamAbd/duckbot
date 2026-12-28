@@ -6,6 +6,7 @@ import {
   modelProtocol,
   gatewayHosts,
   ModelRoutingError,
+  resolveAdvancedEndpoint,
   resolveModelEndpoint,
 } from "./model-router";
 
@@ -47,6 +48,32 @@ describe("resolveModelEndpoint", () => {
     );
     expect(e.baseURL).toBe("https://gateway.ai.cloudflare.com/v1/acc/gw/compat");
     expect(e.model).toBe("google-ai-studio/gemini-3-flash");
+  });
+  it("sends a decision to the path of the vendor, never to the unified chat endpoint", () => {
+    const jev = { vendor: "openrouter", model: "typesafe/jev-1.16" } as const;
+    const at = (config: Parameters<typeof resolveAdvancedEndpoint>[0]) =>
+      resolveAdvancedEndpoint(config, "decision", jev);
+    expect(at({})).toMatchObject({ baseURL: "https://openrouter.ai/api/v1", model: jev.model, headers: {} });
+    expect(at({ AI_GATEWAY_URL: "https://gateway.ai.cloudflare.com/v1/acc/gw" })).toMatchObject({
+      baseURL: "https://gateway.ai.cloudflare.com/v1/acc/gw/openrouter",
+      model: jev.model,
+      headers: { "cf-aig-collect-log-payload": "false" },
+    });
+    expect(at({ MODEL_BASE_URL: "http://localhost:4014/v1" }).baseURL).toBe("http://localhost:4014/v1");
+    expect(() => resolveAdvancedEndpoint({}, "decision", ref)).toThrow(ModelRoutingError);
+  });
+  it("sends a recording to the path of OpenAI, and to no other vendor", () => {
+    const whisper = { vendor: "openai", model: "whisper-1" } as const;
+    const at = (config: Parameters<typeof resolveAdvancedEndpoint>[0]) =>
+      resolveAdvancedEndpoint(config, "transcription", whisper);
+    expect(at({})).toMatchObject({ baseURL: "https://api.openai.com/v1", model: "whisper-1" });
+    expect(at({ AI_GATEWAY_URL: "https://gateway.ai.cloudflare.com/v1/acc/gw" })).toMatchObject({
+      baseURL: "https://gateway.ai.cloudflare.com/v1/acc/gw/openai",
+      model: "whisper-1",
+      headers: { "cf-aig-collect-log-payload": "false" },
+    });
+    const other = { vendor: "openrouter", model: "openai/whisper-1" } as const;
+    expect(() => resolveAdvancedEndpoint({}, "transcription", other)).toThrow(ModelRoutingError);
   });
   it("falls back to the vendor endpoint", () => {
     expect(resolveModelEndpoint({}, ref).host).toBe("api.openai.com");

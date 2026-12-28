@@ -2,7 +2,7 @@
 
 [Models flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180814) · Code and vendor check 24 December 2026
 
-**Status:** The owner approved the Settings layout on 24 December 2026. It is in the Figma library and in lanes 10.01 to 10.08. The Models page of each Bot is in lanes 12.10 and 12.13 of the [Bot settings flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180828). The owner also made the four decisions below. The owner approved the chat screens for M37 and M44 on the same day. The milestones M36, M37, and M44 are still a proposal. No Development Plan board exists yet. The Models of a provider are in groups by type ([#204](https://github.com/AdamAbd/duckbot/issues/204)). The other work of M37 and M44 has not started.
+**Status:** The owner approved the Settings layout on 24 December 2026. It is in the Figma library and in lanes 10.01 to 10.08. The Models page of each Bot is in lanes 12.10 and 12.13 of the [Bot settings flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180828). The owner also made the four decisions below. The owner approved the chat screens for M37 and M44 on the same day. The milestones M36, M37, and M44 are still a proposal. No Development Plan board exists yet. The Models of a provider are in groups by type ([#204](https://github.com/AdamAbd/duckbot/issues/204)). The global Decision Model selects the Bots in a Group ([#209](https://github.com/AdamAbd/duckbot/issues/209)). Each Bot can have its own Advanced Models ([#211](https://github.com/AdamAbd/duckbot/issues/211)). The User can speak a message on web and Desktop ([#213](https://github.com/AdamAbd/duckbot/issues/213)). The other work of M37 and M44 has not started.
 
 **Goal:** The User sees only the options that each Model supports. The User can also select Models for decisions, images, and voice.
 
@@ -106,10 +106,11 @@ The owner made these decisions on 24 December 2026.
 ### Current state
 
 - The Background Model does the Auto-Review check. It must reply with the text `ALLOW` (`packages/harness/src/permissions/auto-review.ts`).
-- The Background Model also selects the Bots that reply in a Group in `Auto` mode (`packages/harness/src/groups/group-engine.ts`).
+- The Decision Model selects the Bots that reply in a Group in `Auto` mode. Without it, the Background Model selects them ([harness.md](../architecture/harness.md)).
 - The harness installs `@tanstack/ai` 1.15.0. This version exports `decide`, `generateImage`, `generateSpeech`, and `generateTranscription`.
 - `modelType()` gives the type of each Model ([harness.md](../architecture/harness.md)). Use it to fill the picker of an Advanced Model.
-- The code has no image, speech, transcription, or live voice function.
+- The Transcription Model writes a spoken message in the Composer on web and Desktop ([chat.md](../architecture/chat.md#speak-to-type)). Mobile does not have this yet.
+- The code has no image, speech, or live voice function.
 
 ### Delivery order
 
@@ -157,7 +158,39 @@ Check the Model IDs again before work starts.
 | Speech | `openaiSpeech`, `elevenlabsSpeech` | [TanStack AI](https://github.com/tanstack/ai/blob/main/docs/media/text-to-speech.md) |
 | Transcription | `openaiTranscription`. The limit is 25 MB for each file | [TanStack AI](https://github.com/tanstack/ai/blob/main/docs/media/transcription-advanced.md) |
 
+### Rules for the Advanced Models of one Bot
+
+Decisions for [#211](https://github.com/AdamAbd/duckbot/issues/211) (28 December 2026). The owner can change them.
+
+- The lead Bot of a Group selects the Bots, so its choice of the Decision Model counts. This applies also when the lead Bot is not one of the Bots that reply.
+- `None` is a choice of its own: this Bot uses no Model, also when Settings has one. Figma does not show it. The picker has it after `Default`, only when Settings has a Model or `None` is the saved choice.
+- When Settings has no Model, a Bot on `Default` shows `Not set`.
+- Each later slot uses the same saved data and the same list. Its ticket adds the slot to `AdvancedSlot` and adds its options, for example a voice, to `AdvancedAssignment`.
+
+### Rules for the Transcription Model
+
+Decisions for [#213](https://github.com/AdamAbd/duckbot/issues/213) (28 December 2026). The owner can change them.
+
+- OpenAI is the only provider for now. The server refuses a Transcription Model of a different provider.
+- In a Group, the first Bot that has a Transcription Model and is not paused writes the words. The lead Bot is the first one. In a Channel and a Thread, the order is the order of the members. The call counts in the Usage of that Bot.
+- A paused Bot has no microphone button. Pause also stops a request that is in progress, and the recording stays on the device.
+- OpenAI stops `whisper-1` and the `gpt-4o` transcription models on 2027-02-26. It recommends `gpt-transcribe`, which the catalog already has ([OpenAI](https://developers.openai.com/api/docs/guides/speech-to-text), read on 2026-12-29).
+- A model that counts seconds, such as `whisper-1`, has no tokens. Its row in Usage shows 0 tokens.
+- The recording stops at 25 MB, and Duck Bot keeps the part before the limit. The User selects `Write words` or `×`. The limit is 25,000,000 bytes.
+- A web page cannot open the settings of its browser. The line tells the User to allow the microphone there, and has `Try again`. Desktop on macOS and Windows has `Open settings`.
+- The wave replaces the Composer. A line about a problem shows above the Composer, so that the User can still type or stop the Bot. In Figma, this line replaces the Composer.
+- Figma does not show the text about the vendor. It also has no line for a missing microphone, for a recording without words, or for the limit.
+- During an edit of a sent message, the microphone button is hidden. Words that come during an edit wait for the draft.
+
 ### Rules for the Decision Model
+
+Decisions for [#209](https://github.com/AdamAbd/duckbot/issues/209) (28 December 2026). The owner can change them.
+
+- The scope is the selection of Bots in a Group. Desk sorting and tool selection are not in this ticket, so Settings does not name them.
+- `@tanstack/ai` 1.15.0 has `decide()`, so no version changes. `openRouterDecider` always calls `openrouter.ai`. Duck Bot has its own small adapter, because the request must also work with AI Gateway and the emulator.
+- OpenRouter is the only provider for now. The server refuses a Decision Model of a different provider.
+- "Not sure" is a probability between 0.3 and 0.7 for one Bot or more. This is a first value: no test with Duck Bot data exists yet.
+- The time limit is 5 seconds.
 
 Jev is a decision Model from TypeSafe. It returns a typed answer with a probability: yes or no, one choice, or a score. It writes no text.
 

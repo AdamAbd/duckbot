@@ -14,7 +14,9 @@ import {
   useApprovals,
   useBots,
   useBotSettings,
+  useConversations,
   useLiveInvalidation,
+  useMarkConversationRead,
   useMcpServers,
   useMe,
   useModelFavorites,
@@ -290,7 +292,7 @@ it("keeps the ids that Retry or Edit removed, and accepts an old server that doe
 });
 
 describe("useLiveInvalidation", () => {
-  it("invalidates queryKeys.bots on live thread updates and turn status changes", async () => {
+  it("loads messages after a thread update, and turns and Bots after the end of a turn", async () => {
     const store = createLiveStore();
     const client = makeClient({});
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -313,7 +315,6 @@ describe("useLiveInvalidation", () => {
 
     await waitFor(() => {
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.messages("chief-of-staff", "main") });
-      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.bots, exact: true });
     });
 
     invalidateSpy.mockClear();
@@ -384,6 +385,105 @@ it("an answered Approval loads the Activity Log again", async () => {
   expect(qc.getQueryState(key)!.isInvalidated).toBe(false);
   act(() => store.dispatch(DUCKBOT_EVENTS.approvalUpdated, { approvalId: "apr_1", status: "approved" }));
   await waitFor(() => expect(qc.getQueryState(key)!.isInvalidated).toBe(true));
+});
+
+describe("conversation events (#246)", () => {
+  const row = (id: string, unread: number, readAt: string | null = null) => ({
+    kind: "bot" as const,
+    id,
+    lastMessage: null,
+    readAt,
+    unread,
+    needsApproval: false,
+  });
+  const READ_AT = "2026-12-11T09:00:00.000Z";
+  const readEvent = (unread = 0, readAt = READ_AT) => ({ kind: "bot", id: "b1", read: { readAt, unread } });
+
+  function open(listConversations: () => Promise<unknown>, more: Parameters<typeof makeClient>[0] = {}) {
+    const store = createLiveStore();
+    const list = vi.fn(listConversations);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    function List({ seenAt }: { seenAt?: string }) {
+      useLiveInvalidation("chief-of-staff", store, "main");
+      useMarkConversationRead("bot", "b1", seenAt);
+      return (
+        <p>
+          {useConversations()
+            .data?.map((c) => `${c.id}:${c.unread}`)
+            .join() ?? "loading"}
+        </p>
+      );
+    }
+    const page = (seenAt?: string) => (
+      <Wrapper client={makeClient({ listConversations: list, ...more })} queryClient={qc}>
+        <List {...(seenAt ? { seenAt } : {})} />
+      </Wrapper>
+    );
+    const view = render(page());
+    const event = (value: object) => act(async () => void store.dispatch(DUCKBOT_EVENTS.conversationUpdated, value));
+    return { list, event, see: (at: string) => view.rerender(page(at)) };
+  }
+
+  it("shows a new read position without a request, and never an older one", async () => {
+    const { list, event } = open(async () => [row("b1", 2), row("b2", 1)]);
+    await screen.findByText("b1:2,b2:1");
+    await event(readEvent());
+    expect(screen.getByText("b1:0,b2:1")).toBeTruthy();
+    await event(readEvent(5, "2026-12-11T08:00:00.000Z"));
+    expect(screen.getByText("b1:0,b2:1")).toBeTruthy();
+    expect(list).toHaveBeenCalledTimes(1);
+  });
+
+  it("loads the list again when an older request is still loading", async () => {
+    const answers: Array<(rows: unknown) => void> = [];
+    const { list, event } = open(() => new Promise((resolve) => answers.push(resolve)));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await act(async () => answers[0]!([row("b1", 2)]));
+    await screen.findByText("b1:2");
+    await event({ kind: "bot", id: "b1" });
+    await event(readEvent());
+    expect(list).toHaveBeenCalledTimes(3);
+    // The answers come in the wrong order.
+    await act(async () => answers[2]!([row("b1", 0, READ_AT)]));
+    await screen.findByText("b1:0");
+    await act(async () => answers[1]!([row("b1", 2)]));
+    await act(() => new Promise((done) => setTimeout(done, 30)));
+    expect(screen.getByText("b1:0")).toBeTruthy();
+  });
+
+  it("a late answer to the read mark does not hide a newer message", async () => {
+    let endMark: (row: unknown) => void = () => {};
+    let rows = [row("b1", 1)];
+    const { event, see } = open(async () => rows, {
+      readConversation: () => new Promise((resolve) => (endMark = resolve)),
+    });
+    await screen.findByText("b1:1");
+    see(READ_AT);
+    rows = [{ ...row("b1", 3, READ_AT), lastMessage: { text: "New", at: "2026-12-11T09:05:00.000Z" } as never }];
+    await event({ kind: "bot", id: "b1" });
+    await screen.findByText("b1:3");
+    await act(async () => endMark(row("b1", 0, READ_AT)));
+    await act(() => new Promise((done) => setTimeout(done, 30)));
+    expect(screen.getByText("b1:3")).toBeTruthy();
+  });
+
+  it("keeps a change of another conversation that loads when the read mark ends", async () => {
+    const answers: Array<(rows: unknown) => void> = [];
+    let endMark: (row: unknown) => void = () => {};
+    const { list, event, see } = open(() => new Promise((resolve) => answers.push(resolve)), {
+      readConversation: () => new Promise((resolve) => (endMark = resolve)),
+    });
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await act(async () => answers[0]!([row("b1", 1), row("b2", 0)]));
+    await screen.findByText("b1:1,b2:0");
+    see(READ_AT);
+    await event({ kind: "bot", id: "b2" });
+    expect(list).toHaveBeenCalledTimes(2);
+    await act(async () => endMark(row("b1", 0, READ_AT)));
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(3));
+    await act(async () => answers[2]!([row("b1", 0, READ_AT), row("b2", 1)]));
+    await screen.findByText("b1:0,b2:1");
+  });
 });
 
 describe("useLiveState after a reconnect", () => {

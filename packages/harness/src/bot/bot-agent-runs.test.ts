@@ -9,6 +9,7 @@ import {
   isRoutineChange,
   messageText,
   isTriggerChange,
+  MAX_AUDIO_BYTES,
   parseDreamPlan,
   routineCard,
   routineIdOfApproval,
@@ -17,8 +18,10 @@ import {
   type ChatFile,
   type PutDeskItemInput,
   type RoutineView,
+  ECHO_MODEL_ID,
   type RunOrigin,
   type UpdatePolicyInput,
+  type AdvancedModels,
 } from "@duckbot/domain";
 import type { ModelMessage } from "@tanstack/ai";
 import { fakeText } from "@tanstack/ai/testing";
@@ -126,6 +129,8 @@ function setup() {
   const mcpAnswer: { hangs: boolean; run?: () => Promise<unknown> } = { hangs: false };
   /** Paired Desktops of the User. */
   const desktops: Array<{ id: string; presence: string; folders: Array<{ path: string; name: string }> }> = [];
+  /** Checks of own Advanced Models: the new ones and the saved ones. */
+  const advancedChecks: Array<[AdvancedModels, AdvancedModels]> = [];
   const hub = fake({
     executeAppTool: async (_slug: string, _args: unknown, config: { toolkits?: string[] }) => {
       appToolkits.push(config.toolkits);
@@ -137,6 +142,10 @@ function setup() {
     getTimezone: async () => user.timezone,
     assertChatModels: async (next: { main?: { model: { model: string } } }) => {
       if (next.main?.model.model === "paint") throw new Error("[conflict] paint is not a chat model.");
+    },
+    assertAdvancedModels: async (next: AdvancedModels, saved: AdvancedModels) => {
+      advancedChecks.push([next, saved]);
+      if (next.decision?.model.model === "paint") throw new Error("[conflict] paint is not a decision model.");
     },
     putDeskItem: async (item: PutDeskItemInput) => {
       await answer();
@@ -286,6 +295,8 @@ function setup() {
   const turn = (runId: string) => db.select().from(schema.turns).where(eq(schema.turns.runId, runId)).get();
   const run = (id: string) => db.select().from(schema.runs).where(eq(schema.runs.id, id)).get();
   return {
+    advancedChecks,
+    hub,
     apps,
     appCalls,
     appToolkits,
@@ -413,6 +424,241 @@ describe("Usage of a Bot", () => {
     ]);
     expect(await runs("UTC")).toEqual([["2026-12-27", 2]]);
     expect((await bot.usage([], "UTC")).runs).toEqual([]);
+  });
+});
+
+describe("Selection of the Bots in a Group (#209)", () => {
+  const KEY = "sample-openrouter-key-0001";
+  const members = ["chief-of-staff", "research-bot"].map((slug) => ({
+    id: slug,
+    slug,
+    name: slug.replace("-", " "),
+    character: "code-bot" as const,
+    description: "",
+  }));
+  const echo = { model: { vendor: "openai", model: ECHO_MODEL_ID }, effort: "low" };
+  const decision = { model: { vendor: "openrouter", model: "typesafe/jev-1.16" } };
+  /** `answer` is the Decisions API. The Echo Model is the Background Model: it selects the Bot that the text names. */
+  function start(answer: ((init: RequestInit) => Response | Promise<Response>) | null) {
+    const t = setup();
+    const requests: string[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      requests.push(url);
+      return answer!(init);
+    });
+    Object.assign(t.hub, {
+      getModelSlots: async () => ({
+        main: echo,
+        background: echo,
+        backup: null,
+        ...(answer ? { advanced: { decision } } : {}),
+      }),
+      resolveModelKey: async () => KEY,
+      reportModelRequest: async () => undefined,
+    });
+    const bot = t.boot();
+    const usage = async () =>
+      (await bot.usage([new Date().toISOString().slice(0, 10)], "UTC")).rows.map((r) => [r.vendor, r.inputTokens]);
+    return { bot, requests, usage, route: () => bot.routeGroup("Ask research-bot", members, "grp_1") };
+  }
+  const answers = (...yes: number[]) =>
+    Response.json({
+      answers: Object.fromEntries(yes.map((noul, i) => [`bot_${i + 1}`, { type: "noul", noul }])),
+      usage: { input_tokens: 40, output_tokens: 0 },
+    });
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it("uses the Decision Model, and counts its tokens for the Bot", async () => {
+    const { route, requests, usage } = start(() => answers(0.99, 0.01));
+    expect(await route()).toEqual(["chief-of-staff"]);
+    expect(requests).toEqual(["https://openrouter.ai/api/v1/decisions"]);
+    expect(await usage()).toEqual([["openrouter", 40]]);
+  });
+
+  it.each([
+    ["is not set", null, 0],
+    ["is not sure", () => answers(0.99, 0.5), 1],
+    ["fails", () => new Response(KEY, { status: 503 }), 1],
+  ])("uses the Background Model when the Decision Model %s", async (_name, answer, calls) => {
+    const { route, requests } = start(answer);
+    expect(await route()).toEqual(["research-bot"]);
+    expect(requests).toHaveLength(calls);
+    const logs = JSON.stringify([console.log, console.warn, console.error].map((log) => vi.mocked(log).mock.calls));
+    expect(logs).not.toContain(KEY);
+    expect(logs).not.toContain("Ask research-bot");
+  });
+
+  it.each([
+    ["Pause all Runs", (bot: InstanceType<typeof BotAgent>) => bot.pauseAll()],
+    ["Archive", (bot: InstanceType<typeof BotAgent>) => bot.stopSurfaceWork("group", "grp_1")],
+  ])("%s during the decision stops it, and the Background Model does not start", async (_name, stop) => {
+    let signal: AbortSignal | undefined;
+    const { bot, route, usage } = start((init) => {
+      signal = init.signal!;
+      return new Promise<Response>(() => {});
+    });
+    const result = route();
+    await vi.waitFor(() => expect(signal).toBeDefined());
+    await bot.stopSurfaceWork("group", "grp_other");
+    expect(signal!.aborted).toBe(false);
+    await stop(bot);
+    expect(await result).toBe("stopped");
+    expect(signal!.aborted).toBe(true);
+    expect(await usage()).toEqual([]);
+  });
+
+  it("`Pause this Bot` for the lead does not stop the selection: the other Bots can reply", async () => {
+    let answer: (response: Response) => void = () => {};
+    const { bot, route, requests } = start(() => new Promise<Response>((resolve) => (answer = resolve)));
+    const result = route();
+    await vi.waitFor(() => expect(requests).toHaveLength(1));
+    await bot.setPaused(true);
+    answer(answers(0.01, 0.99));
+    expect(await result).toEqual(["research-bot"]);
+  });
+
+  it("uses the own choice of the lead Bot, also `None`, and `default` uses the global one again", async () => {
+    const asked: string[] = [];
+    const { bot, route } = start((init) => {
+      asked.push(JSON.parse(String(init.body)).model);
+      return answers(0.99, 0.01);
+    });
+    const own = { model: { vendor: "openrouter", model: "typesafe/jev-1.13" } };
+    await bot.setBrain({ advanced: { decision: own } });
+    expect(await route()).toEqual(["chief-of-staff"]);
+    await bot.setBrain({ advanced: { decision: null } });
+    expect(await route()).toEqual(["research-bot"]);
+    expect(asked).toEqual(["typesafe/jev-1.13"]);
+    await bot.setBrain({ advanced: { decision: "default" } });
+    expect(await route()).toEqual(["chief-of-staff"]);
+    expect(asked).toEqual(["typesafe/jev-1.13", "typesafe/jev-1.16"]);
+  });
+
+  it("Auto-Review never asks the Decision Model", async () => {
+    const { bot, requests } = start(() => answers(1, 1));
+    const create = (
+      BotAgent.prototype as unknown as {
+        createAutoReviewer(settings: { brain: object }, ledger: SecretLedger): Promise<AutoReviewer>;
+      }
+    ).createAutoReviewer;
+    const review = await create.call(bot, { brain: {} }, new SecretLedger());
+    const action = { toolName: "send", actionClass: "send" as const, summary: "Send", input: {} };
+    // The Echo Model repeats the request, so it does not say ALLOW.
+    expect(await review(action, { userRequest: "Send it" })).toBe(false);
+    expect(requests).toEqual([]);
+  });
+});
+
+describe("Speak to type (#213)", () => {
+  const KEY = "sample-openai-key-0001";
+  const WORDS = "Move the meeting to Friday";
+  const echo = { model: { vendor: "openai", model: ECHO_MODEL_ID }, effort: "low" };
+  const whisper = { model: { vendor: "openai", model: "whisper-1" } };
+  const audio = new TextEncoder().encode("sample voice").buffer as ArrayBuffer;
+  function start(answer: (init: RequestInit) => Response | Promise<Response>, transcription: object | null = whisper) {
+    const t = setup();
+    const requests: { url: string; body: FormData }[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      requests.push({ url: String(url), body: init.body as FormData });
+      return answer(init);
+    });
+    const report = vi.fn(async () => undefined);
+    Object.assign(t.hub, {
+      getModelSlots: async () => ({ main: echo, background: echo, backup: null, advanced: { transcription } }),
+      resolveModelKey: async () => KEY,
+      reportModelRequest: report,
+    });
+    const bot = t.boot();
+    const usage = async () =>
+      (await bot.usage([new Date().toISOString().slice(0, 10)], "UTC")).rows.map((r) => [r.vendor, r.inputTokens]);
+    return { bot, requests, report, usage, write: () => bot.transcribe(audio, "audio/webm;codecs=opus") };
+  }
+  const words = () =>
+    Response.json({
+      text: ` ${WORDS} `,
+      usage: { type: "tokens", input_tokens: 30, output_tokens: 6, total_tokens: 36 },
+    });
+  const logs = () =>
+    JSON.stringify([console.log, console.info, console.warn, console.error].map((log) => vi.mocked(log).mock?.calls));
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it("sends the recording to the vendor, returns the words, and counts the call for the Bot", async () => {
+    const { write, requests, usage } = start(words);
+    expect(await write()).toEqual({ text: WORDS });
+    expect(requests.map((r) => r.url)).toEqual(["https://api.openai.com/v1/audio/transcriptions"]);
+    const body = requests[0]!.body;
+    expect(body.get("model")).toBe("whisper-1");
+    const file = body.get("file") as File;
+    expect([file.name, file.type, await file.text()]).toEqual(["recording.webm", "audio/webm", "sample voice"]);
+    expect(await usage()).toEqual([["openai", 30]]);
+    expect(logs()).not.toContain(WORDS);
+    expect(logs()).not.toContain(KEY);
+  });
+
+  it("counts a Model that has no tokens", async () => {
+    const { write, usage } = start(() => Response.json({ text: WORDS, usage: { type: "duration", seconds: 3 } }));
+    await write();
+    expect(await usage()).toEqual([["openai", 0]]);
+  });
+
+  it("does not send a failed request again, and hides the text of the vendor", async () => {
+    const { write, requests, report, usage } = start(() =>
+      Response.json({ error: { message: `${KEY} ${WORDS}` } }, { status: 503 }),
+    );
+    await expect(write()).rejects.toThrow("[conflict] The Transcription Model did not answer.");
+    expect(requests).toHaveLength(1);
+    expect(report).toHaveBeenCalledWith("openai", "unavailable", expect.any(Number));
+    expect(await usage()).toEqual([]);
+    expect(logs()).toContain("transcription.failed");
+    expect(logs()).not.toContain(WORDS);
+    expect(logs()).not.toContain(KEY);
+  });
+
+  it("does not follow a redirect with the key and the recording", async () => {
+    let redirect: RequestInit["redirect"];
+    const { write } = start((init) => {
+      redirect = init.redirect;
+      return words();
+    });
+    await write();
+    expect(redirect).toBe("manual");
+  });
+
+  it.each([
+    ["too large", new ArrayBuffer(MAX_AUDIO_BYTES + 1), "audio/webm", "above 25 MB"],
+    ["empty", new ArrayBuffer(0), "audio/webm", "is empty"],
+    ["not audio", audio, "text/html", "cannot read"],
+  ])("refuses a recording that is %s before the request", async (_name, data, type, message) => {
+    const { bot, requests } = start(words);
+    await expect(bot.transcribe(data, type)).rejects.toThrow(message);
+    expect(requests).toEqual([]);
+  });
+
+  it("uses the own Model of the Bot, also `None`", async () => {
+    const { bot, write, requests } = start(words);
+    await bot.setBrain({ advanced: { transcription: { model: { vendor: "openai", model: "gpt-4o-transcribe" } } } });
+    await write();
+    expect(requests[0]!.body.get("model")).toBe("gpt-4o-transcribe");
+    await bot.setBrain({ advanced: { transcription: null } });
+    await expect(write()).rejects.toThrow("[conflict] Select a Transcription Model in Settings first.");
+    expect(requests).toHaveLength(1);
+  });
+
+  it.each([
+    ["Pause all Runs", (bot: InstanceType<typeof BotAgent>) => bot.pauseAll()],
+    ["Pause this Bot", (bot: InstanceType<typeof BotAgent>) => bot.setPaused(true)],
+  ])("%s stops the request", async (_name, stop) => {
+    let signal: AbortSignal | undefined;
+    const { bot, write, usage } = start((init) => {
+      signal = init.signal!;
+      return new Promise<Response>(() => {});
+    });
+    const result = expect(write()).rejects.toThrow("[conflict]");
+    await vi.waitFor(() => expect(signal).toBeDefined());
+    await stop(bot);
+    await result;
+    expect(signal!.aborted).toBe(true);
+    expect(await usage()).toEqual([]);
   });
 });
 
@@ -3038,6 +3284,25 @@ describe("Apps, Skills and folders of one Bot", () => {
     await bot.setBrain(main("gpt-5.5"));
     await expect(bot.setBrain(main("paint"))).rejects.toThrow("[conflict] paint is not a chat model");
     expect((await bot.getSettings()).brain).toEqual(main("gpt-5.5"));
+  });
+
+  it("keeps an own Advanced Model when an older app saves the Bot, and refuses a Model of a different type", async () => {
+    const t = setup();
+    const bot = t.boot();
+    const jev = (model: string) => ({ model: { vendor: "openrouter", model } });
+    const brain = async () => (await t.boot().getSettings()).brain;
+    await bot.setBrain({ advanced: { decision: jev("jev") } });
+    const main = { model: { vendor: "openai", model: "gpt-5.5" }, effort: "medium" };
+    // An older app does not know `advanced`.
+    await bot.setBrain({ main });
+    expect(await brain()).toEqual({ main, advanced: { decision: jev("jev") } });
+    await expect(bot.setBrain({ advanced: { decision: jev("paint") } })).rejects.toThrow("[conflict] paint");
+    expect(await brain()).toEqual({ main, advanced: { decision: jev("jev") } });
+    expect(t.advancedChecks.at(-1)).toEqual([{ decision: jev("paint") }, { decision: jev("jev") }]);
+    await bot.setBrain({ advanced: { decision: null } });
+    expect(await brain()).toEqual({ advanced: { decision: null } });
+    await bot.setBrain({ advanced: { decision: "default" } });
+    expect(await brain()).toEqual({});
   });
 
   it("keeps the computer and the folder of a Bot after a restart and after other changes", async () => {

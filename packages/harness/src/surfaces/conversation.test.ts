@@ -247,6 +247,30 @@ describe("Conversation summary of a Bot", () => {
     expect(w.row("bots", "bot_1").unread_count).toBe(0);
   });
 
+  it("tells the Surfaces the read position, when nothing else changed", async () => {
+    const w = world();
+    const events = () =>
+      w
+        .bot("bot_1")
+        .sent.map((f) => JSON.parse(f) as { name?: string; value: unknown })
+        .filter((f) => f.name === "duckbot.conversation-updated")
+        .map((f) => f.value);
+    await w.reply("bot_1", "one");
+    expect(events().every((e) => !Object.hasOwn(e as object, "read"))).toBe(true);
+    const before = events().length;
+    await w.bot("bot_1").readConversation(Date.now());
+    const read = { readAt: new Date().toISOString(), unread: 0 };
+    expect(events().slice(before)).toEqual([{ kind: "bot", id: "bot_1", read }]);
+    later();
+    await w.reply("bot_1", "two");
+    expect(events().slice(before + 1)).not.toEqual([]);
+    expect(
+      events()
+        .slice(before + 1)
+        .every((e) => !Object.hasOwn(e as object, "read")),
+    ).toBe(true);
+  });
+
   it("does not read messages from after the newest message", async () => {
     const w = world();
     await w.reply("bot_1", "one");

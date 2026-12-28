@@ -1,15 +1,18 @@
 import { useBotSettings, useComputers, useModelSlots, useSetBotBrain, useVendors } from "@duckbot/data";
 import {
   interactiveBrain,
+  type AdvancedSlot,
   type Bot,
   type BotSettings,
   type BrainOverrides,
+  type SetBotBrainInput,
   type ComputersView,
   type ModelSlot,
   type ModelSlots,
 } from "@duckbot/domain";
 import { Box, Button, SectionHeader, Text } from "@duckbot/ui";
 import { useState } from "react";
+import { AdvancedList } from "../../settings/advanced-models";
 import { NotReady, errorMessage } from "../../settings/parts";
 import { SlotCards } from "../../settings/slot-cards";
 import { Lead } from "./parts";
@@ -50,15 +53,20 @@ function agentHint(settings: BotSettings, computers?: ComputersView) {
     : "Uses your Desktop sign-in and a private Bot folder.";
 }
 
-/** The own Models of a Bot as Model Slots: an empty slot uses the choice in Settings. */
-const toSlots = ({ main, background, backup, ...agent }: BrainOverrides): ModelSlots => ({
+/**
+ * The own Models of a Bot as Model Slots: an empty slot uses the choice in Settings. For an Advanced Model, an absent
+ * slot does this, and `null` is `None`.
+ */
+const toSlots = ({ main, background, backup, advanced, ...agent }: BrainOverrides): ModelSlots => ({
   ...agent,
   main: main ?? null,
   background: background ?? null,
   backup: backup ?? null,
+  advanced: advanced ?? {},
 });
 
-function toBrain({ main, background, backup, agent, claude, codex }: ModelSlots): BrainOverrides {
+/** Without the Advanced Models: the server keeps a choice that the request does not have. */
+function toBrain({ main, background, backup, agent, claude, codex }: ModelSlots): SetBotBrainInput {
   return {
     ...(agent ? { agent, ...(claude ? { claude } : {}), ...(codex ? { codex } : {}) } : {}),
     ...(main ? { main } : {}),
@@ -84,7 +92,7 @@ export function BotModelsView({
   const vendors = useVendors();
   const defaults = useModelSlots();
   const setBrain = useSetBotBrain(bot.slug);
-  const [open, setOpen] = useState<ModelSlot | null>(null);
+  const [open, setOpen] = useState<ModelSlot | AdvancedSlot | null>(null);
   if (!settings.data || !vendors.data || !defaults.data)
     return <NotReady queries={[settings, vendors, defaults]} rows={3} />;
   const brain = settings.data.brain;
@@ -96,30 +104,34 @@ export function BotModelsView({
     background: own.background ?? defaults.data.background,
     backup: own.backup ?? defaults.data.backup,
   };
+  const picker = {
+    slots: own,
+    vendors: vendors.data,
+    pending: setBrain.isPending,
+    error: setBrain.error,
+    onAddProvider: () => {
+      setOpen(null);
+      onAddProvider();
+    },
+    onOpenProvider: (vendor: string) => {
+      setOpen(null);
+      onOpenProvider(vendor);
+    },
+  };
+  const openSlot = (slot: ModelSlot | AdvancedSlot | null) => {
+    setBrain.reset();
+    setOpen(slot);
+  };
   return (
     <Box className="flex flex-col gap-5">
       <Box className="flex flex-col gap-3">
         <SectionHeader title={`What ${bot.name} thinks with`} />
         <SlotCards
-          slots={own}
+          {...picker}
           used={used}
-          vendors={vendors.data}
           open={open}
-          onOpen={(slot) => {
-            setBrain.reset();
-            setOpen(slot);
-          }}
-          pending={setBrain.isPending}
-          error={setBrain.error}
+          onOpen={openSlot}
           onChange={(edit) => setBrain.mutate((saved) => toBrain(edit(toSlots(saved))))}
-          onAddProvider={() => {
-            setOpen(null);
-            onAddProvider();
-          }}
-          onOpenProvider={(vendor) => {
-            setOpen(null);
-            onOpenProvider(vendor);
-          }}
         />
         {/* The picker shows its own error while it is open. */}
         {setBrain.error && !open ? (
@@ -141,6 +153,22 @@ export function BotModelsView({
           </Button>
         </Box>
       ) : null}
+      <Box className="flex flex-col gap-3">
+        <SectionHeader title="Advanced" />
+        <AdvancedList
+          {...picker}
+          defaults={defaults.data}
+          slot={open}
+          onSlot={openSlot}
+          onChange={(slot, edit) =>
+            setBrain.mutate((saved) => {
+              const next = edit(toSlots(saved));
+              const choice = next.advanced?.[slot];
+              return { ...toBrain(next), advanced: { [slot]: choice === undefined ? "default" : choice } };
+            })
+          }
+        />
+      </Box>
     </Box>
   );
 }

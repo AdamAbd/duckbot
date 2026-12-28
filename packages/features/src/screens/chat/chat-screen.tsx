@@ -1,4 +1,5 @@
 import {
+  CHAT_MUTATION,
   useApiClient,
   useApplyOnboarding,
   useBotSettings,
@@ -101,6 +102,7 @@ import { useSeenMessages } from "../bots/contacts";
 import type { ReadyMessage } from "./chat-uploads";
 import { useBotChat } from "./use-bot-chat";
 import { useComposerDraft } from "./use-composer-draft";
+import { useDictation } from "./use-dictation";
 import { useFileDrop } from "./use-file-drop";
 import { HandoffRow } from "../bots/handoff";
 import { UnsentMessages, removeRefusedFiles } from "../bots/surface-composer";
@@ -164,12 +166,16 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   const settings = useBotSettings(bot);
   const onboarding = useOnboarding();
   const applyOnboarding = useApplyOnboarding();
-  const approvals = useApprovalActions(bot);
+  const { store } = chat;
+  const approvals = useApprovalActions(bot, {
+    heard: (id) => (store.getState().approvals[id] ?? "pending") !== "pending",
+  });
   const apps = useSuggestions(bot, "@");
   const skills = useSuggestions(bot, "/");
   // Skills and Apps change in Settings while this thread stays mounted: refresh both pickers
-  // whenever a mutation settles, so a just-installed Skill shows on the next `/`.
-  const mutating = useIsMutating();
+  // whenever a mutation settles, so a just-installed Skill shows on the next `/`. The changes of the
+  // chat itself (an Approval, the read position) are not in the pickers.
+  const mutating = useIsMutating({ predicate: (m) => m.options.mutationKey?.[0] !== CHAT_MUTATION[0] });
   const refetchApps = apps.refetch;
   const refetchSkills = skills.refetch;
   useEffect(() => {
@@ -189,6 +195,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   const [preview, setPreview] = useState<PreviewFile | null>(null);
   const draftStore = useComposerDraft(draftKey);
   const [quote, setQuote] = useQuoteDraft(draftKey);
+  const dictation = useDictation(draftKey, [bot]);
   /** The message in the editor. The Composer shows its File Names as tokens. */
   const original = useMemo(() => {
     if (!editing) return null;
@@ -771,6 +778,10 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
               : undefined
           }
           docked={dockedNode}
+          {...dictation}
+          onMic={uploads.sending || editing ? undefined : dictation.onMic}
+          // The words are for the draft. They wait until the edit ends.
+          addText={editing ? undefined : dictation.addText}
         />
       }
     >

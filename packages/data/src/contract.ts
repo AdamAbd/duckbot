@@ -1,6 +1,7 @@
 import {
   ActiveWork,
   ChatFile,
+  Transcription,
   UploadChatFile,
   AutoPairResponse,
   CodingRun,
@@ -26,7 +27,7 @@ import {
   Bot,
   BotDeletion,
   BotSettings,
-  BrainOverrides,
+  SetBotBrainInput,
   ChatMessage,
   ComposerSuggestion,
   ConfirmMcpToolsInput,
@@ -334,6 +335,13 @@ export const API = {
     response: z.object({ ok: z.literal(true) }),
     summary: "Remove a file from a draft.",
   }),
+  transcribe: route({
+    method: "POST",
+    path: "/api/bots/:bot/transcriptions",
+    body: undefined,
+    response: Transcription,
+    summary: "The words of one recording. The body is the audio, not JSON. Use `ApiClient.transcribe`.",
+  }),
   health: route({
     method: "GET",
     path: "/api/health",
@@ -458,9 +466,10 @@ export const API = {
   setBotBrain: route({
     method: "PUT",
     path: "/api/bots/:bot/brain",
-    body: BrainOverrides,
+    body: SetBotBrainInput,
     response: BotSettings,
-    summary: "Per-Bot Main/Background/Backup Model and Effort overrides (empty = global defaults).",
+    summary:
+      "Per-Bot Main/Background/Backup Model and Effort overrides (empty = global defaults). An absent Advanced Model does not change, `default` removes the own choice, and `null` means no Model.",
   }),
   suggestions: route({
     method: "GET",

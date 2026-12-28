@@ -13,6 +13,7 @@ import { ProgressRing } from "../chat/progress-ring";
 import { Quote } from "../chat/quote";
 import { Button } from "../ui/button";
 import type { ComposerMention, ComposerProps } from "./composer.types";
+import { DictationBar } from "./dictation-bar";
 import { Picker } from "./picker";
 import {
   ComposerMention as MentionNode,
@@ -50,6 +51,18 @@ function collectMentions(editor: Editor): ComposerMention[] {
   return out;
 }
 
+/** Adds spoken words at the end, as plain text and with a space before them. */
+function addWords(editor: Editor, words: string): void {
+  const { doc } = editor.state;
+  const last = doc.lastChild;
+  if (last?.type.name !== "paragraph") {
+    editor.commands.insertContentAt(doc.content.size, { type: "paragraph", content: [{ type: "text", text: words }] });
+    return;
+  }
+  const space = last.content.size > 0 && !/\s$/.test(last.textContent) ? " " : "";
+  editor.commands.insertContentAt(doc.content.size - 1, { type: "text", text: space + words });
+}
+
 /**
  * Quiet-pill Composer (Tiptap 3): one 48 px pill with `+`, the editor, mic and a round Send.
  * While the Bot works (`state="running"`) a round Stop replaces Send; messages still send (they steer).
@@ -78,6 +91,9 @@ export function Composer({
   skillItems = [],
   onEditLast,
   onMic,
+  dictation,
+  addText,
+  onAdded,
   defaultValue,
   docked,
   viewport = "desktop",
@@ -298,6 +314,24 @@ export function Composer({
     editor.commands.clearContent(true);
   }, [editor, clearKey]);
 
+  // While the message waits for its files, the text does not change: the words wait too.
+  const added = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (addText === undefined) added.current = undefined;
+    if (!editor || !addText || locked || added.current === addText) return;
+    added.current = addText;
+    addWords(editor, addText);
+    onAdded?.();
+  }, [editor, addText, locked, onAdded]);
+
+  // A `line` stays above the Composer, so the User can still type and stop the Bot.
+  const speaking = dictation !== undefined && dictation.state !== "line";
+  const spoke = useRef(false);
+  useEffect(() => {
+    if (spoke.current && !dictation) editor?.commands.focus("end");
+    spoke.current = speaking;
+  }, [editor, dictation, speaking]);
+
   const shownQuote = useRef(quote);
   useEffect(() => {
     if (!editor || shownQuote.current === quote) return;
@@ -323,7 +357,8 @@ export function Composer({
       )}
     >
       {docked}
-      <div className="relative">
+      {dictation ? <DictationBar dictation={dictation} /> : null}
+      <div className="relative" hidden={speaking}>
         {picker ? (
           <div className="absolute inset-x-0 bottom-full z-50 mb-2">
             <Picker

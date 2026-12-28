@@ -37,6 +37,9 @@ export function isTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
+/** The same systems as `SETTINGS_URL` in `src-tauri/src/microphone.rs`. */
+const hasMicrophoneSettings = () => /Macintosh|Windows/.test(navigator.userAgent);
+
 /** Desktop platform: every native call is one allowlisted Tauri command. */
 export function createTauriPlatform(): Platform {
   const paintDocument = createDocumentTheme();
@@ -81,6 +84,7 @@ export function createTauriPlatform(): Platform {
       setEnabled: (enabled) => invoke<void>(COMMANDS.autostartSetEnabled, { enabled }),
       openSettings: () => invoke<void>(COMMANDS.autostartOpenSettings),
     },
+    ...(hasMicrophoneSettings() ? { openMicrophoneSettings: () => invoke<void>(COMMANDS.microphoneOpenSettings) } : {}),
     // The event carries the `PauseAllResult` of the Rust kill switch; Desktop handlers may read it.
     onPauseAllRuns: (handler) =>
       listen<unknown>(EVENTS.pauseAllRuns, (event) => (handler as (result: unknown) => void)(event.payload)),

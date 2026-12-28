@@ -1,5 +1,5 @@
 import { webSocket } from "@tanstack/ai-client";
-import { deviceTimeZone, type ConversationKind } from "@duckbot/domain";
+import { deviceTimeZone, type ConversationKind, type Transcription } from "@duckbot/domain";
 import type { z } from "zod";
 import {
   API,
@@ -313,6 +313,18 @@ export function createApiClient(options: ApiClientOptions) {
       });
       if (!res.ok) throw await parseError(res);
       return res.blob();
+    },
+
+    /** The words of a recording. The Transcription Model of this Bot writes them, and no server stores the audio. */
+    async transcribe(bot: string, audio: Blob, signal?: AbortSignal): Promise<Transcription> {
+      const res = await raw(buildPath(API.transcribe.path, { bot }), {
+        method: "POST",
+        headers: { "content-type": audio.type },
+        body: audio,
+        ...(signal ? { signal } : {}),
+      });
+      if (!res.ok) throw await parseError(res);
+      return API.transcribe.response.parse(await res.json());
     },
 
     // ---- Typed routes ----

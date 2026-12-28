@@ -251,7 +251,7 @@ M8: `useEmailSettings({ enabled? })`, `useUpdateEmailSettings`. Theme: `useUpdat
 
 Platform (M8 Desktop): `NotificationInput.approval?: { deskItemId, bot }` asks for a native notification with Approve and Deny (macOS). `Platform.onNotificationAction?(handler)` delivers `{ deskItemId, bot, action: "approve" | "deny" | "open" }`. The app calls `answerNotificationAction`, which resolves through `POST /api/bots/:bot/approvals/:id`; a second answer is `already-answered`.
 
-Live state: `useLiveState(store)`, `useActiveTurn(store, threadId)`, and `useLiveInvalidation` (refetches messages, turns, approvals, and Desk on `duckbot.*` events). Feed the store from `useChat({ onCustomEvent })`.
+Live state: `useLiveState(store)`, `useActiveTurn(store, threadId)`, and `useLiveInvalidation` (refetches messages, turns, approvals, conversations, and Desk on `duckbot.*` events, and uses the values that an event has). Feed the store from `useChat({ onCustomEvent })`.
 
 ## Chat WebSocket
 
@@ -303,7 +303,7 @@ Frames use the `@tanstack/ai` WebSocket encoding, so `webSocket()` from `@tansta
 | --- | --- |
 | `duckbot.group-updated` | `{ groupId }`. Refetch `groupState`. |
 | `duckbot.channel-updated` | `{ channelId, threadId }`. Refetch `channelState` and the open Thread. |
-| `duckbot.conversation-updated` | `{ kind, id }`. Also on the chat socket. Refetch `listConversations`. |
+| `duckbot.conversation-updated` | `{ kind, id, read? }`. Also on the chat socket. Refetch `listConversations`. With `read` (`readAt`, `unread`), only the read position changed: use these values and do not refetch. |
 
 `RUN_ERROR` with `code: "model_key_missing"` means the User has no Main Model or Model BYOK Key.
 

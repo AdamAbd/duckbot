@@ -1,5 +1,12 @@
 import * as schema from "@duckbot/db/group";
-import { splitChatFiles, type GroupView, type MemberBot, type ResponderMode, type SentChatFile } from "@duckbot/domain";
+import {
+  splitChatFiles,
+  type GroupRoute,
+  type GroupView,
+  type MemberBot,
+  type ResponderMode,
+  type SentChatFile,
+} from "@duckbot/domain";
 import { describe, expect, it } from "vite-plus/test";
 import { FakeBots } from "../team/fake-bots.test-helper";
 import { testDoDb } from "../testing/do-sqlite";
@@ -30,7 +37,7 @@ const CODE: MemberBot = {
 function setup(
   mode: ResponderMode,
   reply: (botId: string) => string = (id) => `Reply from ${id}`,
-  options: { members?: MemberBot[]; route?: string[] | null | Promise<string[]>; roundLimit?: number } = {},
+  options: { members?: MemberBot[]; route?: GroupRoute | Promise<string[]>; roundLimit?: number } = {},
 ) {
   const db = testDoDb(schema, schema.migrations);
   let engine!: GroupEngine;
@@ -284,6 +291,14 @@ describe("GroupEngine Responder Modes", () => {
     await engine.userMessage("Hello");
     await bots.drain();
     expect(bots.started.map((r) => r.botId)).toEqual([COS.id]);
+  });
+
+  it("Auto: a stop during the decision starts no Bot, also not the lead", async () => {
+    const { engine, bots, routed } = setup("auto", undefined, { route: "stopped" });
+    await engine.userMessage("Hello all");
+    expect(routed).toHaveLength(1);
+    expect(bots.started).toEqual([]);
+    expect(engine.state()).toMatchObject({ working: [], next: [], round: { count: 0 } });
   });
 
   it("Bots reply one at a time and each prompt holds the replies before it", async () => {

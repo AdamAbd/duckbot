@@ -12,6 +12,7 @@ use crate::bridge::folders::AllowedFolder;
 use crate::bridge::runner::SessionInfo;
 use crate::bridge::service::{BridgeStatus, PairMethod};
 use crate::bridge::BridgeState;
+use crate::microphone;
 use crate::notify_actions::{self, NOTIFICATION_ACTION_EVENT};
 use crate::runs::{self, PauseAllResult};
 use crate::state::AppState;
@@ -147,6 +148,12 @@ pub async fn autostart_status<R: Runtime>(app: AppHandle<R>) -> CmdResult<Autost
 #[tauri::command]
 pub fn autostart_open_settings<R: Runtime>(app: AppHandle<R>) -> CmdResult<()> {
     let url = autostart::SETTINGS_URL.ok_or("no settings page on this system")?;
+    app.opener().open_url(url, None::<&str>).map_err(|e| format!("open failed: {e}"))
+}
+
+#[tauri::command]
+pub fn microphone_open_settings<R: Runtime>(app: AppHandle<R>) -> CmdResult<()> {
+    let url = microphone::SETTINGS_URL.ok_or("no settings page on this system")?;
     app.opener().open_url(url, None::<&str>).map_err(|e| format!("open failed: {e}"))
 }
 

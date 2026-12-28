@@ -2,6 +2,7 @@ import {
   botAgentName,
   splitChatFiles,
   userHubName,
+  type GroupRoute,
   type GroupView,
   type MemberBot,
   type Quote,
@@ -106,8 +107,8 @@ export class GroupDO extends Agent<HarnessEnv> {
         );
         return hub.redactVaultValues(text);
       },
-      announce: () =>
-        this.broadcast(encodeSyncEvent(SYNC_EVENTS.conversationUpdated, { kind: "group", id: this.ids.groupId })),
+      announce: (read) =>
+        this.broadcast(encodeSyncEvent(SYNC_EVENTS.conversationUpdated, { kind: "group", id: this.ids.groupId, read })),
       retry: () => this.schedule(CONVERSATION_RETRY_SECONDS, "syncConversation"),
       active: () => !this.destroyed,
     }));
@@ -120,10 +121,10 @@ export class GroupDO extends Agent<HarnessEnv> {
     );
   }
 
-  private async route(text: string, members: ReadonlyArray<MemberBot>): Promise<string[] | null> {
+  private async route(text: string, members: ReadonlyArray<MemberBot>): Promise<GroupRoute> {
     const lead = this.engine().config()?.group.leadBotId ?? members[0]?.id;
     if (!lead) return null;
-    return (await this.bot(lead)).routeGroup(text, [...members]);
+    return (await this.bot(lead)).routeGroup(text, [...members], this.ids.groupId);
   }
 
   override onConnect(connection: Connection): void {
