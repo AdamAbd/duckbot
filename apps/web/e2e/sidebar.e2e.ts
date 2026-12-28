@@ -269,19 +269,12 @@ describe("the sidebar", () => {
     a.viewport(1440, 900);
   });
 
-  it("Work stops the work, and keeps the draft and the scroll position", () => {
+  it("Work keeps the draft and the scroll position, and stops the work", () => {
     const viewport = `document.querySelector('[data-slot="message-scroller-viewport"]')`;
     const panel = `document.querySelector('[data-testid="work-panel"]')`;
     const draft = `document.querySelector('[contenteditable="true"]').textContent`;
     const settle = () => a.js(`new Promise((r) => setTimeout(() => r(true), 400))`);
     go(pages.find((p) => p.name === "chat")!.path, `!!document.querySelector('[contenteditable="true"]')`);
-    a.typeInComposer("/slowstep 60");
-    a.press("Enter");
-    a.click('button[aria-label="Work"]');
-    a.waitFor(`!!${panel} && ${panel}.innerText.includes("Working for")`, 30_000);
-    a.js(`([...${panel}.querySelectorAll("button")].find((b) => b.textContent.trim() === "Stop").click(), true)`);
-    a.waitFor(`${panel}.querySelector('[role="status"]')?.textContent === "Stopped"`, 10_000);
-    a.click('button[aria-label="Close"]');
     a.typeInComposer(`Start ${"long text ".repeat(250)}`);
     a.press("Enter");
     a.waitText("Echo: Start", 60_000);
@@ -302,6 +295,19 @@ describe("the sidebar", () => {
       expect(a.js<string>(draft)).toBe("Draft that stays");
     }
     a.viewport(1440, 900);
+    // Last: after a stopped turn the Echo Model runs the unanswered `/slowstep` again on the next message.
+    a.js(`(${viewport}.scrollTop = ${viewport}.scrollHeight, true)`);
+    a.click('[contenteditable="true"]');
+    a.press("Control+a");
+    a.press("Backspace");
+    a.waitFor(`${draft} === ""`);
+    a.typeInComposer("/slowstep 60");
+    a.press("Enter");
+    a.click('button[aria-label="Work"]');
+    a.waitFor(`!!${panel} && ${panel}.innerText.includes("Working for")`, 30_000);
+    a.js(`([...${panel}.querySelectorAll("button")].find((b) => b.textContent.trim() === "Stop").click(), true)`);
+    a.waitFor(`${panel}.querySelector('[role="status"]')?.textContent === "Stopped"`, 10_000);
+    a.click('button[aria-label="Close"]');
     go("/desk", DESK_READY);
   });
 
