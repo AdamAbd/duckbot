@@ -107,6 +107,8 @@ export interface Platform {
     api: Pick<ApiClient, "registerDevice" | "removeDevice">,
     action: "sync" | "enable" | "disable" | "sign-out",
   ) => Promise<"on" | "off" | "denied" | "unsupported">;
+  /** Open the notification settings of the system. Mobile only: a web page cannot open them. */
+  openNotificationSettings?: () => Promise<void>;
   /** Desktop only: the Coding Agent Bridge daemon. Absent on web and mobile. */
   bridge?: DesktopBridge;
   /**

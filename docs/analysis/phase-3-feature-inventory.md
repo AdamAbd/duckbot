@@ -189,7 +189,7 @@ These rules apply to all groups today:
   - `Denied`: Deny on the consent screen gives no access. `Delete account` is disabled with `Account delete is not available yet.`
 - **Missing states:**
   - Message after a failed Theme or Time zone save, and the old value: [#70]. Error and offline pattern of all Settings pages: [#87].
-  - Notice for a different device time zone: [#70]. Settings search with no result: [#69]. Two tab groups: [#68].
+  - Notice for a different device time zone: [#70]. Settings search with no result: [#69].
   - Load error of `Agents with access`. Today the section disappears: M41.
   - Failed log out that names the device, and the notice for one sign-in method: M41.
   - Download and deletion states: M42. State of an own server: M11.
@@ -263,7 +263,7 @@ These rules apply to all groups today:
 - **Actions:** Turn on this device. Select `Needs you` and `Done while you were away`. Approve or Deny from an alert on web, Desktop, and Android. Open Desk from an alert. PR #97 makes `Approve` open Desk for a Routine change.
 - **Recovery today:**
   - `Retry`: the preferences, a failed save, and a device that does not register.
-  - `Denied`: a blocked permission and an unsupported device each show a text.
+  - `Denied`: a blocked permission shows one action: `Open settings` in the mobile app, or `Check again` on web. An unsupported device shows a text.
   - A failed answer opens Desk on web. Mobile says `Couldn't answer. Open Desk to try again.` or `That request was already answered.`
 - **Missing states:**
   - Desktop alerts on each page, alerts for results, device list, quiet hours, and a test alert: M43.

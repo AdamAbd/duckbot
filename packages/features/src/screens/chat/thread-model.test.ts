@@ -988,6 +988,33 @@ describe("One presenter for chat and Desk (#55)", () => {
     expect(segments.map((s) => s.kind)).toEqual(["text"]);
   });
 
+  it("shows a Report card only from the result of `publish_report`, also when the call is in an earlier message (#121)", () => {
+    const result = (id: string, content: unknown) =>
+      ({ type: "tool-result", toolCallId: id, content: JSON.stringify(content), state: "complete" }) as never;
+    const call = (id: string, name: string) =>
+      ({ type: "tool-call", id, name, arguments: "{}", state: "complete" }) as never;
+    const published = { reportId: "rpt_1", title: "Pricing", url: "https://duckbot.example/api/r/token" };
+    const asked = msg("a1", "assistant", "I ask you first.", "r1", 2);
+    asked.parts.push(call("c1", "publish_report"), call("c2", "mcp_tool"));
+    const done = msg("a2", "assistant", "Published.", "r2", 4);
+    done.parts.push(result("c1", published), result("c2", published), result("c1", { error: "R2 failed" }));
+    const items = buildThread(
+      input({
+        messages: [msg("u1", "user", "Hi", "r1", 1), asked, done],
+        turns: [turn("r1", "done", 1), turn("r2", "done", 3, { parentRunId: "r1" })],
+      }),
+    );
+    const segments = items.flatMap((i) => (i.kind === "bot" ? [...i.before, ...i.after] : []));
+    expect(segments.map((s) => s.kind)).toEqual(["text", "text", "report"]);
+    expect(segments.at(-1)).toEqual({ kind: "report", ...published });
+
+    const silent = msg("a3", "assistant", "NOTHING_TO_REPORT", "r3", 6);
+    silent.parts.push(call("c3", "publish_report"), result("c3", published));
+    expect(buildThread(input({ messages: [silent], turns: [turn("r3", "done", 5)] }))).toMatchObject([
+      { kind: "bot", after: [{ kind: "report", ...published }] },
+    ]);
+  });
+
   it("says `You denied` only after `Deny`", () => {
     const a = { toolName: "x", summary: "Do it", input: {}, actionClass: "send", status: "denied" } as const;
     expect(

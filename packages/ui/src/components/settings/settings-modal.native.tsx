@@ -1,52 +1,35 @@
-import {
-  Bell,
-  BookOpen,
-  BrainCircuit,
-  ChevronLeft,
-  Gauge,
-  KeyRound,
-  Link2,
-  LogOut,
-  Monitor,
-  User,
-  X,
-} from "lucide-react-native";
+import { ChevronLeft, LogOut, X } from "lucide-react-native";
 import * as React from "react";
-import { Modal, Pressable, ScrollView, View } from "react-native";
+import { Modal, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon, Text } from "../../lib/rn";
-import { ListCard, ListRow } from "../list/list.native";
+import { ListCard, ListRow, SectionHeader } from "../list/list.native";
 import { Button } from "../ui/button.native";
 import { Toaster } from "../ui/sonner.native";
-import { SETTINGS_TABS, type SettingsModalProps, type SettingsTab } from "./settings-modal.types";
+import { currentTab, type SettingsModalProps } from "./settings-modal.types";
 
-const ICONS = {
-  account: User,
-  models: BrainCircuit,
-  apps: Link2,
-  skills: BookOpen,
-  vault: KeyRound,
-  computers: Monitor,
-  usage: Gauge,
-} as const satisfies Record<SettingsTab, typeof User>;
+/** Close and Back are in the same position. */
+const ROUND = "size-11 rounded-full";
 
 /**
- * Mobile Settings Sheet (Figma M1–M9): a bottom sheet with a grabber. It opens on the list
- * (two cards); a row opens that page with a back arrow. Same props as the desktop modal.
+ * Mobile Settings (Figma M1–M9), full screen. It opens on the list with the two groups and `Log out`.
+ * A row opens its page. Android Back does the same as Back. Same props as the desktop modal.
  */
 export function SettingsModal({
   open,
   onOpenChange,
+  groups,
   tab,
   onTabChange,
   title,
   description,
+  pageKey = tab,
   onBack,
   action,
   actionVariant,
   children,
   showIndex,
-  onNotifications,
+  onShowIndex,
   onLogOut,
 }: SettingsModalProps) {
   const insets = useSafeAreaInsets();
@@ -56,92 +39,87 @@ export function SettingsModal({
     if (!open) setPage(false);
   }, [open]);
   const page = showIndex === undefined ? localPage : !showIndex;
-  const current = SETTINGS_TABS.find((t) => t.value === tab) ?? { label: "Settings", description: "" };
   const close = () => onOpenChange(false);
-  const back = onBack ?? (() => setPage(false));
+  const back = onBack ?? onShowIndex ?? (() => setPage(false));
   return (
     <Modal
       visible={open}
-      transparent
       animationType="slide"
       statusBarTranslucent
       navigationBarTranslucent
       onRequestClose={() => (page ? back() : close())}
     >
-      <View className="flex-1 justify-end bg-alpha-black-10">
-        <Pressable aria-label="Close" className="absolute inset-0" onPress={close} />
-        <View className="h-[93%] w-full rounded-t-[24px] bg-background" style={{ paddingBottom: insets.bottom }}>
-          <View className="items-center pt-2">
-            <View className="h-1 w-9 rounded-full bg-border" />
-          </View>
-          <View className="h-14 flex-row items-center gap-2 px-4">
-            {page ? (
-              <Button variant="ghost" size="icon-sm" aria-label="Back" onPress={back} className="-ml-1">
-                <Icon as={ChevronLeft} />
-              </Button>
-            ) : null}
-            <Text role="heading" numberOfLines={1} className="min-w-0 flex-1 font-semibold">
-              {page ? (title ?? current.label) : "Settings"}
-            </Text>
-            {page && action ? (
-              <Button
-                variant={actionVariant ?? "outline"}
-                size="sm"
-                onPress={action.onAction}
-                disabled={action.disabled}
-                loading={action.loading}
-                loadingLabel={action.loadingLabel}
-              >
-                {action.label}
-              </Button>
-            ) : null}
-            <Button variant="ghost" size="icon-sm" aria-label="Close" onPress={close} className="-mr-1">
-              <Icon as={X} />
-            </Button>
-          </View>
-          <ScrollView
-            key={page ? (title ?? tab) : "index"}
-            className="min-h-0 flex-1"
-            contentContainerClassName="flex-col gap-6 px-4 pt-2 pb-6"
-            keyboardShouldPersistTaps="handled"
+      <View className="flex-1 bg-background" style={{ paddingTop: insets.top, paddingBottom: insets.bottom }}>
+        <View className="flex-row items-center gap-2 px-4 py-2">
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label={page ? "Back" : "Close"}
+            onPress={page ? back : close}
+            className={ROUND}
           >
-            {page ? (
-              <>
-                {description ? <Text className="text-muted-foreground">{description}</Text> : null}
-                {children}
-              </>
-            ) : (
-              <>
-                <ListCard>
-                  {SETTINGS_TABS.map((t) => (
-                    <ListRow
-                      key={t.value}
-                      media={<Icon as={ICONS[t.value]} />}
-                      title={t.label}
-                      chevron
-                      onSelect={() => {
-                        onTabChange(t.value);
-                        setPage(true);
-                      }}
-                    />
-                  ))}
-                </ListCard>
-                <ListCard>
-                  <ListRow
-                    media={<Icon as={Bell} />}
-                    title="Notifications"
-                    chevron
-                    onSelect={() => {
-                      onNotifications?.();
-                      setPage(true);
-                    }}
-                  />
-                  <ListRow media={<Icon as={LogOut} />} title="Log out" onSelect={() => onLogOut?.()} />
-                </ListCard>
-              </>
-            )}
-          </ScrollView>
+            <Icon as={page ? ChevronLeft : X} />
+          </Button>
+          <Text role="heading" numberOfLines={1} className="min-w-0 flex-1 text-center font-semibold">
+            {page ? (title ?? currentTab(groups, tab)?.label ?? "Settings") : "Settings"}
+          </Text>
+          {page && action ? (
+            <Button
+              variant={actionVariant ?? "outline"}
+              size="sm"
+              onPress={action.onAction}
+              disabled={action.disabled}
+              loading={action.loading}
+              loadingLabel={action.loadingLabel}
+            >
+              {action.label}
+            </Button>
+          ) : (
+            <View className="size-11" />
+          )}
         </View>
+        <ScrollView
+          key={page ? pageKey : "index"}
+          className="min-h-0 flex-1"
+          contentContainerClassName="flex-col gap-6 px-4 pt-2 pb-6"
+          keyboardShouldPersistTaps="handled"
+        >
+          {page ? (
+            <>
+              {description ? <Text className="text-muted-foreground">{description}</Text> : null}
+              {children}
+            </>
+          ) : (
+            <>
+              {groups.map((group) => (
+                <View key={group.label} className="flex-col gap-2">
+                  <SectionHeader title={group.label} />
+                  <ListCard>
+                    {group.tabs.map((t) => (
+                      <ListRow
+                        key={t.value}
+                        media={t.icon}
+                        title={t.label}
+                        value={t.attention ?? t.status}
+                        valueTone={t.attention ? "warning" : "muted"}
+                        chevron
+                        onSelect={() => {
+                          onTabChange(t.value);
+                          setPage(true);
+                        }}
+                      />
+                    ))}
+                  </ListCard>
+                </View>
+              ))}
+              {onLogOut ? (
+                <ListCard>
+                  <ListRow media={<Icon as={LogOut} />} title="Log out" onSelect={onLogOut} />
+                </ListCard>
+              ) : null}
+            </>
+          )}
+        </ScrollView>
       </View>
       {/* The Toaster of the app is behind this window. */}
       <Toaster position="bottom" />

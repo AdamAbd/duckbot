@@ -274,6 +274,17 @@ These states have Figma screens. Each one uses the components in [ADR 0011](../a
 - **Plan before a large job:** The Bot shows its plan (Plan pattern) before it starts.
 - **Sources:** A row of source chips under the reply (Sources pattern). Not in Phase 3, because no server data supplies them.
 
+## Report Card
+
+A Bot can publish a Report behind a public link. The card shows in direct chat, in Groups, and in Channels, after the reply of the Bot.
+
+- The card says if the link is on or off. The server has this state (`GET /api/reports/:id`), so it is the same after a reload and on each Surface. An open card reads it again every 30 seconds.
+- While the link is on, the card shows `Open report` and `Turn off link`.
+- `Turn off link` asks first. After the confirmation, the server deletes the page. The User also cannot open it, and cannot turn the link on again.
+- After a failed request, the dialog shows a message. The card shows the state of the server.
+- In direct chat, the card comes from the saved result of `publish_report`, never from Model text. A Group and a Channel get a card from the server.
+- A Report that a different Bot publishes during a Handoff has no card yet. Reports that a Bot published in a Group or a Channel before this change have no card.
+
 ## Drafts and Sign-out
 
 Composer drafts and unsent messages stay on the device. Each storage key contains the ID of the User. `UserText` in `packages/features/src/app/user-text.ts` is the only code that reads and writes them.
