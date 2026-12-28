@@ -10,7 +10,9 @@ const find = (query: string, surface: Surface = "web", tabs = settingsTabs(surfa
 it("finds a setting on each tab by its name", () => {
   for (const surface of ["web", "desktop", "mobile"] as const)
     for (const tab of settingsTabs(surface === "mobile")) {
-      const shown = tab.settings.filter((s) => surface === "desktop" || !s.desktopOnly);
+      const shown = tab.settings.filter(
+        (s) => (surface === "desktop" || !s.desktopOnly) && (surface !== "mobile" || !s.notOnMobile),
+      );
       expect(shown.length).toBeGreaterThan(0);
       for (const { label } of shown) expect(find(label, surface)).toContain(`${tab.id}/${label}`);
     }
@@ -37,6 +39,8 @@ it("finds only what the Surface has", () => {
     expect(find("open at login", surface)).toEqual([]);
     expect(find("general", surface)).not.toContain("general/Open at login");
   }
+  expect(find("send with")).toEqual(["general/Send with"]);
+  expect(find("send with", "mobile")).toEqual([]);
   expect(find("this phone", "mobile")).toEqual(["notifications/This phone"]);
   expect(find("this phone")).toEqual([]);
 });
@@ -45,10 +49,10 @@ it("finds the settings of a new tab from its own list", () => {
   const added = {
     id: "email",
     label: "Email",
-    settings: [{ label: "Domain" }, { label: "Shortcut", notOnMobile: true }],
+    settings: [{ label: "Domain" }, { label: "Signature", notOnMobile: true }],
   } as unknown as SettingsTab;
   const tabs = [...settingsTabs(false), added];
   expect(find("domain", "web", tabs)).toEqual(["email/Domain"]);
-  expect(find("shortcut", "web", tabs)).toEqual(["email/Shortcut"]);
-  expect(find("shortcut", "mobile", tabs)).toEqual([]);
+  expect(find("signature", "web", tabs)).toEqual(["email/Signature"]);
+  expect(find("signature", "mobile", tabs)).toEqual([]);
 });
