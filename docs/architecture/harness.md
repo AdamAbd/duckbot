@@ -464,9 +464,9 @@ Users manage notifications in Settings -> `Notifications`. This tab is in the `Y
 See [ADR 0008](../adr/0008-vault-secrets-never-in-context.md) for full details.
 
 - **Last use:** `UserHub` opens each Secret value for a use in one place and records the date there. It saves only the date, one time each day, in the time zone of the User. If the date cannot be saved, the use continues.
-- **Infisical project:** `UserHub` keeps the address, project, environment, and folder with each Infisical Secret. A Secret works only while the same project is connected. A different project never gives the value of a different Secret with the same name.
+- **Infisical project:** `UserHub` keeps the address, project, environment, and folder with each Infisical Secret. A Secret works only while the same project is connected. A different project never gives the value of a different Secret with the same name, and a new value never overwrites that Secret.
 - **Delete:** When Infisical refuses or does not answer in 10 seconds, the Secret stays in the list. Duck Bot does not try again by itself.
-- **Disconnect:** `UserHub` deletes the sign-in data of Infisical and does not call Infisical. A row that is not available can be removed without a change in Infisical.
+- **Disconnect:** `UserHub` deletes the sign-in data of Infisical and does not call Infisical. A row that is not available can be removed without a change in Infisical. Duck Bot cannot read these values, so it cannot redact them by value. Redaction by pattern continues.
 
 - A Bot sees only Secret names. The system injects Secret values at runtime (Worker REST calls or Infisical Agent Vault proxy) and redacts all Secret values from tool outputs.
 - Vault supports two backends. Built-in Vault encrypts BYOK Keys in `UserHub` DO with a master key in Cloudflare Secrets Store. User-owned Infisical uses REST v4 plus Agent Vault proxy with per-Run session tokens. Keep HTTP session logs enabled because they record metadata only. Never route Database or SSH through Agent Vault.

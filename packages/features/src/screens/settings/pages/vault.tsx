@@ -42,6 +42,7 @@ import { useForm } from "@tanstack/react-form";
 import { ChevronRight, KeyRound, Search, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { z } from "zod";
+import { listNames } from "../../list-names";
 import { VENDOR_LOGOS, lastUse, secretKindLabel, secretLabel } from "../catalog";
 import { ConfirmDialog, ErrorState, MaskedField, errorMessage, useMaskedValue } from "../parts";
 
@@ -351,15 +352,11 @@ function ReplaceDialog({
   );
 }
 
-/** `A, B and C`. React Native has no `Intl.ListFormat`. */
-const listed = (names: string[]) =>
-  names.length < 2 ? names.join() : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
-
 /** What the User loses, by name. The values are never lost. */
 function disconnectText(stopping: SecretMetadata[]): string {
   if (stopping.length === 0) return "No Secret uses it now.";
   const one = stopping.length === 1;
-  return `${listed(stopping.map(secretLabel))} ${one ? "stops" : "stop"} working. ${one ? "Its value stays" : "Their values stay"} in Infisical.`;
+  return `${listNames(stopping.map(secretLabel))} ${one ? "stops" : "stop"} working. ${one ? "Its value stays" : "Their values stay"} in Infisical.`;
 }
 
 function deleteText(secret: SecretMetadata): string {
@@ -367,6 +364,9 @@ function deleteText(secret: SecretMetadata): string {
   const from = secret.backend === "infisical" ? "from Vault and from Infisical" : "from Vault";
   return `This action removes the Secret ${from}. Bots that use it stop working.`;
 }
+
+/** A failed delete says nothing about the row after another Surface disconnects Infisical. */
+const failKey = (secret: SecretMetadata) => `${secret.id}:${secret.available}`;
 
 function secretLogo(secret: SecretMetadata) {
   const logo = secret.vendor ? VENDOR_LOGOS[secret.vendor] : undefined;
@@ -387,7 +387,7 @@ export function VaultPage() {
   const [target, setTarget] = useState<SecretMetadata | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
-  /** Why the last delete of a Secret failed, by its id. */
+  /** Why the last delete of a Secret failed (`failKey`). */
   const [failed, setFailed] = useState<Record<string, string>>({});
 
   const broken = secrets.isError ? secrets : status.isError ? status : null;
@@ -409,21 +409,21 @@ export function VaultPage() {
     setTarget(secret);
     setDeleting(true);
   };
-  const forget = (id: string) => setFailed(({ [id]: _gone, ...rest }) => rest);
+  const forget = (secret: SecretMetadata) => setFailed(({ [failKey(secret)]: _gone, ...rest }) => rest);
   const remove = (secret: SecretMetadata) =>
     del.mutate(
       { id: secret.id, keepValue: !secret.available },
       {
         onSuccess: () => {
-          forget(secret.id);
+          forget(secret);
           setDeleting(false);
         },
-        onError: (error) => setFailed((before) => ({ ...before, [secret.id]: errorMessage(error) })),
+        onError: (error) => setFailed((before) => ({ ...before, [failKey(secret)]: errorMessage(error) })),
       },
     );
 
   const card = (s: SecretMetadata) => {
-    const reason = failed[s.id];
+    const reason = failed[failKey(s)];
     const use = s.available ? `${secretKindLabel(s.kind)} · ${lastUse(s.lastUsedOn)}` : "Not available";
     return (
       <CatalogCard
@@ -552,7 +552,7 @@ export function VaultPage() {
           secret={replacing}
           onClose={() => setReplacing(null)}
           onReplaced={() => {
-            forget(replacing.id);
+            forget(replacing);
             setReplacing(null);
           }}
         />
@@ -566,7 +566,7 @@ export function VaultPage() {
           confirmLabel={target.available ? "Delete" : "Remove"}
           pendingLabel={target.available ? "Deleting…" : "Removing…"}
           pending={del.isPending}
-          error={failed[target.id] ?? null}
+          error={failed[failKey(target)] ?? null}
           onConfirm={() => remove(target)}
         />
       ) : null}

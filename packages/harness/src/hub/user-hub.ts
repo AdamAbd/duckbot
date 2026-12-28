@@ -42,7 +42,7 @@ import {
   notificationApproval,
   canApplyOnboardingAction,
   secretHint,
-  toLocal,
+  localDayKey,
   suggestMcpActionClass,
   type AppCatalogItem,
   type AppConnection,
@@ -136,6 +136,8 @@ export class AppsNotConfiguredError extends Error {
 
 const INFISICAL_SECRET_NAME = "INFISICAL_CLIENT_SECRET";
 const NOT_CONNECTED = "Infisical is not connected";
+const OTHER_PROJECT = "This Secret is in another Infisical project";
+const infisicalWork = (name: string) => `infisical:${name}`;
 const ONBOARDING_KEY = "onboarding";
 /** Answered Secret requests that the Bot did not get yet. */
 const UNTOLD_ANSWERS_KEY = "secret-answers-untold";
@@ -160,7 +162,7 @@ export class UserHub extends Agent<HarnessEnv> {
   private db!: DrizzleSqliteDODatabase<typeof schema>;
   private deletions!: BotDeletions;
   /** Answers in progress, by Secret request id. */
-  private readonly answering = new Map<string, Promise<unknown>>();
+  private readonly working = new Map<string, Promise<unknown>>();
 
   override onStart(): void {
     migrateDurableObject(this.ctx.storage, schema.migrations);
@@ -417,7 +419,7 @@ export class UserHub extends Agent<HarnessEnv> {
     return rpc(() => {
       const input = SaveSecretInput.parse(raw);
       const save = () => this.saveSecretImpl(input);
-      return input.requestId ? this.answerOneAtATime(input.requestId, save) : save();
+      return input.requestId ? this.oneAtATime(input.requestId, save) : save();
     });
   }
 
@@ -446,34 +448,7 @@ export class UserHub extends Agent<HarnessEnv> {
     const nowMs = Date.now();
     let meta: SecretMetadata;
     if (backend === "infisical") {
-      const { client, source } = await this.infisical();
-      await client.setSecretValue(input.name, input.value);
-      const existing = this.db
-        .select()
-        .from(schema.externalSecrets)
-        .where(eq(schema.externalSecrets.name, input.name))
-        .get();
-      const row = {
-        id: existing?.id ?? `sec_${crypto.randomUUID()}`,
-        name: input.name,
-        backend: "infisical" as const,
-        kind: input.kind,
-        vendor: input.vendor,
-        binding: input.binding,
-        hint: secretHint(input.value),
-        source,
-        lastUsedOn: this.lastUsedOn(input.name),
-        createdAt: existing?.createdAt ?? nowMs,
-        updatedAt: nowMs,
-      };
-      write(() => {
-        // One name, one backend: drop a built-in copy.
-        this.db.delete(schema.secrets).where(eq(schema.secrets.name, input.name)).run();
-        if (existing)
-          this.db.update(schema.externalSecrets).set(row).where(eq(schema.externalSecrets.id, row.id)).run();
-        else this.db.insert(schema.externalSecrets).values(row).run();
-      });
-      meta = this.toExternalMetadata(row);
+      meta = await this.oneAtATime(infisicalWork(input.name), () => this.saveToInfisical(input, write));
     } else {
       const existing = this.db.select().from(schema.secrets).where(eq(schema.secrets.name, input.name)).get();
       const id = existing?.id ?? `sec_${crypto.randomUUID()}`;
@@ -509,6 +484,39 @@ export class UserHub extends Agent<HarnessEnv> {
     return meta;
   }
 
+  private externalRow(column: typeof schema.externalSecrets.id | typeof schema.externalSecrets.name, value: string) {
+    return this.db.select().from(schema.externalSecrets).where(eq(column, value)).get();
+  }
+
+  private async saveToInfisical(input: SaveSecretInput, write: (saveRow: () => void) => void): Promise<SecretMetadata> {
+    const { client, source } = await this.infisical();
+    const nowMs = Date.now();
+    // The row can be from another project. Then a Secret with this name here is a different one.
+    const before = this.externalRow(schema.externalSecrets.name, input.name);
+    await client.setSecretValue(input.name, input.value, { overwrite: !before || before.source === source });
+    const existing = this.externalRow(schema.externalSecrets.name, input.name);
+    const row = {
+      id: existing?.id ?? `sec_${crypto.randomUUID()}`,
+      name: input.name,
+      backend: "infisical" as const,
+      kind: input.kind,
+      vendor: input.vendor,
+      binding: input.binding,
+      hint: secretHint(input.value),
+      source,
+      lastUsedOn: this.lastUsedOn(input.name),
+      createdAt: existing?.createdAt ?? nowMs,
+      updatedAt: nowMs,
+    };
+    write(() => {
+      // One name, one backend: drop a built-in copy.
+      this.db.delete(schema.secrets).where(eq(schema.secrets.name, input.name)).run();
+      if (existing) this.db.update(schema.externalSecrets).set(row).where(eq(schema.externalSecrets.id, row.id)).run();
+      else this.db.insert(schema.externalSecrets).values(row).run();
+    });
+    return this.toExternalMetadata(row);
+  }
+
   /**
    * Delete one Secret. If Infisical does not delete the value, this throws and the row stays: the
    * User decides about another try. `keepValue` removes only the row of a Secret in Infisical.
@@ -527,11 +535,17 @@ export class UserHub extends Agent<HarnessEnv> {
       this.db.delete(schema.secrets).where(eq(schema.secrets.id, id)).run();
       return true;
     }
-    const ext = this.db.select().from(schema.externalSecrets).where(eq(schema.externalSecrets.id, id)).get();
+    const name = this.externalRow(schema.externalSecrets.id, id)?.name;
+    if (!name) return false;
+    return this.oneAtATime(infisicalWork(name), () => this.deleteFromInfisical(id, keepValue));
+  }
+
+  private async deleteFromInfisical(id: string, keepValue: boolean): Promise<boolean> {
+    const ext = this.externalRow(schema.externalSecrets.id, id);
     if (!ext) return false;
     if (!keepValue) {
       const { client, source } = await this.infisical();
-      if (source !== ext.source) throw new HubConflictError("This Secret is in another Infisical project");
+      if (source !== ext.source) throw new HubConflictError(OTHER_PROJECT);
       try {
         await client.deleteSecret(ext.name);
       } catch (error) {
@@ -578,8 +592,7 @@ export class UserHub extends Agent<HarnessEnv> {
     row: { id: string; lastUsedOn: string | null },
   ): void {
     try {
-      const { year, month, day } = toLocal(Date.now(), this.getSetting<string>("timezone") ?? "UTC");
-      const today = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+      const today = localDayKey(Date.now(), this.getSetting<string>("timezone") ?? "UTC");
       if (row.lastUsedOn !== today) this.db.update(table).set({ lastUsedOn: today }).where(eq(table.id, row.id)).run();
     } catch (error) {
       logEvent("warn", "vault.last_use_failed", { userId: this.userId, secretId: row.id, ...errorFields(error) });
@@ -753,8 +766,7 @@ export class UserHub extends Agent<HarnessEnv> {
       .from(schema.externalSecrets)
       .all()
       .filter((row) => names.includes(row.name));
-    if (rows.some((row) => row.source !== source))
-      throw new HubConflictError("This Secret is in another Infisical project");
+    if (rows.some((row) => row.source !== source)) throw new HubConflictError(OTHER_PROJECT);
     const session = await client.createAgentVaultSession({ projectId: config.agentVaultProjectId, ...input });
     for (const row of rows) this.recordUse(schema.externalSecrets, row);
     return session;
@@ -796,7 +808,7 @@ export class UserHub extends Agent<HarnessEnv> {
    * a card that another Surface already answered comes back with that answer.
    */
   async cancelSecretRequest(id: string): Promise<SecretRequest | null> {
-    return this.answerOneAtATime(id, async () => {
+    return this.oneAtATime(id, async () => {
       const request = await this.getSecretRequest(id);
       if (request?.status !== "pending") return request;
       this.closeSecretRequest(request, "cancelled");
@@ -811,7 +823,7 @@ export class UserHub extends Agent<HarnessEnv> {
     });
   }
 
-  /** Names that this Bot asked for, where the last answer was `Not now` and Vault has no such Secret. */
+  /** Names that this Bot asked for, where the last answer was `Not now` and Vault cannot give such a Secret. */
   async declinedSecretNames(botId: string): Promise<string[]> {
     const last = new Map(
       this.db
@@ -822,7 +834,7 @@ export class UserHub extends Agent<HarnessEnv> {
         .all()
         .map((r) => [r.name, r.status]),
     );
-    const stored = new Set((await this.listSecrets()).map((s) => s.name));
+    const stored = new Set((await this.listSecrets()).filter((s) => s.available).map((s) => s.name));
     return [...last].filter(([name, status]) => status === "cancelled" && !stored.has(name)).map(([name]) => name);
   }
 
@@ -855,15 +867,18 @@ export class UserHub extends Agent<HarnessEnv> {
     );
   }
 
-  /** One answer at a time for each card. Saving can take a moment, and `Not now` must not mix with it. */
-  private async answerOneAtATime<T>(requestId: string, answer: () => Promise<T>): Promise<T> {
-    const before = this.answering.get(requestId) ?? Promise.resolve();
-    const mine = before.catch(() => undefined).then(answer);
-    this.answering.set(requestId, mine);
+  /**
+   * One change at a time for each card and for each Infisical Secret. Saving can take a moment, and
+   * `Not now` or a delete must not mix with it.
+   */
+  private async oneAtATime<T>(key: string, work: () => Promise<T>): Promise<T> {
+    const before = this.working.get(key) ?? Promise.resolve();
+    const mine = before.catch(() => undefined).then(work);
+    this.working.set(key, mine);
     try {
       return await mine;
     } finally {
-      if (this.answering.get(requestId) === mine) this.answering.delete(requestId);
+      if (this.working.get(key) === mine) this.working.delete(key);
     }
   }
 
@@ -1051,15 +1066,21 @@ export class UserHub extends Agent<HarnessEnv> {
   }
 
   private async removeVendorImpl(vendor: ModelVendor): Promise<VendorEntry[]> {
+    await this.refuseUsedVendor(vendor);
+    // The keys first: if Infisical does not delete one, the provider stays too.
+    const keys = (await this.listSecrets()).filter((s) => s.kind === "model-key" && s.vendor === vendor);
+    for (const key of keys) await this.deleteSecret(key.id, !key.available);
+    // Infisical can answer slowly. Another Surface can select a Model of this vendor in that time.
+    await this.refuseUsedVendor(vendor);
+    this.db.delete(schema.vendors).where(eq(schema.vendors.vendor, vendor)).run();
+    return this.listVendors();
+  }
+
+  private async refuseUsedVendor(vendor: ModelVendor): Promise<void> {
     const slots = await this.getModelSlots();
     if ([slots.main, slots.background, slots.backup].some((s) => s?.model.vendor === vendor)) {
       throw new HubConflictError("A Model Slot uses this vendor. Choose another Model first.");
     }
-    // The keys first: if Infisical does not delete one, the provider stays too.
-    const keys = (await this.listSecrets()).filter((s) => s.kind === "model-key" && s.vendor === vendor);
-    for (const key of keys) await this.deleteSecret(key.id, !key.available);
-    this.db.delete(schema.vendors).where(eq(schema.vendors.vendor, vendor)).run();
-    return this.listVendors();
   }
 
   async vendorBaseUrl(vendor: ModelVendor): Promise<string | null> {

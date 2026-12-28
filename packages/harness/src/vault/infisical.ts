@@ -152,10 +152,13 @@ export class InfisicalClient {
     return value;
   }
 
-  async setSecretValue(name: string, value: string): Promise<void> {
+  /** Without `overwrite`, a Secret that is there already stays as it is, and this throws. */
+  async setSecretValue(name: string, value: string, { overwrite = true } = {}): Promise<void> {
     const path = `/api/v4/secrets/${encodeURIComponent(name)}`;
     const body = { ...this.scope(), secretValue: value };
     let res = await this.request("POST", path, body);
+    if (!overwrite && (res.status === 400 || res.status === 409))
+      throw new InfisicalError("This Infisical project has a different Secret with this name.", 409);
     if (res.status === 400 || res.status === 409) res = await this.request("PATCH", path, body);
     if (!res.ok) throw new InfisicalError(`Infisical write failed (${res.status})`, res.status);
   }

@@ -226,6 +226,70 @@ it("gives the current place to rows from before this version", async () => {
   expect(await next.listSecrets()).toMatchObject([{ available: false }]);
 });
 
+it("does not overwrite a different Secret with the same name in another project", async () => {
+  const { hub } = start();
+  await hub.connectInfisical(connection);
+  await hub.saveSecret(token("value-one-0001"));
+  await hub.disconnectInfisical();
+  await hub.connectInfisical({ ...connection, projectId: "project-b" });
+  const foreign = "project-b/prod/duckbot/ACME_TOKEN";
+  fake.state.infisicalSecrets.set(foreign, "value-of-another-secret");
+  await expect(hub.saveSecret(token("value-two-0002"))).rejects.toThrow("[conflict] This Infisical project has");
+  expect(fake.state.infisicalSecrets.get(foreign)).toBe("value-of-another-secret");
+  expect(await hub.listSecrets()).toMatchObject([{ available: false }]);
+
+  // No Secret with this name there: the new value goes to the connected project.
+  fake.state.infisicalSecrets.delete(foreign);
+  expect(await hub.saveSecret(token("value-two-0002"))).toMatchObject({ available: true });
+});
+
+/** Infisical handles the next DELETE, but its answer waits for `answer()`. */
+function slowDelete() {
+  let answer = () => {};
+  let arrived = () => {};
+  const gate = new Promise<void>((resolve) => (answer = resolve));
+  const sent = new Promise<void>((resolve) => (arrived = resolve));
+  vi.stubGlobal("fetch", async (input: RequestInfo, init?: RequestInit) => {
+    const res = await fake.fetch(input, init);
+    if (init?.method === "DELETE") {
+      arrived();
+      await gate;
+    }
+    return res;
+  });
+  return { sent, answer };
+}
+
+it("keeps a new value that the User saves while a delete waits for Infisical", async () => {
+  const { hub } = start();
+  await hub.connectInfisical(connection);
+  const { id } = await hub.saveSecret(token("value-one-0001"));
+  const slow = slowDelete();
+  const deleted = hub.deleteSecret(id);
+  await slow.sent;
+  const saved = hub.saveSecret(token("value-two-0002"));
+  // Time for the save to go first, if nothing holds it.
+  await new Promise((r) => setTimeout(r, 20));
+  slow.answer();
+  await Promise.all([deleted, saved]);
+  expect(await hub.listSecrets()).toMatchObject([{ name: "ACME_TOKEN", available: true }]);
+  expect(await hub.resolveSecretValue("ACME_TOKEN", URL_OK)).toBe("value-two-0002");
+});
+
+it("keeps a provider that a Model Slot starts to use while Infisical deletes its key", async () => {
+  const { hub } = start();
+  await hub.connectInfisical(connection);
+  const key = { ...token("sk-fake-openai-0001"), name: "OPENAI_API_KEY", kind: "model-key", vendor: "openai" };
+  await hub.saveSecret({ ...key, binding: MODEL_KEY_BINDINGS.openai });
+  const slow = slowDelete();
+  const removed = hub.removeVendor("openai");
+  await slow.sent;
+  await hub.setModelSlots({ main: { model: { vendor: "openai", model: "gpt-5" } }, background: null, backup: null });
+  slow.answer();
+  await expect(removed).rejects.toThrow("A Model Slot uses this vendor");
+  expect(await hub.listVendors()).toMatchObject([{ vendor: "openai", hasKey: false }]);
+});
+
 it("leaves no value in the list, the errors, the logs, or plain storage", async () => {
   const { hub, db } = start();
   await hub.connectInfisical(connection);
