@@ -378,7 +378,10 @@ describe("ChannelEngine", () => {
     expect(reply.markdown).toBe("Table is updated.");
     // `Read aloud` (#216) gets the text and its Bot, for a post and for a reply.
     expect(engine.savedReply(reply.id)).toEqual({ botId: CODE.id, text: "Table is updated." });
-    expect(engine.savedReply(threadId)).toEqual({ botId: CODE.id, text: "Nightly price check passed." });
+    expect(engine.savedReply(engine.thread(threadId).thread.opening.id)).toEqual({
+      botId: CODE.id,
+      text: "Nightly price check passed.",
+    });
     expect(() => engine.savedReply("other")).toThrow("[not_found]");
   });
 });
