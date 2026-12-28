@@ -441,6 +441,8 @@ it.each([
     b.js(`${button}.setAttribute("data-e2e", "press")`);
     clickOn('[data-e2e="press"]');
   };
+  // On a phone, the drawer takes the focus and not its field, so no keyboard opens.
+  const asked = `!!document.activeElement?.closest('[role="dialog"]')?.querySelector("#confirm-password")`;
   b.fill("#current-password", "wrong-password");
   b.fill("#new-password", next);
   b.screenshot(join(SHOTS, `change-password-${name}.png`));
@@ -452,7 +454,7 @@ it.each([
   // The sign-in becomes too old while the form is open.
   changeD1(servers.stateDir, "UPDATE session SET created_at = created_at - 172800000");
   press("Change password");
-  b.waitFor(`document.activeElement?.id === "confirm-password"`);
+  b.waitFor(asked);
   settle();
   b.screenshot(join(SHOTS, `confirm-identity-${name}.png`));
   b.press("Escape");
@@ -460,10 +462,10 @@ it.each([
   expect([valueOf("current-password"), valueOf("new-password")]).toEqual([current, next]);
 
   press("Change password");
-  b.waitFor(`document.activeElement?.id === "confirm-password"`);
+  b.waitFor(asked);
   settle();
-  typeText(current);
-  b.press("Enter");
+  b.fill("#confirm-password", current);
+  press("Continue");
   b.waitText("Password changed");
   b.waitFor(`!document.querySelector("#new-password")`);
   // This device stays logged in.
