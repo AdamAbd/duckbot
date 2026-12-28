@@ -36,4 +36,6 @@ export interface IconProps {
   // oxlint-disable-next-line typescript/no-explicit-any
   as: React.ComponentType<any>;
   className?: string;
+  /** Fills the shape with the icon color, for example a star that is on. */
+  filled?: boolean;
 }

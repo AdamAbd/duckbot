@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { COMPOSIO_KEY_NAME, MODEL_KEY_BINDINGS, type ModelVendor } from "@duckbot/domain";
+import { COMPOSIO_KEY_NAME, MAX_MODEL_FAVORITES, MODEL_KEY_BINDINGS, type ModelVendor } from "@duckbot/domain";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { HarnessEnv } from "../env";
 import { DEV_VAULT_MASTER_KEY } from "../permissions/vault-crypto";
@@ -312,4 +312,21 @@ it("a list for a file that leaves Duck Bot is complete, or there is no list", as
   fake.state.infisicalSecrets.clear();
   expect(await hub.secretValuesForRedaction()).toEqual(expect.not.arrayContaining(["value-one-0001"]));
   await expect(hub.secretValuesForRedaction({ complete: true })).rejects.toThrow();
+});
+
+it("saves each favorite Model one time for the account, and changes no Model Slot", async () => {
+  const { hub, storage } = start();
+  const gpt = { vendor: "openai", model: "gpt-5.5" };
+  const opus = { vendor: "anthropic", model: "claude-opus-5-5" };
+  expect(await hub.getModelFavorites()).toEqual([]);
+  // Two Surfaces that did not see the change of the other one.
+  await Promise.all([gpt, opus, gpt].map((model) => hub.setModelFavorite({ model, favorite: true })));
+  const again = start(storage).hub;
+  expect(await again.getModelFavorites()).toEqual([gpt, opus]);
+  expect(await again.setModelFavorite({ model: gpt, favorite: false })).toEqual([opus]);
+  expect(await again.getModelSlots()).toEqual({ main: null, background: null, backup: null });
+
+  for (let i = 1; i < MAX_MODEL_FAVORITES; i++)
+    await again.setModelFavorite({ model: { ...gpt, model: `m-${i}` }, favorite: true });
+  await expect(again.setModelFavorite({ model: gpt, favorite: true })).rejects.toThrow("[conflict]");
 });

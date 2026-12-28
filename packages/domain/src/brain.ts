@@ -53,6 +53,24 @@ export const ModelRef = z.object({
 });
 export type ModelRef = z.infer<typeof ModelRef>;
 
+/** The Models that the User marked with a star, for the whole account. The picker shows them first. */
+export const ModelFavorites = z.array(ModelRef);
+export type ModelFavorites = z.infer<typeof ModelFavorites>;
+export const MAX_MODEL_FAVORITES = 200;
+
+/** One star on or off. The server changes only this Model, so two Surfaces cannot overwrite each other. */
+export const SetModelFavoriteInput = z.object({ model: ModelRef, favorite: z.boolean() });
+export type SetModelFavoriteInput = z.infer<typeof SetModelFavoriteInput>;
+
+export const isFavorite = (saved: ModelFavorites, model: ModelRef) =>
+  saved.some((m) => modelKey(m) === modelKey(model));
+
+/** The favorites after one star changes. A new favorite is last. */
+export function withFavorite(saved: ModelFavorites, { model, favorite }: SetModelFavoriteInput): ModelFavorites {
+  if (isFavorite(saved, model) === favorite) return saved;
+  return favorite ? [...saved, model] : saved.filter((m) => modelKey(m) !== modelKey(model));
+}
+
 export const SlotAssignment = z.object({
   model: ModelRef,
   effort: Effort.default("medium"),

@@ -78,8 +78,9 @@ export function textChildren(children: React.ReactNode, className?: string): Rea
   return children;
 }
 
-function IconImpl({ as: Component, ...props }: LucideProps & { as: LucideIcon }) {
-  return <Component {...props} />;
+function IconImpl({ as: Component, filled, ...props }: LucideProps & { as: LucideIcon; filled?: boolean | undefined }) {
+  // `className` gives the color, so the fill is known only here.
+  return <Component {...props} {...(filled && props.color ? { fill: props.color } : {})} />;
 }
 
 const StyledIcon = withUniwind(IconImpl, {
@@ -90,6 +91,8 @@ const StyledIcon = withUniwind(IconImpl, {
 export interface IconProps extends LucideProps {
   as: LucideIcon;
   className?: string;
+  /** Fills the shape with the icon color. */
+  filled?: boolean | undefined;
 }
 
 /** Lucide icon with `className` colour and size (default 16, foreground, 1.5 px stroke like web). */

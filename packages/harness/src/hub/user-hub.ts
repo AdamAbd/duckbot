@@ -22,6 +22,10 @@ import {
   UpdateNotificationSettingsInput,
   type PushPayload,
   EMPTY_MODEL_SLOTS,
+  MAX_MODEL_FAVORITES,
+  ModelFavorites,
+  SetModelFavoriteInput,
+  withFavorite,
   InfisicalConfig,
   InfisicalConfigInput,
   MODEL_KEY_BINDINGS,
@@ -1168,6 +1172,27 @@ export class UserHub extends Agent<HarnessEnv> {
     }
     this.writeModelSlots(slots);
     return slots;
+  }
+
+  private modelFavorites(): ModelFavorites {
+    return ModelFavorites.parse(this.getSetting<unknown>("modelFavorites") ?? []);
+  }
+
+  async getModelFavorites(): Promise<ModelFavorites> {
+    return this.modelFavorites();
+  }
+
+  async setModelFavorite(raw: unknown): Promise<ModelFavorites> {
+    return rpc(async () => {
+      const input = SetModelFavoriteInput.parse(raw);
+      // No `await` between the read and the write: a star from another Surface must not get lost.
+      const saved = this.modelFavorites();
+      const next = withFavorite(saved, input);
+      if (next.length > saved.length && next.length > MAX_MODEL_FAVORITES)
+        throw new HubConflictError(`You can have ${MAX_MODEL_FAVORITES} favorites. Remove one first.`);
+      if (next !== saved) this.putSetting("modelFavorites", next);
+      return next;
+    });
   }
 
   // ------------------------------------------------------------ onboarding

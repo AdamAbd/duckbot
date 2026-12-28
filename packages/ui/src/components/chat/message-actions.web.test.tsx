@@ -319,7 +319,10 @@ describe("React", () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "React 👍" })));
     await user.keyboard("{ArrowRight}{ArrowRight}");
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "React 🎉" }));
-    await user.keyboard("{Enter}");
+    // `All emojis` is no Tab stop, so only the arrow keys reach it.
+    await user.keyboard("{ArrowRight}");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "All emojis" }));
+    await user.keyboard("{ArrowLeft}{Enter}");
     expect(onPick).toHaveBeenCalledExactlyOnceWith("🎉");
     await waitFor(() => expect(document.activeElement).toBe(message));
     expect(screen.queryByRole("toolbar", { name: "Quick reactions" })).toBeNull();

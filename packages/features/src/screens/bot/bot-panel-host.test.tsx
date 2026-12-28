@@ -514,6 +514,16 @@ describe("BotPanelHost · Models", () => {
     expect(api.setBotBrain).toHaveBeenCalledTimes(2);
   });
 
+  it("shows the favorites of the account", async () => {
+    const { api } = open({}, { getModelFavorites: async () => [OPUS.model] });
+    const picker = await openPicker("Backup model");
+    fireEvent.click(picker.getByRole("radio", { name: "Favorites" }));
+    await waitFor(() =>
+      expect(models(picker, "Backup model").map((r) => r.textContent)).toEqual(["Default", "Opus 5.5"]),
+    );
+    expect(api.setBotBrain).not.toHaveBeenCalled();
+  });
+
   it("shows only the Effort levels of the Model of this Bot", async () => {
     open({ main: { model: model("openai", "gpt-5.5-pro"), effort: "low" } });
     expect((await card(/^Main model/)).textContent).toContain("Medium");

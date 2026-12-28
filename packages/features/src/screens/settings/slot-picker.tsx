@@ -1,8 +1,10 @@
+import { useModelFavorites, useSetModelFavorite } from "@duckbot/data";
 import {
   CodingAgent,
   CODING_AGENT_LABELS,
   Effort,
   EFFORT_LABELS,
+  modelKey,
   nearestEffort,
   sameEffortAs,
   supportedEfforts,
@@ -12,13 +14,14 @@ import {
   type VendorEntry,
 } from "@duckbot/domain";
 import { Box, Button, Icon, InlineEmpty, Text, ToggleGroup, ToggleGroupItem } from "@duckbot/ui";
-import { Check, Plus } from "lucide-react";
+import { Check, Plus, Star } from "lucide-react";
 import { useState } from "react";
 import { AGENT_LOGOS } from "../computer/bridge";
 import { MODEL_LOGOS, modelLabel } from "./catalog";
 import { ClaudeControls, CodexControls, decodeModel, encodeModel, NONE_VALUE } from "./model-picker";
-import { errorMessage, Logo, SearchField } from "./parts";
+import { errorMessage, Logo, NotReady, SearchField, showError } from "./parts";
 
+const FAVORITES = "favorites";
 const AGENT = "agent:";
 const isAgent = (source: string) => source.startsWith(AGENT);
 
@@ -67,8 +70,20 @@ export function SlotPicker({
   const value = slots[slot];
   const [picked, setPicked] = useState<string | null>(null);
   const [q, setQ] = useState("");
+  const favorites = useModelFavorites();
+  const setFavorite = useSetModelFavorite(showError);
+  const starred = new Set(favorites.data?.map(modelKey));
+  // A star moves no row while the User looks at the list. The next list has the new order.
+  const [frozen, setFrozen] = useState<ReadonlySet<string> | null>(null);
+  const onTop = frozen ?? starred;
+  const search = (next: string) => {
+    setQ(next);
+    setFrozen(null);
+  };
   const source = picked ?? (agent ? AGENT + agent : (value?.model.vendor ?? vendors[0]?.vendor ?? ""));
-  const query = q.trim().toLowerCase();
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const searching = words.length > 0;
+  const favoritesPane = !searching && source === FAVORITES;
   const vendor = vendors.find((v) => v.vendor === source);
 
   const setModel = (model: ModelRef | null) =>
@@ -95,28 +110,38 @@ export function SlotPicker({
       return current ? { ...saved, [slot]: { ...current, effort } } : saved;
     });
 
-  const rows = (query ? vendors : vendor ? [vendor] : []).flatMap((v) =>
+  const found = (searching || favoritesPane ? vendors : vendor ? [vendor] : []).flatMap((v) =>
     pickerModels(v, value?.model ?? null)
-      .filter((id) => !query || `${id} ${modelLabel(id)} ${v.label}`.toLowerCase().includes(query))
+      .filter((id) => {
+        const text = `${id} ${modelLabel(id)} ${v.label}`.toLowerCase();
+        return words.every((word) => text.includes(word));
+      })
       .map((id) => ({ v, ref: { vendor: v.vendor, model: id } })),
   );
+  const isOnTop = (row: (typeof found)[number]) => onTop.has(modelKey(row.ref));
+  const rows = [...found.filter(isOnTop), ...(favoritesPane ? [] : found.filter((row) => !isOnTop(row)))];
   const selected = agent ? "" : value ? encodeModel(value.model) : empty ? NONE_VALUE : "";
   // A phone needs 44 px for a finger. `hitSlop` makes an item only higher, not wider.
   const round = phone ? "size-11 rounded-full p-0" : "size-9 rounded-full p-0";
-  const line = "h-auto min-h-9 w-full justify-start gap-2.5 px-2.5 font-normal";
+  const line = `h-auto ${phone ? "min-h-11" : "min-h-9"} w-full justify-start gap-2.5 px-2.5 font-normal`;
 
   const sources = (
     <ToggleGroup
       type="single"
       orientation={phone ? "horizontal" : "vertical"}
       aria-label="Providers"
-      value={query ? "" : source}
+      value={searching ? "" : source}
       onValueChange={(next: string) => {
-        setQ("");
+        search("");
         if (next) setPicked(next);
       }}
       className={phone ? "w-full flex-row flex-wrap" : "flex-col"}
     >
+      {vendors.length > 0 ? (
+        <ToggleGroupItem value={FAVORITES} aria-label="Favorites" className={round}>
+          <Icon as={Star} />
+        </ToggleGroupItem>
+      ) : null}
       {vendors.map((v) => (
         <ToggleGroupItem key={v.vendor} value={v.vendor} aria-label={v.label} className={round}>
           <Logo app={MODEL_LOGOS[v.vendor] ?? null} name={v.label} />
@@ -149,9 +174,17 @@ export function SlotPicker({
   const models = (
     <>
       <Text className="text-sm text-muted-foreground">
-        {query ? "Results" : vendor ? (vendor.hasKey ? vendor.label : `${vendor.label} · Key missing`) : title}
+        {searching
+          ? "Results"
+          : favoritesPane
+            ? "Favorites"
+            : vendor
+              ? vendor.hasKey
+                ? vendor.label
+                : `${vendor.label} · Key missing`
+              : title}
       </Text>
-      {rows.length > 0 || (empty && !query) ? (
+      {rows.length > 0 || (empty && !searching) ? (
         <ToggleGroup
           type="single"
           orientation="vertical"
@@ -163,29 +196,57 @@ export function SlotPicker({
           }}
           className="w-full flex-col items-stretch gap-1"
         >
-          {query ? null : emptyItem}
+          {searching ? null : emptyItem}
           {rows.map(({ v, ref }) => {
             const key = encodeModel(ref);
+            const favorite = starred.has(modelKey(ref));
+            const name = `${v.label} ${modelLabel(ref.model)}`;
             return (
-              <ToggleGroupItem key={key} value={key} disabled={!v.hasKey} className={line}>
-                <Logo app={MODEL_LOGOS[v.vendor] ?? null} name={v.label} />
-                <Text as="span" className="min-w-0 flex-1 truncate text-left text-sm">
-                  {modelLabel(ref.model)}
-                </Text>
-                {selected === key ? <Icon as={Check} /> : null}
-              </ToggleGroupItem>
+              <Box key={key} className="relative">
+                <ToggleGroupItem value={key} disabled={!v.hasKey} className={`${line} ${phone ? "pr-12" : "pr-10"}`}>
+                  <Logo app={MODEL_LOGOS[v.vendor] ?? null} name={v.label} />
+                  <Text as="span" className="min-w-0 flex-1 truncate text-left text-sm">
+                    {modelLabel(ref.model)}
+                  </Text>
+                  {/* The title of a provider list says it already. */}
+                  {v.hasKey || !(searching || favoritesPane) ? null : (
+                    <Text as="span" className="shrink-0 text-sm text-muted-foreground">
+                      Key missing
+                    </Text>
+                  )}
+                  {selected === key ? <Icon as={Check} /> : null}
+                </ToggleGroupItem>
+                {favorites.data ? (
+                  <Button
+                    variant="ghost"
+                    size="icon-lg"
+                    aria-label={favorite ? `Remove ${name} from favorites` : `Add ${name} to favorites`}
+                    className={`absolute right-0 top-0 ${phone ? "size-11" : "size-9"}`}
+                    onClick={() => {
+                      setFrozen(onTop);
+                      setFavorite.mutate({ model: ref, favorite: !favorite });
+                    }}
+                  >
+                    <Icon as={Star} filled={favorite} className={favorite ? "text-chart-1" : "text-muted-foreground"} />
+                  </Button>
+                ) : null}
+              </Box>
             );
           })}
         </ToggleGroup>
       ) : null}
-      {rows.length === 0 && query ? (
+      {rows.length === 0 && searching ? (
         <InlineEmpty title="No models match">
-          <Button variant="outline" onClick={() => setQ("")}>
+          <Button variant="outline" onClick={() => search("")}>
             Clear search
           </Button>
         </InlineEmpty>
       ) : null}
-      {rows.length === 0 && !query && vendor ? (
+      {favoritesPane && !favorites.data ? <NotReady queries={[favorites]} rows={3} /> : null}
+      {rows.length === 0 && favoritesPane && favorites.data && vendors.length > 0 ? (
+        <InlineEmpty title="No favorites yet" description="Select the star beside a model." />
+      ) : null}
+      {rows.length === 0 && !searching && vendor ? (
         <InlineEmpty title="No models on">
           <Button variant="outline" onClick={() => onOpenProvider(vendor.vendor)}>
             Open {vendor.label}
@@ -202,7 +263,7 @@ export function SlotPicker({
     </>
   );
 
-  const shownAgent = !query && isAgent(source) ? CodingAgent.parse(source.slice(AGENT.length)) : null;
+  const shownAgent = !searching && isAgent(source) ? CodingAgent.parse(source.slice(AGENT.length)) : null;
   const agentPane = shownAgent ? (
     <>
       <Text className="text-sm text-muted-foreground">Coding agent</Text>
@@ -302,13 +363,15 @@ export function SlotPicker({
       </Box>
     ) : null;
 
-  const search = <SearchField value={q} onChange={setQ} placeholder="Search models" className="shrink-0 grow-0" />;
+  const searchField = (
+    <SearchField value={q} onChange={search} placeholder="Search models" className="shrink-0 grow-0" />
+  );
   const problem = error ? <Text className="text-sm text-destructive">{errorMessage(error)}</Text> : null;
 
   if (phone)
     return (
       <Box className="flex flex-col gap-4 pb-4">
-        {search}
+        {searchField}
         <Box className="flex flex-row items-center gap-2">
           <Box className="min-w-0 flex-1">{sources}</Box>
           {add}
@@ -325,7 +388,7 @@ export function SlotPicker({
         {add}
       </Box>
       <Box className="flex min-w-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
-        {search}
+        {searchField}
         {agentPane ?? models}
         {problem}
       </Box>

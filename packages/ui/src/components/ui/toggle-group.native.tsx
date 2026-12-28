@@ -64,7 +64,13 @@ function ToggleGroup({
   );
 }
 
-function ToggleGroupItem({ className, children, value, disabled }: BoxProps & { value: string; disabled?: boolean }) {
+function ToggleGroupItem({
+  className,
+  children,
+  value,
+  disabled,
+  "aria-label": label,
+}: BoxProps & { value: string; disabled?: boolean; "aria-label"?: string }) {
   const group = React.useContext(GroupContext);
   const on = group.isOn(value);
   const track = group.variant === "track";
@@ -73,6 +79,7 @@ function ToggleGroupItem({ className, children, value, disabled }: BoxProps & { 
     <TextClassContext.Provider value={cn("text-sm font-medium", track && !on && "text-muted-foreground")}>
       <Pressable
         aria-pressed={on}
+        aria-label={label}
         disabled={Boolean(disabled)}
         hitSlop={{ top: slop, bottom: slop }}
         onPress={() => group.toggle(value)}
