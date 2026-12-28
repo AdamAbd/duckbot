@@ -49,7 +49,10 @@ export function useApprovalActions(bot: string) {
         const message =
           error instanceof ApiError && error.status === 409
             ? "This was already answered."
-            : "Couldn't send your answer. Try again.";
+            : // The server refused this Approve and says why, for example an App that is not connected.
+              error instanceof ApiError && error.status === 400
+              ? error.message
+              : "Couldn't send your answer. Try again.";
         setErrors((e) => ({ ...e, [id]: message }));
       })
       .finally(() => {
@@ -151,7 +154,7 @@ export function ApprovalBlock({
     <ApprovalCard
       title={approval.summary}
       description={description}
-      details={approvalRows(approval)}
+      details={approvalRows(approval, botName)}
       expiredDescription={approvalResult({ ...approval, status: "expired" })}
       status={status === "expired" ? "expired" : (busy ?? "pending")}
       {...(error ? { error } : {})}

@@ -1,44 +1,19 @@
 import { Clock3, FileText, RotateCw, X } from "lucide-react-native";
 import { useEffect, useRef, type ReactNode } from "react";
 import { ActivityIndicator, Image, Pressable, View } from "react-native";
-import Svg, { Circle } from "react-native-svg";
 import { COLOR, Icon, Text, cn } from "../../lib/rn";
 import { Button } from "../ui/button.native";
 import { Skeleton } from "../ui/skeleton.native";
 import type { AttachmentTileProps, AttachmentTilesProps } from "./attachment-tile.types";
 import { attachmentNote, isPictureTile, tileAction, type ChatAttachmentData } from "./model";
-
-const RADIUS = 10;
-const LENGTH = 2 * Math.PI * RADIUS;
+import { ProgressRing } from "./progress-ring.native";
 
 function StateMark({ state, progress, name }: ChatAttachmentData): ReactNode {
   if (state === "waiting") return <Icon as={Clock3} className="size-5" />;
   if (state === "error") return <Icon as={RotateCw} className="size-5 text-destructive" />;
   if (state !== "uploading") return null;
   if (progress === undefined) return <ActivityIndicator size={20} color={COLOR.mutedForeground} />;
-  return (
-    <View
-      accessibilityRole="progressbar"
-      accessibilityLabel={`Uploading ${name}`}
-      accessibilityValue={{ min: 0, max: 100, now: progress }}
-    >
-      <Svg width={24} height={24} viewBox="0 0 24 24" fill="none">
-        <Circle cx={12} cy={12} r={RADIUS} stroke={COLOR.border} strokeWidth={2.5} />
-        <Circle
-          cx={12}
-          cy={12}
-          r={RADIUS}
-          stroke={COLOR.mutedForeground}
-          strokeWidth={2.5}
-          strokeLinecap="round"
-          strokeDasharray={LENGTH}
-          strokeDashoffset={LENGTH * (1 - progress / 100)}
-          rotation={-90}
-          origin="12, 12"
-        />
-      </Svg>
-    </View>
-  );
+  return <ProgressRing value={progress} label={`Uploading ${name}`} />;
 }
 
 /** The narrow mobile tile has space for one or two words. */
