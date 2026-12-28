@@ -69,7 +69,7 @@ export {
   skillR2Prefix,
   type SkillReviewPayload,
 } from "./skills/github";
-export { parseClientFrame, SYNC_EVENTS, SYNC_FRAME_TYPE } from "./surfaces/ws-hub";
+export { parseClientFrame, SESSION_HEADER, SYNC_EVENTS, SYNC_FRAME_TYPE } from "./surfaces/ws-hub";
 export * from "./surfaces/email";
 export {
   collectTools,

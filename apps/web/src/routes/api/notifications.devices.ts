@@ -11,7 +11,7 @@ export const Route = createFileRoute("/api/notifications/devices")({
         withUser(request, "/api/notifications/devices", async (s) => {
           const input = await parseBody(request, RegisterDeviceInput);
           if (input instanceof Response) return input;
-          return json(await (await hubStub(s.userId)).registerDevice(input));
+          return json(await (await hubStub(s.userId)).registerDevice(input, s.sessionId));
         }),
       DELETE: ({ request }) =>
         withUser(request, "/api/notifications/devices", async (s) => {

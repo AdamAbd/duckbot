@@ -69,9 +69,11 @@ export function withUser(
   request: Request,
   route: string,
   handler: (session: SessionInfo) => Promise<Response>,
+  /** False: this request does not show that the User uses the device (`Where you're logged in`). */
+  isUse = true,
 ): Promise<Response> {
   return withGuest(request, route, async () => {
-    const session = await getSession(request.headers);
+    const session = await getSession(request.headers, isUse);
     return session ? handler(session) : apiError("unauthorized", "Sign in to continue");
   });
 }

@@ -44,6 +44,8 @@ export interface BotSocketOptions {
   backoff?: readonly number[];
   /** False after sign-out: another User can have the session now, so no message goes out. */
   maySend?: () => boolean;
+  /** The server or the network closed the socket. */
+  onClosed?: (event: { code?: number } | undefined) => void;
 }
 
 interface Unconfirmed {
@@ -343,9 +345,10 @@ export class BotSocket {
       if (ws !== this.ws) return;
       this.receive(String(event.data));
     };
-    ws.onclose = () => {
+    ws.onclose = (event: CloseEvent | undefined) => {
       if (ws !== this.ws) return;
       this.ws = null;
+      this.options.onClosed?.(event);
       this.scheduleReconnect();
     };
     ws.onerror = () => {

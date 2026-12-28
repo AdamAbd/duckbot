@@ -1412,6 +1412,31 @@ describe("A message that the Surface sends again (#53)", () => {
     expect(t.seen).toHaveLength(requests);
   });
 
+  it("continues the Turn when its device is logged out, also before the client closes the socket (#226)", async () => {
+    const t = setup();
+    const bot = t.boot();
+    const routine = { title: "Brief", prompt: "Write my brief", schedule: "0 8 * * *", timezone: "Asia/Jakarta" };
+    await (bot as unknown as { proactivity(): Proactivity }).proactivity().createRoutine(routine);
+    const routines = await bot.listRoutines();
+    const { connection, sent } = connect("c1");
+    // As in the Workers runtime: `send` after `close` throws, and the connection stays in the list.
+    const socket = Object.assign(connection as object, {
+      readyState: 1,
+      close: () => void (socket.readyState = 2),
+      send: (raw: string) => {
+        if (socket.readyState >= 2) throw new TypeError("Can't call WebSocket send() after close().");
+        sent.push(JSON.parse(raw));
+      },
+    });
+    await bot.onMessage(connection, frame("run_1", "/slowstep 1"));
+    await vi.waitFor(() => expect(sent.length).toBeGreaterThan(0));
+    expect(t.turn("run_1")?.status).toBe("working");
+    await bot.closeSessions(["s_phone"]);
+    expect(socket.readyState).toBe(2);
+    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"), 5000);
+    expect(await bot.listRoutines()).toEqual(routines);
+  });
+
   it("adds it one time to a working Turn", async () => {
     const t = setup();
     const bot = t.boot();

@@ -2,6 +2,7 @@ import { and, eq, exists, inArray, ne } from "drizzle-orm";
 import { auth, type SessionInfo } from "./auth";
 import { db, schema } from "./db";
 import { apiError } from "./http";
+import { closeSockets } from "./session-sockets";
 import { startTry, tooManyTries } from "./tries";
 
 type Session = Pick<SessionInfo, "userId" | "sessionId">;
@@ -84,12 +85,17 @@ export async function changePassword(
     .delete(schema.verification)
     .where(and(eq(schema.verification.identifier, resetLinksId(session.userId)), exists(changed)));
   if (!logOutOthers) return (await db.batch([update, endLinks]))[0].length > 0;
-  const [updated] = await db.batch([
+  const [updated, , ended] = await db.batch([
     update,
     endLinks,
     db
       .delete(schema.session)
-      .where(and(eq(schema.session.userId, session.userId), ne(schema.session.id, session.sessionId), exists(changed))),
+      .where(and(eq(schema.session.userId, session.userId), ne(schema.session.id, session.sessionId), exists(changed)))
+      .returning({ id: schema.session.id }),
   ]);
+  await closeSockets(
+    session.userId,
+    ended.map((row) => row.id),
+  );
   return updated.length > 0;
 }

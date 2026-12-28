@@ -228,6 +228,10 @@ describe("Account settings", () => {
       path: settings("account&show=sign-in"),
       ready: hasText("Every way must use"),
     });
+    await s.shoot("09-account-settings", "devices", {
+      path: settings("account&show=devices"),
+      ready: hasText("This device"),
+    });
     await s.shoot("09-account-settings", "agents-with-access", {
       path: settings("account&show=agents"),
       ready: hasText("No agents have access"),

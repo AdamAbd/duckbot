@@ -42,6 +42,15 @@ export const session = sqliteTable(
       .notNull(),
     ipAddress: text("ip_address"),
     userAgent: text("user_agent"),
+    /** M41: `web`, `desktop`, `android`, or `ios`. Null: a sign-in from before this column. */
+    app: text("app", { enum: ["web", "desktop", "android", "ios"] }),
+    /** From the Desktop and mobile apps. A browser has none: the server reads its user agent. */
+    deviceName: text("device_name"),
+    /**
+     * The app session that this browser session signed in, or `pending` before the app has it. Null after the User opens
+     * Duck Bot in the browser itself.
+     */
+    appSessionId: text("app_session_id"),
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),

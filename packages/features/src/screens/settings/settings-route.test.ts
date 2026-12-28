@@ -41,7 +41,7 @@ describe("Settings Modal address (routes.md)", () => {
     ]);
     expect(detail("settings=models&add=provider")).toEqual(["models", { add: "provider" }, { add: "provider" }]);
     expect(detail("settings=apps&add=mcp")).toEqual(["apps", { add: "mcp" }, { add: "mcp" }]);
-    for (const show of ["sign-in", "agents"])
+    for (const show of ["sign-in", "devices", "agents"])
       expect(detail(`settings=account&show=${show}`)).toEqual(["account", { show }, { show }]);
     // Tasks and the Bot Panel keep `view` of the page below Settings.
     expect(detail("settings=apps&show=connected&view=board")).toEqual([

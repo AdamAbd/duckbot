@@ -1,4 +1,4 @@
-import { useAgents, useMe, usePlatform, useUpdateMe } from "@duckbot/data";
+import { useAgents, useDevices, useMe, usePlatform, useUpdateMe } from "@duckbot/data";
 import { UpdateAccountInput } from "@duckbot/domain";
 import {
   Alert,
@@ -17,7 +17,7 @@ import {
   toast,
 } from "@duckbot/ui";
 import { useForm } from "@tanstack/react-form";
-import { BellOff, KeyRound, Pencil, Terminal, TriangleAlert } from "lucide-react";
+import { BellOff, KeyRound, MonitorSmartphone, Pencil, Terminal, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { useFeaturesConfig } from "../../../app/config";
@@ -316,11 +316,12 @@ export function AccountPage({
   const me = useMe();
   const { accounts, methods } = useSignInMethods();
   const agents = useAgents();
+  const devices = useDevices();
   const { logOut, pending: loggingOut, question } = useLogOut(onSignedOut);
   const [editName, setEditName] = useState(false);
 
   const user = me.data?.user;
-  const failed = [me, accounts, agents].filter(failedToLoad);
+  const failed = [me, accounts, devices, agents].filter(failedToLoad);
   const retry = <LoadFailed onRetry={() => Promise.all(failed.map((q) => q.refetch()))} />;
   const linked = methods.filter((m) => m.linked).map((m) => m.title);
   const logOutCard = (
@@ -359,6 +360,14 @@ export function AccountPage({
       onSelect: () => open({ show: "sign-in" }),
     },
     {
+      id: "devices",
+      media: <Icon as={MonitorSmartphone} className="size-4" />,
+      title: "Where you're logged in",
+      description: devices.data ? deviceCount(devices.data.length - 1) : "Loading…",
+      chevron: true,
+      onSelect: () => open({ show: "devices" }),
+    },
+    {
       id: "agents",
       media: <Icon as={Terminal} className="size-4" />,
       title: "Agents with access",
@@ -367,7 +376,7 @@ export function AccountPage({
       chevron: true,
       onSelect: () => open({ show: "agents" }),
     },
-  ].filter((row) => !failedToLoad(row.id === "agents" ? agents : accounts));
+  ].filter((row) => !failedToLoad({ "sign-in": accounts, devices, agents }[row.id]!));
 
   return (
     <Box className="flex flex-col gap-6">
@@ -428,4 +437,5 @@ export function AccountPage({
   );
 }
 
+const deviceCount = (others: number) => (others > 0 ? `This device and ${others} more` : "Only this device");
 const agentNames = (agents: ReadonlyArray<{ name: string }>) => agents.map((a) => a.name).join(", ") || "None";

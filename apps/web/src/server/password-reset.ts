@@ -8,6 +8,7 @@ import { db, schema } from "./db";
 import { sha256Hex } from "./hash";
 import { apiError, json, parseBody, withGuest } from "./http";
 import { resetLinksId } from "./password";
+import { closeSockets } from "./session-sockets";
 import { signInTriesId } from "./sign-in-tries";
 import { networkOf, startTry, tooManyTries, tryId } from "./tries";
 
@@ -157,17 +158,24 @@ export function saveNewPassword(request: Request): Promise<Response> {
         .where(and(mine, eq(account.password, hash))),
     );
     const counts = [await requestsId(owner.email), await signInTriesId(owner.email, networkOf(request.headers))];
-    const [updated] = await db.batch([
+    const [updated, ended] = await db.batch([
       db
         .update(account)
         .set({ password: hash, updatedAt: new Date() })
         .where(and(mine, exists(db.select({ id: verification.id }).from(verification).where(validLink(id)))))
         .returning({ id: account.id }),
-      db.delete(session).where(and(eq(session.userId, owner.userId), changed)),
+      db
+        .delete(session)
+        .where(and(eq(session.userId, owner.userId), changed))
+        .returning({ id: session.id }),
       db.delete(verification).where(and(eq(verification.identifier, resetLinksId(owner.userId)), changed)),
       db.delete(verification).where(and(inArray(verification.id, counts), changed)),
     ]);
     if (updated.length === 0) return expired();
+    await closeSockets(
+      owner.userId,
+      ended.map((row) => row.id),
+    );
     logEvent("info", "auth.password_reset", { userId: owner.userId });
     return json({ ok: true });
   });
