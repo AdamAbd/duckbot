@@ -514,6 +514,14 @@ describe("BotPanelHost · Models", () => {
     expect(api.setBotBrain).toHaveBeenCalledTimes(2);
   });
 
+  it("shows only the Effort levels of the Model of this Bot", async () => {
+    open({ main: { model: model("openai", "gpt-5.5-pro"), effort: "low" } });
+    expect((await card(/^Main model/)).textContent).toContain("Medium");
+    const picker = await openPicker("Main model");
+    const levels = within(picker.getByRole("radiogroup", { name: "Main model effort" })).getAllByRole("radio");
+    expect(levels.map((r) => r.getAttribute("aria-label"))).toEqual(["Medium", "High", "Max, same as High"]);
+  });
+
   it("does not lose a choice while an earlier save waits", async () => {
     let answer = () => {};
     const { api, saved } = open();

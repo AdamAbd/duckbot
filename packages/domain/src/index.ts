@@ -23,6 +23,7 @@ export * from "./email";
 export * from "./ids";
 export * from "./markdown";
 export * from "./memory";
+export * from "./model-catalog";
 export * from "./notifications";
 export * from "./onboarding";
 export * from "./policy";

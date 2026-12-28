@@ -1,7 +1,7 @@
 import {
   CODING_AGENT_LABELS,
   EFFORT_LABELS,
-  supportsEffort,
+  nearestEffort,
   type ModelSlot,
   type ModelSlots,
   type SlotAssignment,
@@ -51,8 +51,10 @@ const CARDS: {
   },
 ];
 
-const effortLabel = (value: SlotAssignment) =>
-  supportsEffort(value.model) ? EFFORT_LABELS[value.effort] : "No effort";
+const effortLabel = (value: SlotAssignment) => {
+  const effort = nearestEffort(value.model, value.effort);
+  return effort ? EFFORT_LABELS[effort] : "No effort";
+};
 
 interface Choice {
   logo?: { app: AppLogoName | null; name: string };

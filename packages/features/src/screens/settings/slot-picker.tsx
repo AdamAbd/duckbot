@@ -3,7 +3,9 @@ import {
   CODING_AGENT_LABELS,
   Effort,
   EFFORT_LABELS,
-  supportsEffort,
+  nearestEffort,
+  sameEffortAs,
+  supportedEfforts,
   type ModelRef,
   type ModelSlot,
   type ModelSlots,
@@ -70,11 +72,17 @@ export function SlotPicker({
   const vendor = vendors.find((v) => v.vendor === source);
 
   const setModel = (model: ModelRef | null) =>
-    onChange((saved) => ({
-      ...saved,
-      ...(slot === "main" ? { agent: undefined, claude: undefined } : {}),
-      [slot]: model ? { model, effort: saved[slot]?.effort ?? "medium" } : null,
-    }));
+    onChange((saved) => {
+      const old = saved[slot];
+      // Start from the level that the User sees, not from a saved level that the old Model does not support.
+      const effort = old ? (nearestEffort(old.model, old.effort) ?? old.effort) : "medium";
+      return {
+        ...saved,
+        ...(slot === "main" ? { agent: undefined, claude: undefined } : {}),
+        // A Model without Effort keeps the saved level for the next Model.
+        [slot]: model ? { model, effort: nearestEffort(model, effort) ?? effort } : null,
+      };
+    });
   const setAgent = (next: CodingAgent) =>
     onChange((saved) => ({
       ...saved,
@@ -238,44 +246,59 @@ export function SlotPicker({
     </>
   ) : null;
 
+  const levels = value ? supportedEfforts(value.model).map((e) => ({ e, same: sameEffortAs(value.model, e) })) : [];
+  const level = value && nearestEffort(value.model, value.effort);
   const effort =
     value && !agent && !shownAgent ? (
       <Box className="flex flex-col gap-2">
         <Text className="text-sm font-medium">Effort</Text>
-        {supportsEffort(value.model) ? (
+        {level ? (
           <ToggleGroup
             type="single"
             orientation={phone ? "horizontal" : "vertical"}
             variant={phone ? "track" : "default"}
             aria-label={`${title} effort`}
-            value={value.effort}
+            value={level}
             onValueChange={(next: string) => {
               if (next) setEffort(Effort.parse(next));
             }}
             className={phone ? "w-full" : "w-full flex-col items-stretch gap-1"}
           >
-            {Effort.options.map((e) => (
-              <ToggleGroupItem
-                key={e}
-                value={e}
-                aria-label={EFFORT_LABELS[e]}
-                className={phone ? "min-w-0 flex-1 px-1" : line}
-              >
-                <Text as="span" className={phone ? "text-sm" : "flex-1 text-left text-sm"}>
-                  {EFFORT_LABELS[e]}
-                </Text>
-                {!phone && value.effort === e ? <Icon as={Check} /> : null}
-                {!phone && value.effort !== e && e === "medium" ? (
-                  <Text as="span" className="text-sm text-muted-foreground">
-                    Default
+            {levels.map(({ e, same }) => {
+              const note = same ? `Same as ${EFFORT_LABELS[same]}` : e === "medium" && level !== e ? "Default" : null;
+              return (
+                <ToggleGroupItem
+                  key={e}
+                  value={e}
+                  aria-label={same ? `${EFFORT_LABELS[e]}, same as ${EFFORT_LABELS[same]}` : EFFORT_LABELS[e]}
+                  className={phone ? "min-w-0 flex-1 px-1" : line}
+                >
+                  <Text as="span" className={phone ? "text-sm" : "flex-1 text-left text-sm"}>
+                    {EFFORT_LABELS[e]}
                   </Text>
-                ) : null}
-              </ToggleGroupItem>
-            ))}
+                  {!phone && note ? (
+                    <Text as="span" className="text-sm text-muted-foreground">
+                      {note}
+                    </Text>
+                  ) : null}
+                  {!phone && level === e ? <Icon as={Check} /> : null}
+                </ToggleGroupItem>
+              );
+            })}
           </ToggleGroup>
         ) : (
           <Text className="text-sm text-muted-foreground">No effort</Text>
         )}
+        {/* A phone has no room for the note in the row. */}
+        {phone
+          ? levels.map(({ e, same }) =>
+              same ? (
+                <Text key={e} className="text-sm text-muted-foreground">
+                  {`${EFFORT_LABELS[e]}: same as ${EFFORT_LABELS[same]}`}
+                </Text>
+              ) : null,
+            )
+          : null}
       </Box>
     ) : null;
 

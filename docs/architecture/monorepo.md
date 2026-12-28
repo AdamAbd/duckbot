@@ -40,7 +40,7 @@ flowchart TD
 - `packages/features` must **never** call TanStack Start server functions directly. Desktop and mobile have no same-origin server, so all data access goes through `packages/data` (HTTP and WebSocket).
 - Inject platform APIs (OS keyring, native notifications, and deep links) through adapters so `packages/features` stays platform-neutral.
 - Only the Cloudflare Worker imports `packages/harness`. UI packages never import it.
-- `packages/domain` has zero platform-specific dependencies. It includes per-vendor `Effort` mapping (`Low`/`Medium`/`High`/`Max` -> Claude Code `low/medium/high/xhigh/max`; Codex `minimal/low/medium/high/xhigh`).
+- `packages/domain` has zero platform-specific dependencies. It includes the Model catalog with the Effort levels of each BYOK Model, and the `Effort` mapping of each Coding Agent (`Low`/`Medium`/`High`/`Max` -> Claude Code `low/medium/high/xhigh/max`; Codex `minimal/low/medium/high/xhigh`).
 - Tailwind and Uniwind class names must be static strings so the build scanner never drops dynamic classes.
 
 ### `packages/harness` Layout

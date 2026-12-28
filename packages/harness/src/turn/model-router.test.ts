@@ -106,8 +106,12 @@ describe("Effort in the vendor request (EG-11)", () => {
   it.each<[ModelRef["vendor"], string, Effort, string, Record<string, unknown>]>([
     ["openai", "gpt-5-mini", "low", "/chat/completions", { reasoning_effort: "low" }],
     ["openai", "gpt-5.5", "max", "/responses", { store: false, reasoning: { effort: "high" } }],
+    ["openai", "gpt-6-luna", "max", "/responses", { reasoning: { effort: "max" } }],
+    ["openai", "gpt-5-pro", "low", "/chat/completions", { reasoning_effort: "high" }],
+    ["openai", "gpt-5.5-pro", "low", "/responses", { reasoning: { effort: "medium" } }],
     ["google", "gemini-3-pro", "medium", "/chat/completions", { reasoning_effort: "medium" }],
     ["openrouter", "anthropic/claude-sonnet-5.5", "low", "/chat/completions", { reasoning: { effort: "low" } }],
+    ["openrouter", "anthropic/claude-sonnet-5.5", "max", "/chat/completions", { reasoning: { effort: "max" } }],
     ["vercel-ai-gateway", "openai/gpt-5-mini", "high", "/chat/completions", { reasoning_effort: "high" }],
     ["anthropic", "claude-sonnet-5-5", "max", "/v1/messages", { output_config: { effort: "max" } }],
     ["anthropic", "claude-opus-5-9", "low", "/v1/messages", { output_config: { effort: "low" } }],

@@ -1,10 +1,10 @@
 import {
   canonicalModelId,
   effortForModel,
-  type Effort,
   type ModelRef,
   type ModelVendor,
   type SlotAssignment,
+  type VendorEffortValue,
 } from "@duckbot/domain";
 import type { AnyTextAdapter } from "@tanstack/ai";
 import { ANTHROPIC_MODELS, AnthropicTextAdapter } from "@tanstack/ai-anthropic";
@@ -140,7 +140,7 @@ function withBody(change: Record<string, unknown>, send: typeof fetch = (url, in
 export interface RoutedModel {
   adapter: AnyTextAdapter;
   /** `chat({ reasoning })` level. */
-  reasoning?: Effort;
+  reasoning?: VendorEffortValue;
   /** `chat({ modelOptions })`: Effort fields that the adapter has no level for. */
   modelOptions?: Record<string, unknown>;
   /**
@@ -186,16 +186,12 @@ export function createModelAdapter(
     return effort && known(id) ? { adapter, reasoning: effort, signedThinking: /-4-5(?:-|$)/.test(id) } : { adapter };
   }
 
-  // `gpt-5-pro` has one level only; the adapter moves other levels to it.
-  const levels = /(?:^|\/)gpt-5-pro/.test(model)
-    ? { high: "high" }
-    : { low: "low", medium: "medium", high: "high", max: "high" };
   const adapter = openaiCompatibleText(model, {
     ...common,
     baseURL: endpoint.baseURL,
     api: protocol,
     ...(protocol === "responses" ? { defaultModelOptions: { store: false } } : {}),
-    ...(effort ? { reasoning: { levels, budget: false } } : {}),
+    ...(effort ? { reasoning: { levels: { [effort]: effort }, budget: false } } : {}),
   } as Parameters<typeof openaiCompatibleText>[1]) as unknown as AnyTextAdapter;
   if (!effort) return { adapter };
   // OpenRouter documents the nested field only.

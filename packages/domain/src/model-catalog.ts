@@ -1,0 +1,152 @@
+import { z } from "zod";
+
+import { canonicalModelId, Effort, type ModelRef } from "./brain";
+
+/** The Effort values that vendors accept in a request, from lowest to highest. */
+export const VendorEffortValue = z.enum(["minimal", "low", "medium", "high", "xhigh", "max"]);
+export type VendorEffortValue = z.infer<typeof VendorEffortValue>;
+
+/**
+ * The Effort levels of one Model, and the vendor value of each level. A level that is absent is not
+ * supported. Two levels with one value give the same result.
+ */
+export const EffortLevels = z.partialRecord(Effort, VendorEffortValue);
+export type EffortLevels = z.infer<typeof EffortLevels>;
+
+/** What one Model can do. `effort: null`: the Model takes no Effort. */
+export const ModelCapabilities = z.object({ effort: EffortLevels.nullable() });
+export type ModelCapabilities = z.infer<typeof ModelCapabilities>;
+
+/** Model capabilities by `<original vendor>/<Model ID>`, for example `anthropic/claude-sonnet-5-5`. */
+export type ModelCatalog = Readonly<Record<string, ModelCapabilities>>;
+
+const LOW_TO_MAX: EffortLevels = { low: "low", medium: "medium", high: "high", max: "max" };
+/** The vendor has no `max` for these Models. */
+const LOW_TO_HIGH: EffortLevels = { low: "low", medium: "medium", high: "high", max: "high" };
+const MEDIUM_TO_HIGH: EffortLevels = { medium: "medium", high: "high", max: "high" };
+
+/**
+ * The offline snapshot. A Model that is not here has no Effort. Checked on 28 December 2026 against:
+ * - https://platform.claude.com/docs/en/build-with-claude/effort
+ * - https://developers.openai.com/api/docs/guides/reasoning and the page of each Model
+ * - https://aistudio.google.com/docs/thinking and https://aistudio.google.com/docs/openai
+ * - https://openrouter.ai/docs/guides/best-practices/reasoning-tokens
+ * - https://vercel.com/docs/ai-gateway/models-and-providers/reasoning
+ * - https://models.dev/api.json (`reasoning_options`) and `@tanstack/ai-openai`, for the full list of Model IDs
+ *
+ * Some Models also accept `xhigh`. No Duck Bot level selects it before M36 adds `Extra`.
+ */
+const SNAPSHOT: [vendor: "anthropic" | "openai" | "google", levels: EffortLevels, ids: string][] = [
+  [
+    "anthropic",
+    LOW_TO_MAX,
+    `claude-fable-5 claude-fable-5-1 claude-fable-5-2 claude-fable-5-2-fast
+     claude-mythos-preview claude-mythos-5 claude-mythos-5-1 claude-mythos-5-2
+     claude-opus-4-6 claude-opus-4-7 claude-opus-4-8 claude-opus-5 claude-opus-5-fast claude-opus-5-5
+     claude-opus-5-5-fast claude-opus-5-6
+     claude-sonnet-4-6 claude-sonnet-5 claude-sonnet-5-5 claude-sonnet-5-6 claude-haiku-5-5`,
+  ],
+  // Sonnet 4.5 and Haiku 4.5 take a token budget. The adapter has one for each level up to `high`.
+  ["anthropic", LOW_TO_HIGH, "claude-opus-4-5 claude-sonnet-4-5 claude-haiku-4-5"],
+  [
+    "openai",
+    LOW_TO_MAX,
+    `gpt-5.6 gpt-5.6-cyber gpt-5.6-luna gpt-5.6-luna-fast gpt-5.6-luna-pro gpt-5.6-sol gpt-5.6-sol-fast gpt-5.6-sol-pro
+     gpt-5.6-terra gpt-5.6-terra-fast gpt-5.6-terra-pro
+     gpt-6-astra gpt-6-astra-fast gpt-6-astra-pro gpt-6-astra-healthcare
+     gpt-6-luna gpt-6-luna-fast gpt-6-luna-pro gpt-6-luna-healthcare gpt-6-sol gpt-6-sol-fast gpt-6-sol-pro
+     gpt-6.1-sol gpt-6.1-sol-fast gpt-6.1-sol-pro gpt-6.1-sol-healthcare
+     gpt-6.1-terra gpt-6.1-terra-fast gpt-6.1-terra-pro gpt-6.1-terra-healthcare
+     gpt-6.2-astra gpt-6.2-astra-fast gpt-6.2-astra-pro gpt-6.2-astra-healthcare
+     gpt-6.2-sol gpt-6.2-sol-fast gpt-6.2-sol-pro gpt-6.2-sol-healthcare
+     gpt-6.3-astra gpt-6.3-astra-fast gpt-6.3-astra-healthcare`,
+  ],
+  [
+    "openai",
+    LOW_TO_HIGH,
+    `o1 o1-pro o3 o3-pro o3-mini o4-mini
+     gpt-5 gpt-5-mini gpt-5-nano gpt-5-codex
+     gpt-5.1 gpt-5.1-codex gpt-5.1-codex-max gpt-5.1-codex-mini gpt-5.1-thinking gpt-5.1-thinking-fast
+     gpt-5.2 gpt-5.2-fast gpt-5.2-codex gpt-5.3-codex gpt-5.3-codex-fast
+     gpt-5.4 gpt-5.4-fast gpt-5.4-mini gpt-5.4-mini-fast gpt-5.4-nano gpt-5.5 gpt-5.5-fast gpt-5.5-mini`,
+  ],
+  ["openai", MEDIUM_TO_HIGH, "gpt-5.2-pro gpt-5.4-pro gpt-5.5-pro"],
+  ["openai", { high: "high" }, "gpt-5-pro"],
+  [
+    "google",
+    LOW_TO_HIGH,
+    `gemini-2.5-pro gemini-2.5-flash gemini-2.5-flash-lite
+     gemini-3-pro gemini-3-flash gemini-3.1-pro gemini-3.1-pro-preview-customtools gemini-3.1-flash-lite
+     gemini-3.5-flash gemini-3.5-flash-lite gemini-3.6-flash gemini-3.7-flash gemini-3.8-flash
+     gemini-4-argon gemini-4-carbon gemini-4-hydrogen gemini-4-neon gemini-4-neon-fast gemini-helium
+     gemini-pro-latest gemini-flash-latest gemini-flash-lite-latest`,
+  ],
+  ["google", { low: "low", high: "high", max: "high" }, "gemini-3-pro-preview"],
+];
+
+export const MODEL_CATALOG: ModelCatalog = Object.fromEntries(
+  SNAPSHOT.flatMap(([vendor, effort, ids]) => ids.split(/\s+/).map((id) => [`${vendor}/${id}`, { effort }])),
+);
+
+/** One form for `claude-sonnet-4.5`, `claude-sonnet-4-5`, and `Claude-Sonnet-4.5:free`. */
+const catalogKey = (id: string) => id.toLowerCase().replace(/:.*$/, "").replace(/[._]/g, "-");
+
+const indexes = new WeakMap<ModelCatalog, Map<string, ModelCapabilities>>();
+function indexByKey(catalog: ModelCatalog): Map<string, ModelCapabilities> {
+  let index = indexes.get(catalog);
+  if (!index) {
+    index = new Map(Object.entries(catalog).map(([id, model]) => [catalogKey(id), model]));
+    indexes.set(catalog, index);
+  }
+  return index;
+}
+
+/**
+ * The capabilities of one Model, or `null` when the catalog does not know it. An entry also covers
+ * its dated snapshots, previews, and later point versions: `gpt-5-mini` covers `gpt-5-mini-2025-08-07`,
+ * but not `gpt-5-mini-tts`. OpenRouter and Vercel AI Gateway Model IDs start with the original vendor.
+ */
+export function modelCapabilities(ref: ModelRef, catalog: ModelCatalog = MODEL_CATALOG): ModelCapabilities | null {
+  const id = canonicalModelId(ref.vendor, ref.model).replace(/^models\//, "");
+  const index = indexByKey(catalog);
+  let key = catalogKey(ref.vendor === "openrouter" || ref.vendor === "vercel-ai-gateway" ? id : `${ref.vendor}/${id}`);
+  for (;;) {
+    const found = index.get(key);
+    if (found) return found;
+    const shorter = key.replace(/-(?:\d+|latest|preview)$/, "");
+    if (shorter === key) return null;
+    key = shorter;
+  }
+}
+
+/** The Effort levels that the User can select for a Model, lowest first. Empty: the Model takes no Effort. */
+export function supportedEfforts(ref: ModelRef, catalog?: ModelCatalog): Effort[] {
+  const levels = modelCapabilities(ref, catalog)?.effort;
+  return levels ? Effort.options.filter((e) => levels[e]) : [];
+}
+
+/** The supported level nearest to `effort`, the lower one of two. `null`: the Model takes no Effort. */
+export function nearestEffort(ref: ModelRef, effort: Effort, catalog?: ModelCatalog): Effort | null {
+  const wanted = Effort.options.indexOf(effort);
+  const distance = (e: Effort) => Math.abs(Effort.options.indexOf(e) - wanted);
+  return supportedEfforts(ref, catalog).reduce<Effort | null>(
+    (best, e) => (best === null || distance(e) < distance(best) ? e : best),
+    null,
+  );
+}
+
+/** The lower level that gives the same vendor result as `effort`: `high` for `max` on many Models. */
+export function sameEffortAs(ref: ModelRef, effort: Effort, catalog?: ModelCatalog): Effort | null {
+  const levels = modelCapabilities(ref, catalog)?.effort;
+  const first = levels && supportedEfforts(ref, catalog).find((e) => levels[e] === levels[effort]);
+  return first && first !== effort ? first : null;
+}
+
+/**
+ * The vendor value for the request, or `null` when the Model takes no Effort: then the request must
+ * not contain the field, because a vendor can reject it.
+ */
+export function effortForModel(ref: ModelRef, effort: Effort, catalog?: ModelCatalog): VendorEffortValue | null {
+  const level = nearestEffort(ref, effort, catalog);
+  return (level && modelCapabilities(ref, catalog)?.effort?.[level]) ?? null;
+}
