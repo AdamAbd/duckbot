@@ -10,24 +10,24 @@ export interface PictureInfo {
 const ascii = (bytes: Uint8Array, at: number, length: number) =>
   String.fromCharCode(...bytes.subarray(at, at + length));
 
-/** The Exif orientation of a JPEG segment that starts at `at`. 5 to 8: the picture is on its side. */
-function exifOrientation(view: DataView, at: number, end: number): number {
+/** 5 to 8: the picture is on its side. `undefined`: this segment of a JPEG is not Exif, or has no orientation. */
+function exifOrientation(view: DataView, at: number, end: number): number | undefined {
   const tiff = at + 6;
-  if (tiff + 8 > end || view.getUint32(at) !== 0x45786966) return 1;
+  if (tiff + 8 > end || view.getUint32(at) !== 0x45786966) return undefined;
   const little = view.getUint16(tiff) === 0x4949;
   const list = tiff + view.getUint32(tiff + 4, little);
-  if (list + 2 > end) return 1;
+  if (list + 2 > end) return undefined;
   const count = view.getUint16(list, little);
   for (let i = 0; i < count; i += 1) {
     const entry = list + 2 + i * 12;
     if (entry + 12 > end) break;
     if (view.getUint16(entry, little) === 0x0112) return view.getUint16(entry + 8, little);
   }
-  return 1;
+  return undefined;
 }
 
 function jpegSize(view: DataView): [number, number] | null {
-  let turned = false;
+  let orientation = 1;
   let at = 2;
   while (at + 4 <= view.byteLength) {
     if (view.getUint8(at) !== 0xff) return null;
@@ -44,11 +44,12 @@ function jpegSize(view: DataView): [number, number] | null {
     if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
       if (start + 5 > end) return null;
       const [height, width] = [view.getUint16(start + 1), view.getUint16(start + 3)];
-      return turned ? [height, width] : [width, height];
+      return orientation >= 5 ? [height, width] : [width, height];
     }
     // The picture data starts, and no frame came before it.
     if (marker === 0xda) return null;
-    if (marker === 0xe1) turned = exifOrientation(view, start, end) >= 5;
+    // XMP uses the same marker, and often comes after Exif.
+    if (marker === 0xe1) orientation = exifOrientation(view, start, end) ?? orientation;
     at = end;
   }
   return null;

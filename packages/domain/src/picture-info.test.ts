@@ -27,6 +27,8 @@ it("reads the type and the size of a picture from its bytes", () => {
   expect(pictureInfo(bytes([0xff, 0xd8], [...exif(1)], frame))).toEqual(jpeg);
   // The camera was on its side.
   expect(pictureInfo(bytes([0xff, 0xd8], [...exif(6)], frame))).toEqual({ ...jpeg, width: 480, height: 640 });
+  const xmp = [...bytes([0xff, 0xe1, 0, 31], "http://ns.adobe.com/xap/1.0/\0")];
+  expect(pictureInfo(bytes([0xff, 0xd8], [...exif(6)], xmp, frame))).toEqual({ ...jpeg, width: 480, height: 640 });
   const size = { mime: "image/webp", width: 300, height: 200 };
   expect(pictureInfo(webp("VP8 ", [0, 0, 0, 0x9d, 0x01, 0x2a, 0x2c, 1, 200, 0]))).toEqual(size);
   expect(pictureInfo(webp("VP8L", [0x2f, 0x2b, 0xc1, 0x31, 0, 0, 0, 0, 0, 0]))).toEqual(size);

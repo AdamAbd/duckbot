@@ -11,6 +11,7 @@ import {
 } from "@duckbot/ui";
 import { useState } from "react";
 import type { ChatUpload } from "./chat-uploads";
+import { tellSaved } from "../../app/saved";
 import { fileMeta, isGone, useBlobUrl, useChatFileBlob, useFilePreviewContent } from "./file-content";
 
 /** The file in the preview. `local`: a draft file, which this device still has. */
@@ -24,13 +25,15 @@ export interface PreviewFile {
   local?: () => Promise<Blob>;
 }
 
-export function draftPreview({ id, source, raw }: ChatUpload): PreviewFile {
+export function draftPreview({ id, source, raw, file }: ChatUpload): PreviewFile {
   const uri = source.previewUri;
   return {
     id,
     name: source.name,
     mime: source.type,
     size: source.size,
+    width: file?.width,
+    height: file?.height,
     ...(raw ? { local: async () => raw } : uri ? { local: async () => (await fetch(uri)).blob() } : {}),
   };
 }
@@ -59,11 +62,11 @@ function SentTile({
 }) {
   const image = file.mime.startsWith("image/");
   const [shown, setShown] = useState(false);
-  const load = image && state !== "missing";
-  const query = useChatFileBlob(place, file.id, load && shown);
-  const url = useBlobUrl(load ? query.data : undefined);
-  const gone = isGone(query.error);
-  const lost = load && query.error !== null && !url;
+  // The User can still see a picture that the Bot could not read.
+  const query = useChatFileBlob(place, file.id, image && shown);
+  const url = useBlobUrl(image ? query.data : undefined);
+  const lost = image && query.error !== null && !url;
+  const now = isGone(query.error) ? "missing" : image && !url && !lost ? "loading" : (state ?? "idle");
   return (
     <AttachmentTile
       attachment={{
@@ -71,12 +74,12 @@ function SentTile({
         name: file.name,
         kind: image ? "image" : "file",
         meta: fileMeta(file),
-        state: gone ? "missing" : (state ?? (load && !url && !query.error ? "loading" : "idle")),
+        state: now,
         ...(url ? { src: url } : {}),
         ...(lost ? { lost } : {}),
       }}
       onOpen={onOpen}
-      {...(load ? { onShow: () => setShown(true) } : {})}
+      {...(image ? { onShow: () => setShown(true) } : {})}
     />
   );
 }
@@ -137,7 +140,7 @@ export function ChatFilePreview({
   const save = (saved: Blob) => {
     if (!saveFile) return download(saved, file.name);
     saveFile({ filename: file.name, mimeType: file.mime, content: saved }).then(
-      (done) => done && toast(kind === "desktop" ? "Saved in Downloads" : "Saved"),
+      (done) => done && tellSaved(kind),
       () => toast.error("Couldn't save the file. Try again."),
     );
   };

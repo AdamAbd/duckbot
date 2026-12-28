@@ -62,6 +62,11 @@ export function AttachmentTile({ attachment, onOpen, onRetry, onRemove, onShow, 
               <Text className={cn("text-xs font-medium", failed && "text-destructive")}>{note}</Text>
             </View>
           ) : null}
+          {state === "missing" ? (
+            <View className="absolute inset-x-0 bottom-0 items-center bg-background/80 py-0.5">
+              <Text className="text-xs">{note}</Text>
+            </View>
+          ) : null}
         </>
       ) : (
         <View className="size-full justify-between p-2.5">

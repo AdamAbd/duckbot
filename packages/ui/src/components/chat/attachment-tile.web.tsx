@@ -110,6 +110,11 @@ export function AttachmentTile({
               {pictureNote(attachment)}
             </span>
           ) : null}
+          {state === "missing" ? (
+            <span className="absolute inset-x-0 bottom-0 bg-background/80 py-0.5 text-center text-xs leading-tight">
+              {note}
+            </span>
+          ) : null}
         </>
       ) : lost ? (
         <span className="flex size-full flex-col items-center justify-center gap-0.5 text-center text-xs leading-tight text-muted-foreground">

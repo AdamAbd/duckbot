@@ -58,7 +58,12 @@ pub fn app_info<R: Runtime>(app: AppHandle<R>, state: State<'_, AppState>) -> Ap
 #[tauri::command]
 pub async fn save_file<R: Runtime>(app: AppHandle<R>, name: String, data: String) -> CmdResult<()> {
     let bytes = downloads::decode(&data)?;
-    let dir = app.path().download_dir().map_err(|_| "no Downloads folder")?;
+    let path = app.path();
+    // A small Linux system has no setting for this folder.
+    let dir = path
+        .download_dir()
+        .or_else(|_| path.home_dir().map(|home| home.join("Downloads")))
+        .map_err(|_| "no Downloads folder")?;
     downloads::save(&dir, &name, &bytes).map_err(|_| "could not save the file".to_string())
 }
 

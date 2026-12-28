@@ -100,6 +100,16 @@ it("hides Copy without a clipboard for pictures, and saves with the platform", a
   expect(screen.queryByRole("button", { name: "Copy photo.png" })).toBeNull();
 });
 
+it("shows a picture that the Bot could not read, and says so", async () => {
+  render(
+    <Providers client={fakeClient({ chatFile: photo })}>
+      <SentFiles place="bot" files={[PHOTO]} states={{ [PHOTO.id]: "missing" }} onOpen={() => {}} />
+    </Providers>,
+  );
+  expect(await screen.findByRole("img", { name: "photo.png" })).toBeTruthy();
+  expect(screen.getByText("Not available")).toBeTruthy();
+});
+
 it("shows a text file as plain text, and closes", async () => {
   show(async () => new Blob(["<b>hi</b>"], { type: "text/plain" }), [NOTES]);
   fireEvent.click(screen.getByRole("button", { name: "Open notes.txt" }));

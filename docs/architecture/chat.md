@@ -149,7 +149,7 @@ An ongoing state stays on the tile. A one-time event shows as a Toast. The Compo
 
 Desktop Toasts show at the top right, below the Top Bar. Mobile Toasts show at the top of the screen. In Settings, Toasts show at the bottom, so that they do not cover Close.
 
-A Coding Agent gets only the text of a message. So a picture or a PDF shows `Not available` when a Coding Agent answers. If the message is too long for the Coding Agent, it gets no file, and each tile shows `Not available`.
+A Coding Agent gets only the text of a message. So a picture or a PDF shows `Not available` when a Coding Agent answers. The User can still see the picture: the text is on its lower part. If the message is too long for the Coding Agent, it gets no file, and each tile shows `Not available`.
 
 ### Upload
 
@@ -170,7 +170,7 @@ A Coding Agent gets only the text of a message. So a picture or a PDF shows `Not
 - The preview shows the first 200,000 characters of a text and the first 20 pages of a PDF.
 - `Esc`, Back on Android, and Close close the preview.
 
-### Large Picture
+### Large picture
 
 Figma reference: screen `B44` on page `21 · Images and voice`. A generated picture must use the same view.
 
@@ -179,6 +179,7 @@ Figma reference: screen `B44` on page `21 · Images and voice`. A generated pict
 - **Copy:** The clipboard gets a PNG, also from a JPEG or a WebP picture. If the Surface has no clipboard for pictures, there is no `Copy`. If it refuses, a Toast tells the User to download the picture.
 - **Download:** The web uses the download of the browser. Desktop saves the file in Downloads with the command `save_file`, and a Toast says it. A file with the same name stays, and the new file gets a number. Android asks for a folder. iOS opens the share sheet.
 - A missing picture shows `This file isn't available anymore.`
+- **Mobile:** The picture fills a page with the colors of the application, and Close is at the left. The page has its full size before the picture loads.
 
 ### Send
 

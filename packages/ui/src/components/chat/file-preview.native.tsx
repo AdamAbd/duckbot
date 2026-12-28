@@ -1,13 +1,31 @@
 import { Copy, Download, X } from "lucide-react-native";
+import { useState } from "react";
 import { ActivityIndicator, Image, Modal, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { COLOR, Icon, Text, cn } from "../../lib/rn";
 import { Button } from "../ui/button.native";
+import { Toaster } from "../ui/sonner.native";
 import type { FilePreviewProps } from "./attachment-tile.types";
 
 function Content({ content, name, onRetry }: Pick<FilePreviewProps, "content" | "name" | "onRetry">) {
+  const [broken, setBroken] = useState(false);
+  if (broken) {
+    return (
+      <View className="flex-1 items-center justify-center p-6">
+        <Text>This picture can't be shown.</Text>
+      </View>
+    );
+  }
   if (content.kind === "image") {
-    return <Image source={{ uri: content.src }} accessibilityLabel={name} className="flex-1" resizeMode="contain" />;
+    return (
+      <Image
+        source={{ uri: content.src }}
+        accessibilityLabel={name}
+        onError={() => setBroken(true)}
+        className="flex-1"
+        resizeMode="contain"
+      />
+    );
   }
   if (content.kind === "text") {
     return (
@@ -82,6 +100,8 @@ export function FilePreview({
         </View>
         <Content content={content} name={name} onRetry={onRetry} />
       </View>
+      {/* A Modal covers the Toasts of the page. */}
+      <Toaster />
     </Modal>
   );
 }

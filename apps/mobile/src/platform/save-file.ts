@@ -11,7 +11,10 @@ function toBase64(blob: Blob): Promise<string> {
 }
 
 /** The share sheet of iOS takes a file only from the disk. */
-async function shareBytes(name: string, base64: string) {
+async function shareBytes(filename: string, base64: string) {
+  const dot = filename.lastIndexOf(".");
+  // A name on the disk has at most 255 bytes.
+  const name = dot > 0 ? [...filename.slice(0, dot)].slice(0, 50).join("") + filename.slice(dot, dot + 10) : "file";
   const uri = `${cacheDirectory}${encodeURIComponent(name)}`;
   try {
     await writeAsStringAsync(uri, base64, { encoding: "base64" });
@@ -22,11 +25,11 @@ async function shareBytes(name: string, base64: string) {
 }
 
 export async function saveFile(file: { filename: string; mimeType: string; content: string | Blob }) {
-  const { content } = file;
-  const base64 = typeof content === "string" ? null : await toBase64(content);
+  const text = typeof file.content === "string";
+  const data = typeof file.content === "string" ? file.content : await toBase64(file.content);
   if (Platform.OS === "ios") {
-    if (typeof content !== "string") return shareBytes(file.filename, base64 ?? "");
-    const result = await Share.share({ message: content, title: file.filename });
+    if (!text) return shareBytes(file.filename, data);
+    const result = await Share.share({ message: data, title: file.filename });
     return result.action === Share.sharedAction;
   }
   const folder = await StorageAccessFramework.requestDirectoryPermissionsAsync();
@@ -34,8 +37,8 @@ export async function saveFile(file: { filename: string; mimeType: string; conte
   const stem = file.filename.replace(/\.(md|json|txt|csv|pdf|png|jpe?g|webp)$/i, "").replace(/[/\\]/g, "_");
   const uri = await StorageAccessFramework.createFileAsync(folder.directoryUri, stem, file.mimeType);
   try {
-    if (typeof content === "string") await writeAsStringAsync(uri, content);
-    else await writeAsStringAsync(uri, base64 ?? "", { encoding: "base64" });
+    if (text) await writeAsStringAsync(uri, data);
+    else await writeAsStringAsync(uri, data, { encoding: "base64" });
     return true;
   } catch {
     await deleteAsync(uri, { idempotent: true }).catch(() => {});

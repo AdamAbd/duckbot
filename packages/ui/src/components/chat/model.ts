@@ -73,9 +73,9 @@ export function lostNote({ state }: ChatAttachmentData): string {
   return state === "missing" ? "Not available" : "Couldn't load";
 }
 
-/** A picture fills the tile. A picture that nobody can show gets the tile of a file, with its name. */
+/** A picture fills the tile, also when the Bot could not read it. */
 export function isPictureTile({ kind, src, state }: ChatAttachmentData): boolean {
-  return kind === "image" && state !== "missing" && (src !== undefined || state === "loading");
+  return kind === "image" && (src !== undefined || state === "loading");
 }
 
 /**
