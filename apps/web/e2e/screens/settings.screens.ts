@@ -107,6 +107,10 @@ describe("Models and providers", () => {
       backup: { model: claude("claude-sonnet-5-5"), effort: "medium" },
     });
     await s.shoot("10-models-and-providers", "models", { path: settings("models"), ready: hasText("Main model") });
+    await s.shoot("10-models-and-providers", "model-picker", {
+      path: settings("models&slot=main"),
+      ready: hasText("Effort"),
+    });
     await s.shoot("10-models-and-providers", "provider", {
       path: settings("models&provider=anthropic"),
       ready: hasText("Sonnet 5.5"),

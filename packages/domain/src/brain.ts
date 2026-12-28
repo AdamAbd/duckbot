@@ -231,3 +231,7 @@ export function effortForModel(ref: ModelRef, effort: Effort): Effort | null {
   if (!EFFORT_MODELS[family].test(id)) return null;
   return effort === "max" && ref.vendor !== "anthropic" ? "high" : effort;
 }
+
+export function supportsEffort(ref: ModelRef): boolean {
+  return effortForModel(ref, "medium") !== null;
+}
