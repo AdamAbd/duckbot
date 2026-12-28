@@ -305,7 +305,8 @@ export class MissingModelKeyError extends Error {
 }
 
 /**
- * Merge global Model Slots with per-Bot overrides. `background` falls back to `main`.
+ * Merge global Model Slots with per-Bot overrides. `background` falls back to `main`, at Standard speed: Fast can cost
+ * more, nobody waits for background work, and the card of an empty Background Model shows no speed.
  * Throws `MissingModelKeyError` when no Main Model exists: there is no free fallback (ADR 0007).
  */
 export function resolveBrain(global: ModelSlots, overrides: BrainOverrides = {}): ResolvedBrain {
@@ -313,7 +314,7 @@ export function resolveBrain(global: ModelSlots, overrides: BrainOverrides = {})
   if (!main) throw new MissingModelKeyError();
   return {
     main,
-    background: overrides.background ?? global.background ?? main,
+    background: overrides.background ?? global.background ?? { ...main, speed: undefined },
     backup: overrides.backup ?? global.backup ?? null,
   };
 }

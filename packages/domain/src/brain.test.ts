@@ -123,6 +123,12 @@ it("saves `Extra` and Fast so that an app from before them reads the slots", () 
   });
 });
 
+it("runs background work at Standard speed, unless the Background Model has Fast", () => {
+  const fast = { ...main, speed: "fast" } as const;
+  expect(resolveBrain({ ...slots, main: fast })).toEqual({ main: fast, background: main, backup: null });
+  expect(resolveBrain({ ...slots, main: fast }, { main: fast }).background).toEqual(main);
+  expect(resolveBrain({ ...slots, background: fast }).background).toEqual(fast);
+});
 it("ignores an Effort or a speed of a newer version", () => {
   const saved = { effort: "high", exactEffort: "ultra", speed: "ultrafast" };
   const slots = ModelSlots.parse({ main: { ...main, ...saved }, background: null, backup: null, codex: saved });

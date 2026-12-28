@@ -116,7 +116,7 @@ Decisions:
 - Fast is not in the picker for Vercel AI Gateway. Its list of Models was not in the check.
 - Codex shows Fast only when the User enters a Model ID that has it. Duck Bot does not know the default Model of the CLI.
 - Each vendor has a higher price or a higher use of the plan for Fast. The Figma screens have no text for it, so the picker shows `Fast can cost more.`
-- An empty Background Model uses the Main Model with its Effort and its speed.
+- An empty Background Model uses the Main Model with its Effort, at Standard speed. Fast can cost more, and nobody waits for background work.
 - Claude Code Haiku shows no Effort. The Claude Code documents now give it levels, but that change is not in #207.
 
 ---
