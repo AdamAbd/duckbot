@@ -144,7 +144,7 @@ Desktop and web Surfaces use one calm shell:
   - **Items in use:** A folder or a Coding Agent that an active Run uses cannot be removed. The User stops the Run first. A computer has `Stop Runs and remove`, so that the User can always remove a stolen computer. `Turn off` shows the affected Bots, and the active Run finishes.
   - **Name and color:** The User selects one of eight colors after Pairing and can change it in the details. Models uses the same color.
   - **Planned:** [M38 to M40](../roadmap/phase-3-cli.md) add the command line, folder requests from each Surface, the Coding Agent controls, updates, and computer colors. The current code does not have them, and it still stops affected Runs when a folder is removed.
-- **Vault tab:** `Secrets` and `Secret manager` use the same rows as Models and Skills. On desktop, Search and `+` are two buttons. On mobile, the search bar is at the bottom with `+` beside it. Infisical is one row that shows `Connected` or `Not connected`. Duck Bot does not refuse to disconnect Infisical. The dialog names the Secrets that stop. Their values stay in Infisical, and their rows show `Not available` until the User connects the same project again. Planned for M23. The current code refuses while Secrets are in Infisical.
+- **Vault tab:** `Secrets` and `Secret manager` use the same rows as Models and Skills. On desktop, Search and `+` are two buttons. On mobile, the search bar is at the bottom with `+` beside it. Infisical is one row that shows `Connected` or `Not connected`. Duck Bot does not refuse to disconnect Infisical. The dialog names the Secrets that stop. Their values stay in Infisical, and their rows show `Not available` until the User connects the same project again. Each row shows the date of the last use. When Infisical does not delete a Secret, the row stays, shows the reason, and has `Try again`.
 - **Admin:** A separate page at `/admin` for the owner of the service, with its own sidebar. `Analytics` has `Overview`, `Users`, `Features`, and `Health`. `Catalog` has `Skills` and `Bots`. All other accounts see the normal `404` page. It never shows chat, Memory, or Secrets ([ADR 0017](../adr/0017-admin-owner-only.md)). Planned for [M48](../roadmap/phase-3-admin.md).
 - **Bot Panel:** Right-side panel for one Bot with `Profile`, `Policy` (`Simple` / `Custom`), and `Memory` tabs plus drill-ins (`Models`, `Apps`, `Skills`, `Computers`, `Runs`, `Activity log`).
   - **Models:** The same cards as Settings → Models. The Advanced Models follow in an open list. `Default` is first in each picker and uses the choice in Settings.
@@ -462,6 +462,11 @@ Users manage notifications in Settings -> `Notifications`. This tab is in the `Y
 ### Vault
 
 See [ADR 0008](../adr/0008-vault-secrets-never-in-context.md) for full details.
+
+- **Last use:** `UserHub` opens each Secret value for a use in one place and records the date there. It saves only the date, one time each day, in the time zone of the User. If the date cannot be saved, the use continues.
+- **Infisical project:** `UserHub` keeps the address, project, environment, and folder with each Infisical Secret. A Secret works only while the same project is connected. A different project never gives the value of a different Secret with the same name.
+- **Delete:** When Infisical refuses or does not answer in 10 seconds, the Secret stays in the list. Duck Bot does not try again by itself.
+- **Disconnect:** `UserHub` deletes the sign-in data of Infisical and does not call Infisical. A row that is not available can be removed without a change in Infisical.
 
 - A Bot sees only Secret names. The system injects Secret values at runtime (Worker REST calls or Infisical Agent Vault proxy) and redacts all Secret values from tool outputs.
 - Vault supports two backends. Built-in Vault encrypts BYOK Keys in `UserHub` DO with a master key in Cloudflare Secrets Store. User-owned Infisical uses REST v4 plus Agent Vault proxy with per-Run session tokens. Keep HTTP session logs enabled because they record metadata only. Never route Database or SSH through Agent Vault.

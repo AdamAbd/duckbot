@@ -272,7 +272,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     description: "Keys your Bots use. Bots never see the values.",
     icon: KeyRound,
     useStatus: useVaultStatus,
-    pages: [{ Page: () => <VaultPage /> }],
+    pages: [{ fill: true, Page: () => <VaultPage /> }],
     settings: [
       { label: "Secrets", words: ["keys", "tokens"] },
       { label: "Secret manager", words: ["Infisical"] },

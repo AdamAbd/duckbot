@@ -329,17 +329,21 @@ export function useSaveSecret() {
   });
 }
 
+/** Everything that shows if a key is there. */
+async function refreshSecretUsers(qc: QueryClient) {
+  const keys = [queryKeys.secrets, queryKeys.computers, queryKeys.vendors, queryKeys.apps];
+  await Promise.all(keys.map((queryKey) => qc.invalidateQueries({ queryKey })));
+}
+
 export function useDeleteSecret() {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => api.deleteSecret(id),
-    onSuccess: async () => {
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: queryKeys.secrets }),
-        qc.invalidateQueries({ queryKey: queryKeys.computers }),
-      ]);
-    },
+    mutationFn: ({ id, keepValue }: { id: string; keepValue?: boolean }) => api.deleteSecret(id, keepValue),
+    // Offline, fail now. A delete that waits would go out later without a click.
+    networkMode: "always",
+    // Also after an error: another Surface can have deleted or disconnected it.
+    onSettled: () => refreshSecretUsers(qc),
   });
 }
 
@@ -606,9 +610,11 @@ function useVaultMutation<B>(fn: (api: ApiClient, body: B) => ReturnType<ApiClie
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: B) => fn(api, body),
+    // Offline, fail now. A change that waits would go out later without a click.
+    networkMode: "always",
     onSuccess: async (data) => {
       qc.setQueryData(queryKeys.vaultStatus, data);
-      await qc.invalidateQueries({ queryKey: queryKeys.secrets });
+      await refreshSecretUsers(qc);
     },
   });
 }

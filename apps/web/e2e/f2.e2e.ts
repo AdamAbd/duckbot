@@ -136,6 +136,18 @@ async function foldsWithKeys(selector: string): Promise<void> {
   }
 }
 
+/** Connect the fake Infisical from the open Vault page. */
+async function connectInfisical(): Promise<void> {
+  click("button", "Connect Infisical");
+  waitText("Use a Machine Identity");
+  replaceValue("infisical-siteUrl", servers.fakeUrl);
+  fill("Client ID", "fake-client-id");
+  fill("Project ID", "proj-e2e");
+  fill("Client secret", "fake-client-secret-123");
+  click("button", "Connect");
+  await until(() => snapshot().includes('button "Infisical options"'));
+}
+
 /** Same-origin API call from the signed-in page (cookie auth). */
 function api(method: string, path: string, body?: unknown): { status: number; json: unknown } {
   return evalJs(`(async () => {
@@ -290,17 +302,61 @@ describe("Settings (lanes G, H)", () => {
   it("connects Infisical (fake) and makes it the default for new secrets", async () => {
     open(`/chat/${BOT}?settings=vault`);
     waitText("Secret manager");
-    click("button", "Connect");
-    waitText("Connect Infisical");
-    replaceValue("infisical-siteUrl", servers.fakeUrl);
-    fill("Client ID", "fake-client-id");
-    fill("Project ID", "proj-e2e");
-    fill("Client secret", "fake-client-secret-123");
-    click("button", "Connect");
-    await until(() => snapshot().includes('button "Disconnect"'));
+    await connectInfisical();
     click("radio", "Infisical");
     await until(() => /radio "Infisical" \[checked=true/.test(snapshot()));
     expect(ab("get", "html", "body")).not.toContain("fake-client-secret-123");
+  });
+
+  it("keeps a Secret that Infisical does not delete, and shows it as not available after Disconnect", async () => {
+    const value = "e2e-infisical-value-0001";
+    const infisical = (mode: "ok" | "refuse") =>
+      fetch(`${servers.fakeUrl}/__fake/infisical`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mode }),
+      });
+    const saved = () =>
+      (api("GET", "/api/vault/secrets").json as { name: string; available: boolean }[]).find(
+        (s) => s.name === "E2E_KEPT_TOKEN",
+      );
+    const askDelete = () => {
+      click("button", "E2E_KEPT_TOKEN options");
+      click("menuitem", "Delete");
+      waitText("Delete E2E_KEPT_TOKEN?");
+    };
+    click("button", "Add secret");
+    fill("Name", "E2E_KEPT_TOKEN");
+    fill("Site", "api.example.test");
+    fill("Value", value);
+    click("button", "Save");
+    await until(() => snapshot().includes('button "E2E_KEPT_TOKEN options"'));
+
+    await infisical("refuse");
+    askDelete();
+    click("button", "Delete");
+    waitText("Not deleted.");
+    click("button", "Cancel");
+    await until(() => snapshot().includes('button "Try to delete E2E_KEPT_TOKEN again"'));
+    expect(saved()).toMatchObject({ available: true });
+    await infisical("ok");
+
+    click("button", "Infisical options");
+    click("menuitem", "Disconnect");
+    waitText("E2E_KEPT_TOKEN stops working.");
+    click("button", "Disconnect");
+    waitText("Not available");
+    expect(saved()).toMatchObject({ available: false });
+
+    await connectInfisical();
+    await until(() => saved()?.available === true);
+    // The later tests expect Infisical for new Secrets, as before this test.
+    click("radio", "Infisical");
+    await until(() => /radio "Infisical" \[checked=true/.test(snapshot()));
+    expect(ab("get", "html", "body")).not.toContain(value);
+    askDelete();
+    click("button", "Delete");
+    await until(() => !saved());
   });
 
   it("saves the Composio key and connects an App", async () => {

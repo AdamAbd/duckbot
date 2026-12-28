@@ -1818,7 +1818,7 @@ export class BotAgent extends Agent<HarnessEnv> {
             ready =
               (localLogin ||
                 (await hub.hasModelKey("anthropic")) ||
-                (await hub.listSecrets()).some((k) => k.name === "ANTHROPIC_API_KEY")) &&
+                (await hub.listSecrets()).some((k) => k.name === "ANTHROPIC_API_KEY" && k.available)) &&
               canChatOnDesktop(id ? await relay.getDesktop(id) : null, agent, settings.workingFolder, localLogin);
           } else if (agent !== "agy") {
             const view = await this.computerService().view(false);

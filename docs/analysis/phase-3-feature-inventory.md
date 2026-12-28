@@ -226,11 +226,11 @@ These rules apply to all groups today:
 - **Recovery today:**
   - `Retry`: Apps, one MCP server, and the Vault.
   - `Expired`: an App shows `Sign-in expired` or `Not working` with Reconnect. A new connection waits for up to 10 minutes.
-  - `Denied`: an MCP server shows `Needs a key`. The server refuses to disconnect Infisical while it holds Secrets.
-  - A removed MCP server shows `This server is gone`. A search with no result has a text.
+  - `Denied`: an MCP server shows `Needs a key`. When Infisical does not delete a Secret, the row stays with the reason and `Try again` ([#80]).
+  - `Not available`: a Secret of an Infisical project that is not connected. The same project makes it available again.
+  - A removed MCP server shows `This server is gone`. A search with no result has a text. An empty Vault has its own state.
 - **Missing states:**
   - Catalog loading, error, and empty search in the new layout: [#77]. Rejected Composio Key: [#78].
-  - New design for an empty Vault, last use, and Infisical Secrets that stop: [#80].
   - Failed MCP sign-in or connection: M34. Expired account of an App with several accounts: M35.
   - Vendor quota limit of an App: [M34](../roadmap/phase-3-apps.md).
 

@@ -19,8 +19,12 @@ import {
 } from "@duckbot/domain";
 import {
   ActionDialog,
+  AppLogo,
   Box,
   Button,
+  Catalog,
+  CatalogCard,
+  CatalogSection,
   ChoiceSection,
   DropdownMenu,
   DropdownMenuContent,
@@ -30,26 +34,16 @@ import {
   FieldDescription,
   FieldLabel,
   Icon,
+  InlineEmpty,
   Input,
-  ListSection,
   Text,
 } from "@duckbot/ui";
 import { useForm } from "@tanstack/react-form";
-import { Ellipsis, KeyRound, ShieldCheck } from "lucide-react";
+import { ChevronRight, KeyRound, Search, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { z } from "zod";
-import { hostOf, relativeDay, secretKindLabel, secretLabel } from "../catalog";
-import { useHeaderAction } from "../header";
-import {
-  ConfirmDialog,
-  ErrorState,
-  LoadingRows,
-  MaskedField,
-  SearchField,
-  SecretInput,
-  errorMessage,
-  useMaskedValue,
-} from "../parts";
+import { VENDOR_LOGOS, lastUse, secretKindLabel, secretLabel } from "../catalog";
+import { ConfirmDialog, ErrorState, MaskedField, errorMessage, useMaskedValue } from "../parts";
 
 /** Non-secret fields of `Add secret`. The value field is uncontrolled (never in form state). */
 export const AddSecretSchema = z.object({
@@ -307,10 +301,81 @@ function InfisicalDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
   );
 }
 
+/** A new value for one Secret. Its name, its site and what uses it stay the same. */
+function ReplaceDialog({
+  secret,
+  onClose,
+  onReplaced,
+}: {
+  secret: SecretMetadata;
+  onClose: () => void;
+  onReplaced: () => void;
+}) {
+  const save = useSaveSecret();
+  const masked = useMaskedValue();
+  const submit = () => {
+    if (save.isPending) return;
+    const value = masked.take();
+    if (!value) return;
+    const { name, kind, vendor, binding, backend } = secret;
+    save.mutate(
+      // The project of a Secret that is not available is not connected: use the place for new Secrets.
+      { name, kind, vendor, binding, value, ...(secret.available ? { backend } : {}) },
+      { onSuccess: onReplaced },
+    );
+  };
+  return (
+    <ActionDialog
+      open
+      onOpenChange={(open) => (open ? undefined : onClose())}
+      title={`Replace ${secretLabel(secret)}`}
+      description="Bots use the new value from now on. They never see it."
+      primaryAction={{
+        label: "Save",
+        disabled: !masked.ready,
+        loading: save.isPending,
+        loadingLabel: "Saving…",
+        onAction: submit,
+      }}
+    >
+      <MaskedField
+        id="secret-new-value"
+        label="New value"
+        masked={masked}
+        autoFocus
+        disabled={save.isPending}
+        error={save.error ? errorMessage(save.error) : null}
+        onEnter={submit}
+      />
+    </ActionDialog>
+  );
+}
+
+/** `A, B and C`. React Native has no `Intl.ListFormat`. */
+const listed = (names: string[]) =>
+  names.length < 2 ? names.join() : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+
+/** What the User loses, by name. The values are never lost. */
+function disconnectText(stopping: SecretMetadata[]): string {
+  if (stopping.length === 0) return "No Secret uses it now.";
+  const one = stopping.length === 1;
+  return `${listed(stopping.map(secretLabel))} ${one ? "stops" : "stop"} working. ${one ? "Its value stays" : "Their values stay"} in Infisical.`;
+}
+
+function deleteText(secret: SecretMetadata): string {
+  if (!secret.available) return "This action removes it from this list. Its value stays in Infisical.";
+  const from = secret.backend === "infisical" ? "from Vault and from Infisical" : "from Vault";
+  return `This action removes the Secret ${from}. Bots that use it stop working.`;
+}
+
+function secretLogo(secret: SecretMetadata) {
+  const logo = secret.vendor ? VENDOR_LOGOS[secret.vendor] : undefined;
+  return logo ? <AppLogo app={logo} /> : <Icon as={KeyRound} />;
+}
+
 export function VaultPage() {
   const secrets = useSecrets();
   const status = useVaultStatus();
-  const save = useSaveSecret();
   const del = useDeleteSecret();
   const setDefault = useSetVaultDefault();
   const disconnect = useDisconnectInfisical();
@@ -318,145 +383,211 @@ export function VaultPage() {
   const [adding, setAdding] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [replacing, setReplacing] = useState<SecretMetadata | null>(null);
-  const [deleting, setDeleting] = useState<SecretMetadata | null>(null);
+  /** It stays after the dialog closes, so the text does not change while the dialog moves away. */
+  const [target, setTarget] = useState<SecretMetadata | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
-  useHeaderAction({ label: "Add secret", onAction: () => setAdding(true) });
+  /** Why the last delete of a Secret failed, by its id. */
+  const [failed, setFailed] = useState<Record<string, string>>({});
 
-  if (secrets.isPending || status.isPending) return <LoadingRows rows={4} />;
-  if (secrets.isError) return <ErrorState error={secrets.error} onRetry={() => secrets.refetch()} />;
-  if (status.isError) return <ErrorState error={status.error} onRetry={() => status.refetch()} />;
+  const broken = secrets.isError ? secrets : status.isError ? status : null;
+  if (broken) {
+    return (
+      <Box className="px-4 md:px-6">
+        <ErrorState error={broken.error} onRetry={() => broken.refetch()} />
+      </Box>
+    );
+  }
+  const all = secrets.data ?? [];
   const query = q.trim().toLowerCase();
-  const shown = secrets.data.filter(
-    (s) => !query || `${secretLabel(s)} ${s.name} ${secretKindLabel(s.kind)}`.toLowerCase().includes(query),
+  const shown = all.filter((s) =>
+    `${secretLabel(s)} ${s.name} ${secretKindLabel(s.kind)}`.toLowerCase().includes(query),
   );
-  const infisical = status.data.infisical;
+  const infisical = status.data?.infisical;
+
+  const askDelete = (secret: SecretMetadata) => {
+    setTarget(secret);
+    setDeleting(true);
+  };
+  const forget = (id: string) => setFailed(({ [id]: _gone, ...rest }) => rest);
+  const remove = (secret: SecretMetadata) =>
+    del.mutate(
+      { id: secret.id, keepValue: !secret.available },
+      {
+        onSuccess: () => {
+          forget(secret.id);
+          setDeleting(false);
+        },
+        onError: (error) => setFailed((before) => ({ ...before, [secret.id]: errorMessage(error) })),
+      },
+    );
+
+  const card = (s: SecretMetadata) => {
+    const reason = failed[s.id];
+    const use = s.available ? `${secretKindLabel(s.kind)} · ${lastUse(s.lastUsedOn)}` : "Not available";
+    return (
+      <CatalogCard
+        key={s.id}
+        media={secretLogo(s)}
+        title={secretLabel(s)}
+        description={reason ? `Not deleted. ${reason}` : use}
+        tone={reason ? "destructive" : "muted"}
+        action={
+          <>
+            {reason ? (
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label={`Try to delete ${secretLabel(s)} again`}
+                onClick={() => askDelete(s)}
+              >
+                Try again
+              </Button>
+            ) : null}
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button variant="ghost" size="icon-sm" aria-label={`${secretLabel(s)} options`}>
+                    <Icon as={ChevronRight} />
+                  </Button>
+                }
+              />
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => setReplacing(s)}>Replace value</DropdownMenuItem>
+                <DropdownMenuItem variant="destructive" onSelect={() => askDelete(s)}>
+                  {s.available ? "Delete" : "Remove from list"}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>
+        }
+      />
+    );
+  };
+
+  let list;
+  if (shown.length > 0) list = <CatalogSection title="Secrets">{shown.map(card)}</CatalogSection>;
+  else if (all.length > 0)
+    list = (
+      <InlineEmpty
+        tile
+        icon={<Icon as={Search} className="size-6" />}
+        title="No Secrets found"
+        description="Search for a name, or for what uses it."
+      />
+    );
+  else
+    list = (
+      <InlineEmpty
+        tile
+        icon={<Icon as={KeyRound} className="size-6" />}
+        title="No Secrets yet"
+        description="Keys that you add show here by name. Bots never see the values."
+      />
+    );
 
   return (
-    <Box className="flex flex-col gap-6">
-      <SearchField value={q} onChange={setQ} placeholder="Search secrets" />
-      <Box className="flex flex-col gap-3">
-        {shown.length > 0 ? (
-          <ListSection
-            legend="Secrets"
-            items={shown.map((s) => ({
-              id: s.id,
-              media: <Icon as={KeyRound} className="size-4" />,
-              title: secretLabel(s),
-              description: `${secretKindLabel(s.kind)}${s.backend === "infisical" ? " · Infisical" : ""} · updated ${relativeDay(s.updatedAt)}`,
-              actions: (
-                <DropdownMenu>
-                  <DropdownMenuTrigger
-                    render={
-                      <Button variant="ghost" size="icon-sm" aria-label={`${secretLabel(s)} options`}>
-                        <Icon as={Ellipsis} />
-                      </Button>
-                    }
-                  />
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem onSelect={() => setReplacing(s)}>Replace value</DropdownMenuItem>
-                    <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(s)}>
-                      Delete
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              ),
-            }))}
-          />
-        ) : (
-          <ListSection
-            legend="Secrets"
-            items={[
-              {
-                id: "none",
-                title: secrets.data.length === 0 ? "No secrets yet" : "No secrets match",
-                description: "Keys you add show here by name only.",
-              },
-            ]}
-          />
-        )}
-        {replacing ? (
-          <Box className="flex flex-col gap-2">
-            <Text className="text-sm text-muted-foreground">New value for {secretLabel(replacing)}</Text>
-            <SecretInput
-              label={`New value for ${secretLabel(replacing)}`}
-              autoFocus
-              pending={save.isPending}
-              error={save.error ? errorMessage(save.error) : null}
-              onSubmit={(value) =>
-                save.mutate(
-                  {
-                    name: replacing.name,
-                    kind: replacing.kind,
-                    vendor: replacing.vendor,
-                    binding: replacing.binding,
-                    value,
-                    backend: replacing.backend,
-                  },
-                  { onSuccess: () => setReplacing(null) },
+    <>
+      <Catalog
+        search={q}
+        onSearchChange={setQ}
+        searchLabel="Search Secrets"
+        add={{ label: "Add secret", onAction: () => setAdding(true) }}
+        loading={secrets.isPending || status.isPending}
+      >
+        {list}
+        {query ? null : (
+          <CatalogSection title="Secret manager">
+            <CatalogCard
+              media={<Icon as={ShieldCheck} />}
+              title="Infisical"
+              description={infisical ? "Connected" : "Not connected"}
+              action={
+                infisical ? (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      render={
+                        <Button variant="ghost" size="icon-sm" aria-label="Infisical options">
+                          <Icon as={ChevronRight} />
+                        </Button>
+                      }
+                    />
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem variant="destructive" onSelect={() => setConfirmDisconnect(true)}>
+                        Disconnect
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                ) : (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-label="Connect Infisical"
+                    onClick={() => setConnecting(true)}
+                  >
+                    Connect
+                  </Button>
                 )
               }
             />
-          </Box>
+          </CatalogSection>
+        )}
+        {infisical && !query ? (
+          <ChoiceSection
+            legend="New secrets go to"
+            value={status.data?.defaultBackend}
+            onValueChange={(backend: string) => setDefault.mutate({ backend: backend as "built-in" | "infisical" })}
+            options={[
+              { value: "built-in", title: "Duck Bot Vault", description: "Sealed and stored by Duck Bot." },
+              { value: "infisical", title: "Infisical", description: "Stored in your Infisical project." },
+            ]}
+          />
         ) : null}
-      </Box>
-      <ListSection
-        legend="Secret manager"
-        items={[
-          {
-            id: "infisical",
-            media: <Icon as={ShieldCheck} className="size-4" />,
-            title: "Infisical",
-            description: infisical
-              ? `Connected · ${hostOf(infisical.siteUrl)}`
-              : "Use secrets from your Infisical project",
-            actions: infisical ? (
-              <Button variant="outline" size="sm" onClick={() => setConfirmDisconnect(true)}>
-                Disconnect
-              </Button>
-            ) : (
-              <Button variant="outline" size="sm" onClick={() => setConnecting(true)}>
-                Connect
-              </Button>
-            ),
-          },
-        ]}
-      />
-      {infisical ? (
-        <ChoiceSection
-          legend="New secrets go to"
-          value={status.data.defaultBackend}
-          onValueChange={(backend: string) => setDefault.mutate({ backend: backend as "built-in" | "infisical" })}
-          options={[
-            { value: "built-in", title: "Duck Bot Vault", description: "Sealed and stored by Duck Bot." },
-            { value: "infisical", title: "Infisical", description: "Stored in your Infisical project." },
-          ]}
-        />
-      ) : null}
-      {setDefault.error ? <Text className="text-sm text-destructive">{errorMessage(setDefault.error)}</Text> : null}
+        {setDefault.error ? <Text className="text-sm text-destructive">{errorMessage(setDefault.error)}</Text> : null}
+      </Catalog>
       <AddSecretDialog open={adding} onOpenChange={setAdding} />
       {connecting ? <InfisicalDialog open={connecting} onOpenChange={setConnecting} /> : null}
-      <ConfirmDialog
-        open={deleting !== null}
-        onOpenChange={(o) => (o ? undefined : setDeleting(null))}
-        title={`Delete ${deleting ? secretLabel(deleting) : ""}?`}
-        description="Bots that use it stop working until you add it again."
-        confirmLabel="Delete"
-        pendingLabel="Deleting…"
-        pending={del.isPending}
-        error={del.error ? errorMessage(del.error) : null}
-        onConfirm={() => deleting && del.mutate(deleting.id, { onSuccess: () => setDeleting(null) })}
-      />
+      {replacing ? (
+        <ReplaceDialog
+          secret={replacing}
+          onClose={() => setReplacing(null)}
+          onReplaced={() => {
+            forget(replacing.id);
+            setReplacing(null);
+          }}
+        />
+      ) : null}
+      {target ? (
+        <ConfirmDialog
+          open={deleting}
+          onOpenChange={setDeleting}
+          title={`${target.available ? "Delete" : "Remove"} ${secretLabel(target)}?`}
+          description={deleteText(target)}
+          confirmLabel={target.available ? "Delete" : "Remove"}
+          pendingLabel={target.available ? "Deleting…" : "Removing…"}
+          pending={del.isPending}
+          error={failed[target.id] ?? null}
+          onConfirm={() => remove(target)}
+        />
+      ) : null}
       <ConfirmDialog
         open={confirmDisconnect}
         onOpenChange={setConfirmDisconnect}
         title="Disconnect Infisical?"
-        description="Move secrets that live there back to Duck Bot Vault first."
+        description={disconnectText(all.filter((s) => s.backend === "infisical" && s.available))}
         confirmLabel="Disconnect"
         pendingLabel="Disconnecting…"
         pending={disconnect.isPending}
         error={disconnect.error ? errorMessage(disconnect.error) : null}
-        onConfirm={() => disconnect.mutate(undefined, { onSuccess: () => setConfirmDisconnect(false) })}
+        onConfirm={() =>
+          disconnect.mutate(undefined, {
+            onSuccess: () => {
+              setFailed({});
+              setConfirmDisconnect(false);
+            },
+          })
+        }
       />
-    </Box>
+    </>
   );
 }

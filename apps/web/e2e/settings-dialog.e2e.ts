@@ -146,7 +146,7 @@ it("closes only the dialog that is open above Settings", () => {
   expect(focusName()).toBe("Vault");
   expect(b.js(`document.activeElement.matches(":focus-visible")`)).toBe(true);
   // `clickButton` clicks from a script, which does not move the focus.
-  b.js(`[...document.querySelectorAll("button")].find((e) => e.textContent === "Add secret").focus()`);
+  b.js(`document.querySelector('button[aria-label="Add secret"]').focus()`);
   openNested();
   b.screenshot(join(SHOTS, "add-secret.png"));
   b.press("Escape");
@@ -209,7 +209,7 @@ it("gives the focus back after the window becomes narrow while the dialog is ope
   openSettings("settings=vault", "SAMPLE_TOKEN");
   const drawer = `document.querySelector('[data-slot="drawer-content"]')`;
   const dialog = `[...document.querySelectorAll('[data-slot="dialog-content"]')].some((d) => d.textContent.startsWith("Add secret"))`;
-  b.js(`[...document.querySelectorAll("button")].find((e) => e.textContent === "Add secret").focus()`);
+  b.js(`document.querySelector('button[aria-label="Add secret"]').focus()`);
   b.press("Enter");
   b.waitFor(dialog);
   b.resize(390, 844);
