@@ -138,7 +138,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     pages: [{ Page: GeneralPage }],
     settings: [
       { label: "Theme", words: ["dark", "light", "appearance"] },
-      { label: "Send with", words: ["enter", "keyboard", "shortcut", "new line"] },
+      { label: "Send with", words: ["enter", "keyboard", "shortcut", "new line"], notOnMobile: true },
       { label: "Advanced Mode", words: ["steps", "thinking", "details"] },
       { label: "Time zone", words: ["clock", "city"] },
       { label: "Open at login", words: ["start", "launch", "restart"], desktopOnly: true },
