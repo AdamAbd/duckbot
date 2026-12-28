@@ -1017,7 +1017,7 @@ export class UserHub extends Agent<HarnessEnv> {
     vendor: ModelVendor,
     baseUrl: string | null = null,
     models: string[] = [],
-    on = (_: string) => true,
+    startsOn: (model: string) => boolean = () => true,
   ): void {
     const existing = this.db.select().from(schema.vendors).where(eq(schema.vendors.vendor, vendor)).get();
     if (existing) return;
