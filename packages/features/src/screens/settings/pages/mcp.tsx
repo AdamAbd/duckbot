@@ -1,10 +1,8 @@
 import {
-  queryKeys,
   useAddMcpServer,
   useCancelMcpSignIn,
   useConfirmMcpTools,
   useMcpServers,
-  useMcpSignIn,
   useRefreshMcpServer,
   useSignInMcpServer,
   usePlatform,
@@ -15,8 +13,9 @@ import {
   ACTION_CLASSES,
   ACTION_CLASS_LABELS,
   AddMcpServerInput,
+  appSource,
   type ActionClass,
-  type McpSignIn,
+  type McpToolReview,
 } from "@duckbot/domain";
 import {
   Box,
@@ -24,9 +23,6 @@ import {
   Field,
   FieldDescription,
   FieldLabel,
-  Icon,
-  ListCard,
-  ListRow,
   ListSection,
   Select,
   SelectContent,
@@ -37,14 +33,13 @@ import {
   InlineEmpty,
 } from "@duckbot/ui";
 import { useForm, useSelector } from "@tanstack/react-form";
-import { useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, Globe } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useUnsaved } from "../unsaved";
 import { z } from "zod";
 import { hostOf, mcpServerProblem } from "../catalog";
 import { useHeaderAction } from "../header";
 import { ConfirmDialog, NotReady, TextField, errorMessage } from "../parts";
+import { SignInCard, useSignIn } from "./mcp-sign-in";
 
 const NONE = "__none";
 
@@ -57,100 +52,6 @@ export const McpFormSchema = z.object({
   ),
   authSecretName: z.string(),
 });
-
-/**
- * The sign-in of a server on the page of its vendor. The User opens the page with a click, so no
- * browser blocks it. When this page goes away, the sign-in stops and saves no connection.
- */
-function useSignIn(onDone: (id: string) => void) {
-  const platform = usePlatform();
-  const qc = useQueryClient();
-  const { mutate: cancel } = useCancelMcpSignIn();
-  const [signIn, setSignIn] = useState<McpSignIn | null>(null);
-  const [opened, setOpened] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const { data } = useMcpSignIn(opened && signIn ? signIn.id : null);
-  /** The sign-in to stop when the page closes. */
-  const running = useRef<string | null>(null);
-  const done = useRef(onDone);
-  done.current = onDone;
-
-  const stop = useCallback(() => {
-    if (running.current) cancel(running.current);
-    running.current = null;
-    setSignIn(null);
-    setOpened(false);
-    setError(null);
-  }, [cancel]);
-  const start = useCallback((next: McpSignIn) => {
-    running.current = next.id;
-    setError(null);
-    setSignIn(next);
-  }, []);
-  useEffect(
-    () => () => {
-      if (running.current) cancel(running.current);
-      running.current = null;
-    },
-    [cancel],
-  );
-  useEffect(() => {
-    if (!data || data.id !== running.current || data.status === "waiting") return;
-    if (data.status === "connected") {
-      // The review reads the list, and an old list does not have this server. `Back` still stops it here.
-      void qc.refetchQueries({ queryKey: queryKeys.mcp, exact: true, type: "all" }).then(() => {
-        if (running.current !== data.id) return;
-        running.current = null;
-        done.current(data.id);
-      });
-      return;
-    }
-    running.current = null;
-    setSignIn(null);
-    setOpened(false);
-    setError(data.problem);
-  }, [data, qc]);
-
-  const open = () => {
-    if (!signIn) return;
-    setOpened(true);
-    platform.openExternal(signIn.authorizationUrl).catch((e: unknown) => {
-      stop();
-      setError(errorMessage(e));
-    });
-  };
-  return { signIn, opened, error, start, stop, open };
-}
-
-function SignInCard({ name, flow }: { name: string; flow: ReturnType<typeof useSignIn> }) {
-  if (!flow.signIn) return null;
-  // The page can be on a different host than the server, so the User sees which one asks.
-  const host = hostOf(flow.signIn.authorizationUrl);
-  if (flow.opened)
-    return (
-      <Box className="flex flex-row flex-wrap items-center gap-2">
-        <Text className="text-sm text-muted-foreground">Finish the sign-in on the page that opened.</Text>
-        <Button variant="link" size="sm" onClick={flow.open}>
-          Open it again
-          <Icon as={ExternalLink} className="size-3.5" />
-        </Button>
-      </Box>
-    );
-  return (
-    <ListCard>
-      <ListRow
-        media={<Icon as={Globe} />}
-        title={`Sign in to ${name}`}
-        description={`${host} asks you to sign in. Duck Bot never sees your password.`}
-        actions={
-          <Button variant="outline" size="sm" onClick={flow.open}>
-            Sign in
-          </Button>
-        }
-      />
-    </ListCard>
-  );
-}
 
 export function AddMcpPage({ onAdded }: { onAdded: (id: string) => void }) {
   const platform = usePlatform();
@@ -289,6 +190,9 @@ export function AddMcpPage({ onAdded }: { onAdded: (id: string) => void }) {
 
 const FIRST = 4;
 
+/** A choice belongs to the definition that the User saw. A changed tool starts again. */
+const draftKey = (t: McpToolReview) => `${t.name} ${t.version ?? ""}`;
+
 export function McpReviewPage({
   id,
   onDone,
@@ -315,11 +219,11 @@ export function McpReviewPage({
 
   const classes = useMemo(() => {
     const out: Record<string, ActionClass> = {};
-    for (const t of server?.tools ?? []) out[t.name] = draft[t.name] ?? t.actionClass ?? t.suggestedActionClass;
+    for (const t of server?.tools ?? []) out[t.name] = draft[draftKey(t)] ?? t.actionClass ?? t.suggestedActionClass;
     return out;
   }, [server, draft]);
   const needsConfirm = server?.tools.some((t) => t.actionClass === null) ?? false;
-  const dirty = Object.keys(draft).length > 0;
+  const dirty = server?.tools.some((t) => draftKey(t) in draft) ?? false;
   const { question, release } = useUnsaved(dirty);
   const done = () => {
     release();
@@ -328,7 +232,14 @@ export function McpReviewPage({
   const save = () => {
     if (!server) return;
     confirm.mutate(
-      { id: server.id, tools: server.tools.map((t) => ({ name: t.name, actionClass: classes[t.name] ?? null })) },
+      {
+        id: server.id,
+        tools: server.tools.map((t) => ({
+          name: t.name,
+          actionClass: classes[t.name] ?? null,
+          ...(t.version ? { version: t.version } : {}),
+        })),
+      },
       { onSuccess: done },
     );
   };
@@ -355,7 +266,8 @@ export function McpReviewPage({
       </InlineEmpty>
     );
 
-  const host = hostOf(server.url);
+  const source = server.app ? `${appSource(server.name, "mcp")} · ` : "";
+  const host = `${source}${hostOf(server.url)}`;
   const tools = all ? server.tools : server.tools.slice(0, FIRST);
   const connected = server.status === "connected";
   const expired = server.signedIn === true && server.status === "needs-sign-in";
@@ -415,7 +327,7 @@ export function McpReviewPage({
             actions: (
               <Select
                 value={classes[t.name]}
-                onValueChange={(v: string) => setDraft((d) => ({ ...d, [t.name]: v as ActionClass }))}
+                onValueChange={(v: string) => setDraft((d) => ({ ...d, [draftKey(t)]: v as ActionClass }))}
               >
                 <SelectTrigger size="sm" aria-label={`${t.name} action class`} className="rounded-control">
                   <SelectValue>{ACTION_CLASS_LABELS[classes[t.name] ?? "destructive"]}</SelectValue>

@@ -1,5 +1,5 @@
 import { useApps, useMcpServers } from "@duckbot/data";
-import { START_APPS, type AppCatalogItem, type AppConnection, type McpServerInfo } from "@duckbot/domain";
+import { START_APPS, appSource, type AppCatalogItem, type AppConnection, type McpServerInfo } from "@duckbot/domain";
 import {
   AppLogo,
   Box,
@@ -50,7 +50,9 @@ function useConnectedButton(connections: AppConnection[], servers: McpServerInfo
   // The User never finished the first sign-in of an App without this date.
   const signedIn = connections.filter((c) => c.connectedAt !== null || c.status === "connected");
   // Google Drive, Docs and Sheets have the same logo.
-  const logos = [...new Set(signedIn.map((c) => appLogo(c.toolkit)))]
+  const logos = [
+    ...new Set([...signedIn.map((c) => c.toolkit), ...(servers ?? []).map((s) => s.app ?? "")].map(appLogo)),
+  ]
     .filter((logo) => logo !== null)
     .slice(0, 3)
     .join(" ");
@@ -100,8 +102,16 @@ export function AppsPage({
   useConnectedButton(apps.data?.connections ?? [], mcp.data, onOpenConnected);
   if (failedToLoad(apps)) return <NotLoaded onRetry={() => apps.refetch()} />;
 
+  // An App can have both: Composio, and the MCP server of its vendor.
+  const statusOf = (toolkit: string) => {
+    const server = mcp.data?.find((s) => s.app === toolkit);
+    const all = [connections.get(toolkit)?.status, server?.status].filter((s) => s !== undefined);
+    return all.includes("connected") ? "connected" : all[0];
+  };
+  const composioApps = catalog.filter((a) => a.connection !== "mcp").length;
+
   const card = (app: AppCatalogItem) => {
-    const connection = connections.get(app.toolkit);
+    const status = statusOf(app.toolkit);
     return (
       <CatalogCard
         key={app.toolkit}
@@ -111,7 +121,7 @@ export function AppsPage({
         description={app.description}
         onSelect={() => onOpenApp(app.toolkit)}
         action={
-          connection?.status === "connected" ? (
+          status === "connected" ? (
             <Box role="img" aria-label="Connected">
               <Icon as={Check} className="text-muted-foreground" />
             </Box>
@@ -120,10 +130,10 @@ export function AppsPage({
             <Button
               variant="outline"
               size="sm"
-              aria-label={connection ? `Sign in to ${app.name}` : `Connect ${app.name}`}
+              aria-label={status ? `Sign in to ${app.name}` : `Connect ${app.name}`}
               onClick={() => onOpenApp(app.toolkit)}
             >
-              {connection ? "Sign in" : "Connect"}
+              {status ? "Sign in" : "Connect"}
             </Button>
           )
         }
@@ -168,7 +178,7 @@ export function AppsPage({
             <ListRow
               media={<Icon as={KeyRound} />}
               title="Add your Composio key"
-              description={`Opens Gmail, Slack and ${Math.max(catalog.length - 2, 0)} more Apps`}
+              description={`Opens Gmail, Slack and ${Math.max(composioApps - 2, 0)} more Apps`}
               actions={
                 <Button variant="outline" size="sm" onClick={flow.addKey}>
                   Add key
@@ -211,7 +221,7 @@ export function AppsPage({
 }
 const CUSTOM = { id: "custom", label: "Custom" };
 
-/** One row of the connected list: an App or a custom MCP server. */
+/** One row of the connected list: an App through Composio, an App through its MCP server, or a custom MCP server. */
 interface ConnectedRow {
   id: string;
   name: string;
@@ -228,7 +238,10 @@ function serverLine(server: McpServerInfo): { text: string; needsUser: boolean }
   if (problem) return { text: problem, needsUser: server.status !== "connected" };
   const review = server.tools.filter((t) => t.actionClass === null).length;
   if (review > 0) return { text: `${review} ${review === 1 ? "tool" : "tools"} to review`, needsUser: true };
-  return { text: `Custom, ${server.tools.length} ${server.tools.length === 1 ? "tool" : "tools"}`, needsUser: false };
+  return {
+    text: `${server.app ? appSource(server.name, "mcp") : "Custom"}, ${server.tools.length} ${server.tools.length === 1 ? "tool" : "tools"}`,
+    needsUser: false,
+  };
 }
 
 /** Every App and custom MCP server that the User has. One that needs the User is first. */
@@ -248,18 +261,29 @@ export function ConnectedAppsPage({
   if (failedToLoad(apps)) return <NotLoaded onRetry={() => apps.refetch()} />;
 
   const categoryOf = new Map(apps.data?.catalog.map((a) => [a.toolkit, a.category]));
+  const isMcpApp = new Set(apps.data?.catalog.filter((a) => a.connection === "mcp").map((a) => a.toolkit));
   const appCard = (c: AppConnection) => {
     const connected = c.status === "connected";
+    const account = c.accountLabel ?? "1 account";
     return (
       <CatalogCard
         key={c.toolkit}
         data-testid={`app-${c.toolkit}`}
         media={<Logo app={appLogo(c.toolkit)} name={c.name} />}
         title={c.name}
-        description={connected ? (c.accountLabel ?? "1 account") : connectionProblem(c)}
+        description={connected ? (isMcpApp.has(c.toolkit) ? `Composio, ${account}` : account) : connectionProblem(c)}
         tone={connected ? "muted" : "destructive"}
         onSelect={() => onOpenApp(c.toolkit)}
-        action={connected ? undefined : <ConnectButton label="Sign in" name={c.name} toolkit={c.toolkit} flow={flow} />}
+        action={
+          connected ? undefined : (
+            <ConnectButton
+              label="Sign in"
+              name={isMcpApp.has(c.toolkit) ? `${c.name} through Composio` : c.name}
+              toolkit={c.toolkit}
+              flow={flow}
+            />
+          )
+        }
       />
     );
   };
@@ -274,28 +298,26 @@ export function ConnectedAppsPage({
     })),
     ...(mcp.data ?? []).map((server) => {
       const line = serverLine(server);
+      const { app } = server;
+      const openServer = () => (app ? onOpenApp(app) : onOpenMcp(server.id));
       return {
         id: `mcp-${server.id}`,
         name: server.name,
-        category: CUSTOM.id,
+        category: app ? (categoryOf.get(app) ?? null) : CUSTOM.id,
         needsUser: line.needsUser,
         expired: server.status === "needs-sign-in",
         card: (
           <CatalogCard
             key={server.id}
-            media={<Icon as={Globe} />}
+            {...(app ? { "data-testid": `app-${app}-mcp` } : {})}
+            media={app ? <Logo app={appLogo(app)} name={server.name} /> : <Icon as={Globe} />}
             title={server.name}
             description={line.text}
             tone={line.needsUser ? "destructive" : "muted"}
-            onSelect={() => onOpenMcp(server.id)}
+            onSelect={openServer}
             action={
               server.signedIn && server.status === "needs-sign-in" ? (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  aria-label={`Sign in to ${server.name}`}
-                  onClick={() => onOpenMcp(server.id)}
-                >
+                <Button variant="outline" size="sm" aria-label={`Sign in to ${server.name}`} onClick={openServer}>
                   Sign in
                 </Button>
               ) : undefined
@@ -345,7 +367,7 @@ export function ConnectedAppsPage({
         {working.length ? <CatalogSection title="Connected">{working.map((r) => r.card)}</CatalogSection> : null}
         {searching && shown.length === 0 ? <NoResults onAddCustom={onAddCustom} /> : null}
         {mcpFailed ? (
-          <InlineEmpty title="Custom MCP servers did not load">
+          <InlineEmpty title="MCP servers did not load">
             <RetryButton onRetry={() => mcp.refetch()} />
           </InlineEmpty>
         ) : null}

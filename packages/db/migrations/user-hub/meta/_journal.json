@@ -71,6 +71,13 @@
       "when": 1798481709019,
       "tag": "0009_mcp_refresh",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1798484765458,
+      "tag": "0010_mcp_catalog",
+      "breakpoints": true
     }
   ]
 }

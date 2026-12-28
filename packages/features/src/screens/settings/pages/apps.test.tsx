@@ -132,6 +132,21 @@ it("puts a custom MCP server with new tools first", async () => {
   expect((await section("Needs you")).textContent).toContain("1 tool to review");
 });
 
+it("lists both connections of one App with their source, and opens the page of the App", async () => {
+  const notion = { ...server("connected", "read"), id: "m2", name: "Notion", app: "notion" };
+  const href = open(
+    "&show=connected",
+    { configured: false, connections: [connection("notion")] },
+    { listMcpServers: async () => [notion] },
+  );
+  const rows = cards(await section("Connected")).map((c) => c.textContent);
+  expect(rows).toHaveLength(2);
+  expect(rows.filter((r) => r?.includes("Notion MCP server"))).toHaveLength(1);
+  expect(rows.filter((r) => r?.includes("Composio"))).toHaveLength(1);
+  fireEvent.click(within(screen.getByTestId("app-notion-mcp")).getAllByRole("button")[0]!);
+  expect(href.current).toBe("/tasks?view=board&settings=apps&show=connected&app=notion");
+});
+
 it("keeps the connected Apps when the MCP servers do not load", async () => {
   open(
     "&show=connected",
@@ -139,7 +154,7 @@ it("keeps the connected Apps when the MCP servers do not load", async () => {
     { listMcpServers: async () => Promise.reject(new Error("x")) },
   );
   expect(await section("Connected")).toBeTruthy();
-  expect(screen.getByText("Custom MCP servers did not load")).toBeTruthy();
+  expect(screen.getByText("MCP servers did not load")).toBeTruthy();
 });
 
 it.each(["", "&show=connected"])("shows loading, then `Apps did not load`, and tries again (%s)", async (query) => {

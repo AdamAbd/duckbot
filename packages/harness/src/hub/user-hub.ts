@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import {
   AddMcpServerInput,
+  ConnectMcpAppInput,
   canonicalJson,
   canonicalModelId,
   AddVendorInput,
@@ -10,6 +12,8 @@ import {
   ConfirmMcpToolsInput,
   CreateSecretRequestInput,
   APP_CATALOG,
+  appConnectionType,
+  mcpApp,
   appName,
   appUsageRank,
   DeskFilter,
@@ -250,6 +254,11 @@ function toolDefinition({ description, inputSchema, suggestedActionClass }: Stor
   };
   return canonicalJson([description, sorted(inputSchema ?? { type: "object" }), suggestedActionClass, hints]);
 }
+/** A server can choose its texts, so a short hash is not enough here. */
+const toolVersion = (tool: StoredMcpTool): string =>
+  createHash("sha256")
+    .update(toolDefinition(tool, tool.annotations ?? null))
+    .digest("hex");
 const infisicalWork = (name: string) => `infisical:${name}`;
 const ONBOARDING_KEY = "onboarding";
 /** The catalog Models that the last live list of a vendor did not have. */
@@ -1983,14 +1992,23 @@ export class UserHub extends Agent<HarnessEnv> {
   async appCatalog(): Promise<AppCatalogItem[]> {
     const apps = await this.listApps();
     const connected = new Set(apps.filter((a) => a.status === "connected").map((a) => a.toolkit));
+    const servers = new Set(
+      this.db
+        .select()
+        .from(schema.mcpServers)
+        .where(isNotNull(schema.mcpServers.catalogId))
+        .all()
+        .flatMap((row) => (this.mcpStatus(row) === "connected" ? [row.catalogId!] : [])),
+    );
     const listed = new Set(APP_CATALOG.map((c) => c.toolkit));
     const others = apps
       .filter((a) => !listed.has(a.toolkit))
       .map((a) => ({ toolkit: a.toolkit, name: a.name, category: null, description: "" }));
     return [...APP_CATALOG, ...others].map((c) => ({
       ...c,
-      connected: connected.has(c.toolkit),
+      connected: connected.has(c.toolkit) || servers.has(c.toolkit),
       usageRank: appUsageRank(c.toolkit),
+      connection: appConnectionType(c.toolkit),
     }));
   }
 
@@ -1999,13 +2017,16 @@ export class UserHub extends Agent<HarnessEnv> {
     const app = (await this.appCatalog()).find((a) => a.toolkit === toolkit);
     if (!app) return null;
     const { name, description, category } = app;
+    const mcp = mcpApp(toolkit)?.mcp;
     return {
       toolkit,
       name,
       description,
       category,
-      tools: appToolGroups(toolkit),
+      // The Composio tools are not the tools of the MCP server.
+      tools: mcp ? null : appToolGroups(toolkit),
       toolsCheckedOn: APP_TOOLS_CHECKED_ON,
+      mcp: mcp ? { developer: mcp.developer, website: mcp.website, scope: [...mcp.scope] } : null,
     };
   }
 
@@ -2426,12 +2447,16 @@ export class UserHub extends Agent<HarnessEnv> {
   }
 
   private toMcp(row: McpServerRow): McpServerInfo {
-    const tools = (row.tools as StoredMcpTool[]).map(({ inputSchema: _schema, annotations: _hints, ...t }) => t);
+    const tools = (row.tools as StoredMcpTool[]).map((tool) => {
+      const { inputSchema: _schema, annotations: _hints, ...t } = tool;
+      return { ...t, version: toolVersion(tool) };
+    });
     const limit = this.mcpLimit(row);
     return {
       id: row.id,
       name: row.name,
       url: row.url,
+      app: row.catalogId,
       status: this.mcpStatus(row),
       authSecretName: row.authSecretName,
       signedIn: row.oauth !== null,
@@ -2488,13 +2513,15 @@ export class UserHub extends Agent<HarnessEnv> {
   }
 
   private async addCustomMcpServerImpl(raw: unknown, start: McpSignInStart | null): Promise<McpServerInfo | McpSignIn> {
-    const input = AddMcpServerInput.parse(raw);
+    const { app: catalogId = null, ...input } = this.mcpServerInput(raw);
+    if (catalogId && this.hasMcpApp(catalogId)) throw new HubConflictError(`${input.name} is already connected.`);
     const id = `mcp_${crypto.randomUUID()}`;
     const row = {
       id,
       name: input.name,
       toolPrefix: mcpToolPrefix({ id, name: input.name }),
       url: input.url,
+      catalogId,
       authSecretName: input.authSecretName ?? null,
       status: "connected" as const,
       oauth: null,
@@ -2516,9 +2543,17 @@ export class UserHub extends Agent<HarnessEnv> {
         const signIn = await this.startMcpSignIn(row, input.signIn, client.challenge, start);
         if (signIn) return signIn;
       }
+      if (catalogId) {
+        // Without a sign-in there is nothing to repair later, so Duck Bot saves nothing.
+        logEvent("warn", "mcp.app_not_connected", { userId: this.userId, app: catalogId, ...errorFields(error) });
+        const what =
+          error instanceof McpLimitError ? "reached its limit. Try again later." : "did not connect. Try again.";
+        throw new HubConflictError(`${input.name} ${what}`);
+      }
       status = (error as { status?: number }).status === 401 ? "needs-sign-in" : "error";
       logEvent("warn", "mcp.discover_failed", { userId: this.userId, ...errorFields(error) });
     }
+    if (catalogId && this.hasMcpApp(catalogId)) throw new HubConflictError(`${input.name} is already connected.`);
     this.db
       .insert(schema.mcpServers)
       .values({ ...row, status })
@@ -2526,13 +2561,30 @@ export class UserHub extends Agent<HarnessEnv> {
     return this.toMcp({ ...row, status });
   }
 
+  /** The User sends an address, or an App of the catalog. The address of an App comes only from the catalog. */
+  private mcpServerInput(raw: unknown): AddMcpServerInput & { app?: string } {
+    const chosen = ConnectMcpAppInput.safeParse(raw);
+    if (!chosen.success) return AddMcpServerInput.parse(raw);
+    const { app, signIn } = chosen.data;
+    const entry = mcpApp(app);
+    if (!entry) throw codedError("bad_request", "This App does not connect through an MCP server");
+    const base = this.env.APP_MCP_BASE_URL;
+    return { app, name: entry.name, url: base ? `${base}/${app}/mcp` : entry.mcp.url, signIn };
+  }
+
+  /** One server for each App of the catalog. More accounts come with M35. */
+  private hasMcpApp(catalogId: string): boolean {
+    const { mcpServers } = schema;
+    return this.db.select().from(mcpServers).where(eq(mcpServers.catalogId, catalogId)).get() !== undefined;
+  }
+
   private async startMcpSignIn(
-    server: { id: string; name: string; url: string },
+    server: { id: string; name: string; url: string; catalogId: string | null },
     surface: "web" | "app",
     challenge: McpChallenge,
     { sessionId, redirectUrl, clientMetadataUrl }: McpSignInStart,
   ): Promise<McpSignIn | null> {
-    const { id, name, url } = server;
+    const { id, name, url, catalogId } = server;
     // The callback finds the sign-in with the id. The random part proves that it comes from this sign-in.
     const random = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
     const secret = random.replaceAll("+", "-").replaceAll("/", "_").replace("=", "");
@@ -2549,7 +2601,7 @@ export class UserHub extends Agent<HarnessEnv> {
     const { mcpSignIns } = schema;
     const other = this.db.select().from(mcpSignIns).where(eq(mcpSignIns.id, id)).get();
     const expiresAt = Math.max(Date.now() + MCP_SIGN_IN_TTL_MS, (other?.expiresAt ?? 0) + 1);
-    const values = { name, url, status: "waiting" as const, sealed, problem: null, expiresAt };
+    const values = { name, url, catalogId, status: "waiting" as const, sealed, problem: null, expiresAt };
     // The User can start a second sign-in to the same server. Only the newest one counts.
     this.db
       .insert(schema.mcpSignIns)
@@ -2669,11 +2721,28 @@ export class UserHub extends Agent<HarnessEnv> {
         tools: this.reviewTools(found, secrets, server?.tools as StoredMcpTool[] | undefined),
         updatedAt: now,
       };
+      // Two sign-ins to one App can run at the same time. The first one counts.
+      if (!server && row.catalogId && this.hasMcpApp(row.catalogId)) {
+        const problem = `${row.name} is already connected.`;
+        this.db
+          .insert(mcpSignIns)
+          .values({ ...row, status: "failed", sealed: null, problem })
+          .run();
+        return { id, status: "failed", problem };
+      }
       if (server) this.db.update(schema.mcpServers).set(values).where(eq(schema.mcpServers.id, id)).run();
       else
         this.db
           .insert(schema.mcpServers)
-          .values({ id, name: row.name, url: row.url, toolPrefix: mcpToolPrefix(row), createdAt: now, ...values })
+          .values({
+            id,
+            name: row.name,
+            url: row.url,
+            catalogId: row.catalogId,
+            toolPrefix: mcpToolPrefix(row),
+            createdAt: now,
+            ...values,
+          })
           .run();
       logEvent("info", "mcp.sign_in_finished", { userId: this.userId, serverId: id });
       return { id, status: "connected", problem: null };
@@ -2723,7 +2792,14 @@ export class UserHub extends Agent<HarnessEnv> {
     const input = ConfirmMcpToolsInput.parse(raw);
     const row = this.db.select().from(schema.mcpServers).where(eq(schema.mcpServers.id, id)).get();
     if (!row) throw new HubConflictError("MCP server not found");
-    const tools = (row.tools as StoredMcpTool[]).map((t) => {
+    const saved = row.tools as StoredMcpTool[];
+    // The list can change while the User looks at an old one. They must see the new definition first.
+    const changed = saved.some((t) => {
+      const seen = input.tools.find((c) => c.name === t.name)?.version;
+      return seen !== undefined && seen !== toolVersion(t);
+    });
+    if (changed) throw new HubConflictError(`The tools of ${row.name} changed. Examine them again.`);
+    const tools = saved.map((t) => {
       const change = input.tools.find((c) => c.name === t.name);
       return change ? { ...t, actionClass: change.actionClass } : t;
     });

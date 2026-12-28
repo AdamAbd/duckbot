@@ -12,7 +12,7 @@ const webDir = fileURLToPath(new URL("..", import.meta.url));
 export interface Servers {
   webUrl: string;
   emulateUrl: string;
-  /** Local fakes of Composio, Infisical, GitHub, one MCP server, and an OAuth provider. */
+  /** Local fakes of Composio, Infisical, GitHub, MCP servers, and an OAuth provider. */
   fakeUrl: string;
   fake: FakeServices;
   logs: () => string;
@@ -249,6 +249,7 @@ export async function startServers({
       ECHO_MODEL: "on",
       ALLOW_INSECURE_LOCALHOST: "on",
       COMPOSIO_API_URL: fakeUrl,
+      APP_MCP_BASE_URL: fakeUrl,
       GITHUB_API_URL: fakeUrl,
       GITHUB_RAW_URL: `${fakeUrl}/raw`,
       DESKTOP_FAKE_OAUTH_URL: fakeUrl,

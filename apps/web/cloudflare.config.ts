@@ -126,6 +126,8 @@ export default defineConfig(({ mode }) => {
         ALLOW_INSECURE_LOCALHOST: bindings.text(isProduction ? "" : local("ALLOW_INSECURE_LOCALHOST", "on")),
         // External API bases. Empty = the real service. Dev/E2E point them at local fakes.
         COMPOSIO_API_URL: bindings.text(isProduction ? "" : local("COMPOSIO_API_URL")),
+        // Dev/E2E only: the MCP servers of the App catalog (Notion, Linear) at one local fake.
+        APP_MCP_BASE_URL: bindings.text(isProduction ? "" : local("APP_MCP_BASE_URL")),
         GITHUB_API_URL: bindings.text(isProduction ? "" : local("GITHUB_API_URL")),
         GITHUB_RAW_URL: bindings.text(isProduction ? "" : local("GITHUB_RAW_URL")),
         // Dev/E2E only: a fake OAuth provider (`fake`) for the Desktop sign-in test.

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { APP_CATALOG, AppCatalogItem, START_APPS, appName, appUsageRank } from "./index";
+import { APP_CATALOG, AppCatalogItem, START_APPS, appConnectionType, appName, appSource, appUsageRank } from "./index";
+import { MCP_APPS } from "./app-mcp";
 
 describe("the App catalog file", () => {
   it("has valid Apps, each one time, and every App of `Start here`", () => {
@@ -15,6 +16,19 @@ describe("the App catalog file", () => {
   it("names an App, also when it is not in the catalog", () => {
     expect(appName("googlecalendar")).toBe("Google Calendar");
     expect(appName("not_there")).toBe("not_there");
+  });
+
+  it("connects only Notion and Linear through MCP, with a source and a date for each address", () => {
+    expect(MCP_APPS.map((a) => a.toolkit)).toEqual(["notion", "linear"]);
+    for (const { toolkit, name, mcp } of MCP_APPS) {
+      expect(new URL(mcp.url).protocol).toBe("https:");
+      expect(new URL(mcp.docs).hostname).toMatch(new RegExp(`${toolkit}\\.(com|app)$`));
+      expect(mcp.checkedOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(mcp.scope.length).toBeGreaterThan(0);
+      expect(appSource(name, appConnectionType(toolkit))).toBe(`${name} MCP server`);
+    }
+    for (const google of ["gmail", "googlecalendar", "googledrive"])
+      expect(appSource(appName(google), appConnectionType(google))).toBe("Composio");
   });
 
   it("gives a usage rank only for a file in usage order", () => {

@@ -1012,7 +1012,8 @@ function useMcpMutation<B, R>(fn: (api: ApiClient, body: B) => Promise<R>) {
   return useMutation({
     mutationFn: (body: B) => fn(api, body),
     networkMode: "always",
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.mcp }),
+    // Also after an error: a tool that changed must show its new definition.
+    onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.mcp }),
   });
 }
 

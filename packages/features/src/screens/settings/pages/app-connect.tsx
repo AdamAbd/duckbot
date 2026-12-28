@@ -123,7 +123,7 @@ export function useConnectFlow(apps: AppsResponse | undefined) {
   const qc = useQueryClient();
   const [keyDialog, setKeyDialog] = useState<{ connectNext?: string } | null>(null);
   const next = keyDialog?.connectNext;
-  const count = apps?.catalog.length ?? 0;
+  const count = apps?.catalog.filter((a) => a.connection !== "mcp").length ?? 0;
   const openKeyDialog = (to: { connectNext?: string }) => {
     // The error of the last key is not for this dialog.
     save.reset();

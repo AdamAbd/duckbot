@@ -1,5 +1,5 @@
 import { useApps, useBotSettings, useMcpServers } from "@duckbot/data";
-import type { Bot } from "@duckbot/domain";
+import { appConnectionType, appSource, type Bot } from "@duckbot/domain";
 import { Box, Button, Icon, ListSection, Switch, Text, type ListSectionItem } from "@duckbot/ui";
 import { Blocks, Plus } from "lucide-react";
 import { LoadFailure } from "../../desk/load-failure";
@@ -34,10 +34,14 @@ export function BotAppsView({
     const next = on ? others : [...others, id];
     optimistic.update({ [key]: next }, { [key]: next });
   };
+  // An App can have two connections. Then each row and its switch say which one they are.
+  const both = new Set((mcp.data ?? []).flatMap((m) => (m.app ? [m.app] : [])));
   const items: ListSectionItem[] = [
     ...apps.data.connections.map((c) => {
       const on = !s.disabledApps.includes(c.toolkit);
       const ready = c.status === "connected";
+      const mcpApp = appConnectionType(c.toolkit) === "mcp";
+      const label = both.has(c.toolkit) ? `${c.name} through Composio` : c.name;
       return {
         id: c.toolkit,
         media: <Logo app={appLogo(c.toolkit)} name={c.name} />,
@@ -47,14 +51,14 @@ export function BotAppsView({
             {connectionProblem(c)}
           </Text>
         ) : on ? (
-          (c.accountLabel ?? "Connected")
+          (c.accountLabel ?? (mcpApp ? "Composio" : "Connected"))
         ) : (
           "Off"
         ),
         actions: ready ? (
-          <Switch aria-label={c.name} checked={on} onCheckedChange={toggle("disabledApps", c.toolkit)} />
+          <Switch aria-label={label} checked={on} onCheckedChange={toggle("disabledApps", c.toolkit)} />
         ) : (
-          <Button variant="outline" size="sm" aria-label={`Sign in to ${c.name}`} onClick={() => onApp(c.toolkit)}>
+          <Button variant="outline" size="sm" aria-label={`Sign in to ${label}`} onClick={() => onApp(c.toolkit)}>
             Sign in
           </Button>
         ),
@@ -65,19 +69,28 @@ export function BotAppsView({
       const expired = m.signedIn && m.status === "needs-sign-in";
       return {
         id: `mcp-${m.id}`,
-        media: <Icon as={Blocks} className="size-4" />,
+        media: m.app ? <Logo app={appLogo(m.app)} name={m.name} /> : <Icon as={Blocks} className="size-4" />,
         title: m.name,
         description: expired ? (
           <Text as="span" className="text-destructive">
             Sign in again
           </Text>
         ) : on ? (
-          "Custom MCP"
+          m.app ? (
+            appSource(m.name, "mcp")
+          ) : (
+            "Custom MCP"
+          )
         ) : (
           "Off"
         ),
         actions: expired ? (
-          <Button variant="outline" size="sm" aria-label={`Sign in to ${m.name}`} onClick={() => onMcp(m.id)}>
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label={`Sign in to ${m.name}`}
+            onClick={() => (m.app ? onApp(m.app) : onMcp(m.id))}
+          >
             Sign in
           </Button>
         ) : (
@@ -90,7 +103,7 @@ export function BotAppsView({
     <Box className="flex flex-col gap-5">
       <Lead>Pick the apps {bot.name} can use.</Lead>
       {items.length > 0 ? <ListSection items={items} /> : null}
-      {failedToLoad(mcp) ? <LoadFailure subject="your custom MCP servers" onRetry={() => mcp.refetch()} /> : null}
+      {failedToLoad(mcp) ? <LoadFailure subject="your MCP servers" onRetry={() => mcp.refetch()} /> : null}
       {optimistic.error ? <Text className="text-sm text-destructive">{errorMessage(optimistic.error)}</Text> : null}
       <ListSection
         items={[
