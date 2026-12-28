@@ -1387,6 +1387,31 @@ describe("Attached files that the Bot cannot read in full", () => {
     expect(await fileStates(second)).toEqual([Object.fromEntries(ids.map((id) => [id, "missing"]))]);
   });
 
+  it.each(["group", "channel"] as const)("reads the files of a %s, and tells it the result (#51)", async (kind) => {
+    const t = setup();
+    const bot = t.boot();
+    const targetId = kind === "group" ? "grp_1" : "chn_1";
+    const store = (owner: string, user: string, id: string, body: string) =>
+      t.files.set(chatFileKey(user, owner, id), () => ({ body, mime: "text/plain" }));
+    const files = ["plan.txt", "own.txt", "lost.txt"].map((name, i) => attach(t, ids[i]!, name, "12345", false));
+    store(targetId, "user_1", ids[0]!, "12345");
+    // The same id in the 1:1 chat, in another conversation, or of another User is not this file.
+    store("bot_1", "user_1", ids[1]!, "SECR1");
+    store("grp_2", "user_1", ids[1]!, "SECR2");
+    store(targetId, "user_2", ids[1]!, "SECR3");
+    const prompt = withChatFiles("User: Compare these", files);
+    await bot.startSurfaceRun({ ...groupRun("run_1", prompt), kind, targetId, threadId: `${kind}:${targetId}` });
+    await vi.waitFor(() => expect(t.groupEvents.at(-1)).toMatchObject({ type: "ended", status: "done" }));
+    expect(t.groupEvents.find((e) => e.type === "files")).toMatchObject({
+      runId: "run_1",
+      states: { [ids[0]!]: null, [ids[1]!]: "missing", [ids[2]!]: "missing" },
+    });
+    const { text } = t.groupEvents.at(-1) as { text: string };
+    expect(text).toContain("plan.txt\n12345");
+    expect(text).toMatch(/not available[^\n]*lost\.txt/i);
+    expect(JSON.stringify(t.seen)).not.toContain("SECR");
+  });
+
   it("logs a failed read without the file, its name, or the chat text", async () => {
     const lines: string[] = [];
     for (const method of ["log", "info", "warn", "error"] as const)

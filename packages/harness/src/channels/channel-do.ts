@@ -1,8 +1,8 @@
 import {
   botAgentName,
   userHubName,
-  type ChannelAttachment,
   type ChannelView,
+  type SentChatFile,
   type SurfaceCard,
   type ThreadLabels,
 } from "@duckbot/domain";
@@ -97,7 +97,9 @@ export class ChannelDO extends Agent<HarnessEnv> {
             at: r.createdAt,
             from: r.authorKind,
             text: r.markdown,
-            other: cardLine((r.cards as SurfaceCard[])[0]),
+            other:
+              ((r.attachments as SentChatFile[]) ?? []).map((f) => f.name).join(", ") ||
+              cardLine((r.cards as SurfaceCard[])[0]),
           })),
       redact: async (text) => (await this.hub()).redactVaultValues(text),
       announce: () =>
@@ -160,7 +162,7 @@ export class ChannelDO extends Agent<HarnessEnv> {
   async postThread(input: {
     markdown: string;
     labels?: ThreadLabels;
-    attachments?: ChannelAttachment[];
+    attachments?: SentChatFile[];
     botId?: string;
     wake?: boolean;
     idempotencyKey?: string;
@@ -187,7 +189,7 @@ export class ChannelDO extends Agent<HarnessEnv> {
     return rpc(async () => {
       const engine = this.ready();
       if (engine.saveReply(threadId, input).created)
-        this.background(() => engine.answerReply(threadId, input.markdown));
+        this.background(() => engine.answerReply(threadId, input.markdown, input.attachments));
       return { ok: true as const };
     });
   }

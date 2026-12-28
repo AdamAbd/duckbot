@@ -2,18 +2,24 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
+import { chatFileKey } from "@duckbot/domain";
 
 /** The real queries and D1 migrations on `node:sqlite`. The Durable Objects are fakes that record each call. */
 const h = vi.hoisted(() => ({
   env: { DB: null as unknown, BotAgent: "bot", GroupDO: "group", ChannelDO: "channel" },
   calls: [] as string[],
   fails: false,
+  files: new Map<string, { size: number; httpMetadata: { contentType: string } }>(),
+  /** Called for each list of the stored files, before it. */
+  onList: () => {},
 }));
 
 vi.mock("./env", () => ({ env: h.env }));
 vi.mock("./auth", () => ({ getSession: () => null }));
-vi.mock("@duckbot/harness", () => ({
+vi.mock("@duckbot/harness", async () => ({
+  ...(await import("../../../../packages/harness/src/surfaces/stored-files")),
   codedError: (code: string, message: string) => new Error(`[${code}] ${message}`),
+  errorFields: () => ({}),
   logEvent: () => {},
 }));
 vi.mock("agents", () => ({
@@ -52,11 +58,25 @@ const statement = (query: string, values: unknown[] = []) => {
 };
 h.env.DB = { prepare: (query: string) => statement(query) };
 
+Object.assign(h.env, {
+  R2: {
+    head: async (key: string) => h.files.get(key) ?? null,
+    list: async ({ prefix }: { prefix: string }) => {
+      h.onList();
+      return { objects: [...h.files.keys()].filter((key) => key.startsWith(prefix)).map((key) => ({ key })) };
+    },
+    delete: async (keys: string[]) => void keys.forEach((key) => h.files.delete(key)),
+  },
+});
+
 const surfaces = await import("./surfaces");
+const { requireChatFiles } = await import("./chat-files");
 
 beforeEach(() => {
   h.calls.length = 0;
   h.fails = false;
+  h.files.clear();
+  h.onList = () => {};
   d1.exec("DELETE FROM user");
   for (const n of [1, 2]) {
     d1.exec(`
@@ -108,4 +128,56 @@ it("keeps the old values when the conversation does not get the change", async (
     archived: false,
   });
   expect(await surfaces.findChannel("user_1", "news")).toMatchObject({ name: "news", archived: false });
+});
+
+const FILE = { id: "00000000-0000-4000-8000-000000000001", name: "a.txt", mime: "text/plain" as const, size: 5 };
+const store = (user: string, owner: string) => {
+  const key = chatFileKey(user, owner, FILE.id);
+  h.files.set(key, { size: 5, httpMetadata: { contentType: "text/plain" } });
+  return key;
+};
+
+it("refuses a file of another User or of another conversation (#51)", async () => {
+  store("user_1", "grp_1");
+  await requireChatFiles("user_1", "grp_1", [FILE]);
+  await requireChatFiles("user_1", "chn_1");
+  const refused = "[bad_request] A file is not in this conversation";
+  await expect(requireChatFiles("user_2", "grp_1", [FILE])).rejects.toThrow(refused);
+  await expect(requireChatFiles("user_1", "chn_1", [FILE])).rejects.toThrow(refused);
+  await expect(requireChatFiles("user_1", "grp_1", [{ ...FILE, size: 6 }])).rejects.toThrow(refused);
+  await expect(requireChatFiles("user_1", "grp_1", [{ ...FILE, mime: "image/png" }])).rejects.toThrow(refused);
+});
+
+it.each([
+  ["Group", "grp_1", () => surfaces.deleteGroup("user_1", "grp_1"), () => surfaces.findGroup("user_1", "grp_1")],
+  [
+    "Channel",
+    "chn_1",
+    () => surfaces.deleteChannel("user_1", "prices-1"),
+    () => surfaces.findChannel("user_1", "prices-1"),
+  ],
+] as const)("deletes the files of a %s, also when the first try fails (#51)", async (_kind, id, remove, find) => {
+  store("user_1", id);
+  const others = [store("user_1", `${id}0`), store("user_1", "bot_1"), store("user_2", id)];
+  // Storage does not answer: nothing else is deleted, so the User can select Delete again.
+  h.onList = () => {
+    throw new Error("No storage");
+  };
+  await expect(remove()).rejects.toThrow("No storage");
+  expect(h.calls).toEqual([]);
+  h.onList = () => {};
+  // The conversation does not answer: it stays in the list.
+  h.fails = true;
+  await expect(remove()).rejects.toThrow("Not reachable");
+  expect(await find()).toMatchObject({ id });
+  h.fails = false;
+
+  // An upload ends while the conversation goes away.
+  h.onList = () => {
+    if (h.calls.length > 1 && !h.files.has("late")) h.files.set("late", store("user_1", id) as never);
+  };
+  await remove();
+  h.files.delete("late");
+  expect([...h.files.keys()].sort()).toEqual(others.sort());
+  await expect(find()).rejects.toThrow("not found");
 });

@@ -86,7 +86,7 @@ export function RightPanel({
     <aside
       data-slot="right-panel"
       className={cn(
-        "flex h-full w-panel shrink-0 flex-col overflow-clip bg-background max-lg:w-auto max-lg:min-w-0 max-lg:flex-1 md:rounded-2xl md:border",
+        "relative flex h-full w-panel shrink-0 flex-col overflow-clip bg-background max-lg:w-auto max-lg:min-w-0 max-lg:flex-1 md:rounded-2xl md:border",
         className,
       )}
     >

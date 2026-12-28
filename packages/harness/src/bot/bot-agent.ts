@@ -929,6 +929,9 @@ export class BotAgent extends Agent<HarnessEnv> {
     // message that is too long.
     const codingAgent = models[0]?.adapter instanceof AgentChat ? models[0].adapter : null;
     let fileStates: ChatFileStates = {};
+    // The files of a Group or a Channel belong to it, so each of its Bots reads the same file.
+    const shared = surface?.kind === "group" || surface?.kind === "channel" ? surface.targetId : null;
+    const filesOf = background ? shared : botId;
     if (codingAgent)
       codingAgent.onTooLong = () =>
         this.saveFileStates(
@@ -950,18 +953,19 @@ export class BotAgent extends Agent<HarnessEnv> {
       {
         models: models as [TurnModel, ...TurnModel[]],
         history,
-        ...(!background
+        ...(filesOf
           ? {
               redactFile: (text) => redactLikelySecrets(redactSecrets(text, this.vaultValues)),
               readChatFile: async (file) => {
                 if (codingAgent && (file.mime.startsWith("image/") || file.mime === "application/pdf")) return null;
-                const obj = await this.env.R2.get(chatFileKey(userId, botId, file.id));
+                const obj = await this.env.R2.get(chatFileKey(userId, filesOf, file.id));
                 if (!obj || obj.httpMetadata?.contentType !== file.mime || obj.size !== file.size) return null;
                 return obj.arrayBuffer();
               },
               onChatFiles: (states) => {
                 fileStates = { ...fileStates, ...states };
-                this.saveFileStates(active.threadId, states);
+                if (shared) this.notifySurface(active.runId, { type: "files", runId: active.runId, botId, states });
+                else this.saveFileStates(active.threadId, states);
               },
             }
           : {}),

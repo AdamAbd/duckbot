@@ -39,7 +39,6 @@ import {
   ErrorCard,
   FileDropOverlay,
   FieldDescription,
-  PLATFORM,
   JumpButton,
   MessageList,
   ModelError,
@@ -87,6 +86,7 @@ import { composerText } from "./composer-text";
 import { useSeenMessages } from "../bots/contacts";
 import { useBotChat } from "./use-bot-chat";
 import { useComposerDraft } from "./use-composer-draft";
+import { useFileDrop } from "./use-file-drop";
 import { HandoffRow } from "../bots/handoff";
 
 /** Ticks while something is working (Worked Trace timer, Approval expiry). */
@@ -188,8 +188,6 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   /** Items with open steps after `Show steps`. Only this screen knows it. */
   const [shownSteps, setShownSteps] = useState<ReadonlySet<string>>(new Set());
   const dropRef = useRef<HTMLDivElement>(null);
-  const dragCounter = useRef(0);
-  const [dragging, setDragging] = useState(false);
   /** The Composer cannot take files during an edit or a wait. */
   const addFiles = (files: File[]) => {
     const reason = editing
@@ -201,57 +199,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
     else uploads.attach(files);
   };
   const locked = Boolean(editing) || uploads.sending;
-  const attachRef = useRef(addFiles);
-  attachRef.current = addFiles;
-
-  useEffect(() => {
-    if ((PLATFORM as string) !== "web") {
-      dragCounter.current = 0;
-      setDragging(false);
-      return;
-    }
-    const el = dropRef.current;
-    if (!el) return;
-    const target = el.closest?.("main") ?? el;
-    const hasFiles = (e: DragEvent) =>
-      Boolean(e.dataTransfer?.types && Array.from(e.dataTransfer.types).includes("Files"));
-    const onDragEnter = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      e.preventDefault();
-      dragCounter.current += 1;
-      setDragging(!locked);
-    };
-    const onDragOver = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      e.preventDefault();
-      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
-    };
-    const onDragLeave = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      dragCounter.current = Math.max(0, dragCounter.current - 1);
-      if (dragCounter.current === 0) setDragging(false);
-    };
-    const onDrop = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      e.preventDefault();
-      dragCounter.current = 0;
-      setDragging(false);
-      const dropped = Array.from(e.dataTransfer?.files ?? []);
-      if (dropped.length > 0) attachRef.current(dropped);
-    };
-    target.addEventListener("dragenter", onDragEnter);
-    target.addEventListener("dragover", onDragOver);
-    target.addEventListener("dragleave", onDragLeave);
-    target.addEventListener("drop", onDrop);
-    return () => {
-      target.removeEventListener("dragenter", onDragEnter);
-      target.removeEventListener("dragover", onDragOver);
-      target.removeEventListener("dragleave", onDragLeave);
-      target.removeEventListener("drop", onDrop);
-      dragCounter.current = 0;
-      setDragging(false);
-    };
-  }, [locked]);
+  const dragging = useFileDrop(dropRef, { locked, onDrop: addFiles });
 
   const working = chat.active?.status === "working";
   const now = useNow(working ? 1000 : 30_000);
@@ -521,7 +469,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
             }
           : undefined,
     });
-    const attachments = <SentFiles bot={bot} files={files} states={item.fileStates} onOpen={setPreview} />;
+    const attachments = <SentFiles place={bot} files={files} states={item.fileStates} onOpen={setPreview} />;
     return (
       <ChatTurn>
         {text ? (
@@ -770,7 +718,9 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         )}
       </Box>
       {dragging ? <FileDropOverlay /> : null}
-      {preview ? <ChatFilePreview key={preview.id} bot={bot} file={preview} onClose={() => setPreview(null)} /> : null}
+      {preview ? (
+        <ChatFilePreview key={preview.id} place={bot} file={preview} onClose={() => setPreview(null)} />
+      ) : null}
     </AppPage>
   );
 }

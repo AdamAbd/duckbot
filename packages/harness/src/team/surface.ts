@@ -1,4 +1,13 @@
-import type { PublishedReport, SurfaceCard } from "@duckbot/domain";
+import {
+  fileNameParts,
+  MAX_PROMPT_FILES,
+  withFileNames,
+  type ChatFileState,
+  type PublishedReport,
+  type SentChatFile,
+  type SurfaceCard,
+} from "@duckbot/domain";
+import type { ChatFileStates } from "../turn/chat-files";
 
 /**
  * Surface Runs (M5, M6): a Bot works for a Surface other than its own 1:1 chat. Three kinds:
@@ -39,6 +48,8 @@ export interface StartSurfaceRunResult {
 
 export type SurfaceRunEvent =
   | { type: "step"; runId: string; botId: string; step: string | null }
+  /** The Bot read the files of the conversation. */
+  | { type: "files"; runId: string; botId: string; states: ChatFileStates }
   | {
       type: "waiting";
       runId: string;
@@ -99,18 +110,66 @@ export function firstLine(text: string, max = 200): string {
   );
 }
 
+export interface TranscriptLine {
+  speaker: string;
+  text: string;
+  files?: readonly SentChatFile[];
+  /** The Bot answered after this message, so it does not read the files again. */
+  answered?: boolean;
+}
+
 /**
- * Transcript lines for a Bot prompt: `Name: text`, newest last, capped in size. The Bot reads
- * other speakers as plain text; only its own Policy decides what it may do.
+ * The prompt of a Surface Run: `before`, the transcript, and `after`. Transcript lines are `Name: text`,
+ * newest last, capped in size. The Bot reads other speakers as plain text; only its own Policy decides
+ * what it may do. The prompt also has the files that the Bot did not answer yet, the newest message first.
  */
-export function transcript(lines: ReadonlyArray<{ speaker: string; text: string }>, maxChars = 12_000): string {
-  const out: string[] = [];
+export function surfacePrompt(
+  lines: readonly TranscriptLine[],
+  { before = [], after = "" }: { before?: readonly string[]; after?: string } = {},
+  maxChars = 12_000,
+): string {
+  const files = [...lines]
+    .reverse()
+    .flatMap((line) => (line.answered ? [] : (line.files ?? [])))
+    .slice(0, MAX_PROMPT_FILES);
+  const read = new Set(files.map((f) => f.id));
+  const out: (string | { id: string })[][] = [];
   let size = 0;
-  for (let i = lines.length - 1; i >= 0; i -= 1) {
-    const line = `${lines[i]!.speaker}: ${lines[i]!.text}`;
-    if (size + line.length > maxChars && out.length > 0) break;
-    out.unshift(line);
-    size += line.length + 1;
+  for (const { speaker, text, files: attached = [] } of [...lines].reverse()) {
+    if (size + speaker.length + text.length + 2 > maxChars && out.length > 0) break;
+    size += speaker.length + text.length + 3;
+    // Each file shows in the line of its message, also when the text does not name it.
+    const names = [
+      ...fileNameParts(text, attached),
+      ...attached.filter((f) => !f.at?.length).flatMap((file) => [text ? " " : "", file]),
+    ];
+    out.unshift([
+      `${speaker}: `,
+      ...names.map((n) => (typeof n === "string" || read.has(n.id) ? n : `[attached file ${JSON.stringify(n.name)}]`)),
+    ]);
   }
-  return out.join("\n");
+  const blocks = [...before.map((text) => [text]), out.flatMap((line, i) => (i ? ["\n", ...line] : line)), [after]];
+  const parts = blocks
+    .filter((block) => block.length > 0 && block[0] !== "")
+    .flatMap((block, i) => (i ? ["\n\n", ...block] : block));
+  return withFileNames(parts, files);
+}
+
+/** The new states of the files of a conversation. A file that a Bot read in full has no state. */
+export function mergeFileStates(
+  saved: Readonly<Record<string, ChatFileState>>,
+  states: ChatFileStates,
+): Record<string, ChatFileState> {
+  return Object.fromEntries(
+    Object.entries({ ...saved, ...states }).filter((entry): entry is [string, ChatFileState] => entry[1] !== null),
+  );
+}
+
+/** The states of the files of one message, for its view. */
+export function fileStatesOf(
+  files: readonly SentChatFile[],
+  saved: Readonly<Record<string, ChatFileState>>,
+): { fileStates?: Record<string, ChatFileState> } {
+  const states = files.flatMap(({ id }) => (saved[id] ? [[id, saved[id]] as const] : []));
+  return states.length > 0 ? { fileStates: Object.fromEntries(states) } : {};
 }

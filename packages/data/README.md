@@ -151,14 +151,16 @@ M5 (Multi-Bot) and M6 (Group and Channel). Group and Channel ids come from the s
 | `listGroups` / `createGroup` | `GET` / `POST /api/groups` | Groups. A Group has two or more Bots, a lead, a Responder Mode, and a Round Limit. |
 | `getGroup` / `updateGroup` / `deleteGroup` | `GET` / `PATCH` / `DELETE /api/groups/:group` | Rename, members, lead, Responder Mode (`lead`, `auto`, `all`, `mention`), Round Limit (1 to 20), archive. An archive stops the replies that are active, and each new message returns `409`. |
 | `groupState` | `GET /api/groups/:group/state` | Messages, round count, `roundLimitReached`, working Bots, and the Bots that reply next. |
-| `postGroupMessage` | `POST /api/groups/:group/messages` | A User message. It is saved before the answer. `409` when the Group is archived. See [idempotency key](#idempotency-key). |
+| `uploadGroupFile` / `groupFile` / `removeGroupFile` | `POST` / `GET` / `DELETE /api/groups/:group/attachments` | Files of a Group. Use `uploadChatFile`, `chatFile`, and `removeChatFile` with `group:<id>` in place of the Bot. |
+| `postGroupMessage` | `POST /api/groups/:group/messages` | A User message with text, up to four `attachments`, or both. A file that is not in this Group returns `400`. It is saved before the answer. `409` when the Group is archived. See [idempotency key](#idempotency-key). |
 | `continueGroup` / `summarizeGroup` | `POST /api/groups/:group/continue`, `POST /api/groups/:group/summary` | Round Limit card: `Continue` (3 more rounds) and `Request summary` (the lead answers). |
 | `groupWsTicket` | `POST /api/groups/:group/ws-ticket` | Ticket for bearer clients. |
 | `listChannels` / `createChannel` | `GET` / `POST /api/channels` | Channels (`#slug`). The Chief of Staff posts the welcome Thread. |
 | `getChannel` / `updateChannel` / `deleteChannel` | `GET` / `PATCH` / `DELETE /api/channels/:channel` | Rename, description, members, archive. A new name keeps the address (`slug`) of the Channel. An archive stops new posts, as in a Group. |
 | `channelState` | `GET /api/channels/:channel/state` | Opening messages with Reply Summary and labels, working Bots. |
-| `postThread` / `getThread` | `POST /api/channels/:channel/threads`, `GET /api/channels/:channel/threads/:thread` | New Thread (Markdown, `key=value` labels, attachments). One Thread with its replies. `postThread` accepts an [idempotency key](#idempotency-key). |
-| `postReply` | `POST /api/channels/:channel/threads/:thread/replies` | A User reply. It is saved before the answer. Accepts an [idempotency key](#idempotency-key). |
+| `uploadChannelFile` / `channelFile` / `removeChannelFile` | `POST` / `GET` / `DELETE /api/channels/:channel/attachments` | Files of a Channel and its Threads. Use the same methods with `channel:<slug>`. |
+| `postThread` / `getThread` | `POST /api/channels/:channel/threads`, `GET /api/channels/:channel/threads/:thread` | New Thread (Markdown, `key=value` labels, up to four `attachments` of this Channel). One Thread with its replies. `postThread` accepts an [idempotency key](#idempotency-key). |
+| `postReply` | `POST /api/channels/:channel/threads/:thread/replies` | A User reply, also with `attachments`. It is saved before the answer. Accepts an [idempotency key](#idempotency-key). |
 | `setThreadLabels` | `PUT /api/channels/:channel/threads/:thread/labels` | Labels. A change fires the `label-change` Channel Trigger. |
 | `continueThread` | `POST /api/channels/:channel/threads/:thread/continue` | Round Limit notice in a Thread. |
 | `setChannelSubscriptions` | `PUT /api/channels/:channel/members/:member/subscriptions` | Channel Triggers a Bot wakes on: `new-thread`, `label-change`, `task-ready`. |
@@ -169,8 +171,8 @@ M5 (Multi-Bot) and M6 (Group and Channel). Group and Channel ids come from the s
 
 `postGroupMessage`, `postThread`, `postReply`, and `linkTaskThread` accept an optional `idempotencyKey` (8 to 64 letters, digits, `_`, or `-`). The client makes one key for each message and sends it again with each retry. The Durable Object stores the key with the message.
 
-- A second request with the same key and the same text succeeds. It saves no message and wakes no Bot.
-- The same key with another text or another Thread returns `409`.
+- A second request with the same key, the same text, and the same files succeeds. It saves no message and wakes no Bot.
+- The same key with another text, other files, or another Thread returns `409`.
 
 M7 (Kanban and MCP Control Plane). Tasks stay in the Durable Object of their Bot. The server finds a Task by its id across the Bots of the User. The Bot that owns the Task applies the Lease rules, so one claim wins and the others get `409`.
 

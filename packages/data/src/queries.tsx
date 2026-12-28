@@ -1647,7 +1647,8 @@ export function usePostGroupMessage(group: string) {
   const qc = useQueryClient();
   return useMutation({
     ...POST_MESSAGE,
-    mutationFn: (body: RouteBody<"postGroupMessage">) => api.postGroupMessage(group, body.text, body.idempotencyKey),
+    mutationFn: (body: RouteBody<"postGroupMessage">) =>
+      api.postGroupMessage(group, body.text, body.idempotencyKey, body.attachments),
     onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.groupState(group) }),
   });
 }

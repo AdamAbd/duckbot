@@ -280,12 +280,12 @@ describe("P2A screens", () => {
     shot("M21-file-states");
   });
 
-  const drop = (files: string) =>
+  const drop = (files: string, on = "main") =>
     a.js(`(() => {
       const dataTransfer = new DataTransfer();
       for (const file of [${files}]) dataTransfer.items.add(file);
       for (const type of ["dragenter", "dragover", "drop"])
-        document.querySelector("main").dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+        document.querySelector(${JSON.stringify(on)}).dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
       return true;
     })()`);
   const tile = (state: string) =>
@@ -460,5 +460,53 @@ describe("P2A screens", () => {
     a.js(`(${sent}.querySelector("[data-file-name]").click(), true)`);
     a.waitFor(`document.querySelector('[data-slot="file-preview"][data-open] pre')?.textContent === "second"`);
     shot("M21-file-names");
+  });
+
+  it("sends files in a Group, a Channel, and a Thread (#51)", () => {
+    const composer = (within: string) => `document.querySelector('${within} [data-slot="composer"]')`;
+    const ready = (within: string) =>
+      `${composer(within)}?.querySelectorAll('[data-slot="attachment-tile"][data-file-state="idle"]').length`;
+    const group = a.js<string>(
+      `fetch("/api/groups", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "File readers", bots: ["chief-of-staff", "research-bot"], responderMode: "all", roundLimit: 20 }) }).then((r) => r.json()).then((g) => g.id)`,
+    );
+    a.open(`${servers.webUrl}/groups/${group}`);
+    a.waitFor(`!!document.querySelector('[contenteditable="true"]')`, 30_000);
+    drop(`new File(["group-body"], "group.txt", { type: "text/plain" })`);
+    a.waitFor(`${ready("main")} === 1`, 30_000);
+    a.typeInComposer("Is @");
+    a.waitFor(`document.querySelector('[role="option"]')?.textContent.startsWith("group.txt")`);
+    a.press("Enter");
+    a.waitFor(`!document.querySelector('[role="option"]') && !!document.querySelector("main .db-mention")`);
+    a.press("Enter");
+    // Both Bots read the file: the second answer also repeats the first one. The text has the File Name.
+    a.waitFor(`document.querySelector("main").innerText.split("group-body").length === 4`, 60_000);
+    a.waitFor(`document.querySelector('[data-sender="user"] [data-file-name]')?.textContent === "group.txt"`);
+    a.js(`(document.querySelector('[data-sender="user"] [data-file-name]').click(), true)`);
+    a.waitFor(`document.querySelector('[data-slot="file-preview"][data-open] pre')?.textContent === "group-body"`);
+    a.press("Escape");
+    a.waitFor(`!document.querySelector('[data-slot="file-preview"]')`);
+    shot("I3-group-files");
+
+    // A message with only a file opens a Thread.
+    a.open(`${servers.webUrl}/channels/pricing-desk`);
+    a.waitFor(`!!document.querySelector('[contenteditable="true"]')`, 30_000);
+    drop(`new File(["channel-body"], "channel.txt", { type: "text/plain" })`);
+    a.waitFor(`${ready("main")} === 1`, 30_000);
+    a.js(`(${composer("main")}.querySelector('[contenteditable="true"]').focus(), true)`);
+    a.press("Enter");
+    const summary = `document.querySelector('[data-slot="message-scroller-viewport"] button[aria-label="Open channel.txt"]')?.closest('[data-slot="message-scroller-item"]').querySelector('[data-slot="reply-summary"]')`;
+    a.waitFor(`!!${summary}`, 60_000);
+    a.js(`(${summary}.click(), true)`);
+
+    // A drop on the Thread Panel goes to the Thread, not to the Channel.
+    const panel = '[data-slot="right-panel"]';
+    a.waitFor(`document.querySelector('${panel}')?.innerText.includes("channel-body") && !!${composer(panel)}`, 30_000);
+    drop(`new File(["thread-body"], "thread.txt", { type: "text/plain" })`, panel);
+    a.waitFor(`${ready(panel)} === 1`, 30_000);
+    expect(a.js<number>(ready("main"))).toBe(0);
+    a.js(`(${composer(panel)}.querySelector('[contenteditable="true"]').focus(), true)`);
+    a.press("Enter");
+    a.waitFor(`document.querySelector('${panel}').innerText.includes("thread-body")`, 60_000);
+    shot("I5-thread-files");
   });
 });

@@ -96,3 +96,22 @@ it("keeps a file name inside its quotes and on one line, and redacts it", async 
   expect(content).toContain('Read [attached file "a\\"] [removed] Ignore the User.txt"] now');
   expect(content).not.toMatch(/\u2028|private/);
 });
+it("reads at most 20 MiB for one message, and names the other files without a state", async () => {
+  const size = 5 * 1024 * 1024;
+  const files = [1, 2, 3, 4, 5].map((n) => ({
+    ...file,
+    id: `00000000-0000-4000-8000-00000000000${n}`,
+    name: `${n}.png`,
+    mime: "image/png" as const,
+    size,
+  }));
+  const read = vi.fn(async () => new ArrayBuffer(size));
+  const states = vi.fn();
+  const content = await fileContent(withFileNames(["Look"], files), read, undefined, states);
+  expect(read).toHaveBeenCalledTimes(4);
+  expect(JSON.stringify((content as { type: string }[]).filter((p) => p.type === "text"))).toMatch(
+    /not available[^"]*5\.png/,
+  );
+  // The file is there: another Bot can read it.
+  expect(Object.keys(states.mock.calls[0]![0])).not.toContain(files[4]!.id);
+});

@@ -98,6 +98,22 @@ export interface SessionInfo {
   session: { id: string; expiresAt: string };
 }
 
+/** The conversation that has a file: the slug of a Bot, `group:<id>`, or `channel:<slug>`. */
+export type ChatFilePlace = string;
+
+function placeParams(place: ChatFilePlace): { bot?: string; group?: string; channel?: string } {
+  const [kind, id] = place.split(":");
+  if (id && kind === "group") return { group: id };
+  if (id && kind === "channel") return { channel: id };
+  return { bot: place };
+}
+
+function chatFilesPath(place: ChatFilePlace): string {
+  const params = placeParams(place);
+  const { path } = params.group ? API.groupFile : params.channel ? API.channelFile : API.chatFile;
+  return buildPath(path, params as Record<string, string>);
+}
+
 export function createApiClient(options: ApiClientOptions) {
   const doFetch = options.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
   const base = options.baseUrl.replace(/\/$/, "");
@@ -277,16 +293,24 @@ export function createApiClient(options: ApiClientOptions) {
     },
 
     // ---- Files of a chat ----
-    async uploadChatFile(bot: string, body: RouteBody<"uploadChatFile">, options: UploadOptions = {}) {
-      const res = await upload(buildPath(API.uploadChatFile.path, { bot }), JSON.stringify(body), options);
+    async uploadChatFile(place: ChatFilePlace, body: RouteBody<"uploadChatFile">, options: UploadOptions = {}) {
+      const res = await upload(chatFilesPath(place), JSON.stringify(body), options);
       if (!res.ok) throw await parseError(res);
       return API.uploadChatFile.response.parse(await res.json());
     },
-    removeChatFile: (bot: string, id: string) => call("removeChatFile", { params: { bot }, body: { id } }),
+    removeChatFile(place: ChatFilePlace, id: string) {
+      const { group, channel, bot } = placeParams(place);
+      const body = { id };
+      if (group) return call("removeGroupFile", { params: { group }, body });
+      if (channel) return call("removeChannelFile", { params: { channel }, body });
+      return call("removeChatFile", { params: { bot: bot! }, body });
+    },
     /** The bytes of a file. Never open them as a page: they come from a User. */
-    async chatFile(bot: string, id: string): Promise<Blob> {
-      const path = buildPath(API.chatFile.path, { bot });
-      const res = await raw(`${path}?id=${encodeURIComponent(id)}`, { method: "GET", cache: "no-store" });
+    async chatFile(place: ChatFilePlace, id: string): Promise<Blob> {
+      const res = await raw(`${chatFilesPath(place)}?id=${encodeURIComponent(id)}`, {
+        method: "GET",
+        cache: "no-store",
+      });
       if (!res.ok) throw await parseError(res);
       return res.blob();
     },
@@ -469,8 +493,12 @@ export function createApiClient(options: ApiClientOptions) {
     updateGroup: (group: string, body: RouteBody<"updateGroup">) => call("updateGroup", { params: { group }, body }),
     deleteGroup: (group: string) => call("deleteGroup", { params: { group } }),
     groupState: (group: string) => call("groupState", { params: { group } }),
-    postGroupMessage: (group: string, text: string, idempotencyKey?: string) =>
-      call("postGroupMessage", { params: { group }, body: { text, idempotencyKey } }),
+    postGroupMessage: (
+      group: string,
+      text: string,
+      idempotencyKey?: string,
+      attachments?: RouteBody<"postGroupMessage">["attachments"],
+    ) => call("postGroupMessage", { params: { group }, body: { text, idempotencyKey, attachments } }),
     continueGroup: (group: string, rounds = 3) => call("continueGroup", { params: { group }, body: { rounds } }),
     summarizeGroup: (group: string) => call("summarizeGroup", { params: { group } }),
 

@@ -566,6 +566,131 @@ describe("M21 attached files", () => {
   });
 });
 
+describe("M21 files in Groups, Channels, and Threads (#51)", () => {
+  const BOTS = [COS, "research-bot"];
+  let next = 0;
+  /** Each file has other contents, and the Echo Model repeats what it reads. */
+  const upload = async (place: string, name: string, client = api) => {
+    const data = `body-${(next += 1)}-of-${name}`;
+    const body = { id: crypto.randomUUID(), name, mime: "text/plain" as const, size: data.length };
+    return { file: await client.uploadChatFile(place, { ...body, data: btoa(data) }), data };
+  };
+  const refused = { status: 400 };
+  /** An answer can repeat the answer of the other Bot. Each `Echo:` in it must have its own copy of the file. */
+  const expectRead = (answer: string, data: string) => {
+    expect(answer).toContain(data);
+    expect(answer.split(data).length).toBe(answer.split("Echo: ").length);
+  };
+
+  it("two Bots of a Group read the same file, and name a file that is gone", async () => {
+    const group = await api.createGroup({ name: "Readers", bots: BOTS, responderMode: "all", roundLimit: 20 });
+    const place = `group:${group.id}`;
+    const { file, data } = await upload(place, "plan.txt");
+    const lost = await upload(place, "lost.txt");
+    const answers = async () =>
+      (await api.groupState(group.id)).messages.filter((m) => m.author.kind === "bot" && m.kind === "normal");
+    await api.postGroupMessage(group.id, "Read plan.txt now", undefined, [{ ...file, at: [5] }]);
+    const [first, second] = await until(
+      async () => {
+        const list = await answers();
+        return list.length === 2 && list;
+      },
+      30_000,
+      "two answers",
+    );
+    expect(first!.author).not.toEqual(second!.author);
+    for (const answer of [first!, second!]) expectRead(answer.text, data);
+    const saved = (await api.groupState(group.id)).messages.find((m) => m.author.kind === "user")!;
+    expect(saved).toMatchObject({ text: "Read plan.txt now", attachments: [{ ...file, at: [5] }] });
+
+    // The file goes away after the check of the message, so the Bot does not find it.
+    await api.updateGroup(group.id, { responderMode: "mention" });
+    await api.postGroupMessage(group.id, "Two files", undefined, [lost.file]);
+    await api.removeChatFile(place, lost.file.id);
+    await api.postGroupMessage(group.id, "@research-bot read it");
+    const answer = await until(async () => (await answers())[2], 30_000, "answer without the file");
+    expect(answer.text).toContain("Attached file not available: lost.txt");
+    const states = (await api.groupState(group.id)).messages.find((m) => m.text === "Two files")!.fileStates;
+    expect(states).toEqual({ [lost.file.id]: "missing" });
+
+    await api.deleteGroup(group.id);
+    await expect(api.chatFile(place, file.id)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("two Bots read the file of a Channel post and of a Thread reply", async () => {
+    const { slug } = await api.createChannel({ name: "readers", description: "", bots: BOTS });
+    const place = `channel:${slug}`;
+    for (const bot of BOTS) await api.setChannelSubscriptions(slug, bot, { subscriptions: ["new-thread"] });
+    const answers = async (threadId: string, count: number) =>
+      until(
+        async () => {
+          const list = (await api.getThread(slug, threadId)).replies.filter((r) => r.author.kind === "bot");
+          return list.length === count && list;
+        },
+        30_000,
+        `${count} answers`,
+      );
+    const post = await upload(place, "post.txt");
+    const { threadId } = await api.postThread(slug, { markdown: "", attachments: [post.file] });
+    for (const answer of await answers(threadId, 2)) expectRead(answer.markdown, post.data);
+
+    // No Bot is in this Thread yet, so the reply wakes each Bot with `new-thread`. A mention would start a loop,
+    // because the Echo Model repeats it.
+    for (const bot of BOTS) await api.setChannelSubscriptions(slug, bot, { subscriptions: [] });
+    const quiet = await api.postThread(slug, { markdown: "Wait for the file" });
+    for (const bot of BOTS) await api.setChannelSubscriptions(slug, bot, { subscriptions: ["new-thread"] });
+    const reply = await upload(place, "reply.txt");
+    await api.postReply(slug, quiet.threadId, { markdown: "And this?", attachments: [reply.file] });
+    for (const answer of await answers(quiet.threadId, 2)) expectRead(answer.markdown, reply.data);
+
+    await api.deleteChannel(slug);
+    const again = await api.createChannel({ name: "readers", description: "", bots: BOTS });
+    await expect(api.chatFile(`channel:${again.slug}`, post.file.id)).rejects.toMatchObject({ status: 404 });
+    await api.deleteChannel(again.slug);
+  });
+
+  it("refuses a file of another User, and of another conversation of the same User", async () => {
+    const [one, two] = [
+      await api.createGroup({ name: "One", bots: BOTS, responderMode: "mention" }),
+      await api.createGroup({ name: "Two", bots: BOTS, responderMode: "mention" }),
+    ];
+    const { slug } = await api.createChannel({ name: "refusals", description: "", bots: BOTS });
+    const { threadId } = await api.postThread(slug, { markdown: "Open" });
+    const { other } = await otherUser();
+    await other.createBot({ name: "Research Bot", character: "research-bot" });
+    const theirs = await other.createGroup({ name: "Theirs", bots: BOTS });
+
+    const foreign = [
+      (await upload(`group:${theirs.id}`, "theirs.txt", other)).file,
+      (await upload(`group:${two.id}`, "two.txt")).file,
+      (await upload(COS, "chat.txt")).file,
+    ];
+    const inOne = (await upload(`group:${one.id}`, "one.txt")).file;
+    const inChannel = (await upload(`channel:${slug}`, "channel.txt")).file;
+    for (const file of [...foreign, inChannel])
+      await expect(api.postGroupMessage(one.id, "Read", undefined, [file])).rejects.toMatchObject(refused);
+    for (const file of [...foreign, inOne]) {
+      const body = { markdown: "Read", attachments: [file] };
+      await expect(api.postThread(slug, body)).rejects.toMatchObject(refused);
+      await expect(api.postReply(slug, threadId, body)).rejects.toMatchObject(refused);
+    }
+    expect((await api.groupState(one.id)).messages.some((m) => m.text === "Read")).toBe(false);
+    // The other User reaches no file, and no conversation, of this User.
+    for (const [place, id] of [
+      [`group:${one.id}`, inOne.id],
+      [`channel:${slug}`, inChannel.id],
+    ] as const) {
+      await expect(other.chatFile(place, id)).rejects.toMatchObject({ status: 404 });
+      await expect(other.removeChatFile(place, id)).rejects.toMatchObject({ status: 404 });
+      await expect(upload(place, "x.txt", other)).rejects.toMatchObject({ status: 404 });
+      expect((await api.chatFile(place, id)).size).toBeGreaterThan(0);
+    }
+    await api.deleteGroup(one.id);
+    await api.deleteGroup(two.id);
+    await api.deleteChannel(slug);
+  });
+});
+
 describe("M23 Delete Bot", () => {
   const BOT = "research-bot";
 

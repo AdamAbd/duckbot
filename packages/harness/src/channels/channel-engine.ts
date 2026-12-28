@@ -1,10 +1,13 @@
 import {
   CHANNEL_ROUND_LIMIT,
+  checkFileNames,
   computeReplySummary,
   isNothingToReport,
   parseMentions,
+  SentChatFile,
   THREAD_SUMMARY_REQUEST,
-  type ChannelAttachment,
+  withoutFileNames,
+  type ChatFileState,
   type ChannelPost,
   type ChannelState,
   type ChannelTriggerKind,
@@ -20,9 +23,11 @@ import { and, asc, desc, eq, sql } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { errorFields, logEvent } from "../observability/log";
 import {
+  fileStatesOf,
   firstLine,
+  mergeFileStates,
   resultCards,
-  transcript,
+  surfacePrompt,
   type StartSurfaceRunInput,
   type StartSurfaceRunResult,
   type SurfaceRunEvent,
@@ -68,7 +73,7 @@ export interface LinkTaskInput {
 
 export interface ReplyInput {
   markdown: string;
-  attachments?: ChannelAttachment[];
+  attachments?: SentChatFile[];
   idempotencyKey?: string;
 }
 
@@ -107,6 +112,12 @@ export class ChannelEngine {
     }
     if (isNew && options.welcome) this.welcome(config.channel);
     this.ports.changed(null);
+  }
+
+  /** Files that a Bot could not read in full, by file id. */
+  private fileStates(): Record<string, ChatFileState> {
+    const row = this.db.select().from(schema.state).where(eq(schema.state.key, "fileStates")).get();
+    return (row?.value as Record<string, ChatFileState> | undefined) ?? {};
   }
 
   private set(key: string, value: unknown): void {
@@ -175,7 +186,7 @@ export class ChannelEngine {
     author: ChannelPost["author"],
     markdown: string,
     extra: {
-      attachments?: ChannelAttachment[];
+      attachments?: SentChatFile[];
       cards?: SurfaceCard[];
       runId?: string | null;
       idempotencyKey?: string;
@@ -192,7 +203,7 @@ export class ChannelEngine {
         authorKind: author.kind,
         botId: author.kind === "bot" ? author.botId : null,
         markdown,
-        attachments: extra.attachments ?? [],
+        attachments: checkFileNames(markdown, extra.attachments ?? []),
         cards: extra.cards ?? [],
         runId: extra.runId ?? null,
         createdAt: now,
@@ -207,7 +218,7 @@ export class ChannelEngine {
     author: ChannelPost["author"],
     markdown: string,
     labels: ThreadLabels,
-    attachments: ChannelAttachment[],
+    attachments: SentChatFile[],
     cards: SurfaceCard[] = [],
     idempotencyKey?: string,
   ): string {
@@ -224,6 +235,7 @@ export class ChannelEngine {
 
   private toPost(channelId: string, r: typeof schema.posts.$inferSelect): ChannelPost {
     const name = r.authorKind === "bot" ? this.formerName(r.botId) : undefined;
+    const attachments = filesOf(r);
     return {
       id: r.id,
       channelId,
@@ -235,7 +247,8 @@ export class ChannelEngine {
             ? { kind: "user" }
             : { kind: "system" },
       markdown: r.markdown,
-      attachments: (r.attachments as ChannelAttachment[]) ?? [],
+      attachments,
+      ...(attachments.length > 0 ? fileStatesOf(attachments, this.fileStates()) : {}),
       cards: (r.cards as SurfaceCard[]) ?? [],
       createdAt: new Date(r.createdAt).toISOString(),
     };
@@ -319,15 +332,22 @@ export class ChannelEngine {
 
   /**
    * The post that already has this key: the request is a retry after a lost answer. A key with
-   * another text or another place is refused, so no text is lost in silence.
+   * another text, other files, or another place is refused, so no text is lost in silence.
    */
-  private savedPost(key: string | undefined, markdown: string, threadId: string | null) {
+  private savedPost(
+    key: string | undefined,
+    markdown: string,
+    threadId: string | null,
+    files: readonly SentChatFile[] = [],
+  ) {
     if (!key) return undefined;
     const post = this.db.select().from(schema.posts).where(eq(schema.posts.idempotencyKey, key)).get();
     if (!post) return undefined;
     const thread = this.db.select().from(schema.threads).where(eq(schema.threads.id, post.threadId)).get();
     const samePlace = thread?.openingPostId === post.id ? threadId === null : threadId === post.threadId;
-    if (!samePlace || post.markdown !== markdown) throw new Error("[conflict] This key belongs to another message");
+    const ids = (list: readonly SentChatFile[]) => list.map((f) => f.id).join();
+    if (!samePlace || post.markdown !== markdown || ids(filesOf(post)) !== ids(files))
+      throw new Error("[conflict] This key belongs to another message");
     return post;
   }
 
@@ -342,7 +362,7 @@ export class ChannelEngine {
   async postThread(input: {
     markdown: string;
     labels?: ThreadLabels;
-    attachments?: ChannelAttachment[];
+    attachments?: SentChatFile[];
     botId?: string;
     /** False: do not wake other Bots (Routine output that already ran). Default true. */
     wake?: boolean;
@@ -351,7 +371,7 @@ export class ChannelEngine {
     onCreated?: (threadId: string) => void;
   }): Promise<string> {
     const config = this.requireConfig();
-    const saved = this.savedPost(input.idempotencyKey, input.markdown, null);
+    const saved = this.savedPost(input.idempotencyKey, input.markdown, null, input.attachments);
     if (saved) {
       input.onCreated?.(saved.threadId);
       return saved.threadId;
@@ -375,7 +395,10 @@ export class ChannelEngine {
       await this.deskReply(config, threadId, input.botId, input.markdown);
     }
     if (input.wake !== false) {
-      const mentioned = parseMentions(input.markdown, config.channel.members);
+      const mentioned = parseMentions(
+        withoutFileNames(input.markdown, input.attachments ?? []),
+        config.channel.members,
+      );
       const targets = unique([...this.subscribers(config, "new-thread"), ...mentioned]).filter(
         (id) => id !== input.botId,
       );
@@ -388,7 +411,7 @@ export class ChannelEngine {
 
   async postReply(threadId: string, input: ReplyInput): Promise<string> {
     const { postId, created } = this.saveReply(threadId, input);
-    if (created) await this.answerReply(threadId, input.markdown);
+    if (created) await this.answerReply(threadId, input.markdown, input.attachments);
     return postId;
   }
 
@@ -400,7 +423,7 @@ export class ChannelEngine {
     this.requireConfig();
     const t = this.db.select().from(schema.threads).where(eq(schema.threads.id, threadId)).get();
     if (!t) throw new Error("[not_found] Thread not found");
-    const saved = this.savedPost(input.idempotencyKey, input.markdown, threadId);
+    const saved = this.savedPost(input.idempotencyKey, input.markdown, threadId, input.attachments);
     if (saved) return { postId: saved.id, created: false };
     this.requireOpen();
     const postId = this.addPost(threadId, { kind: "user" }, input.markdown, {
@@ -417,12 +440,12 @@ export class ChannelEngine {
   }
 
   /** Wake the Bots that answer a saved User reply. */
-  async answerReply(threadId: string, markdown: string): Promise<void> {
+  async answerReply(threadId: string, markdown: string, files: readonly SentChatFile[] = []): Promise<void> {
     const config = this.requireConfig();
     const t = this.db.select().from(schema.threads).where(eq(schema.threads.id, threadId)).get();
     if (!t) return;
     const members = config.channel.members;
-    const mentioned = parseMentions(markdown, members);
+    const mentioned = parseMentions(withoutFileNames(markdown, files), members);
     let targets = mentioned;
     if (targets.length === 0) {
       const posts = this.threadPosts(threadId);
@@ -634,7 +657,13 @@ export class ChannelEngine {
     const labels = Object.entries((t.labels as ThreadLabels) ?? {})
       .map(([k, v]) => `${k}=${v}`)
       .join(" ");
-    const body = transcript(posts.map((p) => ({ speaker: name(p), text: p.markdown })));
+    const answered = posts.map((p) => p.botId).lastIndexOf(botId);
+    const lines = posts.map((p, i) => ({
+      speaker: name(p),
+      text: p.markdown,
+      files: filesOf(p),
+      answered: i < answered,
+    }));
     const reason =
       trigger === "new-thread"
         ? "A new Thread opened in the Channel."
@@ -648,7 +677,7 @@ export class ChannelEngine {
       kind: "channel",
       targetId: channel.id,
       threadId: `channel:${channel.id}:${threadId}`,
-      prompt: [reason, labels ? `Labels: ${labels}` : "", body].filter(Boolean).join("\n\n"),
+      prompt: surfacePrompt(lines, { before: [reason, labels ? `Labels: ${labels}` : ""] }),
       systemPrompt: [
         `You are ${bot.name} in the Channel #${channel.name}${channel.description ? ` (${channel.description})` : ""}.`,
         others.length > 0 ? `Other Bots here: ${others.map((o) => `${o.name} (@${o.slug})`).join(", ")}.` : "",
@@ -665,6 +694,14 @@ export class ChannelEngine {
     const config = this.config();
     if (!config) return;
     const work = this.db.select().from(schema.work).where(eq(schema.work.runId, event.runId)).get();
+    if (event.type === "files") {
+      const saved = this.fileStates();
+      const states = mergeFileStates(saved, event.states);
+      if (JSON.stringify(states) === JSON.stringify(saved)) return;
+      this.set("fileStates", states);
+      this.ports.changed(work?.threadId ?? null);
+      return;
+    }
     if (!work) return;
     const threadId = work.threadId;
     switch (event.type) {
@@ -747,7 +784,7 @@ export class ChannelEngine {
     for (const p of this.threadPosts(threadId)) {
       if (p.authorKind === "system") continue;
       if (p.authorKind === "user") next.clear();
-      for (const id of parseMentions(p.markdown, config.channel.members)) next.add(id);
+      for (const id of parseMentions(withoutFileNames(p.markdown, filesOf(p)), config.channel.members)) next.add(id);
       if (p.botId) next.delete(p.botId);
       last = p.botId ?? last;
     }
@@ -798,6 +835,11 @@ export class ChannelEngine {
   latestThreadId(): string | null {
     return this.db.select().from(schema.threads).orderBy(desc(schema.threads.createdAt)).limit(1).get()?.id ?? null;
   }
+}
+
+/** The files of a saved post. */
+function filesOf(post: Pick<typeof schema.posts.$inferSelect, "attachments">): SentChatFile[] {
+  return SentChatFile.array().safeParse(post.attachments).data ?? [];
 }
 
 function unique<T>(items: ReadonlyArray<T>): T[] {

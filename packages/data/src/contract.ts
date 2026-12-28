@@ -1239,7 +1239,8 @@ export const API = {
     path: "/api/groups/:group/messages",
     body: PostGroupMessageInput,
     response: Ok,
-    summary: "User message. The Responder Mode picks who replies; replies arrive over the socket.",
+    summary:
+      "User message, with up to four files of this Group. The Responder Mode picks who replies; replies arrive over the socket.",
   }),
   continueGroup: route({
     method: "POST",
@@ -1261,6 +1262,28 @@ export const API = {
     body: undefined,
     response: WsTicketResponse,
     summary: "Single-use ticket for the Group socket (bearer clients).",
+  }),
+
+  uploadGroupFile: route({
+    method: "POST",
+    path: "/api/groups/:group/attachments",
+    body: UploadChatFile,
+    response: ChatFile,
+    summary: "Upload a file for a Group. The files of a Group belong to it, not to one Bot.",
+  }),
+  groupFile: route({
+    method: "GET",
+    path: "/api/groups/:group/attachments",
+    body: undefined,
+    response: z.instanceof(Blob),
+    summary: "The bytes of one file (`?id=`), not JSON. Use `ApiClient.chatFile`.",
+  }),
+  removeGroupFile: route({
+    method: "DELETE",
+    path: "/api/groups/:group/attachments",
+    body: ChatFile.pick({ id: true }),
+    response: Ok,
+    summary: "Remove a file from a draft in a Group.",
   }),
 
   // ---- M6 Channels ----
@@ -1326,6 +1349,27 @@ export const API = {
     body: PostReplyInput,
     response: Ok,
     summary: "User reply in a Thread (Thread Panel `Reply`).",
+  }),
+  uploadChannelFile: route({
+    method: "POST",
+    path: "/api/channels/:channel/attachments",
+    body: UploadChatFile,
+    response: ChatFile,
+    summary: "Upload a file for a new Thread or a reply of a Channel.",
+  }),
+  channelFile: route({
+    method: "GET",
+    path: "/api/channels/:channel/attachments",
+    body: undefined,
+    response: z.instanceof(Blob),
+    summary: "The bytes of one file (`?id=`), not JSON. Use `ApiClient.chatFile`.",
+  }),
+  removeChannelFile: route({
+    method: "DELETE",
+    path: "/api/channels/:channel/attachments",
+    body: ChatFile.pick({ id: true }),
+    response: Ok,
+    summary: "Remove a file from a draft in a Channel.",
   }),
   setThreadLabels: route({
     method: "PUT",

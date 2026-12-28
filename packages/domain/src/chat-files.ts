@@ -2,6 +2,10 @@ import { z } from "zod";
 
 export const MAX_CHAT_BYTES = 5 * 1024 * 1024;
 export const MAX_CHAT_FILES = 4;
+/** One Model input for a Group or a Channel has the files of all messages that the Bot did not answer yet. */
+export const MAX_PROMPT_FILES = 20;
+/** The Bot reads this many bytes of files for one message: as much as a full message has. */
+export const MAX_READ_BYTES = MAX_CHAT_FILES * MAX_CHAT_BYTES;
 /** The Bot reads this many characters of a text file. */
 export const MAX_CHAT_FILE_CHARS = 32_000;
 export const ChatFile = z.object({
@@ -36,16 +40,28 @@ export const UploadChatFile = ChatFile.omit({ id: true }).extend({
     .min(1)
     .max(4 * Math.ceil(MAX_CHAT_BYTES / 3)),
 });
-export function chatFileKey(userId: string, botId: string, id: string) {
-  return `attachments/${encodeURIComponent(userId)}/${encodeURIComponent(botId)}/${id}`;
+/** `ownerId`: the id of the Bot, the Group, or the Channel of the conversation. */
+export function chatFileKey(userId: string, ownerId: string, id: string) {
+  return `attachments/${encodeURIComponent(userId)}/${encodeURIComponent(ownerId)}/${id}`;
 }
 
 /**
  * A file of a sent message. `at`: where the text has its name (**File Name**), as offsets in the text. The text
  * has the plain name, so an app that does not know `at` still shows a readable message.
  */
-export type SentChatFile = ChatFile & { at?: number[] };
-const StoredChatFile = ChatFile.extend({ at: z.array(z.number().int().nonnegative()).optional().catch(undefined) });
+export const SentChatFile = ChatFile.extend({
+  at: z.array(z.number().int().nonnegative()).optional().catch(undefined),
+});
+export type SentChatFile = ChatFile & { at?: number[] | undefined };
+
+/** The files with only the positions where the text has their name. */
+export function checkFileNames(text: string, files: readonly SentChatFile[]): SentChatFile[] {
+  return files.map(({ at = [], ...file }) => {
+    // The text can be different now, for example after a Secret value was removed.
+    const found = at.filter((from) => text.startsWith(file.name, from));
+    return found.length ? { ...file, at: found } : file;
+  });
+}
 
 // Persist references only. The Bot reads the bytes for the Model call.
 const prefix = "[duckbot-files:v1]";
@@ -57,17 +73,12 @@ export function splitChatFiles(input: string): { text: string; files: SentChatFi
   if (i >= 0 && (i === 0 || input.slice(i - 2, i) === "\n\n")) {
     try {
       const stored = z
-        .array(StoredChatFile)
+        .array(SentChatFile)
         .min(1)
-        .max(MAX_CHAT_FILES)
+        .max(MAX_PROMPT_FILES)
         .parse(JSON.parse(input.slice(i + prefix.length)));
       const text = input.slice(0, i).trimEnd();
-      const files = stored.map(({ at = [], ...file }) => {
-        // The text can be different now, for example after a Secret value was removed.
-        const found = at.filter((from) => text.startsWith(file.name, from));
-        return found.length ? { ...file, at: found } : file;
-      });
-      return { text, files };
+      return { text, files: checkFileNames(text, stored) };
     } catch {
       /* Keep a malformed marker as plain text. */
     }
@@ -89,6 +100,13 @@ export function fileNameParts(text: string, files: readonly SentChatFile[]): (st
   }
   if (end < text.length) parts.push(text.slice(end));
   return parts;
+}
+
+/** The text without File Names: a file with the name `@code-bot.txt` mentions no Bot. */
+export function withoutFileNames(text: string, files: readonly SentChatFile[]): string {
+  return fileNameParts(text, files)
+    .map((part) => (typeof part === "string" ? part : " "))
+    .join("");
 }
 
 /** The parts without the names of files that are not in `files`. */

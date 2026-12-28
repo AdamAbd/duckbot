@@ -1,5 +1,6 @@
 import { PostGroupMessageInput } from "@duckbot/domain";
 import { createFileRoute } from "@tanstack/react-router";
+import { requireChatFiles } from "#/server/chat-files";
 import { json, parseBody, preflight, withUser } from "#/server/http";
 import { findGroup, groupStub } from "#/server/surfaces";
 
@@ -12,7 +13,9 @@ export const Route = createFileRoute("/api/groups/$group/messages")({
           const input = await parseBody(request, PostGroupMessageInput);
           if (input instanceof Response) return input;
           const group = await findGroup(s.userId, params.group);
-          return json(await (await groupStub(s.userId, group.id)).postMessage(input.text, input.idempotencyKey));
+          await requireChatFiles(s.userId, group.id, input.attachments);
+          const stub = await groupStub(s.userId, group.id);
+          return json(await stub.postMessage(input.text, input.idempotencyKey, input.attachments));
         }),
     },
   },

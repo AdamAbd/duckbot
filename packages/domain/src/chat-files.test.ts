@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { ChatFile, fileNameParts, splitChatFiles, withChatFiles, withFileNames } from "./chat-files";
+import { PostGroupMessageInput, PostReplyInput, PostThreadInput } from "./collaboration";
 
 const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
 const file = (n: number, name: string): ChatFile => ({ id: id(n), name, mime: "application/pdf", size: n });
@@ -55,5 +56,21 @@ describe("File Names in the text", () => {
       const message = withChatFiles("plan.pdf", [{ ...file(1, "plan.pdf"), at: at as number[] }]);
       expect(splitChatFiles(message)).toEqual({ text: "plan.pdf", files: [file(1, "plan.pdf")] });
     }
+  });
+});
+
+describe("files of a Group, a Channel, and a Thread (#51)", () => {
+  const files = (n: number) => Array.from({ length: n }, (_, i) => file(i + 1, `${i}.pdf`));
+  it.each([
+    ["Group", (text: string, attachments?: ChatFile[]) => PostGroupMessageInput.safeParse({ text, attachments })],
+    ["Channel", (markdown: string, attachments?: ChatFile[]) => PostThreadInput.safeParse({ markdown, attachments })],
+    ["Thread", (markdown: string, attachments?: ChatFile[]) => PostReplyInput.safeParse({ markdown, attachments })],
+  ])("a message in a %s has text or files, four files at most, and no hidden file list", (_name, parse) => {
+    expect(parse("Hi").success).toBe(true);
+    expect(parse("", files(4)).success).toBe(true);
+    expect(parse("  ").success).toBe(false);
+    expect(parse("Hi", files(5)).success).toBe(false);
+    expect(parse("Hi", [{ ...file(1, "a.pdf"), size: 5 * 1024 * 1024 + 1 }]).success).toBe(false);
+    expect(parse(withChatFiles("Hi", files(1))).success).toBe(false);
   });
 });

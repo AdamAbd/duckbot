@@ -100,6 +100,7 @@ function show(path: string, search: Record<string, string> = {}, working: GroupS
         groupId: "grp_1",
         author: { kind: "bot", botId, ...(botId === "bot_gone" ? { name: "Old Bot" } : {}) },
         text: `Text of ${botId}`,
+        attachments: [],
         kind: "normal",
         cards: [],
         chips: [],
