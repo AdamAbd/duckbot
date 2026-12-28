@@ -16,6 +16,8 @@ export interface ComposerSubmit {
   /** Message as Markdown. Mentions serialize as plain `@Label` / `/Label`. */
   markdown: string;
   mentions: ComposerMention[];
+  /** Files are not ready, so the Composer still shows the text. Change `clearKey` to empty it. */
+  kept?: boolean;
 }
 
 export interface ComposerProps {
@@ -27,6 +29,14 @@ export interface ComposerProps {
   /** Fires on every edit with the current Markdown (empty string when cleared). */
   onChange?: (markdown: string) => void;
   onStop?: () => void;
+  /**
+   * A message waits for its files (`attachments`). Send becomes a stop button with a progress ring, and
+   * the text and the files stay as they are. `progress`: whole percent, if it is known.
+   */
+  sending?: { progress?: number };
+  onCancelSend?: () => void;
+  /** A new value empties the Composer: a message with `kept` went out. */
+  clearKey?: number;
   /** `+` button and pasted images. */
   onAttach?: (files: File[]) => void;
   /**

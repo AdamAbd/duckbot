@@ -87,7 +87,7 @@ Desktop and web Surfaces use one calm shell:
 
 - **Sidebar:** One 300 px column. It has the main items, the search field, the lists `Pinned` and `Recent`, `Connect apps`, the **User Menu**, the **Usage Ring**, and **Settings**. See [routes.md](./routes.md#sidebar).
 - **Top Bar:** One raised pill, the **Bot Identity**, with `History` and `More` on chat pages. See [routes.md](./routes.md#top-bar).
-- **Quiet-pill Composer:** Single 48 px line (`+`, placeholder, mic, send). While the Bot works, a round, neutral Stop icon button replaces send. A message sent while the Bot works steers the current turn (no queue).
+- **Quiet-pill Composer:** Single 48 px line (`+`, placeholder, mic, send). While the Bot works, a round, neutral Stop icon button replaces send. While a message waits for its files, a stop button with a progress ring replaces send. A message sent while the Bot works steers the current turn (no queue).
 - **Worked Trace:** One row per Bot work turn. It shows the current step and elapsed time while the Bot works, then goes away. `Show steps` in the More menu opens the steps again. The row stays if a tool fails (with a deterministic error badge), if the User stops the turn, or in Advanced Mode. Never display money amounts in the UI. See [chat.md](./chat.md) for all chat UX rules.
 - **Settings Modal:** Global modal with eleven tabs in two groups. `You` has `Account`, `General` (Theme, chat, and time settings), `Notifications`, and `Usage`. `Bots` has `Bots` (planned for [M28](../roadmap/phase-3-expansion.md#m28-shared-bots) and M46), `Models`, `Apps`, `Skills`, `Email` (M47), `Vault`, and `Computers` (grouped into `Desktops` and `Cloud computers`). On desktop, `Search settings` is the first item above the groups, and there is no `Settings` title. The `/` key moves the focus to the search field, except when the User types in a field. The field shows this key. Close (×) is at the right of the page header, after the page button. A detail page also has Back at the left. An amber dot shows a tab that needs attention, for example an App with an expired sign-in. The content is a rounded panel, the same as the main panel of the app. Search finds a setting by name on all tabs. The results replace the tabs, and each result shows its tab. `Esc` clears the search first, then closes the modal. On mobile, the settings list has the same two groups, then `Log out`. A row can show a short value, for example `4 installed`. Close (×) is at the left of the list header. The pages in the list have Back in the same position. The `Search settings` bar is at the bottom of the list. It opens a separate search page with the field above the keyboard. Back returns to the settings list.
   - **Planned (M23):** The current code has seven tabs in one list. It has no groups, no search, no `General` tab, and no `Notifications` tab.
@@ -309,7 +309,17 @@ If the week does not load, or the User is offline, the page says that the Routin
 - A notification does not show these values. It has no `Approve` button for a Routine change and opens Desk.
 - The Routine tools keep the Action Class `read`, so a Bot with the read-only first look can still propose a Routine. The Approval does not depend on the Action Class.
 
-**Chat-only Triggers:** Users create, edit, and pause Triggers in chat only. Creating a Trigger is a `write` action and asks for Approval because it changes the User's App account. `/routines` lists the active and paused Triggers of all Bots in a `Triggers` section. Polled Composio Triggers (such as Gmail) can arrive minutes late (Composio docs).
+**Chat-only Triggers:** Users create, edit, and pause Triggers in chat only. `/routines` lists the active and paused Triggers of all Bots in a `Triggers` section. Polled Composio Triggers (such as Gmail) can arrive minutes late (Composio docs).
+
+**Approval of Trigger changes** (owner decision, 27 December 2026): the rule for Routines applies.
+
+- `create_trigger` and `resume_trigger` always ask the User, with each Policy. Auto-Review cannot replace the answer. `pause_trigger` asks only in a background Run, or when the Policy asks for `read`.
+- The card shows all saved values: the name, the App, the event, the Bot, what the Bot does, and the shortest time between two starts. It is a normal Approval card, in chat and in Desk.
+- A notification and the docked card have no `Approve`. The User opens the full card.
+- The server checks each `Approve` before it saves the answer. The App must be connected and on for this Bot, and the Trigger must have the status that the card shows. An error shows on the card, and the card stays open.
+- The server uses only the values in the `ApprovalStore`. It ignores changed values from a Surface. One Approval changes the Trigger one time, and a second answer gets `409`.
+- A request from a version before this rule does not have all values. Its `Approve` shows an error and changes nothing. The User selects `Deny` and asks again.
+- The Trigger tools have the Action Class `read`, like the Routine tools. They change only the records of Duck Bot, and the Approval does not depend on the Action Class.
 
 **Correct timezone handling:** `twibbot/app` ran Routines in UTC only. In Duck Bot:
 
@@ -424,7 +434,7 @@ Users manage notifications in Settings -> `Notifications`. This tab is in the `Y
 - **Values of a Coding Agent Approval:** The card shows the full command or task, each other value of the tool call, the computer, the folder, the branch, and the account.
   - The values come from the server and the Desktop, never from the text of a Coding Agent or a Model. A value that is not known shows `Not known`.
   - The account is one of four fixed texts, for example `Your API key`. It never contains a token, a key, or an account name.
-  - A notification and the docked card have no `Approve` button. The User answers on the full card, in chat or on Desk. The same rule applies to a Routine change and to `send_email`. A notification also has no `Approve` button for an App tool.
+  - A notification and the docked card have no `Approve` button. The User answers on the full card, in chat or on Desk. The same rule applies to a Routine change, a Trigger change, and `send_email`. A notification also has no `Approve` button for an App tool.
   - If the computer, the folder, the branch, or the account changes before the answer, the Run does not start.
   - `Run folder` is the folder where the Run started. If the Desktop knows that the command uses another folder, the card shows that folder too.
 - **Task length:** A task for a Coding Agent has a maximum of 64,000 characters. The computer can set a lower limit, because it counts bytes. In a direct chat, the Bot replies that a longer message is too long, and no Run starts.
