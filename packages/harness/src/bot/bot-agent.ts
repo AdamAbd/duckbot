@@ -3504,7 +3504,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       selfName: () => this.botName(),
       resolveBot: (ref) => this.peerBot(ref),
       startRemote: async (botId, input) => (await this.peerStub(botId)).startSurfaceRun(input),
-      stopRemote: async (botId, runId) => (await this.peerStub(botId)).stopSurfaceRun(runId),
+      stopRemote: async (botId, runId, all) => (await this.peerStub(botId)).stopSurfaceRun(runId, all),
       rootRunId: (runId) => this.rootRunId(runId),
       isStopped: (runId) => {
         const active = this.active.get(runId);
@@ -3730,16 +3730,59 @@ export class BotAgent extends Agent<HarnessEnv> {
     return { status: result.status, runId: result.runId };
   }
 
-  /**
-   * Archive, Pause, and Reassign: stop a Surface Run. After an Approval, the Run continues in a turn with a
-   * different ID. The work that the Run handed to other Bots stops too. False: no turn of this Run was active.
-   */
-  async stopSurfaceRun(rootRunId: string): Promise<boolean> {
-    let stopped = false;
+  /** Turns that work or wait. */
+  private liveTurns(): string[] {
     const waiting = this.db.select().from(schema.turns).where(eq(schema.turns.status, "waiting")).all();
-    const live = [...this.active.keys(), ...waiting.map((t) => t.runId)].filter(
-      (runId) => this.rootRunId(runId) === rootRunId,
-    );
+    return [...this.active.keys(), ...waiting.map((t) => t.runId)];
+  }
+
+  /** Turns with an active Coding Agent Run. The turn itself can have ended. */
+  private codingTurns(): string[] {
+    return this.coding()
+      .active()
+      .flatMap((r) => r.turnRunId ?? []);
+  }
+
+  /**
+   * Archive and Delete of a Group or Channel: stop each Run of this Bot for it, and what continues after such a
+   * Run ended: the work in other Bots, and Coding Agent Runs.
+   */
+  async stopSurfaceWork(kind: "group" | "channel", targetId: string): Promise<void> {
+    if (this.deletion === "deleted") return;
+    const { surfaceRuns } = schema;
+    const rows = this.db
+      .select({ id: surfaceRuns.rootRunId })
+      .from(surfaceRuns)
+      .where(and(eq(surfaceRuns.kind, kind), eq(surfaceRuns.targetId, targetId)))
+      .all();
+    const own = new Set(rows.map((r) => r.id));
+    const roots = new Set([
+      ...[...this.liveTurns(), ...this.codingTurns()].map((runId) => this.rootRunId(runId)),
+      ...this.delegations().sources(),
+    ]);
+    await Promise.all([...roots].filter((id) => own.has(id)).map((id) => this.stopSurfaceRun(id, true)));
+  }
+
+  /**
+   * Stop a Surface Run. After an Approval, the Run continues in a turn with a different ID. The work that the
+   * Run handed to other Bots stops too. False: no turn of this Run was active.
+   *
+   * `all` (Archive and Delete): also what continues after the Run ended, and no other Bot can keep this Run active.
+   */
+  async stopSurfaceRun(rootRunId: string, all = false): Promise<boolean> {
+    if (all && this.deletion === "deleted") return false;
+    let stopped = false;
+    const ofRun = (runId: string) => this.rootRunId(runId) === rootRunId;
+    const live = this.liveTurns().filter(ofRun);
+    if (all) {
+      const others = this.delegations().stopAllFrom(rootRunId);
+      const turns = new Set([rootRunId, ...live, ...this.codingTurns().filter(ofRun)]);
+      stopped = (await Promise.all([...turns].map((runId) => this.stopRun(runId)))).some(Boolean);
+      await others;
+      // The Run can hand over more work before it stops.
+      if (stopped) await this.delegations().stopAllFrom(rootRunId);
+      return stopped;
+    }
     // First the other Bots: an error there leaves this Run active, so the User can try again.
     if (live.length > 0) await this.delegations().stopFrom(rootRunId);
     for (const runId of new Set([rootRunId, ...live])) if (await this.stopRun(runId)) stopped = true;

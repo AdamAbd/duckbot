@@ -12,7 +12,7 @@ import {
 import * as schema from "@duckbot/db/bot-agent";
 import { and, desc, eq } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
-import { logEvent } from "../observability/log";
+import { errorFields, logEvent } from "../observability/log";
 import {
   firstLine,
   type StartSurfaceRunInput,
@@ -54,8 +54,8 @@ export interface DelegationPorts {
   selfName: () => string;
   resolveBot: (ref: string) => Promise<PeerBot | null>;
   startRemote: (botId: string, input: StartSurfaceRunInput) => Promise<StartSurfaceRunResult>;
-  /** Stops the Run and its continuations. False: nothing was active. */
-  stopRemote: (botId: string, runId: string) => Promise<boolean>;
+  /** Stops the Run and its continuations. `all`: also what continues after the Run ended. False: nothing was active. */
+  stopRemote: (botId: string, runId: string, all?: boolean) => Promise<boolean>;
   rootRunId: (runId: string) => string;
   /** The User stopped this turn. A tool of the turn can still run for a moment. */
   isStopped: (runId: string) => boolean;
@@ -372,13 +372,13 @@ export class Delegations {
    */
   private async stop(
     d: typeof schema.delegations.$inferSelect,
-    { closeIfIdle }: { closeIfIdle: boolean },
+    { closeIfIdle, all = false }: { closeIfIdle: boolean; all?: boolean },
   ): Promise<boolean> {
     if (this.stopping.has(d.id)) throw new Error("[conflict] This handoff changes now. Try again in a moment.");
     this.stopping.set(d.id, false);
     let stopped = false;
     try {
-      if (d.remoteRunId) stopped = await this.p.stopRemote(d.peerBotId, d.remoteRunId);
+      if (d.remoteRunId) stopped = await this.p.stopRemote(d.peerBotId, d.remoteRunId, all);
     } catch (error) {
       if (!this.stopping.get(d.id)) throw error;
     } finally {
@@ -411,14 +411,48 @@ export class Delegations {
     return this.get(delegationId)!;
   }
 
-  /** Stop the work that this Run handed to other Bots. The caller stops the Run itself. */
-  async stopFrom(sourceRunId: string): Promise<void> {
-    const rows = this.db
+  private handedFrom(sourceRunId: string) {
+    return this.db
       .select()
       .from(schema.delegations)
       .where(and(eq(schema.delegations.sourceRunId, sourceRunId), eq(schema.delegations.direction, "out")))
       .all();
-    for (const d of rows)
+  }
+
+  /** The Runs of this Bot that handed work to other Bots. */
+  sources(): string[] {
+    const rows = this.db
+      .selectDistinct({ id: schema.delegations.sourceRunId })
+      .from(schema.delegations)
+      .where(eq(schema.delegations.direction, "out"))
+      .all();
+    return rows.flatMap((r) => r.id ?? []);
+  }
+
+  /**
+   * As `stopFrom`, but also through Handoffs that ended: the receiving Bot can have handed the work on. A Bot that
+   * does not answer does not keep the others, and its Handoff stays open.
+   */
+  async stopAllFrom(sourceRunId: string): Promise<void> {
+    await Promise.all(
+      this.handedFrom(sourceRunId).map(async (d) => {
+        try {
+          if (isOpenDelegation(d) && !this.stopping.has(d.id)) await this.stop(d, { closeIfIdle: true, all: true });
+          else if (d.remoteRunId) await this.p.stopRemote(d.peerBotId, d.remoteRunId, true);
+        } catch (error) {
+          logEvent("warn", "delegation.stop_failed", {
+            botId: this.p.selfId,
+            delegationId: d.id,
+            ...errorFields(error),
+          });
+        }
+      }),
+    );
+  }
+
+  /** Stop the work that this Run handed to other Bots. The caller stops the Run itself. */
+  async stopFrom(sourceRunId: string): Promise<void> {
+    for (const d of this.handedFrom(sourceRunId))
       if (isOpenDelegation(d) && !this.stopping.has(d.id)) await this.stop(d, { closeIfIdle: true });
   }
 

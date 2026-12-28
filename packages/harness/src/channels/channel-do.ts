@@ -17,6 +17,7 @@ import { rpc } from "../hub/errors";
 import type { UserHub } from "../hub/user-hub";
 import { errorFields, logEvent } from "../observability/log";
 import { cardLine, Conversation, CONVERSATION_RETRY_SECONDS } from "../surfaces/conversation";
+import { SurfaceWork } from "../surfaces/surface-work";
 import { encodeSyncEvent, SYNC_EVENTS } from "../surfaces/ws-hub";
 import type { SurfaceRunEvent } from "../team/surface";
 import { ChannelEngine, type LinkTaskInput, type ReplyInput } from "./channel-engine";
@@ -30,6 +31,12 @@ export class ChannelDO extends Agent<HarnessEnv> {
   private engineInstance: ChannelEngine | null = null;
   private conversationInstance: Conversation | null = null;
   private destroyed = false;
+  private readonly work = new SurfaceWork({
+    kind: "channel",
+    id: () => this.ids.channelId,
+    bot: (botId) => this.bot(botId),
+    keepAlive: (work) => this.keepAliveWhile(work),
+  });
 
   override onStart(): void {
     migrateDurableObject(this.ctx.storage, schema.migrations);
@@ -51,8 +58,9 @@ export class ChannelDO extends Agent<HarnessEnv> {
       migrateDurableObject(this.ctx.storage, schema.migrations);
       const db = drizzle(this.ctx.storage, { schema });
       this.engineInstance = new ChannelEngine(db, {
-        startRun: async (botId, input) => (await this.bot(botId)).startSurfaceRun(input),
-        stopRun: (botId, runId) => this.background(async () => (await this.bot(botId)).stopSurfaceRun(runId)),
+        startRun: (botId, input) => this.work.start(botId, input),
+        stopRun: (botId, runId) => this.work.stopRun(botId, runId),
+        stopAll: (botIds) => this.work.stopAll(botIds),
         putDesk: async (item) => {
           await (await this.hub()).putDeskItem(item);
         },
@@ -130,7 +138,13 @@ export class ChannelDO extends Agent<HarnessEnv> {
   // ------------------------------------------------------------------ RPC
 
   async configure(channel: ChannelView, welcome: boolean): Promise<void> {
-    return rpc(() => this.engine().configure({ channel }, { welcome }));
+    return rpc(() => {
+      if (!channel.archived) {
+        this.destroyed = false;
+        this.work.open();
+      }
+      this.engine().configure({ channel }, { welcome });
+    });
   }
 
   async removeMember(botId: string): Promise<void> {
@@ -245,6 +259,14 @@ export class ChannelDO extends Agent<HarnessEnv> {
     await this.engine().botEvent(event);
   }
 
+  /** Delete, first step: stop all work for this Channel. Safe to repeat. */
+  async stopWork(): Promise<void> {
+    this.work.close();
+    this.engine().close();
+    await this.work.settled();
+  }
+
+  /** Delete: drop every Thread (the Worker deletes the D1 rows). */
   async destroyChannel(): Promise<void> {
     this.destroyed = true;
     await this.ctx.storage.deleteAll();

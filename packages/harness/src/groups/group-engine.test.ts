@@ -36,6 +36,8 @@ function setup(
   let engine!: GroupEngine;
   const routed: string[] = [];
   const stopped: string[] = [];
+  /** The Bots of each Archive. */
+  const stoppedBots: string[][] = [];
   const bots = new FakeBots(
     (botId) => reply(botId),
     (event) => engine.botEvent(event),
@@ -43,6 +45,7 @@ function setup(
   engine = new GroupEngine(db, {
     startRun: bots.startRun,
     stopRun: (_botId, runId) => void stopped.push(runId),
+    stopAll: (botIds) => void stoppedBots.push(botIds),
     route: async (text) => {
       routed.push(text);
       return options.route ?? null;
@@ -66,7 +69,7 @@ function setup(
     const config = engine.config()!;
     engine.configure({ ...config, group: { ...config.group, archived } });
   };
-  return { engine, bots, routed, stopped, archive };
+  return { engine, bots, routed, stopped, stoppedBots, archive };
 }
 
 describe("GroupEngine idempotency key", () => {
@@ -123,11 +126,11 @@ describe("GroupEngine idempotency key", () => {
 
 describe("GroupEngine archive (#50)", () => {
   it("stops the active reply, drops the queued replies, and adds no message", async () => {
-    const { engine, bots, stopped, archive } = setup("all");
+    const { engine, bots, stoppedBots, archive } = setup("all");
     await engine.userMessage("Hello");
     const before = engine.state().messages;
     archive(true);
-    expect(stopped).toEqual([bots.started[0]!.runId]);
+    expect(stoppedBots).toEqual([[COS.id, RESEARCH.id]]);
     await bots.drain();
     expect(engine.state()).toMatchObject({ messages: before, working: [] });
     expect(bots.started).toHaveLength(1);
@@ -158,12 +161,12 @@ describe("GroupEngine archive (#50)", () => {
   });
 
   it("stops a Run again when the archive came before the Run existed", async () => {
-    const { engine, bots, stopped, archive } = setup("lead");
+    const { engine, bots, stopped, stoppedBots, archive } = setup("lead");
     const sent = engine.userMessage("Hello");
     archive(true);
-    expect(stopped).toHaveLength(1);
+    expect(stoppedBots).toHaveLength(1);
     await sent;
-    expect(stopped).toEqual([bots.started[0]!.runId, bots.started[0]!.runId]);
+    expect(stopped).toEqual([bots.started[0]!.runId]);
   });
 
   it("adds no notice when the archive comes while a Bot starts", async () => {

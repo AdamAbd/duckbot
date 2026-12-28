@@ -19,8 +19,9 @@ import { rpc } from "../hub/errors";
 import type { UserHub } from "../hub/user-hub";
 import { errorFields, logEvent } from "../observability/log";
 import { cardLine, Conversation, CONVERSATION_RETRY_SECONDS } from "../surfaces/conversation";
+import { SurfaceWork } from "../surfaces/surface-work";
 import { encodeSyncEvent, SYNC_EVENTS } from "../surfaces/ws-hub";
-import type { StartSurfaceRunInput, SurfaceRunEvent } from "../team/surface";
+import type { SurfaceRunEvent } from "../team/surface";
 import { GroupEngine, type GroupConfig } from "./group-engine";
 
 /**
@@ -33,6 +34,12 @@ export class GroupDO extends Agent<HarnessEnv> {
   private engineInstance: GroupEngine | null = null;
   private conversationInstance: Conversation | null = null;
   private destroyed = false;
+  private readonly work = new SurfaceWork({
+    kind: "group",
+    id: () => this.ids.groupId,
+    bot: (botId) => this.bot(botId),
+    keepAlive: (work) => this.keepAliveWhile(work),
+  });
 
   override onStart(): void {
     migrateDurableObject(this.ctx.storage, schema.migrations);
@@ -54,8 +61,9 @@ export class GroupDO extends Agent<HarnessEnv> {
       migrateDurableObject(this.ctx.storage, schema.migrations);
       const db = drizzle(this.ctx.storage, { schema });
       this.engineInstance = new GroupEngine(db, {
-        startRun: (botId, input) => this.startRun(botId, input),
-        stopRun: (botId, runId) => this.background(async () => (await this.bot(botId)).stopSurfaceRun(runId)),
+        startRun: (botId, input) => this.work.start(botId, input),
+        stopRun: (botId, runId) => this.work.stopRun(botId, runId),
+        stopAll: (botIds) => this.work.stopAll(botIds),
         route: (text, members) => this.route(text, members),
         changed: () => {
           this.broadcast(encodeSyncEvent(SYNC_EVENTS.groupUpdated, { groupId: this.ids.groupId }));
@@ -112,10 +120,6 @@ export class GroupDO extends Agent<HarnessEnv> {
     );
   }
 
-  private async startRun(botId: string, input: StartSurfaceRunInput) {
-    return (await this.bot(botId)).startSurfaceRun(input);
-  }
-
   private async route(text: string, members: ReadonlyArray<MemberBot>): Promise<string[] | null> {
     const lead = this.engine().config()?.group.leadBotId ?? members[0]?.id;
     if (!lead) return null;
@@ -136,7 +140,13 @@ export class GroupDO extends Agent<HarnessEnv> {
   // ------------------------------------------------------------------ RPC
 
   async configure(group: GroupView, userFirstName: string, introduce: boolean): Promise<void> {
-    return rpc(() => this.engine().configure({ group, userFirstName } satisfies GroupConfig, { introduce }));
+    return rpc(() => {
+      if (!group.archived) {
+        this.destroyed = false;
+        this.work.open();
+      }
+      this.engine().configure({ group, userFirstName } satisfies GroupConfig, { introduce });
+    });
   }
 
   async removeMember(botId: string, nextLeadBotId: string | null): Promise<void> {
@@ -191,6 +201,13 @@ export class GroupDO extends Agent<HarnessEnv> {
   /** From a member `BotAgent` (Surface Run progress). */
   async surfaceEvent(event: SurfaceRunEvent): Promise<void> {
     await this.engine().botEvent(event);
+  }
+
+  /** Delete, first step: stop all work for this Group. Safe to repeat. */
+  async stopWork(): Promise<void> {
+    this.work.close();
+    this.engine().close();
+    await this.work.settled();
   }
 
   /** Delete: drop every message (the Worker deletes the D1 rows). */

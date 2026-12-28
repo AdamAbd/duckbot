@@ -33,6 +33,8 @@ function setup(reply: (botId: string) => string = (id) => `Reply from ${id}`, me
   const db = testDoDb(schema, schema.migrations);
   const desk: PutDeskItemInput[] = [];
   const stopped: string[] = [];
+  /** The Bots of each Archive. */
+  const stoppedBots: string[][] = [];
   let engine!: ChannelEngine;
   const bots = new FakeBots(
     (botId) => reply(botId),
@@ -41,6 +43,7 @@ function setup(reply: (botId: string) => string = (id) => `Reply from ${id}`, me
   engine = new ChannelEngine(db, {
     startRun: bots.startRun,
     stopRun: (_botId, runId) => void stopped.push(runId),
+    stopAll: (botIds) => void stoppedBots.push(botIds),
     putDesk: async (item) => {
       desk.push(item);
     },
@@ -57,7 +60,7 @@ function setup(reply: (botId: string) => string = (id) => `Reply from ${id}`, me
     createdAt: new Date().toISOString(),
   };
   engine.configure({ channel }, { welcome: true });
-  return { engine, bots, desk, channel, stopped };
+  return { engine, bots, desk, channel, stopped, stoppedBots };
 }
 
 describe("ChannelEngine", () => {
@@ -219,13 +222,13 @@ describe("ChannelEngine", () => {
   });
 
   it("an archived Channel stops the active reply and takes no post from a User, a Bot, or a Task (#50)", async () => {
-    const { engine, bots, channel, stopped, desk } = setup(undefined, [
+    const { engine, bots, channel, stoppedBots, desk } = setup(undefined, [
       { ...RESEARCH, subscriptions: ["new-thread", "label-change", "task-ready"] },
       CODE,
     ]);
     const threadId = await engine.postThread({ markdown: "Compare plans." });
     engine.configure({ channel: { ...channel, archived: true } });
-    expect(stopped).toEqual([bots.started[0]!.runId]);
+    expect(stoppedBots).toEqual([[RESEARCH.id, CODE.id]]);
     await bots.drain();
     await expect(engine.botReply(threadId, CODE.id, "Late")).rejects.toThrow("[conflict] This Channel is archived");
     await expect(engine.continueRounds(threadId, 3)).rejects.toThrow("[conflict] This Channel is archived");
@@ -238,12 +241,12 @@ describe("ChannelEngine", () => {
   });
 
   it("stops a Run again when the archive came before the Run existed (#50)", async () => {
-    const { engine, bots, channel, stopped } = setup();
+    const { engine, bots, channel, stopped, stoppedBots } = setup();
     const sent = engine.postThread({ markdown: "Compare plans." });
     engine.configure({ channel: { ...channel, archived: true } });
-    expect(stopped).toHaveLength(1);
+    expect(stoppedBots).toHaveLength(1);
     await sent;
-    expect(stopped).toEqual([bots.started[0]!.runId, bots.started[0]!.runId]);
+    expect(stopped).toEqual([bots.started[0]!.runId]);
   });
 
   it("the Bots read the name and the description of the Channel (#50)", async () => {

@@ -62,9 +62,11 @@ export interface GroupConfig {
 }
 
 export interface GroupPorts {
-  startRun(botId: string, input: StartSurfaceRunInput): Promise<StartSurfaceRunResult>;
-  /** Archive: stop this reply. The Group does not wait for the answer. */
+  startRun(botId: string, input: StartSurfaceRunInput & { runId: string }): Promise<StartSurfaceRunResult>;
+  /** Stop this reply. The Group does not wait for the answer. */
   stopRun(botId: string, runId: string): void;
+  /** Archive and Delete: stop all work of these Bots for this Group. The Group does not wait for the answer. */
+  stopAll(botIds: string[]): void;
   /** `auto` mode: Background Model routing (Bot slugs). Null = could not decide. */
   route(text: string, members: ReadonlyArray<MemberBot>): Promise<string[] | null>;
   /** Tell connected Surfaces to refetch (`duckbot.group-updated`). */
@@ -145,15 +147,29 @@ export class GroupEngine {
       this.set(STATE.former, { ...this.former(), ...Object.fromEntries(left.map((m) => [m.id, m.name])) });
     }
     this.set(STATE.config, config);
-    if (config.group.archived) this.stopReplies();
+    if (config.group.archived && !before?.group.archived) this.stopWork(config);
     if (isNew && options.introduce) this.introduce(config);
     this.ports.changed();
   }
 
-  /** Without its `work` row, a late event of a reply adds no message. */
-  private stopReplies(): void {
+  /** Delete: first as Archive, so that nothing new starts. If a later step fails, the Group stays archived here. */
+  close(): void {
+    const config = this.config();
+    if (!config) return;
+    const closed = { ...config, group: { ...config.group, archived: true } };
+    this.set(STATE.config, closed);
+    this.stopWork(closed);
+    this.ports.changed();
+  }
+
+  /**
+   * Without its `work` row, a late event of a reply adds no message. A Run that ended has no row, but the work
+   * that it handed to another Bot can continue. So each Bot that is or was a member gets the stop.
+   */
+  private stopWork(config: GroupConfig): void {
     this.db.delete(schema.queue).run();
-    for (const w of this.db.delete(schema.work).returning().all()) this.ports.stopRun(w.botId, w.runId);
+    this.db.delete(schema.work).run();
+    this.ports.stopAll([...new Set([...config.group.members.map((m) => m.id), ...Object.keys(this.former())])]);
   }
 
   private former(): Record<string, string> {

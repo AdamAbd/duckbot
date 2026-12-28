@@ -66,9 +66,11 @@ export interface ChannelConfig {
 }
 
 export interface ChannelPorts {
-  startRun(botId: string, input: StartSurfaceRunInput): Promise<StartSurfaceRunResult>;
-  /** Archive: stop this reply. The Channel does not wait for the answer. */
+  startRun(botId: string, input: StartSurfaceRunInput & { runId: string }): Promise<StartSurfaceRunResult>;
+  /** Stop this reply. The Channel does not wait for the answer. */
   stopRun(botId: string, runId: string): void;
+  /** Archive and Delete: stop all work of these Bots for this Channel. The Channel does not wait for the answer. */
+  stopAll(botIds: string[]): void;
   putDesk(item: PutDeskItemInput): Promise<void>;
   changed(threadId: string | null): void;
   now(): number;
@@ -122,12 +124,25 @@ export class ChannelEngine {
       this.set("formerNames", { ...this.former(), ...Object.fromEntries(left.map((m) => [m.id, m.name])) });
     }
     this.set("config", config);
-    if (config.channel.archived) {
-      // Without its `work` row, a late event of a reply adds no post.
-      for (const w of this.db.delete(schema.work).returning().all()) this.ports.stopRun(w.botId, w.runId);
-    }
+    if (config.channel.archived && !before?.channel.archived) this.stopWork(config);
     if (isNew && options.welcome) this.welcome(config.channel);
     this.ports.changed(null);
+  }
+
+  /** Delete: first as Archive, so that nothing new starts. If a later step fails, the Channel stays archived here. */
+  close(): void {
+    const config = this.config();
+    if (!config) return;
+    const closed = { channel: { ...config.channel, archived: true } };
+    this.set("config", closed);
+    this.stopWork(closed);
+    this.ports.changed(null);
+  }
+
+  /** As in a Group: without its `work` row, a late event of a reply adds no post. */
+  private stopWork(config: ChannelConfig): void {
+    this.db.delete(schema.work).run();
+    this.ports.stopAll([...new Set([...config.channel.members.map((m) => m.id), ...Object.keys(this.former())])]);
   }
 
   /** Files that a Bot could not read in full, by file id. */
