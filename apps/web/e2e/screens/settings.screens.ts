@@ -152,7 +152,11 @@ describe("Apps and Vault", () => {
       url: `${s.servers.fakeUrl}/mcp/review`,
       authSecretName: "RECORDS_TOKEN",
     });
-    await s.shoot("11-apps-and-vault", "apps", { path: settings("apps"), ready: hasText("Connected") });
+    await s.shoot("11-apps-and-vault", "apps", { path: settings("apps"), ready: hasText("2 connected") });
+    await s.shoot("11-apps-and-vault", "connected-apps", {
+      path: settings("apps&show=connected"),
+      ready: hasText("Records"),
+    });
     await s.shoot("11-apps-and-vault", "app-search", { path: settings("apps&q=lin"), ready: hasText("Linear") });
     await s.shoot("11-apps-and-vault", "add-mcp", { path: settings("apps&add=mcp"), ready: hasText("Server URL") });
     await s.shoot("11-apps-and-vault", "review-mcp-tools", {

@@ -107,9 +107,13 @@ Desktop and web Surfaces use one calm shell:
   - **What the User has:** A button at the top right shows the count, for example `5 connected`. It opens a page with the same layout, without the moving rows. An App that needs the User is first.
   - **Details:** One page for each App shows what it can do by Action Class, the Bots that use it, its source, and its accounts. Before the User connects it, the picture shows a Bot at work. After that, the picture shows three prompts, and each prompt starts a chat.
   - **Catalog source:** Duck Bot has its own catalog file. The owner updates it with a script that reads the Composio list, and examines it before a release. `Most used` uses the Composio order. The number of Apps comes from the file.
+    - **Files:** `packages/domain/src/app-catalog.gen.ts` has at most 250 Apps, and more only for an App with its own Duck Bot text. It has no App that works without sign-in.
+    - **Update:** The owner saves their own key in the shell with `read -rs COMPOSIO_API_KEY && export COMPOSIO_API_KEY`, runs `vp run web#apps:update`, and examines `git diff`. The key never goes into the repository. If a request fails, the script changes nothing.
+    - **Order:** The first file comes from the public Composio documentation, which does not give its order. Thus the list has the title `More Apps`. After the first update by the owner, the file has the usage order and the title is `Most used`.
+    - **Same layout for other lists:** `Catalog`, `CatalogSection`, and `CatalogCard` in `packages/ui` have no App data. Skills and Bots give them their own cards, categories, and button.
   - **Composio Key:** The catalog stays open without a key. A card at the bottom offers `Add key`. `Connect` asks for the key only when the App needs Composio. Duck Bot tests the key, saves it in Vault, and then opens the sign-in page of the App. A rejected key is not saved. The User replaces the key in `Vault`.
   - **Dialogs:** A mobile sheet has a grabber and no ×. It closes when the User drags it down or taps outside. A desktop dialog has ×.
-  - **Planned (M23):** The current code shows Apps in one searchable grid. It has no details pages.
+  - **Planned (M23):** The current code has no details pages ([#78](https://github.com/AdamAbd/duckbot/issues/78)). `Disconnect` and `Add another account` are in the menu of each App in the connected list.
 - **Skills tab:** A Skill has no logo. It shows its publisher.
   - **Catalog:** Topic cards are first, each with an icon. `Official` is the first card and `All topics` is the last card. Desktop shows six cards and mobile shows four. The most installed Skills follow in a ranked list. `Add` opens the details page.
   - **Search:** One field accepts words or a GitHub link. On mobile, it is at the bottom.

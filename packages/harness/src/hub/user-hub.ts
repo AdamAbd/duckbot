@@ -8,7 +8,9 @@ import {
   ComposioTriggerEvent,
   ConfirmMcpToolsInput,
   CreateSecretRequestInput,
-  DEFAULT_APP_CATALOG,
+  APP_CATALOG,
+  appName,
+  appUsageRank,
   DeskFilter,
   deskItemNotifies,
   deskSectionFor,
@@ -1596,12 +1598,15 @@ export class UserHub extends Agent<HarnessEnv> {
 
   async appCatalog(): Promise<AppCatalogItem[]> {
     const apps = await this.listApps();
-    const known = new Map(DEFAULT_APP_CATALOG.map((c) => [c.toolkit, c]));
-    for (const a of apps)
-      if (!known.has(a.toolkit)) known.set(a.toolkit, { toolkit: a.toolkit, name: a.name, description: "" });
-    return [...known.values()].map((c) => ({
+    const connected = new Set(apps.filter((a) => a.status === "connected").map((a) => a.toolkit));
+    const listed = new Set(APP_CATALOG.map((c) => c.toolkit));
+    const others = apps
+      .filter((a) => !listed.has(a.toolkit))
+      .map((a) => ({ toolkit: a.toolkit, name: a.name, category: null, description: "" }));
+    return [...APP_CATALOG, ...others].map((c) => ({
       ...c,
-      connected: apps.some((a) => a.toolkit === c.toolkit && a.status === "connected"),
+      connected: connected.has(c.toolkit),
+      usageRank: appUsageRank(c.toolkit),
     }));
   }
 
@@ -1613,7 +1618,7 @@ export class UserHub extends Agent<HarnessEnv> {
   private async connectAppImpl(toolkit: string): Promise<AppConnectLink> {
     const link = await this.withSession({}, (c, s) => c.link(s, toolkit));
     const nowMs = Date.now();
-    const name = DEFAULT_APP_CATALOG.find((c) => c.toolkit === toolkit)?.name ?? toolkit;
+    const name = appName(toolkit);
     const existing = this.db.select().from(schema.apps).where(eq(schema.apps.toolkit, toolkit)).get();
     if (!existing) {
       this.db
@@ -1650,7 +1655,7 @@ export class UserHub extends Agent<HarnessEnv> {
     const newlyConnected: string[] = [];
     for (const c of connected) {
       const existing = this.db.select().from(schema.apps).where(eq(schema.apps.toolkit, c.toolkit)).get();
-      const name = DEFAULT_APP_CATALOG.find((x) => x.toolkit === c.toolkit)?.name ?? c.toolkit;
+      const name = appName(c.toolkit);
       if (!existing) {
         this.db
           .insert(schema.apps)

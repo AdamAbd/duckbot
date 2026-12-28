@@ -217,8 +217,8 @@ These rules apply to all groups today:
 
 [Gap brief](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2255-421865)
 
-- **Routes:** `?settings=apps`, `?settings=apps&q=<query>`, `?settings=apps&add=mcp`, `?settings=apps&mcp=<id>`, `?settings=vault`.
-- **Planned routes:** `?settings=apps&view=connected` ([#77]), `?settings=apps&app=<id>` ([#78]), `?settings=apps&add=key` ([#78]).
+- **Routes:** `?settings=apps`, `?settings=apps&show=connected`, `?settings=apps&q=<query>`, `?settings=apps&add=mcp`, `?settings=apps&mcp=<id>`, `?settings=vault`.
+- **Planned routes:** `?settings=apps&app=<id>` ([#78]), `?settings=apps&add=key` ([#78]).
 - **Actions:**
   - Apps: save the Composio Key, search, filter by category, Connect, Reconnect, Add another account, Disconnect.
   - Custom MCP: add a server, confirm the Action Class of each tool, Save, Disconnect.

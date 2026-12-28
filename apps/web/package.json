@@ -20,6 +20,7 @@
     "screens": "vp test run --config vitest.screens.config.ts",
     "screens:compare": "node e2e/screens/compare.ts",
     "measure": "vp test run --config vitest.measure.config.ts",
+    "apps:update": "node scripts/update-app-catalog.ts",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {

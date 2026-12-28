@@ -30,6 +30,7 @@ export function SettingsModal({
   actionVariant,
   children,
   bottomBar,
+  fill = false,
   showIndex,
   onShowIndex,
   onLogOut,
@@ -81,54 +82,61 @@ export function SettingsModal({
               loading={action.loading}
               loadingLabel={action.loadingLabel}
             >
+              {action.media}
               {action.label}
             </Button>
           ) : (
             <View className="size-11" />
           )}
         </View>
-        <ScrollView
-          key={page ? pageKey : "index"}
-          className="min-h-0 flex-1"
-          contentContainerClassName="flex-col gap-6 px-4 pt-2 pb-6"
-          keyboardShouldPersistTaps="handled"
-        >
-          {page ? (
-            <>
-              {description ? <Text className="text-muted-foreground">{description}</Text> : null}
-              {children}
-            </>
-          ) : (
-            <>
-              {groups.map((group) => (
-                <View key={group.label} className="flex-col gap-2">
-                  <SectionHeader title={group.label} />
+        {page && fill ? (
+          <View key={pageKey} className="min-h-0 flex-1">
+            {children}
+          </View>
+        ) : (
+          <ScrollView
+            key={page ? pageKey : "index"}
+            className="min-h-0 flex-1"
+            contentContainerClassName="flex-col gap-6 px-4 pt-2 pb-6"
+            keyboardShouldPersistTaps="handled"
+          >
+            {page ? (
+              <>
+                {description ? <Text className="text-muted-foreground">{description}</Text> : null}
+                {children}
+              </>
+            ) : (
+              <>
+                {groups.map((group) => (
+                  <View key={group.label} className="flex-col gap-2">
+                    <SectionHeader title={group.label} />
+                    <ListCard>
+                      {group.tabs.map((t) => (
+                        <ListRow
+                          key={t.value}
+                          media={t.icon}
+                          title={t.label}
+                          value={t.attention ?? t.status}
+                          valueTone={t.attention ? "warning" : "muted"}
+                          chevron
+                          onSelect={() => {
+                            onTabChange(t.value);
+                            setPage(true);
+                          }}
+                        />
+                      ))}
+                    </ListCard>
+                  </View>
+                ))}
+                {onLogOut ? (
                   <ListCard>
-                    {group.tabs.map((t) => (
-                      <ListRow
-                        key={t.value}
-                        media={t.icon}
-                        title={t.label}
-                        value={t.attention ?? t.status}
-                        valueTone={t.attention ? "warning" : "muted"}
-                        chevron
-                        onSelect={() => {
-                          onTabChange(t.value);
-                          setPage(true);
-                        }}
-                      />
-                    ))}
+                    <ListRow media={<Icon as={LogOut} />} title="Log out" onSelect={onLogOut} />
                   </ListCard>
-                </View>
-              ))}
-              {onLogOut ? (
-                <ListCard>
-                  <ListRow media={<Icon as={LogOut} />} title="Log out" onSelect={onLogOut} />
-                </ListCard>
-              ) : null}
-            </>
-          )}
-        </ScrollView>
+                ) : null}
+              </>
+            )}
+          </ScrollView>
+        )}
         {/* The bar keeps clear of the system bar itself. */}
         {bar ? <ActionBar>{bar}</ActionBar> : <View style={{ height: insets.bottom }} />}
       </KeyboardAvoidingView>

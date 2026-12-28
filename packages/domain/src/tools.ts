@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AppCategory } from "./app-catalog";
 import { ModelVendor } from "./brain";
 import { Id, Slug, Timestamp } from "./ids";
 import { ActionClass } from "./policy";
@@ -65,6 +66,9 @@ export const AppCatalogItem = z.object({
   name: z.string().min(1).max(80),
   description: z.string().max(500).default(""),
   connected: z.boolean(),
+  category: AppCategory.nullable().default(null),
+  /** Position by usage, from 0. `null` when the catalog file has no usage order. */
+  usageRank: z.number().int().min(0).nullable().default(null),
 });
 export type AppCatalogItem = z.infer<typeof AppCatalogItem>;
 
@@ -77,17 +81,6 @@ export const AppConnectLink = z.object({
 export type AppConnectLink = z.infer<typeof AppConnectLink>;
 
 export const APP_LINK_TTL_MS = 10 * 60_000;
-
-/** A small built-in catalog so Settings `Apps` works before the first Composio search. */
-export const DEFAULT_APP_CATALOG: ReadonlyArray<{ toolkit: string; name: string; description: string }> = [
-  { toolkit: "gmail", name: "Gmail", description: "Read, draft, and send email." },
-  { toolkit: "googlecalendar", name: "Google Calendar", description: "Read and change calendar events." },
-  { toolkit: "googledrive", name: "Google Drive", description: "Find and read files." },
-  { toolkit: "notion", name: "Notion", description: "Read and edit pages." },
-  { toolkit: "github", name: "GitHub", description: "Issues, pull requests, and repositories." },
-  { toolkit: "slack", name: "Slack", description: "Read and post messages." },
-  { toolkit: "linear", name: "Linear", description: "Issues and projects." },
-];
 
 /** Composio BYOK Key binding (Vault). */
 export const COMPOSIO_KEY_NAME = "COMPOSIO_API_KEY";

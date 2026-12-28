@@ -126,7 +126,7 @@ In a window below 1024 px, the right panel covers the page until the User closes
 
 Open the Settings Modal on any route using `?settings=<tab>` (full-screen on mobile; `?settings` opens the mobile settings list). The text in `Search settings` is not in the URL.
 
-The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `add=skill`, `add=cloud`, `slot`, `q` (Apps, and Models on a phone), `mcp`, `review`, and `pair`. It has no `general`, `bots`, or `email` tab. An unknown value of `settings` opens Account, and an unknown parameter opens the first page of the tab. The other parameters below are planned for M11, M23, M27, M28, and M35 to M47:
+The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `add=skill`, `add=cloud`, `slot`, `q` (Apps, and Models on a phone), `show` (Apps), `mcp`, `review`, and `pair`. It has no `general`, `bots`, or `email` tab. An unknown value of `settings` opens Account, and an unknown parameter opens the first page of the tab. The other parameters below are planned for M11, M23, M27, M28, and M35 to M47:
 
 - `?settings` — The list of tabs, on mobile and in a web window below 768 px. A wider window shows Account beside the list
 - `?settings=account` — Account: name, picture, and email, then one row for each part, and log out
@@ -155,7 +155,7 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `
 - `?settings=models&add=provider` — Add a new Model vendor and save its BYOK Key
 - `?settings=models&add=provider&type=custom` — Add a vendor with its own address (M36)
 - `?settings=apps` — App catalog. The button at the top opens connected Apps
-- `?settings=apps&view=connected` — Connected Apps. An App that needs the User is first
+- `?settings=apps&show=connected` — Connected Apps and custom MCP servers. An App that needs the User is first. The name is `show`, because `view` belongs to Tasks and to the Bot Panel
 - `?settings=apps&app=<id>` — One App: accounts, tools by Action Class, Bots, and vendor information
 - `?settings=apps&add=key` — Add the Composio BYOK Key (dialog on desktop, bottom sheet on mobile)
 - `?settings=apps&q=<query>` — Filtered App catalog search results
@@ -198,6 +198,8 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `
 - **`pages`:** the first page, then the detail pages. `when` has the parameters that open a detail page, and the first match opens. `reads` has more parameters, for example `q`. A page gets them in `params` and opens another page with `open({ provider: "openai" })`. `back` is necessary only when Back does not go to the first page.
 - **Header action:** the page calls `useHeaderAction`.
 - **`BottomBar`:** controls below a page on a phone, for example the search and `+` of Models. It gets `params` and `open`, so it keeps the search in `q`.
+- **Header action:** the page calls `useHeaderAction`. `media` shows logos before the label. Keep its value with `useMemo`.
+- **`fill`:** the page fills the height, and scrolls its own content. The catalog uses it to keep the mobile search bar at the bottom.
 - **`useStatus`:** the short value and the text of the amber dot. Read data that the app has already, with `useCached`. `Apps` and `Models` read their list one time when Settings opens, because their dot must show before the User opens the tab. Do not add a poll. The text says what the User must do, because a color alone is not sufficient.
 - **`settings`:** the names that `Search settings` finds (#69).
 - **Notifications:** remove `mobileOnly` from its entry to show the tab on each Surface, and remove `NotificationsSection` from the Account page. Both current links then open it.
