@@ -36,6 +36,7 @@ import {
   modelKey,
   modelType,
   AdvancedSlot,
+  type AdvancedModels,
   ADVANCED_SLOT_VENDORS,
   usedModels,
   ModelSlot,
@@ -1258,14 +1259,7 @@ export class UserHub extends Agent<HarnessEnv> {
     }
     const saved = await this.getModelSlots();
     await this.assertChatModels(slots, saved);
-    for (const slot of AdvancedSlot.options) {
-      const model = changedModel(slots.advanced?.[slot], saved.advanced?.[slot]);
-      if (!model) continue;
-      await this.assertModelType([model], slot);
-      if (!ADVANCED_SLOT_VENDORS[slot].includes(model.vendor))
-        throw new HubConflictError(`Duck Bot cannot use a ${slot} model of this provider yet.`);
-      if (!(await this.hasModelKey(model.vendor))) throw new ModelKeyMissingError(model.vendor);
-    }
+    await this.assertAdvancedModels(slots.advanced, saved.advanced);
     // An older app sends no Advanced Models, so the saved ones stay. Read them again: they can change during the checks.
     const advanced = { ...(await this.getModelSlots()).advanced, ...slots.advanced };
     const next = Object.keys(advanced).length ? { ...slots, advanced } : slots;
@@ -1281,6 +1275,23 @@ export class UserHub extends Agent<HarnessEnv> {
     return rpc(async () => {
       const changed = ModelSlot.options.flatMap((slot) => changedModel(next[slot], saved[slot]) ?? []);
       await this.assertModelType(changed, "chat");
+    });
+  }
+
+  /**
+   * Refuse an Advanced Model of the wrong type, of a provider that Duck Bot cannot call for the slot, or without a
+   * BYOK Key. Also for one Bot. A slot that keeps its Model from `saved` stays valid.
+   */
+  async assertAdvancedModels(next: AdvancedModels = {}, saved: AdvancedModels = {}): Promise<void> {
+    return rpc(async () => {
+      for (const slot of AdvancedSlot.options) {
+        const model = changedModel(next[slot], saved[slot]);
+        if (!model) continue;
+        await this.assertModelType([model], slot);
+        if (!ADVANCED_SLOT_VENDORS[slot].includes(model.vendor))
+          throw new HubConflictError(`Duck Bot cannot use a ${slot} model of this provider yet.`);
+        if (!(await this.hasModelKey(model.vendor))) throw new ModelKeyMissingError(model.vendor);
+      }
     });
   }
 

@@ -462,7 +462,12 @@ it("accepts only a Decision Model as the Decision Model, and keeps it for an old
     ["openrouter", "openai/gpt-image-2", "is not a decision model"],
     ["google", "gemini-decision-1", "cannot use a decision model of this provider"],
   ] as const)
-    await expect(hub.setModelSlots({ ...chat, advanced: { decision: model(vendor, id) } })).rejects.toThrow(error);
+    for (const save of [
+      () => hub.setModelSlots({ ...chat, advanced: { decision: model(vendor, id) } }),
+      // The same check for the own Model of one Bot.
+      () => hub.assertAdvancedModels({ decision: model(vendor, id) } as never),
+    ])
+      await expect(save()).rejects.toThrow(error);
   expect(await hub.getModelSlots()).toEqual(chat);
 
   const saved = { ...chat, advanced: { decision } };

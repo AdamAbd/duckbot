@@ -18,7 +18,9 @@ import {
   botAgentName,
   parseBotAgentName,
   presetPolicy,
+  resolveAdvancedModel,
   resolveBrain,
+  withAdvancedOverrides,
   quotedEmail,
   emailOf,
   isTriggerChange,
@@ -2774,16 +2776,26 @@ export class BotAgent extends Agent<HarnessEnv> {
     return this.saveSettings({ ...current, policy: applyPolicyUpdate(current.policy, input) });
   }
 
-  /** Per-Bot Brain overrides (Main, Background, Backup Model and Effort). */
+  /** Per-Bot Brain overrides (Main, Background, Backup Model and Effort, and the Advanced Models). */
   async setBrain(raw: unknown): Promise<BotSettings> {
     return rpc(() => this.setBrainImpl(raw));
   }
 
   private async setBrainImpl(raw: unknown): Promise<BotSettings> {
-    const brain = BrainOverrides.parse(raw);
-    if (brain.main || brain.background || brain.backup)
-      await (await this.hub()).assertChatModels(brain, this.settings().brain);
-    return this.saveSettings({ ...this.settings(), brain });
+    const { advanced: input, ...brain } = BrainOverrides.parse(raw);
+    const saved = this.settings().brain;
+    if (brain.main || brain.background || brain.backup) await (await this.hub()).assertChatModels(brain, saved);
+    if (input) {
+      const own = withAdvancedOverrides(saved.advanced, undefined);
+      await (await this.hub()).assertAdvancedModels(withAdvancedOverrides(own, input), own);
+    }
+    // An older app sends no Advanced Models, so the own ones stay. Read them again: they can change during the checks.
+    const current = this.settings();
+    const advanced = withAdvancedOverrides(current.brain.advanced, input);
+    return this.saveSettings({
+      ...current,
+      brain: Object.keys(advanced).length ? { ...brain, advanced } : brain,
+    });
   }
 
   /** Connecting an App ends the read-only first look: the Bot moves to "Ask for changes". */
@@ -3886,7 +3898,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   /**
-   * `auto` Responder Mode: select the Bots that reply (Group lead only). The Decision Model is first. When it
+   * `auto` Responder Mode: select the Bots that reply (Group lead only). The Decision Model of this Bot is first. When it
    * is not set, not sure, or fails, the Background Model decides. The answer is only a list of members.
    */
   async routeGroup(text: string, members: MemberBot[], groupId: string): Promise<GroupRoute> {
@@ -3912,7 +3924,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   private async decideGroup(text: string, members: MemberBot[], signal: AbortSignal): Promise<string[] | null> {
     try {
       const hub = await this.hub();
-      const ref = (await hub.getModelSlots()).advanced?.decision?.model;
+      const ref = resolveAdvancedModel(await hub.getModelSlots(), this.settings().brain, "decision")?.model;
       if (!ref) return null;
       const endpoint = resolveDecisionEndpoint(this.env, ref);
       const access = await this.vendorAccess(ref.vendor, endpoint.baseURL, new SecretLedger());

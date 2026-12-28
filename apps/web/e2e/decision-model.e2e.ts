@@ -7,7 +7,8 @@ import { startServers, type Servers } from "./servers";
 /**
  * The Decision Model (M37-2): the User selects it in Settings, and it selects the Bots that reply in a Group in
  * `Auto` mode. `emulate` answers its requests. The Echo Model is the Background Model: it selects the first Bot
- * when the message names none, so a reply of the second Bot is a choice of the Decision Model.
+ * when the message names none, so a reply of the second Bot is a choice of the Decision Model. The lead Bot can have
+ * its own choice in the Bot Panel (M37-3).
  */
 
 const COS = "chief-of-staff";
@@ -163,4 +164,40 @@ it("the Decision Model selects the Bot, and the Background Model decides when it
   expect(traffic.join("\n")).not.toContain(KEY);
   expect(servers.logs()).not.toContain(KEY);
   expect(servers.logs()).not.toContain("plan the launch");
+});
+
+it("the lead Bot keeps its own Decision Model, and `Default` uses the choice in Settings again", async () => {
+  const text = "Sure, plan the launch";
+  const setGlobal = async (model: typeof JEV | null) =>
+    api.setModelSlots({ ...(await api.getModelSlots()), advanced: { decision: model && { model } } });
+  /** Select one row of the picker in the Bot Panel, and wait until the server has the choice. */
+  const choose = async (label: string, saved: object | undefined) => {
+    b.open(`${servers.webUrl}/chat/${COS}?panel=profile&view=models`);
+    b.waitFor(`!!${trigger("Decision model")}`, 60_000);
+    click(trigger("Decision model"));
+    // The row of `Default` also has the name of the Model in Settings.
+    click(
+      `[...(${PICKER}?.querySelectorAll('[role="radiogroup"][aria-label="Decision model"] [role="radio"]') ?? [])].find((e) => __name(e).startsWith("${label}"))`,
+    );
+    await expect.poll(async () => (await api.getBotSettings(COS)).brain.advanced, { timeout: 15_000 }).toEqual(saved);
+  };
+
+  await choose("Jev 1.16", { decision: { model: JEV } });
+  await setGlobal(null);
+  expect(await whoReplies(text)).toBe("research-bot");
+  // An older app saves the Bot without the Advanced Models.
+  await api.setBotBrain(COS, {});
+  expect(await whoReplies(text)).toBe("research-bot");
+
+  await choose("Default", undefined);
+  expect(await whoReplies(text)).toBe(COS);
+  await setGlobal(JEV);
+  expect(await whoReplies(text)).toBe("research-bot");
+
+  await choose("None", { decision: null });
+  expect(await whoReplies(text)).toBe(COS);
+  await expect(
+    api.setBotBrain(COS, { advanced: { decision: { model: { vendor: "openrouter", model: "example/chat" } } } }),
+  ).rejects.toMatchObject({ status: 409, code: "conflict" });
+  expect((await api.getBotSettings(COS)).brain.advanced).toEqual({ decision: null });
 });

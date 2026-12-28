@@ -27,6 +27,7 @@ import { ClaudeControls, CodexControls, decodeModel, encodeModel, NONE_VALUE } f
 import { errorMessage, Logo, NotReady, SearchField, showError } from "./parts";
 
 const FAVORITES = "favorites";
+const DEFAULT_VALUE = "__default";
 const AGENT = "agent:";
 const isAgent = (source: string) => source.startsWith(AGENT);
 
@@ -53,6 +54,11 @@ export interface SlotPickerProps {
   vendors: VendorEntry[];
   /** The first choice of a slot that can be empty: `Same as main`, `None`, or `Default` for one Bot. */
   empty?: string;
+  /**
+   * For an Advanced Model of one Bot: the choice in Settings. `Default` is then the first choice and removes the own
+   * one. An absent slot is `Default`, and `null` is `None`.
+   */
+  defaultModel?: ModelRef | null;
   /** An Advanced Model has no Effort. These lines are in its place. */
   about?: { title: string; text: string }[];
   /** Phone: providers in a row, and Effort below the Models. */
@@ -75,6 +81,7 @@ export function SlotPicker({
   slots,
   vendors: allVendors,
   empty,
+  defaultModel,
   about,
   phone,
   pending,
@@ -107,9 +114,9 @@ export function SlotPicker({
   const favoritesPane = !searching && source === FAVORITES;
   const vendor = vendors.find((v) => v.vendor === source);
 
-  const setModel = (model: ModelRef | null) =>
+  const setModel = (model: ModelRef | null | undefined) =>
     onChange((saved) => {
-      if (isAdvancedSlot(slot)) return { ...saved, advanced: { ...saved.advanced, [slot]: model ? { model } : null } };
+      if (isAdvancedSlot(slot)) return { ...saved, advanced: { ...saved.advanced, [slot]: model ? { model } : model } };
       const old = saved[slot];
       // Start from the level that the User sees, not from a saved level that the old Model does not support.
       const effort = old ? (nearestEffort(old.model, old.effort, catalog) ?? old.effort) : "medium";
@@ -142,7 +149,19 @@ export function SlotPicker({
   );
   const isOnTop = (row: (typeof found)[number]) => onTop.has(modelKey(row.ref));
   const rows = [...found.filter(isOnTop), ...(favoritesPane ? [] : found.filter((row) => !isOnTop(row)))];
-  const selected = agent ? "" : current ? encodeModel(current) : empty ? NONE_VALUE : "";
+  const ownNone = advanced !== null && slots.advanced?.[advanced] === null;
+  // `None` is for one Bot only when it differs from `Default`, or when it is the saved choice.
+  const choices: { value: string; label: string; note?: string }[] =
+    defaultModel === undefined
+      ? empty
+        ? [{ value: NONE_VALUE, label: empty }]
+        : []
+      : [
+          { value: DEFAULT_VALUE, label: "Default", note: defaultModel ? modelLabel(defaultModel.model) : "Not set" },
+          ...(defaultModel || ownNone ? [{ value: NONE_VALUE, label: "None" }] : []),
+        ];
+  const unset = defaultModel !== undefined && ownNone ? NONE_VALUE : (choices[0]?.value ?? "");
+  const selected = agent ? "" : current ? encodeModel(current) : unset;
   // A phone needs 44 px for a finger. `hitSlop` makes an item only higher, not wider.
   const round = phone ? "size-11 rounded-full p-0" : "size-9 rounded-full p-0";
   const line = `h-auto ${phone ? "min-h-11" : "min-h-9"} w-full justify-start gap-2.5 px-2.5 font-normal`;
@@ -184,14 +203,19 @@ export function SlotPicker({
     </Button>
   );
 
-  const emptyItem = empty ? (
-    <ToggleGroupItem value={NONE_VALUE} className={line}>
+  const firstItems = choices.map(({ value, label, note }) => (
+    <ToggleGroupItem key={value} value={value} className={line}>
       <Text as="span" className="min-w-0 flex-1 text-left text-sm">
-        {empty}
+        {label}
       </Text>
-      {selected === NONE_VALUE ? <Icon as={Check} /> : null}
+      {note ? (
+        <Text as="span" className="min-w-0 truncate text-sm text-muted-foreground">
+          {note}
+        </Text>
+      ) : null}
+      {selected === value ? <Icon as={Check} /> : null}
     </ToggleGroupItem>
-  ) : null;
+  ));
 
   const models = (
     <>
@@ -206,7 +230,7 @@ export function SlotPicker({
                 : `${vendor.label} · Key missing`
               : title}
       </Text>
-      {rows.length > 0 || (empty && !searching) ? (
+      {rows.length > 0 || (choices.length > 0 && !searching) ? (
         <ToggleGroup
           type="single"
           orientation="vertical"
@@ -214,11 +238,11 @@ export function SlotPicker({
           value={selected}
           onValueChange={(next: string) => {
             // An empty value is a second press on the Model in use.
-            if (next) setModel(next === NONE_VALUE ? null : decodeModel(next));
+            if (next) setModel(next === DEFAULT_VALUE ? undefined : next === NONE_VALUE ? null : decodeModel(next));
           }}
           className="w-full flex-col items-stretch gap-1"
         >
-          {searching ? null : emptyItem}
+          {searching ? null : firstItems}
           {rows.map(({ v, ref }) => {
             const key = encodeModel(ref);
             const favorite = starred.has(modelKey(ref));
@@ -307,7 +331,7 @@ export function SlotPicker({
         }}
         className="w-full flex-col items-stretch gap-1"
       >
-        {emptyItem}
+        {firstItems}
         <ToggleGroupItem value={shownAgent} className={line}>
           <Logo app={AGENT_LOGOS[shownAgent]} name={CODING_AGENT_LABELS[shownAgent]} />
           <Text as="span" className="min-w-0 flex-1 text-left text-sm">

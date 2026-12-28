@@ -1,5 +1,14 @@
 import { expect, it } from "vite-plus/test";
-import { interactiveBrain, ModelSlots, resolveBrain, standInModel, usedModels } from "./brain";
+import {
+  BrainOverrides,
+  interactiveBrain,
+  ModelSlots,
+  resolveAdvancedModel,
+  resolveBrain,
+  standInModel,
+  usedModels,
+  withAdvancedOverrides,
+} from "./brain";
 import { ComputerAction } from "./coding";
 const main = { model: { vendor: "openai", model: "demo" }, effort: "medium" } as const;
 const slots = ModelSlots.parse({
@@ -45,4 +54,28 @@ it("keeps old saved settings valid, and drops an Advanced Model slot that it doe
   expect(parsed).toEqual({ ...old, advanced: { decision } });
   expect(usedModels(parsed)).toEqual([main.model, decision.model]);
   expect(usedModels({ ...parsed, advanced: { decision: null } })).toEqual([main.model]);
+});
+
+it("gives a Bot its own Advanced Model, no Model, or the global one", () => {
+  const jev = (version: string) => ({ model: { vendor: "openrouter", model: `typesafe/jev-${version}` } }) as const;
+  const global = (version: string) => ({ ...slots, advanced: { decision: jev(version) } });
+  const used = (version: string, brain: BrainOverrides) =>
+    resolveAdvancedModel(global(version), brain, "decision")?.model.model ?? null;
+  for (const version of ["1.13", "1.16"]) {
+    expect(used(version, {})).toBe(`typesafe/jev-${version}`);
+    expect(used(version, { advanced: { decision: jev("1.10") } })).toBe("typesafe/jev-1.10");
+    expect(used(version, { advanced: { decision: null } })).toBeNull();
+  }
+  expect(resolveAdvancedModel(slots, {}, "decision")).toBeNull();
+  // Old saved settings of a Bot.
+  expect(BrainOverrides.parse({ main })).toEqual({ main });
+});
+
+it("changes only the Advanced Models that a request has, and `default` removes the own choice", () => {
+  const decision = { model: { vendor: "openrouter", model: "typesafe/jev-1.16" } } as const;
+  expect(withAdvancedOverrides({ decision }, undefined)).toEqual({ decision });
+  expect(withAdvancedOverrides({ decision }, {})).toEqual({ decision });
+  expect(withAdvancedOverrides({ decision }, { decision: null })).toEqual({ decision: null });
+  expect(withAdvancedOverrides({ decision }, { decision: "default" })).toEqual({});
+  expect(withAdvancedOverrides(undefined, { decision })).toEqual({ decision });
 });

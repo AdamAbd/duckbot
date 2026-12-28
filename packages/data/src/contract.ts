@@ -456,7 +456,8 @@ export const API = {
     path: "/api/bots/:bot/brain",
     body: BrainOverrides,
     response: BotSettings,
-    summary: "Per-Bot Main/Background/Backup Model and Effort overrides (empty = global defaults).",
+    summary:
+      "Per-Bot Main/Background/Backup Model and Effort overrides (empty = global defaults). An absent Advanced Model does not change, `default` removes the own choice, and `null` means no Model.",
   }),
   suggestions: route({
     method: "GET",

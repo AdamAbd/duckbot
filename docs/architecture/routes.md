@@ -309,7 +309,7 @@ The earlier names `view=brain` and `view=computer` open `Models` and `Computers`
 
 Bot Panel drill-ins add `&view=<name>` (or `&export=memory` for export). On a phone, each Memory page is a drawer over the `Memory` tab, and Back returns to that tab. The other pages open in the drawer of the panel:
 
-- `/chat/<bot>?panel=profile&view=models` — Per-Bot Model Slots (`Main Model`, `Background Model`, `Backup Model`), Effort overrides, and Advanced Models ([M37](../roadmap/phase-3-models.md))
+- `/chat/<bot>?panel=profile&view=models` — Per-Bot Model Slots (`Main Model`, `Background Model`, `Backup Model`), Effort overrides, and the Advanced Models. The code has `Decision Model`. [M37](../roadmap/phase-3-models.md) adds the others
 - `/chat/<bot>?panel=profile&view=apps` — Per-Bot App toggles
 - `/chat/<bot>?panel=profile&view=apps&app=<id>` — One App: one switch for each account ([M35](../roadmap/phase-3-apps.md))
 - `/chat/<bot>?panel=profile&view=skills` — Per-Bot Skill toggles

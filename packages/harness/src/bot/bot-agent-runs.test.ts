@@ -20,6 +20,7 @@ import {
   ECHO_MODEL_ID,
   type RunOrigin,
   type UpdatePolicyInput,
+  type AdvancedModels,
 } from "@duckbot/domain";
 import type { ModelMessage } from "@tanstack/ai";
 import { fakeText } from "@tanstack/ai/testing";
@@ -121,6 +122,8 @@ function setup() {
   const mcp: McpTurnTool[] = [];
   /** Paired Desktops of the User. */
   const desktops: Array<{ id: string; presence: string; folders: Array<{ path: string; name: string }> }> = [];
+  /** Checks of own Advanced Models: the new ones and the saved ones. */
+  const advancedChecks: Array<[AdvancedModels, AdvancedModels]> = [];
   const hub = fake({
     executeAppTool: async (_slug: string, _args: unknown, config: { toolkits?: string[] }) => {
       appToolkits.push(config.toolkits);
@@ -132,6 +135,10 @@ function setup() {
     getTimezone: async () => user.timezone,
     assertChatModels: async (next: { main?: { model: { model: string } } }) => {
       if (next.main?.model.model === "paint") throw new Error("[conflict] paint is not a chat model.");
+    },
+    assertAdvancedModels: async (next: AdvancedModels, saved: AdvancedModels) => {
+      advancedChecks.push([next, saved]);
+      if (next.decision?.model.model === "paint") throw new Error("[conflict] paint is not a decision model.");
     },
     putDeskItem: async (item: PutDeskItemInput) => {
       await answer();
@@ -274,6 +281,7 @@ function setup() {
   const turn = (runId: string) => db.select().from(schema.turns).where(eq(schema.turns.runId, runId)).get();
   const run = (id: string) => db.select().from(schema.runs).where(eq(schema.runs.id, id)).get();
   return {
+    advancedChecks,
     hub,
     apps,
     appCalls,
@@ -490,6 +498,23 @@ describe("Selection of the Bots in a Group (#209)", () => {
     await bot.setPaused(true);
     answer(answers(0.01, 0.99));
     expect(await result).toEqual(["research-bot"]);
+  });
+
+  it("uses the own choice of the lead Bot, also `None`, and `default` uses the global one again", async () => {
+    const asked: string[] = [];
+    const { bot, route } = start((init) => {
+      asked.push(JSON.parse(String(init.body)).model);
+      return answers(0.99, 0.01);
+    });
+    const own = { model: { vendor: "openrouter", model: "typesafe/jev-1.13" } };
+    await bot.setBrain({ advanced: { decision: own } });
+    expect(await route()).toEqual(["chief-of-staff"]);
+    await bot.setBrain({ advanced: { decision: null } });
+    expect(await route()).toEqual(["research-bot"]);
+    expect(asked).toEqual(["typesafe/jev-1.13"]);
+    await bot.setBrain({ advanced: { decision: "default" } });
+    expect(await route()).toEqual(["chief-of-staff"]);
+    expect(asked).toEqual(["typesafe/jev-1.13", "typesafe/jev-1.16"]);
   });
 
   it("Auto-Review never asks the Decision Model", async () => {
@@ -2945,6 +2970,25 @@ describe("Apps, Skills and folders of one Bot", () => {
     await bot.setBrain(main("gpt-5.5"));
     await expect(bot.setBrain(main("paint"))).rejects.toThrow("[conflict] paint is not a chat model");
     expect((await bot.getSettings()).brain).toEqual(main("gpt-5.5"));
+  });
+
+  it("keeps an own Advanced Model when an older app saves the Bot, and refuses a Model of a different type", async () => {
+    const t = setup();
+    const bot = t.boot();
+    const jev = (model: string) => ({ model: { vendor: "openrouter", model } });
+    const brain = async () => (await t.boot().getSettings()).brain;
+    await bot.setBrain({ advanced: { decision: jev("jev") } });
+    const main = { model: { vendor: "openai", model: "gpt-5.5" }, effort: "medium" };
+    // An older app does not know `advanced`.
+    await bot.setBrain({ main });
+    expect(await brain()).toEqual({ main, advanced: { decision: jev("jev") } });
+    await expect(bot.setBrain({ advanced: { decision: jev("paint") } })).rejects.toThrow("[conflict] paint");
+    expect(await brain()).toEqual({ main, advanced: { decision: jev("jev") } });
+    expect(t.advancedChecks.at(-1)).toEqual([{ decision: jev("paint") }, { decision: jev("jev") }]);
+    await bot.setBrain({ advanced: { decision: null } });
+    expect(await brain()).toEqual({ advanced: { decision: null } });
+    await bot.setBrain({ advanced: { decision: "default" } });
+    expect(await brain()).toEqual({});
   });
 
   it("keeps the computer and the folder of a Bot after a restart and after other changes", async () => {

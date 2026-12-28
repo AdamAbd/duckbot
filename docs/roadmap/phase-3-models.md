@@ -2,7 +2,7 @@
 
 [Models flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180814) · Code and vendor check 24 December 2026
 
-**Status:** The owner approved the Settings layout on 24 December 2026. It is in the Figma library and in lanes 10.01 to 10.08. The Models page of each Bot is in lanes 12.10 and 12.13 of the [Bot settings flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180828). The owner also made the four decisions below. The owner approved the chat screens for M37 and M44 on the same day. The milestones M36, M37, and M44 are still a proposal. No Development Plan board exists yet. The Models of a provider are in groups by type ([#204](https://github.com/AdamAbd/duckbot/issues/204)). The global Decision Model selects the Bots in a Group ([#209](https://github.com/AdamAbd/duckbot/issues/209)). The other work of M37 and M44 has not started.
+**Status:** The owner approved the Settings layout on 24 December 2026. It is in the Figma library and in lanes 10.01 to 10.08. The Models page of each Bot is in lanes 12.10 and 12.13 of the [Bot settings flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180828). The owner also made the four decisions below. The owner approved the chat screens for M37 and M44 on the same day. The milestones M36, M37, and M44 are still a proposal. No Development Plan board exists yet. The Models of a provider are in groups by type ([#204](https://github.com/AdamAbd/duckbot/issues/204)). The global Decision Model selects the Bots in a Group ([#209](https://github.com/AdamAbd/duckbot/issues/209)). Each Bot can have its own Advanced Models ([#211](https://github.com/AdamAbd/duckbot/issues/211)). The other work of M37 and M44 has not started.
 
 **Goal:** The User sees only the options that each Model supports. The User can also select Models for decisions, images, and voice.
 
@@ -156,6 +156,15 @@ Check the Model IDs again before work starts.
 | Image | `openaiImage`, `geminiImage`, `openRouterImage` | [TanStack AI](https://github.com/tanstack/ai/blob/main/docs/media/image-generation-advanced.md) |
 | Speech | `openaiSpeech`, `elevenlabsSpeech` | [TanStack AI](https://github.com/tanstack/ai/blob/main/docs/media/text-to-speech.md) |
 | Transcription | `openaiTranscription`. The limit is 25 MB for each file | [TanStack AI](https://github.com/tanstack/ai/blob/main/docs/media/transcription-advanced.md) |
+
+### Rules for the Advanced Models of one Bot
+
+Decisions for [#211](https://github.com/AdamAbd/duckbot/issues/211) (28 December 2026). The owner can change them.
+
+- The lead Bot of a Group selects the Bots, so its choice of the Decision Model counts. This applies also when the lead Bot is not one of the Bots that reply.
+- `None` is a choice of its own: this Bot uses no Model, also when Settings has one. Figma does not show it. The picker has it after `Default`, only when Settings has a Model or `None` is the saved choice.
+- When Settings has no Model, a Bot on `Default` shows `Not set`.
+- Each later slot uses the same saved data and the same list. Its ticket adds the slot to `AdvancedSlot` and adds its options, for example a voice, to `AdvancedAssignment`.
 
 ### Rules for the Decision Model
 

@@ -1,9 +1,9 @@
-import { AdvancedSlot } from "@duckbot/domain";
+import { AdvancedSlot, type ModelSlots } from "@duckbot/domain";
 import { Box, Collapsible, CollapsibleContent, CollapsibleTrigger, Icon, Text, useIsMobile } from "@duckbot/ui";
 import { ChevronDown, ChevronUp, ListChecks, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import { MODEL_LOGOS, modelLabel, vendorLabel } from "./catalog";
 import { Logo } from "./parts";
-import { PickerButton } from "./slot-cards";
+import { CardBody, PickerButton, type Choice } from "./slot-cards";
 import { SlotPicker, type SlotPickerProps } from "./slot-picker";
 
 const ROWS: Record<
@@ -99,5 +99,50 @@ export function AdvancedModels({ open, onOpenChange, slot, onSlot, ...picker }: 
           : null}
       </CollapsibleContent>
     </Collapsible>
+  );
+}
+
+/** The Advanced Models of one Bot in an open list (Figma 12.10 J22, 12.13 N18). `slots` has only its own choices. */
+export function AdvancedList({
+  defaults,
+  slot,
+  onSlot,
+  ...picker
+}: Omit<AdvancedModelsProps, "open" | "onOpenChange"> & { defaults: ModelSlots }) {
+  const phone = useIsMobile();
+  return (
+    <Box className="w-full overflow-hidden rounded-surface border border-border bg-card shadow-solid-card">
+      {AdvancedSlot.options.map((id, i) => {
+        const { title, about, ...card } = ROWS[id];
+        const own = picker.slots.advanced?.[id];
+        const global = defaults.advanced?.[id]?.model ?? null;
+        const model = own === undefined ? global : own?.model;
+        const choice: Choice = model
+          ? {
+              logo: { app: MODEL_LOGOS[model.vendor] ?? null, name: vendorLabel(model.vendor) },
+              name: modelLabel(model.model),
+              ...(own === undefined ? { options: "Default" } : {}),
+            }
+          : { name: own === null ? "None" : "Not set" };
+        return (
+          <Box key={id} className="px-4">
+            {i > 0 ? <Box className="h-px w-full bg-divider" /> : null}
+            <PickerButton
+              title={title}
+              phone={phone}
+              align="end"
+              className="w-full flex-row gap-3 rounded-none border-0 px-0 py-3 shadow-none"
+              open={slot === id}
+              onOpenChange={(next) => onSlot(next ? id : null)}
+              picker={
+                <SlotPicker slot={id} title={title} defaultModel={global} about={about} phone={phone} {...picker} />
+              }
+            >
+              <CardBody card={{ title, ...card }} choice={choice} stacked />
+            </PickerButton>
+          </Box>
+        );
+      })}
+    </Box>
   );
 }

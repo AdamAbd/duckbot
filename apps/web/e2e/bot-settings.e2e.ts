@@ -136,7 +136,8 @@ afterAll(() => {
 describe("Models of one Bot", () => {
   it("shows the three cards of Settings, with Default first in the picker", async () => {
     await open("models", "Default uses your choice in Settings.");
-    for (const card of ["Main model", "Background model", "Backup model"]) expect(text(card)()).toBe(true);
+    for (const card of ["Main model", "Background model", "Backup model", "Decision model"])
+      expect(text(card)()).toBe(true);
     shot("models");
     a.js(
       `([...document.querySelectorAll("button")].find((b) => __visible(b) && b.textContent.includes("Main model")).click(), true)`,

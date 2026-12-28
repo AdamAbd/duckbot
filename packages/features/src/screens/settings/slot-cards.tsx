@@ -59,7 +59,7 @@ const effortLabel = (value: SlotAssignment, catalog: ModelCatalog) => {
   return effort ? EFFORT_LABELS[effort] : "No effort";
 };
 
-interface Choice {
+export interface Choice {
   logo?: { app: AppLogoName | null; name: string };
   name: string;
   options?: string;
@@ -96,7 +96,15 @@ function slotChoice(slot: ModelSlot, slots: ModelSlots, catalog: ModelCatalog, e
   return { name: slot === "backup" ? empty! : "Choose a model" };
 }
 
-function CardBody({ card, choice, stacked }: { card: (typeof CARDS)[number]; choice: Choice; stacked: boolean }) {
+export function CardBody({
+  card,
+  choice,
+  stacked,
+}: {
+  card: Pick<(typeof CARDS)[number], "title" | "description" | "icon">;
+  choice: Choice;
+  stacked: boolean;
+}) {
   const head = (
     <>
       <Text as="span" className="text-left text-sm font-medium">
