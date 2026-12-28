@@ -94,18 +94,38 @@ function useAppConnect() {
   return { start, waiting, connecting: connect.isPending ? connect.variables : null, error };
 }
 
+/** The User opened a sign-in page in the last 10 minutes and did not finish it. */
+const isSigningIn = (c: AppConnection) =>
+  c.status !== "connected" && Date.now() - Date.parse(c.updatedAt) < LINK_TTL_MS;
+
+/** Finish a sign-in that started on another page: that page took its poll with it. */
+function useFinishSignIn(connections: AppConnection[], paused: boolean) {
+  const { mutate } = useRefreshApps();
+  const connectionsRef = useRef(connections);
+  connectionsRef.current = connections;
+  const active = !paused && connections.some(isSigningIn);
+  useEffect(() => {
+    if (!active) return;
+    const timer = setInterval(() => {
+      if (connectionsRef.current.some(isSigningIn)) mutate();
+      else clearInterval(timer);
+    }, POLL_MS);
+    return () => clearInterval(timer);
+  }, [active, mutate]);
+}
+
 /** Every way to connect an App: the sign-in, and the Composio key before it when there is none. */
 function useConnectFlow(configured: boolean) {
   const { start, waiting, connecting, error } = useAppConnect();
   const save = useSaveSecret();
   const qc = useQueryClient();
-  const [keyDialog, setKeyDialog] = useState<{ then?: string } | null>(null);
+  const [keyDialog, setKeyDialog] = useState<{ connectNext?: string } | null>(null);
   return {
     waiting,
     connecting,
     error,
     addKey: () => setKeyDialog({}),
-    connect: (toolkit: string) => (configured ? void start(toolkit) : setKeyDialog({ then: toolkit })),
+    connect: (toolkit: string) => (configured ? void start(toolkit) : setKeyDialog({ connectNext: toolkit })),
     dialog: keyDialog ? (
       <KeyDialog
         service="composio"
@@ -120,7 +140,7 @@ function useConnectFlow(configured: boolean) {
               onSuccess: () => {
                 setKeyDialog(null);
                 void qc.invalidateQueries({ queryKey: queryKeys.apps });
-                if (keyDialog.then) void start(keyDialog.then);
+                if (keyDialog.connectNext) void start(keyDialog.connectNext);
               },
             },
           )
@@ -187,11 +207,11 @@ function NoResults({ onAddCustom }: { onAddCustom: () => void }) {
 }
 
 /** `5 connected` with three logos. It opens the connected list. */
-function useConnectedButton(connections: AppConnection[], servers: McpServerInfo[], onOpen: () => void) {
+function useConnectedButton(connections: AppConnection[], servers: McpServerInfo[] | undefined, onOpen: () => void) {
   // The User never finished the first sign-in of an App without this date.
   const signedIn = connections.filter((c) => c.connectedAt !== null || c.status === "connected");
-  const logos = signedIn
-    .map((c) => appLogo(c.toolkit))
+  // Google Drive, Docs and Sheets have the same logo.
+  const logos = [...new Set(signedIn.map((c) => appLogo(c.toolkit)))]
     .filter((logo) => logo !== null)
     .slice(0, 3)
     .join(" ");
@@ -206,11 +226,14 @@ function useConnectedButton(connections: AppConnection[], servers: McpServerInfo
       ) : null,
     [logos],
   );
-  useHeaderAction(
-    connections.length + servers.length > 0
-      ? { label: `${signedIn.length + servers.length} connected`, media, onAction: onOpen }
-      : null,
-  );
+  const count = signedIn.length + (servers?.length ?? 0);
+  // Without the MCP servers the number is not known.
+  const label = !servers
+    ? "Connected Apps"
+    : count > 0
+      ? `${count} connected`
+      : `${connections.length} ${connections.length === 1 ? "needs" : "need"} sign-in`;
+  useHeaderAction(connections.length > 0 || count > 0 ? { label, media, onAction: onOpen } : null);
 }
 
 interface AppsPageProps {
@@ -233,7 +256,7 @@ export function AppsPage({
   const flow = useConnectFlow(apps.data?.configured ?? false);
   const catalog = apps.data?.catalog ?? [];
   const connections = new Map(apps.data?.connections.map((c) => [c.toolkit, c]));
-  useConnectedButton(apps.data?.connections ?? [], mcp.data ?? [], onOpenConnected);
+  useConnectedButton(apps.data?.connections ?? [], mcp.data, onOpenConnected);
   if (apps.isError) return <NotLoaded onRetry={() => apps.refetch()} />;
 
   const card = (app: AppCatalogItem) => {
@@ -349,6 +372,8 @@ interface ConnectedRow {
   name: string;
   category: string | null;
   needsUser: boolean;
+  /** It worked before and needs a new sign-in. It is the first one. */
+  expired: boolean;
   card: React.ReactNode;
 }
 
@@ -374,6 +399,7 @@ export function ConnectedAppsPage({
   const flow = useConnectFlow(apps.data?.configured ?? false);
   const [category, setCategory] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<AppConnection | null>(null);
+  useFinishSignIn(apps.data?.connections ?? [], flow.waiting !== null);
   if (apps.isError) return <NotLoaded onRetry={() => apps.refetch()} />;
 
   const categoryOf = new Map(apps.data?.catalog.map((a) => [a.toolkit, a.category]));
@@ -419,6 +445,7 @@ export function ConnectedAppsPage({
       name: c.name,
       category: categoryOf.get(c.toolkit) ?? null,
       needsUser: c.status !== "connected",
+      expired: c.status === "needs-sign-in" && c.connectedAt !== null,
       card: appCard(c),
     })),
     ...(mcp.data ?? []).map((server) => {
@@ -428,6 +455,7 @@ export function ConnectedAppsPage({
         name: server.name,
         category: CUSTOM.id,
         needsUser: line.needsUser,
+        expired: server.status === "needs-sign-in",
         card: (
           <CatalogCard
             key={server.id}
@@ -461,7 +489,7 @@ export function ConnectedAppsPage({
   // The User can disconnect the last App of the open category.
   const open = categories.some((c) => c.id === category) ? category : null;
   const shown = rows.filter((row) => (searching ? includes(row.name, q) : !open || row.category === open));
-  const needsUser = shown.filter((row) => row.needsUser);
+  const needsUser = shown.filter((row) => row.needsUser).sort((a, b) => Number(b.expired) - Number(a.expired));
   const working = shown.filter((row) => !row.needsUser);
   return (
     <>

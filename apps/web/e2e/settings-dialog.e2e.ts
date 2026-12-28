@@ -358,6 +358,9 @@ it("stops the moving names of the App catalog on hover, on touch, and with Reduc
   openSettings("settings=apps", "Start here");
   b.waitFor(`${style("animationPlayState")} === "running" && ${style("animationName")} === "catalog-names"`);
 
+  // Three rows of 36 px.
+  expect(b.js<number>(`document.querySelector('${names}').clientHeight`)).toBeGreaterThan(108);
+
   b.hover(names);
   b.waitFor(`${style("animationPlayState")} === "paused"`);
   mouse("move", "2", "2");

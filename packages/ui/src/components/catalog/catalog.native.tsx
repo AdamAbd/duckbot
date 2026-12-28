@@ -144,7 +144,15 @@ export function Catalog({
           <LoadingCatalog names={names.length > 0} />
         ) : (
           <>
-            {searching || names.length === 0 ? null : <Names names={names} onPick={onSearchChange} />}
+            {searching || names.length === 0 ? null : (
+              <Names
+                names={names}
+                onPick={(label) => {
+                  onCategoryChange?.(null);
+                  onSearchChange(label);
+                }}
+              />
+            )}
             {searching || categories.length === 0 ? null : (
               <ScrollView
                 horizontal

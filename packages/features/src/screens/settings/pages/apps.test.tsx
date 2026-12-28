@@ -104,8 +104,8 @@ it("counts what the User has, and lists an App that needs the User first", async
     {
       connections: [
         connection("gmail"),
-        connection("notion", "needs-sign-in"),
         connection("linear", "needs-sign-in", null),
+        connection("notion", "needs-sign-in"),
       ],
     },
     { connectApp, listMcpServers: async () => [server("connected", "read")] },
@@ -148,7 +148,7 @@ it("keeps the connected Apps when the MCP servers do not load", async () => {
 });
 
 it.each(["", "&show=connected"])("shows loading, then `Apps did not load`, and tries again (%s)", async (query) => {
-  let fail = (_: Error) => {};
+  let fail: (error: Error) => void = () => {};
   const listApps = vi
     .fn()
     .mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)))
@@ -165,4 +165,29 @@ it("sends the User from an empty connected list to the catalog", async () => {
   const href = open("&show=connected");
   fireEvent.click(await screen.findByRole("button", { name: "Browse Apps" }));
   expect(href.current).toBe("/tasks?view=board&settings=apps");
+});
+
+it("does not say `0 connected` after a first sign-in that did not finish", async () => {
+  open("", { connections: [connection("gmail", "needs-sign-in", null)] });
+  expect(await screen.findByRole("button", { name: "1 needs sign-in" })).toBeTruthy();
+});
+
+it("finishes a sign-in that started in the catalog", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const started = { ...connection("gmail", "needs-sign-in", null), updatedAt: new Date().toISOString() };
+    const refreshApps = vi.fn(async () => ({
+      configured: true,
+      catalog: CATALOG,
+      connections: [connection("gmail")],
+    }));
+    open("&show=connected", { connections: [started] }, { refreshApps });
+    expect(await section("Needs you")).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(await section("Connected")).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(9_000);
+    expect(refreshApps).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
 });

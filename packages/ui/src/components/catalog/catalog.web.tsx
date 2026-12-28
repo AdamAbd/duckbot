@@ -32,7 +32,8 @@ function Names({ names, onPick }: { names: readonly CatalogName[]; onPick: (labe
       data-slot="catalog-names"
       data-still={touched || undefined}
       onPointerDown={(e) => (e.pointerType === "mouse" ? undefined : setTouched(true))}
-      className="flex flex-col gap-2 overflow-hidden py-1"
+      // Without `shrink-0`, the scroll area makes the rows almost 0 px high.
+      className="flex shrink-0 flex-col gap-2 overflow-hidden py-1"
     >
       {nameRows(names).map((row) => (
         <div key={row[0]!.label} data-slot="catalog-track" className="flex w-max">
