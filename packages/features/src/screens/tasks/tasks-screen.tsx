@@ -29,6 +29,7 @@ import { FilterPill } from "../desk/filter-pill";
 import { ItemRemoved, PageFailure } from "../desk/page-recovery";
 import { useNavigation, useSearchUpdater } from "../../navigation";
 import { characterOf, hm, useBotIndex, useTimezone } from "../desk/shared";
+import { useChannelName } from "../bots/contacts";
 import { NewTaskDialog } from "./new-task-dialog";
 import { TaskPanelHost } from "./task-panel";
 import {
@@ -59,6 +60,7 @@ export function TasksScreen() {
   const updateSearch = useSearchUpdater();
   const bots = useBotIndex();
   const botsQuery = useBots();
+  const channelName = useChannelName();
   const timeZone = useTimezone();
   const [creating, setCreating] = useState(false);
   const { bot: botSlug, label } = nav.search;
@@ -113,7 +115,7 @@ export function TasksScreen() {
         title={t.title}
         {...(t.detailLine ? { detail: t.detailLine } : {})}
         {...(t.approval ? { attention: NEEDS_APPROVAL } : {})}
-        meta={cardMeta(t, byId)}
+        meta={cardMeta(t, byId, channelName)}
         {...(lease ? { lease } : {})}
         labels={t.labels}
         bot={bot?.name ?? "Your Bot"}
@@ -130,7 +132,7 @@ export function TasksScreen() {
     const bot = bots.byId.get(t.assignedBotId);
     const lines = [
       t.approval ? "" : t.detailLine,
-      ...cardMeta(t, byId),
+      ...cardMeta(t, byId, channelName),
       cardLease(t, now, (d) => hm(d, timeZone)),
       t.labels.join(", "),
     ].filter(Boolean);

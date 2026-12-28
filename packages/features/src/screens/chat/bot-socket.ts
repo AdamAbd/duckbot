@@ -1,6 +1,7 @@
 import type { SubscribeConnectionAdapter } from "@tanstack/ai-client";
 import { DUCKBOT_EVENTS, editForwardedProps, retryForwardedProps, syncFrame, type ApiClient } from "@duckbot/data";
-import type { MessageProject } from "./chat-uploads";
+import type { Quote } from "@duckbot/domain";
+import type { OutgoingMessage } from "./chat-uploads";
 
 /**
  * One persistent chat socket to a Bot's `BotAgent` DO (packages/data/src/ws.ts).
@@ -68,9 +69,11 @@ export function runFrame(input: SendTextInput & { resume?: unknown[]; parentRunI
   });
 }
 
-/** Tells the Bot in which Project a Coding Agent works. */
-export function projectProps(project: MessageProject | undefined): Record<string, unknown> | undefined {
-  return project ? { duckbot: { action: "project", ...project } } : undefined;
+const quoteProps = (quote: Quote | undefined) => (quote ? { duckbotQuote: quote } : {});
+
+/** Tells the Bot in which Project a Coding Agent works, and what the message replies to. */
+export function messageProps({ project, quote }: Pick<OutgoingMessage, "project" | "quote">): Record<string, unknown> {
+  return { ...(project ? { duckbot: { action: "project", ...project } } : {}), ...quoteProps(quote) };
 }
 
 function lastUserText(messages: ReadonlyArray<unknown>): string {
@@ -189,8 +192,10 @@ export class BotSocket {
     return this.sendText({ text: "", threadId, forwardedProps: retryForwardedProps() });
   }
 
-  edit(messageId: string, text: string, threadId = "main"): string {
-    return this.sendText({ text, threadId, forwardedProps: editForwardedProps(messageId) });
+  /** The message keeps only the Quote that comes here. */
+  edit(messageId: string, text: string, quote?: Quote, threadId = "main"): string {
+    const forwardedProps = { ...editForwardedProps(messageId), ...quoteProps(quote) };
+    return this.sendText({ text, threadId, forwardedProps });
   }
 
   abort(runId: string): void {

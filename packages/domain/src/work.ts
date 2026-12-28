@@ -78,6 +78,20 @@ export const TurnState = z.object({
 });
 export type TurnState = z.infer<typeof TurnState>;
 
+/** Work of a Bot that did not end yet, in any thread (Work Panel). Stop takes its `runId`. */
+export const ActiveWork = z.object({
+  runId: Id,
+  origin: RunOrigin,
+  /** `waiting`: an Approval needs the User. */
+  status: z.enum(["working", "waiting"]),
+  /** Plain sentence of the current step. Never thinking text, never Secret values. */
+  title: z.string().max(200),
+  /** The Desktop or Computer of its Coding Agent Run. Null: the work has no such Run. */
+  computerName: z.string().nullable(),
+  startedAt: Timestamp,
+});
+export type ActiveWork = z.infer<typeof ActiveWork>;
+
 /** `1 failed`, `2 failed`, or null. Bot prose never masks tool failures (harness.md §5). */
 export function errorBadgeLabel(failedSteps: number): string | null {
   return failedSteps > 0 ? `${failedSteps} failed` : null;

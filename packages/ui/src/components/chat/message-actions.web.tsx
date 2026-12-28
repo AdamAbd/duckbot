@@ -1,4 +1,15 @@
-import { Copy, Ellipsis, ListChecks, Pencil, RefreshCw, SmilePlus, TextCursor, X, type LucideIcon } from "lucide-react";
+import {
+  Copy,
+  Ellipsis,
+  ListChecks,
+  Pencil,
+  RefreshCw,
+  Reply,
+  SmilePlus,
+  TextCursor,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import {
   useEffect,
   useLayoutEffect,
@@ -32,6 +43,7 @@ import type {
 
 const ICONS: Record<MessageActionId, LucideIcon> = {
   react: SmilePlus,
+  reply: Reply,
   copy: Copy,
   "copy-part": TextCursor,
   "select-text": TextCursor,
@@ -49,6 +61,9 @@ const LIFTED_HEIGHT = 300;
 const ROW_HEIGHT = 44;
 /** The quick emojis above the lifted message, with their gap. */
 const QUICK_HEIGHT = 60;
+
+/** The actions of each message on the page. `MessageSelection` reads them for the selected words. */
+const actionsOf = new WeakMap<Element, readonly MessageAction[]>();
 
 const inPlace = (actions: readonly MessageAction[], place: MessageActionPlace) =>
   actions.filter((action) => action.places.includes(place));
@@ -93,6 +108,10 @@ export function MessageActions({ sender, actions, reactions = [], children, clas
     part.setAttribute("data-marked", "");
     return () => part.removeAttribute("data-marked");
   }, [part, canPick, menu, picked]);
+
+  useEffect(() => {
+    if (root.current) actionsOf.set(root.current, actions);
+  }, [actions]);
 
   const stopHold = () => {
     clearTimeout(hold.current?.timer);
@@ -601,11 +620,37 @@ function LiftedMessage({
 
 const BUBBLE = '[data-slot="bubble-content"]';
 const SELECTION_BAR_HEIGHT = 36;
+const letters = (text: string | null) => (text ?? "").replace(/\s/g, "");
+
+/** The message that has all the selected words, or `null` when some of them are outside its bubble. */
+function selectedMessage(box: HTMLElement, range: Range): Element | null {
+  const found = [...box.querySelectorAll(BUBBLE)].flatMap((bubble) => {
+    if (!range.intersectsNode(bubble)) return [];
+    const inside = document.createRange();
+    inside.selectNodeContents(bubble);
+    if (range.compareBoundaryPoints(Range.START_TO_START, inside) > 0)
+      inside.setStart(range.startContainer, range.startOffset);
+    if (range.compareBoundaryPoints(Range.END_TO_END, inside) < 0) inside.setEnd(range.endContainer, range.endOffset);
+    const words = letters(inside.toString());
+    return words ? [{ bubble, words }] : [];
+  });
+  if (found.length !== 1) return null;
+  const all = document.createElement("div");
+  all.append(range.cloneContents());
+  // The controls of a message are not text that the User can select.
+  for (const el of all.querySelectorAll('[data-slot="message-actions-bar"],[data-slot="message-reactions"]'))
+    el.remove();
+  return letters(all.textContent) === found[0]!.words
+    ? found[0]!.bubble.closest('[data-slot="message-actions"]')
+    : null;
+}
 
 /** Puts a small bar above the words that the User selects in the messages. */
 export function MessageSelection({ actions, children, className }: MessageSelectionProps) {
   const root = useRef<HTMLDivElement>(null);
-  const [bar, setBar] = useState<{ part: MessagePart; top: number; left: number } | null>(null);
+  const [bar, setBar] = useState<{ part: MessagePart; message: Element | null; top: number; left: number } | null>(
+    null,
+  );
 
   useEffect(() => {
     let pressing = false;
@@ -625,8 +670,9 @@ export function MessageSelection({ actions, children, className }: MessageSelect
       const above = words.top - area.top - SELECTION_BAR_HEIGHT - 8;
       setBar({
         part: found.part,
+        message: selectedMessage(box, found.range),
         top: Math.max(8, above),
-        left: Math.min(area.width - 60, Math.max(60, words.left + words.width / 2 - area.left)),
+        left: Math.min(area.width - 90, Math.max(90, words.left + words.width / 2 - area.left)),
       });
     };
     const listeners = new AbortController();
@@ -650,6 +696,9 @@ export function MessageSelection({ actions, children, className }: MessageSelect
     return () => listeners.abort();
   }, []);
 
+  const own = (bar?.message && actionsOf.get(bar.message)) || [];
+  const shown = inPlace([...own.filter(({ id }) => !actions.some((a) => a.id === id)), ...actions], "selection");
+
   return (
     <div ref={root} data-slot="message-selection" className={cn("relative flex min-h-0 flex-1 flex-col", className)}>
       {children}
@@ -661,7 +710,7 @@ export function MessageSelection({ actions, children, className }: MessageSelect
           style={{ top: bar.top, left: bar.left }}
           className="absolute z-20 flex h-9 -translate-x-1/2 items-center gap-0.5 rounded-surface border border-border bg-popover p-1 shadow-solid-menu select-none"
         >
-          {inPlace(actions, "selection").map((action) => {
+          {shown.map((action) => {
             const Icon = ICONS[action.id];
             return (
               <Button

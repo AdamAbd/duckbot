@@ -9,4 +9,4 @@ export {
   type BotPanelState,
   type MemoryDrill,
 } from "./bot-route";
-export { levelOptions, policyRows, policySummary, PRESET_OPTIONS, ACTION_CLASS_LABELS } from "./policy-model";
+export { levelOptions, policyRows, PRESET_OPTIONS, ACTION_CLASS_LABELS } from "./policy-model";

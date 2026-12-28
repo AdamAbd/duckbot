@@ -2,6 +2,7 @@ import { BaseTextAdapter } from "@tanstack/ai/adapters";
 import { EventType, type AdapterYieldChunk, type TextOptions } from "@tanstack/ai";
 import { codingTaskFits, type CodingAgent, type CodingExecutor, type DesktopView } from "@duckbot/domain";
 import type { SecretLedger } from "../permissions/redaction";
+import { QUOTE_START } from "./quotes";
 
 export function canChatOnDesktop(
   desktop: DesktopView | null,
@@ -93,7 +94,9 @@ export class AgentChat extends BaseTextAdapter<
         return text ? m.role + ": " + text : "";
       })
       .filter(Boolean);
-    const latest = history.pop() ?? "";
+    let latest = history.pop() ?? "";
+    // The Quote belongs to the newest message, not to the context, which can be cut.
+    if (history.at(-1)?.startsWith(`user: ${QUOTE_START}`)) latest = `${history.pop()}\n${latest}`;
     const prompt = [latest, this.instructions && "Bot instructions: " + this.instructions].filter(Boolean).join("\n\n");
     // Earlier messages only fill a short task.
     const remaining = 20000 - prompt.length - 40;

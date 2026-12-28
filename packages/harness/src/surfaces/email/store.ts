@@ -120,9 +120,9 @@ export class EmailStore {
     messageId: string;
     direction: "in" | "out";
     references: string[];
-  }): Promise<void> {
+  }): Promise<boolean> {
     const at = this.now().getTime();
-    await this.db.batch([
+    const [inserted] = await this.db.batch([
       this.db
         .prepare(
           'INSERT OR IGNORE INTO email_messages (user_id, message_id, email_thread_id, direction, "references", created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)',
@@ -137,6 +137,7 @@ export class EmailStore {
         ),
       this.db.prepare("UPDATE email_threads SET updated_at = ?1 WHERE id = ?2").bind(at, input.emailThreadId),
     ]);
+    return (inserted?.meta.changes ?? 0) > 0;
   }
 
   /** Newest message of a thread (the parent of a reply) with its ancestor chain. */

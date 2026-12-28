@@ -120,3 +120,14 @@ export function useNowAt(at: string | undefined): number {
   }, [at]);
   return now;
 }
+
+/** The current time. It ticks for a work timer, an Approval expiry, or a new day. */
+export function useNow(intervalMs: number | null): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (intervalMs === null) return;
+    const id = setInterval(() => setNow(Date.now()), intervalMs);
+    return () => clearInterval(id);
+  }, [intervalMs]);
+  return now;
+}

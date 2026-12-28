@@ -80,11 +80,15 @@ export function claimLine(task: Pick<Task, "lease">, now: Date, hm: (d: Date) =>
 }
 
 /** Muted meta lines of a card: waits on, Thread, PR. */
-export function cardMeta(task: TaskView, byId: ReadonlyMap<string, TaskView>): string[] {
+export function cardMeta(
+  task: TaskView,
+  byId: ReadonlyMap<string, TaskView>,
+  channelName: (slug: string) => string,
+): string[] {
   const lines: string[] = [];
   const open = openDependencies(task, byId);
   if (open > 0) lines.push(`Waits on ${open} ${open === 1 ? "task" : "tasks"}`);
-  if (task.thread) lines.push(`#${task.thread.channelSlug} thread`);
+  if (task.thread) lines.push(`#${channelName(task.thread.channelSlug)} thread`);
   if (task.link) {
     const label = linkLabel(task.link);
     if (label !== task.detailLine) lines.push(label);

@@ -99,7 +99,7 @@ function ChannelPage({ slug }: { slug: string }) {
         !channel ? undefined : channel.archived ? (
           <ArchivedComposer draftKey={`channel.${slug}`} label="This channel is archived." />
         ) : (
-          <SurfaceComposer draftKey={`channel.${slug}`} placeholder={`Message #${channel.slug}`} deliver={deliver} />
+          <SurfaceComposer draftKey={`channel.${slug}`} placeholder={`Message #${channel.name}`} deliver={deliver} />
         )
       }
       rightPanel={
@@ -137,34 +137,23 @@ function ChannelPage({ slug }: { slug: string }) {
 function ChannelTopBar({ channel }: { channel: ChannelView }) {
   const { slug } = channel;
   const nav = useNavigation();
-  const update = useUpdateChannel(slug);
+  const rename = useUpdateChannel(slug);
+  const archive = useUpdateChannel(slug);
   const remove = useDeleteChannel();
   return (
     <TopBar
-      identity={{ name: channel.slug }}
+      identity={{ name: channel.name }}
       onBack={() => nav.navigate("/chat")}
       actions={
         <SurfaceMenu
           kind="Channel"
-          name={`#${channel.slug}`}
+          name={channel.name}
           archived={channel.archived}
-          onRename={(name, done) =>
-            update.mutate(
-              { name },
-              {
-                onSuccess: (c) => {
-                  done();
-                  nav.navigate(`/channels/${c.slug}`, { replace: true });
-                },
-              },
-            )
-          }
-          renameError={update.variables?.name ? update.error : null}
-          onArchive={(archived) => update.mutate({ archived })}
-          onDelete={() => remove.mutate(slug, { onSuccess: () => nav.navigate("/desk", { replace: true }) })}
-          savingName={update.isPending && update.variables.name !== undefined}
-          removing={remove.isPending}
-          error={remove.error}
+          rename={rename}
+          onRename={(name, done) => rename.mutate({ name }, { onSuccess: done })}
+          remove={remove}
+          onDelete={() => remove.mutate(slug, { onSuccess: () => nav.navigate("/chat", { replace: true }) })}
+          onArchive={(archived) => archive.mutate({ archived }, { onError: showError })}
         />
       }
     />
@@ -224,7 +213,7 @@ function Post({ post, members, timeZone }: { post: ChannelPost; members: MemberI
 
 function ChannelThreads({ state, notice }: { state: ChannelState; notice: ReactNode }) {
   const { channel } = state;
-  useDocumentTitle(`#${channel.slug}`);
+  useDocumentTitle(`#${channel.name}`);
   const setSearch = useSearchUpdater();
   const time = useSurfaceTime();
   const members = useMemo(() => memberIndex(channel.members), [channel.members]);
@@ -260,7 +249,7 @@ function ChannelThreads({ state, notice }: { state: ChannelState; notice: ReactN
           {channel.description}
         </Text>
       ) : null}
-      <MessageList items={items} label={`#${channel.slug}`} />
+      <MessageList items={items} label={`#${channel.name}`} />
     </Box>
   );
 }
@@ -292,7 +281,7 @@ function ThreadPanelHost({
   const count = visibleReplies.length;
   return (
     <ThreadPanel
-      channel={`#${channel.slug}`}
+      channel={`#${channel.name}`}
       onClose={onClose}
       composer={
         !d ? undefined : channel.archived ? (
@@ -323,7 +312,7 @@ function ThreadPanelHost({
               <Post post={r} members={members} timeZone={time.timeZone} />
             </ChatTurn>
           ))}
-          {d.roundLimitReached ? (
+          {d.roundLimitReached && !channel.archived ? (
             <RoundLimit
               pending={more.isPending ? "continue" : summarySending ? "summary" : undefined}
               onContinue={() => (more.isPending ? undefined : more.mutate(3, { onError: showError }))}

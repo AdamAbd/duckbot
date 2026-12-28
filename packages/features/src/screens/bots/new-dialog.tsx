@@ -8,20 +8,22 @@ import {
   Field,
   FieldDescription,
   FieldLabel,
+  InlineEmpty,
   Input,
   Label,
+  Spinner,
   ToggleGroup,
   ToggleGroupItem,
 } from "@duckbot/ui";
 import { useState } from "react";
 import { useNavigation, useSearchUpdater } from "../../navigation";
-import { errorMessage } from "../settings/parts";
+import { RetryButton, errorMessage } from "../settings/parts";
 import { botCharacter } from "./contacts";
 
 /**
- * `?new=bot|group|channel` (Design Backlog: Bot, Group and Channel creation). The smallest flow
- * built from existing parts: one Dialog, a three-way toggle, a name, and member checkboxes.
- * A new Bot starts read-only; the User changes its Policy in the Bot Panel.
+ * `?new=bot`, `?new=group` (Figma D0701A) and `?new=channel` (Figma D0701C): three dialogs with their
+ * own name and button. The menu of `+` in the sidebar opens them. A new Bot starts read-only; the User
+ * changes its Policy in the Bot Panel.
  */
 
 export type NewKind = "bot" | "group" | "channel";
@@ -30,11 +32,33 @@ export function newKindOf(value: string | undefined): NewKind | null {
   return value === "bot" || value === "group" || value === "channel" ? value : null;
 }
 
-const TITLES: Record<NewKind, { title: string; description: string }> = {
-  bot: { title: "New Bot", description: "A new Bot starts read-only. Change its Policy in the Bot Panel." },
-  group: { title: "New Group", description: "Talk with two or more Bots at the same time." },
-  channel: { title: "New Channel", description: "A place where Bots post and reply in threads." },
-};
+const TEXTS = {
+  bot: {
+    title: "New Bot",
+    description: "A new Bot starts read-only. Change its Policy in the Bot Panel.",
+    name: "Name",
+    example: "Research Bot",
+    create: "Create",
+  },
+  group: {
+    title: "New Group",
+    description: "Talk with your Bots at the same time.",
+    name: "Group name",
+    example: "Launch team",
+    create: "Create Group",
+  },
+  channel: {
+    title: "New Channel",
+    description: "A place where Bots post and reply in Threads.",
+    name: "Channel name",
+    example: "pricing-desk",
+    create: "Create Channel",
+  },
+} satisfies Record<NewKind, Record<string, string>>;
+
+/** The server refuses fewer Bots. */
+const MIN_BOTS = { group: 2, channel: 1 };
+const MIN_TEXT = { group: "Select two or more Bots.", channel: "Select one or more Bots." };
 
 const CHARACTERS: readonly BotCharacter[] = ["research-bot", "code-bot", "chief-of-staff"];
 
@@ -61,8 +85,8 @@ export function NewDialog({ kind }: { kind: NewKind }) {
   const close = () => setSearch({ new: undefined });
   const pending = createBot.isPending || createGroup.isPending || createChannel.isPending;
   const error = createBot.error ?? createGroup.error ?? createChannel.error;
-  const minMembers = kind === "group" ? 2 : 1;
-  const ready = name.trim().length > 0 && (kind === "bot" || members.length >= minMembers);
+  const text = TEXTS[kind];
+  const ready = name.trim().length > 0 && (kind === "bot" || members.length >= MIN_BOTS[kind]);
 
   const submit = () => {
     if (!ready || pending) return;
@@ -89,11 +113,11 @@ export function NewDialog({ kind }: { kind: NewKind }) {
     <ActionDialog
       open
       onOpenChange={(open) => (open ? undefined : close())}
-      title={TITLES[kind].title}
-      description={TITLES[kind].description}
+      title={text.title}
+      description={text.description}
       error={error ? errorMessage(error) : null}
       primaryAction={{
-        label: "Create",
+        label: text.create,
         disabled: !ready,
         loading: pending,
         loadingLabel: "Creating…",
@@ -101,38 +125,24 @@ export function NewDialog({ kind }: { kind: NewKind }) {
       }}
     >
       <Box className="flex flex-col gap-5">
-        <ToggleGroup
-          type="single"
-          variant="track"
-          size="sm"
-          value={kind}
-          disabled={pending}
-          onValueChange={(v: string) => {
-            // A reset would forget the request that waits. The native ToggleGroup ignores `disabled`.
-            if (pending || !newKindOf(v)) return;
-            for (const request of [createBot, createGroup, createChannel]) request.reset();
-            setSearch({ new: v }, { replace: true });
-          }}
-          aria-label="What to create"
-        >
-          <ToggleGroupItem value="bot">Bot</ToggleGroupItem>
-          <ToggleGroupItem value="group">Group</ToggleGroupItem>
-          <ToggleGroupItem value="channel">Channel</ToggleGroupItem>
-        </ToggleGroup>
         <Field>
-          <FieldLabel htmlFor="new-name">Name</FieldLabel>
+          <FieldLabel htmlFor="new-name">{text.name}</FieldLabel>
           <Input
             id="new-name"
-            placeholder={kind === "bot" ? "Research Bot" : kind === "group" ? "Launch team" : "pricing-desk"}
+            maxLength={80}
+            placeholder={text.example}
             value={name}
             onChange={(e: ChangeEvent) => setName(e.target.value)}
           />
         </Field>
         {kind !== "group" ? (
           <Field>
-            <FieldLabel htmlFor="new-description">Description</FieldLabel>
+            <FieldLabel htmlFor="new-description">
+              {kind === "bot" ? "Description" : "Description (optional)"}
+            </FieldLabel>
             <Input
               id="new-description"
+              maxLength={kind === "bot" ? 500 : 300}
               placeholder={kind === "bot" ? "Finds sources and checks facts." : "What this Channel is for."}
               value={description}
               onChange={(e: ChangeEvent) => setDescription(e.target.value)}
@@ -159,6 +169,13 @@ export function NewDialog({ kind }: { kind: NewKind }) {
         ) : (
           <Field>
             <FieldLabel>Bots</FieldLabel>
+            <FieldDescription>{MIN_TEXT[kind]}</FieldDescription>
+            {bots.isPending ? <Spinner /> : null}
+            {bots.isError && !bots.data ? (
+              <InlineEmpty title="Could not load your Bots">
+                <RetryButton label="Retry" onRetry={() => bots.refetch()} />
+              </InlineEmpty>
+            ) : null}
             <Box className="flex flex-col gap-2">
               {list.map((b) => (
                 <Box key={b.slug} className="flex flex-row items-center gap-2">
@@ -174,9 +191,9 @@ export function NewDialog({ kind }: { kind: NewKind }) {
                 </Box>
               ))}
             </Box>
-            <FieldDescription>
-              {kind === "group" ? "Pick at least two Bots." : "The Chief of Staff posts the welcome."}
-            </FieldDescription>
+            {bots.data && list.length < MIN_BOTS[kind] ? (
+              <FieldDescription>You have too few Bots. Make a new Bot first.</FieldDescription>
+            ) : null}
           </Field>
         )}
       </Box>
@@ -188,6 +205,5 @@ export function NewDialog({ kind }: { kind: NewKind }) {
 export function NewOverlay() {
   const nav = useNavigation();
   const kind = newKindOf(nav.search.new);
-  // No `key`: one dialog stays open for all three, so it can give the focus back when it closes.
-  return kind ? <NewDialog kind={kind} /> : null;
+  return kind ? <NewDialog key={kind} kind={kind} /> : null;
 }

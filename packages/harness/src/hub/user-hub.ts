@@ -33,6 +33,7 @@ import {
   ACCOUNT_ID_ERROR,
   onboardingStep,
   OnboardingTransitionError,
+  ProviderProblemCode,
   PutDeskItemInput,
   SaveSecretInput,
   UpdateVendorInput,
@@ -56,6 +57,7 @@ import {
   type ModelVendor,
   type OnboardingState,
   type OnboardingStep,
+  type ProviderProblem,
   type SecretBinding,
   type SecretMetadata,
   type SecretRequest,
@@ -88,7 +90,7 @@ import { McpClient, type McpTool } from "../mcp/client";
 import { errorFields, logEvent, redactSecrets } from "../observability/log";
 import type { SkillReviewPayload } from "../skills/github";
 import { openSecret, resolveMasterKey, sealSecret, secretAad } from "../permissions/vault-crypto";
-import { CatalogError, discoverModels, withSlotModels } from "./vendor-models";
+import { catalogNeedsKey, CatalogError, discoverModels, withSlotModels } from "./vendor-models";
 import { gatewayHosts, workersBase } from "../turn/model-router";
 import { InfisicalClient } from "../vault/infisical";
 import { androidCredentials, sendAndroidPush } from "../notifications/android-push";
@@ -135,6 +137,7 @@ export class AppsNotConfiguredError extends Error {
 
 const INFISICAL_SECRET_NAME = "INFISICAL_CLIENT_SECRET";
 const ONBOARDING_KEY = "onboarding";
+const PROVIDER_PROBLEMS_KEY = "providerProblems";
 /** Answered Secret requests that the Bot did not get yet. */
 const UNTOLD_ANSWERS_KEY = "secret-answers-untold";
 
@@ -412,17 +415,19 @@ export class UserHub extends Agent<HarnessEnv> {
     const accountId = workersAI ? input.accountId : undefined;
     const write = (saveRow: () => void) =>
       this.ctx.storage.transactionSync(() => {
+        if (input.kind === "model-key" && input.vendor) this.clearProviderProblem(input.vendor);
         if (accountId)
           this.setWorkersAccount(accountId, this.getSetting<StoredOnboarding>(ONBOARDING_KEY)?.model?.model);
         saveRow();
       });
     const backend: VaultBackend =
       input.kind === "infisical" ? "built-in" : (input.backend ?? (await this.vaultStatus()).defaultBackend);
-    const nowMs = Date.now();
     let meta: SecretMetadata;
     if (backend === "infisical") {
       const client = await this.infisicalClient();
       await client.setSecretValue(input.name, input.value);
+      // The time after the write: a Model request that read the old key during the write is older.
+      const nowMs = Date.now();
       const existing = this.db
         .select()
         .from(schema.externalSecrets)
@@ -452,6 +457,7 @@ export class UserHub extends Agent<HarnessEnv> {
       const id = existing?.id ?? `sec_${crypto.randomUUID()}`;
       const master = await resolveMasterKey(this.env);
       const sealed = await sealSecret(master, input.value, secretAad(this.userId, id, input.name));
+      const nowMs = Date.now();
       const row = {
         id,
         name: input.name,
@@ -487,12 +493,13 @@ export class UserHub extends Agent<HarnessEnv> {
 
   private async deleteSecretImpl(id: string): Promise<boolean> {
     const builtIn = this.db
-      .select({ id: schema.secrets.id })
+      .select({ id: schema.secrets.id, kind: schema.secrets.kind, vendor: schema.secrets.vendor })
       .from(schema.secrets)
       .where(eq(schema.secrets.id, id))
       .get();
     if (builtIn) {
       this.db.delete(schema.secrets).where(eq(schema.secrets.id, id)).run();
+      if (builtIn.kind === "model-key") this.clearProviderProblem(builtIn.vendor);
       return true;
     }
     const ext = this.db.select().from(schema.externalSecrets).where(eq(schema.externalSecrets.id, id)).get();
@@ -503,6 +510,7 @@ export class UserHub extends Agent<HarnessEnv> {
       logEvent("warn", "vault.infisical_delete_failed", { userId: this.userId, ...errorFields(error) });
     }
     this.db.delete(schema.externalSecrets).where(eq(schema.externalSecrets.id, id)).run();
+    if (ext.kind === "model-key") this.clearProviderProblem(ext.vendor);
     return true;
   }
 
@@ -576,7 +584,7 @@ export class UserHub extends Agent<HarnessEnv> {
     return ext ? (await this.infisicalClient()).getSecretValue(name) : null;
   }
 
-  private modelKeyRow(vendor: ModelVendor): { name: string } | null {
+  private modelKeyRow(vendor: ModelVendor): { name: string; updatedAt: number } | null {
     const builtIn = this.db
       .select()
       .from(schema.secrets)
@@ -605,6 +613,35 @@ export class UserHub extends Agent<HarnessEnv> {
     const row = this.modelKeyRow(vendor);
     if (!row) throw new ModelKeyMissingError(vendor);
     return this.resolveSecretValue(row.name ?? MODEL_KEY_NAMES[vendor], url);
+  }
+
+  // --------------------------------------------------- provider problems
+
+  private providerProblems(): Partial<Record<string, ProviderProblem>> {
+    return this.getSetting<Partial<Record<string, ProviderProblem>>>(PROVIDER_PROBLEMS_KEY) ?? {};
+  }
+
+  private clearProviderProblem(vendor: string | null): void {
+    const { [vendor ?? ""]: problem, ...rest } = this.providerProblems();
+    if (problem) this.putSetting(PROVIDER_PROBLEMS_KEY, rest);
+  }
+
+  /**
+   * The result of a Model request: a problem code, or `null` after a success. `keyReadAt` is the time when
+   * the Bot asked for the key. A result of a key that the User replaced or deleted changes nothing.
+   */
+  async reportModelRequest(vendor: ModelVendor, raw: ProviderProblemCode | null, keyReadAt: number): Promise<void> {
+    const code = ProviderProblemCode.nullable().parse(raw);
+    const key = this.modelKeyRow(vendor);
+    if (!key || key.updatedAt > keyReadAt) return;
+    if (!code) return this.clearProviderProblem(vendor);
+    const problems = this.providerProblems();
+    const known = problems[vendor]?.code === code;
+    this.putSetting(PROVIDER_PROBLEMS_KEY, {
+      ...problems,
+      [vendor]: { code, at: new Date().toISOString() },
+    });
+    if (!known) logEvent("warn", "models.provider_problem", { userId: this.userId, vendor, code });
   }
 
   // ------------------------------------------------- Infisical (Vault v2)
@@ -894,6 +931,7 @@ export class UserHub extends Agent<HarnessEnv> {
     const slots = await this.getModelSlots();
     const rows = this.db.select().from(schema.vendors).all();
     const secrets = await this.listSecrets();
+    const problems = this.providerProblems();
     return rows.map((r) => {
       const vendor = r.vendor as ModelVendor;
       const key = secrets.find((s) => s.kind === "model-key" && s.vendor === vendor);
@@ -905,6 +943,7 @@ export class UserHub extends Agent<HarnessEnv> {
         hasKey: key !== undefined,
         keyHint: key?.hint ?? null,
         usedBySlots: (["main", "background", "backup"] as const).filter((s) => slots[s]?.model.vendor === vendor),
+        problem: problems[vendor] ?? null,
         createdAt: new Date(r.createdAt).toISOString(),
       };
     });
@@ -951,6 +990,10 @@ export class UserHub extends Agent<HarnessEnv> {
           ...models,
           ...ids.filter((id) => !known.has(canonicalModelId(vendor, id))).map((id) => ({ id, enabled: false })),
         ].slice(0, 1000);
+        // The list says that the provider answers and takes the key. It says nothing about a limit.
+        const code = this.providerProblems()[vendor]?.code;
+        if (code === "unavailable" || (code === "key_refused" && catalogNeedsKey(vendor)))
+          this.clearProviderProblem(vendor);
       } catch (error) {
         const status = error instanceof CatalogError ? error.status : 0;
         logEvent("warn", "models.refresh_failed", { vendor, httpStatus: status, ...errorFields(error) });

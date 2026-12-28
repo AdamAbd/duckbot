@@ -107,6 +107,10 @@ describe("Models and providers", () => {
       backup: { model: claude("claude-sonnet-5-5"), effort: "medium" },
     });
     await s.shoot("10-models-and-providers", "models", { path: settings("models"), ready: hasText("Main model") });
+    await s.shoot("10-models-and-providers", "model-picker", {
+      path: settings("models&slot=main"),
+      ready: hasText("Effort"),
+    });
     await s.shoot("10-models-and-providers", "provider", {
       path: settings("models&provider=anthropic"),
       ready: hasText("Sonnet 5.5"),
@@ -170,7 +174,7 @@ describe("Bot settings and Notifications", () => {
       ready: hasText("A new Bot starts read-only"),
     });
     await s.shoot("12-bot-settings", "profile", { path: panel("profile"), ready: hasText("Works with") });
-    await s.shoot("12-bot-settings", "models", { path: panel("profile&view=brain"), ready: hasText("Main model") });
+    await s.shoot("12-bot-settings", "models", { path: panel("profile&view=models"), ready: hasText("Main model") });
     await s.shoot("12-bot-settings", "policy-simple", {
       path: panel("policy&mode=simple"),
       ready: hasText("Before it acts"),

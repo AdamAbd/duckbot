@@ -41,6 +41,8 @@ export * from "./components/chat/message-actions";
 export * from "./components/chat/message-actions.types";
 export * from "./components/chat/message-list";
 export * from "./components/chat/message-list.types";
+export * from "./components/chat/quote";
+export * from "./components/chat/quote.types";
 export * from "./components/chat/thread-panel";
 export * from "./components/chat/thread-panel.types";
 export * from "./components/chat/worked-trace";

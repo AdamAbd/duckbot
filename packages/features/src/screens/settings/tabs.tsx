@@ -3,14 +3,14 @@ import type { ComputersView, ModelVendor, SecretMetadata, Skill, SkillReview } f
 import { useQueryClient } from "@tanstack/react-query";
 import { Bell, Blocks, BookOpen, Brain, Gauge, KeyRound, Monitor, SlidersHorizontal, UserRound } from "lucide-react";
 import { PairDesktop } from "../computer";
-import { vendorLabel } from "./catalog";
+import { providerProblem, vendorLabel } from "./catalog";
 import { AccountPage, NotificationsSection } from "./pages/account";
 import { AddProviderPage } from "./pages/add-provider";
 import { AppsPage, ConnectedAppsPage } from "./pages/apps";
 import { ComputersPage } from "./pages/computers";
 import { GeneralPage } from "./pages/general";
 import { AddMcpPage, McpReviewPage } from "./pages/mcp";
-import { ModelsPage } from "./pages/models";
+import { ModelsBar, ModelsPage } from "./pages/models";
 import { ProviderPage } from "./pages/provider";
 import { AddSkillPage, SkillReviewPage, SkillsPage, skillReviewKey } from "./pages/skills";
 import { UsagePage } from "./pages/usage";
@@ -38,8 +38,11 @@ function useAppsStatus() {
 }
 
 function useModelsStatus() {
-  const missing = (useVendors().data ?? []).filter((v) => !v.hasKey).length;
-  return missing ? { attention: count(missing, "key missing", "keys missing") } : {};
+  const vendors = useVendors().data ?? [];
+  const missing = vendors.filter((v) => !v.hasKey).length;
+  const broken = vendors.filter((v) => providerProblem(v)).length;
+  if (missing) return { attention: count(missing, "key missing", "keys missing") };
+  return broken ? { attention: count(broken, "provider to fix", "providers to fix") } : {};
 }
 
 function useSkillsStatus() {
@@ -59,14 +62,19 @@ function useComputersStatus() {
 
 function ProviderTitle({ params }: { params: SettingsParams }) {
   const vendor = params["provider"];
-  const label = useVendors().data?.find((v) => v.vendor === vendor)?.label;
-  return label ?? vendorLabel(vendor as ModelVendor) ?? "Provider";
+  const { data } = useVendors();
+  if (!data) return vendorLabel(vendor as ModelVendor) ?? "Models";
+  return data.find((v) => v.vendor === vendor)?.label ?? "Models";
 }
 
-const ProviderDescription = ({ params }: { params: SettingsParams }) =>
-  params["provider"] === "openrouter"
+function ProviderDescription({ params }: { params: SettingsParams }) {
+  const vendor = params["provider"];
+  const { data } = useVendors();
+  if (data && !data.some((v) => v.vendor === vendor)) return null;
+  return vendor === "openrouter"
     ? "Turn on only the models you want to see in pickers."
     : "Turn off models you don't use. They leave every model picker.";
+}
 
 function McpTitle({ params }: { params: SettingsParams }) {
   return useMcpServers().data?.find((s) => s.id === params["mcp"])?.name ?? "MCP server";
@@ -154,8 +162,15 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     useStatus: useModelsStatus,
     pages: [
       {
-        Page: ({ open }) => (
+        reads: ["slot", "q"],
+        BottomBar: ModelsBar,
+        Page: ({ params, open }) => (
           <ModelsPage
+            slot={params["slot"]}
+            q={params["q"] ?? ""}
+            // Not a new history entry: Back would open the same page again after the picker closes.
+            onSlot={(slot) => open(slot ? { slot } : {}, { replace: true })}
+            onClearSearch={() => open({}, { replace: true })}
             onOpenProvider={(provider) => open({ provider })}
             onAddProvider={() => open({ add: "provider" })}
             onOpenComputers={() => open({}, { tab: "computers" })}

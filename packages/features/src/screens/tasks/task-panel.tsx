@@ -14,6 +14,7 @@ import { useNavigation } from "../../navigation";
 import { LoadFailure } from "../desk/load-failure";
 import { hm, useBotIndex, useTimezone } from "../desk/shared";
 import { errorMessage } from "../settings/parts";
+import { useChannelName } from "../bots/contacts";
 import { DiscussTaskDialog } from "./discuss-task-dialog";
 import {
   botNameOf,
@@ -230,11 +231,12 @@ function LabelsRow({
 /** The linked Channel Thread, or `Discuss`: a dialog that starts a new Thread with the Task card. */
 function ThreadRow({ task, onOpen }: { task: TaskData; onOpen: (slug: string, thread: string) => void }) {
   const unlink = useUnlinkTaskThread();
+  const channelName = useChannelName();
   const [discussing, setDiscussing] = useState(false);
   const thread = task.thread;
   return (
     <TaskDetailRow label="Thread">
-      {thread ? <Text className="text-sm">{`#${thread.channelSlug}`}</Text> : null}
+      {thread ? <Text className="text-sm">{`#${channelName(thread.channelSlug)}`}</Text> : null}
       <Box className="flex flex-row gap-2">
         {thread ? (
           <>
