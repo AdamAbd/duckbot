@@ -77,6 +77,12 @@ Email notes (one Run in each Bot, #191):
 - D1 migration `0010_email_each_bot` adds `email_messages.run_id` and lets one email have a row for each Bot. The new version reads this column, so apply it with `vp run web#db:migrate:remote` before the deploy that uses it. The earlier version continues to work after the migration.
 - Rows that exist before the deploy have no Run ID. A new delivery of these emails starts no work.
 
+Skill source notes (#193):
+
+- D1 migration `0011_skill_ref` adds `skills.ref`. The new version reads this column, so apply it with `vp run web#db:migrate:remote` before the deploy that uses it. It only adds, so the earlier version continues to work.
+- Deploy the Worker before a Desktop or mobile version that calls `/api/skill-checks`. Installed apps continue to use `/api/skill-updates`. They cannot confirm a different source: the server refuses it with a message.
+- A Skill from before the deploy has no saved branch. It uses the default branch. The User must start open Skill reviews again.
+
 Email go-live (owner steps; do them in the Cloudflare dashboard or with `cf`, not from an agent):
 
 1. Pick a domain (or subdomain) on a Cloudflare zone, for example `bots.example.com`. Set `DUCKBOT_EMAIL_DOMAIN=bots.example.com` for the deploy.

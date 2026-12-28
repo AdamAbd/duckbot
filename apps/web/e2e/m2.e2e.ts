@@ -292,11 +292,33 @@ describe("tools", () => {
       truncated: false,
     });
     await expect(api.readSkillFile(skill.slug, "../other/SKILL.md")).rejects.toMatchObject({ status: 404 });
-    expect(await api.listSkillUpdates()).toEqual([]);
+    expect(await api.checkSkills()).toEqual({ updates: [], missing: [] });
     await api.removeSkill(skill.slug);
     expect(await api.listSkills()).toHaveLength(0);
     // The Bot continues to work, also when the User still calls the removed Skill.
     expect((await turn(send("/weekly-review plan"))).status).toBe("done");
+  });
+
+  it("keeps the tag of a Skill, asks before its source changes, and removes a Skill named `review`", async () => {
+    const link = { source: "github" as const, repo: "acme/skills", path: "skills/review" };
+    await expect(api.reviewSkill({ ...link, ref: "gone" })).rejects.toMatchObject({ status: 404 });
+    const first = await api.reviewSkill({ ...link, ref: "v1" });
+    expect(await api.installSkill({ reviewId: first.reviewId })).toMatchObject({ slug: "review", ref: "v1" });
+    expect(await api.reviewSkillUpdate("review")).toMatchObject({ ref: "v1", replacesSource: null });
+    expect((await api.readSkillFile("review", "SKILL.md")).content).toContain("# Review");
+
+    const other = { ...link, repo: "fork/skills" };
+    const refused = await api.reviewSkill(other);
+    expect(refused.replacesSource).toEqual({ ...link, ref: "v1" });
+    await expect(api.installSkill({ reviewId: refused.reviewId })).rejects.toMatchObject({ status: 400 });
+    expect(await api.listSkills()).toMatchObject([{ repo: "acme/skills", ref: "v1" }]);
+    const { reviewId } = await api.reviewSkill(other);
+    expect(await api.installSkill({ reviewId, confirmSourceChange: true })).toMatchObject({
+      repo: "fork/skills",
+      ref: null,
+    });
+    await api.removeSkill("review");
+    expect(await api.listSkills()).toHaveLength(0);
   });
 });
 

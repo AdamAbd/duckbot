@@ -113,6 +113,8 @@ export const skills = sqliteTable(
     source: text("source", { enum: ["github", "skills.sh"] }).notNull(),
     repo: text("repo").notNull(),
     path: text("path").default("").notNull(),
+    /** Branch, tag, or commit for updates. Null: the default branch. */
+    ref: text("ref"),
     commitSha: text("commit_sha").notNull(),
     /** R2 key prefix of the pinned files. */
     r2Prefix: text("r2_prefix").notNull(),

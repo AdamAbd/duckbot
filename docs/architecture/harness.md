@@ -58,6 +58,7 @@ Duck Bot follows **API over Browser**. A Bot always selects the most structured 
 **Skills:** Duck Bot uses the standard Agent Skills format (`SKILL.md` plus optional files):
 
 - Users install Skills from GitHub or [skills.sh](https://skills.sh). [M45](../roadmap/phase-3-skills.md) adds uploaded files and Skills that a Bot makes. Duck Bot pins each Skill to a commit SHA and stores its files in R2.
+- Duck Bot saves the branch or tag of the link, and updates come only from it. The User must confirm a different source.
 - Before install or update, the UI shows every file, script, and requested Action Class for review. M45 adds safety checks. One failed check blocks the installation. A warning shows an orange notice and permits it.
 - The harness loads Skill instructions when the User invokes `/` or when the Bot selects the Skill.
 - Skill scripts **never** run on a Worker. They run only on a Computer or Desktop under Action Class `execute`.
@@ -129,7 +130,10 @@ Desktop and web Surfaces use one calm shell. Mobile has a [Tab Bar](./routes.md#
   - **Details before the installation:** Installs, GitHub stars, safety checks, Action Classes, and files. One failed check removes `Install` and shows the reason.
   - **Installed Skills:** The button at the top right, for example `4 installed`, opens the list. A Skill update is first. The page of an installed Skill shows three prompts, its Bots, files, and version.
     - **In the current code:** Until the catalog of M45 is available, the Skills tab opens this list.
-    - **Update check:** Duck Bot checks for a newer version when the list or the page of a Skill opens. GitHub gets at most one check for each Skill in 6 hours. After a failure, the next check is after 30 minutes. A failed check changes nothing for the installed Skill. A new commit is an update only if it changes the files of the Skill. The check reads the default branch.
+    - **Update check:** Duck Bot checks for a newer version when the list or the page of a Skill opens. GitHub gets at most one check for each Skill in 6 hours. After a failure, the next check is after 30 minutes. A failed check changes nothing for the installed Skill. A new commit is an update only if it changes the files of the Skill.
+    - **Source:** Duck Bot saves the repository, the folder, and the branch or tag of the link. The page shows them, and updates come only from this source. A Skill without a saved branch or tag uses the default branch. A link with a commit gets no updates.
+    - **Missing source:** If the repository, branch, tag, or folder is not on GitHub, the page says so. Duck Bot never uses the default branch or a different folder instead. The installed Skill continues to work. The next check is after 30 minutes.
+    - **Different source:** A Skill with the same name can come from a different repository, folder, branch, or tag. The review then shows the installed source and the new source. `Update` opens a dialog, and only `Change source` installs the files. The server refuses the installation without this confirmation. A repository that moved on GitHub is also a different source. A link with a branch name that contains `/` does not install yet.
     - **Review of an update:** `Review` reads the newest version and shows the changed files first. `Update` installs exactly these files, also when a newer version comes in that time. If the installed Skill changed after the review, `Update` does nothing and the User starts a new review.
     - **Files:** A file shows as plain text: no Markdown, no HTML, and no links. The page shows the first 64,000 characters. It says when a file is longer or is not text.
     - **Version:** It comes from `version` or `metadata.version` in `SKILL.md`. Without it, the page shows only the commit.

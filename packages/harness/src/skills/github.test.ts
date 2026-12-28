@@ -1,6 +1,7 @@
 import { zipSync, strToU8 } from "fflate";
 import { it, expect } from "vite-plus/test";
-import { buildSkillReview, readNewerSkill, skillFileChanges, skillFileText } from "./github";
+import { Slug } from "@duckbot/domain";
+import { buildSkillReview, readNewerSkill, skillFileChanges, skillFileText, slugify } from "./github";
 it.each([
   ["ponytail", "", "skills/ponytail"],
   ["skills", "grill-me", "skills/productivity/grill-me"],
@@ -19,6 +20,7 @@ it.each([
           return new Response(null, { status: 403 });
         if (typeof url === "string" && url.startsWith("https://codeload.github.com/"))
           return new Response(new Uint8Array([...zip, ...strToU8(sha)]));
+        if (url === "https://github.com/owner/" + repo) return new Response(null);
         expect(url).toBe("https://raw.githubusercontent.com/owner/" + repo + "/" + sha + "/" + folder + "/SKILL.md");
         return new Response("---\nname: example\ndescription: Test\n---\nTest");
       },
@@ -75,4 +77,44 @@ it("gives no text for a binary file and limits a long one", () => {
   expect(skillFileText(strToU8("a\0b"))).toEqual({ content: null, truncated: false });
   const long = skillFileText(strToU8("x".repeat(70_000)));
   expect([long.content?.length, long.truncated]).toEqual([64_000, true]);
+});
+
+it.each(["review", "Über Skill!", "日本語", "a".repeat(63) + " long name", "-x-"])("gives %j a valid slug", (name) => {
+  expect(Slug.safeParse(slugify(name)).success).toBe(true);
+});
+
+it("tells a missing ref from a limit of GitHub, also in the archive", async () => {
+  const review = buildSkillReview(
+    { source: "github", repo: "acme/skills", path: "demo", ref: "v9" },
+    {
+      fetch: async (url) => {
+        const { hostname } = new URL(url as string);
+        return new Response(null, {
+          status: hostname === "github.com" ? 200 : hostname === "api.github.com" ? 403 : 404,
+        });
+      },
+    },
+  );
+  await expect(review).rejects.toMatchObject({ name: "SkillSourceError", status: 404 });
+});
+
+it("shows the new repository of a Skill that moved, also after an API rate limit", async () => {
+  const sha = "a".repeat(40);
+  const zip = zipSync({ "skills-HEAD/demo/SKILL.md": strToU8("test") });
+  zip[zip.length - 2] = 40;
+  const { review } = await buildSkillReview(
+    { source: "github", repo: "acme/skills", path: "demo" },
+    {
+      fetch: async (url) => {
+        if ((url as string).startsWith("https://api.github.com/")) return new Response(null, { status: 429 });
+        if (url === "https://github.com/acme/skills")
+          return new Response(null, { status: 301, headers: { location: "https://github.com/newowner/skills" } });
+        if ((url as string).startsWith("https://codeload.github.com/newowner/"))
+          return new Response(new Uint8Array([...zip, ...strToU8(sha)]));
+        expect(url).toBe(`https://raw.githubusercontent.com/newowner/skills/${sha}/demo/SKILL.md`);
+        return new Response("Test");
+      },
+    },
+  );
+  expect(review.repo).toBe("newowner/skills");
 });

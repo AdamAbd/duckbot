@@ -62,6 +62,7 @@ export {
   toBase64,
   skillInvocation,
   SkillSourceError,
+  SkillSourceMissingError,
   skillR2Prefix,
   type SkillReviewPayload,
 } from "./skills/github";

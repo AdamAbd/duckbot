@@ -91,11 +91,12 @@ All paths are relative to the API origin. `:bot` is a Bot slug. The server resol
 | `refreshMcpServer` | `POST /api/mcp/:id/refresh` | Discover tools again. |
 | `removeMcpServer` | `DELETE /api/mcp/:id` | Remove a server. |
 | `listSkills` | `GET /api/skills` | Installed Skills (pinned commit SHA). |
-| `listSkillUpdates` | `GET /api/skill-updates` | Newer versions of installed Skills. GitHub gets at most one check for each Skill in 6 hours. |
+| `checkSkills` | `GET /api/skill-checks` | `updates`: newer versions of installed Skills. `missing`: Skills whose source is not on GitHub. GitHub gets at most one check for each Skill in 6 hours. |
+| none | `GET /api/skill-updates` | Only `updates`, for installed apps from before `/api/skill-checks`. |
 | `readSkillFile` | `GET /api/skills/:slug/file?path=` | One file of an installed Skill as plain text. |
 | `reviewSkill` | `POST /api/skills/review` | Fetch from GitHub or skills.sh. Returns every file for review (1 hour). |
-| `installSkill` | `POST /api/skills` | Install exactly the reviewed files at the pinned SHA. A review works once. `409` when the installed Skill changed after the review. |
-| `reviewSkillUpdate` | `POST /api/skills/:slug/review-update` | Review the newest commit before an update. |
+| `installSkill` | `POST /api/skills` | Install exactly the reviewed files at the pinned SHA. A review works once. `409` when the installed Skill changed after the review. `400` when the source is different (`replacesSource` of the review) and the body has no `confirmSourceChange`. |
+| `reviewSkillUpdate` | `POST /api/skills/:slug/review-update` | Review the newest commit of the same branch or tag before an update. `404` when the source is not on GitHub. |
 | `removeSkill` | `DELETE /api/skills/:slug` | Remove a Skill and its files. |
 | `desktopAuthProviders` | `GET /api/auth/desktop/providers` | List the sign-in providers that Desktop can use without a session. |
 | `desktopExchange` | `POST /api/auth/desktop/exchange` | Exchange a single-use OAuth code for a session (`set-auth-token`). |
