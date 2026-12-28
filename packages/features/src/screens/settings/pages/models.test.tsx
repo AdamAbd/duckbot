@@ -774,6 +774,12 @@ describe("Advanced (#209)", () => {
     const { speech } = speaks("gpt-4o-mini-tts", "marin").advanced;
     await waitFor(() => expect(setModelSlots).toHaveBeenLastCalledWith({ ...SLOTS, advanced: { speech } }));
     expect((await card(/^Speech model/)).textContent).toContain("Marin");
+    // After another choice, OpenAI and its Model go away, and the picker shows the other provider.
+    fireEvent.click(dialog.getByRole("radio", { name: "ElevenLabs" }));
+    fireEvent.click(dialog.getByRole("radio", { name: "OpenAI" }));
+    fireEvent.click(dialog.getByRole("radio", { name: "None" }));
+    await waitFor(() => expect(names(dialog, "Providers")).toEqual(["Favorites", "ElevenLabs"]));
+    expect(names(dialog, "Speech model")).toEqual(["None", expect.stringContaining("Eleven v4")]);
     cleanup();
     // `tts-1` does not have this voice, so its first voice shows.
     open("&show=advanced&slot=speech", { vendors: [SPEAKS], slots: speaks("tts-1", "marin") });

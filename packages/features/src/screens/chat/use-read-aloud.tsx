@@ -1,13 +1,13 @@
 import { ApiError, useApiClient, useModelSlots, useSettingsOfBots, type ChatFilePlace } from "@duckbot/data";
 import { resolveAdvancedModel } from "@duckbot/domain";
-import { PLATFORM, SpeechPlayer } from "@duckbot/ui";
+import { PLATFORM, SpeechPlayer, type SpeechPlayerProps } from "@duckbot/ui";
 import { useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { useUserText } from "../../app/config";
 import type { UserText } from "../../app/user-text";
 import { useNavigation } from "../../navigation";
 import { vendorLabel } from "../settings/catalog";
 import { useOpenSettings } from "./problem-card";
-import { ReadAloud } from "./read-aloud";
+import { ReadAloud, type ReplyToRead } from "./read-aloud";
 
 const NO_BOTS: readonly string[] = [];
 const readers = new WeakMap<UserText, ReadAloud>();
@@ -70,8 +70,6 @@ const FAILED = "Can’t read this aloud right now.";
 export function useSpeechPlayer(where: string, recording = false): ReactNode {
   const reader = useReader();
   const state = useSyncExternalStore(reader.subscribe, reader.get, reader.get);
-  const openSettings = useOpenSettings();
-  const nav = useNavigation();
   useEffect(() => {
     reader.hold(where, recording);
     return () => reader.hold(where, false);
@@ -80,32 +78,39 @@ export function useSpeechPlayer(where: string, recording = false): ReactNode {
   if (reply?.where !== where) return null;
   // The reply has only code or addresses. A second try gives the same answer.
   const noText = error instanceof ApiError && error.code === "bad_request";
-  // The vendor stopped the Model, so it got no text. A second try gives the same answer.
-  const stopped = error instanceof ApiError && error.details.reason === "model_stopped";
-  const { ownOf } = reply;
+  const player: SpeechPlayerProps = {
+    state: step,
+    position: reader.position,
+    speed,
+    disabled: held,
+    onToggle: reader.toggle,
+    onSpeed: reader.nextSpeed,
+    onClose: reader.close,
+  };
+  if (error instanceof ApiError && error.details.reason === "model_stopped")
+    return <StoppedPlayer {...player} problem={error.message} ownOf={reply.ownOf} />;
   return (
     <SpeechPlayer
-      state={step}
-      note={
-        stopped
-          ? undefined
-          : `${vendorLabel(reply.vendor)} gets the text of this reply.${cut ? " It is long, so only the first part has audio." : ""}`
+      {...player}
+      note={`${vendorLabel(reply.vendor)} gets the text of this reply.${cut ? " It is long, so only the first part has audio." : ""}`}
+      problem={noText ? error.message : FAILED}
+      onRetry={noText ? undefined : reader.retry}
+    />
+  );
+}
+
+/** The vendor stopped the Model, so it got no text, and a second try gives the same answer. */
+function StoppedPlayer({ ownOf, ...player }: SpeechPlayerProps & Pick<ReplyToRead, "ownOf">) {
+  const openSettings = useOpenSettings();
+  const nav = useNavigation();
+  return (
+    <SpeechPlayer
+      {...player}
+      onChoose={() =>
+        ownOf
+          ? nav.navigate({ pathname: `/chat/${ownOf}`, search: { panel: "profile", view: "models" } })
+          : openSettings("models", { slot: "speech" })
       }
-      problem={noText || stopped ? error.message : FAILED}
-      position={reader.position}
-      speed={speed}
-      disabled={held}
-      onToggle={reader.toggle}
-      onSpeed={reader.nextSpeed}
-      onRetry={noText || stopped ? undefined : reader.retry}
-      onChoose={
-        !stopped
-          ? undefined
-          : ownOf
-            ? () => nav.navigate({ pathname: `/chat/${ownOf}`, search: { panel: "profile", view: "models" } })
-            : () => openSettings("models", { slot: "speech" })
-      }
-      onClose={reader.close}
     />
   );
 }

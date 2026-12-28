@@ -846,7 +846,7 @@ export const sections: Section[] = [
           <SpeechPlayer
             key={player.problem ?? player.state}
             {...player}
-            note="OpenAI gets the text of this reply."
+            note={player.onChoose ? undefined : "OpenAI gets the text of this reply."}
             position={POSITION}
             speed={1}
             onToggle={NOTHING}

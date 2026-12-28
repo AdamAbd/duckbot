@@ -576,6 +576,7 @@ describe("BotPanelHost · Models", () => {
   });
 
   describe("Advanced (#211)", () => {
+    afterEach(() => void vi.useRealTimers());
     const jev = (version: string) => ({ model: { vendor: "openrouter" as const, model: `typesafe/jev-${version}` } });
     const openrouter = {
       ...entry("openai", "OpenRouter", ""),
@@ -639,7 +640,6 @@ describe("BotPanelHost · Models", () => {
       // This Bot does not use the Model of Settings.
       openAdvanced({ advanced: { speech: null } }, { ...defaults, advanced: { speech } });
       expect((await card(/^Speech model/)).textContent).toContain("Reads answers aloud.");
-      vi.useRealTimers();
     });
 
     it("opens the same list on a phone", async () => {

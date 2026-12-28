@@ -231,6 +231,7 @@ Decisions for [#216](https://github.com/AdamAbd/duckbot/issues/216) (29 December
 - **OpenAI stops all its Speech Models on 2027-01-06.** These are `tts-1`, `tts-1-hd`, `gpt-4o-mini-tts`, `gpt-4o-mini-tts-2025-03-20`, and `gpt-4o-mini-tts-2025-12-15`. The replacement `gpt-realtime-2.1-mini` cannot use this API ([OpenAI](https://developers.openai.com/api/docs/deprecations), read again on 2026-12-29).
 - **Owner decision (29 December 2026, [#268](https://github.com/AdamAbd/duckbot/issues/268)):** only ElevenLabs stays. Duck Bot does not use the Realtime API for `Read aloud`.
   - The picker offers only ElevenLabs. A User with only an OpenAI key reads the reason.
+  - The page of the OpenAI provider still lists its Speech Models, as it lists the Speech Models of Google. The picker does not offer them.
   - A saved OpenAI Model stays, for all Bots and for one Bot. Its row and its picker show the date. The server still accepts a new choice of OpenAI, because an earlier app can send it.
   - OpenAI gives no time zone. So Duck Bot sends requests until the end of 6 January 2027 in UTC. On that day, a request can fail with the usual `Try again`.
   - After that day, Duck Bot sends no request to OpenAI. `Read aloud` tells that the Models stopped, and `Choose Model` opens the choice.

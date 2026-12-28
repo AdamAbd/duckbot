@@ -120,7 +120,9 @@ export function SlotPicker({
     setQ(next);
     setFrozen(null);
   };
-  const source = picked ?? (agent ? AGENT + agent : (current?.vendor ?? vendors[0]?.vendor ?? ""));
+  // The provider of a saved Model goes away with this Model.
+  const gone = picked !== null && picked !== FAVORITES && !isAgent(picked) && !vendors.some((v) => v.vendor === picked);
+  const source = (gone ? null : picked) ?? (agent ? AGENT + agent : (current?.vendor ?? vendors[0]?.vendor ?? ""));
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const searching = words.length > 0;
   const favoritesPane = !searching && source === FAVORITES;
@@ -183,7 +185,7 @@ export function SlotPicker({
   // The Model in use can also be the choice in Settings.
   const speaker = slot === "speech" ? (current ?? (ownNone ? null : defaultModel)) : null;
   const stop = speaker ? speechStopText(speaker.vendor) : null;
-  const noOpenAI =
+  const openAIStopped =
     slot === "speech" && allVendors.some((v) => v.vendor === "openai") ? speechStopText("openai")?.why : undefined;
   // `None` is for one Bot only when it differs from `Default`, or when it is the saved choice.
   const choices: { value: string; label: string; note?: string }[] =
@@ -339,7 +341,10 @@ export function SlotPicker({
           title="No provider yet"
           description={
             advanced
-              ? [noOpenAI, `Add ${OFFERED_SLOT_VENDORS[advanced].map(vendorLabel).join(" or ")} with your own key.`]
+              ? [
+                  openAIStopped,
+                  `Add ${OFFERED_SLOT_VENDORS[advanced].map(vendorLabel).join(" or ")} with your own key.`,
+                ]
                   .filter(Boolean)
                   .join(" ")
               : "Add a model provider with your own key."

@@ -5,8 +5,7 @@ import { openBrowser, type Browser } from "./f1-browser";
 import { startServers, type Servers } from "./servers";
 
 /**
- * Read aloud (M37-9): the User selects a Speech Model and a voice, and plays a reply. `emulate` makes the MP3 of
- * both vendors. A small proxy before it records the requests, makes them slow, and has the voice list of ElevenLabs.
+ * Read aloud (M37-9): the User selects a Speech Model and a voice, and plays a reply. `emulate` makes the MP3. A small proxy before it records the requests, makes them slow, and has the voice list of ElevenLabs.
  */
 
 const COS = "chief-of-staff";
@@ -239,7 +238,7 @@ it("shows the stop date of a saved Speech Model of OpenAI, and keeps the choice"
   await api.setModelSlots({ ...(await api.getModelSlots()), advanced: saved });
 }, 120_000);
 
-it("one Bot has its own Speech Model, and Usage counts its calls", async () => {
+it("one Bot has its own Speech Model, and Usage has the vendor of its calls", async () => {
   const speech = { model: { vendor: "elevenlabs", model: "eleven_flash_v2_5" }, voice: "voice_ada" } as const;
   await api.setBotBrain(COS, { advanced: { speech } });
   await openChat();

@@ -1,5 +1,5 @@
 export interface SpeechPlayerProps {
-  /** `loading`: the vendor makes the audio. `failed`: one line with `Try again` in the place of the player. */
+  /** `loading`: the vendor makes the audio. `failed`: one line with `Try again` or `Choose Model` in the place of the player. */
   state: "loading" | "playing" | "paused" | "failed";
   /** Who gets the text. It shows above the player. */
   note?: string | undefined;
