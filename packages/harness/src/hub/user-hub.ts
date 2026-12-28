@@ -1027,7 +1027,7 @@ export class UserHub extends Agent<HarnessEnv> {
       .values({
         vendor,
         baseUrl,
-        models: models.map((id) => ({ id, enabled: on(id) })),
+        models: models.map((id) => ({ id, enabled: startsOn(id) })),
         createdAt: nowMs,
         updatedAt: nowMs,
       })
@@ -1254,13 +1254,15 @@ export class UserHub extends Agent<HarnessEnv> {
 
   /**
    * Refuse a Model that is not for chat as Main, Background, or Backup Model, also for one Bot. A
-   * Model that is in `saved` stays valid, so the User can change the other slots.
+   * slot that keeps its Model from `saved` stays valid, so the User can change the other slots.
    */
   async assertChatModels(next: ChatSlots, saved: ChatSlots = {}): Promise<void> {
     return rpc(async () => {
-      const models = (slots: ChatSlots) => ModelSlot.options.flatMap((slot) => slots[slot]?.model ?? []);
-      const kept = new Set(models(saved).map(modelKey));
-      const changed = models(next).filter((ref) => !kept.has(modelKey(ref)));
+      const changed = ModelSlot.options.flatMap((slot) => {
+        const model = next[slot]?.model;
+        const before = saved[slot]?.model;
+        return model && !(before && modelKey(before) === modelKey(model)) ? [model] : [];
+      });
       if (!changed.length) return;
       const catalog = await this.modelCatalog();
       const rows = this.db.select().from(schema.vendors).all();

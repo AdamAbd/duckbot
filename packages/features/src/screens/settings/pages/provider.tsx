@@ -184,7 +184,8 @@ export function ProviderPage({
   const entry = vendors.data?.find((v) => v.vendor === vendor);
   const key = useSaveModelKey((entry?.vendor ?? "openai") as ModelVendor);
 
-  if (!vendors.data) return <NotReady queries={[vendors]} rows={4} />;
+  // Without the Model Slots, a Model in use would have a switch.
+  if (!vendors.data || !slots.data) return <NotReady queries={[vendors, slots]} rows={4} />;
   if (!entry)
     return (
       <InlineEmpty title="Unknown provider" description="This provider ID is not available.">

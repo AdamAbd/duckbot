@@ -108,7 +108,7 @@ The owner made these decisions on 24 December 2026.
 - The Background Model does the Auto-Review check. It must reply with the text `ALLOW` (`packages/harness/src/permissions/auto-review.ts`).
 - The Background Model also selects the Bots that reply in a Group in `Auto` mode (`packages/harness/src/groups/group-engine.ts`).
 - The harness installs `@tanstack/ai` 1.15.0. This version exports `decide`, `generateImage`, `generateSpeech`, and `generateTranscription`.
-- The Model catalog has a type for each Model ([harness.md](../architecture/harness.md)). Use `modelType()` to fill the picker of an Advanced Model.
+- `modelType()` gives the type of each Model ([harness.md](../architecture/harness.md)). Use it to fill the picker of an Advanced Model.
 - The code has no image, speech, transcription, or live voice function.
 
 ### Delivery order

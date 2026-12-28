@@ -429,6 +429,7 @@ it("keeps the type of each Model, and refuses a Model that is not for chat in a 
   for (const model of ["example/voice", "openai/gpt-image-2", "typesafe/jev-1.16"])
     for (const name of ["main", "background", "backup"])
       await expect(again.setModelSlots({ ...saved, [name]: slot(model) })).rejects.toThrow("is not a chat model");
+  await expect(again.setModelSlots({ ...saved, backup: saved.main })).rejects.toThrow("is not a chat model");
   expect(await again.getModelSlots()).toEqual(saved);
   // One Bot asks with its own slots.
   await expect(again.assertChatModels({ main: slot("example/voice") as never })).rejects.toThrow("[conflict]");

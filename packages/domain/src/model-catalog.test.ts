@@ -120,7 +120,12 @@ describe("Model type", () => {
     ["openai", "whisper-1", "transcription"],
     ["openai", "gpt-realtime-mini", "realtime"],
     ["openai", "gpt-4o-audio-preview", "other"],
+    ["openai", "gpt-audio", "other"],
     ["openai", "o3-deep-research", "other"],
+    ["openai", "o4-mini-deep-research-2025-06-26", "other"],
+    ["google", "deep-research-preview-04-2026", "other"],
+    // Answers a chat request.
+    ["openrouter", "perplexity/sonar-deep-research", "chat"],
     ["google", "models/gemini-3-pro-image", "image"],
     ["google", "imagen-4.0-generate-001", "image"],
     ["google", "gemini-2.5-flash-preview-tts", "speech"],

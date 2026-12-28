@@ -215,7 +215,8 @@ export function modelCapabilities(ref: ModelRef, catalog: ModelCatalog = MODEL_C
 /** The type in a Model ID, for a vendor that gives no type. The first match counts. */
 const TYPE_IN_ID: [type: ModelType, id: RegExp][] = [
   ["realtime", /realtime|\blive\b/],
-  ["other", /embed|rerank|moderation|deep-research|audio-/],
+  // The research agents of OpenAI and Google, and the Models that need sound, cannot answer a chat request.
+  ["other", /embed|rerank|moderation|\bo\d(-\w+)?-deep-research|^(models\/|google\/)?deep-research|\baudio\b/],
   ["transcription", /transcri|whisper|\b(stt|asr)\b/],
   ["speech", /\btts\b/],
   ["image", /\bimage|dall-e|nano-banana/],
@@ -224,7 +225,8 @@ const TYPE_IN_ID: [type: ModelType, id: RegExp][] = [
 
 /**
  * The type of a Model: the Model catalog first, then `listed` (the type in the live list of the
- * vendor), then the Model ID. A Model that nothing describes is for chat, as is each Model of a
+ * vendor), then the Model ID. An ID that says realtime or `other` is stronger than a vendor type that
+ * would show the Model as speech, transcription, or chat. A Model that nothing describes is for chat, as is each Model of a
  * custom provider: its ID can be any text.
  */
 export function modelType(ref: ModelRef, catalog: ModelCatalog = MODEL_CATALOG, listed?: ModelType): ModelType {

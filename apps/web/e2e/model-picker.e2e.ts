@@ -194,7 +194,7 @@ it("Settings: a provider shows its Models by type, and only chat Models are in t
   const model = { vendor: "google", model: "gemini-3-pro-image" } as const;
   await expect(
     api.setModelSlots({ main: { model, effort: "medium" }, background: null, backup: null }),
-  ).rejects.toMatchObject({ status: 409 });
+  ).rejects.toMatchObject({ status: 409, code: "conflict" });
   expect(await main()).toEqual(MAIN);
 
   await api.setModelSlots({
