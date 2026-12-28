@@ -15,7 +15,7 @@ export function copyRichText({ text }: { text: string; html?: string }): Promise
   return copyText(text);
 }
 
-/** Copy the Markdown as it is. */
-export function copyMarkdown(markdown: string): Promise<boolean> {
+/** Copy the Markdown as it is. `source` is only for the rich form of web. */
+export function copyMarkdown(markdown: string, _source?: string): Promise<boolean> {
   return copyText(markdown);
 }
