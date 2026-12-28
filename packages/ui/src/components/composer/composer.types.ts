@@ -50,7 +50,7 @@ export interface ComposerProps {
   onAttachPress?: (from: AttachSource) => void;
   attachments?: readonly ChatAttachmentData[];
   /** What the message replies to. A new object gives the focus to the editor. */
-  quote?: { text: string } | undefined;
+  quote?: { text: string; author?: string | undefined } | undefined;
   /** `×` or Esc. The text stays. */
   onRemoveQuote?: () => void;
   onOpenAttachment?: (id: string) => void;

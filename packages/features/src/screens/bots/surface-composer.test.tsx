@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { ApiError } from "@duckbot/data";
-import { splitChatFiles, type ChatFile } from "@duckbot/domain";
+import { splitChatFiles, type ChatFile, type SurfaceQuote } from "@duckbot/domain";
 import type { ComposerProps } from "@duckbot/ui";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { FeaturesRoot } from "../../app/config";
 import { Providers, Signed, USER, fakeClient, fakeStorage } from "../settings/test-utils";
-import { SurfaceComposer } from "./surface-composer";
+import type { Deliver } from "../chat/outbox";
+import { SurfaceComposer, type SurfaceComposerHandle } from "./surface-composer";
 
 /** The native editor is in a WebView: its reports come late, also after a new mount. */
 const mounts: ComposerProps[] = [];
@@ -76,6 +77,128 @@ it("does not put the text back when its first report comes after Retry", async (
   expect(mounts[2]!.defaultValue).toBeUndefined();
   expect(deliver.mock.calls.map(([text]) => text)).toEqual(["First", "First"]);
   expect(deliver.mock.calls[1]![1]).toBe(deliver.mock.calls[0]![1]);
+});
+
+describe("Quote (#52)", () => {
+  const SAM: SurfaceQuote = { messageId: "m1", author: "bot", kind: "message", text: "Sam is free", botId: "bot_2" };
+  const LEE: SurfaceQuote = { ...SAM, messageId: "m2", text: "Lee is free" };
+
+  async function quoteSetup(store = new Map<string, string>()) {
+    const deliver = vi.fn<Deliver>().mockResolvedValue({ ok: true });
+    const handle: { current: SurfaceComposerHandle | null } = { current: null };
+    render(
+      <Providers client={fakeClient({ me: async () => ({ user: USER, bots: [] }) })}>
+        <FeaturesRoot config={{ storage: fakeStorage(store) }}>
+          <Signed>
+            <SurfaceComposer
+              place="group:grp_1"
+              draftKey="draft"
+              placeholder="Message"
+              deliver={deliver}
+              authorOf={() => "Research Bot"}
+              handleRef={handle}
+            />
+          </Signed>
+        </FeaturesRoot>
+      </Providers>,
+    );
+    await waitFor(() => expect(handle.current).toBeTruthy());
+    const now = () => mounts.at(-1)!;
+    return {
+      store,
+      deliver,
+      quote: () => now().quote,
+      reply: (quote: SurfaceQuote) => act(() => handle.current!.reply(quote)),
+      unquote: () => act(() => now().onRemoveQuote?.()),
+      type: (text: string) => act(() => now().onChange?.(text)),
+      send: (markdown: string) => act(async () => now().onSubmit?.({ markdown, mentions: [] })),
+      retry: () => act(async () => screen.getByRole("button", { name: "Retry" }).click()),
+    };
+  }
+
+  it("names the author, goes out one time, and does not stay for the next message", async () => {
+    const t = await quoteSetup();
+    t.reply(SAM);
+    expect(t.quote()).toEqual({ text: "Sam is free", author: "Research Bot" });
+    await t.send("Yes");
+    expect(t.quote()).toBeUndefined();
+    await t.send("Next");
+    expect(t.deliver.mock.calls.map(([text, , quote]) => [text, quote])).toEqual([
+      ["Yes", SAM],
+      ["Next", undefined],
+    ]);
+  });
+
+  it("returns with the failed text, and Retry sends the same Quote with the same key", async () => {
+    const t = await quoteSetup();
+    t.deliver.mockRejectedValueOnce(new Error("network"));
+    t.reply(SAM);
+    await t.send("Yes");
+    expect(mounts.at(-1)!.defaultValue).toBe("Yes");
+    expect(t.quote()).toMatchObject({ text: "Sam is free" });
+    await t.retry();
+    expect(t.deliver.mock.calls[1]).toEqual(t.deliver.mock.calls[0]);
+    expect(t.quote()).toBeUndefined();
+  });
+
+  it("another Quote on the returned text makes a new message, and the first Quote again does not", async () => {
+    const t = await quoteSetup();
+    t.deliver.mockRejectedValue(new Error("network"));
+    t.reply(SAM);
+    await t.send("Yes");
+    t.reply(LEE);
+    expect(screen.queryByRole("alert")).toBeNull();
+    await t.send("Yes");
+    t.unquote();
+    t.reply(LEE);
+    await t.send("Yes");
+    const keys = t.deliver.mock.calls.map(([, key]) => key);
+    expect(keys[1]).not.toBe(keys[0]);
+    expect(keys[2]).toBe(keys[1]);
+    expect(t.deliver.mock.calls.map(([, , quote]) => quote?.text)).toEqual([
+      "Sam is free",
+      "Lee is free",
+      "Lee is free",
+    ]);
+  });
+
+  it("keeps the Quote after an edit of the returned text", async () => {
+    const t = await quoteSetup();
+    t.deliver.mockRejectedValueOnce(new Error("network"));
+    t.reply(SAM);
+    await t.send("Yes");
+    t.type("Yes, please");
+    expect(t.quote()).toMatchObject({ text: "Sam is free" });
+    await t.send("Yes, please");
+    expect(t.deliver.mock.calls[1]![2]).toEqual(SAM);
+    expect(t.deliver.mock.calls[1]![1]).not.toBe(t.deliver.mock.calls[0]![1]);
+  });
+
+  it("does not put a failed text into a Composer with a new Quote", async () => {
+    const t = await quoteSetup();
+    let fail!: (error: Error) => void;
+    t.deliver.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+    await t.send("First");
+    t.reply(SAM);
+    await act(async () => fail(new Error("network")));
+    expect(t.quote()).toMatchObject({ text: "Sam is free" });
+    expect(screen.getByRole("alert").textContent).toContain("First");
+  });
+
+  it("stays after a reload, in the draft and in a failed message", async () => {
+    const first = await quoteSetup();
+    first.reply(SAM);
+    cleanup();
+    const second = await quoteSetup(first.store);
+    expect(second.quote()).toMatchObject({ text: "Sam is free", author: "Research Bot" });
+    second.deliver.mockRejectedValueOnce(new Error("network"));
+    await second.send("Yes");
+    const [, key] = second.deliver.mock.calls[0]!;
+    cleanup();
+    const third = await quoteSetup(first.store);
+    await third.retry();
+    expect(third.deliver).toHaveBeenCalledExactlyOnceWith("Yes", key, SAM);
+  });
 });
 
 describe("files (#51)", () => {

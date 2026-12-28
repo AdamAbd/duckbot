@@ -468,11 +468,18 @@ function Reactions({
       data-slot="message-reactions"
       className={cn("absolute top-full -mt-2.5 flex gap-1 select-none", sender === "bot" ? "left-3" : "right-3.5")}
     >
-      {reactions.map(({ emoji, label, mine, waiting }) => {
+      {reactions.map(({ emoji, label, mine, waiting, count }) => {
         const chip = cn(
           "flex h-5.75 items-center rounded-full border border-border bg-popover px-2 text-sm leading-none shadow-solid-raised",
           EMOJI_FONT,
+          mine && count && "border-foreground",
           waiting && "opacity-50",
+        );
+        const stack = (
+          <>
+            {emoji}
+            {count && count > 1 ? <span className="ml-1 font-sans text-xs tabular-nums">{count}</span> : null}
+          </>
         );
         return mine && onPick ? (
           <button
@@ -485,11 +492,11 @@ function Reactions({
               "focus-line relative outline-none after:absolute after:-inset-1.5 hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50",
             )}
           >
-            {emoji}
+            {stack}
           </button>
         ) : (
-          <span key={mine ? "mine" : "bot"} role="img" aria-label={label} className={chip}>
-            {emoji}
+          <span key={mine ? "mine" : emoji} role="img" aria-label={label} className={chip}>
+            {stack}
           </span>
         );
       })}

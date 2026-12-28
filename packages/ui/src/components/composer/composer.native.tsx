@@ -224,7 +224,9 @@ export function Composer({
             expanded ? "rounded-surface p-2" : "rounded-control px-2 py-[3px]",
           )}
         >
-          {quote ? <Quote text={quote.text} disabled={locked} onRemove={() => onRemoveQuote?.()} /> : null}
+          {quote ? (
+            <Quote text={quote.text} author={quote.author} disabled={locked} onRemove={() => onRemoveQuote?.()} />
+          ) : null}
           {attachments.length > 0 ? (
             <AttachmentTiles>
               {attachments.map((a) => (

@@ -1,14 +1,38 @@
-import { useApprovals, useBots, type ChatFilePlace } from "@duckbot/data";
+import { useApprovals, useBotSettings, useBots, useRunTurns, type ChatFilePlace } from "@duckbot/data";
 import { useNavigation } from "../../navigation";
-import type { ChatFileState, MemberBot, SentChatFile, SurfaceAuthor, SurfaceCard, SurfaceWork } from "@duckbot/domain";
-import { ChatMessage, ThreadCard, type DuckCharacter } from "@duckbot/ui";
+import {
+  quoteOf,
+  type ChatFileState,
+  type MemberBot,
+  type SentChatFile,
+  type SurfaceAuthor,
+  type SurfaceCard,
+  type SurfaceQuote,
+  type SurfaceReaction,
+  type SurfaceWork,
+} from "@duckbot/domain";
+import {
+  ChatMessage,
+  ErrorCard,
+  MessageActions,
+  Quote,
+  Spinner,
+  ThreadCard,
+  WorkedTrace,
+  type DuckCharacter,
+  type MessageAction,
+  type MessageReaction,
+} from "@duckbot/ui";
 import { useState, type ReactNode } from "react";
 import { ApprovalBlock, useApprovalActions } from "../chat/approval-block";
 import { ChatFilePreview, SentFiles, type PreviewFile } from "../chat/file-tiles";
+import { messageActions, userMessageText } from "../chat/message-actions";
+import type { useSurfaceReactions } from "../chat/reaction-outbox";
 import { ReportCard } from "../chat/report-card";
 import { SecretRequestBlock } from "../chat/secret-card";
 import { hm, useNowAt, useTimezone } from "../desk/shared";
-import { botCharacter } from "./contacts";
+import { buildThread } from "../chat/thread-model";
+import { botCharacter, useBotTints } from "./contacts";
 import { NEEDS_APPROVAL } from "../tasks/task-lines";
 import { ProgressRow } from "./handoff";
 
@@ -39,30 +63,181 @@ export function authorHeader(
   return { name: bot?.name ?? author.name ?? "Bot", character: botCharacter(bot), meta: hm(at, timeZone) };
 }
 
+/** The name in front of a Quote. */
+export const quoteAuthor = (quote: SurfaceQuote, members: MemberIndex): string =>
+  quote.author === "user" ? "You" : ((quote.botId && members.byId.get(quote.botId)?.name) ?? quote.name ?? "Bot");
+
+/** A message of a Group, a Channel or a Thread. */
+export interface SurfaceMessageData {
+  id: string;
+  author: SurfaceAuthor;
+  text: string;
+  attachments: readonly SentChatFile[];
+  fileStates?: Readonly<Record<string, ChatFileState>> | undefined;
+  quote?: SurfaceQuote | undefined;
+  reactions?: readonly SurfaceReaction[] | undefined;
+  stepsOf?: string | undefined;
+  createdAt: string;
+}
+
+/** What the Message Actions of one Surface need. */
+export interface SurfaceActions {
+  /** An archived conversation is read-only: only `Copy` and `Show steps` stay. */
+  archived: boolean;
+  reactionsOf: ReturnType<typeof useSurfaceReactions>;
+  /** Not for the opening messages in the Channel view: their Reply opens the Thread. */
+  onReply: (quote: SurfaceQuote) => void;
+  /** Goes to the original message. `undefined`: it does not show here. */
+  linkTo?: ((messageId: string) => (() => void) | undefined) | undefined;
+}
+
+/** One message of the User or a Bot, with its actions. The screens draw the system lines and the cards. */
+export function SurfaceMessage({
+  place,
+  message,
+  members,
+  timeZone,
+  surface,
+}: {
+  place: ChatFilePlace;
+  message: SurfaceMessageData;
+  members: MemberIndex;
+  timeZone: string;
+  surface: SurfaceActions;
+}) {
+  const { id, author, text, attachments: files, quote, stepsOf } = message;
+  const tintOf = useBotTints();
+  const [stepsShown, setStepsShown] = useState(false);
+  const botId = author.kind === "bot" ? author.botId : undefined;
+  // The Bot can be out of the conversation, or deleted. Then its steps are gone too.
+  const bots = useBots().data;
+  const bot = botId && (members.byId.get(botId) ?? bots?.find((b) => b.id === botId))?.slug;
+  const steps = stepsOf && bot ? { bot, run: stepsOf } : undefined;
+  const { reactions, picker } = surface.reactionsOf(id, message.reactions);
+  const actions = messageActions({
+    ...(surface.archived
+      ? {}
+      : {
+          react: picker,
+          onReply: (words) => {
+            const next = quoteOf({ messageId: id, author: botId ? "bot" : "user", text, files }, words);
+            if (next) surface.onReply({ ...next, ...(botId ? { botId } : {}) });
+          },
+        }),
+    ...(botId ? { text } : userMessageText(text, files)),
+    steps: steps && { shown: stepsShown, onToggle: () => setStepsShown((shown) => !shown) },
+  });
+  if (!botId)
+    return (
+      <>
+        {quote ? (
+          <Quote text={quote.text} author={quoteAuthor(quote, members)} onSelect={surface.linkTo?.(quote.messageId)} />
+        ) : null}
+        <UserMessage
+          place={place}
+          text={text}
+          files={files}
+          states={message.fileStates}
+          actions={actions}
+          reactions={reactions}
+        />
+      </>
+    );
+  const header = authorHeader(author, members, message.createdAt, timeZone);
+  return (
+    <>
+      <ChatMessage
+        sender="bot"
+        text={text}
+        tint={tintOf(botId)}
+        {...(header ? { header } : {})}
+        actions={actions}
+        reactions={reactions}
+      />
+      {steps && stepsShown ? <RunSteps {...steps} /> : null}
+    </>
+  );
+}
+
+/** `Show steps`: the steps of one ended Run. They load only on request. */
+function RunSteps({ bot, run }: { bot: string; run: string }) {
+  const turns = useRunTurns(bot, run);
+  const settings = useBotSettings(bot);
+  const mode = settings.data?.mode ?? "simple";
+  if (turns.isError)
+    return (
+      <ErrorCard
+        title="Couldn't load the steps"
+        description="Check your connection."
+        onRetry={() => void turns.refetch()}
+      />
+    );
+  if (!turns.data) return <Spinner />;
+  const [item] = buildThread({
+    // The text of the reply is in the bubble. An empty message gives the Run its place.
+    messages: [
+      {
+        id: run,
+        threadId: run,
+        role: "assistant",
+        kind: "normal",
+        parts: [],
+        runId: run,
+        delivery: "sent",
+        createdAt: new Date(0).toISOString(),
+      },
+    ],
+    turns: turns.data,
+    approvals: [],
+    approvalStatus: {},
+    overlay: [],
+    everPersisted: new Set(),
+    pending: [],
+    readIds: new Set(),
+    liveSecrets: {},
+    mode,
+    stopping: new Set(),
+    runErrors: {},
+    now: 0,
+  });
+  return item?.kind === "bot" && item.trace ? <WorkedTrace {...item.trace} mode={mode} defaultOpen /> : null;
+}
+
 /** A message of the User: its files, and its text when it has one. */
-export function UserMessage({
+function UserMessage({
   place,
   text,
   files,
   states,
+  actions,
+  reactions,
 }: {
   place: ChatFilePlace;
   text: string;
   files: readonly SentChatFile[];
   states?: Readonly<Record<string, ChatFileState>> | undefined;
+  actions: readonly MessageAction[];
+  reactions: readonly MessageReaction[];
 }) {
   const [preview, setPreview] = useState<PreviewFile | null>(null);
+  const tiles = <SentFiles place={place} files={files} states={states} onOpen={setPreview} />;
   return (
     <>
-      <SentFiles place={place} files={files} states={states} onOpen={setPreview} />
+      {text ? tiles : null}
       {text ? (
         <ChatMessage
           sender="user"
           text={text}
           fileNames={files.map(({ id, name, at = [] }) => ({ id, name, at }))}
           onOpenFile={(id) => setPreview(files.find((f) => f.id === id) ?? null)}
+          actions={actions}
+          reactions={reactions}
         />
-      ) : null}
+      ) : (
+        <MessageActions sender="user" actions={actions} reactions={reactions} className="self-end">
+          {tiles}
+        </MessageActions>
+      )}
       {preview ? (
         <ChatFilePreview key={preview.id} place={place} file={preview} onClose={() => setPreview(null)} />
       ) : null}

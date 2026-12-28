@@ -1,5 +1,5 @@
 import { ApiError, useApiClient, type ChatFilePlace } from "@duckbot/data";
-import { splitChatFiles } from "@duckbot/domain";
+import { splitChatFiles, type SurfaceQuote } from "@duckbot/domain";
 import {
   Box,
   Composer,
@@ -11,10 +11,11 @@ import {
   toast,
   type ComposerSubmit,
 } from "@duckbot/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import { composerText } from "../chat/composer-text";
 import { ChatFilePreview, draftPreview, filePickerItem, type PreviewFile } from "../chat/file-tiles";
-import { useOutbox, type Deliver, type OutboxItem } from "../chat/outbox";
+import { sameMessage, useOutbox, type Deliver, type OutboxItem } from "../chat/outbox";
+import { useQuoteDraft } from "../chat/quote-draft";
 import { useChatFiles } from "../chat/use-chat-files";
 import { useComposerDraft } from "../chat/use-composer-draft";
 import { useFileDrop } from "../chat/use-file-drop";
@@ -77,6 +78,11 @@ export function ArchivedComposer({ draftKey, label }: { draftKey: string; label?
   );
 }
 
+export interface SurfaceComposerHandle {
+  /** Puts the Quote above the text. */
+  reply(quote: SurfaceQuote): void;
+}
+
 /**
  * Composer of a Group, a Channel, or a Thread. A failed message returns to the Composer with
  * `Retry`. If the User already typed a newer text, that text stays, and the failed message shows
@@ -88,20 +94,27 @@ export function SurfaceComposer({
   draftKey,
   placeholder,
   deliver,
+  authorOf,
+  handleRef,
 }: {
   /** The Group or the Channel that gets the files. */
   place: ChatFilePlace;
   draftKey: string;
   placeholder: string;
   deliver: Deliver;
+  /** The name in front of a Quote. */
+  authorOf?: ((quote: SurfaceQuote) => string) | undefined;
+  handleRef?: Ref<SurfaceComposerHandle> | undefined;
 }) {
   const draft = useComposerDraft(draftKey);
+  const [draftQuote, setDraftQuote] = useQuoteDraft(draftKey);
+  const draftQuoteRef = useRef(draftQuote);
   const { outbox, items } = useOutbox(draftKey);
   const failed = items.filter((i) => i.status === "failed");
   // The failed message whose text is in the Composer now. A new `mount` puts another text there.
   const [slot, setSlot] = useState<Slot>(() => ({
     mount: 0,
-    returned: draft.initialValue ? null : (failed.find((i) => !hasFiles(i)) ?? null),
+    returned: draft.initialValue || draftQuote ? null : (failed.find((i) => !hasFiles(i)) ?? null),
   }));
   const slotRef = useRef(slot);
   // The returned text before the last change of `slot`.
@@ -113,19 +126,56 @@ export function SurfaceComposer({
   const area = useRef<HTMLDivElement>(null);
   const [preview, setPreview] = useState<PreviewFile | null>(null);
   /** The message has its files in the text now. */
-  const post = (text: string, markdown: string) => {
+  const post = (text: string, markdown: string, quote: SurfaceQuote | undefined) => {
     const { returned } = slotRef.current;
     const before = returned ?? edited.current;
     draft.clear();
+    setQuote(undefined);
     if (returned) {
       outbox.remove(returned.key);
       show(null, false);
     }
     edited.current = null;
-    // The same text again, also after an edit and its undo, keeps the key: it can be saved already.
-    outbox.send({ markdown, text, ...(before?.text === text ? { key: before.key } : {}) }, deliver);
+    // The same message again, also after an edit and its undo, keeps the key: it can be saved already.
+    const message = { markdown, text, quote };
+    outbox.send({ ...message, ...(before && sameMessage(before, message) ? { key: before.key } : {}) }, deliver);
   };
-  const uploads = useChatFiles(place, { draftKey, onSend: ({ text }) => post(text, text), sendsAfterLeave: true });
+  const uploads = useChatFiles(place, {
+    draftKey,
+    onSend: ({ text, quote }) => post(text, text, quote),
+    sendsAfterLeave: true,
+  });
+  /** A returned message has its own Quote. */
+  const quote = slot.returned ? slot.returned.quote : draftQuote;
+  const author = quote && authorOf?.(quote);
+  // A new object gives the focus to the editor.
+  const shownQuote = useMemo(() => quote && { text: quote.text, author }, [quote, author]);
+  const setQuote = (next: SurfaceQuote | undefined) => {
+    draftQuoteRef.current = next;
+    setDraftQuote(next);
+  };
+  /** The returned message changed, so it is a new message now, and the draft keeps it. */
+  const leaveReturned = (returned: OutboxItem) => {
+    edited.current = returned;
+    outbox.remove(returned.key);
+    show(null, false);
+  };
+  const changeQuote = (next: SurfaceQuote | undefined) => {
+    uploads.touch();
+    const { returned } = slotRef.current;
+    if (returned) {
+      draft.onChange(returned.markdown);
+      leaveReturned(returned);
+    }
+    setQuote(next);
+  };
+  useImperativeHandle(handleRef, () => ({
+    reply: (next) => {
+      if (uploads.sending)
+        toast.error("Couldn't reply", { description: "Your message waits for its files. Cancel it first." });
+      else changeQuote(next);
+    },
+  }));
   const addFiles = (files: File[]) => {
     if (uploads.sending)
       toast.error("Files weren't added", {
@@ -149,7 +199,7 @@ export function SurfaceComposer({
     () =>
       outbox.onFailed((item) => {
         if (hasFiles(item) || !noFiles.current) return;
-        if (slotRef.current.returned === null && getCurrent() === "") show(item, true);
+        if (slotRef.current.returned === null && getCurrent() === "" && !draftQuoteRef.current) show(item, true);
       }),
     [outbox, getCurrent, show],
   );
@@ -169,10 +219,8 @@ export function SurfaceComposer({
     if (returned && text === returned.text) return;
     draft.onChange(markdown);
     if (!returned) return;
-    // An edited text is a new message, and the draft keeps it.
-    edited.current = returned;
-    outbox.remove(returned.key);
-    show(null, false);
+    leaveReturned(returned);
+    setQuote(returned.quote);
   };
 
   const retry = (item: OutboxItem) => {
@@ -190,15 +238,16 @@ export function SurfaceComposer({
   const onSubmit = ({ markdown, kept }: ComposerSubmit) => {
     const text = composerText(markdown);
     if (uploads.uploads.length === 0) {
-      if (text) post(text, markdown);
+      if (text) post(text, markdown, quote);
       return;
     }
     if (kept) {
       // The text stays in the Composer, also after a reload or on another page.
       draft.onChange(markdown);
       draft.flush();
+      setQuote(quote);
     }
-    uploads.send({ text, ...(kept ? { kept } : {}) });
+    uploads.send({ text, quote, ...(kept ? { kept } : {}) });
   };
 
   return (
@@ -212,6 +261,8 @@ export function SurfaceComposer({
         onSubmit={onSubmit}
         sending={uploads.sending ? { progress: uploads.progress } : undefined}
         onCancelSend={uploads.cancel}
+        quote={shownQuote}
+        onRemoveQuote={() => changeQuote(undefined)}
         clearKey={uploads.clears}
         mentionItems={uploads.uploads.map(draftPreview).map(filePickerItem)}
         attachments={uploads.files}

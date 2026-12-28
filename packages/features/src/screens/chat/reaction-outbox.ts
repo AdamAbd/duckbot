@@ -1,8 +1,18 @@
 import { ApiError, queryKeys, useApiClient } from "@duckbot/data";
-import { QUICK_EMOJIS, type ChatMessage, type MessageReactions, type Reaction } from "@duckbot/domain";
+import {
+  QUICK_EMOJIS,
+  type ChannelState,
+  type ChatMessage,
+  type GroupState,
+  type MessageReactions,
+  type Reaction,
+  type SurfaceMessageReactions,
+  type SurfaceReaction,
+  type ThreadDetail,
+} from "@duckbot/domain";
 import { toast, type MessageReaction, type ReactionPicker } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useUserText } from "../../app/config";
 import type { UserText } from "../../app/user-text";
 
@@ -49,7 +59,7 @@ export class ReactionOutbox {
     return () => void this.listeners.delete(listener);
   };
 
-  /** The newest page of this Bot does the work, also for a choice from an older page. */
+  /** The newest page of this conversation does the work, also for a choice from an older page. */
   connect(transport: ReactionTransport): void {
     this.transport = transport;
   }
@@ -106,31 +116,75 @@ export class ReactionOutbox {
 
 const outboxes = new WeakMap<UserText, Map<string, ReactionOutbox>>();
 
-function outboxFor(userText: UserText, bot: string): ReactionOutbox {
-  let byBot = outboxes.get(userText);
-  if (!byBot) outboxes.set(userText, (byBot = new Map()));
-  let outbox = byBot.get(bot);
-  if (!outbox) byBot.set(bot, (outbox = new ReactionOutbox(userText)));
+function outboxFor(userText: UserText, key: string): ReactionOutbox {
+  let byKey = outboxes.get(userText);
+  if (!byKey) outboxes.set(userText, (byKey = new Map()));
+  let outbox = byKey.get(key);
+  if (!outbox) byKey.set(key, (outbox = new ReactionOutbox(userText)));
   return outbox;
 }
 
 const RECENT_KEY = "emojis";
 const RECENT_COUNT = 14;
 
-/** Reactions of the direct chat with one Bot: what each message shows, and what the emoji controls need. */
-export function useReactions(bot: string, botName: string, connection: string) {
-  const api = useApiClient();
-  const qc = useQueryClient();
+/** The choices of the User in one conversation, and the emoji controls for a message. */
+function useUserReactions(
+  /** The slug of a Bot, `group:<id>`, or `channel:<slug>`. */
+  key: string,
+  /** The connection is there. */
+  open: boolean,
+  { send, onSaved }: Pick<ReactionTransport, "send" | "onSaved">,
+) {
   const userText = useUserText();
-  const outbox = outboxFor(userText, bot);
+  const outbox = outboxFor(userText, key);
   const choices = useSyncExternalStore(outbox.subscribe, outbox.getChoices, outbox.getChoices);
   const [recent, setRecent] = useState<readonly string[]>([]);
   useEffect(() => setRecent(userText.get(RECENT_KEY)?.split(" ").filter(Boolean) ?? []), [userText]);
 
   useEffect(() => {
     outbox.connect({
-      send: (messageId, emoji) => api.setReaction(bot, messageId, emoji),
-      onSaved: ({ messageId, reactions }) => {
+      send,
+      onSaved,
+      onFailed: (messageId, emoji) =>
+        toast.error("Couldn't react", {
+          action: { label: "Try again", onClick: () => outbox.choose(messageId, emoji) },
+        }),
+    });
+  }, [outbox, send, onSaved]);
+  useEffect(() => {
+    if (open) outbox.flush();
+  }, [open, outbox]);
+
+  return useCallback(
+    (messageId: string, saved: readonly Reaction[]) => {
+      const choice = choices.find((c) => c.messageId === messageId);
+      const selected = choice ? choice.emoji : (saved.find((r) => r.author === "user")?.emoji ?? null);
+      const picker: ReactionPicker = {
+        quick: QUICK_EMOJIS,
+        recent,
+        selected,
+        onPick: (emoji) => {
+          outbox.choose(messageId, emoji === selected ? null : emoji);
+          if (emoji === selected) return;
+          const next = [emoji, ...recent.filter((e) => e !== emoji)].slice(0, RECENT_COUNT);
+          setRecent(next);
+          userText.set(RECENT_KEY, next.join(" "));
+        },
+      };
+      return { choice, selected, picker };
+    },
+    [choices, recent, outbox, userText],
+  );
+}
+
+/** Reactions of the direct chat with one Bot: what each message shows, and what the emoji controls need. */
+export function useReactions(bot: string, botName: string, connection: string) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  const transport = useMemo(
+    () => ({
+      send: (messageId: string, emoji: string | null) => api.setReaction(bot, messageId, emoji),
+      onSaved: ({ messageId, reactions }: MessageReactions) => {
         const queryKey = queryKeys.messages(bot);
         qc.setQueryData<ChatMessage[]>(queryKey, (list) =>
           list?.map((m) => (m.id === messageId ? { ...m, reactions } : m)),
@@ -138,49 +192,96 @@ export function useReactions(bot: string, botName: string, connection: string) {
         // A refetch from before the save must not bring the old reaction back.
         void qc.invalidateQueries({ queryKey });
       },
-      onFailed: (messageId, emoji) =>
-        toast.error("Couldn't react", {
-          action: { label: "Try again", onClick: () => outbox.choose(messageId, emoji) },
-        }),
-    });
-  }, [api, bot, outbox, qc]);
-  useEffect(() => {
-    if (connection === "open") outbox.flush();
-  }, [connection, outbox]);
+    }),
+    [api, bot, qc],
+  );
+  const mine = useUserReactions(bot, connection === "open", transport);
 
-  return useMemo(
-    () =>
-      (messageId: string, saved: readonly Reaction[] = []) => {
-        const choice = choices.find((c) => c.messageId === messageId);
-        const selected = choice ? choice.emoji : (saved.find((r) => r.author === "user")?.emoji ?? null);
-        const fromBot = saved.find((r) => r.author === "bot")?.emoji;
-        const reactions: MessageReaction[] = [
-          ...(fromBot ? [{ emoji: fromBot, mine: false, label: `${botName} reacted ${fromBot}` }] : []),
-          ...(selected
-            ? [
-                {
-                  emoji: selected,
-                  mine: true,
-                  label: `You reacted ${selected}`,
-                  waiting: choice !== undefined && (choice.status === "waiting" || connection === "reconnecting"),
-                },
-              ]
-            : []),
-        ];
-        const picker: ReactionPicker = {
-          quick: QUICK_EMOJIS,
-          recent,
-          selected,
-          onPick: (emoji) => {
-            outbox.choose(messageId, emoji === selected ? null : emoji);
-            if (emoji === selected) return;
-            const next = [emoji, ...recent.filter((e) => e !== emoji)].slice(0, RECENT_COUNT);
-            setRecent(next);
-            userText.set(RECENT_KEY, next.join(" "));
-          },
-        };
-        return { reactions, picker };
+  return useCallback(
+    (messageId: string, saved: readonly Reaction[] = []) => {
+      const { choice, selected, picker } = mine(messageId, saved);
+      const fromBot = saved.find((r) => r.author === "bot")?.emoji;
+      const reactions: MessageReaction[] = [
+        ...(fromBot ? [{ emoji: fromBot, mine: false, label: `${botName} reacted ${fromBot}` }] : []),
+        ...(selected
+          ? [
+              {
+                emoji: selected,
+                mine: true,
+                label: `You reacted ${selected}`,
+                waiting: choice !== undefined && (choice.status === "waiting" || connection === "reconnecting"),
+              },
+            ]
+          : []),
+      ];
+      return { reactions, picker };
+    },
+    [mine, botName, connection],
+  );
+}
+
+/** Where the messages of a Group or a Channel are. A Thread is in its Channel. */
+export type SurfacePlace = { kind: "group"; id: string } | { kind: "channel"; slug: string };
+
+/** Reactions of a Group, or of a Channel and its Threads. The same emojis are one stack with a count. */
+export function useSurfaceReactions(place: SurfacePlace, connected: boolean, nameOf: (botId: string) => string) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  const { kind } = place;
+  const address = place.kind === "group" ? place.id : place.slug;
+  const transport = useMemo(
+    () => ({
+      send: (messageId: string, emoji: string | null) =>
+        kind === "group"
+          ? api.setGroupReaction(address, messageId, emoji)
+          : api.setChannelReaction(address, messageId, emoji),
+      onSaved: ({ messageId, reactions }: SurfaceMessageReactions) => {
+        const change = <T extends { id: string }>(m: T): T => (m.id === messageId ? { ...m, reactions } : m);
+        const queryKey = kind === "group" ? queryKeys.groupState(address) : queryKeys.channel(address);
+        if (kind === "group")
+          qc.setQueryData<GroupState>(queryKey, (s) => s && { ...s, messages: s.messages.map(change) });
+        else {
+          qc.setQueryData<ChannelState>(
+            queryKeys.channelState(address),
+            (s) => s && { ...s, threads: s.threads.map((t) => ({ ...t, opening: change(t.opening) })) },
+          );
+          qc.setQueriesData<ThreadDetail>(
+            { queryKey: [...queryKey, "threads"] },
+            (d) =>
+              d && { ...d, thread: { ...d.thread, opening: change(d.thread.opening) }, replies: d.replies.map(change) },
+          );
+        }
+        // A refetch from before the save must not bring the old reaction back.
+        void qc.invalidateQueries({ queryKey });
       },
-    [choices, recent, outbox, userText, botName, connection],
+    }),
+    [api, address, kind, qc],
+  );
+  const mine = useUserReactions(`${kind}:${address}`, connected, transport);
+
+  return useCallback(
+    (messageId: string, saved: readonly SurfaceReaction[] = []) => {
+      const { choice, selected, picker } = mine(messageId, saved);
+      const all = saved.filter((r) => r.author === "bot" || r.emoji === selected);
+      if (selected && !all.some((r) => r.author === "user")) all.push({ author: "user", emoji: selected });
+      const reactions = [...new Set(all.map((r) => r.emoji))].map((emoji): MessageReaction => {
+        const stack = all.filter((r) => r.emoji === emoji);
+        const bots = stack.flatMap((r) =>
+          r.author === "bot" ? [r.name ?? (r.botId ? nameOf(r.botId) : "A Bot")] : [],
+        );
+        const names = emoji === selected ? ["You", ...bots] : bots;
+        const last = names.at(-1);
+        const who = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${last}` : last;
+        return {
+          emoji,
+          mine: emoji === selected,
+          count: stack.length,
+          label: `${who} reacted ${emoji}`,
+          waiting: emoji === selected && choice?.status === "waiting",
+        };
+      });
+      return { reactions, picker };
+    },
+    [mine, nameOf],
   );
 }
