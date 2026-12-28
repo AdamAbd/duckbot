@@ -348,6 +348,7 @@ export function Composer({
           {quote ? (
             <Quote
               text={quote.text}
+              authorName={quote.authorName}
               disabled={locked}
               onRemove={() => {
                 onRemoveQuote?.();

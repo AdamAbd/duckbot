@@ -7,39 +7,42 @@ import {
   useSurfaceLive,
   useUpdateGroup,
 } from "@duckbot/data";
-import { splitChatFiles, type GroupMessage, type GroupState, type GroupView } from "@duckbot/domain";
+import { splitChatFiles, type GroupMessage, type GroupState, type GroupView, type SurfaceQuote } from "@duckbot/domain";
 import {
   Box,
-  ChatMessage,
   ChatTurn,
   GroupBar,
   MessageList,
+  MessageSelection,
   RoundLimit,
   Spinner,
   SuggestionChips,
   Text,
   TopBar,
+  type MessageListHandle,
   type MessageListItem,
 } from "@duckbot/ui";
-import { useMemo, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { AppPage } from "../../app/app-page";
 import { NotFoundScreen, useDocumentTitle, useRouteParams } from "../../app/route-frame";
 import { useNavigation } from "../../navigation";
+import { copySelection } from "../chat/message-actions";
 import { useOutbox, type Deliver } from "../chat/outbox";
+import { useSurfaceReactions } from "../chat/reaction-outbox";
 import { isNothingToReportMessage } from "../chat/thread-model";
-import { pairOf, useBotTints, useSeenMessages } from "../bots/contacts";
+import { pairOf, useSeenMessages } from "../bots/contacts";
 import { useHandoffRows } from "../bots/handoff";
-import { ArchivedComposer, SurfaceComposer } from "../bots/surface-composer";
+import { ArchivedComposer, SurfaceComposer, type SurfaceComposerHandle } from "../bots/surface-composer";
 import { SurfaceLoadError, SurfaceRefreshError, surfaceLoad } from "../bots/surface-load";
 import { SurfaceMenu } from "../bots/surface-menu";
 import { showError } from "../settings/parts";
 import { WhoRepliesDialog } from "./who-replies-dialog";
 import {
   SurfaceCards,
-  UserMessage,
+  SurfaceMessage,
   WorkingLines,
-  authorHeader,
   memberIndex,
+  quoteAuthor,
   useSurfaceTime,
 } from "../bots/surface-parts";
 
@@ -51,6 +54,7 @@ import {
 
 const draftKeyOf = (id: string) => `group.${id}`;
 const placeOf = (id: string) => `group:${id}`;
+const SELECTION_ACTIONS = [copySelection];
 
 export function GroupScreen() {
   const { group = "" } = useRouteParams();
@@ -59,9 +63,9 @@ export function GroupScreen() {
 
 function useDeliver(id: string): Deliver {
   const { mutateAsync } = usePostGroupMessage(id);
-  return (message, idempotencyKey) => {
+  return (message, idempotencyKey, quote) => {
     const { text, files } = splitChatFiles(message);
-    return mutateAsync({ text, idempotencyKey, ...(files.length > 0 ? { attachments: files } : {}) });
+    return mutateAsync({ text, idempotencyKey, quote, ...(files.length > 0 ? { attachments: files } : {}) });
   };
 }
 
@@ -69,13 +73,15 @@ function useDeliver(id: string): Deliver {
 function GroupPage({ id }: { id: string }) {
   const state = useGroupState(id);
   const load = surfaceLoad(state);
-  useSurfaceLive("group", id && load !== "missing" ? id : null);
+  const { connected } = useSurfaceLive("group", id && load !== "missing" ? id : null);
+  const composer = useRef<SurfaceComposerHandle>(null);
   // Before the messages load, the sidebar can already know the Group.
   const known = useGroups().data?.find((g) => g.id === id);
   const deliver = useDeliver(id);
   if (!id || load === "missing") return <NotFoundScreen />;
   const group = state.data?.group ?? known;
   const retry = () => state.refetch();
+  const authorOf = (quote: SurfaceQuote) => quoteAuthor(quote, memberIndex(group?.members ?? []));
   return (
     <AppPage
       active="chats"
@@ -89,6 +95,8 @@ function GroupPage({ id }: { id: string }) {
             draftKey={draftKeyOf(id)}
             placeholder={`Message ${group.name}`}
             deliver={deliver}
+            authorOf={authorOf}
+            handleRef={composer}
           />
         )
       }
@@ -97,6 +105,8 @@ function GroupPage({ id }: { id: string }) {
         <GroupThread
           id={id}
           state={state.data}
+          connected={connected}
+          composer={composer}
           notice={
             load === "failed" ? (
               <SurfaceRefreshError onRetry={retry} className="mx-auto w-full max-w-chat-column px-4 pt-3" />
@@ -149,7 +159,19 @@ function GroupTopBar({ group }: { group: GroupView }) {
   );
 }
 
-function GroupThread({ id, state, notice }: { id: string; state: GroupState; notice: ReactNode }) {
+function GroupThread({
+  id,
+  state,
+  connected,
+  composer,
+  notice,
+}: {
+  id: string;
+  state: GroupState;
+  connected: boolean;
+  composer: RefObject<SurfaceComposerHandle | null>;
+  notice: ReactNode;
+}) {
   const { group } = state;
   useDocumentTitle(group.name);
   useSeenMessages(
@@ -162,7 +184,9 @@ function GroupThread({ id, state, notice }: { id: string; state: GroupState; not
   const { sendOnce } = useOutbox(draftKeyOf(id));
   const deliver = useDeliver(id);
   const members = useMemo(() => memberIndex(group.members), [group.members]);
-  const tintOf = useBotTints();
+  const nameOf = useCallback((botId: string) => members.byId.get(botId)?.name ?? "A Bot", [members]);
+  const reactionsOf = useSurfaceReactions({ kind: "group", id }, connected, nameOf);
+  const list = useRef<MessageListHandle>(null);
   const handoffs = useHandoffRows(group.members, state.working)(`group:${id}`);
   const next = (state.next ?? []).flatMap((botId) => members.byId.get(botId)?.name ?? []);
   const lead = group.members.find((m) => m.id === group.leadBotId);
@@ -181,15 +205,19 @@ function GroupThread({ id, state, notice }: { id: string; state: GroupState; not
     if (!group.archived) sendOnce(text, deliver);
   };
 
+  const surface = {
+    archived: group.archived,
+    reactionsOf,
+    onReply: (quote: SurfaceQuote) => composer.current?.reply(quote),
+    linkTo: (messageId: string) =>
+      visibleMessages.some((m) => m.id === messageId) ? () => list.current?.scrollToItem(messageId) : undefined,
+  };
   const renderMessage = (m: GroupMessage) => {
-    if (m.author.kind === "user")
-      return <UserMessage place={placeOf(id)} text={m.text} files={m.attachments} states={m.fileStates} />;
     if (m.author.kind === "system" || m.kind === "notice")
       return <Text className="text-center text-xs text-muted-foreground">{m.text}</Text>;
-    const header = authorHeader(m.author, members, m.createdAt, time.timeZone);
     return (
       <>
-        <ChatMessage sender="bot" text={m.text} tint={tintOf(m.author.botId)} {...(header ? { header } : {})} />
+        <SurfaceMessage place={placeOf(id)} message={m} members={members} timeZone={time.timeZone} surface={surface} />
         <SurfaceCards cards={m.cards} members={members} />
         {!group.archived && !userSent && m.id === lastIntro?.id && m.chips.length > 0 ? (
           <SuggestionChips suggestions={m.chips} onPick={send} />
@@ -243,7 +271,9 @@ function GroupThread({ id, state, notice }: { id: string; state: GroupState; not
           round={`Round ${state.round.count} of ${state.round.limit}`}
         />
       </Box>
-      <MessageList items={items} label={lead ? `${group.name}, led by ${lead.name}` : group.name} />
+      <MessageSelection actions={SELECTION_ACTIONS}>
+        <MessageList items={items} label={lead ? `${group.name}, led by ${lead.name}` : group.name} handleRef={list} />
+      </MessageSelection>
     </Box>
   );
 }

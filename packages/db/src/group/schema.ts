@@ -2,6 +2,7 @@
 // Owns: Group messages, the Responder queue, Round Limit state, and Bots working now.
 // Group directory rows (name, members, Responder Mode) live in D1 `groups` / `group_members`.
 import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { surfaceReactions } from "../surface-reactions";
 
 const ms = (name: string) => integer(name, { mode: "number" });
 
@@ -28,6 +29,10 @@ export const messages = sqliteTable(
     createdAt: ms("created_at").notNull(),
     /** Key that the client made for this message. A retry with the same key saves nothing. */
     idempotencyKey: text("idempotency_key"),
+    /** JSON `StoredQuote`: what this message of the User replies to. */
+    quote: text("quote", { mode: "json" }),
+    /** The Run of `runId` has steps, and this is its last bubble: `Show steps` is here. */
+    hasSteps: integer("has_steps", { mode: "boolean" }).default(false).notNull(),
   },
   (t) => [
     index("group_messages_seq_idx").on(t.seq),
@@ -57,3 +62,5 @@ export const work = sqliteTable("group_work", {
   messageId: text("message_id"),
   startedAt: ms("started_at").notNull(),
 });
+
+export const reactions = surfaceReactions("group_reactions");

@@ -2,6 +2,7 @@
 // Owns: Threads (`Channel -> Thread -> Message`), labels, Round Limit state per Thread, and Bots
 // working now. Channel directory rows (name, members, subscriptions) live in D1.
 import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { surfaceReactions } from "../surface-reactions";
 
 const ms = (name: string) => integer(name, { mode: "number" });
 
@@ -46,6 +47,10 @@ export const posts = sqliteTable(
     createdAt: ms("created_at").notNull(),
     /** Key that the client made for this message. A retry with the same key saves nothing. */
     idempotencyKey: text("idempotency_key"),
+    /** JSON `StoredQuote`: what this message of the User replies to. */
+    quote: text("quote", { mode: "json" }),
+    /** The Run of `runId` has steps, and this is its last bubble: `Show steps` is here. */
+    hasSteps: integer("has_steps", { mode: "boolean" }).default(false).notNull(),
   },
   (t) => [
     index("channel_posts_thread_idx").on(t.threadId, t.seq),
@@ -65,3 +70,5 @@ export const work = sqliteTable("channel_work", {
   postId: text("post_id"),
   startedAt: ms("started_at").notNull(),
 });
+
+export const reactions = surfaceReactions("channel_reactions");

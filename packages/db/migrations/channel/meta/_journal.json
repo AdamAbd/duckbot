@@ -15,6 +15,13 @@
       "when": 1798366974548,
       "tag": "0001_tranquil_slyde",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798421985756,
+      "tag": "0002_soft_marvel_apes",
+      "breakpoints": true
     }
   ]
 }

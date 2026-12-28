@@ -15,6 +15,13 @@
       "when": 1798366974339,
       "tag": "0001_fantastic_northstar",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798421985280,
+      "tag": "0002_unique_tusk",
+      "breakpoints": true
     }
   ]
 }

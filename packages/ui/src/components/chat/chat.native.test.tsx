@@ -79,6 +79,11 @@ describe("native Reply and Quote", () => {
   });
 });
 
+it("names the author of a Quote", () => {
+  render(<Quote text="Sam is free" authorName="Research Bot" />);
+  expect(screen.getByText("Research Bot: Sam is free")).toBeTruthy();
+});
+
 describe("native Toast", () => {
   it("runs its action one time and closes", () => {
     const onClick = vi.fn();

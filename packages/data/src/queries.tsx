@@ -67,6 +67,7 @@ export const queryKeys = {
   secrets: ["vault", "secrets"] as const,
   secretRequest: (id: string) => ["vault", "requests", id] as const,
   modelSlots: ["settings", "models"] as const,
+  runTurns: (bot: string, run: string) => ["bots", bot, "turns", "run", run] as const,
   turns: (bot: string, thread = "main") => ["bots", bot, "turns", thread] as const,
   work: (bot: string) => ["bots", bot, "work"] as const,
   botSettings: (bot: string) => ["bots", bot, "settings"] as const,
@@ -521,6 +522,12 @@ export function useSignOut() {
 export function useTurns(bot: string, thread?: string) {
   const api = useApiClient();
   return useAuthQuery({ queryKey: queryKeys.turns(bot, thread), queryFn: () => api.listTurns(bot, thread) });
+}
+
+/** The steps of one ended Run and its continuations, for `Show steps` in a Group or a Thread. */
+export function useRunTurns(bot: string, run: string) {
+  const api = useApiClient();
+  return useAuthQuery({ queryKey: queryKeys.runTurns(bot, run), queryFn: () => api.listRunTurns(bot, run) });
 }
 
 export function useStopRun(bot: string) {
@@ -1817,7 +1824,7 @@ export function usePostGroupMessage(group: string) {
   return useMutation({
     ...POST_MESSAGE,
     mutationFn: (body: RouteBody<"postGroupMessage">) =>
-      api.postGroupMessage(group, body.text, body.idempotencyKey, body.attachments),
+      api.postGroupMessage(group, body.text, body.idempotencyKey, body.attachments, body.quote),
     onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.groupState(group) }),
   });
 }

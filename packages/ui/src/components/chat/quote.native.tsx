@@ -5,7 +5,8 @@ import { Button } from "../ui/button.native";
 import type { QuoteProps } from "./quote.types";
 
 /** **Quote**: what a message replies to. In the Composer (`onRemove`), or above a sent message. */
-export function Quote({ text, onSelect, onRemove, disabled = false, className }: QuoteProps) {
+export function Quote({ text: quoted, authorName, onSelect, onRemove, disabled = false, className }: QuoteProps) {
+  const text = authorName ? `${authorName}: ${quoted}` : quoted;
   const line = (
     <>
       <Icon as={Reply} size={14} className="text-muted-foreground" />

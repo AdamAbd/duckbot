@@ -15,7 +15,7 @@ export const Route = createFileRoute("/api/groups/$group/messages")({
           const group = await findGroup(s.userId, params.group);
           await requireChatFiles(s.userId, group.id, input.attachments);
           const stub = await groupStub(s.userId, group.id);
-          return json(await stub.postMessage(input.text, input.idempotencyKey, input.attachments));
+          return json(await stub.postMessage(input.text, input.idempotencyKey, input.attachments, input.quote));
         }),
     },
   },

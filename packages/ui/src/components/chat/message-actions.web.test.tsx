@@ -369,6 +369,21 @@ describe("React", () => {
     expect(onPick).toHaveBeenCalledExactlyOnceWith("🎉");
   });
 
+  it("stacks the same emojis with a count, and gives the stack of the User a dark border", () => {
+    const reactions = [
+      { emoji: "👍", label: "You and Chief reacted 👍", mine: true, count: 2 },
+      { emoji: "👀", label: "Scout reacted 👀", mine: false, count: 1 },
+      { emoji: "🎉", label: "Coder reacted 🎉", mine: false, count: 1 },
+    ];
+    render(<ChatMessage sender="bot" text="Hello" actions={[]} reactions={reactions} />);
+    const mine = screen.getByRole("img", { name: "You and Chief reacted 👍" });
+    expect(mine.textContent).toBe("👍2");
+    expect(mine.className).toContain("border-foreground");
+    const other = screen.getByRole("img", { name: "Scout reacted 👀" });
+    expect(other.textContent).toBe("👀");
+    expect(other.className).not.toContain("border-foreground");
+  });
+
   it("shows the quick emojis above the lifted message, and opens the full list in a drawer", async () => {
     vi.useFakeTimers();
     window.matchMedia ??= (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as never;

@@ -1,4 +1,13 @@
-import { copyMarkdown, copyRichText, copyText, toast, type MessageAction, type ReactionPicker } from "@duckbot/ui";
+import { fileNameParts, type SentChatFile } from "@duckbot/domain";
+import {
+  copyMarkdown,
+  copyRichText,
+  copyText,
+  escapeMarkdown,
+  toast,
+  type MessageAction,
+  type ReactionPicker,
+} from "@duckbot/ui";
 
 function tell(copied: Promise<boolean>) {
   void copied.then((ok) => (ok ? toast("Copied") : toast.error("Couldn't copy. Try again.")));
@@ -17,6 +26,19 @@ export const copySelection: MessageAction = {
 /** The only action of an email card. It copies plain text, because Markdown in an email must not become a link or a picture. */
 export function emailActions(text: string): MessageAction[] {
   return [{ id: "copy", label: "Copy", places: ["bar", "touch"], shortcut: "c", onAction: () => tell(copyText(text)) }];
+}
+
+/** What `messageActions` needs to copy a message of the User. Without text, that is the names of its files. */
+export function userMessageText(text: string, files: readonly SentChatFile[]) {
+  return {
+    text: text || files.map((f) => f.name).join(", "),
+    source: files.some((f) => f.at)
+      ? fileNameParts(text, files)
+          .map((part) => (typeof part === "string" ? part : escapeMarkdown(part.name)))
+          .join("")
+      : undefined,
+    onlyFiles: !text,
+  };
 }
 
 /**

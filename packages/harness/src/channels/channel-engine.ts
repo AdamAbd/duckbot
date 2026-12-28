@@ -13,25 +13,36 @@ import {
   type ChannelTriggerKind,
   type ChannelView,
   type PutDeskItemInput,
+  type Quote,
   type SurfaceCard,
+  type SurfaceMessageReactions,
+  type SurfaceQuote,
   type ThreadDetail,
   type ThreadLabels,
   type ThreadSummary,
 } from "@duckbot/domain";
 import * as schema from "@duckbot/db/channel";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, lte, ne, sql } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { errorFields, logEvent } from "../observability/log";
+import { oneEmoji } from "../turn/reactions";
 import {
+  canGetBotReaction,
+  earlierReactionNotes,
   fileStatesOf,
   firstLine,
   mergeFileStates,
+  messageNotes,
+  quoteToSave,
   resultCards,
+  sameQuote,
+  savedQuote,
   surfacePrompt,
   type StartSurfaceRunInput,
   type StartSurfaceRunResult,
   type SurfaceRunEvent,
 } from "../team/surface";
+import { reactionViews, SurfaceReactions, type StoredReaction } from "../team/surface-reactions";
 
 /**
  * Channel logic (M6, async `Channel -> Thread -> Message`). The Channel view shows only each
@@ -74,16 +85,21 @@ export interface LinkTaskInput {
 export interface ReplyInput {
   markdown: string;
   attachments?: SentChatFile[];
+  quote?: Quote | undefined;
   idempotencyKey?: string;
 }
 
 type Db = DrizzleSqliteDODatabase<typeof schema>;
 
 export class ChannelEngine {
+  private readonly reactions: SurfaceReactions;
+
   constructor(
     private readonly db: Db,
     private readonly ports: ChannelPorts,
-  ) {}
+  ) {
+    this.reactions = new SurfaceReactions(db as never, schema.reactions);
+  }
 
   // ------------------------------------------------------------------ state
 
@@ -190,6 +206,7 @@ export class ChannelEngine {
       cards?: SurfaceCard[];
       runId?: string | null;
       idempotencyKey?: string;
+      quote?: SurfaceQuote | null;
     } = {},
   ): string {
     const id = `cpost_${crypto.randomUUID()}`;
@@ -208,6 +225,7 @@ export class ChannelEngine {
         runId: extra.runId ?? null,
         createdAt: now,
         idempotencyKey: extra.idempotencyKey ?? null,
+        quote: extra.quote ?? null,
       })
       .run();
     this.db.update(schema.threads).set({ updatedAt: now }).where(eq(schema.threads.id, threadId)).run();
@@ -233,7 +251,13 @@ export class ChannelEngine {
     return threadId;
   }
 
-  private toPost(channelId: string, r: typeof schema.posts.$inferSelect): ChannelPost {
+  private toPost(
+    channelId: string,
+    r: typeof schema.posts.$inferSelect,
+    reactions: readonly StoredReaction[] = this.reactions.of(r.id),
+  ): ChannelPost {
+    const quote = savedQuote(r.quote);
+    const quoteName = this.formerName(quote?.botId ?? null);
     const name = r.authorKind === "bot" ? this.formerName(r.botId) : undefined;
     const attachments = filesOf(r);
     return {
@@ -250,6 +274,9 @@ export class ChannelEngine {
       attachments,
       ...(attachments.length > 0 ? fileStatesOf(attachments, this.fileStates()) : {}),
       cards: (r.cards as SurfaceCard[]) ?? [],
+      ...(quote ? { quote: { ...quote, ...(quoteName ? { name: quoteName } : {}) } } : {}),
+      ...(reactions.length > 0 ? { reactions: reactionViews(reactions, (id) => this.formerName(id)) } : {}),
+      ...(r.hasSteps && r.runId ? { stepsOf: r.runId } : {}),
       createdAt: new Date(r.createdAt).toISOString(),
     };
   }
@@ -263,8 +290,12 @@ export class ChannelEngine {
       .all();
   }
 
-  private summary(channelId: string, t: typeof schema.threads.$inferSelect): ThreadSummary {
-    const posts = this.threadPosts(t.id).map((p) => this.toPost(channelId, p));
+  private summary(
+    channelId: string,
+    t: typeof schema.threads.$inferSelect,
+    reactions: ReadonlyMap<string, StoredReaction[]>,
+  ): ThreadSummary {
+    const posts = this.threadPosts(t.id).map((p) => this.toPost(channelId, p, reactions.get(p.id) ?? []));
     const opening = posts.find((p) => p.id === t.openingPostId) ?? posts[0]!;
     const replies = posts.filter((p) => p.id !== opening.id && p.author.kind !== "system");
     return {
@@ -284,9 +315,10 @@ export class ChannelEngine {
   state(): ChannelState {
     const { channel } = this.requireConfig();
     const threads = this.db.select().from(schema.threads).orderBy(asc(schema.threads.createdAt)).all();
+    const reactions = this.reactions.all();
     return {
       channel,
-      threads: threads.filter((t) => t.openingPostId).map((t) => this.summary(channel.id, t)),
+      threads: threads.filter((t) => t.openingPostId).map((t) => this.summary(channel.id, t, reactions)),
       working: this.db
         .select()
         .from(schema.work)
@@ -306,12 +338,13 @@ export class ChannelEngine {
     const { channel } = this.requireConfig();
     const t = this.db.select().from(schema.threads).where(eq(schema.threads.id, threadId)).get();
     if (!t) throw new Error("[not_found] Thread not found");
-    const summary = this.summary(channel.id, t);
+    const reactions = this.reactions.all();
+    const summary = this.summary(channel.id, t, reactions);
     return {
       thread: summary,
       replies: this.threadPosts(threadId)
         .filter((p) => p.id !== summary.opening.id)
-        .map((p) => this.toPost(channel.id, p)),
+        .map((p) => this.toPost(channel.id, p, reactions.get(p.id) ?? [])),
       roundLimitReached: t.roundLimitReached,
       working: this.db
         .select()
@@ -339,6 +372,7 @@ export class ChannelEngine {
     markdown: string,
     threadId: string | null,
     files: readonly SentChatFile[] = [],
+    quote: SurfaceQuote | null = null,
   ) {
     if (!key) return undefined;
     const post = this.db.select().from(schema.posts).where(eq(schema.posts.idempotencyKey, key)).get();
@@ -346,7 +380,12 @@ export class ChannelEngine {
     const thread = this.db.select().from(schema.threads).where(eq(schema.threads.id, post.threadId)).get();
     const samePlace = thread?.openingPostId === post.id ? threadId === null : threadId === post.threadId;
     const ids = (list: readonly SentChatFile[]) => list.map((f) => f.id).join();
-    if (!samePlace || post.markdown !== markdown || ids(filesOf(post)) !== ids(files))
+    if (
+      !samePlace ||
+      post.markdown !== markdown ||
+      ids(filesOf(post)) !== ids(files) ||
+      !sameQuote(savedQuote(post.quote), quote)
+    )
       throw new Error("[conflict] This key belongs to another message");
     return post;
   }
@@ -423,12 +462,16 @@ export class ChannelEngine {
     this.requireConfig();
     const t = this.db.select().from(schema.threads).where(eq(schema.threads.id, threadId)).get();
     if (!t) throw new Error("[not_found] Thread not found");
-    const saved = this.savedPost(input.idempotencyKey, input.markdown, threadId, input.attachments);
+    const original = input.quote && this.row(input.quote.messageId);
+    // Only a message of the same Thread.
+    const quote = quoteToSave(input.quote, original?.threadId === threadId ? original : undefined);
+    const saved = this.savedPost(input.idempotencyKey, input.markdown, threadId, input.attachments, quote);
     if (saved) return { postId: saved.id, created: false };
     this.requireOpen();
     const postId = this.addPost(threadId, { kind: "user" }, input.markdown, {
       attachments: input.attachments,
       idempotencyKey: input.idempotencyKey,
+      quote,
     });
     this.db
       .update(schema.threads)
@@ -437,6 +480,48 @@ export class ChannelEngine {
       .run();
     this.ports.changed(threadId);
     return { postId, created: true };
+  }
+
+  private row(id: string) {
+    return this.db.select().from(schema.posts).where(eq(schema.posts.id, id)).get();
+  }
+
+  /** The User adds, changes or removes one reaction. It only saves data: it wakes no Bot and counts no round. */
+  setReaction(messageId: string, sent: string | null): SurfaceMessageReactions {
+    const { channel } = this.requireOpen();
+    const emoji = sent === null ? null : oneEmoji(sent);
+    if (sent !== null && emoji === null) throw new Error("[bad_request] Send one emoji");
+    const post = this.row(messageId);
+    if (!post || post.authorKind === "system") throw new Error("[not_found] Message not found");
+    if (this.reactions.set(messageId, "user", emoji)) this.ports.changed(post.threadId);
+    return { messageId, reactions: this.toPost(channel.id, post).reactions ?? [] };
+  }
+
+  /** As in a Group: the Bot reacts to the newest message at the start of its Run. */
+  private reactAsBot(threadId: string, botId: string, emoji: string, startedAt: number): boolean {
+    const { posts } = schema;
+    const post = this.db
+      .select()
+      .from(posts)
+      .where(and(eq(posts.threadId, threadId), ne(posts.authorKind, "system"), lte(posts.createdAt, startedAt)))
+      .orderBy(desc(posts.seq))
+      .limit(1)
+      .get();
+    if (!canGetBotReaction(post) || post.botId === botId) return false;
+    if (this.reactions.of(post.id).some((r) => r.author === botId)) return false;
+    return this.reactions.set(post.id, botId, emoji);
+  }
+
+  /** `Show steps` is on the last bubble of the Run. It can be the one before an Approval. */
+  private placeShowSteps(runId: string): void {
+    const last = this.db
+      .select()
+      .from(schema.posts)
+      .where(and(eq(schema.posts.runId, runId), ne(schema.posts.markdown, "")))
+      .orderBy(desc(schema.posts.seq))
+      .limit(1)
+      .get();
+    if (last) this.db.update(schema.posts).set({ hasSteps: true }).where(eq(schema.posts.id, last.id)).run();
   }
 
   /** Wake the Bots that answer a saved User reply. */
@@ -609,6 +694,7 @@ export class ChannelEngine {
         startedAt: this.ports.now(),
       })
       .run();
+    const lastReaction = this.reactions.lastSeq();
     const result = await this.ports
       .startRun(botId, { ...this.runInput(config, threadId, bot.id, opts.trigger), runId })
       .catch((error: unknown): StartSurfaceRunResult => {
@@ -627,6 +713,7 @@ export class ChannelEngine {
       );
       return false;
     }
+    this.set(reactionsReadKey(threadId, botId), lastReaction);
     // An archive before the Run existed could not stop it.
     const kept = this.db.select().from(schema.work).where(eq(schema.work.runId, runId)).get();
     if (!kept) this.ports.stopRun(botId, runId);
@@ -647,13 +734,25 @@ export class ChannelEngine {
     const { channel } = config;
     const bot = channel.members.find((m) => m.id === botId)!;
     const t = this.db.select().from(schema.threads).where(eq(schema.threads.id, threadId)).get()!;
-    const posts = this.threadPosts(threadId).slice(-30);
+    const all = this.threadPosts(threadId);
+    const posts = all.slice(-30);
+    const nameOf = (id: string | null) =>
+      channel.members.find((m) => m.id === id)?.name ?? this.formerName(id) ?? "Bot";
     const name = (p: typeof schema.posts.$inferSelect) =>
-      p.authorKind === "user"
-        ? "User"
-        : p.authorKind === "bot"
-          ? (channel.members.find((m) => m.id === p.botId)?.name ?? this.formerName(p.botId) ?? "Bot")
-          : "Channel";
+      p.authorKind === "user" ? "User" : p.authorKind === "bot" ? nameOf(p.botId) : "Channel";
+    const reader = { botId, nameOf };
+    const reactions = this.reactions.all();
+    const newReactions = this.reactions
+      .fromUserSince(this.reactionsRead(threadId, botId))
+      .filter((r) => !posts.some((p) => p.id === r.messageId));
+    const earlier = earlierReactionNotes(
+      newReactions,
+      all
+        .slice(0, -30)
+        .map((p) => this.toPost(channel.id, p, []))
+        .map((p) => ({ ...p, text: p.markdown })),
+      reader,
+    );
     const labels = Object.entries((t.labels as ThreadLabels) ?? {})
       .map(([k, v]) => `${k}=${v}`)
       .join(" ");
@@ -663,6 +762,7 @@ export class ChannelEngine {
       text: p.markdown,
       files: filesOf(p),
       answered: i < answered,
+      notes: messageNotes({ quote: savedQuote(p.quote) ?? undefined }, reactions.get(p.id), reader),
     }));
     const reason =
       trigger === "new-thread"
@@ -677,7 +777,7 @@ export class ChannelEngine {
       kind: "channel",
       targetId: channel.id,
       threadId: `channel:${channel.id}:${threadId}`,
-      prompt: surfacePrompt(lines, { before: [reason, labels ? `Labels: ${labels}` : ""] }),
+      prompt: surfacePrompt(lines, { before: [reason, labels ? `Labels: ${labels}` : "", earlier] }),
       systemPrompt: [
         `You are ${bot.name} in the Channel #${channel.name}${channel.description ? ` (${channel.description})` : ""}.`,
         others.length > 0 ? `Other Bots here: ${others.map((o) => `${o.name} (@${o.slug})`).join(", ")}.` : "",
@@ -688,6 +788,11 @@ export class ChannelEngine {
         .join(" "),
       meta: { threadId, trigger: trigger ?? "reply" },
     };
+  }
+
+  private reactionsRead(threadId: string, botId: string): number {
+    const key = reactionsReadKey(threadId, botId);
+    return (this.db.select().from(schema.state).where(eq(schema.state.key, key)).get()?.value as number) ?? 0;
   }
 
   async botEvent(event: SurfaceRunEvent): Promise<void> {
@@ -732,9 +837,15 @@ export class ChannelEngine {
         this.db.delete(schema.work).where(eq(schema.work.runId, event.runId)).run();
         const silent = !event.text.trim() || isNothingToReport(event.text);
         const cards = resultCards(event);
-        if (event.status !== "done" || silent) {
+        const reacted =
+          event.reaction !== undefined &&
+          event.status === "done" &&
+          cards.length === 0 &&
+          this.reactAsBot(threadId, event.botId, event.reaction, work.startedAt);
+        if (event.status !== "done" || silent || reacted) {
           if (cards.length > 0)
             this.addPost(threadId, { kind: "bot", botId: event.botId }, "", { cards, runId: event.runId });
+          if (event.hasSteps) this.placeShowSteps(event.runId);
           if (event.status === "failed") {
             const bot = config.channel.members.find((m) => m.id === event.botId);
             this.addPost(threadId, { kind: "system" }, `${bot?.name ?? "A Bot"} couldn't finish.`);
@@ -743,6 +854,7 @@ export class ChannelEngine {
           return;
         }
         this.addPost(threadId, { kind: "bot", botId: event.botId }, event.text, { cards, runId: event.runId });
+        if (event.hasSteps) this.placeShowSteps(event.runId);
         const t = this.db.select().from(schema.threads).where(eq(schema.threads.id, threadId)).get()!;
         const streak = t.botStreak + 1;
         this.db.update(schema.threads).set({ botStreak: streak }).where(eq(schema.threads.id, threadId)).run();
@@ -836,6 +948,9 @@ export class ChannelEngine {
     return this.db.select().from(schema.threads).orderBy(desc(schema.threads.createdAt)).limit(1).get()?.id ?? null;
   }
 }
+
+/** The state row with the last reaction that a Bot read for a Thread. */
+const reactionsReadKey = (threadId: string, botId: string) => `reactionsRead:${threadId}:${botId}`;
 
 /** The files of a saved post. */
 function filesOf(post: Pick<typeof schema.posts.$inferSelect, "attachments">): SentChatFile[] {

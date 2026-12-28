@@ -60,6 +60,7 @@ import {
   RunRecord,
   SetProfileEntryInput,
   SetReactionInput,
+  SurfaceMessageReactions,
   TaskStatus,
   TaskView,
   UpdateNotificationSettingsInput,
@@ -183,7 +184,11 @@ export const ApprovalsQuery = z.object({ status: ApprovalStatus.optional() });
 
 /** `keepValue`: take the Secret out of the list only. Its value stays in Infisical. */
 export const DeleteSecretQuery = z.object({ keepValue: z.literal("1").optional() });
-export const TurnsQuery = z.object({ thread: z.string().min(1).max(128).optional() });
+export const TurnsQuery = z.object({
+  thread: z.string().min(1).max(128).optional(),
+  /** Only this Run and its continuations, in any thread of the Bot. */
+  run: z.string().min(1).max(128).optional(),
+});
 export const DeskQuery = z.object({ bot: z.string().optional(), type: DeskItemType.optional() });
 /** M2 query shapes. */
 export const ChangelogQuery = z.object({
@@ -396,7 +401,8 @@ export const API = {
     path: "/api/bots/:bot/turns",
     body: undefined,
     response: z.array(TurnState),
-    summary: "Worked Traces (one per turn, with steps) of a chat thread (`?thread=`, default `main`).",
+    summary:
+      "Worked Traces (one per turn, with steps) of a chat thread (`?thread=`, default `main`), or of one Run (`?run=`).",
   }),
   activeWork: route({
     method: "GET",
@@ -1277,6 +1283,13 @@ export const API = {
     summary:
       "User message, with up to four files of this Group. The Responder Mode picks who replies; replies arrive over the socket.",
   }),
+  setGroupReaction: route({
+    method: "PUT",
+    path: "/api/groups/:group/messages/:id/reaction",
+    body: SetReactionInput,
+    response: SurfaceMessageReactions,
+    summary: "The one Reaction of the User on a message of a Group. `null` removes it. It wakes no Bot.",
+  }),
   continueGroup: route({
     method: "POST",
     path: "/api/groups/:group/continue",
@@ -1384,6 +1397,13 @@ export const API = {
     body: PostReplyInput,
     response: Ok,
     summary: "User reply in a Thread (Thread Panel `Reply`).",
+  }),
+  setChannelReaction: route({
+    method: "PUT",
+    path: "/api/channels/:channel/messages/:id/reaction",
+    body: SetReactionInput,
+    response: SurfaceMessageReactions,
+    summary: "The one Reaction of the User on a message of a Channel. `null` removes it. It wakes no Bot.",
   }),
   uploadChannelFile: route({
     method: "POST",

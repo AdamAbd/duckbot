@@ -13,6 +13,7 @@ export const Route = createFileRoute("/api/bots/$bot/turns")({
           const query = parseQuery(request, TurnsQuery);
           if (query instanceof Response) return query;
           const { stub } = await botBySlug(s.userId, params.bot);
+          if (query.run) return json(await stub.listRunTurns(query.run));
           return json(await stub.listTurns(query.thread ?? DEFAULT_THREAD_ID));
         }),
     },

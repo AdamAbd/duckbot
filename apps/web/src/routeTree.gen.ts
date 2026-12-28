@@ -134,9 +134,11 @@ import { Route as ApiBotsBotMessagesIdReactionRouteImport } from './routes/api/b
 import { Route as ApiBotsBotRoutinesIdRunRouteImport } from './routes/api/bots.$bot.routines.$id.run'
 import { Route as ApiBotsBotRunsRunIdStopRouteImport } from './routes/api/bots.$bot.runs.$runId.stop'
 import { Route as ApiChannelsChannelMembersMemberSubscriptionsRouteImport } from './routes/api/channels.$channel.members.$member.subscriptions'
+import { Route as ApiChannelsChannelMessagesIdReactionRouteImport } from './routes/api/channels.$channel.messages.$id.reaction'
 import { Route as ApiChannelsChannelThreadsThreadContinueRouteImport } from './routes/api/channels.$channel.threads.$thread.continue'
 import { Route as ApiChannelsChannelThreadsThreadLabelsRouteImport } from './routes/api/channels.$channel.threads.$thread.labels'
 import { Route as ApiChannelsChannelThreadsThreadRepliesRouteImport } from './routes/api/channels.$channel.threads.$thread.replies'
+import { Route as ApiGroupsGroupMessagesIdReactionRouteImport } from './routes/api/groups.$group.messages.$id.reaction'
 import { Route as ApiBotsBotMemoryChangelogIdUndoRouteImport } from './routes/api/bots.$bot.memory.changelog.$id.undo'
 
 const IndexRoute = IndexRouteImport.update({
@@ -791,6 +793,12 @@ const ApiChannelsChannelMembersMemberSubscriptionsRoute =
     path: '/members/$member/subscriptions',
     getParentRoute: () => ApiChannelsChannelRoute,
   } as any)
+const ApiChannelsChannelMessagesIdReactionRoute =
+  ApiChannelsChannelMessagesIdReactionRouteImport.update({
+    id: '/messages/$id/reaction',
+    path: '/messages/$id/reaction',
+    getParentRoute: () => ApiChannelsChannelRoute,
+  } as any)
 const ApiChannelsChannelThreadsThreadContinueRoute =
   ApiChannelsChannelThreadsThreadContinueRouteImport.update({
     id: '/continue',
@@ -808,6 +816,12 @@ const ApiChannelsChannelThreadsThreadRepliesRoute =
     id: '/replies',
     path: '/replies',
     getParentRoute: () => ApiChannelsChannelThreadsThreadRoute,
+  } as any)
+const ApiGroupsGroupMessagesIdReactionRoute =
+  ApiGroupsGroupMessagesIdReactionRouteImport.update({
+    id: '/$id/reaction',
+    path: '/$id/reaction',
+    getParentRoute: () => ApiGroupsGroupMessagesRoute,
   } as any)
 const ApiBotsBotMemoryChangelogIdUndoRoute =
   ApiBotsBotMemoryChangelogIdUndoRouteImport.update({
@@ -904,7 +918,7 @@ export interface FileRoutesByFullPath {
   '/api/dev/vendor-policy/$agent': typeof ApiDevVendorPolicyAgentRoute
   '/api/groups/$group/attachments': typeof ApiGroupsGroupAttachmentsRoute
   '/api/groups/$group/continue': typeof ApiGroupsGroupContinueRoute
-  '/api/groups/$group/messages': typeof ApiGroupsGroupMessagesRoute
+  '/api/groups/$group/messages': typeof ApiGroupsGroupMessagesRouteWithChildren
   '/api/groups/$group/state': typeof ApiGroupsGroupStateRoute
   '/api/groups/$group/summary': typeof ApiGroupsGroupSummaryRoute
   '/api/groups/$group/ws-ticket': typeof ApiGroupsGroupWsTicketRoute
@@ -942,9 +956,11 @@ export interface FileRoutesByFullPath {
   '/api/bots/$bot/routines/$id/run': typeof ApiBotsBotRoutinesIdRunRoute
   '/api/bots/$bot/runs/$runId/stop': typeof ApiBotsBotRunsRunIdStopRoute
   '/api/channels/$channel/members/$member/subscriptions': typeof ApiChannelsChannelMembersMemberSubscriptionsRoute
+  '/api/channels/$channel/messages/$id/reaction': typeof ApiChannelsChannelMessagesIdReactionRoute
   '/api/channels/$channel/threads/$thread/continue': typeof ApiChannelsChannelThreadsThreadContinueRoute
   '/api/channels/$channel/threads/$thread/labels': typeof ApiChannelsChannelThreadsThreadLabelsRoute
   '/api/channels/$channel/threads/$thread/replies': typeof ApiChannelsChannelThreadsThreadRepliesRoute
+  '/api/groups/$group/messages/$id/reaction': typeof ApiGroupsGroupMessagesIdReactionRoute
   '/api/bots/$bot/memory/changelog/$id/undo': typeof ApiBotsBotMemoryChangelogIdUndoRoute
 }
 export interface FileRoutesByTo {
@@ -1035,7 +1051,7 @@ export interface FileRoutesByTo {
   '/api/dev/vendor-policy/$agent': typeof ApiDevVendorPolicyAgentRoute
   '/api/groups/$group/attachments': typeof ApiGroupsGroupAttachmentsRoute
   '/api/groups/$group/continue': typeof ApiGroupsGroupContinueRoute
-  '/api/groups/$group/messages': typeof ApiGroupsGroupMessagesRoute
+  '/api/groups/$group/messages': typeof ApiGroupsGroupMessagesRouteWithChildren
   '/api/groups/$group/state': typeof ApiGroupsGroupStateRoute
   '/api/groups/$group/summary': typeof ApiGroupsGroupSummaryRoute
   '/api/groups/$group/ws-ticket': typeof ApiGroupsGroupWsTicketRoute
@@ -1073,9 +1089,11 @@ export interface FileRoutesByTo {
   '/api/bots/$bot/routines/$id/run': typeof ApiBotsBotRoutinesIdRunRoute
   '/api/bots/$bot/runs/$runId/stop': typeof ApiBotsBotRunsRunIdStopRoute
   '/api/channels/$channel/members/$member/subscriptions': typeof ApiChannelsChannelMembersMemberSubscriptionsRoute
+  '/api/channels/$channel/messages/$id/reaction': typeof ApiChannelsChannelMessagesIdReactionRoute
   '/api/channels/$channel/threads/$thread/continue': typeof ApiChannelsChannelThreadsThreadContinueRoute
   '/api/channels/$channel/threads/$thread/labels': typeof ApiChannelsChannelThreadsThreadLabelsRoute
   '/api/channels/$channel/threads/$thread/replies': typeof ApiChannelsChannelThreadsThreadRepliesRoute
+  '/api/groups/$group/messages/$id/reaction': typeof ApiGroupsGroupMessagesIdReactionRoute
   '/api/bots/$bot/memory/changelog/$id/undo': typeof ApiBotsBotMemoryChangelogIdUndoRoute
 }
 export interface FileRoutesById {
@@ -1167,7 +1185,7 @@ export interface FileRoutesById {
   '/api/dev/vendor-policy/$agent': typeof ApiDevVendorPolicyAgentRoute
   '/api/groups/$group/attachments': typeof ApiGroupsGroupAttachmentsRoute
   '/api/groups/$group/continue': typeof ApiGroupsGroupContinueRoute
-  '/api/groups/$group/messages': typeof ApiGroupsGroupMessagesRoute
+  '/api/groups/$group/messages': typeof ApiGroupsGroupMessagesRouteWithChildren
   '/api/groups/$group/state': typeof ApiGroupsGroupStateRoute
   '/api/groups/$group/summary': typeof ApiGroupsGroupSummaryRoute
   '/api/groups/$group/ws-ticket': typeof ApiGroupsGroupWsTicketRoute
@@ -1205,9 +1223,11 @@ export interface FileRoutesById {
   '/api/bots/$bot/routines/$id/run': typeof ApiBotsBotRoutinesIdRunRoute
   '/api/bots/$bot/runs/$runId/stop': typeof ApiBotsBotRunsRunIdStopRoute
   '/api/channels/$channel/members/$member/subscriptions': typeof ApiChannelsChannelMembersMemberSubscriptionsRoute
+  '/api/channels/$channel/messages/$id/reaction': typeof ApiChannelsChannelMessagesIdReactionRoute
   '/api/channels/$channel/threads/$thread/continue': typeof ApiChannelsChannelThreadsThreadContinueRoute
   '/api/channels/$channel/threads/$thread/labels': typeof ApiChannelsChannelThreadsThreadLabelsRoute
   '/api/channels/$channel/threads/$thread/replies': typeof ApiChannelsChannelThreadsThreadRepliesRoute
+  '/api/groups/$group/messages/$id/reaction': typeof ApiGroupsGroupMessagesIdReactionRoute
   '/api/bots/$bot/memory/changelog/$id/undo': typeof ApiBotsBotMemoryChangelogIdUndoRoute
 }
 export interface FileRouteTypes {
@@ -1338,9 +1358,11 @@ export interface FileRouteTypes {
     | '/api/bots/$bot/routines/$id/run'
     | '/api/bots/$bot/runs/$runId/stop'
     | '/api/channels/$channel/members/$member/subscriptions'
+    | '/api/channels/$channel/messages/$id/reaction'
     | '/api/channels/$channel/threads/$thread/continue'
     | '/api/channels/$channel/threads/$thread/labels'
     | '/api/channels/$channel/threads/$thread/replies'
+    | '/api/groups/$group/messages/$id/reaction'
     | '/api/bots/$bot/memory/changelog/$id/undo'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -1469,9 +1491,11 @@ export interface FileRouteTypes {
     | '/api/bots/$bot/routines/$id/run'
     | '/api/bots/$bot/runs/$runId/stop'
     | '/api/channels/$channel/members/$member/subscriptions'
+    | '/api/channels/$channel/messages/$id/reaction'
     | '/api/channels/$channel/threads/$thread/continue'
     | '/api/channels/$channel/threads/$thread/labels'
     | '/api/channels/$channel/threads/$thread/replies'
+    | '/api/groups/$group/messages/$id/reaction'
     | '/api/bots/$bot/memory/changelog/$id/undo'
   id:
     | '__root__'
@@ -1600,9 +1624,11 @@ export interface FileRouteTypes {
     | '/api/bots/$bot/routines/$id/run'
     | '/api/bots/$bot/runs/$runId/stop'
     | '/api/channels/$channel/members/$member/subscriptions'
+    | '/api/channels/$channel/messages/$id/reaction'
     | '/api/channels/$channel/threads/$thread/continue'
     | '/api/channels/$channel/threads/$thread/labels'
     | '/api/channels/$channel/threads/$thread/replies'
+    | '/api/groups/$group/messages/$id/reaction'
     | '/api/bots/$bot/memory/changelog/$id/undo'
   fileRoutesById: FileRoutesById
 }
@@ -2533,6 +2559,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiChannelsChannelMembersMemberSubscriptionsRouteImport
       parentRoute: typeof ApiChannelsChannelRoute
     }
+    '/api/channels/$channel/messages/$id/reaction': {
+      id: '/api/channels/$channel/messages/$id/reaction'
+      path: '/messages/$id/reaction'
+      fullPath: '/api/channels/$channel/messages/$id/reaction'
+      preLoaderRoute: typeof ApiChannelsChannelMessagesIdReactionRouteImport
+      parentRoute: typeof ApiChannelsChannelRoute
+    }
     '/api/channels/$channel/threads/$thread/continue': {
       id: '/api/channels/$channel/threads/$thread/continue'
       path: '/continue'
@@ -2553,6 +2586,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/channels/$channel/threads/$thread/replies'
       preLoaderRoute: typeof ApiChannelsChannelThreadsThreadRepliesRouteImport
       parentRoute: typeof ApiChannelsChannelThreadsThreadRoute
+    }
+    '/api/groups/$group/messages/$id/reaction': {
+      id: '/api/groups/$group/messages/$id/reaction'
+      path: '/$id/reaction'
+      fullPath: '/api/groups/$group/messages/$id/reaction'
+      preLoaderRoute: typeof ApiGroupsGroupMessagesIdReactionRouteImport
+      parentRoute: typeof ApiGroupsGroupMessagesRoute
     }
     '/api/bots/$bot/memory/changelog/$id/undo': {
       id: '/api/bots/$bot/memory/changelog/$id/undo'
@@ -2838,6 +2878,7 @@ interface ApiChannelsChannelRouteChildren {
   ApiChannelsChannelThreadsRoute: typeof ApiChannelsChannelThreadsRouteWithChildren
   ApiChannelsChannelWsTicketRoute: typeof ApiChannelsChannelWsTicketRoute
   ApiChannelsChannelMembersMemberSubscriptionsRoute: typeof ApiChannelsChannelMembersMemberSubscriptionsRoute
+  ApiChannelsChannelMessagesIdReactionRoute: typeof ApiChannelsChannelMessagesIdReactionRoute
 }
 
 const ApiChannelsChannelRouteChildren: ApiChannelsChannelRouteChildren = {
@@ -2847,6 +2888,8 @@ const ApiChannelsChannelRouteChildren: ApiChannelsChannelRouteChildren = {
   ApiChannelsChannelWsTicketRoute: ApiChannelsChannelWsTicketRoute,
   ApiChannelsChannelMembersMemberSubscriptionsRoute:
     ApiChannelsChannelMembersMemberSubscriptionsRoute,
+  ApiChannelsChannelMessagesIdReactionRoute:
+    ApiChannelsChannelMessagesIdReactionRoute,
 }
 
 const ApiChannelsChannelRouteWithChildren =
@@ -2936,10 +2979,25 @@ const ApiDesktopsRouteWithChildren = ApiDesktopsRoute._addFileChildren(
   ApiDesktopsRouteChildren,
 )
 
+interface ApiGroupsGroupMessagesRouteChildren {
+  ApiGroupsGroupMessagesIdReactionRoute: typeof ApiGroupsGroupMessagesIdReactionRoute
+}
+
+const ApiGroupsGroupMessagesRouteChildren: ApiGroupsGroupMessagesRouteChildren =
+  {
+    ApiGroupsGroupMessagesIdReactionRoute:
+      ApiGroupsGroupMessagesIdReactionRoute,
+  }
+
+const ApiGroupsGroupMessagesRouteWithChildren =
+  ApiGroupsGroupMessagesRoute._addFileChildren(
+    ApiGroupsGroupMessagesRouteChildren,
+  )
+
 interface ApiGroupsGroupRouteChildren {
   ApiGroupsGroupAttachmentsRoute: typeof ApiGroupsGroupAttachmentsRoute
   ApiGroupsGroupContinueRoute: typeof ApiGroupsGroupContinueRoute
-  ApiGroupsGroupMessagesRoute: typeof ApiGroupsGroupMessagesRoute
+  ApiGroupsGroupMessagesRoute: typeof ApiGroupsGroupMessagesRouteWithChildren
   ApiGroupsGroupStateRoute: typeof ApiGroupsGroupStateRoute
   ApiGroupsGroupSummaryRoute: typeof ApiGroupsGroupSummaryRoute
   ApiGroupsGroupWsTicketRoute: typeof ApiGroupsGroupWsTicketRoute
@@ -2948,7 +3006,7 @@ interface ApiGroupsGroupRouteChildren {
 const ApiGroupsGroupRouteChildren: ApiGroupsGroupRouteChildren = {
   ApiGroupsGroupAttachmentsRoute: ApiGroupsGroupAttachmentsRoute,
   ApiGroupsGroupContinueRoute: ApiGroupsGroupContinueRoute,
-  ApiGroupsGroupMessagesRoute: ApiGroupsGroupMessagesRoute,
+  ApiGroupsGroupMessagesRoute: ApiGroupsGroupMessagesRouteWithChildren,
   ApiGroupsGroupStateRoute: ApiGroupsGroupStateRoute,
   ApiGroupsGroupSummaryRoute: ApiGroupsGroupSummaryRoute,
   ApiGroupsGroupWsTicketRoute: ApiGroupsGroupWsTicketRoute,

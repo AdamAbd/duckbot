@@ -397,6 +397,18 @@ it("a stop while an Approval opens leaves nothing to approve (#49)", async () =>
   await vi.waitFor(() => expect(t.groupEvents.filter((e) => e.type === "ended")).toHaveLength(1));
 });
 
+it("tells a Surface about its steps, and gives the steps of that Run only (#52)", async () => {
+  const t = setup();
+  const bot = t.boot();
+  await bot.startSurfaceRun(groupRun("run_steps", "/read Hello there"));
+  await vi.waitFor(() => expect(t.groupEvents.at(-1)).toMatchObject({ type: "ended", hasSteps: true }));
+  await bot.startSurfaceRun(groupRun("run_plain", "Hello there"));
+  await vi.waitFor(() => expect(t.groupEvents.at(-1)).toMatchObject({ type: "ended", runId: "run_plain" }));
+  expect(t.groupEvents.at(-1)).not.toHaveProperty("hasSteps", true);
+  expect((await bot.listRunTurns("run_steps")).map((turn) => turn.runId)).toEqual(["run_steps"]);
+  expect(await bot.listRunTurns("run_other")).toEqual([]);
+});
+
 describe("Incoming email in the chat (#67)", () => {
   const email = (n: number, body: string, targetId = "eml_1") => ({
     kind: "email" as const,
