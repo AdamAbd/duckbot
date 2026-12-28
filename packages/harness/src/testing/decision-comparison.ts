@@ -53,13 +53,13 @@ export interface Comparison {
   wrong: string[];
   /** Wrong choices of the Background Model alone. */
   wrongBackground: string[];
-  /** Cases that the Decision Model decides alone. */
-  sure: number;
+  /** The number of cases that the Decision Model decides alone. */
+  decided: number;
 }
 
 /** Count the wrong choices for one limit for `not sure`. */
-export function compareAt(sure: number, saved: SavedAnswers, cases = DECISION_SET): Comparison {
-  const result: Comparison = { wrong: [], wrongBackground: [], sure: 0 };
+export function compareAt(limit: number, saved: SavedAnswers, cases = DECISION_SET): Comparison {
+  const result: Comparison = { wrong: [], wrongBackground: [], decided: 0 };
   for (const c of cases) {
     const lead = botsOf(c)[0]!.slug;
     const answer = saved.decision.answers[c.id];
@@ -71,9 +71,9 @@ export function compareAt(sure: number, saved: SavedAnswers, cases = DECISION_SE
       answer &&
       pickBots(
         Object.entries(answer).map(([slug, yes]) => ({ slug, yes })),
-        sure,
+        limit,
       );
-    if (picked) result.sure += 1;
+    if (picked) result.decided += 1;
     const expected = [...(c.expected.length ? c.expected : [lead])].sort().join();
     const isWrong = (slugs: string[]) => [...slugs].sort().join() !== expected;
     if (isWrong(picked ?? background)) result.wrong.push(c.id);
@@ -91,9 +91,9 @@ export function compareAt(sure: number, saved: SavedAnswers, cases = DECISION_SE
 export function findLimit(saved: SavedAnswers, cases = DECISION_SET): number | null {
   const passed = Array.from({ length: 50 }, (_, i) => (50 + i) / 100)
     .map((limit) => ({ limit, ...compareAt(limit, saved, cases) }))
-    .filter((r) => r.wrong.length <= r.wrongBackground.length && r.sure * 2 >= cases.length)
-    .sort((a, b) => a.wrong.length - b.wrong.length || b.sure - a.sure || a.limit - b.limit);
-  const best = passed.filter((r) => r.wrong.length === passed[0]!.wrong.length && r.sure === passed[0]!.sure);
+    .filter((r) => r.wrong.length <= r.wrongBackground.length && r.decided * 2 >= cases.length)
+    .sort((a, b) => a.wrong.length - b.wrong.length || b.decided - a.decided || a.limit - b.limit);
+  const best = passed.filter((r) => r.wrong.length === passed[0]!.wrong.length && r.decided === passed[0]!.decided);
   return best[Math.floor((best.length - 1) / 2)]?.limit ?? null;
 }
 
@@ -147,8 +147,9 @@ export interface ComparisonRun {
 
 /**
  * Ask the two Models about each case with the code of a Group. Each question is one request: a second one throws. A
- * failed request of the Background Model stops the run, because the comparison is then not fair. A failed request of the
- * Decision Model counts as `not sure`, as in a Group.
+ * failed request of the Background Model stops the run, because the comparison is then not fair. An HTTP error of the
+ * Decisions API also stops it: it tells about the key or the service, not about the Model. A timeout, or an answer that
+ * is not valid, counts as `not sure`, as in a Group.
  */
 export async function runComparison(
   options: { background: string; apiKey: string; date: string },
@@ -194,11 +195,13 @@ export async function runComparison(
 
   const askDecision = async (c: DecisionCase) => {
     const endpoint = resolveAdvancedEndpoint({}, "decision", ref(COMPARED_DECISION_MODEL));
-    const adapter = createDecisionAdapter(endpoint, once().access);
+    const { sent, access } = once();
+    const adapter = createDecisionAdapter(endpoint, access);
     const answer = await askDecisionModel(adapter, c.message, botsOf(c), {
       signal: stop.signal,
       onUsage: count(DECISION_PRICE),
     }).catch(() => null);
+    if (sent.status >= 300) throw new Error(`The Decision Model did not answer ${c.id} (HTTP ${sent.status})`);
     if (!answer) run.failed.push(c.id);
     return answer && Object.fromEntries(answer.map(({ slug, yes }) => [slug, yes]));
   };

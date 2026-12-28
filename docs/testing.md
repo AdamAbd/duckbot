@@ -124,16 +124,17 @@ Only the owner starts this comparison. It sends the [labeled test set](./analysi
    DECISION_CONFIRM=104 vp run web#decision:live
    ```
 
-   Each question is one request, and nothing sends it again. The run stops when it costs more than US$0.50, or when a request of the Background Model fails. Then it saves nothing. A new run asks all questions again.
-5. Format and commit `packages/harness/src/testing/decision-answers.live.json`. It has Bot names, probabilities, and Model IDs. It has no key.
+   Each question is one request, and nothing sends it again. The run stops when it costs more than US$0.50, when a request of the Background Model fails, or at an HTTP error of the Decisions API. Then it saves nothing. A new run asks all questions again.
+5. Format `packages/harness/src/testing/decision-answers.live.json`. It has Bot names, probabilities, and Model IDs. It has no key.
 
    ```sh
    vp fmt packages/harness/src/testing/decision-answers.live.json
    ```
 
 6. Write the result in the [table of the roadmap](./roadmap/phase-3-models.md#rules-for-the-decision-model).
-7. If it shows `PASSED`, set `SURE` in `packages/harness/src/groups/decide-bots.ts` to the limit. Remove `decision` from `UNPROVEN_SLOTS` in `packages/domain/src/brain.ts`. Then change the tests that expect a hidden slot. If it shows `FAILED`, change nothing: the slot stays hidden.
-8. Close the terminal, and delete the key at OpenRouter.
+7. If it shows `PASSED`, set `SURE` in `packages/harness/src/groups/decide-bots.ts` to the limit. Remove `decision` from `UNPROVEN_SLOTS` in `packages/domain/src/brain.ts`. Then change the tests that expect a hidden slot, and the old limit in the roadmap and in [harness.md](./architecture/harness.md). If it shows `FAILED`, change none of this: the slot stays hidden.
+8. Commit the live file together with these changes. CI fails when they do not agree.
+9. Close the terminal, and delete the key at OpenRouter.
 
 CI repeats the calculation with the saved live answers and calls no Model. The test fails when the limit or the slot is different from the result. It also fails when a message, a Bot, or a prompt changed after the run. Until the live file exists, CI uses synthetic answers. They prove only the calculation.
 

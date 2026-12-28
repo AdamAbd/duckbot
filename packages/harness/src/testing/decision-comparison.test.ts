@@ -13,7 +13,7 @@ import {
   runComparison,
   SavedAnswers,
 } from "./decision-comparison";
-import { botsOf, DECISION_SET, decisionSetPage } from "./decision-set";
+import { botsOf, DECISION_SET, type DecisionCase, decisionSetPage } from "./decision-set";
 
 const KEY = "sample-openrouter-key-0001";
 const HAIKU = "anthropic/claude-haiku-5.5";
@@ -43,21 +43,41 @@ describe("the labeled test set", () => {
 
 describe("the calculation, with SYNTHETIC answers that say nothing about a Model", () => {
   const saved = read("synthetic");
+  /** Fixed labels, so that a corrected label of the real set does not change this test. */
+  const label = (id: string, expected: DecisionCase["expected"]): DecisionCase => ({
+    id,
+    group: "content",
+    language: "English",
+    message: id,
+    expected,
+    reason: "Synthetic",
+  });
+  const cases = [
+    label("clear-1", ["research-bot"]),
+    label("clear-2", ["writer-bot"]),
+    label("clear-3", ["research-bot", "writer-bot"]),
+    label("sure-and-wrong", ["editor-bot"]),
+    label("wrong-with-0.79", ["editor-bot"]),
+    label("correct-with-0.86", ["research-bot"]),
+    label("background-is-wrong", ["research-bot", "editor-bot"]),
+    label("background-names-no-bot", ["writer-bot"]),
+    label("decision-failed", ["writer-bot"]),
+    label("no-clear-bot", []),
+  ];
 
   it("counts the wrong choices of each Model", () => {
     expect(saved.source).toBe("synthetic");
-    const { wrong, wrongBackground, sure } = compareAt(0.83, saved);
-    expect(wrongBackground).toEqual(["one-09", "several-06", "several-09", "none-02"]);
-    // The two Models are wrong about `one-09`. The Decision Model is not sure about `none-02`.
-    expect(wrong).toEqual(["one-09", "none-02"]);
-    expect(sure).toBe(39);
+    expect(compareAt(0.83, saved, cases)).toEqual({
+      wrong: ["sure-and-wrong"],
+      wrongBackground: ["sure-and-wrong", "background-is-wrong", "background-names-no-bot"],
+      decided: 7,
+    });
   });
 
   it("sets the limit above a wrong choice, and in the middle of the limits with the same result", () => {
-    // The Decision Model selects the wrong Bot of `one-16` with 0.79, and the correct Bot of `one-21` with 0.86.
-    expect(compareAt(0.79, saved).wrong).toContain("one-16");
-    expect(compareAt(0.87, saved).sure).toBe(38);
-    expect(findLimit(saved)).toBe(0.83);
+    expect(compareAt(0.79, saved, cases).wrong).toEqual(["sure-and-wrong", "wrong-with-0.79"]);
+    expect(compareAt(0.87, saved, cases).decided).toBe(6);
+    expect(findLimit(saved, cases)).toBe(0.83);
   });
 
   it("fails a Model with more wrong choices, and a Model that is almost never sure", () => {
@@ -66,21 +86,35 @@ describe("the calculation, with SYNTHETIC answers that say nothing about a Model
       decision: {
         ...saved.decision,
         answers: Object.fromEntries(
-          DECISION_SET.map((c) => [
+          cases.map((c) => [
             c.id,
             Object.fromEntries(botsOf(c).map((b) => [b.slug, yes((c.expected as readonly string[]).includes(b.slug))])),
           ]),
         ),
       },
     });
-    expect(findLimit(answered((expected) => (expected ? 0.99 : 0.01)))).not.toBeNull();
-    expect(findLimit(answered((expected) => (expected ? 0.01 : 0.99)))).toBeNull();
-    expect(findLimit(answered(() => 0.5))).toBeNull();
+    expect(
+      findLimit(
+        answered((expected) => (expected ? 0.99 : 0.01)),
+        cases,
+      ),
+    ).not.toBeNull();
+    expect(
+      findLimit(
+        answered((expected) => (expected ? 0.01 : 0.99)),
+        cases,
+      ),
+    ).toBeNull();
+    expect(
+      findLimit(
+        answered(() => 0.5),
+        cases,
+      ),
+    ).toBeNull();
   });
 
   it("refuses answers without one of the cases", () => {
-    const { "one-01": _, ...answers } = saved.decision.answers;
-    expect(() => findLimit({ ...saved, decision: { ...saved.decision, answers } })).toThrow("one-01");
+    expect(() => findLimit(saved, [...cases, label("new-case", [])])).toThrow("No saved answer for new-case");
   });
 });
 
@@ -91,6 +125,8 @@ describe("the result of the live comparison", () => {
     expect(live.requests, "The messages, the Bots, or a prompt changed. Run the comparison again.").toBe(
       requestsHash(),
     );
+    // A limit is valid only for the tested Model.
+    expect(live.decision.model).toBe(COMPARED_DECISION_MODEL);
     const limit = findLimit(live);
     expect(UNPROVEN_SLOTS.includes("decision")).toBe(limit === null);
     if (limit !== null) expect(SURE).toBe(limit);
@@ -158,19 +194,30 @@ describe("the comparison command", () => {
     expect(answers.decision.model).toBe(COMPARED_DECISION_MODEL);
     expect(answers.decision.answers["one-01"]).toMatchObject({ "chief-of-staff": 0.1, "research-bot": 0.9 });
     expect(answers.background.answers["one-01"]).toEqual(["research-bot"]);
-    expect(compareAt(0.7, answers, cases).sure).toBe(cases.length);
+    expect(compareAt(0.7, answers, cases).decided).toBe(cases.length);
     expect(JSON.stringify(run)).not.toContain(KEY);
   });
 
-  it("counts a failed decision as `not sure`, and an answer without a Bot as the lead Bot", async () => {
+  it("stops at an HTTP error of the Decisions API, because it says nothing about the Model", async () => {
+    const { urls, send } = vendor(
+      () => sse('["research-bot"]'),
+      () => new Response(KEY, { status: 404 }),
+    );
+    const error = await runComparison(options, send).catch((e: unknown) => e);
+    expect(String(error)).toMatch(/The Decision Model did not answer one-0\d \(HTTP 404\)/);
+    expect(String(error)).not.toContain(KEY);
+    expect(urls.length).toBeLessThanOrEqual(8);
+  });
+
+  it("counts a refused decision as `not sure`, and an answer without a Bot as the lead Bot", async () => {
     const { send } = vendor(
       () => sse("I cannot decide."),
-      () => new Response(KEY, { status: 503 }),
+      () => Response.json({ answers: { bot_1: { type: "refusal" } } }),
     );
     const run = await runComparison(options, send, cases);
     expect([...run.failed].sort()).toEqual(cases.map((c) => c.id));
     expect(run.answers.background.answers["one-01"]).toBeNull();
-    expect(compareAt(0.7, run.answers, cases)).toMatchObject({ sure: 0 });
+    expect(compareAt(0.7, run.answers, cases)).toMatchObject({ decided: 0 });
   });
 
   it("stops when the Background Model fails, without a second request and without the text of the vendor", async () => {

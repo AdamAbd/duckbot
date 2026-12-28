@@ -31,7 +31,7 @@ it("shows the plan", () => {
       `Decision Model: ${COMPARED_DECISION_MODEL}`,
       `Background Model: ${background}`,
       `Requests: ${plan.requests}, never more`,
-      `Estimated cost: US$${plan.costUsd.toFixed(3)} or less. The run stops at US$${MAX_COST.toFixed(2)}.`,
+      `High estimate of the cost: US$${plan.costUsd.toFixed(3)}. The run stops at US$${MAX_COST.toFixed(2)}.`,
       confirmed ? "Confirmed." : `Nothing was sent. To start, set DECISION_CONFIRM=${plan.requests}`,
     ].join("\n"),
   );
@@ -47,13 +47,13 @@ it.runIf(confirmed)(
     writeFileSync(FILE, `${JSON.stringify(run.answers, null, 2)}\n`);
     const limit = findLimit(run.answers);
     // Without a limit, show the result of the most careful one.
-    const { wrong, wrongBackground, sure } = compareAt(limit ?? 0.99, run.answers);
+    const { wrong, wrongBackground, decided } = compareAt(limit ?? 0.99, run.answers);
     console.log(
       [
         `Sent ${run.requests} requests for US$${run.costUsd.toFixed(4)}. Date: ${date}`,
         `Wrong with the Decision Model: ${wrong.length} (${wrong.join(", ") || "none"})`,
         `Wrong with the Background Model: ${wrongBackground.length} (${wrongBackground.join(", ") || "none"})`,
-        `The Decision Model decided ${sure} of ${DECISION_SET.length} cases`,
+        `The Decision Model decided ${decided} of ${DECISION_SET.length} cases`,
         `Decision requests without an answer: ${run.failed.length}`,
         limit === null ? "FAILED: the slot stays hidden." : `PASSED: the limit for "not sure" is ${limit}.`,
         `Saved: ${FILE}`,
