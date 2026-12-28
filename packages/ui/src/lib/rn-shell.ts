@@ -1,9 +1,11 @@
 import * as React from "react";
 
 export interface ShellState {
-  openSidebar: () => void;
-  closeSidebar: () => void;
+  /** The avatar at the left of a Top Bar without Back. */
+  account: React.ReactNode;
+  /** The page has the raised tab bar above its end. */
+  hasTabBar: boolean;
 }
 
-/** Mobile AppShell state: the Top Bar hamburger opens the sidebar drawer, destinations and rows close it. */
+/** What the mobile AppShell gives to the Top Bar and to the pages that scroll. */
 export const ShellContext = React.createContext<ShellState | null>(null);

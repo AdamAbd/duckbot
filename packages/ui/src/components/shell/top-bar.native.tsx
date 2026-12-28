@@ -1,4 +1,4 @@
-import { ChevronLeft, Ellipsis, Hash, Menu, Monitor } from "lucide-react-native";
+import { ChevronLeft, Ellipsis, Hash, Monitor } from "lucide-react-native";
 import * as React from "react";
 import { Pressable, View } from "react-native";
 import { Icon, Text, cn } from "../../lib/rn";
@@ -51,7 +51,7 @@ export function BotIdentity({ name, characters, detail, logo, onSelect, state }:
 }
 
 /**
- * Mobile Top Bar (64): Back with the pill beside it, or the hamburger with a centred title. The
+ * Mobile Top Bar (64): Back with the pill beside it, or the avatar with a centred title. The
  * actions are on the right. The pill gets shorter before it reaches them.
  */
 export function TopBar({
@@ -61,13 +61,11 @@ export function TopBar({
   workOpen = false,
   onMore,
   onBack,
-  onMenu,
   leading,
   actions,
   className,
 }: TopBarProps) {
-  const shell = React.useContext(ShellContext);
-  const menu = onMenu ?? shell?.openSidebar;
+  const account = React.useContext(ShellContext)?.account;
 
   return (
     <View className={cn("relative h-header shrink-0 flex-row items-center gap-2 px-4", className)}>
@@ -82,11 +80,9 @@ export function TopBar({
         <Button variant="outline" size="icon" aria-label="Back" onPress={onBack} className="size-11">
           <Icon as={ChevronLeft} className="size-5" />
         </Button>
-      ) : menu ? (
-        <Button variant="ghost" size="icon" aria-label="Menu" onPress={menu} className="size-11">
-          <Icon as={Menu} className="size-5" />
-        </Button>
-      ) : null}
+      ) : (
+        account
+      )}
       {leading}
       <View className="min-w-0 flex-1 flex-row">
         {identity ? (

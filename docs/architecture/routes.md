@@ -27,7 +27,7 @@ Use `/404` and `/500` to check the pages.
 | `/reset-password` | Ask for a reset link by email. With `?token=`, set a new password. | 3 (M41) |
 | `/setup` | Owner setup of a new server with the code from the terminal | 3 (M10) |
 | `/keep-account` | Keep an account or let the deletion continue, during the 7 days after deletion | 3 (M42) |
-| `/chat` | Chat list view (mobile) | 2 (M4) |
+| `/chat` | Chats: the list of conversations (mobile). `?search=1` shows the search field | 2 (M4) |
 | `/chat/<bot>` | 1:1 conversation with one Bot (for example, `/chat/chief-of-staff`) | 1 (M1) |
 | `/desk` | Proactive Desk (`Needs you` and `Done while you were away`) | 1 (M2) |
 | `/desk?bot=<bot>` | Desk filtered by one Bot | 1 (M2) |
@@ -80,7 +80,7 @@ Planned for [M48](../roadmap/phase-3-admin.md). Only the owner of the service ca
 
 `/desk?item=<id>` opens Desk at one item. The id is a Desk item id, or the id of an Approval from the Task detail. Notifications use this route from M43. Until then they open `/desk`.
 
-`?bot=` and `?type=` can be active together. A value that is not in the table shows all types. The `Desk` button of the sidebar adds the last filters that the User selected since the application started.
+`?bot=` and `?type=` can be active together. A value that is not in the table shows all types. The `Desk` button of the sidebar and of the mobile tab bar adds the last filters that the User selected since the application started.
 
 Trigger and Heartbeat results and Policy Gate skip notices use the `routine` type. Dreaming summaries use `dreaming`, never `routine`.
 
@@ -103,19 +103,38 @@ Web and Desktop have one 300 px Sidebar on each signed-in route. It has no route
 
 | Item | Opens |
 |---|---|
-| `Chat` | The same conversation as the [start of the application](#start-of-the-application). On mobile, `/chat` |
+| `Chat` | The same conversation as the [start of the application](#start-of-the-application) |
 | `Desk` | `/desk`, with the last [filters](#desk-type-filters). A neutral badge shows the number of items under `Needs you`. At zero, there is no badge |
 | `Tasks` | `/tasks` |
 | `Routines` | `/routines` |
-| `Search or ask` | Nothing yet on web and Desktop. On mobile, the field is `Search chats` and filters the rows |
+| `Search or ask` | Nothing yet |
 | `+` | A menu with `New Bot`, `New Group`, and `New Channel`. Each item opens its own dialog on the current route: `?new=bot`, `?new=group`, or `?new=channel` |
 | `Pinned` | `/chat/chief-of-staff`. Only the Chief of Staff is pinned |
 | `Recent` | All other Bots, Groups, and Channels, with the newest last message first |
 | `Connect apps` | `?settings=apps` on the current route |
-| User Menu, Usage Ring, and Settings | See [User Menu](#user-menu). The Usage Ring opens a popover, and Settings opens `?settings=account` (on mobile, `?settings`) |
+| User Menu, Usage Ring, and Settings | See [User Menu](#user-menu). The Usage Ring opens a popover, and Settings opens `?settings=account` |
 
 - The User can hide the Sidebar. The device remembers the choice.
 - In a window below 768 px, the Sidebar starts hidden and opens over the page. A choice, `Esc`, or a click on the page closes it. This does not change the remembered choice.
+
+## Mobile Tab Bar
+
+The mobile app has no Sidebar. The pages Desk, Chats, Tasks, and Routines have a raised tab bar at the bottom, in this order. Only the active tab shows its name.
+
+| Item | Opens |
+|---|---|
+| `Desk` | `/desk`, with the last filters. The badge shows the same number as the Sidebar |
+| `Chats` | `/chat`, with the lists `Pinned` and `Recent` |
+| `Tasks`, `Routines` | `/tasks`, `/routines` |
+| Search button beside the tabs | `/chat?search=1`. The field filters the conversations |
+| `+` on Chats | A menu with `New Bot`, `New group`, `New channel`, and `Connect apps`. They open `?new=bot`, `?new=group`, `?new=channel`, and `?settings=apps` |
+| Avatar at the left of the Top Bar | `?settings`: the Settings list with `Account`, `Usage`, all other tabs, and `Log out` |
+
+- **No tab bar:** Conversations and Approvals show Back in place of the avatar. Approvals are `/desk?type=approval` and `/desk?item=<id>`, which a notification or a Task opens.
+- **Back on Approvals:** From `?type=approval`, Back shows all of Desk. From `?item=<id>`, it opens the previous page.
+- **Android Back:** It closes an open menu first, then the search field, and then goes to the previous page.
+- **Safe areas:** The tab bar is above the system bar. The page scrolls behind the tab bar, and its last item stops above it. The keyboard covers the tab bar and does not lift it.
+- **Text that is not saved:** A tab, the `+` menu, and the avatar ask first. See [Changes that are not saved](#changes-that-are-not-saved).
 
 ## Overlays and Panels
 
@@ -222,7 +241,7 @@ In code: a dialog with fields is a `FormDialog`, a page with fields calls `useUn
 
 ### New Bot, Group, or Channel
 
-The menu of the `+` button next to the search field in the Sidebar opens these dialogs on any route (Phase 2, M5/M6):
+The menu of the `+` button next to the search field in the Sidebar opens these dialogs on any route (Phase 2, M5/M6). On mobile, the `+` button is on Chats:
 
 - `?new=bot` — New Bot: name, description, and duck. A new Bot starts read-only
 - `?new=group` — New Group: name and two or more Bots
@@ -232,7 +251,7 @@ These are three dialogs. A dialog has no control that changes it to a different 
 
 ### User Menu
 
-Select the User avatar and name at the bottom of the Sidebar. This opens the **User Menu** on any route:
+Select the User avatar and name at the bottom of the Sidebar. This opens the **User Menu** on any route. Mobile has no User Menu: the avatar opens the Settings list.
 
 - Header — User name and email
 - `Account` — Opens `?settings=account` (uses `Account` because [GLOSSARY.md](../../GLOSSARY.md#memory) reserves `Profile` for Memory)
@@ -247,7 +266,7 @@ Select the User avatar and name at the bottom of the Sidebar. This opens the **U
 - **Group:** The pill shows two avatars, the name, and the number of Bots. The menu of the Group is at the right: `Rename`, `Who replies`, `Archive`, and `Delete`. The menu of a Channel has no `Who replies`. After `Delete`, the User goes to `/chat`.
 - **Channel:** The pill shows `#` and the name. The menu of the Channel is at the right.
 - **Other pages:** A centered title and the actions of the page. Tasks also shows `List` and `Board` at the left.
-- **Mobile:** Back is at the left of the pill and opens `/chat`. Pages without a conversation show the Sidebar button.
+- **Mobile:** Back is at the left of the pill and opens `/chat`. Pages with the [tab bar](#mobile-tab-bar) show the avatar there.
 - **Small width:** The pill shortens a long name. It does not cover an action.
 
 ### Work Panel

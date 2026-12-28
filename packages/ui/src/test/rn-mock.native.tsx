@@ -99,8 +99,19 @@ export const TextInput = React.forwardRef(function TextInput(props: Props, ref) 
       (p.onChangeText as ((v: string) => void) | undefined)?.(e.target.value),
   }))(props);
 });
-export function Modal({ visible, children }: Props) {
-  return visible ? <div role="dialog">{children}</div> : null;
+/** The key Escape stands for Back of Android. */
+export function Modal({ visible, children, onRequestClose }: Props) {
+  if (!visible) return null;
+  const onKeyDown = (event: React.KeyboardEvent) => {
+    if (event.key !== "Escape") return;
+    event.stopPropagation();
+    (onRequestClose as (() => void) | undefined)?.();
+  };
+  return (
+    <div role="dialog" onKeyDown={onKeyDown}>
+      {children}
+    </div>
+  );
 }
 export const Linking = {
   openURL: async () => true,

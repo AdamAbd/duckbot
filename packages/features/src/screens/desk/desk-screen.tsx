@@ -100,14 +100,18 @@ export function DeskScreen() {
 
   const setFilter = (key: "bot" | "type") => (value: string) =>
     setSearch({ item: undefined, [key]: value === "all" ? undefined : value });
+  // Approvals, or one item from a notification or a Task: the mobile page shows Back and no tab bar (OD-10.6).
+  const back = nav.search.item ? nav.back : type === "approval" ? () => setSearch({ type: undefined }) : undefined;
   const failure = <PageFailure subject="Desk" onRetry={() => desk.refetch()} />;
 
   return (
     <AppPage
       active="desk"
+      hasBack={Boolean(back)}
       topBar={
         <TopBar
           title="Desk"
+          onBack={back}
           actions={
             <FilterMenu
               label="Filter Desk"

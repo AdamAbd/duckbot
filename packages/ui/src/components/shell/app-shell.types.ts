@@ -1,10 +1,14 @@
 import type { ReactNode } from "react";
 
 export interface AppShellProps {
-  /** The one sidebar (see `AppSidebar`). */
+  /** The one sidebar of web and Desktop (see `AppSidebar`). Mobile has `tabBar` and `account`. */
   sidebar: ReactNode;
   /** See `TopBar`. */
   topBar?: ReactNode;
+  /** Mobile only: the raised tab bar (`MobileTabBar`) above the end of the page. Never on a page with a Composer. */
+  tabBar?: ReactNode;
+  /** Mobile only: the avatar (`MobileAccountButton`) at the left of a `TopBar` without Back. */
+  account?: ReactNode;
   /** Page content. Chat pages put a `ChatColumn` here. */
   children: ReactNode;
   /** Composer area under the content (chat pages only). */

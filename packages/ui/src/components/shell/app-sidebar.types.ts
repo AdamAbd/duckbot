@@ -31,6 +31,10 @@ export interface ConnectAppsButtonProps {
   onSelect?: () => void;
 }
 
+/**
+ * Mobile draws only the part with the conversations, on the page Chats. The other parts are in `MobileTabBar`,
+ * `MobileCreateMenu`, and `MobileAccountButton`.
+ */
 export interface AppSidebarProps {
   /** Desktop window: the header is the title bar. `macos` keeps space for the window buttons. */
   desktop?: "macos" | "standard";
@@ -47,6 +51,9 @@ export interface AppSidebarProps {
   pinned?: readonly SidebarItem[];
   /** All other Bots, Groups and Channels. */
   recent?: readonly SidebarItem[];
+  /** Mobile only: the field `Search chats` shows above the lists. */
+  searching?: boolean;
+  onCloseSearch?: () => void;
   /** The User selected `New Bot`, `New Group` or `New Channel` in the menu of `+`. */
   onNew?: (kind: SidebarRowKind) => void;
   onConnectApps?: () => void;

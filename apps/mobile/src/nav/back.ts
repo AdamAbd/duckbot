@@ -14,5 +14,8 @@ export function backPatch(
     if (search.view) return { view: undefined };
     return { panel: undefined, mode: undefined };
   }
+  if (search.search !== undefined) return { search: undefined };
+  // Approvals on Desk. An item from a notification or a Task goes back to the previous page.
+  if (search.type === "approval" && !search.item) return { type: undefined };
   return null;
 }
