@@ -111,7 +111,7 @@ pub fn install<R: Runtime>(app: &tauri::App<R>, api_override: Option<&str>) -> t
     let token = Arc::new(|| KeyringTokenStore::app_default().get().ok().flatten());
     let bridge = Bridge::new(cfg, DeviceKeyStore::keychain(), token, ui);
     app.manage(BridgeState(bridge.clone()));
-    tauri::async_runtime::spawn(async move { bridge.resume() });
+    tauri::async_runtime::spawn(async move { bridge.resume().await });
     Ok(())
 }
 

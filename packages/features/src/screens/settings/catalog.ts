@@ -192,27 +192,6 @@ export function lastUse(on: string | null, now = new Date()): string {
   return `Used ${then.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC", ...year })}`;
 }
 
-/** `Jakarta (GMT+7)` for an IANA zone. */
-export function timeZoneLabel(zone: string, now = new Date()): string {
-  const city = zone.split("/").pop()?.replace(/_/g, " ") ?? zone;
-  let offset = "";
-  try {
-    offset =
-      new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "shortOffset" })
-        .formatToParts(now)
-        .find((p) => p.type === "timeZoneName")?.value ?? "";
-  } catch {
-    offset = "";
-  }
-  return offset ? `${city} (${offset})` : city;
-}
-
-export function allTimeZones(): string[] {
-  const intl = Intl as unknown as { supportedValuesOf?: (key: string) => string[] };
-  const zones = intl.supportedValuesOf?.("timeZone") ?? [];
-  return zones.length > 0 ? zones : ["UTC"];
-}
-
 /** Host of a URL (`https://mcp.linear.app/sse` → `mcp.linear.app`). No `URL` (partial on React Native). */
 export function hostOf(url: string): string {
   return /^[a-z][a-z0-9+.-]*:\/\/([^/?#]+)/i.exec(url)?.[1] ?? url;

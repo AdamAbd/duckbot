@@ -115,7 +115,7 @@ Up to three small action buttons shown outside a card to guide the next step.
 *Do not use*: Quick replies, prompt pills
 
 **Settings Modal**
-The global settings dialog with eleven tabs in two groups: `You` (`Account`, `General`, `Notifications`, `Usage`) and `Bots` (`Bots`, `Models`, `Apps`, `Skills`, `Email`, `Vault`, `Computers`). `Account` holds the name, picture, sign-in methods, devices, Agents with access, data download, and account deletion. `General` holds Theme, Send with, Advanced Mode, Time zone, and Open at login (Desktop app only). `Notifications` holds what to hear about, the devices, and quiet hours. `Search settings` finds a setting by name on all tabs. `Bots` holds ready-made Bots to add (planned for M46), and `Your Bots` with the User's Bots and copies (planned for M28). `Email` holds the email service, the Bot addresses, and the allowed senders (planned for M47). A tab shows only when its page exists. The current code has the two groups, without `General`, `Bots`, `Email`, and the search. Only the mobile app has the tab `Notifications`; web and Desktop show this part in `Account`.
+The global settings dialog with eleven tabs in two groups: `You` (`Account`, `General`, `Notifications`, `Usage`) and `Bots` (`Bots`, `Models`, `Apps`, `Skills`, `Email`, `Vault`, `Computers`). `Account` holds the name, picture, sign-in methods, devices, Agents with access, data download, and account deletion. `General` holds Theme, Send with, Advanced Mode, Time zone, and Open at login (Desktop app only). `Notifications` holds what to hear about, the devices, and quiet hours. `Search settings` finds a setting by name on all tabs. `Bots` holds ready-made Bots to add (planned for M46), and `Your Bots` with the User's Bots and copies (planned for M28). `Email` holds the email service, the Bot addresses, and the allowed senders (planned for M47). A tab shows only when its page exists. The current code has the two groups, without `Bots`, `Email`, `Send with`, and the search. Only the mobile app has the tab `Notifications`; web and Desktop show this part in `Account`.
 *Do not use*: Preferences dialog, global drawer
 
 **Live Call**
@@ -123,11 +123,11 @@ A voice conversation with one Bot in its chat. A spoken `yes` is never an Approv
 *Do not use*: Voice mode, voice chat
 
 **Bot Tint**
-The color of the bubbles of one Bot in Groups and Channels. Duck Bot selects it from eight tints when the User makes the Bot. Direct chat has no tint. Planned for M21.
+The color of the bubbles of one Bot in Groups and Channels. Duck Bot selects it from eight tints when the User makes the Bot, and saves it. Direct chat has no tint.
 *Do not use*: Bot color, theme color
 
 **Bot Panel**
-The 400 px right-side panel for one Bot with `Profile`, `Policy`, and `Memory` tabs plus drill-ins (`Models`, `Apps`, `Skills`, `Computers`, `Runs`, `Activity log`). `Delete Bot` is the last row of `Profile`. The current code uses the names `Brain` and `Computer` and has no `Delete Bot` (planned for M23).
+The 400 px right-side panel for one Bot with `Profile`, `Policy`, and `Memory` tabs plus drill-ins (`Models`, `Apps`, `Skills`, `Computers`, `Runs`, `Activity log`). `Delete Bot` is the last row of `Profile`. On a phone, it is a drawer. The current code has no `Delete Bot` (planned for M23).
 *Do not use*: Bot drawer, Customize popover, Context Drawer
 
 **Group**
@@ -170,7 +170,7 @@ Model-rendered choice cards and forms built with OpenUI (`@openuidev/react-lang`
 A read-only page that a Bot publishes behind a public link. The User can turn off the link on the Report card, which also deletes the page.
 
 **Handoff Card**
-An inline card shown when one Bot delegates work to another Bot, with `Pause` and `Reassign` actions. M21 shows it as one progress row with both actions in its `…` menu.
+One progress row for the work that one Bot gives to another Bot. It shows the Bot, the work, and the time. `Pause` and `Reassign` are in its `…` menu.
 *Do not use*: Delegation banner, transfer card
 
 **Simple Mode and Advanced Mode**
@@ -182,7 +182,7 @@ The one row on each Bot work turn. While the Bot works, it shows the current ste
 *Do not use*: Thinking log, tool trace, work row, streaming status
 
 **Message Actions**
-The bar beside a message bubble with React, Reply, Copy, and More. On mobile, press and hold a message to see the same actions ([chat.md](./docs/architecture/chat.md#message-actions)). Direct chat has the bar, React, Copy, and More. Reply and the actions in Groups, Channels, and Threads are planned for M21.
+The bar beside a message bubble with React, Reply, Copy, and More. On mobile, press and hold a message to see the same actions ([chat.md](./docs/architecture/chat.md#message-actions)). Direct chat has all of them. The actions in Groups, Channels, and Threads are planned for M21.
 *Do not use*: Message toolbar, context menu, footer actions
 
 **Reaction**
@@ -190,11 +190,11 @@ One emoji that a User or a Bot adds to a message. It never starts a Turn and nev
 *Do not use*: Emoticon, like, vote
 
 **Quote**
-The text above a message that shows which message, words, or file it replies to. Planned for M21.
+The text above a message that shows which message, words, or file it replies to. Direct chat has it. Groups, Channels, and Threads get it in M21 ([chat.md](./docs/architecture/chat.md#reply)).
 *Do not use*: Citation, reference, mention
 
 **Usage**
-The Settings tab and Sidebar **Usage Ring** split into two parts. `Limits` shows what is left of the 5-hour and weekly limits of each Coding Agent. `Bots` shows Duck Bot BYOK data and Runs. Planned for M23. The current code shows the percent used, without tabs.
+The Settings tab and Sidebar **Usage Ring** split into two parts. `Limits` shows what is left of the 5-hour and weekly limits of each Coding Agent. `Bots` shows Duck Bot BYOK data and Runs. The code has both tabs. The chart and the period of `Bots` are planned for M23.
 *Do not use*: Billing, spend meter
 
 ## Execution Locations

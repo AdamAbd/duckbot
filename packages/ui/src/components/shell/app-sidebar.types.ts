@@ -47,8 +47,8 @@ export interface AppSidebarProps {
   pinned?: readonly SidebarItem[];
   /** All other Bots, Groups and Channels. */
   recent?: readonly SidebarItem[];
-  /** The `+` button (new Bot, Group or Channel). */
-  onNew?: () => void;
+  /** The User selected `New Bot`, `New Group` or `New Channel` in the menu of `+`. */
+  onNew?: (kind: SidebarRowKind) => void;
   onConnectApps?: () => void;
   /** User Menu slot (see `UserMenu`). */
   user?: ReactNode;
@@ -57,6 +57,13 @@ export interface AppSidebarProps {
   onOpenSettings?: () => void;
   className?: string;
 }
+
+/** The menu of the `+` button. */
+export const NEW_ITEMS: ReadonlyArray<{ kind: SidebarRowKind; label: string }> = [
+  { kind: "bot", label: "New Bot" },
+  { kind: "group", label: "New Group" },
+  { kind: "channel", label: "New Channel" },
+];
 
 /** For a screen reader. */
 export function unreadLabel(count: number): string {

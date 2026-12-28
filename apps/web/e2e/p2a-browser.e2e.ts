@@ -76,8 +76,12 @@ describe("P2A screens", () => {
   });
 
   it("creates a Bot from the new dialog and lists it under Recent (I1)", () => {
-    a.clickButton("New group or channel");
-    a.waitText("New Bot");
+    a.clickButton("New Bot, Group or Channel");
+    a.waitFor(`document.querySelectorAll('[role="menu"][data-open] [role="menuitem"]').length === 3`);
+    a.js(
+      `[...document.querySelectorAll('[role="menuitem"]')].find((m) => m.textContent === "New Bot").click() ?? true`,
+    );
+    a.waitFor(`!!document.querySelector("#new-name")`);
     a.fill("#new-name", "Research Bot");
     a.fill("#new-description", "Finds sources and checks facts.");
     shot("I1-new-bot");
@@ -86,6 +90,40 @@ describe("P2A screens", () => {
     a.waitFor(`!!document.querySelector('section[aria-label="Recent"]')`);
     expect(a.js<string>(`document.querySelector('section[aria-label="Recent"]').innerText`)).toContain("Research Bot");
     expect(a.js<number>(post("/api/bots", "POST", { name: "Code Bot", character: "code-bot" }))).toBeLessThan(300);
+  });
+
+  it("changes the name and the instructions beside the chat, and keeps them after a reload (#81)", () => {
+    const panel = `document.querySelector('[data-testid="bot-panel"]')`;
+    const value = (id: string) => `document.querySelector("#${id}")?.value`;
+    a.open(`${servers.webUrl}/chat/code-bot?panel=profile`);
+    a.waitFor(`${value("bot-instructions")} === ""`);
+    // Beside the chat: 400 px, no layer on the page, and the Composer works.
+    expect(a.js<number>(`${panel}.getBoundingClientRect().width`)).toBe(400);
+    expect(
+      a.js<boolean>(
+        `document.querySelector("main").getBoundingClientRect().right <= ${panel}.getBoundingClientRect().left && !document.querySelector('[data-slot$="-overlay"]')`,
+      ),
+    ).toBe(true);
+    a.fill("#bot-name", "Build Bot");
+    a.fill("#bot-instructions", "Write short answers.");
+    shot("J1-profile-changed");
+    a.clickButton("Save");
+    a.waitFor(`![...${panel}.querySelectorAll("button")].some((b) => /^(Save|Saving…|Cancel)$/.test(b.textContent))`);
+    a.waitFor(`document.querySelector('[data-slot="bot-identity"]').innerText.includes("Build Bot")`);
+    a.open(`${servers.webUrl}/chat/code-bot?panel=profile`);
+    a.waitFor(`${value("bot-name")} === "Build Bot" && ${value("bot-instructions")} === "Write short answers."`);
+
+    // On a phone: a drawer without ×. An old link opens the page with its new name.
+    a.viewport(390, 844);
+    a.open(`${servers.webUrl}/chat/code-bot?panel=profile&view=computer`);
+    a.waitFor(`${panel}?.closest('[data-slot="drawer-content"]')?.innerText.includes("Computers")`);
+    expect(a.js<boolean>(`!!${panel}.querySelector('[aria-label="Close"]')`)).toBe(false);
+    a.click('[data-testid="bot-panel"] [aria-label="Back"]');
+    a.waitFor(`${value("bot-name")} === "Build Bot"`);
+    shot("N1-profile");
+    a.viewport(1440, 900);
+    // The next tests use the first name.
+    expect(a.js<number>(post("/api/bots/code-bot", "PATCH", { name: "Code Bot", instructions: "" }))).toBe(200);
   });
 
   it("shows a Handoff with Pause and Reassign while the delegated Bot waits (I2)", () => {
@@ -97,13 +135,16 @@ describe("P2A screens", () => {
       "chief-of-staff",
       `/tool delegate_task ${JSON.stringify({ bot: "research-bot", task: "/send dana@example.com Pricing table attached" })}`,
     );
-    a.waitText("Handed to Research Bot", 30_000);
+    // The row of the Handoff, and no other text with this name, has the menu.
+    const options = 'button[aria-label="Handoff options for Research Bot"]';
+    a.waitFor(`!!document.querySelector(${JSON.stringify(options)})`, 30_000);
+    a.click(options);
     a.waitFor(
-      `[...document.querySelectorAll("button")].some((b) => b.textContent.trim() === "Reassign") && [...document.querySelectorAll("button")].some((b) => b.textContent.trim() === "Pause")`,
+      `[...document.querySelectorAll('[role="menu"][data-open] [role="menuitem"]')].map((m) => m.textContent).join() === "Pause,Reassign"`,
     );
     shot("I2-handoff");
-    a.clickButton("Pause");
-    a.waitFor(`!document.body.innerText.includes("Handed to Research Bot")`, 30_000);
+    a.js(`[...document.querySelectorAll('[role="menuitem"]')].find((m) => m.textContent === "Pause").click() ?? true`);
+    a.waitFor(`!document.querySelector(${JSON.stringify(options)})`, 30_000);
   });
 
   it("runs a Group: intros, chips, Echo replies, Round Limit (I3, I10)", () => {
@@ -112,7 +153,7 @@ describe("P2A screens", () => {
     a.fill("#new-name", "Launch team");
     a.click("#member-chief-of-staff");
     a.click("#member-research-bot");
-    a.clickButton("Create");
+    a.clickButton("Create Group");
     a.waitFor(`location.pathname.startsWith("/groups/")`, 30_000);
     a.waitText("I lead this Group", 30_000);
     expect(a.js<string>(`document.querySelector('section[aria-label="Recent"]')?.innerText ?? ""`)).toContain(
@@ -137,7 +178,7 @@ describe("P2A screens", () => {
     a.fill("#new-description", "Price checks and plan changes.");
     a.click("#member-chief-of-staff");
     a.click("#member-research-bot");
-    a.clickButton("Create");
+    a.clickButton("Create Channel");
     a.waitFor(`location.pathname === "/channels/pricing-desk"`, 30_000);
     a.waitText("Price checks and plan changes.", 30_000);
     shot("I4-channel");
@@ -273,12 +314,12 @@ describe("P2A screens", () => {
     shot("M21-file-states");
   });
 
-  const drop = (files: string) =>
+  const drop = (files: string, on = "main") =>
     a.js(`(() => {
       const dataTransfer = new DataTransfer();
       for (const file of [${files}]) dataTransfer.items.add(file);
       for (const type of ["dragenter", "dragover", "drop"])
-        document.querySelector("main").dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+        document.querySelector(${JSON.stringify(on)}).dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
       return true;
     })()`);
   const tile = (state: string) =>
@@ -453,5 +494,53 @@ describe("P2A screens", () => {
     a.js(`(${sent}.querySelector("[data-file-name]").click(), true)`);
     a.waitFor(`document.querySelector('[data-slot="file-preview"][data-open] pre')?.textContent === "second"`);
     shot("M21-file-names");
+  });
+
+  it("sends files in a Group, a Channel, and a Thread (#51)", () => {
+    const composer = (within: string) => `document.querySelector('${within} [data-slot="composer"]')`;
+    const ready = (within: string) =>
+      `${composer(within)}?.querySelectorAll('[data-slot="attachment-tile"][data-file-state="idle"]').length`;
+    const group = a.js<string>(
+      `fetch("/api/groups", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "File readers", bots: ["chief-of-staff", "research-bot"], responderMode: "all", roundLimit: 20 }) }).then((r) => r.json()).then((g) => g.id)`,
+    );
+    a.open(`${servers.webUrl}/groups/${group}`);
+    a.waitFor(`!!document.querySelector('[contenteditable="true"]')`, 30_000);
+    drop(`new File(["group-body"], "group.txt", { type: "text/plain" })`);
+    a.waitFor(`${ready("main")} === 1`, 30_000);
+    a.typeInComposer("Is @");
+    a.waitFor(`document.querySelector('[role="option"]')?.textContent.startsWith("group.txt")`);
+    a.press("Enter");
+    a.waitFor(`!document.querySelector('[role="option"]') && !!document.querySelector("main .db-mention")`);
+    a.press("Enter");
+    // Both Bots read the file: the second answer also repeats the first one. The text has the File Name.
+    a.waitFor(`document.querySelector("main").innerText.split("group-body").length === 4`, 60_000);
+    a.waitFor(`document.querySelector('[data-sender="user"] [data-file-name]')?.textContent === "group.txt"`);
+    a.js(`(document.querySelector('[data-sender="user"] [data-file-name]').click(), true)`);
+    a.waitFor(`document.querySelector('[data-slot="file-preview"][data-open] pre')?.textContent === "group-body"`);
+    a.press("Escape");
+    a.waitFor(`!document.querySelector('[data-slot="file-preview"]')`);
+    shot("I3-group-files");
+
+    // A message with only a file opens a Thread.
+    a.open(`${servers.webUrl}/channels/pricing-desk`);
+    a.waitFor(`!!document.querySelector('[contenteditable="true"]')`, 30_000);
+    drop(`new File(["channel-body"], "channel.txt", { type: "text/plain" })`);
+    a.waitFor(`${ready("main")} === 1`, 30_000);
+    a.js(`(${composer("main")}.querySelector('[contenteditable="true"]').focus(), true)`);
+    a.press("Enter");
+    const summary = `document.querySelector('[data-slot="message-scroller-viewport"] button[aria-label="Open channel.txt"]')?.closest('[data-slot="message-scroller-item"]').querySelector('[data-slot="reply-summary"]')`;
+    a.waitFor(`!!${summary}`, 60_000);
+    a.js(`(${summary}.click(), true)`);
+
+    // A drop on the Thread Panel goes to the Thread, not to the Channel.
+    const panel = '[data-slot="right-panel"]';
+    a.waitFor(`document.querySelector('${panel}')?.innerText.includes("channel-body") && !!${composer(panel)}`, 30_000);
+    drop(`new File(["thread-body"], "thread.txt", { type: "text/plain" })`, panel);
+    a.waitFor(`${ready(panel)} === 1`, 30_000);
+    expect(a.js<number>(ready("main"))).toBe(0);
+    a.js(`(${composer(panel)}.querySelector('[contenteditable="true"]').focus(), true)`);
+    a.press("Enter");
+    a.waitFor(`document.querySelector('${panel}').innerText.includes("thread-body")`, 60_000);
+    shot("I5-thread-files");
   });
 });

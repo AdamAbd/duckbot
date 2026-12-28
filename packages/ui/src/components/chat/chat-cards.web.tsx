@@ -48,7 +48,7 @@ export function ModelError({
       </Alert>
       <CardActions
         primaryAction={{ label: "Update key", onAction: onUpdateKey }}
-        secondaryAction={{ label: "Try again", onAction: onRetry }}
+        {...(onRetry ? { secondaryAction: { label: "Try again", onAction: onRetry } } : {})}
       />
     </div>
   );
@@ -86,7 +86,7 @@ export function RoundLimit({ onContinue, onSummary, pending, className }: RoundL
       }
       description="Bots stopped replying. Ask for a summary or let them continue."
       secondaryAction={{
-        label: "Continue",
+        label: "Continue 3 rounds",
         onAction: onContinue,
         disabled: Boolean(pending),
         loading: pending === "continue",

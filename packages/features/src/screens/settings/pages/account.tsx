@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useFeaturesConfig } from "../../../app/config";
 import { useOverlayNavigation } from "../navigation";
 import { useApiClient, useMe, usePlatform, useSignOut, useUpdateMe } from "@duckbot/data";
-import { ThemeChoice, UpdateAccountInput } from "@duckbot/domain";
+import { UpdateAccountInput } from "@duckbot/domain";
 import { BellOff, Mail } from "lucide-react";
 import {
   ActionDialog,
@@ -18,19 +18,13 @@ import {
   Icon,
   Input,
   ListSection,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   Switch,
   Text,
   toast,
   PLATFORM,
 } from "@duckbot/ui";
 import { useForm } from "@tanstack/react-form";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { allTimeZones, timeZoneLabel } from "../catalog";
+import { useEffect, useRef, useState } from "react";
 import { useNotificationSettings } from "../notifications";
 import { EmailSection } from "./email";
 import { SecretInput, ConfirmDialog, ErrorState, LoadingRows, errorMessage, submitOnEnter } from "../parts";
@@ -88,58 +82,6 @@ function NameDialog({ open, onOpenChange, name }: { open: boolean; onOpenChange:
         </ActionDialog>
       )}
     </form.Subscribe>
-  );
-}
-
-function TimeZoneSelect({ value }: { value: string }) {
-  const update = useUpdateMe();
-  const zones = useMemo(() => {
-    const all = allTimeZones();
-    return all.includes(value) ? all : [value, ...all];
-  }, [value]);
-  return (
-    <Select value={value} onValueChange={(timezone: string) => update.mutate({ timezone })} disabled={update.isPending}>
-      <SelectTrigger size="sm" aria-label="Time zone" className="rounded-control">
-        <SelectValue>{timeZoneLabel(value)}</SelectValue>
-      </SelectTrigger>
-      <SelectContent position="popper" align="end" className="max-h-72">
-        {zones.map((z) => (
-          <SelectItem key={z} value={z}>
-            {timeZoneLabel(z)}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
-}
-
-const THEME_LABELS: Record<ThemeChoice, string> = { light: "Light", dark: "Dark", system: "System" };
-
-/** M8 Settings > Account > Theme. Paints at once; the server choice applies on every Surface. */
-function ThemeSelect({ value }: { value: ThemeChoice }) {
-  const update = useUpdateMe();
-  const platform = usePlatform();
-  return (
-    <Select
-      value={value}
-      onValueChange={(next: string) => {
-        const theme = ThemeChoice.parse(next);
-        platform.applyTheme?.(theme);
-        update.mutate({ theme });
-      }}
-      disabled={update.isPending}
-    >
-      <SelectTrigger size="sm" aria-label="Theme" className="rounded-control">
-        <SelectValue>{THEME_LABELS[value]}</SelectValue>
-      </SelectTrigger>
-      <SelectContent position="popper" align="end">
-        {ThemeChoice.options.map((t) => (
-          <SelectItem key={t} value={t}>
-            {THEME_LABELS[t]}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
   );
 }
 
@@ -307,23 +249,6 @@ export function AccountPage({ section, onSignedOut }: { section?: string; onSign
         ]}
       />
       <SignInMethods userId={user.id} email={user.email} />
-      <ListSection
-        legend="Preferences"
-        items={[
-          {
-            id: "timezone",
-            title: "Time zone",
-            description: "Routines run on this clock",
-            actions: <TimeZoneSelect value={user.timezone} />,
-          },
-          {
-            id: "theme",
-            title: "Theme",
-            description: "Applies on web, Desktop, and phone",
-            actions: <ThemeSelect value={user.theme} />,
-          },
-        ]}
-      />
       <EmailSection />
       <ListSection
         items={[

@@ -27,6 +27,11 @@ const COLORS = [
   ["tint/chief-of-staff", "bg-tint-chief-of-staff"],
   ["tint/research-bot", "bg-tint-research-bot"],
   ["tint/code-bot", "bg-tint-code-bot"],
+  ["tint/blue", "bg-tint-blue"],
+  ["tint/violet", "bg-tint-violet"],
+  ["tint/pink", "bg-tint-pink"],
+  ["tint/cyan", "bg-tint-cyan"],
+  ["tint/yellow", "bg-tint-yellow"],
 ] as const;
 
 function Swatches({ items }: { items: readonly (readonly [string, string])[] }) {

@@ -9,7 +9,7 @@ import {
 } from "@duckbot/domain";
 import { codedError, logEvent } from "@duckbot/harness";
 import { and, eq } from "drizzle-orm";
-import { botStub, findBot, hubStub, listBots, NotFoundError, toBot } from "./bots";
+import { botStub, findBot, hubStub, leastUsedTint, listBots, NotFoundError, toBot } from "./bots";
 import { db, schema } from "./db";
 
 /**
@@ -51,6 +51,7 @@ export async function createBot(userId: string, input: NewBotInput): Promise<Bot
       role: "specialist",
       description: input.description ?? "",
       character: input.character ?? defaultCharacter(specialists),
+      tint: leastUsedTint(userId),
     })
     .run();
   const stub = await botStub(userId, id);

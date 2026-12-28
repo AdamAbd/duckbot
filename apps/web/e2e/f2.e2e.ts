@@ -695,13 +695,14 @@ describe.skipIf(!process.env["F2_SCREENS"])("Proof screenshots (F2_SCREENS)", ()
     const mcp = (api("GET", "/api/mcp").json as Array<{ id: string }>)[0]!;
 
     const screens: Array<[string, string, string]> = [
-      ["G1-account", "?settings=account", "Time zone"],
+      ["G1-account", "?settings=account", "Sign-in methods"],
+      ["G8-general", "?settings=general", "Time zone"],
       ["G2-models", "?settings=models", "Main model"],
       ["G3-apps", "?settings=apps", "Start here"],
       ["G4-skills", "?settings=skills", "Weekly Review"],
       ["G5-vault", "?settings=vault", "Secret manager"],
       ["G6-computers", "?settings=computers", "No Desktop yet"],
-      ["G7-usage", "?settings=usage", "Coding agents"],
+      ["G7-usage", "?settings=usage", "No limits yet"],
       ["G9-settings-notifications", "?settings=notifications", "Needs you"],
       ["H1-models-anthropic", "?settings=models&provider=anthropic", "Key"],
       ["H4-add-provider", "?settings=models&add=provider", "OpenRouter"],
@@ -715,10 +716,10 @@ describe.skipIf(!process.env["F2_SCREENS"])("Proof screenshots (F2_SCREENS)", ()
       ["J2-policy-simple", "?panel=policy", "Before it acts"],
       ["J3-policy-advanced", "?panel=policy&mode=advanced", "Destructive"],
       ["J4-memory", "?panel=memory", "Long-term memory"],
-      ["J5-brain", "?panel=profile&view=brain", "Main model"],
+      ["J5-models", "?panel=profile&view=models", "Main model"],
       ["J6-apps", "?panel=profile&view=apps", "GitHub"],
       ["J7-skills", "?panel=profile&view=skills", "Weekly Review"],
-      ["J8-computer", "?panel=profile&view=computer", "Duck Bot cloud"],
+      ["J8-computers", "?panel=profile&view=computers", "Duck Bot cloud"],
       ["J9-policy-runs", "?panel=policy&view=runs", "Runs per day"],
     ];
     for (const [id, path, ready] of screens) {

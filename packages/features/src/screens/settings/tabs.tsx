@@ -1,7 +1,7 @@
 import { queryKeys, useApps, useMcpServers, usePlatform, useVendors } from "@duckbot/data";
 import type { ComputersView, ModelVendor, SecretMetadata, Skill, SkillReview } from "@duckbot/domain";
 import { useQueryClient } from "@tanstack/react-query";
-import { Bell, Blocks, BookOpen, Brain, Gauge, KeyRound, Monitor, UserRound } from "lucide-react";
+import { Bell, Blocks, BookOpen, Brain, Gauge, KeyRound, Monitor, SlidersHorizontal, UserRound } from "lucide-react";
 import { PairDesktop } from "../computer";
 import { providerProblem, vendorLabel } from "./catalog";
 import { AccountPage, NotificationsSection } from "./pages/account";
@@ -9,6 +9,7 @@ import { AddProviderPage } from "./pages/add-provider";
 import { AppDetailsPage } from "./pages/app";
 import { AppsPage, ConnectedAppsPage } from "./pages/apps";
 import { ComputersPage } from "./pages/computers";
+import { GeneralPage } from "./pages/general";
 import { AddMcpPage, McpReviewPage } from "./pages/mcp";
 import { ModelsBar, ModelsPage } from "./pages/models";
 import { ProviderPage } from "./pages/provider";
@@ -116,18 +117,29 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     id: "account",
     group: "You",
     label: "Account",
-    description: "Your sign-in and how Duck Bot shows time.",
+    description: "Your sign-in, email, and notifications.",
     icon: UserRound,
     pages: [{ Page: AccountPage }],
     settings: [
       { label: "Name" },
       { label: "Sign-in methods", words: ["Google", "GitHub", "password"] },
-      { label: "Time zone", words: ["clock"] },
-      { label: "Theme", words: ["dark", "light", "appearance"] },
       { label: "Allowed senders", words: ["email", "Bot address"] },
       { label: "Notifications", words: ["alerts", "Needs you"] },
       { label: "Log out", words: ["sign out"] },
       { label: "Delete account" },
+    ],
+  },
+  {
+    id: "general",
+    group: "You",
+    label: "General",
+    description: "How Duck Bot looks, and its clock.",
+    icon: SlidersHorizontal,
+    pages: [{ Page: GeneralPage }],
+    settings: [
+      { label: "Theme", words: ["dark", "light", "appearance"] },
+      { label: "Time zone", words: ["clock", "city"] },
+      { label: "Open at login", words: ["start", "launch", "restart"], desktopOnly: true },
     ],
   },
   {
@@ -151,10 +163,10 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     label: "Usage",
     description: "What your Bots used and what your coding agents have left.",
     icon: Gauge,
-    pages: [{ Page: UsagePage }],
+    pages: [{ Page: ({ open }) => <UsagePage onPair={() => open({ pair: "desktop" }, { tab: "computers" })} /> }],
     settings: [
-      { label: "Coding agents", words: ["limits"] },
-      { label: "Warn me at 80%", words: ["limits"] },
+      { label: "Limits", words: ["Coding Agent", "percent left"] },
+      { label: "Warn me at 20% left", words: ["limits"] },
     ],
   },
   {

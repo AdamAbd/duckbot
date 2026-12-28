@@ -44,6 +44,17 @@ it("has React first in the bar, also while the reply streams", () => {
   expect(messageActions({ react })).toMatchObject([{ id: "react", shortcut: "e", picker: react }]);
 });
 
+it("has Reply after React, also while the reply streams, and gives it the selected words", () => {
+  const onReply = vi.fn();
+  expect(labels({ onReply, text: "Hi" }, "bar")).toEqual(["Reply", "Copy"]);
+  expect(labels({ onReply, text: "Hi" }, "touch")).toEqual(["Reply", "Copy", "Select text"]);
+  const [reply] = messageActions({ onReply });
+  expect(reply).toMatchObject({ id: "reply", shortcut: "r", places: ["bar", "touch", "selection"] });
+  reply!.onAction?.();
+  reply!.onAction?.({ text: "Friday" });
+  expect(onReply.mock.calls).toEqual([[undefined], ["Friday"]]);
+});
+
 it("has no Copy without the finished text, and no Retry or Edit for other messages", () => {
   expect(messageActions({})).toEqual([]);
   expect(labels({ text: "Hi" }, "more")).toEqual(["Copy this part"]);

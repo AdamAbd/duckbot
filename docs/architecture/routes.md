@@ -108,7 +108,7 @@ Web and Desktop have one 300 px Sidebar on each signed-in route. It has no route
 | `Tasks` | `/tasks` |
 | `Routines` | `/routines` |
 | `Search or ask` | Nothing yet on web and Desktop. On mobile, the field is `Search chats` and filters the rows |
-| `+` | `?new=bot` on the current route |
+| `+` | A menu with `New Bot`, `New Group`, and `New Channel`. Each item opens its own dialog on the current route: `?new=bot`, `?new=group`, or `?new=channel` |
 | `Pinned` | `/chat/chief-of-staff`. Only the Chief of Staff is pinned |
 | `Recent` | All other Bots, Groups, and Channels, with the newest last message first |
 | `Connect apps` | `?settings=apps` on the current route |
@@ -126,7 +126,7 @@ In a window below 1024 px, the right panel covers the page until the User closes
 
 Open the Settings Modal on any route using `?settings=<tab>` (full-screen on mobile; `?settings` opens the mobile settings list). The text in `Search settings` is not in the URL.
 
-The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `add=skill`, `add=cloud`, `slot`, `q` (Apps, Skills, and Models on a phone), `show` and `app` (Apps), `skill`, `mcp`, `review`, and `pair`. It has no `general`, `bots`, or `email` tab. An unknown value of `settings` opens Account, and an unknown parameter opens the first page of the tab. The other parameters below are planned for M11, M23, M27, M28, and M35 to M47:
+The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `add=skill`, `add=cloud`, `slot`, `q` (Apps, Skills, and Models on a phone), `show` and `app` (Apps), `skill`, `mcp`, `review`, and `pair`. It has no `bots` or `email` tab. An unknown value of `settings` opens Account, and an unknown parameter opens the first page of the tab. The other parameters below are planned for M11, M23, M27, M28, and M35 to M47:
 
 - `?settings` — The list of tabs, on mobile and in a web window below 768 px. A wider window shows Account beside the list
 - `?settings=account` — Account: name, picture, and email, then one row for each part, and log out
@@ -136,7 +136,7 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `
 - `?settings=account&view=agents` — Coding Agents with access through the MCP Control Plane
 - `?settings=account&data=download` — Download the User data. `&data=delete` deletes the account in two steps ([M42](../roadmap/phase-3-account.md))
 - `?settings=account&view=server` — The User's own server: version, backups, and commands. Hidden on the Duck Bot server ([M11](../roadmap/phase-3.md))
-- `?settings=general` — General (Theme, Send with, Advanced Mode, Time zone, and Open at login). Planned for M23. The current code has Theme and Time zone in `Account`
+- `?settings=general` — General (Theme, Send with, Advanced Mode, Time zone, and Open at login). Send with and Advanced Mode are planned
 - `?settings=notifications` — Notifications: what to hear about, devices, and quiet hours. `&edit=quiet-hours` opens the time range ([M43](../roadmap/phase-3-notifications.md)). In the current code, this link and `?settings=account#notifications` open the section in `Account` on web and Desktop, and the page `Notifications` in the mobile app
 - `?settings=notifications&view=telegram` — Telegram: account, Bot, and what it sends ([M27](../roadmap/phase-3-expansion.md))
 - `?settings=bots` — Bots: the catalog of ready-made Bots. `&q=<query>` searches it. The button at the top opens `Your Bots`. Planned for [M46](../roadmap/phase-3-ready-made-bots.md)
@@ -208,11 +208,13 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `
 
 ### New Bot, Group, or Channel
 
-The `+` button next to the search field in the Sidebar opens a dialog on any route (Phase 2, M5/M6):
+The menu of the `+` button next to the search field in the Sidebar opens these dialogs on any route (Phase 2, M5/M6):
 
 - `?new=bot` — New Bot: name, description, and duck. A new Bot starts read-only
 - `?new=group` — New Group: name and two or more Bots
-- `?new=channel` — New Channel: name, description, and one or more Bots
+- `?new=channel` — New Channel: name, optional description, and one or more Bots
+
+These are three dialogs. A dialog has no control that changes it to a different type.
 
 ### User Menu
 
@@ -228,7 +230,7 @@ Select the User avatar and name at the bottom of the Sidebar. This opens the **U
 - **Bot chat:** The Bot Identity shows the avatar, the name, and the active Model. It opens `?panel=profile`. The avatar shows when the Bot thinks, works, or waits.
 - **Active Model:** The Main Model of the Bot, or its Coding Agent. If a different Model answers, the pill shows that Model and its role, for example `Gemini 3 Pro · Backup`. The server records this Model in the steps of the turn.
 - **Actions in a Bot chat:** `Work` opens and closes the Work Panel (`?panel=work`). `More` opens `?panel=profile`. On mobile, the two buttons share one pill.
-- **Group:** The pill shows two avatars, the name, and the number of Bots. The selector `Who replies` and the menu of the Group are at the right.
+- **Group:** The pill shows two avatars, the name, and the number of Bots. The menu of the Group is at the right: `Rename`, `Who replies`, `Archive`, and `Delete`. The menu of a Channel has no `Who replies`. After `Delete`, the User goes to `/chat`.
 - **Channel:** The pill shows `#` and the name. The menu of the Channel is at the right.
 - **Other pages:** A centered title and the actions of the page. Tasks also shows `List` and `Board` at the left.
 - **Mobile:** Back is at the left of the pill and opens `/chat`. Pages without a conversation show the Sidebar button.
@@ -250,17 +252,19 @@ Open `Models` and select a Coding Agent under Main model for direct chat.
 Use `Computers` to select a paired Desktop or Instabox.
 [ADR 0012](../adr/0012-interactive-agent-brain.md) defines failover and Approval requirements.
 
-The 400 px Bot Panel opens over the chat on web and Desktop. It does not blur the chat. Mobile uses the full screen.
-Use `?panel=<tab>` on `/chat/<bot>` to open the panel.
+The 400 px Bot Panel is beside the chat on web and Desktop. The chat stays active, without blur. In a window below 1024 px, the panel covers the chat. On a phone, it is a drawer with a grabber and no ×.
+Use `?panel=<tab>` on `/chat/<bot>` to open the panel. Escape goes back from a page, then closes the panel.
+The User changes the name and the instructions in `Profile`. `Save` and `Cancel` show when there is a change. Text that is not saved stays until the User closes the app, reloads, or signs out.
+To add a page, add its name to `bot-route.ts` and an entry to `panel-pages.tsx` in `packages/features/src/screens/bot`.
 
-The names below are planned for M23. M35 adds `app=<id>`. The current code uses the names `Brain`, `Computer`, and `Advanced`.
+The earlier names `view=brain` and `view=computer` open `Models` and `Computers`. `mode=custom` and `delete=1` are planned for M23. The current code uses `mode=advanced`. M35 adds `app=<id>`.
 
-- `/chat/<bot>?panel=profile` — Bot identity, description, summary links, and `Delete Bot`
+- `/chat/<bot>?panel=profile` — Name, instructions, the links `Models`, `Apps`, `Skills`, `Computers`, and `Routines`, and `Delete Bot`
 - `/chat/<bot>?panel=policy` — Policy (`Simple` presets, `Runs` link for Heartbeat and limits, Pause this Bot)
 - `/chat/<bot>?panel=policy&mode=custom` — Policy `Custom` tab (per-Action-Class controls)
 - `/chat/<bot>?panel=memory` — Profile, Long-term Memory, Memory Changelog, Dreaming, and JSON/Markdown export
 
-Bot Panel drill-ins add `&view=<name>` (or `&export=memory` for export). On a phone, each Memory page is a drawer over the `Memory` tab, and Back returns to that tab. The other drill-ins are full-screen on mobile:
+Bot Panel drill-ins add `&view=<name>` (or `&export=memory` for export). On a phone, each Memory page is a drawer over the `Memory` tab, and Back returns to that tab. The other pages open in the drawer of the panel:
 
 - `/chat/<bot>?panel=profile&view=models` — Per-Bot Model Slots (`Main Model`, `Background Model`, `Backup Model`), Effort overrides, and Advanced Models ([M37](../roadmap/phase-3-models.md))
 - `/chat/<bot>?panel=profile&view=apps` — Per-Bot App toggles

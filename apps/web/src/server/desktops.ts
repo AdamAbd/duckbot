@@ -164,6 +164,15 @@ export async function ownDesktop(userId: string, desktopId: string) {
   return row && !row.revokedAt ? row : null;
 }
 
+/** ID and name of each paired Desktop, without a call to the relay. */
+export async function pairedDesktops(userId: string): Promise<Array<{ id: string; name: string }>> {
+  return db
+    .select({ id: schema.desktops.id, name: schema.desktops.name })
+    .from(schema.desktops)
+    .where(and(eq(schema.desktops.userId, userId), isNull(schema.desktops.revokedAt)))
+    .all();
+}
+
 /** Safe to repeat: if the relay did not answer the first time, the next request closes the live socket. */
 export async function revokeDesktop(userId: string, desktopId: string): Promise<boolean> {
   const own = and(eq(schema.desktops.id, desktopId), eq(schema.desktops.userId, userId));

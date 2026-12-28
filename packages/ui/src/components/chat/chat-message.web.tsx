@@ -3,12 +3,25 @@ import { streamingMarkdownExtension } from "@tanstack/markdown/extensions/stream
 import { FileText } from "lucide-react";
 import { createContext, useContext, useMemo, type KeyboardEvent } from "react";
 import { cn } from "../../lib/cn";
+import type { BotTint } from "../../lib/types";
 import { FILE_NAME_TAG, markFileNames } from "../../lib/message-file-names";
 import { DuckAvatar } from "../brand/duck-avatar";
 import { Bubble, BubbleContent } from "../ui/bubble";
 import { Message, MessageContent, MessageHeader } from "../ui/message";
 import type { BotMarkdownProps, ChatMessageProps, ChatTurnProps, ChatMessageFooterProps } from "./chat-message.types";
 import { MessageActions } from "./message-actions";
+
+/** `Bubble` colors its content from the parent, so the tint uses the same selector. */
+const TINT: Record<BotTint, string> = {
+  "chief-of-staff": "*:data-[slot=bubble-content]:bg-tint-chief-of-staff",
+  "research-bot": "*:data-[slot=bubble-content]:bg-tint-research-bot",
+  "code-bot": "*:data-[slot=bubble-content]:bg-tint-code-bot",
+  blue: "*:data-[slot=bubble-content]:bg-tint-blue",
+  violet: "*:data-[slot=bubble-content]:bg-tint-violet",
+  pink: "*:data-[slot=bubble-content]:bg-tint-pink",
+  cyan: "*:data-[slot=bubble-content]:bg-tint-cyan",
+  yellow: "*:data-[slot=bubble-content]:bg-tint-yellow",
+};
 
 const STREAMING = [streamingMarkdownExtension()];
 
@@ -69,7 +82,7 @@ export function BotMarkdown({ children, fileNames, onOpenFile, streaming = false
 }
 
 /**
- * One chat message. Bot = grey bubble on the left (Markdown). User = dark bubble on the right.
+ * One chat message. Bot = grey or tinted bubble on the left (Markdown). User = dark bubble on the right.
  * Radius `bubble` (24): one line renders as a pill, several lines as a rounded rect.
  */
 export function ChatMessage({
@@ -80,6 +93,7 @@ export function ChatMessage({
   children,
   streaming,
   header,
+  tint,
   viewport = "desktop",
   actions,
   reactions,
@@ -93,7 +107,7 @@ export function ChatMessage({
     <Bubble
       variant={bot ? "secondary" : "default"}
       align={bot ? "start" : "end"}
-      className={actions ? "max-w-full" : width}
+      className={cn(actions ? "max-w-full" : width, bot && tint && TINT[tint])}
     >
       {/* Long unbroken text (ids, JSON) wraps inside the bubble instead of being cut off. */}
       <BubbleContent

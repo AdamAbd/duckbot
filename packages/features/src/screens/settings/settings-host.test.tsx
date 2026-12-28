@@ -410,45 +410,6 @@ it("counts the Runs of a Coding Agent chat but shows no key row for it", () => {
   expect(rows.bots).toMatchObject([{ title: "Chief of Staff", description: "2 runs this week" }]);
 });
 
-it("shows the Desktop check time and saves the warning preference", async () => {
-  const prefs = { usageWarning: false, needsYou: true, doneWhileAway: false };
-  const updateNotificationSettings = vi.fn(async (patch) => ({ ...prefs, ...patch }));
-  const client = fakeClient({
-    me: async () => ({ user: USER, bots: [BOT] }),
-    listBots: async () => [BOT],
-    getUsage: async () => ({
-      bots: { days: [], rows: [] },
-      codingAgents: {
-        source: "desktop-statusline",
-        status: "ok",
-        snapshots: [
-          {
-            desktopId: "desk",
-            agent: "codex",
-            fiveHourPercent: 80,
-            sevenDayPercent: null,
-            checkedAt: "2026-03-10T09:12:00Z",
-          },
-        ],
-      },
-    }),
-    getNotificationSettings: async () => prefs,
-    updateNotificationSettings,
-  });
-  render(
-    <Providers client={client}>
-      <MemoryNavigation initial="/?settings=usage">
-        <SettingsHost />
-      </MemoryNavigation>
-    </Providers>,
-  );
-  expect(await screen.findByText(/80% used · checked 16:12/)).toBeTruthy();
-  const warning = await screen.findByRole("switch", { name: "Warn me at 80%" });
-  fireEvent.click(warning);
-  await waitFor(() => expect(warning.getAttribute("aria-checked")).toBe("true"));
-  expect(updateNotificationSettings).toHaveBeenCalledWith({ usageWarning: true });
-});
-
 describe("the Settings shell", () => {
   const app = (status: string) => ({ toolkit: "gmail", name: "Gmail", status, accountLabel: null });
   function openAt(initial: string, status = "connected", methods: Parameters<typeof fakeClient>[0] = {}) {
@@ -493,6 +454,24 @@ describe("the Settings shell", () => {
     await screen.findByRole("button", { name: "Apps" });
     await act(async () => {});
     expect(other).not.toHaveBeenCalled();
+  });
+
+  it("closes only the city list with Escape and with a click outside", async () => {
+    const href = openAt("/?settings=general");
+    const list = () => screen.queryByPlaceholderText("Search a city");
+    const trigger = await screen.findByRole("combobox", { name: "Time zone" });
+    fireEvent.click(trigger);
+    await waitFor(() => expect(list()).toBeTruthy());
+    fireEvent.keyDown(list()!, { key: "Escape" });
+    await waitFor(() => expect(list()).toBeNull());
+    fireEvent.click(trigger);
+    await waitFor(() => expect(list()).toBeTruthy());
+    const outside = document.querySelector('[data-slot="combobox-content"]')!.parentElement!.previousElementSibling!;
+    fireEvent.pointerDown(outside);
+    fireEvent.mouseDown(outside);
+    fireEvent.click(outside);
+    await waitFor(() => expect(list()).toBeNull());
+    expect(href.current).toBe("/?settings=general");
   });
 
   it("goes back from a detail page one level at a time", async () => {

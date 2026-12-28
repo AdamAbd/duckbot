@@ -1,4 +1,4 @@
-import { usePlatform } from "@duckbot/data";
+import { usePlatform, type ChatFilePlace } from "@duckbot/data";
 import type { ChatFile, ChatFileState } from "@duckbot/domain";
 import { AttachmentTile, AttachmentTiles, FilePreview, type PickerItem } from "@duckbot/ui";
 import { useState } from "react";
@@ -37,12 +37,12 @@ export function filePickerItem({ id, name, mime, size }: Omit<PreviewFile, "loca
 }
 
 function SentTile({
-  bot,
+  place,
   file,
   state,
   onOpen,
 }: {
-  bot: string;
+  place: ChatFilePlace;
   file: ChatFile;
   state?: ChatFileState;
   onOpen: () => void;
@@ -50,7 +50,7 @@ function SentTile({
   const image = file.mime.startsWith("image/");
   const [shown, setShown] = useState(false);
   const load = image && state !== "missing";
-  const query = useChatFileBlob(bot, file.id, load && shown);
+  const query = useChatFileBlob(place, file.id, load && shown);
   const url = useBlobUrl(load ? query.data : undefined);
   const gone = isGone(query.error);
   return (
@@ -71,12 +71,12 @@ function SentTile({
 
 /** The files of a sent message. */
 export function SentFiles({
-  bot,
+  place,
   files,
   states,
   onOpen,
 }: {
-  bot: string;
+  place: ChatFilePlace;
   files: readonly ChatFile[];
   states: Readonly<Record<string, ChatFileState>> | undefined;
   onOpen: (file: PreviewFile) => void;
@@ -87,7 +87,7 @@ export function SentFiles({
       {files.map((file) => {
         const state = states?.[file.id];
         return (
-          <SentTile key={file.id} bot={bot} file={file} {...(state ? { state } : {})} onOpen={() => onOpen(file)} />
+          <SentTile key={file.id} place={place} file={file} {...(state ? { state } : {})} onOpen={() => onOpen(file)} />
         );
       })}
     </AttachmentTiles>
@@ -105,11 +105,19 @@ function download(blob: Blob, name: string) {
 }
 
 /** The preview of one file. Mount it with the `id` as its key. */
-export function ChatFilePreview({ bot, file, onClose }: { bot: string; file: PreviewFile; onClose: () => void }) {
+export function ChatFilePreview({
+  place,
+  file,
+  onClose,
+}: {
+  place: ChatFilePlace;
+  file: PreviewFile;
+  onClose: () => void;
+}) {
   const mobile = usePlatform().kind === "mobile";
   // React Native has no canvas for PDF.js.
   const noPreview = mobile && file.mime === "application/pdf";
-  const { data: blob, error, refetch } = useChatFileBlob(bot, file.id, !noPreview, file.local);
+  const { data: blob, error, refetch } = useChatFileBlob(place, file.id, !noPreview, file.local);
   const shown = useFilePreviewContent({ blob, mime: file.mime, error });
   const content = noPreview ? { kind: "error" as const, message: "The phone app can't show a PDF yet." } : shown;
   return (

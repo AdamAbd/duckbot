@@ -84,7 +84,7 @@ export const ModelSlots = z.object({
 });
 export type ModelSlots = z.infer<typeof ModelSlots>;
 
-/** Per-Bot overrides (`/chat/<bot>?panel=profile&view=brain`). `undefined` = use the global default. */
+/** Per-Bot overrides (`/chat/<bot>?panel=profile&view=models`). `undefined` = use the global default. */
 export const BrainOverrides = z.object({
   /** Interactive chat only. Keep the BYOK slots for unattended work and failover. */
   ...interactive,

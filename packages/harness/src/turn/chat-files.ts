@@ -1,5 +1,6 @@
 import {
   MAX_CHAT_FILE_CHARS,
+  MAX_READ_BYTES,
   fileNameParts,
   splitChatFiles,
   type ChatFile,
@@ -60,15 +61,20 @@ export async function fileContent(
     .map((part) => (typeof part === "string" ? part : `[attached file ${JSON.stringify(labels.get(part.id))}]`))
     .join("");
   if (named) parts.push({ type: "text", content: named });
+  let bytes = 0;
   for (const file of files) {
     const name = labels.get(file.id)!;
     if (!read) {
       parts.push({ type: "text", content: "Attached file: " + name });
       continue;
     }
-    const data = await read(file);
+    // The memory of a Durable Object is small. The size is safe to use: a file with another size is not read.
+    bytes += file.size;
+    const tooMuch = bytes > MAX_READ_BYTES;
+    const data = tooMuch ? null : await read(file);
     if (!data || data.byteLength !== file.size) {
-      states[file.id] = "missing";
+      // The file is there, and another Bot can have read it.
+      if (!tooMuch) states[file.id] = "missing";
       parts.push({
         type: "text",
         content: `Attached file not available: ${name}\nYou cannot read this file. Answer from the rest of the message, and tell the User the name of this file.`,

@@ -1,13 +1,16 @@
-import { useApprovals, useBots } from "@duckbot/data";
+import { useApprovals, useBots, type ChatFilePlace } from "@duckbot/data";
 import { useNavigation } from "../../navigation";
-import type { MemberBot, SurfaceAuthor, SurfaceCard, SurfaceWork } from "@duckbot/domain";
-import { ChatMessageFooter, ThreadCard, type DuckCharacter } from "@duckbot/ui";
-import type { ReactNode } from "react";
+import type { ChatFileState, MemberBot, SentChatFile, SurfaceAuthor, SurfaceCard, SurfaceWork } from "@duckbot/domain";
+import { ChatMessage, ThreadCard, type DuckCharacter } from "@duckbot/ui";
+import { useState, type ReactNode } from "react";
 import { ApprovalBlock, useApprovalActions } from "../chat/approval-block";
+import { ChatFilePreview, SentFiles, type PreviewFile } from "../chat/file-tiles";
 import { ReportCard } from "../chat/report-card";
 import { SecretRequestBlock } from "../chat/secret-card";
 import { hm, useNowAt, useTimezone } from "../desk/shared";
 import { botCharacter } from "./contacts";
+import { NEEDS_APPROVAL } from "../tasks/task-lines";
+import { ProgressRow } from "./handoff";
 
 /**
  * Parts shared by the Group (I3, I10) and Channel (I4, I5, I11) screens. Approval cards render
@@ -34,6 +37,37 @@ export function authorHeader(
   if (author.kind !== "bot") return null;
   const bot = members.byId.get(author.botId);
   return { name: bot?.name ?? author.name ?? "Bot", character: botCharacter(bot), meta: hm(at, timeZone) };
+}
+
+/** A message of the User: its files, and its text when it has one. */
+export function UserMessage({
+  place,
+  text,
+  files,
+  states,
+}: {
+  place: ChatFilePlace;
+  text: string;
+  files: readonly SentChatFile[];
+  states?: Readonly<Record<string, ChatFileState>> | undefined;
+}) {
+  const [preview, setPreview] = useState<PreviewFile | null>(null);
+  return (
+    <>
+      <SentFiles place={place} files={files} states={states} onOpen={setPreview} />
+      {text ? (
+        <ChatMessage
+          sender="user"
+          text={text}
+          fileNames={files.map(({ id, name, at = [] }) => ({ id, name, at }))}
+          onOpenFile={(id) => setPreview(files.find((f) => f.id === id) ?? null)}
+        />
+      ) : null}
+      {preview ? (
+        <ChatFilePreview key={preview.id} place={place} file={preview} onClose={() => setPreview(null)} />
+      ) : null}
+    </>
+  );
 }
 
 export function useSurfaceTime() {
@@ -99,12 +133,18 @@ export function SurfaceCards({ cards, members }: { cards: readonly SurfaceCard[]
   });
 }
 
-/** One quiet status line per working Bot (the Worked Trace row with `actor`, never a typing dot). */
+/** One progress row for each working Bot: the Bot, its work, and the time. */
 export function WorkingLines({ working, members }: { working: readonly SurfaceWork[]; members: MemberIndex }) {
   return working.map((w) => {
-    const name = members.byId.get(w.botId)?.name ?? "A Bot";
-    const status =
-      w.status === "waiting" ? `${name} is waiting for you` : w.step ? `${name} · ${w.step}` : `${name} is working…`;
-    return <ChatMessageFooter key={w.runId} type="waiting" status={status} />;
+    const bot = members.byId.get(w.botId);
+    return (
+      <ProgressRow
+        key={w.runId}
+        name={bot?.name ?? "A Bot"}
+        character={botCharacter(bot)}
+        step={w.status === "waiting" ? NEEDS_APPROVAL : w.step}
+        startedAt={w.startedAt}
+      />
+    );
   });
 }

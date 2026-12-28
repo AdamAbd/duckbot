@@ -104,6 +104,8 @@ function openApp(href: string) {
       working: [],
     }),
     channelState: async () => ({ channel: CHANNEL, threads: [], working: [] }),
+    getThread: async () => new Promise(() => {}),
+    listDelegations: async () => [],
     listDesk: async () => ({ needsYou: server.needsYou, doneWhileAway: [] }),
     chatSocketUrl: () => "ws://test",
   });
@@ -353,12 +355,24 @@ it("remembers that the User hid the sidebar", async () => {
 it.each([
   ["Connect apps", { settings: "apps" }],
   ["Settings", { settings: "account" }],
-  ["New group or channel", { new: "bot" }],
 ])("%s opens on the current page", async (name, search) => {
   const app = openApp("/tasks");
   await app.click(name);
   expect(app.path()).toBe("/tasks");
   expect(app.search()).toEqual(search);
+});
+
+it.each([
+  ["New Bot", "bot"],
+  ["New Group", "group"],
+  ["New Channel", "channel"],
+])("%s in the menu of + opens its own dialog on the current page", async (name, kind) => {
+  const app = openApp("/tasks");
+  await app.click("New Bot, Group or Channel");
+  fireEvent.click(await screen.findByRole("menuitem", { name }));
+  expect(await screen.findByRole("dialog", { name })).toBeTruthy();
+  expect(app.path()).toBe("/tasks");
+  expect(app.search()).toEqual({ new: kind });
 });
 
 it("opens the Settings list from a narrow window", async () => {
@@ -444,4 +458,11 @@ it("marks the open conversation as read up to its newest message, but not from a
     hidden.mockRestore();
     await show();
   }
+});
+
+it("the Thread Panel and the Bot Panel never open together (#49)", async () => {
+  openApp("/channels/pricing-desk?thread=cthr_1&panel=profile");
+  expect(await screen.findByText("Thread")).toBeTruthy();
+  expect(document.querySelectorAll('[data-slot="right-panel"]')).toHaveLength(1);
+  expect(screen.queryByRole("tab", { name: "Policy" })).toBeNull();
 });

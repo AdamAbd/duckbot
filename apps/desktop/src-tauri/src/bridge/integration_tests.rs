@@ -11,7 +11,7 @@ use super::pairing::DeviceKeyStore;
 use super::relay::ConnState;
 use super::runner::tests::{fixture, write_claude_with_usage, USAGE_ANSWER};
 use super::service::{Bridge, BridgeConfig, BridgeStatus, Connection, PairMethod, UiEvent, UiSink};
-use crate::token_store::MemoryTokenStore;
+use crate::token_store::{MemoryTokenStore, StoreError, TokenStore};
 
 fn ui() -> (UiSink, Arc<Mutex<Vec<BridgeStatus>>>) {
     let seen: Arc<Mutex<Vec<BridgeStatus>>> = Arc::default();
@@ -231,4 +231,55 @@ async fn automatic_pairing_and_unpair() {
     assert!(!bridge.has_device_key());
     assert!(until(T, || !relay.connected()).await);
     assert!(until(T, || bridge.status().connection == Connection::Unpaired).await, "{:?}", bridge.status().connection);
+}
+
+/// A Keychain that does not answer for the first reads, as after `Open at login`.
+struct LockedStore {
+    inner: Arc<MemoryTokenStore>,
+    locked_reads: std::sync::atomic::AtomicU32,
+}
+
+impl TokenStore for LockedStore {
+    fn get(&self) -> Result<Option<String>, StoreError> {
+        use std::sync::atomic::Ordering::SeqCst;
+        if self.locked_reads.fetch_update(SeqCst, SeqCst, |n| n.checked_sub(1)).is_ok() {
+            return Err(StoreError::Backend("no storage access".into()));
+        }
+        self.inner.get()
+    }
+    fn set(&self, token: &str) -> Result<(), StoreError> {
+        self.inner.set(token)
+    }
+    fn clear(&self) -> Result<(), StoreError> {
+        self.inner.clear()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn connects_again_after_a_login_with_a_locked_keychain() {
+    let relay = FakeRelay::start(0).await.unwrap();
+    let fx = fixture();
+    let data = tempfile::tempdir().unwrap();
+    let keychain = Arc::new(MemoryTokenStore::default());
+    let start = |locked_reads: u32| {
+        let cfg = BridgeConfig {
+            data_dir: data.path().to_path_buf(),
+            api_origin: relay.origin.clone(),
+            app_version: "0.1.0".into(),
+            device_name: "Test Mac".into(),
+            locator: fx.locator.clone(),
+        };
+        let store = LockedStore { inner: keychain.clone(), locked_reads: locked_reads.into() };
+        Bridge::new(cfg, DeviceKeyStore::new(Box::new(store)), Arc::new(|| Some("t".into())), ui().0)
+    };
+    let first = start(0);
+    let desktop_id = first.pair_start(PairMethod::Auto).await.unwrap().desktop_id;
+    assert!(desktop_id.is_some());
+    assert!(until(T, || first.status().connection == Connection::Relay(ConnState::Online)).await);
+
+    // The Desktop restarts. The first read of the Keychain fails.
+    let second = start(1);
+    second.resume().await;
+    assert_eq!(second.status().desktop_id, desktop_id, "the Pairing stays");
+    assert!(until(T, || second.status().connection == Connection::Relay(ConnState::Online)).await);
 }

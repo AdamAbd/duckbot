@@ -1,9 +1,24 @@
-import { useBots, useUsage, useNotificationSettings, useUpdateNotificationSettings } from "@duckbot/data";
-import { checkedLabel, ModelVendor, type BotUsage, type UsageView } from "@duckbot/domain";
-import { Box, ListSection, Switch, Text, SectionHeader } from "@duckbot/ui";
-import { useTimezone } from "../../desk/shared";
+import { useBots, useUsage } from "@duckbot/data";
+import { ModelVendor, type BotUsage, type UsageView } from "@duckbot/domain";
+import {
+  Box,
+  Icon,
+  ListSection,
+  SectionHeader,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  Text,
+  useRetry,
+} from "@duckbot/ui";
+import { RefreshCw } from "lucide-react";
+import { useMemo, useState } from "react";
+import { hm, useTimezone } from "../../desk/shared";
 import { vendorLabel } from "../catalog";
-import { ErrorState, LoadingRows } from "../parts";
+import { useHeaderAction } from "../header";
+import { ErrorState, LoadingRows, showError } from "../parts";
+import { LimitsTab } from "./usage-limits";
 
 function compact(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
@@ -35,111 +50,86 @@ export function usageRows(rows: BotUsage[], botNames: Map<string, string>) {
   };
 }
 
-function hhmm(date: Date): string {
-  return date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-}
-
-function WarningPreference() {
-  const settings = useNotificationSettings();
-  const update = useUpdateNotificationSettings();
-  if (settings.isPending) return <LoadingRows rows={1} />;
-  if (!settings.data) return <ErrorState error={settings.error} onRetry={() => settings.refetch()} />;
-  const title = "Warn me at 80%";
-  return (
-    <>
-      <ListSection
-        items={[
-          {
-            id: "usage-warning",
-            title,
-            description: "Show a note in Desk when a Coding Agent reaches 80% of a limit.",
-            actions: (
-              <Switch
-                aria-label={title}
-                checked={settings.data.usageWarning}
-                disabled={update.isPending}
-                onCheckedChange={(usageWarning: boolean) => update.mutate({ usageWarning })}
-              />
-            ),
-          },
-        ]}
-      />
-      {update.error ? (
-        <ErrorState
-          error={update.error}
-          onRetry={() => {
-            if (update.variables) update.mutate(update.variables);
-          }}
-        />
-      ) : null}
-    </>
-  );
-}
-
-function CodingAgents({ part, timezone }: { part: UsageView["codingAgents"]; timezone: string }) {
-  // Part 2 comes only from a paired Desktop (M3). Until then: the unavailable state.
-  if (part.status === "unavailable" || part.snapshots.length === 0) {
-    return (
-      <ListSection
-        legend="Coding agents"
-        items={[
-          {
-            id: "unavailable",
-            title: "No limits to show yet",
-            description: "Pair a Desktop to see what Claude Code and Codex have left.",
-          },
-        ]}
-      />
-    );
-  }
-  return (
-    <ListSection
-      legend="Coding agents"
-      items={part.snapshots.map((s) => ({
-        id: `${s.desktopId}-${s.agent}`,
-        title: s.agent === "claude-code" ? "Claude Code" : s.agent === "codex" ? "Codex" : s.agent,
-        description: [
-          s.fiveHourPercent !== null ? `5-hour limit ${Math.round(s.fiveHourPercent)}% used` : null,
-          s.sevenDayPercent !== null ? `Weekly limit ${Math.round(s.sevenDayPercent)}% used` : null,
-          checkedLabel(new Date(s.checkedAt), timezone),
-        ]
-          .filter(Boolean)
-          .join(" · "),
-      }))}
-    />
-  );
-}
-
-export function UsagePage() {
-  const usage = useUsage(7);
+function BotsTab({ rows, updatedAt, timezone }: { rows: BotUsage[]; updatedAt: number; timezone: string }) {
   const bots = useBots();
-  const timezone = useTimezone();
-  if (usage.isPending) return <LoadingRows rows={4} />;
-  if (usage.isError) return <ErrorState error={usage.error} onRetry={() => usage.refetch()} />;
-  const names = new Map((bots.data ?? []).map((b) => [b.id, b.name]));
-  const rows = usageRows(usage.data.bots.rows, names);
-  const items = [...rows.vendors, ...rows.bots];
+  const { vendors, bots: runs } = usageRows(rows, new Map((bots.data ?? []).map((b) => [b.id, b.name])));
+  const items = [...vendors, ...runs];
   return (
-    <Box className="flex flex-col gap-6">
-      <Box className="flex flex-col gap-1.5">
-        <SectionHeader
-          title="Bots"
-          action={
-            <Text as="span" className="text-sm text-muted-foreground">
-              Updated {hhmm(new Date(usage.dataUpdatedAt))}
-            </Text>
-          }
-        />
-        <ListSection
-          items={
-            items.length > 0
-              ? items
-              : [{ id: "none", title: "Nothing used yet", description: "Requests and Runs of your Bots show here." }]
-          }
-        />
-      </Box>
-      <CodingAgents part={usage.data.codingAgents} timezone={timezone} />
-      <WarningPreference />
+    <Box className="flex flex-col gap-1.5">
+      <SectionHeader
+        title="Bots"
+        action={
+          <Text as="span" className="text-sm text-muted-foreground">
+            Updated {hm(new Date(updatedAt), timezone)}
+          </Text>
+        }
+      />
+      <ListSection
+        items={
+          items.length > 0
+            ? items
+            : [{ id: "none", title: "Nothing used yet", description: "Requests and Runs of your Bots show here." }]
+        }
+      />
     </Box>
+  );
+}
+
+/** Changes when Duck Bot has a newer check of one Coding Agent. */
+const checksOf = (usage: UsageView) =>
+  usage.codingAgents.snapshots.map((s) => `${s.desktopId} ${s.agent} ${s.checkedAt}`).join();
+
+export function UsagePage({ onPair }: { onPair: () => void }) {
+  const usage = useUsage(7);
+  const timezone = useTimezone();
+  /** The checks that `Refresh` got a second time. */
+  const [unchanged, setUnchanged] = useState<string | null>(null);
+
+  // One request to Duck Bot. It answers with saved numbers and never asks a vendor (ADR 0009).
+  const { waiting, retry: refresh } = useRetry(async () => {
+    const before = usage.data && checksOf(usage.data);
+    const next = await usage.refetch({ cancelRefetch: false });
+    if (!next.data) return;
+    if (next.isError) showError(next.error);
+    else setUnchanged(checksOf(next.data) === before ? before : null);
+  });
+  useHeaderAction({
+    label: "Refresh",
+    media: useMemo(() => <Icon as={RefreshCw} />, []),
+    disabled: usage.isPending,
+    loading: waiting,
+    loadingLabel: "Refreshing…",
+    onAction: refresh,
+  });
+
+  const state = usage.isPending ? (
+    <LoadingRows rows={4} />
+  ) : usage.data ? null : (
+    <ErrorState error={usage.error} onRetry={() => usage.refetch()} />
+  );
+  return (
+    <Tabs defaultValue="limits" className="gap-6">
+      <TabsList>
+        <TabsTrigger value="limits">Limits</TabsTrigger>
+        <TabsTrigger value="bots">Bots</TabsTrigger>
+      </TabsList>
+      <TabsContent value="limits">
+        {state ??
+          (usage.data ? (
+            <LimitsTab
+              part={usage.data.codingAgents}
+              timezone={timezone}
+              unchanged={unchanged === checksOf(usage.data)}
+              onPair={onPair}
+            />
+          ) : null)}
+      </TabsContent>
+      <TabsContent value="bots">
+        {state ??
+          (usage.data ? (
+            <BotsTab rows={usage.data.bots.rows} updatedAt={usage.dataUpdatedAt} timezone={timezone} />
+          ) : null)}
+      </TabsContent>
+    </Tabs>
   );
 }

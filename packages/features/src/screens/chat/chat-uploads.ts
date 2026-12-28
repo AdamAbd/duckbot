@@ -1,5 +1,5 @@
-import { ApiError, type ApiClient, type PickedChatFile } from "@duckbot/data";
-import { ChatFile, MAX_CHAT_FILES } from "@duckbot/domain";
+import { ApiError, type ApiClient, type ChatFilePlace, type PickedChatFile } from "@duckbot/data";
+import { ChatFile, MAX_CHAT_FILES, type Quote } from "@duckbot/domain";
 import { splitFileNames } from "@duckbot/ui";
 
 /** `waiting`: no connection. The upload starts by itself when the connection returns. */
@@ -36,9 +36,14 @@ export interface OutgoingMessage {
   /** File Names are tokens (`fileNameToken`), so the removal of a file also removes its name. */
   text: string;
   project?: MessageProject;
+  /** What the message replies to. */
+  quote?: Quote | undefined;
   /** The Composer still shows the text, so it must become empty when the message goes out. */
   kept?: boolean;
 }
+
+/** A message with its files in the text (`withFileNames`). */
+export type ReadyMessage = Pick<OutgoingMessage, "text" | "project" | "quote">;
 
 /** Whole percent of the bytes sent. `undefined`: the platform did not report bytes. */
 export function uploadPercent({ sent, total }: Pick<ChatUpload, "sent" | "total">): number | undefined {
@@ -95,7 +100,7 @@ export class ChatUploads {
 
   constructor(
     private readonly api: Api,
-    private readonly bot: string,
+    private readonly place: ChatFilePlace,
     private readonly onDeleteFailed: () => void = () => {},
   ) {}
 
@@ -300,7 +305,7 @@ export class ChatUploads {
   }
 
   private discard(id: string, onError: () => void = () => {}): void {
-    this.api.removeChatFile(this.bot, id).catch(onError);
+    this.api.removeChatFile(this.place, id).catch(onError);
   }
 
   private async start(id: string): Promise<void> {
@@ -321,7 +326,7 @@ export class ChatUploads {
       requested = true;
       this.requested.add(id);
       const file = await this.api.uploadChatFile(
-        this.bot,
+        this.place,
         { id, name: source.name, mime, size: source.size, data },
         {
           signal,

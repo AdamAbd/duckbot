@@ -58,6 +58,8 @@ import {
   GroupHeader,
   Input,
   JumpButton,
+  LimitMeter,
+  ListCard,
   ListSection,
   AttachmentTile,
   ModelError,
@@ -223,18 +225,17 @@ function BotPanelDemo() {
       <BotPanel
         bot="Chief of Staff"
         character="chief-of-staff"
-        status="Asks before making changes"
         view={view}
         onViewChange={setView}
         onClose={() => {}}
-        drillIn={drill ? { title: "Brain", onBack: () => setDrill(false) } : undefined}
+        drillIn={drill ? { title: "Models", onBack: () => setDrill(false) } : undefined}
       >
         {drill ? (
           <ListSection items={[{ id: "m", title: "Model", description: "Claude Sonnet 5.5" }]} />
         ) : (
           <ListSection
             items={[
-              { id: "brain", title: "Brain", description: "Model and keys", onSelect: () => setDrill(true) },
+              { id: "models", title: "Models", description: "Default models", onSelect: () => setDrill(true) },
               { id: "apps", title: "Apps", description: "Gmail, Google Calendar" },
             ]}
           />
@@ -495,6 +496,21 @@ export const sections: Section[] = [
             </div>
             <BotIdentity name="Launch team" characters={["research-bot", "code-bot"]} detail="3 Bots" />
             <BotIdentity name="pricing-desk" />
+            <Row label="Limit Meter: left, may run out, reached, reset">
+              <ListCard className="w-[602px]">
+                <LimitMeter name="5-hour" label="5-hour limit" left={67} evenLeft={56} detail="Resets 13:00" />
+                <LimitMeter
+                  name="Weekly"
+                  label="Weekly limit"
+                  left={34}
+                  evenLeft={71}
+                  detail="Resets Monday"
+                  warning="May run out Saturday"
+                />
+                <LimitMeter name="5-hour" label="5-hour limit" left={0} evenLeft={40} detail="Resets 13:00" />
+                <LimitMeter name="Weekly" label="Weekly limit" left={null} detail="Waiting for next check" />
+              </ListCard>
+            </Row>
             <Row label="Usage Ring + popover body">
               <UsageRing limits={[0.3, 0.7]} />
               <UsageRing limits={[0.95]} />
@@ -615,7 +631,7 @@ export const sections: Section[] = [
           ]}
         />
         <ErrorCard title="Couldn't finish" description="Notion didn't answer. Nothing was changed." />
-        <ModelError />
+        <ModelError onRetry={() => undefined} />
         <RoundLimit />
         <ChoiceListCard
           title="Which calendar?"

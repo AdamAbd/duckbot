@@ -38,7 +38,7 @@ export const posts = sqliteTable(
     authorKind: text("author_kind", { enum: ["user", "bot", "system"] }).notNull(),
     botId: text("bot_id"),
     markdown: text("markdown").notNull(),
-    /** JSON `ChannelAttachment[]`. */
+    /** JSON `SentChatFile[]`. */
     attachments: text("attachments", { mode: "json" }).notNull(),
     /** JSON `SurfaceCard[]`. */
     cards: text("cards", { mode: "json" }).notNull(),

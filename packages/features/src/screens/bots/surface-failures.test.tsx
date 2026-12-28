@@ -97,6 +97,7 @@ function fakeServer() {
         groupId: group.id,
         author: { kind: "user" },
         text,
+        attachments: [],
         kind: "normal",
         cards: [],
         chips: [],
@@ -308,7 +309,6 @@ it("the Top Bar shows a Group with its number of Bots, and a Channel with its na
   open("group");
   const bar = await screen.findByRole("banner");
   await waitFor(() => expect(bar.querySelector('[data-slot="bot-identity"]')?.textContent).toBe("Launch team 1 Bot"));
-  expect(within(bar).getByRole("combobox", { name: "Who replies" })).toBeTruthy();
   expect(within(bar).getByRole("button", { name: "Group options" })).toBeTruthy();
   cleanup();
   open("channel");
@@ -404,7 +404,7 @@ describe("the returned text", () => {
   });
 });
 
-it.each(["group", "channel"] as const)("opens Desk, not the 404 page, after the User deletes a %s", async (place) => {
+it.each(["group", "channel"] as const)("opens Chat, not the 404 page, after the User deletes a %s", async (place) => {
   open(place);
   await screen.findByText(PLACES[place].saved);
   server.methods[PLACES[place].state].mockRejectedValue(new ApiError(404, "not_found", "Not found"));
@@ -412,7 +412,7 @@ it.each(["group", "channel"] as const)("opens Desk, not the 404 page, after the 
   fireEvent.click(screen.getByRole("button", { name: `${kind} options` }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
   fireEvent.click(await screen.findByRole("button", { name: /^Delete/ }));
-  await waitFor(() => expect(navigate).toHaveBeenCalledWith("/desk", { replace: true }));
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith("/chat", { replace: true }));
   expect(screen.queryByText("Page not found")).toBeNull();
 });
 

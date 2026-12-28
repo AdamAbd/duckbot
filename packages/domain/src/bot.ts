@@ -5,7 +5,7 @@ import { Id, Slug, Timestamp } from "./ids";
 import { DreamingSettings } from "./memory";
 import { Policy } from "./policy";
 import { HeartbeatSettings, RunLimit, ExecutionTarget } from "./proactivity";
-import { BotCharacter } from "./team";
+import { BotCharacter, BotTint } from "./team";
 
 export const CHIEF_OF_STAFF_SLUG = "chief-of-staff";
 export const CHIEF_OF_STAFF_NAME = "Chief of Staff";
@@ -24,8 +24,10 @@ export const Bot = z.object({
   role: BotRole,
   description: z.string().max(500).default(""),
   status: z.enum(["active", "paused"]).default("active"),
-  /** M5: `duckvatar` character (one of the three exported ducks). Never a per-Bot theme or colour. */
+  /** M5: `duckvatar` character (one of the three exported ducks). */
   character: BotCharacter.default("chief-of-staff"),
+  /** Saved Bot Tint for Groups and Channels. Direct chat never shows it. */
+  tint: BotTint.optional(),
   /** Newest message on one line (`You: ` for a User message), for Surfaces that do not read `GET /api/conversations`. */
   lastReplyPreview: z.string().max(200).nullable().optional(),
   createdAt: Timestamp,

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { cn } from "../../lib/cn";
+import { usePanelLayer } from "../../lib/layers";
 import { ShellCoverContext } from "../../lib/shell-cover";
 import { ChevronLeft, X } from "lucide-react";
 import { Button } from "../ui/button";
@@ -11,7 +12,7 @@ import type { AppShellProps, ColumnProps, RightPanelProps } from "./app-shell.ty
  * content, Composer area) and at most one 400 px right panel. Narrow windows have no canvas margin.
  * Below 1024 px there is no space for two panels, so the right panel covers the work panel.
  */
-export function AppShell({ sidebar, topBar, children, composer, rightPanel, dimMain, className }: AppShellProps) {
+export function AppShell({ sidebar, topBar, children, composer, rightPanel, className }: AppShellProps) {
   const [covered, setCovered] = useState(false);
   return (
     <TooltipProvider delayDuration={400}>
@@ -28,13 +29,6 @@ export function AppShell({ sidebar, topBar, children, composer, rightPanel, dimM
             {topBar}
             <div className="flex min-h-0 flex-1 flex-col">{children}</div>
             {composer ? <div className="flex shrink-0 justify-center px-10 pt-2 pb-4">{composer}</div> : null}
-            {dimMain ? (
-              <div
-                aria-hidden="true"
-                data-slot="main-backdrop"
-                className="pointer-events-none absolute inset-0 z-40 bg-alpha-black-10"
-              />
-            ) : null}
           </main>
           {rightPanel}
         </div>
@@ -76,17 +70,25 @@ export function RightPanel({
   title,
   description,
   header,
+  label,
   onClose,
   onBack,
   children,
   footer,
+  keyboard,
   className,
+  "data-testid": testId,
 }: RightPanelProps) {
+  const panel = usePanelLayer(keyboard);
   return (
     <aside
+      ref={panel}
+      tabIndex={keyboard ? -1 : undefined}
       data-slot="right-panel"
+      data-testid={testId}
+      aria-label={label}
       className={cn(
-        "flex h-full w-panel shrink-0 flex-col overflow-clip bg-background max-lg:w-auto max-lg:min-w-0 max-lg:flex-1 md:rounded-2xl md:border",
+        "relative flex h-full w-panel shrink-0 flex-col overflow-clip bg-background outline-none max-lg:w-auto max-lg:min-w-0 max-lg:flex-1 md:rounded-2xl md:border",
         className,
       )}
     >

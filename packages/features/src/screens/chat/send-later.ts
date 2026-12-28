@@ -1,8 +1,9 @@
 import type { ApiClient } from "@duckbot/data";
 import { onlineManager } from "@tanstack/react-query";
 import type { UserText } from "../../app/user-text";
-import { BotSocket, projectProps } from "./bot-socket";
-import type { ChatUploads, MessageProject } from "./chat-uploads";
+import { BotSocket, messageProps } from "./bot-socket";
+import type { ChatUploads, ReadyMessage } from "./chat-uploads";
+import { quoteKey } from "./quote-draft";
 
 /** Time for the frame to leave before the socket closes. */
 const CLOSE_MS = 2_000;
@@ -22,7 +23,9 @@ export interface KeepSendingOptions {
   bot: string;
   bearer: boolean;
   /** Takes the held message, one time. */
-  take: () => { text: string; project?: MessageProject } | null;
+  take: () => ReadyMessage | null;
+  /** Sends the message without a socket. */
+  deliver?: ((message: ReadyMessage) => void) | undefined;
   onEnd: () => void;
 }
 
@@ -38,11 +41,11 @@ export function stopKeeping(userText: UserText, draftKey: string): void {
 
 /**
  * The User left the chat while a message waits for its files. The uploads go on, and the message goes
- * out over its own socket. The draft text stays in the storage until then. A failed upload sends
+ * out over its own socket, or with `deliver`. The draft text stays in the storage until then. A failed upload sends
  * nothing: the files wait here until the User opens the chat again.
  */
 export function keepSending(options: KeepSendingOptions): void {
-  const { uploads, userText, draftKey, api, bot, bearer, take, onEnd } = options;
+  const { uploads, userText, draftKey, api, bot, bearer, take, deliver, onEnd } = options;
   let socket: BotSocket | null = null;
   const sync = () => uploads.setConnected(onlineManager.isOnline());
   const stop = () => {
@@ -71,6 +74,13 @@ export function keepSending(options: KeepSendingOptions): void {
   uploads.setOpen(true);
   uploads.onReady(() => {
     if (socket) return;
+    if (deliver) {
+      if (!userText.isOpen) return;
+      const message = take();
+      stop();
+      if (message) deliver(message);
+      return;
+    }
     const own = new BotSocket({ api, bot, bearer });
     socket = own;
     own.onStatus((status) => {
@@ -78,8 +88,9 @@ export function keepSending(options: KeepSendingOptions): void {
       if (status !== "open" || socket !== own || !userText.isOpen) return;
       const message = take();
       if (!message) return;
-      own.sendText({ text: message.text, forwardedProps: projectProps(message.project) });
+      own.sendText({ text: message.text, forwardedProps: messageProps(message) });
       userText.set(draftKey, "");
+      userText.set(quoteKey(draftKey), "");
       socket = null;
       stop();
       setTimeout(() => own.stop(), CLOSE_MS);

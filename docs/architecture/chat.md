@@ -6,9 +6,9 @@ Decided on 2026-12-10. Figma reference: page `02 · Chat and replies`. Group and
 
 ## Messages
 
-- Bot replies are grey bubbles. User messages are dark bubbles.
+- Bot replies are grey bubbles in a 1:1 chat. In Groups and Channels, each Bot has its own **Bot Tint**. User messages are dark bubbles.
 - A tool call separates the progress update and the result into two Bot bubbles. Both share one Worked Trace.
-- Groups and Channels add a small header (Bot avatar, name, and time) above a Bot bubble. The bubble style does not change.
+- Groups and Channels add a small header (Bot avatar, name, and time) above a Bot bubble. The name always shows, because color alone cannot identify a Bot. A deleted Bot keeps its name and has a grey bubble.
 - Bot text renders with `@tanstack/markdown/react` and `shadcn/typeset` inside `BubbleContent`.
 
 ## Worked Trace
@@ -37,10 +37,21 @@ Approvals stay outside the row.
 - `stepsOnRequest()` in `packages/features/src/screens/chat/thread-model.ts` is the one rule for all Surfaces.
 - Failures, Approvals, and questions from the Bot never fold. They stay visible in the thread after the turn ends.
 - When a step fails, the row keeps its error badge (for example, `1 failed`), and the failure stays visible below it.
-- The Worked Trace replaces the separate "is writing…" status line. Delegated work appears as steps in the same row. The Handoff Card stays separate. M21 shows it as one progress row with `Pause` and `Reassign` in its `…` menu.
+- The Worked Trace replaces the separate "is writing…" status line. The Handoff Card stays separate (see [Bot Tint and Handoffs](#bot-tint-and-handoffs)).
 - Simple Mode shows the steps as sentences only.
 - The User turns on Advanced Mode in Settings -> `General` (planned for M23). In the current code, each Bot has its own switch in Bot Panel -> `Policy`.
 - Advanced Mode can open a step to show its input and output (Tool pattern). It also shows the thinking text of the Bot between the steps (Reasoning pattern). The thinking text shows only in the open Worked Trace, never in the working row.
+
+## Bot Tint and Handoffs
+
+- The server gives a new Bot the tint that the Bots of the User use least, and saves it. At equal use, the first tint in the list wins. A User with more than eight Bots sees a tint two times.
+- Each client reads the tint from the Bot list. Thus a Bot has the same tint in each Group, each Channel, and on each Surface.
+- A working Bot shows one progress row with its name, its work, and the time. In a Group, `Next:` shows the Bots that reply after it.
+- An open Handoff in a Group or Channel shows one progress row with the two Bots, the task, and the time. In a 1:1 chat, the row shows the receiving Bot, its step, and the time. The `…` menu has `Pause` and `Reassign`.
+- `Pause` stops the receiving Bot, and also the work that this Bot handed to other Bots.
+- `Reassign` does the same, then gives the task to the new Bot. If the work already ended, or another change is in progress, the server refuses it. Thus the same work never starts two times.
+- At the Round Limit, no Bot replies until the User selects an action or sends a message. `Continue 3 rounds` adds three rounds. `Request summary` gives one summary from one Bot. If that Bot cannot reply, the next Bot gives it.
+- The Thread Panel and the Bot Panel never show together.
 
 ## New Chat
 
@@ -136,7 +147,7 @@ A Coding Agent gets only the text of a message. So a picture or a PDF shows `Not
 
 ### Preview
 
-- `GET /api/bots/:bot/attachments?id=` returns the bytes of a file of the signed-in User. The response is a download with a CSP sandbox, so a browser never opens it as a page.
+- `GET /api/bots/:bot/attachments?id=` returns the bytes of a file of the signed-in User. Groups and Channels have the same route below `/api/groups/:group` and `/api/channels/:channel`. The response is a download with a CSP sandbox, so a browser never opens it as a page.
 - The preview runs no content of the file. An image is an image element. Text, also HTML and Markdown, shows as plain text. PDF.js draws a PDF on canvases, without its scripts, forms, and links.
 - The User can open a file that the Bot could not read, while the file is in storage.
 - The preview shows the first 200,000 characters of a text and the first 20 pages of a PDF.
@@ -157,6 +168,20 @@ A Coding Agent gets only the text of a message. So a picture or a PDF shows `Not
 - Sent tiles show above the bubble. They use the same tile size, also for images.
 - The message stores file references. The Bot reads the files from R2 for the current Turn. It reads the files of each message that it did not answer yet.
 - If the Bot cannot read one file, it answers from the other files and names the missing file.
+
+### Groups, Channels, and Threads
+
+The Composer of a Group, a Channel, and a Thread has the same files, limits, states, preview, and File Names. These rules are different:
+
+- **Owner:** A file belongs to the Group or the Channel, not to one Bot. Each Bot that answers reads the same file. A Thread uses the files of its Channel. The R2 key is `attachments/<user>/<group or channel>/<file>`, from `chatFileKey()`.
+- **Check:** Before the server saves a message, `requireChatFiles()` looks for each file under the key of the signed-in User and of this conversation. A file of another User or of another conversation gives `400`. The server also refuses a text that ends with a file list.
+- **Input of a Bot:** The transcript has the name of each file. The Bot reads the files of the messages after its last answer, the newest message first. It reads at most 20 files and 20 MiB for one answer. It names a file that it did not read.
+- **States:** A tile shows the result of the last Bot that read the file.
+- **Mentions:** `@code-bot` in a File Name does not wake the Bot.
+- **Drop:** Files that the User drops on the Thread Panel go to the Thread. Files that the User drops on the page go to the Channel.
+- **Send after the User left the page:** The message goes out as an HTTP request, without a socket.
+- **Failed message:** A failed message with files shows above the Composer. `Retry` sends the same message with the same files. `Discard` deletes the files only if the server refused the message. After a lost connection, the server can already have the message.
+- **Deletion:** `Delete` of a Group or a Channel also deletes its files ([cloudflare.md](./cloudflare.md#group-and-channel-deletion)).
 - If the Bot can read no file, it answers the text of the message and names each missing file.
 - The Model input says which file is not available. It also says when it has only the first part of a text.
 - The server keeps `Not available` and `Read in part` with the message, so they stay after a reload. Each new read of the files updates them.
@@ -180,8 +205,8 @@ Approved on 2026-12-23. Figma reference: screens `B35` to `B40` and `L50` to `L5
 - **Keyboard:** Use Tab to go to a message. Press `E` to react, `R` to reply, or `C` to copy. Press Tab again to go to the bar. After a menu closes, the focus goes back to its button.
 - Press `↑` or `↓` on a message to mark another paragraph for `Copy this part`.
 - On a touch screen, the web app also opens the mobile menu after press and hold.
-- `messageActions()` in `packages/features/src/screens/chat/message-actions.ts` is the one list of actions for each message. The bar, the More menu, and the mobile menu read it.
-- A message that is only a card has no bubble, so it has no actions. `Retry` then shows on the last bubble of the same reply, if there is one.
+- `messageActions()` in `packages/features/src/screens/chat/message-actions.ts` is the one list of actions for each message. The bar, the More menu, and the mobile menu read it. An email card has its own list, `emailActions()`, because it copies plain text only.
+- A message of a Bot that is only a card has no bubble, so it has no actions. `Retry` then shows on the last bubble of the same reply, if there is one.
 - On a phone, `Select text` shows the Markdown source, because only a text field gives the selected words to the app.
 
 | Message | Desktop More menu | Mobile menu |
@@ -217,11 +242,17 @@ Approved on 2026-12-23. Figma reference: screens `B35` to `B40` and `L50` to `L5
 ### Reply
 
 - `Reply` puts a **Quote** above the text in the Composer. Swipe right on a message does the same on mobile.
-- A quote of a message shows its first line. A quote of selected text shows only those words. A quote of a file shows the file name.
+- A quote of a message shows its first line. A quote of selected text shows only those words. A quote of a message that has only files shows the file names.
 - Press Esc or select `×` to remove the quote. The typed text stays. A second Reply replaces the quote.
 - After Send, the quote shows above the bubble. Select it to go to the original message.
 - If `Retry` replaced the original message, the quote keeps its text but is not a link.
 - A reply that the User sends while the Bot works steers the current Turn.
+- `Edit` on a message with a quote shows the quote again. The User can remove it there.
+- A message that the server did not save yet, and the first message of a new Bot, have no Reply. During an edit, or while a message waits for its files, Reply shows the Toast `Couldn't reply`.
+- The quote is part of the draft. It stays after a reload, and a message that waits for its files keeps it.
+- The server keeps the quote with the message, not in its text. An older app shows the message without the quote. If an older app edits the message, the quote goes away.
+- A quote keeps 2,000 characters at most. The server ignores a quote that is not correct, and the message still goes out.
+- The Model reads the quote as one line of data before the message. The line says that it is not an instruction. A quote is never an Approval.
 
 ### Copy
 
@@ -233,12 +264,12 @@ Approved on 2026-12-23. Figma reference: screens `B35` to `B40` and `L50` to `L5
 
 ### Not in the Code Yet
 
-The bar, the More menu, the mobile menu, all copy actions, and reactions are in the code for direct chat. These parts are design only:
+The bar, the More menu, the mobile menu, all copy actions, reactions, and Reply are in the code for direct chat. These parts are design only:
 
 - The bar and the menus in Groups, Channels, and Threads
 - Reactions in Groups, Channels, and Threads
-- Reply and Quote
-- The `General` tab in Settings, with `Send with`. Today, Theme and Time zone are in `Account`, and Advanced Mode is in Bot Panel -> `Policy`
+- Reply in Groups, Channels, and Threads
+- `Send with` in Settings -> `General`, and Advanced Mode there. Today, Advanced Mode is in Bot Panel -> `Policy`
 
 ## Other Designed States
 
@@ -284,11 +315,26 @@ Composer drafts and unsent messages stay on the device. Each storage key contain
 - If the session ends without sign-out, the text stays on the device. Only the same User gets it back.
 - Browser settings, for example the Theme, stay.
 
+## Incoming Email
+
+An allowed email shows as a card in the chat of the Bot. The answer of the Bot and its Approval follow the card, in the same chat.
+
+- The card shows the time, the subject, the name and address of the sender, the Bot address, and the first lines. `Show email` opens the full text, up to 20,000 characters.
+- All values come from outside, so each Surface shows them as plain text. HTML, Markdown, links, and remote pictures do not work. The server removes characters that hide or reorder text.
+- The server saves the values in the field `email` of the text part ([chat.ts](../../packages/domain/src/chat.ts)). The card needs no email service. An older app shows the text of the message.
+- `Copy` is the only action. There is no `Edit` and no `Retry`, because the Run can already have sent something.
+- The Run reads only its own email thread, because an allowed sender can be a different person. When the Bot writes to one more person from this Run, that answer shares the same context.
+- A message that the User sends during this Run starts its own Turn. The Run does not read it.
+- Other Turns in this chat read the email as marked text from outside.
+- A refused email leaves nothing in the chat. A second delivery of the same email adds nothing.
+- When the Bot is paused, or has no Runs left today, the card shows and no work starts. The Bot does not start it later.
+- The card does not count as unread. The answer does.
+
 ## Sidebar Rows
 
 - Rows have no status dots.
 - Rows keep the numeric unread badge. Above 99 it shows `99+`. The open conversation has no badge while its page is visible.
-- The description line shows the first of these: `Needs your Approval` (orange), `Paused`, or the last message. A message of the User starts with `You:`. Without a message, it shows the description or the members.
+- The description line shows the first of these: `Needs your Approval` (orange), `Paused`, or the last message. A message of the User starts with `You:`. An incoming email shows `Email from <name>: <subject>`. Without a message, it shows the description or the members.
 - The list does not show the current step or a failed Run yet.
 - The time of the last message is on the right, in the timezone of the User: `09:41` today, `Mon` in the six days before, and `8 Dec` for an older day.
 - `Recent` has the newest last message first. A conversation without a message uses its creation time.

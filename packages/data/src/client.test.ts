@@ -313,6 +313,22 @@ describe("chat files", () => {
     expect(FakeXhr.last.abort).toHaveBeenCalledOnce();
   });
 
+  it("uses the files of a Group and of a Channel (#51)", async () => {
+    const fetch = mockFetch(() => new Response("hello"));
+    const api = createApiClient({ baseUrl: "https://api.test", auth: { kind: "cookie" }, fetch });
+    await api.chatFile("group:grp_1", FILE.id);
+    await api.chatFile("channel:news", FILE.id);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      `https://api.test/api/groups/grp_1/attachments?id=${FILE.id}`,
+      `https://api.test/api/channels/news/attachments?id=${FILE.id}`,
+    ]);
+    const before = FakeXhr.last;
+    void client().uploadChatFile("channel:news", { ...FILE, data: "b2s=" });
+    await vi.waitFor(() => expect(FakeXhr.last).not.toBe(before));
+    await vi.waitFor(() => expect(FakeXhr.last.open).toHaveBeenCalled());
+    expect(FakeXhr.last.open).toHaveBeenCalledWith("POST", "https://api.test/api/channels/news/attachments");
+  });
+
   it("reads the bytes of a file with the session", async () => {
     const fetch = mockFetch(() => new Response("hello", { headers: { "content-type": "text/plain" } }));
     const api = createApiClient({ baseUrl: "https://api.test", auth: { kind: "cookie" }, fetch });
