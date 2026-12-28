@@ -262,7 +262,7 @@ Each shared component must keep one prop contract with `.web.tsx` and `.native.t
 - [ ] A button that waits for a server shows `Loading`, and a second click does not send a second request.
 - [ ] Keyboard focus stays visible with forced colors and increased contrast.
 - [ ] Narrow windows, mobile safe areas and Desktop drag regions pass.
-- [ ] The User opens a conversation, visits Desk and returns with the draft unchanged.
+- [ ] The User opens a conversation, visits Desk and returns with the draft unchanged. A test with the mobile shell passes ([#34](https://github.com/AdamAbd/duckbot/issues/34)). Not tested on a device.
 
 ### M21 · Conversations and decisions
 

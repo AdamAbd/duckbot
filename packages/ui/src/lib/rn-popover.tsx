@@ -2,10 +2,11 @@
  * Native anchored overlay for Popover, DropdownMenu, Select, Tooltip and Combobox.
  * Content renders in a transparent `Modal`, so it sits above sheets and
  * dialogs too, and the Android back button closes it. Position: below the trigger (flips above
- * when there is no room), aligned start / center / end, clamped to the screen with 8 px margins.
+ * when there is no room), aligned start / center / end, clamped to the safe area with 8 px margins.
  */
 import * as React from "react";
 import { Modal, Pressable, View, useWindowDimensions, type LayoutRectangle, type PressableProps } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { call, cn, type BoxProps } from "./rn";
 
 interface AnchorState {
@@ -131,6 +132,7 @@ export function AnchorContent({
 }: AnchorContentProps) {
   const { open, setOpen, anchor } = useAnchor();
   const window = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const [size, setSize] = React.useState<{ width: number; height: number } | null>(null);
   if (!open) return null;
   const a = anchor ?? { x: window.width / 2, y: window.height / 2, width: 0, height: 0 };
@@ -138,8 +140,9 @@ export function AnchorContent({
   const h = size?.height ?? 0;
   const below = a.y + a.height + sideOffset;
   const above = a.y - sideOffset - h;
-  const top =
-    side === "top" ? (above >= 8 ? above : below) : below + h <= window.height - 8 || above < 8 ? below : above;
+  const min = insets.top + 8;
+  const max = window.height - insets.bottom - 8;
+  const top = side === "top" ? (above >= min ? above : below) : below + h <= max || above < min ? below : above;
   const rawLeft = align === "start" ? a.x : align === "end" ? a.x + a.width - w : a.x + a.width / 2 - w / 2;
   const left = Math.max(8, Math.min(rawLeft, window.width - w - 8));
   return (
@@ -156,7 +159,7 @@ export function AnchorContent({
         onLayout={(e) => setSize({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}
         style={{
           position: "absolute",
-          top: Math.max(8, Math.min(top, window.height - h - 8)),
+          top: Math.max(min, Math.min(top, max - h)),
           left,
           opacity: size ? 1 : 0,
           ...(matchWidth ? { width: Math.max(a.width, 160) } : null),

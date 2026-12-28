@@ -10,6 +10,14 @@ it("keeps the underlying Task and Board filters when Settings closes", () => {
   expect({ ...next, ...backPatch(next) }).toEqual({ view: "board", bot: "duck" });
   expect(backPatch({ view: "board" })).toBeNull();
 });
+it("closes the search of Chats, and goes from Approvals to all of Desk", () => {
+  expect(backPatch({ search: "1" })).toStrictEqual({ search: undefined });
+  expect(backPatch({ search: "1", new: "bot" })).toStrictEqual({ new: undefined });
+  expect(backPatch({ type: "approval", bot: "duck" })).toStrictEqual({ type: undefined });
+  // A notification or a Task opened this item, so Back leaves Desk.
+  expect(backPatch({ type: "approval", item: "d1" })).toBeNull();
+  expect(backPatch({ type: "routine" })).toBeNull();
+});
 it("returns one level at a time in a Bot Panel", () => {
   expect(backPatch({ panel: "memory", view: "profile", export: "memory" })).toStrictEqual({ export: undefined });
   expect(backPatch({ panel: "memory", view: "profile" })).toStrictEqual({ view: undefined });

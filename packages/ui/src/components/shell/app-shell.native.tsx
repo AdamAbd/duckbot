@@ -1,44 +1,56 @@
 /**
- * Mobile app shell (Figma lanes L/M/N). One screen: Top Bar (hamburger, identity, More), content,
- * Composer. The sidebar becomes a full-screen drawer (L1 Chats)
- * opened from the hamburger. The right panel (Bot Panel, Thread Panel) covers the screen.
+ * Mobile app shell (Figma lanes L/M/N). One screen: Top Bar (avatar or Back), content, then the
+ * raised tab bar or the Composer. The right panel (Bot Panel, Thread Panel) covers the screen.
  */
-import { ChevronLeft, Menu, X } from "lucide-react-native";
+import { ChevronLeft, X } from "lucide-react-native";
 import * as React from "react";
-import { KeyboardAvoidingView, Modal, ScrollView, View } from "react-native";
+import { KeyboardAvoidingView, ScrollView, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon, SafeAreaView, Text, cn } from "../../lib/rn";
 import { ShellContext, type ShellState } from "../../lib/rn-shell";
 import { Button } from "../ui/button.native";
 import type { AppShellProps, ColumnProps, RightPanelProps } from "./app-shell.types";
+import { TopBar } from "./top-bar.native";
 
-function MenuBar() {
-  const shell = React.useContext(ShellContext);
-  return (
-    <View className="h-header shrink-0 flex-row items-center px-2">
-      <Button variant="ghost" size="icon" aria-label="Menu" onPress={shell?.openSidebar}>
-        <Icon as={Menu} className="size-5" />
-      </Button>
-    </View>
-  );
+/** The space between the tab bar and the system bar of Android or the home indicator of iOS. */
+const TAB_BAR_GAP = 6;
+/** `h-13` in `MobileTabBar`. */
+const TAB_BAR_HEIGHT = 52;
+
+/** The end of a page that scrolls: its last item stops above the tab bar. */
+export function TabBarSpace() {
+  const { bottom } = useSafeAreaInsets();
+  const hasTabBar = React.useContext(ShellContext)?.hasTabBar;
+  return hasTabBar ? <View style={{ height: bottom + TAB_BAR_GAP + TAB_BAR_HEIGHT }} /> : null;
 }
 
-export function AppShell({ sidebar, topBar, children, composer, rightPanel, className }: AppShellProps) {
-  const [sidebarOpen, setSidebarOpen] = React.useState(false);
-  const shell = React.useMemo<ShellState>(
-    () => ({ openSidebar: () => setSidebarOpen(true), closeSidebar: () => setSidebarOpen(false) }),
-    [],
-  );
+export function AppShell({ topBar, children, composer, rightPanel, tabBar, account, className }: AppShellProps) {
+  const { bottom } = useSafeAreaInsets();
+  // The keyboard moves the Composer, so the two are never on one page.
+  const hasTabBar = Boolean(tabBar) && !composer;
+  const shell = React.useMemo<ShellState>(() => ({ account, hasTabBar }), [account, hasTabBar]);
   return (
     <ShellContext.Provider value={shell}>
       <View className="flex-1">
-        <SafeAreaView edges={["top", "bottom"]} className={cn("flex-1 bg-background", className)}>
+        {/* With a tab bar, the page also scrolls behind the system bar (`TabBarSpace`). */}
+        <SafeAreaView edges={hasTabBar ? ["top"] : ["top", "bottom"]} className={cn("flex-1 bg-background", className)}>
           {/* Expo is edge to edge on Android: the window no longer resizes, so `padding` on both platforms. */}
           <KeyboardAvoidingView behavior="padding" className="flex-1">
-            {topBar ?? <MenuBar />}
+            {topBar ?? <TopBar />}
             <View className="min-h-0 flex-1 flex-col">{children}</View>
             {composer ? <View className="shrink-0 px-4 pt-2 pb-2">{composer}</View> : null}
           </KeyboardAvoidingView>
         </SafeAreaView>
+        {/* Not in the KeyboardAvoidingView: the keyboard covers the tab bar and does not lift it. */}
+        {hasTabBar ? (
+          <View
+            pointerEvents="box-none"
+            className="absolute inset-x-0 bottom-0 px-4"
+            style={{ paddingBottom: bottom + TAB_BAR_GAP }}
+          >
+            {tabBar}
+          </View>
+        ) : null}
         {/* Covers the whole screen, so it needs its own insets and keyboard padding (an absolute child of the
           padded shell would sit under the status bar). */}
         {rightPanel ? (
@@ -49,17 +61,6 @@ export function AppShell({ sidebar, topBar, children, composer, rightPanel, clas
           </SafeAreaView>
         ) : null}
       </View>
-      <Modal
-        visible={sidebarOpen}
-        animationType="slide"
-        statusBarTranslucent
-        navigationBarTranslucent
-        onRequestClose={() => setSidebarOpen(false)}
-      >
-        <SafeAreaView edges={["top", "bottom"]} className="flex-1 bg-sidebar">
-          {sidebar}
-        </SafeAreaView>
-      </Modal>
     </ShellContext.Provider>
   );
 }
@@ -117,6 +118,7 @@ export function PageContent({ children, className }: ColumnProps) {
       <PageScroll.Provider value={scroll}>
         <Column className={cn("flex-col gap-6", className)}>{children}</Column>
       </PageScroll.Provider>
+      <TabBarSpace />
     </ScrollView>
   );
 }

@@ -71,15 +71,19 @@ A place where the User interacts with a Bot: web, desktop, mobile, messaging app
 *Do not use*: Channel (for this concept), touchpoint, inbox
 
 **Sidebar**
-The one 300 px column at the left on web and Desktop. At the top are `Chat`, `Desk`, `Tasks`, and `Routines`, then the search field and `+`. The lists `Pinned` and `Recent` are in the middle. At the bottom are `Connect apps`, the User Menu, the Usage Ring, and Settings. Only the active main item shows its name. Desk shows the number of items that need the User. Rows show a numeric unread badge and a plain-words status line, never status dots. The User can hide the Sidebar. Mobile shows the same Sidebar in a drawer.
+The one 300 px column at the left on web and Desktop. At the top are `Chat`, `Desk`, `Tasks`, and `Routines`, then the search field and `+`. The lists `Pinned` and `Recent` are in the middle. At the bottom are `Connect apps`, the User Menu, the Usage Ring, and Settings. Only the active main item shows its name. Desk shows the number of items that need the User. Rows show a numeric unread badge and a plain-words status line, never status dots. The User can hide the Sidebar. Mobile has the Tab Bar in place of the Sidebar.
 *Do not use*: Rail, Contacts Panel, nav bar, left strip, contact list
 
+**Tab Bar**
+The raised bar at the bottom of the mobile app with `Desk`, `Chats`, `Tasks`, and `Routines`. Only the active tab shows its name. Conversations and Approvals show Back and no Tab Bar.
+*Do not use*: Bottom nav, dock
+
 **Recent**
-The part of the Sidebar with all Bots, Groups, and Channels that are not under `Pinned`.
+The part of the Sidebar, and of the mobile page Chats, with all Bots, Groups, and Channels that are not under `Pinned`.
 *Do not use*: History, all chats
 
 **User Menu**
-The small menu opened from the User avatar and name at the bottom of the Sidebar. It shows the User name, email, `Account`, `Notifications`, and `Log out`.
+The small menu opened from the User avatar and name at the bottom of the Sidebar. It shows the User name, email, `Account`, `Notifications`, and `Log out`. On mobile, the avatar opens the Settings list.
 *Do not use*: Profile menu, Account popover
 
 **Top Bar**

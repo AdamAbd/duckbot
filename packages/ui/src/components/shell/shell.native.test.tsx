@@ -21,37 +21,20 @@ afterEach(cleanup);
 
 describe("native AppShell", () => {
   it("filters chats and restores the list on close", () => {
-    render(
-      <AppSidebar
-        recent={[
-          { id: "1", kind: "channel", name: "Design" },
-          { id: "2", kind: "channel", name: "Updates" },
-        ]}
-      />,
-    );
-    fireEvent.click(screen.getByLabelText("Search"));
-    const input = screen.getByRole("textbox");
-    fireEvent.change(input, { target: { value: "des" } });
+    const rows = [
+      { id: "1", kind: "channel", name: "Design" },
+      { id: "2", kind: "channel", name: "Updates" },
+    ] as const;
+    const close = vi.fn();
+    const { rerender } = render(<AppSidebar recent={rows} searching onCloseSearch={close} />);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "des" } });
     expect(screen.queryByText("Updates")).toBeNull();
     expect(screen.getByText("Design")).toBeTruthy();
     fireEvent.click(screen.getByLabelText("Close search"));
+    expect(close).toHaveBeenCalledOnce();
+    rerender(<AppSidebar recent={rows} />);
+    expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.getByText("Updates")).toBeTruthy();
-  });
-  it("opens each destination, and Desk says how many items need the User", () => {
-    const go = vi.fn();
-    render(<AppSidebar active="chats" deskCount={2} onNavigate={go} />);
-    for (const name of ["Chat", "Desk, 2 items need you", "Tasks", "Routines"])
-      fireEvent.click(screen.getByLabelText(name));
-    expect(go.mock.calls.flat()).toEqual(["chats", "desk", "tasks", "routines"]);
-  });
-  it("+ opens a menu with one item for each kind", async () => {
-    const create = vi.fn();
-    render(<AppSidebar onNew={create} />);
-    for (const name of ["New Bot", "New Group", "New Channel"]) {
-      fireEvent.click(screen.getByLabelText("New Bot, Group or Channel"));
-      fireEvent.click(await screen.findByText(name));
-    }
-    expect(create.mock.calls).toEqual([["bot"], ["group"], ["channel"]]);
   });
   it("a row shows its status, time, and unread count", () => {
     render(<SidebarRow kind="bot" name="A" preview="Needs your Approval" status="approval" time="Mon" unread={120} />);
@@ -69,7 +52,7 @@ describe("native AppShell", () => {
     expect(more).toHaveBeenCalledOnce();
   });
   it("shows the view switch, one title and the actions of a page", () => {
-    render(<TopBar title="Tasks" onMenu={vi.fn()} leading={<span>Views</span>} actions={<span>Add</span>} />);
+    render(<TopBar title="Tasks" leading={<span>Views</span>} actions={<span>Add</span>} />);
     for (const text of ["Views", "Add"]) expect(screen.getByText(text)).toBeTruthy();
     expect(screen.getAllByText("Tasks")).toHaveLength(1);
   });
@@ -105,24 +88,20 @@ describe("native AppShell", () => {
     for (const text of ["Launch team", "3 Bots", "pricing-desk"]) expect(screen.getByText(text)).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
   });
-  it("the Top Bar hamburger opens the sidebar drawer; picking a chat closes it", () => {
-    const onSelect = vi.fn();
-    render(
-      <AppShell
-        sidebar={<SidebarRow kind="bot" name="Research Bot" characters={["research-bot"]} onSelect={onSelect} />}
-        topBar={
-          <TopBar identity={{ name: "Chief of Staff", characters: ["chief-of-staff"] }} onMore={() => undefined} />
-        }
-      >
-        <span>Thread</span>
+  it("shows the avatar when the page has no Back", () => {
+    const { rerender } = render(
+      <AppShell sidebar={null} account={<span>AA</span>} topBar={<TopBar title="Desk" />}>
+        <span>Page</span>
       </AppShell>,
     );
-    expect(screen.queryByText("Research Bot")).toBeNull();
-    expect(screen.getByText("Chief of Staff")).toBeTruthy();
-    fireEvent.click(screen.getByLabelText("Menu"));
-    fireEvent.click(screen.getByText("Research Bot"));
-    expect(onSelect).toHaveBeenCalledOnce();
-    expect(screen.queryByText("Research Bot")).toBeNull();
+    expect(screen.getByText("AA")).toBeTruthy();
+    rerender(
+      <AppShell sidebar={null} account={<span>AA</span>} topBar={<TopBar title="Desk" onBack={vi.fn()} />}>
+        <span>Page</span>
+      </AppShell>,
+    );
+    expect(screen.queryByText("AA")).toBeNull();
+    expect(screen.getByLabelText("Back")).toBeTruthy();
   });
 });
 
