@@ -29,5 +29,9 @@ export const migrations: DoMigration[] = [
   {
     "tag": "0006_limit_warnings",
     "sql": "-- A new account starts with warnings on, and its database has no rows yet. In each other account,\n-- the switch was off until the User changed it. Write that choice, so that it stays off.\nINSERT INTO `settings` (`key`, `value`, `updated_at`)\nSELECT 'notifications', '{\"usageWarning\":false}', 0\nWHERE EXISTS (SELECT 1 FROM `settings`)\n\tOR EXISTS (SELECT 1 FROM `vendors`)\n\tOR EXISTS (SELECT 1 FROM `secrets`)\n\tOR EXISTS (SELECT 1 FROM `desk_items`)\n\tOR EXISTS (SELECT 1 FROM `coding_agent_usage`)\nON CONFLICT (`key`) DO UPDATE SET `value` = json_insert(`settings`.`value`, '$.usageWarning', json('false'));\n"
+  },
+  {
+    "tag": "0007_mcp_tool_prefix",
+    "sql": "ALTER TABLE `mcp_servers` ADD `tool_prefix` text;--> statement-breakpoint\nCREATE UNIQUE INDEX `mcp_servers_tool_prefix_uq` ON `mcp_servers` (`tool_prefix`);"
   }
 ];

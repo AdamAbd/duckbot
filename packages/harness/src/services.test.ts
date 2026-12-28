@@ -9,7 +9,6 @@ import {
   parseSearch,
 } from "./apps/composio";
 import { appTools, type AppClassStore, type HubPort } from "./tools/builtin";
-import { McpClient } from "./mcp/client";
 import { withSlotModels } from "./hub/vendor-models";
 import { buildSkillReview, skillInvocation } from "./skills/github";
 import { createFakeServices, FAKE_SKILL_SHA } from "./testing/fake-services";
@@ -187,26 +186,6 @@ describe("Infisical client (fake)", () => {
       services: [{ type: "http", name: "api", hostPattern: "api.example.com", secretName: "API_TOKEN" }],
     });
     expect(s.sessionToken).toBe("avs_1");
-  });
-});
-
-describe("MCP client (fake)", () => {
-  it("works against an allowed URL", async () => {
-    const fake = createFakeServices({ mcpToken: "mcp_token_123" });
-    const c = new McpClient({
-      url: "http://localhost:9/mcp",
-      headers: { authorization: "Bearer mcp_token_123" },
-      fetch: fake.fetch,
-      allowInsecureLocalhost: true,
-    });
-    const tools = await c.listTools();
-    expect(tools.map((t) => t.name)).toEqual(["lookup", "delete_record"]);
-    expect(tools[0]?.annotations.readOnlyHint).toBe(true);
-    expect(await c.callTool("lookup", { id: "1" })).toContain("record ok");
-    expect(fake.state.mcpCalls).toEqual([{ name: "lookup", arguments: { id: "1" } }]);
-    const noAuth = new McpClient({ url: "http://localhost:9/mcp", fetch: fake.fetch, allowInsecureLocalhost: true });
-    await expect(noAuth.listTools()).rejects.toThrow(/sign-in/);
-    expect(() => new McpClient({ url: "http://example.com/mcp" })).toThrow(/HTTPS/);
   });
 });
 

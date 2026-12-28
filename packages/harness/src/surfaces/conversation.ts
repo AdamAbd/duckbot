@@ -37,6 +37,12 @@ export interface OpenApprovalCopy {
   expiresAt: number;
 }
 
+/** The part of the event that saves a read of the list. It has no User content. */
+export interface ReadPosition {
+  readAt: string | null;
+  unread: number;
+}
+
 export interface ConversationPorts {
   kv: Pick<DurableObjectStorage["kv"], "get" | "put">;
   db: HarnessEnv["DB"];
@@ -49,8 +55,8 @@ export interface ConversationPorts {
   approvals?(): OpenApprovalCopy[];
   /** Removes the Vault values of the User (`UserHub`). When it fails, nothing is written. */
   redact(text: string): Promise<string>;
-  /** After the D1 write: open Surfaces read the list again. */
-  announce(): void;
+  /** After the D1 write: open Surfaces read the list again. With `read`, only the read position changed. */
+  announce(read?: ReadPosition): void;
   /** After a failed write: call `synchronize()` after `CONVERSATION_RETRY_SECONDS`. */
   retry(): Promise<unknown>;
   /** False: the conversation is deleted. */
@@ -73,6 +79,9 @@ function shownText(m: ConversationMessage): string | null {
   if (formatReplyPreview(m.text)) return m.text;
   return m.other && formatReplyPreview(m.other) ? m.other : null;
 }
+
+/** A saved summary without its read position. */
+const withoutRead = (key: string) => JSON.stringify({ ...JSON.parse(key), readAt: 0, unread: 0 });
 
 const newestTime = (messages: ConversationMessage[]) => Math.max(0, ...messages.map((m) => m.at));
 
@@ -151,14 +160,17 @@ export class Conversation {
         this.dirty = false;
         const summary = this.summary();
         const key = JSON.stringify({ ...summary, text: summary.text && formatReplyPreview(summary.text) });
-        if (this.ports.kv.get<string>(SYNCED_KEY) === key) continue;
+        const synced = this.ports.kv.get<string>(SYNCED_KEY);
+        if (synced === key) continue;
         const clean = summary.text && formatReplyPreview(await this.ports.redact(summary.text), redactLikelySecrets);
         if (!this.ports.active()) return;
         const line = clean && summary.from === "user" ? `You: ${clean}` : clean || null;
         await this.ports.db.batch(this.statements(line, summary));
         if (!this.ports.active()) return;
         this.ports.kv.put(SYNCED_KEY, key);
-        this.ports.announce();
+        const { readAt, unread } = summary;
+        const read = { readAt: readAt ? new Date(readAt).toISOString() : null, unread };
+        this.ports.announce(synced && withoutRead(synced) === withoutRead(key) ? read : undefined);
       }
     } catch (error) {
       logEvent("warn", "conversation.sync_failed", { kind: this.ports.table, ...errorFields(error) });

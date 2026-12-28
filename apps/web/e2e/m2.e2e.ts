@@ -227,7 +227,7 @@ describe("tools", () => {
     expect(unsigned.status).toBe(401);
   });
 
-  it("adds a custom MCP server, confirms classes, and calls a tool through the gate", async () => {
+  it("adds custom MCP servers with one name, confirms classes, and calls each tool through the gate", async () => {
     await api.saveSecret({
       name: "FAKE_MCP_TOKEN",
       kind: "tool",
@@ -235,25 +235,38 @@ describe("tools", () => {
       binding: { host: new URL(servers.fakeUrl).host, header: "authorization", scheme: "Bearer " },
       value: "mcp-e2e-token-0001",
     });
-    const server = await api.addMcpServer({
-      name: "Fake",
-      url: `${servers.fakeUrl}/mcp`,
-      authSecretName: "FAKE_MCP_TOKEN",
-    });
-    expect(server.tools.map((t) => t.name).sort()).toEqual(["delete_record", "lookup"]);
-    await api.confirmMcpTools(server.id, {
-      tools: [
-        { name: "lookup", actionClass: "read" },
-        { name: "delete_record", actionClass: "destructive" },
-      ],
-    });
-    const runId = send('/tool mcp_fake_lookup {"id":"42"}');
-    await turn(runId);
-    const text = await lastAssistantText();
-    expect(text).toContain("record ok");
-    expect(text).not.toContain("mcp-e2e-token-0001");
+    // JSON answers, streamed answers, and a redirect at the same origin.
+    for (const path of ["/mcp", "/mcp/stream", "/mcp/moved"]) {
+      const server = await api.addMcpServer({
+        name: "Fake",
+        url: `${servers.fakeUrl}${path}`,
+        authSecretName: "FAKE_MCP_TOKEN",
+      });
+      expect(server.tools.map((t) => t.name).sort()).toEqual(["delete_record", "lookup"]);
+      await api.confirmMcpTools(server.id, {
+        tools: [
+          { name: "lookup", actionClass: "read" },
+          { name: "delete_record", actionClass: "destructive" },
+        ],
+      });
+    }
+    const added = await api.listMcpServers();
+    expect(added).toHaveLength(3);
+    for (const server of added) {
+      const runId = send(`/tool mcp_fake_${server.id.slice(4, 12)}_lookup {"id":"${server.id}"}`);
+      await turn(runId);
+      const text = await lastAssistantText();
+      expect(text).toContain("record ok");
+      expect(text).not.toContain("mcp-e2e-token-0001");
+    }
+    const state = (await (await fetch(`${servers.fakeUrl}/__fake/state`)).json()) as {
+      mcpCalls: Array<{ path: string; arguments: { id: string } }>;
+    };
+    expect(state.mcpCalls.map((c) => [c.path, c.arguments.id])).toEqual(
+      added.map((s) => [new URL(s.url).pathname.replace("/moved", ""), s.id]),
+    );
 
-    await api.removeMcpServer(server.id);
+    for (const server of added) await api.removeMcpServer(server.id);
     expect(await api.listMcpServers()).toHaveLength(0);
   });
 

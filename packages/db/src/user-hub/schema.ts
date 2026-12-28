@@ -138,17 +138,23 @@ export const apps = sqliteTable("apps", {
 });
 
 /** Custom HTTPS MCP servers with per-tool, User-confirmed Action Classes. */
-export const mcpServers = sqliteTable("mcp_servers", {
-  id: text("id").primaryKey(),
-  name: text("name").notNull(),
-  url: text("url").notNull(),
-  status: text("status", { enum: ["connected", "needs-sign-in", "error"] }).notNull(),
-  authSecretName: text("auth_secret_name"),
-  /** JSON `McpToolReview[]` plus input schemas. */
-  tools: text("tools", { mode: "json" }).notNull(),
-  createdAt: ms("created_at").notNull(),
-  updatedAt: ms("updated_at").notNull(),
-});
+export const mcpServers = sqliteTable(
+  "mcp_servers",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    url: text("url").notNull(),
+    status: text("status", { enum: ["connected", "needs-sign-in", "error"] }).notNull(),
+    authSecretName: text("auth_secret_name"),
+    /** Start of each tool name of this server. It never changes. Null only until the next start (#195). */
+    toolPrefix: text("tool_prefix"),
+    /** JSON `McpToolReview[]` plus input schemas. */
+    tools: text("tools", { mode: "json" }).notNull(),
+    createdAt: ms("created_at").notNull(),
+    updatedAt: ms("updated_at").notNull(),
+  },
+  (t) => [uniqueIndex("mcp_servers_tool_prefix_uq").on(t.toolPrefix)],
+);
 
 /** Secrets stored in the User's Infisical. Metadata only: the value never touches this DO. */
 export const externalSecrets = sqliteTable(

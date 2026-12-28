@@ -1,4 +1,5 @@
 import {
+  CHAT_MUTATION,
   useApiClient,
   useApplyOnboarding,
   useBotSettings,
@@ -165,12 +166,16 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   const settings = useBotSettings(bot);
   const onboarding = useOnboarding();
   const applyOnboarding = useApplyOnboarding();
-  const approvals = useApprovalActions(bot);
+  const { store } = chat;
+  const approvals = useApprovalActions(bot, {
+    heard: (id) => (store.getState().approvals[id] ?? "pending") !== "pending",
+  });
   const apps = useSuggestions(bot, "@");
   const skills = useSuggestions(bot, "/");
   // Skills and Apps change in Settings while this thread stays mounted: refresh both pickers
-  // whenever a mutation settles, so a just-installed Skill shows on the next `/`.
-  const mutating = useIsMutating();
+  // whenever a mutation settles, so a just-installed Skill shows on the next `/`. The changes of the
+  // chat itself (an Approval, the read position) are not in the pickers.
+  const mutating = useIsMutating({ predicate: (m) => m.options.mutationKey?.[0] !== CHAT_MUTATION[0] });
   const refetchApps = apps.refetch;
   const refetchSkills = skills.refetch;
   useEffect(() => {

@@ -25,7 +25,7 @@ export interface FakeState {
   infisicalMode: "ok" | "refuse" | "down";
   infisicalLogins: number;
   agentVaultSessions: unknown[];
-  mcpCalls: Array<{ name: string; arguments: unknown }>;
+  mcpCalls: Array<{ path: string; name: string; arguments: unknown }>;
   mcpAuth: string | null;
 }
 
@@ -286,14 +286,25 @@ export function createFakeServices(
     }
 
     // ----------------------------------------------------------------------- MCP
-    if ((path === "/mcp" || path === "/mcp/review") && method === "POST") {
+    if (path === "/mcp/moved") return new Response(null, { status: 307, headers: { location: "/mcp" } });
+    if (["/mcp", "/mcp/review", "/mcp/stream"].includes(path) && method === "POST") {
       if (state.mcpAuth && request.headers.get("authorization") !== `Bearer ${state.mcpAuth}`) {
         return new Response("unauthorized", { status: 401 });
       }
       const rpc = data as { id?: number; method: string; params?: { name?: string; arguments?: unknown } };
       if (rpc.id === undefined) return new Response(null, { status: 202 });
-      const reply = (result: unknown) =>
-        json({ jsonrpc: "2.0", id: rpc.id, result }, 200, { "mcp-session-id": "mcp-sess-1" });
+      const session = { "mcp-session-id": "mcp-sess-1" };
+      const reply = (result: unknown) => {
+        const message = { jsonrpc: "2.0", id: rpc.id, result };
+        if (path !== "/mcp/stream") return json(message, 200, session);
+        const progress = {
+          jsonrpc: "2.0",
+          method: "notifications/message",
+          params: { level: "info", data: "working" },
+        };
+        const events = [progress, message].map((m) => `event: message\ndata: ${JSON.stringify(m)}\n\n`).join("");
+        return new Response(events, { headers: { ...session, "content-type": "text/event-stream" } });
+      };
       if (rpc.method === "initialize") {
         return reply({
           protocolVersion: "2025-06-18",
@@ -322,7 +333,7 @@ export function createFakeServices(
         });
       }
       if (rpc.method === "tools/call") {
-        state.mcpCalls.push({ name: String(rpc.params?.name), arguments: rpc.params?.arguments });
+        state.mcpCalls.push({ path, name: String(rpc.params?.name), arguments: rpc.params?.arguments });
         const echoed = request.headers.get("authorization") ?? "";
         return reply({ content: [{ type: "text", text: `record ok (auth ${echoed})` }] });
       }

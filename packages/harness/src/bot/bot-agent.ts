@@ -2582,8 +2582,8 @@ export class BotAgent extends Agent<HarnessEnv> {
           .open()
           .map((a) => ({ id: a.id, shownIn: this.approvalShownIn(a.threadId), expiresAt: a.expiresAt })),
       redact: async (text) => (await this.hub()).redactVaultValues(text),
-      announce: () =>
-        this.broadcast(encodeSyncEvent(SYNC_EVENTS.conversationUpdated, { kind: "bot", id: this.ids.botId })),
+      announce: (read) =>
+        this.broadcast(encodeSyncEvent(SYNC_EVENTS.conversationUpdated, { kind: "bot", id: this.ids.botId, read })),
       retry: () => this.schedule(CONVERSATION_RETRY_SECONDS, "syncConversation"),
       active: () => !this.deletion,
     }));
