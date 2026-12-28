@@ -111,7 +111,7 @@ export function PageContent({ children, className, fill = false }: PageContentPr
   if (fill)
     return (
       <View className="min-h-0 flex-1 px-4 pt-4">
-        <Column className="min-h-0 flex-1">{children}</Column>
+        <Column className={cn(className, "min-h-0 flex-1")}>{children}</Column>
       </View>
     );
   return (

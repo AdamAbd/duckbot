@@ -2,7 +2,6 @@ import { Check, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react-nati
 import { Children, isValidElement, useEffect, useRef, useState, type ComponentRef } from "react";
 import {
   AccessibilityInfo,
-  Platform,
   Pressable,
   ScrollView,
   View,
@@ -100,30 +99,26 @@ export function TaskBoard({ children, column = 0, onColumnChange }: TaskBoardPro
   useEffect(() => {
     pager.current?.scrollTo({ x: current * width, animated: false });
   }, [current, width]);
-  // Android reads the live region. iOS has none.
+  // Not a live region: a Bot can change the count, and only a new column must speak.
   const spoken = useRef(current);
   useEffect(() => {
     if (spoken.current === current) return;
     spoken.current = current;
-    if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(name);
+    AccessibilityInfo.announceForAccessibility(name);
   }, [current, name]);
 
-  const onSwipeEnd = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+  /** When a page is in place. TalkBack scrolls the pager without a swipe, so momentum alone is not enough. */
+  const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (!width) return;
-    const next = Math.max(0, Math.min(total - 1, Math.round(event.nativeEvent.contentOffset.x / width)));
-    if (next !== current) onColumnChange?.(next);
+    const at = event.nativeEvent.contentOffset.x / width;
+    const next = Math.max(0, Math.min(total - 1, Math.round(at)));
+    if (next !== current && Math.abs(at - next) < 0.02) onColumnChange?.(next);
   };
 
   return (
     <View className="min-h-0 flex-1 flex-col gap-2">
       <View className="min-h-8 flex-row items-center gap-2">
-        <View
-          accessible
-          role="heading"
-          aria-live="polite"
-          aria-label={name}
-          className="min-w-0 flex-1 flex-row items-center gap-2"
-        >
+        <View accessible role="heading" aria-label={name} className="min-w-0 flex-1 flex-row items-center gap-2">
           <Text numberOfLines={1} className="shrink font-semibold">
             {label}
           </Text>
@@ -164,7 +159,9 @@ export function TaskBoard({ children, column = 0, onColumnChange }: TaskBoardPro
         onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
         // The first pages, or a different number of pages: only now can the pager scroll to the column.
         onContentSizeChange={place}
-        onMomentumScrollEnd={onSwipeEnd}
+        scrollEventThrottle={16}
+        onScroll={onScroll}
+        onMomentumScrollEnd={onScroll}
       >
         {pages.map((page, i) => (
           <View key={page.key} aria-hidden={i !== current} style={{ width: width || undefined }}>

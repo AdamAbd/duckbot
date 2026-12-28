@@ -80,7 +80,6 @@ export const ScrollView = React.forwardRef(function ScrollView(
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- one layout, when it mounts
   }, []);
   const content = dom("div")({ className: contentContainerClassName, children });
-  // The scroll event of the element stands for the end of a swipe.
   if (paging)
     return (
       <div
@@ -89,7 +88,7 @@ export const ScrollView = React.forwardRef(function ScrollView(
         data-horizontal="true"
         data-testid="pager"
         onScroll={(e) =>
-          (props.onMomentumScrollEnd as ((event: unknown) => void) | undefined)?.({
+          ((props.onScroll ?? props.onMomentumScrollEnd) as ((event: unknown) => void) | undefined)?.({
             nativeEvent: { contentOffset: { x: e.currentTarget.scrollLeft, y: 0 } },
           })
         }

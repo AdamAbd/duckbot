@@ -18,6 +18,7 @@ vi.mock("react-native-safe-area-context", () => import("../../test/native-mocks"
 // Its ES module does not load in Node.
 vi.mock("@rn-primitives/separator", () => ({ Root: () => null }));
 
+const { AccessibilityInfo } = await import("../../test/rn-mock.native");
 const { BoardColumn, TaskBoard, TaskStatusSelect } = await import("./tasks.native");
 
 afterEach(cleanup);
@@ -44,7 +45,9 @@ it("each column has the width of the page, and only the visible one is for a scr
 
 it("the buttons change the column, stop at the ends, and have a touch area of 48", async () => {
   const change = vi.fn();
+  const speak = vi.spyOn(AccessibilityInfo, "announceForAccessibility");
   const { rerender } = render(board(0, change));
+  expect(speak).not.toHaveBeenCalled();
   const [previous, next] = ["Previous column", "Next column"].map((name) => screen.getByLabelText(name));
   expect(previous!.hasAttribute("disabled")).toBe(true);
   fireEvent.click(next!);
@@ -54,7 +57,7 @@ it("the buttons change the column, stop at the ends, and have a touch area of 48
   for (const side of ["top", "right", "bottom", "left"]) expect(slop[side]).toBeGreaterThanOrEqual(8);
   await act(async () => rerender(board(2, change)));
   expect(screen.getByLabelText("Next column").hasAttribute("disabled")).toBe(true);
-  expect(screen.getByRole("heading").getAttribute("aria-live")).toBe("polite");
+  expect(speak.mock.calls).toEqual([["Done, column 3 of 3, 2 Tasks"]]);
   expect(screen.getByRole("heading").getAttribute("aria-label")).toBe("Done, column 3 of 3, 2 Tasks");
   expect(screen.getByTestId("pager").scrollLeft).toBe(780);
 });
@@ -63,8 +66,11 @@ it("a swipe that returns to the same column changes nothing", () => {
   const change = vi.fn();
   render(board(1, change));
   const pager = screen.getByTestId("pager");
-  pager.scrollLeft = 400;
-  fireEvent.scroll(pager);
+  // The finger is between two columns, and then goes back.
+  for (const x of [600, 390]) {
+    pager.scrollLeft = x;
+    fireEvent.scroll(pager);
+  }
   expect(change).not.toHaveBeenCalled();
   pager.scrollLeft = 0;
   fireEvent.scroll(pager);
