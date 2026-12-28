@@ -8,10 +8,26 @@ import { Id, Slug, Timestamp } from "./ids";
 
 /**
  * The three exported `duckvatar` characters (Figma `Feature / Shell / Duck Avatar › Bot`). A Bot
- * picks one of them. Duck Bot never supports per-Bot themes or per-Bot identity colours.
+ * picks one of them. The colour of a Bot is its Bot Tint, and only Groups and Channels show it.
  */
 export const BotCharacter = z.enum(["chief-of-staff", "code-bot", "research-bot"]);
 export type BotCharacter = z.infer<typeof BotCharacter>;
+
+/**
+ * Bot Tint: the colour of the bubbles of one Bot in Groups and Channels. The server gives a new Bot
+ * the tint that the Bots of the User use least. If the counts are equal, the first one in this order wins.
+ */
+export const BotTint = z.enum([
+  "chief-of-staff",
+  "research-bot",
+  "code-bot",
+  "blue",
+  "violet",
+  "pink",
+  "cyan",
+  "yellow",
+]);
+export type BotTint = z.infer<typeof BotTint>;
 
 /** Default character for a new specialist: alternate the two specialist ducks. */
 export function defaultCharacter(existingSpecialists: number): BotCharacter {

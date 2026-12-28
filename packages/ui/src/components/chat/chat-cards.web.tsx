@@ -86,7 +86,7 @@ export function RoundLimit({ onContinue, onSummary, pending, className }: RoundL
       }
       description="Bots stopped replying. Ask for a summary or let them continue."
       secondaryAction={{
-        label: "Continue",
+        label: "Continue 3 rounds",
         onAction: onContinue,
         disabled: Boolean(pending),
         loading: pending === "continue",

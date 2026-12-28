@@ -75,7 +75,7 @@ import { composerText } from "./composer-text";
 import { useSeenMessages } from "../bots/contacts";
 import { useBotChat } from "./use-bot-chat";
 import { useComposerDraft } from "./use-composer-draft";
-import { HandoffDock, useOpenHandoffs } from "../bots/handoff";
+import { HandoffRow } from "../bots/handoff";
 
 /** Ticks while something is working (Worked Trace timer, Approval expiry). */
 function useNow(intervalMs: number | null): number {
@@ -404,7 +404,9 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
     return (
       <ChatTurn className={dim ? "opacity-50" : undefined}>
         {item.before.map((s, i) => renderSegment(s, `b${i}`, moreFor(s)))}
-        {item.agentTrace ? (
+        {item.handoff ? (
+          <HandoffRow bot={bot} handoff={item.handoff} />
+        ) : item.agentTrace ? (
           <CodingRunCard
             key={item.agentTrace.run.id}
             bot={bot}
@@ -492,8 +494,6 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
     (p) =>
       !view.visibleIds.includes(p.itemId) && (platform.kind !== "mobile" || !view.atEnd || view.visibleIds.length > 0),
   );
-  // M5: open Handoffs (Pause / Reassign) dock above the Composer when nothing else needs the User.
-  const handoffs = useOpenHandoffs(bot);
   const priorityDock = reconnecting ? (
     <ConnectionNotice />
   ) : docked ? (
@@ -528,8 +528,6 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         setProjectPrompt(null);
       }}
     />
-  ) : handoffs.length > 0 ? (
-    <HandoffDock bot={bot} />
   ) : undefined;
 
   const showQuestion = !priorityDock && Boolean(questionSource);

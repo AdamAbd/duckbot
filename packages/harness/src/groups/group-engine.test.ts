@@ -256,6 +256,14 @@ describe("GroupEngine Responder Modes", () => {
     expect(engine.state().roundLimitReached).toBe(false);
   });
 
+  it("shows the working Bot and the Bots that reply next (#49)", async () => {
+    const { engine, bots } = setup("all", undefined, { members: [COS, RESEARCH, CODE] });
+    await engine.userMessage("Status?");
+    expect(engine.state()).toMatchObject({ working: [{ botId: COS.id }], next: [RESEARCH.id, CODE.id] });
+    await bots.drain();
+    expect(engine.state()).toMatchObject({ working: [], next: [] });
+  });
+
   it("Auto: the Background Model picks the Bots; a mention wins over routing", async () => {
     const { engine, bots, routed } = setup("auto", undefined, { route: ["research-bot"] });
     await engine.userMessage("Find sources on pricing");
@@ -304,20 +312,23 @@ describe("GroupEngine Round Limit", () => {
     expect(last.text).toBe("Round limit reached");
     expect(state.working).toEqual([]);
 
-    // Continue 3 rounds: exactly three more replies, then the card again.
-    await engine.continueRounds(3);
+    // Continue 3 rounds: exactly three more replies, then the card again. A second click adds nothing.
+    await Promise.all([engine.continueRounds(3), engine.continueRounds(3)]);
     await bots.drain();
     expect(bots.started).toHaveLength(9);
     expect(engine.state().roundLimitReached).toBe(true);
     expect(engine.state().round.limit).toBe(9);
 
-    // Request summary: one lead reply, no chaining.
-    await engine.requestSummary();
+    // Request summary: one lead reply, no chaining. A second click adds nothing.
+    await Promise.all([engine.requestSummary(), engine.requestSummary()]);
     await bots.drain();
     expect(bots.started).toHaveLength(10);
     expect(bots.started.at(-1)!.botId).toBe(COS.id);
     expect(bots.started.at(-1)!.input.prompt).toContain("Summarize the discussion");
     expect(engine.state().roundLimitReached).toBe(false);
+
+    await engine.continueRounds(3);
+    expect(engine.state().round.limit).toBe(9);
 
     // A User message resets the count.
     await engine.userMessage("Thanks");

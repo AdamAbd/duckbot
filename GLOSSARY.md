@@ -123,7 +123,7 @@ A voice conversation with one Bot in its chat. A spoken `yes` is never an Approv
 *Do not use*: Voice mode, voice chat
 
 **Bot Tint**
-The color of the bubbles of one Bot in Groups and Channels. Duck Bot selects it from eight tints when the User makes the Bot. Direct chat has no tint. Planned for M21.
+The color of the bubbles of one Bot in Groups and Channels. Duck Bot selects it from eight tints when the User makes the Bot, and saves it. Direct chat has no tint.
 *Do not use*: Bot color, theme color
 
 **Bot Panel**
@@ -167,7 +167,7 @@ Model-rendered choice cards and forms built with OpenUI (`@openuidev/react-lang`
 *Do not use*: Dynamic UI, AI cards
 
 **Handoff Card**
-An inline card shown when one Bot delegates work to another Bot, with `Pause` and `Reassign` actions. M21 shows it as one progress row with both actions in its `…` menu.
+One progress row for the work that one Bot gives to another Bot. It shows the Bot, the work, and the time. `Pause` and `Reassign` are in its `…` menu.
 *Do not use*: Delegation banner, transfer card
 
 **Simple Mode and Advanced Mode**

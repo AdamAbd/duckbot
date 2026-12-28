@@ -1,5 +1,5 @@
 import * as schema from "@duckbot/db/channel";
-import type { ChannelMember, ChannelView, PutDeskItemInput } from "@duckbot/domain";
+import { THREAD_SUMMARY_REQUEST, type ChannelMember, type ChannelView, type PutDeskItemInput } from "@duckbot/domain";
 import { describe, expect, it } from "vite-plus/test";
 import { FakeBots } from "../team/fake-bots.test-helper";
 import { testDoDb } from "../testing/do-sqlite";
@@ -272,6 +272,22 @@ describe("ChannelEngine", () => {
     await bots.drain();
     expect(bots.started.length).toBe(total);
     await engine.postReply(threadId, { markdown: "Stop, thanks" });
+    expect(engine.thread(threadId).roundLimitReached).toBe(false);
+  });
+
+  it("the Round Limit actions add three replies, or one summary (#49)", async () => {
+    const { engine, bots } = setup((id) => (id === RESEARCH.id ? "@code-bot check this" : "@research-bot your turn"));
+    const threadId = await engine.postThread({ markdown: "@research-bot and @code-bot, argue it out" });
+    await bots.drain();
+    const start = bots.started.length;
+    await Promise.all([engine.continueRounds(threadId, 3), engine.continueRounds(threadId, 3)]);
+    await bots.drain();
+    expect(bots.started.length).toBe(start + 3);
+    expect(engine.thread(threadId).roundLimitReached).toBe(true);
+
+    await engine.postReply(threadId, { markdown: THREAD_SUMMARY_REQUEST });
+    await bots.drain();
+    expect(bots.started.length).toBe(start + 4);
     expect(engine.thread(threadId).roundLimitReached).toBe(false);
   });
 

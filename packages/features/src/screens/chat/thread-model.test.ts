@@ -121,6 +121,27 @@ describe("buildThread", () => {
     expect(bot.after[0]).toMatchObject({ kind: "text", message: { text: "Echo: hi" } });
   });
 
+  it.each(["working", "waiting"] as const)("shows a %s Handoff as a progress row, until it ends (#49)", (status) => {
+    const actor = {
+      botId: "bot_2",
+      slug: "research-bot",
+      name: "Research Bot",
+      character: "research-bot" as const,
+      delegationId: "d1",
+    };
+    const thread = (extra: TurnState) => buildThread(input({ turns: [extra] }));
+    const open = turn("dlg_d1", status, 5, { origin: "delegation", step: "Writing a summary", actor });
+    expect(thread(open)).toMatchObject([
+      {
+        trace: null,
+        handoff: { id: "d1", toBotId: "bot_2", toName: "Research Bot", step: "Writing a summary", startedAt: T(5) },
+      },
+    ]);
+    expect(thread({ ...open, status: "stopped", endedAt: T(9) }).some((i) => i.kind === "bot" && i.handoff)).toBe(
+      false,
+    );
+  });
+
   describe("steps on request", () => {
     const botItems = (over: Partial<ThreadInput>) => buildThread(input(over)).filter((i) => i.kind === "bot");
     const work = (extra: Partial<TurnState> = {}, status: TurnState["status"] = "done", reply = "Ready.") => ({

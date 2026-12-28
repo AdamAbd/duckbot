@@ -1,12 +1,13 @@
 import { useApprovals, useBots, usePlatform } from "@duckbot/data";
 import { useNavigation } from "../../navigation";
 import type { MemberBot, SurfaceAuthor, SurfaceCard, SurfaceWork } from "@duckbot/domain";
-import { ChatMessageFooter, ThreadCard, type DuckCharacter } from "@duckbot/ui";
+import { ThreadCard, type DuckCharacter } from "@duckbot/ui";
 import type { ReactNode } from "react";
 import { ApprovalBlock, useApprovalActions } from "../chat/approval-block";
 import { SecretRequestBlock } from "../chat/secret-card";
 import { hm, useNowAt, useTimezone } from "../desk/shared";
 import { botCharacter } from "./contacts";
+import { ProgressRow } from "./handoff";
 
 /**
  * Parts shared by the Group (I3, I10) and Channel (I4, I5, I11) screens. Approval cards render
@@ -109,12 +110,18 @@ export function SurfaceCards({ cards, members }: { cards: readonly SurfaceCard[]
   });
 }
 
-/** One quiet status line per working Bot (the Worked Trace row with `actor`, never a typing dot). */
+/** One progress row for each working Bot: the Bot, its work, and the time. */
 export function WorkingLines({ working, members }: { working: readonly SurfaceWork[]; members: MemberIndex }) {
   return working.map((w) => {
-    const name = members.byId.get(w.botId)?.name ?? "A Bot";
-    const status =
-      w.status === "waiting" ? `${name} is waiting for you` : w.step ? `${name} · ${w.step}` : `${name} is working…`;
-    return <ChatMessageFooter key={w.runId} type="waiting" status={status} />;
+    const bot = members.byId.get(w.botId);
+    return (
+      <ProgressRow
+        key={w.runId}
+        name={bot?.name ?? "A Bot"}
+        character={botCharacter(bot)}
+        step={w.status === "waiting" ? "Waiting for your approval" : w.step}
+        startedAt={w.startedAt}
+      />
+    );
   });
 }

@@ -3171,9 +3171,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       selfName: () => this.botName(),
       resolveBot: (ref) => this.peerBot(ref),
       startRemote: async (botId, input) => (await this.peerStub(botId)).startSurfaceRun(input),
-      stopRemote: async (botId, runId) => {
-        await (await this.peerStub(botId)).stopRun(runId);
-      },
+      stopRemote: async (botId, runId) => (await this.peerStub(botId)).stopSurfaceRun(runId),
       rootRunId: (runId) => this.rootRunId(runId),
       appendMessage: (threadId, parts, runId) => this.appendMessage(threadId, "assistant", parts, runId).id,
       broadcastTurn: (runId) => this.broadcastTurnStatus(runId),
@@ -3228,8 +3226,13 @@ export class BotAgent extends Agent<HarnessEnv> {
     )
       .bind(this.ids.userId, this.ids.botId)
       .all<{ id: string; slug: string; name: string; character: string; description: string; status: string }>();
-    return (rows.results ?? []).map((r) => this.toPeer(r));
+    const peers = (rows.results ?? []).map((r) => this.toPeer(r));
+    this.peerNames = new Map(peers.map((b) => [b.slug, b.name]));
+    return peers;
   }
+
+  /** Names by slug from the start of the newest turn, for step labels. */
+  private peerNames = new Map<string, string>();
 
   private slugCache: string | null = null;
 
@@ -3318,6 +3321,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   private teamPort(): TeamPort {
     return {
       delegate: (input) => this.delegations().delegate(input),
+      nameOf: (ref) => this.peerNames.get(ref.trim().replace(/^@/, "").toLowerCase()) ?? ref,
       listBots: async () =>
         (await this.listPeers()).map((b) => ({ slug: b.slug, name: b.name, description: b.description })),
       postToChannel: async (input) => {
@@ -3369,12 +3373,17 @@ export class BotAgent extends Agent<HarnessEnv> {
     return { status: result.status, runId: result.runId };
   }
 
-  /** Archive: stop a Surface Run. After an Approval, the Run continues in a turn with a different ID. */
-  async stopSurfaceRun(rootRunId: string): Promise<void> {
+  /**
+   * Archive, Pause, and Reassign: stop a Surface Run. After an Approval, the Run continues in a turn with a
+   * different ID. False: no turn of this Run was active.
+   */
+  async stopSurfaceRun(rootRunId: string): Promise<boolean> {
+    let stopped = false;
     const waiting = this.db.select().from(schema.turns).where(eq(schema.turns.status, "waiting")).all();
     for (const runId of new Set([rootRunId, ...this.active.keys(), ...waiting.map((t) => t.runId)])) {
-      if (this.rootRunId(runId) === rootRunId) await this.stopRun(runId);
+      if (this.rootRunId(runId) === rootRunId && (await this.stopRun(runId))) stopped = true;
     }
+    return stopped;
   }
 
   /** Progress of work this Bot handed to another Bot. */

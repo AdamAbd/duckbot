@@ -53,7 +53,8 @@ export interface DelegationPorts {
   selfName: () => string;
   resolveBot: (ref: string) => Promise<PeerBot | null>;
   startRemote: (botId: string, input: StartSurfaceRunInput) => Promise<StartSurfaceRunResult>;
-  stopRemote: (botId: string, runId: string) => Promise<void>;
+  /** Stops the Run and its continuations. False: nothing was active. */
+  stopRemote: (botId: string, runId: string) => Promise<boolean>;
   rootRunId: (runId: string) => string;
   appendMessage: (threadId: string, parts: MessagePart[], runId: string) => string;
   broadcastTurn: (runId: string) => void;
@@ -78,7 +79,12 @@ export interface InboundMeta {
   chain: string[];
 }
 
+const isOpen = (d: { status: string } | undefined) => d?.status === "working" || d?.status === "waiting";
+
 export class Delegations {
+  /** Handoffs that `Pause` or `Reassign` stops now. True: the receiving Bot reported the stop. */
+  private readonly stopping = new Map<string, boolean>();
+
   constructor(
     private readonly db: Db,
     private readonly p: DelegationPorts,
@@ -98,6 +104,16 @@ export class Delegations {
     return { status: "refused", message: delegationRefusalText(refusal, name) };
   }
 
+  /** The receiving Bot, or why it cannot get this work. */
+  private async target(ref: string, chain: string[], delegationsThisTurn: number) {
+    const bot = await this.p.resolveBot(ref);
+    if (!bot) return { refused: this.refuse("unknown-bot", ref.slice(0, 80)) };
+    const refusal = delegationRefusal({ fromBotId: this.p.selfId, toBotId: bot.id, chain, delegationsThisTurn });
+    if (refusal) return { refused: this.refuse(refusal, bot.name) };
+    if (bot.paused) return { refused: this.refuse("paused", bot.name) };
+    return { bot };
+  }
+
   /** `delegate_task` / `message_bot` from a work turn of this Bot. */
   async delegate(input: {
     kind: "task" | "message";
@@ -108,8 +124,6 @@ export class Delegations {
     /** Reassign: keep the chain of the earlier delegation. */
     chain?: string[];
   }): Promise<{ status: "started" | "refused"; message: string; delegationId?: string }> {
-    const target = await this.p.resolveBot(input.bot);
-    if (!target) return this.refuse("unknown-bot", input.bot.slice(0, 80));
     const chain = input.chain ?? this.chainOf(input.runId);
     const sourceRunId = this.p.rootRunId(input.runId);
     const thisTurn = this.db
@@ -117,14 +131,8 @@ export class Delegations {
       .from(schema.delegations)
       .where(and(eq(schema.delegations.sourceRunId, sourceRunId), eq(schema.delegations.direction, "out")))
       .all().length;
-    const refusal = delegationRefusal({
-      fromBotId: this.p.selfId,
-      toBotId: target.id,
-      chain,
-      delegationsThisTurn: input.chain ? 0 : thisTurn,
-    });
-    if (refusal) return this.refuse(refusal, target.name);
-    if (target.paused) return this.refuse("paused", target.name);
+    const { bot: target, refused } = await this.target(input.bot, chain, input.chain ? 0 : thisTurn);
+    if (!target) return refused;
 
     const id = `${crypto.randomUUID()}`;
     const traceRunId = `${TRACE_PREFIX}${id}`;
@@ -195,12 +203,18 @@ export class Delegations {
         ].join(" "),
         meta: { delegationId: id, fromBotId: this.p.selfId, chain: nextChain } satisfies InboundMeta,
       })
-      .catch((): StartSurfaceRunResult => ({ status: "run-limit", runId: remoteRunId }));
+      .catch(async (): Promise<StartSurfaceRunResult> => {
+        // The Bot can have the work although its answer is lost.
+        await this.p.stopRemote(target.id, remoteRunId).catch(() => false);
+        return { status: "run-limit", runId: remoteRunId };
+      });
     if (result.status !== "started") {
       this.db.delete(schema.turns).where(eq(schema.turns.runId, traceRunId)).run();
       this.db.delete(schema.delegations).where(eq(schema.delegations.id, id)).run();
       return this.refuse(result.status === "paused" ? "paused" : "run-limit", target.name);
     }
+    // `Pause` before the Run existed could not stop it.
+    if (this.row(id)?.status === "paused") await this.p.stopRemote(target.id, remoteRunId).catch(() => false);
     this.p.broadcastTurn(traceRunId);
     logEvent("info", "delegation.started", {
       botId: this.p.selfId,
@@ -228,7 +242,11 @@ export class Delegations {
   async onEvent(delegationId: string, event: SurfaceRunEvent): Promise<void> {
     const d = this.row(delegationId);
     if (!d || d.remoteRunId === null) return;
-    if (["done", "failed", "stopped", "paused"].includes(d.status)) return;
+    if (!isOpen(d)) return;
+    if (event.type === "ended" && event.status === "stopped" && this.stopping.has(d.id)) {
+      this.stopping.set(d.id, true);
+      return;
+    }
     switch (event.type) {
       case "step": {
         if (event.step) {
@@ -325,35 +343,62 @@ export class Delegations {
     }
   }
 
+  /**
+   * Stop the receiving Bot, then close the Handoff as `paused`. An error leaves the Handoff open, because the
+   * Bot can still work. False: no work was stopped, so the Bot finished it or its result is on the way.
+   */
+  private async stop(d: typeof schema.delegations.$inferSelect, force: boolean): Promise<boolean> {
+    if (this.stopping.has(d.id)) throw new Error("[conflict] This handoff changes now. Try again in a moment.");
+    this.stopping.set(d.id, false);
+    let stopped = false;
+    try {
+      if (d.remoteRunId) stopped = await this.p.stopRemote(d.peerBotId, d.remoteRunId);
+    } catch (error) {
+      if (!this.stopping.get(d.id)) throw error;
+    } finally {
+      stopped ||= this.stopping.get(d.id) ?? false;
+      this.stopping.delete(d.id);
+    }
+    // The Bot can finish while the request is on its way.
+    if (!isOpen(this.row(d.id)) || !(stopped || force)) return false;
+    const now = this.p.now();
+    this.db
+      .update(schema.delegations)
+      .set({ status: "paused", endedAt: now })
+      .where(eq(schema.delegations.id, d.id))
+      .run();
+    this.db
+      .update(schema.turns)
+      .set({ status: "stopped", step: null, endedAt: now })
+      .where(eq(schema.turns.runId, d.traceRunId))
+      .run();
+    this.p.broadcastTurn(d.traceRunId);
+    return true;
+  }
+
   /** Handoff `Pause`: stop the receiving Bot's Run. */
   async pause(delegationId: string): Promise<Delegation> {
     const d = this.row(delegationId);
     if (!d) throw new Error("[not_found] Handoff not found");
-    if (d.status === "working" || d.status === "waiting") {
-      if (d.remoteRunId) await this.p.stopRemote(d.peerBotId, d.remoteRunId).catch(() => undefined);
-      const now = this.p.now();
-      this.db
-        .update(schema.delegations)
-        .set({ status: "paused", endedAt: now })
-        .where(eq(schema.delegations.id, d.id))
-        .run();
-      this.db
-        .update(schema.turns)
-        .set({ status: "stopped", step: null, endedAt: now })
-        .where(eq(schema.turns.runId, d.traceRunId))
-        .run();
-      this.p.broadcastTurn(d.traceRunId);
-    }
+    if (isOpen(d)) await this.stop(d, true);
     return this.get(delegationId)!;
   }
 
-  /** Handoff `Reassign`: pause, then hand the same task to another Bot (same chain, same thread). */
+  /**
+   * Handoff `Reassign`: hand the same task to another Bot (same chain, same thread). The work must never run two
+   * times: it moves only when this call stopped the first Bot. If the other Bot cannot get it, nothing stops.
+   */
   async reassign(delegationId: string, bot: string) {
     const d = this.row(delegationId);
     if (!d) throw new Error("[not_found] Handoff not found");
-    await this.pause(delegationId);
+    const ended = "[conflict] This handoff already ended.";
+    if (!isOpen(d)) throw new Error(ended);
     const chain = ((d.chain as string[]) ?? []).slice(0, -1);
-    return this.delegate({
+    const { bot: target, refused } = await this.target(bot, chain, 0);
+    if (!target) return refused;
+    if (target.id === d.peerBotId) throw new Error(`[conflict] ${d.peerName} already has this work.`);
+    if (!(await this.stop(d, false))) throw new Error(ended);
+    const result = await this.delegate({
       kind: d.kind,
       bot,
       text: d.task,
@@ -361,6 +406,8 @@ export class Delegations {
       threadId: d.threadId,
       chain,
     });
+    if (result.status === "refused") return { ...result, message: `${result.message} The work stopped.` };
+    return result;
   }
 
   /** Approval mirrored from a receiving Bot (resolve forwards there). */

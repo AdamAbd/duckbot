@@ -63,8 +63,8 @@ The owner closed the open questions of 21 tickets. The code has only the changes
 | Error actions | A Model key error opens its provider. An App with an expired sign-in shows `Reconnect <App>`. All other errors show `Try again`. | [#53](https://github.com/AdamAbd/duckbot/issues/53) |
 | Sources | Not in this phase. No server data supplies them. A later ticket can add them. | [#53](https://github.com/AdamAbd/duckbot/issues/53) |
 | Number of Bots | A User can have any number of Bots. Copies of shared and ready-made Bots have no limit. Done on the server. | M28, M46 |
-| Bot tint | The palette has eight tints. The server gives a new Bot the tint that the Bots of the User use least, and saves it. A User with more than eight Bots sees a tint two times. The User cannot change the tint in M21. | [#49](https://github.com/AdamAbd/duckbot/issues/49) |
-| Handoff Card | One progress row is the new look of the Handoff Card. `Pause` and `Reassign` are in the `…` menu of the row. | [#49](https://github.com/AdamAbd/duckbot/issues/49) |
+| Bot tint | The palette has eight tints. The server gives a new Bot the tint that the Bots of the User use least, and saves it. A User with more than eight Bots sees a tint two times. The User cannot change the tint in M21. Done. | [#49](https://github.com/AdamAbd/duckbot/issues/49) |
+| Handoff Card | One progress row is the new look of the Handoff Card. `Pause` and `Reassign` are in the `…` menu of the row. Done. | [#49](https://github.com/AdamAbd/duckbot/issues/49) |
 | Group and Channel menu | A Group has `Rename`, `Who replies`, `Archive`, and `Delete`. A Channel has `Rename`, `Archive`, and `Delete`. `Who replies` opens one dialog with the Responder Modes and the Round Limit. Done. | [#50](https://github.com/AdamAbd/duckbot/issues/50) |
 | Channel description | New Channel keeps the optional field, because the Bots read it. Done. | [#50](https://github.com/AdamAbd/duckbot/issues/50) |
 | Actions in Groups, Channels, and Threads | `Show steps` is available. `Retry` and `Edit` are not, because other Bots can have replied to the message. | [#52](https://github.com/AdamAbd/duckbot/issues/52) |
@@ -176,7 +176,7 @@ All 21 feature pages in Figma use these rules. The [Solid Layers samples](https:
 - **Card in a chat or in Desk:** buttons start at the left, with the main action first.
 - **Destructive action:** the last button that deletes, removes, or disconnects something is red. An action that the User can turn on again, such as `Turn off`, is not red. `Stop for everyone` in Admin is red, because it changes what all Users have.
 - **Orange text:** only for something that needs the User, such as `Needs your Approval`, and for warnings.
-- **Bot tint:** only in Groups and Channels. The palette has eight tints. The first tokens are `tint/chief-of-staff`, `tint/research-bot`, and `tint/code-bot`. M21 adds the other five. Bubbles in direct chat stay grey.
+- **Bot tint:** only in Groups and Channels. The palette has eight tints. The tokens are `tint/chief-of-staff`, `tint/research-bot`, `tint/code-bot`, `tint/blue`, `tint/violet`, `tint/pink`, `tint/cyan`, and `tint/yellow`. Bubbles in direct chat stay grey.
 - **Routines and Tasks lists:** one card for each day or status. The title in the Top Bar is 16 px. The week and section titles are 18 px (approved pages, OD-10.3).
 - **View switch of a page:** put it at the left in the Top Bar, for example `List` and `Board` of Tasks. In the code, use `leading` of `TopBar`.
 - **Skills:** no icon or logo on a Skill. The catalog and the details page show the name, a short description, and the publisher (`By acme`). The installed list and Bot settings show only the name and the publisher. A topic card has an icon. Apps keep their logos.
@@ -279,7 +279,7 @@ Each shared component must keep one prop contract with `.web.tsx` and `.native.t
 
 **Exit criteria**
 
-- [ ] Bot bubbles have a tint in Groups and stay grey in direct chat, in light and dark.
+- [x] Bot bubbles have a tint in Groups and stay grey in direct chat, in light and dark.
 - [ ] The draft and the scroll position stay when the User stops a turn.
 - [ ] Streaming, refusal, reconnect and an expired Approval pass on each Surface.
 - [ ] Deny stays visible, and the Approval card shows its result.

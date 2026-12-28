@@ -4,19 +4,29 @@ import {
   notifyManager,
   useMutation,
   useMutationState,
+  useQueries,
   useQuery,
   useQueryClient,
   type QueryClient,
   type QueryKey,
   type UseQueryOptions,
 } from "@tanstack/react-query";
-import type { Approval, ChannelView, ConversationKind, GroupView, TaskStatus, TaskView } from "@duckbot/domain";
+import type {
+  Approval,
+  ChannelView,
+  ConversationKind,
+  Delegation,
+  GroupView,
+  TaskStatus,
+  TaskView,
+} from "@duckbot/domain";
 import { DUCKBOT_EVENTS, parseDuckbotEvent } from "./ws";
 import {
   createContext,
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -1512,13 +1522,33 @@ export function usePauseBot(bot: string) {
   });
 }
 
-export function useDelegations(bot: string, options: { refetchInterval?: number | false } = {}) {
+const HANDOFF_REFRESH_MS = 4000;
+const isOpenHandoff = (d: Delegation) => d.status === "working" || d.status === "waiting";
+
+/**
+ * The open Handoffs that these Bots started, with the slug of the Bot (`from`). `workKey` changes when their
+ * work changes: then the lists load again. A list polls only while it has an open Handoff.
+ */
+export function useOpenHandoffs(bots: readonly string[], workKey: string): Array<Delegation & { from: string }> {
   const api = useApiClient();
-  return useAuthQuery({
-    queryKey: queryKeys.delegations(bot),
-    queryFn: () => api.listDelegations(bot),
-    refetchInterval: options.refetchInterval ?? false,
+  const qc = useQueryClient();
+  const authAllowed = useAuthAllowed();
+  const lists = useQueries({
+    queries: bots.map((bot) => ({
+      queryKey: queryKeys.delegations(bot),
+      queryFn: () => api.listDelegations(bot),
+      enabled: authAllowed,
+      refetchInterval: (query: { state: { data?: Delegation[]; error: unknown } }) =>
+        !isUnauthorizedError(query.state.error) && query.state.data?.some(isOpenHandoff) ? HANDOFF_REFRESH_MS : false,
+    })),
   });
+  const seen = useRef(workKey);
+  useEffect(() => {
+    if (seen.current === workKey) return;
+    seen.current = workKey;
+    void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === "bots" && q.queryKey[2] === "delegations" });
+  }, [workKey, qc]);
+  return lists.flatMap((list, i) => (list.data ?? []).filter(isOpenHandoff).map((d) => ({ ...d, from: bots[i]! })));
 }
 
 /** Handoff `Pause` / `Reassign`. */
@@ -1530,7 +1560,8 @@ export function useDelegationAction(bot: string) {
       const { id, ...body } = args;
       return api.delegationAction(bot, id, body as RouteBody<"delegationAction">);
     },
-    onSuccess: async () => {
+    // Also after an error: the Handoff can have a new state.
+    onSettled: async () => {
       await qc.invalidateQueries({ queryKey: queryKeys.delegations(bot) });
       await qc.invalidateQueries({ queryKey: ["bots", bot, "turns"] });
     },

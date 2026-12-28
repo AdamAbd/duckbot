@@ -42,6 +42,12 @@ describe("native ChatMessage", () => {
     expect(screen.getByText("pnpm test", { exact: false }).className).toContain("font-mono");
   });
 
+  it("tints the Bot bubble with a Bot Tint", () => {
+    const { container } = render(<ChatMessage sender="bot" text="Hi" tint="blue" />);
+    expect(container.querySelector(".bg-tint-blue")).not.toBeNull();
+    expect(container.querySelector(".bg-secondary")).toBeNull();
+  });
+
   it("draws the User bubble dark and right-aligned, the Bot bubble grey", () => {
     const { container } = render(
       <>

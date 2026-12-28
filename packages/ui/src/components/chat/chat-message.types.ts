@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { DuckCharacter, Viewport } from "../../lib/types";
+import type { BotTint, DuckCharacter, Viewport } from "../../lib/types";
 import type { MessageAction, MessageReaction } from "./message-actions.types";
 import type { MessageSender } from "./model";
 
@@ -20,6 +20,8 @@ export interface ChatMessageProps {
   streaming?: boolean;
   /** Groups and Channels: small header (16–20 px duck, name, optional meta) above the first bubble of a turn. */
   header?: { name: string; character: DuckCharacter; meta?: string };
+  /** Groups and Channels: the Bot Tint of the bubble. Without it (direct chat), the bubble is grey. */
+  tint?: BotTint | undefined;
   viewport?: Viewport;
   /** The bar beside the bubble and the menu after press and hold. Without it, the message has no actions. */
   actions?: readonly MessageAction[];

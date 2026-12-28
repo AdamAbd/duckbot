@@ -251,6 +251,12 @@ export class GroupEngine {
           step: w.step,
           startedAt: new Date(w.startedAt).toISOString(),
         })),
+      next: this.db
+        .select()
+        .from(schema.queue)
+        .orderBy(asc(schema.queue.seq))
+        .all()
+        .map((q) => q.botId),
     };
   }
 
@@ -322,6 +328,8 @@ export class GroupEngine {
   /** Round Limit card: `Continue 3 rounds`. Bots go on from the last reply (mentions, else the lead). */
   async continueRounds(rounds: number): Promise<void> {
     const config = this.requireOpen();
+    // A second click or a retry: the User selected an action already.
+    if (!this.get<boolean>(STATE.reached, false)) return;
     this.set(STATE.extra, this.get<number>(STATE.extra, 0) + rounds);
     this.set(STATE.reached, false);
     const last = [...this.messages()].reverse().find((m) => m.author.kind === "bot" && m.kind === "normal");
@@ -336,6 +344,7 @@ export class GroupEngine {
   /** Round Limit card: `Request summary`. One lead reply beyond the limit, no chaining. */
   async requestSummary(): Promise<void> {
     const config = this.requireOpen();
+    if (!this.get<boolean>(STATE.reached, false)) return;
     this.set(STATE.reached, false);
     const lead = config.group.leadBotId ?? config.group.members[0]?.id;
     if (lead) this.enqueue(lead, "summary", false);

@@ -207,6 +207,8 @@ export const GroupState = z.object({
   /** True while the Round Limit card waits for the User. */
   roundLimitReached: z.boolean(),
   working: z.array(SurfaceWork),
+  /** Bots that reply after the working Bot, in order. */
+  next: z.array(Id).optional(),
 });
 export type GroupState = z.infer<typeof GroupState>;
 
@@ -225,6 +227,9 @@ export const ContinueRoundsInput = z.object({ rounds: z.number().int().min(1).ma
 // ---------------------------------------------------------------------------------------------
 // Channels
 // ---------------------------------------------------------------------------------------------
+
+/** `Request summary` in a Thread: a User reply with this text. It gives one summary from one Bot. */
+export const THREAD_SUMMARY_REQUEST = "Summarize this thread in a few lines.";
 
 /** Internal Channel Triggers that wake subscribed Bots (harness.md §4). */
 export const ChannelTriggerKind = z.enum(["new-thread", "label-change", "task-ready"]);

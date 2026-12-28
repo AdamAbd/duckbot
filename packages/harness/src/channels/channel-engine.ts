@@ -3,6 +3,7 @@ import {
   computeReplySummary,
   isNothingToReport,
   parseMentions,
+  THREAD_SUMMARY_REQUEST,
   type ChannelAttachment,
   type ChannelPost,
   type ChannelState,
@@ -435,7 +436,10 @@ export class ChannelEngine {
             : null;
       targets = pick ? [pick] : this.subscribers(config, "new-thread");
     }
-    for (const botId of unique(targets)) await this.startReply(config, threadId, botId, { trigger: null, chain: true });
+    // Round Limit card `Request summary`: one Bot answers, and its answer wakes no other Bot.
+    const summary = markdown === THREAD_SUMMARY_REQUEST;
+    for (const botId of unique(targets).slice(0, summary ? 1 : undefined))
+      await this.startReply(config, threadId, botId, { trigger: null, chain: !summary });
     this.ports.changed(threadId);
   }
 
@@ -724,6 +728,8 @@ export class ChannelEngine {
     const config = this.requireOpen();
     const t = this.db.select().from(schema.threads).where(eq(schema.threads.id, threadId)).get();
     if (!t) throw new Error("[not_found] Thread not found");
+    // A second click or a retry: the User selected an action already.
+    if (!t.roundLimitReached) return;
     this.db
       .update(schema.threads)
       .set({ extraRounds: t.extraRounds + rounds, roundLimitReached: false })
@@ -736,6 +742,9 @@ export class ChannelEngine {
   }
 
   private reachLimit(config: ChannelConfig, threadId: string): void {
+    // Bots reply at the same time in a Thread: the other replies must not come after the limit.
+    const others = and(eq(schema.work.threadId, threadId), eq(schema.work.status, "working"));
+    for (const w of this.db.delete(schema.work).where(others).returning().all()) this.ports.stopRun(w.botId, w.runId);
     this.db.update(schema.threads).set({ roundLimitReached: true }).where(eq(schema.threads.id, threadId)).run();
     this.addPost(threadId, { kind: "system" }, "Round limit reached", { cards: [{ type: "round-limit" }] });
     logEvent("info", "channel.round_limit", { channelId: config.channel.id });
