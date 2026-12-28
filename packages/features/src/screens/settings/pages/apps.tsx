@@ -15,7 +15,6 @@ import {
 } from "@duckbot/ui";
 import { Blocks, Check, Globe, KeyRound, Search } from "lucide-react";
 import { useMemo, useState } from "react";
-import { AgentsSection } from "../../control-plane/agents-section";
 import { APP_CATEGORIES, CATALOG_CATEGORIES, appLogo, mcpServerProblem } from "../catalog";
 import { useHeaderAction } from "../header";
 import { Logo, RetryButton, failedToLoad } from "../parts";
@@ -188,7 +187,6 @@ export function AppsPage({
             />
           </ListCard>
         ) : null}
-        <AgentsSection />
       </>
     );
   }

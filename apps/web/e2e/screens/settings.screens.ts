@@ -226,7 +226,7 @@ describe("Account settings", () => {
     await s.shoot("09-account-settings", "account", {
       path: settings("account"),
       // The text of the amber dot, or the narrow page.
-      ready: `${hasText("Sign-in methods")} && (innerWidth < 768 || ${hasText("1 needs sign-in")})`,
+      ready: `${hasText("Email and password only")} && (innerWidth < 768 || ${hasText("1 needs sign-in")})`,
     });
     await s.shoot("09-account-settings", "general", { path: settings("general"), ready: hasText("Time zone") });
     await s.shoot("09-account-settings", "agent-consent", {

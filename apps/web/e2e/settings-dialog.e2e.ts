@@ -80,7 +80,7 @@ it("hydrates, keeps the focus inside, and gives it back to the control that open
     execFileSync("agent-browser", ["--session", SESSION, ...args], { encoding: "utf8" });
   log("console", "--clear");
   log("errors", "--clear");
-  openSettings("settings=account", "Sign-in methods");
+  openSettings("settings=account", "Ways to sign in");
   expect(log("console") + log("errors")).not.toMatch(/hydrat|did not match|didn't match/i);
   for (const key of ["Shift+Tab", "Shift+Tab", ...Array<string>(20).fill("Tab")]) pressInside(key);
   b.press("Escape");
@@ -301,7 +301,7 @@ it("keeps the section of a link in view when the sections above it load later", 
   })()`;
   b.waitFor(inView);
   expect(b.js<boolean>(`${SETTINGS}.innerText.includes("Allowed senders")`)).toBe(false);
-  b.waitFor(`["Linked", "Allowed senders"].every((text) => ${SETTINGS}.innerText.includes(text))`);
+  b.waitFor(`["Email and password only", "Allowed senders"].every((text) => ${SETTINGS}.innerText.includes(text))`);
   settle();
   expect(b.js<boolean>(inView)).toBe(true);
   // After the User scrolls, a change of the page does not take the User back.
@@ -349,7 +349,7 @@ it("chooses from a list in a drawer with the mouse, and closes only the list", (
 
 it("finds a setting with `/`, and clears the search before it closes Settings", () => {
   const field = `${SETTINGS}?.querySelector('input[aria-label="Search settings"]')`;
-  openSettings("settings=account", "Sign-in methods");
+  openSettings("settings=account", "Ways to sign in");
   b.press("/");
   b.waitFor(`document.activeElement === ${field} && ${field}.value === ""`);
   typeText("theme");

@@ -13,6 +13,7 @@ import { PairDesktop } from "../computer";
 import { providerProblem, vendorLabel } from "./catalog";
 import { AccountPage, NotificationsSection } from "./pages/account";
 import { AddProviderPage } from "./pages/add-provider";
+import { AgentsPage } from "./pages/agents";
 import { AppDetailsPage } from "./pages/app";
 import { AppsPage, ConnectedAppsPage } from "./pages/apps";
 import { ComputersPage } from "./pages/computers";
@@ -21,6 +22,7 @@ import { AddMcpPage, McpReviewPage } from "./pages/mcp";
 import { ModelsBar, ModelsPage } from "./pages/models";
 import { ProviderBar, ProviderPage } from "./pages/provider";
 import { AddSkillPage, SkillPage, SkillReviewPage, SkillsPage, skillReviewKey } from "./pages/skills";
+import { SignInMethodsPage } from "./pages/sign-in-methods";
 import { UsagePage } from "./pages/usage";
 import { VaultPage } from "./pages/vault";
 import { useCached, type SettingsPage, type SettingsParams, type SettingsTab } from "./settings-tab";
@@ -101,6 +103,10 @@ const PairDescription = () =>
 /** Not `view`: the Bot Panel and Tasks have a parameter with that name on the page below Settings. */
 const CONNECTED_APPS = { show: "connected" };
 
+/** Detail pages of Account. */
+const SIGN_IN = { show: "sign-in" };
+const AGENTS = { show: "agents" };
+
 /** Settings → Models with the `Advanced` part open. */
 const ADVANCED = "advanced";
 
@@ -133,10 +139,21 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     label: "Account",
     description: "Your sign-in, email, and notifications on all devices.",
     icon: UserRound,
-    pages: [{ Page: AccountPage }],
+    pages: [
+      { Page: AccountPage },
+      {
+        when: SIGN_IN,
+        // `linkFailed` is the provider, and Better Auth adds `error` and `error_description`.
+        reads: ["edit", "linkFailed", "error", "error_description"],
+        title: "Ways to sign in",
+        Page: SignInMethodsPage,
+      },
+      { when: AGENTS, title: "Agents with access", Page: AgentsPage },
+    ],
     settings: [
       { label: "Name" },
-      { label: "Sign-in methods", words: ["Google", "GitHub", "password"] },
+      { label: "Ways to sign in", words: ["sign-in methods", "Google", "GitHub", "password"], params: SIGN_IN },
+      { label: "Agents with access", words: ["Coding Agent", "MCP"], params: AGENTS },
       { label: "Allowed senders", words: ["email", "Bot address"] },
       { label: "Notifications", words: ["alerts", "Needs you"] },
       { label: "Log out", words: ["sign out"] },
@@ -325,7 +342,6 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
       { label: "Connected Apps", params: CONNECTED_APPS },
       { label: "Composio key" },
       { label: "Add custom MCP", words: ["server"], params: { add: "mcp" } },
-      { label: "Agents with access", words: ["Coding Agent"] },
     ],
   },
   {

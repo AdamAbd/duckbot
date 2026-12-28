@@ -2,7 +2,7 @@
 
 [Account settings flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180807) · Code check 24 December 2026
 
-**Status:** The owner approved the layout and the four new functions on 24 December 2026. The layout is in the Figma library and in lanes 09.01, 09.04, and 09.08 to 09.12. The password reset and `Keep account` are in lanes 01.05 to 01.07. The milestones are still a proposal. No Development Plan board exists yet. The work has not started.
+**Status:** The owner approved the layout and the four new functions on 24 December 2026. The layout is in the Figma library and in lanes 09.01, 09.04, and 09.08 to 09.12. The password reset and `Keep account` are in lanes 01.05 to 01.07. The milestones are still a proposal. No Development Plan board exists yet. The first part of M41 (#217) is in the code: the short list, `Ways to sign in`, and `Agents with access`.
 
 **Goal:** The User sees who can enter the account, and can take the data or remove it.
 
@@ -39,13 +39,14 @@ Settings → Account is one short list. The name, the email, and the picture are
 |---|---|
 | Name | The User can change it. |
 | Picture | Not available. The app shows initials. |
-| Sign-in methods | Link and unlink work. Mobile and Desktop open the browser to link. |
+| Account page | A short list. A row shows only when its function exists, so `Where you're logged in` and `Download your data` do not show yet. `Delete account` shows, but it is off until M42. |
+| Sign-in methods | `Ways to sign in` links and unlinks. The server keeps one method that works. Mobile and Desktop open the web app to link (`Link on web`). With one method, a notice offers a second one. |
 | Password | The User can set the first password on the web, with a verified email and a sign-in from the last hour. No change and no reset exist. |
 | Devices | No list. `Log out` ends only the current session. |
-| Agents with access | In Settings → Apps. The User can remove an agent. |
+| Agents with access | In Settings → Account. A removed agent loses its access at once and gets no new token. |
 | Email for Bots | A section in `Account` with the addresses, the allowed senders, and `Add sender`. It moves to the `Email` tab ([M47](./phase-3-email.md)). |
 | Data download | Not available. |
-| Account deletion | The dialog says that deletion is not available. No API exists. |
+| Account deletion | The button is off. No API exists. |
 
 ## Decisions
 
@@ -57,7 +58,38 @@ The owner made these decisions on 24 December 2026.
 | OD-17.2 | How does a User return after a lost password? | With a reset link by email |
 | OD-10.11 | Where do the Bot addresses and allowed senders go? | In their own tab, `Email`. On 25 December 2026, this replaced the first decision, a row in `Account`. [M47](./phase-3-email.md) has the work |
 
+The owner made these decisions on 28 December 2026 ([#217](https://github.com/AdamAbd/duckbot/issues/217)).
+
+| Question | Decision |
+|---|---|
+| Where does the browser go after `Deny`? | Back to the agent, with the standard OAuth error `access_denied` |
+| When does the `Access denied` page show? | Only when the agent has no safe address, thus no address that it registered |
+| What is the label of a link action in the mobile app? | `Link on web`. The Desktop uses the same label |
+
 No open decision is left in this document.
+
+## Sign-in methods and agent access on the server
+
+The server makes each decision. The page only shows the answer. This is the behavior of Better Auth 1.7.30 and of Duck Bot (#217).
+
+**Link a method**
+
+- Better Auth reads the session from the database. The session can be old: a link needs no recent sign-in.
+- Better Auth keeps the User and the session in the state of the sign-in, and examines the session again when the provider answers.
+- A provider with a different email, without a verified email, or with an account that a different User linked does not link. Duck Bot does not turn on `allowDifferentEmails` and has no trusted provider.
+- An unlink is not a block. If the User signs in later with an unlinked provider that has the same verified email, Better Auth can link it again.
+
+**Unlink a method**
+
+- Better Auth needs a sign-in from the last day. If the session is older, it answers 403 and the page asks the User to sign in again.
+- Better Auth counts the methods and then deletes one, in two steps. Two requests at the same time can thus delete both. Duck Bot deletes the method in [one D1 statement](../../apps/web/src/server/sign-in-methods.ts) that also examines the other methods.
+- Only a method that works counts: a password, or a provider that the server has.
+
+**Access of an agent**
+
+- The consent is the source of truth. `/mcp` examines it for each request, and refuses an access token from before the consent.
+- Better Auth does not examine the consent when an agent uses an authorization code or a refresh token. `Remove` thus deletes the consent, the tokens, and the codes that are not used yet, in [one transaction](../../apps/web/src/server/agent-access.ts). A check after each new token stops a request that ran at the same time.
+- `Deny` keeps an access that the User gave to the same agent before. `Remove` ends it.
 
 ---
 
@@ -73,7 +105,7 @@ No open decision is left in this document.
 - In Better Auth 1.7.30, the `/list-sessions` route needs a sign-in from the last day. Read the list in a Duck Bot route, so that the page opens without a new sign-in.
 - Do not send a session token to the client in the list. Use a separate ID.
 - Change the password with the current password. `Log out my other devices` is on by default.
-- Move `Agents with access` from Apps to Account.
+- Move `Agents with access` from Apps to Account. Done in #217.
 - Add `Forgot password?` to the sign-in form. The User enters an email and gets a link. The link works one time and for 1 hour.
 - Show the same text for each email, so that nobody can find out who has an account. Limit how often a person can ask for a link.
 - A password reset ends all sessions.
@@ -87,12 +119,12 @@ No open decision is left in this document.
 - [ ] After `Log out all`, each other device shows the sign-in page on its next request. This device stays logged in.
 - [ ] A Routine and an active Run continue after a log out.
 - [ ] A wrong current password changes nothing and keeps the text of the new password.
-- [ ] The server refuses to unlink the last sign-in method.
+- [x] The server refuses to unlink the last sign-in method, also when two requests come at the same time (#217).
 - [ ] The device list contains no session token.
 - [ ] A phone that is logged out from a different device gets no notification.
 - [ ] A reset link works one time. A used or old link shows `This link has expired` and changes nothing.
 - [ ] The reset page shows the same text for an email with an account and an email without one.
-- [ ] A removed agent gets no new access token. Its next call to `/mcp` fails.
+- [x] A removed agent gets no new access token. Its next call to `/mcp` fails (#217).
 
 ## M42: Download and delete
 
