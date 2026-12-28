@@ -1,4 +1,11 @@
-import { BotSettings, isNothingToReport, NEW_BOT_POLICY, plainMarkdown, type BotRole, type MessagePart } from "@duckbot/domain";
+import {
+  BotSettings,
+  isNothingToReport,
+  NEW_BOT_POLICY,
+  plainMarkdown,
+  type BotRole,
+  type MessagePart,
+} from "@duckbot/domain";
 
 export const DEFAULT_SETTINGS_INPUT = { policy: NEW_BOT_POLICY, heartbeat: {}, runLimit: {} };
 

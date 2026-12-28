@@ -56,6 +56,21 @@ describe("Composer", () => {
     expect(editor.getMarkdown()).toBe("**bold** and `code`");
   });
 
+  it("closes the open list with the first Esc, and removes the Quote with the second", async () => {
+    const onRemoveQuote = vi.fn();
+    const { type, key } = await setup({
+      quote: { text: "Friday" },
+      onRemoveQuote,
+      mentionItems: [{ id: "gmail", label: "Gmail", group: "Apps" }],
+    });
+    type("@g");
+    await screen.findByRole("option");
+    key("Escape");
+    expect(onRemoveQuote).not.toHaveBeenCalled();
+    key("Escape");
+    expect(onRemoveQuote).toHaveBeenCalledOnce();
+  });
+
   it("turns `- ` into a list and Enter stays inside the list", async () => {
     const { editor, type, key, onSubmit } = await setup();
     type("- one");

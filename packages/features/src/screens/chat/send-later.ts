@@ -1,8 +1,9 @@
 import type { ApiClient } from "@duckbot/data";
 import { onlineManager } from "@tanstack/react-query";
 import type { UserText } from "../../app/user-text";
-import { BotSocket, projectProps } from "./bot-socket";
-import type { ChatUploads, MessageProject } from "./chat-uploads";
+import { BotSocket, messageProps } from "./bot-socket";
+import type { ChatUploads, OutgoingMessage } from "./chat-uploads";
+import { quoteKey } from "./quote-draft";
 
 /** Time for the frame to leave before the socket closes. */
 const CLOSE_MS = 2_000;
@@ -22,7 +23,7 @@ export interface KeepSendingOptions {
   bot: string;
   bearer: boolean;
   /** Takes the held message, one time. */
-  take: () => { text: string; project?: MessageProject } | null;
+  take: () => Pick<OutgoingMessage, "text" | "project" | "quote"> | null;
   onEnd: () => void;
 }
 
@@ -78,8 +79,9 @@ export function keepSending(options: KeepSendingOptions): void {
       if (status !== "open" || socket !== own || !userText.isOpen) return;
       const message = take();
       if (!message) return;
-      own.sendText({ text: message.text, forwardedProps: projectProps(message.project) });
+      own.sendText({ text: message.text, forwardedProps: messageProps(message) });
       userText.set(draftKey, "");
+      userText.set(quoteKey(draftKey), "");
       socket = null;
       stop();
       setTimeout(() => own.stop(), CLOSE_MS);

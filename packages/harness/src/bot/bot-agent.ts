@@ -672,14 +672,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       .where(and(eq(schema.turns.threadId, threadId), eq(schema.turns.status, "working")))
       .get();
     if (working && this.active.has(working.runId)) {
-      const msg = this.appendMessage(
-        threadId,
-        "user",
-        [userText(text, quote)],
-        working.runId,
-        undefined,
-        "waiting",
-      );
+      const msg = this.appendMessage(threadId, "user", [userText(text, quote)], working.runId, undefined, "waiting");
       this.broadcast(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId, messageId: msg.id }));
       this.broadcast(
         encodeSyncEvent(SYNC_EVENTS.steer, { threadId, runId: working.runId, messageId: msg.id, delivery: "waiting" }),

@@ -1,5 +1,5 @@
 import { ApiError, type ApiClient, type PickedChatFile } from "@duckbot/data";
-import { ChatFile, MAX_CHAT_FILES } from "@duckbot/domain";
+import { ChatFile, MAX_CHAT_FILES, type Quote } from "@duckbot/domain";
 import { splitFileNames } from "@duckbot/ui";
 
 /** `waiting`: no connection. The upload starts by itself when the connection returns. */
@@ -36,6 +36,8 @@ export interface OutgoingMessage {
   /** File Names are tokens (`fileNameToken`), so the removal of a file also removes its name. */
   text: string;
   project?: MessageProject;
+  /** What the message replies to. */
+  quote?: Quote | undefined;
   /** The Composer still shows the text, so it must become empty when the message goes out. */
   kept?: boolean;
 }

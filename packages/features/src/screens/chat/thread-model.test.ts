@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   buildThread,
   firstNewIndex,
+  itemOfMessage,
   lastUserMessage,
   approvalDescription,
   approvalResult,
@@ -474,6 +475,7 @@ describe("buildThread", () => {
     expect(bot.after).toEqual([
       {
         kind: "text",
+        messageId: "live",
         react: { messageId: "live" },
         message: expect.objectContaining({ text: "Ech", streaming: true }),
       },
@@ -481,6 +483,20 @@ describe("buildThread", () => {
     expect(bot.trace).toMatchObject({ state: "working", label: "Stopping…" });
     expect(items[2]).toMatchObject({ pending: true, text: "next" });
     expect(lastUserMessage(items)).toBeNull();
+  });
+
+  it("keeps the Quote of a message, and finds the original while it is in the thread", () => {
+    const quote = { messageId: "a1", author: "bot" as const, kind: "message" as const, text: "Echo: hi" };
+    const u1 = msg("u1", "user", "hi", "r1", 1);
+    const u2 = msg("u2", "user", "Why?", "r2", 5, { parts: [{ type: "text", content: "Why?", quote }] });
+    const turns = [turn("r1", "done", 1), turn("r2", "done", 5)];
+    const items = buildThread(input({ messages: [u1, msg("a1", "assistant", "Echo: hi", "r1", 2), u2], turns }));
+    expect(items.map((i) => i.kind === "user" && i.quote)).toEqual([undefined, false, quote]);
+    expect(itemOfMessage(items, "a1")).toBe(items[1]);
+    expect(itemOfMessage(items, "u1")).toBe(items[0]);
+    // `Retry` made a new reply with a new id.
+    const retried = buildThread(input({ messages: [u1, msg("a2", "assistant", "Echo: hi", "r1", 2), u2], turns }));
+    expect(itemOfMessage(retried, "a1")).toBeUndefined();
   });
 
   describe("a reply that ended, before its saved message is loaded", () => {

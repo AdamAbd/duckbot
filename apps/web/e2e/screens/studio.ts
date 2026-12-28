@@ -153,7 +153,7 @@ export class Studio {
   }
 
   /** Send a chat message as the User. Returns the Run ID. */
-  async send(bot: string, text: string): Promise<string> {
+  async send(bot: string, text: string, forwardedProps: object = {}): Promise<string> {
     let socket = this.sockets.get(bot);
     if (!socket) {
       const { ticket } = await this.api.wsTicket(bot);
@@ -174,15 +174,15 @@ export class Studio {
         tools: [],
         context: [],
         state: {},
-        forwardedProps: {},
+        forwardedProps,
       }),
     );
     return runId;
   }
 
   /** Send a chat message and wait until the Bot finishes. */
-  async ask(bot: string, text: string): Promise<void> {
-    const runId = await this.send(bot, text);
+  async ask(bot: string, text: string, forwardedProps: object = {}): Promise<void> {
+    const runId = await this.send(bot, text, forwardedProps);
     await until(async () =>
       (await this.api.listTurns(bot)).some(
         (t) => t.runId === runId && ["done", "failed", "stopped"].includes(t.status),

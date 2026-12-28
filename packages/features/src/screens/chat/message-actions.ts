@@ -20,6 +20,7 @@ export const copySelection: MessageAction = {
  */
 export function messageActions({
   react,
+  onReply,
   text,
   source,
   onlyFiles = false,
@@ -29,6 +30,8 @@ export function messageActions({
 }: {
   /** Not for a message that the server does not have yet. */
   react?: ReactionPicker | undefined;
+  /** `words`: the User selected them in the message. Not for a message that the server does not have yet. */
+  onReply?: ((words?: string) => void) | undefined;
   /** The full message as Markdown. Leave it out while the reply streams. */
   text?: string | undefined;
   /** The Markdown for rich text, if it is not `text`. In it, the file names cannot become Markdown. */
@@ -45,6 +48,18 @@ export function messageActions({
   return [
     ...(react
       ? ([{ id: "react", label: "React", places: ["bar"], shortcut: "e", picker: react }] satisfies MessageAction[])
+      : []),
+    ...(onReply
+      ? ([
+          {
+            id: "reply",
+            label: "Reply",
+            places: ["bar", "touch", "selection"],
+            shortcut: "r",
+            movesFocus: true,
+            onAction: (part) => onReply(part?.text),
+          },
+        ] satisfies MessageAction[])
       : []),
     ...(text
       ? ([

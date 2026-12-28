@@ -13,6 +13,7 @@ import {
   type ChatMessage,
   type CodingPlace,
   type CodingRun,
+  type Quote,
   type Reaction,
   type TurnState,
   type WorkStep as DomainStep,
@@ -52,6 +53,7 @@ export interface PendingUserMessage {
   /** Run id the client chose for the frame. */
   runId: string;
   text: string;
+  quote?: Quote | undefined;
   createdAt: number;
 }
 
@@ -94,6 +96,7 @@ export interface UserItem {
   kind: "user";
   id: string;
   text: string;
+  quote?: Quote | undefined;
   /** Files that the Bot could not read in full, by file id (server truth). */
   fileStates?: Readonly<Record<string, ChatFileState>>;
   waiting: boolean;
@@ -108,6 +111,8 @@ export type BotSegment =
   | {
       kind: "text";
       message: ChatMessageData;
+      /** The saved message, or the one that the server saves at the end of the stream. */
+      messageId: string;
       react?: { messageId: string; reactions?: readonly Reaction[] | undefined };
     }
   | { kind: "approval"; approval: ApprovalView & { status: Approval["status"] } }
@@ -267,12 +272,12 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
     byRun.set(runId, [...(byRun.get(runId) ?? []), ...segments]);
   };
   const thinkingByTool = new Map<string, string>();
-  const textOf = (msg: SourceMessage, streaming: boolean): BotSegment[] => {
+  const textOf = (msg: SourceMessage, streaming: boolean, messageId = msg.id): BotSegment[] => {
     const turn = mapAssistantMessage(msg, { running: streaming });
     for (const step of turn.trace?.steps ?? []) {
       if (step.thinkingBefore) thinkingByTool.set(step.id, step.thinkingBefore);
     }
-    return turn.messages.map((m) => ({ kind: "text" as const, message: m }));
+    return turn.messages.map((m) => ({ kind: "text" as const, message: m, messageId }));
   };
 
   /** Returns the bubble that got the reactions, so a later part of a streaming reply can take them over. */
@@ -291,6 +296,7 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
         kind: "user",
         id: m.id,
         text: m.parts.map((p) => (p.type === "text" ? p.content : "")).join(""),
+        quote: m.parts.map((p) => (p.type === "text" ? p.quote : undefined)).find(Boolean),
         fileStates: Object.assign({}, ...m.parts.map((p) => (p.type === "text" ? p.fileStates : undefined))),
         waiting: m.delivery === "waiting" && !input.readIds.has(m.id),
         pending: false,
@@ -332,8 +338,8 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
     const ended = turn !== undefined && !ACTIVE.has(turn.status);
     if (ended && (turn.status !== "done" || savedReplies.has(o.runId) || isGone(turn))) continue;
     const item = replyItemFor(o.runId, input.now, o.id);
-    const segments = textOf(o, !ended);
     const replyId = replyIds.get(o.runId) ?? o.id;
+    const segments = textOf(o, !ended, replyId);
     const bubble = addReactions(segments, replyId, input.liveReactions?.[replyId]);
     const before = reactable.get(o.runId);
     if (bubble && before?.kind === "text") delete before.react;
@@ -363,6 +369,7 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
       kind: "user",
       id: `pending:${p.runId}`,
       text: p.text,
+      quote: p.quote,
       waiting: false,
       pending: true,
       createdAt: p.createdAt,
@@ -560,6 +567,15 @@ function lineageSteps(lineage: readonly AnyTurn[], lastStatus: AnyTurn["status"]
   }
   if (lastStatus !== "stopped") return out;
   return out.map((s) => (s.status === "pending" || s.status === "running" ? { ...s, status: "stopped" } : s));
+}
+
+/** The item that shows a message, or `undefined` when `Retry` or `Edit` deleted it. */
+export function itemOfMessage(items: readonly ThreadItem[], messageId: string): ThreadItem | undefined {
+  return items.find((i) =>
+    i.kind === "bot"
+      ? [...i.before, ...i.after].some((s) => isBubble(s) && s.kind === "text" && s.messageId === messageId)
+      : i.id === messageId,
+  );
 }
 
 /** The persisted User message that `↑` / Edit may change: the last one, when the Bot is idle. */

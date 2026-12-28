@@ -10,14 +10,7 @@ import { splitFileNames, toast, type ChatAttachmentData } from "@duckbot/ui";
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useUserText } from "../../app/config";
-import {
-  ChatUploads,
-  totalPercent,
-  uploadPercent,
-  type ChatUpload,
-  type MessageProject,
-  type OutgoingMessage,
-} from "./chat-uploads";
+import { ChatUploads, totalPercent, uploadPercent, type ChatUpload, type OutgoingMessage } from "./chat-uploads";
 import { chatFileQueryKey, createObjectUrl, fileMeta, revokeObjectUrl } from "./file-content";
 import { keepSending, keptUploads, stopKeeping } from "./send-later";
 
@@ -97,6 +90,9 @@ function tileOf(upload: ChatUpload): ChatAttachmentData {
   };
 }
 
+/** A message with its files in the text (`withFileNames`). */
+export type ReadyMessage = Pick<OutgoingMessage, "text" | "project" | "quote">;
+
 export interface ChatFilesOptions {
   /** The chat has a connection. */
   connected?: boolean;
@@ -105,7 +101,7 @@ export interface ChatFilesOptions {
   /** Key of the draft text in `UserText`. */
   draftKey: string;
   /** Sends one message with its files. It gets each message one time. */
-  onSend: (text: string, project?: MessageProject) => void;
+  onSend: (message: ReadyMessage) => void;
 }
 
 /**
@@ -165,6 +161,7 @@ export function useChatFiles(bot: string, { connected = true, open = true, draft
       return {
         text: withFileNames(splitFileNames(message.text), message.files),
         project: message.project,
+        quote: message.quote,
         kept: message.kept,
       };
     };
@@ -173,7 +170,7 @@ export function useChatFiles(bot: string, { connected = true, open = true, draft
       const message = take();
       // The User signed out in another tab during the wait, and its event is late.
       if (message?.kept && !userText.isOpen) return;
-      if (message) live.current(message.text, message.project);
+      if (message) live.current(message);
     });
     return () => {
       uploads.forgetRemoved();

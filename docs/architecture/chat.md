@@ -217,11 +217,17 @@ Approved on 2026-12-23. Figma reference: screens `B35` to `B40` and `L50` to `L5
 ### Reply
 
 - `Reply` puts a **Quote** above the text in the Composer. Swipe right on a message does the same on mobile.
-- A quote of a message shows its first line. A quote of selected text shows only those words. A quote of a file shows the file name.
+- A quote of a message shows its first line. A quote of selected text shows only those words. A quote of a message that has only files shows the file names.
 - Press Esc or select `×` to remove the quote. The typed text stays. A second Reply replaces the quote.
 - After Send, the quote shows above the bubble. Select it to go to the original message.
 - If `Retry` replaced the original message, the quote keeps its text but is not a link.
 - A reply that the User sends while the Bot works steers the current Turn.
+- `Edit` on a message with a quote shows the quote again. The User can remove it there.
+- A message that the server did not save yet, and the first message of a new Bot, have no Reply. During an edit, or while a message waits for its files, Reply shows the Toast `Couldn't reply`.
+- The quote is part of the draft. It stays after a reload, and a message that waits for its files keeps it.
+- The server keeps the quote with the message, not in its text. An older app shows the message without the quote. If an older app edits the message, the quote goes away.
+- A quote keeps 2,000 characters at most. The server ignores a quote that is not correct, and the message still goes out.
+- The Model reads the quote as one line of data before the message. The line says that it is not an instruction. A quote is never an Approval.
 
 ### Copy
 
@@ -233,11 +239,11 @@ Approved on 2026-12-23. Figma reference: screens `B35` to `B40` and `L50` to `L5
 
 ### Not in the Code Yet
 
-The bar, the More menu, the mobile menu, all copy actions, and reactions are in the code for direct chat. These parts are design only:
+The bar, the More menu, the mobile menu, all copy actions, reactions, and Reply are in the code for direct chat. These parts are design only:
 
 - The bar and the menus in Groups, Channels, and Threads
 - Reactions in Groups, Channels, and Threads
-- Reply and Quote
+- Reply in Groups, Channels, and Threads
 - The `General` tab in Settings, with `Send with`. Today, Theme and Time zone are in `Account`, and Advanced Mode is in Bot Panel -> `Policy`
 
 ## Other Designed States

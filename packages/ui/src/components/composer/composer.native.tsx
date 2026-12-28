@@ -11,6 +11,7 @@ import { useUniwind } from "uniwind";
 import { COLOR, Icon, Text, cn } from "../../lib/rn";
 import { AttachmentTile, AttachmentTiles } from "../chat/attachment-tile.native";
 import { ProgressRing } from "../chat/progress-ring.native";
+import { Quote } from "../chat/quote.native";
 import { Button } from "../ui/button.native";
 import { AddFilesDrawer } from "./add-files-drawer.native";
 import ComposerEditor, { type ComposerEditorRef, type EditorStatus, type EditorTrigger } from "./composer-editor.dom";
@@ -70,6 +71,8 @@ export function Composer({
   onOpenAttachment,
   onRemoveAttachment,
   onRetryAttachment,
+  quote,
+  onRemoveQuote,
   mentionItems = [],
   skillItems = [],
   onEditLast,
@@ -152,7 +155,7 @@ export function Composer({
   const canSend = !disabled && !failed && !locked && (!empty || attachments.length > 0);
   const running = state === "running";
   const multiline = useFallback ? text.includes("\n") || text.length > 40 : height > 44 || status.multiline;
-  const expanded = attachments.length > 0 || multiline;
+  const expanded = attachments.length > 0 || quote !== undefined || multiline;
 
   const known = [...knownFiles(mentionItems)].join(" ");
   // The same array until the files change: it goes over the bridge.
@@ -187,6 +190,13 @@ export function Composer({
     live.current.onChange?.("");
     editor.current?.clear();
   }, [clearKey]);
+
+  const shownQuote = React.useRef(quote);
+  React.useEffect(() => {
+    if (shownQuote.current === quote) return;
+    shownQuote.current = quote;
+    if (quote) editor.current?.focus();
+  }, [quote]);
   return (
     <View
       className={cn(
@@ -211,6 +221,7 @@ export function Composer({
             expanded ? "rounded-surface p-2" : "rounded-control px-2 py-[3px]",
           )}
         >
+          {quote ? <Quote text={quote.text} disabled={locked} onRemove={() => onRemoveQuote?.()} /> : null}
           {attachments.length > 0 ? (
             <AttachmentTiles>
               {attachments.map((a) => (

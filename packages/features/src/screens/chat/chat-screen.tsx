@@ -15,7 +15,10 @@ import {
   interactiveBrain,
   keepFileNames,
   mustReadApproval,
+  quoteOf,
   splitChatFiles,
+  type Quote as QuoteData,
+  type QuoteSource,
   withFileNames,
 } from "@duckbot/domain";
 import { ProjectPicker } from "../computer/project-picker";
@@ -40,6 +43,7 @@ import {
   FileDropOverlay,
   FieldDescription,
   PLATFORM,
+  Quote,
   JumpButton,
   MessageList,
   ModelError,
@@ -73,6 +77,7 @@ import {
   buildThread,
   dockedDescription,
   firstNewIndex,
+  itemOfMessage,
   lastBubble,
   lastUserMessage,
   messageText,
@@ -81,6 +86,7 @@ import {
   type ThreadItem,
 } from "./thread-model";
 import { copySelection, messageActions } from "./message-actions";
+import { useQuoteDraft } from "./quote-draft";
 import { useReactions } from "./reaction-outbox";
 import { composerText } from "./composer-text";
 import { useSeenMessages } from "../bots/contacts";
@@ -163,10 +169,11 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   }, [mutating, refetchApps, refetchSkills]);
   const listRef = useRef<MessageListHandle>(null);
   const [view, setView] = useState<MessageListView>({ visibleIds: [], atEnd: true });
-  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+  const [editing, setEditing] = useState<{ id: string; text: string; quote?: QuoteData | undefined } | null>(null);
   const [preview, setPreview] = useState<PreviewFile | null>(null);
   const draftKey = `bot.${bot}`;
   const draftStore = useComposerDraft(draftKey);
+  const [quote, setQuote] = useQuoteDraft(draftKey);
   /** The message in the editor. The Composer shows its File Names as tokens. */
   const original = useMemo(() => {
     if (!editing) return null;
@@ -177,10 +184,12 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
     connected: chat.status !== "reconnecting",
     open: chat.status === "open",
     draftKey,
-    onSend: (text, project) => {
+    onSend: (message) => {
       draftStore.clear();
+      setQuote(undefined);
       setDraft(null);
-      if (text.trim()) leaveOnboarding(() => chat.send(text.trim(), project));
+      const text = message.text.trim();
+      if (text) leaveOnboarding(() => chat.send({ ...message, text }));
     },
   });
   const [newReply, setNewReply] = useState(false);
@@ -189,6 +198,20 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   const dropRef = useRef<HTMLDivElement>(null);
   const dragCounter = useRef(0);
   const [dragging, setDragging] = useState(false);
+  const changeQuote = (next: QuoteData | undefined) => {
+    uploads.touch();
+    setQuote(next);
+  };
+  const replyTo = (source: QuoteSource) => (words?: string) => {
+    if (editing || uploads.sending) {
+      toast.error("Couldn't reply", {
+        description: editing ? "Send or cancel your edit first." : "Your message waits for its files. Cancel it first.",
+      });
+      return;
+    }
+    const next = quoteOf(source, words);
+    if (next) changeQuote(next);
+  };
   /** The Composer cannot take files during an edit or a wait. */
   const addFiles = (files: File[]) => {
     const reason = editing
@@ -299,7 +322,11 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   );
 
   const [draft, setDraft] = useState<string | null>(null);
-  const [projectPrompt, setProjectPrompt] = useState<{ text: string; kept?: boolean } | null>(null);
+  const [projectPrompt, setProjectPrompt] = useState<{
+    text: string;
+    quote?: QuoteData | undefined;
+    kept?: boolean;
+  } | null>(null);
   const composerKey = editing ? `edit-${editing.id}` : draft !== null ? "restored" : "compose";
   const { endUndo } = uploads;
   useEffect(() => endUndo(), [endUndo, composerKey, projectPrompt]);
@@ -311,13 +338,14 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   const sendText = (text: string) => {
     const trimmed = text.trim();
     if (!trimmed) return;
-    leaveOnboarding(() => chat.send(trimmed));
+    leaveOnboarding(() => chat.send({ text: trimmed }));
   };
 
   const onSubmit = (message: ComposerSubmit) => {
     if (editing && original) {
       const text = composerText(message.markdown);
-      if (text || original.files.length) chat.edit(editing.id, withFileNames(splitFileNames(text), original.files));
+      if (text || original.files.length)
+        chat.edit(editing.id, withFileNames(splitFileNames(text), original.files), editing.quote);
       setEditing(null);
       return;
     }
@@ -337,12 +365,14 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         (!settings.data.workingFolder &&
           /\b(repo(sitory)?|codebase|pull request|project|proyek|fix (the )?bug|perbaiki bug)\b/i.test(text)))
     ) {
-      setProjectPrompt({ text: withoutProject(text), kept });
+      // As the text, the Quote leaves the Composer, unless the Composer keeps them.
+      setProjectPrompt({ text: withoutProject(text), quote, kept });
+      if (!kept) setQuote(undefined);
       return;
     }
     // The open picker is for the text that this message has now.
     if (projectPrompt?.kept) setProjectPrompt(null);
-    uploads.send({ text, kept });
+    uploads.send({ text, quote, kept });
     if (kept) leaveOnboarding();
   };
 
@@ -405,6 +435,11 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
             reactions={react?.reactions}
             actions={messageActions({
               react: react?.picker,
+              onReply: replyTo({
+                messageId: segment.messageId,
+                author: "bot",
+                text: messageText(segment.message.text),
+              }),
               text: segment.message.streaming ? undefined : messageText(segment.message.text),
               ...more,
             })}
@@ -501,6 +536,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
     const react = item.pending ? undefined : reactionsOf(item.id, item.reactions);
     const actions = messageActions({
       react: react?.picker,
+      onReply: item.pending ? undefined : replyTo({ messageId: item.id, author: "user", text, files }),
       text: text || files.map((f) => f.name).join(", "),
       source: files.some((f) => f.at)
         ? fileNameParts(text, files)
@@ -512,13 +548,17 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         isLast && idle && !item.pending && !item.waiting && !uploads.sending
           ? () => {
               draftStore.flush();
-              setEditing(editing?.id === item.id ? null : { id: item.id, text: item.text });
+              setEditing(editing?.id === item.id ? null : { id: item.id, text: item.text, quote: item.quote });
             }
           : undefined,
     });
     const attachments = <SentFiles bot={bot} files={files} states={item.fileStates} onOpen={setPreview} />;
+    const original = item.quote && itemOfMessage(items, item.quote.messageId);
     return (
       <ChatTurn>
+        {item.quote ? (
+          <Quote text={item.quote.text} onSelect={original && (() => listRef.current?.scrollToItem(original.id))} />
+        ) : null}
         {text ? (
           <>
             {attachments}
@@ -580,6 +620,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
           const text = promptText(projectPrompt.text);
           draftStore.onChange(text);
           setDraft(text);
+          if (!quote) setQuote(projectPrompt.quote);
         }
         setProjectPrompt(null);
       }}
@@ -588,12 +629,14 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         const current = draftStore.getCurrent();
         if (projectPrompt.kept) {
           // The User can change the text while the picker is open.
-          uploads.send({ text: withoutProject(composerText(current)), project, kept: true });
+          uploads.send({ text: withoutProject(composerText(current)), project, quote, kept: true });
           return;
         }
         const { text } = projectPrompt;
         if (uploads.uploads.every((u) => u.status === "ready")) {
-          uploads.send({ text, project });
+          uploads.send({ text, project, quote: projectPrompt.quote });
+          // The Composer can have a Quote for the next message.
+          if (quote) setQuote(quote);
           return;
         }
         // The User added files after Send: the text goes back to the Composer, and waits with them.
@@ -601,8 +644,10 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         draftStore.onChange(draftText);
         draftStore.flush();
         setDraft(draftText);
+        const both = quote ?? projectPrompt.quote;
+        setQuote(both);
         // With new text in the Composer, the User selects Send again.
-        if (!current) uploads.send({ text, project, kept: true });
+        if (!current) uploads.send({ text, project, quote: both, kept: true });
       }}
     />
   ) : handoffs.length > 0 ? (
@@ -719,6 +764,8 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
           mentionItems={[...fileItems, ...appItems]}
           skillItems={skillItems}
           attachments={editing ? undefined : uploads.files}
+          quote={editing ? editing.quote : quote}
+          onRemoveQuote={() => (editing ? setEditing({ ...editing, quote: undefined }) : changeQuote(undefined))}
           onAttach={addFiles}
           attachOff={Boolean(editing)}
           onOpenAttachment={(id) => {
@@ -739,7 +786,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
             idle && lastUser && !uploads.sending
               ? () => {
                   draftStore.flush();
-                  setEditing({ id: lastUser.id, text: lastUser.text });
+                  setEditing({ id: lastUser.id, text: lastUser.text, quote: lastUser.quote });
                 }
               : undefined
           }

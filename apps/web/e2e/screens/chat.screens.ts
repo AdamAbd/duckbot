@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { withChatFiles, withFileNames, type ChatFile } from "@duckbot/domain";
+import { quoteOf, withChatFiles, withFileNames, type ChatFile } from "@duckbot/domain";
 import { afterAll, beforeAll, describe, it } from "vite-plus/test";
 import { startServers } from "../servers";
 import { COS, PASSWORD, Studio, hasText, until } from "./studio";
@@ -126,6 +126,26 @@ describe("Chat and replies", () => {
         s.browser.waitFor(`!!document.querySelector('[data-slot="lifted-message"]')`);
       },
     });
+    await s.shoot("02-chat-and-replies", "selected-text", {
+      ...conversation,
+      prepare: () => {
+        s.browser.js(
+          `(() => { getSelection().selectAllChildren([...document.querySelectorAll('[data-sender="bot"] strong')].at(-1)); return true; })()`,
+        );
+        s.browser.waitFor(`document.querySelector('[data-slot="message-selection-bar"]')?.textContent === "ReplyCopy"`);
+      },
+    });
+    await s.shoot("02-chat-and-replies", "reply-quote", {
+      ...conversation,
+      prepare: () => {
+        s.browser.js(
+          `[...document.querySelectorAll('[data-sender="bot"] [data-slot="message-actions"]')].at(-1).focus() ?? true`,
+        );
+        s.browser.press("r");
+        s.browser.waitFor(`!!document.querySelector('[data-slot="composer"] [data-slot="quote"]')`);
+        s.browser.typeInComposer("Which one is cheaper?");
+      },
+    });
     const [question, reply] = (await s.api.listMessages(COS)).slice(-2);
     await s.api.setReaction(COS, question!.id, "👀");
     await s.api.setReaction(COS, reply!.id, "👍");
@@ -175,6 +195,12 @@ describe("Chat and replies", () => {
           s.browser.waitFor(menu);
         }
       },
+    });
+    const quote = quoteOf({ messageId: reply!.id, author: "bot", text: "The first tool costs $12 for each person." });
+    await s.ask(COS, "Which one is cheaper?", { duckbotQuote: quote });
+    await s.shoot("02-chat-and-replies", "sent-quote", {
+      path: chat(COS),
+      ready: `!!document.querySelector('button[data-slot="quote"]') && ${hasText("Duck Bot quote")}`,
     });
     await s.ask(COS, "/fail");
     await s.shoot("02-chat-and-replies", "failed-step", { path: chat(COS), ready: hasText("/fail") });
