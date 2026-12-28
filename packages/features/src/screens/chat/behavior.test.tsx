@@ -36,19 +36,24 @@ function wrapperFor(methods: Parameters<typeof fakeClient>[0]) {
     return <Providers client={client}>{children}</Providers>;
   };
 }
+const OPTIONS = { draftKey: "bot.bot", onSend: () => {} };
 it("retains the draft on failure and sends the uploaded reference only once after Retry", async () => {
   const call = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(file);
-  const { result } = renderHook(() => useChatFiles("bot"), { wrapper: wrapperFor({ uploadChatFile: call }) });
+  const onSend = vi.fn();
+  const { result } = renderHook(() => useChatFiles("bot", { ...OPTIONS, onSend }), {
+    wrapper: wrapperFor({ uploadChatFile: call }),
+  });
   await act(async () => result.current.attach([source]));
   expect(result.current.files[0]?.state).toBe("error");
-  expect(result.current.consume("draft")).toBeNull();
+  act(() => result.current.send({ text: "draft" }));
+  expect(onSend).not.toHaveBeenCalled();
   await act(async () => result.current.retry(result.current.files[0]!.id));
   expect(call).toHaveBeenLastCalledWith("bot", expect.objectContaining({ data: "b2s=" }), expect.anything());
   // The same id: the server stores one file.
   expect(call.mock.calls[1]![1].id).toBe(call.mock.calls[0]![1].id);
-  act(() => {
-    expect(splitChatFiles(result.current.consume("")!)).toEqual({ text: "", files: [file] });
-  });
+  act(() => result.current.send({ text: "" }));
+  expect(onSend).toHaveBeenCalledOnce();
+  expect(splitChatFiles(onSend.mock.calls[0]![0] as string)).toEqual({ text: "", files: [file] });
   expect(result.current.files).toHaveLength(0);
 });
 it("deletes a late upload after removal", async () => {
@@ -57,7 +62,7 @@ it("deletes a late upload after removal", async () => {
     resolve = r;
   });
   const removeChatFile = vi.fn().mockResolvedValue({ ok: true });
-  const { result } = renderHook(() => useChatFiles("bot"), {
+  const { result } = renderHook(() => useChatFiles("bot", OPTIONS), {
     wrapper: wrapperFor({ uploadChatFile: () => promise, removeChatFile }),
   });
   await act(async () => result.current.attach([source]));
@@ -70,7 +75,7 @@ it("deletes a late upload after removal", async () => {
 });
 it("keeps the first four files and tells how many it did not add", async () => {
   const error = vi.spyOn(toast, "error");
-  const { result } = renderHook(() => useChatFiles("bot"), {
+  const { result } = renderHook(() => useChatFiles("bot", OPTIONS), {
     wrapper: wrapperFor({ uploadChatFile: () => new Promise(() => {}) }),
   });
   const files = [1, 2, 3, 4, 5, 6].map(
@@ -91,7 +96,7 @@ it("keeps the draft files and tells the User when the camera is off", async () =
     pickChatFiles: () => Promise.reject(new PickPermissionError("camera")),
   };
   const Outer = wrapperFor({ uploadChatFile: async () => file });
-  const { result } = renderHook(() => useChatFiles("bot"), {
+  const { result } = renderHook(() => useChatFiles("bot", OPTIONS), {
     wrapper: ({ children }: { children: ReactNode }) => (
       <Outer>
         <PlatformProvider platform={platform}>{children}</PlatformProvider>
@@ -110,7 +115,7 @@ it("waits without a connection, starts one time when it returns, and stops at si
   );
   const client = fakeClient({ me: async () => ({ user: USER, bots: [] }), uploadChatFile });
   const storage = fakeStorage(new Map());
-  const { result, rerender } = renderHook(({ connected }) => useChatFiles("bot", connected), {
+  const { result, rerender } = renderHook(({ connected }) => useChatFiles("bot", { ...OPTIONS, connected }), {
     initialProps: { connected: false },
     wrapper: ({ children }: { children: ReactNode }) => (
       <Providers client={client}>
@@ -167,7 +172,10 @@ it("keeps event choices available without device permission and locks Desktop Ru
 });
 it("accepts a text file without a MIME type and rejects empty or oversized files before reading them", async () => {
   const call = vi.fn().mockResolvedValue(file);
-  const { result } = renderHook(() => useChatFiles("bot"), { wrapper: wrapperFor({ uploadChatFile: call }) });
+  const onSend = vi.fn();
+  const { result } = renderHook(() => useChatFiles("bot", { ...OPTIONS, onSend }), {
+    wrapper: wrapperFor({ uploadChatFile: call }),
+  });
   const error = vi.spyOn(toast, "error");
   const read = vi.fn();
   const empty = { name: "empty.txt", size: 0, type: "", arrayBuffer: read } as unknown as File;
@@ -204,7 +212,7 @@ it("retries the same account event after a failed save without requesting device
   await waitFor(() => expect(screen.queryByRole("button", { name: "Retry saving preferences" })).toBeNull());
 });
 
-it("creates blob preview URLs for draft images and revokes them on remove, consume, and unmount", async () => {
+it("creates blob preview URLs for draft images and revokes them on remove, send, and unmount", async () => {
   let seq = 0;
   const createSpy = vi.spyOn(URL, "createObjectURL").mockImplementation(() => `blob:test-${++seq}`);
   const revokeSpy = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
@@ -216,7 +224,7 @@ it("creates blob preview URLs for draft images and revokes them on remove, consu
       arrayBuffer: async () => new Uint8Array([1, 2, 3, 4]).buffer,
     } as unknown as File;
     const call = vi.fn().mockResolvedValue(imgFile);
-    const { result, unmount } = renderHook(() => useChatFiles("bot"), {
+    const { result, unmount } = renderHook(() => useChatFiles("bot", OPTIONS), {
       wrapper: wrapperFor({ uploadChatFile: call, removeChatFile: async () => ({ ok: true }) }),
     });
 
@@ -230,7 +238,7 @@ it("creates blob preview URLs for draft images and revokes them on remove, consu
     await act(async () => result.current.attach([imgSource]));
     expect(result.current.files[0]).toMatchObject({ kind: "image", src: "blob:test-2" });
     act(() => {
-      result.current.consume("caption");
+      result.current.send({ text: "caption" });
     });
     expect(revokeSpy).toHaveBeenCalledWith("blob:test-2");
 
@@ -278,7 +286,7 @@ it("uses Mobile previewUri for picked image thumbnails without revoking non-blob
       </QueryClientProvider>
     );
 
-    const { result, unmount } = renderHook(() => useChatFiles("bot"), { wrapper });
+    const { result, unmount } = renderHook(() => useChatFiles("bot", OPTIONS), { wrapper });
     await act(async () => {
       result.current.pick?.("files");
     });

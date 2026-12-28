@@ -1,7 +1,7 @@
 import { ApiError, type UploadOptions } from "@duckbot/data";
 import type { ChatFile } from "@duckbot/domain";
-import { expect, it, vi } from "vite-plus/test";
-import { ChatUploads, uploadPercent } from "./chat-uploads";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { ChatUploads, totalPercent, uploadPercent } from "./chat-uploads";
 
 const ID = "00000000-0000-4000-8000-000000000001";
 const FILE: ChatFile = { id: ID, name: "a.txt", mime: "text/plain", size: 2 };
@@ -9,16 +9,21 @@ const source = { name: "a.txt", size: 2, type: "text/plain", readBase64: async (
 const flush = () => new Promise((resolve) => setTimeout(resolve));
 
 function setup() {
+  const sent: string[] = [];
   const requests: Array<{ options: UploadOptions; resolve: () => void; reject: (error: Error) => void }> = [];
   const uploadChatFile = vi.fn(
-    (_bot: string, _body: { id?: string }, options: UploadOptions = {}) =>
+    (_bot: string, body: { id?: string }, options: UploadOptions = {}) =>
       new Promise<ChatFile>((resolve, reject) => {
-        requests.push({ options, resolve: () => resolve(FILE), reject });
+        requests.push({ options, resolve: () => resolve({ ...FILE, id: body.id! }), reject });
       }),
   );
   const removeChatFile = vi.fn(async () => ({ ok: true as const }));
   const uploads = new ChatUploads({ uploadChatFile, removeChatFile } as never, "bot");
-  return { uploads, uploadChatFile, removeChatFile, requests, status: () => uploads.getItems()[0]?.status };
+  uploads.onReady(() => {
+    const message = uploads.release();
+    if (message) sent.push([message.text, ...message.files.map((f) => f.id)].join(" "));
+  });
+  return { uploads, sent, uploadChatFile, removeChatFile, requests, status: () => uploads.getItems()[0]?.status };
 }
 const lost = () => new TypeError("Network request failed");
 
@@ -107,11 +112,11 @@ it("never starts a file again by itself when the server refused it", async () =>
   expect(t.uploadChatFile).toHaveBeenCalledTimes(2);
 });
 
-it("gives the files only when all are ready, and deletes a file that the User removes", async () => {
+it("deletes a file that the User removes, and keeps the files of a sent message", async () => {
   const t = setup();
   t.uploads.add({ id: ID, source });
   await flush();
-  expect(t.uploads.take()).toBeNull();
+  expect(t.uploads.release()).toBeNull();
   t.uploads.remove(ID);
   expect(t.removeChatFile).not.toHaveBeenCalled();
   t.requests[0]!.resolve();
@@ -122,7 +127,8 @@ it("gives the files only when all are ready, and deletes a file that the User re
   await flush();
   t.requests[1]!.resolve();
   await flush();
-  expect(t.uploads.take()).toEqual([FILE]);
+  t.uploads.send({ text: "Read" });
+  expect(t.sent).toEqual([`Read ${ID}`]);
   t.uploads.clear();
   expect(t.removeChatFile).toHaveBeenCalledOnce();
 });
@@ -141,4 +147,132 @@ it("forgets waiting files and stops uploads at sign-out", async () => {
   expect(t.uploads.getItems()).toEqual([]);
   expect(t.uploadChatFile).toHaveBeenCalledOnce();
   expect(t.removeChatFile).not.toHaveBeenCalled();
+});
+
+const ID_2 = "00000000-0000-4000-8000-000000000002";
+
+describe("a message that waits for its files", () => {
+  async function waiting(files = [ID]) {
+    const t = setup();
+    for (const id of files) t.uploads.add({ id, source });
+    await flush();
+    t.uploads.send({ text: "Read", kept: true });
+    expect(t.uploads.isHeld()).toBe(true);
+    return t;
+  }
+
+  it("goes out one time after the last upload, also after two quick clicks", async () => {
+    const t = await waiting([ID, ID_2]);
+    t.uploads.send({ text: "Read", kept: true });
+    t.requests[0]!.resolve();
+    await flush();
+    expect(t.sent).toEqual([]);
+    t.requests[1]!.resolve();
+    await flush();
+    expect(t.sent).toEqual([`Read ${ID} ${ID_2}`]);
+    expect(t.uploads.isHeld()).toBe(false);
+    expect(t.uploads.getClears()).toBe(1);
+    expect(t.uploads.getItems()).toEqual([]);
+    expect(t.removeChatFile).not.toHaveBeenCalled();
+  });
+
+  it("does not go out when the User cancels before the upload ends, and does when the upload is first", async () => {
+    const cancelled = await waiting();
+    cancelled.requests[0]!.resolve();
+    // The answer is here, but the application did not read it yet.
+    cancelled.uploads.cancel();
+    await flush();
+    expect(cancelled.sent).toEqual([]);
+    expect(cancelled.uploads.getItems()).toMatchObject([{ id: ID, status: "ready" }]);
+
+    const sent = await waiting();
+    sent.requests[0]!.resolve();
+    await flush();
+    sent.uploads.cancel();
+    expect(sent.sent).toHaveLength(1);
+  });
+
+  it("does not go out after a failure, also when the User uploads that file again", async () => {
+    const t = await waiting([ID, ID_2]);
+    t.requests[0]!.resolve();
+    t.requests[1]!.reject(new ApiError(500, "internal", "No"));
+    await flush();
+    expect(t.uploads.isHeld()).toBe(false);
+    expect(t.uploads.getItems().map((i) => i.status)).toEqual(["ready", "failed"]);
+    t.uploads.send({ text: "Read", kept: true });
+    expect(t.uploads.isHeld()).toBe(false);
+    t.uploads.retry(ID_2);
+    await flush();
+    t.requests[2]!.resolve();
+    await flush();
+    expect(t.sent).toEqual([]);
+    t.uploads.send({ text: "Read" });
+    expect(t.sent).toHaveLength(1);
+  });
+
+  it.each(["signal first", "failure first"])("waits for the connection and goes out one time (%s)", async (order) => {
+    const t = await waiting();
+    if (order === "failure first") {
+      t.requests[0]!.reject(lost());
+      await flush();
+      expect(t.uploads.isHeld()).toBe(false);
+    }
+    t.uploads.setConnected(false);
+    expect(t.uploads.isHeld()).toBe(true);
+    t.uploads.setConnected(true);
+    await flush();
+    t.requests[1]!.resolve();
+    t.requests[0]!.resolve();
+    await flush();
+    t.uploads.setConnected(false);
+    t.uploads.setConnected(true);
+    expect(t.sent).toEqual([`Read ${ID}`]);
+  });
+
+  it("does not go on after a lost connection when the User changed the draft", async () => {
+    const t = await waiting();
+    t.requests[0]!.reject(lost());
+    await flush();
+    t.uploads.touch();
+    t.uploads.setConnected(false);
+    expect(t.uploads.isHeld()).toBe(false);
+  });
+
+  it("goes out without a file that the User removes, and not when nothing is left", async () => {
+    const t = await waiting([ID, ID_2]);
+    t.requests[0]!.resolve();
+    await flush();
+    t.uploads.remove(ID_2);
+    expect(t.sent).toEqual([`Read ${ID}`]);
+
+    const empty = setup();
+    empty.uploads.add({ id: ID, source });
+    await flush();
+    empty.uploads.send({ text: "", kept: true });
+    empty.uploads.remove(ID);
+    expect(empty.sent).toEqual([]);
+    expect(empty.uploads.isHeld()).toBe(false);
+  });
+
+  it("goes nowhere after sign-out", async () => {
+    const t = await waiting();
+    t.uploads.close();
+    t.requests[0]!.resolve();
+    await flush();
+    t.uploads.send({ text: "Read" });
+    expect(t.sent).toEqual([]);
+  });
+});
+
+it("counts the bytes of all files together", async () => {
+  const t = setup();
+  t.uploads.add({ id: ID, source: { ...source, size: 30 } });
+  t.uploads.add({ id: ID_2, source: { ...source, size: 10 } });
+  await flush();
+  expect(totalPercent(t.uploads.getItems())).toBeUndefined();
+  t.requests[1]!.resolve();
+  await flush();
+  expect(totalPercent(t.uploads.getItems())).toBe(25);
+  t.requests[0]!.options.onProgress!(20, 40);
+  expect(totalPercent(t.uploads.getItems())).toBe(62);
 });

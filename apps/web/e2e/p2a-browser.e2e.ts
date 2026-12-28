@@ -242,19 +242,20 @@ describe("P2A screens", () => {
     shot("M21-file-states");
   });
 
+  const drop = (files: string) =>
+    a.js(`(() => {
+      const dataTransfer = new DataTransfer();
+      for (const file of [${files}]) dataTransfer.items.add(file);
+      for (const type of ["dragenter", "dragover", "drop"])
+        document.querySelector("main").dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+      return true;
+    })()`);
+  const tile = (state: string) =>
+    `document.querySelectorAll('[data-slot="attachment-tile"][data-file-state="${state}"]').length`;
+
   it("waits offline, uploads one time, refuses a large file, and opens the preview (M21)", () => {
     a.open(`${servers.webUrl}/chat/research-bot`);
     a.waitFor(`!!document.querySelector('[contenteditable="true"]')`, 30_000);
-    const drop = (files: string) =>
-      a.js(`(() => {
-        const dataTransfer = new DataTransfer();
-        for (const file of [${files}]) dataTransfer.items.add(file);
-        for (const type of ["dragenter", "dragover", "drop"])
-          document.querySelector("main").dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
-        return true;
-      })()`);
-    const tile = (state: string) =>
-      `document.querySelectorAll('[data-slot="attachment-tile"][data-file-state="${state}"]').length`;
     // Count the uploads of the page.
     a.js(`(() => {
       window.uploads = 0;
@@ -284,5 +285,89 @@ describe("P2A screens", () => {
       30_000,
     );
     a.waitFor(`${tile("idle")} === 1`);
+  });
+
+  it("sends a message one time when its files are ready, and lets the User cancel (M21)", () => {
+    const button = (name: string) => `document.querySelector('button[aria-label="${name}"]')`;
+    const inComposer = (text: string) =>
+      `document.querySelector('[contenteditable="true"]')?.textContent === ${JSON.stringify(text)}`;
+    /** User messages in the thread, not the text in the sidebar or the Composer. */
+    const sent = (text: string) =>
+      `[...document.querySelectorAll('[data-slot="chat-message"][data-sender="user"]')].filter((m) => m.textContent.includes(${JSON.stringify(text)})).length`;
+    const height = `document.querySelector('[data-slot="composer"]').getBoundingClientRect().height`;
+    a.open(`${servers.webUrl}/chat/research-bot`);
+    a.waitFor(`!!document.querySelector('[contenteditable="true"]')`, 30_000);
+    // Each upload waits until `release()`. The page stays open, so this holds for the full test.
+    a.js(`(() => {
+      const send = XMLHttpRequest.prototype.send;
+      const held = [];
+      window.release = () => { for (const go of held.splice(0)) go(); return true; };
+      window.held = held;
+      XMLHttpRequest.prototype.send = function (body) { held.push(() => send.call(this, body)); };
+      return true;
+    })()`);
+
+    // Cancel: the text and the file stay, and the end of the upload sends nothing.
+    drop(`new File(["one"], "one.txt", { type: "text/plain" })`);
+    a.waitFor("window.held.length === 1");
+    a.typeInComposer("Read file one");
+    const before = a.js<number>(height);
+    a.press("Enter");
+    a.waitFor(`!!${button("Cancel send")}`);
+    expect(a.js<number>(height)).toBe(before);
+    // A quick click after Send does nothing, so click until the button changes.
+    a.waitFor(`(${button("Cancel send")}?.click(), !!${button("Send")})`);
+    a.waitFor(inComposer("Read file one"));
+    a.js("window.release()");
+    // Only the Composer: the thread has tiles of sent files too.
+    a.waitFor(
+      `document.querySelectorAll('[data-slot="composer"] [data-slot="attachment-tile"][data-file-state="idle"]').length === 1`,
+      30_000,
+    );
+    expect(a.js<number>(sent("Read file one"))).toBe(0);
+
+    // Send during the next upload.
+    drop(`new File(["two"], "two.txt", { type: "text/plain" })`);
+    a.waitFor("window.held.length === 1");
+    a.press("Enter");
+    a.waitFor(`!!${button("Cancel send")}`);
+    expect(a.js<number>(sent("Read file one"))).toBe(0);
+    drop(`new File(["late"], "late.txt", { type: "text/plain" })`);
+    a.waitText("Your message waits for its files. Cancel it to add more.");
+    a.js("window.release()");
+    a.waitFor(`${sent("Read file one")} === 1`, 30_000);
+    a.waitFor(inComposer(""));
+    expect(a.js<string>("document.body.innerText")).not.toContain("late.txt");
+
+    // The User opens another chat. The message goes out from there.
+    const open = (name: string, path: string) => {
+      a.js(
+        `([...document.querySelectorAll('[data-slot="sidebar-row"][data-kind="bot"]')].find((r) => r.innerText.trim().startsWith(${JSON.stringify(name)})).click(), true)`,
+      );
+      a.waitFor(`location.pathname === ${JSON.stringify(path)}`);
+    };
+    drop(`new File(["three"], "three.txt", { type: "text/plain" })`);
+    a.waitFor("window.held.length === 1");
+    a.typeInComposer("Read file three");
+    a.press("Enter");
+    a.waitFor(`!!${button("Cancel send")}`);
+    open("Code Bot", "/chat/code-bot");
+    // The first chat is gone, so only the other socket can send.
+    a.waitFor(`!${button("Cancel send")} && !!document.querySelector('[contenteditable="true"]')`);
+    a.js("window.release()");
+    const messages = `fetch("/api/bots/research-bot/messages").then((r) => r.text()).then((t) => t.split("three.txt").length > 1)`;
+    a.waitFor(messages, 30_000);
+    open("Research Bot", "/chat/research-bot");
+    a.waitFor(`${sent("Read file three")} === 1`, 30_000);
+    a.waitFor(inComposer(""));
+    expect(a.js<number>(sent("Read file three"))).toBe(1);
+
+    // `Edit` shows when the Bot is done. A second copy would be there by now.
+    a.messageAction("user", "Edit");
+    a.waitFor(inComposer("Read file three"));
+    expect(a.js<number>(sent("Read file one"))).toBe(1);
+    expect(a.js<number>(sent("Read file three"))).toBe(1);
+    drop(`new File(["late"], "late.txt", { type: "text/plain" })`);
+    a.waitText("Send or cancel your edit first.");
   });
 });
