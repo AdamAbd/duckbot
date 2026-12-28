@@ -46,6 +46,7 @@ import {
   type AppCatalogItem,
   type AppConnection,
   type AppConnectLink,
+  CODING_AGENT_LABELS,
   type CodingAgentUsageSnapshot,
   DEFAULT_USAGE_WARNING_PERCENT,
   type DeskItem,
@@ -1428,6 +1429,8 @@ export class UserHub extends Agent<HarnessEnv> {
 
   /** Part 2 of Usage (ADR 0009). M3 Desktops write snapshots through `recordCodingAgentSnapshot`. */
   async codingAgentUsage(): Promise<CodingAgentUsageSnapshot[]> {
+    // After the year 9999, the text is not a `Timestamp`, and the client refuses the full answer.
+    const reset = (ms: number | null) => (ms === null || ms > 253_402_300_799_999 ? null : new Date(ms).toISOString());
     return this.db
       .select()
       .from(schema.codingAgentUsage)
@@ -1437,8 +1440,8 @@ export class UserHub extends Agent<HarnessEnv> {
         agent: r.agent,
         fiveHourPercent: r.fiveHourPercent,
         sevenDayPercent: r.sevenDayPercent,
-        fiveHourResetsAt: r.fiveHourResetsAt === null ? null : new Date(r.fiveHourResetsAt).toISOString(),
-        sevenDayResetsAt: r.sevenDayResetsAt === null ? null : new Date(r.sevenDayResetsAt).toISOString(),
+        fiveHourResetsAt: reset(r.fiveHourResetsAt),
+        sevenDayResetsAt: reset(r.sevenDayResetsAt),
         checkedAt: new Date(r.checkedAt).toISOString(),
       }));
   }
@@ -1492,8 +1495,8 @@ export class UserHub extends Agent<HarnessEnv> {
       type: "usage-warning",
       botId: chief.id,
       refId: `agent_usage_${crypto.randomUUID()}`,
-      title: "Coding Agent usage reached 80%",
-      body: `${row.agent} used ${five ? row.fiveHourPercent : row.sevenDayPercent}% of the ${five ? "5-hour" : "weekly"} limit.`,
+      title: `${CODING_AGENT_LABELS[row.agent]} limit is low`,
+      body: `${100 - ((five ? row.fiveHourPercent : row.sevenDayPercent) ?? 0)}% left of the ${five ? "5-hour" : "weekly"} limit.`,
       meta: { source: "coding-agent", checkedAt: snapshot.checkedAt },
     });
   }

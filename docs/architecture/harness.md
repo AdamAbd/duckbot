@@ -174,7 +174,7 @@ Desktop and web Surfaces use one calm shell:
 
 The **Usage** Settings tab and Sidebar **Usage Ring** strictly separate two data sources ([ADR 0009](../adr/0009-usage-official-interfaces-only.md)).
 
-**Planned (M23):** The current code shows the percent used in two sections on one page, with one `Warn me at 80%` switch. It has no tabs, no pace mark, and no `Refresh`. The design is:
+**Planned (M23):** The `Limits` tab is in the code ([#72](https://github.com/AdamAbd/duckbot/issues/72)). The `Bots` tab shows totals for 7 days, without the chart and the period ([#73](https://github.com/AdamAbd/duckbot/issues/73)). One switch, `Warn me at 20% left`, is in place of the two `Warn me` menus ([#74](https://github.com/AdamAbd/duckbot/issues/74)). The design is:
 
 1. **`Limits` tab:** Vendor limits of each Coding Agent, from interactive Desktop sessions. This tab opens first.
 2. **`Bots` tab:** Duck Bot data. It shows Runs for each day, Runs for each Bot, and BYOK tokens for each Model vendor. Routines and Heartbeats appear only here. The User selects the period: `Today`, `7 days` (default), or `30 days`.
@@ -182,12 +182,16 @@ The **Usage** Settings tab and Sidebar **Usage Ring** strictly separate two data
 Each Coding Agent has a `5-hour` limit and a `Weekly` limit. Each limit has one wide bar:
 
 - The number and the bar show what is left, for example `67% left`. No screen shows a percent used.
-- A mark on the bar shows an even pace: the percent of time left before the reset.
-- `May run out Saturday` appears in amber when the current pace uses the limit before its reset. Red appears only at `0% left`.
-- When the reset time passes after the last check, the limit shows `Reset`, a full grey bar, and `Waiting for next check`. Duck Bot does not show a number that it did not receive.
+- The vendors send the percent used. Duck Bot stores that value, and the page shows 100 minus it.
+- A mark on the bar shows an even pace: the percent of time left before the reset, at the time of the check.
+- `May run out Saturday` appears in amber when the current pace uses the limit before its reset. Red appears only at `0% left`. A limit that just started has no such text: Duck Bot waits for 5% of its length (15 minutes, or about 8 hours).
+- All times use the Time zone of the User. The 5-hour limit shows a time (`Resets 13:00`). The weekly limit shows a day, or a time when the day is today.
+- When the reset time passes after the last check, the limit shows `Reset`, a full grey bar, and `Waiting for next check`. Duck Bot does not show a number that it did not receive. The open page changes at that time, with one timer and no request.
+- If a Desktop sends no reset time, the page shows the percent without a pace. It removes the percent one full length after the check.
+- Each Coding Agent shows the name of its Desktop and the check time. The limits of a removed Desktop do not show.
 - If a vendor does not send a limit, Duck Bot hides that limit.
 
-`Refresh` is beside Close on desktop and at the right of the header on mobile. It loads the newest numbers that Duck Bot has. It never calls a vendor. If there is nothing newer, the last check stays and one line below the tabs tells the User to use a Coding Agent on the Desktop.
+`Refresh` is beside Close on desktop and at the right of the header on mobile. It loads the newest numbers that Duck Bot has. It never calls a vendor. If there is nothing newer, the last check stays and one line below the tabs tells the User to chat with a Coding Agent on the Desktop. A session in a terminal sends no numbers.
 
 Four mandatory safety rules apply to the Coding Agent usage section:
 

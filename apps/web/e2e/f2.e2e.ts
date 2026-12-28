@@ -516,7 +516,7 @@ describe.skipIf(!process.env["F2_SCREENS"])("Proof screenshots (F2_SCREENS)", ()
       ["G4-skills", "?settings=skills", "Weekly Review"],
       ["G5-vault", "?settings=vault", "Secret manager"],
       ["G6-computers", "?settings=computers", "No Desktop yet"],
-      ["G7-usage", "?settings=usage", "Coding agents"],
+      ["G7-usage", "?settings=usage", "No limits yet"],
       ["G9-settings-notifications", "?settings=notifications", "Needs you"],
       ["H1-models-anthropic", "?settings=models&provider=anthropic", "Key"],
       ["H4-add-provider", "?settings=models&add=provider", "OpenRouter"],

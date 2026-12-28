@@ -127,10 +127,10 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     label: "Usage",
     description: "What your Bots used and what your coding agents have left.",
     icon: Gauge,
-    pages: [{ Page: UsagePage }],
+    pages: [{ Page: ({ open }) => <UsagePage onPair={() => open({ pair: "desktop" }, { tab: "computers" })} /> }],
     settings: [
-      { label: "Coding agents", words: ["limits"] },
-      { label: "Warn me at 80%", words: ["limits"] },
+      { label: "Limits", words: ["Coding Agent", "percent left"] },
+      { label: "Warn me at 20% left", words: ["limits"] },
     ],
   },
   {

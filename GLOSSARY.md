@@ -194,7 +194,7 @@ The text above a message that shows which message, words, or file it replies to.
 *Do not use*: Citation, reference, mention
 
 **Usage**
-The Settings tab and Sidebar **Usage Ring** split into two parts. `Limits` shows what is left of the 5-hour and weekly limits of each Coding Agent. `Bots` shows Duck Bot BYOK data and Runs. Planned for M23. The current code shows the percent used, without tabs.
+The Settings tab and Sidebar **Usage Ring** split into two parts. `Limits` shows what is left of the 5-hour and weekly limits of each Coding Agent. `Bots` shows Duck Bot BYOK data and Runs. The code has both tabs. The chart and the period of `Bots` are planned for M23.
 *Do not use*: Billing, spend meter
 
 ## Execution Locations
