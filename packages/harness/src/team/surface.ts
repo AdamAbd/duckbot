@@ -1,4 +1,4 @@
-import type { IncomingEmail, SurfaceCard } from "@duckbot/domain";
+import type { IncomingEmail, PublishedReport, SurfaceCard } from "@duckbot/domain";
 
 /**
  * Surface Runs (M5, M6): a Bot works for a Surface other than its own 1:1 chat. Three kinds:
@@ -54,6 +54,8 @@ export type SurfaceRunEvent =
       text: string;
       approvalIds: string[];
       secretRequestIds?: string[];
+      /** Reports that the last turn published. */
+      reports?: PublishedReport[];
     }
   | { type: "approval"; runId: string; botId: string; approvalId: string; status: string }
   | {
@@ -66,6 +68,8 @@ export type SurfaceRunEvent =
       failedSteps: number;
       /** `request_secret` cards of the last turn. The Run does not wait for them. */
       secretRequestIds?: string[];
+      /** Reports that the last turn published. */
+      reports?: PublishedReport[];
     };
 
 /** `surface_runs.meta` of the receiving Bot (continuations after Approvals read it again). */
@@ -79,9 +83,15 @@ export interface SurfaceRunListener {
   surfaceEvent(targetId: string, meta: Record<string, unknown>, event: SurfaceRunEvent): Promise<void>;
 }
 
-/** Request Secret Cards for the message of the Bot. `UserHub` has the name, the host, and the status. */
-export function secretCards(event: { secretRequestIds?: string[] }): SurfaceCard[] {
-  return (event.secretRequestIds ?? []).map((requestId) => ({ type: "secret-request", requestId }));
+/**
+ * Request Secret Cards and Report cards for the message of the Bot. `UserHub` has the name, the host, and
+ * the status of a Secret request. D1 has the state of a Report link.
+ */
+export function resultCards(event: { secretRequestIds?: string[]; reports?: PublishedReport[] }): SurfaceCard[] {
+  return [
+    ...(event.secretRequestIds ?? []).map((requestId) => ({ type: "secret-request" as const, requestId })),
+    ...(event.reports ?? []).map((report) => ({ type: "report" as const, ...report })),
+  ];
 }
 
 /** First line of a reply, for Desk titles and notices. */

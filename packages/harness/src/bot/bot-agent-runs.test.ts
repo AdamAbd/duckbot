@@ -157,6 +157,7 @@ function setup() {
       },
     },
     R2: {
+      put: async () => undefined,
       get: async (key: string) => {
         const stored = files.get(key)?.();
         if (!stored) return null;
@@ -503,6 +504,28 @@ describe("Incoming email in the chat (#67)", () => {
     expect(await bot.startSurfaceRun(email(1, "Hi"))).toMatchObject({ status: "paused" });
     expect(await bot.listMessages()).toMatchObject([{ runId: null, parts: [{ email: { text: "Hi" } }] }]);
     expect(t.db.select().from(schema.turns).all()).toEqual([]);
+  });
+});
+
+it("a Group gets the card of a Report that the User approved (#121)", async () => {
+  const t = setup();
+  const bot = t.boot();
+  await bot.updatePolicy({ preset: "ask-for-changes" });
+  const input = { title: "Pricing", markdown: "# Plans" };
+  await bot.startSurfaceRun(groupRun("run_bg", `/tool publish_report ${JSON.stringify(input)}`));
+  const approval = await waitingApproval(bot);
+  const event = (type: string) => vi.waitFor(() => t.groupEvents.find((e) => e.type === type) ?? expect.fail(), 4000);
+  expect(await event("waiting")).toMatchObject({ reports: [] });
+  await bot.resolveApproval(approval.id, true);
+  expect(await event("ended")).toMatchObject({
+    status: "done",
+    reports: [
+      {
+        reportId: expect.stringMatching(/^rpt_/),
+        title: "Pricing",
+        url: expect.stringMatching(/\/api\/r\/[A-Za-z0-9_-]{43}$/),
+      },
+    ],
   });
 });
 

@@ -1,9 +1,10 @@
-import { useApprovals, useBots, usePlatform } from "@duckbot/data";
+import { useApprovals, useBots } from "@duckbot/data";
 import { useNavigation } from "../../navigation";
 import type { MemberBot, SurfaceAuthor, SurfaceCard, SurfaceWork } from "@duckbot/domain";
 import { ChatMessageFooter, ThreadCard, type DuckCharacter } from "@duckbot/ui";
 import type { ReactNode } from "react";
 import { ApprovalBlock, useApprovalActions } from "../chat/approval-block";
+import { ReportCard } from "../chat/report-card";
 import { SecretRequestBlock } from "../chat/secret-card";
 import { hm, useNowAt, useTimezone } from "../desk/shared";
 import { botCharacter } from "./contacts";
@@ -59,18 +60,6 @@ function SurfaceApproval({ bot, approvalId, botName }: { bot: string; approvalId
   );
 }
 
-function ReportCard({ title, url }: { title: string; url: string }) {
-  const platform = usePlatform();
-  return (
-    <ThreadCard
-      meta="Report"
-      title={title}
-      description="Read-only page. Anyone with the link can open it until you turn the link off."
-      primaryAction={{ label: "Open report", onAction: () => void platform.openExternal(url) }}
-    />
-  );
-}
-
 /** M7: a Task linked to this Thread. Opens the Task detail on the board. */
 function TaskThreadCard({ taskId, title, bot }: { taskId: string; title: string; bot: string }) {
   const nav = useNavigation();
@@ -102,7 +91,8 @@ export function SurfaceCards({ cards, members }: { cards: readonly SurfaceCard[]
       );
     if (card.type === "secret-request")
       return <SecretRequestBlock key={card.requestId} requestId={card.requestId} poll />;
-    if (card.type === "report") return <ReportCard key={card.reportId} title={card.title} url={card.url} />;
+    if (card.type === "report")
+      return <ReportCard key={card.reportId} reportId={card.reportId} title={card.title} url={card.url} />;
     if (card.type === "task")
       return <TaskThreadCard key={card.taskId} taskId={card.taskId} title={card.title} bot={card.bot} />;
     return null;

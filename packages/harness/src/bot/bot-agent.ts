@@ -75,7 +75,13 @@ import type { HarnessEnv } from "../env";
 import type { UserHub } from "../hub/user-hub";
 import { codedError, rpc } from "../hub/errors";
 import { ExecutorError } from "../coding/executors";
-import { chatFileKey, splitChatFiles } from "@duckbot/domain";
+import {
+  chatFileKey,
+  PUBLISH_REPORT_TOOL,
+  publishedReport,
+  splitChatFiles,
+  type PublishedReport,
+} from "@duckbot/domain";
 import { errorFields, logEvent, redactSecrets } from "../observability/log";
 import { ApprovalDesk } from "../permissions/approval-desk";
 import { ApprovalStateError, ApprovalStore } from "../permissions/approval-store";
@@ -1153,8 +1159,20 @@ export class BotAgent extends Agent<HarnessEnv> {
         text: reply,
         failedSteps: result.failedSteps,
         secretRequestIds: [...active.secretRequests],
+        reports: this.reportsOf(active.runId),
       });
     }
+  }
+
+  /** The Reports that one turn published, for the cards in a Group or a Channel. */
+  private reportsOf(runId: string): PublishedReport[] {
+    return this.db
+      .select({ output: schema.workSteps.output })
+      .from(schema.workSteps)
+      .where(and(eq(schema.workSteps.runId, runId), eq(schema.workSteps.toolName, PUBLISH_REPORT_TOOL)))
+      .orderBy(asc(schema.workSteps.seq))
+      .all()
+      .flatMap((s) => publishedReport(s.output ?? "") ?? []);
   }
 
   /**
@@ -1187,6 +1205,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       text: "",
       failedSteps,
       secretRequestIds,
+      reports: this.reportsOf(turn.runId),
     });
   }
 
@@ -1442,6 +1461,7 @@ export class BotAgent extends Agent<HarnessEnv> {
           text,
           approvalIds: created.map((a) => a.id),
           secretRequestIds: [...active.secretRequests],
+          reports: this.reportsOf(active.runId),
         }),
       );
     }
@@ -3459,6 +3479,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       },
       publishReport: async (input) => {
         const { userId, botId } = this.ids;
+        const title = input.title.slice(0, 200);
         const reportId = `rpt_${crypto.randomUUID()}`;
         const token = newReportToken();
         const key = reportR2Key(userId, reportId);
@@ -3468,11 +3489,11 @@ export class BotAgent extends Agent<HarnessEnv> {
         await this.env.DB.prepare(
           "INSERT INTO reports (id, user_id, bot_id, title, token_hash, r2_key, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         )
-          .bind(reportId, userId, botId, input.title.slice(0, 200), await hashReportToken(token), key, Date.now())
+          .bind(reportId, userId, botId, title, await hashReportToken(token), key, Date.now())
           .run();
         logEvent("info", "report.published", { botId, reportId });
         const origin = (this.env.PUBLIC_URL ?? "").replace(/\/$/, "");
-        return { reportId, url: `${origin}${REPORT_PATH}${token}` };
+        return { reportId, title, url: `${origin}${REPORT_PATH}${token}` };
       },
     };
   }

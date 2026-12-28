@@ -60,6 +60,7 @@ import { activeModel, isWork } from "./active-model";
 import { ApprovalBlock, useApprovalActions } from "./approval-block";
 import { A4_CHIP_LABELS, useOnboardingItems } from "./onboarding";
 import { IncomingEmailCard } from "./email-card";
+import { ReportCard } from "./report-card";
 import { SecretRequestBlock } from "./secret-card";
 import {
   answersEmail,
@@ -396,6 +397,8 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         );
       case "secret":
         return <SecretRequestBlock key={key} requestId={segment.requestId} />;
+      case "report":
+        return <ReportCard key={key} reportId={segment.reportId} title={segment.title} url={segment.url} />;
     }
   };
 
