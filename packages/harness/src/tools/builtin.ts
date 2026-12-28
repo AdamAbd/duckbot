@@ -1,6 +1,7 @@
 import {
   APP_APPROVAL_TOOL,
   classifyAppTool,
+  toolkitOfSlug,
   decide,
   appName,
   SecretName,
@@ -126,7 +127,8 @@ export function appTools(
   options?: AppToolsOptions,
 ): HarnessTool[] {
   const classify = (input: z.infer<typeof UseAppToolInput>): ActionClass =>
-    classes.get(input.slug) ?? classifyAppTool(input.slug);
+    classes.get(input.slug) ??
+    classifyAppTool(input.slug, [], toolkitOfSlug(input.slug, config.toolkits));
   const label = (input: z.infer<typeof UseAppToolInput>) => `Using ${appName(toolkitOf(input.slug))}`;
   const execute = async (input: z.infer<typeof UseAppToolInput>) => {
     try {
