@@ -192,7 +192,7 @@ Desktop and web Surfaces use one calm shell:
 
 The **Usage** Settings tab and Sidebar **Usage Ring** strictly separate two data sources ([ADR 0009](../adr/0009-usage-official-interfaces-only.md)).
 
-**Planned (M23):** Both tabs are in the code. One switch, `Warn me at 20% left`, is in place of the two `Warn me` menus ([#74](https://github.com/AdamAbd/duckbot/issues/74)). The design is:
+The page has two tabs:
 
 1. **`Limits` tab:** Vendor limits of each Coding Agent, from interactive Desktop sessions. This tab opens first.
 2. **`Bots` tab:** Duck Bot data. It shows Runs for each day, Runs for each Bot, and BYOK tokens for each Model vendor. Routines and Heartbeats appear only here. The User selects the period: `Today`, `7 days` (default), or `30 days`.
@@ -230,6 +230,14 @@ Four mandatory safety rules apply to the Coding Agent usage section:
 4. Send only numeric usage percentages and reset times to the cloud, never login tokens. Show no money amounts.
 
 The **`Warn me`** section has one menu for the 5-hour limit and one for the weekly limit: `Off`, `10% left`, `20% left` (default), `30% left`, or `50% left`. The setting applies to all Coding Agents. A warning posts a `usage-warning` card to Desk (`Needs you`) with the percent left. The card shows capture time (`checked hh:mm`) and never shows money.
+
+- The warning compares the same number that the page shows. With `20% left`, a limit at 21% gives no card and a limit at 20% gives one card.
+- Each limit gives one card until it resets. A changed level, a dismissed card, or a second computer with the same account gives no other card.
+- Duck Bot gets no account identifier. Checks with the same reset time are about the same limit.
+- If a Desktop sends no reset time, a lower percent used shows that the limit started again. Without that, the warning can come again one full length after the last one.
+- A new account starts with `20% left` for both limits. The migration keeps the choice of each earlier account: on is `20% left` for both limits, and off is `Off` for both.
+- An earlier app still reads and sends one switch, `usageWarning`. It is on when one or more limits have a level. If it changes, both limits change.
+- The daily Run warning of each Bot is separate, and this setting does not change it.
 
 ### Composer
 

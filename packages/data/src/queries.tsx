@@ -1452,6 +1452,8 @@ export function useUpdateNotificationSettings() {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
+    // One at a time: an older answer must not replace a newer one.
+    scope: { id: queryKeys.notificationSettings.join("/") },
     mutationFn: (body: RouteBody<"updateNotificationSettings">) => api.updateNotificationSettings(body),
     onSuccess: (data) => qc.setQueryData(queryKeys.notificationSettings, data),
   });

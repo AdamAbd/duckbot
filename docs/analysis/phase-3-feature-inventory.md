@@ -322,10 +322,9 @@ These rules apply to all groups today:
 [Gap brief](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2478-938164)
 
 - **Routes:** `?settings=usage`, `?settings=usage&show=bots`.
-- **Actions:** Read the Runs of each day and Bot and the tokens of each Model vendor for `Today`, `7 days`, or `30 days`. Read the percent left of each Coding Agent limit, its reset time, and its pace. Load the newest saved numbers with `Refresh`. Turn `Warn me at 20% left` on or off. Open Usage from the Usage Ring.
+- **Actions:** Read the Runs of each day and Bot and the tokens of each Model vendor for `Today`, `7 days`, or `30 days`. Read the percent left of each Coding Agent limit, its reset time, and its pace. Load the newest saved numbers with `Refresh`. Select a warning level for the 5-hour limit and for the weekly limit. Open Usage from the Usage Ring.
 - **Recovery today:** `Retry`: usage data and the warning setting. Without limits, the page says `No limits yet` with `Pair Desktop`. After a reset, the limit says `Waiting for next check`. Without Runs, the `Bots` tab says `No runs yet`.
 - **Missing states:**
-  - Warning for each limit: [#74].
   - Numbers from a real Desktop. Today no application sends them: [#75].
 
 ### 19 · Skills

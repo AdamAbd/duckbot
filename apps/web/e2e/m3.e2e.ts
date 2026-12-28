@@ -163,28 +163,64 @@ describe("M3 Desktop Pairing and relay", () => {
     });
   });
 
-  it("posts one Desk warning at 80 percent and keeps the Desktop check time", async () => {
+  it("posts one Desk warning for each limit at its level, until the limit resets", async () => {
+    const HOUR = 3_600_000;
+    const reset = Date.now() + HOUR;
     const warnings = async () => (await api.listDesk({ type: "usage-warning" })).needsYou;
-    const report = async (percent: number) => {
-      daemon.usage("claude-code", percent, 20);
+    const report = async (five: number, weekly: number, resetsAt = reset) => {
+      daemon.event("usage.snapshot", {
+        agent: "claude-code",
+        source: "cli",
+        limits: [
+          { name: "5h", usedPercent: five, resetsAt },
+          { name: "7d", usedPercent: weekly, resetsAt: reset + 24 * HOUR },
+        ],
+      });
       return until(async () =>
-        (await api.getUsage()).codingAgents.snapshots.find((s) => s.fiveHourPercent === Math.floor(percent)),
+        (await api.getUsage()).codingAgents.snapshots.find(
+          (s) => s.fiveHourPercent === Math.floor(five) && s.sevenDayPercent === weekly,
+        ),
       );
     };
-    expect((await api.getNotificationSettings()).usageWarning).toBe(false);
-    await report(85);
-    expect(await warnings()).toHaveLength(0);
-    await api.updateNotificationSettings({ usageWarning: true });
-    expect((await api.getNotificationSettings()).usageWarning).toBe(true);
-    await report(79.9);
-    expect(await warnings()).toHaveLength(0);
-    const snapshot = await report(80);
-    const note = await until(async () => (await warnings())[0]);
-    expect(note.meta.checkedAt).toBe(snapshot.checkedAt);
-    expect(note.meta.source).toBe("coding-agent");
-    await report(82);
-    expect(await warnings()).toHaveLength(1);
-    await api.updateNotificationSettings({ usageWarning: false });
+    // A new account warns at 20% left. `Off` for one limit does not change the other limit.
+    expect(await api.getNotificationSettings()).toMatchObject({ fiveHourWarning: 20, weeklyWarning: 20 });
+    expect(await api.updateNotificationSettings({ weeklyWarning: null })).toMatchObject({
+      fiveHourWarning: 20,
+      weeklyWarning: null,
+      usageWarning: true,
+    });
+    await report(79.9, 90);
+    const snapshot = await report(80, 91);
+    // The Desk item comes after the check. An earlier wrong item would be the last in this list.
+    const [note] = await until(async () => {
+      const all = await warnings();
+      return all.length > 0 && all;
+    });
+    expect(note).toMatchObject({ title: "Claude Code limit is low", body: "20% left of the 5-hour limit." });
+    expect(note!.meta).toEqual({ source: "coding-agent", checkedAt: snapshot.checkedAt });
+    await api.dismissDeskItem(note!.id);
+    await api.updateNotificationSettings({ fiveHourWarning: 10 });
+    await report(92, 92);
+
+    await api.updateNotificationSettings({ weeklyWarning: 10 });
+    await report(93, 93);
+    await until(async () => (await warnings()).length > 0);
+    expect((await warnings()).map((w) => w.body)).toEqual(["7% left of the weekly limit."]);
+    // The 5-hour limit started again.
+    await report(95, 94, Date.now() + 4 * HOUR);
+    await until(async () => (await warnings()).length > 1);
+    expect((await warnings()).map((w) => w.body).sort()).toEqual([
+      "5% left of the 5-hour limit.",
+      "7% left of the weekly limit.",
+    ]);
+
+    // An earlier app sends one switch.
+    expect(await api.updateNotificationSettings({ usageWarning: true })).toMatchObject({ fiveHourWarning: 10 });
+    expect(await api.updateNotificationSettings({ usageWarning: false })).toMatchObject({
+      fiveHourWarning: null,
+      weeklyWarning: null,
+      usageWarning: false,
+    });
   });
 
   it("refuses a relay socket for an unknown Desktop", async () => {

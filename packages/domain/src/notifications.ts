@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { APP_APPROVAL_TOOL, mustReadApproval } from "./proactivity";
 import { Id } from "./ids";
+import { DEFAULT_WARNING_LEVEL, WarningLevel } from "./usage";
 import { NotificationKind, NotificationPreferences } from "./user";
 
 /**
@@ -12,17 +13,47 @@ import { NotificationKind, NotificationPreferences } from "./user";
  * Settings `Account` -> `Notifications`, stored per User. The device switch (`deviceEnabled`)
  * lives on each device (browser permission plus its push subscription), not here.
  */
-export const NotificationSettings = NotificationPreferences.omit({ deviceEnabled: true }).extend({
-  usageWarning: z.boolean().default(false),
-});
+export const NotificationSettings = NotificationPreferences.omit({ deviceEnabled: true })
+  .extend({
+    /** Usage › `Warn me`: percent left of each Coding Agent limit, `null` for `Off`. */
+    fiveHourWarning: WarningLevel.optional(),
+    weeklyWarning: WarningLevel.optional(),
+    /** The one switch of an earlier app: `true` when a limit has a level. */
+    usageWarning: z.boolean().optional(),
+  })
+  .transform(({ fiveHourWarning, weeklyWarning, usageWarning, ...rest }) => {
+    // Saved by an earlier version, there is only the switch. A new account has nothing saved.
+    const start = usageWarning === false ? null : DEFAULT_WARNING_LEVEL;
+    const levels = {
+      fiveHourWarning: fiveHourWarning === undefined ? start : fiveHourWarning,
+      weeklyWarning: weeklyWarning === undefined ? start : weeklyWarning,
+    };
+    return { ...rest, ...levels, usageWarning: levels.fiveHourWarning !== null || levels.weeklyWarning !== null };
+  });
 export type NotificationSettings = z.infer<typeof NotificationSettings>;
 
 export const UpdateNotificationSettingsInput = z.object({
+  fiveHourWarning: WarningLevel.optional(),
+  weeklyWarning: WarningLevel.optional(),
+  /** Only an earlier app sends it. */
   usageWarning: z.boolean().optional(),
   needsYou: z.boolean().optional(),
   doneWhileAway: z.boolean().optional(),
 });
 export type UpdateNotificationSettingsInput = z.infer<typeof UpdateNotificationSettingsInput>;
+
+/** The switch of an earlier app changes the levels only when it changes: `on` again keeps `10% left`. */
+export function changeNotificationSettings(
+  saved: NotificationSettings,
+  { usageWarning, ...input }: UpdateNotificationSettingsInput,
+): NotificationSettings {
+  const level = usageWarning ? DEFAULT_WARNING_LEVEL : null;
+  const levels =
+    usageWarning === undefined || usageWarning === saved.usageWarning
+      ? {}
+      : { fiveHourWarning: level, weeklyWarning: level };
+  return NotificationSettings.parse({ ...saved, ...levels, ...input });
+}
 
 export const PushSurface = z.enum(["web", "desktop", "mobile"]);
 
