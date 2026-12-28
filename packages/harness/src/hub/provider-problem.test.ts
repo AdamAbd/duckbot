@@ -49,7 +49,7 @@ const KEY = "fake-provider-key-0001";
 const dump = (db: DatabaseSync) =>
   JSON.stringify(tableNames(db).map((t) => [t, db.prepare(`SELECT * FROM "${t}"`).all()]));
 
-function world() {
+function world(more: Partial<HarnessEnv> = {}) {
   const statement = {
     bind: () => statement,
     all: async () => ({ results: [] }),
@@ -63,6 +63,7 @@ function world() {
     DB: { prepare: () => statement },
     ENVIRONMENT: "test",
     VAULT_MASTER_KEY: DEV_VAULT_MASTER_KEY,
+    ...more,
   } as unknown as HarnessEnv;
   const make = <T extends { onStart(): void }>(Class: new (ctx: never, env: never) => T, name: string) => {
     const storage = fakeDoStorage();
@@ -238,4 +239,29 @@ it("shows the last result when requests with one key run at the same time", asyn
   await turn();
   await Promise.all(reports);
   expect(await w.problem()).toBeNull();
+});
+
+it("a Run sends the Effort of a Model that only the remote catalog has, and does not wait for a new file", async () => {
+  const url = "https://catalog.example.com/models.json";
+  const models = { "openai/nova-1": { effort: { low: "low", high: "xhigh" } } };
+  const saved = JSON.stringify({ url, file: { version: 1, models } });
+  const KV = { get: async (key: string) => (key === "model-catalog:v1" ? saved : null), put: async () => {} };
+  const w = world({ KV: KV as never, MODEL_CATALOG_URL: url });
+  await w.hub.addVendor({ vendor: "openai", models: ["nova-1"] });
+  await w.saveKey("openai");
+  await w.hub.setModelSlots({
+    main: { model: { vendor: "openai", model: "nova-1" }, effort: "max" },
+    background: null,
+    backup: null,
+  });
+  const bodies: Record<string, unknown>[] = [];
+  vi.stubGlobal("fetch", async (input: RequestInfo, init?: RequestInit) => {
+    const request = new Request(input, init);
+    // The remote file never answers.
+    if (request.url === url) return new Promise(() => {});
+    bodies.push((await request.json()) as Record<string, unknown>);
+    return reply();
+  });
+  await w.ask();
+  expect(bodies[0]).toMatchObject({ model: "nova-1", reasoning_effort: "xhigh" });
 });

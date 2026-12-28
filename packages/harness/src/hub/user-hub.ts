@@ -22,7 +22,9 @@ import {
   UpdateNotificationSettingsInput,
   type PushPayload,
   EMPTY_MODEL_SLOTS,
+  catalogModelIds,
   MAX_MODEL_FAVORITES,
+  type ModelCatalog,
   ModelFavorites,
   SetModelFavoriteInput,
   withFavorite,
@@ -100,7 +102,8 @@ import { McpClient, type McpTool } from "../mcp/client";
 import { errorFields, logEvent, redactSecrets } from "../observability/log";
 import type { SkillReviewPayload } from "../skills/github";
 import { openSecret, resolveMasterKey, sealSecret, secretAad } from "../permissions/vault-crypto";
-import { catalogNeedsKey, CatalogError, discoverModels, withSlotModels } from "./vendor-models";
+import { readModelCatalog } from "../turn/remote-catalog";
+import { catalogNeedsKey, CatalogError, discoverModels, withSlotModels, withSuggestedModels } from "./vendor-models";
 import { gatewayHosts, workersBase } from "../turn/model-router";
 import { InfisicalClient, infisicalSource } from "../vault/infisical";
 import { androidCredentials, sendAndroidPush } from "../notifications/android-push";
@@ -150,6 +153,8 @@ const NOT_CONNECTED = "Infisical is not connected";
 const OTHER_PROJECT = "This Secret is in another Infisical project";
 const infisicalWork = (name: string) => `infisical:${name}`;
 const ONBOARDING_KEY = "onboarding";
+/** The catalog Models that the last live list of a vendor did not have. */
+const notOfferedKey = (vendor: ModelVendor) => `modelsNotOffered:${vendor}`;
 const PROVIDER_PROBLEMS_KEY = "providerProblems";
 /** The limits that the User got a warning about, until they reset. */
 const LIMIT_WARNINGS_KEY = "limitWarnings";
@@ -456,7 +461,11 @@ export class UserHub extends Agent<HarnessEnv> {
     const accountId = workersAI ? input.accountId : undefined;
     const write = (saveRow: () => void) =>
       this.ctx.storage.transactionSync(() => {
-        if (input.kind === "model-key" && input.vendor) this.clearProviderProblem(input.vendor);
+        if (input.kind === "model-key" && input.vendor) {
+          this.clearProviderProblem(input.vendor);
+          // A different key can have different Models.
+          this.putSetting(notOfferedKey(input.vendor), []);
+        }
         if (accountId)
           this.setWorkersAccount(accountId, this.getSetting<StoredOnboarding>(ONBOARDING_KEY)?.model?.model);
         saveRow();
@@ -1030,8 +1039,12 @@ export class UserHub extends Agent<HarnessEnv> {
     return Boolean(row?.baseUrl);
   }
 
+  private modelCatalog(): Promise<ModelCatalog> {
+    return readModelCatalog(this.env, (refresh) => this.ctx.waitUntil(refresh));
+  }
+
   async listVendors(): Promise<VendorEntry[]> {
-    const slots = await this.getModelSlots();
+    const [slots, catalog] = await Promise.all([this.getModelSlots(), this.modelCatalog()]);
     const rows = this.db.select().from(schema.vendors).all();
     const secrets = await this.listSecrets();
     const problems = this.providerProblems();
@@ -1042,7 +1055,16 @@ export class UserHub extends Agent<HarnessEnv> {
         vendor,
         label: VENDOR_LABELS[vendor],
         baseUrl: r.baseUrl,
-        models: withSlotModels(r.models as VendorEntry["models"], vendor, slots),
+        models: withSlotModels(
+          withSuggestedModels(
+            r.models as VendorEntry["models"],
+            vendor,
+            catalogModelIds(vendor, catalog, "suggested"),
+            this.getSetting<string[]>(notOfferedKey(vendor)) ?? [],
+          ),
+          vendor,
+          slots,
+        ),
         hasKey: key !== undefined,
         keyHint: key?.hint ?? null,
         usedBySlots: (["main", "background", "backup"] as const).filter((s) => slots[s]?.model.vendor === vendor),
@@ -1084,15 +1106,29 @@ export class UserHub extends Agent<HarnessEnv> {
       if (input.models || input.baseUrl || vendor === "openai-compatible")
         throw new HubConflictError("Refresh a supported provider separately.");
       try {
-        const ids = await discoverModels(vendor, existing.baseUrl, (url) => this.resolveModelKey(vendor, url));
+        const [ids, catalog] = await Promise.all([
+          discoverModels(vendor, existing.baseUrl, (url) => this.resolveModelKey(vendor, url)),
+          this.modelCatalog(),
+        ]);
         const current = this.db.select().from(schema.vendors).where(eq(schema.vendors.vendor, vendor)).get();
         if (!current || current.updatedAt !== existing.updatedAt) throw new Error();
         const models = existing.models as VendorEntry["models"];
         const known = new Set(models.map((m) => canonicalModelId(vendor, m.id)));
+        const suggested = new Set(catalogModelIds(vendor, catalog, "suggested"));
         input.models = [
           ...models,
-          ...ids.filter((id) => !known.has(canonicalModelId(vendor, id))).map((id) => ({ id, enabled: false })),
+          ...ids
+            .filter((id) => !known.has(canonicalModelId(vendor, id)))
+            .map((id) => ({ id, enabled: suggested.has(id) })),
         ].slice(0, 1000);
+        // The live list is first: the picker does not suggest a Model that it does not have. A Model
+        // that comes into the catalog later is new, so the picker can suggest it.
+        // A vendor can list `nova-1-20270101` only. Its alias `nova-1` works too.
+        const live = new Set([...ids, ...ids.map((id) => id.replace(/-(?:\d{8}|\d{4}-\d{2}-\d{2})$/, ""))]);
+        this.putSetting(
+          notOfferedKey(vendor),
+          catalogModelIds(vendor, catalog).filter((id) => !live.has(id)),
+        );
         // The list says that the provider answers and takes the key. It says nothing about a limit.
         const code = this.providerProblems()[vendor]?.code;
         if (code === "unavailable" || (code === "key_refused" && catalogNeedsKey(vendor)))
@@ -1108,6 +1144,13 @@ export class UserHub extends Agent<HarnessEnv> {
               : "The provider model list is unavailable. Try again later.",
         );
       }
+    } else if (input.models) {
+      // The app sends back the full list that it got. A suggestion that the User did not change is not
+      // a choice of the User, so the catalog and the live list continue to control it.
+      const suggested = new Set(catalogModelIds(vendor, await this.modelCatalog(), "suggested"));
+      const current = this.db.select().from(schema.vendors).where(eq(schema.vendors.vendor, vendor)).get();
+      const saved = new Set((current?.models as VendorEntry["models"] | undefined)?.map((m) => m.id));
+      input.models = input.models.filter((m) => !m.enabled || !suggested.has(m.id) || saved.has(m.id));
     }
     this.db
       .update(schema.vendors)
@@ -1134,6 +1177,7 @@ export class UserHub extends Agent<HarnessEnv> {
     // Infisical can answer slowly. Another Surface can select a Model of this vendor in that time.
     await this.refuseUsedVendor(vendor);
     this.db.delete(schema.vendors).where(eq(schema.vendors.vendor, vendor)).run();
+    this.putSetting(notOfferedKey(vendor), []);
     return this.listVendors();
   }
 

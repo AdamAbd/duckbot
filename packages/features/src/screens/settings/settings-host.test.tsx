@@ -202,6 +202,8 @@ describe("SettingsHost", () => {
     );
     fireEvent.click(await screen.findByRole("button", { name: "Refresh models" }));
     expect(await screen.findByText(/Live list unavailable/)).toBeTruthy();
+    // The server does not answer either: the snapshot supplies the list.
+    expect(screen.getByRole("switch", { name: "gpt-6.3-astra" }).getAttribute("aria-checked")).toBe("false");
     expect(screen.getByRole("switch", { name: "GPT-5.5" }).getAttribute("aria-checked")).toBe("true");
     const luna = screen.getByRole("switch", { name: "GPT-6 Luna" });
     expect(luna.getAttribute("aria-checked")).toBe("false");

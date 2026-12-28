@@ -1,4 +1,4 @@
-import { useModelFavorites, useSetModelFavorite } from "@duckbot/data";
+import { useModelCatalog, useModelFavorites, useSetModelFavorite } from "@duckbot/data";
 import {
   CodingAgent,
   CODING_AGENT_LABELS,
@@ -70,6 +70,7 @@ export function SlotPicker({
   const value = slots[slot];
   const [picked, setPicked] = useState<string | null>(null);
   const [q, setQ] = useState("");
+  const catalog = useModelCatalog();
   const favorites = useModelFavorites();
   const setFavorite = useSetModelFavorite(showError);
   const starred = new Set(favorites.data?.map(modelKey));
@@ -90,12 +91,12 @@ export function SlotPicker({
     onChange((saved) => {
       const old = saved[slot];
       // Start from the level that the User sees, not from a saved level that the old Model does not support.
-      const effort = old ? (nearestEffort(old.model, old.effort) ?? old.effort) : "medium";
+      const effort = old ? (nearestEffort(old.model, old.effort, catalog) ?? old.effort) : "medium";
       return {
         ...saved,
         ...(slot === "main" ? { agent: undefined, claude: undefined } : {}),
         // A Model without Effort keeps the saved level for the next Model.
-        [slot]: model ? { model, effort: nearestEffort(model, effort) ?? effort } : null,
+        [slot]: model ? { model, effort: nearestEffort(model, effort, catalog) ?? effort } : null,
       };
     });
   const setAgent = (next: CodingAgent) =>
@@ -307,8 +308,10 @@ export function SlotPicker({
     </>
   ) : null;
 
-  const levels = value ? supportedEfforts(value.model).map((e) => ({ e, same: sameEffortAs(value.model, e) })) : [];
-  const level = value && nearestEffort(value.model, value.effort);
+  const levels = value
+    ? supportedEfforts(value.model, catalog).map((e) => ({ e, same: sameEffortAs(value.model, e, catalog) }))
+    : [];
+  const level = value && nearestEffort(value.model, value.effort, catalog);
   const effort =
     value && !agent && !shownAgent ? (
       <Box className="flex flex-col gap-2">

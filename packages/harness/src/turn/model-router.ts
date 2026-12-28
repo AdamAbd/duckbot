@@ -1,6 +1,7 @@
 import {
   canonicalModelId,
   effortForModel,
+  type ModelCatalog,
   type ModelRef,
   type ModelVendor,
   type SlotAssignment,
@@ -154,7 +155,7 @@ export interface RoutedModel {
 export function createModelAdapter(
   assignment: SlotAssignment,
   endpoint: ModelEndpoint,
-  options: { apiKey: string; fetch?: typeof fetch },
+  options: { apiKey: string; fetch?: typeof fetch; catalog?: ModelCatalog },
 ): RoutedModel {
   const { protocol, model } = endpoint;
   const common = {
@@ -162,7 +163,7 @@ export function createModelAdapter(
     defaultHeaders: endpoint.headers,
     ...(options.fetch ? { fetch: options.fetch } : {}),
   };
-  const effort = effortForModel(assignment.model, assignment.effort);
+  const effort = effortForModel(assignment.model, assignment.effort, options.catalog);
 
   if (protocol === "anthropic-messages") {
     const known = (id: string) => (ANTHROPIC_MODELS as readonly string[]).includes(id);

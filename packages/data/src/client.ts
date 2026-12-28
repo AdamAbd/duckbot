@@ -335,6 +335,7 @@ export function createApiClient(options: ApiClientOptions) {
     getSecretRequest: (id: string) => call("getSecretRequest", { params: { id } }),
     getModelSlots: () => call("getModelSlots"),
     setModelSlots: (body: RouteBody<"setModelSlots">) => call("setModelSlots", { body }),
+    getModelCatalog: () => call("getModelCatalog"),
     getModelFavorites: () => call("getModelFavorites"),
     setModelFavorite: (body: RouteBody<"setModelFavorite">) => call("setModelFavorite", { body }),
 

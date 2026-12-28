@@ -4,7 +4,10 @@ import { afterAll, beforeAll, beforeEach, expect, it } from "vite-plus/test";
 import { openBrowser, type Browser } from "./f1-browser";
 import { startServers, type Servers } from "./servers";
 
-/** The Model picker with favorites (M36-1) in a real browser: Settings, the Bot Panel, and a phone. */
+/**
+ * The Model picker with favorites (M36-1) and the remote Model catalog (Effort-2) in a real browser:
+ * Settings, the Bot Panel, and a phone.
+ */
 
 const BOT = "chief-of-staff";
 const email = `model-picker-${Date.now()}@example.com`;
@@ -12,6 +15,14 @@ const password = "password-e2e-1234";
 const gpt = (model: string) => ({ vendor: "openai", model }) as const;
 const MANY = Array.from({ length: 30 }, (_, i) => `sample-model-${i + 1}`);
 const MAIN = { model: gpt("gpt-5.5"), effort: "high" } as const;
+
+/** The remote Model catalog, with a Model that the snapshot does not have. */
+const CATALOG_PORT = 4391;
+const catalogRequests: Request[] = [];
+const catalog = {
+  version: 1,
+  models: { "google/nova-1": { effort: { low: "low", high: "high" }, suggested: true } },
+};
 
 let servers: Servers;
 let b: Browser;
@@ -28,7 +39,21 @@ const SEARCH = 'input[aria-label="Search models"]';
 const main = async () => (await api.getModelSlots()).main;
 
 beforeAll(async () => {
-  servers = await startServers({ webPort: 3191, emulatePort: 4191, fakePort: 4291 });
+  servers = await startServers({
+    webPort: 3191,
+    emulatePort: 4191,
+    fakePort: 4291,
+    env: { MODEL_CATALOG_URL: `http://localhost:${CATALOG_PORT}/models.json` },
+    extraServers: [
+      {
+        port: CATALOG_PORT,
+        handle: async (request) => {
+          catalogRequests.push(request);
+          return Response.json(catalog);
+        },
+      },
+    ],
+  });
   b = openBrowser(`model-picker-${process.pid}`);
   let token: string | null = null;
   api = createApiClient({
@@ -43,6 +68,14 @@ beforeAll(async () => {
   await api.signUpEmail({ name: "Alex Adams", email, password });
   await api.addVendor({ vendor: "openai", models: ["gpt-5.5", "gpt-4.1", ...MANY] });
   await api.addVendor({ vendor: "anthropic", models: ["claude-opus-5-5"] });
+  await api.addVendor({ vendor: "google", models: ["gemini-3-pro"] });
+  await api.saveSecret({
+    name: "GOOGLE_API_KEY",
+    kind: "model-key",
+    vendor: "google",
+    binding: MODEL_KEY_BINDINGS.google,
+    value: "sample-google-key-0001",
+  });
   await api.saveSecret({
     name: "OPENAI_API_KEY",
     kind: "model-key",
@@ -94,6 +127,34 @@ it("Settings: search and a star change no Model, and the favorite is first after
   expect(
     b.js<boolean>(`${PICKER}.querySelector('[role="radiogroup"][aria-label="Main model"] [role="radio"]').disabled`),
   ).toBe(true);
+});
+
+it("Settings: a new Model of the remote catalog is in the picker with its Effort levels", async () => {
+  // The server reads the file in the background, so its first answers can have only the snapshot.
+  await expect
+    .poll(async () => (await api.getModelCatalog())["google/nova-1"], { timeout: 90_000, interval: 2_000 })
+    .toEqual(catalog.models["google/nova-1"]);
+  b.open(`${servers.webUrl}/chat/${BOT}?settings=models&slot=main`);
+  b.waitFor(`${rows("Main model")}.length > 0`, 60_000);
+  press("Google");
+  b.waitFor(`${rows("Main model")}.join().includes("nova-1")`);
+  b.js(
+    `([...${PICKER}.querySelectorAll('[role="radiogroup"][aria-label="Main model"] [role="radio"]')].find((e) => __name(e).includes("nova-1")).click(), true)`,
+  );
+  await expect
+    .poll(main, { timeout: 15_000 })
+    .toEqual({ model: { vendor: "google", model: "nova-1" }, effort: "high" });
+  b.waitFor(`${rows("Main model effort")}.join() === "Low,High"`);
+
+  expect(catalogRequests.length).toBeGreaterThan(0);
+  for (const request of catalogRequests) {
+    expect(request.method).toBe("GET");
+    for (const name of ["authorization", "cookie", "x-api-key", "origin", "referer"])
+      expect(request.headers.get(name)).toBeNull();
+    const headers = JSON.stringify([...request.headers]);
+    expect(headers).not.toContain("sample-");
+    expect(headers).not.toContain(email);
+  }
 });
 
 it("Bot Panel: each card opens the picker with the favorites of the account", async () => {

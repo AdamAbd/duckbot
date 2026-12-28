@@ -32,6 +32,7 @@ export {
 } from "./coding/manager";
 export { codingTools } from "./coding/tools";
 export { ExecutorError, type CodingExecutor, type ExecutorSink } from "./coding/executors";
+export { readModelCatalog } from "./turn/remote-catalog";
 export { readVendorPolicy, vendorBlocked, vendorGate } from "./coding/vendor-gate";
 export { detectScript, parseDetect, parseVendorLine, vendorCommand } from "./coding/vendors";
 export { ComputerExecutor, safeComputerDir } from "./computer/computer-executor";

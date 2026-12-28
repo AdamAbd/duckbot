@@ -85,7 +85,14 @@ Commit `62bc666` closed EG-11 after this check. [harness.md](../architecture/har
 - The picker shows only the levels of the Model. When `Max` and `High` send the same value, the picker shows `Same as High`.
 - An unsupported level changes to the nearest supported level. If two levels are equally near, Duck Bot selects the lower one.
 - `Max` sends the vendor value `max` where the vendor supports it. `xhigh` waits for `Extra` in M36.
-- [#200](https://github.com/AdamAbd/duckbot/issues/200) adds the other catalog layers. [#201](https://github.com/AdamAbd/duckbot/issues/201) adds the native adapters for Gemini and OpenRouter.
+- [#201](https://github.com/AdamAbd/duckbot/issues/201) adds the native adapters for Gemini and OpenRouter.
+
+**Effort-2 (28 December 2026):** [#200](https://github.com/AdamAbd/duckbot/issues/200) adds the other catalog layers. [harness.md](../architecture/harness.md) describes them. OD-11.1 puts this work before M36 and M37.
+
+- The remote file is `catalog/model-catalog.v1.json` on `main`. It contains only additions and corrections to the snapshot. Do not move it: released servers read this address.
+- The owner copies new Models from `models.dev` and the vendor pages into the file. The server does not read `models.dev` directly, because that file has no Duck Bot levels.
+- Set `suggested: true` only for a Model that each User must see in the picker. Keep an entry in the file while old servers are in use.
+- An old server cannot read a new Effort value. Such a change needs a new version and a new file.
 
 ### Scope
 
@@ -109,7 +116,7 @@ Commit `62bc666` closed EG-11 after this check. [harness.md](../architecture/har
 The Model catalog reads these layers in sequence:
 
 1. The live Model list of the vendor.
-2. A remote JSON file in KV. Sources are `models.dev/api.json` and a Duck Bot file on GitHub.
+2. A remote JSON file in KV. Its source is a Duck Bot file on GitHub. The owner takes the data from `models.dev/api.json` and the vendor pages.
 3. A snapshot in `packages/domain` for offline use.
 4. A Model ID that the User types in Settings.
 

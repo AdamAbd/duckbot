@@ -104,6 +104,7 @@ import { Route as ApiGroupsGroupSummaryRouteImport } from './routes/api/groups.$
 import { Route as ApiGroupsGroupWsTicketRouteImport } from './routes/api/groups.$group.ws-ticket'
 import { Route as ApiMcpIdRefreshRouteImport } from './routes/api/mcp.$id.refresh'
 import { Route as ApiMcpIdToolsRouteImport } from './routes/api/mcp.$id.tools'
+import { Route as ApiSettingsModelsCatalogRouteImport } from './routes/api/settings.models.catalog'
 import { Route as ApiSettingsModelsFavoritesRouteImport } from './routes/api/settings.models.favorites'
 import { Route as ApiSettingsVendorsVendorRouteImport } from './routes/api/settings.vendors.$vendor'
 import { Route as ApiSkillsSlugFileRouteImport } from './routes/api/skills.$slug.file'
@@ -630,6 +631,11 @@ const ApiMcpIdToolsRoute = ApiMcpIdToolsRouteImport.update({
   path: '/tools',
   getParentRoute: () => ApiMcpIdRoute,
 } as any)
+const ApiSettingsModelsCatalogRoute = ApiSettingsModelsCatalogRouteImport.update({
+  id: '/catalog',
+  path: '/catalog',
+  getParentRoute: () => ApiSettingsModelsRoute,
+} as any)
 const ApiSettingsModelsFavoritesRoute =
   ApiSettingsModelsFavoritesRouteImport.update({
     id: '/favorites',
@@ -945,6 +951,7 @@ export interface FileRoutesByFullPath {
   '/api/groups/$group/ws-ticket': typeof ApiGroupsGroupWsTicketRoute
   '/api/mcp/$id/refresh': typeof ApiMcpIdRefreshRoute
   '/api/mcp/$id/tools': typeof ApiMcpIdToolsRoute
+  '/api/settings/models/catalog': typeof ApiSettingsModelsCatalogRoute
   '/api/settings/models/favorites': typeof ApiSettingsModelsFavoritesRoute
   '/api/settings/vendors/$vendor': typeof ApiSettingsVendorsVendorRoute
   '/api/skills/$slug/file': typeof ApiSkillsSlugFileRoute
@@ -1081,6 +1088,7 @@ export interface FileRoutesByTo {
   '/api/groups/$group/ws-ticket': typeof ApiGroupsGroupWsTicketRoute
   '/api/mcp/$id/refresh': typeof ApiMcpIdRefreshRoute
   '/api/mcp/$id/tools': typeof ApiMcpIdToolsRoute
+  '/api/settings/models/catalog': typeof ApiSettingsModelsCatalogRoute
   '/api/settings/models/favorites': typeof ApiSettingsModelsFavoritesRoute
   '/api/settings/vendors/$vendor': typeof ApiSettingsVendorsVendorRoute
   '/api/skills/$slug/file': typeof ApiSkillsSlugFileRoute
@@ -1218,6 +1226,7 @@ export interface FileRoutesById {
   '/api/groups/$group/ws-ticket': typeof ApiGroupsGroupWsTicketRoute
   '/api/mcp/$id/refresh': typeof ApiMcpIdRefreshRoute
   '/api/mcp/$id/tools': typeof ApiMcpIdToolsRoute
+  '/api/settings/models/catalog': typeof ApiSettingsModelsCatalogRoute
   '/api/settings/models/favorites': typeof ApiSettingsModelsFavoritesRoute
   '/api/settings/vendors/$vendor': typeof ApiSettingsVendorsVendorRoute
   '/api/skills/$slug/file': typeof ApiSkillsSlugFileRoute
@@ -1356,6 +1365,7 @@ export interface FileRouteTypes {
     | '/api/groups/$group/ws-ticket'
     | '/api/mcp/$id/refresh'
     | '/api/mcp/$id/tools'
+    | '/api/settings/models/catalog'
     | '/api/settings/models/favorites'
     | '/api/settings/vendors/$vendor'
     | '/api/skills/$slug/file'
@@ -1492,6 +1502,7 @@ export interface FileRouteTypes {
     | '/api/groups/$group/ws-ticket'
     | '/api/mcp/$id/refresh'
     | '/api/mcp/$id/tools'
+    | '/api/settings/models/catalog'
     | '/api/settings/models/favorites'
     | '/api/settings/vendors/$vendor'
     | '/api/skills/$slug/file'
@@ -1628,6 +1639,7 @@ export interface FileRouteTypes {
     | '/api/groups/$group/ws-ticket'
     | '/api/mcp/$id/refresh'
     | '/api/mcp/$id/tools'
+    | '/api/settings/models/catalog'
     | '/api/settings/models/favorites'
     | '/api/settings/vendors/$vendor'
     | '/api/skills/$slug/file'
@@ -2386,6 +2398,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/mcp/$id/tools'
       preLoaderRoute: typeof ApiMcpIdToolsRouteImport
       parentRoute: typeof ApiMcpIdRoute
+    }
+    '/api/settings/models/catalog': {
+      id: '/api/settings/models/catalog'
+      path: '/catalog'
+      fullPath: '/api/settings/models/catalog'
+      preLoaderRoute: typeof ApiSettingsModelsCatalogRouteImport
+      parentRoute: typeof ApiSettingsModelsRoute
     }
     '/api/settings/models/favorites': {
       id: '/api/settings/models/favorites'
@@ -3196,10 +3215,12 @@ const ApiControlPlaneAgentsRouteWithChildren =
   )
 
 interface ApiSettingsModelsRouteChildren {
+  ApiSettingsModelsCatalogRoute: typeof ApiSettingsModelsCatalogRoute
   ApiSettingsModelsFavoritesRoute: typeof ApiSettingsModelsFavoritesRoute
 }
 
 const ApiSettingsModelsRouteChildren: ApiSettingsModelsRouteChildren = {
+  ApiSettingsModelsCatalogRoute: ApiSettingsModelsCatalogRoute,
   ApiSettingsModelsFavoritesRoute: ApiSettingsModelsFavoritesRoute,
 }
 

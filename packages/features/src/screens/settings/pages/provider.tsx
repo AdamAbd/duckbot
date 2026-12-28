@@ -1,7 +1,16 @@
 import { KeyDialog } from "../key-guide";
-import { queryKeys, useModelSlots, useRemoveVendor, useSaveSecret, useUpdateVendor, useVendors } from "@duckbot/data";
+import {
+  queryKeys,
+  useModelCatalog,
+  useModelSlots,
+  useRemoveVendor,
+  useSaveSecret,
+  useUpdateVendor,
+  useVendors,
+} from "@duckbot/data";
 import {
   canonicalModelId,
+  catalogModelIds,
   MODEL_KEY_BINDINGS,
   MODEL_KEY_NAMES,
   type ModelVendor,
@@ -51,6 +60,7 @@ export function useSaveModelKey(vendor: ModelVendor) {
 export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved: () => void }) {
   const vendors = useVendors();
   const slots = useModelSlots();
+  const modelCatalog = useModelCatalog();
   const update = useUpdateVendor();
   const remove = useRemoveVendor();
   const qc = useQueryClient();
@@ -76,7 +86,7 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
   const candidate = canonicalModelId(entry.vendor, q);
   const known = new Set(entry.models.map((m) => canonicalModelId(entry.vendor, m.id).toLowerCase()));
   const suggestions = fallback
-    ? (SUGGESTED_MODELS[entry.vendor] ?? [])
+    ? [...new Set([...(SUGGESTED_MODELS[entry.vendor] ?? []), ...catalogModelIds(entry.vendor, modelCatalog)])]
         .filter((id) => !known.has(id.toLowerCase()))
         .map((id) => ({ id, enabled: false }))
     : [];

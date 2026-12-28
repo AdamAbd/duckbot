@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { ModelRef } from "./brain";
 import {
+  catalogModelIds,
   effortForModel,
   EffortLevels,
   MODEL_CATALOG,
@@ -76,6 +77,23 @@ describe("Model catalog", () => {
     expect(sameEffortAs(ref("anthropic", "claude-opus-5-5"), "max")).toBeNull();
     expect(effortForModel(ref("anthropic", "claude-opus-5-5"), "max")).toBe("max");
     expect(sameEffortAs(ref("openai", "gpt-4.1"), "max")).toBeNull();
+  });
+
+  it("lists the Models of one vendor", () => {
+    const catalog: ModelCatalog = {
+      "openai/gpt-9": { effort: null, suggested: true },
+      "openai/gpt-8": { effort: null },
+      "workers-ai/@cf/example/one": { effort: null },
+      "openrouter/auto": { effort: null, suggested: true },
+    };
+    expect(catalogModelIds("openai", catalog)).toEqual(["gpt-9", "gpt-8"]);
+    expect(catalogModelIds("openai", catalog, "suggested")).toEqual(["gpt-9"]);
+    expect(catalogModelIds("workers-ai", catalog)).toEqual(["@cf/example/one"]);
+    // Their live list is public, and their IDs start with the original vendor.
+    expect(catalogModelIds("openrouter", catalog)).toEqual([]);
+    // The snapshot suggests nothing: it must not add rows to the picker of a User.
+    expect(catalogModelIds("openai", MODEL_CATALOG, "suggested")).toEqual([]);
+    expect(catalogModelIds("anthropic", MODEL_CATALOG)).toContain("claude-opus-5-5");
   });
 
   it("reads a different catalog in place of the snapshot", () => {

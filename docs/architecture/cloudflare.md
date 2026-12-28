@@ -43,7 +43,7 @@ flowchart LR
 | **Agents SDK (`agents` 0.35.x)** | Base `Agent` class as DO host: `schedule()`, `queue()`, SQLite, and WebSocket Hibernation (not experimental `@cloudflare/think`) | 1 |
 | **D1** + Drizzle ORM | Cross-entity directory and auth tables (see Data Placement) | 1 |
 | **R2** | Skill files (commit-SHA pinned), attachments, and Activity Log archives | 1 |
-| **KV** | Coding Agent vendor policy and feature flags for zero-deploy kill switches ([ADR 0005](../adr/0005-scheduled-coding-agents-cloud-scheduler.md)) | 1 |
+| **KV** | Coding Agent vendor policy and feature flags for zero-deploy kill switches ([ADR 0005](../adr/0005-scheduled-coding-agents-cloud-scheduler.md)). The last valid remote [Model catalog](./harness.md) | 1 |
 | **Vectorize** | Vector recall for Long-term Memory (up to 1,536 dimensions, 20M vectors per index) | 1 |
 | **AI Gateway** | Route per-request BYOK Keys to vendors; caching, rate limiting, and logging of metadata only (each request sends `cf-aig-collect-log-payload: false`, so the gateway does not store prompts or replies; logs are stored in Workers Logs when the account creates its first gateway on or after September 24, 2026; older accounts use Legacy Logs) | 1 |
 | **Secrets Store** | Store the master encryption key for built-in Vault only (never per-User keys, to stay under the 100-secret account limit) | 1 |
@@ -83,7 +83,7 @@ Mandatory DO rules:
 | **D1** | Better Auth tables, `bots` directory, `desktops` and `pairings` (hashes only), `computers`, installed Skill metadata; Phase 2: `groups`, `channels`, `channel_members` | Requires cross-Bot queries and list views |
 | **D1** (copy) | Summary of each conversation (`last_message_text`, `last_message_at`, `unread_count`, `read_at`) and `open_approvals` | The Sidebar reads all conversations without a call to each DO. See [Conversation Summary](#conversation-summary) |
 | **DO SQLite** | All per-Bot, per-User, and per-Group or Channel state (up to 10 GB per DO) | Transactional consistency with active turns and zero D1 latency |
-| **KV** | Coding Agent vendor policy and feature flags | Fast global reads and instant updates without deploys |
+| **KV** | Coding Agent vendor policy, feature flags, and the remote Model catalog | Fast global reads and instant updates without deploys |
 | **R2** | Skill file contents, attachments, Activity Log archives | Large objects read infrequently |
 | **Vectorize** | Long-term Memory embeddings | Vector similarity search |
 

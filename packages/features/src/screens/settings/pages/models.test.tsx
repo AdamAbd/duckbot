@@ -139,6 +139,25 @@ describe("Model picker", () => {
     expect(within(background).queryByRole("radio", { name: /^Max/ })).toBeNull();
   });
 
+  it("shows the Effort levels of a new Model that only the server knows", async () => {
+    const nova = { ...OPENAI, models: [...OPENAI.models, { id: "nova-1", enabled: true }] };
+    const getModelCatalog = async () => ({ "openai/nova-1": { effort: { low: "low", max: "max" } } });
+    const { setModelSlots } = open("&slot=main", { vendors: [nova, ANTHROPIC], getModelCatalog });
+    const dialog = await picker("Main model");
+    // The catalog of the server is here: it has no `gpt-5.5`.
+    expect(await within(dialog).findByText("No effort")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("radio", { name: /nova-1/ }));
+    const model = { vendor: "openai", model: "nova-1" };
+    await waitFor(() => expect(setModelSlots).toHaveBeenCalledWith({ ...SLOTS, main: { model, effort: "max" } }));
+    const effort = await within(dialog).findByRole("radiogroup", { name: "Main model effort" });
+    expect(
+      within(effort)
+        .getAllByRole("radio")
+        .map((r) => r.getAttribute("aria-label")),
+    ).toEqual(["Low", "Max"]);
+    expect((await card(/^Main model/)).textContent).toMatch(/nova-1.*Max/);
+  });
+
   it("changes a level that the new Model does not support to the nearest one", async () => {
     const pro = { ...OPENAI, models: [...OPENAI.models, { id: "gpt-5.5-pro", enabled: true }] };
     const { setModelSlots } = open("&slot=main", {

@@ -53,8 +53,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function start(storage = fakeDoStorage()) {
-  const env = { ENVIRONMENT: "test", VAULT_MASTER_KEY: DEV_VAULT_MASTER_KEY } as unknown as HarnessEnv;
+function start(storage = fakeDoStorage(), more: Partial<HarnessEnv> = {}) {
+  const env = { ENVIRONMENT: "test", VAULT_MASTER_KEY: DEV_VAULT_MASTER_KEY, ...more } as unknown as HarnessEnv;
   const hub = new UserHub({ storage, waitUntil: () => undefined } as never, env as never);
   Object.assign(hub, { name: "user_1" });
   hub.onStart();
@@ -329,4 +329,56 @@ it("saves each favorite Model one time for the account, and changes no Model Slo
   for (let i = 1; i < MAX_MODEL_FAVORITES; i++)
     await again.setModelFavorite({ model: { ...gpt, model: `m-${i}` }, favorite: true });
   await expect(again.setModelFavorite({ model: gpt, favorite: true })).rejects.toThrow("[conflict]");
+});
+
+it("offers a suggested Model of the remote catalog, after the live list and the choice of the User", async () => {
+  const url = "https://catalog.example.com/models.json";
+  const models: Record<string, unknown> = {
+    "openai/gpt-9-a": { effort: null, suggested: true },
+    "openai/gpt-9-b": { effort: null, suggested: true },
+    "openai/gpt-9-quiet": { effort: null },
+    "anthropic/nova": { effort: null, suggested: true },
+  };
+  const KV = {
+    get: async (key: string) =>
+      key === "model-catalog:v1" ? JSON.stringify({ url, file: { version: 1, models } }) : url,
+  };
+  const { hub } = start(fakeDoStorage(), { KV: KV as never, MODEL_CATALOG_URL: url });
+  const list = async () => (await hub.listVendors())[0]!.models.map((m) => `${m.id} ${m.enabled ? "on" : "off"}`);
+  await hub.addVendor({ vendor: "openai", models: ["gpt-5.5"] });
+  expect(await list()).toEqual(["gpt-5.5 on", "gpt-9-a on", "gpt-9-b on"]);
+
+  // The User turns one off. The app sends the full list, also the suggestion that did not change.
+  const [entry] = await hub.listVendors();
+  await hub.updateVendor("openai", {
+    models: entry!.models.map((m) => (m.id === "gpt-9-a" ? { ...m, enabled: false } : m)),
+  });
+  expect(await list()).toEqual(["gpt-5.5 on", "gpt-9-a off", "gpt-9-b on"]);
+
+  // The live list is first: the vendor does not offer `gpt-9-b` to this key.
+  const key = {
+    name: "OPENAI_API_KEY",
+    kind: "model-key",
+    vendor: "openai",
+    binding: MODEL_KEY_BINDINGS.openai,
+    value: "sample-openai-key-0001",
+    backend: "built-in",
+  };
+  await hub.saveSecret(key);
+  models["openai/gpt-9-dated"] = { effort: null, suggested: true };
+  models["openai/gpt-9-d"] = { effort: null, suggested: true };
+  vi.stubGlobal("fetch", async () =>
+    Response.json({ data: ["gpt-5.5", "gpt-9-a", "gpt-9-d", "gpt-9-dated-20270101"].map((id) => ({ id })) }),
+  );
+  await hub.updateVendor("openai", { refresh: true });
+  const live = ["gpt-5.5 on", "gpt-9-a off", "gpt-9-d on", "gpt-9-dated-20270101 off", "gpt-9-dated on"];
+  expect(await list()).toEqual(live);
+
+  // An entry that is newer than the live list.
+  models["openai/gpt-9-c"] = { effort: null, suggested: true };
+  expect(await list()).toEqual([...live, "gpt-9-c on"]);
+
+  // A different key can have the Model.
+  await hub.saveSecret({ ...key, value: "sample-openai-key-0002" });
+  expect(await list()).toContain("gpt-9-b on");
 });
