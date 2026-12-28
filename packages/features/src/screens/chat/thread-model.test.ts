@@ -561,8 +561,8 @@ describe("buildThread", () => {
         expect(texts(over)).toEqual([["Echo: hi", false]]);
     });
 
-    it.each(["stopped", "failed"] as const)("does not keep the reply of a %s Turn", (status) => {
-      expect(texts({ turns: [turn("r1", status, 1)] })).toEqual([]);
+    it.each(["stopped", "failed"] as const)("keeps the part of a reply of a %s Turn", (status) => {
+      expect(texts({ turns: [turn("r1", status, 1)] })).toEqual([["Echo: hi", false]]);
     });
 
     it("does not show a heartbeat or NOTHING_TO_REPORT", () => {
@@ -654,7 +654,29 @@ describe("buildThread", () => {
         runErrors: { r1: "model_key_missing" },
       }),
     );
-    expect(items[1]).toMatchObject({ kind: "bot", problem: { kind: "model-key" } });
+    expect(items[1]).toMatchObject({ kind: "bot", problem: { kind: "model-key", vendor: null } });
+  });
+
+  it("keeps the problem of a Turn after a new load, also below a part of the reply", () => {
+    const items = buildThread(
+      input({
+        messages: [msg("u1", "user", "hi", "r1", 1), msg("a1", "assistant", "I started", "r1", 2)],
+        turns: [turn("r1", "failed", 1, { problem: { code: "model_key", vendor: "openai" } })],
+      }),
+    );
+    expect(items[1]).toMatchObject({ problem: { kind: "model-key", vendor: "openai" } });
+  });
+
+  it.each(["done", "failed"] as const)("names the App with an expired sign-in after a %s Turn", (status) => {
+    const problem = { code: "app_sign_in" as const, app: "gmail", name: "Gmail" };
+    const items = buildThread(
+      input({
+        messages: [msg("u1", "user", "hi", "r1", 1), msg("a1", "assistant", "I can't read it", "r1", 2)],
+        // An Approval continuation ends the work that met the problem.
+        turns: [turn("r1", "done", 1, { problem }), turn("r2", status, 3, { parentRunId: "r1" })],
+      }),
+    );
+    expect(items[1]).toMatchObject({ problem: { kind: "app", app: "gmail", name: "Gmail" } });
   });
 
   it("shows Waiting… for unread steer messages and finds the first new Bot item", () => {

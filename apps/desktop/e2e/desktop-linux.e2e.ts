@@ -2,6 +2,12 @@ import { createServer as createNetServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import { createApiClient } from "@duckbot/data";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import {
+  keepsDraftAfterRefusal,
+  keepsPlaceAfterStop,
+  sendsOnceAfterReconnect,
+  startsAboveTheComposer,
+} from "../../web/e2e/chat-states";
 import { openBrowser, type Browser } from "../../web/e2e/f1-browser";
 import { processGroup, startServers, type Servers } from "../../web/e2e/servers";
 
@@ -17,6 +23,7 @@ import { processGroup, startServers, type Servers } from "../../web/e2e/servers"
  * 3. TipTap Composer markdown (inline backticks, fenced code blocks, `Shift+Enter`) and
  *    drag-and-drop file attachment (outside `<main>` does not navigate; inside `<main>` attaches once).
  * 4. `NOTHING_TO_REPORT` not displayed in thread and `lastReplyPreview` rendered in sidebar.
+ * 5. Chat states (#53): refusal, a lost connection, and Stop keep the draft and the scroll position.
  */
 
 const desktopDir = fileURLToPath(new URL("..", import.meta.url));
@@ -269,5 +276,21 @@ describe("Linux Desktop SPA E2E", () => {
 
     // Thread never displays NOTHING_TO_REPORT.
     expect(browser.js<boolean>(`document.body.innerText.includes("NOTHING_TO_REPORT")`)).toBe(false);
+  });
+
+  it("keeps the draft and the scroll position in each chat state", { timeout: 240_000 }, async () => {
+    const go = (bot: string) => {
+      browser.js(`(location.hash = "#/chat/${bot}", true)`);
+      browser.waitFor(
+        `location.hash.startsWith("#/chat/${bot}") && !!document.querySelector('[contenteditable="true"]')`,
+        30_000,
+      );
+    };
+    const api = await createAuthedApiClient(servers.webUrl);
+    const t = { browser, api, bot: "chief-of-staff", other: "linux-spec", go };
+    startsAboveTheComposer(t);
+    await keepsDraftAfterRefusal(t);
+    await sendsOnceAfterReconnect(t);
+    await keepsPlaceAfterStop(t);
   });
 });

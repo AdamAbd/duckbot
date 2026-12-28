@@ -1,7 +1,6 @@
 import { cn } from "../../lib/cn";
-import { ChevronDown, ChevronUp, CircleAlert, TriangleAlert } from "lucide-react";
-import { CardActions, ThreadCard } from "../card/thread-card";
-import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
+import { ChevronDown, ChevronUp, TriangleAlert } from "lucide-react";
+import { ThreadCard } from "../card/thread-card";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Field, FieldError, FieldLabel } from "../ui/field";
@@ -14,43 +13,19 @@ import type {
   DockedQuestionProps,
   ErrorCardProps,
   FormCardProps,
-  ModelErrorProps,
   PlanCardProps,
   RoundLimitProps,
 } from "./chat-cards.types";
 
-/** A turn or Routine run failed: one card, a red status text, one Outline button. */
+/** A turn or Routine run failed: one card, a red status text, and at most one Outline button. */
 export function ErrorCard({ title, description, onRetry, retryLabel = "Try again", className }: ErrorCardProps) {
   return (
     <ThreadCard
       className={className}
       title={<span className="text-destructive">{title}</span>}
       description={description}
-      secondaryAction={{ label: retryLabel, onAction: onRetry }}
+      secondaryAction={onRetry ? { label: retryLabel, onAction: onRetry } : undefined}
     />
-  );
-}
-
-/** Model call failed: Alert, then `Update key` and `Try again` (Outline). */
-export function ModelError({
-  title = "Your model key was rejected",
-  description = "Update it in Settings. Your message is saved.",
-  onRetry,
-  onUpdateKey,
-  className,
-}: ModelErrorProps) {
-  return (
-    <div data-slot="model-error" className={cn("flex w-full flex-col gap-3", className)}>
-      <Alert variant="destructive">
-        <CircleAlert />
-        <AlertTitle>{title}</AlertTitle>
-        <AlertDescription>{description}</AlertDescription>
-      </Alert>
-      <CardActions
-        primaryAction={{ label: "Update key", onAction: onUpdateKey }}
-        {...(onRetry ? { secondaryAction: { label: "Try again", onAction: onRetry } } : {})}
-      />
-    </div>
   );
 }
 

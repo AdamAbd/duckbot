@@ -1,4 +1,5 @@
 import {
+  useApiClient,
   useApplyOnboarding,
   useBotSettings,
   useBots,
@@ -45,7 +46,7 @@ import {
   Quote,
   JumpButton,
   MessageList,
-  ModelError,
+  Spinner,
   SuggestionChips,
   TopBar,
   WorkedTrace,
@@ -59,7 +60,7 @@ import {
   type DuckCharacter,
   type PickerItem,
 } from "@duckbot/ui";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AppPage } from "../../app/app-page";
 import { BotTextWithGenUi, useGenUiFormSubmit } from "./genui-block";
 import { useFeaturesConfig } from "../../app/config";
@@ -76,6 +77,7 @@ import { ApprovalBlock, useApprovalActions } from "./approval-block";
 import { A4_CHIP_LABELS, useOnboardingItems } from "./onboarding";
 import { IncomingEmailCard } from "./email-card";
 import { ReportCard } from "./report-card";
+import { ProblemCard } from "./problem-card";
 import { SecretRequestBlock } from "./secret-card";
 import {
   answersEmail,
@@ -96,10 +98,12 @@ import { useReactions } from "./reaction-outbox";
 import { useSendFirstPrompt } from "./first-prompt";
 import { composerText } from "./composer-text";
 import { useSeenMessages } from "../bots/contacts";
+import type { ReadyMessage } from "./chat-uploads";
 import { useBotChat } from "./use-bot-chat";
 import { useComposerDraft } from "./use-composer-draft";
 import { useFileDrop } from "./use-file-drop";
 import { HandoffRow } from "../bots/handoff";
+import { UnsentMessages, removeRefusedFiles } from "../bots/surface-composer";
 
 /** True once `value` stayed true for `ms` (Connection Notice shows only after a short delay). */
 export function useReconnectWarning(value: boolean): boolean {
@@ -138,7 +142,9 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   const nav = useNavigation();
   const setSearch = useSearchUpdater();
   const { storage } = useFeaturesConfig();
-  const chat = useBotChat(bot);
+  const draftKey = `bot.${bot}`;
+  const chat = useBotChat(bot, draftKey);
+  const api = useApiClient();
   const reactionsOf = useReactions(bot, botName, chat.status);
   const botId = useBots().data?.find((b) => b.slug === bot)?.id;
   useSeenMessages(
@@ -165,9 +171,14 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   }, [mutating, refetchApps, refetchSkills]);
   const listRef = useRef<MessageListHandle>(null);
   const [view, setView] = useState<MessageListView>({ visibleIds: [], atEnd: true });
-  const [editing, setEditing] = useState<{ id: string; text: string; quote?: QuoteData | undefined } | null>(null);
+  const [editing, setEditing] = useState<{
+    id: string;
+    text: string;
+    quote?: QuoteData | undefined;
+    /** Changes when the text goes back to the editor. */
+    returned?: number;
+  } | null>(null);
   const [preview, setPreview] = useState<PreviewFile | null>(null);
-  const draftKey = `bot.${bot}`;
   const draftStore = useComposerDraft(draftKey);
   const [quote, setQuote] = useQuoteDraft(draftKey);
   /** The message in the editor. The Composer shows its File Names as tokens. */
@@ -185,7 +196,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
       setQuote(undefined);
       setDraft(null);
       const text = message.text.trim();
-      if (text) leaveOnboarding(() => chat.send({ ...message, text }));
+      if (text) send({ ...message, text });
     },
   });
   const [newReply, setNewReply] = useState(false);
@@ -227,28 +238,28 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
 
   // "New since you left" (B26): Bot replies that arrived since the thread was last seen at the
   // end. Decided once, on the first load, so replies streaming in now never get the divider.
-  const seenKey = `duckbot.seen.${bot}`;
+  const seenKey = `duckbot.seen.${session.me?.user.id ?? ""}.${bot}`;
   const [lastSeen] = useState(() => {
     const raw = storage.get(seenKey);
     return raw ? Number(raw) : null;
   });
   const [dividerId, setDividerId] = useState<string | null | undefined>(undefined);
   useEffect(() => {
-    if (dividerId !== undefined || chat.loading) return;
+    if (dividerId !== undefined || chat.load !== "ready") return;
     const i = firstNewIndex(items, lastSeen);
     setDividerId(i > 0 ? items[i]!.id : null);
-  }, [dividerId, chat.loading, items, lastSeen]);
+  }, [dividerId, chat.load, items, lastSeen]);
   useEffect(() => {
     if (view.atEnd && items.length > 0) storage.set(seenKey, String(Date.now()));
   }, [view.atEnd, items.length, storage, seenKey]);
 
-  // Jump Button: a reply arrived while the User reads older messages (B18).
-  const lastBotId = [...items].reverse().find((i) => i.kind === "bot")?.id;
-  const prevLastBot = useRef(lastBotId);
+  // Jump Button: a reply came, or became longer, while the User reads older messages (B18).
+  const replySize = replyLength(items);
+  const prevReplySize = useRef(replySize);
   useEffect(() => {
-    if (lastBotId !== prevLastBot.current && !view.atEnd) setNewReply(true);
-    prevLastBot.current = lastBotId;
-  }, [lastBotId, view.atEnd]);
+    if (replySize > prevReplySize.current && !view.atEnd) setNewReply(true);
+    prevReplySize.current = replySize;
+  }, [replySize, view.atEnd]);
   useEffect(() => {
     if (view.atEnd) setNewReply(false);
   }, [view.atEnd]);
@@ -258,14 +269,22 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   const idle = !chat.active;
   const step = onboarding.data?.step;
 
-  const leaveOnboarding = useCallback(
-    (then?: () => void) => {
-      if (step && step !== "done" && step !== "a2-choose-model" && step !== "a3-enter-key") {
-        applyOnboarding.mutate({ action: "skip" }, { onSettled: then });
-      } else then?.();
-    },
-    [applyOnboarding, step],
-  );
+  const inOnboarding = Boolean(step && step !== "done" && step !== "a2-choose-model" && step !== "a3-enter-key");
+  const leaveOnboarding = () => {
+    if (inOnboarding) applyOnboarding.mutate({ action: "skip" });
+  };
+  /** The first message also ends the onboarding, before the server gets the message. */
+  const send = (message: ReadyMessage) =>
+    chat.send(message, inOnboarding ? () => applyOnboarding.mutateAsync({ action: "skip" }) : undefined);
+
+  /** Retry and Edit delete the old reply, so they must not wait for the connection and go out later. */
+  const online = (failure: string) => {
+    if (chat.status !== "open") toast.error(failure, { description: "Check your connection and try again." });
+    return chat.status === "open";
+  };
+  const retry = () => {
+    if (online("Couldn't try again")) chat.retry();
+  };
 
   const [draft, setDraft] = useState<string | null>(null);
   const [projectPrompt, setProjectPrompt] = useState<{
@@ -273,7 +292,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
     quote?: QuoteData | undefined;
     kept?: boolean;
   } | null>(null);
-  const composerKey = editing ? `edit-${editing.id}` : draft !== null ? "restored" : "compose";
+  const composerKey = editing ? `edit-${editing.id}-${editing.returned ?? 0}` : draft !== null ? "restored" : "compose";
   const { endUndo } = uploads;
   useEffect(() => endUndo(), [endUndo, composerKey, projectPrompt]);
   /** The text of the project picker for the Composer. The User can remove a file while the picker is open. */
@@ -284,15 +303,19 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   const sendText = (text: string) => {
     const trimmed = text.trim();
     if (!trimmed) return;
-    leaveOnboarding(() => chat.send({ text: trimmed }));
+    send({ text: trimmed });
   };
   useSendFirstPrompt(bot, chat.status === "open" && !onboarding.isPending, sendText);
 
   const onSubmit = (message: ComposerSubmit) => {
     if (editing && original) {
       const text = composerText(message.markdown);
-      if (text || original.files.length)
-        chat.edit(editing.id, withFileNames(splitFileNames(text), original.files), editing.quote);
+      const edited = withFileNames(splitFileNames(text), original.files);
+      if (!online("Couldn't change your message")) {
+        setEditing({ ...editing, text: edited, returned: (editing.returned ?? 0) + 1 });
+        return;
+      }
+      if (text || original.files.length) chat.edit(editing.id, edited, editing.quote);
       setEditing(null);
       return;
     }
@@ -429,7 +452,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
       s === last && !streaming
         ? {
             steps: stepsOf ? { shown: shownSteps.has(stepsOf), onToggle: () => toggleSteps(stepsOf) } : undefined,
-            onRetry: isLast && idle && !editing ? chat.retry : undefined,
+            onRetry: isLast && idle && !editing ? retry : undefined,
           }
         : undefined;
     const traceDisplay = !item.stepsOnRequest ? "auto" : shownSteps.has(item.id) ? "open" : "hidden";
@@ -453,31 +476,8 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
           <WorkedTrace {...item.trace} mode={mode} defaultOpen={traceDisplay === "open" || undefined} />
         ) : null}
         {item.after.map((s, i) => renderSegment(s, `a${i}`, moreFor(s)))}
-        {item.problem?.kind === "model-key" ? (
-          <ModelError
-            onRetry={canRetry ? chat.retry : undefined}
-            onUpdateKey={() => setSearch({ settings: "models" })}
-          />
-        ) : item.problem?.kind === "model" ? (
-          <ErrorCard
-            title="Couldn't finish"
-            description={item.problem.description}
-            retryLabel="Model settings"
-            onRetry={() => setSearch({ settings: "models" })}
-          />
-        ) : item.problem?.kind === "failed" ? (
-          <ErrorCard
-            title="Couldn't finish"
-            description="Something went wrong on my side."
-            onRetry={isLast && idle ? chat.retry : undefined}
-          />
-        ) : item.problem?.kind === "failover" ? (
-          <ErrorCard
-            title="Main model hit a rate limit"
-            description="Your backup model is answering instead. Nothing was lost."
-            retryLabel="Model settings"
-            onRetry={() => setSearch({ settings: "models" })}
-          />
+        {item.problem ? (
+          <ProblemCard problem={item.problem} onRetry={isLast && idle && !editing ? retry : undefined} />
         ) : null}
       </ChatTurn>
     );
@@ -534,7 +534,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   // Retry repeats the newest message, so an older reply never has it. The Bot can answer with only a reaction.
   const lastBotIndex = items.at(-1)?.kind === "bot" ? items.length - 1 : -1;
 
-  const showIntro = step === "done" && items.length === 0 && !chat.loading;
+  const showIntro = step === "done" && items.length === 0 && chat.load === "ready";
   const firstName = session.me?.user.name.split(/\s+/)[0] ?? "";
   const introText = `Hi${firstName ? ` ${firstName}` : ""}, I'm your ${botName}. I keep your inbox, calendar and tasks moving.`;
   const reconnecting = useReconnectWarning(chat.status === "reconnecting");
@@ -601,9 +601,25 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   ) : undefined;
 
   const showQuestion = !priorityDock && Boolean(questionSource);
-  const dockedNode =
+  const topDock =
     priorityDock ??
     (questionSource ? <GenUi key={latest?.id} source={questionSource} onReply={sendText} /> : undefined);
+  const dockedNode =
+    chat.failed.length > 0 ? (
+      <Box className="flex w-full flex-col gap-2">
+        <UnsentMessages
+          items={chat.failed}
+          onRetry={(item) => chat.resend(item.key)}
+          onDiscard={(item) => {
+            chat.discard(item.key);
+            removeRefusedFiles(api, bot, item);
+          }}
+        />
+        {topDock}
+      </Box>
+    ) : (
+      topDock
+    );
   const listItems: MessageListItem[] = [
     ...onboardingItems,
     ...(showIntro
@@ -633,10 +649,10 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
       : []),
   ];
 
-  // A docked card already says "Needs your Approval"; the Jump Button only flags new replies (B18).
+  // The docked Approval has its own button to the newest work.
   const jump =
-    !view.atEnd && newReply && !dockedNode ? (
-      <JumpButton kind="new-reply" onJump={() => listRef.current?.scrollToEnd()} className="mx-auto self-center" />
+    !view.atEnd && newReply && !docked ? (
+      <JumpButton onJump={() => listRef.current?.scrollToEnd()} className="mx-auto self-center" />
     ) : undefined;
 
   const fileItems = (original?.files ?? uploads.uploads.map(draftPreview)).map(filePickerItem);
@@ -751,13 +767,23 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
       }
     >
       <Box ref={dropRef} className="relative flex min-h-0 flex-1 flex-col">
-        {chat.loadError ? (
-          <ErrorCard
-            title="Couldn't load this chat"
-            description="Check your connection."
-            onRetry={chat.refetchAll}
-            className="mx-auto mt-6 max-w-chat-column"
-          />
+        {chat.load === "ready" && chat.refreshFailed && chat.status === "open" ? (
+          <Box role="alert" className="mx-auto w-full max-w-chat-column px-4 pt-4">
+            <ErrorCard
+              title="Couldn't load new messages"
+              description="Check your connection."
+              onRetry={chat.refetchAll}
+            />
+          </Box>
+        ) : null}
+        {chat.load === "failed" ? (
+          <Box role="alert" className="mx-auto mt-6 w-full max-w-chat-column px-4">
+            <ErrorCard title="Couldn't load this chat" description="Check your connection." onRetry={chat.refetchAll} />
+          </Box>
+        ) : chat.load === "loading" && listItems.length === 0 ? (
+          <Box className="flex flex-1 items-center justify-center">
+            <Spinner />
+          </Box>
         ) : (
           <MessageSelection actions={SELECTION_ACTIONS}>
             <MessageList
@@ -778,6 +804,13 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
       ) : null}
     </AppPage>
   );
+}
+
+/** Length of all replies: it becomes larger when the Bot writes. An Approval has its own docked card. */
+function replyLength(items: readonly ThreadItem[]): number {
+  return items
+    .flatMap((i) => (i.kind === "bot" ? [...i.before, ...i.after] : []))
+    .reduce((sum, s) => sum + (s.kind === "text" ? s.message.text.length : s.kind === "approval" ? 0 : 1), 0);
 }
 
 /**

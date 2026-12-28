@@ -67,12 +67,12 @@ export function ConnectionNotice({ label = "Connection lost. Reconnecting…", c
   );
 }
 
-/** Floats 16 px above the Composer when the User scrolled up: `New reply` or `Needs you`. */
-export function JumpButton({ kind, onJump, className }: JumpButtonProps) {
+/** Floats 16 px above the Composer when the User scrolled up and a new reply came. */
+export function JumpButton({ onJump, className }: JumpButtonProps) {
   return (
     <Button variant="outline" size="sm" onPress={onJump} className={className}>
       <Icon as={ArrowDown} />
-      {kind === "needs-you" ? "Needs you" : "New reply"}
+      New reply
     </Button>
   );
 }

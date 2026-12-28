@@ -62,7 +62,6 @@ import {
   ListCard,
   ListSection,
   AttachmentTile,
-  ModelError,
   NotificationPreview,
   NowLine,
   PageHeader,
@@ -590,8 +589,7 @@ export const sections: Section[] = [
         <ReplySummary characters={["research-bot", "code-bot"]} replies="2 replies" lastReply="Last reply 10:40" />
         <ConnectionNotice />
         <Row>
-          <JumpButton kind="new-reply" />
-          <JumpButton kind="needs-you" />
+          <JumpButton />
         </Row>
         <SuggestionChips suggestions={["Draft the reply", "Show my week", "Find a time with Sam"]} />
         <GroupBar
@@ -648,7 +646,6 @@ export const sections: Section[] = [
           ]}
         />
         <ErrorCard title="Couldn't finish" description="Notion didn't answer. Nothing was changed." />
-        <ModelError onRetry={() => undefined} />
         <RoundLimit />
         <ChoiceListCard
           title="Which calendar?"
