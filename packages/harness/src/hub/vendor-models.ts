@@ -8,6 +8,7 @@ import {
   type ModelType,
   type ModelVendor,
   type VendorEntry,
+  usedModels,
 } from "@duckbot/domain";
 import { resolveModelEndpoint } from "../turn/model-router";
 
@@ -144,10 +145,8 @@ export function withSlotModels(
   slots: ModelSlots,
 ): VendorEntry["models"] {
   const out = [...models];
-  for (const slot of [slots.main, slots.background, slots.backup]) {
-    if (slot?.model.vendor === vendor && !out.some((m) => m.id === slot.model.model)) {
-      out.push({ id: slot.model.model, enabled: true });
-    }
+  for (const used of usedModels(slots)) {
+    if (used.vendor === vendor && !out.some((m) => m.id === used.model)) out.push({ id: used.model, enabled: true });
   }
   return out;
 }

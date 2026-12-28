@@ -93,12 +93,39 @@ export const CodexOptions = z.object({
   effort: z.enum(["low", "medium", "high"]).optional(),
 });
 export type CodexOptions = z.infer<typeof CodexOptions>;
+
+/**
+ * Optional Models for one type of work (M37). The name of a slot is also the `ModelType` of its Models. A slot
+ * comes here only when its function ships, because Settings shows each slot of this list.
+ */
+export const AdvancedSlot = z.enum(["decision"]);
+export type AdvancedSlot = z.infer<typeof AdvancedSlot>;
+
+export const ADVANCED_SLOT_LABELS: Record<AdvancedSlot, string> = { decision: "Decision Model" };
+
+/** The vendors that Duck Bot can call for each slot. */
+export const ADVANCED_SLOT_VENDORS: Record<AdvancedSlot, readonly ModelVendor[]> = { decision: ["openrouter"] };
+
+export const isAdvancedSlot = (slot: string | undefined): slot is AdvancedSlot => AdvancedSlot.safeParse(slot).success;
+
+/** An Advanced Model has no Effort. The options of a later slot, for example a voice, go here. */
+export const AdvancedAssignment = z.object({ model: ModelRef });
+export type AdvancedAssignment = z.infer<typeof AdvancedAssignment>;
+
+/**
+ * Absent and `null` both mean that the slot has no Model. In a request, `null` removes the saved Model, and an
+ * absent slot does not change: an older app does not know it.
+ */
+export const AdvancedModels = z.object({ decision: AdvancedAssignment.nullable().optional() });
+export type AdvancedModels = z.infer<typeof AdvancedModels>;
+
 const interactive = { codex: CodexOptions.optional(), agent: CodingAgent.optional(), claude: ClaudeOptions.optional() };
 export const ModelSlots = z.object({
   ...interactive,
   main: SlotAssignment.nullable(),
   background: SlotAssignment.nullable(),
   backup: SlotAssignment.nullable(),
+  advanced: AdvancedModels.optional(),
 });
 export type ModelSlots = z.infer<typeof ModelSlots>;
 
@@ -153,6 +180,12 @@ export function standInModel(steps: readonly { kind: string; output: string | nu
   }
   return null;
 }
+
+/** Each Model that a global slot uses, also the Advanced Models. */
+export const usedModels = (slots: ModelSlots): ModelRef[] =>
+  [slots.main, slots.background, slots.backup, ...Object.values(slots.advanced ?? {})].flatMap((s) =>
+    s ? [s.model] : [],
+  );
 
 export const EMPTY_MODEL_SLOTS: ModelSlots = { main: null, background: null, backup: null };
 

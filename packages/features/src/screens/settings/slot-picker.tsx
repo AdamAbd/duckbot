@@ -1,14 +1,17 @@
 import { useModelCatalog, useModelFavorites, useSetModelFavorite } from "@duckbot/data";
 import {
+  ADVANCED_SLOT_VENDORS,
   CodingAgent,
   CODING_AGENT_LABELS,
   Effort,
   EFFORT_LABELS,
-  isChatModel,
+  isAdvancedSlot,
   modelKey,
+  modelType,
   nearestEffort,
   sameEffortAs,
   supportedEfforts,
+  type AdvancedSlot,
   type ModelCatalog,
   type ModelRef,
   type ModelSlot,
@@ -19,7 +22,7 @@ import { Box, Button, Icon, InlineEmpty, Text, ToggleGroup, ToggleGroupItem } fr
 import { Check, Plus, Star } from "lucide-react";
 import { useState } from "react";
 import { AGENT_LOGOS } from "../computer/bridge";
-import { MODEL_LOGOS, modelLabel, visibleModels } from "./catalog";
+import { MODEL_LOGOS, modelLabel, vendorLabel, visibleModels } from "./catalog";
 import { ClaudeControls, CodexControls, decodeModel, encodeModel, NONE_VALUE } from "./model-picker";
 import { errorMessage, Logo, NotReady, SearchField, showError } from "./parts";
 
@@ -27,23 +30,31 @@ const FAVORITES = "favorites";
 const AGENT = "agent:";
 const isAgent = (source: string) => source.startsWith(AGENT);
 
-/** The Models of the pickers: the chat Models that are on, and the one in use, also when it is off. */
-function pickerModels(v: VendorEntry, current: ModelRef | null, catalog: ModelCatalog): string[] {
-  const chat = visibleModels(v, catalog).filter((m) => m.type === "chat");
-  const on = chat.filter((m) => m.enabled).map((m) => m.id);
+/** The Models of the pickers: the Models of one type that are on, and the one in use, also when it is off. */
+function pickerModels(
+  v: VendorEntry,
+  current: ModelRef | null,
+  catalog: ModelCatalog,
+  type: "chat" | AdvancedSlot,
+): string[] {
+  const on = visibleModels(v, catalog)
+    .filter((m) => m.type === type && m.enabled)
+    .map((m) => m.id);
   const used = current?.vendor === v.vendor && !on.includes(current.model) ? current : null;
   const listed = v.models.find((m) => m.id === used?.model)?.type;
-  return used && isChatModel(used, catalog, listed) ? [used.model, ...on] : on;
+  return used && modelType(used, catalog, listed) === type ? [used.model, ...on] : on;
 }
 
 export interface SlotPickerProps {
-  slot: ModelSlot;
+  slot: ModelSlot | AdvancedSlot;
   /** For example `Main model`. */
   title: string;
   slots: ModelSlots;
   vendors: VendorEntry[];
   /** The first choice of a slot that can be empty: `Same as main`, `None`, or `Default` for one Bot. */
   empty?: string;
+  /** An Advanced Model has no Effort. These lines are in its place. */
+  about?: { title: string; text: string }[];
   /** Phone: providers in a row, and Effort below the Models. */
   phone: boolean;
   pending: boolean;
@@ -62,8 +73,9 @@ export function SlotPicker({
   slot,
   title,
   slots,
-  vendors,
+  vendors: allVendors,
   empty,
+  about,
   phone,
   pending,
   error,
@@ -72,7 +84,10 @@ export function SlotPicker({
   onOpenProvider,
 }: SlotPickerProps) {
   const agent = slot === "main" ? slots.agent : undefined;
-  const value = slots[slot];
+  const advanced = isAdvancedSlot(slot) ? slot : null;
+  const vendors = advanced ? allVendors.filter((v) => ADVANCED_SLOT_VENDORS[advanced].includes(v.vendor)) : allVendors;
+  const assignment = isAdvancedSlot(slot) ? null : slots[slot];
+  const current = advanced ? (slots.advanced?.[advanced]?.model ?? null) : (assignment?.model ?? null);
   const [picked, setPicked] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const catalog = useModelCatalog();
@@ -86,7 +101,7 @@ export function SlotPicker({
     setQ(next);
     setFrozen(null);
   };
-  const source = picked ?? (agent ? AGENT + agent : (value?.model.vendor ?? vendors[0]?.vendor ?? ""));
+  const source = picked ?? (agent ? AGENT + agent : (current?.vendor ?? vendors[0]?.vendor ?? ""));
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const searching = words.length > 0;
   const favoritesPane = !searching && source === FAVORITES;
@@ -94,6 +109,7 @@ export function SlotPicker({
 
   const setModel = (model: ModelRef | null) =>
     onChange((saved) => {
+      if (isAdvancedSlot(slot)) return { ...saved, advanced: { ...saved.advanced, [slot]: model ? { model } : null } };
       const old = saved[slot];
       // Start from the level that the User sees, not from a saved level that the old Model does not support.
       const effort = old ? (nearestEffort(old.model, old.effort, catalog) ?? old.effort) : "medium";
@@ -112,12 +128,12 @@ export function SlotPicker({
     }));
   const setEffort = (effort: Effort) =>
     onChange((saved) => {
-      const current = saved[slot];
-      return current ? { ...saved, [slot]: { ...current, effort } } : saved;
+      const old = isAdvancedSlot(slot) ? null : saved[slot];
+      return old ? { ...saved, [slot]: { ...old, effort } } : saved;
     });
 
   const found = (searching || favoritesPane ? vendors : vendor ? [vendor] : []).flatMap((v) =>
-    pickerModels(v, value?.model ?? null, catalog)
+    pickerModels(v, current, catalog, advanced ?? "chat")
       .filter((id) => {
         const text = `${id} ${modelLabel(id)} ${v.label}`.toLowerCase();
         return words.every((word) => text.includes(word));
@@ -126,7 +142,7 @@ export function SlotPicker({
   );
   const isOnTop = (row: (typeof found)[number]) => onTop.has(modelKey(row.ref));
   const rows = [...found.filter(isOnTop), ...(favoritesPane ? [] : found.filter((row) => !isOnTop(row)))];
-  const selected = agent ? "" : value ? encodeModel(value.model) : empty ? NONE_VALUE : "";
+  const selected = agent ? "" : current ? encodeModel(current) : empty ? NONE_VALUE : "";
   // A phone needs 44 px for a finger. `hitSlop` makes an item only higher, not wider.
   const round = phone ? "size-11 rounded-full p-0" : "size-9 rounded-full p-0";
   const line = `h-auto ${phone ? "min-h-11" : "min-h-9"} w-full justify-start gap-2.5 px-2.5 font-normal`;
@@ -260,7 +276,14 @@ export function SlotPicker({
         </InlineEmpty>
       ) : null}
       {vendors.length === 0 ? (
-        <InlineEmpty title="No provider yet" description="Add a model provider with your own key.">
+        <InlineEmpty
+          title="No provider yet"
+          description={
+            advanced
+              ? `Add ${ADVANCED_SLOT_VENDORS[advanced].map(vendorLabel).join(" or ")} with your own key.`
+              : "Add a model provider with your own key."
+          }
+        >
           <Button variant="outline" onClick={onAddProvider}>
             Add provider
           </Button>
@@ -313,63 +336,71 @@ export function SlotPicker({
     </>
   ) : null;
 
-  const levels = value
-    ? supportedEfforts(value.model, catalog).map((e) => ({ e, same: sameEffortAs(value.model, e, catalog) }))
+  const levels = assignment
+    ? supportedEfforts(assignment.model, catalog).map((e) => ({ e, same: sameEffortAs(assignment.model, e, catalog) }))
     : [];
-  const level = value && nearestEffort(value.model, value.effort, catalog);
-  const effort =
-    value && !agent && !shownAgent ? (
-      <Box className="flex flex-col gap-2">
-        <Text className="text-sm font-medium">Effort</Text>
-        {level ? (
-          <ToggleGroup
-            type="single"
-            orientation={phone ? "horizontal" : "vertical"}
-            variant={phone ? "track" : "default"}
-            aria-label={`${title} effort`}
-            value={level}
-            onValueChange={(next: string) => {
-              if (next) setEffort(Effort.parse(next));
-            }}
-            className={phone ? "w-full" : "w-full flex-col items-stretch gap-1"}
-          >
-            {levels.map(({ e, same }) => {
-              const note = same ? `Same as ${EFFORT_LABELS[same]}` : e === "medium" && level !== e ? "Default" : null;
-              return (
-                <ToggleGroupItem
-                  key={e}
-                  value={e}
-                  aria-label={same ? `${EFFORT_LABELS[e]}, same as ${EFFORT_LABELS[same]}` : EFFORT_LABELS[e]}
-                  className={phone ? "min-w-0 flex-1 px-1" : line}
-                >
-                  <Text as="span" className={phone ? "text-sm" : "flex-1 text-left text-sm"}>
-                    {EFFORT_LABELS[e]}
-                  </Text>
-                  {!phone && note ? (
-                    <Text as="span" className="text-sm text-muted-foreground">
-                      {note}
-                    </Text>
-                  ) : null}
-                  {!phone && level === e ? <Icon as={Check} /> : null}
-                </ToggleGroupItem>
-              );
-            })}
-          </ToggleGroup>
-        ) : (
-          <Text className="text-sm text-muted-foreground">No effort</Text>
-        )}
-        {/* A phone has no room for the note in the row. */}
-        {phone
-          ? levels.map(({ e, same }) =>
-              same ? (
-                <Text key={e} className="text-sm text-muted-foreground">
-                  {`${EFFORT_LABELS[e]}: same as ${EFFORT_LABELS[same]}`}
+  const level = assignment && nearestEffort(assignment.model, assignment.effort, catalog);
+  const options = about ? (
+    <Box className="flex flex-col gap-3">
+      {about.map(({ title: heading, text }) => (
+        <Box key={heading} className="flex flex-col gap-1">
+          <Text className="text-sm font-medium">{heading}</Text>
+          <Text className="text-sm text-muted-foreground">{text}</Text>
+        </Box>
+      ))}
+    </Box>
+  ) : assignment && !agent && !shownAgent ? (
+    <Box className="flex flex-col gap-2">
+      <Text className="text-sm font-medium">Effort</Text>
+      {level ? (
+        <ToggleGroup
+          type="single"
+          orientation={phone ? "horizontal" : "vertical"}
+          variant={phone ? "track" : "default"}
+          aria-label={`${title} effort`}
+          value={level}
+          onValueChange={(next: string) => {
+            if (next) setEffort(Effort.parse(next));
+          }}
+          className={phone ? "w-full" : "w-full flex-col items-stretch gap-1"}
+        >
+          {levels.map(({ e, same }) => {
+            const note = same ? `Same as ${EFFORT_LABELS[same]}` : e === "medium" && level !== e ? "Default" : null;
+            return (
+              <ToggleGroupItem
+                key={e}
+                value={e}
+                aria-label={same ? `${EFFORT_LABELS[e]}, same as ${EFFORT_LABELS[same]}` : EFFORT_LABELS[e]}
+                className={phone ? "min-w-0 flex-1 px-1" : line}
+              >
+                <Text as="span" className={phone ? "text-sm" : "flex-1 text-left text-sm"}>
+                  {EFFORT_LABELS[e]}
                 </Text>
-              ) : null,
-            )
-          : null}
-      </Box>
-    ) : null;
+                {!phone && note ? (
+                  <Text as="span" className="text-sm text-muted-foreground">
+                    {note}
+                  </Text>
+                ) : null}
+                {!phone && level === e ? <Icon as={Check} /> : null}
+              </ToggleGroupItem>
+            );
+          })}
+        </ToggleGroup>
+      ) : (
+        <Text className="text-sm text-muted-foreground">No effort</Text>
+      )}
+      {/* A phone has no room for the note in the row. */}
+      {phone
+        ? levels.map(({ e, same }) =>
+            same ? (
+              <Text key={e} className="text-sm text-muted-foreground">
+                {`${EFFORT_LABELS[e]}: same as ${EFFORT_LABELS[same]}`}
+              </Text>
+            ) : null,
+          )
+        : null}
+    </Box>
+  ) : null;
 
   const searchField = (
     <SearchField value={q} onChange={search} placeholder="Search models" className="shrink-0 grow-0" />
@@ -385,7 +416,7 @@ export function SlotPicker({
           {add}
         </Box>
         <Box className="flex flex-col gap-2">{agentPane ?? models}</Box>
-        {effort}
+        {options}
         {problem}
       </Box>
     );
@@ -400,7 +431,7 @@ export function SlotPicker({
         {agentPane ?? models}
         {problem}
       </Box>
-      {effort ? <Box className="w-52 shrink-0 overflow-y-auto border-l border-border p-3">{effort}</Box> : null}
+      {options ? <Box className="w-52 shrink-0 overflow-y-auto border-l border-border p-3">{options}</Box> : null}
     </>
   );
 }

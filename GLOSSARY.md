@@ -45,7 +45,7 @@ A Model that the User marked with a star in the Model picker. The account saves 
 *Do not use*: Pinned model, bookmark
 
 **Advanced Models**
-Optional Models for one type of work: `Decision`, `Image`, `Speech`, and `Transcription`. M44 adds `Realtime`. Settings → Models has the global choice in its foldable `Advanced` part. Each Bot can have its own choice in Bot Panel → `Models`. `Default` uses the global choice. This is not Advanced Mode. Planned for [M37](docs/roadmap/phase-3-models.md).
+Optional Models for one type of work: `Decision`, `Image`, `Speech`, and `Transcription`. M44 adds `Realtime`. Settings → Models has the global choice in its foldable `Advanced` part. Each Bot can have its own choice in Bot Panel → `Models`. `Default` uses the global choice. This is not Advanced Mode. The code has the global **Decision Model**, which selects the Bots that reply in a Group in `Auto` mode. The other Advanced Models and the choice of each Bot are planned for [M37](docs/roadmap/phase-3-models.md).
 *Do not use*: Specialist models, extra models
 
 **Effort**
@@ -146,7 +146,7 @@ A synchronous conversation between one User and multiple Bots, controlled by one
 *Do not use*: Group chat, room, party
 
 **Responder Modes**
-The four reply-routing modes in a Group: `Lead` (lead Bot picks speakers), `Auto` (Background Model routes), `All` (each Bot replies once), and `Mention` (`@Bot` only).
+The four reply-routing modes in a Group: `Lead` (lead Bot picks speakers), `Auto` (Decision Model routes, or the Background Model when the Decision Model is not set, is not sure, or fails), `All` (each Bot replies once), and `Mention` (`@Bot` only).
 *Do not use*: Group modes, routing rules
 
 **Round Limit**

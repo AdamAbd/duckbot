@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { interactiveBrain, ModelSlots, resolveBrain, standInModel } from "./brain";
+import { interactiveBrain, ModelSlots, resolveBrain, standInModel, usedModels } from "./brain";
 import { ComputerAction } from "./coding";
 const main = { model: { vendor: "openai", model: "demo" }, effort: "medium" } as const;
 const slots = ModelSlots.parse({
@@ -35,4 +35,14 @@ it("reads the stand-in Model from the newest step that records one", () => {
   // Steps from before this record, and other notices.
   expect(standInModel([{ kind: "failover", output: null }])).toBeNull();
   expect(standInModel([failover, { kind: "notice", output: "Still working" }])).toEqual(backup);
+});
+
+it("keeps old saved settings valid, and drops an Advanced Model slot that it does not know", () => {
+  const old = { main, background: null, backup: null };
+  expect(ModelSlots.parse(old)).toEqual(old);
+  const decision = { model: { vendor: "openrouter", model: "typesafe/jev-1.16" } } as const;
+  const parsed = ModelSlots.parse({ ...old, advanced: { decision, video: decision } });
+  expect(parsed).toEqual({ ...old, advanced: { decision } });
+  expect(usedModels(parsed)).toEqual([main.model, decision.model]);
+  expect(usedModels({ ...parsed, advanced: { decision: null } })).toEqual([main.model]);
 });

@@ -17,6 +17,7 @@ import {
   type ChatFile,
   type PutDeskItemInput,
   type RoutineView,
+  ECHO_MODEL_ID,
   type RunOrigin,
   type UpdatePolicyInput,
 } from "@duckbot/domain";
@@ -273,6 +274,7 @@ function setup() {
   const turn = (runId: string) => db.select().from(schema.turns).where(eq(schema.turns.runId, runId)).get();
   const run = (id: string) => db.select().from(schema.runs).where(eq(schema.runs.id, id)).get();
   return {
+    hub,
     apps,
     appCalls,
     appToolkits,
@@ -397,6 +399,101 @@ describe("Usage of a Bot", () => {
     ]);
     expect(await runs("UTC")).toEqual([["2026-12-27", 2]]);
     expect((await bot.usage([], "UTC")).runs).toEqual([]);
+  });
+});
+
+describe("Selection of the Bots in a Group (#209)", () => {
+  const KEY = "sample-openrouter-key-0001";
+  const members = ["chief-of-staff", "research-bot"].map((slug) => ({
+    id: slug,
+    slug,
+    name: slug.replace("-", " "),
+    character: "code-bot" as const,
+    description: "",
+  }));
+  const echo = { model: { vendor: "openai", model: ECHO_MODEL_ID }, effort: "low" };
+  const decision = { model: { vendor: "openrouter", model: "typesafe/jev-1.16" } };
+  /** `answer` is the Decisions API. The Echo Model is the Background Model: it selects the Bot that the text names. */
+  function start(answer: ((init: RequestInit) => Response | Promise<Response>) | null) {
+    const t = setup();
+    const requests: string[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      requests.push(url);
+      return answer!(init);
+    });
+    Object.assign(t.hub, {
+      getModelSlots: async () => ({
+        main: echo,
+        background: echo,
+        backup: null,
+        ...(answer ? { advanced: { decision } } : {}),
+      }),
+      resolveModelKey: async () => KEY,
+      reportModelRequest: async () => undefined,
+    });
+    const bot = t.boot();
+    const usage = async () =>
+      (await bot.usage([new Date().toISOString().slice(0, 10)], "UTC")).rows.map((r) => [r.vendor, r.inputTokens]);
+    return { bot, requests, usage, route: () => bot.routeGroup("Ask research-bot", members, "grp_1") };
+  }
+  const answers = (...yes: number[]) =>
+    Response.json({
+      answers: Object.fromEntries(yes.map((noul, i) => [`bot_${i + 1}`, { type: "noul", noul }])),
+      usage: { input_tokens: 40, output_tokens: 0 },
+    });
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it("uses the Decision Model, and counts its tokens for the Bot", async () => {
+    const { route, requests, usage } = start(() => answers(0.99, 0.01));
+    expect(await route()).toEqual(["chief-of-staff"]);
+    expect(requests).toEqual(["https://openrouter.ai/api/v1/decisions"]);
+    expect(await usage()).toEqual([["openrouter", 40]]);
+  });
+
+  it.each([
+    ["is not set", null, 0],
+    ["is not sure", () => answers(0.99, 0.5), 1],
+    ["fails", () => new Response(KEY, { status: 503 }), 1],
+  ])("uses the Background Model when the Decision Model %s", async (_name, answer, calls) => {
+    const { route, requests } = start(answer);
+    expect(await route()).toEqual(["research-bot"]);
+    expect(requests).toHaveLength(calls);
+    const logs = JSON.stringify([console.log, console.warn, console.error].map((log) => vi.mocked(log).mock.calls));
+    expect(logs).not.toContain(KEY);
+    expect(logs).not.toContain("Ask research-bot");
+  });
+
+  it.each([
+    ["Pause all Runs", (bot: InstanceType<typeof BotAgent>) => bot.pauseAll()],
+    ["Archive", (bot: InstanceType<typeof BotAgent>) => bot.stopSurfaceWork("group", "grp_1")],
+  ])("%s during the decision stops it, and the Background Model does not start", async (_name, stop) => {
+    let signal: AbortSignal | undefined;
+    const { bot, route, usage } = start((init) => {
+      signal = init.signal!;
+      return new Promise<Response>(() => {});
+    });
+    const result = route();
+    await vi.waitFor(() => expect(signal).toBeDefined());
+    await bot.stopSurfaceWork("group", "grp_other");
+    expect(signal!.aborted).toBe(false);
+    await stop(bot);
+    expect(await result).toBe("stopped");
+    expect(signal!.aborted).toBe(true);
+    expect(await usage()).toEqual([]);
+  });
+
+  it("Auto-Review never asks the Decision Model", async () => {
+    const { bot, requests } = start(() => answers(1, 1));
+    const create = (
+      BotAgent.prototype as unknown as {
+        createAutoReviewer(settings: { brain: object }, ledger: SecretLedger): Promise<AutoReviewer>;
+      }
+    ).createAutoReviewer;
+    const review = await create.call(bot, { brain: {} }, new SecretLedger());
+    const action = { toolName: "send", actionClass: "send" as const, summary: "Send", input: {} };
+    // The Echo Model repeats the request, so it does not say ALLOW.
+    expect(await review(action, { userRequest: "Send it" })).toBe(false);
+    expect(requests).toEqual([]);
   });
 });
 

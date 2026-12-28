@@ -212,6 +212,9 @@ export function groupRoutingPrompt(
   return lines.join("\n");
 }
 
+/** The Bots that reply (slugs), `null` when no Model can decide, or `stopped` when the User stopped the decision. */
+export type GroupRoute = string[] | null | "stopped";
+
 /** Parse the routing answer. Unknown slugs are dropped. Returns null when nothing valid is left. */
 export function parseGroupRouting(answer: string, slugs: ReadonlyArray<string>): string[] | null {
   const match = /\[[^\]]*\]/.exec(answer);

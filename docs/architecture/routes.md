@@ -174,8 +174,8 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `
 - `?settings=bots&bot=<bot>` — One Bot: details and `Add`, or sharing for the User's own Bot. `&share=1` opens the share dialog. `&delete=1` opens the Delete Bot dialog
 - `?settings=models` — Three Model Slot cards (`Main Model`, `Background Model`, `Backup Model`), vendors, and one row for each Coding Agent on each computer
 - `?settings=models&q=<query>` — Search in all vendors and their Models, on a phone only. It does not change a Model Slot
-- `?settings=models&slot=<slot>` — Model picker for one slot: `main`, `background`, or `backup`. The current code has these three. Planned for [M37](../roadmap/phase-3-models.md): `decision`, `image`, `speech`, and `transcription`. M44 adds `realtime`
-- `?settings=models&view=advanced` — Models with the `Advanced` part open (M37)
+- `?settings=models&slot=<slot>` — Model picker for one slot: `main`, `background`, `backup`, or `decision`. Planned for [M37](../roadmap/phase-3-models.md): `image`, `speech`, and `transcription`. M44 adds `realtime`
+- `?settings=models&show=advanced` — Models with the `Advanced` part open. Not `view`, because the Bot Panel uses that parameter
 - `?settings=models&provider=<id>` — One vendor: BYOK Key and its Models in foldable groups
 - `?settings=models&provider=<id>&show=<list>` — The same page with the `on` or `off` list selected
 - `?settings=models&provider=<id>&q=<query>` — Search results in the Models of one vendor

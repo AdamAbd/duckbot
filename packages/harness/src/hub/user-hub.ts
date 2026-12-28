@@ -34,6 +34,10 @@ import {
   MODEL_KEY_BINDINGS,
   MODEL_KEY_NAMES,
   modelKey,
+  modelType,
+  AdvancedSlot,
+  ADVANCED_SLOT_VENDORS,
+  usedModels,
   ModelSlot,
   ModelSlots,
   OnboardingAction,
@@ -136,7 +140,12 @@ export class ModelKeyMissingError extends Error {
 }
 
 /** The three slots, global or of one Bot. */
-type ChatSlots = Partial<Record<ModelSlot, { model: ModelRef } | null>>;
+type SlotModel = { model: ModelRef } | null | undefined;
+type ChatSlots = Partial<Record<ModelSlot, SlotModel>>;
+
+/** The Model of a slot, when it is not the saved one. */
+const changedModel = (next: SlotModel, saved: SlotModel): ModelRef[] =>
+  next && !(saved && modelKey(saved.model) === modelKey(next.model)) ? [next.model] : [];
 
 /** A rule conflict the Worker maps to HTTP 409 (`conflict`). */
 export class HubConflictError extends Error {
@@ -1216,7 +1225,7 @@ export class UserHub extends Agent<HarnessEnv> {
 
   private async refuseUsedVendor(vendor: ModelVendor): Promise<void> {
     const slots = await this.getModelSlots();
-    if ([slots.main, slots.background, slots.backup].some((s) => s?.model.vendor === vendor)) {
+    if (usedModels(slots).some((model) => model.vendor === vendor)) {
       throw new HubConflictError("A Model Slot uses this vendor. Choose another Model first.");
     }
   }
@@ -1247,9 +1256,21 @@ export class UserHub extends Agent<HarnessEnv> {
       if (options.echoModelId && slot.model.model === options.echoModelId) continue;
       if (!(await this.hasModelKey(slot.model.vendor))) throw new ModelKeyMissingError(slot.model.vendor);
     }
-    await this.assertChatModels(slots, await this.getModelSlots());
-    this.writeModelSlots(slots);
-    return slots;
+    const saved = await this.getModelSlots();
+    await this.assertChatModels(slots, saved);
+    for (const slot of AdvancedSlot.options) {
+      const [model] = changedModel(slots.advanced?.[slot], saved.advanced?.[slot]);
+      if (!model) continue;
+      await this.assertModelType([model], slot);
+      if (!ADVANCED_SLOT_VENDORS[slot].includes(model.vendor))
+        throw new HubConflictError(`Duck Bot cannot use a ${slot} model of this provider yet.`);
+      if (!(await this.hasModelKey(model.vendor))) throw new ModelKeyMissingError(model.vendor);
+    }
+    // An older app sends no Advanced Models, so the saved ones stay.
+    const advanced = { ...(await this.getModelSlots()).advanced, ...slots.advanced };
+    const next = Object.keys(advanced).length ? { ...slots, advanced } : slots;
+    this.writeModelSlots(next);
+    return next;
   }
 
   /**
@@ -1258,23 +1279,23 @@ export class UserHub extends Agent<HarnessEnv> {
    */
   async assertChatModels(next: ChatSlots, saved: ChatSlots = {}): Promise<void> {
     return rpc(async () => {
-      const changed = ModelSlot.options.flatMap((slot) => {
-        const model = next[slot]?.model;
-        const before = saved[slot]?.model;
-        return model && !(before && modelKey(before) === modelKey(model)) ? [model] : [];
-      });
-      if (!changed.length) return;
-      const catalog = await this.modelCatalog();
-      const rows = this.db.select().from(schema.vendors).all();
-      for (const ref of changed) {
-        const id = canonicalModelId(ref.vendor, ref.model);
-        const listed = (rows.find((r) => r.vendor === ref.vendor)?.models as VendorEntry["models"] | undefined)?.find(
-          (m) => canonicalModelId(ref.vendor, m.id) === id,
-        );
-        if (!isChatModel(ref, catalog, listed?.type))
-          throw new HubConflictError(`${ref.model} is not a chat model. Choose a different model.`);
-      }
+      const changed = ModelSlot.options.flatMap((slot) => changedModel(next[slot], saved[slot]));
+      await this.assertModelType(changed, "chat");
     });
+  }
+
+  private async assertModelType(models: ModelRef[], type: "chat" | AdvancedSlot): Promise<void> {
+    if (!models.length) return;
+    const catalog = await this.modelCatalog();
+    const rows = this.db.select().from(schema.vendors).all();
+    for (const ref of models) {
+      const id = canonicalModelId(ref.vendor, ref.model);
+      const listed = (rows.find((r) => r.vendor === ref.vendor)?.models as VendorEntry["models"] | undefined)?.find(
+        (m) => canonicalModelId(ref.vendor, m.id) === id,
+      );
+      if (modelType(ref, catalog, listed?.type) !== type)
+        throw new HubConflictError(`${ref.model} is not a ${type} model. Choose a different model.`);
+    }
   }
 
   private modelFavorites(): ModelFavorites {

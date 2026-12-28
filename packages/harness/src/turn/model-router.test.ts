@@ -6,6 +6,7 @@ import {
   modelProtocol,
   gatewayHosts,
   ModelRoutingError,
+  resolveDecisionEndpoint,
   resolveModelEndpoint,
 } from "./model-router";
 
@@ -47,6 +48,18 @@ describe("resolveModelEndpoint", () => {
     );
     expect(e.baseURL).toBe("https://gateway.ai.cloudflare.com/v1/acc/gw/compat");
     expect(e.model).toBe("google-ai-studio/gemini-3-flash");
+  });
+  it("sends a decision to the path of the vendor, never to the unified chat endpoint", () => {
+    const jev = { vendor: "openrouter", model: "typesafe/jev-1.16" } as const;
+    const at = (config: Parameters<typeof resolveDecisionEndpoint>[0]) => resolveDecisionEndpoint(config, jev);
+    expect(at({})).toMatchObject({ baseURL: "https://openrouter.ai/api/v1", model: jev.model, headers: {} });
+    expect(at({ AI_GATEWAY_URL: "https://gateway.ai.cloudflare.com/v1/acc/gw" })).toMatchObject({
+      baseURL: "https://gateway.ai.cloudflare.com/v1/acc/gw/openrouter",
+      model: jev.model,
+      headers: { "cf-aig-collect-log-payload": "false" },
+    });
+    expect(at({ MODEL_BASE_URL: "http://localhost:4014/v1" }).baseURL).toBe("http://localhost:4014/v1");
+    expect(() => resolveDecisionEndpoint({}, ref)).toThrow(ModelRoutingError);
   });
   it("falls back to the vendor endpoint", () => {
     expect(resolveModelEndpoint({}, ref).host).toBe("api.openai.com");

@@ -434,3 +434,48 @@ it("keeps the type of each Model, and refuses a Model that is not for chat in a 
   // One Bot asks with its own slots.
   await expect(again.assertChatModels({ main: slot("example/voice") as never })).rejects.toThrow("[conflict]");
 });
+
+it("accepts only a Decision Model as the Decision Model, and keeps it for an older app", async () => {
+  const { hub, storage } = start();
+  const save = (vendor: "openrouter" | "openai", name: string) =>
+    hub.saveSecret({
+      kind: "model-key",
+      vendor,
+      binding: MODEL_KEY_BINDINGS[vendor],
+      backend: "built-in",
+      name,
+      value: "sample-key-0001",
+    });
+  const model = (vendor: string, id: string) => ({ model: { vendor, model: id } });
+  const chat = { main: { ...model("openai", "gpt-5"), effort: "medium" }, background: null, backup: null };
+  const decision = model("openrouter", "typesafe/jev-1.16");
+  await hub.addVendor({ vendor: "openai", models: ["gpt-5"] });
+  await save("openai", "OPENAI_API_KEY");
+  // No Advanced Model: the saved settings are the same as before.
+  expect(await hub.setModelSlots(chat)).toEqual(chat);
+
+  await expect(hub.setModelSlots({ ...chat, advanced: { decision } })).rejects.toThrow("model_key_missing");
+  await hub.addVendor({ vendor: "openrouter", models: ["example/chat"] });
+  await save("openrouter", "OPENROUTER_API_KEY");
+  for (const [vendor, id, error] of [
+    ["openai", "gpt-5", "is not a decision model"],
+    ["openrouter", "openai/gpt-image-2", "is not a decision model"],
+    ["google", "gemini-decision-1", "cannot use a decision model of this provider"],
+  ] as const)
+    await expect(hub.setModelSlots({ ...chat, advanced: { decision: model(vendor, id) } })).rejects.toThrow(error);
+  expect(await hub.getModelSlots()).toEqual(chat);
+
+  const saved = { ...chat, advanced: { decision } };
+  expect(await hub.setModelSlots(saved)).toEqual(saved);
+  // An older app does not send the slot.
+  expect(await hub.setModelSlots(chat)).toEqual(saved);
+  const again = start(storage).hub;
+  expect(await again.getModelSlots()).toEqual(saved);
+  expect((await again.listVendors()).find((v) => v.vendor === "openrouter")?.models.map((m) => m.id)).toEqual([
+    "example/chat",
+    "typesafe/jev-1.16",
+  ]);
+  await expect(again.removeVendor("openrouter")).rejects.toThrow("A Model Slot uses this vendor");
+  await again.setModelSlots({ ...chat, advanced: { decision: null } });
+  await again.removeVendor("openrouter");
+});

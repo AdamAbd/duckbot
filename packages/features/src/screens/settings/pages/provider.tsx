@@ -9,6 +9,8 @@ import {
   useVendors,
 } from "@duckbot/data";
 import {
+  ADVANCED_SLOT_LABELS,
+  AdvancedSlot,
   canonicalModelId,
   catalogModelIds,
   isVisibleModelType,
@@ -199,12 +201,12 @@ export function ProviderPage({
   const setQ = (next: string) => onView({ show, q: next });
   /** `Main model`, or `Main model, Backup model`. Empty: no Model Slot uses it. */
   const usedAs = (id: string) =>
-    ModelSlot.options
-      .filter((slot) => {
-        const model = slots.data?.[slot]?.model;
-        return model?.vendor === entry.vendor && model.model === id;
-      })
-      .map((slot) => MODEL_SLOT_LABELS[slot].replace("Model", "model"))
+    [
+      ...ModelSlot.options.map((slot) => ({ label: MODEL_SLOT_LABELS[slot], use: slots.data[slot] })),
+      ...AdvancedSlot.options.map((slot) => ({ label: ADVANCED_SLOT_LABELS[slot], use: slots.data.advanced?.[slot] })),
+    ]
+      .filter(({ use }) => use?.model.vendor === entry.vendor && use.model.model === id)
+      .map(({ label }) => label.replace("Model", "model"))
       .join(", ");
   const query = q.trim().toLowerCase();
   const candidate = canonicalModelId(entry.vendor, q);
