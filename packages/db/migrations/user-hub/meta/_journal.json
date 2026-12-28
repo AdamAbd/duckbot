@@ -57,6 +57,13 @@
       "when": 1798473741712,
       "tag": "0007_mcp_tool_prefix",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1798477661296,
+      "tag": "0008_mcp_sign_in",
+      "breakpoints": true
     }
   ]
 }

@@ -53,10 +53,19 @@ Duck Bot follows **API over Browser**. A Bot always selects the most structured 
 
 **Connection order:** The table shows the current code. [ADR 0015](../adr/0015-direct-mcp-first.md) puts the official MCP server of a vendor before Composio, except for Google. M34 makes this change.
 
-**Custom HTTPS MCP:** The User adds a custom MCP server with `+` in Settings `Apps`. It accepts a server without sign-in or with one Vault Secret in the `Authorization` header. OAuth sign-in is planned for [M34](../roadmap/phase-3-apps.md). MCP tool annotations are untrusted hints (MCP spec 2026-07-28; `destructiveHint` defaults to `true`). The User confirms each tool's Action Class before Bots use it.
+**Custom HTTPS MCP:** The User adds a custom MCP server with `+` in Settings `Apps`. It accepts a server without sign-in, with OAuth sign-in, or with one Vault Secret in the `Authorization` header. [M34](../roadmap/phase-3-apps.md) adds refresh and revocation. MCP tool annotations are untrusted hints (MCP spec 2026-07-28; `destructiveHint` defaults to `true`). The User confirms each tool's Action Class before Bots use it.
 
 - **Client:** `UserHub` uses the official client (`@modelcontextprotocol/client`) through `packages/harness/src/mcp/client.ts`. It opens one connection for each call and never sends a call a second time.
 - **URL checks:** Each request must use HTTPS, also after a redirect. A Vault Secret never goes to a different origin: the call fails.
+- **OAuth sign-in (#199):** `packages/harness/src/mcp/oauth.ts` uses the OAuth functions of the official client.
+  - **Start:** A 401 answer starts the discovery. Duck Bot registers with its hosted client metadata document (`/api/mcp/client-metadata`). If the server does not accept this type, Duck Bot tries automatic registration. If both are not possible, the page says that the server needs a client ID.
+  - **Checks:** Each address in the sign-in data must be public HTTPS, and its DNS answer must be a public IP. No request follows a redirect to a different origin. The `issuer` and the `resource` must match. The server must list PKCE `S256`.
+  - **Callback:** `/api/mcp/callback` accepts one `state` for 10 minutes, one time. It must come from the User and the session that started the sign-in.
+  - **Desktop and mobile:** The vendor page opens in the system browser, which has a different session. The callback gives the answer to the app in `duckbot://mcp/callback`. The app finishes the sign-in with its own session.
+  - **Storage:** `UserHub` encrypts the tokens, the client secret, the PKCE verifier, and the `state` with the Vault encryption. Duck Bot removes these tokens from tool texts, results, and errors.
+  - **Stop:** `Back` during `Connecting` stops the sign-in and saves no connection. Duck Bot saves a server only after the sign-in gives its tool list.
+  - **End:** An expired or refused token sets `needs-sign-in`. Duck Bot never sends an expired token.
+- **Forms of a server:** Duck Bot offers no elicitation. A form of a server gets an error and never resolves an Approval.
 - **Search and run:** A turn gets two tools for all servers: `find_mcp_tools` and `use_mcp_tool`. It gets no schema of an MCP tool.
   - The search compares words and calls no Model. It gives a maximum of 20 confirmed tools of the servers that are on for the Bot. The result omits a schema that does not fit. The Model then searches for the exact name.
   - For each call, the Policy Gate reads the Action Class and the confirmed state from `UserHub`, and the server access from the Bot settings. A tool that is not confirmed, is off, or does not exist gives one answer: it is not available.

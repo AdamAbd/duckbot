@@ -167,6 +167,8 @@ export const auth = betterAuth({
 
 export interface SessionInfo {
   userId: string;
+  /** One sign-in of the User: one browser, or one app. It is not the token. */
+  sessionId: string;
   user: {
     id: string;
     name: string;
@@ -180,5 +182,5 @@ export interface SessionInfo {
 export async function getSession(headers: Headers): Promise<SessionInfo | null> {
   const session = await auth.api.getSession({ headers });
   if (!session) return null;
-  return { userId: session.user.id, user: session.user as SessionInfo["user"] };
+  return { userId: session.user.id, sessionId: session.session.id, user: session.user as SessionInfo["user"] };
 }

@@ -38,4 +38,5 @@ export * from "./screens/memory";
 export * from "./screens/computer";
 export { AuthNotice, type AuthNoticeProps } from "./screens/auth/auth-notice";
 export { DesktopSuccess } from "./screens/auth/desktop-success";
+export { McpReturn } from "./screens/auth/mcp-return";
 export { StatusPage } from "./app/status-page";

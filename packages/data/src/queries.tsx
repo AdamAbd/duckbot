@@ -977,6 +977,28 @@ export function useAddMcpServer() {
   return useMcpMutation((api, body: RouteBody<"addMcpServer">) => api.addMcpServer(body));
 }
 
+const SIGN_IN_POLL_MS = 2_000;
+
+/** Reads a sign-in until it ends. The vendor page is in front, so it also reads in the background. */
+export function useMcpSignIn(id: string | null) {
+  const api = useApiClient();
+  return useAuthQuery({
+    queryKey: [...queryKeys.mcp, "sign-in", id],
+    queryFn: () => api.getMcpSignIn(id!),
+    enabled: id !== null,
+    gcTime: 0,
+    refetchInterval: (query) =>
+      isUnauthorizedError(query.state.error) || (query.state.data && query.state.data.status !== "waiting")
+        ? false
+        : SIGN_IN_POLL_MS,
+    refetchIntervalInBackground: true,
+  });
+}
+
+export function useCancelMcpSignIn() {
+  return useMcpMutation((api, id: string) => api.cancelMcpSignIn(id));
+}
+
 export function useConfirmMcpTools() {
   return useMcpMutation((api, args: { id: string } & RouteBody<"confirmMcpTools">) =>
     api.confirmMcpTools(args.id, { tools: args.tools }),

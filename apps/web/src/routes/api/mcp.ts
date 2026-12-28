@@ -2,6 +2,7 @@ import { AddMcpServerInput } from "@duckbot/domain";
 import { createFileRoute } from "@tanstack/react-router";
 import { hubStub } from "#/server/bots";
 import { json, parseBody, preflight, withUser } from "#/server/http";
+import { mcpSignInStart } from "#/server/mcp-sign-in";
 
 export const Route = createFileRoute("/api/mcp")({
   server: {
@@ -13,7 +14,7 @@ export const Route = createFileRoute("/api/mcp")({
         withUser(request, "/api/mcp", async (s) => {
           const input = await parseBody(request, AddMcpServerInput);
           if (input instanceof Response) return input;
-          return json(await (await hubStub(s.userId)).addCustomMcpServer(input), 201);
+          return json(await (await hubStub(s.userId)).addCustomMcpServer(input, mcpSignInStart(s)), 201);
         }),
     },
   },

@@ -68,6 +68,9 @@ import {
   InfisicalConfigInput,
   InstallSkillInput,
   McpServerInfo,
+  McpSignIn,
+  McpSignInCallback,
+  McpSignInStatus,
   ModelCatalog,
   ModelFavorites,
   ModelSlots,
@@ -1002,8 +1005,31 @@ export const API = {
     method: "POST",
     path: "/api/mcp",
     body: AddMcpServerInput,
-    response: McpServerInfo,
-    summary: "Add a server and discover tools. Tools stay unusable until their class is confirmed.",
+    response: z.union([McpServerInfo, McpSignIn]),
+    summary:
+      "Add a server and discover tools. Tools stay unusable until their class is confirmed. With `signIn`, a server that needs OAuth answers with its sign-in page and saves nothing.",
+  }),
+  getMcpSignIn: route({
+    method: "GET",
+    path: "/api/mcp/sign-ins/:id",
+    body: undefined,
+    response: McpSignInStatus,
+    summary: "State of a sign-in to an MCP server.",
+  }),
+  finishMcpSignIn: route({
+    method: "POST",
+    path: "/api/mcp/sign-ins",
+    body: McpSignInCallback,
+    response: McpSignInStatus,
+    summary:
+      "Desktop and mobile: the answer of `duckbot://mcp/callback`. Only the session that started it can finish it.",
+  }),
+  cancelMcpSignIn: route({
+    method: "DELETE",
+    path: "/api/mcp/sign-ins/:id",
+    body: undefined,
+    response: Ok,
+    summary: "Stop a sign-in. No connection stays.",
   }),
   confirmMcpTools: route({
     method: "PUT",
@@ -1571,6 +1597,23 @@ export const CONSENT_PAGE_PATH = "/oauth/consent";
 
 /** Deep link that receives the single-use desktop sign-in code (never a token). */
 export const DESKTOP_CALLBACK_URL = "duckbot://auth/callback";
+
+/** Sign-in to an MCP server (M34). The authorization server returns to this route in the browser. */
+export const MCP_CALLBACK_PATH = "/api/mcp/callback";
+/** The OAuth client of Duck Bot (Client ID Metadata Document). Its address is the client ID. */
+export const MCP_CLIENT_METADATA_PATH = "/api/mcp/client-metadata";
+/** Page in the browser after the sign-in: it opens the app, or it says that the sign-in did not finish. */
+export const MCP_RETURN_PATH = "/mcp/signed-in";
+/** Deep link that gives the answer to the app. The code in it needs the PKCE verifier and the session of the app. */
+export const MCP_APP_CALLBACK_URL = "duckbot://mcp/callback";
+
+/** Read `duckbot://mcp/callback?state=…`. `null` for any other link. */
+export function parseMcpAppCallback(link: string): McpSignInCallback | null {
+  const query = link.startsWith(`${MCP_APP_CALLBACK_URL}?`) ? link.slice(MCP_APP_CALLBACK_URL.length + 1) : null;
+  if (query === null) return null;
+  const parsed = McpSignInCallback.safeParse(Object.fromEntries(new URLSearchParams(query)));
+  return parsed.success ? parsed.data : null;
+}
 
 /** Header that Better Auth's `bearer()` plugin uses to return the session token. */
 export const AUTH_TOKEN_HEADER = "set-auth-token";

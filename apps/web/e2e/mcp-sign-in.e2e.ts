@@ -1,0 +1,208 @@
+import { execFile } from "node:child_process";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { createApiClient, type ApiClient } from "@duckbot/data";
+import type { McpSignIn } from "@duckbot/domain";
+import { afterAll, beforeAll, beforeEach, expect, it } from "vite-plus/test";
+import { openBrowser, type Browser } from "./f1-browser";
+import { startServers, type Servers } from "./servers";
+
+/**
+ * Sign-in to an MCP server with OAuth (#199), in a real browser and against a fake OAuth and MCP server.
+ * The fake runs in this process, so the browser commands here do not block it: a command can wait for a page of the fake.
+ */
+const BOT = "chief-of-staff";
+const email = `mcp-sign-in-${crypto.randomUUID()}@example.test`;
+const password = "password-e2e-1234";
+const SESSION = `mcp-sign-in-${process.pid}`;
+const TOKENS = /sample-mcp-(access|refresh)-token/;
+
+let servers: Servers;
+let b: Browser;
+let api: ApiClient;
+let otherSession: ApiClient;
+
+function client(): ApiClient {
+  let token: string | null = null;
+  return createApiClient({
+    baseUrl: servers.webUrl,
+    auth: { kind: "bearer", getToken: () => token, onToken: (next) => void (token = next) },
+    fetch: (input, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set("origin", servers.webUrl);
+      return fetch(input, { ...init, headers });
+    },
+  });
+}
+/** One command of the browser, for example `tab t1`. */
+async function agent<T = unknown>(...args: string[]): Promise<T> {
+  const { stdout } = await promisify(execFile)("agent-browser", ["--session", SESSION, "--json", ...args], {
+    timeout: 30_000,
+  });
+  return (JSON.parse(stdout) as { data: T }).data;
+}
+const js = async <T>(expression: string) => (await agent<{ result: T }>("eval", expression)).result;
+async function until<T>(read: () => Promise<T>, what: string, timeoutMs = 20_000): Promise<void> {
+  const end = Date.now() + timeoutMs;
+  let last: unknown;
+  while (Date.now() < end) {
+    try {
+      if (await read()) return;
+    } catch (error) {
+      last = error;
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  const page = await js<string>("location.href + document.body.innerText.slice(-1000)");
+  throw new Error(`Timed out: ${what}\n${page}`, { cause: last });
+}
+const text = () => js<string>("document.body.innerText");
+const address = () => js<string>("location.href");
+const shows = (part: string) => until(async () => (await text()).includes(part), part);
+/** A click of the pointer: only this one can open a tab. */
+async function press(name: string): Promise<void> {
+  const mark = `(() => {
+    document.querySelectorAll("[data-press]").forEach((e) => e.removeAttribute("data-press"));
+    const name = (e) => (e.getAttribute("aria-label") || e.textContent || "").trim();
+    const x = [...document.querySelectorAll("button, a")].find((e) => e.getClientRects().length && !e.disabled && name(e) === ${JSON.stringify(name)});
+    x?.setAttribute("data-press", "");
+    return !!x;
+  })()`;
+  await until(() => js<boolean>(mark), name);
+  await agent("click", "[data-press]");
+}
+/** Go to the newest tab with this text in its address. */
+const toTab = (part: string) =>
+  until(async () => {
+    const { tabs } = await agent<{ tabs: Array<{ url: string; tabId: string }> }>("tab", "list");
+    const tab = tabs.filter((t) => t.url.includes(part)).at(-1);
+    if (tab) await agent("tab", tab.tabId);
+    return tab;
+  }, `tab ${part}`);
+/** Each file of D1 and the Durable Objects, as it is on the disk. */
+const disk = () =>
+  readdirSync(servers.stateDir, { recursive: true, withFileTypes: true })
+    .filter((f) => f.isFile())
+    .map((f) => readFileSync(join(f.parentPath, f.name), "latin1"))
+    .join("\n");
+const url = () => `${servers.fakeUrl}/signin/mcp`;
+/** Fill the form, connect, and open the page of the vendor in a new tab. */
+async function openVendorPage(name: string): Promise<void> {
+  await agent("tab", "t1");
+  await agent("open", `${servers.webUrl}/chat/${BOT}?settings=apps&add=mcp`);
+  await until(() => js<boolean>(`!!document.querySelector("#mcp-name")`), "form");
+  await agent("fill", "#mcp-name", name);
+  await agent("fill", "#mcp-url", url());
+  await press("Connect");
+  await shows(`Sign in to ${name}`);
+  await press("Sign in");
+  await toTab("/as/authorize");
+  await shows("Vendor sign-in");
+}
+
+beforeAll(async () => {
+  servers = await startServers({ webPort: 3183, emulatePort: 4183, fakePort: 4283 });
+  api = client();
+  await api.signUpEmail({ name: "Alex Adams", email, password });
+  otherSession = client();
+  await otherSession.signInEmail({ email, password });
+  const model = { vendor: "openai", model: "duckbot-echo" } as const;
+  await api.setModelSlots({ main: { model, effort: "medium" }, background: null, backup: null });
+  await api.saveSecret({
+    name: "OPENAI_API_KEY",
+    kind: "model-key",
+    vendor: "openai",
+    binding: { host: "api.openai.com", header: "authorization", scheme: "Bearer " },
+    value: "sample-openai-key-0001",
+  });
+  await api.applyOnboarding({ action: "skip" });
+  b = openBrowser(SESSION);
+  b.open(`${servers.webUrl}/sign-in`);
+  b.waitText("Sign in to Duck Bot", 90_000);
+  b.fill("input[type=email]", email);
+  b.fill("input[type=password]", password);
+  b.clickButton("Sign in");
+  b.waitFor(`!location.pathname.startsWith("/sign-in")`, 60_000);
+}, 180_000);
+beforeEach(() => {
+  servers.fake.state.oauth.page = true;
+});
+afterAll(() => {
+  b?.close();
+  servers?.stop();
+});
+
+it("signs in, returns, and shows the tool review; the token stays out of the page, the logs and the disk", async () => {
+  await openVendorPage("Records");
+  await press("Allow");
+  await shows("delete_record");
+  expect(await address()).toContain("mcp=mcp_");
+  // The code does not stay in the address.
+  expect(await address()).not.toContain("code=");
+  await agent("tab", "t1");
+  await shows("delete_record");
+  expect(await text()).not.toMatch(TOKENS);
+
+  const [server] = await api.listMcpServers();
+  expect(server).toMatchObject({ name: "Records", status: "connected", signedIn: true });
+  await api.confirmMcpTools(server!.id, { tools: [{ name: "lookup", actionClass: "read" }] });
+  expect(servers.fake.state.oauth.tokens.size).toBe(1);
+  expect(JSON.stringify(await api.listMcpServers())).not.toMatch(TOKENS);
+  // The check can find plain text: the name of the server is not a secret.
+  expect(disk()).toContain("Records");
+  expect(disk()).not.toMatch(TOKENS);
+  expect(servers.logs()).not.toMatch(TOKENS);
+  await api.removeMcpServer(server!.id);
+});
+
+it("`Back` during `Connecting` stops the sign-in, and the vendor page can then save nothing", async () => {
+  await openVendorPage("Records");
+  await agent("tab", "t1");
+  await shows("Connecting…");
+  await press("Back");
+  await until(async () => !(await address()).includes("add=mcp"), "Back");
+  expect(await text()).not.toContain("Discard your changes?");
+  await new Promise((r) => setTimeout(r, 1_000));
+  await toTab("/as/authorize");
+  await press("Allow");
+  await shows("The sign-in did not finish");
+  expect(await api.listMcpServers()).toEqual([]);
+});
+
+it("a different session cannot finish a sign-in, and an app finishes its own one time", async () => {
+  servers.fake.state.oauth.page = false;
+  const vendor = async (signIn: "web" | "app") => {
+    const page = (await api.addMcpServer({ name: "Records", url: url(), signIn })) as McpSignIn;
+    const res = await fetch(page.authorizationUrl, { redirect: "manual" });
+    return res.headers.get("location")!;
+  };
+  // A browser with no session.
+  const web = await vendor("web");
+  const noSession = await fetch(web, { redirect: "manual" });
+  expect(noSession.headers.get("location")).toBe("/mcp/signed-in#failed");
+  // The browser is signed in as the same User, but it did not start this sign-in.
+  await agent("tab", "t1");
+  await agent("open", web);
+  await shows("The sign-in did not finish");
+  expect(await api.listMcpServers()).toEqual([]);
+
+  // Desktop: the callback in the system browser only gives the answer to the app.
+  const handover = await fetch(await vendor("app"), { redirect: "manual" });
+  const [page, fragment] = handover.headers.get("location")!.split("#");
+  expect(page).toBe("/mcp/signed-in");
+  const answer = Object.fromEntries(new URLSearchParams(fragment)) as { state: string; code: string; iss: string };
+  await expect(otherSession.finishMcpSignIn(answer)).rejects.toMatchObject({ status: 403 });
+  expect(await api.listMcpServers()).toEqual([]);
+  expect(await api.finishMcpSignIn(answer)).toMatchObject({ status: "connected" });
+  await expect(api.finishMcpSignIn(answer)).rejects.toMatchObject({ status: 403 });
+  expect(await api.listMcpServers()).toHaveLength(1);
+});
+
+it("gives the client document without a session", async () => {
+  const id = `${servers.webUrl}/api/mcp/client-metadata`;
+  expect(await (await fetch(id)).json()).toMatchObject({
+    client_id: id,
+    redirect_uris: [`${servers.webUrl}/api/mcp/callback`],
+  });
+});
