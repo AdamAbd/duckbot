@@ -509,3 +509,5 @@ export function createFakeServices(
   };
 }
 export * from "./m3";
+
+export * from "./strict-vendors";

@@ -50,6 +50,8 @@ export const ToolCallPart = z.object({
   name: z.string(),
   arguments: z.string(),
   state: ToolCallState,
+  /** The thought signature of a Gemini Model for this call. Only the same Model gets it back. */
+  signature: z.object({ model: z.string(), value: z.string() }).optional(),
 });
 
 export const ToolResultPart = z.object({

@@ -12,20 +12,23 @@ import {
 import type { AnyTextAdapter } from "@tanstack/ai";
 import { ANTHROPIC_MODELS, AnthropicTextAdapter } from "@tanstack/ai-anthropic";
 import { openaiCompatibleText } from "@tanstack/ai-openai/compatible";
+import { geminiAdapter, geminiThinking, openRouterAdapter } from "./native-adapters";
 
 /**
  * Where one Model call goes, and in which protocol.
- * - `MODEL_BASE_URL` set (dev, CI, `emulate`): that URL, canonical model ID, Chat Completions.
- * - `AI_GATEWAY_URL` set (production): AI Gateway, BYOK Key passed per request. The vendor path
- *   for the Responses and Messages protocols. The unified `/compat` endpoint, with model id
- *   `<vendor>/<model>`, for Chat Completions.
+ * - `MODEL_BASE_URL` set (dev, CI, `emulate`): that URL, canonical model ID, Chat Completions. OpenRouter
+ *   keeps its own adapter, because its API has the same path.
+ * - `AI_GATEWAY_URL` set (production): AI Gateway, BYOK Key passed per request. The unified `/compat`
+ *   endpoint, with model id `<vendor>/<model>`, for Chat Completions. The vendor path for each other protocol.
  * - Neither: the vendor's own endpoint.
  *
  * The protocol follows the vendor rules for Effort with tools:
  * - OpenAI: Chat Completions does not take tools and `reasoning_effort` together from GPT-5.4 on.
  * - Anthropic: the OpenAI-compatible endpoint ignores `reasoning_effort`.
+ * - Google: only its own API gives and takes the thought signatures that Gemini 3 needs with tools.
+ * - OpenRouter: it documents only its own `reasoning` field.
  */
-export type ModelProtocol = "chat-completions" | "responses" | "anthropic-messages";
+export type ModelProtocol = "chat-completions" | "responses" | "anthropic-messages" | "gemini" | "openrouter";
 
 export interface ModelEndpoint {
   baseURL: string;
@@ -44,7 +47,7 @@ const GATEWAY_HEADERS = { "cf-aig-collect-log-payload": "false" };
 const VENDOR_BASE_URLS: Record<ModelVendor, string | null> = {
   openai: "https://api.openai.com/v1",
   anthropic: "https://api.anthropic.com/v1",
-  google: "https://generativelanguage.googleapis.com/v1beta/openai",
+  google: "https://generativelanguage.googleapis.com",
   "workers-ai": null,
   "vercel-ai-gateway": "https://ai-gateway.vercel.sh/v1",
   openrouter: "https://openrouter.ai/api/v1",
@@ -79,6 +82,8 @@ export function workersBase(url?: string | null): string {
 
 export function modelProtocol(ref: ModelRef): ModelProtocol {
   if (ref.vendor === "anthropic") return "anthropic-messages";
+  if (ref.vendor === "google") return "gemini";
+  if (ref.vendor === "openrouter") return "openrouter";
   return ref.vendor === "openai" &&
     /^gpt-(?:5\.(?:[4-9]|\d{2,})|[6-9]|\d{2,})(?:[.-]|$)/i.test(canonicalModelId(ref.vendor, ref.model))
     ? "responses"
@@ -95,7 +100,8 @@ export function resolveModelEndpoint(
   const protocol = modelProtocol(ref);
   if (config.MODEL_BASE_URL) {
     const baseURL = config.MODEL_BASE_URL.replace(/\/$/, "");
-    return { baseURL, model: ref.model, host: new URL(baseURL).host, viaGateway: true, ...chat };
+    const own = protocol === "openrouter" ? { protocol } : {};
+    return { baseURL, model: ref.model, host: new URL(baseURL).host, viaGateway: true, ...chat, ...own };
   }
   if (ref.vendor === "workers-ai") {
     const baseURL = workersBase(vendorBaseUrl);
@@ -148,7 +154,7 @@ export function gatewayHosts(config: RouterConfig): string[] {
 }
 
 /** `fetch` that changes the JSON body of each request. The Anthropic adapter drops fields it does not know. */
-function withBody(change: Record<string, unknown>, send: typeof fetch = (url, init) => fetch(url, init)): typeof fetch {
+function withBody(change: Record<string, unknown>, send: typeof fetch): typeof fetch {
   return (url, init) => {
     if (typeof init?.body !== "string") return send(url, init);
     const body = { ...(JSON.parse(init.body) as Record<string, unknown>), ...change };
@@ -176,26 +182,39 @@ export function createModelAdapter(
   options: { apiKey: string; fetch?: typeof fetch; catalog?: ModelCatalog },
 ): RoutedModel {
   const { protocol, model } = endpoint;
-  const common = {
-    apiKey: options.apiKey,
-    defaultHeaders: endpoint.headers,
-    ...(options.fetch ? { fetch: options.fetch } : {}),
-  };
+  const request = options.fetch ?? ((url, init) => fetch(url, init));
+  // A redirect must never take the BYOK Key to a different host.
+  const direct: typeof fetch = (url, init) => request(url, { ...init, redirect: "manual" });
+  const common = { apiKey: options.apiKey, defaultHeaders: endpoint.headers, fetch: direct };
   const effort = effortForModel(assignment.model, assignment.effort, options.catalog);
+
+  if (protocol === "gemini" || protocol === "openrouter") {
+    const { baseURL, headers } = endpoint;
+    const native = { apiKey: options.apiKey, baseURL, headers, fetch: direct };
+    if (protocol === "gemini")
+      return {
+        adapter: geminiAdapter(model, native),
+        ...(effort ? { modelOptions: geminiThinking(model, effort) } : {}),
+      };
+    return {
+      adapter: openRouterAdapter(model, native),
+      ...(effort ? { modelOptions: { reasoning: { effort } } } : {}),
+    };
+  }
 
   if (protocol === "anthropic-messages") {
     const known = (id: string) => (ANTHROPIC_MODELS as readonly string[]).includes(id);
     // The adapter knows a dated snapshot by its alias. The request keeps the exact Model ID.
     const alias = model.replace(/-\d{8}$/, "");
     const id = !known(model) && known(alias) ? alias : model;
-    let send = options.fetch;
+    let send = direct;
     if (id !== model) send = withBody({ model }, send);
     // A new Model that the adapter does not list yet.
     else if (effort && !known(model)) send = withBody({ output_config: { effort } }, send);
     const adapter = new AnthropicTextAdapter(
       {
         ...common,
-        ...(send ? { fetch: send } : {}),
+        fetch: send,
         // `api-key`: a login token of a vendor account must never work here (ADR 0009).
         auth: "api-key",
         baseURL: endpoint.baseURL.replace(/\/v1$/, ""),
@@ -212,8 +231,5 @@ export function createModelAdapter(
     ...(protocol === "responses" ? { defaultModelOptions: { store: false } } : {}),
     ...(effort ? { reasoning: { levels: { [effort]: effort }, budget: false } } : {}),
   } as Parameters<typeof openaiCompatibleText>[1]) as unknown as AnyTextAdapter;
-  if (!effort) return { adapter };
-  // OpenRouter documents the nested field only.
-  if (assignment.model.vendor === "openrouter") return { adapter, modelOptions: { reasoning: { effort } } };
-  return { adapter, reasoning: effort };
+  return effort ? { adapter, reasoning: effort } : { adapter };
 }

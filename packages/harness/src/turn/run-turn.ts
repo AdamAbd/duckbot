@@ -144,6 +144,10 @@ export function isFailoverError(message: string): boolean {
 /** Model calls per turn. Time guards and the loop guard usually end a turn long before this. */
 export const MAX_MODEL_CALLS = 25;
 
+/** The Model of a thought signature, for the same Model in a later request. */
+const signerOf = (model: TurnModel) =>
+  model.modelId ? modelKey({ vendor: model.vendor as ModelVendor, model: model.modelId }) : undefined;
+
 const WRAP_UP_PROMPT = "Time is almost up for this turn. Stop calling tools soon and give the User a short summary.";
 
 export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnResult> {
@@ -305,7 +309,7 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
   };
 
   const handleChunk = async (chunk: StreamChunk, model: TurnModel) => {
-    builder.add(chunk);
+    builder.add(chunk, signerOf(model));
     switch (chunk.type) {
       case EventType.TEXT_MESSAGE_START:
         assistantId ??= chunk.messageId;
@@ -446,6 +450,7 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
     try {
       const messages = toModelMessages(deps.history, {
         pendingToolCallIds: deps.resume?.pendingToolCallIds ?? new Set(),
+        model: signerOf(model),
       });
       // The Bot did not answer the last User messages yet, so it reads the files of all of them.
       let unread = messages.map((m) => m.role).lastIndexOf("user");
@@ -468,6 +473,8 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
         agentLoopStrategy: maxIterations(MAX_MODEL_CALLS),
         middleware: [gated.middleware, steerAndGuards, ...(deps.middleware ?? [])],
         abortController: deps.abortController,
+        // The log of an adapter can have the text of a vendor or the input of a tool.
+        debug: false,
       }) as AsyncIterable<StreamChunk>;
 
       for await (const chunk of stream) {
@@ -488,7 +495,7 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
     }
     if (errorMessage === null || deps.abortController.signal.aborted) break;
 
-    const code = /\b401\b|invalid_api_key/i.test(errorMessage)
+    const code = /\b401\b|invalid_api_key|API_KEY_INVALID|API key (?:not valid|expired)/i.test(errorMessage)
       ? "model_key_missing"
       : /\b(403|404)\b|model_not_found|permission denied/i.test(errorMessage)
         ? "model_access"

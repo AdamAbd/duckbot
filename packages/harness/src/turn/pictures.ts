@@ -214,8 +214,8 @@ class GooglePictures extends PictureAdapter {
   async generateImages({ prompt, modelOptions = {}, abortSignal }: ImageGenerationOptions<PictureChoice>) {
     const { text, images } = inputOf(prompt);
     const { quality, shape } = modelOptions;
-    // The chat API of Google has its own path, and AI Gateway needs the version.
-    const base = this.endpoint.baseURL.replace(/\/openai$/, "").replace(/\/google-ai-studio$/, "$&/v1beta");
+    // Google and AI Gateway need the version. `MODEL_BASE_URL` has its own.
+    const base = this.endpoint.baseURL.replace(/(?:\.googleapis\.com|\/google-ai-studio)$/, "$&/v1beta");
     const body = await this.post(
       `${base}/interactions`,
       { "x-goog-api-key": this.access.apiKey, "api-revision": "2026-05-20" },

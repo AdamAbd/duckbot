@@ -4270,6 +4270,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       const stream = chat({
         adapter: model.adapter,
         threadId: `route_${crypto.randomUUID()}`,
+        debug: false,
         abortController,
         systemPrompts: ["You route messages in a group chat. Answer with JSON only."],
         messages: [{ role: "user", content: groupRoutingPrompt(text, members) }],
