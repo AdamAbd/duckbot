@@ -11,13 +11,26 @@ import {
   type QueryKey,
   type UseQueryOptions,
 } from "@tanstack/react-query";
-import type { ModelSlots, Approval, ConversationKind, TaskStatus, TaskView } from "@duckbot/domain";
+import type {
+  Approval,
+  Bot,
+  BotSettings,
+  ChannelView,
+  ConversationKind,
+  Delegation,
+  GroupView,
+  ModelSlots,
+  TaskStatus,
+  TaskView,
+} from "@duckbot/domain";
+import { isOpenDelegation } from "@duckbot/domain";
 import { DUCKBOT_EVENTS, parseDuckbotEvent } from "./ws";
 import {
   createContext,
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -55,6 +68,7 @@ export const queryKeys = {
   secretRequest: (id: string) => ["vault", "requests", id] as const,
   modelSlots: ["settings", "models"] as const,
   turns: (bot: string, thread = "main") => ["bots", bot, "turns", thread] as const,
+  work: (bot: string) => ["bots", bot, "work"] as const,
   botSettings: (bot: string) => ["bots", bot, "settings"] as const,
   suggestions: (bot: string, trigger: string, q: string) => ["bots", bot, "suggestions", trigger, q] as const,
   desk: (bot?: string, type?: string) => ["desk", bot ?? "all", type ?? "all"] as const,
@@ -465,7 +479,40 @@ export function useTurns(bot: string, thread?: string) {
 
 export function useStopRun(bot: string) {
   const api = useApiClient();
-  return useMutation({ mutationFn: (runId: string) => api.stopRun(bot, runId) });
+  return useMutation({
+    mutationFn: (runId: string) => api.stopRun(bot, runId),
+    // Offline, fail now. A stop that waits would go out later without a click.
+    networkMode: "always",
+  });
+}
+
+/**
+ * What the Bot does now, in all threads, from the server. A change on the socket of the chat loads it
+ * again. `refreshMs` finds the changes that the socket did not send.
+ */
+export function useActiveWork(bot: string, store: LiveStore, refreshMs: number) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  const live = useLiveState(store);
+  const changes = [
+    live.approvalVersion ?? 0,
+    ...Object.values(live.turns).map((t) => `${t.runId}:${t.status}:${t.step}`),
+    ...Object.values(live.codingRuns ?? {}).map((r) => `${r.id}:${r.status}`),
+  ].join();
+  const first = useRef(changes);
+  useEffect(() => {
+    if (first.current === changes) return;
+    first.current = changes;
+    refreshLive(qc, { queryKey: queryKeys.work(bot) });
+    refreshLive(qc, { queryKey: ["bots", bot, "memory", "activity"] });
+  }, [qc, bot, changes]);
+  return useAuthQuery({
+    queryKey: queryKeys.work(bot),
+    queryFn: () => api.activeWork(bot),
+    refetchInterval: refreshMs,
+    // An old answer can say that work still runs.
+    staleTime: 0,
+  });
 }
 
 /** Kill switch: stop every active turn and Run of the User now. */
@@ -1031,11 +1078,16 @@ export function useUndoMemoryChange(bot: string) {
   return useMemoryMutation(bot, (id: string) => api.undoMemoryChange(bot, id));
 }
 
-export function useActivityLog(bot: string, query: { day?: string; q?: string } = {}) {
+export function useActivityLog(
+  bot: string,
+  query: { day?: string; q?: string } = {},
+  options: { refreshMs?: number } = {},
+) {
   const api = useApiClient();
   return useAuthQuery({
     queryKey: queryKeys.activity(bot, query.day, query.q),
     queryFn: () => api.activityLog(bot, query),
+    ...(options.refreshMs ? { refetchInterval: options.refreshMs } : {}),
   });
 }
 
@@ -1517,8 +1569,19 @@ export function useUpdateBot(bot: string) {
   const invalidate = useInvalidateBots();
   const qc = useQueryClient();
   return useMutation({
+    // Without a connection, the save must fail and not wait: the User then sees the error and can try again.
+    networkMode: "always",
     mutationFn: (body: RouteBody<"updateBot">) => api.updateBot(bot, body),
-    onSuccess: async () => {
+    // The server can save the name and then fail on the instructions.
+    onError: () => {
+      void invalidate();
+      void qc.invalidateQueries({ queryKey: queryKeys.botSettings(bot) });
+    },
+    onSuccess: async (saved, { instructions }) => {
+      // The screens show the saved text also when the reads below fail.
+      qc.setQueryData<Bot[]>(queryKeys.bots, (all) => all?.map((b) => (b.id === saved.id ? saved : b)));
+      if (instructions !== undefined)
+        qc.setQueryData<BotSettings>(queryKeys.botSettings(bot), (s) => s && { ...s, instructions });
       await invalidate();
       await qc.invalidateQueries({ queryKey: queryKeys.botSettings(bot) });
     },
@@ -1545,13 +1608,35 @@ export function usePauseBot(bot: string) {
   });
 }
 
-export function useDelegations(bot: string, options: { refetchInterval?: number | false } = {}) {
+const HANDOFF_REFRESH_MS = 4000;
+
+/**
+ * The open Handoffs that these Bots started, with the slug of the Bot (`from`). `workKey` changes when their
+ * work changes: then the lists load again. They poll while a Bot works, because it can hand work over at each
+ * moment, and while a list has an open Handoff.
+ */
+export function useOpenHandoffs(bots: readonly string[], workKey: string): Array<Delegation & { from: string }> {
   const api = useApiClient();
-  return useAuthQuery({
-    queryKey: queryKeys.delegations(bot),
-    queryFn: () => api.listDelegations(bot),
-    refetchInterval: options.refetchInterval ?? false,
+  const qc = useQueryClient();
+  const authAllowed = useAuthAllowed();
+  const lists = useQueries({
+    queries: bots.map((bot) => ({
+      queryKey: queryKeys.delegations(bot),
+      queryFn: () => api.listDelegations(bot),
+      enabled: authAllowed,
+      refetchInterval: (query: { state: { data?: Delegation[]; error: unknown } }) =>
+        !isUnauthorizedError(query.state.error) && (workKey !== "" || query.state.data?.some(isOpenDelegation))
+          ? HANDOFF_REFRESH_MS
+          : false,
+    })),
   });
+  const seen = useRef(workKey);
+  useEffect(() => {
+    if (seen.current === workKey) return;
+    seen.current = workKey;
+    void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === "bots" && q.queryKey[2] === "delegations" });
+  }, [workKey, qc]);
+  return lists.flatMap((list, i) => (list.data ?? []).filter(isOpenDelegation).map((d) => ({ ...d, from: bots[i]! })));
 }
 
 /** Handoff `Pause` / `Reassign`. */
@@ -1563,7 +1648,8 @@ export function useDelegationAction(bot: string) {
       const { id, ...body } = args;
       return api.delegationAction(bot, id, body as RouteBody<"delegationAction">);
     },
-    onSuccess: async () => {
+    // Also after an error: the Handoff can have a new state.
+    onSettled: async () => {
       await qc.invalidateQueries({ queryKey: queryKeys.delegations(bot) });
       await qc.invalidateQueries({ queryKey: ["bots", bot, "turns"] });
     },
@@ -1624,8 +1710,12 @@ export function useDeleteGroup() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (group: string) => api.deleteGroup(group),
-    // Only the list: a refresh of the open Group returns 404 before the screen can leave it.
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.groups, exact: true }),
+    onSuccess: (_answer, group) => {
+      // At once: `Chat` must not open the deleted Group again when the refresh fails.
+      qc.setQueryData<GroupView[]>(queryKeys.groups, (list) => list?.filter((g) => g.id !== group));
+      // Only the list: a refresh of the open Group returns 404 before the screen can leave it.
+      return qc.invalidateQueries({ queryKey: queryKeys.groups, exact: true });
+    },
   });
 }
 
@@ -1709,8 +1799,12 @@ export function useDeleteChannel() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (channel: string) => api.deleteChannel(channel),
-    // Only the list: a refresh of the open Channel returns 404 before the screen can leave it.
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.channels, exact: true }),
+    onSuccess: (_answer, channel) => {
+      // At once: `Chat` must not open the deleted Channel again when the refresh fails.
+      qc.setQueryData<ChannelView[]>(queryKeys.channels, (list) => list?.filter((c) => c.slug !== channel));
+      // Only the list: a refresh of the open Channel returns 404 before the screen can leave it.
+      return qc.invalidateQueries({ queryKey: queryKeys.channels, exact: true });
+    },
   });
 }
 

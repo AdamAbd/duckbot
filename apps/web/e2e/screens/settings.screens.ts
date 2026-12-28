@@ -182,7 +182,7 @@ describe("Bot settings and Notifications", () => {
       ready: hasText("A new Bot starts read-only"),
     });
     await s.shoot("12-bot-settings", "profile", { path: panel("profile"), ready: hasText("Works with") });
-    await s.shoot("12-bot-settings", "models", { path: panel("profile&view=brain"), ready: hasText("Main model") });
+    await s.shoot("12-bot-settings", "models", { path: panel("profile&view=models"), ready: hasText("Main model") });
     await s.shoot("12-bot-settings", "policy-simple", {
       path: panel("policy&mode=simple"),
       ready: hasText("Before it acts"),

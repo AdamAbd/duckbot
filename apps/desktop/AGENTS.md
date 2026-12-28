@@ -22,7 +22,7 @@ Tauri 2 Desktop for macOS, Windows, and Linux (M8). It bundles the static SPA of
 | `src/platform/types.ts` (`DesktopBridge`) | `platform.bridge`: Pairing, folders, sessions, stop all, `duckbot://bridge-status` / `duckbot://bridge-session` |
 | `src/bridge-debug/` | Temporary debug panel, built only with `VITE_DUCKBOT_BRIDGE_DEBUG=1` (lazy chunk, absent from the default build) |
 
-Desktop screens come from `@duckbot/features`: Settings > Computers (`ComputersSettings`, `PairDesktop` with `platform.bridge`, `DesktopFolders`) and Bot Panel > Computer (`BotComputer`, read-only folders).
+Desktop screens come from `@duckbot/features`: Settings > Computers (`ComputersSettings`, `PairDesktop` with `platform.bridge`, `DesktopFolders`) and Bot Panel > Computers (`BotComputer`, read-only folders).
 
 ## Rules
 

@@ -12,9 +12,11 @@ import type { WorkRowProps, WorkedTraceProps } from "./worked-trace.types";
 
 function Actor({ actor }: { actor: TraceActor }) {
   return (
-    <View className="flex-row items-center gap-1.5">
+    <View className="min-w-0 shrink flex-row items-center gap-1.5">
       {actor.kind === "bot" ? <DuckAvatar character={actor.character} size={16} /> : <AppLogo app={actor.logo} />}
-      <Text className="text-muted-foreground">{actor.name} ·</Text>
+      <Text numberOfLines={1} className="min-w-0 shrink text-muted-foreground">
+        {actor.name} ·
+      </Text>
     </View>
   );
 }

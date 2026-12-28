@@ -64,6 +64,10 @@ M20 notes (conversation list):
 - D1 migration `0007_narrow_riptide` adds the conversation summary to `bots`, `groups`, and `channels`, and the table `open_approvals`. Each Bot lookup reads the new columns, so apply it with `vp run web#db:migrate:remote` before the deploy that uses it. It only adds, so the earlier version continues to work.
 - The first list request of each User after the deploy wakes each conversation of this User one time. Old messages then count as read.
 
+M21 notes (Bot Tint):
+
+- D1 migration `0008_foamy_mulholland_black` adds `bots.tint` and gives each Bot that exists a tint. Each Bot lookup reads it, so apply it with `vp run web#db:migrate:remote` before the deploy that uses it. A Bot that the earlier version makes between the migration and the deploy has no saved tint. It shows the first tint.
+
 Email go-live (owner steps; do them in the Cloudflare dashboard or with `cf`, not from an agent):
 
 1. Pick a domain (or subdomain) on a Cloudflare zone, for example `bots.example.com`. Set `DUCKBOT_EMAIL_DOMAIN=bots.example.com` for the deploy.

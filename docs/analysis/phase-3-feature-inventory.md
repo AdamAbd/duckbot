@@ -51,9 +51,9 @@ These rules apply to all groups today:
   - Copy and Retry the last Bot reply. Edit and Copy the last User message. Open the Worked Trace.
   - Attach up to four files of 5 MB each, and Retry or Remove each file. Drop files on the chat. Use `@`, `/`, and `/project`.
   - Select a project folder, `Read only`, `Remember for this Bot`, and `Continue without a project`.
-  - Answer a question card or a docked Approval. Pause or Reassign a handoff. Jump to the newest message.
+  - Answer a question card or a docked Approval. Pause or Reassign a handoff from the `…` menu of its progress row. Jump to the newest message.
   - [PR #97](https://github.com/AdamAbd/duckbot/pull/97) (merged later) removes `Approve` from the docked Approval of a Routine change.
-  - Open History (Activity Log) and More (Bot Panel). The Bot Identity shows the active Model and also opens the Bot Panel. Each Bot keeps its own draft.
+  - Open Work (Work Panel) and More (Bot Panel). The Work Panel shows the current step, the time, and the computer. It stops work, and it shows the activity of one day ([#64]). The Bot Identity shows the active Model and also opens the Bot Panel. Each Bot keeps its own draft.
 - **Recovery today:**
   - `Retry`: chat history, a failed reply, a file upload. A BYOK Key error also has `Update key`. Failover shows a card.
   - `Offline`: a notice shows above the Composer after 1.5 seconds. Unsent messages wait and go out one time.
@@ -135,7 +135,7 @@ These rules apply to all groups today:
   - `Expired`: `That code expired. Get a new one in the Desktop app.` After too many tries, the page shows the wait time.
   - `Denied`: a folder shows `No access`. A rejected Instabox key shows `Fix`. A Desktop that the User removed shows `Pair again`.
 - **Missing states:**
-  - Work panel: [#64]. Mobile check of the computer name and the complete Coding Agent Approval: [#65].
+  - Screen of the Computer and `Take control` in the Work Panel: M15. Mobile check of the computer name and the complete Coding Agent Approval: [#65].
   - The Run list before Remove, a page for each computer, a folder request, and its expiry: M39.
   - Waiting for a new Desktop, and a server without the Desktop app: M38. Name, color, and agent control: M40.
   - Correct platform of a Windows or Linux Desktop: M13.
@@ -146,18 +146,18 @@ These rules apply to all groups today:
 
 - **Routes:** `/groups/<id>`, `/channels/<slug>`, `/channels/<slug>?thread=<id>`, `?new=bot`, `?new=group`, `?new=channel`.
 - **Actions:**
-  - Group: send, select `Who replies` (Lead, Auto, All, Mention), Continue 3 rounds, Request summary.
+  - Group: send, set `Who replies` (Lead, Auto, All, Mention) and the Round Limit in one dialog, Continue 3 rounds, Request summary.
   - Channel: start a Thread, reply, Continue 3 rounds, Request summary, add labels with `key=value`, open the Reply Summary, a Report, or a Task.
   - Both: Rename, Archive, Unarchive, Delete, answer an Approval.
-  - Create a Bot, a Group, or a Channel in one dialog.
+  - Create a Bot, a Group, or a Channel in three separate dialogs. The menu of `+` opens them ([#50]).
 - **Recovery today:**
   - `Retry`: a Group or a Channel that does not load.
   - `Offline`: none. In the code, a first load without a network opens the 404 page, and a Thread says that it is gone.
-  - `Denied`: an archived conversation has no Composer. The create dialog shows a refused request beside the form.
+  - `Denied`: an archived conversation has no Composer, and the server adds no new messages. Its menu has `Unarchive`. The create dialog shows a refused request beside the form.
 - **Missing states:**
   - Failed message that keeps the text, load error above saved messages, Not found page, loading, and offline: [#48].
   - Thread load error. Today each error shows `This thread is gone.`: [#48].
-  - Bot Tint and handoff progress: [#49]. Separate create dialogs and archived state: [#50]. Attached files: [#51]. Message actions: [#52].
+  - Bot Tint and handoff progress: done in [#49]. Attached files: [#51]. Message actions: [#52].
 
 ### 08 · Tasks
 
@@ -238,18 +238,16 @@ These rules apply to all groups today:
 
 [Gap brief](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2255-421897)
 
-- **Routes:** `/chat/<bot>?panel=profile`, `/chat/<bot>?panel=policy`, `/chat/<bot>?panel=policy&view=runs`, `/chat/<bot>?panel=profile&view=apps`, `/chat/<bot>?panel=profile&view=skills`. The code also has `view=brain`, `view=computer`, and `mode=advanced`.
+- **Routes:** `/chat/<bot>?panel=profile`, `/chat/<bot>?panel=policy`, `/chat/<bot>?panel=policy&view=runs`, `/chat/<bot>?panel=profile&view=apps`, `/chat/<bot>?panel=profile&view=skills`, `/chat/<bot>?panel=profile&view=models`, `/chat/<bot>?panel=profile&view=computers`. The code also has `mode=advanced`. The old links `view=brain` and `view=computer` open `Models` and `Computers`.
 - **Planned routes:**
-  - M23: `/chat/<bot>?panel=policy&mode=custom` ([#82]), `/chat/<bot>?panel=profile&view=models` and `/chat/<bot>?panel=profile&view=computers` ([#83]), `/chat/<bot>?panel=profile&delete=1` ([#86]).
+  - M23: `/chat/<bot>?panel=policy&mode=custom` ([#82]), `/chat/<bot>?panel=profile&delete=1` ([#86]).
   - M35: `/chat/<bot>?panel=profile&view=apps&app=<id>`.
-- **Actions:** Read the name and the description. Select Models and Effort. Turn Apps and Skills on or off. Select the computer and the Working folder. Start a new coding task. Select a Policy preset or a level for each Action Class. Set the double-check, Heartbeat, quiet hours, Runs per day, and time limit. Open Routines.
+- **Actions:** Change the name and the instructions. Select Models and Effort. Turn Apps and Skills on or off. Select the computer and the Working folder. Start a new coding task. Select a Policy preset or a level for each Action Class. Set the double-check, Heartbeat, quiet hours, Runs per day, and time limit. Open Routines.
 - **Recovery today:**
-  - `Retry`: Brain, Apps, Skills, Computer, and Policy.
+  - `Retry`: the panel, the instructions, a failed save, Models, Apps, Skills, Computers, and Policy.
   - `Expired`: an App with an expired sign-in shows Reconnect.
   - `Denied`: `Folder access removed. Choose another folder.` The Policy has no `Allow` for `spend`. A refused Policy change returns to the saved level.
 - **Missing states:**
-  - Panel loading and error. Today a failed Bot list shows loading rows without an end: [#81].
-  - Name and instructions that the User can edit, with field errors: [#81].
   - Paused Bot. Today the switch is disabled: [#82].
   - Delete Bot, with `Working` and `Deleting`: [#86]. [PR #96](https://github.com/AdamAbd/duckbot/pull/96) (open, [#85]) changes the server: it can answer `deleting` and continue later. No screen uses it yet.
   - Accounts of one App: M35. Advanced Models of one Bot: M37 and M44.

@@ -98,6 +98,8 @@ export interface ComposerEditorProps {
   onSubmitPayload: (payload: EditorPayload) => Promise<void>;
   onChange?: (markdown: string) => Promise<void>;
   onEditLast: () => Promise<void>;
+  /** Esc on a hardware keyboard. */
+  onEscape: () => Promise<void>;
 }
 
 const NO_FILES: string[] = [];
@@ -163,6 +165,7 @@ export default function ComposerEditor({
   onSubmitPayload,
   onChange,
   onEditLast,
+  onEscape,
 }: ComposerEditorProps) {
   const files = useRef({ uploadsReady, hasFiles, uploadFailed, locked });
   files.current = { uploadsReady, hasFiles, uploadFailed, locked };
@@ -247,6 +250,11 @@ export default function ComposerEditor({
                 .deleteRange({ from: $from.start(), to: $from.end() })
                 .setCodeBlock(match[1] ? { language: match[1] } : undefined)
                 .run();
+            },
+            Escape: () => {
+              if (live.current.suggesting) return false;
+              void onEscape();
+              return true;
             },
             ArrowUp: ({ editor: e }) => {
               if (live.current.suggesting || !e.isEmpty) return false;

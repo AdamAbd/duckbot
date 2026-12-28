@@ -30,17 +30,19 @@ const CODE: MemberBot = {
 function setup(
   mode: ResponderMode,
   reply: (botId: string) => string = (id) => `Reply from ${id}`,
-  options: { members?: MemberBot[]; route?: string[] | null; roundLimit?: number } = {},
+  options: { members?: MemberBot[]; route?: string[] | null | Promise<string[]>; roundLimit?: number } = {},
 ) {
   const db = testDoDb(schema, schema.migrations);
   let engine!: GroupEngine;
   const routed: string[] = [];
+  const stopped: string[] = [];
   const bots = new FakeBots(
     (botId) => reply(botId),
     (event) => engine.botEvent(event),
   );
   engine = new GroupEngine(db, {
     startRun: bots.startRun,
+    stopRun: (_botId, runId) => void stopped.push(runId),
     route: async (text) => {
       routed.push(text);
       return options.route ?? null;
@@ -59,7 +61,12 @@ function setup(
     createdAt: new Date().toISOString(),
   };
   engine.configure({ group, userFirstName: "Alex" }, { introduce: true });
-  return { engine, bots, routed };
+  /** The User selects `Archive` or `Unarchive`. */
+  const archive = (archived: boolean) => {
+    const config = engine.config()!;
+    engine.configure({ ...config, group: { ...config.group, archived } });
+  };
+  return { engine, bots, routed, stopped, archive };
 }
 
 describe("GroupEngine idempotency key", () => {
@@ -111,6 +118,61 @@ describe("GroupEngine idempotency key", () => {
     expect(texts(engine)).toEqual(["Saved first"]);
     expect(bots.started).toHaveLength(0);
     expect(engine.saveUserMessage("Saved first", "key-number-1")).toBe(false);
+  });
+});
+
+describe("GroupEngine archive (#50)", () => {
+  it("stops the active reply, drops the queued replies, and adds no message", async () => {
+    const { engine, bots, stopped, archive } = setup("all");
+    await engine.userMessage("Hello");
+    const before = engine.state().messages;
+    archive(true);
+    expect(stopped).toEqual([bots.started[0]!.runId]);
+    await bots.drain();
+    expect(engine.state()).toMatchObject({ messages: before, working: [] });
+    expect(bots.started).toHaveLength(1);
+    archive(false);
+    await engine.userMessage("Hello again");
+    await bots.drain();
+    expect(engine.state().messages.length).toBeGreaterThan(before.length + 1);
+  });
+
+  it("refuses the actions of the Round Limit card", async () => {
+    const { engine, bots, archive } = setup("lead");
+    archive(true);
+    await expect(engine.continueRounds(3)).rejects.toThrow("[conflict] This Group is archived");
+    await expect(engine.requestSummary()).rejects.toThrow("[conflict] This Group is archived");
+    expect(bots.started).toHaveLength(0);
+  });
+
+  it("starts no Bot when the archive comes while the Background Model routes", async () => {
+    let route!: (slugs: string[]) => void;
+    const { engine, bots, archive } = setup("auto", undefined, { route: new Promise((r) => (route = r)) });
+    const sent = engine.userMessage("Hello");
+    archive(true);
+    route(["research-bot"]);
+    await sent;
+    archive(false);
+    await engine.pump();
+    expect(bots.started).toHaveLength(0);
+  });
+
+  it("stops a Run again when the archive came before the Run existed", async () => {
+    const { engine, bots, stopped, archive } = setup("lead");
+    const sent = engine.userMessage("Hello");
+    archive(true);
+    expect(stopped).toHaveLength(1);
+    await sent;
+    expect(stopped).toEqual([bots.started[0]!.runId, bots.started[0]!.runId]);
+  });
+
+  it("adds no notice when the archive comes while a Bot starts", async () => {
+    const { engine, bots, archive } = setup("lead");
+    bots.paused.add(COS.id);
+    const sent = engine.userMessage("Hello");
+    archive(true);
+    await sent;
+    expect(engine.state().messages.at(-1)!.text).toBe("Hello");
   });
 });
 
@@ -194,6 +256,14 @@ describe("GroupEngine Responder Modes", () => {
     expect(engine.state().roundLimitReached).toBe(false);
   });
 
+  it("shows the working Bot and the Bots that reply next (#49)", async () => {
+    const { engine, bots } = setup("all", undefined, { members: [COS, RESEARCH, CODE] });
+    await engine.userMessage("Status?");
+    expect(engine.state()).toMatchObject({ working: [{ botId: COS.id }], next: [RESEARCH.id, CODE.id] });
+    await bots.drain();
+    expect(engine.state()).toMatchObject({ working: [], next: [] });
+  });
+
   it("Auto: the Background Model picks the Bots; a mention wins over routing", async () => {
     const { engine, bots, routed } = setup("auto", undefined, { route: ["research-bot"] });
     await engine.userMessage("Find sources on pricing");
@@ -242,20 +312,32 @@ describe("GroupEngine Round Limit", () => {
     expect(last.text).toBe("Round limit reached");
     expect(state.working).toEqual([]);
 
-    // Continue 3 rounds: exactly three more replies, then the card again.
-    await engine.continueRounds(3);
+    // Continue 3 rounds: exactly three more replies, then the card again. A second click adds nothing.
+    await Promise.all([engine.continueRounds(3), engine.continueRounds(3)]);
     await bots.drain();
     expect(bots.started).toHaveLength(9);
     expect(engine.state().roundLimitReached).toBe(true);
     expect(engine.state().round.limit).toBe(9);
 
-    // Request summary: one lead reply, no chaining.
-    await engine.requestSummary();
+    // Request summary: one lead reply, no chaining. A second click adds nothing.
+    await Promise.all([engine.requestSummary(), engine.requestSummary()]);
     await bots.drain();
     expect(bots.started).toHaveLength(10);
     expect(bots.started.at(-1)!.botId).toBe(COS.id);
     expect(bots.started.at(-1)!.input.prompt).toContain("Summarize the discussion");
     expect(engine.state().roundLimitReached).toBe(false);
+
+    await engine.continueRounds(3);
+    expect(engine.state().round.limit).toBe(9);
+
+    // The lead cannot reply: the next Bot gives the summary.
+    await engine.userMessage("Again");
+    await bots.drain();
+    expect(engine.state().roundLimitReached).toBe(true);
+    bots.paused.add(COS.id);
+    await engine.requestSummary();
+    expect(bots.started.at(-1)!.botId).not.toBe(COS.id);
+    expect(bots.started.at(-1)!.input.prompt).toContain("Summarize the discussion");
 
     // A User message resets the count.
     await engine.userMessage("Thanks");

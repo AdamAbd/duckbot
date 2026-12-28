@@ -534,6 +534,39 @@ describe("M3 Coding Agents on a paired Desktop", () => {
     expect((await t.manager.waitFor(run.id)).status).toBe("succeeded");
   });
 
+  it("Stop of a turn ends all its Runs within 5 seconds when the Desktop does not answer", async () => {
+    const t = setup();
+    const d = newDaemon(repo());
+    await t.pair(d);
+    await t.connect(d);
+    await until(() => t.relay.listDesktops()[0]?.folders.length);
+    const input = { kind: "coding-agent", agent: "codex", mode: "interactive", turnRunId: "run_1" } as const;
+    const a = await t.manager.start({ ...input, prompt: "A [slow]" });
+    const b = await t.manager.start({ ...input, prompt: "B [slow]" });
+    d.cancelDelayMs = 7000;
+    const started = Date.now();
+    await t.manager.cancelForTurn("run_1");
+    expect(Date.now() - started).toBeLessThan(5000);
+    expect([a, b].map((r) => t.manager.get(r.id)!.status)).toEqual(["cancelled", "cancelled"]);
+  });
+
+  it("no Run starts after Stop of its turn, also when Stop comes during the start", async () => {
+    const t = setup();
+    const d = newDaemon(repo());
+    await t.pair(d);
+    await t.connect(d);
+    await until(() => t.relay.listDesktops()[0]?.folders.length);
+    const input = { kind: "coding-agent", agent: "codex", mode: "interactive", prompt: "A [slow]" } as const;
+    const stop = new AbortController();
+    const start = t.manager.start({ ...input, turnRunId: "run_1", signal: stop.signal });
+    stop.abort();
+    await expect(start).rejects.toThrow("Stopped");
+    expect(t.manager.list(10)).toEqual([]);
+    // A Run that is already there stops too.
+    const run = await t.manager.start(input);
+    expect(await t.manager.waitFor(run.id, stop.signal)).toMatchObject({ status: "cancelled" });
+  });
+
   it("Stop ends an active Run within 5 seconds", async () => {
     const t = setup();
     const d = newDaemon(repo());

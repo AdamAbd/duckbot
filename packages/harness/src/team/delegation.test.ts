@@ -25,7 +25,11 @@ const BOTS = [
   peer("bot_paused", "paused-bot", "Paused Bot", { paused: true }),
 ];
 
-function setup(selfId = "bot_cos", remote: (botId: string) => StartSurfaceRunResult["status"] = () => "started") {
+function setup(
+  selfId = "bot_cos",
+  remote: (botId: string) => StartSurfaceRunResult["status"] = () => "started",
+  stop: () => boolean | Promise<boolean> = () => true,
+) {
   const db = testDoDb(schema, schema.migrations);
   const started: Array<{ botId: string; input: StartSurfaceRunInput }> = [];
   const stopped: string[] = [];
@@ -40,8 +44,10 @@ function setup(selfId = "bot_cos", remote: (botId: string) => StartSurfaceRunRes
     },
     stopRemote: async (_botId, runId) => {
       stopped.push(runId);
+      return stop();
     },
     rootRunId: (runId) => runId,
+    isStopped: (runId) => runId === "run_stopped",
     appendMessage: (threadId, parts, runId) => {
       messages.push({ threadId, parts, runId });
       return `msg_${messages.length}`;
@@ -252,5 +258,112 @@ describe("Delegations: progress, Approvals, Pause and Reassign", () => {
     expect(reassigned.status).toBe("started");
     expect(started.at(-1)).toMatchObject({ botId: "bot_code", input: { prompt: "Draft the plan" } });
     expect(d.list()).toHaveLength(2);
+  });
+
+  const handed = async (stop?: () => boolean | Promise<boolean>) => {
+    const t = setup("bot_cos", undefined, stop);
+    const input = { kind: "task" as const, bot: "research-bot", text: "Draft the plan", runId: "run_1", threadId: "t" };
+    const { delegationId } = await t.d.delegate(input);
+    const dlg = t.d.get(delegationId!)!;
+    const ended = (status: "done" | "stopped") =>
+      t.d.onEvent(dlg.id, {
+        type: "ended",
+        runId: dlg.remoteRunId!,
+        botId: "bot_research",
+        status,
+        text: status === "done" ? "The plan" : "",
+        failedSteps: 0,
+      });
+    return { ...t, dlg, ended };
+  };
+
+  it("two Reassign requests start the work one time (#49)", async () => {
+    const { d, dlg, started } = await handed();
+    const both = await Promise.allSettled([d.reassign(dlg.id, "code-bot"), d.reassign(dlg.id, "writer-bot")]);
+    expect(both.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    await expect(d.reassign(dlg.id, "writer-bot")).rejects.toThrow("[conflict]");
+    expect(started).toHaveLength(2);
+  });
+
+  it("Reassign starts nothing when the first Bot does not confirm the stop (#49)", async () => {
+    const failed = await handed(() => Promise.reject(new Error("network")));
+    await expect(failed.d.reassign(failed.dlg.id, "code-bot")).rejects.toThrow("network");
+    expect(failed.d.get(failed.dlg.id)!.status).toBe("working");
+    await expect(failed.d.pause(failed.dlg.id)).rejects.toThrow("network");
+    expect(failed.started).toHaveLength(1);
+
+    // The Bot finished, and its result is on the way.
+    const finished = await handed(() => false);
+    await expect(finished.d.reassign(finished.dlg.id, "code-bot")).rejects.toThrow("already ended");
+    await finished.ended("done");
+    expect(finished.started).toHaveLength(1);
+    expect(finished.messages.at(-1)!.parts).toEqual([{ type: "text", content: "The plan" }]);
+  });
+
+  it("Reassign starts nothing when the first Bot finishes during the stop (#49)", async () => {
+    let ended!: (status: "done" | "stopped") => Promise<void>;
+    const t = await handed(async () => {
+      await ended("done");
+      return true;
+    });
+    ended = t.ended;
+    await expect(t.d.reassign(t.dlg.id, "code-bot")).rejects.toThrow("already ended");
+    expect(t.d.get(t.dlg.id)!.status).toBe("done");
+    expect(t.started).toHaveLength(1);
+  });
+
+  it("the stop report of the first Bot adds no message during Pause (#49)", async () => {
+    let ended!: (status: "done" | "stopped") => Promise<void>;
+    const t = await handed(async () => {
+      await ended("stopped");
+      return true;
+    });
+    ended = t.ended;
+    expect((await t.d.pause(t.dlg.id)).status).toBe("paused");
+    expect(t.messages).toEqual([]);
+  });
+
+  it("work with a lost start answer stops, and its Handoff failed (#49)", async () => {
+    const lost = () => {
+      throw new Error("network");
+    };
+    const input = { kind: "task" as const, bot: "research-bot", text: "x", runId: "run_1", threadId: "t" };
+    const stopped = setup("bot_cos", lost);
+    expect(await stopped.d.delegate(input)).toMatchObject({
+      status: "refused",
+      message: expect.stringContaining("do not hand it to another Bot"),
+    });
+    expect(stopped.stopped).toHaveLength(1);
+    expect(stopped.d.list()).toMatchObject([{ status: "failed" }]);
+    // The Bot can still work: the User keeps the row with `Pause`.
+    const unknown = setup("bot_cos", lost, () => Promise.reject(new Error("network")));
+    expect(await unknown.d.delegate(input)).toMatchObject({ status: "started" });
+    expect(unknown.d.list()).toMatchObject([{ status: "working" }]);
+  });
+
+  it("a stopped Run hands over no more work, and the work that it handed over stops (#49)", async () => {
+    const { d, started, stopped } = setup();
+    const input = { kind: "task" as const, bot: "research-bot", text: "x", threadId: "t" };
+    await d.delegate({ ...input, runId: "run_1" });
+    await d.delegate({ ...input, runId: "run_2" });
+    await d.stopFrom("run_1");
+    expect(stopped).toEqual([started[0]!.input.runId]);
+    expect(
+      d
+        .list()
+        .map((h) => h.status)
+        .sort((a, b) => a.localeCompare(b)),
+    ).toEqual(["paused", "working"]);
+    expect(await d.delegate({ ...input, runId: "run_stopped" })).toMatchObject({ status: "refused" });
+    expect(started).toHaveLength(2);
+  });
+
+  it("a Bot that cannot get the work stops nothing (#49)", async () => {
+    const { d, dlg, stopped } = await handed();
+    expect(await d.reassign(dlg.id, "paused-bot")).toEqual({ status: "refused", message: "Paused Bot is paused." });
+    expect(await d.reassign(dlg.id, "nobody")).toMatchObject({ status: "refused" });
+    await expect(d.reassign(dlg.id, "research-bot")).rejects.toThrow("already has this work");
+    expect(stopped).toEqual([]);
+    expect(d.get(dlg.id)!.status).toBe("working");
   });
 });

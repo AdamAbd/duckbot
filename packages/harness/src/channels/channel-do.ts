@@ -51,13 +51,8 @@ export class ChannelDO extends Agent<HarnessEnv> {
       migrateDurableObject(this.ctx.storage, schema.migrations);
       const db = drizzle(this.ctx.storage, { schema });
       this.engineInstance = new ChannelEngine(db, {
-        startRun: async (botId, input) =>
-          (
-            await getAgentByName(
-              this.env.BotAgent as unknown as DurableObjectNamespace<BotAgent>,
-              botAgentName(this.ids.userId, botId),
-            )
-          ).startSurfaceRun(input),
+        startRun: async (botId, input) => (await this.bot(botId)).startSurfaceRun(input),
+        stopRun: (botId, runId) => this.background(async () => (await this.bot(botId)).stopSurfaceRun(runId)),
         putDesk: async (item) => {
           await (await this.hub()).putDeskItem(item);
         },
@@ -69,6 +64,13 @@ export class ChannelDO extends Agent<HarnessEnv> {
       });
     }
     return this.engineInstance;
+  }
+
+  private bot(botId: string): Promise<DurableObjectStub<BotAgent>> {
+    return getAgentByName(
+      this.env.BotAgent as unknown as DurableObjectNamespace<BotAgent>,
+      botAgentName(this.ids.userId, botId),
+    );
   }
 
   private hub(): Promise<DurableObjectStub<UserHub>> {
@@ -202,6 +204,7 @@ export class ChannelDO extends Agent<HarnessEnv> {
     return rpc(async () => {
       const engine = this.ready();
       engine.thread(threadId);
+      engine.requireOpen();
       this.background(() => engine.setLabels(threadId, labels));
       return { ok: true as const };
     });
@@ -211,6 +214,7 @@ export class ChannelDO extends Agent<HarnessEnv> {
     return rpc(async () => {
       const engine = this.ready();
       engine.thread(threadId);
+      engine.requireOpen();
       this.background(() => engine.continueRounds(threadId, rounds));
       return { ok: true as const };
     });

@@ -53,7 +53,7 @@ it("retains the draft on failure and sends the uploaded reference only once afte
   expect(call.mock.calls[1]![1].id).toBe(call.mock.calls[0]![1].id);
   act(() => result.current.send({ text: "" }));
   expect(onSend).toHaveBeenCalledOnce();
-  expect(splitChatFiles(onSend.mock.calls[0]![0] as string)).toEqual({ text: "", files: [file] });
+  expect(splitChatFiles((onSend.mock.calls[0]![0] as { text: string }).text)).toEqual({ text: "", files: [file] });
   expect(result.current.files).toHaveLength(0);
 });
 it("deletes a late upload after removal", async () => {

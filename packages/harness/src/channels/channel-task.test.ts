@@ -25,6 +25,7 @@ function setup() {
   );
   engine = new ChannelEngine(db, {
     startRun: bots.startRun,
+    stopRun: () => {},
     putDesk: async () => undefined,
     changed: () => undefined,
     now: () => Date.now(),

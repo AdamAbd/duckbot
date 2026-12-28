@@ -44,18 +44,28 @@ describe("native AppShell", () => {
       fireEvent.click(screen.getByLabelText(name));
     expect(go.mock.calls.flat()).toEqual(["chats", "desk", "tasks", "routines"]);
   });
+  it("+ opens a menu with one item for each kind", async () => {
+    const create = vi.fn();
+    render(<AppSidebar onNew={create} />);
+    for (const name of ["New Bot", "New Group", "New Channel"]) {
+      fireEvent.click(screen.getByLabelText("New Bot, Group or Channel"));
+      fireEvent.click(await screen.findByText(name));
+    }
+    expect(create.mock.calls).toEqual([["bot"], ["group"], ["channel"]]);
+  });
   it("a row shows its status, time, and unread count", () => {
     render(<SidebarRow kind="bot" name="A" preview="Needs your Approval" status="approval" time="Mon" unread={120} />);
     for (const text of ["Needs your Approval", "Mon", "99+"]) expect(screen.getByText(text)).toBeTruthy();
     expect(screen.getByLabelText("More than 99 unread messages")).toBeTruthy();
   });
-  it("exposes both History and More", () => {
-    const history = vi.fn(),
+  it("Work and More share one pill", () => {
+    const work = vi.fn(),
       more = vi.fn();
-    render(<TopBar onHistory={history} onMore={more} />);
-    fireEvent.click(screen.getByLabelText("History"));
+    render(<TopBar onWork={work} onMore={more} />);
+    expect(screen.getByLabelText("Work").parentElement).toBe(screen.getByLabelText("More").parentElement);
+    fireEvent.click(screen.getByLabelText("Work"));
     fireEvent.click(screen.getByLabelText("More"));
-    expect(history).toHaveBeenCalledOnce();
+    expect(work).toHaveBeenCalledOnce();
     expect(more).toHaveBeenCalledOnce();
   });
   it("shows the view switch, one title and the actions of a page", () => {

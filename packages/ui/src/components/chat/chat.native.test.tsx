@@ -31,7 +31,53 @@ const { ChoiceListCard } = await import("./chat-cards.native");
 const { ApprovalCard } = await import("../trust/approval.native");
 const { DeskCard } = await import("../desk/desk-card.native");
 
+const { MessageActions } = await import("./message-actions.native");
+const { Quote } = await import("./quote.native");
+const { PanResponder } = await import("../../test/rn-mock.native");
+
 afterEach(cleanup);
+
+describe("native Reply and Quote", () => {
+  type Swipe = Record<string, (event: null, move: { dx: number; dy: number }) => unknown>;
+  const swipeOf = (actions: Parameters<typeof MessageActions>[0]["actions"]) => {
+    const create = vi.spyOn(PanResponder, "create");
+    render(
+      <MessageActions sender="bot" actions={actions}>
+        Hi
+      </MessageActions>,
+    );
+    const [config] = create.mock.calls[0] as unknown as [Swipe];
+    create.mockRestore();
+    return config;
+  };
+
+  it("replies after a long swipe right, and not after a short swipe or a scroll", () => {
+    const onAction = vi.fn();
+    const swipe = swipeOf([{ id: "reply", label: "Reply", places: ["bar", "touch", "selection"], onAction }]);
+    expect(swipe.onMoveShouldSetPanResponder!(null, { dx: 20, dy: 4 })).toBe(true);
+    expect(swipe.onMoveShouldSetPanResponder!(null, { dx: 20, dy: 40 })).toBe(false);
+    expect(swipe.onMoveShouldSetPanResponder!(null, { dx: -40, dy: 0 })).toBe(false);
+    swipe.onPanResponderRelease!(null, { dx: 30, dy: 0 });
+    expect(onAction).not.toHaveBeenCalled();
+    swipe.onPanResponderRelease!(null, { dx: 70, dy: 0 });
+    expect(onAction).toHaveBeenCalledExactlyOnceWith();
+  });
+
+  it("does not move a message that has no Reply", () => {
+    expect(swipeOf([]).onMoveShouldSetPanResponder!(null, { dx: 60, dy: 0 })).toBe(false);
+  });
+
+  it("is a button only when the original message is in the thread", () => {
+    const onSelect = vi.fn();
+    const view = render(<Quote text="Sam is free" onSelect={onSelect} />);
+    fireEvent.click(screen.getByRole("button", { name: "Reply to Sam is free" }));
+    expect(onSelect).toHaveBeenCalledOnce();
+    view.rerender(<Quote text="Sam is free" />);
+    // The mock shows each Pressable as a button.
+    expect(screen.getByRole<HTMLButtonElement>("button").disabled).toBe(true);
+    expect(screen.getByText("Sam is free")).toBeTruthy();
+  });
+});
 
 describe("native Toast", () => {
   it("runs its action one time and closes", () => {
@@ -87,6 +133,12 @@ describe("native ChatMessage", () => {
     expect(screen.getByText("One")).toBeTruthy();
     expect(screen.getAllByText("•")).toHaveLength(2);
     expect(screen.getByText("pnpm test", { exact: false }).className).toContain("font-mono");
+  });
+
+  it("tints the Bot bubble with a Bot Tint", () => {
+    const { container } = render(<ChatMessage sender="bot" text="Hi" tint="blue" />);
+    expect(container.querySelector(".bg-tint-blue")).not.toBeNull();
+    expect(container.querySelector(".bg-secondary")).toBeNull();
   });
 
   it("draws the User bubble dark and right-aligned, the Bot bubble grey", () => {

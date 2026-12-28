@@ -246,11 +246,11 @@ describe("the sidebar", () => {
     const page = (name: string) => pages.find((p) => p.name === name)!;
 
     go(page("chat-long-name").path, pillText("Echo"));
-    // History is the first action: the pill ends before it.
-    expect(box(pill).right).toBeLessThan(box('button[aria-label="History"]').left);
+    // Work is the first action: the pill ends before it.
+    expect(box(pill).right).toBeLessThan(box('button[aria-label="Work"]').left);
     if (width === 390) expect(box('button[aria-label="Show sidebar"]').right).toBeLessThanOrEqual(box(pill).left);
-    a.click('button[aria-label="History"]');
-    a.waitFor(`location.search.includes("view=activity")`);
+    a.click('button[aria-label="Work"]');
+    a.waitFor(`location.search.includes("panel=work") && !!document.querySelector('[data-testid="work-panel"]')`);
     go(page("chat").path, pillText("Echo"));
     a.click(pill);
     a.waitFor(`location.search.includes("panel=profile")`);
@@ -267,6 +267,51 @@ describe("the sidebar", () => {
       expect(a.js<string>(`document.querySelector('[data-slot="top-bar"] h1').textContent`)).toBe(title);
     }
     a.viewport(1440, 900);
+  });
+
+  it("Work keeps the draft and the scroll position, and stops the work", () => {
+    const viewport = `document.querySelector('[data-slot="message-scroller-viewport"]')`;
+    const panel = `document.querySelector('[data-testid="work-panel"]')`;
+    const draft = `document.querySelector('[contenteditable="true"]').textContent`;
+    const settle = () => a.js(`new Promise((r) => setTimeout(() => r(true), 400))`);
+    go(pages.find((p) => p.name === "chat")!.path, `!!document.querySelector('[contenteditable="true"]')`);
+    a.typeInComposer(`Start ${"long text ".repeat(250)}`);
+    a.press("Enter");
+    a.waitText("Echo: Start", 60_000);
+    a.typeInComposer("Draft that stays");
+    for (const width of [1440, 390]) {
+      a.viewport(width, width === 390 ? 844 : 900);
+      settle();
+      // The wheel tells the thread that the User scrolls. Without it, the thread goes back to the last message.
+      a.js(
+        `(${viewport}.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: -100 })), (${viewport}.scrollTop = 200), true)`,
+      );
+      settle();
+      expect(a.js<number>(`${viewport}.scrollTop`)).toBe(200);
+      a.click('button[aria-label="Work"]');
+      a.waitFor(`!!${panel} && ${text("Not working right now")}`);
+      settle();
+      a.click('button[aria-label="Close"]');
+      a.waitFor(`!${panel}`);
+      settle();
+      expect(a.js<number>(`${viewport}.scrollTop`)).toBe(200);
+      expect(a.js<string>(draft)).toBe("Draft that stays");
+    }
+    a.viewport(1440, 900);
+    // Last: after a stopped turn the Echo Model runs the unanswered `/slowstep` again on the next message.
+    a.js(`(${viewport}.scrollTop = ${viewport}.scrollHeight, true)`);
+    a.click('[contenteditable="true"]');
+    a.press("Control+a");
+    a.press("Backspace");
+    a.waitFor(`${draft} === ""`);
+    a.typeInComposer("/slowstep 60");
+    a.press("Enter");
+    a.click('button[aria-label="Work"]');
+    a.waitFor(`!!${panel} && ${panel}.innerText.includes("Working for")`, 30_000);
+    a.js(`([...${panel}.querySelectorAll("button")].find((b) => b.textContent.trim() === "Stop").click(), true)`);
+    a.waitFor(`${panel}.querySelector('[role="status"]')?.textContent === "Stopped"`, 10_000);
+    a.click('button[aria-label="Close"]');
+    go("/desk", DESK_READY);
   });
 
   it("the Top Bar shows the Backup Model when it answers", async () => {

@@ -7,7 +7,7 @@ import { mcp } from "@better-auth/mcp";
 import { CONTROL_PLANE_OAUTH_SCOPES, CONTROL_PLANE_SCOPES, OFFLINE_ACCESS_SCOPE } from "@duckbot/domain";
 import { bearer, jwt } from "better-auth/plugins";
 import { genericOAuth } from "better-auth/plugins/generic-oauth";
-import { botStub, hubStub } from "./bots";
+import { botStub, hubStub, leastUsedTint } from "./bots";
 import { db, schema } from "./db";
 import { controlPlaneIssuer, controlPlaneResource } from "./control-plane-config";
 import { env, isDevelopment } from "./env";
@@ -71,7 +71,14 @@ async function createChiefOfStaff(userId: string): Promise<void> {
   const id = `bot_${crypto.randomUUID()}`;
   await db
     .insert(schema.bots)
-    .values({ id, userId, slug: CHIEF_OF_STAFF_SLUG, name: CHIEF_OF_STAFF_NAME, role: "chief-of-staff" })
+    .values({
+      id,
+      userId,
+      slug: CHIEF_OF_STAFF_SLUG,
+      name: CHIEF_OF_STAFF_NAME,
+      role: "chief-of-staff",
+      tint: leastUsedTint(userId),
+    })
     .onConflictDoNothing()
     .run();
   const bot = await botStub(userId, id);

@@ -121,8 +121,11 @@ export function sharedPartsSuite(platform: string, p: SharedParts) {
       expect(buttons()).toEqual(["Go", "Change"]);
       expect(document.querySelector(".justify-end")).toBeNull();
       cleanup();
-      render(<p.ModelError />);
+      const { rerender } = render(<p.ModelError onRetry={() => undefined} />);
       expect(buttons()).toEqual(["Update key", "Try again"]);
+      // Work that cannot start again, for example an email Run.
+      rerender(<p.ModelError />);
+      expect(buttons()).toEqual(["Update key"]);
     });
 
     it.each([
