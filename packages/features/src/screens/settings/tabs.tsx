@@ -12,7 +12,7 @@ import { ComputersPage } from "./pages/computers";
 import { GeneralPage } from "./pages/general";
 import { AddMcpPage, McpReviewPage } from "./pages/mcp";
 import { ModelsBar, ModelsPage } from "./pages/models";
-import { ProviderPage } from "./pages/provider";
+import { ProviderBar, ProviderPage } from "./pages/provider";
 import { AddSkillPage, SkillPage, SkillReviewPage, SkillsPage, skillReviewKey } from "./pages/skills";
 import { UsagePage } from "./pages/usage";
 import { VaultPage } from "./pages/vault";
@@ -221,10 +221,19 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
       },
       {
         when: { provider: true },
+        reads: ["show", "q"],
+        BottomBar: ProviderBar,
         title: ProviderTitle,
         description: ProviderDescription,
         Page: ({ params, open }) => (
-          <ProviderPage vendor={params["provider"]!} onRemoved={() => open({}, { replace: true })} />
+          <ProviderPage
+            key={params["provider"]}
+            vendor={params["provider"]!}
+            show={params["show"]}
+            q={params["q"] ?? ""}
+            onView={(view) => open({ provider: params["provider"]!, ...view }, { replace: true })}
+            onRemoved={() => open({}, { replace: true })}
+          />
         ),
       },
     ],

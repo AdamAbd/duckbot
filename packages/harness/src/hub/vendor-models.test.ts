@@ -13,10 +13,18 @@ it("uses the account endpoint and the model name for Workers AI", async () => {
       result: [
         { id: "uuid", name: "@cf/example/model", task: { name: "Text Generation" } },
         { name: "other", task: { name: "Translation" } },
+        { name: "@cf/example/voice", task: { name: "Text-to-Speech" } },
+        { name: "@cf/example/ears", task: { name: "Automatic Speech Recognition" } },
+        { name: "@cf/example/paint", task: { name: "Text-to-Image" } },
       ],
     });
   });
-  expect(ids).toEqual(["@cf/example/model"]);
+  expect(ids).toEqual([
+    { id: "@cf/example/model", type: "chat" },
+    { id: "@cf/example/voice", type: "speech" },
+    { id: "@cf/example/ears", type: "transcription" },
+    { id: "@cf/example/paint", type: "image" },
+  ]);
   await expect(discoverModels("workers-ai", base + ".example.com", key)).rejects.toThrow();
   expect(key).toHaveBeenCalledTimes(1);
 });
@@ -28,13 +36,24 @@ it("uses the public Vercel catalog without sending a key and keeps the full mode
       data: [
         { id: "openai/test", type: "language" },
         { id: "other", type: "image" },
+        { id: "openai/chat-that-paints", type: "language", modalities: { output: ["text", "image"] } },
+        { id: "typesafe-ai/jev", type: "evaluation" },
+        { id: "other/embed", type: "embedding" },
+        { id: "other/film", type: "video" },
+        { id: "other/live", type: "realtime" },
+        { id: "other/scribe-realtime", type: "transcription" },
       ],
     });
   });
-  expect(ids).toEqual(["openai/test"]);
+  expect(ids).toEqual([
+    { id: "openai/test", type: "chat" },
+    { id: "other", type: "image" },
+    { id: "openai/chat-that-paints", type: "image" },
+    { id: "typesafe-ai/jev", type: "decision" },
+  ]);
   expect(key).not.toHaveBeenCalled();
   expect(
-    resolveModelEndpoint({ AI_GATEWAY_URL: "https://example.org" }, { vendor: "vercel-ai-gateway", model: ids[0]! }),
+    resolveModelEndpoint({ AI_GATEWAY_URL: "https://example.org" }, { vendor: "vercel-ai-gateway", model: ids[0]!.id }),
   ).toMatchObject({ model: "openai/test", host: "ai-gateway.vercel.sh" });
 });
 it("reports a rejected OpenAI catalog request without exposing the response", async () => {
@@ -49,15 +68,52 @@ it("reports a rejected OpenAI catalog request without exposing the response", as
     message: "Model catalog unavailable",
   });
 });
-it("filters unsupported models and duplicate IDs", async () => {
+it("keeps each type that the User can see, without duplicates", async () => {
   const ids = await discoverModels(
     "openai",
     null,
     async () => "fake",
     async () =>
       Response.json({
-        data: ["gpt-test", "gpt-test", "whisper-1", "gpt-realtime", "gpt-image-1"].map((id) => ({ id })),
+        data: [
+          "gpt-test",
+          "gpt-test",
+          "whisper-1",
+          "gpt-realtime",
+          "gpt-image-1",
+          "text-embedding-3-small",
+          "sora-2",
+        ].map((id) => ({ id })),
       }),
   );
-  expect(ids).toEqual(["gpt-test"]);
+  // OpenAI gives no type: `modelType()` reads the Model catalog and the ID.
+  expect(ids).toEqual([{ id: "gpt-test" }, { id: "whisper-1" }, { id: "gpt-image-1" }]);
+});
+it("asks OpenRouter for each type, and reads the main output", async () => {
+  const model = (id: string, ...output_modalities: string[]) => ({ id, architecture: { output_modalities } });
+  const ids = await discoverModels(
+    "openrouter",
+    null,
+    async () => "fake",
+    async (url) => {
+      expect(url).toBe(
+        "https://openrouter.ai/api/v1/models?output_modalities=text,image,speech,transcription,decisions",
+      );
+      return Response.json({
+        data: [
+          model("example/chat", "text"),
+          model("openrouter/auto", "text", "image"),
+          model("example/banana", "image", "text"),
+          model("typesafe/jev-1.16", "decisions"),
+          model("example/film", "video"),
+        ],
+      });
+    },
+  );
+  expect(ids.map((m) => `${m.id} ${m.type}`)).toEqual([
+    "example/chat chat",
+    "openrouter/auto chat",
+    "example/banana image",
+    "typesafe/jev-1.16 decision",
+  ]);
 });

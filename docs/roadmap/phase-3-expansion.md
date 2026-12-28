@@ -92,6 +92,7 @@ Commit `62bc666` closed EG-11 after this check. [harness.md](../architecture/har
 - The remote file is `catalog/model-catalog.v1.json` on `main`. It contains only additions and corrections to the snapshot. Do not move it: released servers read this address.
 - The owner copies new Models from `models.dev` and the vendor pages into the file. The server does not read `models.dev` directly, because that file has no Duck Bot levels.
 - Set `suggested: true` only for a Model that each User must see in the picker. Keep an entry in the file while old servers are in use.
+- `type` is optional: `chat`, `image`, `speech`, `transcription`, `decision`, `realtime`, or `other`. Set it when the vendor and the Model ID do not show the type. A server reads an unknown type as `other` and hides the Model.
 - An old server cannot read a new Effort value. Such a change needs a new version and a new file.
 
 ### Scope

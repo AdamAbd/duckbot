@@ -53,7 +53,7 @@ The reasoning depth selected for a Model slot or Coding Agent (`Low`, `Medium`, 
 *Do not use*: Thinking level, reasoning budget
 
 **Model catalog**
-The list of what each Model supports, for example its Effort levels. `packages/domain` has a snapshot of it for offline use. A remote file adds new Models without a deploy. It is not the Catalog of Apps and Skills.
+The list of what each Model supports, for example its type and its Effort levels. `packages/domain` has a snapshot of it for offline use. A remote file adds new Models without a deploy. It is not the Catalog of Apps and Skills.
 
 **Bot folder**
 

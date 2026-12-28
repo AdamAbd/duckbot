@@ -2,6 +2,7 @@ import { z } from "zod";
 import { AppCategory } from "./app-catalog";
 import { ModelVendor } from "./brain";
 import { Id, Slug, Timestamp } from "./ids";
+import { OptionalModelType } from "./model-catalog";
 import { ActionClass } from "./policy";
 
 /**
@@ -335,7 +336,12 @@ export type ProviderProblemCode = z.infer<typeof ProviderProblemCode>;
 export const ProviderProblem = z.object({ code: ProviderProblemCode, at: Timestamp });
 export type ProviderProblem = z.infer<typeof ProviderProblem>;
 
-export const VendorModel = z.object({ id: z.string().min(1).max(200), enabled: z.boolean() });
+export const VendorModel = z.object({
+  id: z.string().min(1).max(200),
+  enabled: z.boolean(),
+  /** From the live list of the vendor. Absent when the vendor gives none. Read it with `modelType()`. */
+  type: OptionalModelType,
+});
 
 export const VendorEntry = z.object({
   vendor: ModelVendor,

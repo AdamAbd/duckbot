@@ -13,11 +13,30 @@ export type VendorEffortValue = z.infer<typeof VendorEffortValue>;
 export const EffortLevels = z.partialRecord(Effort, VendorEffortValue);
 export type EffortLevels = z.infer<typeof EffortLevels>;
 
+/**
+ * What a Model is for. `chat` is for the Main, Background, and Backup Model. `realtime` is hidden
+ * until M44. `other` (for example embeddings and video) has no function in Duck Bot.
+ */
+export const ModelType = z.enum(["chat", "image", "speech", "transcription", "decision", "realtime", "other"]);
+export type ModelType = z.infer<typeof ModelType>;
+
+/** The types that the User sees, in the order of the provider page. */
+export const VISIBLE_MODEL_TYPES = ["chat", "image", "speech", "transcription", "decision"] as const;
+export type VisibleModelType = (typeof VISIBLE_MODEL_TYPES)[number];
+
+export const isVisibleModelType = (type: ModelType): type is VisibleModelType =>
+  (VISIBLE_MODEL_TYPES as readonly ModelType[]).includes(type);
+
+/** An optional type in saved data and in the remote file. A type from a newer version hides its Model. */
+export const OptionalModelType = ModelType.optional().catch("other");
+
 /** What one Model can do. `effort: null`: the Model takes no Effort. */
 export const ModelCapabilities = z.object({
   effort: EffortLevels.nullable(),
   /** The picker offers this Model to each User of its vendor, until the User turns it off. */
   suggested: z.boolean().optional(),
+  /** Absent: `modelType()` uses the live list of the vendor, then the Model ID. */
+  type: OptionalModelType,
 });
 export type ModelCapabilities = z.infer<typeof ModelCapabilities>;
 
@@ -106,18 +125,59 @@ const SNAPSHOT: [vendor: "anthropic" | "openai" | "google", levels: EffortLevels
   ["google", { low: "low", high: "high", max: "high" }, "gemini-3-pro-preview"],
 ];
 
-export const MODEL_CATALOG: ModelCatalog = Object.fromEntries(
-  SNAPSHOT.flatMap(([vendor, effort, ids]) => ids.split(/\s+/).map((id) => [`${vendor}/${id}`, { effort }])),
-);
+/**
+ * Models that are not for chat. Checked on 28 December 2026 against the Model lists of
+ * `@tanstack/ai-openai` and `@tanstack/ai-gemini`, which send the requests.
+ */
+const NOT_FOR_CHAT: [vendor: "openai" | "google", type: ModelType, ids: string][] = [
+  [
+    "openai",
+    "image",
+    `gpt-image-1 gpt-image-1-mini gpt-image-2 gpt-image-2.5-flare gpt-image-2.5-sunburst
+     gpt-image-2.6-flare gpt-image-2.6-sunburst`,
+  ],
+  ["openai", "speech", "gpt-4o-mini-tts tts-1 tts-1-hd"],
+  [
+    "openai",
+    "transcription",
+    "gpt-4o-transcribe gpt-4o-mini-transcribe gpt-4o-transcribe-diarize gpt-transcribe whisper-1",
+  ],
+  [
+    "google",
+    "image",
+    `gemini-nano-banana-3 gemini-nano-banana-2.1 gemini-3.1-flash-image gemini-3.1-flash-lite-image
+     gemini-3-pro-image`,
+  ],
+  [
+    "google",
+    "speech",
+    `gemini-3.8-flash-tts gemini-3.8-flash-lite-tts gemini-3.1-flash-tts-preview gemini-2.5-flash-preview-tts
+     gemini-2.5-pro-preview-tts`,
+  ],
+];
+
+const entries = (vendor: ModelVendor, ids: string, model: ModelCapabilities) =>
+  ids.split(/\s+/).map((id) => [`${vendor}/${id}`, model] as const);
+
+export const MODEL_CATALOG: ModelCatalog = Object.fromEntries([
+  ...SNAPSHOT.flatMap(([vendor, effort, ids]) => entries(vendor, ids, { effort, type: "chat" })),
+  ...NOT_FOR_CHAT.flatMap(([vendor, type, ids]) => entries(vendor, ids, { effort: null, type })),
+]);
 
 /** The remote file, then the snapshot. An entry of the file replaces the entry of the snapshot. */
 export const withRemoteModels = (file: ModelCatalogFile): ModelCatalog => ({ ...MODEL_CATALOG, ...file.models });
 
-/** The Model IDs of one vendor in the catalog. OpenRouter and Vercel AI Gateway have only their live list. */
+/**
+ * The Model IDs of one vendor in the catalog. OpenRouter and Vercel AI Gateway have only their live
+ * list. A Model that is not for chat starts off, so it is never a suggestion.
+ */
 export function catalogModelIds(vendor: ModelVendor, catalog: ModelCatalog, only?: "suggested"): string[] {
   if (vendor === "openrouter" || vendor === "vercel-ai-gateway") return [];
   return Object.entries(catalog).flatMap(([key, model]) =>
-    key.startsWith(`${vendor}/`) && (!only || model.suggested) ? [key.slice(vendor.length + 1)] : [],
+    key.startsWith(`${vendor}/`) &&
+    (!only || (model.suggested && isChatModel({ vendor, model: key.slice(vendor.length + 1) }, catalog)))
+      ? [key.slice(vendor.length + 1)]
+      : [],
   );
 }
 
@@ -151,6 +211,38 @@ export function modelCapabilities(ref: ModelRef, catalog: ModelCatalog = MODEL_C
     key = shorter;
   }
 }
+
+/** The type in a Model ID, for a vendor that gives no type. The first match counts. */
+const TYPE_IN_ID: [type: ModelType, id: RegExp][] = [
+  ["realtime", /realtime|\blive\b/],
+  // The research agents of OpenAI and Google, and the Models that need sound, cannot answer a chat request.
+  ["other", /embed|rerank|moderation|\bo\d(-\w+)?-deep-research|^(models\/|google\/)?deep-research|\baudio\b/],
+  ["transcription", /transcri|whisper|\b(stt|asr)\b/],
+  ["speech", /\btts\b/],
+  ["image", /\bimage|dall-e|nano-banana/],
+  ["decision", /\bdecisions?\b|\bdecider\b|\bjev(-\d|-latest|$)/],
+];
+
+/**
+ * The type of a Model: the Model catalog first, then `listed` (the type in the live list of the
+ * vendor), then the Model ID. An ID that says realtime or `other` is stronger than a vendor type that
+ * would show the Model as speech, transcription, or chat. A Model that nothing describes is for chat, as is each Model of a
+ * custom provider: its ID can be any text.
+ */
+export function modelType(ref: ModelRef, catalog: ModelCatalog = MODEL_CATALOG, listed?: ModelType): ModelType {
+  const known = modelCapabilities(ref, catalog)?.type;
+  if (known) return known;
+  if (ref.vendor === "openai-compatible") return listed ?? "chat";
+  const id = ref.model.toLowerCase();
+  const inId = TYPE_IN_ID.find(([, pattern]) => pattern.test(id))?.[0] ?? "chat";
+  // Vendors list live voice as speech or transcription, and research agents as language Models.
+  if (inId === "realtime" || (inId === "other" && (listed ?? "chat") === "chat")) return inId;
+  return listed ?? inId;
+}
+
+/** Only these Models can be the Main, Background, or Backup Model. */
+export const isChatModel = (ref: ModelRef, catalog?: ModelCatalog, listed?: ModelType) =>
+  modelType(ref, catalog, listed) === "chat";
 
 /** The Effort levels that the User can select for a Model, lowest first. Empty: the Model takes no Effort. */
 export function supportedEfforts(ref: ModelRef, catalog?: ModelCatalog): Effort[] {

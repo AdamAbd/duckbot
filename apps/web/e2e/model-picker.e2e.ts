@@ -5,8 +5,8 @@ import { openBrowser, type Browser } from "./f1-browser";
 import { startServers, type Servers } from "./servers";
 
 /**
- * The Model picker with favorites (M36-1) and the remote Model catalog (Effort-2) in a real browser:
- * Settings, the Bot Panel, and a phone.
+ * The Model picker with favorites (M36-1), the remote Model catalog (Effort-2), and the Models of a
+ * provider by type (M37-1) in a real browser: Settings, the Bot Panel, and a phone.
  */
 
 const BOT = "chief-of-staff";
@@ -68,7 +68,7 @@ beforeAll(async () => {
   await api.signUpEmail({ name: "Alex Adams", email, password });
   await api.addVendor({ vendor: "openai", models: ["gpt-5.5", "gpt-4.1", ...MANY] });
   await api.addVendor({ vendor: "anthropic", models: ["claude-opus-5-5"] });
-  await api.addVendor({ vendor: "google", models: ["gemini-3-pro"] });
+  await api.addVendor({ vendor: "google", models: ["gemini-3-pro", "gemini-3-pro-image", "gemini-3.8-flash-tts"] });
   await api.saveSecret({
     name: "GOOGLE_API_KEY",
     kind: "model-key",
@@ -155,6 +155,56 @@ it("Settings: a new Model of the remote catalog is in the picker with its Effort
     expect(headers).not.toContain("sample-");
     expect(headers).not.toContain(email);
   }
+});
+
+it("Settings: a provider shows its Models by type, and only chat Models are in the picker", async () => {
+  const google = async () => (await api.listVendors()).find((v) => v.vendor === "google")!;
+  const tab = (label: string) =>
+    `[...document.querySelectorAll('[role="tab"]')].find((e) => __visible(e) && e.textContent.startsWith("${label} "))`;
+  const group = (label: string) =>
+    `[...document.querySelectorAll('[data-slot="collapsible-trigger"][aria-expanded]')].find((e) => __visible(e) && e.textContent.startsWith("${label}"))`;
+  const paint = `document.querySelector('[role="switch"][aria-label="gemini-3-pro-image"]')`;
+  b.open(`${servers.webUrl}/chat/${BOT}?settings=models&provider=google`);
+  b.waitFor(`${group("Chat")}?.ariaExpanded === "true"`, 60_000);
+  b.waitFor(`${group("Image")}.textContent === "Image0 of 1 on" && ${group("Image")}.ariaExpanded === "false"`);
+  b.waitFor(`${group("Speech")}.textContent === "Speech0 of 1 on"`);
+  expect(b.js<boolean>(`!${group("Transcription")} && !${group("Decision")}`)).toBe(true);
+
+  b.fill(SEARCH, "gemini-3-pro-image");
+  b.waitFor(`${tab("All")}?.textContent === "All 1" && ${group("Image")}?.ariaExpanded === "true"`);
+  b.waitFor(`(() => { const e = ${paint}; if (!e || e.disabled) return false; e.click(); return true; })()`);
+  await expect
+    .poll(async () => (await google()).models.find((m) => m.id === "gemini-3-pro-image")?.enabled, { timeout: 15_000 })
+    .toBe(true);
+  b.fill(SEARCH, "no such model");
+  b.waitText("No models match");
+  b.clickButton("Clear search");
+  b.waitFor(`${group("Image")}?.textContent === "Image1 of 1 on"`);
+  b.js(`(${tab("Off")}.click(), true)`);
+  b.waitFor(
+    `location.search.includes("show=off") && !${group("Image")} && ${group("Speech")}?.ariaExpanded === "true"`,
+  );
+
+  // The picture Model is on, but it cannot be the Main Model.
+  b.open(`${servers.webUrl}/chat/${BOT}?settings=models&slot=main`);
+  b.waitFor(`${rows("Main model")}.length > 0`, 60_000);
+  press("Google");
+  b.waitFor(`${rows("Main model")}.join().includes("Gemini 3 Pro")`);
+  expect(b.js<string[]>(rows("Main model")).join()).not.toMatch(/image|tts/);
+  const model = { vendor: "google", model: "gemini-3-pro-image" } as const;
+  await expect(
+    api.setModelSlots({ main: { model, effort: "medium" }, background: null, backup: null }),
+  ).rejects.toMatchObject({ status: 409, code: "conflict" });
+  expect(await main()).toEqual(MAIN);
+
+  await api.setModelSlots({
+    main: { model: { vendor: "google", model: "gemini-3-pro" }, effort: "high" },
+    background: null,
+    backup: null,
+  });
+  b.open(`${servers.webUrl}/chat/${BOT}?settings=models&provider=google`);
+  b.waitText("In use", 60_000);
+  expect(b.js<boolean>(`!document.querySelector('[role="switch"][aria-label="Gemini 3 Pro"]')`)).toBe(true);
 });
 
 it("Bot Panel: each card opens the picker with the favorites of the account", async () => {

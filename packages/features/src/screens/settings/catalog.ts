@@ -1,5 +1,5 @@
 import type { ModelVendor, ProviderProblemCode, SecretKind, SecretMetadata, VendorEntry } from "@duckbot/domain";
-import { AppCategory, VENDOR_LABELS } from "@duckbot/domain";
+import { AppCategory, isVisibleModelType, modelType, VENDOR_LABELS, type ModelCatalog } from "@duckbot/domain";
 import type { AppLogoName } from "@duckbot/ui";
 
 /**
@@ -47,6 +47,13 @@ export function modelLabel(id: string): string {
 export function modelNote(id: string): string | undefined {
   return MODEL_LABELS[id]?.note;
 }
+
+/** The Models of a provider that the User can see, with their type. */
+export const visibleModels = (v: Pick<VendorEntry, "vendor" | "models">, catalog: ModelCatalog) =>
+  v.models.flatMap((m) => {
+    const type = modelType({ vendor: v.vendor, model: m.id }, catalog, m.type);
+    return isVisibleModelType(type) ? [{ ...m, type }] : [];
+  });
 
 export function vendorLabel(vendor: ModelVendor): string {
   return VENDOR_LABELS[vendor];
