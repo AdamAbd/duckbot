@@ -30,7 +30,7 @@ const METHODS = [
 ] as const;
 const titleOf = (id: string | undefined) => METHODS.find((m) => m.id === id)?.title;
 /** The name of the method in a sentence. */
-const inSentence = (title: string) => (title === "Email and password" ? "your email and password" : title);
+export const inSentence = (title: string) => (title === "Email and password" ? "your email and password" : title);
 
 /** The ways to sign in that this server has, and those that the User linked before. */
 export function useSignInMethods() {
@@ -85,7 +85,10 @@ function linkProblem(code: string | undefined, name: string, email: string) {
         description: `Sign in with a different ${name} account.`,
       };
     case "unable_to_link_account":
-      return { title: `${name} is not linked`, description: `Confirm your email at ${name} first.` };
+      return {
+        title: `${name} is not linked`,
+        description: `Check that you confirmed your email at ${name}, and that you are still logged in.`,
+      };
     case "access_denied":
       return { title: `${name} is not linked`, description: "The sign-in was canceled." };
     default:
@@ -119,7 +122,8 @@ function LinkedIdentity({ account, provider }: { account: { id: string; accountI
 export function SignInMethodsPage({ params, open }: Pick<SettingsPageProps, "params" | "open">) {
   const api = useApiClient();
   const config = useFeaturesConfig();
-  const email = useMe().data?.user.email;
+  const me = useMe();
+  const email = me.data?.user.email;
   const { accounts, methods, usable } = useSignInMethods();
   const { link, linking, onWeb } = useLinkMethod();
   const gitHubApp = useCached<AppsResponse>(queryKeys.apps)?.connections.some(
@@ -150,7 +154,7 @@ export function SignInMethodsPage({ params, open }: Pick<SettingsPageProps, "par
     if (ready) showProblem();
   }, [ready]);
 
-  if (!accounts.data || email === undefined) return <NotReady queries={[accounts]} rows={3} />;
+  if (!accounts.data || email === undefined) return <NotReady queries={[me, accounts]} rows={3} />;
 
   const edit = (on: boolean) => {
     setPasswordError(null);
@@ -179,15 +183,13 @@ export function SignInMethodsPage({ params, open }: Pick<SettingsPageProps, "par
       select(null);
     } catch (error) {
       const status = error instanceof ApiError ? error.status : null;
-      setUnlinkError(
-        status === 403
-          ? "Log out and sign in again. Then unlink it."
-          : status === 400
-            ? "Keep at least one way to sign in."
-            : errorMessage(error),
-      );
-      // Another device can have removed the other method.
-      if (status === 400) void accounts.refetch();
+      if (status === 403) setUnlinkError("Log out and sign in again. Then unlink it.");
+      else if (status === 400) {
+        // Another device removed this method, or the other ones.
+        const { data } = await accounts.refetch();
+        if (data && !data.some((a) => a.id === selected.id)) select(null);
+        else setUnlinkError("Keep at least one way to sign in.");
+      } else setUnlinkError(errorMessage(error));
     } finally {
       setUnlinking(false);
     }

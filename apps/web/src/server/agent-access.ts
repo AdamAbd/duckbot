@@ -62,21 +62,36 @@ export async function removeAgentAccess(userId: string, clientId: string): Promi
 }
 
 /**
- * True: the new access token belongs to an agent that the User removed while Better Auth made the token (Better Auth
- * does not examine the consent then). The refresh tokens of that agent are deleted.
+ * Better Auth saves the consent before it examines the client and the address, so an `Allow` that fails would leave
+ * access that no agent got. Call this before `Allow`, and call the result when `Allow` fails.
  */
-export async function dropTokensOfRemovedAgent(accessToken: string): Promise<boolean> {
+export async function rememberConsent(userId: string, clientId: string): Promise<() => Promise<void>> {
+  const [before] = await db.select().from(oauthConsent).where(consentOf(userId, clientId)).all();
+  return async () => {
+    if (!before) await removeAgentAccess(userId, clientId);
+    else await db.update(oauthConsent).set(before).where(eq(oauthConsent.id, before.id)).run();
+  };
+}
+
+/**
+ * Better Auth does not examine the consent when it makes a token. This gives the OAuth error for a new access token
+ * that the agent must not get, or null:
+ * - `invalid_target`: the token is not for `/mcp`, so it is not a JWT. It opens nothing here, and nobody could see who
+ *   has it.
+ * - `invalid_grant`: the User removed the agent at the same time. The refresh tokens of the agent are deleted.
+ */
+export async function newTokenProblem(accessToken: string): Promise<"invalid_target" | "invalid_grant" | null> {
   const { sub, azp, iat } = tokenClaims(accessToken);
-  if (typeof sub !== "string" || typeof azp !== "string" || typeof iat !== "number") return false;
-  if (await consentedClient(sub, azp, iat)) return false;
+  if (typeof sub !== "string" || typeof azp !== "string" || typeof iat !== "number") return "invalid_target";
+  if (await consentedClient(sub, azp, iat)) return null;
   await db
     .delete(oauthRefreshToken)
     .where(and(eq(oauthRefreshToken.userId, sub), eq(oauthRefreshToken.clientId, azp)))
     .run();
-  return true;
+  return "invalid_grant";
 }
 
-/** Claims of a JWT that this server signed a moment ago. An opaque token has none, and `/mcp` accepts no such token. */
+/** Claims of a JWT that this server signed a moment ago. An opaque token has none. */
 function tokenClaims(token: string): Record<string, unknown> {
   try {
     const payload = token.split(".")[1] ?? "";

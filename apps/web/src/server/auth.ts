@@ -7,7 +7,7 @@ import { mcp } from "@better-auth/mcp";
 import { CONTROL_PLANE_OAUTH_SCOPES, CONTROL_PLANE_SCOPES, OFFLINE_ACCESS_SCOPE } from "@duckbot/domain";
 import { bearer, jwt } from "better-auth/plugins";
 import { genericOAuth } from "better-auth/plugins/generic-oauth";
-import { dropTokensOfRemovedAgent } from "./agent-access";
+import { newTokenProblem } from "./agent-access";
 import { botStub, hubStub, leastUsedTint } from "./bots";
 import { db, schema } from "./db";
 import { controlPlaneIssuer, controlPlaneResource } from "./control-plane-config";
@@ -107,8 +107,11 @@ export const auth = betterAuth({
     after: createAuthMiddleware(async (ctx) => {
       if (ctx.path !== "/oauth2/token") return;
       const token = (ctx.context.returned as { access_token?: unknown } | undefined)?.access_token;
-      if (typeof token !== "string" || !(await dropTokensOfRemovedAgent(token))) return;
-      throw new APIError("BAD_REQUEST", { error: "invalid_grant", error_description: "Access was removed" });
+      const error = typeof token === "string" ? await newTokenProblem(token) : null;
+      if (!error) return;
+      const description =
+        error === "invalid_grant" ? "Access was removed" : `Send the parameter resource=${controlPlaneResource()}`;
+      throw new APIError("BAD_REQUEST", { error, error_description: description });
     }),
   },
   databaseHooks: {

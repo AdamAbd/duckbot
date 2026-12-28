@@ -5,7 +5,9 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 /** The real statements and D1 migrations on `node:sqlite`. The web E2E tests use the same code through Better Auth. */
 const h = vi.hoisted(() => ({ env: { DB: null as unknown } }));
-vi.mock("./env", () => ({ env: h.env }));
+vi.mock("./env", () => ({ env: h.env, isDevelopment: () => true }));
+vi.mock("./bots", () => ({}));
+vi.mock("@duckbot/harness", () => ({ logEvent: () => {} }));
 
 const D1_MIGRATIONS = join(import.meta.dirname, "../../../../packages/db/migrations/d1");
 const d1 = new DatabaseSync(":memory:");
@@ -27,8 +29,9 @@ h.env.DB = {
   batch: (list: Array<ReturnType<typeof statement>>) => Promise.all(list.map((s) => s.all())),
 };
 
-const { consentedClient, dropTokensOfRemovedAgent, removeAgentAccess } = await import("./agent-access");
+const { consentedClient, rememberConsent, removeAgentAccess } = await import("./agent-access");
 const { removeSignInMethod } = await import("./sign-in-methods");
+const { auth } = await import("./auth");
 
 /** The User approved the agent at this second. */
 const APPROVED = 1_798_000_000;
@@ -149,15 +152,41 @@ describe("access of a Coding Agent", () => {
     expect(await consentedClient("user_1", "agent", APPROVED + 60)).toEqual({ name: "Release helper" });
   });
 
-  it("drops the tokens that Better Auth makes for an agent without a consent", async () => {
+  /** The answer of `/oauth2/token` goes through the hook of Duck Bot. */
+  const answer = async (access_token: string) => {
+    const context = { path: "/oauth2/token", context: { returned: { access_token } } };
+    return (auth.options.hooks.after as (ctx: unknown) => Promise<unknown>)(context).then(
+      () => "ok",
+      (error: { body?: { error?: string } }) => error.body?.error,
+    );
+  };
+
+  it("refuses the new token of an agent that the User removed at the same time", async () => {
     const token = jwt({ sub: "user_1", azp: "agent", iat: APPROVED });
-    expect(await dropTokensOfRemovedAgent(token)).toBe(false);
+    expect(await answer(token)).toBe("ok");
     expect(count("oauth_refresh_token")).toBe(4);
     await removeAgentAccess("user_1", "agent");
     // The exchange of a code wrote this token after the removal.
     refresh("user_1", "agent");
-    expect(await dropTokensOfRemovedAgent(token)).toBe(true);
+    expect(await answer(token)).toBe("invalid_grant");
     expect(count("oauth_refresh_token", "user_id = 'user_1' AND client_id = 'agent'")).toBe(0);
     expect(count("oauth_refresh_token")).toBe(3);
+    expect(await answer("opaque-token")).toBe("invalid_target");
+  });
+
+  it("puts the consent back after an Allow that failed", async () => {
+    const scopes = (client: string) =>
+      d1.prepare("SELECT scopes FROM oauth_consent WHERE user_id = 'user_1' AND client_id = ?").get(client);
+    const undoOld = await rememberConsent("user_1", "agent");
+    d1.exec("UPDATE oauth_consent SET scopes = '[\"tasks:write\"]' WHERE client_id = 'agent'");
+    await undoOld();
+    expect(scopes("agent")).toEqual({ scopes: "[]" });
+
+    await removeAgentAccess("user_1", "other");
+    const undoNew = await rememberConsent("user_1", "other");
+    consent("user_1", "other");
+    await undoNew();
+    expect(scopes("other")).toBeUndefined();
+    expect(count("oauth_consent")).toBe(3);
   });
 });

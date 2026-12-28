@@ -2,9 +2,9 @@ import { APIError } from "better-auth/api";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 /** Better Auth decides about the address of the agent. This test gives its answers to `decideConsent`. */
-const h = vi.hoisted(() => ({ answer: async (): Promise<{ url?: string }> => ({}) }));
+const h = vi.hoisted(() => ({ answer: async (): Promise<{ url?: string }> => ({}), undo: vi.fn() }));
 vi.mock("./auth", () => ({ auth: { api: { oauth2Consent: () => h.answer() } } }));
-vi.mock("./agent-access", () => ({}));
+vi.mock("./agent-access", () => ({ rememberConsent: async () => h.undo }));
 vi.mock("./bots", () => ({}));
 vi.mock("./surfaces", () => ({}));
 vi.mock("./tasks", () => ({}));
@@ -16,16 +16,18 @@ const { decideConsent } = await import("./control-plane");
 
 const CALLBACK = "http://127.0.0.1:47123/callback";
 const oauthQuery = new URLSearchParams({ client_id: "agent", redirect_uri: CALLBACK }).toString();
-const decide = (accept: boolean) => decideConsent(new Headers(), { accept, oauthQuery });
+const decide = (accept: boolean) => decideConsent("user_1", new Headers(), { accept, oauthQuery });
 const EXPIRED = "[bad_request] This link has expired. Start again from the agent.";
 
 beforeEach(() => {
   h.answer = async () => ({});
+  h.undo.mockReset();
 });
 
 it("gives the answer to the registered address of the agent", async () => {
   h.answer = async () => ({ url: `${CALLBACK}?code=abc` });
   expect(await decide(true)).toEqual({ url: `${CALLBACK}?code=abc` });
+  expect(h.undo).not.toHaveBeenCalled();
   h.answer = async () => ({ url: `${CALLBACK}?error=access_denied` });
   expect(await decide(false)).toEqual({ url: `${CALLBACK}?error=access_denied` });
 });
@@ -46,9 +48,11 @@ it("says that the link has expired when Better Auth refuses the request", async 
   // The agent changed its address after it made the link.
   h.answer = async () => ({ url: "https://duckbot.test/api/auth/error?error=invalid_redirect" });
   await expect(decide(true)).rejects.toThrow(EXPIRED);
+  expect(h.undo).toHaveBeenCalledTimes(2);
 });
 
 it("does not hide a failure of the server", async () => {
   h.answer = async () => Promise.reject(new TypeError("no database"));
   await expect(decide(true)).rejects.toThrow("no database");
+  expect(h.undo).toHaveBeenCalledOnce();
 });

@@ -215,8 +215,6 @@ beforeAll(async () => {
     webPort: Number(process.env["F2_WEB_PORT"] ?? 3102),
     emulatePort: Number(process.env["F2_EMULATE_PORT"] ?? 4116),
     fakePort: Number(process.env["F2_FAKE_PORT"] ?? 4198),
-    // Only the buttons show. The server has no OAuth client.
-    env: { VITE_DUCKBOT_AUTH_PROVIDERS: "google,github" },
   });
   ab("set", "viewport", "1440", "900");
   open("/sign-in");
@@ -238,7 +236,11 @@ afterAll(() => {
 });
 
 describe("Settings (lanes G, H)", () => {
+  /** This server has no OAuth client, so the browser answers with both providers. */
+  const PROVIDERS = "**/api/auth/desktop/providers";
+  const showProviders = () => ab("network", "route", PROVIDERS, "--body", JSON.stringify(["google", "github"]));
   it("shows the current sign-in method and prevents password replacement", () => {
+    showProviders();
     open(`/chat/${BOT}?settings=account`);
     waitText("You only use your email and password now.");
     evalJs(
@@ -273,10 +275,23 @@ describe("Settings (lanes G, H)", () => {
     open(`/chat/${BOT}?settings=account&show=sign-in&linkFailed=github&error=email_does_not_match`);
     waitText("GitHub uses another email");
     expect(evalJs("location.search")).toBe("?settings=account&show=sign-in");
+    // The Toast slides in, and a mouse click at a measured position misses a button that moves.
+    ab(
+      "wait",
+      "--fn",
+      `(() => {
+        const { y } = document.querySelector("[data-sonner-toast]").getBoundingClientRect();
+        const still = window.toastY === y;
+        window.toastY = y;
+        return still;
+      })()`,
+    );
     click("button", "Try again");
     // This server has no GitHub client, so the second attempt fails at once.
     waitText("Could not link GitHub");
+    waitText("Every way must use");
     expect(snapshot()).toContain("Link · GitHub");
+    ab("network", "unroute", PROVIDERS);
   });
   it("filters OpenRouter without changing the main Model", async () => {
     open(`/chat/${BOT}?settings=models&add=provider`);

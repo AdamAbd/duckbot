@@ -36,7 +36,7 @@ import {
 import type { SettingsPageProps } from "../settings-tab";
 import { FormDialog, useLogOut } from "../unsaved";
 import { EmailSection } from "./email";
-import { useLinkMethod, useSignInMethods } from "./sign-in-methods";
+import { inSentence, useLinkMethod, useSignInMethods } from "./sign-in-methods";
 
 const NameSchema = z.object({ name: z.string().trim().pipe(UpdateAccountInput.shape.name.unwrap()) });
 
@@ -291,9 +291,7 @@ function SecondMethodNotice({ open }: Pick<SettingsPageProps, "open">) {
     <Alert variant="warning">
       <Icon as={TriangleAlert} />
       <AlertTitle>Add a second way to sign in</AlertTitle>
-      <AlertDescription>
-        {`You only use ${only.id === "credential" ? "your email and password" : only.title} now.`}
-      </AlertDescription>
+      <AlertDescription>{`You only use ${inSentence(only.title)} now.`}</AlertDescription>
       <Box className="col-start-2 mt-2 flex flex-row">{action}</Box>
     </Alert>
   );
@@ -346,6 +344,26 @@ export function AccountPage({
       </Box>
     );
 
+  const rows = [
+    {
+      id: "sign-in",
+      media: <Icon as={KeyRound} className="size-4" />,
+      title: "Ways to sign in",
+      description: accounts.data ? methodNames(linked) : "Loading…",
+      chevron: true,
+      onSelect: () => open({ show: "sign-in" }),
+    },
+    {
+      id: "agents",
+      media: <Icon as={Terminal} className="size-4" />,
+      title: "Agents with access",
+      description: agents.data ? agentNames(agents.data) : "Loading…",
+      value: agents.data?.length ? String(agents.data.length) : undefined,
+      chevron: true,
+      onSelect: () => open({ show: "agents" }),
+    },
+  ].filter((row) => !failedToLoad(row.id === "agents" ? agents : accounts));
+
   return (
     <Box className="flex flex-col gap-6">
       <SecondMethodNotice open={open} />
@@ -379,31 +397,8 @@ export function AccountPage({
           <Skeleton className="h-5 w-48" />
         )}
       </Box>
-      {failed.length > 0 ? (
-        retry
-      ) : (
-        <ListSection
-          items={[
-            {
-              id: "sign-in",
-              media: <Icon as={KeyRound} className="size-4" />,
-              title: "Ways to sign in",
-              description: accounts.data ? methodNames(linked) : "Loading…",
-              chevron: true,
-              onSelect: () => open({ show: "sign-in" }),
-            },
-            {
-              id: "agents",
-              media: <Icon as={Terminal} className="size-4" />,
-              title: "Agents with access",
-              description: agents.data ? agentNames(agents.data) : "Loading…",
-              value: agents.data?.length ? String(agents.data.length) : undefined,
-              chevron: true,
-              onSelect: () => open({ show: "agents" }),
-            },
-          ]}
-        />
-      )}
+      {failed.length > 0 ? retry : null}
+      {rows.length > 0 ? <ListSection items={rows} /> : null}
       <EmailSection />
       <ListSection
         items={[

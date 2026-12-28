@@ -112,6 +112,8 @@ describe("Account", () => {
     open(ACCOUNT, { listAccounts });
     expect(await screen.findByText("Couldn't load your account")).toBeTruthy();
     expect(screen.getByText(USER.name)).toBeTruthy();
+    expect(await screen.findByText("Release helper")).toBeTruthy();
+    expect(screen.queryByText("Ways to sign in")).toBeNull();
     await press("Try again");
     expect(await screen.findByText("Google, email and password")).toBeTruthy();
   });
@@ -161,6 +163,24 @@ describe("Ways to sign in", () => {
     expect(dialog.textContent).toContain("You can still sign in with your email and password.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Unlink" }));
     expect(await within(dialog).findByText(reason)).toBeTruthy();
+  });
+
+  it("closes the question when another device unlinked the method", async () => {
+    let methods = [method("google"), method("credential"), method("github")];
+    const unlinkAccount = async () => {
+      methods = methods.slice(1);
+      throw new ApiError(400, "bad_request", "Account not found");
+    };
+    open(SIGN_IN, { listAccounts: async () => methods, unlinkAccount });
+    await chooseUnlink("Google");
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Unlink" }));
+    expect(await button("Link · Google")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  });
+
+  it("offers Try again when the User does not load", async () => {
+    open(SIGN_IN, { me: offline });
+    expect(await button("Try again")).toBeTruthy();
   });
 
   it("shows why a provider is not linked, and tries again", async () => {

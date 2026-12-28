@@ -417,6 +417,78 @@ describe("M7 MCP Control Plane (OAuth 2.1)", () => {
     expect((await full.call("list_tasks")).isError).toBe(false);
   });
 
+  // An agent without the MCP client library. The PKCE pair is the example of RFC 7636.
+  const CALLBACK = "http://127.0.0.1:47123/callback";
+  const oauth2 = (path: string, body: unknown) =>
+    fetch(`${servers.webUrl}/api/auth/oauth2/${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}`, origin: servers.webUrl },
+      body: JSON.stringify(body),
+    });
+  const register = async (name: string) => {
+    const res = await oauth2("register", {
+      client_name: name,
+      redirect_uris: [CALLBACK],
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+      token_endpoint_auth_method: "none",
+      application_type: "native",
+      scope: "tasks:read",
+    });
+    return ((await res.json()) as { client_id: string }).client_id;
+  };
+  const authorizeUrl = (clientId: string, more: Record<string, string> = {}) => {
+    const url = new URL(`${servers.webUrl}/api/auth/oauth2/authorize`);
+    url.search = new URLSearchParams({
+      response_type: "code",
+      client_id: clientId,
+      redirect_uri: CALLBACK,
+      scope: "tasks:read",
+      state: "sample",
+      code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+      code_challenge_method: "S256",
+      ...more,
+    }).toString();
+    return url;
+  };
+
+  it("gives no access and no address when the agent changed its registered address", async () => {
+    // The owner of a client can change it after the User got the link.
+    const clientId = await register("Moved Agent");
+    const res = await fetch(authorizeUrl(clientId, { resource: `${servers.webUrl}/mcp` }), {
+      headers: { authorization: `Bearer ${token}`, origin: servers.webUrl },
+      redirect: "manual",
+    });
+    const location = res.headers.get("location") ?? ((await res.json()) as { url: string }).url;
+    const oauthQuery = signedOAuthQuery(new URL(location, servers.webUrl).search)!;
+    const moved = await oauth2("update-client", {
+      client_id: clientId,
+      update: { redirect_uris: ["http://127.0.0.1:47124/other"] },
+    });
+    expect(moved.status).toBe(200);
+    expect(await api.decideConsent({ accept: false, oauthQuery })).toEqual({ url: null });
+    await expect(api.decideConsent({ accept: true, oauthQuery })).rejects.toMatchObject({ status: 400 });
+    expect((await api.listAgents()).some((a) => a.clientId === clientId)).toBe(false);
+  });
+
+  it("gives no token that is not for /mcp", async () => {
+    const clientId = await register("Agent without resource");
+    const code = new URL(await approve(authorizeUrl(clientId))).searchParams.get("code")!;
+    const res = await fetch(`${servers.webUrl}/api/auth/oauth2/token`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        code,
+        client_id: clientId,
+        redirect_uri: CALLBACK,
+        code_verifier: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+      }),
+    });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: "invalid_target" });
+  });
+
   it("Deny on the consent screen gives no code", async () => {
     await expect(
       connectAgent({

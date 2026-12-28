@@ -68,7 +68,7 @@ The owner made these decisions on 28 December 2026 ([#217](https://github.com/Ad
 
 No open decision is left in this document.
 
-## Sign-in methods and agent access on the server
+## Sign-in methods and access of Coding Agents on the server
 
 The server makes each decision. The page only shows the answer. This is the behavior of Better Auth 1.7.30 and of Duck Bot (#217).
 
@@ -85,10 +85,11 @@ The server makes each decision. The page only shows the answer. This is the beha
 - Better Auth counts the methods and then deletes one, in two steps. Two requests at the same time can thus delete both. Duck Bot deletes the method in [one D1 statement](../../apps/web/src/server/sign-in-methods.ts) that also examines the other methods.
 - Only a method that works counts: a password, or a provider that the server has.
 
-**Access of an agent**
+**Access of a Coding Agent**
 
 - The consent is the source of truth. `/mcp` examines it for each request, and refuses an access token from before the consent.
-- Better Auth does not examine the consent when an agent uses an authorization code or a refresh token. `Remove` thus deletes the consent, the tokens, and the codes that are not used yet, in [one transaction](../../apps/web/src/server/agent-access.ts). A check after each new token stops a request that ran at the same time.
+- Better Auth does not examine the consent when an agent uses an authorization code or a refresh token. `Remove` thus deletes the consent, the tokens, and the codes that are not used yet, in [one transaction](../../apps/web/src/server/agent-access.ts). A check of each new token stops a request that ran at the same time. Duck Bot gives only tokens for `/mcp`: without the parameter `resource`, the agent gets the error `invalid_target`.
+- Better Auth saves the consent before it examines the client and its address. If `Allow` fails, Duck Bot puts the earlier consent back, so a link that failed gives no access.
 - `Deny` keeps an access that the User gave to the same agent before. `Remove` ends it.
 
 ---

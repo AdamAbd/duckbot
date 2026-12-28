@@ -19,7 +19,7 @@ import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { isAPIError } from "better-auth/api";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { consentedClient, removeAgentAccess } from "./agent-access";
+import { consentedClient, rememberConsent, removeAgentAccess } from "./agent-access";
 import { auth } from "./auth";
 import { botStub, findBot, listBots } from "./bots";
 import { controlPlaneIssuer, controlPlaneResource } from "./control-plane-config";
@@ -333,11 +333,14 @@ export async function consentInfo(clientId: string, scope: string | undefined): 
  * only to an address that the agent registered. `url` is null: Deny, and there is no such address.
  */
 export async function decideConsent(
+  userId: string,
   headers: Headers,
   input: { accept: boolean; oauthQuery: string; scope?: string },
 ): Promise<{ url: string | null }> {
   // The User can narrow the scopes; Better Auth refuses scopes that the agent did not request.
   const scope = input.scope ? [...parseScopes(input.scope)].join(" ") : undefined;
+  const query = new URLSearchParams(input.oauthQuery);
+  const undo = input.accept ? await rememberConsent(userId, query.get("client_id") ?? "") : null;
   let url: string | undefined;
   try {
     const result = (await auth.api.oauth2Consent({
@@ -347,9 +350,13 @@ export async function decideConsent(
     url = result?.url;
   } catch (error) {
     // The signature is wrong or too old, or the request is not valid.
-    if (!isAPIError(error) || error.statusCode >= 500) throw error;
+    if (!isAPIError(error) || error.statusCode >= 500) {
+      await undo?.();
+      throw error;
+    }
   }
-  const answersAgent = !!url && sameAddress(url, new URLSearchParams(input.oauthQuery).get("redirect_uri"));
+  const answersAgent = !!url && sameAddress(url, query.get("redirect_uri"));
+  if (undo && !(answersAgent && new URL(url!).searchParams.has("code"))) await undo();
   if (url && !input.accept) return { url: answersAgent ? url : null };
   // An error page of the server, for example because the agent changed its address.
   const failed = !url || (!answersAgent && new URL(url, "http://localhost").searchParams.has("error"));
