@@ -170,7 +170,7 @@ it("keeps an old Composio connection without a change, and offers the MCP server
   open({}, [COMPOSIO]);
   expect(await screen.findByRole("button", { name: "Disconnect Notion from Composio" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Connect Notion" })).toBeTruthy();
-  expect(screen.queryByText("Account")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Notion options" })).toBeNull();
 });
 
 it("asks for the Composio key only for Triggers", async () => {

@@ -912,7 +912,7 @@ it.each([
         { name: "delete_record", actionClass: "write" },
       ],
     });
-    expect((await w.hub.customMcpToolsForTurn()).map((t) => [t.name, t.actionClass])).toEqual([
+    expect((await w.hub.customMcpToolsForTurn()).map((t) => [t.toolName, t.actionClass])).toEqual([
       [expect.stringMatching(new RegExp(`^mcp_${app}_.*_lookup$`)), "read"],
       [expect.stringMatching(new RegExp(`^mcp_${app}_.*_delete_record$`)), "write"],
     ]);

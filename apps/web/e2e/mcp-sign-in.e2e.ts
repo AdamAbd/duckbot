@@ -40,6 +40,9 @@ function client(): ApiClient {
 async function agent<T = unknown>(...args: string[]): Promise<T> {
   const { stdout } = await promisify(execFile)("agent-browser", ["--session", SESSION, "--json", ...args], {
     timeout: 30_000,
+  }).catch((error: { stdout?: string }) => {
+    // The reason is in the output, not in the message.
+    throw new Error(`agent-browser ${args.join(" ")}: ${error.stdout}`, { cause: error });
   });
   return (JSON.parse(stdout) as { data: T }).data;
 }
@@ -66,7 +69,7 @@ async function press(name: string): Promise<void> {
   const mark = `(() => {
     document.querySelectorAll("[data-press]").forEach((e) => e.removeAttribute("data-press"));
     const name = (e) => (e.getAttribute("aria-label") || e.textContent || "").trim();
-    const x = [...document.querySelectorAll("button, a, [role=menuitem]")].find((e) => e.getClientRects().length && !e.disabled && name(e) === ${JSON.stringify(name)});
+    const x = [...(document.querySelector("[role=alertdialog]") ?? document).querySelectorAll("button, a, [role=menuitem]")].find((e) => e.getClientRects().length && !e.disabled && name(e) === ${JSON.stringify(name)});
     x?.setAttribute("data-press", "");
     return !!x;
   })()`;

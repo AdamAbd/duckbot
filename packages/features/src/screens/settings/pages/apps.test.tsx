@@ -136,14 +136,18 @@ it("lists both connections of one App with their source, and opens the page of t
   const notion = { ...server("connected", "read"), id: "m2", name: "Notion", app: "notion" };
   const href = open(
     "&show=connected",
-    { configured: false, connections: [connection("notion")] },
+    {
+      configured: false,
+      catalog: [{ ...app("notion", "files"), connection: "mcp" }],
+      connections: [connection("notion")],
+    },
     { listMcpServers: async () => [notion] },
   );
   const rows = cards(await section("Connected")).map((c) => c.textContent);
   expect(rows).toHaveLength(2);
   expect(rows.filter((r) => r?.includes("Notion MCP server"))).toHaveLength(1);
   expect(rows.filter((r) => r?.includes("Composio"))).toHaveLength(1);
-  fireEvent.click(within(screen.getByTestId("app-notion-mcp")).getAllByRole("button")[0]!);
+  fireEvent.click(screen.getByTestId("app-notion-mcp"));
   expect(href.current).toBe("/tasks?view=board&settings=apps&show=connected&app=notion");
 });
 
