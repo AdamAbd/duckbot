@@ -1,20 +1,7 @@
 import { useBotSettings, useComputers, useUpdateBotSettings } from "@duckbot/data";
-import { SandboxFolder, type ExecutionTarget } from "@duckbot/domain";
-import {
-  Box,
-  Input,
-  Button,
-  ChoiceSection,
-  Icon,
-  ListSection,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-  Text,
-} from "@duckbot/ui";
-import { Folder } from "lucide-react";
+import { SandboxFolder, type ComputerView, type ExecutionTarget } from "@duckbot/domain";
+import { Box, Input, Button, ChoiceSection, Icon, ListSection, Text } from "@duckbot/ui";
+import { Cloud, Folder, Laptop, Monitor, Plus } from "lucide-react";
 import { ErrorState, LoadingRows, errorMessage } from "../settings/parts";
 import { useState } from "react";
 import { displayPath, useBridge } from "./bridge";
@@ -30,10 +17,21 @@ export interface BotComputerProps {
 
 const PRESENCE = { online: "Online", asleep: "Asleep", offline: "Offline" } as const;
 
+const CLOUD_STATUS: Record<ComputerView["status"], string> = {
+  none: "Not ready",
+  creating: "Starting",
+  running: "Online",
+  paused: "Paused",
+  error: "Could not connect",
+};
+
+/** The value of the private folder of the Bot. A path starts with `/` or a drive. */
+const PRIVATE = "@private";
+
 /**
- * Bot Panel > Computers (J8): `Where <Bot> runs commands and Skills.` Runs on (Desktop, Instabox
- * or cloud) and the Working folder. The folder list comes only from the Desktop app allowlist
- * (`DesktopView.folders`); the server checks it again when a Run starts.
+ * Bot Panel > Computers (Figma 12.02 J8, 12.04 N8): `Where <Bot> runs commands and Skills.` `Runs on` (Desktop,
+ * Instabox or cloud), and `Folders` with the one where the Bot starts. The folders come only from the Desktop app
+ * allowlist (`DesktopView.folders`). The server checks the choice when it saves it, and again when a Run starts.
  */
 export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProps) {
   const settings = useBotSettings(bot);
@@ -73,13 +71,58 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
     }
   }
   const options = [
-    ...desktops.map((d) => ({ value: "desktop:" + d.id, title: d.name, description: PRESENCE[d.presence] })),
+    ...desktops.map((d) => ({
+      value: "desktop:" + d.id,
+      title: d.name,
+      description: PRESENCE[d.presence],
+      icon: <Icon as={Laptop} className="size-4" />,
+    })),
     ...boxes.map((b) => ({
       value: "computer:" + (b.account ?? "PRIMARY"),
       title: "Instabox · " + b.computer!.name,
-      description: [b.account, b.status, b.folder ?? "work"].filter(Boolean).join(" · "),
+      description: [
+        "Cloud computer",
+        ...(b.account && b.account !== "PRIMARY" ? [b.account] : []),
+        CLOUD_STATUS[b.status],
+      ].join(" · "),
+      icon: <Icon as={Monitor} className="size-4" />,
     })),
-    { value: "cloud", title: "Duck Bot cloud", description: "No commands or coding agents" },
+    {
+      value: "cloud",
+      title: "Duck Bot cloud",
+      description: "No commands or coding agents",
+      icon: <Icon as={Cloud} className="size-4" />,
+    },
+  ];
+  const start = chosen.workingFolder;
+  /** The saved folder, when the Desktop does not allow it now. */
+  const blocked = start && !folders.some((f) => f.path === start) ? start : null;
+  const folderIcon = <Icon as={Folder} className="size-4" />;
+  const folderOptions = [
+    {
+      value: PRIVATE,
+      title: "Private folder",
+      description: start ? `Only ${botName} uses it` : "Starts here",
+      icon: folderIcon,
+    },
+    ...folders.map((f) => ({
+      value: f.path,
+      title: displayPath(f.path),
+      ...(f.path === start ? { description: "Starts here" } : {}),
+      icon: folderIcon,
+    })),
+    // The saved choice stays on the page, but the User cannot select it again.
+    ...(blocked
+      ? [
+          {
+            value: blocked,
+            title: displayPath(blocked),
+            description: "Not allowed now",
+            icon: folderIcon,
+            disabled: true,
+          },
+        ]
+      : []),
   ];
   return (
     <Box className="flex flex-col gap-6">
@@ -122,54 +165,46 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
         />
       ) : null}
       {desktop && execution === "desktop" ? (
-        <ListSection
-          legend="Files"
-          items={[
-            {
-              id: "working-folder",
-              media: <Icon as={Folder} className="size-4" />,
-              title: "Working folder",
-              description: chosen.workingFolder
-                ? folders.some((f) => f.path === chosen.workingFolder)
-                  ? "Only this Bot uses this selection."
-                  : "Folder access removed. Choose another folder."
-                : "Private to this Bot. Choose a project only when needed.",
-              actions: (
-                <Select
-                  value={chosen.workingFolder ?? "@private"}
-                  onValueChange={(v: string) => {
-                    if (v === "@choose") return void chooseFolder();
-                    setStarted(null);
-                    update.mutate({ desktopId: desktop.id, workingFolder: v === "@private" ? null : v });
-                  }}
-                >
-                  <SelectTrigger
-                    size="sm"
-                    aria-label="Working folder"
-                    className="rounded-control max-w-48 *:data-[slot=select-value]:block *:data-[slot=select-value]:truncate"
-                  >
-                    <SelectValue placeholder="Choose" />
-                  </SelectTrigger>
-                  <SelectContent position="popper" align="end">
-                    <SelectItem value="@private">Bot folder (Default)</SelectItem>
-                    {folders.map((f) => (
-                      <SelectItem key={f.path} value={f.path}>
-                        {displayPath(f.path)}
-                      </SelectItem>
-                    ))}
-                    {here ? <SelectItem value="@choose">Choose another folder</SelectItem> : null}
-                  </SelectContent>
-                </Select>
-              ),
-            },
-          ]}
-        />
+        <Box className="flex flex-col gap-2">
+          <ChoiceSection
+            legend="Folders"
+            {...(here
+              ? {
+                  action: (
+                    <Button
+                      variant="outline"
+                      size="icon-sm"
+                      className="rounded-full"
+                      aria-label="Add folder"
+                      onClick={() => void chooseFolder()}
+                    >
+                      <Icon as={Plus} />
+                    </Button>
+                  ),
+                }
+              : {})}
+            options={folderOptions}
+            value={start ?? PRIVATE}
+            onValueChange={(v) => {
+              setStarted(null);
+              update.mutate(
+                { desktopId: desktop.id, workingFolder: v === PRIVATE ? null : v },
+                // The Desktop can refuse a folder that this list still shows.
+                { onError: () => void computers.refetch() },
+              );
+            }}
+          />
+          <Text className="text-sm text-muted-foreground">
+            {blocked
+              ? `${desktop.name} does not allow ${displayPath(blocked)} now. Choose another folder.`
+              : folders.length > 0
+                ? `${botName} can use all of these folders and everything inside them.`
+                : "Allow a project folder in the Desktop app on this computer."}
+          </Text>
+        </Box>
       ) : null}
       {failed ? <Text className="text-sm text-destructive">Check folder access and try again.</Text> : null}
-      {execution === "desktop" &&
-      chosen.workingFolder &&
-      desktop &&
-      folders.some((f) => f.path === chosen.workingFolder) ? (
+      {execution === "desktop" && desktop && start && !blocked ? (
         <Button
           variant="outline"
           size="sm"
@@ -178,7 +213,7 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
           loadingLabel="Starting…"
           onClick={() => {
             setStarted("start");
-            update.mutate({ desktopId: desktop.id, workingFolder: chosen.workingFolder });
+            update.mutate({ desktopId: desktop.id, workingFolder: start });
           }}
         >
           Start a new coding task

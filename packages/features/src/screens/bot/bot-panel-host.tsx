@@ -104,7 +104,7 @@ function OpenPanel({ slug, renderMemory }: { slug: string; renderMemory?: BotPan
       bot,
       custom: state.tab === "policy" && state.custom,
       open: (tab, extra) => set(botPanelParams(tab, extra)),
-      openSettings: (tab) => set(settingsParams(tab)),
+      openSettings: (tab, params) => set(settingsParams(tab, params)),
       navigate: nav.navigate,
     };
     drillTitle = page?.title ?? null;

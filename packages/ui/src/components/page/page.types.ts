@@ -57,6 +57,8 @@ export interface ChoiceOption {
 /** Field Legend + Choice Cards, single choice (Policy preset, Vault backend, Routine catch-up). */
 export interface ChoiceSectionProps {
   legend: string;
+  /** Right side of the legend: one small button. */
+  action?: ReactNode;
   options: ChoiceOption[];
   value?: string;
   onValueChange?: (value: string) => void;

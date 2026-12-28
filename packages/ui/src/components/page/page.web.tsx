@@ -65,10 +65,19 @@ export function ListSection({ legend, action, items, children, className }: List
   );
 }
 
-export function ChoiceSection({ legend, options, value, onValueChange, className }: ChoiceSectionProps) {
+export function ChoiceSection({ legend, action, options, value, onValueChange, className }: ChoiceSectionProps) {
   return (
     <FieldSet data-slot="choice-section" className={cn("w-full gap-1.5", className)}>
-      <FieldLegend className="mb-0 text-sm font-medium">{legend}</FieldLegend>
+      <FieldLegend className={action ? "sr-only" : "mb-0 text-sm font-medium"}>{legend}</FieldLegend>
+      {/* A browser gives a `legend` its own row, so with a button the title that shows is a separate text. */}
+      {action ? (
+        <div className="flex items-center justify-between gap-2">
+          <span aria-hidden className="text-sm font-medium">
+            {legend}
+          </span>
+          {action}
+        </div>
+      ) : null}
       <RadioGroup value={value} onValueChange={onValueChange} className="gap-2">
         {options.map((o) => (
           <Fragment key={o.value}>
