@@ -326,6 +326,27 @@ describe("Approvals and Secrets", () => {
     });
   });
 
+  it("saves a Report with its link on, the confirmation, and the link off", async () => {
+    const bot = "code-bot";
+    await s.send(bot, `/tool publish_report ${JSON.stringify({ title: "Project tool prices", markdown: "# Prices" })}`);
+    const approval = await until(async () =>
+      (await s.api.listApprovals(bot, "pending")).find((a) => a.toolName === "publish_report"),
+    );
+    await s.api.resolveApproval(bot, approval.id, { approved: true });
+    const card = { path: chat(bot), ready: button("Turn off link") };
+    await s.shoot("02-chat-and-replies", "report", card);
+    await s.shoot("02-chat-and-replies", "report-turn-off-link", {
+      ...card,
+      prepare: () => {
+        s.browser.clickButton("Turn off link");
+        s.browser.waitText("People with the link can no longer open this Report.");
+      },
+    });
+    const [report] = await s.api.listReports();
+    await s.api.revokeReport(report!.id);
+    await s.shoot("02-chat-and-replies", "report-link-off", { path: chat(bot), ready: hasText("The link is off.") });
+  });
+
   // Last: this Run works for 60 seconds.
   it("saves a Bot that works, and has every picture", async () => {
     await s.send(COS, "/slowstep 60");

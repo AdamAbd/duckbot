@@ -166,6 +166,9 @@ The single proactive view with **Needs you** and **Done while you were away** se
 Model-rendered choice cards and forms built with OpenUI (`@openuidev/react-lang`) in Phase 2. Risky Approval cards never use Generative UI.
 *Do not use*: Dynamic UI, AI cards
 
+**Report**
+A read-only page that a Bot publishes behind a public link. The User can turn off the link on the Report card, which also deletes the page.
+
 **Handoff Card**
 An inline card shown when one Bot delegates work to another Bot, with `Pause` and `Reassign` actions. M21 shows it as one progress row with both actions in its `…` menu.
 *Do not use*: Delegation banner, transfer card
