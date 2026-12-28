@@ -87,6 +87,14 @@ beforeAll(async () => {
     binding: MODEL_KEY_BINDINGS.openrouter,
     value: KEY,
   });
+  // The Main Model needs a key too: without it, onboarding does not end.
+  await api.saveSecret({
+    name: "OPENAI_API_KEY",
+    kind: "model-key",
+    vendor: "openai",
+    binding: MODEL_KEY_BINDINGS.openai,
+    value: "sample-openai-key-0001",
+  });
   await api.applyOnboarding({ action: "skip" });
   await api.createBot({ name: "Research Bot", character: "research-bot" });
   group = await api.createGroup({ name: "Launch team", bots: [COS, "research-bot"], responderMode: "auto" });
