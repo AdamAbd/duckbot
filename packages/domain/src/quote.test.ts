@@ -19,6 +19,8 @@ describe("quoteOf", () => {
     });
     expect(quoteOf(from("- [Plan](https://a.co)\n- Two"))?.text).toBe("Plan");
     expect(quoteOf(from("```ts\nlet a = 1;\nlet b;\n```"))?.text).toBe("let a = 1;");
+    expect(quoteOf(from("Run `rm *.log` *now*"))?.text).toBe("Run rm *.log now");
+    expect(quoteOf(from("`a` - 2 * 3 * 4 in *.ts and *.js?"))?.text).toBe("a - 2 * 3 * 4 in *.ts and *.js?");
     expect(quoteOf(from("***"))?.text).toBe("***");
   });
 

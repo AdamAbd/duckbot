@@ -141,6 +141,7 @@ export function Composer({
         live.current.onChange?.(markdown);
       },
       onEditLast: async () => live.current.onEditLast?.(),
+      onEscape: async () => removeQuote.current?.(),
     }),
     [onePress],
   );
@@ -152,6 +153,8 @@ export function Composer({
   const uploadsReady = attachments.every((a) => !a.state || a.state === "idle");
   const failed = attachments.some((a) => a.state === "error");
   const locked = sending !== undefined;
+  const removeQuote = React.useRef(onRemoveQuote);
+  removeQuote.current = quote && !locked ? onRemoveQuote : undefined;
   const canSend = !disabled && !failed && !locked && (!empty || attachments.length > 0);
   const running = state === "running";
   const multiline = useFallback ? text.includes("\n") || text.length > 40 : height > 44 || status.multiline;

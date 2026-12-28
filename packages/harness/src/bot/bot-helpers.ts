@@ -30,7 +30,7 @@ export function extractTextParts(parts: ReadonlyArray<MessagePart>): string {
  */
 export function formatReplyPreview(raw: string, redact?: (text: string) => string): string | null {
   if (!raw || isNothingToReport(raw)) return null;
-  let text = plainMarkdown(raw);
+  let text = plainMarkdown(raw).replace(/[*`]/g, "");
   if (redact) text = redact(text);
   text = text.replace(/\s+/g, " ").trim();
   if (!text || isNothingToReport(text)) return null;

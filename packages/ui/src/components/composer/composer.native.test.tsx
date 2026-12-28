@@ -114,7 +114,7 @@ describe("native Composer", () => {
     expect(editor.props?.fileIds).toEqual([]);
   });
 
-  it("shows the Quote, opens the text for it, and removes it", () => {
+  it("shows the Quote, opens the text for it, and removes it with its button or Esc", async () => {
     const onRemoveQuote = vi.fn();
     const view = render(<Composer onRemoveQuote={onRemoveQuote} />);
     expect(editor.focus).not.toHaveBeenCalled();
@@ -123,6 +123,8 @@ describe("native Composer", () => {
     expect(editor.focus).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByLabelText("Remove quote"));
     expect(onRemoveQuote).toHaveBeenCalledOnce();
+    await act(() => editor.props!.onEscape());
+    expect(onRemoveQuote).toHaveBeenCalledTimes(2);
   });
 
   it("shows the exit-code-block button only inside code", async () => {

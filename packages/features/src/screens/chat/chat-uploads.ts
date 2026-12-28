@@ -42,6 +42,9 @@ export interface OutgoingMessage {
   kept?: boolean;
 }
 
+/** A message with its files in the text (`withFileNames`). */
+export type ReadyMessage = Pick<OutgoingMessage, "text" | "project" | "quote">;
+
 /** Whole percent of the bytes sent. `undefined`: the platform did not report bytes. */
 export function uploadPercent({ sent, total }: Pick<ChatUpload, "sent" | "total">): number | undefined {
   return total > 0 ? Math.min(100, Math.floor((sent / total) * 100)) : undefined;

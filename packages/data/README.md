@@ -250,6 +250,7 @@ Frames use the `@tanstack/ai` WebSocket encoding, so `webSocket()` from `@tansta
     - A message sent while a turn works is a steer: it is stored as `waiting` (the UI shows `Waiting…`) and the Bot reads it before its next step (`duckbot.steer-read`). There is no queue.
     - `resume` answers Approvals (useChat `resolveInterrupts`). The ApprovalStore confirms first; the run then continues once.
     - `forwardedProps: retryForwardedProps()` replaces the last Bot reply. `editForwardedProps(messageId)` changes the last User message. Both are refused (`duckbot.error`) while a turn works.
+    - `forwardedProps.duckbotQuote` is the **Quote** of the message. The server saves it with the message. An edit without it removes the Quote.
     - A new message while a turn waits on Approvals denies those Approvals and stops that turn.
   - `AbortFrame`: `{ "type": "abort", "runId" }` stops the turn.
   - `SyncFrame`: `{ "type": "duckbot.sync", "runId", "afterSeq" }` replays the buffered chunks of an active turn (after reconnect or on a second Surface).

@@ -19,7 +19,7 @@ import { useChat } from "@tanstack/ai-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "@duckbot/ui";
-import type { OutgoingMessage } from "./chat-uploads";
+import type { ReadyMessage } from "./chat-uploads";
 import { BotSocket, messageProps, type SocketStatus } from "./bot-socket";
 import type { OverlayMessage, PendingUserMessage, ThreadInput } from "./thread-model";
 
@@ -173,7 +173,7 @@ export function useBotChat(bot: string, threadId = "main") {
   }, [mergedTurns, stopping]);
 
   const send = useCallback(
-    ({ text, project, quote }: Pick<OutgoingMessage, "text" | "project" | "quote">) => {
+    ({ text, project, quote }: ReadyMessage) => {
       const runId = socket.sendText({
         text,
         threadId,

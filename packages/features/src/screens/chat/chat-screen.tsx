@@ -553,11 +553,11 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
           : undefined,
     });
     const attachments = <SentFiles bot={bot} files={files} states={item.fileStates} onOpen={setPreview} />;
-    const original = item.quote && itemOfMessage(items, item.quote.messageId);
+    const quoted = item.quote && itemOfMessage(items, item.quote.messageId);
     return (
       <ChatTurn>
         {item.quote ? (
-          <Quote text={item.quote.text} onSelect={original && (() => listRef.current?.scrollToItem(original.id))} />
+          <Quote text={item.quote.text} onSelect={quoted && (() => listRef.current?.scrollToItem(quoted.id))} />
         ) : null}
         {text ? (
           <>

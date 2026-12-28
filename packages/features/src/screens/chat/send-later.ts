@@ -2,7 +2,7 @@ import type { ApiClient } from "@duckbot/data";
 import { onlineManager } from "@tanstack/react-query";
 import type { UserText } from "../../app/user-text";
 import { BotSocket, messageProps } from "./bot-socket";
-import type { ChatUploads, OutgoingMessage } from "./chat-uploads";
+import type { ChatUploads, ReadyMessage } from "./chat-uploads";
 import { quoteKey } from "./quote-draft";
 
 /** Time for the frame to leave before the socket closes. */
@@ -23,7 +23,7 @@ export interface KeepSendingOptions {
   bot: string;
   bearer: boolean;
   /** Takes the held message, one time. */
-  take: () => Pick<OutgoingMessage, "text" | "project" | "quote"> | null;
+  take: () => ReadyMessage | null;
   onEnd: () => void;
 }
 
