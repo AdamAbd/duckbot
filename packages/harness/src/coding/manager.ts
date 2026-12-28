@@ -28,6 +28,7 @@ import {
   type PermissionDecision,
   type Policy,
   type PolicyLevel,
+  type VendorEffortValue,
 } from "@duckbot/domain";
 import * as schema from "@duckbot/db/bot-agent";
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
@@ -128,7 +129,9 @@ export interface StartInput {
   readOnly?: boolean;
   projectDir?: string;
   model?: string;
-  effort?: string;
+  effort?: VendorEffortValue;
+  /** Codex only. */
+  speed?: "fast";
   auth?: "api_key" | "local_login";
   mode: "interactive" | "scheduled";
   turnRunId?: string | null;
@@ -292,7 +295,10 @@ export class CodingRunManager implements ExecutorSink {
             mode: req.mode,
             auth: req.auth,
             model: req.model,
-            effort: req.effort,
+            // An older Desktop app refuses a different `effort`, and ignores the new fields.
+            effort: req.effort === "xhigh" || req.effort === "max" ? "high" : req.effort,
+            ...(req.effort === "xhigh" || req.effort === "max" ? { exactEffort: req.effort } : {}),
+            ...(req.speed ? { speed: req.speed } : {}),
             secretEnv: req.secretEnv,
             budget: { maxSeconds: req.budgetSeconds },
             branch: req.branch,
@@ -535,6 +541,7 @@ export class CodingRunManager implements ExecutorSink {
         prompt: input.prompt,
         model: input.model,
         effort: input.effort,
+        speed: input.speed,
         mode: input.mode,
         projectDir,
         branch,

@@ -11,15 +11,46 @@ export const MODEL_SLOT_LABELS: Record<ModelSlot, string> = {
   backup: "Backup Model",
 };
 
-export const Effort = z.enum(["low", "medium", "high", "max"]);
+export const Effort = z.enum(["low", "medium", "high", "extra", "max"]);
 export type Effort = z.infer<typeof Effort>;
 
 export const EFFORT_LABELS: Record<Effort, string> = {
   low: "Low",
   medium: "Medium",
   high: "High",
+  extra: "Extra",
   max: "Max",
 };
+
+/**
+ * How a Model Slot saves its Effort and speed. An older app or server refuses an unknown value of `effort`, but it
+ * ignores an unknown field. So a new level is in `exactEffort`, beside `effort: "high"`, and an older version uses High.
+ * An unknown value from a newer version counts as absent. Read the level with `effortOf`, and never from `effort`.
+ */
+const later = <T extends z.ZodType>(value: T) => value.optional().catch(undefined);
+/** Absent: `Standard`. Fast can cost more. */
+const speed = later(z.literal("fast"));
+const SavedEffort = Effort.exclude(["extra"]);
+/** A Coding Agent had three levels before `exactEffort`. */
+const agentEffort = {
+  effort: z.enum(["low", "medium", "high"]).optional(),
+  exactEffort: later(z.enum(["extra", "max"])),
+};
+
+/** The Effort level that the User selected. An older app that changes `effort` can leave no `exactEffort` behind. */
+export function effortOf<T extends { effort?: Effort | undefined; exactEffort?: Effort | undefined }>(
+  saved: T,
+): Effort | T["effort"] {
+  return saved.effort === "high" ? (saved.exactEffort ?? "high") : saved.effort;
+}
+
+/** The fields that save a level in a Model Slot. */
+export const slotEffort = (effort: Effort): Pick<SlotAssignment, "effort" | "exactEffort"> =>
+  effort === "extra" ? { effort: "high", exactEffort: "extra" } : { effort, exactEffort: undefined };
+
+/** The fields that save a level of a Coding Agent. */
+export const codingAgentEffort = (effort: Effort | undefined): Pick<CodexOptions, "effort" | "exactEffort"> =>
+  effort === "extra" || effort === "max" ? { effort: "high", exactEffort: effort } : { effort, exactEffort: undefined };
 
 /** Model vendors. `openai-compatible` covers any vendor reached through an OpenAI-shaped base URL. */
 export const ModelVendor = z.enum([
@@ -84,7 +115,9 @@ export function withFavorite(saved: ModelFavorites, { model, favorite }: SetMode
 
 export const SlotAssignment = z.object({
   model: ModelRef,
-  effort: Effort.default("medium"),
+  effort: SavedEffort.default("medium"),
+  exactEffort: later(z.literal("extra")),
+  speed,
 });
 export type SlotAssignment = z.infer<typeof SlotAssignment>;
 
@@ -93,7 +126,7 @@ export const ClaudeOptions = z.object({
   /** Applies only to direct chat on a paired Desktop. Existing choices keep BYOK. */
   desktopAuth: z.enum(["local_login", "api_key"]).optional(),
   model: z.enum(["sonnet", "opus", "haiku"]),
-  effort: z.enum(["low", "medium", "high"]).optional(),
+  ...agentEffort,
 });
 export type ClaudeOptions = z.infer<typeof ClaudeOptions>;
 export const CodexOptions = z.object({
@@ -101,7 +134,8 @@ export const CodexOptions = z.object({
     .string()
     .regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/)
     .optional(),
-  effort: z.enum(["low", "medium", "high"]).optional(),
+  ...agentEffort,
+  speed,
 });
 export type CodexOptions = z.infer<typeof CodexOptions>;
 
@@ -298,28 +332,4 @@ export function resolveAdvancedModel(
 export function slotFor(brain: ResolvedBrain, slot: ModelSlot): SlotAssignment {
   if (slot === "backup") return brain.backup ?? brain.main;
   return brain[slot];
-}
-
-// ---------------------------------------------------------------------------------------------
-// Effort mapping per Coding Agent. `model-catalog.ts` has the levels of BYOK Models (monorepo.md, harness.md "Model Slots and Effort")
-// ---------------------------------------------------------------------------------------------
-
-/** Effort values that each Coding Agent supports. Order is lowest to highest. */
-export const VENDOR_EFFORT_VALUES = {
-  "claude-code": ["low", "medium", "high", "xhigh", "max"],
-  codex: ["minimal", "low", "medium", "high", "xhigh"],
-} as const;
-
-export type EffortTarget = keyof typeof VENDOR_EFFORT_VALUES;
-export type VendorEffort<T extends EffortTarget> = (typeof VENDOR_EFFORT_VALUES)[T][number];
-
-const EFFORT_MAP: { [T in EffortTarget]: Record<Effort, VendorEffort<T>> } = {
-  // Claude Code: `xhigh` is not reachable from the 4 Duck Bot levels; Max maps to `max`.
-  "claude-code": { low: "low", medium: "medium", high: "high", max: "max" },
-  // Codex: `minimal` is never chosen automatically; Max maps to `xhigh`.
-  codex: { low: "low", medium: "medium", high: "high", max: "xhigh" },
-};
-
-export function mapEffort<T extends EffortTarget>(target: T, effort: Effort): VendorEffort<T> {
-  return EFFORT_MAP[target][effort];
 }

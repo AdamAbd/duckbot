@@ -2,6 +2,8 @@ import {
   ADVANCED_SLOT_VENDORS,
   canonicalModelId,
   effortForModel,
+  effortOf,
+  supportsFast,
   type AdvancedSlot,
   type ModelCatalog,
   type ModelRef,
@@ -39,6 +41,8 @@ export interface ModelEndpoint {
   protocol: ModelProtocol;
   /** Extra headers of each request to this endpoint. */
   headers: Record<string, string>;
+  /** The server of `MODEL_BASE_URL`, not the API of the vendor. It gets no speed. */
+  local?: true;
 }
 
 /** AI Gateway keeps its metadata log (tokens, status, time) but never the prompt or the reply. */
@@ -120,7 +124,7 @@ export function resolveModelEndpoint(
   if (config.MODEL_BASE_URL) {
     const baseURL = config.MODEL_BASE_URL.replace(/\/$/, "");
     const own = protocol === "openrouter" ? { protocol } : {};
-    return { baseURL, model: ref.model, host: new URL(baseURL).host, viaGateway: true, ...chat, ...own };
+    return { baseURL, model: ref.model, host: new URL(baseURL).host, viaGateway: true, local: true, ...chat, ...own };
   }
   if (ref.vendor === "workers-ai") {
     const baseURL = workersBase(vendorBaseUrl);
@@ -194,7 +198,10 @@ export interface RoutedModel {
   signedThinking?: boolean;
 }
 
-/** The adapter and the Effort fields for one Model Slot assignment. */
+/**
+ * The adapter, and the Effort and speed fields for one Model Slot assignment. A Model without the saved level gets the
+ * nearest one, and a Model without Fast gets no speed: so a Backup Model always gets a valid request.
+ */
 export function createModelAdapter(
   assignment: SlotAssignment,
   endpoint: ModelEndpoint,
@@ -205,7 +212,8 @@ export function createModelAdapter(
   // A redirect must never take the BYOK Key to a different host.
   const direct: typeof fetch = (url, init) => request(url, { ...init, redirect: "manual" });
   const common = { apiKey: options.apiKey, defaultHeaders: endpoint.headers, fetch: direct };
-  const effort = effortForModel(assignment.model, assignment.effort, options.catalog);
+  const effort = effortForModel(assignment.model, effortOf(assignment), options.catalog);
+  const fast = assignment.speed === "fast" && !endpoint.local && supportsFast(assignment.model, options.catalog);
 
   const native = { apiKey: options.apiKey, baseURL: endpoint.baseURL, headers: endpoint.headers, fetch: direct };
   if (protocol === "gemini")
@@ -213,11 +221,11 @@ export function createModelAdapter(
       adapter: geminiAdapter(model, native),
       ...(effort ? { modelOptions: geminiThinking(model, effort) } : {}),
     };
-  if (protocol === "openrouter")
-    return {
-      adapter: openRouterAdapter(model, native),
-      ...(effort ? { modelOptions: { reasoning: { effort } } } : {}),
-    };
+  if (protocol === "openrouter") {
+    // The adapter writes this as `service_tier`.
+    const modelOptions = { ...(effort ? { reasoning: { effort } } : {}), ...(fast ? { serviceTier: "fast" } : {}) };
+    return { adapter: openRouterAdapter(model, native), ...(effort || fast ? { modelOptions } : {}) };
+  }
 
   if (protocol === "anthropic-messages") {
     const known = (id: string) => (ANTHROPIC_MODELS as readonly string[]).includes(id);
@@ -228,6 +236,7 @@ export function createModelAdapter(
     if (id !== model) send = withBody({ model }, send);
     // A new Model that the adapter does not list yet.
     else if (effort && !known(model)) send = withBody({ output_config: { effort } }, send);
+    if (fast) send = withBody({ speed: "fast" }, send);
     const adapter = new AnthropicTextAdapter(
       {
         ...common,
@@ -248,5 +257,9 @@ export function createModelAdapter(
     ...(protocol === "responses" ? { defaultModelOptions: { store: false } } : {}),
     ...(effort ? { reasoning: { levels: { [effort]: effort }, budget: false } } : {}),
   } as Parameters<typeof openaiCompatibleText>[1]) as unknown as AnyTextAdapter;
-  return effort ? { adapter, reasoning: effort } : { adapter };
+  return {
+    adapter,
+    ...(effort ? { reasoning: effort } : {}),
+    ...(fast ? { modelOptions: { service_tier: "fast" } } : {}),
+  };
 }

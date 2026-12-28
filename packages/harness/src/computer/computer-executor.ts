@@ -93,7 +93,7 @@ export class ComputerExecutor implements CodingExecutor {
     const isolate = isAgent && isolatedOnComputer(req, this.o.folder ?? null);
     const branch = isolate ? (req.branch ?? codingRunBranch(req.runId)) : null;
     const command = isAgent
-      ? vendorCommand(req.agent!, req.prompt, { model: req.model, effort: req.effort })
+      ? vendorCommand(req.agent!, req.prompt, { model: req.model, effort: req.effort, speed: req.speed })
       : req.prompt;
     const lines = [
       "set -e",

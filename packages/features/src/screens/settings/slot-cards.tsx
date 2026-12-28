@@ -1,8 +1,12 @@
 import { useModelCatalog } from "@duckbot/data";
 import {
+  claudeOptions,
   CODING_AGENT_LABELS,
+  codexOptions,
   EFFORT_LABELS,
+  effortOf,
   nearestEffort,
+  supportsFast,
   type ModelCatalog,
   type ModelSlot,
   type ModelSlots,
@@ -21,7 +25,7 @@ import {
   type AppLogoName,
 } from "@duckbot/ui";
 import type { ReactNode } from "react";
-import { ChevronDown, MessageSquare, Moon, ShieldCheck, type LucideIcon } from "lucide-react";
+import { ChevronDown, MessageSquare, Moon, ShieldCheck, Zap, type LucideIcon } from "lucide-react";
 import { AGENT_LOGOS } from "../computer/bridge";
 import { MODEL_LOGOS, modelLabel, vendorLabel } from "./catalog";
 import { Logo } from "./parts";
@@ -55,7 +59,7 @@ const CARDS: {
 ];
 
 const effortLabel = (value: SlotAssignment, catalog: ModelCatalog) => {
-  const effort = nearestEffort(value.model, value.effort, catalog);
+  const effort = nearestEffort(value.model, effortOf(value), catalog);
   return effort ? EFFORT_LABELS[effort] : "No effort";
 };
 
@@ -63,22 +67,32 @@ export interface Choice {
   logo?: { app: AppLogoName | null; name: string };
   name: string;
   options?: string;
+  fast?: boolean;
 }
 
 /** The Model of a card and its options. */
 function slotChoice(slot: ModelSlot, slots: ModelSlots, catalog: ModelCatalog, empty?: string): Choice {
   const { agent, claude, codex } = slots;
   if (slot === "main" && agent) {
-    const options =
+    const can =
       agent === "claude-code"
-        ? [modelLabel(claude?.model ?? "sonnet"), claude?.model === "haiku" ? null : (claude?.effort ?? "medium")]
+        ? claudeOptions(claude?.model ?? "sonnet")
         : agent === "codex"
-          ? [codex?.model ?? "CLI default", codex?.effort]
-          : ["Coding agent"];
+          ? codexOptions(codex?.model)
+          : null;
+    const saved = agent === "codex" ? codex && effortOf(codex) : ((claude && effortOf(claude)) ?? "medium");
+    const level = saved && can?.levelFor(saved);
+    const model =
+      agent === "claude-code"
+        ? modelLabel(claude?.model ?? "sonnet")
+        : agent === "codex"
+          ? (codex?.model ?? "CLI default")
+          : "Coding agent";
     return {
       logo: { app: AGENT_LOGOS[agent], name: CODING_AGENT_LABELS[agent] },
       name: CODING_AGENT_LABELS[agent],
-      options: options.flatMap((o) => (o ? [o[0]!.toUpperCase() + o.slice(1)] : [])).join(" · "),
+      options: [model[0]!.toUpperCase() + model.slice(1), level && EFFORT_LABELS[level]].filter(Boolean).join(" · "),
+      fast: agent === "codex" && codex?.speed === "fast" && can?.fast === true,
     };
   }
   const value = slots[slot];
@@ -87,6 +101,7 @@ function slotChoice(slot: ModelSlot, slots: ModelSlots, catalog: ModelCatalog, e
       logo: { app: MODEL_LOGOS[value.model.vendor] ?? null, name: vendorLabel(value.model.vendor) },
       name: modelLabel(value.model.model),
       options: effortLabel(value, catalog),
+      fast: value.speed === "fast" && supportsFast(value.model, catalog),
     };
   // The Coding Agent never does background work: the Main Model below it does.
   if (slot === "background" && slots.main)
@@ -122,9 +137,19 @@ export function CardBody({
     </Text>
   );
   const options = choice.options ? (
-    <Text as="span" className="min-w-0 truncate text-left text-sm font-normal text-muted-foreground">
-      {choice.options}
-    </Text>
+    <Box className="flex min-w-0 flex-row items-center gap-2">
+      <Text as="span" className="min-w-0 truncate text-left text-sm font-normal text-muted-foreground">
+        {choice.options}
+      </Text>
+      {choice.fast ? (
+        <Box className="flex shrink-0 flex-row items-center gap-1">
+          <Icon as={Zap} filled />
+          <Text as="span" className="text-sm font-normal">
+            Fast
+          </Text>
+        </Box>
+      ) : null}
+    </Box>
   ) : null;
   if (stacked)
     return (
@@ -233,7 +258,11 @@ export function SlotCards({ slots, used, vendors, open, onOpen, ...picker }: Slo
         const own = slots[card.slot] ?? (card.slot === "main" ? slots.agent : undefined);
         const choice = slotChoice(card.slot, used ?? slots, catalog, card.empty);
         const body = (
-          <CardBody card={card} choice={used && !own ? { ...choice, options: "Default" } : choice} stacked={stacked} />
+          <CardBody
+            card={card}
+            choice={used && !own ? { ...choice, options: "Default", fast: false } : choice}
+            stacked={stacked}
+          />
         );
         const empty = used
           ? "Default"
