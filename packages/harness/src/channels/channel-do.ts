@@ -19,7 +19,7 @@ import { errorFields, logEvent } from "../observability/log";
 import { cardLine, Conversation, CONVERSATION_RETRY_SECONDS } from "../surfaces/conversation";
 import { SurfaceWork } from "../surfaces/surface-work";
 import { encodeSyncEvent, SYNC_EVENTS } from "../surfaces/ws-hub";
-import { picturesOf, type SurfaceRunEvent } from "../team/surface";
+import { savedPictures, type SurfaceRunEvent } from "../team/surface";
 import { ChannelEngine, type LinkTaskInput, type ReplyInput } from "./channel-engine";
 
 /**
@@ -107,7 +107,7 @@ export class ChannelDO extends Agent<HarnessEnv> {
             text: r.markdown,
             other:
               ((r.attachments as SentChatFile[]) ?? []).map((f) => f.name).join(", ") ||
-              cardLine((r.cards as SurfaceCard[])[0], picturesOf(r.pictures).pictures),
+              cardLine((r.cards as SurfaceCard[])[0], savedPictures(r.pictures).pictures),
           })),
       redact: async (text) => (await this.hub()).redactVaultValues(text),
       announce: (read) =>

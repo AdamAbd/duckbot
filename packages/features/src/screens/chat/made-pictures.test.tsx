@@ -85,6 +85,14 @@ it("keeps the frame when the picture replaces it, and shows who gets the descrip
 it("says when the vendor also gets a picture", () => {
   show([{ ...MAKING, vendor: "google", edit: true }]);
   expect(screen.getByText("Google gets your picture and description.")).toBeTruthy();
+  // A Group shows only the end of the call.
+  cleanup();
+  show([
+    { ...READY, vendor: "google", edit: true },
+    { ...FAILED, id: "pic_2", vendor: "google", edit: true },
+  ]);
+  expect(screen.getByText("Google got your picture.")).toBeTruthy();
+  expect(screen.getByText("The service did not answer. Vendor: Google.")).toBeTruthy();
 });
 
 it("downloads the picture, opens it, and makes it again with one press", async () => {
@@ -119,6 +127,8 @@ it("keeps the picture and says why a new one did not come", async () => {
   show([{ ...READY, attempt: 2, message: "The service did not answer." }]);
   expect(await screen.findByRole("img", { name: "Picture" })).toBeTruthy();
   expect(screen.getByRole("alert").textContent).toBe("The service did not answer.");
+  // The failed call can be with another vendor than the picture.
+  expect(screen.queryByText("Made with OpenAI")).toBeNull();
 });
 
 it("numbers more pictures", () => {
@@ -153,7 +163,9 @@ it("offers `Choose Model` and `Not now` without an Image Model", async () => {
 });
 
 it("keeps only `Download` in an archived conversation", async () => {
-  show([READY, { ...FAILED, id: "pic_2" }], { archived: true });
+  show([READY, { ...FAILED, id: "pic_2" }, { ...MAKING, id: "pic_3", state: "no_model", vendor: null }], {
+    archived: true,
+  });
   await screen.findByRole("img", { name: "Picture" });
   expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([
     "Open Picture",

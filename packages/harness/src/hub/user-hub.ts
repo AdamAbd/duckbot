@@ -1369,7 +1369,7 @@ export class UserHub extends Agent<HarnessEnv> {
     });
   }
 
-  /** The quality and the shapes of an Image Model. OpenRouter gives its list, also without the key of the User. */
+  /** The quality and the shapes of an Image Model. OpenRouter gives its list with the key of the User. */
   async pictureOptions(raw: unknown): Promise<PictureOptions> {
     return rpc(async () => {
       const ref = ModelRef.parse(raw);

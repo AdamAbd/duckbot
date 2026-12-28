@@ -207,7 +207,7 @@ Decisions for [#220](https://github.com/AdamAbd/duckbot/issues/220) (29 December
 - The providers are OpenAI, Google, and OpenRouter. The server refuses an Image Model of a different provider.
 - A made picture has a maximum of 20 MB. Duck Bot does not save a larger one, and the chat shows a message. The limit of 5 MB for files that the User attaches does not change.
 - Quality and shape are part of the choice. `Auto` sends no option, so the vendor decides. Duck Bot does not send a saved option that the Model does not have.
-- OpenAI and Google have no list of options, so the options are in `packages/domain/src/pictures.ts`. OpenRouter gives a list for each Model.
+- OpenAI and Google have no list of options, so the options are in `packages/domain/src/pictures.ts`. OpenRouter gives a list for each Model. When this list does not load, Duck Bot sends no request, because the User could pay for a wrong one.
 - A Bot can make pictures in its own chat, in a Group, in a Channel, and in a Routine. It cannot make them in a Handoff, because the result of a Handoff is text. It also cannot make them in a Heartbeat, a Trigger, or a Run from an email, because text from outside must not spend money.
 - A Coding Agent as the Main Model has no tools of Duck Bot, so it makes no pictures.
 - A picture needs no Approval, because the User asks for it and it changes nothing outside Duck Bot.
@@ -217,7 +217,7 @@ Decisions for [#220](https://github.com/AdamAbd/duckbot/issues/220) (29 December
 - An edit uses a PNG, JPEG, or WebP picture of the same conversation, up to 10 MB.
 - In a Group, Channel, or Thread, the message comes when its pictures are finished. The empty frame shows only in the chat of one Bot.
 - A refusal shows a reason that Duck Bot writes. It never shows or logs the text of the vendor.
-- Usage has one row for each call, also for a call that fails.
+- The tokens of each call count for the Bot in Usage, also when the call fails. Usage does not count the calls.
 - Figma does not show the text about the vendor, and it has no text for a picture that is too large.
 
 Options and stop dates, read on 29 December 2026:

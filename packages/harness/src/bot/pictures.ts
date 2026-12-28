@@ -10,29 +10,28 @@ import {
   pictureInfo,
   shapeSides,
   type ModelRef,
+  type PictureChoice,
   type PictureInfo,
   type PictureView,
 } from "@duckbot/domain";
 import type { TokenUsage } from "@tanstack/ai";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 import { codedError } from "../hub/errors";
 import { errorFields, logEvent } from "../observability/log";
 import type { HarnessTool } from "../tools/types";
-import type { ModelEndpoint, RouterConfig } from "../turn/model-router";
+import type { RouterConfig } from "../turn/model-router";
 import { choiceForCall, makePicture, PictureMemory, PictureProblem, STOPPED_MESSAGE } from "../turn/pictures";
+import type { Access, Endpoint } from "../turn/speech";
 
 type Row = typeof schema.pictures.$inferSelect;
-type Choice = Awaited<ReturnType<typeof choiceForCall>>;
 
 /** The Image Model of the Bot now, with its saved options and its key. */
-export interface ImageModel {
+interface ImageModel extends PictureChoice {
   ref: ModelRef;
-  endpoint: Pick<ModelEndpoint, "baseURL" | "model" | "headers">;
-  access: { apiKey: string; fetch: typeof fetch };
-  quality?: string | undefined;
-  shape?: string | undefined;
+  endpoint: Endpoint;
+  access: Access;
   resolveKey: (url: string) => Promise<string>;
 }
 
@@ -44,7 +43,7 @@ export interface PaidCall {
   end: () => void;
 }
 
-export interface PicturePorts {
+interface PicturePorts {
   db: DrizzleSqliteDODatabase<typeof schema>;
   r2: Pick<R2Bucket, "get" | "head" | "put" | "delete">;
   config: Pick<RouterConfig, "MODEL_BASE_URL">;
@@ -54,7 +53,7 @@ export interface PicturePorts {
   model(): Promise<ImageModel | null>;
   /** The description is saved, so it must not have a Secret. */
   redact(text: string): string;
-  /** One row for each call, also when the vendor counts no tokens. */
+  /** Each call counts for the Bot, also when the vendor counts no tokens. */
   recordUsage(vendor: ModelVendor, usage: TokenUsage | undefined): Promise<void>;
   /** Tell the Surfaces about the pictures of this Turn. */
   changed(runId: string): void;
@@ -65,7 +64,7 @@ export interface PicturePorts {
   background(work: () => Promise<unknown>): void;
 }
 
-export interface MakePicturesInput {
+interface MakePicturesInput {
   runId: string;
   answerId: string;
   ownerId: string;
@@ -77,7 +76,7 @@ export interface MakePicturesInput {
 }
 
 /** For the Model. It has no picture data. */
-export interface MadePictures {
+interface MadePictures {
   pictures: { id: string; state: string }[];
   note: string;
 }
@@ -170,7 +169,7 @@ export class Pictures {
     const model = await this.p.model();
     if (!model) return this.askForModel(input);
     const source = input.edit ? await this.source(input.edit, input.ownerId) : null;
-    let choice: Choice = {};
+    let choice: PictureChoice = {};
     let problem: PictureProblem | null = null;
     try {
       choice = await choiceForCall(this.p.config, model.ref, model, source !== null, model.resolveKey);
@@ -269,7 +268,7 @@ export class Pictures {
   // ------------------------------------------------------------ the one call
 
   /** One request to the vendor for a row with the state `making`. It never throws. */
-  private async run(row: Row, model: ImageModel, choice: Choice, signal: AbortSignal): Promise<void> {
+  private async run(row: Row, model: ImageModel, choice: PictureChoice, signal: AbortSignal): Promise<void> {
     const { ref, endpoint, access } = model;
     const { userId, r2, botId } = this.p;
     let counted: Promise<void> | undefined;
@@ -334,34 +333,36 @@ export class Pictures {
     const key = chatFileKey(userId, row.ownerId, id);
     await r2.put(key, bytes, {
       httpMetadata: { contentType: file.mime },
-      customMetadata: { name: encodeURIComponent(file.name) },
+      customMetadata: { name: encodeURIComponent(file.name), [MADE]: "1" },
     });
-    // The User can delete the message or the Group during the request.
+    // The User can delete the message or the Group during the request. The row is last: nothing waits after it.
+    const wanted = await this.p.isWanted(row.runId).catch(() => true);
     const now = this.row(row.id);
-    const current = now?.state === "making" && now.attempt === row.attempt;
-    if (current && (await this.p.isWanted(row.runId).catch(() => true))) return file;
+    if (wanted && now?.state === "making" && now.attempt === row.attempt) return file;
     await r2.delete(key);
     throw new PictureProblem("failed", STOPPED_MESSAGE);
   }
 
-  /** Not the source of another picture: `Make again` needs it. */
+  /** Only files that a Bot made, and that no picture shows or has as its source: `Make again` needs the source. */
   private async deleteFiles(ownerId: string, ids: string[]): Promise<void> {
     const { db, r2, userId, botId } = this.p;
-    const used = new Set(
-      ids.length === 0
-        ? []
-        : db
-            .select({ id: schema.pictures.sourceFileId })
-            .from(schema.pictures)
-            .where(inArray(schema.pictures.sourceFileId, ids))
-            .all()
-            .map((r) => r.id),
-    );
-    const unused = ids.filter((id) => !used.has(id)).map((id) => chatFileKey(userId, ownerId, id));
-    if (unused.length === 0) return;
-    await r2
-      .delete(unused)
-      .catch((error: unknown) => logEvent("warn", "picture.delete_failed", { botId, ...errorFields(error) }));
+    const { pictures } = schema;
+    const fileId = sql<string | null>`json_extract(${pictures.file}, '$.id')`;
+    try {
+      for (const id of new Set(ids)) {
+        const key = chatFileKey(userId, ownerId, id);
+        // The source of an edit can be a file that the User attached.
+        if (!(await r2.head(key))?.customMetadata?.[MADE]) continue;
+        const used = db
+          .select({ id: pictures.id })
+          .from(pictures)
+          .where(or(eq(pictures.sourceFileId, id), eq(fileId, id)))
+          .get();
+        if (!used) await r2.delete(key);
+      }
+    } catch (error) {
+      logEvent("warn", "picture.delete_failed", { botId, ...errorFields(error) });
+    }
   }
 
   // ----------------------------------------------------------- the User asks
@@ -426,8 +427,8 @@ export class Pictures {
     const row = this.row(id);
     if (!row) return;
     this.pressed.get(id)?.stop();
-    if (row.state !== "no_model") return;
-    this.p.db.delete(schema.pictures).where(eq(schema.pictures.id, id)).run();
+    if (row.state === "no_model") this.p.db.delete(schema.pictures).where(eq(schema.pictures.id, id)).run();
+    // A Group or a Channel that missed the end of a call gets it now.
     this.p.changed(row.runId);
   }
 
@@ -447,7 +448,7 @@ export class Pictures {
     const { pictures } = schema;
     const gone = this.p.db.delete(pictures).where(inArray(pictures.runId, runIds)).returning().all();
     for (const row of gone) this.pressed.get(row.id)?.stop();
-    const files = gone.flatMap((row) => fileOf(row)?.id ?? []);
+    const files = gone.flatMap((row) => [fileOf(row)?.id, row.sourceFileId].filter((id) => id != null));
     const owner = gone[0]?.ownerId;
     if (owner && files.length > 0) this.p.background(() => this.deleteFiles(owner, files));
   }
@@ -465,12 +466,14 @@ export class Pictures {
   }
 }
 
+/** In the metadata of a file in R2: a Bot made it, so it can go away with its picture. */
+const MADE = "made";
 const SOURCE_GONE = "The picture to edit is not there any more.";
 const isPicture = (mime: string | undefined) => MadePictureFile.shape.mime.safeParse(mime).success;
 const fileOf = (row: Row): MadePictureFile | null => MadePictureFile.safeParse(row.file).data ?? null;
 
 /** The frame has its size before the picture comes, so the chat does not move. */
-function frameOf(ref: ModelRef, { shape }: Choice, source: Source | null): { width: number; height: number } {
+function frameOf(ref: ModelRef, { shape }: PictureChoice, source: Source | null): { width: number; height: number } {
   const sides = shapeSides(shape) ?? source;
   if (sides) return { width: sides.width, height: sides.height };
   // Google makes a square without a shape. OpenAI and OpenRouter select one from the description.

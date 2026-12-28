@@ -7,6 +7,7 @@ import {
   VENDOR_LABELS,
   type ModelRef,
   type ModelVendor,
+  type PictureChoice,
   type PictureInfo,
   type PictureOptions,
 } from "@duckbot/domain";
@@ -22,25 +23,20 @@ import {
 import { BaseImageAdapter } from "@tanstack/ai/adapters";
 import { createOpenaiImage } from "@tanstack/ai-openai";
 import { z } from "zod";
-import { resolveAdvancedEndpoint, type ModelEndpoint, type RouterConfig } from "./model-router";
+import { resolveAdvancedEndpoint, type RouterConfig } from "./model-router";
 import { classifyProviderFailure } from "./provider-problem";
+import type { Access, Endpoint } from "./speech";
 
 /** The best quality can need some minutes. */
-export const PICTURE_TIMEOUT_MS = 300_000;
+const PICTURE_TIMEOUT_MS = 300_000;
 const LIST_TIMEOUT_MS = 10_000;
 /** The largest picture as Base64, and some space for the other fields. More does not go into memory. */
 const MAX_ANSWER_BYTES = 4 * Math.ceil(MAX_MADE_PICTURE_BYTES / 3) + 1024 * 1024;
 
-type Endpoint = Pick<ModelEndpoint, "baseURL" | "model" | "headers">;
-interface Access {
-  apiKey: string;
-  fetch: typeof fetch;
-}
-
 // ------------------------------------------------------------ what a Model can do
 
 /** `makes`: it needs no picture. `edits`: it takes a picture. */
-export interface PictureModel extends PictureOptions {
+interface PictureModel extends PictureOptions {
   makes: boolean;
   edits: boolean;
 }
@@ -113,13 +109,8 @@ const tokens = z.number().int().min(0).catch(0);
 const usageOf = (promptTokens: number, completionTokens: number) =>
   buildBaseUsage({ promptTokens, completionTokens, totalTokens: promptTokens + completionTokens });
 
-interface Choice {
-  quality?: string;
-  shape?: string;
-}
-
 /** One POST request for one picture. An error never has the text of the vendor. */
-abstract class PictureAdapter extends BaseImageAdapter<string, Choice> {
+abstract class PictureAdapter extends BaseImageAdapter<string, PictureChoice> {
   constructor(
     protected readonly endpoint: Endpoint,
     protected readonly access: Access,
@@ -169,7 +160,7 @@ const OpenRouterAnswer = z.object({
 class OpenRouterPictures extends PictureAdapter {
   readonly name = "openrouter";
 
-  async generateImages({ prompt, modelOptions = {}, abortSignal }: ImageGenerationOptions<Choice>) {
+  async generateImages({ prompt, modelOptions = {}, abortSignal }: ImageGenerationOptions<PictureChoice>) {
     const { text, images } = inputOf(prompt);
     const { quality, shape } = modelOptions;
     const body = await this.post(
@@ -220,7 +211,7 @@ const GoogleAnswer = z.object({
 class GooglePictures extends PictureAdapter {
   readonly name = "google";
 
-  async generateImages({ prompt, modelOptions = {}, abortSignal }: ImageGenerationOptions<Choice>) {
+  async generateImages({ prompt, modelOptions = {}, abortSignal }: ImageGenerationOptions<PictureChoice>) {
     const { text, images } = inputOf(prompt);
     const { quality, shape } = modelOptions;
     // The chat API of Google has its own path, and AI Gateway needs the version.
@@ -259,7 +250,7 @@ class GooglePictures extends PictureAdapter {
 /** The shapes of OpenAI are these sizes. */
 const OPENAI_SIZES: Record<string, string> = { "1:1": "1024x1024", "3:2": "1536x1024", "2:3": "1024x1536" };
 
-function requestFor(ref: ModelRef, endpoint: Endpoint, access: Access, { quality, shape }: Choice) {
+function requestFor(ref: ModelRef, endpoint: Endpoint, access: Access, { quality, shape }: PictureChoice) {
   if (ref.vendor === "openrouter" || ref.vendor === "google") {
     const Adapter = ref.vendor === "google" ? GooglePictures : OpenRouterPictures;
     const adapter: AnyImageAdapter = new Adapter(endpoint, access);
@@ -374,17 +365,31 @@ const tooLarge = () =>
 
 // ------------------------------------------------------------------ one picture
 
-/** One picture at a time is in memory: a Durable Object has 128 MB, and an answer has at most four pictures. */
+/**
+ * At most one picture to edit and one answer are in memory: a Durable Object has 128 MB, and an answer has at most four
+ * pictures. They wait apart: a paid answer must not wait until the vendor finished the edit of another picture.
+ */
 export class PictureMemory {
-  private last: Promise<unknown> = Promise.resolve();
+  private readonly last = { source: Promise.resolve(), answer: Promise.resolve() };
 
-  /** Call the result when the bytes are not in memory any more. */
-  async enter(): Promise<() => void> {
-    const before = this.last;
+  /** Call the result when the bytes are not in memory any more. A stop ends the wait. */
+  async enter(what: "source" | "answer", signal: AbortSignal): Promise<() => void> {
+    const before = this.last[what];
     let leave = () => {};
-    this.last = new Promise<void>((resolve) => (leave = resolve));
-    await before;
-    return leave;
+    this.last[what] = new Promise<void>((resolve) => (leave = resolve));
+    let stop = () => {};
+    const stopped = new Promise<never>((_resolve, reject) => (stop = () => reject(signal.reason)));
+    signal.addEventListener("abort", stop, { once: true });
+    try {
+      signal.throwIfAborted();
+      await Promise.race([before, stopped]);
+      return leave;
+    } catch (error) {
+      void before.then(leave);
+      throw error;
+    } finally {
+      signal.removeEventListener("abort", stop);
+    }
   }
 }
 
@@ -405,7 +410,7 @@ function limited(res: Response, max: number, onLimit: () => void): Response {
   return new Response(res.body?.pipeThrough(count) ?? null, { status: res.status, headers });
 }
 
-export interface PictureJob extends Choice {
+interface PictureJob extends PictureChoice {
   prompt: string;
   /** An edit: reads the picture that the vendor gets. It is in memory only during the request. */
   source?: () => Promise<{ bytes: ArrayBuffer; mime: string }>;
@@ -426,7 +431,7 @@ export async function makePicture<T>(
   job: PictureJob,
   save: (bytes: Uint8Array, info: PictureInfo) => Promise<T>,
 ): Promise<T> {
-  let entered: Promise<() => void> | undefined;
+  const leaves: (() => void)[] = [];
   let sent = false;
   let answered = false;
   let problem: PictureProblem | null = null;
@@ -443,8 +448,7 @@ export async function makePicture<T>(
       return new Response(text, { status: res.status, headers: { "content-type": "application/json" } });
     }
     answered = true;
-    entered ??= memory.enter();
-    await entered;
+    leaves.push(await memory.enter("answer", init?.signal ?? job.signal));
     return limited(res, MAX_ANSWER_BYTES, () => (problem = tooLarge()));
   };
   const usageOnce = (usage: TokenUsage | undefined) => {
@@ -453,9 +457,7 @@ export async function makePicture<T>(
   try {
     let source: { bytes: ArrayBuffer; mime: string } | undefined;
     if (job.source) {
-      entered = memory.enter();
-      await entered;
-      job.signal.throwIfAborted();
+      leaves.push(await memory.enter("source", job.signal));
       source = await job.source();
     }
     const { adapter, modelOptions } = requestFor(ref, endpoint, { ...access, fetch: send as typeof fetch }, job);
@@ -493,24 +495,23 @@ export async function makePicture<T>(
       problem ?? new PictureProblem("failed", answered ? "The service sent no picture." : "The service did not answer.")
     );
   } finally {
-    // The answer can still be on its way after a stop.
-    void entered?.then((leave) => leave());
+    for (const leave of leaves) leave();
   }
 }
 
-/** The saved options that the Model has. Without the list of OpenRouter, the vendor says if an option is good. */
+/** The saved options that the Model has. Without the list of OpenRouter there is no request: the User could pay for a wrong one. */
 export async function choiceForCall(
   config: Pick<RouterConfig, "MODEL_BASE_URL">,
   ref: ModelRef,
-  saved: { quality?: string | undefined; shape?: string | undefined },
+  saved: PictureChoice,
   edit: boolean,
   resolveKey: (url: string) => Promise<string>,
-): Promise<Choice> {
+): Promise<PictureChoice> {
   let model: PictureModel | null;
   try {
     model = await pictureModel(config, ref, resolveKey);
   } catch {
-    return { ...(saved.quality ? { quality: saved.quality } : {}), ...(saved.shape ? { shape: saved.shape } : {}) };
+    throw new PictureProblem("failed", "Duck Bot could not check what this Image Model can do. Nothing was sent.");
   }
   // Before the request, so the User pays nothing.
   if (!model)

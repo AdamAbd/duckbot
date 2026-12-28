@@ -35,7 +35,7 @@ import {
   firstLine,
   mergeFileStates,
   messageNotes,
-  picturesOf,
+  savedPictures,
   quoteToSave,
   resultCards,
   sameQuote,
@@ -297,7 +297,7 @@ export class ChannelEngine {
       cards: (r.cards as SurfaceCard[]) ?? [],
       ...(quote ? { quote: { ...quote, ...(quoteName ? { name: quoteName } : {}) } } : {}),
       ...(reactions.length > 0 ? { reactions: reactionViews(reactions, (id) => this.formerName(id)) } : {}),
-      ...picturesOf(r.pictures),
+      ...savedPictures(r.pictures),
       ...(r.hasSteps && r.runId ? { stepsOf: r.runId } : {}),
       createdAt: new Date(r.createdAt).toISOString(),
     };
@@ -788,7 +788,7 @@ export class ChannelEngine {
     const answered = posts.map((p) => p.botId).lastIndexOf(botId);
     const lines = posts.map((p, i) => ({
       speaker: name(p),
-      text: withPictureIds(p.markdown, picturesOf(p.pictures).pictures),
+      text: withPictureIds(p.markdown, savedPictures(p.pictures).pictures),
       files: filesOf(p),
       answered: i < answered,
       notes: messageNotes({ quote: savedQuote(p.quote) ?? undefined }, reactions.get(p.id), reader),

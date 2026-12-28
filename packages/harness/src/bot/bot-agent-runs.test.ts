@@ -185,7 +185,10 @@ function setup() {
     first: async () => null,
     run: async () => ({ success: true }),
   };
-  const files = new Map<string, () => { body: string | Uint8Array<ArrayBuffer>; mime: string }>();
+  const files = new Map<
+    string,
+    () => { body: string | Uint8Array<ArrayBuffer>; mime: string; customMetadata?: Record<string, string> }
+  >();
   /** Installed Skills. The files are in `files`. */
   const skills = new Map<string, { name: string; r2_prefix: string; files: string }>();
   const skillStatement = {
@@ -216,13 +219,20 @@ function setup() {
       },
     },
     R2: {
-      put: async (key: string, body: unknown, options?: { httpMetadata?: { contentType?: string } }) => {
+      put: async (
+        key: string,
+        body: unknown,
+        options?: Pick<R2PutOptions, "customMetadata"> & { httpMetadata?: { contentType?: string } },
+      ) => {
         const mime = options?.httpMetadata?.contentType ?? "";
-        if (body instanceof Uint8Array) files.set(key, () => ({ body: new Uint8Array(body), mime }));
+        const customMetadata = options?.customMetadata ?? {};
+        if (body instanceof Uint8Array) files.set(key, () => ({ body: new Uint8Array(body), mime, customMetadata }));
       },
       head: async (key: string) => {
         const stored = files.get(key)?.();
-        return stored ? { size: stored.body.length, httpMetadata: { contentType: stored.mime } } : null;
+        if (!stored) return null;
+        const { body, mime, customMetadata } = stored;
+        return { size: body.length, httpMetadata: { contentType: mime }, customMetadata };
       },
       delete: async (keys: string | string[]) => {
         for (const key of [keys].flat()) files.delete(key);
@@ -729,6 +739,7 @@ describe("Pictures (#220)", () => {
     redirect: unknown;
     signal: AbortSignal | null | undefined;
   }
+  const list = { fails: false };
   function start(
     image: object | null,
     answer: (request: Sent, index: number) => Response | Promise<Response> = () => openaiAnswer(),
@@ -736,7 +747,7 @@ describe("Pictures (#220)", () => {
     const t = setup();
     const requests: Sent[] = [];
     vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
-      if (String(url).endsWith("/images/models")) return models();
+      if (String(url).endsWith("/images/models")) return list.fails ? new Response("", { status: 502 }) : models();
       const request: Sent = {
         url: String(url),
         headers: new Headers(init.headers),
@@ -785,7 +796,10 @@ describe("Pictures (#220)", () => {
   }
   const logs = () =>
     JSON.stringify([console.log, console.info, console.warn, console.error].map((log) => vi.mocked(log).mock?.calls));
-  afterEach(() => void vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    list.fails = false;
+  });
 
   it("makes one picture with OpenAI, saves it, and counts the call for the Bot", async () => {
     const { madeBy, requests, files, seen, usage, storage } = start(openai);
@@ -859,6 +873,15 @@ describe("Pictures (#220)", () => {
     await madeBy();
     expect(requests[0]!.body).not.toHaveProperty("quality");
     expect(requests[0]!.body).not.toHaveProperty("size");
+  });
+
+  it("sends nothing when it cannot check the options of the Model", async () => {
+    const { madeBy, requests } = start(openrouter);
+    list.fails = true;
+    const [picture] = await madeBy();
+    expect(picture).toMatchObject({ state: "failed" });
+    expect(picture!.message).toContain("Nothing was sent");
+    expect(requests).toEqual([]);
   });
 
   it("uses the own Model of the Bot, also `None`", async () => {
@@ -1064,6 +1087,76 @@ describe("Pictures (#220)", () => {
     expect(requests[1]!.signal!.aborted).toBe(true);
   });
 
+  it("a paid picture does not wait for a slow edit, and a stop ends an edit that waits", async () => {
+    const { bot, ask, madeBy, shown, requests } = start(openai, (request, i) =>
+      i === 2 ? hangs(request) : openaiAnswer(),
+    );
+    const [first] = await madeBy();
+    const [edited] = await madeBy({ edit: first!.id });
+    await bot.makePictureAgain(edited!.id, 1);
+    await vi.waitFor(() => expect(requests).toHaveLength(3));
+    expect((await madeBy())[0]!.state).toBe("ready");
+    // The next edit waits for the slow one, before its request.
+    const waits = ask({ edit: first!.id });
+    await vi.waitFor(async () => expect((await shown(waits))[0]?.state).toBe("making"));
+    await bot.stopRun(waits);
+    await vi.waitFor(async () => expect((await shown(waits))[0]!.state).toBe("failed"));
+    expect(requests).toHaveLength(4);
+    await bot.closePicture(edited!.id);
+  });
+
+  /** `Retry` of the last answer. The new answer has no picture. */
+  const retry = async (t: ReturnType<typeof setup>, bot: InstanceType<typeof BotAgent>, runId: string) => {
+    t.obey.call = null;
+    const question = (await bot.listMessages()).filter((m) => m.role === "user").at(-1)!;
+    await bot.onMessage(
+      { id: "c1", send: () => {} } as never,
+      JSON.stringify({
+        threadId: "main",
+        runId,
+        messages: [{ id: "m", role: "user", content: "again", parts: [{ type: "text", content: "again" }] }],
+        tools: [],
+        context: [],
+        state: {},
+        forwardedProps: { duckbot: { action: "retry", messageId: question.id } },
+      }),
+    );
+    await vi.waitFor(() => expect(t.turn(runId)?.status).toBe("done"));
+  };
+
+  it("`Retry` deletes the pictures of the old answer, and a source that nothing uses now", async () => {
+    const { t, bot, madeBy, files, pictures } = start(openai);
+    const [first] = await madeBy();
+    await madeBy({ edit: first!.id });
+    // The new picture replaces the first one, but the edit still needs the earlier file.
+    await bot.makePictureAgain(first!.id, 1);
+    await vi.waitFor(() => expect(pictures()).toHaveLength(3));
+    await retry(t, bot, "run_retry_1");
+    await vi.waitFor(() => expect(pictures()).toHaveLength(1));
+    // A file that the User attached stays.
+    const attached = crypto.randomUUID();
+    const key = chatFileKey("user_1", "bot_1", attached);
+    files.set(key, () => ({ body: new Uint8Array(png(10, 20)), mime: "image/png" }));
+    await madeBy({ edit: attached });
+    expect(pictures()).toHaveLength(3);
+    await retry(t, bot, "run_retry_2");
+    await vi.waitFor(() => expect(pictures()).toHaveLength(2));
+    expect(files.has(key)).toBe(true);
+  });
+
+  it("`Retry` after a restart also deletes the pictures of the answer that ended", async () => {
+    const { t, ask, shown, pictures } = start(openai, (request, i) => (i === 0 ? openaiAnswer() : hangs(request)));
+    const runId = ask({ count: 2 });
+    await vi.waitFor(async () => expect((await shown(runId)).map((p) => p.state).sort()).toEqual(["making", "ready"]));
+    const bot = t.boot();
+    await vi.waitFor(async () =>
+      expect((await shown(runId, bot)).map((p) => p.state).sort()).toEqual(["failed", "ready"]),
+    );
+    await retry(t, bot, "run_retry");
+    expect(await shown(runId, bot)).toEqual([]);
+    await vi.waitFor(() => expect(pictures()).toEqual([]));
+  });
+
   it("a restart makes no paid picture a second time", async () => {
     const { t, ask, shown, requests } = start(openai, () => new Promise<Response>(() => {}));
     const runId = ask();
@@ -1094,6 +1187,24 @@ describe("Pictures (#220)", () => {
         pictures: [{ id: picture!.id, state: "ready", attempt: 2 }],
       }),
     );
+  });
+
+  it("tells the Group about the new picture also when the Group did not answer", async () => {
+    const { t, bot, group, groupEvents } = start(openai);
+    t.obey.call = { name: "make_pictures", input: { prompt: PROMPT } };
+    await bot.startSurfaceRun(groupRun("run_g", "Make a picture"));
+    const ended = await vi.waitFor(() => {
+      const event = groupEvents.find((e) => e.type === "ended");
+      expect(event).toBeDefined();
+      return event as Extract<SurfaceRunEvent, { type: "ended" }>;
+    });
+    // Both events of `Make again` fail one time.
+    group.failures = 2;
+    await bot.makePictureAgain(ended.pictures![0]!.id, 1);
+    const states = () => groupEvents.flatMap((e) => (e.type === "pictures" ? e.pictures.map((p) => p.state) : []));
+    await vi.waitFor(() => expect(states()).toHaveLength(2), { timeout: 3_000 });
+    // The late `making` has the state of now, so it does not hide the new picture.
+    expect(states()).toEqual(["ready", "ready"]);
   });
 
   it("does not offer pictures to work that the User did not ask for", async () => {

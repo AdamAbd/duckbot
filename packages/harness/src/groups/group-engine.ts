@@ -30,7 +30,7 @@ import {
   firstLine,
   mergeFileStates,
   messageNotes,
-  picturesOf,
+  savedPictures,
   quoteToSave,
   resultCards,
   sameQuote,
@@ -293,7 +293,7 @@ export class GroupEngine {
         chips: (r.chips as string[]) ?? [],
         ...quoteOf(r.quote),
         ...(reactions.has(r.id) ? { reactions: reactionViews(reactions.get(r.id)!, formerName) } : {}),
-        ...picturesOf(r.pictures),
+        ...savedPictures(r.pictures),
         ...(r.hasSteps && r.runId ? { stepsOf: r.runId } : {}),
         createdAt: new Date(r.createdAt).toISOString(),
       }));

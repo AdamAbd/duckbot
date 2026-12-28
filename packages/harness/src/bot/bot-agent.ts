@@ -1924,7 +1924,12 @@ export class BotAgent extends Agent<HarnessEnv> {
       .all()
       // The late answer of an email Run belongs to its card, not to this message.
       .filter((m) => !m.runId || this.turnOrigin(m.runId) !== "email");
-    const runIds = [...new Set(later.map((m) => m.runId).filter((r): r is string => !!r))];
+    const runIds = [
+      ...new Set([
+        ...later.map((m) => m.runId).filter((r): r is string => !!r),
+        ...this.turnsWithPicturesAfter(threadId, messageId),
+      ]),
+    ];
     for (const runId of runIds) {
       this.closeWaitingTurnIfAny(runId);
       this.db.delete(schema.workSteps).where(eq(schema.workSteps.runId, runId)).run();
@@ -1937,6 +1942,24 @@ export class BotAgent extends Agent<HarnessEnv> {
     }
     void this.conversationChanged();
     return { messageIds: later.map((m) => m.id), runIds };
+  }
+
+  /** A Turn that a restart ended has no message, but its pictures are there. */
+  private turnsWithPicturesAfter(threadId: string, messageId: string): string[] {
+    const { messages, pictures, turns } = schema;
+    const message = this.db
+      .select({ createdAt: messages.createdAt })
+      .from(messages)
+      .where(eq(messages.id, messageId))
+      .get();
+    if (!message) return [];
+    return this.db
+      .selectDistinct({ runId: turns.runId })
+      .from(turns)
+      .innerJoin(pictures, eq(pictures.runId, turns.runId))
+      .where(and(eq(turns.threadId, threadId), gte(turns.startedAt, message.createdAt), ne(turns.origin, "email")))
+      .all()
+      .map((t) => t.runId);
   }
 
   private turnOrigin(runId: string): RunOrigin | undefined {
@@ -3735,14 +3758,15 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   /**
-   * Report Surface Run progress to the Surface that asked for it. Fire and forget. The `ended`
-   * event gets two more attempts: without it the Surface waits for this Bot forever.
+   * Report Surface Run progress to the Surface that asked for it. Fire and forget. The `ended` and
+   * `pictures` events get two more attempts: without them the Surface waits for this Bot forever.
    */
-  private notifySurface(runId: string, event: SurfaceRunEvent): void {
+  private notifySurface(runId: string, event: SurfaceRunEvent, latest = () => event): void {
     const surface = this.surfaceOf(runId);
     if (!surface) return;
     const root = this.rootRunId(runId);
-    const value = { ...event, runId: root } as SurfaceRunEvent;
+    // For each attempt: a late one must not bring back an earlier state.
+    const value = () => ({ ...latest(), runId: root }) as SurfaceRunEvent;
     const { userId, botId } = this.ids;
     const send = async () => {
       // M8 email Runs report on Desk (proactivity engine); the reply is the `send_email` tool.
@@ -3750,16 +3774,16 @@ export class BotAgent extends Agent<HarnessEnv> {
       if (surface.kind === "delegation") {
         const from = (surface.stored.meta as { fromBotId?: unknown }).fromBotId;
         if (typeof from !== "string") return;
-        await (await this.peerStub(from)).delegationEvent(surface.targetId, value);
+        await (await this.peerStub(from)).delegationEvent(surface.targetId, value());
       } else if (surface.kind === "group") {
         const ns = this.env.GroupDO as unknown as DurableObjectNamespace<GroupDO>;
-        await (await getAgentByName(ns, groupObjectName(userId, surface.targetId))).surfaceEvent(value);
+        await (await getAgentByName(ns, groupObjectName(userId, surface.targetId))).surfaceEvent(value());
       } else {
-        await (await this.channelStub(surface.targetId)).surfaceEvent(value);
+        await (await this.channelStub(surface.targetId)).surfaceEvent(value());
       }
     };
     const delivery = (async () => {
-      const delays = event.type === "ended" ? [500, 5000] : [];
+      const delays = event.type === "ended" || event.type === "pictures" ? [500, 5000] : [];
       for (;;) {
         try {
           return await send();
@@ -4128,8 +4152,13 @@ export class BotAgent extends Agent<HarnessEnv> {
         // The end of a Turn that works now tells its Surface.
         if (this.active.has(runId)) return;
         // Each picture of the Run: a message can have the pictures of an earlier Turn, before an Approval.
-        const pictures = this.runTurns(this.rootRunId(runId)).flatMap((t) => t.pictures ?? []);
-        this.notifySurface(runId, { type: "pictures", runId, botId: this.ids.botId, pictures });
+        const latest = (): SurfaceRunEvent => ({
+          type: "pictures",
+          runId,
+          botId: this.ids.botId,
+          pictures: this.runTurns(this.rootRunId(runId)).flatMap((t) => t.pictures ?? []),
+        });
+        this.notifySurface(runId, latest(), latest);
       },
       isWanted: (runId) => this.isWanted(runId),
       paidCall: () => this.paidCall(),

@@ -136,14 +136,14 @@ export function withPictureIds(text: string, pictures: readonly PictureView[] = 
 }
 
 /** The saved pictures of a message, for its view. */
-export function picturesOf(saved: unknown): { pictures?: PictureView[] } {
+export function savedPictures(saved: unknown): { pictures?: PictureView[] } {
   const pictures = PictureViews.parse(saved ?? undefined);
   return pictures?.length ? { pictures } : {};
 }
 
 /** The pictures of a message after a change, or `null` when it has none of them. */
 export function changedPictures(saved: unknown, pictures: readonly PictureView[]): PictureView[] | null {
-  const { pictures: before = [] } = picturesOf(saved);
+  const { pictures: before = [] } = savedPictures(saved);
   const next = before.flatMap((old) => {
     const now = pictures.find((p) => p.id === old.id);
     // The User closed the card. The event has each picture of the Run that is left.

@@ -253,7 +253,7 @@ it("edits a picture of this chat only", async () => {
   const [picture] = await lastPictures();
   ask({ prompt: "Make the duck blue", edit: picture!.id });
   await until(
-    `${ANSWER}?.innerText.includes("Made with OpenAI") && document.querySelectorAll('[data-slot="chat-pictures"]').length === 2`,
+    `${ANSWER}?.innerText.includes("OpenAI got your picture.") && document.querySelectorAll('[data-slot="chat-pictures"]').length === 2`,
   );
   await states("ready");
   expect(vendorCalls).toHaveLength(3);

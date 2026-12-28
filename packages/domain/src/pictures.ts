@@ -61,11 +61,14 @@ export function fixedPictureOptions(ref: ModelRef): PictureOptions | null {
   return FIXED[ref.vendor]?.find(([model]) => model.test(ref.model))?.[1] ?? { quality: [], shape: [] };
 }
 
+/** What the User selected for one Image Model. Absent: `Auto`. */
+export interface PictureChoice {
+  quality?: string | undefined;
+  shape?: string | undefined;
+}
+
 /** The saved options that the Model has. An option of an earlier Model is not in the request. */
-export function pictureOptionsInUse(
-  options: PictureOptions,
-  saved: { quality?: string | undefined; shape?: string | undefined },
-): { quality?: string; shape?: string } {
+export function pictureOptionsInUse(options: PictureOptions, saved: PictureChoice): PictureChoice {
   const has = (list: readonly string[], value: string | undefined) => (value && list.includes(value) ? value : null);
   const quality = has(options.quality, saved.quality);
   const shape = has(options.shape, saved.shape);

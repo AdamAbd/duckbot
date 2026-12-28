@@ -10,16 +10,18 @@ import { useOpenSettings } from "./problem-card";
 const isPressed = (picture: PictureView) => picture.attempt > 1;
 
 /** Which vendor gets the words of the User, and the picture of an edit. */
-function vendorNote({ vendor, edit, state }: PictureView): string | undefined {
-  if (!vendor) return undefined;
+function vendorNote({ vendor, edit, state, message }: PictureView): string | undefined {
+  // With a message, the last call failed. The picture is from an earlier one, maybe with another vendor.
+  if (!vendor || (state === "ready" && message)) return undefined;
   const name = VENDOR_LABELS[vendor];
-  if (state !== "making") return `Made with ${name}`;
+  // A Group shows only the finished picture, so the note must still say that the vendor got the picture.
+  if (state !== "making") return edit ? `${name} got your picture.` : `Made with ${name}`;
   return edit ? `${name} gets your picture and description.` : `${name} gets your description.`;
 }
 
 /**
  * The pictures that a Bot made for one answer (Figma 21.03 B41–B47). `bot`: the slug of the Bot, or `undefined` when it
- * is gone or the conversation is archived. Then only `Download` and `Copy` stay.
+ * is gone or the conversation is archived. Then only `Download` and `Copy` stay, and nothing offers a new call.
  */
 export function MadePictures({
   bot,
@@ -44,7 +46,7 @@ export function MadePictures({
     ...new Map(pictures.flatMap((p) => (p.state === "refused" ? [[p.message, p] as const] : []))).values(),
   ];
   const failed = pictures.filter((p) => p.state === "failed");
-  const noModel = pictures.find((p) => p.state === "no_model");
+  const noModel = bot ? pictures.find((p) => p.state === "no_model") : undefined;
   return (
     <>
       {frames.length > 0 ? (
@@ -68,7 +70,11 @@ export function MadePictures({
         <ErrorCard
           key={picture.id}
           title="The image was not made"
-          description={picture.message ?? "The service did not answer."}
+          description={[
+            picture.message ?? "The service did not answer.",
+            // An edit sends a picture of the User, so the card also names the vendor.
+            ...(picture.edit && picture.vendor ? [`Vendor: ${VENDOR_LABELS[picture.vendor]}.`] : []),
+          ].join(" ")}
           {...(bot ? { onRetry: () => press(picture, true) } : {})}
         />
       ))}
@@ -84,7 +90,7 @@ export function MadePictures({
           title="Choose an image Model first"
           description="Your Bots can’t make images yet."
           primaryAction={{ label: "Choose Model", onAction: () => openSettings("models") }}
-          {...(bot ? { secondaryAction: { label: "Not now", onAction: () => press(noModel, false) } } : {})}
+          secondaryAction={{ label: "Not now", onAction: () => press(noModel, false) }}
         />
       ) : null}
     </>
