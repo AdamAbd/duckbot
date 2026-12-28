@@ -454,6 +454,9 @@ export function createApiClient(options: ApiClientOptions) {
     // ---- Custom MCP ----
     listMcpServers: () => call("listMcpServers"),
     addMcpServer: (body: RouteBody<"addMcpServer">) => call("addMcpServer", { body }),
+    getMcpSignIn: (id: string) => call("getMcpSignIn", { params: { id } }),
+    finishMcpSignIn: (body: RouteBody<"finishMcpSignIn">) => call("finishMcpSignIn", { body }),
+    cancelMcpSignIn: (id: string) => call("cancelMcpSignIn", { params: { id } }),
     confirmMcpTools: (id: string, body: RouteBody<"confirmMcpTools">) =>
       call("confirmMcpTools", { params: { id }, body }),
     refreshMcpServer: (id: string) => call("refreshMcpServer", { params: { id } }),

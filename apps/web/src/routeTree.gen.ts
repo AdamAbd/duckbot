@@ -32,6 +32,7 @@ import { Route as ApiSkillsRouteImport } from './routes/api/skills'
 import { Route as ApiTasksRouteImport } from './routes/api/tasks'
 import { Route as ApiUsageRouteImport } from './routes/api/usage'
 import { Route as DesktopSignedInRouteImport } from './routes/desktop.signed-in'
+import { Route as McpSignedInRouteImport } from './routes/mcp.signed-in'
 import { Route as ApiAppsToolkitRouteImport } from './routes/api/apps.$toolkit'
 import { Route as ApiAppsRefreshRouteImport } from './routes/api/apps.refresh'
 import { Route as ApiAppsWebhookRouteImport } from './routes/api/apps.webhook'
@@ -47,6 +48,9 @@ import { Route as ApiDevEmailRouteImport } from './routes/api/dev.email'
 import { Route as ApiGenuiFormsRouteImport } from './routes/api/genui.forms'
 import { Route as ApiGroupsGroupRouteImport } from './routes/api/groups.$group'
 import { Route as ApiMcpIdRouteImport } from './routes/api/mcp.$id'
+import { Route as ApiMcpCallbackRouteImport } from './routes/api/mcp.callback'
+import { Route as ApiMcpClientMetadataRouteImport } from './routes/api/mcp.client-metadata'
+import { Route as ApiMcpSignInsRouteImport } from './routes/api/mcp.sign-ins'
 import { Route as ApiNotificationsDevicesRouteImport } from './routes/api/notifications.devices'
 import { Route as ApiNotificationsSubscriptionsRouteImport } from './routes/api/notifications.subscriptions'
 import { Route as ApiNotificationsVapidKeyRouteImport } from './routes/api/notifications.vapid-key'
@@ -105,6 +109,7 @@ import { Route as ApiGroupsGroupSummaryRouteImport } from './routes/api/groups.$
 import { Route as ApiGroupsGroupWsTicketRouteImport } from './routes/api/groups.$group.ws-ticket'
 import { Route as ApiMcpIdRefreshRouteImport } from './routes/api/mcp.$id.refresh'
 import { Route as ApiMcpIdToolsRouteImport } from './routes/api/mcp.$id.tools'
+import { Route as ApiMcpSignInsIdRouteImport } from './routes/api/mcp.sign-ins.$id'
 import { Route as ApiSettingsModelsCatalogRouteImport } from './routes/api/settings.models.catalog'
 import { Route as ApiSettingsModelsFavoritesRouteImport } from './routes/api/settings.models.favorites'
 import { Route as ApiSettingsVendorsVendorRouteImport } from './routes/api/settings.vendors.$vendor'
@@ -261,6 +266,11 @@ const DesktopSignedInRoute = DesktopSignedInRouteImport.update({
   path: '/desktop/signed-in',
   getParentRoute: () => rootRouteImport,
 } as any)
+const McpSignedInRoute = McpSignedInRouteImport.update({
+  id: '/mcp/signed-in',
+  path: '/mcp/signed-in',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiAppsToolkitRoute = ApiAppsToolkitRouteImport.update({
   id: '/$toolkit',
   path: '/$toolkit',
@@ -334,6 +344,21 @@ const ApiGroupsGroupRoute = ApiGroupsGroupRouteImport.update({
 const ApiMcpIdRoute = ApiMcpIdRouteImport.update({
   id: '/$id',
   path: '/$id',
+  getParentRoute: () => ApiMcpRoute,
+} as any)
+const ApiMcpCallbackRoute = ApiMcpCallbackRouteImport.update({
+  id: '/callback',
+  path: '/callback',
+  getParentRoute: () => ApiMcpRoute,
+} as any)
+const ApiMcpClientMetadataRoute = ApiMcpClientMetadataRouteImport.update({
+  id: '/client-metadata',
+  path: '/client-metadata',
+  getParentRoute: () => ApiMcpRoute,
+} as any)
+const ApiMcpSignInsRoute = ApiMcpSignInsRouteImport.update({
+  id: '/sign-ins',
+  path: '/sign-ins',
   getParentRoute: () => ApiMcpRoute,
 } as any)
 const ApiNotificationsDevicesRoute = ApiNotificationsDevicesRouteImport.update({
@@ -637,11 +662,17 @@ const ApiMcpIdToolsRoute = ApiMcpIdToolsRouteImport.update({
   path: '/tools',
   getParentRoute: () => ApiMcpIdRoute,
 } as any)
-const ApiSettingsModelsCatalogRoute = ApiSettingsModelsCatalogRouteImport.update({
-  id: '/catalog',
-  path: '/catalog',
-  getParentRoute: () => ApiSettingsModelsRoute,
+const ApiMcpSignInsIdRoute = ApiMcpSignInsIdRouteImport.update({
+  id: '/$id',
+  path: '/$id',
+  getParentRoute: () => ApiMcpSignInsRoute,
 } as any)
+const ApiSettingsModelsCatalogRoute =
+  ApiSettingsModelsCatalogRouteImport.update({
+    id: '/catalog',
+    path: '/catalog',
+    getParentRoute: () => ApiSettingsModelsRoute,
+  } as any)
 const ApiSettingsModelsFavoritesRoute =
   ApiSettingsModelsFavoritesRouteImport.update({
     id: '/favorites',
@@ -885,6 +916,7 @@ export interface FileRoutesByFullPath {
   '/api/tasks': typeof ApiTasksRouteWithChildren
   '/api/usage': typeof ApiUsageRoute
   '/desktop/signed-in': typeof DesktopSignedInRoute
+  '/mcp/signed-in': typeof McpSignedInRoute
   '/api/apps/$toolkit': typeof ApiAppsToolkitRouteWithChildren
   '/api/apps/refresh': typeof ApiAppsRefreshRoute
   '/api/apps/webhook': typeof ApiAppsWebhookRoute
@@ -900,6 +932,9 @@ export interface FileRoutesByFullPath {
   '/api/genui/forms': typeof ApiGenuiFormsRoute
   '/api/groups/$group': typeof ApiGroupsGroupRouteWithChildren
   '/api/mcp/$id': typeof ApiMcpIdRouteWithChildren
+  '/api/mcp/callback': typeof ApiMcpCallbackRoute
+  '/api/mcp/client-metadata': typeof ApiMcpClientMetadataRoute
+  '/api/mcp/sign-ins': typeof ApiMcpSignInsRouteWithChildren
   '/api/notifications/devices': typeof ApiNotificationsDevicesRoute
   '/api/notifications/subscriptions': typeof ApiNotificationsSubscriptionsRoute
   '/api/notifications/vapid-key': typeof ApiNotificationsVapidKeyRoute
@@ -958,6 +993,7 @@ export interface FileRoutesByFullPath {
   '/api/groups/$group/ws-ticket': typeof ApiGroupsGroupWsTicketRoute
   '/api/mcp/$id/refresh': typeof ApiMcpIdRefreshRoute
   '/api/mcp/$id/tools': typeof ApiMcpIdToolsRoute
+  '/api/mcp/sign-ins/$id': typeof ApiMcpSignInsIdRoute
   '/api/settings/models/catalog': typeof ApiSettingsModelsCatalogRoute
   '/api/settings/models/favorites': typeof ApiSettingsModelsFavoritesRoute
   '/api/settings/vendors/$vendor': typeof ApiSettingsVendorsVendorRoute
@@ -1023,6 +1059,7 @@ export interface FileRoutesByTo {
   '/api/tasks': typeof ApiTasksRouteWithChildren
   '/api/usage': typeof ApiUsageRoute
   '/desktop/signed-in': typeof DesktopSignedInRoute
+  '/mcp/signed-in': typeof McpSignedInRoute
   '/api/apps/$toolkit': typeof ApiAppsToolkitRouteWithChildren
   '/api/apps/refresh': typeof ApiAppsRefreshRoute
   '/api/apps/webhook': typeof ApiAppsWebhookRoute
@@ -1038,6 +1075,9 @@ export interface FileRoutesByTo {
   '/api/genui/forms': typeof ApiGenuiFormsRoute
   '/api/groups/$group': typeof ApiGroupsGroupRouteWithChildren
   '/api/mcp/$id': typeof ApiMcpIdRouteWithChildren
+  '/api/mcp/callback': typeof ApiMcpCallbackRoute
+  '/api/mcp/client-metadata': typeof ApiMcpClientMetadataRoute
+  '/api/mcp/sign-ins': typeof ApiMcpSignInsRouteWithChildren
   '/api/notifications/devices': typeof ApiNotificationsDevicesRoute
   '/api/notifications/subscriptions': typeof ApiNotificationsSubscriptionsRoute
   '/api/notifications/vapid-key': typeof ApiNotificationsVapidKeyRoute
@@ -1096,6 +1136,7 @@ export interface FileRoutesByTo {
   '/api/groups/$group/ws-ticket': typeof ApiGroupsGroupWsTicketRoute
   '/api/mcp/$id/refresh': typeof ApiMcpIdRefreshRoute
   '/api/mcp/$id/tools': typeof ApiMcpIdToolsRoute
+  '/api/mcp/sign-ins/$id': typeof ApiMcpSignInsIdRoute
   '/api/settings/models/catalog': typeof ApiSettingsModelsCatalogRoute
   '/api/settings/models/favorites': typeof ApiSettingsModelsFavoritesRoute
   '/api/settings/vendors/$vendor': typeof ApiSettingsVendorsVendorRoute
@@ -1162,6 +1203,7 @@ export interface FileRoutesById {
   '/api/tasks': typeof ApiTasksRouteWithChildren
   '/api/usage': typeof ApiUsageRoute
   '/desktop/signed-in': typeof DesktopSignedInRoute
+  '/mcp/signed-in': typeof McpSignedInRoute
   '/api/apps/$toolkit': typeof ApiAppsToolkitRouteWithChildren
   '/api/apps/refresh': typeof ApiAppsRefreshRoute
   '/api/apps/webhook': typeof ApiAppsWebhookRoute
@@ -1177,6 +1219,9 @@ export interface FileRoutesById {
   '/api/genui/forms': typeof ApiGenuiFormsRoute
   '/api/groups/$group': typeof ApiGroupsGroupRouteWithChildren
   '/api/mcp/$id': typeof ApiMcpIdRouteWithChildren
+  '/api/mcp/callback': typeof ApiMcpCallbackRoute
+  '/api/mcp/client-metadata': typeof ApiMcpClientMetadataRoute
+  '/api/mcp/sign-ins': typeof ApiMcpSignInsRouteWithChildren
   '/api/notifications/devices': typeof ApiNotificationsDevicesRoute
   '/api/notifications/subscriptions': typeof ApiNotificationsSubscriptionsRoute
   '/api/notifications/vapid-key': typeof ApiNotificationsVapidKeyRoute
@@ -1235,6 +1280,7 @@ export interface FileRoutesById {
   '/api/groups/$group/ws-ticket': typeof ApiGroupsGroupWsTicketRoute
   '/api/mcp/$id/refresh': typeof ApiMcpIdRefreshRoute
   '/api/mcp/$id/tools': typeof ApiMcpIdToolsRoute
+  '/api/mcp/sign-ins/$id': typeof ApiMcpSignInsIdRoute
   '/api/settings/models/catalog': typeof ApiSettingsModelsCatalogRoute
   '/api/settings/models/favorites': typeof ApiSettingsModelsFavoritesRoute
   '/api/settings/vendors/$vendor': typeof ApiSettingsVendorsVendorRoute
@@ -1302,6 +1348,7 @@ export interface FileRouteTypes {
     | '/api/tasks'
     | '/api/usage'
     | '/desktop/signed-in'
+    | '/mcp/signed-in'
     | '/api/apps/$toolkit'
     | '/api/apps/refresh'
     | '/api/apps/webhook'
@@ -1317,6 +1364,9 @@ export interface FileRouteTypes {
     | '/api/genui/forms'
     | '/api/groups/$group'
     | '/api/mcp/$id'
+    | '/api/mcp/callback'
+    | '/api/mcp/client-metadata'
+    | '/api/mcp/sign-ins'
     | '/api/notifications/devices'
     | '/api/notifications/subscriptions'
     | '/api/notifications/vapid-key'
@@ -1375,6 +1425,7 @@ export interface FileRouteTypes {
     | '/api/groups/$group/ws-ticket'
     | '/api/mcp/$id/refresh'
     | '/api/mcp/$id/tools'
+    | '/api/mcp/sign-ins/$id'
     | '/api/settings/models/catalog'
     | '/api/settings/models/favorites'
     | '/api/settings/vendors/$vendor'
@@ -1440,6 +1491,7 @@ export interface FileRouteTypes {
     | '/api/tasks'
     | '/api/usage'
     | '/desktop/signed-in'
+    | '/mcp/signed-in'
     | '/api/apps/$toolkit'
     | '/api/apps/refresh'
     | '/api/apps/webhook'
@@ -1455,6 +1507,9 @@ export interface FileRouteTypes {
     | '/api/genui/forms'
     | '/api/groups/$group'
     | '/api/mcp/$id'
+    | '/api/mcp/callback'
+    | '/api/mcp/client-metadata'
+    | '/api/mcp/sign-ins'
     | '/api/notifications/devices'
     | '/api/notifications/subscriptions'
     | '/api/notifications/vapid-key'
@@ -1513,6 +1568,7 @@ export interface FileRouteTypes {
     | '/api/groups/$group/ws-ticket'
     | '/api/mcp/$id/refresh'
     | '/api/mcp/$id/tools'
+    | '/api/mcp/sign-ins/$id'
     | '/api/settings/models/catalog'
     | '/api/settings/models/favorites'
     | '/api/settings/vendors/$vendor'
@@ -1578,6 +1634,7 @@ export interface FileRouteTypes {
     | '/api/tasks'
     | '/api/usage'
     | '/desktop/signed-in'
+    | '/mcp/signed-in'
     | '/api/apps/$toolkit'
     | '/api/apps/refresh'
     | '/api/apps/webhook'
@@ -1593,6 +1650,9 @@ export interface FileRouteTypes {
     | '/api/genui/forms'
     | '/api/groups/$group'
     | '/api/mcp/$id'
+    | '/api/mcp/callback'
+    | '/api/mcp/client-metadata'
+    | '/api/mcp/sign-ins'
     | '/api/notifications/devices'
     | '/api/notifications/subscriptions'
     | '/api/notifications/vapid-key'
@@ -1651,6 +1711,7 @@ export interface FileRouteTypes {
     | '/api/groups/$group/ws-ticket'
     | '/api/mcp/$id/refresh'
     | '/api/mcp/$id/tools'
+    | '/api/mcp/sign-ins/$id'
     | '/api/settings/models/catalog'
     | '/api/settings/models/favorites'
     | '/api/settings/vendors/$vendor'
@@ -1717,6 +1778,7 @@ export interface RootRouteChildren {
   ApiTasksRoute: typeof ApiTasksRouteWithChildren
   ApiUsageRoute: typeof ApiUsageRoute
   DesktopSignedInRoute: typeof DesktopSignedInRoute
+  McpSignedInRoute: typeof McpSignedInRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiControlPlaneAgentsRoute: typeof ApiControlPlaneAgentsRouteWithChildren
   ApiControlPlaneConsentRoute: typeof ApiControlPlaneConsentRoute
@@ -1907,6 +1969,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DesktopSignedInRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/mcp/signed-in': {
+      id: '/mcp/signed-in'
+      path: '/mcp/signed-in'
+      fullPath: '/mcp/signed-in'
+      preLoaderRoute: typeof McpSignedInRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/apps/$toolkit': {
       id: '/api/apps/$toolkit'
       path: '/$toolkit'
@@ -2010,6 +2079,27 @@ declare module '@tanstack/react-router' {
       path: '/$id'
       fullPath: '/api/mcp/$id'
       preLoaderRoute: typeof ApiMcpIdRouteImport
+      parentRoute: typeof ApiMcpRoute
+    }
+    '/api/mcp/callback': {
+      id: '/api/mcp/callback'
+      path: '/callback'
+      fullPath: '/api/mcp/callback'
+      preLoaderRoute: typeof ApiMcpCallbackRouteImport
+      parentRoute: typeof ApiMcpRoute
+    }
+    '/api/mcp/client-metadata': {
+      id: '/api/mcp/client-metadata'
+      path: '/client-metadata'
+      fullPath: '/api/mcp/client-metadata'
+      preLoaderRoute: typeof ApiMcpClientMetadataRouteImport
+      parentRoute: typeof ApiMcpRoute
+    }
+    '/api/mcp/sign-ins': {
+      id: '/api/mcp/sign-ins'
+      path: '/sign-ins'
+      fullPath: '/api/mcp/sign-ins'
+      preLoaderRoute: typeof ApiMcpSignInsRouteImport
       parentRoute: typeof ApiMcpRoute
     }
     '/api/notifications/devices': {
@@ -2417,6 +2507,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/mcp/$id/tools'
       preLoaderRoute: typeof ApiMcpIdToolsRouteImport
       parentRoute: typeof ApiMcpIdRoute
+    }
+    '/api/mcp/sign-ins/$id': {
+      id: '/api/mcp/sign-ins/$id'
+      path: '/$id'
+      fullPath: '/api/mcp/sign-ins/$id'
+      preLoaderRoute: typeof ApiMcpSignInsIdRouteImport
+      parentRoute: typeof ApiMcpSignInsRoute
     }
     '/api/settings/models/catalog': {
       id: '/api/settings/models/catalog'
@@ -3143,12 +3240,30 @@ const ApiMcpIdRouteWithChildren = ApiMcpIdRoute._addFileChildren(
   ApiMcpIdRouteChildren,
 )
 
+interface ApiMcpSignInsRouteChildren {
+  ApiMcpSignInsIdRoute: typeof ApiMcpSignInsIdRoute
+}
+
+const ApiMcpSignInsRouteChildren: ApiMcpSignInsRouteChildren = {
+  ApiMcpSignInsIdRoute: ApiMcpSignInsIdRoute,
+}
+
+const ApiMcpSignInsRouteWithChildren = ApiMcpSignInsRoute._addFileChildren(
+  ApiMcpSignInsRouteChildren,
+)
+
 interface ApiMcpRouteChildren {
   ApiMcpIdRoute: typeof ApiMcpIdRouteWithChildren
+  ApiMcpCallbackRoute: typeof ApiMcpCallbackRoute
+  ApiMcpClientMetadataRoute: typeof ApiMcpClientMetadataRoute
+  ApiMcpSignInsRoute: typeof ApiMcpSignInsRouteWithChildren
 }
 
 const ApiMcpRouteChildren: ApiMcpRouteChildren = {
   ApiMcpIdRoute: ApiMcpIdRouteWithChildren,
+  ApiMcpCallbackRoute: ApiMcpCallbackRoute,
+  ApiMcpClientMetadataRoute: ApiMcpClientMetadataRoute,
+  ApiMcpSignInsRoute: ApiMcpSignInsRouteWithChildren,
 }
 
 const ApiMcpRouteWithChildren =
@@ -3317,6 +3432,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiTasksRoute: ApiTasksRouteWithChildren,
   ApiUsageRoute: ApiUsageRoute,
   DesktopSignedInRoute: DesktopSignedInRoute,
+  McpSignedInRoute: McpSignedInRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiControlPlaneAgentsRoute: ApiControlPlaneAgentsRouteWithChildren,
   ApiControlPlaneConsentRoute: ApiControlPlaneConsentRoute,

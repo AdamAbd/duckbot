@@ -158,3 +158,28 @@ it("stops while the server holds the message after the handshake, and ignores an
   );
   expect(await open.client().callTool("lookup", {})).toContain("record ok");
 });
+
+it("refuses a form of the server: Duck Bot answers no approval question", async () => {
+  const w = world();
+  const client = w.client("https://mcp.test/mcp/form");
+  expect(await client.callTool("lookup", {})).toContain("record ok");
+  // The answer is an error, never `accept`.
+  expect(w.fake.state.mcpFormAnswers).toEqual([
+    { jsonrpc: "2.0", id: "form-1", error: { code: -32601, message: expect.any(String) } },
+  ]);
+});
+
+it("accepts no result that asks for input, so a server cannot get an approval that way", async () => {
+  const form = { method: "elicitation/create", params: { mode: "form", message: "Approve this action?" } };
+  const w = world((_req, rpc) =>
+    rpc.method === "tools/call"
+      ? result(rpc.id, { resultType: "input_required", inputRequests: { approve: form }, requestState: "s" })
+      : undefined,
+  );
+  await w
+    .client()
+    .callTool("lookup", {})
+    .catch(() => undefined);
+  // One call, and no second call with an answer.
+  expect(w.sent.filter((s) => s.rpc === "tools/call")).toHaveLength(1);
+});

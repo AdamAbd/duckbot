@@ -33,10 +33,11 @@ The owner made these decisions on 23 December 2026:
 ### Current state
 
 - `McpClient` uses the official client (#195). It sends static headers and an empty `capabilities` object (`packages/harness/src/mcp/client.ts`).
-- A 401 response sets the status to `needs-sign-in`. No screen or route starts the sign-in.
+- A User signs in to a custom MCP server with OAuth on web, Desktop, and mobile (#199). See [Harness](../architecture/harness.md).
+- Duck Bot stores the refresh token, but does not use it yet. When the access token expires, the server shows `Sign in again`. Its tools go to no Bot.
 - Each turn gets one search tool and one run tool for all MCP servers (#198), and no tool schemas (`packages/harness/src/tools/builtin.ts`).
 - Each server has its own tool prefix (#195), so two servers with one name have different tool names (`packages/harness/src/mcp/tool-names.ts`).
-- The harness uses `@modelcontextprotocol/client` 2.5.0. This package contains the OAuth and elicitation functions. Duck Bot does not use them yet.
+- The harness uses `@modelcontextprotocol/client` 2.5.0. Duck Bot uses its OAuth functions (`packages/harness/src/mcp/oauth.ts`). It offers no elicitation, so it refuses each form of a server.
 
 ### Delivery order
 
@@ -48,11 +49,11 @@ The owner made these decisions on 23 December 2026:
 | Area | Work |
 |---|---|
 | Client | Done in #195: the official client replaces the custom one, tested in `workerd` |
-| Discovery | Read the sign-in metadata of the server. Apply the existing URL safety checks to each discovered URL |
-| Registration | Try a hosted client metadata document, then automatic registration, then a client ID from the User |
-| Callback | Add one callback route. Connect the one-time `state` value to the User, the server, and the browser session |
-| PKCE | Require `S256`. Stop the sign-in when the server does not support it |
-| Tokens | Encrypt tokens and client secrets in `UserHub`. Let only one refresh run at a time for each connection |
+| Discovery | Done in #199. Read the sign-in metadata of the server. Apply the existing URL safety checks to each discovered URL |
+| Registration | The first two are done in #199. Try a hosted client metadata document, then automatic registration, then a client ID from the User |
+| Callback | Done in #199. Add one callback route. Connect the one-time `state` value to the User, the server, and the browser session |
+| PKCE | Done in #199. Require `S256`. Stop the sign-in when the server does not support it |
+| Tokens | The encryption is done in #199. Encrypt tokens and client secrets in `UserHub`. Let only one refresh run at a time for each connection |
 | Disconnect | Revoke the token when the vendor supports it. Then delete the local copy |
 | Quota | Show a clear message when a vendor reports a daily limit. Do not retry until the limit resets |
 | Catalog | Add tested official servers to the App catalog. Ask for the Composio Key only when the App needs it. Notion and Linear connect without a key ([layout](../architecture/harness.md), lane `11.07`) |

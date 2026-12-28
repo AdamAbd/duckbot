@@ -69,6 +69,23 @@ describe("Desktop sign-in", () => {
     await screen.findByText("GitHub");
   });
 
+  it("sends the answer of an MCP sign-in with the session of the app, and ignores a changed link", async () => {
+    const { fetchSpy, send } = start("sample-desktop-session");
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
+    const finishes = () => fetchSpy.mock.calls.filter(([url]) => String(url).endsWith("/api/mcp/sign-ins"));
+    const state = `app.11111111-1111-4111-8111-111111111111.${"s".repeat(43)}`;
+    await waitFor(() => {
+      send(`duckbot://mcp/callback?state=${state}&code=c1&iss=https%3A%2F%2Fauth.example.com&next=https://other.test`);
+      expect(finishes()).not.toHaveLength(0);
+    });
+    const [, init] = finishes()[0]!;
+    expect(JSON.parse(String(init!.body))).toEqual({ state, code: "c1", iss: "https://auth.example.com" });
+    expect(new Headers(init!.headers).get("authorization")).toBe("Bearer sample-desktop-session");
+    const before = finishes().length;
+    send("duckbot://mcp/callback?state=wrong&code=c1");
+    expect(finishes()).toHaveLength(before);
+  });
+
   it("does not retry 401 responses when signed out", async () => {
     window.history.replaceState(null, "", "#/sign-in");
     const { fetchSpy } = start(null);

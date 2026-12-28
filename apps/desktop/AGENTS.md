@@ -9,7 +9,7 @@ Tauri 2 Desktop for macOS, Windows, and Linux (M8). It bundles the static SPA of
 | `index.html`, `vite.config.ts`, `src/main.tsx`, `src/styles.css` | Static SPA entry (Vite, hash history, Tailwind v4 + `@duckbot/ui/styles.css`). Output: `dist/` |
 | `src/app.tsx` | Same providers as web: Query, API client (bearer, Keychain), `PlatformProvider` from `@duckbot/data` |
 | `src/router.tsx` | Router root: navigation, `FeaturesRoot`, `DesktopEffects`. Mounts every `appRoutes` path from `@duckbot/features` |
-| `src/desktop-effects.tsx` | OAuth deep link (`duckbot://auth/callback`) and tray `Pause all Runs` result toast |
+| `src/desktop-effects.tsx` | OAuth deep links (`duckbot://auth/callback`, `duckbot://mcp/callback`) and tray `Pause all Runs` result toast |
 | `src/platform/` | Tauri implementation of `Platform` (types from `@duckbot/data`): Keychain token store, notifications, deep links, open external, app info, launch at login, `bridge` |
 | `src/auth/desktop-oauth.ts` | OAuth callback parser and `OAuthStates` (accept a callback only for a state this app opened, once, 10 minutes) |
 | `src/config.ts` | API origin: `DUCKBOT_API_URL` (runtime) > `VITE_DUCKBOT_API_URL` (build) > default |

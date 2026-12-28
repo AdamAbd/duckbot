@@ -136,6 +136,8 @@ export const McpServerInfo = z.object({
   status: z.enum(["connected", "needs-sign-in", "error"]),
   /** Vault Secret name injected as the auth header (host-bound), or null. */
   authSecretName: z.string().nullable(),
+  /** The User signed in on the page of the vendor (OAuth). */
+  signedIn: z.boolean().optional(),
   tools: z.array(McpToolReview),
   createdAt: Timestamp,
   updatedAt: Timestamp,
@@ -151,8 +153,39 @@ export const AddMcpServerInput = z.object({
     .regex(/^[A-Z][A-Z0-9_]*$/)
     .max(64)
     .optional(),
+  /**
+   * The Surface can open a sign-in page, and how the User returns: `web` to the same browser, `app`
+   * through `duckbot://`. Without it, a server that needs a sign-in is saved as `needs-sign-in`.
+   */
+  signIn: z.enum(["web", "app"]).optional(),
 });
 export type AddMcpServerInput = z.infer<typeof AddMcpServerInput>;
+
+/** The server needs a sign-in (OAuth). Nothing is saved. The connection gets the same `id` after the sign-in. */
+export const McpSignIn = z.object({
+  id: Id,
+  /** Page of the vendor. Open it in the system browser. */
+  authorizationUrl: z.url(),
+  expiresAt: Timestamp,
+});
+export type McpSignIn = z.infer<typeof McpSignIn>;
+
+export const McpSignInStatus = z.object({
+  id: Id,
+  status: z.enum(["waiting", "connected", "failed"]),
+  /** Why it failed, in plain words. */
+  problem: z.string().nullable(),
+});
+export type McpSignInStatus = z.infer<typeof McpSignInStatus>;
+
+/** What the authorization server sends back. All of it is untrusted. Duck Bot never shows its text. */
+export const McpSignInCallback = z.object({
+  state: z.string().regex(/^(web|app)\.[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}$/),
+  code: z.string().min(1).max(4096).optional(),
+  iss: z.string().max(2048).optional(),
+  error: z.string().max(256).optional(),
+});
+export type McpSignInCallback = z.infer<typeof McpSignInCallback>;
 
 export const ConfirmMcpToolsInput = z.object({
   tools: z.array(z.object({ name: z.string().min(1), actionClass: ActionClass.nullable() })).max(500),

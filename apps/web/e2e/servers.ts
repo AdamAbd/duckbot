@@ -16,6 +16,8 @@ export interface Servers {
   fakeUrl: string;
   fake: FakeServices;
   logs: () => string;
+  /** Folder with the plain data of D1 and the Durable Objects. */
+  stateDir: string;
   stop: () => void;
 }
 
@@ -275,6 +277,7 @@ export async function startServers({
     fakeUrl,
     fake,
     logs: running.logs,
+    stateDir: state,
     stop: () => {
       running.stop();
       closeFakes();

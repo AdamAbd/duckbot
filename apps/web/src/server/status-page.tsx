@@ -1,4 +1,4 @@
-import { THEME_COOKIE } from "@duckbot/data";
+import { MCP_RETURN_PATH, THEME_COOKIE } from "@duckbot/data";
 import { matchRoute, StatusPage } from "@duckbot/features";
 import { renderToStaticMarkup } from "react-dom/server";
 import appCss from "#/styles.css?url";
@@ -54,6 +54,7 @@ export async function servePage(request: Request, handle: () => Response | Promi
     (response.status === 200 &&
       response.headers.get("content-type")?.includes("text/html") &&
       path !== "/desktop/signed-in" &&
+      path !== MCP_RETURN_PATH &&
       !matchRoute(path))
   ) {
     return errorDocument(404, request);

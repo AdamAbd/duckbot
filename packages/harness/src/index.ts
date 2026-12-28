@@ -55,6 +55,8 @@ export {
 } from "./apps/composio";
 export { InfisicalClient, InfisicalError } from "./vault/infisical";
 export { McpClient, McpError } from "./mcp/client";
+export { mcpClientMetadata } from "./mcp/oauth";
+export type { McpSignInStart } from "./hub/user-hub";
 export {
   buildSkillReview,
   readNewerSkill,
