@@ -969,6 +969,21 @@ describe("One presenter for chat and Desk (#55)", () => {
     ]);
   });
 
+  it("shows an MCP tool with its server, its real name, and each value", () => {
+    const input = {
+      tool: "mcp_notes_save",
+      server: "Notes",
+      name: "save\u202e",
+      arguments: { text: "Hi", server: "Other" },
+    };
+    expect(approvalRows({ toolName: "use_mcp_tool", input }, "Bot")).toEqual([
+      { label: "Server", value: "Notes" },
+      { label: "Tool", value: "save\\u{202e}" },
+      { label: "Text", value: "Hi" },
+      { label: "Input server", value: "Other" },
+    ]);
+  });
+
   it("keeps the other values of an email", () => {
     const input = { to: "a@b.c", subject: "Hi", body: "Text", cc: "d@e.f" };
     expect(emailPreview({ actionClass: "send", toolName: "send_email", input })).toMatchObject({

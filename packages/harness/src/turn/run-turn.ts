@@ -106,7 +106,7 @@ export interface TurnDeps {
   resolveSecret?: ToolRuntime["resolveSecret"];
   fetch?: typeof fetch;
   /** Exactly-once Approval check (ApprovalStore.consume by toolCallId). */
-  consumeApproval?: (toolCallId: string, input: unknown) => Promise<boolean>;
+  consumeApproval?: GateDeps["consumeApproval"];
   /** Auto-Review of one call (Background Model). Used only when the Policy has it on. */
   review?: GateDeps["review"];
   /** Approval continuation: resume items for TanStack AI and the interrupted run id. */
@@ -410,7 +410,7 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
             const args = i.metadata?.input ?? {};
             const input = ledger.redactValue(tool?.approvalInput ? await tool.approvalInput(args) : args);
             const actionClass = tool?.classify
-              ? await tool.classify(input as never)
+              ? ((await tool.classify(input as never)) ?? "destructive")
               : (tool?.actionClass ?? "destructive");
             let summary = `Use ${toolName}`;
             try {

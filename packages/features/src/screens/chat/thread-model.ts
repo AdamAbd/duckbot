@@ -7,6 +7,7 @@ import {
   emailOf,
   isRoutineChange,
   isTriggerChange,
+  MCP_RUN_TOOL,
   mustReadApproval,
   publishedReport,
   routineCard,
@@ -766,6 +767,21 @@ function appDetails(a: Pick<ApprovalView, "toolName" | "input">): ApprovalDetail
 
 const NOT_KNOWN = "Not known";
 
+/** An MCP tool runs through one Duck Bot tool: the server and the real tool, then each value of the call. */
+function mcpDetails({ toolName, input }: Pick<ApprovalView, "toolName" | "input">): ApprovalDetail[] | null {
+  if (toolName !== MCP_RUN_TOOL || !input || typeof input !== "object") return null;
+  const { server, name, arguments: values } = input as Record<string, unknown>;
+  const text = (value: unknown) => (typeof value === "string" ? visibleText(value) : NOT_KNOWN);
+  return [
+    { label: "Server", value: text(server) },
+    { label: "Tool", value: text(name) },
+    // The names of the values come from the tool call: they never look like a row of the server.
+    ...approvalDetails(values).map((row) =>
+      row.label === "Server" || row.label === "Tool" ? { ...row, label: `Input ${row.label.toLowerCase()}` } : row,
+    ),
+  ];
+}
+
 /**
  * Shows characters that hide or reorder text (control, zero-width, right-to-left) as codes, so the
  * card shows the same command that runs.
@@ -837,7 +853,9 @@ export function codingDetails(a: Pick<ApprovalView, "toolName" | "input">): Appr
 export function approvalRows(a: Pick<ApprovalView, "toolName" | "input">, botName: string): ApprovalDetail[] {
   if (isTriggerChange(a.toolName)) return triggerDetails(a.input, botName);
   if (isRoutineChange(a.toolName)) return routineDetails(a.input);
-  return a.toolName === "coding_agent" ? codingDetails(a) : (appDetails(a) ?? approvalDetails(a.input));
+  return a.toolName === "coding_agent"
+    ? codingDetails(a)
+    : (appDetails(a) ?? mcpDetails(a) ?? approvalDetails(a.input));
 }
 
 /** `emailThreadId` and `email_thread_id` → `Email thread id`. */

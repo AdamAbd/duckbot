@@ -227,7 +227,7 @@ describe("tools", () => {
     expect(unsigned.status).toBe(401);
   });
 
-  it("adds custom MCP servers with one name, confirms classes, and calls each tool through the gate", async () => {
+  it("adds custom MCP servers with one name, confirms classes, and finds and runs each tool through the gate", async () => {
     await api.saveSecret({
       name: "FAKE_MCP_TOKEN",
       kind: "tool",
@@ -243,28 +243,54 @@ describe("tools", () => {
         authSecretName: "FAKE_MCP_TOKEN",
       });
       expect(server.tools.map((t) => t.name).sort()).toEqual(["delete_record", "lookup"]);
-      await api.confirmMcpTools(server.id, {
-        tools: [
-          { name: "lookup", actionClass: "read" },
-          { name: "delete_record", actionClass: "destructive" },
-        ],
-      });
+      await api.confirmMcpTools(server.id, { tools: [{ name: "lookup", actionClass: "read" }] });
     }
     const added = await api.listMcpServers();
     expect(added).toHaveLength(3);
+    const mcpTool = (server: { id: string }, name: string) => `mcp_fake_${server.id.slice(4, 12)}_${name}`;
+    await turn(send('/tool find_mcp_tools {"query":"record"}'));
+    const found = await lastAssistantText();
+    for (const server of added) expect(found).toContain(mcpTool(server, "lookup"));
+    // The User did not confirm this tool: the search does not show it, and its exact name runs nothing.
+    expect(found).not.toContain("delete_record");
+    await turn(send(`/tool use_mcp_tool {"tool":"${mcpTool(added[0]!, "delete_record")}","arguments":{}}`));
+    expect(await lastAssistantText()).toContain("not available");
     for (const server of added) {
-      const runId = send(`/tool mcp_fake_${server.id.slice(4, 12)}_lookup {"id":"${server.id}"}`);
+      const input = { tool: mcpTool(server, "lookup"), arguments: { id: server.id } };
+      const runId = send(`/tool use_mcp_tool ${JSON.stringify(input)}`);
       await turn(runId);
       const text = await lastAssistantText();
       expect(text).toContain("record ok");
       expect(text).not.toContain("mcp-e2e-token-0001");
     }
-    const state = (await (await fetch(`${servers.fakeUrl}/__fake/state`)).json()) as {
-      mcpCalls: Array<{ path: string; arguments: { id: string } }>;
+    const calls = async () => {
+      const state = (await (await fetch(`${servers.fakeUrl}/__fake/state`)).json()) as {
+        mcpCalls: Array<{ path: string; name: string; arguments: { id?: string } }>;
+      };
+      return state.mcpCalls;
     };
-    expect(state.mcpCalls.map((c) => [c.path, c.arguments.id])).toEqual(
+    expect((await calls()).map((c) => [c.path, c.arguments.id])).toEqual(
       added.map((s) => [new URL(s.url).pathname.replace("/moved", ""), s.id]),
     );
+
+    // A confirmed `Delete` tool asks first, and the Approval shows the server, the tool and its input.
+    await api.confirmMcpTools(added[0]!.id, { tools: [{ name: "delete_record", actionClass: "destructive" }] });
+    const input = { tool: mcpTool(added[0]!, "delete_record"), arguments: { id: "r1" } };
+    const asked = send(`/tool use_mcp_tool ${JSON.stringify(input)}`);
+    expect((await turn(asked, new Set(["waiting"]))).status).toBe("waiting");
+    const [approval] = await api.listApprovals(BOT, "pending");
+    expect(approval).toMatchObject({
+      actionClass: "destructive",
+      summary: "Fake: delete_record",
+      input: { server: "Fake", name: "delete_record", arguments: { id: "r1" } },
+    });
+    expect((await calls()).filter((c) => c.name === "delete_record")).toEqual([]);
+    await api.resolveApproval(BOT, approval!.id, { approved: true });
+    const deletes = await until(async () => {
+      const done = (await calls()).filter((c) => c.name === "delete_record");
+      return done.length > 0 && (await lastAssistantText()).includes("record ok") ? done : undefined;
+    });
+    expect(deletes).toMatchObject([{ arguments: { id: "r1" } }]);
 
     for (const server of added) await api.removeMcpServer(server.id);
     expect(await api.listMcpServers()).toHaveLength(0);

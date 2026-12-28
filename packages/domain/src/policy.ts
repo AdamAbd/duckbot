@@ -29,6 +29,14 @@ export function canPermanentlyAllow(actionClass: ActionClass): boolean {
   return !NEVER_PERMANENT_ALLOW.has(actionClass);
 }
 
+/** From low to high risk. The order decides which Approvals still count, so it is not the order of the enum. */
+const RISK_ORDER: readonly ActionClass[] = ["read", "write", "send", "execute", "spend", "destructive"];
+
+/** True when `a` has a higher risk than `b`: an answer for `b` is not an answer for `a`. */
+export function isStricterClass(a: ActionClass, b: ActionClass): boolean {
+  return RISK_ORDER.indexOf(a) > RISK_ORDER.indexOf(b);
+}
+
 export type ActionClassPolicy = Record<ActionClass, PolicyLevel>;
 
 export const DEFAULT_ACTION_CLASS_POLICY: ActionClassPolicy = {

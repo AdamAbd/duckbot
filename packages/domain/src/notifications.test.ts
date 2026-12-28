@@ -9,6 +9,7 @@ it("gives no Approve button to a notification of a Routine or Trigger change, a 
   for (const toolName of [
     "send_email",
     "use_app_tool_with_approval",
+    "use_mcp_tool",
     "create_trigger",
     "pause_trigger",
     "resume_trigger",

@@ -67,6 +67,7 @@ import {
   type CodingAgentUsageSnapshot,
   type DeskItem,
   type DeskView,
+  type ActionClass,
   type McpServerInfo,
   type McpToolReview,
   type ModelRef,
@@ -107,6 +108,7 @@ import {
 import type { HarnessEnv } from "../env";
 import { codedError, rpc } from "./errors";
 import { McpClient, McpError, type McpTool } from "../mcp/client";
+import type { McpToolRef, McpTurnTool } from "../tools/builtin";
 import { mcpToolName, mcpToolPrefix, prefixesOfOldServers } from "../mcp/tool-names";
 import { errorFields, logEvent, redactSecrets } from "../observability/log";
 import type { SkillReviewPayload } from "../skills/github";
@@ -2250,19 +2252,9 @@ export class UserHub extends Agent<HarnessEnv> {
     return true;
   }
 
-  /** Confirmed MCP tools with input schemas (for the BotAgent tool list). */
-  async customMcpToolsForTurn(): Promise<
-    Array<{
-      serverId: string;
-      serverName: string;
-      toolName: string;
-      name: string;
-      description: string;
-      actionClass: McpToolReview["actionClass"];
-      inputSchema: unknown;
-    }>
-  > {
-    const out = [];
+  /** Confirmed tools of the connected MCP servers, with input schemas (`find_mcp_tools`). */
+  async customMcpToolsForTurn(): Promise<McpTurnTool[]> {
+    const out: McpTurnTool[] = [];
     for (const row of this.db.select().from(schema.mcpServers).all()) {
       if (row.status !== "connected") continue;
       const tools = row.tools as Array<McpToolReview & { inputSchema?: unknown }>;
@@ -2283,17 +2275,26 @@ export class UserHub extends Agent<HarnessEnv> {
     return out;
   }
 
+  /** One of these tools by its name for the Model (`use_mcp_tool`). `null` when no confirmed tool has the name. */
+  async customMcpTool(toolName: string): Promise<McpToolRef | null> {
+    const tool = (await this.customMcpToolsForTurn()).find((t) => t.toolName === toolName);
+    if (!tool) return null;
+    const { description: _description, inputSchema: _schema, ...ref } = tool;
+    return ref;
+  }
+
   /** Call one MCP tool. The auth Secret stays here and is redacted from the result and from an error. */
   async callCustomMcpTool(
     serverId: string,
     name: string,
     args: Record<string, unknown>,
     callId: string,
+    actionClass?: ActionClass,
   ): Promise<unknown> {
     const abort = new AbortController();
     this.mcpCalls.set(callId, abort);
     try {
-      return await rpc(() => this.callCustomMcpToolImpl(serverId, name, args, abort.signal));
+      return await rpc(() => this.callCustomMcpToolImpl(serverId, name, args, abort.signal, actionClass));
     } finally {
       this.mcpCalls.delete(callId);
     }
@@ -2308,11 +2309,15 @@ export class UserHub extends Agent<HarnessEnv> {
     name: string,
     args: Record<string, unknown>,
     signal: AbortSignal,
+    actionClass?: ActionClass,
   ): Promise<unknown> {
     const row = this.db.select().from(schema.mcpServers).where(eq(schema.mcpServers.id, serverId)).get();
     if (!row) throw new HubConflictError("MCP server not found");
     const tool = (row.tools as McpToolReview[]).find((t) => t.name === name);
     if (!tool?.actionClass) throw new HubConflictError("This MCP tool is not confirmed");
+    // The User can change the class after the Policy Gate decided.
+    if (actionClass && tool.actionClass !== actionClass)
+      throw new HubConflictError("The Action Class of this MCP tool changed");
     const { client, secret } = await this.mcpClient(row);
     try {
       const result = await client.callTool(name, args, signal);
