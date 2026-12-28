@@ -120,6 +120,10 @@ function setup() {
   const appToolkits: Array<string[] | undefined> = [];
   /** Tools of the custom MCP servers of the User. */
   const mcp: McpTurnTool[] = [];
+  /** Calls to MCP tools, and the calls that the Bot stopped. */
+  const mcpCalls: Array<{ serverId: string; name: string; callId: string }> = [];
+  const mcpStops: string[] = [];
+  const mcpAnswer = { hangs: false };
   /** Paired Desktops of the User. */
   const desktops: Array<{ id: string; presence: string; folders: Array<{ path: string; name: string }> }> = [];
   /** Checks of own Advanced Models: the new ones and the saved ones. */
@@ -147,6 +151,11 @@ function setup() {
     secretValuesForRedaction: async () => [],
     redactVaultValues: async (text: string) => text,
     customMcpToolsForTurn: async () => mcp,
+    callCustomMcpTool: async (serverId: string, name: string, _args: unknown, callId: string) => {
+      mcpCalls.push({ serverId, name, callId });
+      return mcpAnswer.hangs ? new Promise<never>(() => {}) : "ok";
+    },
+    stopCustomMcpCall: async (callId: string) => void mcpStops.push(callId),
     sharedProfile: async () => ({ seeded: true, entries: [] }),
     setDeskItemState: async (type: string, id: string, state: string) => {
       await answer();
@@ -287,6 +296,9 @@ function setup() {
     appCalls,
     appToolkits,
     mcp,
+    mcpCalls,
+    mcpStops,
+    mcpAnswer,
     desktops,
     skills,
     bots,
@@ -2898,7 +2910,10 @@ describe("Apps, Skills and folders of one Bot", () => {
     const t = setup();
     const bot = t.boot();
     const tool = { name: "search", description: "Search", actionClass: "read" as const, inputSchema: {} };
-    t.mcp.push({ ...tool, serverId: "mcp_1", serverName: "Notes" }, { ...tool, serverId: "mcp_2", serverName: "Wiki" });
+    t.mcp.push(
+      { ...tool, serverId: "mcp_1", serverName: "Notes", toolName: "mcp_notes_search" },
+      { ...tool, serverId: "mcp_2", serverName: "Wiki", toolName: "mcp_wiki_search" },
+    );
     const call = { name: "get_current_model", input: {} };
     await runOf(t, bot, "Search", call);
     expect(t.offered.at(-1)).toEqual(expect.arrayContaining(["mcp_notes_search", "mcp_wiki_search"]));
@@ -2906,6 +2921,54 @@ describe("Apps, Skills and folders of one Bot", () => {
     await runOf(t, bot, "Search", call);
     expect(t.offered.at(-1)).not.toContain("mcp_notes_search");
     expect(t.offered.at(-1)).toContain("mcp_wiki_search");
+  });
+
+  it("an Approval runs only the MCP tool that the User saw", async () => {
+    for (const renamed of [false, true]) {
+      const t = setup();
+      const bot = t.boot();
+      await bot.updatePolicy({ preset: "ask-for-changes" });
+      const inputSchema = { type: "object" };
+      const tool = { name: "save", description: "", actionClass: "destructive" as const, inputSchema };
+      const notes = { ...tool, serverId: "mcp_1", serverName: "Notes", toolName: "mcp_notes_save" };
+      t.mcp.push(notes);
+      t.obey.call = { name: "mcp_notes_save", input: { text: "Hi" } };
+      send(bot, "run_1", "main", "Save it");
+      const approval = await waitingApproval(bot);
+      // As after #195, for two old servers with the same name.
+      if (renamed)
+        t.mcp.splice(
+          0,
+          1,
+          { ...notes, toolName: "mcp_notes_11111111_save" },
+          { ...notes, serverId: "mcp_2", toolName: "mcp_notes_22222222_save", actionClass: "read" },
+        );
+      await bot.resolveApproval(approval.id, true);
+      // The Run that continues ended: the tool ran, or nothing ran.
+      await vi.waitFor(() => {
+        const next = t.db
+          .select()
+          .from(schema.turns)
+          .all()
+          .find((turn) => turn.runId !== "run_1");
+        expect(next?.status).toMatch(/^(done|failed)$/);
+      });
+      expect(t.mcpCalls.map((c) => [c.serverId, c.name])).toEqual(renamed ? [] : [["mcp_1", "save"]]);
+    }
+  });
+
+  it("a stopped Run stops its MCP call and starts it no second time", async () => {
+    const t = setup();
+    const bot = t.boot();
+    const tool = { name: "search", description: "", actionClass: "read" as const, inputSchema: {} };
+    t.mcp.push({ ...tool, serverId: "mcp_1", serverName: "Notes", toolName: "mcp_notes_search" });
+    t.mcpAnswer.hangs = true;
+    t.obey.call = { name: "mcp_notes_search", input: {} };
+    send(bot, "run_1", "main", "Search");
+    await vi.waitFor(() => expect(t.mcpCalls).toHaveLength(1));
+    await bot.stopRun("run_1");
+    await vi.waitFor(() => expect(t.mcpStops).toEqual([t.mcpCalls[0]!.callId]));
+    expect(t.mcpCalls).toHaveLength(1);
   });
 
   it("a Skill that is off gives no instructions and no script to the next Run", async () => {

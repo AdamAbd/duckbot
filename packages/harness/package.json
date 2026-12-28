@@ -13,6 +13,7 @@
   "dependencies": {
     "@duckbot/db": "workspace:*",
     "@duckbot/domain": "workspace:*",
+    "@modelcontextprotocol/client": "catalog:",
     "@tanstack/ai": "catalog:",
     "@tanstack/ai-anthropic": "catalog:",
     "@tanstack/ai-openai": "catalog:",

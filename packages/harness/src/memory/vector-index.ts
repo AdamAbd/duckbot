@@ -1,6 +1,7 @@
 import { memoryVectors } from "@duckbot/db/bot-agent";
 import { eq, inArray } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
+import { fnv1a } from "../text-hash";
 
 /**
  * Vector recall for Long-term Memory (harness.md §3). `MemoryIndex` hides the backend:
@@ -16,15 +17,6 @@ import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 export const EMBEDDING_DIMENSIONS = 384;
 
 export type Embedder = (text: string) => Promise<number[]>;
-
-function fnv1a(text: string): number {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < text.length; i += 1) {
-    h ^= text.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return h >>> 0;
-}
 
 const STOP = new Set([
   "the",
