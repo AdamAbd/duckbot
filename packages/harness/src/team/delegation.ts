@@ -305,7 +305,7 @@ export class Delegations {
         this.db.update(schema.delegations).set({ status: "waiting" }).where(eq(schema.delegations.id, d.id)).run();
         this.db
           .update(schema.turns)
-          .set({ status: "waiting", step: "Waiting for your approval" })
+          .set({ status: "waiting", step: "Needs your Approval" })
           .where(eq(schema.turns.runId, d.traceRunId))
           .run();
         this.p.broadcastTurn(d.traceRunId);
