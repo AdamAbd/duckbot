@@ -78,7 +78,7 @@ export const GROUPS = [
     name: "Tasks",
     screens: ["empty", "list", "board", "filter", "no-match", "task-details", "removed", "new-task"],
   },
-  { id: "09-account-settings", name: "Account settings", screens: ["account", "agent-consent"] },
+  { id: "09-account-settings", name: "Account settings", screens: ["settings-list", "account", "agent-consent"] },
   { id: "10-models-and-providers", name: "Models and providers", screens: ["models", "provider", "add-provider"] },
   {
     id: "11-apps-and-vault",
@@ -125,7 +125,10 @@ export type GroupId = (typeof GROUPS)[number]["id"];
 export type ScreenOf<G extends GroupId> = Extract<(typeof GROUPS)[number], { id: G }>["screens"][number];
 
 /** Screens that exist only in a narrow window. */
-const NARROW_ONLY: ReadonlySet<string> = new Set(["02-chat-and-replies/sidebar-open"]);
+const NARROW_ONLY: ReadonlySet<string> = new Set([
+  "02-chat-and-replies/sidebar-open",
+  "09-account-settings/settings-list",
+]);
 
 export function widthsOf(group: string, screen: string): readonly Width[] {
   return NARROW_ONLY.has(`${group}/${screen}`) ? [390] : WIDTHS;

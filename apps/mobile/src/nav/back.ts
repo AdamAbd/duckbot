@@ -1,17 +1,11 @@
 /** Return only the keys that belong to the top layer. Native dialogs handle Back first. */
-export function backPatch(search: Readonly<Record<string, string | undefined>>) {
+export function backPatch(
+  search: Readonly<Record<string, string | undefined>>,
+  /** Every parameter that Settings owns. */
+  settingsParams: readonly string[],
+): Record<string, undefined> | null {
   if (search.new !== undefined) return { new: undefined };
-  if (search.settings !== undefined) {
-    return {
-      settings: undefined,
-      provider: undefined,
-      add: undefined,
-      review: undefined,
-      mcp: undefined,
-      pair: undefined,
-      q: undefined,
-    };
-  }
+  if (search.settings !== undefined) return Object.fromEntries(settingsParams.map((name) => [name, undefined]));
   if (search.task) return { task: undefined };
   if (search.routine) return { routine: undefined, rbot: undefined };
   if (search.thread) return { thread: undefined };

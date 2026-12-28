@@ -189,9 +189,19 @@ describe("Bot settings and Notifications", () => {
 });
 
 describe("Account settings", () => {
-  it("saves Account and the consent page, and has every picture", async () => {
+  it("saves the list, Account and the consent page, and has every picture", async () => {
     await until(async () => (await s.api.getEmailSettings()).configured);
-    await s.shoot("09-account-settings", "account", { path: settings("account"), ready: hasText("Sign-in methods") });
+    // The User did not finish this sign-in, so Apps needs attention.
+    await s.api.connectApp("gmail");
+    await s.shoot("09-account-settings", "settings-list", {
+      path: settings(""),
+      ready: hasText("1 needs sign-in"),
+    });
+    await s.shoot("09-account-settings", "account", {
+      path: settings("account"),
+      // The text of the amber dot, or the narrow page.
+      ready: `${hasText("Sign-in methods")} && (innerWidth < 768 || ${hasText("1 needs sign-in")})`,
+    });
     await s.shoot("09-account-settings", "agent-consent", {
       path: await consentUrl(),
       ready: hasText("Allow Release Agent to use Duck Bot?"),

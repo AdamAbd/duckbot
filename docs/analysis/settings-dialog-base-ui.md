@@ -38,6 +38,8 @@ Both sides ran the same steps in the web application, in headless Chrome on Linu
 | Hydration | No error or warning | Same |
 | Accessibility tree | Reference | [Same tree](#accessibility-tree) |
 
+**Update of ticket [#68](https://github.com/AdamAbd/duckbot/issues/68):** Settings has two groups of tabs, and Close is now in the page header, before the content. The accessibility tree below is from before #68. In a window below 768 px, the list and the page replace each other. The focus moves to Back on the page, and returns to the tab in the list.
+
 **Update of ticket [#30](https://github.com/AdamAbd/duckbot/issues/30):** each Radix UI dialog now gives the focus back to the control that opened it, also after `Add secret`. Settings starts at its open tab. The sizes in this document are from before #30.
 
 Each problem that the shared layer corrects occurred in the browser with this layer off. All five browser tests fail without it. With the Radix UI Dialog, three of the five tests pass. The other two fail only at the focus return.
