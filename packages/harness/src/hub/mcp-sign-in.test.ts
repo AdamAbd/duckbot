@@ -514,10 +514,10 @@ it("a restart in the middle of a refresh does not send the refresh token again",
   await out;
   w.fake.handle = handle;
   // A new object with the same storage.
-  const { hub, sent } = world("user_1", w.fake, w.storage);
-  expect(await hub.listCustomMcpServers()).toMatchObject([{ id: w.id, status: "needs-sign-in" }]);
-  await expect(hub.callCustomMcpTool(w.id, "lookup", {}, "c1")).rejects.toThrow('"reason":"sign-in"');
-  expect(sent).toEqual([]);
+  const next = world("user_1", w.fake, w.storage);
+  expect(await next.hub.listCustomMcpServers()).toMatchObject([{ id: w.id, status: "needs-sign-in" }]);
+  await expect(next.hub.callCustomMcpTool(w.id, "lookup", {}, "c1")).rejects.toThrow('"reason":"sign-in"');
+  expect(next.sent).toEqual([]);
 });
 
 it("saves the new refresh token before a call uses the new access token", async () => {
