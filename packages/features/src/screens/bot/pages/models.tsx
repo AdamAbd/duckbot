@@ -1,12 +1,11 @@
 import { useBotSettings, useComputers, useModelSlots, useSetBotBrain, useVendors } from "@duckbot/data";
 import {
   interactiveBrain,
-  isAdvancedSlot,
-  withAdvancedOverrides,
   type AdvancedSlot,
   type Bot,
   type BotSettings,
   type BrainOverrides,
+  type SetBotBrainInput,
   type ComputersView,
   type ModelSlot,
   type ModelSlots,
@@ -63,11 +62,11 @@ const toSlots = ({ main, background, backup, advanced, ...agent }: BrainOverride
   main: main ?? null,
   background: background ?? null,
   backup: backup ?? null,
-  advanced: withAdvancedOverrides(advanced, undefined),
+  advanced: advanced ?? {},
 });
 
 /** Without the Advanced Models: the server keeps a choice that the request does not have. */
-function toBrain({ main, background, backup, agent, claude, codex }: ModelSlots): BrainOverrides {
+function toBrain({ main, background, backup, agent, claude, codex }: ModelSlots): SetBotBrainInput {
   return {
     ...(agent ? { agent, ...(claude ? { claude } : {}), ...(codex ? { codex } : {}) } : {}),
     ...(main ? { main } : {}),
@@ -105,7 +104,6 @@ export function BotModelsView({
     background: own.background ?? defaults.data.background,
     backup: own.backup ?? defaults.data.backup,
   };
-  const advancedSlot = open !== null && isAdvancedSlot(open) ? open : null;
   const picker = {
     slots: own,
     vendors: vendors.data,
@@ -160,15 +158,13 @@ export function BotModelsView({
         <AdvancedList
           {...picker}
           defaults={defaults.data}
-          slot={advancedSlot}
+          slot={open}
           onSlot={openSlot}
-          onChange={(edit) =>
+          onChange={(slot, edit) =>
             setBrain.mutate((saved) => {
               const next = edit(toSlots(saved));
-              if (!advancedSlot) return toBrain(next);
-              // Only the slot of the open picker. The server keeps the other ones.
-              const own = next.advanced?.[advancedSlot];
-              return { ...toBrain(next), advanced: { [advancedSlot]: own === undefined ? "default" : own } };
+              const choice = next.advanced?.[slot];
+              return { ...toBrain(next), advanced: { [slot]: choice === undefined ? "default" : choice } };
             })
           }
         />

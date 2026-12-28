@@ -1280,7 +1280,7 @@ export class UserHub extends Agent<HarnessEnv> {
 
   /**
    * Refuse an Advanced Model of the wrong type, of a provider that Duck Bot cannot call for the slot, or without a
-   * BYOK Key. Also for one Bot. A slot that keeps its Model from `saved` stays valid.
+   * BYOK Key. `BotAgent` uses the same check for one Bot. A slot that keeps its Model from `saved` stays valid.
    */
   async assertAdvancedModels(next: AdvancedModels = {}, saved: AdvancedModels = {}): Promise<void> {
     return rpc(async () => {

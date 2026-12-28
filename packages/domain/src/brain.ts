@@ -128,22 +128,17 @@ const eachAdvancedSlot = <T extends z.ZodType>(entry: T) =>
 export const AdvancedModels = eachAdvancedSlot(AdvancedAssignment.nullable());
 export type AdvancedModels = z.infer<typeof AdvancedModels>;
 
-/**
- * The own Advanced Models of one Bot. An absent slot uses the global choice, and `null` means that this Bot uses no
- * Model. In a request, `default` removes the own choice, and an absent slot does not change.
- */
-export const AdvancedOverrides = eachAdvancedSlot(z.union([z.literal("default"), AdvancedAssignment.nullable()]));
-export type AdvancedOverrides = z.infer<typeof AdvancedOverrides>;
+/** Changes to the own Advanced Models of one Bot: `default` removes the own choice, and an absent slot does not change. */
+export const AdvancedChanges = eachAdvancedSlot(z.union([z.literal("default"), AdvancedAssignment.nullable()]));
+export type AdvancedChanges = z.infer<typeof AdvancedChanges>;
 
 /** The own Advanced Models of a Bot after a request. */
-export function withAdvancedOverrides(
-  saved: AdvancedOverrides | undefined,
-  input: AdvancedOverrides | undefined,
-): AdvancedModels {
-  const next: AdvancedModels = {};
+export function withAdvancedChanges(saved: AdvancedModels = {}, changes: AdvancedChanges = {}): AdvancedModels {
+  const next = { ...saved };
   for (const slot of AdvancedSlot.options) {
-    const own = input?.[slot] === undefined ? saved?.[slot] : input[slot];
-    if (own !== undefined && own !== "default") next[slot] = own;
+    const own = changes[slot];
+    if (own === "default") delete next[slot];
+    else if (own !== undefined) next[slot] = own;
   }
   return next;
 }
@@ -165,9 +160,14 @@ export const BrainOverrides = z.object({
   main: SlotAssignment.optional(),
   background: SlotAssignment.optional(),
   backup: SlotAssignment.optional(),
-  advanced: AdvancedOverrides.optional(),
+  /** An absent slot uses the global choice, and `null` means that this Bot uses no Model. */
+  advanced: AdvancedModels.optional(),
 });
 export type BrainOverrides = z.infer<typeof BrainOverrides>;
+
+/** Replaces the own Models of a Bot, but only the Advanced Models that it has: an older app does not know them. */
+export const SetBotBrainInput = BrainOverrides.extend({ advanced: AdvancedChanges.optional() });
+export type SetBotBrainInput = z.infer<typeof SetBotBrainInput>;
 
 export function interactiveBrain(global: ModelSlots, bot: BrainOverrides) {
   const source = bot.agent || bot.main ? bot : global;
@@ -253,7 +253,7 @@ export function resolveAdvancedModel(
   slot: AdvancedSlot,
 ): AdvancedAssignment | null {
   const own = overrides.advanced?.[slot];
-  return (own === undefined || own === "default" ? global.advanced?.[slot] : own) ?? null;
+  return (own === undefined ? global.advanced?.[slot] : own) ?? null;
 }
 
 /** Select the slot assignment a work turn uses. Background work (titles, Heartbeat, Dreaming) uses `background`. */

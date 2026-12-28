@@ -7,7 +7,7 @@ import {
   resolveBrain,
   standInModel,
   usedModels,
-  withAdvancedOverrides,
+  withAdvancedChanges,
 } from "./brain";
 import { ComputerAction } from "./coding";
 const main = { model: { vendor: "openai", model: "demo" }, effort: "medium" } as const;
@@ -73,9 +73,9 @@ it("gives a Bot its own Advanced Model, no Model, or the global one", () => {
 
 it("changes only the Advanced Models that a request has, and `default` removes the own choice", () => {
   const decision = { model: { vendor: "openrouter", model: "typesafe/jev-1.16" } } as const;
-  expect(withAdvancedOverrides({ decision }, undefined)).toEqual({ decision });
-  expect(withAdvancedOverrides({ decision }, {})).toEqual({ decision });
-  expect(withAdvancedOverrides({ decision }, { decision: null })).toEqual({ decision: null });
-  expect(withAdvancedOverrides({ decision }, { decision: "default" })).toEqual({});
-  expect(withAdvancedOverrides(undefined, { decision })).toEqual({ decision });
+  expect(withAdvancedChanges({ decision }, undefined)).toEqual({ decision });
+  expect(withAdvancedChanges({ decision }, {})).toEqual({ decision });
+  expect(withAdvancedChanges({ decision }, { decision: null })).toEqual({ decision: null });
+  expect(withAdvancedChanges({ decision }, { decision: "default" })).toEqual({});
+  expect(withAdvancedChanges(undefined, { decision })).toEqual({ decision });
 });

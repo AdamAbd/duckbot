@@ -5,6 +5,8 @@ import {
   applyPolicyUpdate,
   presetPolicy,
   type BotSettings,
+  type SetBotBrainInput,
+  withAdvancedChanges,
   type BrainOverrides,
   type ModelSlots,
   type UpdatePolicyInput,
@@ -430,7 +432,10 @@ function botServer(over: Partial<BotSettings> = {}) {
   const api = {
     getBotSettings: vi.fn(async () => saved),
     updateBotSettings: vi.fn(async (_bot: string, body: Partial<BotSettings>) => (saved = { ...saved, ...body })),
-    setBotBrain: vi.fn(async (_bot: string, brain: BrainOverrides) => (saved = { ...saved, brain })),
+    setBotBrain: vi.fn(async (_bot: string, { advanced: changes, ...brain }: SetBotBrainInput) => {
+      const advanced = withAdvancedChanges(saved.brain.advanced, changes);
+      return (saved = { ...saved, brain: Object.keys(advanced).length ? { ...brain, advanced } : brain });
+    }),
   };
   return { api, saved: () => saved };
 }
@@ -619,6 +624,11 @@ describe("BotPanelHost · Models", () => {
       await waitFor(() =>
         expect(api.setBotBrain).toHaveBeenLastCalledWith(BOT.slug, { advanced: { decision: jev("1.13") } }),
       );
+    });
+
+    it("counts the own Advanced Models in the profile of the Bot", async () => {
+      mount(PROFILE, { getBotSettings: async () => settings({ brain: { main: OPUS, advanced: { decision: null } } }) });
+      expect(await screen.findByText("2 own models")).toBeTruthy();
     });
 
     it("has no `None` when Settings has no Model: `Default` is the same", async () => {

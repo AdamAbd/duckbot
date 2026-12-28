@@ -26,7 +26,7 @@ import {
   Bot,
   BotDeletion,
   BotSettings,
-  BrainOverrides,
+  SetBotBrainInput,
   ChatMessage,
   ComposerSuggestion,
   ConfirmMcpToolsInput,
@@ -454,7 +454,7 @@ export const API = {
   setBotBrain: route({
     method: "PUT",
     path: "/api/bots/:bot/brain",
-    body: BrainOverrides,
+    body: SetBotBrainInput,
     response: BotSettings,
     summary:
       "Per-Bot Main/Background/Backup Model and Effort overrides (empty = global defaults). An absent Advanced Model does not change, `default` removes the own choice, and `null` means no Model.",

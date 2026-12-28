@@ -171,7 +171,7 @@ it("the lead Bot keeps its own Decision Model, and `Default` uses the choice in 
   const setGlobal = async (model: typeof JEV | null) =>
     api.setModelSlots({ ...(await api.getModelSlots()), advanced: { decision: model && { model } } });
   /** Select one row of the picker in the Bot Panel, and wait until the server has the choice. */
-  const choose = async (label: string, saved: object | undefined) => {
+  const choose = async (label: string, saved: object | undefined, shown: string) => {
     b.open(`${servers.webUrl}/chat/${COS}?panel=profile&view=models`);
     b.waitFor(`!!${trigger("Decision model")}`, 60_000);
     click(trigger("Decision model"));
@@ -180,24 +180,25 @@ it("the lead Bot keeps its own Decision Model, and `Default` uses the choice in 
       `[...(${PICKER}?.querySelectorAll('[role="radiogroup"][aria-label="Decision model"] [role="radio"]') ?? [])].find((e) => __name(e).startsWith("${label}"))`,
     );
     await expect.poll(async () => (await api.getBotSettings(COS)).brain.advanced, { timeout: 15_000 }).toEqual(saved);
+    b.waitFor(`${trigger("Decision model")}?.textContent.endsWith("${shown}")`);
   };
 
-  await choose("Jev 1.16", { decision: { model: JEV } });
+  await choose("Jev 1.16", { decision: { model: JEV } }, "Jev 1.16");
   await setGlobal(null);
   expect(await whoReplies(text)).toBe("research-bot");
   // An older app saves the Bot without the Advanced Models.
   await api.setBotBrain(COS, {});
   expect(await whoReplies(text)).toBe("research-bot");
 
-  await choose("Default", undefined);
+  await choose("Default", undefined, "Not set");
   expect(await whoReplies(text)).toBe(COS);
   await setGlobal(JEV);
   expect(await whoReplies(text)).toBe("research-bot");
 
-  await choose("None", { decision: null });
+  await choose("None", { decision: null }, "None");
   expect(await whoReplies(text)).toBe(COS);
   await expect(
     api.setBotBrain(COS, { advanced: { decision: { model: { vendor: "openrouter", model: "example/chat" } } } }),
   ).rejects.toMatchObject({ status: 409, code: "conflict" });
   expect((await api.getBotSettings(COS)).brain.advanced).toEqual({ decision: null });
-});
+}, 300_000);

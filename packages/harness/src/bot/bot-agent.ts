@@ -2,7 +2,7 @@ import {
   applyPolicyUpdate,
   followsPreset,
   BotSettings,
-  BrainOverrides,
+  SetBotBrainInput,
   canonicalJson,
   channelObjectName,
   DEFAULT_THREAD_ID,
@@ -20,7 +20,7 @@ import {
   presetPolicy,
   resolveAdvancedModel,
   resolveBrain,
-  withAdvancedOverrides,
+  withAdvancedChanges,
   quotedEmail,
   emailOf,
   isTriggerChange,
@@ -2782,16 +2782,14 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   private async setBrainImpl(raw: unknown): Promise<BotSettings> {
-    const { advanced: input, ...brain } = BrainOverrides.parse(raw);
+    const { advanced: changes, ...brain } = SetBotBrainInput.parse(raw);
     const saved = this.settings().brain;
     if (brain.main || brain.background || brain.backup) await (await this.hub()).assertChatModels(brain, saved);
-    if (input) {
-      const own = withAdvancedOverrides(saved.advanced, undefined);
-      await (await this.hub()).assertAdvancedModels(withAdvancedOverrides(own, input), own);
-    }
+    if (changes)
+      await (await this.hub()).assertAdvancedModels(withAdvancedChanges(saved.advanced, changes), saved.advanced);
     // An older app sends no Advanced Models, so the own ones stay. Read them again: they can change during the checks.
     const current = this.settings();
-    const advanced = withAdvancedOverrides(current.brain.advanced, input);
+    const advanced = withAdvancedChanges(current.brain.advanced, changes);
     return this.saveSettings({
       ...current,
       brain: Object.keys(advanced).length ? { ...brain, advanced } : brain,
