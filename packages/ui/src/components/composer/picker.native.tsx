@@ -1,5 +1,6 @@
+import { FileText, Image } from "lucide-react-native";
 import { Pressable, ScrollView, View } from "react-native";
-import { Text, cn } from "../../lib/rn";
+import { Icon, Text, cn } from "../../lib/rn";
 import { AppLogo } from "../brand/app-logo.native";
 import { DuckAvatar } from "../brand/duck-avatar.native";
 import type { PickerItem, PickerProps } from "./picker.types";
@@ -41,9 +42,15 @@ export function Picker({ items, activeIndex, onPick, onHover, emptyLabel = "No m
               >
                 {item.character ? <DuckAvatar character={item.character} size={16} /> : null}
                 {item.logo ? <AppLogo app={item.logo} /> : null}
-                <Text className="shrink-0">{item.label}</Text>
+                {item.file ? <Icon as={item.file === "image" ? Image : FileText} size={16} /> : null}
+                <Text numberOfLines={1} className={item.file ? "min-w-0 shrink" : "shrink-0"}>
+                  {item.label}
+                </Text>
                 {item.description ? (
-                  <Text numberOfLines={1} className="min-w-0 flex-1 text-muted-foreground">
+                  <Text
+                    numberOfLines={1}
+                    className={cn("text-muted-foreground", item.file ? "shrink-0" : "min-w-0 flex-1")}
+                  >
                     {item.description}
                   </Text>
                 ) : null}

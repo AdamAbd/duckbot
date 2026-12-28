@@ -1,5 +1,6 @@
 import {
   MAX_CHAT_FILE_CHARS,
+  fileNameParts,
   splitChatFiles,
   type ChatFile,
   type ChatFileState,
@@ -36,6 +37,9 @@ function base64(bytes: Uint8Array) {
   return btoa(data);
 }
 
+/** One line, so that a file name cannot start a line of its own in the Model input. */
+const oneLine = (name: string) => name.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ");
+
 // Keep file bytes out of persisted messages, logs, and unrelated background Runs.
 export async function fileContent(
   input: string,
@@ -47,9 +51,17 @@ export async function fileContent(
   if (!files.length) return input;
   const parts: ContentPart[] = [];
   const states: ChatFileStates = {};
-  if (text) parts.push({ type: "text", content: text });
+  const names = files.map((f) => oneLine(redact(f.name)));
+  /** With two equal names, each file gets a number, so the Model knows which file the text names. */
+  const numbered = new Set(names).size < names.length;
+  const labels = new Map(files.map((f, i) => [f.id, numbered ? `${names[i]!} (file ${i + 1})` : names[i]!] as const));
+  // The name is User content: quotes show where it ends.
+  const named = fileNameParts(text, files)
+    .map((part) => (typeof part === "string" ? part : `[attached file ${JSON.stringify(labels.get(part.id))}]`))
+    .join("");
+  if (named) parts.push({ type: "text", content: named });
   for (const file of files) {
-    const name = redact(file.name);
+    const name = labels.get(file.id)!;
     if (!read) {
       parts.push({ type: "text", content: "Attached file: " + name });
       continue;

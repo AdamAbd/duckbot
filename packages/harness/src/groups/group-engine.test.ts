@@ -349,4 +349,14 @@ describe("GroupEngine Round Limit", () => {
         .cards.map((c) => c.type),
     ).toEqual(["approval", "secret-request"]);
   });
+
+  it("shows a published Report as a card of the Bot, also when the Bot says nothing (#121)", async () => {
+    const { engine, bots } = setup("lead");
+    await engine.userMessage("Publish the prices");
+    const { runId } = bots.take()!;
+    const report = { reportId: "rpt_1", title: "Pricing", url: "https://duckbot.example/api/r/token" };
+    const event = { runId, botId: COS.id, status: "done" as const, text: "", failedSteps: 0, reports: [report] };
+    await engine.botEvent({ type: "ended", ...event });
+    expect(engine.state().messages.at(-1)).toMatchObject({ text: "", cards: [{ type: "report", ...report }] });
+  });
 });

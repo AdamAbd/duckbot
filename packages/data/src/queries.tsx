@@ -99,6 +99,7 @@ export const queryKeys = {
   channelState: (channel: string) => ["channels", channel, "state"] as const,
   thread: (channel: string, thread: string) => ["channels", channel, "threads", thread] as const,
   reports: ["reports"] as const,
+  report: (id: string) => ["reports", id] as const,
 };
 
 const ME_QUERY_HASH = hashKey(queryKeys.me);
@@ -1757,12 +1758,32 @@ export function useReports() {
   return useAuthQuery({ queryKey: queryKeys.reports, queryFn: () => api.listReports() });
 }
 
+/** The link of one Report, as the server has it. While it is on, another Surface can turn it off. */
+export function useReport(id: string) {
+  const api = useApiClient();
+  return useAuthQuery({
+    queryKey: queryKeys.report(id),
+    queryFn: () => api.getReport(id),
+    refetchOnWindowFocus: true,
+    refetchInterval: (query) =>
+      query.state.data?.revokedAt === null && !isUnauthorizedError(query.state.error) ? 30_000 : false,
+  });
+}
+
 export function useRevokeReport() {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.revokeReport(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.reports }),
+    // Offline, fail now. A request that waits would go out later without a click.
+    networkMode: "always",
+    onSuccess: async (report) => {
+      // A read that started before the change must not turn the link on again in the card.
+      await qc.cancelQueries({ queryKey: queryKeys.report(report.id) });
+      qc.setQueryData(queryKeys.report(report.id), report);
+    },
+    // Also after an error: the answer can be lost after the server turned the link off.
+    onSettled: () => void qc.invalidateQueries({ queryKey: queryKeys.reports }),
   });
 }
 

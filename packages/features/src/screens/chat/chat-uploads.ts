@@ -1,5 +1,6 @@
 import { ApiError, type ApiClient, type PickedChatFile } from "@duckbot/data";
-import { ChatFile } from "@duckbot/domain";
+import { ChatFile, MAX_CHAT_FILES } from "@duckbot/domain";
+import { splitFileNames } from "@duckbot/ui";
 
 /** `waiting`: no connection. The upload starts by itself when the connection returns. */
 export type ChatUploadStatus = "waiting" | "uploading" | "failed" | "ready";
@@ -32,6 +33,7 @@ export interface MessageProject {
 
 /** A message that the User sent, before its files are ready. */
 export interface OutgoingMessage {
+  /** File Names are tokens (`fileNameToken`), so the removal of a file also removes its name. */
   text: string;
   project?: MessageProject;
   /** The Composer still shows the text, so it must become empty when the message goes out. */
@@ -54,6 +56,8 @@ export function totalPercent(items: readonly ChatUpload[]): number | undefined {
   return Math.floor((sent / size) * 100);
 }
 
+const hasWords = (text: string) => splitFileNames(text).some((part) => typeof part === "string" && part.trim());
+
 /** A request can fail before the application knows that the connection is gone. */
 const LATE_SIGNAL_MS = 10_000;
 const NOT_SENT = { sent: 0, total: 0 } as const;
@@ -69,6 +73,10 @@ type Api = Pick<ApiClient, "uploadChatFile" | "removeChatFile">;
  */
 export class ChatUploads {
   private items: readonly ChatUpload[] = [];
+  /** Files that the User can still get back with Undo. The server deletes them later. */
+  private readonly removed = new Map<string, ChatUpload>();
+  /** Each file that was here, in the order of the tiles. */
+  private readonly order: string[] = [];
   private readonly listeners = new Set<() => void>();
   private readonly running = new Map<string, AbortController>();
   /** Failed because no answer came, with the time. The server did not refuse these files. */
@@ -132,6 +140,7 @@ export class ChatUploads {
     if (!message || !this.allReady()) return null;
     this.held = null;
     if (message.kept) this.clears += 1;
+    this.forgetRemoved();
     const files = this.items.flatMap((i) => (i.file ? [i.file] : []));
     this.publish([]);
     return { ...message, files };
@@ -145,6 +154,7 @@ export class ChatUploads {
   add(upload: NewChatUpload): void {
     if (this.closed) return;
     this.touch();
+    this.order.push(upload.id);
     this.publish([...this.items, { ...upload, status: "waiting", ...NOT_SENT }]);
     if (this.connected) void this.start(upload.id);
   }
@@ -166,6 +176,37 @@ export class ChatUploads {
     this.forget(item, this.onDeleteFailed);
   }
 
+  /** As `remove`, but the file stays until `restore` or `forgetRemoved`. Its upload goes on. */
+  removeForNow(id: string): void {
+    const item = this.items.find((i) => i.id === id);
+    if (!item) return;
+    this.touch();
+    this.removed.set(id, item);
+    this.publish(this.items.filter((i) => i.id !== id));
+  }
+
+  /** `restore` can still bring this file back. */
+  readonly canRestore = (id: string): boolean => this.removed.has(id);
+
+  /** Undo of `removeForNow`, one time. The file has the same id and the same place. */
+  restore(id: string): void {
+    const found = this.removed.get(id);
+    if (!found) return;
+    this.removed.delete(id);
+    this.touch();
+    this.publish([...this.items, found].sort((a, b) => this.order.indexOf(a.id) - this.order.indexOf(b.id)));
+    if (this.connected && this.find(id)?.status === "waiting") void this.start(id);
+  }
+
+  /** The User cannot get this file back, or none of them without an `id`. */
+  forgetRemoved(id?: string): void {
+    for (const [key, item] of this.removed) {
+      if (id !== undefined && key !== id) continue;
+      this.removed.delete(key);
+      this.forget(item);
+    }
+  }
+
   setOpen(open: boolean): void {
     this.open = open;
     this.check();
@@ -175,7 +216,7 @@ export class ChatUploads {
     if (connected === this.connected) return;
     this.connected = connected;
     if (!connected) {
-      for (const { id, status } of this.items) {
+      for (const { id, status } of this.allWithRemoved()) {
         const failedAt = this.noAnswer.get(id);
         const late = failedAt !== undefined && Date.now() - failedAt < LATE_SIGNAL_MS;
         if (status !== "uploading" && !(status === "failed" && late)) continue;
@@ -189,7 +230,7 @@ export class ChatUploads {
       if (message && !this.held) this.send(message);
       return;
     }
-    for (const item of this.items) if (item.status === "waiting") void this.start(item.id);
+    for (const item of this.allWithRemoved()) if (item.status === "waiting") void this.start(item.id);
     this.check();
   }
 
@@ -197,6 +238,7 @@ export class ChatUploads {
   clear(): void {
     const items = this.items;
     this.held = null;
+    this.forgetRemoved();
     this.touch();
     this.publish([]);
     for (const item of items) this.forget(item);
@@ -209,11 +251,17 @@ export class ChatUploads {
     this.touch();
     for (const controller of this.running.values()) controller.abort();
     this.running.clear();
+    this.removed.clear();
     this.publish([]);
   }
 
   private find(id: string) {
-    return this.items.find((i) => i.id === id);
+    return this.items.find((i) => i.id === id) ?? this.removed.get(id);
+  }
+
+  /** Also the files that the User can get back. */
+  allWithRemoved(): ChatUpload[] {
+    return [...this.items, ...this.removed.values()];
   }
 
   private allReady(): boolean {
@@ -226,19 +274,23 @@ export class ChatUploads {
 
   private publish(items: readonly ChatUpload[]): void {
     this.items = items;
+    // There is no place for a removed file.
+    if (items.length >= MAX_CHAT_FILES) this.forgetRemoved();
     const failed = items.filter((i) => i.status === "failed");
     if (this.held && failed.length > 0) {
       this.interrupted = failed.every((i) => this.noAnswer.has(i.id)) ? this.held : null;
       this.held = null;
     } else if (failed.some((i) => !this.noAnswer.has(i.id))) this.interrupted = null;
     // The User removed the last file of a message without text.
-    if (items.length === 0 && !this.held?.text) this.held = null;
+    if (items.length === 0 && !(this.held && hasWords(this.held.text))) this.held = null;
     for (const listener of this.listeners) listener();
     this.check();
   }
 
   private patch(id: string, change: Partial<ChatUpload>): void {
-    if (this.find(id)) this.publish(this.items.map((i) => (i.id === id ? { ...i, ...change } : i)));
+    const removed = this.removed.get(id);
+    if (removed) this.removed.set(id, { ...removed, ...change });
+    else if (this.find(id)) this.publish(this.items.map((i) => (i.id === id ? { ...i, ...change } : i)));
   }
 
   /** An upload that runs deletes its own file at the end. */

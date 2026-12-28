@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { withChatFiles, type ChatFile } from "@duckbot/domain";
+import { withChatFiles, withFileNames, type ChatFile } from "@duckbot/domain";
 import { afterAll, beforeAll, describe, it } from "vite-plus/test";
 import { startServers } from "../servers";
 import { COS, PASSWORD, Studio, hasText, until } from "./studio";
@@ -35,6 +35,7 @@ const dragFiles = (drop: boolean, big = false) => `(async () => {
     target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
   return true;
 })()`;
+const COMPOSER_READY = `document.querySelectorAll('[data-slot="composer"] [data-slot="attachment-tile"][data-file-state="idle"]').length`;
 const READY_FILES = `document.querySelectorAll('[data-slot="attachment-tile"][data-file-state="idle"]').length`;
 
 /** The uploads stop at 62%, so a message waits for its files. */
@@ -260,6 +261,56 @@ describe("Attached files", () => {
   });
 });
 
+describe("File Names", () => {
+  const bot = "code-bot";
+  const empty = { path: chat(bot), ready: `!!document.querySelector('[contenteditable="true"]')` };
+  const openList = () => {
+    s.browser.js(dragFiles(true));
+    s.browser.waitFor(`${COMPOSER_READY} === 2`);
+    s.browser.typeInComposer("Does @");
+    s.browser.waitFor(`!!document.querySelector('[role="option"]')`);
+  };
+
+  it("saves the list of files, the removed name, and a sent name", async () => {
+    await s.shoot("02-chat-and-replies", "file-name-menu", { ...empty, prepare: openList });
+    await s.shoot("02-chat-and-replies", "file-name-removed", {
+      ...empty,
+      prepare: () => {
+        openList();
+        s.browser.press("ArrowDown");
+        s.browser.press("Enter");
+        s.browser.press("@");
+        s.browser.waitFor(`!!document.querySelector('[role="option"]')`);
+        s.browser.press("Enter");
+        s.browser.waitFor(`document.querySelectorAll(".db-composer .db-mention").length === 2`);
+        s.browser.js(`(document.querySelector('button[aria-label="Remove launch-plan.pdf"]').click(), true)`);
+        s.browser.waitText("launch-plan.pdf removed");
+        s.browser.js(
+          `(document.querySelector("[data-sonner-toast]").dispatchEvent(new MouseEvent("mousemove", { bubbles: true })), true)`,
+        );
+      },
+    });
+    const body = Buffer.from(PDF);
+    const upload = (name: string) =>
+      s.api.uploadChatFile(bot, {
+        name,
+        mime: "application/pdf",
+        size: body.length,
+        data: body.toString("base64"),
+      });
+    const files = [
+      await upload("contract-2025.pdf"),
+      await upload("a very long name of a renewal contract, final.pdf"),
+    ];
+    const text = ["/identity Does ", files[0]!, " match ", files[1]!, " and the notes?"];
+    await s.ask(bot, withFileNames(text, files));
+    await s.shoot("02-chat-and-replies", "sent-file-names", {
+      path: chat(bot),
+      ready: `document.querySelectorAll("[data-file-name]").length === 2`,
+    });
+  });
+});
+
 describe("Approvals and Secrets", () => {
   it("saves a waiting Approval, a denied Approval, and a Secret request", async () => {
     const bot = "research-bot";
@@ -273,6 +324,27 @@ describe("Approvals and Secrets", () => {
       path: chat("code-bot"),
       ready: `!!document.querySelector('input[placeholder="Paste key"]')`,
     });
+  });
+
+  it("saves a Report with its link on, the confirmation, and the link off", async () => {
+    const bot = "code-bot";
+    await s.send(bot, `/tool publish_report ${JSON.stringify({ title: "Project tool prices", markdown: "# Prices" })}`);
+    const approval = await until(async () =>
+      (await s.api.listApprovals(bot, "pending")).find((a) => a.toolName === "publish_report"),
+    );
+    await s.api.resolveApproval(bot, approval.id, { approved: true });
+    const card = { path: chat(bot), ready: button("Turn off link") };
+    await s.shoot("02-chat-and-replies", "report", card);
+    await s.shoot("02-chat-and-replies", "report-turn-off-link", {
+      ...card,
+      prepare: () => {
+        s.browser.clickButton("Turn off link");
+        s.browser.waitText("People with the link can no longer open this Report.");
+      },
+    });
+    const [report] = await s.api.listReports();
+    await s.api.revokeReport(report!.id);
+    await s.shoot("02-chat-and-replies", "report-link-off", { path: chat(bot), ready: hasText("The link is off.") });
   });
 
   // Last: this Run works for 60 seconds.

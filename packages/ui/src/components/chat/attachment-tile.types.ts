@@ -10,6 +10,8 @@ export interface AttachmentTileProps {
   onRetry?: () => void;
   /** Composer only. */
   onRemove?: () => void;
+  /** Web and Desktop: the User drags the tile (`true`), for example into the text, or the drag ended (`false`). */
+  onDrag?: (dragging: boolean) => void;
   /** The tile shows, so a sent picture loads now. Web: the tile is in view. Mobile: the list has the tile. */
   onShow?: () => void;
   className?: string;
