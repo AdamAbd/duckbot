@@ -101,17 +101,15 @@ it("reads at most 20 MiB for one message, and names the other files without a st
   const files = [1, 2, 3, 4, 5].map((n) => ({
     ...file,
     id: `00000000-0000-4000-8000-00000000000${n}`,
-    name: `${n}.png`,
-    mime: "image/png" as const,
+    name: `${n}.txt`,
     size,
   }));
-  const read = vi.fn(async () => new ArrayBuffer(size));
+  const bytes = new Uint8Array(size).fill(120).buffer;
+  const read = vi.fn(async () => bytes);
   const states = vi.fn();
   const content = await fileContent(withFileNames(["Look"], files), read, undefined, states);
   expect(read).toHaveBeenCalledTimes(4);
-  expect(JSON.stringify((content as { type: string }[]).filter((p) => p.type === "text"))).toMatch(
-    /not available[^"]*5\.png/,
-  );
+  expect(JSON.stringify(content)).toMatch(/not available[^"]*5\.txt/);
   // The file is there: another Bot can read it.
   expect(Object.keys(states.mock.calls[0]![0])).not.toContain(files[4]!.id);
 });
