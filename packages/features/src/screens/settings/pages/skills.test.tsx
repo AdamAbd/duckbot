@@ -149,7 +149,7 @@ it("has its own state without Skills and after a failed load", async () => {
 it("shows what the Skill can do, its files, Bots, source, version and date", async () => {
   const href = open();
   expect(await screen.findByText("1.2, commit 4f2c9a1")).toBeTruthy();
-  for (const text of ["Reads data", "Runs a script", "scripts/collect.py", "github.com/acme/skills/weekly-report"])
+  for (const text of ["Read", "Run code", "scripts/collect.py", "github.com/acme/skills/weekly-report"])
     expect(screen.getByText(text)).toBeTruthy();
   expect(screen.getByText("3 December 2026")).toBeTruthy();
   expect(screen.getByText("Update 1.3 is ready")).toBeTruthy();

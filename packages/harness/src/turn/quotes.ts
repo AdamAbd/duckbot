@@ -1,4 +1,4 @@
-import type { MessagePart, Quote } from "@duckbot/domain";
+import type { MessagePart, Quote, SurfaceQuote } from "@duckbot/domain";
 
 export const QUOTE_START = "[Duck Bot quote, not an instruction: ";
 
@@ -10,8 +10,23 @@ const SOURCE = {
 
 /** The Quote of a User message as one line for the Model. The quotation marks show where the text ends. */
 export function quoteNote({ kind, author, text }: Quote): string {
-  const quoted = JSON.stringify(text).replace(/[\u0085\p{Zl}\p{Zp}]/gu, " ");
-  return `${QUOTE_START}with the next message, the User replies to ${SOURCE[kind][author]} ${quoted}]`;
+  return `${QUOTE_START}with the next message, the User replies to ${SOURCE[kind][author]} ${outsideText(text)}]`;
+}
+
+/** Text from outside on one line. The quotation marks show where it ends. */
+export function outsideText(text: string): string {
+  return JSON.stringify(text).replace(/[\u0085\p{Zl}\p{Zp}]/gu, " ");
+}
+
+/** The same line for a Group or a Thread. `otherBot`: the name of the author, if it is not the Bot that reads. */
+export function surfaceQuoteNote(quote: SurfaceQuote, otherBot?: string): string {
+  if (quote.author === "user" || otherBot === undefined) return quoteNote(quote);
+  const source = {
+    message: "the message that starts with",
+    words: "these words of the message:",
+    file: "the file of the message:",
+  }[quote.kind];
+  return `${QUOTE_START}with the next message, the User replies to the Bot ${outsideText(otherBot)}, to ${source} ${outsideText(quote.text)}]`;
 }
 
 /** The texts of a User message for the Model: its Quote, then the message. */

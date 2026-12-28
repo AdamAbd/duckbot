@@ -414,7 +414,8 @@ describe("Settings (lanes G, H)", () => {
     fill("Composio key", "ck-e2e-fake-rejected-0001");
     click("button", "Save and continue");
     // The fake Composio runs in this process, so the checks must not wait in the page.
-    await until(() => snapshot().includes("Composio did not accept this key"), 30_000);
+    // `snapshot` has only controls, so it does not have this text.
+    await until(() => ab("get", "text", "body").includes("Composio did not accept this key"), 30_000);
     const names = () => (api("GET", "/api/vault/secrets").json as Array<{ name: string }>).map((secret) => secret.name);
     expect(names()).not.toContain("COMPOSIO_API_KEY");
     expect(ab("get", "html", "body")).not.toContain("ck-e2e-fake-rejected-0001");
@@ -469,8 +470,14 @@ describe("Settings (lanes G, H)", () => {
     const messages = () => api("GET", `/api/bots/${BOT}/messages`).json as Array<{ role: string }>;
     const isPrompt = (m: { role: string }) =>
       m.role === "user" && JSON.stringify(m).includes("Sum up my open GitHub issues.");
-    // The answer comes after the prompt, so a second prompt would be in the list too.
-    await until(() => messages().at(-1)?.role === "assistant" && messages().some(isPrompt), 30_000);
+    const turns = () => api("GET", `/api/bots/${BOT}/turns`).json as Array<{ status: string }>;
+    // The fake Model service does not have the Model of the earlier test, so the Turn ends without an answer.
+    // After its end, a second prompt would be in the list too.
+    await until(
+      () =>
+        messages().some(isPrompt) && turns().length > 0 && turns().every((t) => ["done", "failed"].includes(t.status)),
+      30_000,
+    );
     expect(messages().filter(isPrompt)).toHaveLength(1);
   });
 
@@ -509,11 +516,16 @@ describe("Settings (lanes G, H)", () => {
     click("button", "Show 2 more");
     const review = snapshot();
     expect(review).toContain('combobox "lookup action class"');
-    expect(review).toMatch(/combobox "delete_record action class".*Destructive/);
+    expect(review).toMatch(/combobox "delete_record action class".*Delete/);
     const classes = () =>
       (api("GET", "/api/mcp").json as { tools: { name: string; actionClass: string | null }[] }[])[0]!.tools;
-    for (const label of ["Write", "Send", "Execute", "Spend"]) {
-      choose("sample_" + label.toLowerCase() + " action class", label);
+    for (const [name, label] of [
+      ["write", "Write"],
+      ["send", "Send"],
+      ["execute", "Run code"],
+      ["spend", "Spend"],
+    ] as const) {
+      choose(`sample_${name} action class`, label);
     }
     expect(classes().map((t) => t.actionClass)).toEqual(Array(6).fill(null));
     click("button", "Add");
@@ -619,8 +631,8 @@ describe("Bot Panel (lane J)", () => {
       "act-freely",
     );
 
-    click("radio", "Advanced");
-    await until(() => url().includes("mode=advanced"));
+    click("radio", "Custom");
+    await until(() => url().includes("mode=custom"));
     openSelect("Spend level");
     const options = snapshot();
     expect(options).toMatch(/option "Ask"/);
@@ -632,6 +644,18 @@ describe("Bot Panel (lane J)", () => {
     expect(refused.status).toBe(409);
   });
 
+  it("pauses the Bot and shows the saved state after a reload", async () => {
+    const paused = () => (api("GET", `/api/bots/${BOT}/settings`).json as { paused: boolean }).paused;
+    open(`/chat/${BOT}?panel=policy`);
+    waitText("Pause this Bot");
+    click("switch", "Pause this Bot");
+    await until(paused);
+    open(`/chat/${BOT}?panel=policy`);
+    await until(() => /switch "Pause this Bot" \[checked=true/.test(snapshot()));
+    click("switch", "Pause this Bot");
+    await until(() => !paused());
+  });
+
   it("works with the keyboard: Toggle Group, Radio Group and Tabs", async () => {
     open(`/chat/${BOT}?panel=policy`);
     waitText("Before it acts");
@@ -640,10 +664,10 @@ describe("Bot Panel (lane J)", () => {
 
     // The arrows only move in a Toggle Group. Space chooses.
     await focus('[aria-label="Policy mode"] [aria-checked="true"]');
-    await pressTo("ArrowRight", "Advanced");
+    await pressTo("ArrowRight", "Custom");
     expect(evalJs(`document.activeElement.getAttribute("aria-checked")`)).toBe("false");
     await pressTo("Home", "Simple");
-    await pressTo("End", "Advanced");
+    await pressTo("End", "Custom");
     ab("press", "Space");
     await until(() => evalJs(`document.activeElement.getAttribute("aria-checked")`) === "true");
     await pressTo("ArrowLeft", "Simple");
@@ -717,7 +741,7 @@ describe.skipIf(!process.env["F2_SCREENS"])("Proof screenshots (F2_SCREENS)", ()
       ["H9-review-mcp-tools", `?settings=apps&mcp=${mcp.id}`, "delete_record"],
       ["J1-profile", "?panel=profile", "Works with"],
       ["J2-policy-simple", "?panel=policy", "Before it acts"],
-      ["J3-policy-advanced", "?panel=policy&mode=advanced", "Destructive"],
+      ["J3-policy-custom", "?panel=policy&mode=custom", "Run code"],
       ["J4-memory", "?panel=memory", "Long-term memory"],
       ["J5-models", "?panel=profile&view=models", "Main model"],
       ["J6-apps", "?panel=profile&view=apps", "GitHub"],

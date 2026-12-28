@@ -34,7 +34,6 @@ import {
   ConnectionNotice,
   GenUi,
   splitGenUi,
-  escapeMarkdown,
   fileNameToken,
   type FileNameRef,
   splitFileNames,
@@ -91,7 +90,7 @@ import {
   type BotSegment,
   type ThreadItem,
 } from "./thread-model";
-import { copySelection, messageActions } from "./message-actions";
+import { copySelection, messageActions, userMessageText } from "./message-actions";
 import { useQuoteDraft } from "./quote-draft";
 import { useReactions } from "./reaction-outbox";
 import { useSendFirstPrompt } from "./first-prompt";
@@ -494,13 +493,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
     const actions = messageActions({
       react: react?.picker,
       onReply: item.pending ? undefined : replyTo({ messageId: item.id, author: "user", text, files }),
-      text: text || files.map((f) => f.name).join(", "),
-      source: files.some((f) => f.at)
-        ? fileNameParts(text, files)
-            .map((part) => (typeof part === "string" ? part : escapeMarkdown(part.name)))
-            .join("")
-        : undefined,
-      onlyFiles: !text,
+      ...userMessageText(text, files),
       onEdit:
         isLast && idle && !item.pending && !item.waiting && !uploads.sending
           ? () => {

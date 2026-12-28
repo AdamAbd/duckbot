@@ -4,6 +4,7 @@ import {
   userHubName,
   type GroupView,
   type MemberBot,
+  type Quote,
   type SentChatFile,
   type SurfaceCard,
 } from "@duckbot/domain";
@@ -157,12 +158,18 @@ export class GroupDO extends Agent<HarnessEnv> {
   }
 
   /** The message is saved when this returns; the Bot replies run in the background. */
-  async postMessage(text: string, idempotencyKey?: string, files: SentChatFile[] = []) {
+  async postMessage(text: string, idempotencyKey?: string, files: SentChatFile[] = [], quote?: Quote) {
     return rpc(async () => {
       const engine = this.engine();
-      if (engine.saveUserMessage(text, idempotencyKey, files)) this.background(() => engine.answerUser(text, files));
+      if (engine.saveUserMessage(text, idempotencyKey, files, quote))
+        this.background(() => engine.answerUser(text, files));
       return { ok: true as const };
     });
+  }
+
+  /** The reaction of the User on one message of this Group. It starts no Run. */
+  async setReaction(messageId: string, emoji: string | null) {
+    return rpc(() => this.engine().setReaction(messageId, emoji));
   }
 
   async continueRounds(rounds: number) {

@@ -444,6 +444,18 @@ it("a stop while an Approval opens leaves nothing to approve (#49)", async () =>
   await vi.waitFor(() => expect(t.groupEvents.filter((e) => e.type === "ended")).toHaveLength(1));
 });
 
+it("tells a Surface about its steps, and gives the steps of that Run only (#52)", async () => {
+  const t = setup();
+  const bot = t.boot();
+  await bot.startSurfaceRun(groupRun("run_steps", "/read Hello there"));
+  await vi.waitFor(() => expect(t.groupEvents.at(-1)).toMatchObject({ type: "ended", hasSteps: true }));
+  await bot.startSurfaceRun(groupRun("run_plain", "Hello there"));
+  await vi.waitFor(() => expect(t.groupEvents.at(-1)).toMatchObject({ type: "ended", runId: "run_plain" }));
+  expect(t.groupEvents.at(-1)).not.toHaveProperty("hasSteps", true);
+  expect((await bot.listRunTurns("run_steps")).map((turn) => turn.runId)).toEqual(["run_steps"]);
+  expect(await bot.listRunTurns("run_other")).toEqual([]);
+});
+
 describe("Incoming email in the chat (#67)", () => {
   const email = (n: number, body: string, targetId = "eml_1") => ({
     kind: "email" as const,
@@ -2539,5 +2551,50 @@ describe("Reactions (M21-3)", () => {
     expect((await bot.listMessages())[1]!.reactions).toEqual([{ author: "bot", emoji: "🎉" }]);
     expect(retry()).toBe(true);
     expect((await bot.listMessages())[1]!.reactions).toBeUndefined();
+  });
+});
+
+describe("Policy and pause of one Bot (#82)", () => {
+  it("a Policy change does not answer an Approval that waits", async () => {
+    const t = setup();
+    const bot = t.boot();
+    await bot.updatePolicy({ preset: "ask-for-changes" });
+    send(bot, "run_1", "main", "/send bob@example.com hi");
+    const approval = await waitingApproval(bot);
+    await bot.updatePolicy({ preset: "act-freely" });
+    await bot.updatePolicy({ levels: { send: "ask" } });
+    await bot.updatePolicy({ levels: { send: "allow" } });
+    expect(await bot.listApprovals("pending")).toMatchObject([{ id: approval.id, status: "pending" }]);
+    expect(t.turn("run_1")?.status).toBe("waiting");
+  });
+
+  it("refuses Allow for spend and destructive and changes nothing", async () => {
+    const bot = setup().boot();
+    await bot.updatePolicy({ preset: "ask-for-changes" });
+    const before = await bot.getSettings();
+    for (const c of ["spend", "destructive"])
+      for (const update of [{ levels: { [c]: "allow" } }, { preset: "act-freely", levels: { [c]: "allow" } }])
+        await expect(bot.updatePolicy(update)).rejects.toThrow("never be permanent Allow");
+    // The other settings request cannot change the Policy or the pause.
+    await bot.updateSettings({ policy: { preset: "act-freely" }, paused: true });
+    expect(await bot.getSettings()).toMatchObject({ policy: before.policy, paused: false });
+  });
+
+  it("a new App keeps the levels that the User set on a read-only Bot", async () => {
+    const bot = setup().boot();
+    await bot.updatePolicy({ levels: { write: "allow" } });
+    expect((await bot.elevateFromReadOnly()).policy.levels).toMatchObject({ write: "allow", send: "deny" });
+  });
+
+  it("Pause all Runs and Pause this Bot do not change each other", async () => {
+    const bot = setup().boot();
+    await bot.pauseAll();
+    expect((await bot.getSettings()).paused).toBe(false);
+    expect(await bot.setPaused(true)).toEqual({ unanswered: [] });
+    await bot.pauseAll();
+    expect((await bot.getSettings()).paused).toBe(true);
+    expect((await bot.startBackgroundRun({ origin: "heartbeat", prompt: "Heartbeat" })).status).toBe("paused");
+    await bot.setPaused(false);
+    expect((await bot.getSettings()).paused).toBe(false);
   });
 });

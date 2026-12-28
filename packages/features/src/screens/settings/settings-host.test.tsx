@@ -105,7 +105,7 @@ describe("SettingsHost", () => {
     expect(href.current).toContain("review=release-notes");
     expect(screen.getByText("SKILL.md")).toBeTruthy();
     expect(screen.getByText("scripts/collect_prs.py")).toBeTruthy();
-    expect(screen.getByText("Runs a script")).toBeTruthy();
+    expect(screen.getByText("Run code")).toBeTruthy();
     expect(screen.getByText(/pinned to commit 4f2a9c1/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Install" }));
     await waitFor(() => expect(installSkill).toHaveBeenCalledWith({ reviewId: "rev_1" }));

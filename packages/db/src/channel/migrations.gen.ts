@@ -9,5 +9,9 @@ export const migrations: DoMigration[] = [
   {
     "tag": "0001_tranquil_slyde",
     "sql": "ALTER TABLE `channel_posts` ADD `idempotency_key` text;--> statement-breakpoint\nCREATE UNIQUE INDEX `channel_posts_idempotency_idx` ON `channel_posts` (`idempotency_key`);"
+  },
+  {
+    "tag": "0002_soft_marvel_apes",
+    "sql": "CREATE TABLE `channel_reactions` (\n\t`seq` integer PRIMARY KEY AUTOINCREMENT NOT NULL,\n\t`message_id` text NOT NULL,\n\t`author` text NOT NULL,\n\t`emoji` text NOT NULL\n);\n--> statement-breakpoint\nCREATE UNIQUE INDEX `channel_reactions_author_idx` ON `channel_reactions` (`message_id`,`author`);--> statement-breakpoint\nALTER TABLE `channel_posts` ADD `quote` text;--> statement-breakpoint\nALTER TABLE `channel_posts` ADD `has_steps` integer DEFAULT false NOT NULL;"
   }
 ];

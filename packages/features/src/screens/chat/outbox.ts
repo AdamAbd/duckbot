@@ -1,3 +1,4 @@
+import type { SurfaceQuote } from "@duckbot/domain";
 import { useSyncExternalStore } from "react";
 import { useUserText } from "../../app/config";
 import type { UserText } from "../../app/user-text";
@@ -16,13 +17,20 @@ export interface OutboxItem {
   markdown: string;
   /** Text that goes to the server. */
   text: string;
+  /** A retry sends the same Quote, because the server compares it. */
+  quote?: SurfaceQuote | undefined;
   status: "sending" | "failed";
   error?: unknown;
 }
 
-type Unsent = Pick<OutboxItem, "markdown" | "text">;
+type Unsent = Pick<OutboxItem, "markdown" | "text" | "quote">;
 type SavedItem = Unsent & Pick<OutboxItem, "key">;
-export type Deliver = (text: string, idempotencyKey: string) => Promise<unknown>;
+export type Deliver = (text: string, idempotencyKey: string, quote?: SurfaceQuote) => Promise<unknown>;
+
+/** The same message again keeps its key. */
+export function sameMessage(a: Pick<OutboxItem, "text" | "quote">, b: Pick<OutboxItem, "text" | "quote">): boolean {
+  return a.text === b.text && a.quote?.messageId === b.quote?.messageId && a.quote?.text === b.quote?.text;
+}
 
 export class Outbox {
   private items: readonly OutboxItem[];
@@ -50,13 +58,13 @@ export class Outbox {
     return () => void this.failedListeners.delete(listener);
   };
 
-  /** `key`: the message had this key before and its text is the same again. */
-  send({ markdown, text, key = newId("msg") }: Unsent & { key?: string }, deliver: Deliver): void {
+  /** `key`: the message had this key before and is the same again. */
+  send({ markdown, text, quote, key = newId("msg") }: Unsent & { key?: string }, deliver: Deliver): void {
     // The User signed out, maybe in another tab: another User can have the session now.
     if (!this.userText.isOpen) return;
-    const item: OutboxItem = { key, markdown, text, status: "sending" };
+    const item: OutboxItem = { key, markdown, text, quote, status: "sending" };
     this.update([...this.items, item]);
-    this.save((saved) => [...saved, { key, markdown, text }]);
+    this.save((saved) => [...saved, { key, markdown, text, quote }]);
     void this.run(item, deliver);
   }
 
@@ -77,7 +85,7 @@ export class Outbox {
 
   private async run(item: OutboxItem, deliver: Deliver): Promise<void> {
     try {
-      await deliver(item.text, item.key);
+      await deliver(item.text, item.key, ...(item.quote ? [item.quote] : []));
       this.remove(item.key);
     } catch (error) {
       // Sign-out deleted this message while it was on its way.

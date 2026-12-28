@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { beforeEach, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { chatFileKey } from "@duckbot/domain";
 
 /** The real queries and D1 migrations on `node:sqlite`. The Durable Objects are fakes that record each call. */
@@ -33,6 +33,7 @@ vi.mock("agents", () => ({
             : async () => {
                 h.calls.push(`${namespace} ${name} ${String(method)}`);
                 if (h.fails) throw new Error("Not reachable");
+                return { unanswered: ["Studio Mac"] };
               },
       },
     ),
@@ -65,11 +66,13 @@ Object.assign(h.env, {
       h.onList();
       return { objects: [...h.files.keys()].filter((key) => key.startsWith(prefix)).map((key) => ({ key })) };
     },
-    delete: async (keys: string[]) => void keys.forEach((key) => h.files.delete(key)),
+    delete: async (keys: string[]) => keys.forEach((key) => h.files.delete(key)),
   },
 });
 
 const surfaces = await import("./surfaces");
+const { botBySlug } = await import("./bots");
+const { pauseBot } = await import("./team");
 const { requireChatFiles } = await import("./chat-files");
 
 beforeEach(() => {
@@ -103,6 +106,36 @@ it("a User cannot change a Group or a Channel of a different User", async () => 
   await expect(surfaces.deleteChannel("user_1", "prices-2")).rejects.toThrow("Channel not found");
   expect(rows()).toEqual(before);
   expect(h.calls).toEqual([]);
+});
+
+describe("Pause this Bot (#82)", () => {
+  const statuses = () => d1.prepare("SELECT id, status FROM bots ORDER BY id").all();
+
+  it("changes only the Bot of the signed-in User, and names a computer that did not answer", async () => {
+    // Both Users have a Bot with this slug.
+    const answer = await pauseBot("user_1", "bot", true);
+    expect(answer).toMatchObject({ id: "bot_1", status: "paused", computersNotAnswered: ["Studio Mac"] });
+    expect(h.calls).toEqual(["bot user_1:bot_1 setPaused"]);
+    expect(statuses()).toEqual([
+      { id: "bot_1", status: "paused" },
+      { id: "bot_2", status: "active" },
+    ]);
+    d1.exec("UPDATE bots SET slug = 'other' WHERE id = 'bot_2'");
+    h.calls.length = 0;
+    await expect(pauseBot("user_1", "other", true)).rejects.toThrow("Bot not found");
+    // A Policy change finds its Bot here.
+    await expect(botBySlug("user_1", "other")).rejects.toThrow("Bot not found");
+    expect(h.calls).toEqual([]);
+  });
+
+  it("a pause that fails does not show as paused, and a resume that fails can be tried again", async () => {
+    h.fails = true;
+    await expect(pauseBot("user_1", "bot", true)).rejects.toThrow("Not reachable");
+    expect(statuses()[0]).toMatchObject({ status: "active" });
+    h.fails = false;
+    await pauseBot("user_1", "bot", true);
+    expect((await pauseBot("user_1", "bot", false)).status).toBe("active");
+  });
 });
 
 it("a new Channel name keeps the address and is different from the other Channels", async () => {

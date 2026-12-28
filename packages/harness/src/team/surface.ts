@@ -6,9 +6,15 @@ import {
   type IncomingEmail,
   type PublishedReport,
   type SentChatFile,
+  type SurfaceAuthor,
+  type Quote,
+  SurfaceQuote,
   type SurfaceCard,
 } from "@duckbot/domain";
 import type { ChatFileStates } from "../turn/chat-files";
+import { outsideText, surfaceQuoteNote } from "../turn/quotes";
+import { reactionNote } from "../turn/reactions";
+import type { StoredReaction } from "./surface-reactions";
 
 /**
  * Surface Runs (M5, M6): a Bot works for a Surface other than its own 1:1 chat. Three kinds:
@@ -78,6 +84,10 @@ export type SurfaceRunEvent =
       /** Final reply (redacted). Empty when the Bot said nothing. */
       text: string;
       failedSteps: number;
+      /** The reply is only this emoji, and the Bot used no tool. */
+      reaction?: string;
+      /** The Run has steps for `Show steps`. */
+      hasSteps?: boolean;
       /** `request_secret` cards of the last turn. The Run does not wait for them. */
       secretRequestIds?: string[];
       /** Reports that the last turn published. */
@@ -123,6 +133,84 @@ export interface TranscriptLine {
   files?: readonly SentChatFile[];
   /** The Bot answered after this message, so it does not read the files again. */
   answered?: boolean;
+  /** Lines of Duck Bot about this message: its Quote and the reaction of the User. */
+  notes?: readonly string[];
+}
+
+interface NotedMessage {
+  id: string;
+  author: SurfaceAuthor;
+  text: string;
+  quote?: SurfaceQuote | undefined;
+}
+
+/** What the notes need: who reads them, and the names of the other Bots. */
+export interface NoteReader {
+  botId: string;
+  nameOf: (botId: string) => string;
+}
+
+/** The notes of a message that the Bot reads now. */
+export function messageNotes(
+  { quote }: Pick<NotedMessage, "quote">,
+  reactions: readonly StoredReaction[] = [],
+  { botId, nameOf }: NoteReader,
+): string[] {
+  const reaction = reactions.find((r) => r.author === "user");
+  const otherBot = quote?.botId && quote.botId !== botId ? nameOf(quote.botId) : undefined;
+  return [
+    ...(reaction ? [reactionNote(reaction, "the message below")] : []),
+    ...(quote ? [surfaceQuoteNote(quote, otherBot)] : []),
+  ];
+}
+
+/** More new reactions than this on earlier messages do not help the Bot. */
+const MAX_EARLIER_REACTIONS = 10;
+
+/** One line for each new reaction of the User on an earlier message, which is not in the transcript. */
+export function earlierReactionNotes(
+  reactions: readonly StoredReaction[],
+  messages: readonly NotedMessage[],
+  { botId, nameOf }: NoteReader,
+): string {
+  return reactions
+    .flatMap((reaction) => {
+      const message = messages.find((m) => m.id === reaction.messageId);
+      if (!message) return [];
+      const start = `that starts with ${outsideText(firstLine(message.text))}`;
+      const { author } = message;
+      if (author.kind !== "bot") return [reactionNote(reaction, `their earlier message ${start}`)];
+      if (author.botId === botId) return [reactionNote(reaction, `your earlier message ${start}`)];
+      return [reactionNote(reaction, `the earlier message of the Bot ${outsideText(nameOf(author.botId))} ${start}`)];
+    })
+    .slice(-MAX_EARLIER_REACTIONS)
+    .join("\n");
+}
+
+/** The Quote to save. The original message tells who wrote it. No original message here: no Quote. */
+export function quoteToSave(
+  quote: Quote | undefined,
+  original: { authorKind: SurfaceAuthor["kind"]; botId: string | null } | undefined,
+): SurfaceQuote | null {
+  if (!quote || !original || original.authorKind === "system") return null;
+  const { messageId, kind, text } = quote;
+  if (original.authorKind === "user" || !original.botId) return { messageId, author: "user", kind, text };
+  return { messageId, author: "bot", botId: original.botId, kind, text };
+}
+
+export function savedQuote(value: unknown): SurfaceQuote | null {
+  return SurfaceQuote.safeParse(value).data ?? null;
+}
+
+export function sameQuote(a: SurfaceQuote | null, b: SurfaceQuote | null): boolean {
+  return a?.messageId === b?.messageId && a?.kind === b?.kind && a?.text === b?.text;
+}
+
+/** A Bot never reacts to an Approval or a failure. */
+export function canGetBotReaction(
+  message: { authorKind: SurfaceAuthor["kind"]; cards: unknown } | undefined,
+): message is { authorKind: "user" | "bot"; cards: unknown } {
+  return message !== undefined && message.authorKind !== "system" && (message.cards as SurfaceCard[]).length === 0;
 }
 
 /**
@@ -142,16 +230,17 @@ export function surfacePrompt(
   const read = new Set(files.map((f) => f.id));
   const out: (string | { id: string })[][] = [];
   let size = 0;
-  for (const { speaker, text, files: attached = [] } of [...lines].reverse()) {
-    if (size + speaker.length + text.length + 2 > maxChars && out.length > 0) break;
-    size += speaker.length + text.length + 3;
+  for (const { speaker, text, files: attached = [], notes = [] } of [...lines].reverse()) {
+    const start = [...notes, `${speaker}: `].join("\n");
+    if (size + start.length + text.length > maxChars && out.length > 0) break;
+    size += start.length + text.length + 1;
     // Each file shows in the line of its message, also when the text does not name it.
     const names = [
       ...fileNameParts(text, attached),
       ...attached.filter((f) => !f.at?.length).flatMap((file) => [text ? " " : "", file]),
     ];
     out.unshift([
-      `${speaker}: `,
+      start,
       ...names.map((n) => (typeof n === "string" || read.has(n.id) ? n : `[attached file ${JSON.stringify(n.name)}]`)),
     ]);
   }

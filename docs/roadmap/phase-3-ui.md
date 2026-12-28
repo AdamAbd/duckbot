@@ -80,7 +80,7 @@ The owner closed the open questions of 21 tickets. The code has only the changes
 | Usage period | The menu has `Today`, `7 days` (default), and `30 days`. Done on web and Desktop. | [#73](https://github.com/AdamAbd/duckbot/issues/73) |
 | App catalog | Duck Bot has its own catalog file. The owner updates it with a script that reads the Composio list, and examines it before a release. `Most used` uses the Composio order. The number of Apps comes from the file. | [#77](https://github.com/AdamAbd/duckbot/issues/77) |
 | Disconnect Infisical | Duck Bot does not refuse. The dialog names the Secrets that stop. Their values stay in Infisical, and their rows show `Not available`. They work again after the User connects the same project. The User can remove a row without a change in Infisical. Done on web and Desktop. | [#80](https://github.com/AdamAbd/duckbot/issues/80) |
-| Action Class labels (OD-10.8) | `execute` is `Run code`, and `destructive` is `Delete`. The description of `Delete` also names a force-push and the cancellation of a subscription. | [#82](https://github.com/AdamAbd/duckbot/issues/82) |
+| Action Class labels (OD-10.8) | `execute` is `Run code`, and `destructive` is `Delete`. The description of `Delete` also names a force-push and the cancellation of a subscription. Done on web and Desktop. | [#82](https://github.com/AdamAbd/duckbot/issues/82) |
 | Trigger changes | A Bot always asks before it adds or resumes a Trigger, also with *Act freely*. A pause asks only in a background Run. This is the rule for Routines. Done on web and Desktop. | [#120](https://github.com/AdamAbd/duckbot/issues/120) |
 | Link of a Report | The Report card has `Turn off link`. Done on web and Desktop. | [#121](https://github.com/AdamAbd/duckbot/issues/121) |
 | Webhook address of an App Trigger | It shows on the App page. | [#78](https://github.com/AdamAbd/duckbot/issues/78) |
@@ -319,7 +319,7 @@ Each shared component must keep one prop contract with `.web.tsx` and `.native.t
 **Exit criteria**
 
 - [ ] Permission denial, validation errors and unsaved changes pass on each Surface.
-- [ ] Each Policy change shows the Bot that receives it.
+- [x] Each Policy change shows the Bot that receives it.
 - [ ] Delete Bot stops the active Run and removes the chats, Memory, Routines, and memberships of the Bot. Messages in Groups and Channels stay.
 - [ ] After Delete Bot, no private data of the Bot remains in D1, its Durable Object, R2, or the Memory index. If one step fails, Duck Bot tries it again and does not show success.
 - [ ] The Chief of Staff shows no `Delete Bot`, and the server refuses the request.

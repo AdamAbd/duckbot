@@ -5,4 +5,5 @@
  * - `@duckbot/db/user-hub`: `UserHub` DO SQLite tables + embedded migrations.
  * - `@duckbot/db/group`, `@duckbot/db/channel`: `GroupDO` and `ChannelDO` SQLite tables (M6).
  */
+export { surfaceReactions } from "./surface-reactions";
 export { migrateDurableObject, type DoMigration, type DoSqlStorage } from "./do-migrate";

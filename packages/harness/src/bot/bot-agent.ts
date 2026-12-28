@@ -1,5 +1,6 @@
 import {
   applyPolicyUpdate,
+  followsPreset,
   BotSettings,
   BrainOverrides,
   canonicalJson,
@@ -185,6 +186,9 @@ interface UnreadSecretAnswer extends SecretAnswer {
 }
 
 export { defaultBotSettings, formatReplyPreview };
+
+/** `Show steps` does not show the other kinds. */
+const isShownStep = (step: { kind: WorkStep["kind"] }) => step.kind !== "failover" && step.kind !== "notice";
 
 const userText = (content: string, quote: Quote | undefined): MessagePart => ({
   type: "text",
@@ -590,10 +594,14 @@ export class BotAgent extends Agent<HarnessEnv> {
     return current;
   }
 
-  private messageText(messageId: string | null): string {
-    if (!messageId) return "";
+  private messageParts(messageId: string | null): MessagePart[] {
+    if (!messageId) return [];
     const row = this.db.select().from(schema.messages).where(eq(schema.messages.id, messageId)).get();
-    return ((row?.parts as MessagePart[] | undefined) ?? [])
+    return (row?.parts as MessagePart[] | undefined) ?? [];
+  }
+
+  private messageText(messageId: string | null): string {
+    return this.messageParts(messageId)
       .filter((p) => p.type === "text")
       .map((p) => (p as { content: string }).content)
       .join("\n\n");
@@ -902,7 +910,8 @@ export class BotAgent extends Agent<HarnessEnv> {
           );
     const systemPrompts = [chiefOfStaffSystemPrompt(this.botName())];
     const direct = !background && active.threadId === DEFAULT_THREAD_ID;
-    if (direct) systemPrompts.push(REACTION_PROMPT, QUOTE_PROMPT);
+    if (direct || surface?.kind === "group" || surface?.kind === "channel")
+      systemPrompts.push(REACTION_PROMPT, QUOTE_PROMPT);
     if (settings.instructions.trim()) {
       systemPrompts.push(`Instructions from the User for you: ${settings.instructions.trim()}`);
     }
@@ -1143,6 +1152,11 @@ export class BotAgent extends Agent<HarnessEnv> {
       const rootRunId = this.rootRunId(active.runId);
       this.backgroundRequests.delete(rootRunId);
       const reply = active.ledger.redact(this.messageText(result.assistantMessageId));
+      const steps = this.runTurns(rootRunId);
+      const reaction =
+        result.status === "done" && steps.length === 1
+          ? reactionReply(this.messageParts(result.assistantMessageId))
+          : null;
       void this.proactivity()
         .onRunEnded({
           runId: rootRunId,
@@ -1164,6 +1178,8 @@ export class BotAgent extends Agent<HarnessEnv> {
         status: result.status,
         text: reply,
         failedSteps: result.failedSteps,
+        ...(reaction ? { reaction } : {}),
+        ...(steps.some((t) => t.steps.some(isShownStep)) ? { hasSteps: true } : {}),
         secretRequestIds: [...active.secretRequests],
         reports: this.reportsOf(active.runId),
       });
@@ -2559,6 +2575,28 @@ export class BotAgent extends Agent<HarnessEnv> {
       .map((t) => this.toTurnState(t));
   }
 
+  /** Worked Traces of one Run and its continuations after Approvals, the oldest first (`Show steps`). */
+  async listRunTurns(runId: string): Promise<TurnState[]> {
+    return this.runTurns(runId);
+  }
+
+  private runTurns(runId: string): TurnState[] {
+    const found: TurnState[] = [];
+    let next = this.db.select().from(schema.turns).where(eq(schema.turns.runId, runId)).all();
+    while (next.length > 0 && found.length < 50) {
+      found.push(...next.map((t) => this.toTurnState(t)));
+      const parents = next.map((t) => t.runId);
+      next = this.db
+        .select()
+        .from(schema.turns)
+        .where(inArray(schema.turns.parentRunId, parents))
+        .orderBy(asc(schema.turns.startedAt))
+        .all()
+        .filter((t) => !isTraceRun(t.runId));
+    }
+    return found;
+  }
+
   /** Work that did not end yet, in all threads, newest first (Work Panel). */
   async activeWork(): Promise<ActiveWork[]> {
     const runs = this.coding().active();
@@ -2644,7 +2682,8 @@ export class BotAgent extends Agent<HarnessEnv> {
       } else delete projectFolders[desktopId];
     }
     const saved = this.saveSettings({
-      ...current,
+      // Read again: the User can pause the Bot or change its Policy while the computer answers.
+      ...this.settings(),
       ...Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)),
       projectFolders,
       sandboxFolders,
@@ -2682,7 +2721,8 @@ export class BotAgent extends Agent<HarnessEnv> {
   /** Connecting an App ends the read-only first look: the Bot moves to "Ask for changes". */
   async elevateFromReadOnly(): Promise<BotSettings> {
     const current = this.settings();
-    if (current.policy.preset !== "read-only") return current;
+    // A level that the User set in `Custom` stays.
+    if (current.policy.preset !== "read-only" || !followsPreset(current.policy)) return current;
     logEvent("info", "policy.elevated", { botId: this.ids.botId });
     return this.saveSettings({ ...current, policy: presetPolicy("ask-for-changes") });
   }
@@ -3611,7 +3651,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         ...(input.email ? { email: input.email } : {}),
       },
     });
-    if (result.status === "run-limit") showOnly();
+    if (result.status !== "started") showOnly();
     // A deletion that began meanwhile refused the turn: the caller must not wait for its end.
     if (this.deletion) return { status: "paused", runId: result.runId };
     return { status: result.status, runId: result.runId };
@@ -3655,13 +3695,16 @@ export class BotAgent extends Agent<HarnessEnv> {
     });
   }
 
-  /** `Pause this Bot`: no new turns or Runs until resumed; running work stops now. */
-  async setPaused(paused: boolean) {
+  /**
+   * `Pause this Bot`: no new turns or Runs until resumed; running work stops now. `Pause all Runs` never
+   * changes this setting. `unanswered`: computers where a Run can still be active.
+   */
+  async setPaused(paused: boolean): Promise<{ unanswered: string[] }> {
     return rpc(async () => {
-      const saved = this.saveSettings({ ...this.settings(), paused });
-      if (paused) await this.pauseAll();
+      // First the setting, so that nothing starts while the work stops.
+      this.saveSettings({ ...this.settings(), paused });
       logEvent("info", "bot.paused", { botId: this.ids.botId, paused });
-      return saved;
+      return { unanswered: paused ? (await this.pauseAll()).unanswered : [] };
     });
   }
 

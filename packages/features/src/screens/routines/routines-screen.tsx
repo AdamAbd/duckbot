@@ -431,6 +431,7 @@ const RUN_RESULTS: Record<RunStatus, string> = {
 };
 
 const REFUSALS: Record<Exclude<RunNowStatus, "started">, string> = {
+  paused: "This Bot is paused. Turn off the pause in its Policy.",
   "already-running": "This Routine is already running.",
   "run-limit": "This Bot reached its Run Limit for today. It can run again after midnight.",
   "desktop-offline": "Your Desktop is offline and no Computer is available.",

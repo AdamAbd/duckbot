@@ -53,7 +53,8 @@ export function MessageList({
     <MessageScrollerProvider autoScroll defaultScrollPosition={startAt}>
       <MessageScroller className={cn("min-h-0 flex-1", className)}>
         <MessageScrollerViewport aria-label={label}>
-          <MessageScrollerContent className="mx-auto w-full max-w-chat-column gap-6 px-0 py-4">
+          {/* The 640 px column, and 16 px on each side of them in a narrow window. */}
+          <MessageScrollerContent className="mx-auto w-full max-w-[672px] gap-6 px-4 py-4">
             {items.map((item) => (
               <MessageScrollerItem
                 key={item.id}

@@ -2,21 +2,12 @@ import {
   ACTION_CLASSES,
   POLICY_PRESET_LABELS,
   canPermanentlyAllow,
+  followsPreset,
   type ActionClass,
   type Policy,
   type PolicyLevel,
   type PolicyPreset,
 } from "@duckbot/domain";
-
-/** Action Class names as people read them. */
-export const ACTION_CLASS_LABELS: Record<ActionClass, string> = {
-  read: "Read",
-  write: "Write",
-  send: "Send",
-  execute: "Execute",
-  spend: "Spend",
-  destructive: "Destructive",
-};
 
 export const LEVEL_LABELS: Record<PolicyLevel, string> = {
   allow: "Allow",
@@ -62,7 +53,7 @@ export function policyRows(policy: Policy): { actionClass: ActionClass; level: P
   });
 }
 
-/** The preset radio value. A read-only Bot has none picked yet. */
+/** The preset radio value. None for a read-only Bot, and none after a change in `Custom`. */
 export function presetValue(policy: Policy): OfferedPreset | undefined {
-  return policy.preset === "read-only" ? undefined : policy.preset;
+  return policy.preset === "read-only" || !followsPreset(policy) ? undefined : policy.preset;
 }

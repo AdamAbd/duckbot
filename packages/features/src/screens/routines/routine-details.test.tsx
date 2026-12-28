@@ -110,6 +110,7 @@ describe("Routine details", () => {
 describe("Run now", () => {
   it.each([
     ["run-limit", /reached its Run Limit for today/],
+    ["paused", /Bot is paused/],
     ["already-running", /already running/],
     ["desktop-offline", /Desktop is offline/],
     ["computer-unavailable", /Computer is not available/],

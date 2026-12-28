@@ -192,7 +192,7 @@ describe("F1 web app", () => {
 
   it("steers while working (Waiting…)", () => {
     // Long enough to type the second message on a slow machine.
-    send(a, "/slowstep 10");
+    send(a, "/slowstep 25");
     a.waitFor(`!!document.querySelector('[aria-label="Add to this while it works"]')`);
     a.waitFor(`!!document.querySelector('button[aria-label="Stop"]')`);
     shot(a, "B2-working");
@@ -200,7 +200,7 @@ describe("F1 web app", () => {
     a.waitText("Waiting…", 10_000);
     shot(a, "B11-typing-while-it-works");
     a.waitText("also this", 30_000);
-    a.waitFor(`!document.body.innerText.includes("Waiting…")`, 30_000);
+    a.waitFor(`!document.body.innerText.includes("Waiting…")`, 45_000);
     // The Bot reads the steer message inside the same turn (Echo: `Read: also this`).
     a.waitText("Read: also this", 30_000);
   });

@@ -666,3 +666,45 @@ describe("Canary Secret with Memory", () => {
     expect(lines.join("\n")).not.toContain(canary);
   });
 });
+
+describe("Pause this Bot (#82)", () => {
+  const event = { app: "gmail", event: "NEW", data: {}, eventId: "e1" } as never;
+
+  it("starts no Routine, Heartbeat, Trigger or Dreaming until the User turns the Bot on", async () => {
+    const t = setup({ tz: "UTC", start: "2026-12-10T08:00:00Z", settings: { paused: true } });
+    const routine = await t.engine.createRoutine({ title: "Brief", prompt: "Brief", schedule: "0 9 * * *" } as never);
+    await t.engine.scheduleHeartbeat();
+    await t.advanceTo("2026-12-11T08:00:00Z");
+    expect(t.fired.map((f) => f.callback)).toEqual(expect.arrayContaining(["fireRoutine", "heartbeat"]));
+    expect(await t.engine.runRoutineNow(routine.id)).toEqual({ runId: "", status: "paused" });
+    expect(await t.engine.onTriggerEvent(event)).toEqual([]);
+    expect(await t.engine.dream({ reschedule: false })).toBe("off");
+    expect(t.turns).toEqual([]);
+    expect(t.db.select().from(schema.runs).all()).toEqual([]);
+    expect([...t.desk.values()]).toEqual([]);
+
+    t.setSettings({ paused: false });
+    await t.advanceTo("2026-12-11T10:00:00Z");
+    expect(t.turns.map((x) => x.request.origin)).toContain("routine");
+  });
+
+  it("starts no turn when the pause comes while a Run starts", async () => {
+    const t = setup({
+      tz: "UTC",
+      start: "2026-12-10T08:00:00Z",
+      settings: { runLimit: { runsPerDay: 1, codingAgentMinutes: 30 } },
+    });
+    // The first Run of the day writes the usage warning on Desk, after the Run row and before the turn.
+    vi.spyOn(t.desk, "set").mockImplementation(() => (t.setSettings({ paused: true }), t.desk));
+    expect((await t.engine.startRun({ origin: "routine", prompt: "Brief" })).status).toBe("paused");
+    expect(t.turns).toEqual([]);
+    expect(t.db.select().from(schema.runs).all()).toMatchObject([{ status: "stopped" }]);
+  });
+
+  it("quiet hours that are off do not move a Heartbeat", async () => {
+    const quietHours = { start: "00:00", end: "23:00", enabled: false };
+    const t = setup({ tz: "UTC", start: "2026-12-10T08:00:00Z", settings: { heartbeat: { quietHours } } });
+    expect((await t.engine.scheduleHeartbeat())?.toISOString()).toBe("2026-12-10T12:00:00.000Z");
+    expect(await t.engine.heartbeat()).toBe("started");
+  });
+});

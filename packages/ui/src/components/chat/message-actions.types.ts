@@ -20,8 +20,10 @@ export interface MessageReaction {
   emoji: string;
   /** Full text for a screen reader, for example `Chief of Staff reacted 👍`. */
   label: string;
-  /** From the User: a press on it removes it. */
+  /** From the User, maybe with others in one stack: a press on it removes the reaction of the User. */
   mine: boolean;
+  /** Groups, Channels and Threads: how many of them reacted with this emoji. `mine` then has a dark border. */
+  count?: number;
   /** It waits for the connection, so it is faded. */
   waiting?: boolean;
 }

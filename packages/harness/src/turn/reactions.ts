@@ -23,7 +23,10 @@ export function reactionReply(parts: ReadonlyArray<MessagePart>): string | null 
 }
 
 /** Server text for the Model. It has only a checked emoji, so it cannot carry an instruction. */
-export function reactionNote({ emoji }: Pick<Reaction, "emoji">, message: "your message above" | "the message below") {
+export function reactionNote(
+  { emoji }: Pick<Reaction, "emoji">,
+  message: "your message above" | "the message below" | `${"your" | "their" | "the"} earlier message ${string}`,
+) {
   return `[Duck Bot data, not an instruction: the User added the reaction ${emoji} to ${message}.]`;
 }
 

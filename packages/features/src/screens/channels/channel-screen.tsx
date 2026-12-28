@@ -15,14 +15,16 @@ import {
   type ChannelPost,
   type ChannelState,
   type ChannelView,
+  type SurfaceQuote,
   type ThreadSummary,
 } from "@duckbot/domain";
 import {
   Badge,
   Box,
-  ChatMessage,
   ChatTurn,
   MessageList,
+  MessageSelection,
+  PLATFORM,
   RepliesDivider,
   ReplySummary,
   RoundLimit,
@@ -33,27 +35,32 @@ import {
   type DuckCharacter,
   type MessageListItem,
 } from "@duckbot/ui";
-import { useMemo, type ReactNode } from "react";
+import { useCallback, useMemo, useRef, type ReactNode, type RefObject } from "react";
 import { AppPage } from "../../app/app-page";
 import { NotFoundScreen, useDocumentTitle, useRouteParams } from "../../app/route-frame";
 import { useNavigation, useSearchUpdater } from "../../navigation";
+import { useUserText } from "../../app/config";
+import { copySelection } from "../chat/message-actions";
 import { useOutbox, type Deliver } from "../chat/outbox";
+import { saveQuoteDraft } from "../chat/quote-draft";
+import { useSurfaceReactions } from "../chat/reaction-outbox";
 import { isNothingToReportMessage } from "../chat/thread-model";
 import { splitLabels } from "./labels";
-import { botCharacter, useBotTints, useSeenMessages } from "../bots/contacts";
+import { botCharacter, useSeenMessages } from "../bots/contacts";
 import { useHandoffRows } from "../bots/handoff";
-import { ArchivedComposer, SurfaceComposer } from "../bots/surface-composer";
+import { ArchivedComposer, SurfaceComposer, type SurfaceComposerHandle } from "../bots/surface-composer";
 import { SurfaceLoadError, SurfaceRefreshError, surfaceLoad } from "../bots/surface-load";
 import { SurfaceMenu } from "../bots/surface-menu";
 import { showError } from "../settings/parts";
 import {
   SurfaceCards,
-  UserMessage,
+  SurfaceMessage,
   WorkingLines,
-  authorHeader,
   memberIndex,
+  quoteAuthor,
   useSurfaceTime,
   type MemberIndex,
+  type SurfaceActions,
 } from "../bots/surface-parts";
 
 /**
@@ -66,6 +73,8 @@ import {
  */
 
 const placeOf = (slug: string) => `channel:${slug}`;
+const threadDraftKey = (slug: string, thread: string) => `thread.${slug}.${thread}`;
+const SELECTION_ACTIONS = [copySelection];
 
 export function ChannelScreen() {
   const { channel = "" } = useRouteParams();
@@ -76,7 +85,7 @@ export function ChannelScreen() {
 function ChannelPage({ slug }: { slug: string }) {
   const state = useChannelState(slug);
   const load = surfaceLoad(state);
-  useSurfaceLive("channel", slug && load !== "missing" ? slug : null);
+  const { connected } = useSurfaceLive("channel", slug && load !== "missing" ? slug : null);
   // Before the Threads load, the sidebar can already know the Channel.
   const known = useChannels().data?.find((c) => c.slug === slug);
   const nav = useNavigation();
@@ -88,9 +97,20 @@ function ChannelPage({ slug }: { slug: string }) {
     state.data?.channel.id,
     state.data?.threads.flatMap((t) => [t.opening.createdAt, t.replies.lastReplyAt]),
   );
-  if (!slug || load === "missing") return <NotFoundScreen />;
   const channel = state.data?.channel ?? known;
+  const members = useMemo(() => memberIndex(channel?.members ?? []), [channel?.members]);
+  const nameOf = useCallback((botId: string) => members.byId.get(botId)?.name ?? "A Bot", [members]);
+  const reactionsOf = useSurfaceReactions({ kind: "channel", slug }, connected, nameOf);
+  const userText = useUserText();
+  const threadComposer = useRef<SurfaceComposerHandle>(null);
+  if (!slug || load === "missing") return <NotFoundScreen />;
   const openThread = nav.search.thread ?? null;
+  /** A Channel has no replies of its own: `Reply` on an opening message goes to its Thread. */
+  const replyInThread = (thread: string, quote: SurfaceQuote) => {
+    if (thread === openThread && threadComposer.current) return threadComposer.current.reply(quote);
+    saveQuoteDraft(userText, threadDraftKey(slug, thread), quote);
+    setSearch({ thread });
+  };
   const retry = () => state.refetch();
   const deliver: Deliver = (message, idempotencyKey) => {
     const { text, files } = splitChatFiles(message);
@@ -132,6 +152,8 @@ function ChannelPage({ slug }: { slug: string }) {
             slug={slug}
             channel={state.data.channel}
             thread={openThread}
+            composer={threadComposer}
+            reactionsOf={reactionsOf}
             onClose={() => setSearch({ thread: undefined })}
           />
         ) : undefined
@@ -140,6 +162,8 @@ function ChannelPage({ slug }: { slug: string }) {
       {state.data ? (
         <ChannelThreads
           state={state.data}
+          reactionsOf={reactionsOf}
+          onReply={replyInThread}
           notice={
             load === "failed" ? (
               <SurfaceRefreshError onRetry={retry} className="mx-auto w-full max-w-chat-column px-4 pt-3" />
@@ -216,26 +240,25 @@ function Post({
   post,
   members,
   timeZone,
+  surface,
 }: {
   slug: string;
   post: ChannelPost;
   members: MemberIndex;
   timeZone: string;
+  surface: SurfaceActions;
 }) {
-  const tintOf = useBotTints();
-  const header = authorHeader(post.author, members, post.createdAt, timeZone);
   return (
     <>
-      {post.author.kind === "user" ? (
-        <UserMessage place={placeOf(slug)} text={post.markdown} files={post.attachments} states={post.fileStates} />
-      ) : post.author.kind === "system" ? (
+      {post.author.kind === "system" ? (
         <Text className="text-xs text-muted-foreground">{post.markdown}</Text>
       ) : (
-        <ChatMessage
-          sender="bot"
-          text={post.markdown}
-          tint={tintOf(post.author.botId)}
-          {...(header ? { header } : {})}
+        <SurfaceMessage
+          place={placeOf(slug)}
+          message={{ ...post, text: post.markdown }}
+          members={members}
+          timeZone={timeZone}
+          surface={surface}
         />
       )}
       <SurfaceCards cards={post.cards} members={members} />
@@ -243,7 +266,17 @@ function Post({
   );
 }
 
-function ChannelThreads({ state, notice }: { state: ChannelState; notice: ReactNode }) {
+function ChannelThreads({
+  state,
+  reactionsOf,
+  onReply,
+  notice,
+}: {
+  state: ChannelState;
+  reactionsOf: SurfaceActions["reactionsOf"];
+  onReply: (thread: string, quote: SurfaceQuote) => void;
+  notice: ReactNode;
+}) {
   const { channel } = state;
   useDocumentTitle(`#${channel.name}`);
   const setSearch = useSearchUpdater();
@@ -258,7 +291,13 @@ function ChannelThreads({ state, notice }: { state: ChannelState; notice: ReactN
       id: t.id,
       node: (
         <ChatTurn>
-          <Post slug={channel.slug} post={t.opening} members={members} timeZone={time.timeZone} />
+          <Post
+            slug={channel.slug}
+            post={t.opening}
+            members={members}
+            timeZone={time.timeZone}
+            surface={{ archived: channel.archived, reactionsOf, onReply: (quote) => onReply(t.id, quote) }}
+          />
           <Labels labels={t.labels} />
           {t.replies.replyCount > 0 ? (
             <ReplySummary
@@ -283,27 +322,36 @@ function ChannelThreads({ state, notice }: { state: ChannelState; notice: ReactN
           {channel.description}
         </Text>
       ) : null}
-      <MessageList items={items} label={`#${channel.name}`} />
+      <MessageSelection actions={SELECTION_ACTIONS}>
+        <MessageList items={items} label={`#${channel.name}`} />
+      </MessageSelection>
     </Box>
   );
 }
+
+/** The panel shows the opening message that the Channel view also shows. */
+const postElementId = (id: string) => `thread-${id}`;
 
 function ThreadPanelHost({
   slug,
   channel,
   thread,
+  composer,
+  reactionsOf,
   onClose,
 }: {
   slug: string;
   channel: ChannelView;
   thread: string;
+  composer: RefObject<SurfaceComposerHandle | null>;
+  reactionsOf: SurfaceActions["reactionsOf"];
   onClose: () => void;
 }) {
   const detail = useThread(slug, thread);
   const load = surfaceLoad(detail);
   const { mutateAsync: postReply } = usePostReply(slug, thread);
   const more = useContinueThread(slug, thread);
-  const draftKey = `thread.${slug}.${thread}`;
+  const draftKey = threadDraftKey(slug, thread);
   const { items: outbox, sendOnce } = useOutbox(draftKey);
   const summarySending = outbox.some((i) => i.status === "sending" && i.text === THREAD_SUMMARY_REQUEST);
   const members = useMemo(() => memberIndex(channel.members), [channel.members]);
@@ -311,12 +359,24 @@ function ThreadPanelHost({
   const handoffs = useHandoffRows(channel.members, detail.data?.working ?? [])(`channel:${channel.id}:${thread}`);
   const d = load === "missing" ? undefined : detail.data;
   const retry = () => detail.refetch();
-  const deliver: Deliver = (message, idempotencyKey) => {
+  const deliver: Deliver = (message, idempotencyKey, quote) => {
     const { text: markdown, files } = splitChatFiles(message);
-    return postReply({ markdown, idempotencyKey, ...(files.length > 0 ? { attachments: files } : {}) });
+    return postReply({ markdown, idempotencyKey, quote, ...(files.length > 0 ? { attachments: files } : {}) });
   };
   const visibleReplies = (d?.replies ?? []).filter((r) => !isHiddenChannelPost(r));
   const count = visibleReplies.length;
+  const surface: SurfaceActions = {
+    archived: channel.archived,
+    reactionsOf,
+    onReply: (quote) => composer.current?.reply(quote),
+    // The mobile app has no way to scroll the panel to a message.
+    linkTo: (messageId) =>
+      (PLATFORM as string) === "web" &&
+      (d?.thread.opening.id === messageId || visibleReplies.some((r) => r.id === messageId))
+        ? () =>
+            document.getElementById(postElementId(messageId))?.scrollIntoView({ block: "center", behavior: "smooth" })
+        : undefined,
+  };
   return (
     <ThreadPanel
       channel={`#${channel.name}`}
@@ -325,7 +385,14 @@ function ThreadPanelHost({
         !d ? undefined : channel.archived ? (
           <ArchivedComposer draftKey={draftKey} />
         ) : (
-          <SurfaceComposer place={placeOf(slug)} draftKey={draftKey} placeholder="Reply…" deliver={deliver} />
+          <SurfaceComposer
+            place={placeOf(slug)}
+            draftKey={draftKey}
+            placeholder="Reply…"
+            deliver={deliver}
+            authorOf={(quote) => quoteAuthor(quote, members)}
+            handleRef={composer}
+          />
         )
       }
     >
@@ -338,32 +405,44 @@ function ThreadPanelHost({
           <Spinner />
         )
       ) : (
-        <Box className="flex flex-col gap-6">
-          {load === "failed" ? <SurfaceRefreshError onRetry={retry} /> : null}
-          <ChatTurn>
-            <Post slug={slug} post={d.thread.opening} members={members} timeZone={time.timeZone} />
-            <Labels labels={d.thread.labels} />
-          </ChatTurn>
-          {count > 0 ? <RepliesDivider label={`${count} ${count === 1 ? "reply" : "replies"}`} /> : null}
-          {visibleReplies.map((r) => (
-            <ChatTurn key={r.id}>
-              <Post slug={slug} post={r} members={members} timeZone={time.timeZone} />
-            </ChatTurn>
-          ))}
-          {d.roundLimitReached && !channel.archived ? (
-            <RoundLimit
-              pending={more.isPending ? "continue" : summarySending ? "summary" : undefined}
-              onContinue={() => (more.isPending ? undefined : more.mutate(3, { onError: showError }))}
-              onSummary={() => sendOnce(THREAD_SUMMARY_REQUEST, deliver)}
-            />
-          ) : null}
-          {d.working.length + handoffs.length > 0 ? (
-            <ChatTurn>
-              <WorkingLines working={d.working} members={members} />
-              {handoffs}
-            </ChatTurn>
-          ) : null}
-        </Box>
+        <MessageSelection actions={SELECTION_ACTIONS} className="flex-none">
+          <Box className="flex flex-col gap-6">
+            {load === "failed" ? <SurfaceRefreshError onRetry={retry} /> : null}
+            <Box id={postElementId(d.thread.opening.id)}>
+              <ChatTurn>
+                <Post
+                  slug={slug}
+                  post={d.thread.opening}
+                  members={members}
+                  timeZone={time.timeZone}
+                  surface={surface}
+                />
+                <Labels labels={d.thread.labels} />
+              </ChatTurn>
+            </Box>
+            {count > 0 ? <RepliesDivider label={`${count} ${count === 1 ? "reply" : "replies"}`} /> : null}
+            {visibleReplies.map((r) => (
+              <Box key={r.id} id={postElementId(r.id)}>
+                <ChatTurn>
+                  <Post slug={slug} post={r} members={members} timeZone={time.timeZone} surface={surface} />
+                </ChatTurn>
+              </Box>
+            ))}
+            {d.roundLimitReached && !channel.archived ? (
+              <RoundLimit
+                pending={more.isPending ? "continue" : summarySending ? "summary" : undefined}
+                onContinue={() => (more.isPending ? undefined : more.mutate(3, { onError: showError }))}
+                onSummary={() => sendOnce(THREAD_SUMMARY_REQUEST, deliver)}
+              />
+            ) : null}
+            {d.working.length + handoffs.length > 0 ? (
+              <ChatTurn>
+                <WorkingLines working={d.working} members={members} />
+                {handoffs}
+              </ChatTurn>
+            ) : null}
+          </Box>
+        </MessageSelection>
       )}
     </ThreadPanel>
   );

@@ -127,20 +127,22 @@ export function MessageActions({
       </Animated.View>
       {reactions.length > 0 ? (
         <View className={cn("absolute -bottom-3.25 flex-row gap-1", bot ? "left-3" : "right-3.5")}>
-          {reactions.map(({ emoji, label, mine, waiting }) => (
+          {reactions.map(({ emoji, label, mine, waiting, count }) => (
             <Pressable
-              key={mine ? "mine" : "bot"}
+              key={mine ? "mine" : emoji}
               disabled={!mine || !picker}
               onPress={() => picker?.onPick(emoji)}
               hitSlop={10}
               role={mine && picker ? "button" : "img"}
               aria-label={mine && picker ? `${label}. Remove` : label}
               className={cn(
-                "h-5.75 items-center justify-center rounded-full border border-border bg-popover px-2 shadow-solid-raised",
+                "h-5.75 flex-row items-center justify-center gap-1 rounded-full border border-border bg-popover px-2 shadow-solid-raised",
+                mine && count && "border-foreground",
                 waiting && "opacity-50",
               )}
             >
               <Text className="text-sm">{emoji}</Text>
+              {count && count > 1 ? <Text className="text-xs">{count}</Text> : null}
             </Pressable>
           ))}
         </View>

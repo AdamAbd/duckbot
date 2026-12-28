@@ -429,3 +429,68 @@ describe("ChannelEngine files (#51)", () => {
     expect(engine.thread(threadId).thread.opening.fileStates).toBeUndefined();
   });
 });
+
+describe("ChannelEngine Message Actions (#52)", () => {
+  it("a reaction wakes no Bot, counts no round, and the Bot reads it at its next Turn", async () => {
+    const { engine, bots } = setup();
+    const threadId = await engine.postThread({ markdown: "New prices" });
+    await bots.drain();
+    const { opening } = engine.thread(threadId).thread;
+    engine.setReaction(opening.id, "🎉");
+    expect(bots.started).toHaveLength(1);
+    expect(engine.state().threads.find((t) => t.id === threadId)!.opening.reactions).toEqual([
+      { author: "user", emoji: "🎉" },
+    ]);
+    await engine.postReply(threadId, { markdown: "Next" });
+    expect(bots.started.at(-1)!.input.prompt).toContain("the reaction 🎉 to the message below.]\nUser: New prices");
+    expect(() => engine.setReaction("cpost_other", "👍")).toThrow("[not_found]");
+    expect(() => engine.setReaction(opening.id, "text")).toThrow("[bad_request]");
+  });
+
+  it("tells the Bot one time about a reaction on a post that its prompt no longer has", async () => {
+    const { engine, bots } = setup();
+    const threadId = await engine.postThread({ markdown: "The oldest post" });
+    await bots.drain();
+    for (let i = 0; i < 31; i += 1) engine.saveReply(threadId, { markdown: `Post ${i}` });
+    engine.setReaction(engine.thread(threadId).thread.opening.id, "👀");
+    const prompt = async () => {
+      await engine.postReply(threadId, { markdown: "@research-bot look" });
+      await bots.drain();
+      return bots.started.at(-1)!.input.prompt;
+    };
+    expect(await prompt()).toContain('👀 to their earlier message that starts with "The oldest post".]');
+    expect(await prompt()).not.toContain("👀");
+  });
+
+  it("keeps a Quote only from the same Thread, and the Bot reads it", async () => {
+    const { engine, bots } = setup();
+    const threadId = await engine.postThread({ markdown: "New prices" });
+    await bots.drain();
+    const [reply] = engine.thread(threadId).replies;
+    const quote = { messageId: reply!.id, author: "bot" as const, kind: "message" as const, text: "Reply" };
+    const input = { markdown: "Why?", quote, idempotencyKey: "key-number-1" };
+    await engine.postReply(threadId, input);
+    expect(engine.thread(threadId).replies.at(-1)!.quote).toEqual({ ...quote, botId: RESEARCH.id });
+    expect(bots.started.at(-1)!.input.prompt).toContain('your message that starts with "Reply"]\nUser: Why?');
+    expect(engine.saveReply(threadId, input).created).toBe(false);
+    const other = engine.state().threads[0]!.opening;
+    engine.saveReply(threadId, { markdown: "Other", quote: { ...quote, messageId: other.id } });
+    expect(engine.thread(threadId).replies.at(-1)!.quote).toBeUndefined();
+  });
+
+  it("a reply of one emoji is a reaction, and a second one is a message", async () => {
+    const { engine, bots, desk } = setup();
+    const threadId = await engine.postThread({ markdown: "Thanks" });
+    const { runId, botId } = bots.take()!;
+    const ended = { type: "ended", botId, status: "done", text: "👍", failedSteps: 0, reaction: "👍" } as const;
+    await engine.botEvent({ ...ended, runId, hasSteps: true });
+    const detail = engine.thread(threadId);
+    expect(detail.thread.opening.reactions).toEqual([{ author: "bot", emoji: "👍", botId }]);
+    expect(detail.replies).toEqual([]);
+    expect(desk).toEqual([]);
+    engine.setReaction(detail.thread.opening.id, "👍");
+    await engine.answerReply(threadId, "@research-bot");
+    await engine.botEvent({ ...ended, runId: bots.take()!.runId });
+    expect(engine.thread(threadId).replies.map((r) => r.markdown)).toEqual(["👍"]);
+  });
+});

@@ -102,7 +102,8 @@ export function ChatMessage({
   const bot = sender === "bot";
   // Only cards follow, for example a Secret request: the header says who asked.
   const empty = header !== undefined && text === "" && !children;
-  const width = viewport === "mobile" ? "max-w-[318px]" : "max-w-[478px]";
+  // A code block or a table does not wrap, so it needs the limit of the window too.
+  const width = viewport === "mobile" ? "max-w-[min(318px,100%)]" : "max-w-[min(478px,100%)]";
   const bubble = empty ? null : (
     <Bubble
       variant={bot ? "secondary" : "default"}

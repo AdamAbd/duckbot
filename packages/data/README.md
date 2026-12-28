@@ -44,7 +44,7 @@ All paths are relative to the API origin. `:bot` is a Bot slug. The server resol
 | `getBot` | `GET /api/bots/:bot` | One Bot. |
 | `listMessages` | `GET /api/bots/:bot/messages?thread=` | Persisted chat messages with `delivery` (`sent` or `waiting`). |
 | `setReaction` | `PUT /api/bots/:bot/messages/:id/reaction` | `{ emoji }`, one emoji or `null`. The one Reaction of the User on a message of the direct chat. Starts no Turn. `listMessages` returns `reactions`. |
-| `listTurns` | `GET /api/bots/:bot/turns?thread=` | Worked Traces: one per turn, with steps. |
+| `listTurns` | `GET /api/bots/:bot/turns?thread=` | Worked Traces: one per turn, with steps. `listRunTurns` sends `?run=` and gets one Run with its continuations, for `Show steps` in a Group or a Thread. |
 | `listConversations` | `GET /api/conversations` | Sidebar summary of each Bot, Group, and Channel: `lastMessage` (`text`, `at`), `readAt`, `unread` (at most 100), and `needsApproval`. |
 | `readConversation` | `POST /api/conversations/:kind/:id/read` | The User sees the messages up to `upTo`. Returns the new summary. The read position never moves back. |
 | `wsTicket` | `POST /api/bots/:bot/ws-ticket` | Single-use WebSocket ticket (60 seconds) for bearer clients. |
@@ -155,7 +155,8 @@ M5 (Multi-Bot) and M6 (Group and Channel). Group and Channel ids come from the s
 | `getGroup` / `updateGroup` / `deleteGroup` | `GET` / `PATCH` / `DELETE /api/groups/:group` | Rename, members, lead, Responder Mode (`lead`, `auto`, `all`, `mention`), Round Limit (1 to 20), archive. An archive stops the replies that are active, and each new message returns `409`. |
 | `groupState` | `GET /api/groups/:group/state` | Messages, round count, `roundLimitReached`, working Bots, and the Bots that reply next. |
 | `uploadGroupFile` / `groupFile` / `removeGroupFile` | `POST` / `GET` / `DELETE /api/groups/:group/attachments` | Files of a Group. Use `uploadChatFile`, `chatFile`, and `removeChatFile` with `group:<id>` in place of the Bot. |
-| `postGroupMessage` | `POST /api/groups/:group/messages` | A User message with text, up to four `attachments`, or both. A file that is not in this Group returns `400`. It is saved before the answer. `409` when the Group is archived. See [idempotency key](#idempotency-key). |
+| `postGroupMessage` | `POST /api/groups/:group/messages` | A User message with text, up to four `attachments`, or both, and an optional `quote`. A file that is not in this Group returns `400`. It is saved before the answer. `409` when the Group is archived. See [idempotency key](#idempotency-key). |
+| `setGroupReaction` | `PUT /api/groups/:group/messages/:id/reaction` | `{ emoji }`: the one reaction of the User on a message. `null` removes it. It wakes no Bot. `400` when it is not one emoji, `404` when the message is not in this Group, `409` when the Group is archived. |
 | `continueGroup` / `summarizeGroup` | `POST /api/groups/:group/continue`, `POST /api/groups/:group/summary` | Round Limit card: `Continue` (3 more rounds) and `Request summary` (the lead answers). |
 | `groupWsTicket` | `POST /api/groups/:group/ws-ticket` | Ticket for bearer clients. |
 | `listChannels` / `createChannel` | `GET` / `POST /api/channels` | Channels (`#slug`). The Chief of Staff posts the welcome Thread. |
@@ -163,7 +164,8 @@ M5 (Multi-Bot) and M6 (Group and Channel). Group and Channel ids come from the s
 | `channelState` | `GET /api/channels/:channel/state` | Opening messages with Reply Summary and labels, working Bots. |
 | `uploadChannelFile` / `channelFile` / `removeChannelFile` | `POST` / `GET` / `DELETE /api/channels/:channel/attachments` | Files of a Channel and its Threads. Use the same methods with `channel:<slug>`. |
 | `postThread` / `getThread` | `POST /api/channels/:channel/threads`, `GET /api/channels/:channel/threads/:thread` | New Thread (Markdown, `key=value` labels, up to four `attachments` of this Channel). One Thread with its replies. `postThread` accepts an [idempotency key](#idempotency-key). |
-| `postReply` | `POST /api/channels/:channel/threads/:thread/replies` | A User reply, also with `attachments`. It is saved before the answer. Accepts an [idempotency key](#idempotency-key). |
+| `postReply` | `POST /api/channels/:channel/threads/:thread/replies` | A User reply, also with `attachments` and a `quote` from the same Thread. It is saved before the answer. Accepts an [idempotency key](#idempotency-key). |
+| `setChannelReaction` | `PUT /api/channels/:channel/messages/:id/reaction` | As `setGroupReaction`, for an opening message or a reply. |
 | `setThreadLabels` | `PUT /api/channels/:channel/threads/:thread/labels` | Labels. A change fires the `label-change` Channel Trigger. |
 | `continueThread` | `POST /api/channels/:channel/threads/:thread/continue` | Round Limit notice in a Thread. |
 | `setChannelSubscriptions` | `PUT /api/channels/:channel/members/:member/subscriptions` | Channel Triggers a Bot wakes on: `new-thread`, `label-change`, `task-ready`. |
@@ -174,8 +176,8 @@ M5 (Multi-Bot) and M6 (Group and Channel). Group and Channel ids come from the s
 
 `postGroupMessage`, `postThread`, `postReply`, and `linkTaskThread` accept an optional `idempotencyKey` (8 to 64 letters, digits, `_`, or `-`). The client makes one key for each message and sends it again with each retry. The Durable Object stores the key with the message.
 
-- A second request with the same key, the same text, and the same files succeeds. It saves no message and wakes no Bot.
-- The same key with another text, other files, or another Thread returns `409`.
+- A second request with the same key, the same text, the same files, and the same quote succeeds. It saves no message and wakes no Bot.
+- The same key with another text, other files, another quote, or another Thread returns `409`.
 
 M7 (Kanban and MCP Control Plane). Tasks stay in the Durable Object of their Bot. The server finds a Task by its id across the Bots of the User. The Bot that owns the Task applies the Lease rules, so one claim wins and the others get `409`.
 

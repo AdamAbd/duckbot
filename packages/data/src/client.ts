@@ -338,6 +338,7 @@ export function createApiClient(options: ApiClientOptions) {
 
     // ---- Turns, Runs, Bot settings ----
     listTurns: (bot: string, thread?: string) => call("listTurns", { params: { bot }, query: { thread } }),
+    listRunTurns: (bot: string, run: string) => call("listTurns", { params: { bot }, query: { run } }),
     activeWork: (bot: string) => call("activeWork", { params: { bot } }),
     stopRun: (bot: string, runId: string) => call("stopRun", { params: { bot, runId } }),
     pauseAll: () => call("pauseAll"),
@@ -503,7 +504,10 @@ export function createApiClient(options: ApiClientOptions) {
       text: string,
       idempotencyKey?: string,
       attachments?: RouteBody<"postGroupMessage">["attachments"],
-    ) => call("postGroupMessage", { params: { group }, body: { text, idempotencyKey, attachments } }),
+      quote?: RouteBody<"postGroupMessage">["quote"],
+    ) => call("postGroupMessage", { params: { group }, body: { text, idempotencyKey, attachments, quote } }),
+    setGroupReaction: (group: string, id: string, emoji: string | null) =>
+      call("setGroupReaction", { params: { group, id }, body: { emoji } }),
     continueGroup: (group: string, rounds = 3) => call("continueGroup", { params: { group }, body: { rounds } }),
     summarizeGroup: (group: string) => call("summarizeGroup", { params: { group } }),
 
@@ -519,6 +523,8 @@ export function createApiClient(options: ApiClientOptions) {
     getThread: (channel: string, thread: string) => call("getThread", { params: { channel, thread } }),
     postReply: (channel: string, thread: string, body: RouteBody<"postReply">) =>
       call("postReply", { params: { channel, thread }, body }),
+    setChannelReaction: (channel: string, id: string, emoji: string | null) =>
+      call("setChannelReaction", { params: { channel, id }, body: { emoji } }),
     setThreadLabels: (channel: string, thread: string, labels: Record<string, string>) =>
       call("setThreadLabels", { params: { channel, thread }, body: { labels } }),
     continueThread: (channel: string, thread: string, rounds = 3) =>

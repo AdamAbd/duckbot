@@ -105,6 +105,8 @@ export const HEARTBEAT_INTERVAL_MS = 4 * HOUR_MS;
 export const QuietHours = z.object({
   start: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
   end: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  /** `false`: off. The times stay for the next time. */
+  enabled: z.boolean().optional(),
 });
 export type QuietHours = z.infer<typeof QuietHours>;
 
@@ -117,6 +119,7 @@ export const HeartbeatSettings = z.object({
 export type HeartbeatSettings = z.infer<typeof HeartbeatSettings>;
 
 export function isInQuietHours(instant: Date, timeZone: string, quiet: QuietHours): boolean {
+  if (quiet.enabled === false) return false;
   const l = toLocal(instant, timeZone);
   const m = l.hour * 60 + l.minute;
   const start = parseHhMm(quiet.start);
@@ -237,6 +240,7 @@ export type MissedRun = z.infer<typeof MissedRun>;
  */
 export const RunNowStatus = z.enum([
   "started",
+  "paused",
   "already-running",
   "run-limit",
   "desktop-offline",
