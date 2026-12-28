@@ -73,6 +73,7 @@ The owner closed the open questions of 21 tickets. The code has only the changes
 | Long-term Memory | The User cannot edit an entry directly. The User selects `Forget`, or tells the Bot the correction in chat. Done. | [#56](https://github.com/AdamAbd/duckbot/issues/56) |
 | Paused Routines | They show in a section `Paused` below the agenda. The User resumes them in chat. | [#57](https://github.com/AdamAbd/duckbot/issues/57) |
 | Bot of a new Task | New Task keeps the Bot field. The default is the Bot of the active filter, or the Chief of Staff. Done on web and Desktop. | [#60](https://github.com/AdamAbd/duckbot/issues/60) |
+| Mobile Kanban | The status drawer has all statuses, not only the next one. The Task stays open after a move, as on web. Two buttons change the column without a swipe. Done. | [#63](https://github.com/AdamAbd/duckbot/issues/63) |
 | Release of a Task | The Task goes to `To do`. | [#62](https://github.com/AdamAbd/duckbot/issues/62) |
 | `Take control` before M15 | The button is hidden. | [#64](https://github.com/AdamAbd/duckbot/issues/64) |
 | `Remove` and `Disconnect` | `Remove` deletes a paired computer. `Disconnect` only ends a view session and keeps the device trust. Done for `Remove`. | [#66](https://github.com/AdamAbd/duckbot/issues/66) |

@@ -14,7 +14,7 @@ import {
   Zap,
 } from "lucide-react-native";
 import { View } from "react-native";
-import { Icon, Text, cn } from "../../lib/rn";
+import { Icon, Text } from "../../lib/rn";
 import { ThreadCard } from "../card/thread-card.native";
 import { ListRow } from "../list/list.native";
 import { ChoiceSection } from "../page/page.native";

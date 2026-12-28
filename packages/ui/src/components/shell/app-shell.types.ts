@@ -23,6 +23,11 @@ export interface ColumnProps {
   className?: string;
 }
 
+export interface PageContentProps extends ColumnProps {
+  /** Mobile only: the content fills the page and scrolls by itself (`TaskBoard`). The page does not scroll. */
+  fill?: boolean;
+}
+
 export interface RightPanelProps {
   /** Header title, for example `Thread`. */
   title?: string;

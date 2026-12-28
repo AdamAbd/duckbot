@@ -63,6 +63,8 @@ export function TasksScreen() {
   const channelName = useChannelName();
   const timeZone = useTimezone();
   const [creating, setCreating] = useState(false);
+  /** The mobile board shows one column at a time. It stays here while a Task is open. */
+  const [column, setColumn] = useState<TaskStatus>("todo");
   const { bot: botSlug, label } = nav.search;
   const statusParam = TaskStatusSchema.safeParse(nav.search.status);
   const status = statusParam.success ? statusParam.data : undefined;
@@ -237,11 +239,14 @@ export function TasksScreen() {
       }
       rightPanel={
         selected && !removed ? (
-          <TaskPanelHost taskId={selected} onClose={() => setSearch({ task: undefined })} />
+          <TaskPanelHost taskId={selected} onClose={() => setSearch({ task: undefined })} onMoved={setColumn} />
         ) : undefined
       }
     >
-      <PageContent className={view === "board" && !removed ? "min-h-full max-w-none" : undefined}>
+      <PageContent
+        className={view === "board" && !removed ? "min-h-full max-w-none" : undefined}
+        fill={view === "board" && !removed && loaded && list.length > 0}
+      >
         {filtered ? (
           <Box className="flex flex-row flex-wrap gap-2">
             {botSlug ? (
@@ -302,7 +307,10 @@ export function TasksScreen() {
                 </InlineEmpty>
               )
             ) : view === "board" ? (
-              <TaskBoard>
+              <TaskBoard
+                column={Math.max(0, columns.indexOf(column))}
+                onColumnChange={(i) => setColumn(columns[i] ?? column)}
+              >
                 {columns.map((s) => {
                   const items = list.filter((t) => t.status === s);
                   return (

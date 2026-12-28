@@ -33,7 +33,19 @@ export interface TaskCardProps {
   className?: string;
 }
 
-/** Board column (web: 240 or wider, mobile: 256): sidebar fill, label and Count Badge, then cards. */
+/** The columns of the board. Each child is one `BoardColumn`. */
+export interface TaskBoardProps {
+  children: ReactNode;
+  /** Mobile shows one column at a time: the position of this column, from 0. Web shows all columns. */
+  column?: number;
+  /** Mobile: a swipe or a button shows a different column. It never moves a Task. */
+  onColumnChange?: (column: number) => void;
+}
+
+/**
+ * Board column. Web: 240 or wider, sidebar fill, label and Count Badge, then cards.
+ * Mobile: the cards only, because `TaskBoard` shows the label and the count of the visible column.
+ */
 export interface BoardColumnProps {
   label: string;
   count?: number;
@@ -60,6 +72,14 @@ export interface TaskDetailRowProps {
   label: string;
   children: ReactNode;
   className?: string;
+}
+
+/** The status of a Task. Web: a select. Mobile: a drawer with the title of the Task. */
+export interface TaskStatusSelectProps {
+  title: string;
+  options: ReadonlyArray<{ value: string; label: string }>;
+  value: string;
+  onValueChange: (value: string) => void;
 }
 
 export type TasksView = "list" | "board";

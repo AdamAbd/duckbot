@@ -136,6 +136,16 @@ The mobile app has no Sidebar. The pages Desk, Chats, Tasks, and Routines have a
 - **Safe areas:** The Tab Bar is above the system bar. The page scrolls behind the Tab Bar, and its last item stops above it. The keyboard covers the Tab Bar and does not lift it.
 - **Text that is not saved:** A tab, the `+` menu, and the avatar ask first. See [Changes that are not saved](#changes-that-are-not-saved).
 
+## Mobile Kanban
+
+On a phone, `/tasks?view=board` shows one Kanban column at a time. The URL does not hold the visible column.
+
+- **Column:** Its name, its number of Tasks, and its position show above the cards, for example `In progress`, `3`, and `2 / 4`.
+- **Change the column:** The User swipes, or presses `Previous column` or `Next column`. This never moves a Task.
+- **Move a Task:** The User opens the Task, presses its status, and selects a status in a drawer. The Task stays open.
+- **After the move:** The board shows the new column of the Task. After a refused move, the column does not change, and the message is the same as on web.
+- **Status filter:** The board has only the column of the filter. A Task that moves to a different status leaves the board, as on web.
+
 ## Overlays and Panels
 
 Overlays and right-side panels attach as query parameters on the current route so navigation preserves context.

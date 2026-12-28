@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { ApiClientProvider, ApiError, PlatformProvider, createBrowserPlatform } from "@duckbot/data";
+import type { TaskStatus, TaskView } from "@duckbot/domain";
 import type { ComposerProps } from "@duckbot/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -42,9 +43,14 @@ vi.mock(
 vi.mock("../../../ui/node_modules/@rn-primitives/separator/dist/index.mjs", () => ({ Root: () => null }));
 vi.mock("@duckbot/ui", async (original) => {
   const native = await Promise.all(
-    ["shell/app-shell", "shell/app-sidebar", "shell/mobile-shell", "shell/top-bar", "settings/settings-modal"].map(
-      (file) => vi.importActual<object>(`../../../ui/src/components/${file}.native`),
-    ),
+    [
+      "shell/app-shell",
+      "shell/app-sidebar",
+      "shell/mobile-shell",
+      "shell/top-bar",
+      "settings/settings-modal",
+      "tasks/tasks",
+    ].map((file) => vi.importActual<object>(`../../../ui/src/components/${file}.native`)),
   );
   return {
     ...(await original<typeof import("@duckbot/ui")>()),
@@ -272,4 +278,155 @@ it("a tab, the + menu, and the avatar ask before text that is not saved goes awa
   stop();
   await app.press("Tasks");
   expect(app.at()).toBe("/tasks");
+});
+
+const task = (id: string, title: string, status: TaskStatus): TaskView => ({
+  id,
+  title,
+  notes: "",
+  status,
+  assignedBotId: BOT.id,
+  origin: { kind: "user" },
+  dependsOn: [],
+  labels: [],
+  lease: null,
+  link: null,
+  thread: null,
+  detail: "",
+  detailLine: "From you",
+  createdAt: NOW,
+  updatedAt: NOW,
+});
+
+/** A phone with the Task board. `move` can refuse: it runs before the server saves. */
+function openBoard(move: () => Promise<void> = async () => {}) {
+  const tasks = [
+    task("t_copy", "Review launch copy", "todo"),
+    task("t_domain", "Renew domain", "todo"),
+    task("t_pricing", "Compare pricing", "in_progress"),
+  ];
+  const moveTask = vi.fn(async (id: string, { status }: { status: TaskStatus }) => {
+    await move();
+    const at = tasks.findIndex((t) => t.id === id);
+    return (tasks[at] = { ...tasks[at]!, status });
+  });
+  const app = openApp("/tasks?view=board", {
+    listTasks: async () => [...tasks],
+    getTask: async (id: string) => tasks.find((t) => t.id === id)!,
+    moveTask,
+  });
+  return { ...app, moveTask };
+}
+const column = (name: string) => screen.findByRole("heading", { name });
+const card = (title: string) => screen.findByRole("button", { name: new RegExp(`^${title}`) });
+const swipe = async (page: number) => {
+  const pager = screen.getByTestId("pager");
+  pager.scrollLeft = page * 390;
+  await act(async () => void fireEvent.scroll(pager));
+};
+
+it("the Task board shows one column with its name, position, and number of Tasks", async () => {
+  openBoard();
+  const header = await column("To do, column 1 of 4, 2 Tasks");
+  expect(header.textContent).toBe("To do2");
+  expect(screen.getByText("1 / 4")).toBeTruthy();
+  expect(await card("Review launch copy")).toBeTruthy();
+  // A screen reader does not find the Tasks of the other columns.
+  expect(screen.queryByRole("button", { name: /^Compare pricing/ })).toBeNull();
+});
+
+it("a swipe changes the column and never moves a Task", async () => {
+  const { moveTask, at } = openBoard();
+  await column("To do, column 1 of 4, 2 Tasks");
+  await swipe(1);
+  await column("In progress, column 2 of 4, 1 Task");
+  expect(await card("Compare pricing")).toBeTruthy();
+  await swipe(2);
+  await column("Blocked, column 3 of 4, 0 Tasks");
+  expect(moveTask).not.toHaveBeenCalled();
+  expect(at()).toBe("/tasks?view=board");
+});
+
+it("the visible column stays after the User closes a Task", async () => {
+  const app = openBoard();
+  await app.press("Next column");
+  await column("In progress, column 2 of 4, 1 Task");
+  await act(async () => void fireEvent.click(await card("Compare pricing")));
+  expect(app.at()).toContain("task=t_pricing");
+  await app.press("Close");
+  expect(app.at()).toBe("/tasks?view=board");
+  await column("In progress, column 2 of 4, 1 Task");
+  expect(screen.getByTestId("pager").scrollLeft).toBe(390);
+});
+
+it("the User moves a Task in a drawer, and the board shows its new column", async () => {
+  const app = openBoard();
+  await act(async () => void fireEvent.click(await card("Review launch copy")));
+  await app.press("Status, To do");
+  const drawer = screen.getByRole("dialog");
+  expect(within(drawer).getByText("Review launch copy")).toBeTruthy();
+  expect(within(drawer).getByRole("radio", { checked: true }).textContent).toBe("To do");
+  await act(async () => void fireEvent.click(within(drawer).getByRole("radio", { name: "Blocked" })));
+  expect(app.moveTask).toHaveBeenCalledExactlyOnceWith("t_copy", { status: "blocked" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await screen.findByLabelText("Status, Blocked");
+  await app.press("Close");
+  await column("Blocked, column 3 of 4, 1 Task");
+  expect(await card("Review launch copy")).toBeTruthy();
+  expect(screen.getByTestId("pager").scrollLeft).toBe(780);
+});
+
+it("the board shows the new column when the User closes the Task before the answer", async () => {
+  let answer = () => {};
+  const app = openBoard(() => new Promise((resolve) => (answer = resolve)));
+  await act(async () => void fireEvent.click(await card("Review launch copy")));
+  await app.press("Status, To do");
+  await act(async () => void fireEvent.click(screen.getByRole("radio", { name: "Done" })));
+  await app.press("Close");
+  await column("To do, column 1 of 4, 1 Task");
+  await act(async () => answer());
+  await column("Done, column 4 of 4, 1 Task");
+});
+
+it.each([
+  ["refused", new ApiError(409, "conflict", "Stop"), "It stays in its original column."],
+  ["gone", new ApiError(404, "not_found", "Not found"), "It is no longer available."],
+  ["offline", new TypeError("Failed to fetch"), "Check your connection, then try again."],
+])("a move that is %s keeps the Task and its column, with the message of web", async (_name, error, message) => {
+  const app = openBoard(() => Promise.reject(error));
+  await act(async () => void fireEvent.click(await card("Review launch copy")));
+  await app.press("Status, To do");
+  await act(async () => void fireEvent.click(screen.getByRole("radio", { name: "Done" })));
+  // Earlier messages can still be on the page.
+  const toast = (await screen.findByText(message)).closest("li")!;
+  expect(within(toast).getByText("Could not move this Task")).toBeTruthy();
+  await screen.findByLabelText("Status, To do");
+  await app.press("Close");
+  await column("To do, column 1 of 4, 2 Tasks");
+  expect(await card("Review launch copy")).toBeTruthy();
+});
+
+it("Cancel and the present status do not move the Task", async () => {
+  const app = openBoard();
+  await act(async () => void fireEvent.click(await card("Review launch copy")));
+  await app.press("Status, To do");
+  await app.pressText("Cancel");
+  await app.press("Status, To do");
+  await act(async () => void fireEvent.click(screen.getByRole("radio", { name: "To do" })));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(app.moveTask).not.toHaveBeenCalled();
+});
+
+it("the column stays after a visit to List, and a status filter shows one column", async () => {
+  const app = openBoard();
+  await app.press("Next column");
+  await act(async () => app.nav.current.navigate("/tasks"));
+  await act(async () => app.nav.current.navigate("/tasks?view=board"));
+  await column("In progress, column 2 of 4, 1 Task");
+  expect(screen.getByTestId("pager").scrollLeft).toBe(390);
+  await act(async () => app.nav.current.navigate("/tasks?view=board&status=todo"));
+  await column("To do, column 1 of 1, 2 Tasks");
+  expect(screen.queryByLabelText("Next column")).toBeNull();
+  await act(async () => app.nav.current.navigate("/tasks?view=board"));
+  await column("In progress, column 2 of 4, 1 Task");
 });

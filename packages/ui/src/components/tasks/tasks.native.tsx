@@ -1,16 +1,29 @@
-import type { ReactNode } from "react";
-import { Pressable, ScrollView, View } from "react-native";
-import { Text, cn } from "../../lib/rn";
+import { Check, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react-native";
+import { Children, isValidElement, useEffect, useRef, useState, type ComponentRef } from "react";
+import {
+  AccessibilityInfo,
+  Pressable,
+  ScrollView,
+  View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from "react-native";
+import { Icon, Text, cn } from "../../lib/rn";
 import { DuckAvatar } from "../brand/duck-avatar.native";
-import { RightPanel } from "../shell/app-shell.native";
+import { ListCard } from "../list/list.native";
+import { ActionDialog } from "../page/action-dialog.native";
+import { RightPanel, TabBarSpace } from "../shell/app-shell.native";
 import { Badge } from "../ui/badge.native";
+import { Button } from "../ui/button.native";
 import { CountBadge } from "../ui/count-badge.native";
 import { Tabs, TabsList, TabsTrigger } from "../ui/tabs.native";
 import type {
   BoardColumnProps,
+  TaskBoardProps,
   TaskCardProps,
   TaskDetailRowProps,
   TaskPanelProps,
+  TaskStatusSelectProps,
   TasksViewTabsProps,
   TasksView,
 } from "./tasks.types";
@@ -69,23 +82,150 @@ export function TaskCard({
   );
 }
 
-/** Mobile: columns scroll sideways (the parent puts them in a horizontal ScrollView). */
-export function TaskBoard({ children }: { children: ReactNode }) {
+/**
+ * Mobile: one column fills the page, and a swipe shows the next one. The name, the count and the position stay
+ * above the pages, so a screen reader keeps its place on the two buttons.
+ */
+export function TaskBoard({ children, column = 0, onColumnChange }: TaskBoardProps) {
+  const pager = useRef<ComponentRef<typeof ScrollView>>(null);
+  const [width, setWidth] = useState(0);
+  const pages = Children.toArray(children).filter((page) => isValidElement<BoardColumnProps>(page));
+  const total = pages.length;
+  const current = Math.min(column, total - 1);
+  const { label = "", count = 0 } = pages[current]?.props ?? {};
+  const name = `${label}, column ${current + 1} of ${total}, ${count} ${count === 1 ? "Task" : "Tasks"}`;
+
+  const place = () => pager.current?.scrollTo({ x: current * width, animated: false });
+  useEffect(() => {
+    pager.current?.scrollTo({ x: current * width, animated: false });
+  }, [current, width]);
+  // Not a live region: a Bot can change the count, and only a new column must speak.
+  const spoken = useRef(current);
+  useEffect(() => {
+    if (spoken.current === current) return;
+    spoken.current = current;
+    AccessibilityInfo.announceForAccessibility(name);
+  }, [current, name]);
+
+  /** When a page is in place. TalkBack scrolls the pager without a swipe, so momentum alone is not enough. */
+  const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (!width) return;
+    const at = event.nativeEvent.contentOffset.x / width;
+    const next = Math.max(0, Math.min(total - 1, Math.round(at)));
+    if (next !== current && Math.abs(at - next) < 0.02) onColumnChange?.(next);
+  };
+
   return (
-    <ScrollView horizontal nestedScrollEnabled contentContainerClassName="flex-row items-start gap-3 pb-2">
-      {children}
-    </ScrollView>
+    <View className="min-h-0 flex-1 flex-col gap-2">
+      <View className="min-h-8 flex-row items-center gap-2">
+        <View accessible role="heading" aria-label={name} className="min-w-0 flex-1 flex-row items-center gap-2">
+          <Text numberOfLines={1} className="shrink font-semibold">
+            {label}
+          </Text>
+          <CountBadge count={count} />
+        </View>
+        {total > 1 ? (
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Previous column"
+            disabled={current === 0}
+            onPress={() => onColumnChange?.(current - 1)}
+          >
+            <Icon as={ChevronLeft} />
+          </Button>
+        ) : null}
+        <Text aria-hidden className="font-medium text-muted-foreground">{`${current + 1} / ${total}`}</Text>
+        {total > 1 ? (
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Next column"
+            disabled={current === total - 1}
+            onPress={() => onColumnChange?.(current + 1)}
+          >
+            <Icon as={ChevronRight} />
+          </Button>
+        ) : null}
+      </View>
+      {/* From edge to edge: the page has 16 px sides. */}
+      <ScrollView
+        ref={pager}
+        horizontal
+        pagingEnabled
+        nestedScrollEnabled
+        showsHorizontalScrollIndicator={false}
+        className="-mx-4 min-h-0 flex-1"
+        onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+        // The first pages, or a different number of pages: only now can the pager scroll to the column.
+        onContentSizeChange={place}
+        scrollEventThrottle={16}
+        onScroll={onScroll}
+        onMomentumScrollEnd={onScroll}
+      >
+        {pages.map((page, i) => (
+          <View key={page.key} aria-hidden={i !== current} style={{ width: width || undefined }}>
+            <ScrollView nestedScrollEnabled contentContainerClassName="gap-4 px-4 pt-1 pb-4">
+              {page}
+              {total > 1 ? <Text className="text-muted-foreground">Swipe to see another column.</Text> : null}
+              <TabBarSpace />
+            </ScrollView>
+          </View>
+        ))}
+      </ScrollView>
+    </View>
   );
 }
 
-export function BoardColumn({ label, count, children, className }: BoardColumnProps) {
+export function BoardColumn({ children, className }: BoardColumnProps) {
   return (
-    <View aria-label={label} className={cn("w-64 shrink-0 flex-col gap-2 rounded-surface bg-sidebar p-2", className)}>
-      <View className="h-7 flex-row items-center gap-2 px-1">
-        <Text className="font-medium">{label}</Text>
-        {count ? <CountBadge count={count} /> : null}
-      </View>
-      {children}
+    <View className={cn("flex-col gap-2", className)}>
+      {Children.count(children) > 0 ? (
+        children
+      ) : (
+        <Text className="text-muted-foreground">No tasks in this column.</Text>
+      )}
+    </View>
+  );
+}
+
+/** Mobile: the Task has a button with its status. It opens a drawer with all statuses. */
+export function TaskStatusSelect({ title, options, value, onValueChange }: TaskStatusSelectProps) {
+  const [open, setOpen] = useState(false);
+  const label = options.find((o) => o.value === value)?.label ?? value;
+  return (
+    <View className="flex-row">
+      <Button variant="outline" aria-label={`Status, ${label}`} onPress={() => setOpen(true)}>
+        <Text>{label}</Text>
+        <Icon as={ChevronDown} className="text-muted-foreground" />
+      </Button>
+      <ActionDialog
+        open={open}
+        onOpenChange={setOpen}
+        title={title}
+        description="Select a status."
+        secondaryAction={{ label: "Cancel", onAction: () => setOpen(false) }}
+      >
+        <View role="radiogroup" aria-label="Status">
+          <ListCard>
+            {options.map((o) => (
+              <Pressable
+                key={o.value}
+                role="radio"
+                aria-checked={o.value === value}
+                onPress={() => {
+                  setOpen(false);
+                  if (o.value !== value) onValueChange(o.value);
+                }}
+                className="min-h-12 flex-row items-center justify-between gap-3 px-3.5 active:bg-muted"
+              >
+                <Text className="shrink font-medium">{o.label}</Text>
+                {o.value === value ? <Icon as={Check} /> : null}
+              </Pressable>
+            ))}
+          </ListCard>
+        </View>
+      </ActionDialog>
     </View>
   );
 }

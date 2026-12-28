@@ -1,15 +1,18 @@
 import { cn } from "../../lib/cn";
-import { useState, type ReactNode, type DragEvent } from "react";
+import { useState, type DragEvent } from "react";
 import { DuckAvatar } from "../brand/duck-avatar";
+import { FilterSelect } from "../page/page";
 import { RightPanel } from "../shell/app-shell";
 import { Badge } from "../ui/badge";
 import { CountBadge } from "../ui/count-badge";
 import { Tabs, TabsList, TabsTrigger } from "../ui/tabs";
 import type {
   BoardColumnProps,
+  TaskBoardProps,
   TaskCardProps,
   TaskDetailRowProps,
   TaskPanelProps,
+  TaskStatusSelectProps,
   TasksViewTabsProps,
   TasksView,
 } from "./tasks.types";
@@ -78,7 +81,7 @@ export function TaskCard({
   );
 }
 
-export function TaskBoard({ children }: { children: ReactNode }) {
+export function TaskBoard({ children }: TaskBoardProps) {
   return <div className="flex flex-1 flex-row gap-3 overflow-x-auto pb-2">{children}</div>;
 }
 
@@ -119,6 +122,10 @@ export function BoardColumn({ label, count, onDropTask, children, className }: B
       {children}
     </section>
   );
+}
+
+export function TaskStatusSelect({ options, value, onValueChange }: TaskStatusSelectProps) {
+  return <FilterSelect label="Status" options={[...options]} value={value} onValueChange={onValueChange} />;
 }
 
 export function TasksViewTabs({ view, onViewChange, className }: TasksViewTabsProps) {
