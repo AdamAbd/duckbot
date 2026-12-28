@@ -320,11 +320,16 @@ const DICTATIONS: ComposerDictation[] = [
 
 const POSITION = () => ({ at: 8, length: 21 });
 /** Read aloud (Figma 21.03 B48, B49, B50). */
-const PLAYERS: Pick<SpeechPlayerProps, "state" | "problem" | "onRetry">[] = [
+const PLAYERS: Pick<SpeechPlayerProps, "state" | "problem" | "onRetry" | "onChoose">[] = [
   { state: "loading" },
   { state: "playing" },
   { state: "paused" },
   { state: "failed", problem: "Can’t read this aloud right now.", onRetry: NOTHING },
+  {
+    state: "failed",
+    problem: "OpenAI stopped its speech models on 6 January 2027. Choose an ElevenLabs model.",
+    onChoose: NOTHING,
+  },
 ];
 
 export const sections: Section[] = [
@@ -839,7 +844,7 @@ export const sections: Section[] = [
         ))}
         {PLAYERS.map((player) => (
           <SpeechPlayer
-            key={player.state}
+            key={player.problem ?? player.state}
             {...player}
             note="OpenAI gets the text of this reply."
             position={POSITION}

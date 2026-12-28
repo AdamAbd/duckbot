@@ -21,6 +21,7 @@ import {
   audioMime,
   MAX_AUDIO_BYTES,
   resolveAdvancedModel,
+  speechStop,
   speechText,
   type AdvancedSlot,
   type Transcription,
@@ -41,6 +42,7 @@ import {
   UpdateBotSettingsInput,
   UpdatePolicyInput,
   UsageVendor,
+  VENDOR_LABELS,
   type ActionClass,
   type ActiveWork,
   type Approval,
@@ -4068,6 +4070,13 @@ export class BotAgent extends Agent<HarnessEnv> {
     const choice = resolveAdvancedModel(await hub.getModelSlots(), this.settings().brain, slot);
     if (!choice) return null;
     const { model: ref, voice, quality, shape } = choice;
+    // Before the key: the vendor gets no request, and a missing key is not the problem.
+    const stop = slot === "speech" ? speechStop(ref.vendor, this.clock.now()) : null;
+    if (stop?.stopped)
+      throw codedError(
+        "model_stopped",
+        `${VENDOR_LABELS[ref.vendor]} stopped its speech models on ${stop.day}. Choose an ElevenLabs model.`,
+      );
     const endpoint = resolveAdvancedEndpoint(this.env, slot, ref);
     const access = await this.vendorAccess(ref.vendor, endpoint.baseURL, new SecretLedger());
     return { ref, vendor: ref.vendor, voice, quality, shape, endpoint, access };

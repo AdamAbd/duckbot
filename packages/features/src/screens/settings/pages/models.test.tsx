@@ -735,23 +735,80 @@ describe("Advanced (#209)", () => {
     expect(listPictureOptions).toHaveBeenCalledWith(model);
   });
 
-  it("selects a Speech Model and one of its voices (#216)", async () => {
-    const { setModelSlots } = open("&show=advanced", { vendors: [SPEAKS, OPENROUTER] });
-    fireEvent.click(await card(/^Speech model/));
+  const speaks = (model: string, voice?: string) => ({
+    ...SLOTS,
+    advanced: { speech: { model: { vendor: "openai" as const, model }, voice } },
+  });
+  const names = (dialog: ReturnType<typeof within>, group: string) =>
+    within(dialog.getByRole("radiogroup", { name: group }))
+      .getAllByRole("radio")
+      .map((r) => r.getAttribute("aria-label") ?? r.textContent);
+  afterEach(() => void vi.useRealTimers());
+
+  it("selects a Speech Model of ElevenLabs, and offers no Model of OpenAI (#268)", async () => {
+    const { setModelSlots } = open("&show=advanced", { vendors: [SPEAKS, ELEVEN], listSpeechVoices: async () => [] });
+    fireEvent.click(await card(/^Speech model.*Reads answers aloud\./));
     const dialog = within(await picker("Speech model"));
     expect(dialog.getByText(/^The answer goes to the provider of this model\./)).toBeTruthy();
-    expect(dialog.queryByRole("radiogroup", { name: "Voice" })).toBeNull();
-    fireEvent.click(dialog.getByRole("radio", { name: /GPT-4o mini TTS/ }));
-    const model = { vendor: "openai", model: "gpt-4o-mini-tts" };
-    fireEvent.click(await dialog.findByRole("radio", { name: "Marin" }));
-    await waitFor(() =>
-      expect(setModelSlots).toHaveBeenLastCalledWith({ ...SLOTS, advanced: { speech: { model, voice: "marin" } } }),
-    );
+    expect(names(dialog, "Providers")).toEqual(["Favorites", "ElevenLabs"]);
+    fireEvent.change(dialog.getByPlaceholderText("Search models"), { target: { value: "tts" } });
+    expect(dialog.getByText("No models match")).toBeTruthy();
+    fireEvent.click(dialog.getByRole("button", { name: "Clear search" }));
+    fireEvent.click(dialog.getByRole("radio", { name: /Eleven v4/ }));
+    const speech = { model: { vendor: "elevenlabs", model: "eleven_v4" } };
+    await waitFor(() => expect(setModelSlots).toHaveBeenLastCalledWith({ ...SLOTS, advanced: { speech } }));
+  });
+
+  it("keeps a saved Speech Model of OpenAI and its voices, and tells when it stops (#268)", async () => {
+    vi.setSystemTime("2026-12-29T12:00:00Z");
+    const slots = speaks("gpt-4o-mini-tts", "coral");
+    const { setModelSlots } = open("&show=advanced", { vendors: [SPEAKS, ELEVEN], slots });
+    const row = await card(/^Speech model/);
+    expect(row.textContent).toMatch(/Stops on 6 January 2027\. Choose ElevenLabs\..*GPT-4o mini TTS.*Coral/);
+    fireEvent.click(row);
+    const dialog = within(await picker("Speech model"));
+    expect(dialog.getByText("Stops on 6 January 2027")).toBeTruthy();
+    // `tts-1` is on, but it is not the saved Model.
+    expect(names(dialog, "Speech model")).toEqual(["None", expect.stringContaining("GPT-4o mini TTS")]);
+    fireEvent.click(dialog.getByRole("radio", { name: "Marin" }));
+    const { speech } = speaks("gpt-4o-mini-tts", "marin").advanced;
+    await waitFor(() => expect(setModelSlots).toHaveBeenLastCalledWith({ ...SLOTS, advanced: { speech } }));
     expect((await card(/^Speech model/)).textContent).toContain("Marin");
+    cleanup();
     // `tts-1` does not have this voice, so its first voice shows.
-    fireEvent.click(dialog.getByRole("radio", { name: /tts-1/ }));
-    await waitFor(() => expect(dialog.queryByRole("radio", { name: "Marin" })).toBeNull());
-    expect(dialog.getByRole("radio", { name: "Alloy" }).getAttribute("aria-checked")).toBe("true");
+    open("&show=advanced&slot=speech", { vendors: [SPEAKS], slots: speaks("tts-1", "marin") });
+    const other = within(await picker("Speech model"));
+    expect(other.queryByRole("radio", { name: "Marin" })).toBeNull();
+    expect(other.getByRole("radio", { name: "Alloy" }).getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("tells that a saved Speech Model of OpenAI stopped, and does not remove it (#268)", async () => {
+    vi.setSystemTime("2027-01-07T00:00:00Z");
+    const { setModelSlots } = open("&show=advanced&slot=speech", {
+      vendors: [SPEAKS, ELEVEN],
+      slots: speaks("tts-1", "coral"),
+    });
+    const dialog = within(await picker("Speech model"));
+    expect(dialog.getByText("Stopped on 6 January 2027")).toBeTruthy();
+    expect(dialog.getByText("Choose an ElevenLabs model to keep Read aloud.")).toBeTruthy();
+    expect(dialog.getByRole("radio", { name: /tts-1/ }).getAttribute("aria-checked")).toBe("true");
+    expect(dialog.queryByRole("radiogroup", { name: "Voice" })).toBeNull();
+    expect(setModelSlots).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["2026-12-29T12:00:00Z", "stops"],
+    ["2027-01-07T00:00:00Z", "stopped"],
+  ])("tells a User with only an OpenAI key why no Speech Model shows, at %s (#268)", async (now, word) => {
+    vi.setSystemTime(now);
+    open("&show=advanced&slot=speech", { vendors: [SPEAKS] });
+    const dialog = within(await picker("Speech model"));
+    const why = `OpenAI ${word} its speech models on 6 January 2027. Add ElevenLabs with your own key.`;
+    expect(dialog.getByText(why)).toBeTruthy();
+    expect(dialog.queryByRole("radio", { name: /TTS/i })).toBeNull();
+    cleanup();
+    open("&show=advanced&slot=speech", { vendors: [ANTHROPIC] });
+    expect(within(await picker("Speech model")).getByText("Add ElevenLabs with your own key.")).toBeTruthy();
   });
 
   it("offers the voices that ElevenLabs lists for the Model, and never ElevenLabs for chat (#216)", async () => {

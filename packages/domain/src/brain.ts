@@ -161,6 +161,15 @@ export const ADVANCED_SLOT_VENDORS: Record<AdvancedSlot, readonly ModelVendor[]>
   transcription: ["openai"],
 };
 
+/**
+ * The vendors that a picker offers for a new choice. OpenAI stops its Speech Models (`speechStop()`), so only a saved
+ * choice still uses them.
+ */
+export const OFFERED_SLOT_VENDORS: Record<AdvancedSlot, readonly ModelVendor[]> = {
+  ...ADVANCED_SLOT_VENDORS,
+  speech: ["elevenlabs"],
+};
+
 export const isAdvancedSlot = (slot: string | undefined): slot is AdvancedSlot => AdvancedSlot.safeParse(slot).success;
 
 /** The ID of a voice at its vendor: a name at OpenAI, and a random ID at ElevenLabs. */

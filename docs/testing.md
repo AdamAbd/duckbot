@@ -78,7 +78,7 @@ The command sets fixed times, durations, and random IDs in the pictures. Dates i
 
 ## Live AI Gateway test
 
-Only the owner runs this test. It calls paid vendors with real keys, so it is not part of `vp test`, `web#e2e`, or CI. It sends one very small request for each vendor and protocol through AI Gateway, with the code of Duck Bot. All requests together must cost less than US$1.
+Only the owner runs this test. It calls paid vendors with real keys, so it is not part of `vp test`, `web#e2e`, or CI. It sends one very small request for each vendor and protocol through AI Gateway, with the code of Duck Bot. It sends no speech request to OpenAI, because OpenAI stops these Models on 6 January 2027. All requests together must cost less than US$1.
 
 1. Set a small spending limit for each key at its vendor.
 2. Use a gateway without authentication. Duck Bot does not send `cf-aig-authorization`, so a gateway with authentication answers 401. [New gateways need authentication](https://developers.cloudflare.com/ai-gateway/configuration/authentication/).

@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vite-plus/test";
 import { FeaturesRoot } from "../../app/config";
 import { deleteUserText } from "../../app/user-text";
+import { NavigationProvider, resolveHref, type Navigation } from "../../navigation";
 import { SurfaceComposer } from "../bots/surface-composer";
 import { fakeClient, fakeStorage, Signed, stubDom, USER } from "../settings/test-utils";
 import { fakeMicrophone } from "./fake-microphone";
@@ -144,15 +145,20 @@ function open({ global = TTS, bots = { cos: {} } }: Options = {}) {
     getBotSettings: async (bot: string) => ({ brain: {}, paused: false, ...bots[bot] }),
     readAloud,
   } as never);
+  const href = { current: "" };
+  const at = { pathname: "/groups/one", search: {}, hash: "" };
+  const navigation: Navigation = { ...at, navigate: (to) => void (href.current = resolveHref(at, to)), back: () => {} };
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const page = (at: Page) => (
     <QueryClientProvider client={qc}>
       <ApiClientProvider client={client}>
         <PlatformProvider platform={createBrowserPlatform()}>
           <FeaturesRoot config={{ storage }}>
-            <Signed>
-              <Conversation key={at.where} {...at} bots={Object.keys(bots)} />
-            </Signed>
+            <NavigationProvider value={navigation}>
+              <Signed>
+                <Conversation key={at.where} {...at} bots={Object.keys(bots)} />
+              </Signed>
+            </NavigationProvider>
           </FeaturesRoot>
         </PlatformProvider>
       </ApiClientProvider>
@@ -160,7 +166,7 @@ function open({ global = TTS, bots = { cos: {} } }: Options = {}) {
   );
   const start = { where: "group.one", ids: ["m1", "m2"] };
   const view = render(page(start));
-  return { calls, show: (at: Partial<Page>) => view.rerender(page({ ...start, ...at })) };
+  return { calls, href, show: (at: Partial<Page>) => view.rerender(page({ ...start, ...at })) };
 }
 
 const press = async (name: string | RegExp) => {
@@ -248,6 +254,27 @@ it("shows one line after a failure, and only `Try again` starts a new call", asy
   await calls[1]!.fail(new ApiError(400, "bad_request", "This reply has no text to read."));
   expect(screen.getByRole("alert").textContent).toBe("This reply has no text to read.");
   expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+});
+
+it.each<[string, Options, string]>([
+  ["Settings", {}, "/groups/one?settings=models&slot=speech"],
+  [
+    "the Bot Panel",
+    { global: null, bots: { cos: { brain: { advanced: { speech: TTS } } } } },
+    "/chat/cos?panel=profile&view=models",
+  ],
+])("tells that OpenAI stopped the Model, and opens the choice in %s (#268)", async (_name, options, address) => {
+  const { calls, href } = open(options);
+  await press("Read m1 of cos");
+  const message = "OpenAI stopped its speech models. Choose an ElevenLabs model.";
+  await calls[0]!.fail(new ApiError(409, "conflict", message, { reason: "model_stopped" }));
+  expect(screen.getByRole("alert").textContent).toBe(message);
+  // OpenAI got no text, and a second try cannot help.
+  expect(screen.queryByText(/gets the text of this reply/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  await press("Choose Model");
+  expect(href.current).toBe(address);
+  expect(calls).toHaveLength(1);
 });
 
 it("tells when only the first part of a long reply has audio", async () => {

@@ -41,6 +41,7 @@ export function SpeechPlayer({
   onToggle,
   onSpeed,
   onRetry,
+  onChoose,
   onClose,
 }: SpeechPlayerProps) {
   const root = useRef<HTMLDivElement>(null);
@@ -84,6 +85,11 @@ export function SpeechPlayer({
                 }}
               >
                 Try again
+              </Button>
+            ) : null}
+            {onChoose ? (
+              <Button variant="outline" size="sm" onClick={onChoose}>
+                Choose Model
               </Button>
             ) : null}
           </>

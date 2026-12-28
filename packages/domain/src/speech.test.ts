@@ -1,7 +1,7 @@
 import { expect, it } from "vite-plus/test";
 import { AdvancedAssignment, resolveAdvancedModel, withAdvancedChanges, type ModelSlots } from "./brain";
 import { isChatModel, modelType } from "./model-catalog";
-import { fixedVoices, MAX_SPEECH_CHARS, speechText, voiceInUse } from "./speech";
+import { fixedVoices, MAX_SPEECH_CHARS, speechStop, speechText, voiceInUse } from "./speech";
 import { MODEL_KEY_BINDINGS } from "./vault";
 
 it.each([
@@ -48,6 +48,14 @@ it("has the voices of each OpenAI Model, and uses the first one for a voice that
   expect(voiceInUse(tts1, "marin")?.id).toBe("alloy");
   expect(voiceInUse(tts1, undefined)?.id).toBe("alloy");
   expect(fixedVoices({ vendor: "elevenlabs", model: "eleven_v4" })).toBeNull();
+});
+
+it("stops the Speech Models of OpenAI after 6 January 2027 in UTC", () => {
+  const day = "6 January 2027";
+  expect(speechStop("openai", new Date("2026-12-29T00:00:00Z"))).toEqual({ day, stopped: false });
+  expect(speechStop("openai", new Date("2027-01-06T23:59:59.999Z"))).toEqual({ day, stopped: false });
+  expect(speechStop("openai", new Date("2027-01-07T00:00:00Z"))).toEqual({ day, stopped: true });
+  expect(speechStop("elevenlabs", new Date("2027-01-07T00:00:00Z"))).toBeNull();
 });
 
 it("saves the voice with the Model, also for one Bot", () => {

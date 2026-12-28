@@ -623,6 +623,25 @@ describe("BotPanelHost · Models", () => {
       }
     });
 
+    it("tells when the Speech Model stops, the own one and the one from Settings (#268)", async () => {
+      vi.setSystemTime("2026-12-29T12:00:00Z");
+      const speech = { model: { vendor: "openai" as const, model: "tts-1" } };
+      const stops = /Stops on 6 January 2027\. Choose ElevenLabs\./;
+      openAdvanced({ advanced: { speech } });
+      expect((await card(/^Speech model/)).textContent).toMatch(stops);
+      cleanup();
+      openAdvanced({}, { ...defaults, advanced: { speech } });
+      expect((await card(/^Speech model/)).textContent).toMatch(stops);
+      const picker = await openPicker("Speech model");
+      expect(picker.getByText("Stops on 6 January 2027")).toBeTruthy();
+      expect(models(picker, "Speech model").map((r) => r.textContent)).toEqual(["Defaulttts-1", "None"]);
+      cleanup();
+      // This Bot does not use the Model of Settings.
+      openAdvanced({ advanced: { speech: null } }, { ...defaults, advanced: { speech } });
+      expect((await card(/^Speech model/)).textContent).toContain("Reads answers aloud.");
+      vi.useRealTimers();
+    });
+
     it("opens the same list on a phone", async () => {
       phone(true);
       const { api } = openAdvanced();

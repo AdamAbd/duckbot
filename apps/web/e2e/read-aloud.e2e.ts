@@ -116,7 +116,7 @@ beforeAll(async () => {
   await api.setModelSlots({ main: echo, background: echo, backup: null });
   for (const [vendor, models] of [
     ["openai", ["gpt-5-mini", "gpt-4o-mini-tts"]],
-    ["elevenlabs", ["eleven_v4"]],
+    ["elevenlabs", ["eleven_v4", "eleven_flash_v2_5"]],
   ] as const) {
     await api.saveSecret({
       name: vendor === "openai" ? "OPENAI_API_KEY" : "ELEVENLABS_API_KEY",
@@ -158,6 +158,9 @@ it("hides the action until the User selects a Speech Model and one of its voices
   b.open(`${servers.webUrl}/chat/${COS}?settings=models&show=advanced`);
   await until(trigger("Speech model"), 60_000);
   await click(trigger("Speech model"));
+  await until(radio("Providers", "ElevenLabs"));
+  // The User has an OpenAI key and a Speech Model of OpenAI that is on. OpenAI stops it, so it is not a new choice.
+  expect(b.js<boolean>(`!!${radio("Providers", "OpenAI")}`)).toBe(false);
   await click(radio("Providers", "ElevenLabs"));
   await click(radio("Speech model", "Eleven v4"));
   await until(radio("Voice", "Ada"));
@@ -220,20 +223,36 @@ it("shows one line after a failure, and calls the vendor again only for `Try aga
   expect(vendorCalls).toHaveLength(3);
 }, 120_000);
 
-it("one Bot has its own Speech Model of OpenAI, and Usage counts its calls", async () => {
+it("shows the stop date of a saved Speech Model of OpenAI, and keeps the choice", async () => {
+  const saved = (await api.getModelSlots()).advanced!;
   const speech = { model: { vendor: "openai", model: "gpt-4o-mini-tts" }, voice: "coral" } as const;
+  await api.setModelSlots({ ...(await api.getModelSlots()), advanced: { speech } });
+  b.open(`${servers.webUrl}/chat/${COS}?settings=models&show=advanced`);
+  await until(trigger("Speech model"), 60_000);
+  // The text is different after the date, and this test must also pass then.
+  await until(
+    `/(Stops|Stopped) on 6 January 2027\\. Choose ElevenLabs\\./.test(${trigger("Speech model")}.textContent)`,
+  );
+  await click(trigger("Speech model"));
+  await until(radio("Speech model", "GPT-4o mini TTS"));
+  expect((await api.getModelSlots()).advanced).toEqual({ speech });
+  await api.setModelSlots({ ...(await api.getModelSlots()), advanced: saved });
+}, 120_000);
+
+it("one Bot has its own Speech Model, and Usage counts its calls", async () => {
+  const speech = { model: { vendor: "elevenlabs", model: "eleven_flash_v2_5" }, voice: "voice_ada" } as const;
   await api.setBotBrain(COS, { advanced: { speech } });
   await openChat();
   b.messageAction("bot", "Read aloud");
-  await until(`document.body.innerText.includes("OpenAI gets the text of this reply.")`);
+  await until(`document.body.innerText.includes("ElevenLabs gets the text of this reply.")`);
   await state("playing");
   expect(vendorCalls.at(-1)).toMatchObject({
-    path: "/v1/audio/speech",
-    key: `Bearer ${KEYS.openai}`,
-    body: { model: "gpt-4o-mini-tts", voice: "coral", input: `Echo: ${TEXT}` },
+    path: "/v1/text-to-speech/voice_ada",
+    key: KEYS.elevenlabs,
+    body: { text: `Echo: ${TEXT}`, model_id: "eleven_flash_v2_5" },
   });
   const { rows } = (await api.getUsage()).bots;
-  expect(rows.map((r) => r.vendor)).toEqual(expect.arrayContaining(["openai", "elevenlabs"]));
+  expect(rows.map((r) => r.vendor)).toContain("elevenlabs");
 
   await api.setBotBrain(COS, { advanced: { speech: null } });
   const reply = (await api.listMessages(COS)).find((m) => m.role === "assistant")!;

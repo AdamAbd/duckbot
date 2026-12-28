@@ -15,6 +15,8 @@ export interface SpeechPlayerProps {
   onSpeed: () => void;
   /** Absent: a second try cannot help. */
   onRetry?: (() => void) | undefined;
+  /** For `failed` when only a different Model can help: `Choose Model`. */
+  onChoose?: (() => void) | undefined;
   onClose: () => void;
 }
 

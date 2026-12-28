@@ -1,4 +1,4 @@
-import { AdvancedSlot, type ModelSlots } from "@duckbot/domain";
+import { AdvancedSlot, type ModelRef, type ModelSlots } from "@duckbot/domain";
 import { Box, Collapsible, CollapsibleContent, CollapsibleTrigger, Icon, Text, useIsMobile } from "@duckbot/ui";
 import {
   ChevronDown,
@@ -16,7 +16,7 @@ import { Logo } from "./parts";
 import { PictureOptionsName } from "./picture-options";
 import { CardBody, PickerButton, type Choice } from "./slot-cards";
 import { SlotPicker, type SlotPickerProps } from "./slot-picker";
-import { VoiceName } from "./voices";
+import { speechStopText, VoiceName } from "./voices";
 
 const ROWS: Record<
   AdvancedSlot,
@@ -65,6 +65,12 @@ const ROWS: Record<
     ],
   },
 };
+
+/** The function of a slot, or the stop date of the Speech Model in use. */
+function describe(id: AdvancedSlot, model: ModelRef | null | undefined): string {
+  const stop = id === "speech" && model ? speechStopText(model.vendor) : null;
+  return stop ? `${stop.title}. Choose ElevenLabs.` : ROWS[id].description;
+}
 
 export interface AdvancedModelsProps extends Pick<
   SlotPickerProps,
@@ -142,7 +148,7 @@ export function AdvancedModels({ open, onOpenChange, slot, onSlot, ...picker }: 
       <CollapsibleContent>
         {open
           ? AdvancedSlot.options.map((id) => {
-              const { title, description, icon, about } = ROWS[id];
+              const { title, icon, about } = ROWS[id];
               const saved = picker.slots.advanced?.[id];
               const model = saved?.model;
               const choice = (
@@ -175,7 +181,7 @@ export function AdvancedModels({ open, onOpenChange, slot, onSlot, ...picker }: 
                       {title}
                     </Text>
                     <Text as="span" className="text-left text-sm font-normal text-muted-foreground">
-                      {description}
+                      {describe(id, model)}
                     </Text>
                     {phone ? choice : null}
                   </Box>
@@ -196,7 +202,7 @@ export function AdvancedList({ defaults, slot, onSlot, onChange, ...picker }: Ad
   return (
     <Box className="w-full overflow-hidden rounded-surface border border-border bg-card shadow-solid-card">
       {AdvancedSlot.options.map((id, i) => {
-        const { title, about, ...card } = ROWS[id];
+        const { title, about, icon } = ROWS[id];
         const own = picker.slots.advanced?.[id];
         const global = defaults.advanced?.[id]?.model ?? null;
         const model = own === undefined ? global : own?.model;
@@ -227,7 +233,7 @@ export function AdvancedList({ defaults, slot, onSlot, onChange, ...picker }: Ad
               />
             }
           >
-            <CardBody card={{ title, ...card }} choice={choice} stacked />
+            <CardBody card={{ title, icon, description: describe(id, model) }} choice={choice} stacked />
           </AdvancedRow>
         );
       })}

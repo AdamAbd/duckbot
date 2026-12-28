@@ -188,7 +188,7 @@ Check the Model IDs again before work starts.
 |---|---|---|
 | Decision | Jev through `openRouterDecider` or `typesafeDecider` | [OpenRouter](https://openrouter.ai/typesafe/jev-1.16) |
 | Image | `openaiImage`, `geminiImage`, `openRouterImage` | [TanStack AI](https://github.com/tanstack/ai/blob/main/docs/media/image-generation-advanced.md) |
-| Speech | `openaiSpeech`, `elevenlabsSpeech` | [TanStack AI](https://github.com/tanstack/ai/blob/main/docs/media/text-to-speech.md) |
+| Speech | `elevenlabsSpeech`. `openaiSpeech` until 6 January 2027 | [TanStack AI](https://github.com/tanstack/ai/blob/main/docs/media/text-to-speech.md) |
 | Transcription | `openaiTranscription`. The limit is 25 MB for each file | [TanStack AI](https://github.com/tanstack/ai/blob/main/docs/media/transcription-advanced.md) |
 
 ### Rules for the Advanced Models of one Bot
@@ -219,7 +219,7 @@ Decisions for [#213](https://github.com/AdamAbd/duckbot/issues/213) (28 December
 
 Decisions for [#216](https://github.com/AdamAbd/duckbot/issues/216) (29 December 2026). The owner can change them.
 
-- The providers are OpenAI and ElevenLabs. ElevenLabs has its own BYOK Key, and the key goes only to `api.elevenlabs.io`, or through AI Gateway when the server uses it. It has only Speech Models, so onboarding and the chat pickers do not offer it.
+- The providers are ElevenLabs and, only for a saved choice, OpenAI. ElevenLabs has its own BYOK Key, and the key goes only to `api.elevenlabs.io`, or through AI Gateway when the server uses it. It has only Speech Models, so onboarding and the chat pickers do not offer it.
 - The voice is part of the choice. Without a saved voice, or when the Model does not have it, the first voice in the list speaks.
 - OpenAI has no voice list, so its voices are in `packages/domain/src/speech.ts`. ElevenLabs gives the voices of the User. A professional voice shows only when the vendor trained it for the Model.
 - When the key cannot read the voice list, a call uses the saved voice. The picker then shows that it cannot load the voices.
@@ -228,7 +228,14 @@ Decisions for [#216](https://github.com/AdamAbd/duckbot/issues/216) (29 December
 - The audio is MP3, because each supported browser and WebView plays it. Duck Bot does not store it.
 - `tts-1` and ElevenLabs send no token count. Their rows in Usage show 0 tokens.
 - Figma does not show the text about the vendor or the long text. It has a button that plays a sample of a voice. This button is not in the code, because each sample costs money.
-- **OpenAI stops all its Speech Models on 2027-01-06.** This includes `gpt-4o-mini-tts`, `tts-1`, and `tts-1-hd`. It recommends `gpt-realtime-2.1-mini`, which uses the Realtime API and not this one ([OpenAI](https://developers.openai.com/api/docs/deprecations), read on 2026-12-29). After this date, only ElevenLabs works.
+- **OpenAI stops all its Speech Models on 2027-01-06.** These are `tts-1`, `tts-1-hd`, `gpt-4o-mini-tts`, `gpt-4o-mini-tts-2025-03-20`, and `gpt-4o-mini-tts-2025-12-15`. The replacement `gpt-realtime-2.1-mini` cannot use this API ([OpenAI](https://developers.openai.com/api/docs/deprecations), read again on 2026-12-29).
+- **Owner decision (29 December 2026, [#268](https://github.com/AdamAbd/duckbot/issues/268)):** only ElevenLabs stays. Duck Bot does not use the Realtime API for `Read aloud`.
+  - The picker offers only ElevenLabs. A User with only an OpenAI key reads the reason.
+  - A saved OpenAI Model stays, for all Bots and for one Bot. Its row and its picker show the date. The server still accepts a new choice of OpenAI, because an earlier app can send it.
+  - OpenAI gives no time zone. So Duck Bot sends requests until the end of 6 January 2027 in UTC. On that day, a request can fail with the usual `Try again`.
+  - After that day, Duck Bot sends no request to OpenAI. `Read aloud` tells that the Models stopped, and `Choose Model` opens the choice.
+  - Duck Bot has no other vendor for Speech Models, so OpenAI Models at OpenRouter or Vercel AI Gateway are not in the picker.
+  - Figma does not show these texts.
 - **The default voices of ElevenLabs end on 2026-12-31.** So the code has no voice ID of ElevenLabs.
 
 ### Rules for the Image Model
@@ -241,7 +248,7 @@ Decisions for [#220](https://github.com/AdamAbd/duckbot/issues/220) (29 December
 - OpenAI and Google have no list of options, so the options are in `packages/domain/src/pictures.ts`. OpenRouter gives a list for each Model. When this list does not load, Duck Bot sends no request, because the User could pay for a wrong one.
 - A Bot can make pictures in its own chat, in a Group, in a Channel, and in a Routine. It cannot make them in a Handoff, because the result of a Handoff is text. It also cannot make them in a Heartbeat, a Trigger, or a Run from an email, because text from outside must not spend money.
 - A Coding Agent as the Main Model has no tools of Duck Bot, so it makes no pictures.
-- A picture needs no Approval, because the User asks for it and it changes nothing outside Duck Bot.
+- **Owner decision (29 December 2026):** a Bot can make pictures without an Approval, with a maximum of 4 in one answer. The User asks for a picture, and it changes nothing outside Duck Bot.
 - Each picture is one paid call. No call starts again by itself. After a restart, a picture that was not ready shows `Try again`.
 - After a failure or a refusal, the Bot makes no more pictures in that answer.
 - `Make again` replaces the picture. The earlier picture stays until the new one is saved, and it also stays when the new call fails.
