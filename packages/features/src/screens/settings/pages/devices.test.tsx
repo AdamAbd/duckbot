@@ -124,7 +124,7 @@ it("opens the list with an old sign-in, and asks before a log out", async () => 
   await press("Log out Pixel 9");
   const dialog = await screen.findByRole("dialog", { name: "Confirm it's you" });
   expect(state.list).toHaveLength(3);
-  fireEvent.change(within(dialog).getByLabelText("Password"), { target: { value: "correct-password" } });
+  fireEvent.change(await within(dialog).findByLabelText("Password"), { target: { value: "correct-password" } });
   await pressIn("Confirm it's you", "Continue");
   await waitFor(() => expect(screen.queryByText("Pixel 9")).toBeNull());
   expect(methods.logOutDevice).toHaveBeenCalledTimes(2);

@@ -2,7 +2,7 @@
 
 [Account settings flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180807) · Code check 24 December 2026
 
-**Status:** The owner approved the layout and the four new functions on 24 December 2026. The layout is in the Figma library and in lanes 09.01, 09.04, and 09.08 to 09.12. The password reset and `Keep account` are in lanes 01.05 to 01.07. The milestones are still a proposal. No Development Plan board exists yet. Three parts of M41 are in the code. #217: the short list, `Ways to sign in`, and `Agents with access`. #221: `Change password` and `Confirm it's you`. #218: the password reset by email.
+**Status:** The owner approved the layout and the four new functions on 24 December 2026. The layout is in the Figma library and in lanes 09.01, 09.04, and 09.08 to 09.12. The password reset and `Keep account` are in lanes 01.05 to 01.07. The milestones are still a proposal. No Development Plan board exists yet. Four parts of M41 are in the code. #217: the short list, `Ways to sign in`, and `Agents with access`. #221: `Change password` and `Confirm it's you`. #218: the password reset by email. #226: `Where you're logged in`.
 
 **Goal:** The User sees who can enter the account, and can take the data or remove it.
 
@@ -39,11 +39,11 @@ Settings → Account is one short list. The name, the email, and the picture are
 |---|---|
 | Name | The User can change it. |
 | Picture | Not available. The app shows initials. |
-| Account page | A short list. A row shows only when its function exists, so `Where you're logged in` and `Download your data` do not show yet. `Delete account` shows, but it is off until M42. |
+| Account page | A short list. A row shows only when its function exists, so `Download your data` does not show yet. `Delete account` shows, but it is off until M42. |
 | Sign-in methods | `Ways to sign in` links and unlinks. The server keeps one method that works. Mobile and Desktop open the web app to link (`Link on web`). With one method, a notice offers a second one. |
 | Password | The User can set the first password on the web, with a verified email. `Change password` works on web, Desktop, and mobile. `Forgot password?` sends a reset link, if the server has an email sender. |
-| Confirm it's you | Before a change of the sign-in methods or of the password, if the sign-in is more than one day old. |
-| Devices | No list. `Log out` ends only the current session. |
+| Confirm it's you | Before a change of the sign-in methods or of the password, and before a log out of other devices, if the sign-in is more than one day old. |
+| Devices | `Where you're logged in` shows this device first, then the other devices with the name, the app, and the last use. Each other device has `Log out`, and `Log out all` ends all of them. |
 | Agents with access | In Settings → Account. A removed agent loses its access at once and gets no new token. |
 | Email for Bots | A section in `Account` with the addresses, the allowed senders, and `Add sender`. It moves to the `Email` tab ([M47](./phase-3-email.md)). |
 | Data download | Not available. |
@@ -102,7 +102,7 @@ This is the behavior of Better Auth 1.7.30 and of Duck Bot (#221).
 - A sensitive action needs a sign-in from the last day. [One check](../../apps/web/src/server/recent-sign-in.ts) decides, and it uses `session.createdAt`, as Better Auth does.
 - A Duck Bot route uses `withRecentUser` in place of `withUser`. A route of Better Auth is in the list `SENSITIVE_AUTH_PATHS`. The later parts of M41 and M42 must use the same check.
 - With an old sign-in, the answer is 403 with the reason `confirm_sign_in`. The client then opens `Confirm it's you`, and it runs the action again after the confirmation ([`useConfirmIdentity`](../../packages/features/src/screens/settings/confirm-identity.tsx)).
-- Protected now: change the password, set the first password, link a method, and unlink a method.
+- Protected now: change the password, set the first password, link a method, and unlink a method, and log out other devices.
 - Better Auth examines only `/unlink-account` and `/list-sessions`. Its routes to change a password, to link a method, and to end sessions accept an old sign-in.
 - Some routes of Better Auth answer 404, because Duck Bot does not use them and they skip its rules:
   - `/change-password` and `/verify-password`
@@ -126,7 +126,7 @@ This is the behavior of Better Auth 1.7.30 and of Duck Bot (#221).
 - Better Auth deletes all sessions and then writes the password, in separate steps on D1. A failure between them logs out each device and keeps the old password. It also makes a new session for this device.
 - Duck Bot writes the password and ends the other sessions in [one transaction](../../apps/web/src/server/password.ts). This device keeps its session.
 - `Log out my other devices` ends the sessions of web, Desktop, and mobile. Their next request gets 401. A WebSocket ticket from before the log out does not work.
-- A chat WebSocket that is already open stays open until it disconnects. The device list (#226) must close it.
+- It also closes the open WebSockets of these devices ([below](#devices-and-sessions-on-the-server)).
 - The Pairing of a Desktop stays. The User removes it in Settings → Computers.
 - A Coding Agent keeps its access. It has its own `Remove`.
 - It also ends the reset links that are not used yet.
@@ -179,10 +179,36 @@ This is the behavior of Better Auth 1.7.30 and of Duck Bot (#218). Duck Bot has 
 - Bots and tools do not use this binding. A test runs the email sender of the Bots and searches the code of the harness for the name. The Bots run in the same Worker, so the platform itself does not hide the binding from their code.
 - The logs have the User ID and the error code of the service. They have no link, no token, and no email address.
 
-**Left for #226**
+## Devices and sessions on the server
 
-- A chat WebSocket that is already open stays open until it disconnects.
-- Push notifications continue on a device that the reset logged out. A subscription has no session yet, and the web page still shows notifications as on.
+This is the behavior of Duck Bot (#226). A device in the list is one session of Better Auth. Duck Bot has [its own routes](../../apps/web/src/server/devices.ts), because `/list-sessions` needs a new sign-in and sends the tokens.
+
+**The list**
+
+- Each device has the ID of its session, a name, the app, and the last use. The list has no token, no IP address, and no user agent. The ID gives no access: each request needs the token.
+- The Desktop app and the Android app send their name at each start. For a browser, the server makes the name from the user agent, for example `Chrome on Windows`. A name is text from the device: the server removes control characters and limits the length.
+- An app that sends no name shows a general name, for example `Duck Bot app`.
+- The last use is the time of the last HTTP request, correct to approximately 5 minutes. An open chat without a request does not change it.
+- `session.createdAt` is the time of the last confirmation. The list does not show it.
+- A sign-in of an app through the browser makes two sessions. The list hides the browser session until the User opens Duck Bot in that browser. A log out of the app also ends a hidden session.
+- A new sign-in in the same browser without a log out before it leaves the old session in the list until it expires.
+
+**A log out**
+
+- `Log out` of one device and `Log out all` need a sign-in from the last day. This device never ends in this way: it uses the usual log out.
+- Each way that ends a session also closes its open WebSockets, with the code 4401: a log out of a device, a log out of this device, a change of the password with `Log out my other devices`, and a password reset. The device then reads its session again, gets 401, and shows the sign-in page. Its drafts stay for the same User.
+- A Run and a Routine continue. They belong to the Bot, not to a session.
+- A Desktop Pairing is not a session. It stays, and the User removes it in Settings → Computers.
+- If the server cannot close a WebSocket after two tries, the log has `ws.close_failed`. The session is ended in each case: each new request gets 401.
+
+**Notifications**
+
+- Each push subscription and each phone has the ID of the session that registered it. Before each notification, `UserHub` reads the sessions from D1. It sends nothing to a device whose session was ended, and deletes its record. A session that only expired keeps its notifications until the app shows the sign-in page.
+- A record from before #226 has no session. It gets notifications while the User has a session of the same type (web or phone) from before the deploy that did not open the new version yet. At its next start, each device registers again with its session.
+
+**Coding Agents**
+
+- A Coding Agent is not a device, and the list does not show it. A log out, a password change, and a password reset do not end the access of an agent that has the scope `offline_access`. Usual agents have this scope. The User removes an agent in `Agents with access`.
 
 ---
 
@@ -193,28 +219,28 @@ This is the behavior of Better Auth 1.7.30 and of Duck Bot (#218). Duck Bot has 
 **Scope**
 
 - Save the picture in the file storage of the User. Accept PNG, JPEG, and WebP. Remove location data from the image.
-- Add routes for the session list, one log out, and all other log outs. Use the session functions of Better Auth.
-- Save a device name with each session. The Desktop app and the Android app send their name. For a browser, read the name from the user agent.
-- In Better Auth 1.7.30, the `/list-sessions` route needs a sign-in from the last day. Read the list in a Duck Bot route, so that the page opens without a new sign-in.
-- Do not send a session token to the client in the list. Use a separate ID.
+- Add routes for the session list, one log out, and all other log outs. Use routes of Duck Bot, not of Better Auth. Done in #226.
+- Save a device name with each session. The Desktop app and the Android app send their name. For a browser, read the name from the user agent. Done in #226.
+- In Better Auth 1.7.30, the `/list-sessions` route needs a sign-in from the last day. Read the list in a Duck Bot route, so that the page opens without a new sign-in. Done in #226.
+- Do not send a session token to the client in the list. Use the ID of the session, which gives no access. Done in #226.
 - Change the password with the current password. `Log out my other devices` is on by default. Done in #221.
 - Move `Agents with access` from Apps to Account. Done in #217.
 - Add `Forgot password?` to the sign-in form. The User enters an email and gets a link. The link works one time and for 1 hour. Done in #218.
 - Show the same text for each email, so that nobody can find out who has an account. Limit how often a person can ask for a link. Done in #218.
 - A password reset ends all sessions. Done in #218.
 - Set up an email sender for the reset link. A self-hosted Worker without an email sender does not show `Forgot password?`. Done in #218.
-- `Confirm it's you` appears before a change of sign-in methods, a log out of other devices, a data download, and an account deletion. It appears only if the sign-in is more than one day old. The device list opens without it. Done in #221 for the sign-in methods and the password.
-- Connect each push subscription to its session. A log out of a device also removes its subscription.
+- `Confirm it's you` appears before a change of sign-in methods, a log out of other devices, a data download, and an account deletion. It appears only if the sign-in is more than one day old. The device list opens without it. Done in #221 for the sign-in methods and the password, and in #226 for the devices.
+- Connect each push subscription to its session. A log out of a device also removes its subscription. Done in #226.
 - A log out does not end the Pairing of a Desktop. The User removes the Desktop in Settings → Computers.
 
 **Acceptance**
 
-- [ ] After `Log out all`, each other device shows the sign-in page on its next request. This device stays logged in.
-- [ ] A Routine and an active Run continue after a log out.
+- [x] After `Log out all`, each other device shows the sign-in page on its next request. This device stays logged in (#226).
+- [x] A Routine and an active Run continue after a log out (#226).
 - [x] A wrong current password changes nothing and keeps the text of the new password (#221).
 - [x] The server refuses to unlink the last sign-in method, also when two requests come at the same time (#217).
-- [ ] The device list contains no session token.
-- [ ] A phone that is logged out from a different device gets no notification.
+- [x] The device list contains no session token (#226).
+- [ ] A phone that is logged out from a different device gets no notification. #226 has the server part with tests. The check on a phone is open.
 - [x] A reset link works one time. A used or old link shows `This link has expired` and changes nothing (#218).
 - [x] The reset page shows the same text for an email with an account and an email without one (#218).
 - [x] A removed agent gets no new access token. Its next call to `/mcp` fails (#217).

@@ -130,7 +130,7 @@ Desktop and web Surfaces use one calm shell. Mobile has a [Tab Bar](./routes.md#
   - **Sign-in:** The account keeps at least one method. If it has only one, a notice at the top offers a second method. `Forgot password?` on the sign-in page sends a reset link by email.
   - **Password:** `Change password` is in the menu of `Email and password`. `Confirm it's you` opens before a change of the sign-in methods if the sign-in is more than one day old.
   - **Deletion:** Bots stop and all devices log out immediately. Duck Bot deletes the data after 7 days. A sign-in before that date shows `Keep account`.
-  - **Planned:** The current code has this list without `Where you're logged in` and `Download your data`, and `Delete account` is off. The Bot addresses, the allowed senders, and `Notifications` are below the list. [phase-3-account.md](../roadmap/phase-3-account.md) covers the picture, devices, download, and deletion.
+  - **Planned:** The current code has this list without `Download your data`, and `Delete account` is off. The Bot addresses, the allowed senders, and `Notifications` are below the list. [phase-3-account.md](../roadmap/phase-3-account.md) covers the picture, devices, download, and deletion.
 - **General tab:**
   - **Theme:** Three pictures show `System`, `Light`, and `Dark`. The page changes when the User selects one. The choice applies to all Surfaces.
   - **Chat:** `Send with` selects `Enter` or `⌘ Enter` (`Ctrl Enter` on Windows and Linux). With `Enter`, `Shift + Enter` adds a new line. With `⌘ Enter`, `Enter` and `Shift + Enter` add a new line. In a list or a code block, `Enter` always stays in it. The choice is saved in the account and applies to web and Desktop. Mobile has no `Send with`. `Advanced Mode` is in the same group. It applies to all Bots on all Surfaces.
@@ -465,6 +465,7 @@ Google Security Token Service exchanges the token through Workload Identity Fede
 The Worker requests a short-lived FCM access token for the `duckbot-fcm` service account.
 The Worker keeps only the FCM access token in memory. It requests a new token before expiry.
 See [Android push](../../apps/web/AGENTS.md#android-push) for deployment steps.
+A push does not go to a device whose session was ended. A log out of a device, a change of the password that logs it out, and a password reset thus also stop its notifications ([details](../roadmap/phase-3-account.md#devices-and-sessions-on-the-server)).
 The mobile app must use the same Firebase project.
 The Worker sends a fixed message and identifiers. The server checks each Approval answer.
 An unregistered device loses its subscription. A temporary delivery error keeps the subscription.

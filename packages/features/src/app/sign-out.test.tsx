@@ -309,11 +309,12 @@ it("a session that ends without sign-out shows the text only to the same User", 
 });
 
 it("a log out on another device opens the sign-in page at the next request, and keeps the text", async () => {
+  browser.post = () => Promise.reject(new ApiError(401, "unauthorized", "Signed out"));
   const tab = browser.openTab();
   await tab.type("Alex draft");
   await debounce();
   browser.session = null;
-  // Any request. The page itself did not load again.
+  // The server refuses the message. The page itself did not load again.
   await tab.send();
   await tab.page.findByRole("button", { name: "Sign in" });
   await tab.signIn("alex@example.com");

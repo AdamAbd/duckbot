@@ -93,6 +93,14 @@ Skill source notes (#193):
 - Deploy the Worker before a Desktop or mobile version that calls `/api/skill-checks`. Installed apps continue to use `/api/skill-updates`. They cannot confirm a different source: the server refuses it with a message.
 - A Skill from before the deploy has no saved branch. It uses the default branch. The User must start open Skill reviews again.
 
+Device notes (`Where you're logged in`, #226):
+
+- D1 migration `0012_session_device` adds the app, the device name, and the app session to `session`. Each sign-in and each request reads these columns, so apply it with `vp run web#db:migrate:remote` before the deploy that uses it. It only adds, so the earlier version continues to work.
+- The `UserHub` migration `0011_push_session` adds the session to each push record. It only adds, and it runs by itself.
+- Deploy the Worker before the Desktop and mobile versions that send a device name. Installed apps continue to work without a name.
+- The limits and the sessions read the IP address only from `CF-Connecting-IP`.
+- E2E: `vp run web#e2e e2e/devices.e2e.ts` (ports 3186, 4186, 4286).
+
 Email go-live (owner steps; do them in the Cloudflare dashboard or with `cf`, not from an agent):
 
 1. Pick a domain (or subdomain) on a Cloudflare zone, for example `bots.example.com`. Set `DUCKBOT_EMAIL_DOMAIN=bots.example.com` for the deploy.
