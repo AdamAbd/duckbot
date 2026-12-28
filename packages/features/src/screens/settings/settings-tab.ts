@@ -64,6 +64,8 @@ export interface SearchableSetting {
   params?: SettingsParams;
   /** The setting shows only in the Desktop app. */
   desktopOnly?: true;
+  /** The mobile app does not have the setting. */
+  notOnMobile?: true;
 }
 
 export const SETTINGS_GROUPS = ["You", "Bots"] as const;

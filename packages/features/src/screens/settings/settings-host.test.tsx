@@ -456,6 +456,28 @@ describe("the Settings shell", () => {
     expect(other).not.toHaveBeenCalled();
   });
 
+  it("finds a setting on another tab, opens its page, and keeps the text out of the address", async () => {
+    const href = openAt("/?settings=account");
+    const field = await screen.findByRole("searchbox", { name: "Search settings" });
+    fireEvent.change(field, { target: { value: "add provider" } });
+    expect(href.current).toBe("/?settings=account");
+    const result = screen.getByRole("button", { name: /Add provider\s*Models/ });
+    expect(result.getAttribute("aria-current")).toBeNull();
+    fireEvent.click(result);
+    expect(href.current).toBe("/?settings=models&add=provider");
+    expect(screen.getByRole("dialog", { name: "Add provider" })).toBeTruthy();
+    // The results stay, so the User can open the next one.
+    expect(screen.getByRole("button", { name: /Add provider\s*Models/ }).getAttribute("aria-current")).toBe("page");
+  });
+
+  it("does not find a Desktop setting on web", async () => {
+    openAt("/?settings=account");
+    fireEvent.change(await screen.findByRole("searchbox", { name: "Search settings" }), {
+      target: { value: "open at login" },
+    });
+    expect(screen.getByText("No settings found")).toBeTruthy();
+  });
+
   it("closes only the city list with Escape and with a click outside", async () => {
     const href = openAt("/?settings=general");
     const list = () => screen.queryByPlaceholderText("Search a city");

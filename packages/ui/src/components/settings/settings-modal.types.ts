@@ -28,6 +28,36 @@ export interface SettingsModalGroup {
   tabs: readonly SettingsModalTab[];
 }
 
+/** One setting that the search found. */
+export interface SettingsModalResult {
+  id: string;
+  label: string;
+  /** The name of its tab. */
+  tab: string;
+  /** The icon of its tab. */
+  icon: ReactNode;
+  /** The User opened this result, and its tab is still open. */
+  active?: boolean;
+}
+
+/**
+ * `Search settings`. In a wide window, the field is above the tabs and the results replace them. On a
+ * phone and in a narrow window, a bar below the list opens a separate search page.
+ */
+export interface SettingsModalSearch {
+  query: string;
+  onQueryChange: (query: string) => void;
+  /** The settings that match `query`. */
+  results: readonly SettingsModalResult[];
+  onSelect: (id: string) => void;
+}
+
+export const SETTINGS_SEARCH = {
+  label: "Search settings",
+  hint: "Find a setting by name, such as Theme.",
+  empty: { title: "No settings found", description: "Try another word." },
+} as const;
+
 /**
  * Global Settings Modal (880×828): the tabs at the left and the page at the right. On a phone and in
  * a narrow window, the list and the page each fill the screen.
@@ -36,6 +66,7 @@ export interface SettingsModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   groups: readonly SettingsModalGroup[];
+  search?: SettingsModalSearch;
   tab: string;
   onTabChange: (tab: string) => void;
   /** Page title. Default: the label of the tab. */

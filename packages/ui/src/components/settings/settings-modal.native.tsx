@@ -1,16 +1,56 @@
-import { ChevronLeft, LogOut, X } from "lucide-react-native";
+import { ChevronLeft, LogOut, Search, X } from "lucide-react-native";
 import * as React from "react";
-import { KeyboardAvoidingView, Modal, ScrollView, View } from "react-native";
+import { KeyboardAvoidingView, Modal, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon, Text } from "../../lib/rn";
 import { ListCard, ListRow, SectionHeader } from "../list/list.native";
 import { ActionBar } from "../page/action-bar.native";
+import { InlineEmpty } from "../page/inline-empty.native";
 import { Button } from "../ui/button.native";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group.native";
 import { Toaster } from "../ui/sonner.native";
-import { currentTab, type SettingsModalProps } from "./settings-modal.types";
+import { currentTab, SETTINGS_SEARCH, type SettingsModalProps, type SettingsModalSearch } from "./settings-modal.types";
 
 /** Close and Back are in the same position. */
 const ROUND = "size-11 rounded-full";
+
+function Results({ search, onSelect }: { search: SettingsModalSearch; onSelect: (id: string) => void }) {
+  if (!search.query.trim()) return <Text className="text-center text-muted-foreground">{SETTINGS_SEARCH.hint}</Text>;
+  if (search.results.length === 0) return <InlineEmpty {...SETTINGS_SEARCH.empty} />;
+  return (
+    <ListCard>
+      {search.results.map((r) => (
+        <ListRow
+          key={r.id}
+          media={r.icon}
+          title={r.label}
+          description={r.tab}
+          chevron
+          onSelect={() => onSelect(r.id)}
+        />
+      ))}
+    </ListCard>
+  );
+}
+
+function SearchField({ search }: { search: SettingsModalSearch }) {
+  return (
+    <InputGroup className="h-11 flex-1">
+      <InputGroupAddon>
+        <Icon as={Search} />
+      </InputGroupAddon>
+      <InputGroupInput
+        autoFocus
+        autoCorrect="off"
+        returnKeyType="search"
+        aria-label={SETTINGS_SEARCH.label}
+        placeholder={SETTINGS_SEARCH.label}
+        value={search.query}
+        onChange={(e: { target: { value: string } }) => search.onQueryChange(e.target.value)}
+      />
+    </InputGroup>
+  );
+}
 
 /**
  * Mobile Settings (Figma M1–M9), full screen. It opens on the list with the two groups and `Log out`.
@@ -20,6 +60,7 @@ export function SettingsModal({
   open,
   onOpenChange,
   groups,
+  search,
   tab,
   onTabChange,
   title,
@@ -42,16 +83,38 @@ export function SettingsModal({
     if (!open) setPage(false);
   }, [open]);
   const page = showIndex === undefined ? localPage : !showIndex;
-  const bar = page ? bottomBar : undefined;
+  // The search page (Figma M15 and M16) is above the list.
+  const [searching, setSearching] = React.useState(false);
+  const searchPage = !page && searching ? search : undefined;
+  const leaveSearch = () => {
+    setSearching(false);
+    search?.onQueryChange("");
+  };
+  const bar = page ? (
+    bottomBar
+  ) : searchPage ? (
+    <SearchField search={searchPage} />
+  ) : search ? (
+    <Pressable
+      role="button"
+      aria-label={SETTINGS_SEARCH.label}
+      onPress={() => setSearching(true)}
+      className="h-11 flex-1 flex-row items-center gap-2 rounded-surface border border-input bg-card px-2.5"
+    >
+      <Icon as={Search} />
+      <Text className="text-muted-foreground">{SETTINGS_SEARCH.label}</Text>
+    </Pressable>
+  ) : undefined;
   const close = () => onOpenChange(false);
-  const back = onBack ?? onShowIndex ?? (() => setPage(false));
+  const back = searchPage ? leaveSearch : (onBack ?? onShowIndex ?? (() => setPage(false)));
+  const hasBack = page || Boolean(searchPage);
   return (
     <Modal
       visible={open}
       animationType="slide"
       statusBarTranslucent
       navigationBarTranslucent
-      onRequestClose={() => (page ? back() : close())}
+      onRequestClose={() => (hasBack ? back() : close())}
     >
       {/* Edge to edge: nothing resizes for the keyboard, which would cover the bar. */}
       <KeyboardAvoidingView
@@ -64,14 +127,14 @@ export function SettingsModal({
           <Button
             variant="outline"
             size="icon"
-            aria-label={page ? "Back" : "Close"}
-            onPress={page ? back : close}
+            aria-label={hasBack ? "Back" : "Close"}
+            onPress={hasBack ? back : close}
             className={ROUND}
           >
-            <Icon as={page ? ChevronLeft : X} />
+            <Icon as={hasBack ? ChevronLeft : X} />
           </Button>
           <Text role="heading" numberOfLines={1} className="min-w-0 flex-1 text-center font-semibold">
-            {page ? (title ?? currentTab(groups, tab)?.label ?? "Settings") : "Settings"}
+            {page ? (title ?? currentTab(groups, tab)?.label ?? "Settings") : searchPage ? "Search" : "Settings"}
           </Text>
           {page && action ? (
             <Button
@@ -95,7 +158,7 @@ export function SettingsModal({
           </View>
         ) : (
           <ScrollView
-            key={page ? pageKey : "index"}
+            key={page ? pageKey : searchPage ? "search" : "index"}
             className="min-h-0 flex-1"
             contentContainerClassName="flex-col gap-6 px-4 pt-2 pb-6"
             keyboardShouldPersistTaps="handled"
@@ -105,6 +168,15 @@ export function SettingsModal({
                 {description ? <Text className="text-muted-foreground">{description}</Text> : null}
                 {children}
               </>
+            ) : searchPage ? (
+              <Results
+                search={searchPage}
+                onSelect={(id) => {
+                  searchPage.onSelect(id);
+                  setPage(true);
+                  leaveSearch();
+                }}
+              />
             ) : (
               <>
                 {groups.map((group) => (

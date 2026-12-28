@@ -81,7 +81,7 @@ it("writes the last use as a date of the User", () => {
 it("searches by name and by what uses the Secret, never by a value", async () => {
   open([ANTHROPIC, ACME], false);
   fireEvent.click(await screen.findByRole("button", { name: "Search Secrets" }));
-  const search = (value: string) => fireEvent.change(screen.getByRole("searchbox"), { target: { value } });
+  const search = (value: string) => fireEvent.change(screen.getByRole("searchbox", { name: /^Search Secrets/ }), { target: { value } });
   search("models");
   expect(screen.getByText("Anthropic key")).toBeTruthy();
   expect(screen.queryByText("ACME_TOKEN")).toBeNull();

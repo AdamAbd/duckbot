@@ -32,6 +32,8 @@ function clickOn(selector: string) {
   );
   clickAt(x, y);
 }
+const typeText = (text: string) =>
+  execFileSync("agent-browser", ["--session", SESSION, "keyboard", "type", text]);
 /** Wait for the open and close animations (at most 200 ms). */
 const settle = () => execFileSync("sleep", ["0.3"]);
 
@@ -306,6 +308,36 @@ it("chooses from a list in a drawer with the mouse, and closes only the list", (
   b.viewport(1440, 900);
 });
 
+it("finds a setting with `/`, and clears the search before it closes Settings", () => {
+  const field = `${SETTINGS}?.querySelector('input[aria-label="Search settings"]')`;
+  openSettings("settings=account", "Sign-in methods");
+  b.press("/");
+  b.waitFor(`document.activeElement === ${field} && ${field}.value === ""`);
+  typeText("theme");
+  b.waitFor(`${field}.value === "theme"`);
+  b.screenshot(join(SHOTS, "settings-search.png"));
+  clickOn('nav[aria-label="Search settings"] button');
+  b.waitFor(`location.search.includes("settings=general") && ${SETTINGS}.querySelector("h2").textContent === "General"`);
+  b.press("Escape");
+  b.waitFor(`${field}?.value === "" && document.activeElement === ${field}`);
+  expect(settingsOpen()).toBe(true);
+  b.press("Escape");
+  b.waitFor(`!${SETTINGS}`);
+
+  // A narrow window has a separate page, and the bar stays at the bottom.
+  b.viewport(390, 844);
+  b.open(`${servers.webUrl}${CHAT}?settings`);
+  clickOn("[data-search]");
+  b.waitFor(`document.activeElement === ${field}`);
+  typeText("theme");
+  b.waitFor(`${field}.value === "theme" && ${SETTINGS}.querySelectorAll('[role="listitem"]').length === 1`);
+  expect(b.js<number>(`${field}.getBoundingClientRect().bottom`)).toBeGreaterThan(780);
+  b.screenshot(join(SHOTS, "settings-search-narrow.png"));
+  b.clickButton("Back");
+  b.waitFor(`${SETTINGS}.querySelector("h2").textContent === "Settings" && !!document.querySelector("[data-search]")`);
+  b.viewport(1440, 900);
+});
+
 it("works above the Bot Panel, which stays open", () => {
   const panel = `document.querySelector('[data-testid="bot-panel"]')`;
   b.open(`${servers.webUrl}${CHAT}?panel=profile&view=apps`);
@@ -321,7 +353,7 @@ it("works above the Bot Panel, which stays open", () => {
   };
   openFromPanel();
   // The mouse, the keyboard and the wheel reach Settings, not the panel below.
-  clickOn('nav[aria-label="Settings"] [data-tab="general"] button');
+  clickOn('nav[aria-label="Settings"] [aria-label="You"] button:nth-of-type(2)');
   b.waitText("Time zone");
   pressInside("Tab");
   // The scroll lock of the panel cancels the wheel. `agent-browser mouse wheel` ignores the position of the mouse.

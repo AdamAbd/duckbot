@@ -82,7 +82,7 @@ it("filters by category and by search, and offers a custom MCP server when nothi
   fireEvent.click(await screen.findByRole("button", { name: "Developer" }));
   expect(cards(await section("Developer"))).toHaveLength(1);
   fireEvent.click(screen.getByRole("button", { name: "Search 4 Apps" }));
-  const field = screen.getByRole("searchbox");
+  const field = screen.getByRole("searchbox", { name: /Apps$/ });
   fireEvent.change(field, { target: { value: "LINEAR" } });
   expect(cards(await section("Results"))).toHaveLength(1);
   expect(href.current).toBe("/tasks?view=board&settings=apps&q=LINEAR");

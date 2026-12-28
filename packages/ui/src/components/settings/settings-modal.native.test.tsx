@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
 vi.mock("react-native", () => import("../../test/rn-mock.native"));
@@ -35,4 +36,45 @@ it("shows the bottom bar with a page, and not with the list of tabs", () => {
   ).toBeTruthy();
   rerender(modal(true));
   expect(screen.queryByText("Search and add")).toBeNull();
+});
+
+it("opens the search page from the bar below the list, and Back returns to the list", () => {
+  const onSelect = vi.fn();
+  const onClose = vi.fn();
+  function Phone() {
+    const [query, setQuery] = useState("");
+    return (
+      <SettingsModal
+        open
+        onOpenChange={onClose}
+        groups={[{ label: "You", tabs: [{ value: "general", label: "General", icon: null }] }]}
+        tab="account"
+        onTabChange={() => {}}
+        showIndex
+        search={{
+          query,
+          onQueryChange: setQuery,
+          results: query === "theme" ? [{ id: "general/Theme", label: "Theme", tab: "General", icon: null }] : [],
+          onSelect,
+        }}
+      />
+    );
+  }
+  render(<Phone />);
+  const openSearch = () => fireEvent.click(screen.getByRole("button", { name: "Search settings" }));
+  const type = (value: string) =>
+    fireEvent.change(screen.getByRole("textbox", { name: "Search settings" }), { target: { value } });
+  openSearch();
+  expect(screen.getByText("Find a setting by name, such as Theme.")).toBeTruthy();
+  type("zzz");
+  expect(screen.getByText("No settings found")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.getByText("General")).toBeTruthy();
+  // The old text is gone.
+  openSearch();
+  expect(screen.getByText("Find a setting by name, such as Theme.")).toBeTruthy();
+  type("theme");
+  fireEvent.click(screen.getByText("Theme"));
+  expect(onSelect).toHaveBeenCalledWith("general/Theme");
 });
