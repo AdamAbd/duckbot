@@ -115,7 +115,7 @@ describe("Model picker", () => {
       within(effort)
         .getAllByRole("radio")
         .map((r) => r.getAttribute("aria-label")),
-    ).toEqual(["Low", "Medium", "High", "Max, same as high"]);
+    ).toEqual(["Low", "Medium", "High", "Max, same as High"]);
     expect(within(effort).getByText("Same as High")).toBeTruthy();
     fireEvent.click(within(effort).getByRole("radio", { name: /^Max/ }));
     await waitFor(() =>
@@ -157,6 +157,14 @@ describe("Model picker", () => {
     expect(others).toEqual([]);
     expect(document.body.textContent).toMatch(/Main model.*gpt-5-pro.*High/);
     expect(setModelSlots).not.toHaveBeenCalled();
+    // The next Model starts from the level that the User sees.
+    fireEvent.click(within(await picker("Main model")).getByRole("radio", { name: /GPT-5\.5/ }));
+    await waitFor(() =>
+      expect(setModelSlots).toHaveBeenCalledWith({
+        ...SLOTS,
+        main: { model: { vendor: "openai", model: "gpt-5.5" }, effort: "high" },
+      }),
+    );
   });
 
   it("does not repeat `Same as` for a Model with its own `Max`", async () => {
@@ -291,6 +299,6 @@ describe("Phone", () => {
     const drawer = await picker("Main model");
     expect(drawer.getAttribute("data-slot")).toBe("drawer-content");
     expect(within(drawer).getByRole("radiogroup", { name: "Main model effort" })).toBeTruthy();
-    expect(within(drawer).getByText("Max: same as high")).toBeTruthy();
+    expect(within(drawer).getByText("Max: same as High")).toBeTruthy();
   });
 });

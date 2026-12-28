@@ -72,20 +72,20 @@ This work has no milestone number. It is a group of tickets before M36 and M37 (
 
 Commit `62bc666` closed EG-11 after this check. [harness.md](../architecture/harness.md) describes the new Effort behavior. The list below shows the state on 22 December 2026.
 
-**Effort-1 (28 December 2026):** `packages/domain/src/model-catalog.ts` stores the Effort levels of each Model. It is the offline snapshot of layer 3. The file gives the vendor sources and the date of the check.
-
-- The catalog replaces the name patterns. A Model that is not in the catalog has no Effort. An entry also covers dated snapshots, previews, and later point versions of its Model.
-- The picker shows only the levels of the Model. When `Max` and `High` send the same value, the picker shows `Same as High`.
-- An unsupported level changes to the nearest supported level. If two levels are equally near, Duck Bot selects the lower one.
-- `Max` sends the vendor value `max` where the vendor supports it. `xhigh` waits for `Extra` in M36.
-- [#200](https://github.com/AdamAbd/duckbot/issues/200) adds the other catalog layers. [#201](https://github.com/AdamAbd/duckbot/issues/201) adds the native adapters for Gemini and OpenRouter.
-
 - Only direct OpenAI Models of the GPT-6 type receive Effort (`packages/harness/src/turn/model-router.ts:59`).
 - Other vendors and all AI Gateway calls receive no Effort field.
 - E2E tests set `MODEL_BASE_URL`. The Bot then omits Effort, so the tests cannot find this defect (`packages/harness/src/bot/bot-agent.ts:1475`).
 - `EffortSelect` shows `Low`, `Medium`, `High`, and `Max` for each BYOK Model.
 - The harness installs `@tanstack/ai-openai` only.
 - Cloudflare [deprecates `/compat`](https://developers.cloudflare.com/ai-gateway/usage/chat-completion/) for calls to one Model. Existing integrations continue to work.
+
+**Effort-1 (28 December 2026):** `packages/domain/src/model-catalog.ts` stores the Effort levels of each Model. It is the offline snapshot of layer 3. The file gives the vendor sources and the date of the check.
+
+- The Model catalog replaces the name patterns. A Model that is not in the Model catalog has no Effort. An entry also covers dated snapshots, previews, and later point versions of its Model.
+- The picker shows only the levels of the Model. When `Max` and `High` send the same value, the picker shows `Same as High`.
+- An unsupported level changes to the nearest supported level. If two levels are equally near, Duck Bot selects the lower one.
+- `Max` sends the vendor value `max` where the vendor supports it. `xhigh` waits for `Extra` in M36.
+- [#200](https://github.com/AdamAbd/duckbot/issues/200) adds the other catalog layers. [#201](https://github.com/AdamAbd/duckbot/issues/201) adds the native adapters for Gemini and OpenRouter.
 
 ### Scope
 

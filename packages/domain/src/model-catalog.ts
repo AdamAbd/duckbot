@@ -32,11 +32,11 @@ const MEDIUM_TO_HIGH: EffortLevels = { medium: "medium", high: "high", max: "hig
  * - https://aistudio.google.com/docs/thinking and https://aistudio.google.com/docs/openai
  * - https://openrouter.ai/docs/guides/best-practices/reasoning-tokens
  * - https://vercel.com/docs/ai-gateway/models-and-providers/reasoning
- * - https://models.dev/api.json (`reasoning_options`), for the full list of Model IDs
+ * - https://models.dev/api.json (`reasoning_options`) and `@tanstack/ai-openai`, for the full list of Model IDs
  *
  * Some Models also accept `xhigh`. No Duck Bot level selects it before M36 adds `Extra`.
  */
-const SNAPSHOT: [vendor: string, levels: EffortLevels, ids: string][] = [
+const SNAPSHOT: [vendor: "anthropic" | "openai" | "google", levels: EffortLevels, ids: string][] = [
   [
     "anthropic",
     LOW_TO_MAX,
@@ -51,7 +51,7 @@ const SNAPSHOT: [vendor: string, levels: EffortLevels, ids: string][] = [
   [
     "openai",
     LOW_TO_MAX,
-    `gpt-5.6 gpt-5.6-luna gpt-5.6-luna-fast gpt-5.6-luna-pro gpt-5.6-sol gpt-5.6-sol-fast gpt-5.6-sol-pro
+    `gpt-5.6 gpt-5.6-cyber gpt-5.6-luna gpt-5.6-luna-fast gpt-5.6-luna-pro gpt-5.6-sol gpt-5.6-sol-fast gpt-5.6-sol-pro
      gpt-5.6-terra gpt-5.6-terra-fast gpt-5.6-terra-pro
      gpt-6-astra gpt-6-astra-fast gpt-6-astra-pro gpt-6-astra-healthcare
      gpt-6-luna gpt-6-luna-fast gpt-6-luna-pro gpt-6-luna-healthcare gpt-6-sol gpt-6-sol-fast gpt-6-sol-pro
@@ -64,7 +64,7 @@ const SNAPSHOT: [vendor: string, levels: EffortLevels, ids: string][] = [
   [
     "openai",
     LOW_TO_HIGH,
-    `o1 o3 o3-mini o4-mini
+    `o1 o1-pro o3 o3-pro o3-mini o4-mini
      gpt-5 gpt-5-mini gpt-5-nano gpt-5-codex
      gpt-5.1 gpt-5.1-codex gpt-5.1-codex-max gpt-5.1-codex-mini gpt-5.1-thinking gpt-5.1-thinking-fast
      gpt-5.2 gpt-5.2-fast gpt-5.2-codex gpt-5.3-codex gpt-5.3-codex-fast
@@ -92,7 +92,7 @@ export const MODEL_CATALOG: ModelCatalog = Object.fromEntries(
 const catalogKey = (id: string) => id.toLowerCase().replace(/:.*$/, "").replace(/[._]/g, "-");
 
 const indexes = new WeakMap<ModelCatalog, Map<string, ModelCapabilities>>();
-function indexOf(catalog: ModelCatalog): Map<string, ModelCapabilities> {
+function indexByKey(catalog: ModelCatalog): Map<string, ModelCapabilities> {
   let index = indexes.get(catalog);
   if (!index) {
     index = new Map(Object.entries(catalog).map(([id, model]) => [catalogKey(id), model]));
@@ -108,7 +108,7 @@ function indexOf(catalog: ModelCatalog): Map<string, ModelCapabilities> {
  */
 export function modelCapabilities(ref: ModelRef, catalog: ModelCatalog = MODEL_CATALOG): ModelCapabilities | null {
   const id = canonicalModelId(ref.vendor, ref.model).replace(/^models\//, "");
-  const index = indexOf(catalog);
+  const index = indexByKey(catalog);
   let key = catalogKey(ref.vendor === "openrouter" || ref.vendor === "vercel-ai-gateway" ? id : `${ref.vendor}/${id}`);
   for (;;) {
     const found = index.get(key);

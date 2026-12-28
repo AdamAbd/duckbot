@@ -27,6 +27,7 @@ describe("Model catalog", () => {
   it.each<[ModelRef["vendor"], string, string[]]>([
     ["openai", "gpt-5.5", ALL],
     ["openai", "GPT-6 Luna", ALL],
+    ["openai", "o3-pro-2025-06-10", ALL],
     ["openai", "gpt-5.5-pro", ["medium", "high", "max"]],
     ["openai", "gpt-5-pro-2025-10-06", ["high"]],
     ["google", "models/gemini-3-pro-preview", ["low", "high", "max"]],

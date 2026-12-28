@@ -45,8 +45,11 @@ Optional Models for one type of work: `Decision`, `Image`, `Speech`, and `Transc
 *Do not use*: Specialist models, extra models
 
 **Effort**
-The reasoning depth selected for a Model slot or Coding Agent (`Low`, `Medium`, `High`, or `Max`). Each vendor adapter maps Effort to supported vendor values. M36 adds `Extra` between `High` and `Max`.
+The reasoning depth selected for a Model slot or Coding Agent (`Low`, `Medium`, `High`, or `Max`). The Model catalog stores the levels that each Model supports and the vendor value of each level. M36 adds `Extra` between `High` and `Max`.
 *Do not use*: Thinking level, reasoning budget
+
+**Model catalog**
+The list of what each Model supports, for example its Effort levels. `packages/domain` has a snapshot of it for offline use. It is not the Catalog of Apps and Skills.
 
 **Bot folder**
 

@@ -519,7 +519,7 @@ describe("BotPanelHost · Models", () => {
     expect((await card(/^Main model/)).textContent).toContain("Medium");
     const picker = await openPicker("Main model");
     const levels = within(picker.getByRole("radiogroup", { name: "Main model effort" })).getAllByRole("radio");
-    expect(levels.map((r) => r.getAttribute("aria-label"))).toEqual(["Medium", "High", "Max, same as high"]);
+    expect(levels.map((r) => r.getAttribute("aria-label"))).toEqual(["Medium", "High", "Max, same as High"]);
   });
 
   it("does not lose a choice while an earlier save waits", async () => {

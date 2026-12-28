@@ -73,7 +73,9 @@ export function SlotPicker({
 
   const setModel = (model: ModelRef | null) =>
     onChange((saved) => {
-      const effort = saved[slot]?.effort ?? "medium";
+      const old = saved[slot];
+      // Start from the level that the User sees, not from a saved level that the old Model does not support.
+      const effort = old ? (nearestEffort(old.model, old.effort) ?? old.effort) : "medium";
       return {
         ...saved,
         ...(slot === "main" ? { agent: undefined, claude: undefined } : {}),
@@ -244,12 +246,8 @@ export function SlotPicker({
     </>
   ) : null;
 
-  const levels = value ? supportedEfforts(value.model) : [];
+  const levels = value ? supportedEfforts(value.model).map((e) => ({ e, same: sameEffortAs(value.model, e) })) : [];
   const level = value && nearestEffort(value.model, value.effort);
-  const sameLabel = (e: Effort) => {
-    const same = value && sameEffortAs(value.model, e);
-    return same ? `Same as ${EFFORT_LABELS[same]}` : null;
-  };
   const effort =
     value && !agent && !shownAgent ? (
       <Box className="flex flex-col gap-2">
@@ -266,14 +264,13 @@ export function SlotPicker({
             }}
             className={phone ? "w-full" : "w-full flex-col items-stretch gap-1"}
           >
-            {levels.map((e) => {
-              const same = sameLabel(e);
-              const note = same ?? (e === "medium" && level !== e ? "Default" : null);
+            {levels.map(({ e, same }) => {
+              const note = same ? `Same as ${EFFORT_LABELS[same]}` : e === "medium" && level !== e ? "Default" : null;
               return (
                 <ToggleGroupItem
                   key={e}
                   value={e}
-                  aria-label={same ? `${EFFORT_LABELS[e]}, ${same.toLowerCase()}` : EFFORT_LABELS[e]}
+                  aria-label={same ? `${EFFORT_LABELS[e]}, same as ${EFFORT_LABELS[same]}` : EFFORT_LABELS[e]}
                   className={phone ? "min-w-0 flex-1 px-1" : line}
                 >
                   <Text as="span" className={phone ? "text-sm" : "flex-1 text-left text-sm"}>
@@ -294,14 +291,13 @@ export function SlotPicker({
         )}
         {/* A phone has no room for the note in the row. */}
         {phone
-          ? levels.map((e) => {
-              const same = sameLabel(e);
-              return same ? (
+          ? levels.map(({ e, same }) =>
+              same ? (
                 <Text key={e} className="text-sm text-muted-foreground">
-                  {EFFORT_LABELS[e]}: {same.toLowerCase()}
+                  {`${EFFORT_LABELS[e]}: same as ${EFFORT_LABELS[same]}`}
                 </Text>
-              ) : null;
-            })
+              ) : null,
+            )
           : null}
       </Box>
     ) : null;

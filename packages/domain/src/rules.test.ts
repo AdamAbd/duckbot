@@ -32,7 +32,6 @@ describe("Brain and Effort", () => {
     expect(mapEffort("claude-code", "max")).toBe("max");
     expect(mapEffort("codex", "max")).toBe("xhigh");
     expect(mapEffort("codex", "low")).toBe("low");
-    expect(mapEffort("openai", "max")).toBe("high");
   });
 });
 

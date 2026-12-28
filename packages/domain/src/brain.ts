@@ -172,15 +172,13 @@ export function slotFor(brain: ResolvedBrain, slot: ModelSlot): SlotAssignment {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Effort mapping per vendor (monorepo.md, harness.md "Model Slots and Effort")
+// Effort mapping per Coding Agent. `model-catalog.ts` has the levels of BYOK Models (monorepo.md, harness.md "Model Slots and Effort")
 // ---------------------------------------------------------------------------------------------
 
-/** Vendor-supported effort values. Order is lowest to highest. */
+/** Effort values that each Coding Agent supports. Order is lowest to highest. */
 export const VENDOR_EFFORT_VALUES = {
   "claude-code": ["low", "medium", "high", "xhigh", "max"],
   codex: ["minimal", "low", "medium", "high", "xhigh"],
-  openai: ["minimal", "low", "medium", "high"],
-  anthropic: ["low", "medium", "high", "max"],
 } as const;
 
 export type EffortTarget = keyof typeof VENDOR_EFFORT_VALUES;
@@ -191,9 +189,6 @@ const EFFORT_MAP: { [T in EffortTarget]: Record<Effort, VendorEffort<T>> } = {
   "claude-code": { low: "low", medium: "medium", high: "high", max: "max" },
   // Codex: `minimal` is never chosen automatically; Max maps to `xhigh`.
   codex: { low: "low", medium: "medium", high: "high", max: "xhigh" },
-  // OpenAI reasoning models top out at `high`.
-  openai: { low: "low", medium: "medium", high: "high", max: "high" },
-  anthropic: { low: "low", medium: "medium", high: "high", max: "max" },
 };
 
 export function mapEffort<T extends EffortTarget>(target: T, effort: Effort): VendorEffort<T> {
