@@ -97,6 +97,7 @@ function fakeServer() {
         groupId: group.id,
         author: { kind: "user" },
         text,
+        attachments: [],
         kind: "normal",
         cards: [],
         chips: [],

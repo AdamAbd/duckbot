@@ -85,6 +85,8 @@ export * from "./components/shell/app-shell";
 export * from "./components/shell/app-shell.types";
 export * from "./components/shell/app-sidebar";
 export * from "./components/shell/app-sidebar.types";
+export * from "./components/shell/limit-meter";
+export * from "./components/shell/limit-meter.types";
 export * from "./components/shell/status-layout";
 export * from "./components/shell/status-layout.types";
 export * from "./components/shell/top-bar";

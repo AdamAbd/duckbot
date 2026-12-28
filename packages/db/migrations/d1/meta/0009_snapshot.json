@@ -2,7 +2,7 @@
   "version": "6",
   "dialect": "sqlite",
   "id": "f77a347f-f7ed-4d47-8b62-e85eeb922256",
-  "prevId": "79b4dfc5-116a-42f1-8f7a-1615aec6f551",
+  "prevId": "17d44a86-77cb-4e99-ab4e-8e65643069a7",
   "tables": {
     "bots": {
       "name": "bots",
@@ -57,6 +57,13 @@
           "notNull": true,
           "autoincrement": false,
           "default": "'active'"
+        },
+        "tint": {
+          "name": "tint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         },
         "character": {
           "name": "character",

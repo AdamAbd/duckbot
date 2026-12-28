@@ -100,6 +100,10 @@ export function KeyGuide({ service }: { service: Service }) {
 export function KeyDialog({
   service,
   onClose,
+  title = `Connect ${serviceName(service)}`,
+  description = "Duck Bot saves your key in Vault. Bots never see it.",
+  submitLabel = "Save",
+  submittingLabel = "Saving…",
   label = "",
   placeholder = "Paste key",
   pending = false,
@@ -110,6 +114,11 @@ export function KeyDialog({
 }: {
   service: Service;
   onClose: () => void;
+  title?: string;
+  description?: string;
+  submitLabel?: string;
+  /** While the server tests and saves the key. */
+  submittingLabel?: string;
   /** Label of the key field. */
   label?: string;
   placeholder?: string;
@@ -134,15 +143,15 @@ export function KeyDialog({
       open
       onOpenChange={(open) => (open ? undefined : onClose())}
       media={logo ? <AppLogo app={logo} /> : null}
-      title={`Connect ${serviceName(service)}`}
-      description="Duck Bot saves your key in Vault. Bots never see it."
+      title={title}
+      description={description}
       {...(onSubmit
         ? {
             primaryAction: {
-              label: "Save",
+              label: submitLabel,
               disabled: blocked || !masked.ready,
               loading: pending,
-              loadingLabel: "Saving…",
+              loadingLabel: submittingLabel,
               onAction: submit,
             },
           }

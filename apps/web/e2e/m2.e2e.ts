@@ -284,8 +284,17 @@ describe("tools", () => {
     expect(skill.commitSha).toBe(review.commitSha);
     await expect(api.installSkill({ reviewId: review.reviewId })).rejects.toMatchObject({ status: 404 });
     expect((await api.suggestions(BOT, "/")).map((s) => s.id)).toContain(skill.slug);
+    expect(await api.readSkillFile(skill.slug, "scripts/collect.sh")).toEqual({
+      path: "scripts/collect.sh",
+      content: "#!/bin/sh\necho collect\n",
+      truncated: false,
+    });
+    await expect(api.readSkillFile(skill.slug, "../other/SKILL.md")).rejects.toMatchObject({ status: 404 });
+    expect(await api.listSkillUpdates()).toEqual([]);
     await api.removeSkill(skill.slug);
     expect(await api.listSkills()).toHaveLength(0);
+    // The Bot continues to work, also when the User still calls the removed Skill.
+    expect((await turn(send("/weekly-review plan"))).status).toBe("done");
   });
 });
 

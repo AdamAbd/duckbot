@@ -51,7 +51,7 @@ These rules apply to all groups today:
   - Copy and Retry the last Bot reply. Edit and Copy the last User message. Open the Worked Trace.
   - Attach up to four files of 5 MB each, and Retry or Remove each file. Drop files on the chat. Use `@`, `/`, and `/project`.
   - Select a project folder, `Read only`, `Remember for this Bot`, and `Continue without a project`.
-  - Answer a question card or a docked Approval. Pause or Reassign a handoff. Jump to the newest message.
+  - Answer a question card or a docked Approval. Pause or Reassign a handoff from the `…` menu of its progress row. Jump to the newest message.
   - [PR #97](https://github.com/AdamAbd/duckbot/pull/97) (merged later) removes `Approve` from the docked Approval of a Routine change.
   - Open Work (Work Panel) and More (Bot Panel). The Work Panel shows the current step, the time, and the computer. It stops work, and it shows the activity of one day ([#64]). The Bot Identity shows the active Model and also opens the Bot Panel. Each Bot keeps its own draft.
 - **Recovery today:**
@@ -157,7 +157,7 @@ These rules apply to all groups today:
 - **Missing states:**
   - Failed message that keeps the text, load error above saved messages, Not found page, loading, and offline: [#48].
   - Thread load error. Today each error shows `This thread is gone.`: [#48].
-  - Bot Tint and handoff progress: [#49]. Attached files: [#51]. Message actions: [#52].
+  - Bot Tint and handoff progress: done in [#49]. Attached files: [#51]. Message actions: [#52].
 
 ### 08 · Tasks
 
@@ -217,20 +217,20 @@ These rules apply to all groups today:
 
 [Gap brief](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2255-421865)
 
-- **Routes:** `?settings=apps`, `?settings=apps&show=connected`, `?settings=apps&q=<query>`, `?settings=apps&add=mcp`, `?settings=apps&mcp=<id>`, `?settings=vault`.
-- **Planned routes:** `?settings=apps&app=<id>` ([#78]), `?settings=apps&add=key` ([#78]).
+- **Routes:** `?settings=apps`, `?settings=apps&show=connected`, `?settings=apps&app=<id>`, `?settings=apps&q=<query>`, `?settings=apps&add=mcp`, `?settings=apps&mcp=<id>`, `?settings=vault`.
+- **Planned routes:** `?settings=apps&add=key`. The dialog has no URL now.
 - **Actions:**
-  - Apps: save the Composio Key, search, filter by category, Connect, Reconnect, Add another account, Disconnect.
+  - Apps: save the Composio Key, search, filter by category, Connect, Sign in again, start a prompt, copy the webhook address, Disconnect.
   - Custom MCP: add a server, confirm the Action Class of each tool, Save, Disconnect.
   - Vault: search, add, replace, or delete a Secret. Connect or disconnect Infisical, and select where new Secrets go.
 - **Recovery today:**
   - `Retry`: Apps, one MCP server, and the Vault.
-  - `Expired`: an App shows `Sign-in expired` or `Not working` with Reconnect. A new connection waits for up to 10 minutes.
-  - `Denied`: an MCP server shows `Needs a key`. The server refuses to disconnect Infisical while it holds Secrets.
-  - A removed MCP server shows `This server is gone`. A search with no result has a text.
+  - `Expired`: an App shows `Sign in again` or `Not working` with `Sign in`. A new connection waits for up to 10 minutes.
+  - `Denied`: an MCP server shows `Needs a key`. When Infisical does not delete a Secret, the row stays with the reason and `Try again` ([#80]).
+  - `Not available`: a Secret of an Infisical project that is not connected. The same project makes it available again.
+  - A removed MCP server shows `This server is gone`. A search with no result has a text. An empty Vault has its own state.
 - **Missing states:**
-  - Catalog loading, error, and empty search in the new layout: [#77]. Rejected Composio Key: [#78].
-  - New design for an empty Vault, last use, and Infisical Secrets that stop: [#80].
+  - Catalog loading, error, and empty search in the new layout: [#77].
   - Failed MCP sign-in or connection: M34. Expired account of an App with several accounts: M35.
   - Vendor quota limit of an App: [M34](../roadmap/phase-3-apps.md).
 
@@ -322,10 +322,9 @@ These rules apply to all groups today:
 [Gap brief](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2478-938164)
 
 - **Routes:** `?settings=usage`.
-- **Actions:** Read Bot and provider use for 7 days. Read the percent used of each Coding Agent. Turn `Warn me at 80%` on or off. Open Usage from the Usage Ring.
-- **Recovery today:** `Retry`: usage data and the warning setting. Without data, the page says `No limits to show yet`.
+- **Actions:** Read Bot and provider use for 7 days. Read the percent left of each Coding Agent limit, its reset time, and its pace. Load the newest saved numbers with `Refresh`. Turn `Warn me at 20% left` on or off. Open Usage from the Usage Ring.
+- **Recovery today:** `Retry`: usage data and the warning setting. Without limits, the page says `No limits yet` with `Pair Desktop`. After a reset, the limit says `Waiting for next check`.
 - **Missing states:**
-  - Loading, no limits, limit reached with its reset time, and old numbers: [#72].
   - No Runs in a period: [#73]. Warning for each limit: [#74].
   - Numbers from a real Desktop. Today no application sends them: [#75].
 
@@ -333,16 +332,14 @@ These rules apply to all groups today:
 
 [Gap brief](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2478-938501)
 
-- **Routes:** `?settings=skills`, `?settings=skills&add=skill`, `?settings=skills&add=skill&review=<skill>`.
+- **Routes:** `?settings=skills` with `&q=<query>`, `?settings=skills&skill=<skill>` with `&review=update`, `?settings=skills&add=skill`, `?settings=skills&add=skill&review=<skill>`.
 - **Planned routes:**
-  - M23: `?settings=skills&view=installed`, `?settings=skills&skill=<skill>` ([#79]).
-  - M45: `?settings=skills&view=topics`, `?settings=skills&topic=<topic>`, `?settings=skills&q=<query>`, `?settings=skills&add=upload` with `&review=<skill>`.
-- **Actions:** Search or paste a GitHub link. Read the files and the Action Classes, then add the Skill. Check for an update. Remove a Skill.
+  - M45: `?settings=skills&view=installed`, `?settings=skills&view=topics`, `?settings=skills&topic=<topic>`, `?settings=skills&q=<query>`, `?settings=skills&add=upload` with `&review=<skill>`.
+- **Actions:** Search or paste a GitHub link. Read the files and the Action Classes, then add the Skill. Open an installed Skill, start a chat with a prompt, review an update, and remove the Skill.
 - **Recovery today:**
   - `Retry`: the installed list. A wrong link shows its error in the form.
-  - `Expired`: after 1 hour, `This review ended` returns to Add Skill.
+  - `Expired`: after 1 hour, `Skill review expired` returns to Add Skill.
 - **Missing states:**
-  - Installed list and Skill page: [#79].
   - Catalog loading, error, and no result. Safety check in progress, warning, and blocked Skill. Upload errors: M45.
   - Skill that the owner stopped: M48.
 
@@ -486,7 +483,6 @@ When the inventory was made, these questions had no decision and no ticket. Open
 [#76]: https://github.com/AdamAbd/duckbot/issues/76
 [#77]: https://github.com/AdamAbd/duckbot/issues/77
 [#78]: https://github.com/AdamAbd/duckbot/issues/78
-[#79]: https://github.com/AdamAbd/duckbot/issues/79
 [#80]: https://github.com/AdamAbd/duckbot/issues/80
 [#81]: https://github.com/AdamAbd/duckbot/issues/81
 [#82]: https://github.com/AdamAbd/duckbot/issues/82

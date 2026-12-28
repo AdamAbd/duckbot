@@ -6,9 +6,9 @@ Decided on 2026-12-10. Figma reference: page `02 · Chat and replies`. Group and
 
 ## Messages
 
-- Bot replies are grey bubbles. User messages are dark bubbles.
+- Bot replies are grey bubbles in a 1:1 chat. In Groups and Channels, each Bot has its own **Bot Tint**. User messages are dark bubbles.
 - A tool call separates the progress update and the result into two Bot bubbles. Both share one Worked Trace.
-- Groups and Channels add a small header (Bot avatar, name, and time) above a Bot bubble. The bubble style does not change.
+- Groups and Channels add a small header (Bot avatar, name, and time) above a Bot bubble. The name always shows, because color alone cannot identify a Bot. A deleted Bot keeps its name and has a grey bubble.
 - Bot text renders with `@tanstack/markdown/react` and `shadcn/typeset` inside `BubbleContent`.
 
 ## Worked Trace
@@ -37,10 +37,21 @@ Approvals stay outside the row.
 - `stepsOnRequest()` in `packages/features/src/screens/chat/thread-model.ts` is the one rule for all Surfaces.
 - Failures, Approvals, and questions from the Bot never fold. They stay visible in the thread after the turn ends.
 - When a step fails, the row keeps its error badge (for example, `1 failed`), and the failure stays visible below it.
-- The Worked Trace replaces the separate "is writing…" status line. Delegated work appears as steps in the same row. The Handoff Card stays separate. M21 shows it as one progress row with `Pause` and `Reassign` in its `…` menu.
+- The Worked Trace replaces the separate "is writing…" status line. The Handoff Card stays separate (see [Bot Tint and Handoffs](#bot-tint-and-handoffs)).
 - Simple Mode shows the steps as sentences only.
 - The User turns on Advanced Mode in Settings -> `General`. One switch applies to all Bots.
 - Advanced Mode can open a step to show its input and output (Tool pattern). It also shows the thinking text of the Bot between the steps (Reasoning pattern). The thinking text shows only in the open Worked Trace, never in the working row.
+
+## Bot Tint and Handoffs
+
+- The server gives a new Bot the tint that the Bots of the User use least, and saves it. At equal use, the first tint in the list wins. A User with more than eight Bots sees a tint two times.
+- Each client reads the tint from the Bot list. Thus a Bot has the same tint in each Group, each Channel, and on each Surface.
+- A working Bot shows one progress row with its name, its work, and the time. In a Group, `Next:` shows the Bots that reply after it.
+- An open Handoff in a Group or Channel shows one progress row with the two Bots, the task, and the time. In a 1:1 chat, the row shows the receiving Bot, its step, and the time. The `…` menu has `Pause` and `Reassign`.
+- `Pause` stops the receiving Bot, and also the work that this Bot handed to other Bots.
+- `Reassign` does the same, then gives the task to the new Bot. If the work already ended, or another change is in progress, the server refuses it. Thus the same work never starts two times.
+- At the Round Limit, no Bot replies until the User selects an action or sends a message. `Continue 3 rounds` adds three rounds. `Request summary` gives one summary from one Bot. If that Bot cannot reply, the next Bot gives it.
+- The Thread Panel and the Bot Panel never show together.
 
 ## New Chat
 
@@ -136,7 +147,7 @@ A Coding Agent gets only the text of a message. So a picture or a PDF shows `Not
 
 ### Preview
 
-- `GET /api/bots/:bot/attachments?id=` returns the bytes of a file of the signed-in User. The response is a download with a CSP sandbox, so a browser never opens it as a page.
+- `GET /api/bots/:bot/attachments?id=` returns the bytes of a file of the signed-in User. Groups and Channels have the same route below `/api/groups/:group` and `/api/channels/:channel`. The response is a download with a CSP sandbox, so a browser never opens it as a page.
 - The preview runs no content of the file. An image is an image element. Text, also HTML and Markdown, shows as plain text. PDF.js draws a PDF on canvases, without its scripts, forms, and links.
 - The User can open a file that the Bot could not read, while the file is in storage.
 - The preview shows the first 200,000 characters of a text and the first 20 pages of a PDF.
@@ -157,6 +168,20 @@ A Coding Agent gets only the text of a message. So a picture or a PDF shows `Not
 - Sent tiles show above the bubble. They use the same tile size, also for images.
 - The message stores file references. The Bot reads the files from R2 for the current Turn. It reads the files of each message that it did not answer yet.
 - If the Bot cannot read one file, it answers from the other files and names the missing file.
+
+### Groups, Channels, and Threads
+
+The Composer of a Group, a Channel, and a Thread has the same files, limits, states, preview, and File Names. These rules are different:
+
+- **Owner:** A file belongs to the Group or the Channel, not to one Bot. Each Bot that answers reads the same file. A Thread uses the files of its Channel. The R2 key is `attachments/<user>/<group or channel>/<file>`, from `chatFileKey()`.
+- **Check:** Before the server saves a message, `requireChatFiles()` looks for each file under the key of the signed-in User and of this conversation. A file of another User or of another conversation gives `400`. The server also refuses a text that ends with a file list.
+- **Input of a Bot:** The transcript has the name of each file. The Bot reads the files of the messages after its last answer, the newest message first. It reads at most 20 files and 20 MiB for one answer. It names a file that it did not read.
+- **States:** A tile shows the result of the last Bot that read the file.
+- **Mentions:** `@code-bot` in a File Name does not wake the Bot.
+- **Drop:** Files that the User drops on the Thread Panel go to the Thread. Files that the User drops on the page go to the Channel.
+- **Send after the User left the page:** The message goes out as an HTTP request, without a socket.
+- **Failed message:** A failed message with files shows above the Composer. `Retry` sends the same message with the same files. `Discard` deletes the files only if the server refused the message. After a lost connection, the server can already have the message.
+- **Deletion:** `Delete` of a Group or a Channel also deletes its files ([cloudflare.md](./cloudflare.md#group-and-channel-deletion)).
 - If the Bot can read no file, it answers the text of the message and names each missing file.
 - The Model input says which file is not available. It also says when it has only the first part of a text.
 - The server keeps `Not available` and `Read in part` with the message, so they stay after a reload. Each new read of the files updates them.

@@ -7,7 +7,7 @@ import {
   useSurfaceLive,
   useUpdateGroup,
 } from "@duckbot/data";
-import type { GroupMessage, GroupState, GroupView } from "@duckbot/domain";
+import { splitChatFiles, type GroupMessage, type GroupState, type GroupView } from "@duckbot/domain";
 import {
   Box,
   ChatMessage,
@@ -27,13 +27,21 @@ import { NotFoundScreen, useDocumentTitle, useRouteParams } from "../../app/rout
 import { useNavigation } from "../../navigation";
 import { useOutbox, type Deliver } from "../chat/outbox";
 import { isNothingToReportMessage } from "../chat/thread-model";
-import { pairOf, useSeenMessages } from "../bots/contacts";
+import { pairOf, useBotTints, useSeenMessages } from "../bots/contacts";
+import { useHandoffRows } from "../bots/handoff";
 import { ArchivedComposer, SurfaceComposer } from "../bots/surface-composer";
 import { SurfaceLoadError, SurfaceRefreshError, surfaceLoad } from "../bots/surface-load";
 import { SurfaceMenu } from "../bots/surface-menu";
 import { showError } from "../settings/parts";
 import { WhoRepliesDialog } from "./who-replies-dialog";
-import { SurfaceCards, WorkingLines, authorHeader, memberIndex, useSurfaceTime } from "../bots/surface-parts";
+import {
+  SurfaceCards,
+  UserMessage,
+  WorkingLines,
+  authorHeader,
+  memberIndex,
+  useSurfaceTime,
+} from "../bots/surface-parts";
 
 /**
  * `/groups/$group` (I3, I10): a synchronous conversation between the User and several Bots, one
@@ -42,6 +50,7 @@ import { SurfaceCards, WorkingLines, authorHeader, memberIndex, useSurfaceTime }
  */
 
 const draftKeyOf = (id: string) => `group.${id}`;
+const placeOf = (id: string) => `group:${id}`;
 
 export function GroupScreen() {
   const { group = "" } = useRouteParams();
@@ -50,7 +59,10 @@ export function GroupScreen() {
 
 function useDeliver(id: string): Deliver {
   const { mutateAsync } = usePostGroupMessage(id);
-  return (text, idempotencyKey) => mutateAsync({ text, idempotencyKey });
+  return (message, idempotencyKey) => {
+    const { text, files } = splitChatFiles(message);
+    return mutateAsync({ text, idempotencyKey, ...(files.length > 0 ? { attachments: files } : {}) });
+  };
 }
 
 /** One page for all load states, so a Retry that works does not reset the Composer. */
@@ -72,7 +84,12 @@ function GroupPage({ id }: { id: string }) {
         !group ? undefined : group.archived ? (
           <ArchivedComposer draftKey={draftKeyOf(id)} label="This group is archived." />
         ) : (
-          <SurfaceComposer draftKey={draftKeyOf(id)} placeholder={`Message ${group.name}`} deliver={deliver} />
+          <SurfaceComposer
+            place={placeOf(id)}
+            draftKey={draftKeyOf(id)}
+            placeholder={`Message ${group.name}`}
+            deliver={deliver}
+          />
         )
       }
     >
@@ -145,6 +162,9 @@ function GroupThread({ id, state, notice }: { id: string; state: GroupState; not
   const { sendOnce } = useOutbox(draftKeyOf(id));
   const deliver = useDeliver(id);
   const members = useMemo(() => memberIndex(group.members), [group.members]);
+  const tintOf = useBotTints();
+  const handoffs = useHandoffRows(group.members, state.working)(`group:${id}`);
+  const next = (state.next ?? []).flatMap((botId) => members.byId.get(botId)?.name ?? []);
   const lead = group.members.find((m) => m.id === group.leadBotId);
   const memberLine = [
     "You",
@@ -155,20 +175,21 @@ function GroupThread({ id, state, notice }: { id: string; state: GroupState; not
   );
   const userSent = visibleMessages.some((m) => m.author.kind === "user");
   const lastIntro = [...visibleMessages].reverse().find((m) => m.kind === "intro");
-  const busy = state.working.length > 0;
+  const busy = state.working.length + handoffs.length > 0;
 
   const send = (text: string) => {
     if (!group.archived) sendOnce(text, deliver);
   };
 
   const renderMessage = (m: GroupMessage) => {
-    if (m.author.kind === "user") return <ChatMessage sender="user" text={m.text} />;
+    if (m.author.kind === "user")
+      return <UserMessage place={placeOf(id)} text={m.text} files={m.attachments} states={m.fileStates} />;
     if (m.author.kind === "system" || m.kind === "notice")
       return <Text className="text-center text-xs text-muted-foreground">{m.text}</Text>;
     const header = authorHeader(m.author, members, m.createdAt, time.timeZone);
     return (
       <>
-        <ChatMessage sender="bot" text={m.text} {...(header ? { header } : {})} />
+        <ChatMessage sender="bot" text={m.text} tint={tintOf(m.author.botId)} {...(header ? { header } : {})} />
         <SurfaceCards cards={m.cards} members={members} />
         {!group.archived && !userSent && m.id === lastIntro?.id && m.chips.length > 0 ? (
           <SuggestionChips suggestions={m.chips} onPick={send} />
@@ -206,6 +227,8 @@ function GroupThread({ id, state, notice }: { id: string; state: GroupState; not
       node: (
         <ChatTurn>
           <WorkingLines working={state.working} members={members} />
+          {next.length > 0 ? <Text className="text-sm text-muted-foreground">{`Next: ${next.join(", ")}`}</Text> : null}
+          {handoffs}
         </ChatTurn>
       ),
     });

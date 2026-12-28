@@ -9,13 +9,19 @@ import {
   useThread,
   useUpdateChannel,
 } from "@duckbot/data";
-import type { ChannelPost, ChannelState, ChannelView, ThreadSummary } from "@duckbot/domain";
+import {
+  splitChatFiles,
+  THREAD_SUMMARY_REQUEST,
+  type ChannelPost,
+  type ChannelState,
+  type ChannelView,
+  type ThreadSummary,
+} from "@duckbot/domain";
 import {
   Badge,
   Box,
   ChatMessage,
   ChatTurn,
-  AttachmentTile,
   MessageList,
   RepliesDivider,
   ReplySummary,
@@ -34,13 +40,15 @@ import { useNavigation, useSearchUpdater } from "../../navigation";
 import { useOutbox, type Deliver } from "../chat/outbox";
 import { isNothingToReportMessage } from "../chat/thread-model";
 import { splitLabels } from "./labels";
-import { botCharacter, useSeenMessages } from "../bots/contacts";
+import { botCharacter, useBotTints, useSeenMessages } from "../bots/contacts";
+import { useHandoffRows } from "../bots/handoff";
 import { ArchivedComposer, SurfaceComposer } from "../bots/surface-composer";
 import { SurfaceLoadError, SurfaceRefreshError, surfaceLoad } from "../bots/surface-load";
 import { SurfaceMenu } from "../bots/surface-menu";
 import { showError } from "../settings/parts";
 import {
   SurfaceCards,
+  UserMessage,
   WorkingLines,
   authorHeader,
   memberIndex,
@@ -57,8 +65,7 @@ import {
  * (Design Backlog: labels have no editor). For example `status=open owner=research-bot`.
  */
 
-/** `Request summary` in a Thread: a User reply (it resets the round count and wakes the Bots). */
-const SUMMARY_REQUEST = "Summarize this thread in a few lines.";
+const placeOf = (slug: string) => `channel:${slug}`;
 
 export function ChannelScreen() {
   const { channel = "" } = useRouteParams();
@@ -85,11 +92,22 @@ function ChannelPage({ slug }: { slug: string }) {
   const channel = state.data?.channel ?? known;
   const openThread = nav.search.thread ?? null;
   const retry = () => state.refetch();
-  const deliver: Deliver = (text, idempotencyKey) => {
-    const { labels, markdown } = splitLabels(text);
+  const deliver: Deliver = (message, idempotencyKey) => {
+    const { text, files } = splitChatFiles(message);
+    const { labels, markdown, removed } = splitLabels(text);
     // A message with only labels has no text to post: send it as the User wrote it.
-    if (!markdown) return postThread({ markdown: text, idempotencyKey });
-    return postThread({ markdown, idempotencyKey, ...(Object.keys(labels).length > 0 ? { labels } : {}) });
+    if (!markdown && files.length === 0) return postThread({ markdown: text, idempotencyKey });
+    // The File Names moved with the text.
+    const attachments = files.map(({ at = [], ...file }) => {
+      const moved = at.map((from) => from - removed).filter((from) => from >= 0);
+      return moved.length > 0 ? { ...file, at: moved } : file;
+    });
+    return postThread({
+      markdown,
+      idempotencyKey,
+      ...(attachments.length > 0 ? { attachments } : {}),
+      ...(Object.keys(labels).length > 0 ? { labels } : {}),
+    });
   };
   return (
     <AppPage
@@ -99,7 +117,12 @@ function ChannelPage({ slug }: { slug: string }) {
         !channel ? undefined : channel.archived ? (
           <ArchivedComposer draftKey={`channel.${slug}`} label="This channel is archived." />
         ) : (
-          <SurfaceComposer draftKey={`channel.${slug}`} placeholder={`Message #${channel.name}`} deliver={deliver} />
+          <SurfaceComposer
+            place={placeOf(slug)}
+            draftKey={`channel.${slug}`}
+            placeholder={`Message #${channel.name}`}
+            deliver={deliver}
+          />
         )
       }
       rightPanel={
@@ -188,24 +211,33 @@ function isHiddenChannelPost(post: ChannelPost): boolean {
   );
 }
 
-function Post({ post, members, timeZone }: { post: ChannelPost; members: MemberIndex; timeZone: string }) {
+function Post({
+  slug,
+  post,
+  members,
+  timeZone,
+}: {
+  slug: string;
+  post: ChannelPost;
+  members: MemberIndex;
+  timeZone: string;
+}) {
+  const tintOf = useBotTints();
   const header = authorHeader(post.author, members, post.createdAt, timeZone);
   return (
     <>
       {post.author.kind === "user" ? (
-        <ChatMessage sender="user" text={post.markdown} />
+        <UserMessage place={placeOf(slug)} text={post.markdown} files={post.attachments} states={post.fileStates} />
       ) : post.author.kind === "system" ? (
         <Text className="text-xs text-muted-foreground">{post.markdown}</Text>
       ) : (
-        <ChatMessage sender="bot" text={post.markdown} {...(header ? { header } : {})} />
-      )}
-      {post.attachments.map((a) => (
-        <AttachmentTile
-          key={a.id}
-          className={post.author.kind === "user" ? "self-end" : "self-start"}
-          attachment={{ id: a.id, kind: a.mimeType.startsWith("image/") ? "image" : "file", name: a.name }}
+        <ChatMessage
+          sender="bot"
+          text={post.markdown}
+          tint={tintOf(post.author.botId)}
+          {...(header ? { header } : {})}
         />
-      ))}
+      )}
       <SurfaceCards cards={post.cards} members={members} />
     </>
   );
@@ -217,6 +249,7 @@ function ChannelThreads({ state, notice }: { state: ChannelState; notice: ReactN
   const setSearch = useSearchUpdater();
   const time = useSurfaceTime();
   const members = useMemo(() => memberIndex(channel.members), [channel.members]);
+  const handoffs = useHandoffRows(channel.members, state.working);
 
   const visibleThreads = state.threads.filter((t) => !isHiddenChannelPost(t.opening));
   const items: MessageListItem[] = visibleThreads.map((t) => {
@@ -225,7 +258,7 @@ function ChannelThreads({ state, notice }: { state: ChannelState; notice: ReactN
       id: t.id,
       node: (
         <ChatTurn>
-          <Post post={t.opening} members={members} timeZone={time.timeZone} />
+          <Post slug={channel.slug} post={t.opening} members={members} timeZone={time.timeZone} />
           <Labels labels={t.labels} />
           {t.replies.replyCount > 0 ? (
             <ReplySummary
@@ -236,6 +269,7 @@ function ChannelThreads({ state, notice }: { state: ChannelState; notice: ReactN
             />
           ) : null}
           <WorkingLines working={working} members={members} />
+          {handoffs(`channel:${channel.id}:${t.id}`)}
         </ChatTurn>
       ),
     };
@@ -271,12 +305,16 @@ function ThreadPanelHost({
   const more = useContinueThread(slug, thread);
   const draftKey = `thread.${slug}.${thread}`;
   const { items: outbox, sendOnce } = useOutbox(draftKey);
-  const summarySending = outbox.some((i) => i.status === "sending" && i.text === SUMMARY_REQUEST);
+  const summarySending = outbox.some((i) => i.status === "sending" && i.text === THREAD_SUMMARY_REQUEST);
   const members = useMemo(() => memberIndex(channel.members), [channel.members]);
   const time = useSurfaceTime();
+  const handoffs = useHandoffRows(channel.members, detail.data?.working ?? [])(`channel:${channel.id}:${thread}`);
   const d = load === "missing" ? undefined : detail.data;
   const retry = () => detail.refetch();
-  const deliver: Deliver = (markdown, idempotencyKey) => postReply({ markdown, idempotencyKey });
+  const deliver: Deliver = (message, idempotencyKey) => {
+    const { text: markdown, files } = splitChatFiles(message);
+    return postReply({ markdown, idempotencyKey, ...(files.length > 0 ? { attachments: files } : {}) });
+  };
   const visibleReplies = (d?.replies ?? []).filter((r) => !isHiddenChannelPost(r));
   const count = visibleReplies.length;
   return (
@@ -287,7 +325,7 @@ function ThreadPanelHost({
         !d ? undefined : channel.archived ? (
           <ArchivedComposer draftKey={draftKey} />
         ) : (
-          <SurfaceComposer draftKey={draftKey} placeholder="Reply…" deliver={deliver} />
+          <SurfaceComposer place={placeOf(slug)} draftKey={draftKey} placeholder="Reply…" deliver={deliver} />
         )
       }
     >
@@ -303,25 +341,26 @@ function ThreadPanelHost({
         <Box className="flex flex-col gap-6">
           {load === "failed" ? <SurfaceRefreshError onRetry={retry} /> : null}
           <ChatTurn>
-            <Post post={d.thread.opening} members={members} timeZone={time.timeZone} />
+            <Post slug={slug} post={d.thread.opening} members={members} timeZone={time.timeZone} />
             <Labels labels={d.thread.labels} />
           </ChatTurn>
           {count > 0 ? <RepliesDivider label={`${count} ${count === 1 ? "reply" : "replies"}`} /> : null}
           {visibleReplies.map((r) => (
             <ChatTurn key={r.id}>
-              <Post post={r} members={members} timeZone={time.timeZone} />
+              <Post slug={slug} post={r} members={members} timeZone={time.timeZone} />
             </ChatTurn>
           ))}
           {d.roundLimitReached && !channel.archived ? (
             <RoundLimit
               pending={more.isPending ? "continue" : summarySending ? "summary" : undefined}
               onContinue={() => (more.isPending ? undefined : more.mutate(3, { onError: showError }))}
-              onSummary={() => sendOnce(SUMMARY_REQUEST, deliver)}
+              onSummary={() => sendOnce(THREAD_SUMMARY_REQUEST, deliver)}
             />
           ) : null}
-          {d.working.length > 0 ? (
+          {d.working.length + handoffs.length > 0 ? (
             <ChatTurn>
               <WorkingLines working={d.working} members={members} />
+              {handoffs}
             </ChatTurn>
           ) : null}
         </Box>

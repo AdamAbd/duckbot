@@ -1,5 +1,5 @@
 import * as schema from "@duckbot/db/group";
-import type { GroupView, MemberBot, ResponderMode } from "@duckbot/domain";
+import { splitChatFiles, type GroupView, type MemberBot, type ResponderMode, type SentChatFile } from "@duckbot/domain";
 import { describe, expect, it } from "vite-plus/test";
 import { FakeBots } from "../team/fake-bots.test-helper";
 import { testDoDb } from "../testing/do-sqlite";
@@ -256,6 +256,14 @@ describe("GroupEngine Responder Modes", () => {
     expect(engine.state().roundLimitReached).toBe(false);
   });
 
+  it("shows the working Bot and the Bots that reply next (#49)", async () => {
+    const { engine, bots } = setup("all", undefined, { members: [COS, RESEARCH, CODE] });
+    await engine.userMessage("Status?");
+    expect(engine.state()).toMatchObject({ working: [{ botId: COS.id }], next: [RESEARCH.id, CODE.id] });
+    await bots.drain();
+    expect(engine.state()).toMatchObject({ working: [], next: [] });
+  });
+
   it("Auto: the Background Model picks the Bots; a mention wins over routing", async () => {
     const { engine, bots, routed } = setup("auto", undefined, { route: ["research-bot"] });
     await engine.userMessage("Find sources on pricing");
@@ -304,20 +312,32 @@ describe("GroupEngine Round Limit", () => {
     expect(last.text).toBe("Round limit reached");
     expect(state.working).toEqual([]);
 
-    // Continue 3 rounds: exactly three more replies, then the card again.
-    await engine.continueRounds(3);
+    // Continue 3 rounds: exactly three more replies, then the card again. A second click adds nothing.
+    await Promise.all([engine.continueRounds(3), engine.continueRounds(3)]);
     await bots.drain();
     expect(bots.started).toHaveLength(9);
     expect(engine.state().roundLimitReached).toBe(true);
     expect(engine.state().round.limit).toBe(9);
 
-    // Request summary: one lead reply, no chaining.
-    await engine.requestSummary();
+    // Request summary: one lead reply, no chaining. A second click adds nothing.
+    await Promise.all([engine.requestSummary(), engine.requestSummary()]);
     await bots.drain();
     expect(bots.started).toHaveLength(10);
     expect(bots.started.at(-1)!.botId).toBe(COS.id);
     expect(bots.started.at(-1)!.input.prompt).toContain("Summarize the discussion");
     expect(engine.state().roundLimitReached).toBe(false);
+
+    await engine.continueRounds(3);
+    expect(engine.state().round.limit).toBe(9);
+
+    // The lead cannot reply: the next Bot gives the summary.
+    await engine.userMessage("Again");
+    await bots.drain();
+    expect(engine.state().roundLimitReached).toBe(true);
+    bots.paused.add(COS.id);
+    await engine.requestSummary();
+    expect(bots.started.at(-1)!.botId).not.toBe(COS.id);
+    expect(bots.started.at(-1)!.input.prompt).toContain("Summarize the discussion");
 
     // A User message resets the count.
     await engine.userMessage("Thanks");
@@ -420,5 +440,78 @@ describe("GroupEngine Round Limit", () => {
     const event = { runId, botId: COS.id, status: "done" as const, text: "", failedSteps: 0, reports: [report] };
     await engine.botEvent({ type: "ended", ...event });
     expect(engine.state().messages.at(-1)).toMatchObject({ text: "", cards: [{ type: "report", ...report }] });
+  });
+});
+
+describe("GroupEngine files (#51)", () => {
+  const file = (n: number, name: string, at?: number[]): SentChatFile => ({
+    id: `00000000-0000-4000-8000-00000000000${n}`,
+    name,
+    mime: "text/plain",
+    size: 5,
+    ...(at ? { at } : {}),
+  });
+  const PLAN = file(1, "plan.txt");
+  const filesOf = (run: { input: { prompt: string } } | undefined) =>
+    splitChatFiles(run!.input.prompt).files.map((f) => f.name);
+  const users = (engine: GroupEngine) => engine.state().messages.filter((m) => m.author.kind === "user");
+
+  it("gives one file to each Bot that answers, one time", async () => {
+    const { engine, bots } = setup("all");
+    await engine.userMessage("Read plan.txt now", undefined, [{ ...PLAN, at: [5] }]);
+    await bots.drain();
+    expect(bots.started.map((r) => r.botId)).toEqual([COS.id, RESEARCH.id]);
+    expect(bots.started.map(filesOf)).toEqual([["plan.txt"], ["plan.txt"]]);
+    expect(users(engine)).toMatchObject([{ text: "Read plan.txt now", attachments: [{ ...PLAN, at: [5] }] }]);
+
+    // Both Bots answered the message with the file.
+    await engine.userMessage("Thanks");
+    await bots.drain();
+    expect(bots.started.slice(2).map(filesOf)).toEqual([[], []]);
+  });
+
+  it("keeps a file for a Bot that did not answer yet", async () => {
+    const { engine, bots } = setup("mention");
+    await engine.userMessage("Two versions", undefined, [PLAN]);
+    await engine.userMessage("@research-bot compare", undefined, [file(2, "next.txt")]);
+    expect(filesOf(bots.started[0]).sort()).toEqual(["next.txt", "plan.txt"]);
+  });
+
+  it("sends a message with only files, and says their names to the router", async () => {
+    const { engine, bots, routed } = setup("auto", undefined, { route: ["research-bot"] });
+    await engine.userMessage("", undefined, [PLAN]);
+    expect(routed).toEqual(["Attached files: plan.txt"]);
+    expect(bots.started.map((r) => r.botId)).toEqual([RESEARCH.id]);
+    expect(filesOf(bots.started[0])).toEqual(["plan.txt"]);
+    expect(users(engine)).toMatchObject([{ text: "", attachments: [PLAN] }]);
+  });
+
+  it("wakes no Bot for a mention in a File Name", async () => {
+    const { engine, bots } = setup("mention");
+    const named = file(1, "@research-bot.txt", [5]);
+    await engine.userMessage("Keep @research-bot.txt", undefined, [named]);
+    expect(bots.started).toHaveLength(0);
+    await engine.userMessage("@research-bot read @research-bot.txt", undefined, [{ ...named, at: [19] }]);
+    expect(bots.started.map((r) => r.botId)).toEqual([RESEARCH.id]);
+  });
+
+  it("refuses a used key with other files", async () => {
+    const { engine } = setup("mention");
+    await engine.userMessage("Read", "key-number-1", [PLAN]);
+    await engine.userMessage("Read", "key-number-1", [PLAN]);
+    await expect(engine.userMessage("Read", "key-number-1", [file(2, "b.txt")])).rejects.toThrow("[conflict]");
+    expect(users(engine)).toHaveLength(1);
+  });
+
+  it("shows what the last Bot could not read", async () => {
+    const { engine, bots } = setup("lead");
+    await engine.userMessage("Read", undefined, [PLAN]);
+    const { runId, botId } = bots.take()!;
+    const read = (state: "missing" | null) =>
+      engine.botEvent({ type: "files", runId, botId, states: { [PLAN.id]: state } });
+    await read("missing");
+    expect(users(engine)[0]!.fileStates).toEqual({ [PLAN.id]: "missing" });
+    await read(null);
+    expect(users(engine)[0]!.fileStates).toBeUndefined();
   });
 });

@@ -43,10 +43,13 @@ import {
   notificationApproval,
   canApplyOnboardingAction,
   secretHint,
+  localDayKey,
   suggestMcpActionClass,
   type AppCatalogItem,
   type AppConnection,
   type AppConnectLink,
+  type AppDetails,
+  CODING_AGENT_LABELS,
   type CodingAgentUsageSnapshot,
   DEFAULT_USAGE_WARNING_PERCENT,
   type DeskItem,
@@ -70,6 +73,7 @@ import {
   channelObjectName,
   groupObjectName,
 } from "@duckbot/domain";
+import { APP_TOOLS_CHECKED_ON, appTools as appToolGroups } from "@duckbot/domain/app-tools";
 import { migrateDurableObject } from "@duckbot/db";
 import * as schema from "@duckbot/db/user-hub";
 import { Agent, getAgentByName } from "agents";
@@ -92,7 +96,7 @@ import type { SkillReviewPayload } from "../skills/github";
 import { openSecret, resolveMasterKey, sealSecret, secretAad } from "../permissions/vault-crypto";
 import { catalogNeedsKey, CatalogError, discoverModels, withSlotModels } from "./vendor-models";
 import { gatewayHosts, workersBase } from "../turn/model-router";
-import { InfisicalClient } from "../vault/infisical";
+import { InfisicalClient, infisicalSource } from "../vault/infisical";
 import { androidCredentials, sendAndroidPush } from "../notifications/android-push";
 import { resolveVapidKeys, sendWebPush } from "../notifications/web-push";
 import type { BotAgent } from "../bot/bot-agent";
@@ -136,6 +140,9 @@ export class AppsNotConfiguredError extends Error {
 }
 
 const INFISICAL_SECRET_NAME = "INFISICAL_CLIENT_SECRET";
+const NOT_CONNECTED = "Infisical is not connected";
+const OTHER_PROJECT = "This Secret is in another Infisical project";
+const infisicalWork = (name: string) => `infisical:${name}`;
 const ONBOARDING_KEY = "onboarding";
 const PROVIDER_PROBLEMS_KEY = "providerProblems";
 /** Answered Secret requests that the Bot did not get yet. */
@@ -161,11 +168,14 @@ export class UserHub extends Agent<HarnessEnv> {
   private db!: DrizzleSqliteDODatabase<typeof schema>;
   private deletions!: BotDeletions;
   /** Answers in progress, by Secret request id. */
-  private readonly answering = new Map<string, Promise<unknown>>();
+  private readonly working = new Map<string, Promise<unknown>>();
+  /** The last `Disconnect` of each App: an answer from before it must not bring the App back. */
+  private readonly disconnectedAt = new Map<string, number>();
 
   override onStart(): void {
     migrateDurableObject(this.ctx.storage, schema.migrations);
     this.db = drizzle(this.ctx.storage, { schema });
+    this.placeOldSecrets();
     this.deletions = this.createDeletions();
     void this.deletions
       .recover()
@@ -340,6 +350,8 @@ export class UserHub extends Agent<HarnessEnv> {
       vendor: (row.vendor as ModelVendor | null) ?? null,
       binding: row.binding as SecretBinding,
       hint: row.hint,
+      lastUsedOn: row.lastUsedOn,
+      available: true,
       createdAt: new Date(row.createdAt).toISOString(),
       updatedAt: new Date(row.updatedAt).toISOString(),
     };
@@ -354,9 +366,34 @@ export class UserHub extends Agent<HarnessEnv> {
       vendor: (row.vendor as ModelVendor | null) ?? null,
       binding: row.binding as SecretBinding,
       hint: row.hint,
+      lastUsedOn: row.lastUsedOn,
+      available: row.source !== null && row.source === this.currentSource(),
       createdAt: new Date(row.createdAt).toISOString(),
       updatedAt: new Date(row.updatedAt).toISOString(),
     };
+  }
+
+  /** Place of the Infisical project that is connected now. */
+  private currentSource(): string | null {
+    const config = this.getSetting<InfisicalConfig>("infisical");
+    return config ? infisicalSource(config) : null;
+  }
+
+  /** Rows from before `source`: Duck Bot refused to disconnect then, so they are in the connected project. */
+  private placeOldSecrets(): void {
+    const source = this.currentSource();
+    if (source)
+      this.db.update(schema.externalSecrets).set({ source }).where(isNull(schema.externalSecrets.source)).run();
+  }
+
+  /**
+   * The Secrets of the connected Infisical project. Every use reads them here: a row of another
+   * project must never give the value of a different Secret with the same name.
+   */
+  private availableExternal() {
+    const source = this.currentSource();
+    if (!source) return [];
+    return this.db.select().from(schema.externalSecrets).where(eq(schema.externalSecrets.source, source)).all();
   }
 
   async listSecrets(): Promise<SecretMetadata[]> {
@@ -378,12 +415,7 @@ export class UserHub extends Agent<HarnessEnv> {
   private secretExists(name: string): boolean {
     return (
       this.db.select({ id: schema.secrets.id }).from(schema.secrets).where(eq(schema.secrets.name, name)).get() !==
-        undefined ||
-      this.db
-        .select({ id: schema.externalSecrets.id })
-        .from(schema.externalSecrets)
-        .where(eq(schema.externalSecrets.name, name))
-        .get() !== undefined
+        undefined || this.availableExternal().some((r) => r.name === name)
     );
   }
 
@@ -395,7 +427,7 @@ export class UserHub extends Agent<HarnessEnv> {
     return rpc(() => {
       const input = SaveSecretInput.parse(raw);
       const save = () => this.saveSecretImpl(input);
-      return input.requestId ? this.answerOneAtATime(input.requestId, save) : save();
+      return input.requestId ? this.oneAtATime(input.requestId, save) : save();
     });
   }
 
@@ -407,6 +439,7 @@ export class UserHub extends Agent<HarnessEnv> {
       if (!request || request.status !== "pending") throw new HubConflictError("This request is no longer open");
       input = { ...input, name: request.name, kind: request.kind, vendor: request.vendor, binding: request.binding };
     }
+    if (input.name === COMPOSIO_KEY_NAME) await this.testComposioKey(input.value);
     // One answer has both values of Workers AI. Check the account ID before anything is saved.
     const workersAI = request?.kind === "model-key" && request.vendor === "workers-ai";
     if (workersAI && !input.accountId && !this.hasWorkersAccount()) {
@@ -424,34 +457,7 @@ export class UserHub extends Agent<HarnessEnv> {
       input.kind === "infisical" ? "built-in" : (input.backend ?? (await this.vaultStatus()).defaultBackend);
     let meta: SecretMetadata;
     if (backend === "infisical") {
-      const client = await this.infisicalClient();
-      await client.setSecretValue(input.name, input.value);
-      // The time after the write: a Model request that read the old key during the write is older.
-      const nowMs = Date.now();
-      const existing = this.db
-        .select()
-        .from(schema.externalSecrets)
-        .where(eq(schema.externalSecrets.name, input.name))
-        .get();
-      const row = {
-        id: existing?.id ?? `sec_${crypto.randomUUID()}`,
-        name: input.name,
-        backend: "infisical" as const,
-        kind: input.kind,
-        vendor: input.vendor,
-        binding: input.binding,
-        hint: secretHint(input.value),
-        createdAt: existing?.createdAt ?? nowMs,
-        updatedAt: nowMs,
-      };
-      write(() => {
-        // One name, one backend: drop a built-in copy.
-        this.db.delete(schema.secrets).where(eq(schema.secrets.name, input.name)).run();
-        if (existing)
-          this.db.update(schema.externalSecrets).set(row).where(eq(schema.externalSecrets.id, row.id)).run();
-        else this.db.insert(schema.externalSecrets).values(row).run();
-      });
-      meta = this.toExternalMetadata(row);
+      meta = await this.oneAtATime(infisicalWork(input.name), () => this.saveToInfisical(input, write));
     } else {
       const existing = this.db.select().from(schema.secrets).where(eq(schema.secrets.name, input.name)).get();
       const id = existing?.id ?? `sec_${crypto.randomUUID()}`;
@@ -467,6 +473,7 @@ export class UserHub extends Agent<HarnessEnv> {
         hint: secretHint(input.value),
         ...sealed,
         keyVersion: 1,
+        lastUsedOn: this.lastUsedOn(input.name),
         createdAt: existing?.createdAt ?? nowMs,
         updatedAt: nowMs,
       };
@@ -487,11 +494,49 @@ export class UserHub extends Agent<HarnessEnv> {
     return meta;
   }
 
-  async deleteSecret(id: string): Promise<boolean> {
-    return rpc(() => this.deleteSecretImpl(id));
+  private externalRow(column: typeof schema.externalSecrets.id | typeof schema.externalSecrets.name, value: string) {
+    return this.db.select().from(schema.externalSecrets).where(eq(column, value)).get();
   }
 
-  private async deleteSecretImpl(id: string): Promise<boolean> {
+  private async saveToInfisical(input: SaveSecretInput, write: (saveRow: () => void) => void): Promise<SecretMetadata> {
+    const { client, source } = await this.infisical();
+    // The row can be from another project. Then a Secret with this name here is a different one.
+    const before = this.externalRow(schema.externalSecrets.name, input.name);
+    await client.setSecretValue(input.name, input.value, { overwrite: !before || before.source === source });
+    // The time after the write: a Model request that read the old key during the write is older.
+    const nowMs = Date.now();
+    const existing = this.externalRow(schema.externalSecrets.name, input.name);
+    const row = {
+      id: existing?.id ?? `sec_${crypto.randomUUID()}`,
+      name: input.name,
+      backend: "infisical" as const,
+      kind: input.kind,
+      vendor: input.vendor,
+      binding: input.binding,
+      hint: secretHint(input.value),
+      source,
+      lastUsedOn: this.lastUsedOn(input.name),
+      createdAt: existing?.createdAt ?? nowMs,
+      updatedAt: nowMs,
+    };
+    write(() => {
+      // One name, one backend: drop a built-in copy.
+      this.db.delete(schema.secrets).where(eq(schema.secrets.name, input.name)).run();
+      if (existing) this.db.update(schema.externalSecrets).set(row).where(eq(schema.externalSecrets.id, row.id)).run();
+      else this.db.insert(schema.externalSecrets).values(row).run();
+    });
+    return this.toExternalMetadata(row);
+  }
+
+  /**
+   * Delete one Secret. If Infisical does not delete the value, this throws and the row stays: the
+   * User decides about another try. `keepValue` removes only the row of a Secret in Infisical.
+   */
+  async deleteSecret(id: string, keepValue = false): Promise<boolean> {
+    return rpc(() => this.deleteSecretImpl(id, keepValue));
+  }
+
+  private async deleteSecretImpl(id: string, keepValue: boolean): Promise<boolean> {
     const builtIn = this.db
       .select({ id: schema.secrets.id, kind: schema.secrets.kind, vendor: schema.secrets.vendor })
       .from(schema.secrets)
@@ -502,12 +547,23 @@ export class UserHub extends Agent<HarnessEnv> {
       if (builtIn.kind === "model-key") this.clearProviderProblem(builtIn.vendor);
       return true;
     }
-    const ext = this.db.select().from(schema.externalSecrets).where(eq(schema.externalSecrets.id, id)).get();
+    const name = this.externalRow(schema.externalSecrets.id, id)?.name;
+    if (!name) return false;
+    return this.oneAtATime(infisicalWork(name), () => this.deleteFromInfisical(id, keepValue));
+  }
+
+  private async deleteFromInfisical(id: string, keepValue: boolean): Promise<boolean> {
+    const ext = this.externalRow(schema.externalSecrets.id, id);
     if (!ext) return false;
-    try {
-      await (await this.infisicalClient()).deleteSecret(ext.name);
-    } catch (error) {
-      logEvent("warn", "vault.infisical_delete_failed", { userId: this.userId, ...errorFields(error) });
+    if (!keepValue) {
+      const { client, source } = await this.infisical();
+      if (source !== ext.source) throw new HubConflictError(OTHER_PROJECT);
+      try {
+        await client.deleteSecret(ext.name);
+      } catch (error) {
+        logEvent("warn", "vault.infisical_delete_failed", { userId: this.userId, secretId: id, ...errorFields(error) });
+        throw error;
+      }
     }
     this.db.delete(schema.externalSecrets).where(eq(schema.externalSecrets.id, id)).run();
     if (ext.kind === "model-key") this.clearProviderProblem(ext.vendor);
@@ -519,20 +575,48 @@ export class UserHub extends Agent<HarnessEnv> {
    * (or a configured gateway). Never log or persist the result.
    */
   async resolveSecretValue(name: string, url: string): Promise<string> {
+    const value = await this.useSecret(name, url);
+    if (value === null) throw new ModelKeyMissingError(name);
+    return value;
+  }
+
+  /**
+   * The one place that opens a value for a use.
+   * Without `url`, the value stays inside this DO. Null: no such Secret, or it is not available.
+   */
+  private async useSecret(name: string, url?: string): Promise<string | null> {
     const row = this.db.select().from(schema.secrets).where(eq(schema.secrets.name, name)).get();
-    if (row) {
-      if (!bindingAllows(row.binding as SecretBinding, url, gatewayHosts(this.env))) {
-        throw new Error("Secret binding does not allow this host");
-      }
-      const master = await resolveMasterKey(this.env);
-      return openSecret(master, row, secretAad(this.userId, row.id, row.name));
-    }
-    const ext = this.db.select().from(schema.externalSecrets).where(eq(schema.externalSecrets.name, name)).get();
-    if (!ext) throw new ModelKeyMissingError(name);
-    if (!bindingAllows(ext.binding as SecretBinding, url, gatewayHosts(this.env))) {
+    const ext = row ? undefined : this.availableExternal().find((r) => r.name === name);
+    const found = row ?? ext;
+    if (!found) return null;
+    if (url !== undefined && !bindingAllows(found.binding as SecretBinding, url, gatewayHosts(this.env))) {
       throw new Error("Secret binding does not allow this host");
     }
-    return (await this.infisicalClient()).getSecretValue(name);
+    const value = row
+      ? await openSecret(await resolveMasterKey(this.env), row, secretAad(this.userId, row.id, row.name))
+      : await (await this.infisical()).client.getSecretValue(name);
+    this.recordUse(row ? schema.secrets : schema.externalSecrets, found);
+    return value;
+  }
+
+  /** Save the date, one time each day. A use never fails because of it. */
+  private recordUse(
+    table: typeof schema.secrets | typeof schema.externalSecrets,
+    row: { id: string; lastUsedOn: string | null },
+  ): void {
+    try {
+      const today = localDayKey(Date.now(), this.getSetting<string>("timezone") ?? "UTC");
+      if (row.lastUsedOn !== today) this.db.update(table).set({ lastUsedOn: today }).where(eq(table.id, row.id)).run();
+    } catch (error) {
+      logEvent("warn", "vault.last_use_failed", { userId: this.userId, secretId: row.id, ...errorFields(error) });
+    }
+  }
+
+  /** A new value, or a new place for it, keeps the date. */
+  private lastUsedOn(name: string): string | null {
+    const read = (table: typeof schema.secrets | typeof schema.externalSecrets) =>
+      this.db.select({ on: table.lastUsedOn }).from(table).where(eq(table.name, name)).get()?.on;
+    return read(schema.secrets) ?? read(schema.externalSecrets) ?? null;
   }
 
   /** The text without Vault values, for a conversation summary. The values stay here. */
@@ -558,10 +642,10 @@ export class UserHub extends Agent<HarnessEnv> {
         }
       }
     }
-    const external = this.db.select().from(schema.externalSecrets).all();
+    const external = this.availableExternal();
     if (external.length > 0) {
       try {
-        const client = await this.infisicalClient();
+        const { client } = await this.infisical();
         for (const ext of external) {
           const value = await client.getSecretValue(ext.name).catch(() => null);
           if (value) values.push(value);
@@ -575,16 +659,11 @@ export class UserHub extends Agent<HarnessEnv> {
 
   /** Value for use inside this DO only (Composio, MCP auth). Never returned over RPC. */
   private async internalSecret(name: string): Promise<string | null> {
-    const row = this.db.select().from(schema.secrets).where(eq(schema.secrets.name, name)).get();
-    if (row) {
-      const master = await resolveMasterKey(this.env);
-      return openSecret(master, row, secretAad(this.userId, row.id, row.name));
-    }
-    const ext = this.db.select().from(schema.externalSecrets).where(eq(schema.externalSecrets.name, name)).get();
-    return ext ? (await this.infisicalClient()).getSecretValue(name) : null;
+    return this.useSecret(name);
   }
 
-  private modelKeyRow(vendor: ModelVendor): { name: string; updatedAt: number } | null {
+  /** `saved`: also a key that is not available now. For the first run only, never for a use. */
+  private modelKeyRow(vendor: ModelVendor, saved = false): { name: string; updatedAt: number } | null {
     const builtIn = this.db
       .select()
       .from(schema.secrets)
@@ -592,20 +671,14 @@ export class UserHub extends Agent<HarnessEnv> {
       .all()
       .find((r) => r.vendor === vendor);
     if (builtIn) return builtIn;
-    const ext = this.db
-      .select()
-      .from(schema.externalSecrets)
-      .where(eq(schema.externalSecrets.kind, "model-key"))
-      .all()
-      .find((r) => r.vendor === vendor);
-    return ext ?? null;
+    const external = saved ? this.db.select().from(schema.externalSecrets).all() : this.availableExternal();
+    return external.find((r) => r.kind === "model-key" && r.vendor === vendor) ?? null;
   }
 
   async hasModelKey(vendor?: ModelVendor): Promise<boolean> {
     if (vendor) return this.modelKeyRow(vendor) !== null;
     const builtIn = this.db.select().from(schema.secrets).where(eq(schema.secrets.kind, "model-key")).all();
-    const ext = this.db.select().from(schema.externalSecrets).where(eq(schema.externalSecrets.kind, "model-key")).all();
-    return builtIn.length + ext.length > 0;
+    return builtIn.length > 0 || this.availableExternal().some((r) => r.kind === "model-key");
   }
 
   /** Model BYOK Key for a vendor, for the given Model endpoint URL. */
@@ -654,12 +727,13 @@ export class UserHub extends Agent<HarnessEnv> {
     };
   }
 
-  private async infisicalClient(): Promise<InfisicalClient> {
+  private async infisical(): Promise<{ client: InfisicalClient; source: string }> {
     const config = this.getSetting<InfisicalConfig>("infisical");
-    if (!config) throw new HubConflictError("Infisical is not connected");
+    if (!config) throw new HubConflictError(NOT_CONNECTED);
     const clientSecret = await this.internalSecret(INFISICAL_SECRET_NAME);
-    if (!clientSecret) throw new HubConflictError("Infisical is not connected");
-    return new InfisicalClient({ config, clientSecret, allowInsecureLocalhost: this.allowInsecureLocalhost });
+    if (!clientSecret) throw new HubConflictError(NOT_CONNECTED);
+    const client = new InfisicalClient({ config, clientSecret, allowInsecureLocalhost: this.allowInsecureLocalhost });
+    return { client, source: infisicalSource(config) };
   }
 
   /** Connect the User's Infisical (Universal Auth). Verifies the login before it saves anything. */
@@ -699,16 +773,20 @@ export class UserHub extends Agent<HarnessEnv> {
     return this.vaultStatus();
   }
 
-  /** Disconnect Infisical. Refused while Secrets still live there (move or delete them first). */
+  /**
+   * Disconnect Infisical. It never asks Infisical, so it works also when Infisical does not answer.
+   * The sign-in data goes away. The values stay in Infisical, and their rows are not available.
+   */
   async disconnectInfisical(): Promise<VaultStatus> {
     return rpc(() => this.disconnectInfisicalImpl());
   }
 
   private async disconnectInfisicalImpl(): Promise<VaultStatus> {
-    const count = this.db.select().from(schema.externalSecrets).all().length;
-    if (count > 0) throw new HubConflictError("Delete or move the Secrets stored in Infisical first");
-    this.db.delete(schema.secrets).where(eq(schema.secrets.name, INFISICAL_SECRET_NAME)).run();
-    this.deleteSetting("infisical");
+    this.ctx.storage.transactionSync(() => {
+      this.db.delete(schema.secrets).where(eq(schema.secrets.name, INFISICAL_SECRET_NAME)).run();
+      this.deleteSetting("infisical");
+    });
+    logEvent("info", "vault.infisical_disconnected", { userId: this.userId });
     return this.vaultStatus();
   }
 
@@ -723,8 +801,17 @@ export class UserHub extends Agent<HarnessEnv> {
   }): Promise<{ sessionToken: string }> {
     const config = this.getSetting<InfisicalConfig>("infisical");
     if (!config?.agentVaultProjectId) throw new HubConflictError("Agent Vault is not configured");
-    const client = await this.infisicalClient();
-    return client.createAgentVaultSession({ projectId: config.agentVaultProjectId, ...input });
+    const { client, source } = await this.infisical();
+    const names = input.services.map((service) => service.secretName);
+    const rows = this.db
+      .select()
+      .from(schema.externalSecrets)
+      .all()
+      .filter((row) => names.includes(row.name));
+    if (rows.some((row) => row.source !== source)) throw new HubConflictError(OTHER_PROJECT);
+    const session = await client.createAgentVaultSession({ projectId: config.agentVaultProjectId, ...input });
+    for (const row of rows) this.recordUse(schema.externalSecrets, row);
+    return session;
   }
 
   // ------------------------------------------------------ request_secret
@@ -763,7 +850,7 @@ export class UserHub extends Agent<HarnessEnv> {
    * a card that another Surface already answered comes back with that answer.
    */
   async cancelSecretRequest(id: string): Promise<SecretRequest | null> {
-    return this.answerOneAtATime(id, async () => {
+    return this.oneAtATime(id, async () => {
       const request = await this.getSecretRequest(id);
       if (request?.status !== "pending") return request;
       this.closeSecretRequest(request, "cancelled");
@@ -778,7 +865,7 @@ export class UserHub extends Agent<HarnessEnv> {
     });
   }
 
-  /** Names that this Bot asked for, where the last answer was `Not now` and Vault has no such Secret. */
+  /** Names that this Bot asked for, where the last answer was `Not now` and Vault cannot give such a Secret. */
   async declinedSecretNames(botId: string): Promise<string[]> {
     const last = new Map(
       this.db
@@ -789,7 +876,7 @@ export class UserHub extends Agent<HarnessEnv> {
         .all()
         .map((r) => [r.name, r.status]),
     );
-    const stored = new Set((await this.listSecrets()).map((s) => s.name));
+    const stored = new Set((await this.listSecrets()).filter((s) => s.available).map((s) => s.name));
     return [...last].filter(([name, status]) => status === "cancelled" && !stored.has(name)).map(([name]) => name);
   }
 
@@ -822,15 +909,18 @@ export class UserHub extends Agent<HarnessEnv> {
     );
   }
 
-  /** One answer at a time for each card. Saving can take a moment, and `Not now` must not mix with it. */
-  private async answerOneAtATime<T>(requestId: string, answer: () => Promise<T>): Promise<T> {
-    const before = this.answering.get(requestId) ?? Promise.resolve();
-    const mine = before.catch(() => undefined).then(answer);
-    this.answering.set(requestId, mine);
+  /**
+   * One change at a time for each card and for each Infisical Secret. Saving can take a moment, and
+   * `Not now` or a delete must not mix with it.
+   */
+  private async oneAtATime<T>(key: string, work: () => Promise<T>): Promise<T> {
+    const before = this.working.get(key) ?? Promise.resolve();
+    const mine = before.catch(() => undefined).then(work);
+    this.working.set(key, mine);
     try {
       return await mine;
     } finally {
-      if (this.answering.get(requestId) === mine) this.answering.delete(requestId);
+      if (this.working.get(key) === mine) this.working.delete(key);
     }
   }
 
@@ -934,7 +1024,7 @@ export class UserHub extends Agent<HarnessEnv> {
     const problems = this.providerProblems();
     return rows.map((r) => {
       const vendor = r.vendor as ModelVendor;
-      const key = secrets.find((s) => s.kind === "model-key" && s.vendor === vendor);
+      const key = secrets.find((s) => s.kind === "model-key" && s.vendor === vendor && s.available);
       return {
         vendor,
         label: VENDOR_LABELS[vendor],
@@ -1024,14 +1114,21 @@ export class UserHub extends Agent<HarnessEnv> {
   }
 
   private async removeVendorImpl(vendor: ModelVendor): Promise<VendorEntry[]> {
+    await this.refuseUsedVendor(vendor);
+    // The keys first: if Infisical does not delete one, the provider stays too.
+    const keys = (await this.listSecrets()).filter((s) => s.kind === "model-key" && s.vendor === vendor);
+    for (const key of keys) await this.deleteSecret(key.id, !key.available);
+    // Infisical can answer slowly. Another Surface can select a Model of this vendor in that time.
+    await this.refuseUsedVendor(vendor);
+    this.db.delete(schema.vendors).where(eq(schema.vendors.vendor, vendor)).run();
+    return this.listVendors();
+  }
+
+  private async refuseUsedVendor(vendor: ModelVendor): Promise<void> {
     const slots = await this.getModelSlots();
     if ([slots.main, slots.background, slots.backup].some((s) => s?.model.vendor === vendor)) {
       throw new HubConflictError("A Model Slot uses this vendor. Choose another Model first.");
     }
-    this.db.delete(schema.vendors).where(eq(schema.vendors.vendor, vendor)).run();
-    const keys = (await this.listSecrets()).filter((s) => s.kind === "model-key" && s.vendor === vendor);
-    for (const key of keys) await this.deleteSecret(key.id);
-    return this.listVendors();
   }
 
   async vendorBaseUrl(vendor: ModelVendor): Promise<string | null> {
@@ -1071,7 +1168,7 @@ export class UserHub extends Agent<HarnessEnv> {
     const connected = (t: string) => google.some((a) => a.toolkit === t && a.status === "connected");
     return {
       hasMainModel: slots.main !== null,
-      hasModelKey: slots.main ? this.modelKeyRow(slots.main.model.vendor) !== null : false,
+      hasModelKey: slots.main ? this.modelKeyRow(slots.main.model.vendor, true) !== null : false,
       hasComposioKey: this.secretExists(COMPOSIO_KEY_NAME),
       googleConnected: connected("gmail") && connected("googlecalendar"),
       stored: stored.step,
@@ -1082,7 +1179,7 @@ export class UserHub extends Agent<HarnessEnv> {
   /** M1 compatibility: true once a Model BYOK Key exists and Main Model is set. */
   async onboardingState(): Promise<{ hasModelKey: boolean }> {
     const slots = await this.getModelSlots();
-    return { hasModelKey: slots.main !== null && this.modelKeyRow(slots.main.model.vendor) !== null };
+    return { hasModelKey: slots.main !== null && this.modelKeyRow(slots.main.model.vendor, true) !== null };
   }
 
   async getOnboarding(): Promise<OnboardingState> {
@@ -1471,6 +1568,8 @@ export class UserHub extends Agent<HarnessEnv> {
 
   /** Part 2 of Usage (ADR 0009). M3 Desktops write snapshots through `recordCodingAgentSnapshot`. */
   async codingAgentUsage(): Promise<CodingAgentUsageSnapshot[]> {
+    // After the year 9999, the text is not a `Timestamp`, and the client refuses the full answer.
+    const reset = (ms: number | null) => (ms === null || ms > 253_402_300_799_999 ? null : new Date(ms).toISOString());
     return this.db
       .select()
       .from(schema.codingAgentUsage)
@@ -1480,8 +1579,8 @@ export class UserHub extends Agent<HarnessEnv> {
         agent: r.agent,
         fiveHourPercent: r.fiveHourPercent,
         sevenDayPercent: r.sevenDayPercent,
-        fiveHourResetsAt: r.fiveHourResetsAt === null ? null : new Date(r.fiveHourResetsAt).toISOString(),
-        sevenDayResetsAt: r.sevenDayResetsAt === null ? null : new Date(r.sevenDayResetsAt).toISOString(),
+        fiveHourResetsAt: reset(r.fiveHourResetsAt),
+        sevenDayResetsAt: reset(r.sevenDayResetsAt),
         checkedAt: new Date(r.checkedAt).toISOString(),
       }));
   }
@@ -1535,18 +1634,39 @@ export class UserHub extends Agent<HarnessEnv> {
       type: "usage-warning",
       botId: chief.id,
       refId: `agent_usage_${crypto.randomUUID()}`,
-      title: "Coding Agent usage reached 80%",
-      body: `${row.agent} used ${five ? row.fiveHourPercent : row.sevenDayPercent}% of the ${five ? "5-hour" : "weekly"} limit.`,
+      title: `${CODING_AGENT_LABELS[row.agent]} limit is low`,
+      body: `${100 - Math.floor((five ? row.fiveHourPercent : row.sevenDayPercent) ?? 0)}% left of the ${five ? "5-hour" : "weekly"} limit.`,
       meta: { source: "coding-agent", checkedAt: snapshot.checkedAt },
     });
   }
 
   // ------------------------------------------------------- Apps (Composio)
 
+  private composioClient(apiKey: string): ComposioClient {
+    return new ComposioClient({ apiKey, baseUrl: this.env.COMPOSIO_API_URL || DEFAULT_COMPOSIO_API_URL });
+  }
+
   private async composio(): Promise<ComposioClient> {
     const apiKey = await this.internalSecret(COMPOSIO_KEY_NAME);
     if (!apiKey) throw new AppsNotConfiguredError();
-    return new ComposioClient({ apiKey, baseUrl: this.env.COMPOSIO_API_URL || DEFAULT_COMPOSIO_API_URL });
+    return this.composioClient(apiKey);
+  }
+
+  /** Before the key goes into the Vault. The errors never have the key or the text of Composio. */
+  private async testComposioKey(apiKey: string): Promise<void> {
+    const client = this.composioClient(apiKey);
+    const accepted = await client.acceptsKey().catch(() => null);
+    if (accepted) return;
+    logEvent("info", "apps.key_not_saved", {
+      userId: this.userId,
+      reason: accepted === null ? "no-answer" : "refused",
+    });
+    throw codedError(
+      "bad_request",
+      accepted === null
+        ? "Composio did not answer, so the key is not saved. Try again."
+        : "Composio did not accept this key. Copy it again.",
+    );
   }
 
   async appsConfigured(): Promise<boolean> {
@@ -1610,6 +1730,21 @@ export class UserHub extends Agent<HarnessEnv> {
     }));
   }
 
+  /** What one App can do, from the catalog files. It needs no Composio Key. `null`: Duck Bot does not know the App. */
+  async appDetails(toolkit: string): Promise<AppDetails | null> {
+    const app = (await this.appCatalog()).find((a) => a.toolkit === toolkit);
+    if (!app) return null;
+    const { name, description, category } = app;
+    return {
+      toolkit,
+      name,
+      description,
+      category,
+      tools: appToolGroups(toolkit),
+      toolsCheckedOn: APP_TOOLS_CHECKED_ON,
+    };
+  }
+
   /** Composio sign-in link (expires in 10 minutes). The App shows as `needs-sign-in` until it connects. */
   async connectApp(toolkit: string): Promise<AppConnectLink> {
     return rpc(() => this.connectAppImpl(toolkit));
@@ -1644,19 +1779,25 @@ export class UserHub extends Agent<HarnessEnv> {
     return { toolkit, redirectUrl: link.redirectUrl, expiresAt: new Date(nowMs + APP_LINK_TTL_MS).toISOString() };
   }
 
-  /** Sync connection state from Composio. Returns toolkits that became connected now. */
+  /**
+   * Sync connection state from Composio. Returns toolkits that became connected now. An App whose
+   * sign-in expired needs a new sign-in, but only a complete answer can say that. An error changes nothing.
+   */
   async refreshApps(): Promise<{ apps: AppConnection[]; newlyConnected: string[] }> {
     return rpc(() => this.refreshAppsImpl());
   }
 
   private async refreshAppsImpl(): Promise<{ apps: AppConnection[]; newlyConnected: string[] }> {
-    const connected = await this.withSession({}, (c, s) => c.connectedToolkits(s));
+    const askedAt = Date.now();
+    const { connected, complete } = await this.withSession({}, (c, s) => c.connectedToolkits(s));
     const nowMs = Date.now();
     const newlyConnected: string[] = [];
     for (const c of connected) {
       const existing = this.db.select().from(schema.apps).where(eq(schema.apps.toolkit, c.toolkit)).get();
       const name = appName(c.toolkit);
       if (!existing) {
+        // The answer is older than the `Disconnect` of the User.
+        if ((this.disconnectedAt.get(c.toolkit) ?? 0) >= askedAt) continue;
         this.db
           .insert(schema.apps)
           .values({
@@ -1679,6 +1820,16 @@ export class UserHub extends Agent<HarnessEnv> {
         newlyConnected.push(c.toolkit);
       }
     }
+    if (complete) {
+      const active = new Set(connected.map((c) => c.toolkit));
+      for (const app of this.db.select().from(schema.apps).where(eq(schema.apps.status, "connected")).all()) {
+        // An App that connected after the question is not in the answer.
+        if (active.has(app.toolkit) || app.updatedAt >= askedAt) continue;
+        // `connectedAt` stays: it worked before. `updatedAt` stays too, because it is the start of a sign-in.
+        this.db.update(schema.apps).set({ status: "needs-sign-in" }).where(eq(schema.apps.toolkit, app.toolkit)).run();
+        logEvent("info", "apps.sign_in_expired", { userId: this.userId, toolkit: app.toolkit });
+      }
+    }
     return { apps: await this.listApps(), newlyConnected };
   }
 
@@ -1695,6 +1846,7 @@ export class UserHub extends Agent<HarnessEnv> {
       });
     }
     this.db.delete(schema.apps).where(eq(schema.apps.toolkit, toolkit)).run();
+    this.disconnectedAt.set(toolkit, Date.now());
     return this.listApps();
   }
 

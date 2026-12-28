@@ -13,13 +13,13 @@ import {
   useApprovals,
   useBots,
   useBotSettings,
-  useDelegations,
   useLiveInvalidation,
   useMcpServers,
   useMe,
   useModelSlots,
   useMoveTask,
   useOnboarding,
+  useOpenHandoffs,
   useSignIn,
   useSignOut,
   useTask,
@@ -104,7 +104,7 @@ describe("401 query gating", () => {
       useModelSlots();
       useVendors();
       useMcpServers();
-      useDelegations("chief-of-staff", { refetchInterval: 100 });
+      useOpenHandoffs(["chief-of-staff"], "");
       return <span>panel</span>;
     }
 

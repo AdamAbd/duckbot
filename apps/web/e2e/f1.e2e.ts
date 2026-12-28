@@ -560,12 +560,16 @@ describe("F1 web app", () => {
     const host = new URL(servers.fakeUrl).host;
     const key = { name: "COMPOSIO_API_KEY", kind: "composio-key", vendor: null, value: "ck-e2e-fake-composio-0002" };
     const binding = { host, header: "x-api-key", scheme: "" };
-    expect(request("POST", "/api/vault/secrets", { ...key, binding })).toBe(201);
+    // The fake Composio runs in this process, and a browser call blocks it. So do not wait in the page.
+    // The server tests the key with it before the Vault gets the key.
+    a.js(
+      `(fetch("/api/vault/secrets", { method: "POST", headers: { "content-type": "application/json" }, body: ${JSON.stringify(JSON.stringify({ ...key, binding }))} }).then((r) => { window.__key = r.status; }), true)`,
+    );
+    await vi.waitFor(() => expect(a.js("window.__key ?? null")).toBe(201), { timeout: 30_000, interval: 300 });
     await fetch(`${servers.fakeUrl}/__fake/composio/connect`, {
       method: "POST",
       body: JSON.stringify({ toolkit: "github" }),
     });
-    // The fake Composio runs in this process, and a browser call blocks it. So do not wait in the page.
     a.js(`(fetch("/api/apps/refresh", { method: "POST" }).then((r) => { window.__refresh = r.status; }), true)`);
     await vi.waitFor(() => expect(a.js("window.__refresh ?? null")).toBe(200), { timeout: 30_000, interval: 300 });
     a.clickButton("Approve", { last: true });

@@ -92,7 +92,11 @@ function OpenSettings({
         title={text(page.title, params)}
         description={text(page.description, params)}
         pageKey={`${tab.id}/${tab.pages.indexOf(page)}`}
-        onBack={page === tab.pages[0] ? undefined : () => open(page.back ?? {})}
+        onBack={
+          page === tab.pages[0]
+            ? undefined
+            : () => open((typeof page.back === "function" ? page.back(params) : page.back) ?? {})
+        }
         action={action ?? undefined}
         actionVariant={action?.variant}
         bottomBar={page.BottomBar ? <page.BottomBar params={params} open={open} /> : undefined}

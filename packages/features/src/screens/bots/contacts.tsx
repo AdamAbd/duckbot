@@ -14,7 +14,7 @@ import {
   type GroupView,
   type MemberBot,
 } from "@duckbot/domain";
-import type { DuckCharacter, SidebarItem } from "@duckbot/ui";
+import type { BotTint, DuckCharacter, SidebarItem } from "@duckbot/ui";
 import { useEffect, useRef } from "react";
 import { useUserText } from "../../app/config";
 import { homePath, useSession } from "../../app/session";
@@ -22,6 +22,16 @@ import { useNavigation } from "../../navigation";
 
 export function botCharacter(bot: Pick<Bot, "character"> | Pick<MemberBot, "character"> | undefined): DuckCharacter {
   return bot?.character ?? "chief-of-staff";
+}
+
+/**
+ * The saved Bot Tint by Bot ID, for Groups and Channels only. It comes from the Bot list and not from the members,
+ * so a Bot has the same tint in each conversation. A deleted Bot has none, and its bubbles are grey.
+ */
+export function useBotTints(): (botId: string) => BotTint | undefined {
+  const bots = useBots().data;
+  const session = useSession().me?.bots;
+  return (botId) => (bots ?? session)?.find((b) => b.id === botId)?.tint;
 }
 
 /** Two ducks for a Group row: the first two members (one duck repeats for a one-Bot list). */

@@ -138,7 +138,7 @@ describe("SettingsHost", () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(60_000);
       });
-      expect(screen.getByText("This review ended")).toBeTruthy();
+      expect(screen.getByText("Skill review expired")).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Install" })).toBeNull();
     } finally {
       vi.useRealTimers();
@@ -154,13 +154,13 @@ describe("SettingsHost", () => {
         </MemoryNavigation>
       </Providers>,
     );
-    expect(await screen.findByText("This review ended")).toBeTruthy();
+    expect(await screen.findByText("Skill review expired")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Install" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Add Skill" }));
-    await waitFor(() => expect(screen.queryByText("This review ended")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Skill review expired")).toBeNull());
   });
 
-  it("opens Vault without a render loop and the header action still works (D13)", async () => {
+  it("opens Vault without a render loop, and `+` works (D13)", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const client = fakeClient({
       listSecrets: async () => [],
@@ -408,45 +408,6 @@ it("counts the Runs of a Coding Agent chat but shows no key row for it", () => {
   );
   expect(rows.vendors.map((v) => v.id)).toEqual(["vendor-openai"]);
   expect(rows.bots).toMatchObject([{ title: "Chief of Staff", description: "2 runs this week" }]);
-});
-
-it("shows the Desktop check time and saves the warning preference", async () => {
-  const prefs = { usageWarning: false, needsYou: true, doneWhileAway: false };
-  const updateNotificationSettings = vi.fn(async (patch) => ({ ...prefs, ...patch }));
-  const client = fakeClient({
-    me: async () => ({ user: USER, bots: [BOT] }),
-    listBots: async () => [BOT],
-    getUsage: async () => ({
-      bots: { days: [], rows: [] },
-      codingAgents: {
-        source: "desktop-statusline",
-        status: "ok",
-        snapshots: [
-          {
-            desktopId: "desk",
-            agent: "codex",
-            fiveHourPercent: 80,
-            sevenDayPercent: null,
-            checkedAt: "2026-03-10T09:12:00Z",
-          },
-        ],
-      },
-    }),
-    getNotificationSettings: async () => prefs,
-    updateNotificationSettings,
-  });
-  render(
-    <Providers client={client}>
-      <MemoryNavigation initial="/?settings=usage">
-        <SettingsHost />
-      </MemoryNavigation>
-    </Providers>,
-  );
-  expect(await screen.findByText(/80% used · checked 16:12/)).toBeTruthy();
-  const warning = await screen.findByRole("switch", { name: "Warn me at 80%" });
-  fireEvent.click(warning);
-  await waitFor(() => expect(warning.getAttribute("aria-checked")).toBe("true"));
-  expect(updateNotificationSettings).toHaveBeenCalledWith({ usageWarning: true });
 });
 
 describe("the Settings shell", () => {

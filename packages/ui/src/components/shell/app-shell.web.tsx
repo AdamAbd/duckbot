@@ -88,7 +88,7 @@ export function RightPanel({
       data-testid={testId}
       aria-label={label}
       className={cn(
-        "flex h-full w-panel shrink-0 flex-col overflow-clip bg-background outline-none max-lg:w-auto max-lg:min-w-0 max-lg:flex-1 md:rounded-2xl md:border",
+        "relative flex h-full w-panel shrink-0 flex-col overflow-clip bg-background outline-none max-lg:w-auto max-lg:min-w-0 max-lg:flex-1 md:rounded-2xl md:border",
         className,
       )}
     >

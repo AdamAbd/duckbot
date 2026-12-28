@@ -64,13 +64,13 @@ All paths are relative to the API origin. `:bot` is a Bot slug. The server resol
 | `applyOnboarding` | `POST /api/onboarding` | `choose-model`, `connect-email-calendar`, `google-sign-in`, `skip`. |
 | `listSecrets` | `GET /api/vault/secrets` | Secret metadata only. Never values. |
 | `saveSecret` | `POST /api/vault/secrets` | Write a Secret (or answer a card with `requestId`). The value is write-only. The Workers AI card also sends `accountId`. |
-| `deleteSecret` | `DELETE /api/vault/secrets/:id` | Delete a Secret. |
+| `deleteSecret` | `DELETE /api/vault/secrets/:id` | Delete a Secret, also in Infisical. If Infisical fails, the Secret stays. `keepValue=1` removes only the row. |
 | `createSecretRequest` | `POST /api/vault/requests` | Open a host-plus-header bound `request_secret` card. |
 | `getSecretRequest` | `GET /api/vault/requests/:id` | Masked `request_secret` card. |
 | `cancelSecretRequest` | `POST /api/vault/requests/:id/cancel` | `Not now`: cancel a card and tell the Bot. The answer is the card. If another Surface answered first, its status is that answer. |
 | `getVaultStatus` | `GET /api/vault/status` | Default backend and the Infisical connection. |
 | `connectInfisical` | `PUT /api/vault/infisical` | Connect Infisical (Universal Auth). The client secret is write-only. |
-| `disconnectInfisical` | `DELETE /api/vault/infisical` | Disconnect (`409` while Secrets live there). |
+| `disconnectInfisical` | `DELETE /api/vault/infisical` | Delete the sign-in data without a call to Infisical. Its Secrets stay as `available: false`. |
 | `setVaultDefault` | `PUT /api/vault/default` | `built-in` or `infisical` for new Secrets. |
 | `getModelSlots` | `GET /api/settings/models` | Main, Background, and Backup Model Slots. |
 | `setModelSlots` | `PUT /api/settings/models` | Replace Model Slots. Each vendor needs a saved Model BYOK Key. |
@@ -79,6 +79,7 @@ All paths are relative to the API origin. `:bot` is a Bot slug. The server resol
 | `updateVendor` | `PATCH /api/settings/vendors/:vendor` | Change models or base URL. |
 | `removeVendor` | `DELETE /api/settings/vendors/:vendor` | Remove a vendor and its key (`409` while a slot uses it). |
 | `listApps` | `GET /api/apps` | Composio BYOK: `configured`, catalog, connections. |
+| `getApp` | `GET /api/apps/:toolkit` | What one App can do, by Action Class. It needs no Composio Key. |
 | `refreshApps` | `POST /api/apps/refresh` | Sync connections (call after the sign-in tab closes). The first App moves Bots out of read-only. |
 | `connectApp` | `POST /api/apps/:toolkit/connect` | Sign-in link (10 minutes). Open it in the system browser. |
 | `disconnectApp` | `DELETE /api/apps/:toolkit` | Disconnect one App. |
@@ -90,8 +91,10 @@ All paths are relative to the API origin. `:bot` is a Bot slug. The server resol
 | `refreshMcpServer` | `POST /api/mcp/:id/refresh` | Discover tools again. |
 | `removeMcpServer` | `DELETE /api/mcp/:id` | Remove a server. |
 | `listSkills` | `GET /api/skills` | Installed Skills (pinned commit SHA). |
+| `listSkillUpdates` | `GET /api/skill-updates` | Newer versions of installed Skills. GitHub gets at most one check for each Skill in 6 hours. |
+| `readSkillFile` | `GET /api/skills/:slug/file?path=` | One file of an installed Skill as plain text. |
 | `reviewSkill` | `POST /api/skills/review` | Fetch from GitHub or skills.sh. Returns every file for review (1 hour). |
-| `installSkill` | `POST /api/skills` | Install exactly the reviewed files at the pinned SHA. A review works once. |
+| `installSkill` | `POST /api/skills` | Install exactly the reviewed files at the pinned SHA. A review works once. `409` when the installed Skill changed after the review. |
 | `reviewSkillUpdate` | `POST /api/skills/:slug/review-update` | Review the newest commit before an update. |
 | `removeSkill` | `DELETE /api/skills/:slug` | Remove a Skill and its files. |
 | `desktopAuthProviders` | `GET /api/auth/desktop/providers` | List the sign-in providers that Desktop can use without a session. |
@@ -150,15 +153,17 @@ M5 (Multi-Bot) and M6 (Group and Channel). Group and Channel ids come from the s
 | `shareLongTerm` | `PATCH /api/bots/:bot/memory/long-term/:id` | `{ shared: true }` copies one Long-term Memory to every Bot. Profile is always shared. |
 | `listGroups` / `createGroup` | `GET` / `POST /api/groups` | Groups. A Group has two or more Bots, a lead, a Responder Mode, and a Round Limit. |
 | `getGroup` / `updateGroup` / `deleteGroup` | `GET` / `PATCH` / `DELETE /api/groups/:group` | Rename, members, lead, Responder Mode (`lead`, `auto`, `all`, `mention`), Round Limit (1 to 20), archive. An archive stops the replies that are active, and each new message returns `409`. |
-| `groupState` | `GET /api/groups/:group/state` | Messages, round count, `roundLimitReached`, working Bots. |
-| `postGroupMessage` | `POST /api/groups/:group/messages` | A User message. It is saved before the answer. `409` when the Group is archived. See [idempotency key](#idempotency-key). |
+| `groupState` | `GET /api/groups/:group/state` | Messages, round count, `roundLimitReached`, working Bots, and the Bots that reply next. |
+| `uploadGroupFile` / `groupFile` / `removeGroupFile` | `POST` / `GET` / `DELETE /api/groups/:group/attachments` | Files of a Group. Use `uploadChatFile`, `chatFile`, and `removeChatFile` with `group:<id>` in place of the Bot. |
+| `postGroupMessage` | `POST /api/groups/:group/messages` | A User message with text, up to four `attachments`, or both. A file that is not in this Group returns `400`. It is saved before the answer. `409` when the Group is archived. See [idempotency key](#idempotency-key). |
 | `continueGroup` / `summarizeGroup` | `POST /api/groups/:group/continue`, `POST /api/groups/:group/summary` | Round Limit card: `Continue` (3 more rounds) and `Request summary` (the lead answers). |
 | `groupWsTicket` | `POST /api/groups/:group/ws-ticket` | Ticket for bearer clients. |
 | `listChannels` / `createChannel` | `GET` / `POST /api/channels` | Channels (`#slug`). The Chief of Staff posts the welcome Thread. |
 | `getChannel` / `updateChannel` / `deleteChannel` | `GET` / `PATCH` / `DELETE /api/channels/:channel` | Rename, description, members, archive. A new name keeps the address (`slug`) of the Channel. An archive stops new posts, as in a Group. |
 | `channelState` | `GET /api/channels/:channel/state` | Opening messages with Reply Summary and labels, working Bots. |
-| `postThread` / `getThread` | `POST /api/channels/:channel/threads`, `GET /api/channels/:channel/threads/:thread` | New Thread (Markdown, `key=value` labels, attachments). One Thread with its replies. `postThread` accepts an [idempotency key](#idempotency-key). |
-| `postReply` | `POST /api/channels/:channel/threads/:thread/replies` | A User reply. It is saved before the answer. Accepts an [idempotency key](#idempotency-key). |
+| `uploadChannelFile` / `channelFile` / `removeChannelFile` | `POST` / `GET` / `DELETE /api/channels/:channel/attachments` | Files of a Channel and its Threads. Use the same methods with `channel:<slug>`. |
+| `postThread` / `getThread` | `POST /api/channels/:channel/threads`, `GET /api/channels/:channel/threads/:thread` | New Thread (Markdown, `key=value` labels, up to four `attachments` of this Channel). One Thread with its replies. `postThread` accepts an [idempotency key](#idempotency-key). |
+| `postReply` | `POST /api/channels/:channel/threads/:thread/replies` | A User reply, also with `attachments`. It is saved before the answer. Accepts an [idempotency key](#idempotency-key). |
 | `setThreadLabels` | `PUT /api/channels/:channel/threads/:thread/labels` | Labels. A change fires the `label-change` Channel Trigger. |
 | `continueThread` | `POST /api/channels/:channel/threads/:thread/continue` | Round Limit notice in a Thread. |
 | `setChannelSubscriptions` | `PUT /api/channels/:channel/members/:member/subscriptions` | Channel Triggers a Bot wakes on: `new-thread`, `label-change`, `task-ready`. |
@@ -169,8 +174,8 @@ M5 (Multi-Bot) and M6 (Group and Channel). Group and Channel ids come from the s
 
 `postGroupMessage`, `postThread`, `postReply`, and `linkTaskThread` accept an optional `idempotencyKey` (8 to 64 letters, digits, `_`, or `-`). The client makes one key for each message and sends it again with each retry. The Durable Object stores the key with the message.
 
-- A second request with the same key and the same text succeeds. It saves no message and wakes no Bot.
-- The same key with another text or another Thread returns `409`.
+- A second request with the same key, the same text, and the same files succeeds. It saves no message and wakes no Bot.
+- The same key with another text, other files, or another Thread returns `409`.
 
 M7 (Kanban and MCP Control Plane). Tasks stay in the Durable Object of their Bot. The server finds a Task by its id across the Bots of the User. The Bot that owns the Task applies the Lease rules, so one claim wins and the others get `409`.
 
@@ -229,7 +234,7 @@ Linking does not start the Computer. A Run can start it later.
 
 M3: `useComputers` (polls presence every 15 s), `useComputerAction`, `useConfirmPairing`, `useRevokeDesktop`, `useDetectDesktopAgents`, `useCodingRuns`, `useCodingRun`, `useStartCodingRun`, `useStopCodingRun`, `useLiveCodingRun(bot, runId, store)` (stored output plus live `duckbot.coding-output` chunks, in `seq` order).
 
-M5/M6: `useCreateBot`, `useUpdateBot`, `useDeleteBot`, `usePauseBot`, `useDelegations(bot, { refetchInterval? })`, `useDelegationAction`, `useShareLongTerm`, `useGroups`, `useGroupState`, `useCreateGroup`, `useUpdateGroup`, `useDeleteGroup`, `usePostGroupMessage`, `useGroupRoundActions` (`continueRounds`, `requestSummary`), `useChannels`, `useChannelState`, `useThread(channel, thread | null)`, `useCreateChannel`, `useUpdateChannel`, `useDeleteChannel`, `usePostThread`, `usePostReply`, `useSetThreadLabels`, `useContinueThread`, `useSetChannelSubscriptions`, `useReports`, `useRevokeReport`, `useSurfaceLive(kind, key)` (opens the Group or Channel socket, refetches on each event, reconnects after 2 s).
+M5/M6: `useCreateBot`, `useUpdateBot`, `useDeleteBot`, `usePauseBot`, `useOpenHandoffs(bots, workKey)`, `useDelegationAction`, `useShareLongTerm`, `useGroups`, `useGroupState`, `useCreateGroup`, `useUpdateGroup`, `useDeleteGroup`, `usePostGroupMessage`, `useGroupRoundActions` (`continueRounds`, `requestSummary`), `useChannels`, `useChannelState`, `useThread(channel, thread | null)`, `useCreateChannel`, `useUpdateChannel`, `useDeleteChannel`, `usePostThread`, `usePostReply`, `useSetThreadLabels`, `useContinueThread`, `useSetChannelSubscriptions`, `useReports`, `useRevokeReport`, `useSurfaceLive(kind, key)` (opens the Group or Channel socket, refetches on each event, reconnects after 2 s).
 
 M7: `useTasks(query, { refetchInterval? })` (`label` filter), `useTask(task | null)`, `useCreateTask`, `useMoveTask` (moves the card at once and rolls back when the server refuses), `useUpdateTask`, `useReleaseTask`, `useLinkTaskThread`, `useUnlinkTaskThread`, `useAgents`, `useRevokeAgent`, `useConsentInfo`, `useDecideConsent`. Helper: `signedOAuthQuery(search)` (the signed query of a sign-in or consent page; the client `signInEmail` with `oauthQuery` continues an agent's authorization and returns `{ url }`).
 

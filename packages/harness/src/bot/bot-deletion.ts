@@ -8,6 +8,7 @@ import type { GroupDO } from "../groups/group-do";
 import { codedError } from "../hub/errors";
 import { errorFields, logEvent } from "../observability/log";
 import type { DesktopRelay } from "../relay/desktop-relay";
+import { deleteStoredFiles } from "../surfaces/stored-files";
 import type { BotAgent } from "./bot-agent";
 
 /**
@@ -215,12 +216,7 @@ export class BotDeletions {
       const { userId } = this.p;
       // The trailing slash keeps `bot_1` apart from `bot_10`.
       for (const prefix of [chatFileKey(userId, botId, ""), `archive/${userId}/${botId}/`]) {
-        for (;;) {
-          // No cursor: each pass deletes what it listed, so the first page is always the rest.
-          const { objects } = await R2.list({ prefix });
-          if (objects.length === 0) break;
-          await R2.delete(objects.map((o) => o.key));
-        }
+        await deleteStoredFiles(R2, prefix);
       }
       const reports = await this.sql(
         "SELECT r2_key AS key FROM reports WHERE user_id = ?1 AND bot_id = ?2",

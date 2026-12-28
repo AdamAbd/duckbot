@@ -1,10 +1,15 @@
 import {
   isNothingToReport,
   parseMentions,
+  splitChatFiles,
+  withChatFiles,
+  withoutFileNames,
+  type ChatFileState,
   type GroupMessage,
   type GroupState,
   type GroupView,
   type MemberBot,
+  type SentChatFile,
   type SurfaceCard,
 } from "@duckbot/domain";
 import * as schema from "@duckbot/db/group";
@@ -12,9 +17,11 @@ import { asc, eq, sql } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { errorFields, logEvent } from "../observability/log";
 import {
+  fileStatesOf,
   firstLine,
+  mergeFileStates,
   resultCards,
-  transcript,
+  surfacePrompt,
   type StartSurfaceRunInput,
   type StartSurfaceRunResult,
   type SurfaceRunEvent,
@@ -63,6 +70,8 @@ const STATE = {
   reached: "roundLimitReached",
   /** Names of Bots that left, by id: their messages stay with the name. */
   former: "formerNames",
+  /** Files that a Bot could not read in full, by file id. */
+  files: "fileStates",
 } as const;
 
 export const SUMMARY_PROMPT = "Summarize the discussion so far in a few short lines for the User.";
@@ -206,12 +215,14 @@ export class GroupEngine {
   messages(): GroupMessage[] {
     const config = this.config();
     const former = this.former();
+    const states = this.get<Record<string, ChatFileState>>(STATE.files, {});
     const isMember = (id: string | null) => config?.group.members.some((m) => m.id === id) ?? false;
     return this.db
       .select()
       .from(schema.messages)
       .orderBy(asc(schema.messages.seq))
       .all()
+      .map((r) => ({ ...r, ...(r.authorKind === "user" ? splitChatFiles(r.text) : { files: [] }) }))
       .map((r) => ({
         id: r.id,
         groupId: config?.group.id ?? "",
@@ -226,6 +237,8 @@ export class GroupEngine {
               ? { kind: "user" as const }
               : { kind: "system" as const },
         text: r.text,
+        attachments: r.files,
+        ...fileStatesOf(r.files, states),
         kind: r.kind,
         cards: (r.cards as SurfaceCard[]) ?? [],
         chips: (r.chips as string[]) ?? [],
@@ -251,20 +264,27 @@ export class GroupEngine {
           step: w.step,
           startedAt: new Date(w.startedAt).toISOString(),
         })),
+      next: this.db
+        .select()
+        .from(schema.queue)
+        .orderBy(asc(schema.queue.seq))
+        .all()
+        .map((q) => q.botId),
     };
   }
 
   // ------------------------------------------------------------ User input
 
-  async userMessage(text: string, idempotencyKey?: string): Promise<void> {
-    if (this.saveUserMessage(text, idempotencyKey)) await this.answerUser(text);
+  async userMessage(text: string, idempotencyKey?: string, files: readonly SentChatFile[] = []): Promise<void> {
+    if (this.saveUserMessage(text, idempotencyKey, files)) await this.answerUser(text, files);
   }
 
   /**
    * Save the message before the server answers. False: a message with this key exists, so this is
    * a retry after a lost answer and no Bot must reply again.
    */
-  saveUserMessage(text: string, idempotencyKey?: string): boolean {
+  saveUserMessage(message: string, idempotencyKey?: string, files: readonly SentChatFile[] = []): boolean {
+    const text = withChatFiles(message, files);
     const saved = idempotencyKey
       ? this.db.select().from(schema.messages).where(eq(schema.messages.idempotencyKey, idempotencyKey)).get()
       : undefined;
@@ -283,11 +303,11 @@ export class GroupEngine {
   }
 
   /** Wake the Bots that the Responder Mode selects for a saved User message. */
-  async answerUser(text: string): Promise<void> {
+  async answerUser(text: string, files: readonly SentChatFile[] = []): Promise<void> {
     const config = this.requireConfig();
     const { group } = config;
     const members = group.members;
-    const mentioned = parseMentions(text, members);
+    const mentioned = parseMentions(withoutFileNames(text, files), members);
     const lead = group.leadBotId ?? members[0]?.id ?? null;
     let responders: string[] = [];
     let chain = true;
@@ -305,7 +325,8 @@ export class GroupEngine {
       case "auto": {
         if (mentioned.length > 0) responders = mentioned;
         else {
-          const slugs = await this.ports.route(text, members).catch(() => null);
+          const topic = text || `Attached files: ${files.map((f) => f.name).join(", ")}`;
+          const slugs = await this.ports.route(topic, members).catch(() => null);
           const picked = (slugs ?? []).map((s) => members.find((m) => m.slug === s)?.id).filter(Boolean) as string[];
           responders = picked.length > 0 ? picked : lead ? [lead] : [];
         }
@@ -322,25 +343,37 @@ export class GroupEngine {
   /** Round Limit card: `Continue 3 rounds`. Bots go on from the last reply (mentions, else the lead). */
   async continueRounds(rounds: number): Promise<void> {
     const config = this.requireOpen();
+    // A second click or a retry: the User selected an action already.
+    if (!this.get<boolean>(STATE.reached, false)) return;
     this.set(STATE.extra, this.get<number>(STATE.extra, 0) + rounds);
     this.set(STATE.reached, false);
     const last = [...this.messages()].reverse().find((m) => m.author.kind === "bot" && m.kind === "normal");
     const author = last?.author.kind === "bot" ? last.author.botId : null;
     const next = last ? parseMentions(last.text, config.group.members).filter((id) => id !== author) : [];
-    const targets = next.length > 0 ? next : config.group.leadBotId ? [config.group.leadBotId] : [];
+    const lead = config.group.leadBotId ?? config.group.members[0]?.id;
+    const targets = next.length > 0 ? next : lead ? [lead] : [];
     for (const botId of targets) this.enqueue(botId, "reply", config.group.responderMode !== "all");
     this.ports.changed();
     await this.pump();
   }
 
-  /** Round Limit card: `Request summary`. One lead reply beyond the limit, no chaining. */
+  /** Round Limit card: `Request summary`. One reply of the lead, else of the next Bot that can reply. No chaining. */
   async requestSummary(): Promise<void> {
     const config = this.requireOpen();
+    if (!this.get<boolean>(STATE.reached, false)) return;
     this.set(STATE.reached, false);
-    const lead = config.group.leadBotId ?? config.group.members[0]?.id;
-    if (lead) this.enqueue(lead, "summary", false);
+    this.enqueueSummary(config);
     this.ports.changed();
     await this.pump();
+  }
+
+  /** The next Bot for a summary, when `after` cannot give it: the lead first, then the other members. */
+  private enqueueSummary(config: GroupConfig, after?: string): void {
+    const ids = config.group.members.map((m) => m.id);
+    const lead = config.group.leadBotId;
+    const order = lead ? [lead, ...ids.filter((id) => id !== lead)] : ids;
+    const botId = order[after ? order.indexOf(after) + 1 : 0];
+    if (botId) this.enqueue(botId, "summary", false);
   }
 
   private enqueue(botId: string, purpose: "reply" | "summary", chain: boolean): void {
@@ -393,6 +426,8 @@ export class GroupEngine {
         .startRun(bot.id, { ...this.runInput(config, bot, next.purpose), runId })
         .catch((error: unknown): StartSurfaceRunResult => {
           logEvent("warn", "group.start_failed", { groupId: config.group.id, botId: bot.id, ...errorFields(error) });
+          // The Bot can have the work although its answer is lost.
+          this.ports.stopRun(bot.id, runId);
           return { status: "run-limit", runId };
         });
       if (result.status !== "started") {
@@ -404,6 +439,7 @@ export class GroupEngine {
           text: result.status === "paused" ? `${bot.name} is paused.` : `${bot.name} reached its daily Run limit.`,
           kind: "notice",
         });
+        if (next.purpose === "summary") this.enqueueSummary(config, bot.id);
         this.ports.changed();
         continue;
       }
@@ -443,7 +479,9 @@ export class GroupEngine {
         : m.author.kind === "bot"
           ? (group.members.find((b) => b.id === (m.author as { botId: string }).botId)?.name ?? m.author.name ?? "Bot")
           : "Group";
-    const lines = all.slice(Math.max(from, all.length - 30)).map((m) => ({ speaker: name(m), text: m.text }));
+    const lines = all
+      .slice(Math.max(from, all.length - 30))
+      .map((m) => ({ speaker: name(m), text: m.text, files: m.attachments }));
     const others = group.members.filter((m) => m.id !== bot.id);
     const system = [
       `You are ${bot.name} in the Group "${group.name}" with the User and ${others.map((o) => `${o.name} (@${o.slug})`).join(", ")}.`,
@@ -453,12 +491,12 @@ export class GroupEngine {
     ]
       .filter(Boolean)
       .join(" ");
-    const body = transcript(lines);
     return {
       kind: "group",
       targetId: group.id,
       threadId: `group:${group.id}`,
-      prompt: purpose === "summary" ? `${body}\n\n${SUMMARY_PROMPT}` : body || "The User opened the Group.",
+      prompt:
+        surfacePrompt(lines, purpose === "summary" ? { after: SUMMARY_PROMPT } : {}) || "The User opened the Group.",
       systemPrompt: system,
       meta: { purpose },
     };
@@ -469,6 +507,14 @@ export class GroupEngine {
   async botEvent(event: SurfaceRunEvent): Promise<void> {
     const config = this.config();
     if (!config) return;
+    if (event.type === "files") {
+      const saved = this.get<Record<string, ChatFileState>>(STATE.files, {});
+      const states = mergeFileStates(saved, event.states);
+      if (JSON.stringify(states) === JSON.stringify(saved)) return;
+      this.set(STATE.files, states);
+      this.ports.changed();
+      return;
+    }
     const work = this.db.select().from(schema.work).where(eq(schema.work.runId, event.runId)).get();
     if (!work) return;
     switch (event.type) {

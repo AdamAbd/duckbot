@@ -6,16 +6,17 @@ import { PairDesktop } from "../computer";
 import { providerProblem, vendorLabel } from "./catalog";
 import { AccountPage, NotificationsSection } from "./pages/account";
 import { AddProviderPage } from "./pages/add-provider";
+import { AppDetailsPage } from "./pages/app";
 import { AppsPage, ConnectedAppsPage } from "./pages/apps";
 import { ComputersPage } from "./pages/computers";
 import { GeneralPage } from "./pages/general";
 import { AddMcpPage, McpReviewPage } from "./pages/mcp";
 import { ModelsBar, ModelsPage } from "./pages/models";
 import { ProviderPage } from "./pages/provider";
-import { AddSkillPage, SkillReviewPage, SkillsPage, skillReviewKey } from "./pages/skills";
+import { AddSkillPage, SkillPage, SkillReviewPage, SkillsPage, skillReviewKey } from "./pages/skills";
 import { UsagePage } from "./pages/usage";
 import { VaultPage } from "./pages/vault";
-import { useCached, type SettingsParams, type SettingsTab } from "./settings-tab";
+import { useCached, type SettingsPage, type SettingsParams, type SettingsTab } from "./settings-tab";
 
 /** `1 key missing`, `2 keys missing`. */
 const count = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
@@ -81,7 +82,8 @@ function McpTitle({ params }: { params: SettingsParams }) {
 }
 
 function SkillReviewTitle({ params }: { params: SettingsParams }) {
-  return useQueryClient().getQueryData<SkillReview>(skillReviewKey(params["review"]!))?.name ?? "Review";
+  const slug = params["skill"] ?? params["review"]!;
+  return useQueryClient().getQueryData<SkillReview>(skillReviewKey(slug))?.name ?? "Review";
 }
 
 const PairDescription = () =>
@@ -91,6 +93,20 @@ const PairDescription = () =>
 
 /** Not `view`: the Bot Panel and Tasks have a parameter with that name on the page below Settings. */
 const CONNECTED_APPS = { show: "connected" };
+
+/** One App. Back goes to the list that opened it. */
+const appDetails = (from: SettingsParams): SettingsPage => ({
+  when: { ...from, app: true },
+  back: from,
+  Page: ({ params, open }) => (
+    <AppDetailsPage
+      key={params["app"]}
+      toolkit={params["app"]!}
+      onBrowse={() => open({})}
+      onOpenVault={() => open({}, { tab: "vault" })}
+    />
+  ),
+});
 
 /**
  * All Settings tabs, in the order of the design (Figma 09.01 G1 and 09.04 M1). A tab is here only
@@ -149,10 +165,10 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     label: "Usage",
     description: "What your Bots used and what your coding agents have left.",
     icon: Gauge,
-    pages: [{ Page: UsagePage }],
+    pages: [{ Page: ({ open }) => <UsagePage onPair={() => open({ pair: "desktop" }, { tab: "computers" })} /> }],
     settings: [
-      { label: "Coding agents", words: ["limits"] },
-      { label: "Warn me at 80%", words: ["limits"] },
+      { label: "Limits", words: ["Coding Agent", "percent left"] },
+      { label: "Warn me at 20% left", words: ["limits"] },
     ],
   },
   {
@@ -217,10 +233,13 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
             q={params["q"] ?? ""}
             onQueryChange={(q) => open({ q }, { replace: true })}
             onAddCustom={() => open({ add: "mcp" })}
+            onOpenApp={(app) => open({ app })}
             onOpenConnected={() => open(CONNECTED_APPS)}
           />
         ),
       },
+      appDetails(CONNECTED_APPS),
+      appDetails({}),
       {
         when: CONNECTED_APPS,
         reads: ["q"],
@@ -231,6 +250,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
             q={params["q"] ?? ""}
             onQueryChange={(q) => open({ ...CONNECTED_APPS, q }, { replace: true })}
             onAddCustom={() => open({ add: "mcp" })}
+            onOpenApp={(app) => open({ ...CONNECTED_APPS, app })}
             onOpenMcp={(mcp) => open({ mcp })}
             onBrowse={() => open({})}
           />
@@ -268,8 +288,41 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     useStatus: useSkillsStatus,
     pages: [
       {
-        Page: ({ open }) => (
-          <SkillsPage onAdd={() => open({ add: "skill" })} onReview={(review) => open({ add: "skill", review })} />
+        reads: ["q"],
+        fill: true,
+        Page: ({ params, open }) => (
+          <SkillsPage
+            q={params["q"] ?? ""}
+            onQueryChange={(q) => open({ q }, { replace: true })}
+            onAdd={() => open({ add: "skill" })}
+            onOpen={(skill) => open({ skill })}
+            onReview={(review) => open({ add: "skill", review })}
+            onReviewUpdate={(skill) => open({ skill, review: "update" })}
+          />
+        ),
+      },
+      {
+        when: { skill: true, review: "update" },
+        title: SkillReviewTitle,
+        description: "Check what changed before you update it.",
+        back: ({ skill }) => ({ skill: skill! }),
+        Page: ({ params, open }) => (
+          <SkillReviewPage
+            slug={params["skill"]!}
+            onRestart={() => open({ add: "skill" }, { replace: true })}
+            onInstalled={() => open({ skill: params["skill"]! }, { replace: true })}
+          />
+        ),
+      },
+      {
+        when: { skill: true },
+        Page: ({ params, open }) => (
+          <SkillPage
+            key={params["skill"]}
+            slug={params["skill"]!}
+            onReview={(skill) => open({ skill, review: "update" })}
+            onLeave={() => open({}, { replace: true })}
+          />
         ),
       },
       {
@@ -301,7 +354,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     description: "Keys your Bots use. Bots never see the values.",
     icon: KeyRound,
     useStatus: useVaultStatus,
-    pages: [{ Page: () => <VaultPage /> }],
+    pages: [{ fill: true, Page: () => <VaultPage /> }],
     settings: [
       { label: "Secrets", words: ["keys", "tokens"] },
       { label: "Secret manager", words: ["Infisical"] },

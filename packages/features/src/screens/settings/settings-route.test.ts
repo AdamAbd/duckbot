@@ -49,6 +49,13 @@ describe("Settings Modal address (routes.md)", () => {
     ]);
     expect(applyParams("?view=board&settings=apps&show=connected", closedSettingsParams())).toBe("?view=board");
     expect(detail("settings=apps&mcp=m1")).toEqual(["apps", { mcp: true }, { mcp: "m1" }]);
+    const updateReview = resolveSettings(
+      new URLSearchParams("settings=skills&skill=w&review=update"),
+      "",
+      settingsTabs(false),
+    );
+    expect(updateReview.params).toEqual({ skill: "w", review: "update" });
+    expect(detail("settings=skills&skill=weekly")).toEqual(["skills", { skill: true }, { skill: "weekly" }]);
     expect(detail("settings=skills&add=skill")).toEqual(["skills", { add: "skill" }, { add: "skill" }]);
     expect(detail("settings=skills&add=skill&review=weekly")).toEqual([
       "skills",
@@ -104,6 +111,7 @@ describe("the tab list", () => {
   it("owns each parameter, and each search entry opens a page that exists", () => {
     expect(settingsParamNames().sort()).toEqual([
       "add",
+      "app",
       "mcp",
       "pair",
       "provider",
@@ -111,6 +119,7 @@ describe("the tab list", () => {
       "review",
       "settings",
       "show",
+      "skill",
       "slot",
     ]);
     for (const tab of settingsTabs(true))

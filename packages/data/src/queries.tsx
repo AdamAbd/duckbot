@@ -4,6 +4,7 @@ import {
   notifyManager,
   useMutation,
   useMutationState,
+  useQueries,
   useQuery,
   useQueryClient,
   type QueryClient,
@@ -16,11 +17,13 @@ import type {
   BotSettings,
   ChannelView,
   ConversationKind,
+  Delegation,
   GroupView,
   ModelSlots,
   TaskStatus,
   TaskView,
 } from "@duckbot/domain";
+import { isOpenDelegation } from "@duckbot/domain";
 import { DUCKBOT_EVENTS, parseDuckbotEvent } from "./ws";
 import {
   createContext,
@@ -74,9 +77,12 @@ export const queryKeys = {
   vaultStatus: ["vault", "status"] as const,
   vendors: ["settings", "vendors"] as const,
   apps: ["apps"] as const,
+  app: (toolkit: string) => ["apps", "details", toolkit] as const,
   appsWebhook: ["apps", "webhook"] as const,
   mcp: ["mcp"] as const,
   skills: ["skills"] as const,
+  skillUpdates: ["skills", "updates"] as const,
+  skillFile: (slug: string, commitSha: string, path: string) => ["skills", "file", slug, commitSha, path] as const,
   memory: (bot: string) => ["bots", bot, "memory"] as const,
   profile: (bot: string) => ["bots", bot, "memory", "profile"] as const,
   proposals: (bot: string, status?: string) => ["bots", bot, "memory", "proposals", status ?? "all"] as const,
@@ -354,17 +360,21 @@ export function useSaveSecret() {
   });
 }
 
+/** Everything that shows if a key is there. */
+async function refreshSecretUsers(qc: QueryClient) {
+  const keys = [queryKeys.secrets, queryKeys.computers, queryKeys.vendors, queryKeys.apps];
+  await Promise.all(keys.map((queryKey) => qc.invalidateQueries({ queryKey })));
+}
+
 export function useDeleteSecret() {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => api.deleteSecret(id),
-    onSuccess: async () => {
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: queryKeys.secrets }),
-        qc.invalidateQueries({ queryKey: queryKeys.computers }),
-      ]);
-    },
+    mutationFn: ({ id, keepValue }: { id: string; keepValue?: boolean }) => api.deleteSecret(id, keepValue),
+    // Offline, fail now. A delete that waits would go out later without a click.
+    networkMode: "always",
+    // Also after an error: another Surface can have deleted or disconnected it.
+    onSettled: () => refreshSecretUsers(qc),
   });
 }
 
@@ -577,6 +587,21 @@ export function useBotSettings(bot: string) {
   return useAuthQuery({ queryKey: queryKeys.botSettings(bot), queryFn: () => api.getBotSettings(bot) });
 }
 
+/** The settings of more than one Bot, in the order of `bots`. It uses the same cache as `useBotSettings`. */
+export function useSettingsOfBots(bots: readonly string[]) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  const authAllowed = useAuthAllowed();
+  return useQueries({
+    queries: bots.map((bot) => ({
+      queryKey: queryKeys.botSettings(bot),
+      queryFn: () => api.getBotSettings(bot),
+      enabled: () => authAllowed && isAuthAllowed(qc),
+      retry: resolveAuthRetry(qc, undefined),
+    })),
+  });
+}
+
 function useBotSettingsMutation<B>(
   bot: string,
   fn: (api: ApiClient, body: B) => ReturnType<ApiClient["getBotSettings"]>,
@@ -699,9 +724,11 @@ function useVaultMutation<B>(fn: (api: ApiClient, body: B) => ReturnType<ApiClie
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: B) => fn(api, body),
+    // Offline, fail now. A change that waits would go out later without a click.
+    networkMode: "always",
     onSuccess: async (data) => {
       qc.setQueryData(queryKeys.vaultStatus, data);
-      await qc.invalidateQueries({ queryKey: queryKeys.secrets });
+      await refreshSecretUsers(qc);
     },
   });
 }
@@ -754,6 +781,12 @@ export function useRemoveVendor() {
 export function useApps() {
   const api = useApiClient();
   return useAuthQuery({ queryKey: queryKeys.apps, queryFn: () => api.listApps() });
+}
+
+/** What one App can do, by Action Class. It needs no Composio Key. */
+export function useApp(toolkit: string) {
+  const api = useApiClient();
+  return useAuthQuery({ queryKey: queryKeys.app(toolkit), queryFn: () => api.getApp(toolkit) });
 }
 
 export function useConnectApp() {
@@ -826,6 +859,27 @@ export function useRemoveMcpServer() {
 export function useSkills() {
   const api = useApiClient();
   return useAuthQuery({ queryKey: queryKeys.skills, queryFn: () => api.listSkills() });
+}
+
+/** Newer versions. It is a second request, so a failed check never hides the installed Skills. */
+export function useSkillUpdates() {
+  const api = useApiClient();
+  return useAuthQuery({
+    queryKey: queryKeys.skillUpdates,
+    queryFn: () => api.listSkillUpdates(),
+    staleTime: 30 * 60_000,
+    retry: false,
+  });
+}
+
+export function useSkillFile(slug: string, commitSha: string, path: string, { enabled = true } = {}) {
+  const api = useApiClient();
+  return useAuthQuery({
+    queryKey: queryKeys.skillFile(slug, commitSha, path),
+    queryFn: () => api.readSkillFile(slug, path),
+    enabled,
+    staleTime: Infinity,
+  });
 }
 
 /** Step 1: fetch every file for review (nothing installs yet). */
@@ -1621,13 +1675,35 @@ export function usePauseBot(bot: string) {
   });
 }
 
-export function useDelegations(bot: string, options: { refetchInterval?: number | false } = {}) {
+const HANDOFF_REFRESH_MS = 4000;
+
+/**
+ * The open Handoffs that these Bots started, with the slug of the Bot (`from`). `workKey` changes when their
+ * work changes: then the lists load again. They poll while a Bot works, because it can hand work over at each
+ * moment, and while a list has an open Handoff.
+ */
+export function useOpenHandoffs(bots: readonly string[], workKey: string): Array<Delegation & { from: string }> {
   const api = useApiClient();
-  return useAuthQuery({
-    queryKey: queryKeys.delegations(bot),
-    queryFn: () => api.listDelegations(bot),
-    refetchInterval: options.refetchInterval ?? false,
+  const qc = useQueryClient();
+  const authAllowed = useAuthAllowed();
+  const lists = useQueries({
+    queries: bots.map((bot) => ({
+      queryKey: queryKeys.delegations(bot),
+      queryFn: () => api.listDelegations(bot),
+      enabled: authAllowed,
+      refetchInterval: (query: { state: { data?: Delegation[]; error: unknown } }) =>
+        !isUnauthorizedError(query.state.error) && (workKey !== "" || query.state.data?.some(isOpenDelegation))
+          ? HANDOFF_REFRESH_MS
+          : false,
+    })),
   });
+  const seen = useRef(workKey);
+  useEffect(() => {
+    if (seen.current === workKey) return;
+    seen.current = workKey;
+    void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === "bots" && q.queryKey[2] === "delegations" });
+  }, [workKey, qc]);
+  return lists.flatMap((list, i) => (list.data ?? []).filter(isOpenDelegation).map((d) => ({ ...d, from: bots[i]! })));
 }
 
 /** Handoff `Pause` / `Reassign`. */
@@ -1639,7 +1715,8 @@ export function useDelegationAction(bot: string) {
       const { id, ...body } = args;
       return api.delegationAction(bot, id, body as RouteBody<"delegationAction">);
     },
-    onSuccess: async () => {
+    // Also after an error: the Handoff can have a new state.
+    onSettled: async () => {
       await qc.invalidateQueries({ queryKey: queryKeys.delegations(bot) });
       await qc.invalidateQueries({ queryKey: ["bots", bot, "turns"] });
     },
@@ -1721,7 +1798,8 @@ export function usePostGroupMessage(group: string) {
   const qc = useQueryClient();
   return useMutation({
     ...POST_MESSAGE,
-    mutationFn: (body: RouteBody<"postGroupMessage">) => api.postGroupMessage(group, body.text, body.idempotencyKey),
+    mutationFn: (body: RouteBody<"postGroupMessage">) =>
+      api.postGroupMessage(group, body.text, body.idempotencyKey, body.attachments),
     onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.groupState(group) }),
   });
 }

@@ -63,7 +63,7 @@ async function consentUrl(): Promise<string> {
 }
 
 describe("Skills", () => {
-  it("saves the empty list, Add a Skill, the review, and the installed list", async () => {
+  it("saves the empty list, Add a Skill, the review, the installed list, and one Skill", async () => {
     await s.shoot("19-skills", "skills-empty", { path: settings("skills"), ready: hasText("Skills") });
     const add = { path: settings("skills&add=skill"), ready: hasText("From a GitHub link") };
     await s.shoot("19-skills", "add-skill", add);
@@ -82,6 +82,8 @@ describe("Skills", () => {
     const review = await s.api.reviewSkill({ source: "github", repo: "acme/skills", path: "skills/weekly-review" });
     await s.api.installSkill({ reviewId: review.reviewId });
     await s.shoot("19-skills", "installed", { path: settings("skills"), ready: hasText("Weekly Review") });
+    const details = { path: settings("skills&skill=weekly-review"), ready: hasText("Used by") };
+    await s.shoot("19-skills", "skill-details", details);
   });
 });
 
@@ -156,6 +158,14 @@ describe("Apps and Vault", () => {
     await s.shoot("11-apps-and-vault", "connected-apps", {
       path: settings("apps&show=connected"),
       ready: hasText("Records"),
+    });
+    await s.shoot("11-apps-and-vault", "app-details", {
+      path: settings("apps&app=github"),
+      ready: hasText("Used by"),
+    });
+    await s.shoot("11-apps-and-vault", "app-not-connected", {
+      path: settings("apps&app=notion"),
+      ready: hasText("Public Composio list"),
     });
     await s.shoot("11-apps-and-vault", "app-search", { path: settings("apps&q=lin"), ready: hasText("Linear") });
     await s.shoot("11-apps-and-vault", "add-mcp", { path: settings("apps&add=mcp"), ready: hasText("Server URL") });

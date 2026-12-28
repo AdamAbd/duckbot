@@ -24,6 +24,8 @@ export interface KeepSendingOptions {
   bearer: boolean;
   /** Takes the held message, one time. */
   take: () => ReadyMessage | null;
+  /** Sends the message without a socket. */
+  deliver?: ((message: ReadyMessage) => void) | undefined;
   onEnd: () => void;
 }
 
@@ -39,11 +41,11 @@ export function stopKeeping(userText: UserText, draftKey: string): void {
 
 /**
  * The User left the chat while a message waits for its files. The uploads go on, and the message goes
- * out over its own socket. The draft text stays in the storage until then. A failed upload sends
+ * out over its own socket, or with `deliver`. The draft text stays in the storage until then. A failed upload sends
  * nothing: the files wait here until the User opens the chat again.
  */
 export function keepSending(options: KeepSendingOptions): void {
-  const { uploads, userText, draftKey, api, bot, bearer, take, onEnd } = options;
+  const { uploads, userText, draftKey, api, bot, bearer, take, deliver, onEnd } = options;
   let socket: BotSocket | null = null;
   const sync = () => uploads.setConnected(onlineManager.isOnline());
   const stop = () => {
@@ -72,6 +74,13 @@ export function keepSending(options: KeepSendingOptions): void {
   uploads.setOpen(true);
   uploads.onReady(() => {
     if (socket) return;
+    if (deliver) {
+      if (!userText.isOpen) return;
+      const message = take();
+      stop();
+      if (message) deliver(message);
+      return;
+    }
     const own = new BotSocket({ api, bot, bearer });
     socket = own;
     own.onStatus((status) => {

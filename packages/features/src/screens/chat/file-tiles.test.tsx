@@ -24,8 +24,8 @@ function Files({ files }: { files: ChatFile[] }) {
   const [preview, setPreview] = useState<PreviewFile | null>(null);
   return (
     <>
-      <SentFiles bot="bot" files={files} states={undefined} onOpen={setPreview} />
-      {preview ? <ChatFilePreview bot="bot" file={preview} onClose={() => setPreview(null)} /> : null}
+      <SentFiles place="bot" files={files} states={undefined} onOpen={setPreview} />
+      {preview ? <ChatFilePreview place="bot" file={preview} onClose={() => setPreview(null)} /> : null}
     </>
   );
 }

@@ -110,17 +110,30 @@ Desktop and web Surfaces use one calm shell:
     - **Update:** The owner saves their own key in the shell with `read -rs COMPOSIO_API_KEY && export COMPOSIO_API_KEY`, runs `vp run web#apps:update`, and examines `git diff`. The key never goes into the repository. If a request fails, the script changes nothing.
     - **Order:** The first file comes from the public Composio documentation, which does not give its order. Thus the list has the title `More Apps`. After the first update by the owner, the file has the usage order and the title is `Most used`.
     - **Same layout for other lists:** `Catalog`, `CatalogSection`, and `CatalogCard` in `packages/ui` have no App data. Skills and Bots give them their own cards, categories, and button.
-  - **Composio Key:** The catalog stays open without a key. A card at the bottom offers `Add key`. `Connect` asks for the key only when the App needs Composio. Duck Bot tests the key, saves it in Vault, and then opens the sign-in page of the App. A rejected key is not saved. The User replaces the key in `Vault`.
+  - **Composio Key:** The catalog stays open without a key. A card at the bottom offers `Add key`. `Connect` asks for the key only when the App needs Composio. Duck Bot tests the key, saves it in Vault, and then opens the sign-in page of the App. A rejected key is not saved. If Composio does not answer, the key is not saved. The User replaces the key in `Vault`.
   - **Dialogs:** A mobile sheet has a grabber and no ×. It closes when the User drags it down or taps outside. A desktop dialog has ×.
-  - **Planned (M23):** The current code has no details pages ([#78](https://github.com/AdamAbd/duckbot/issues/78)). `Disconnect` and `Add another account` are in the menu of each App in the connected list.
+  - **Details in the current code:** `Connect` in the catalog opens the page of the App, so the User sees what the App can do first.
+    - **What it can do:** The tools by Action Class, each with a count and at most three names. The page needs no key for this. The source is `packages/domain/src/app-tools.gen.ts`, which comes from the public Composio list. The page shows the date of that list.
+    - **`Other`:** The name of these tools does not tell what they change. The list has names only. After the connection, the tags from Composio can put a tool in a different Action Class. Without a tag, a Bot never runs one without an Approval.
+    - **Update:** The owner runs `vp run web#apps:tools` after `web#apps:update`. It needs no key.
+    - **Prompts:** A prompt goes to the Chief of Staff if the App is on for it, or else to the first Bot that has the App on. The prompt is never in the URL.
+    - **Webhook:** An App with a Trigger shows the webhook address with `Copy`, and says that the signing Secret goes in the Vault. The page never shows the value.
+    - **Not in the current code:** Rename, a second account, and the picture for each App. Accounts are in [M35](../roadmap/phase-3-apps.md).
+  - **Expired sign-in:** Duck Bot reads the connections one time when the page of an App or the connected list opens. The catalog shows the saved state. A connected App becomes `Sign in again` only when Composio gives its complete list and the App is not active in it. An error, a timeout, or an incomplete list changes nothing. A Trigger of that App stays on. Its event still starts a Run, but the Run cannot use that App.
 - **Skills tab:** A Skill has no logo. It shows its publisher.
   - **Catalog:** Topic cards are first, each with an icon. `Official` is the first card and `All topics` is the last card. Desktop shows six cards and mobile shows four. The most installed Skills follow in a ranked list. `Add` opens the details page.
   - **Search:** One field accepts words or a GitHub link. On mobile, it is at the bottom.
   - **Own Skills:** `+` has `From GitHub`, `Upload files`, and `Make with a Bot`. On mobile, it opens a drawer.
   - **Details before the installation:** Installs, GitHub stars, safety checks, Action Classes, and files. One failed check removes `Install` and shows the reason.
   - **Installed Skills:** The button at the top right, for example `4 installed`, opens the list. A Skill update is first. The page of an installed Skill shows three prompts, its Bots, files, and version.
+    - **In the current code:** Until the catalog of M45 is available, the Skills tab opens this list.
+    - **Update check:** Duck Bot checks for a newer version when the list or the page of a Skill opens. GitHub gets at most one check for each Skill in 6 hours. After a failure, the next check is after 30 minutes. A failed check changes nothing for the installed Skill. A new commit is an update only if it changes the files of the Skill. The check reads the default branch.
+    - **Review of an update:** `Review` reads the newest version and shows the changed files first. `Update` installs exactly these files, also when a newer version comes in that time. If the installed Skill changed after the review, `Update` does nothing and the User starts a new review.
+    - **Files:** A file shows as plain text: no Markdown, no HTML, and no links. The page shows the first 64,000 characters. It says when a file is longer or is not text.
+    - **Version:** It comes from `version` or `metadata.version` in `SKILL.md`. Without it, the page shows only the commit.
+    - **Remove:** The dialog names the Skill. Bots that used it continue to work without it.
   - **Stopped by Duck Bot:** The owner can stop a dangerous Skill for all Users ([M48](../roadmap/phase-3-admin.md#stop-for-everyone)). The Skill is then first in the list. Its page shows the reason and `Remove`. No Bot loads it, and a reply that needed it says why.
-  - **Planned:** M23 adds the installed list and the details pages. [M45](../roadmap/phase-3-skills.md) adds the catalog, the safety checks, and own Skills. The current code has only a list of installed Skills and installation from GitHub.
+  - **Planned:** [M45](../roadmap/phase-3-skills.md) adds the catalog, the safety checks, and own Skills. The current code has the installed list, the page of each installed Skill, and installation from GitHub.
 - **Bots tab:** The tab opens the catalog of official Bots that Duck Bot makes and tests. The catalog shows no ranking and no number of installs.
   - **Your Bots:** The button at the top right, for example `Your 4 Bots`, opens the Bots and copies of the User. This page has Back.
   - **Catalog:** `Start here` has three picture cards. One section for each topic follows. On mobile, the cards scroll sideways and the search bar is at the bottom.
@@ -144,7 +157,7 @@ Desktop and web Surfaces use one calm shell:
   - **Items in use:** A folder or a Coding Agent that an active Run uses cannot be removed. The User stops the Run first. A computer has `Stop Runs and remove`, so that the User can always remove a stolen computer. `Turn off` shows the affected Bots, and the active Run finishes.
   - **Name and color:** The User selects one of eight colors after Pairing and can change it in the details. Models uses the same color.
   - **Planned:** [M38 to M40](../roadmap/phase-3-cli.md) add the command line, folder requests from each Surface, the Coding Agent controls, updates, and computer colors. The current code does not have them, and it still stops affected Runs when a folder is removed.
-- **Vault tab:** `Secrets` and `Secret manager` use the same rows as Models and Skills. On desktop, Search and `+` are two buttons. On mobile, the search bar is at the bottom with `+` beside it. Infisical is one row that shows `Connected` or `Not connected`. Duck Bot does not refuse to disconnect Infisical. The dialog names the Secrets that stop. Their values stay in Infisical, and their rows show `Not available` until the User connects the same project again. Planned for M23. The current code refuses while Secrets are in Infisical.
+- **Vault tab:** `Secrets` and `Secret manager` use the same rows as Models and Skills. On desktop, Search and `+` are two buttons. On mobile, the search bar is at the bottom with `+` beside it. Infisical is one row that shows `Connected` or `Not connected`. Duck Bot does not refuse to disconnect Infisical. The dialog names the Secrets that stop. Their values stay in Infisical, and their rows show `Not available` until the User connects the same project again. Each row shows the date of the last use. When Infisical does not delete a Secret, the row stays, shows the reason, and has `Try again`.
 - **Admin:** A separate page at `/admin` for the owner of the service, with its own sidebar. `Analytics` has `Overview`, `Users`, `Features`, and `Health`. `Catalog` has `Skills` and `Bots`. All other accounts see the normal `404` page. It never shows chat, Memory, or Secrets ([ADR 0017](../adr/0017-admin-owner-only.md)). Planned for [M48](../roadmap/phase-3-admin.md).
 - **Bot Panel:** Right-side panel for one Bot with `Profile`, `Policy` (`Simple` / `Custom`), and `Memory` tabs plus drill-ins (`Models`, `Apps`, `Skills`, `Computers`, `Runs`, `Activity log`).
   - **Models:** The same cards as Settings → Models. The Advanced Models follow in an open list. `Default` is first in each picker and uses the choice in Settings.
@@ -175,7 +188,7 @@ Desktop and web Surfaces use one calm shell:
 
 The **Usage** Settings tab and Sidebar **Usage Ring** strictly separate two data sources ([ADR 0009](../adr/0009-usage-official-interfaces-only.md)).
 
-**Planned (M23):** The current code shows the percent used in two sections on one page, with one `Warn me at 80%` switch. It has no tabs, no pace mark, and no `Refresh`. The design is:
+**Planned (M23):** The `Limits` tab is in the code ([#72](https://github.com/AdamAbd/duckbot/issues/72)). The `Bots` tab shows totals for 7 days, without the chart and the period ([#73](https://github.com/AdamAbd/duckbot/issues/73)). One switch, `Warn me at 20% left`, is in place of the two `Warn me` menus ([#74](https://github.com/AdamAbd/duckbot/issues/74)). The design is:
 
 1. **`Limits` tab:** Vendor limits of each Coding Agent, from interactive Desktop sessions. This tab opens first.
 2. **`Bots` tab:** Duck Bot data. It shows Runs for each day, Runs for each Bot, and BYOK tokens for each Model vendor. Routines and Heartbeats appear only here. The User selects the period: `Today`, `7 days` (default), or `30 days`.
@@ -183,12 +196,16 @@ The **Usage** Settings tab and Sidebar **Usage Ring** strictly separate two data
 Each Coding Agent has a `5-hour` limit and a `Weekly` limit. Each limit has one wide bar:
 
 - The number and the bar show what is left, for example `67% left`. No screen shows a percent used.
-- A mark on the bar shows an even pace: the percent of time left before the reset.
-- `May run out Saturday` appears in amber when the current pace uses the limit before its reset. Red appears only at `0% left`.
-- When the reset time passes after the last check, the limit shows `Reset`, a full grey bar, and `Waiting for next check`. Duck Bot does not show a number that it did not receive.
+- The vendors send the percent used. Duck Bot stores that value, and the page shows 100 minus it.
+- A mark on the bar shows an even pace: the percent of time left before the reset, at the time of the check.
+- `May run out Saturday` appears in amber when the current pace uses the limit before its reset. Red appears only at `0% left`. A limit that just started has no such text: Duck Bot waits for 5% of its length (15 minutes, or about 8 hours).
+- All times use the Time zone of the User. The 5-hour limit shows a time (`Resets 13:00`). The weekly limit shows a day, or a time when the day is today.
+- When the reset time passes after the last check, the limit shows `Reset`, a full grey bar, and `Waiting for next check`. Duck Bot does not show a number that it did not receive. The open page changes at that time, with one timer and no request.
+- If a Desktop sends no reset time, the page shows the percent without a pace. It removes the percent one full length after the check.
+- Each Coding Agent shows the name of its Desktop and the check time. The limits of a removed Desktop do not show.
 - If a vendor does not send a limit, Duck Bot hides that limit.
 
-`Refresh` is beside Close on desktop and at the right of the header on mobile. It loads the newest numbers that Duck Bot has. It never calls a vendor. If there is nothing newer, the last check stays and one line below the tabs tells the User to use a Coding Agent on the Desktop.
+`Refresh` is beside Close on desktop and at the right of the header on mobile. It loads the newest numbers that Duck Bot has. It never calls a vendor. If there is nothing newer, the last check stays and one line below the tabs tells the User to chat with a Coding Agent on the Desktop. A session in a terminal sends no numbers.
 
 Four mandatory safety rules apply to the Coding Agent usage section:
 
@@ -463,6 +480,11 @@ Users manage notifications in Settings -> `Notifications`. This tab is in the `Y
 ### Vault
 
 See [ADR 0008](../adr/0008-vault-secrets-never-in-context.md) for full details.
+
+- **Last use:** `UserHub` opens each Secret value for a use in one place and records the date there. It saves only the date, one time each day, in the time zone of the User. If the date cannot be saved, the use continues.
+- **Infisical project:** `UserHub` keeps the address, project, environment, and folder with each Infisical Secret. A Secret works only while the same project is connected. A different project never gives the value of a different Secret with the same name, and a new value never overwrites that Secret.
+- **Delete:** When Infisical refuses or does not answer in 10 seconds, the Secret stays in the list. Duck Bot does not try again by itself.
+- **Disconnect:** `UserHub` deletes the sign-in data of Infisical and does not call Infisical. A row that is not available can be removed without a change in Infisical. Duck Bot cannot read these values, so it cannot redact them by value. Redaction by pattern continues.
 
 - A Bot sees only Secret names. The system injects Secret values at runtime (Worker REST calls or Infisical Agent Vault proxy) and redacts all Secret values from tool outputs.
 - Vault supports two backends. Built-in Vault encrypts BYOK Keys in `UserHub` DO with a master key in Cloudflare Secrets Store. User-owned Infisical uses REST v4 plus Agent Vault proxy with per-Run session tokens. Keep HTTP session logs enabled because they record metadata only. Never route Database or SSH through Agent Vault.
