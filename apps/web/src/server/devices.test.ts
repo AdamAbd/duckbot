@@ -246,6 +246,19 @@ describe("log out", () => {
     expect(Object.values(h.sockets).flat()).not.toContain("s_phone");
   });
 
+  it("keeps the Pairing of a Desktop", async () => {
+    const pairing = () => d1.prepare("SELECT * FROM desktops").all();
+    d1.exec(
+      "INSERT INTO desktops (id, user_id, name, platform, public_key_hash) VALUES ('d_1', 'user_1', 'Mac', 'macos', 'h')",
+    );
+    const before = pairing();
+    session("s_desktop", "user_1", { app: "desktop" });
+    await send(one, "DELETE", "s_mine", { id: "s_desktop" });
+    await send(all, "DELETE", "s_mine");
+    expect(sessions()).toEqual(["s_mine", "s_theirs"]);
+    expect(pairing()).toEqual(before);
+  });
+
   it("does not touch this session or a session of another User", async () => {
     expect((await send(one, "DELETE", "s_mine", { id: "s_mine" })).status).toBe(400);
     await send(one, "DELETE", "s_mine", { id: "s_theirs" });

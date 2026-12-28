@@ -102,7 +102,7 @@ This is the behavior of Better Auth 1.7.30 and of Duck Bot (#221).
 - A sensitive action needs a sign-in from the last day. [One check](../../apps/web/src/server/recent-sign-in.ts) decides, and it uses `session.createdAt`, as Better Auth does.
 - A Duck Bot route uses `withRecentUser` in place of `withUser`. A route of Better Auth is in the list `SENSITIVE_AUTH_PATHS`. The later parts of M41 and M42 must use the same check.
 - With an old sign-in, the answer is 403 with the reason `confirm_sign_in`. The client then opens `Confirm it's you`, and it runs the action again after the confirmation ([`useConfirmIdentity`](../../packages/features/src/screens/settings/confirm-identity.tsx)).
-- Protected now: change the password, set the first password, link a method, and unlink a method, and log out other devices.
+- Protected now: change the password, set the first password, link a method, unlink a method, and log out other devices.
 - Better Auth examines only `/unlink-account` and `/list-sessions`. Its routes to change a password, to link a method, and to end sessions accept an old sign-in.
 - Some routes of Better Auth answer 404, because Duck Bot does not use them and they skip its rules:
   - `/change-password` and `/verify-password`
@@ -196,7 +196,11 @@ This is the behavior of Duck Bot (#226). A device in the list is one session of 
 **A log out**
 
 - `Log out` of one device and `Log out all` need a sign-in from the last day. This device never ends in this way: it uses the usual log out.
-- Each way that ends a session also closes its open WebSockets, with the code 4401: a log out of a device, a log out of this device, a change of the password with `Log out my other devices`, and a password reset. The device then reads its session again, gets 401, and shows the sign-in page. Its drafts stay for the same User.
+- Each way that ends a session also closes its open WebSockets, with the code 4401:
+  - A log out of a device, of all other devices, or of this device
+  - A change of the password with `Log out my other devices`
+  - A password reset
+- The device then reads its session again, gets 401, and shows the sign-in page. The Desktop app first shows `Sign in to continue`, as after each session that ended. Drafts stay for the same User.
 - A Run and a Routine continue. They belong to the Bot, not to a session.
 - A Desktop Pairing is not a session. It stays, and the User removes it in Settings → Computers.
 - If the server cannot close a WebSocket after two tries, the log has `ws.close_failed`. The session is ended in each case: each new request gets 401.
@@ -204,7 +208,10 @@ This is the behavior of Duck Bot (#226). A device in the list is one session of 
 **Notifications**
 
 - Each push subscription and each phone has the ID of the session that registered it. Before each notification, `UserHub` reads the sessions from D1. It sends nothing to a device whose session was ended, and deletes its record. A session that only expired keeps its notifications until the app shows the sign-in page.
-- A record from before #226 has no session. It gets notifications while the User has a session of the same type (web or phone) from before the deploy that did not open the new version yet. At its next start, each device registers again with its session.
+- A record from before #226 has no session. At its next start, each device registers again with its session.
+- Until then, an old record stays while an old session without its own record can be its owner. Such a session is from the same type, or from an app of an unknown type.
+- If two old phones did not start again and the User logs out one, that phone can thus still get notifications. They end when the other phone starts, or when no old session is left.
+- If a different User signs in to the same browser, the browser notifications of the earlier User go off.
 
 **Coding Agents**
 

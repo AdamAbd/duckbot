@@ -1804,22 +1804,28 @@ export class UserHub extends Agent<HarnessEnv> {
     const saved = this.db.select().from(schema.pushSubscriptions).all();
     if (saved.length === 0) return [];
     // Also a session that expired. The phone keeps its notifications until it opens the app and sees the sign-in page.
-    const { results } = await this.env.DB.prepare("SELECT id, app, user_agent FROM session WHERE user_id = ?1")
+    const { results } = await this.env.DB.prepare(
+      "SELECT id, app, user_agent, created_at FROM session WHERE user_id = ?1",
+    )
       .bind(this.userId)
-      .all<{ id: string; app: string | null; user_agent: string | null }>();
+      .all<{ id: string; app: string | null; user_agent: string | null; created_at: number }>();
     const sessions = new Set(results.map((s) => s.id));
-    // A record from before #226 has no session. Each app saves it again at its start, with the session. Until then, the
-    // owner can only be a sign-in that also has no app yet. It stays while one is left.
-    const old = results.filter((s) => s.app === null);
+    // A record from before #226 has no session. Each app saves it again at its start, with the session. Until then, its
+    // owner can be each sign-in from before the record or from before #226 (no app), if it has no record itself.
+    const saves = new Set(saved.map((d) => d.sessionId));
+    const free = results.filter((s) => !saves.has(s.id));
     const isBrowser = (userAgent: string | null) => !!userAgent?.startsWith("Mozilla/");
-    const oldPhone = old.some((s) => !isBrowser(s.user_agent));
-    const oldBrowser = old.some((s) => isBrowser(s.user_agent) || !s.user_agent);
-    const [live, ended] = [true, false].map((keep) =>
-      saved.filter((d) => {
-        const stays = d.sessionId ? sessions.has(d.sessionId) : d.surface === "mobile" ? oldPhone : oldBrowser;
-        return stays === keep;
-      }),
-    ) as [typeof saved, typeof saved];
+    const canOwn = (device: (typeof saved)[number]) =>
+      free.some((s) =>
+        device.surface === "mobile"
+          ? s.app === null
+            ? !isBrowser(s.user_agent)
+            : (s.app === "android" || s.app === "ios") && s.created_at <= device.createdAt
+          : s.app === null && (isBrowser(s.user_agent) || !s.user_agent),
+      );
+    const stays = (d: (typeof saved)[number]) => (d.sessionId ? sessions.has(d.sessionId) : canOwn(d));
+    const live = saved.filter(stays);
+    const ended = saved.filter((d) => !live.includes(d));
     for (const { id, sessionId } of ended)
       this.db
         .delete(schema.pushSubscriptions)
@@ -1855,7 +1861,11 @@ export class UserHub extends Agent<HarnessEnv> {
       deskItemId: item.id,
       ...notificationApproval(item, bot.slug),
     };
-    const loggedIn = await this.pushDevices();
+    // This item notifies only one time, so a short failure of D1 must not lose the push.
+    const loggedIn = await this.pushDevices().catch(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      return this.pushDevices();
+    });
     const androidAuth = androidCredentials(this.env);
     if (androidAuth) {
       const devices = loggedIn.filter((d) => d.surface === "mobile");

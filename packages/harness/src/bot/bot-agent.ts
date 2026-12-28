@@ -691,6 +691,13 @@ export class BotAgent extends Agent<HarnessEnv> {
     closeSessionSockets(this, sessionIds);
   }
 
+  /** A closing connection stays in the list until its client answers, and `send` on it throws. */
+  private openConnection(id: string | null | undefined): Connection | undefined {
+    const connection = id ? this.getConnection(id) : undefined;
+    // 2 = closing, 3 = closed.
+    return connection && connection.readyState >= 2 ? undefined : connection;
+  }
+
   override onConnect(connection: Connection): void {
     if (this.deletion) {
       connection.close(1000, "Bot deleted");
@@ -779,8 +786,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   ): void {
     const id = userMessageId(runId);
     if (this.db.select({ id: schema.messages.id }).from(schema.messages).where(eq(schema.messages.id, id)).get()) {
-      const again = connectionId ? this.getConnection(connectionId) : undefined;
-      again?.send(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId, messageId: id }));
+      this.openConnection(connectionId)?.send(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId, messageId: id }));
       return;
     }
     // An email Run never reads the chat, because its sender can be a different person.
@@ -908,7 +914,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     active.seq += 1;
     const redacted = active.ledger.redact(JSON.stringify(chunk));
     this.db.insert(schema.turnChunks).values({ runId: active.runId, seq: active.seq, chunk: redacted }).run();
-    const origin = active.originConnectionId ? this.getConnection(active.originConnectionId) : undefined;
+    const origin = this.openConnection(active.originConnectionId);
     if (origin) origin.send(redacted);
     const mirror = encodeSyncEvent(SYNC_EVENTS.runChunk, {
       runId: active.runId,

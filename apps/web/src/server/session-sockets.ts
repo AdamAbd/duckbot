@@ -56,22 +56,16 @@ export async function closeSockets(userId: string, sessionIds: string[]): Promis
       db.select({ id: groups.id }).from(groups).where(eq(groups.userId, userId)),
       db.select({ id: channels.id }).from(channels).where(eq(channels.userId, userId)),
     ]);
-    const hosts: Array<() => Promise<SocketHost>> = [
-      ...botRows.map(
+    const hostsOf = (rows: Array<{ id: string }>, stub: (userId: string, id: string) => Promise<unknown>) =>
+      rows.map(
         ({ id }) =>
           () =>
-            botStub(userId, id) as Promise<SocketHost>,
-      ),
-      ...groupRows.map(
-        ({ id }) =>
-          () =>
-            groupStub(userId, id) as Promise<SocketHost>,
-      ),
-      ...channelRows.map(
-        ({ id }) =>
-          () =>
-            channelStub(userId, id) as Promise<SocketHost>,
-      ),
+            stub(userId, id) as Promise<SocketHost>,
+      );
+    const hosts = [
+      ...hostsOf(botRows, botStub),
+      ...hostsOf(groupRows, groupStub),
+      ...hostsOf(channelRows, channelStub),
     ];
     await Promise.all(
       hosts.map(async (host) => {

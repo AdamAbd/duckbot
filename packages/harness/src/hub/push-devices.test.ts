@@ -26,6 +26,7 @@ interface Session {
   id: string;
   app: string | null;
   user_agent: string | null;
+  created_at?: number;
 }
 const OLD_PHONE = { app: null, user_agent: "okhttp/4.12.0" };
 const PHONE = { app: "android", user_agent: "okhttp/4.12.0" };
@@ -33,7 +34,7 @@ const BROWSER = { app: null, user_agent: "Mozilla/5.0 (Windows NT 10.0) Chrome/1
 
 function world() {
   const storage = fakeDoStorage();
-  const state = { sessions: [] as Session[], work: [] as Promise<unknown>[] };
+  const state = { failures: 0, sessions: [] as Session[], work: [] as Promise<unknown>[] };
   const hub = new UserHub(
     { storage, waitUntil: (work: Promise<unknown>) => void state.work.push(work) } as never,
     {
@@ -42,9 +43,15 @@ function world() {
         prepare: (query: string) => ({
           bind: (userId: string) => ({
             first: async () => ({ name: "Alex", slug: "alex" }),
-            all: async () => ({
-              results: query.includes("FROM session") && userId === "user_1" ? state.sessions : [],
-            }),
+            all: async () => {
+              if (query.includes("FROM session") && state.failures-- > 0) throw new Error("D1 is not available");
+              return {
+                results:
+                  query.includes("FROM session") && userId === "user_1"
+                    ? state.sessions.map((s) => ({ created_at: 2, ...s }))
+                    : [],
+              };
+            },
           }),
         }),
       },
@@ -113,4 +120,27 @@ it("keeps a record from before #226 until no sign-in from that time is left", as
   w.state.sessions = [{ id: "s_new", ...PHONE }];
   expect(await w.notified()).toEqual([]);
   expect(w.records()).toBe(0);
+});
+
+it("keeps the old record of a phone that said its name but could not save the token", async () => {
+  const w = world();
+  w.oldRecord("old-phone-token-0123");
+  w.state.sessions = [{ id: "s_old", ...PHONE, created_at: 0 }];
+  expect(await w.notified()).toEqual(["old-phone-token-0123"]);
+});
+
+it("does not keep an old record for a different phone that saved its own", async () => {
+  const w = world();
+  w.oldRecord("ended-phone");
+  w.state.sessions = [{ id: "s_b", ...OLD_PHONE }];
+  await w.register("phone-b-token-0123", "s_b");
+  expect(await w.notified()).toEqual(["phone-b-token-0123"]);
+});
+
+it("notifies also when D1 fails one time", async () => {
+  const w = world();
+  w.state.sessions = [{ id: "s_a", ...PHONE }];
+  await w.register("phone-a-token-0123", "s_a");
+  w.state.failures = 1;
+  expect(await w.notified()).toEqual(["phone-a-token-0123"]);
 });

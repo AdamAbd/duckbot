@@ -46,7 +46,10 @@ export const session = sqliteTable(
     app: text("app", { enum: ["web", "desktop", "android", "ios"] }),
     /** From the Desktop and mobile apps. A browser has none: the server reads its user agent. */
     deviceName: text("device_name"),
-    /** The browser session that only signed in this app session. Null after the browser uses Duck Bot itself. */
+    /**
+     * The app session that this browser session signed in, or `pending` before the app has it. Null after the User opens
+     * Duck Bot in the browser itself.
+     */
     appSessionId: text("app_session_id"),
     userId: text("user_id")
       .notNull()

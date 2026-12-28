@@ -78,8 +78,9 @@ export function FeaturesRoot({ config = {}, children }: { config?: FeaturesConfi
     <ConfigContext.Provider value={value}>
       <ThemeSync storage={value.storage} />
       <TimeZoneSync storage={value.storage} />
+      {/* Before `UserTextSync`, which saves the new User of this browser. */}
+      <DeviceSync storage={value.storage} />
       <UserTextSync storage={value.storage} />
-      <DeviceSync />
       {children}
       <Toasts />
     </ConfigContext.Provider>
@@ -117,10 +118,10 @@ function ThemeSync({ storage }: { storage: UiStorage }) {
 }
 
 /** After each start: the name of this device, and the session of its notifications (`Where you're logged in`). */
-function DeviceSync() {
+function DeviceSync({ storage }: { storage: UiStorage }) {
   const api = useApiClient();
   const { push, thisDevice } = usePlatform();
-  const { enable } = usePushDevice();
+  const { enable, disable } = usePushDevice();
   const userId = useMe().data?.user.id;
   useEffect(() => {
     if (!userId) return;
@@ -128,11 +129,16 @@ function DeviceSync() {
     void thisDevice?.()
       .then((device) => api.nameDevice(device))
       .catch(() => undefined);
+    // A different User turned on these notifications in this browser. This User did not.
+    const lastUser = storage.get(SESSION_USER_KEY);
+    const otherUser = lastUser !== null && lastUser !== userId;
     void push
       ?.isSubscribed?.()
-      .then((on) => on && enable())
+      .then(async (on) => {
+        if (on) await (otherUser ? disable() : enable());
+      })
       .catch(() => undefined);
-  }, [api, enable, push, thisDevice, userId]);
+  }, [api, disable, enable, push, storage, thisDevice, userId]);
   return null;
 }
 
