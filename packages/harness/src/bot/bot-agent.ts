@@ -92,6 +92,9 @@ import { codedError, rpc } from "../hub/errors";
 import { ExecutorError } from "../coding/executors";
 import {
   chatFileKey,
+  MAKE_PICTURES_TOOL,
+  PICTURES_LINE,
+  type PictureView,
   PUBLISH_REPORT_TOOL,
   publishedReport,
   splitChatFiles,
@@ -127,6 +130,7 @@ import {
   secretRequestIdOf,
   type SecretAnswer,
 } from "../turn/messages";
+import { makePicturesTool, Pictures, type PaidCall } from "./pictures";
 import { ReactionStore } from "./reaction-store";
 import { QUOTE_PROMPT, quotedTexts } from "../turn/quotes";
 import { oneEmoji, REACTION_PROMPT, reactionReply } from "../turn/reactions";
@@ -251,8 +255,9 @@ export class BotAgent extends Agent<HarnessEnv> {
   private readonly active = new Map<string, ActiveTurn>();
   /** Groups for which this Bot selects the Bots that reply now. */
   private readonly routings = new Set<{ groupId: string; abortController: AbortController }>();
-  /** Calls of the User to a Transcription Model or a Speech Model that run now. */
-  private readonly voiceCalls = new Set<AbortController>();
+  /** Paid calls of the User outside a Turn that run now: a recording, `Read aloud`, and `Make again`. */
+  private readonly paidCalls = new Set<AbortController>();
+  private picturesInstance: Pictures | null = null;
   private memoryIndex: MemoryIndex | null = null;
   /** The User's Vault values, in memory only, to scrub every Memory write (ADR 0008, D4). */
   private vaultValues: string[] = [];
@@ -286,6 +291,8 @@ export class BotAgent extends Agent<HarnessEnv> {
     migrateDurableObject(this.ctx.storage, schema.migrations);
     this.db = drizzle(this.ctx.storage, { schema });
     this.conversation().start();
+    // Before the Turns: their Surfaces get the pictures as they are now.
+    if (!this.deletion) this.pictures().endStale();
     // A turn left `working` by an evicted DO cannot continue: mark it failed (once).
     if (this.active.size === 0) {
       // Handoff traces (`dlg_`) are not turns of this Bot: the receiving Bot ends them.
@@ -959,7 +966,11 @@ export class BotAgent extends Agent<HarnessEnv> {
                 .map((a) => a.toolName)
             : [],
       })
-    ).filter((t) => t.name !== "coding_agent" || (!background && models[0]?.adapter instanceof AgentChat));
+    ).filter(
+      (t) =>
+        (t.name !== "coding_agent" || (!background && models[0]?.adapter instanceof AgentChat)) &&
+        (t.name !== MAKE_PICTURES_TOOL || this.canMakePictures(active.origin)),
+    );
     // Messages sent while the previous turn ended are read now (follow-up turn).
     if (!background) this.takeSteer(active);
     const isHeartbeat = active.origin === "heartbeat";
@@ -1037,8 +1048,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     // message that is too long.
     const codingAgent = models[0]?.adapter instanceof AgentChat ? models[0].adapter : null;
     let fileStates: ChatFileStates = {};
-    // The files of a Group or a Channel belong to it, so each of its Bots reads the same file.
-    const shared = surface?.kind === "group" || surface?.kind === "channel" ? surface.targetId : null;
+    const shared = this.sharedFilesOwner(active.runId);
     const filesOf = background ? shared : botId;
     if (codingAgent)
       codingAgent.onTooLong = () =>
@@ -1167,6 +1177,16 @@ export class BotAgent extends Agent<HarnessEnv> {
     }
   }
 
+  /** The files of a Group or a Channel belong to it, so each of its Bots reads the same file. */
+  private sharedFilesOwner(runId: string): string | null {
+    const surface = this.surfaceOf(runId);
+    return surface?.kind === "group" || surface?.kind === "channel" ? surface.targetId : null;
+  }
+
+  private filesOwner(runId: string): string {
+    return this.sharedFilesOwner(runId) ?? this.ids.botId;
+  }
+
   private saveReply(active: ActiveTurn, id: string, parts: MessagePart[]): void {
     this.appendMessage(active.threadId, "assistant", parts, active.runId, id);
     this.db.update(schema.turns).set({ assistantMessageId: id }).where(eq(schema.turns.runId, active.runId)).run();
@@ -1249,6 +1269,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         ...(steps.some((t) => t.steps.some(isShownStep)) ? { hasSteps: true } : {}),
         secretRequestIds: [...active.secretRequests],
         reports: this.reportsOf(active.runId),
+        pictures: this.pictures().views(active.runId),
       });
     }
   }
@@ -1295,6 +1316,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       failedSteps,
       secretRequestIds,
       reports: this.reportsOf(turn.runId),
+      pictures: this.pictures().views(turn.runId),
     });
   }
 
@@ -1551,6 +1573,7 @@ export class BotAgent extends Agent<HarnessEnv> {
           approvalIds: created.map((a) => a.id),
           secretRequestIds: [...active.secretRequests],
           reports: this.reportsOf(active.runId),
+          pictures: this.pictures().views(active.runId),
         }),
       );
     }
@@ -1907,6 +1930,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       this.db.delete(schema.workSteps).where(eq(schema.workSteps.runId, runId)).run();
       this.db.delete(schema.turns).where(eq(schema.turns.runId, runId)).run();
     }
+    this.pictures().deleteRuns(runIds);
     for (const { id } of later) {
       this.reactions.delete(id);
       this.db.delete(schema.messages).where(eq(schema.messages.id, id)).run();
@@ -2228,6 +2252,14 @@ export class BotAgent extends Agent<HarnessEnv> {
         }),
       );
     }
+    tools.push(
+      makePicturesTool((input, signal) =>
+        this.pictures().make(
+          { ...input, answerId: this.answerOf(input.runId), ownerId: this.filesOwner(input.runId) },
+          signal,
+        ),
+      ),
+    );
     if (echoModelEnabled(this.env)) tools.push(...devEchoTools());
     return collectTools({ userId: this.ids.userId, botId: this.ids.botId, background }, tools);
   }
@@ -2484,7 +2516,13 @@ export class BotAgent extends Agent<HarnessEnv> {
       steps,
       actor: (row.actor as TurnState["actor"] | null) ?? null,
       problem: (row.problem as TurnProblem | null) ?? null,
+      ...this.picturesOf(row.runId),
     };
+  }
+
+  private picturesOf(runId: string): { pictures?: PictureView[] } {
+    const pictures = this.pictures().views(runId);
+    return pictures.length > 0 ? { pictures } : {};
   }
 
   private toStep(s: typeof schema.workSteps.$inferSelect): WorkStep {
@@ -2519,6 +2557,8 @@ export class BotAgent extends Agent<HarnessEnv> {
       endedAt: row.endedAt === null ? null : new Date(row.endedAt).toISOString(),
       actor: (row.actor as TurnState["actor"] | null) ?? null,
       problem: (row.problem as TurnProblem | null) ?? null,
+      // Always here: an empty list removes a card that the User closed.
+      pictures: this.pictures().views(row.runId),
     };
   }
 
@@ -2577,7 +2617,12 @@ export class BotAgent extends Agent<HarnessEnv> {
       id: this.ids.botId,
       recent: (limit) =>
         this.db
-          .select({ role: schema.messages.role, parts: schema.messages.parts, at: schema.messages.createdAt })
+          .select({
+            role: schema.messages.role,
+            parts: schema.messages.parts,
+            at: schema.messages.createdAt,
+            runId: schema.messages.runId,
+          })
           .from(schema.messages)
           .where(and(eq(schema.messages.threadId, DEFAULT_THREAD_ID), ne(schema.messages.role, "system")))
           .orderBy(desc(schema.messages.seq))
@@ -2591,7 +2636,8 @@ export class BotAgent extends Agent<HarnessEnv> {
             const { text, files } = splitChatFiles(extractTextParts(parts));
             if (r.role === "user") return { at: r.at, from: "user", text, other: files.map((f) => f.name).join(", ") };
             const asks = parts.some((p) => p.type === "secret-request") ? SECRET_LINE : null;
-            const other = parts.some((p) => p.type === "approval") ? APPROVAL_LINE : asks;
+            const made = r.runId && this.pictures().hasPictures(r.runId) ? PICTURES_LINE : null;
+            const other = parts.some((p) => p.type === "approval") ? APPROVAL_LINE : (asks ?? made);
             return { at: r.at, from: "bot", text: extractTextParts(parts), other };
           }),
       approvals: () =>
@@ -2966,7 +3012,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     // The Desktop or Computer stops its Coding Agent Runs within 5 seconds. The turns stop now, so
     // that no turn starts new work after its Run stopped.
     const coding = this.coding().cancelAll("pause_all");
-    for (const abort of this.voiceCalls) abort.abort();
+    for (const abort of this.paidCalls) abort.abort();
     let stopped = 0;
     for (const a of this.active.values()) {
       a.abort.abort();
@@ -3993,10 +4039,10 @@ export class BotAgent extends Agent<HarnessEnv> {
     const hub = await this.hub();
     const choice = resolveAdvancedModel(await hub.getModelSlots(), this.settings().brain, slot);
     if (!choice) return null;
-    const { model: ref, voice } = choice;
+    const { model: ref, voice, quality, shape } = choice;
     const endpoint = resolveAdvancedEndpoint(this.env, slot, ref);
     const access = await this.vendorAccess(ref.vendor, endpoint.baseURL, new SecretLedger());
-    return { ref, vendor: ref.vendor, voice, endpoint, access };
+    return { ref, vendor: ref.vendor, voice, quality, shape, endpoint, access };
   }
 
   /**
@@ -4030,21 +4076,101 @@ export class BotAgent extends Agent<HarnessEnv> {
     });
   }
 
-  /** One paid call that the User waits for. A pause and `Pause all Runs` stop it. `check` throws after a stop. */
-  private async voiceCall<T>(work: (signal: AbortSignal, check: () => void) => Promise<T>): Promise<T> {
+  /** One paid call outside a Turn. A pause and `Pause all Runs` stop it. `check` throws after a stop. */
+  private paidCall(): PaidCall {
     const abort = new AbortController();
-    const check = () => {
-      if (this.deletion) throw codedError("not_found", "Bot not found");
-      if (this.settings().paused) throw codedError("conflict", "This Bot is paused. Resume it in the Bot Panel.");
-      if (abort.signal.aborted) throw codedError("conflict", "The work stopped.");
+    this.paidCalls.add(abort);
+    return {
+      signal: abort.signal,
+      check: () => {
+        if (this.deletion) throw codedError("not_found", "Bot not found");
+        if (this.settings().paused) throw codedError("conflict", "This Bot is paused. Resume it in the Bot Panel.");
+        if (abort.signal.aborted) throw codedError("conflict", "The work stopped.");
+      },
+      stop: () => abort.abort(),
+      end: () => void this.paidCalls.delete(abort),
     };
-    check();
-    this.voiceCalls.add(abort);
+  }
+
+  /** A paid call that the User waits for. */
+  private async voiceCall<T>(work: (signal: AbortSignal, check: () => void) => Promise<T>): Promise<T> {
+    const call = this.paidCall();
     try {
-      return await work(abort.signal, check);
+      call.check();
+      return await work(call.signal, call.check);
     } finally {
-      this.voiceCalls.delete(abort);
+      call.end();
     }
+  }
+
+  // --------------------------------------------------------------- Pictures
+
+  private pictures(): Pictures {
+    return (this.picturesInstance ??= new Pictures({
+      db: this.db,
+      r2: this.env.R2,
+      config: this.env,
+      ...this.ids,
+      model: async () => {
+        const model = await this.advancedModel("image");
+        if (!model) return null;
+        const hub = await this.hub();
+        await this.refreshVaultRedaction();
+        return { ...model, resolveKey: (url) => hub.resolveModelKey(model.vendor, url) };
+      },
+      redact: (text) => redactLikelySecrets(redactSecrets(text, this.vaultValues)),
+      recordUsage: async (vendor, usage) => {
+        const timezone = await (await this.hub()).getTimezone().catch(() => "UTC");
+        this.recordUsage(timezone, vendor, usage?.promptTokens ?? 0, usage?.completionTokens ?? 0);
+      },
+      changed: (runId) => {
+        this.broadcastTurnStatus(runId);
+        // The end of a Turn that works now tells its Surface.
+        if (this.active.has(runId)) return;
+        // Each picture of the Run: a message can have the pictures of an earlier Turn, before an Approval.
+        const pictures = this.runTurns(this.rootRunId(runId)).flatMap((t) => t.pictures ?? []);
+        this.notifySurface(runId, { type: "pictures", runId, botId: this.ids.botId, pictures });
+      },
+      isWanted: (runId) => this.isWanted(runId),
+      paidCall: () => this.paidCall(),
+      background: (work) => {
+        void this.track(this.keepAliveWhile(work)).catch((error: unknown) =>
+          logEvent("warn", "picture.background_failed", { botId: this.ids.botId, ...errorFields(error) }),
+        );
+      },
+    }));
+  }
+
+  /**
+   * Text from outside starts an email Run and a Trigger, and no User waits for a Heartbeat: they must not spend money on
+   * pictures. The result of a Handoff is only text. A Coding Agent as Main Model has no tools of Duck Bot.
+   */
+  private canMakePictures(origin: RunOrigin): boolean {
+    return origin === "user" || origin === "routine" || origin === "group" || origin === "channel";
+  }
+
+  /** The first Turn of the answer. After an Approval, the same answer continues in a new Turn. */
+  private answerOf(runId: string): string {
+    const approvals = this.approvals();
+    let current = runId;
+    for (let parent = this.parentOf(current); parent && approvals.rowsForRun(parent).length > 0;) {
+      current = parent;
+      parent = this.parentOf(current);
+    }
+    return current;
+  }
+
+  /** `Try again` and `Make again`: one press is one new call. */
+  async makePictureAgain(id: string, attempt: number): Promise<PictureView> {
+    return rpc(async () => {
+      if (this.deletion) throw codedError("not_found", "Picture not found");
+      return this.pictures().again(id, attempt);
+    });
+  }
+
+  /** `Not now` on the card without an Image Model, and `Stop` during `Make again`. */
+  async closePicture(id: string): Promise<void> {
+    if (!this.deletion) this.pictures().close(id);
   }
 
   /** `Read aloud` for one saved reply in the direct chat of this Bot. */

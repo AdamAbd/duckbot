@@ -4,12 +4,14 @@ import {
   withFileNames,
   type ChatFileState,
   type IncomingEmail,
+  type PictureView,
   type PublishedReport,
   type SentChatFile,
   type SurfaceAuthor,
   type Quote,
   SurfaceQuote,
   type SurfaceCard,
+  PictureViews,
 } from "@duckbot/domain";
 import type { ChatFileStates } from "../turn/chat-files";
 import { outsideText, surfaceQuoteNote } from "../turn/quotes";
@@ -68,6 +70,8 @@ export type SurfaceRunEvent =
   | { type: "step"; runId: string; botId: string; step: string | null }
   /** The Bot read the files of the conversation. */
   | { type: "files"; runId: string; botId: string; states: ChatFileStates }
+  /** The User pressed `Make again`, or a picture of the reply changed. */
+  | { type: "pictures"; runId: string; botId: string; pictures: PictureView[] }
   | {
       type: "waiting";
       runId: string;
@@ -79,6 +83,8 @@ export type SurfaceRunEvent =
       secretRequestIds?: string[];
       /** Reports that the last turn published. */
       reports?: PublishedReport[];
+      /** Pictures that the last turn made. */
+      pictures?: PictureView[];
     }
   | { type: "approval"; runId: string; botId: string; approvalId: string; status: string }
   | {
@@ -97,6 +103,8 @@ export type SurfaceRunEvent =
       secretRequestIds?: string[];
       /** Reports that the last turn published. */
       reports?: PublishedReport[];
+      /** Pictures that the last turn made. */
+      pictures?: PictureView[];
     };
 
 /** `surface_runs.meta` of the receiving Bot (continuations after Approvals read it again). */
@@ -119,6 +127,29 @@ export function resultCards(event: { secretRequestIds?: string[]; reports?: Publ
     ...(event.secretRequestIds ?? []).map((requestId) => ({ type: "secret-request" as const, requestId })),
     ...(event.reports ?? []).map((report) => ({ type: "report" as const, ...report })),
   ];
+}
+
+/** The line of a message for the other Bots, with the ID that a Bot needs to edit a picture. */
+export function withPictureIds(text: string, pictures: readonly PictureView[] = []): string {
+  const ids = pictures.flatMap(({ file }) => (file ? [`[Picture ID: ${file.id}]`] : []));
+  return [text, ...ids].filter(Boolean).join("\n");
+}
+
+/** The saved pictures of a message, for its view. */
+export function picturesOf(saved: unknown): { pictures?: PictureView[] } {
+  const pictures = PictureViews.parse(saved ?? undefined);
+  return pictures?.length ? { pictures } : {};
+}
+
+/** The pictures of a message after a change, or `null` when it has none of them. */
+export function changedPictures(saved: unknown, pictures: readonly PictureView[]): PictureView[] | null {
+  const { pictures: before = [] } = picturesOf(saved);
+  const next = before.flatMap((old) => {
+    const now = pictures.find((p) => p.id === old.id);
+    // The User closed the card. The event has each picture of the Run that is left.
+    return now ? [now] : [];
+  });
+  return before.length > 0 && JSON.stringify(next) !== JSON.stringify(before) ? next : null;
 }
 
 const STOP_RETRY_MS = [500, 2_000];

@@ -60,6 +60,7 @@ import { Route as ApiRunsPauseAllRouteImport } from './routes/api/runs.pause-all
 import { Route as ApiSettingsModelsRouteImport } from './routes/api/settings.models'
 import { Route as ApiSettingsNotificationsRouteImport } from './routes/api/settings.notifications'
 import { Route as ApiSettingsPasswordRouteImport } from './routes/api/settings.password'
+import { Route as ApiSettingsPictureOptionsRouteImport } from './routes/api/settings.picture-options'
 import { Route as ApiSettingsVendorsRouteImport } from './routes/api/settings.vendors'
 import { Route as ApiSettingsVoicesRouteImport } from './routes/api/settings.voices'
 import { Route as ApiSkillsSlugRouteImport } from './routes/api/skills.$slug'
@@ -133,6 +134,7 @@ import { Route as ApiBotsBotMemoryLongTermRouteImport } from './routes/api/bots.
 import { Route as ApiBotsBotMemoryProfileRouteImport } from './routes/api/bots.$bot.memory.profile'
 import { Route as ApiBotsBotMemoryProposalsRouteImport } from './routes/api/bots.$bot.memory.proposals'
 import { Route as ApiBotsBotMissedRunsIdRouteImport } from './routes/api/bots.$bot.missed-runs.$id'
+import { Route as ApiBotsBotPicturesIdRouteImport } from './routes/api/bots.$bot.pictures.$id'
 import { Route as ApiBotsBotRoutinesIdRouteImport } from './routes/api/bots.$bot.routines.$id'
 import { Route as ApiChannelsChannelThreadsThreadRouteImport } from './routes/api/channels.$channel.threads.$thread'
 import { Route as ApiConversationsKindIdReadRouteImport } from './routes/api/conversations.$kind.$id.read'
@@ -413,6 +415,12 @@ const ApiSettingsPasswordRoute = ApiSettingsPasswordRouteImport.update({
   path: '/api/settings/password',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiSettingsPictureOptionsRoute =
+  ApiSettingsPictureOptionsRouteImport.update({
+    id: '/api/settings/picture-options',
+    path: '/api/settings/picture-options',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiSettingsVendorsRoute = ApiSettingsVendorsRouteImport.update({
   id: '/api/settings/vendors',
   path: '/api/settings/vendors',
@@ -796,6 +804,11 @@ const ApiBotsBotMissedRunsIdRoute = ApiBotsBotMissedRunsIdRouteImport.update({
   path: '/missed-runs/$id',
   getParentRoute: () => ApiBotsBotRoute,
 } as any)
+const ApiBotsBotPicturesIdRoute = ApiBotsBotPicturesIdRouteImport.update({
+  id: '/pictures/$id',
+  path: '/pictures/$id',
+  getParentRoute: () => ApiBotsBotRoute,
+} as any)
 const ApiBotsBotRoutinesIdRoute = ApiBotsBotRoutinesIdRouteImport.update({
   id: '/routines/$id',
   path: '/routines/$id',
@@ -972,6 +985,7 @@ export interface FileRoutesByFullPath {
   '/api/settings/models': typeof ApiSettingsModelsRouteWithChildren
   '/api/settings/notifications': typeof ApiSettingsNotificationsRoute
   '/api/settings/password': typeof ApiSettingsPasswordRoute
+  '/api/settings/picture-options': typeof ApiSettingsPictureOptionsRoute
   '/api/settings/vendors': typeof ApiSettingsVendorsRouteWithChildren
   '/api/settings/voices': typeof ApiSettingsVoicesRoute
   '/api/skills/$slug': typeof ApiSkillsSlugRouteWithChildren
@@ -1045,6 +1059,7 @@ export interface FileRoutesByFullPath {
   '/api/bots/$bot/memory/profile': typeof ApiBotsBotMemoryProfileRoute
   '/api/bots/$bot/memory/proposals': typeof ApiBotsBotMemoryProposalsRouteWithChildren
   '/api/bots/$bot/missed-runs/$id': typeof ApiBotsBotMissedRunsIdRoute
+  '/api/bots/$bot/pictures/$id': typeof ApiBotsBotPicturesIdRoute
   '/api/bots/$bot/routines/$id': typeof ApiBotsBotRoutinesIdRouteWithChildren
   '/api/channels/$channel/threads/$thread': typeof ApiChannelsChannelThreadsThreadRouteWithChildren
   '/api/conversations/$kind/$id/read': typeof ApiConversationsKindIdReadRoute
@@ -1119,6 +1134,7 @@ export interface FileRoutesByTo {
   '/api/settings/models': typeof ApiSettingsModelsRouteWithChildren
   '/api/settings/notifications': typeof ApiSettingsNotificationsRoute
   '/api/settings/password': typeof ApiSettingsPasswordRoute
+  '/api/settings/picture-options': typeof ApiSettingsPictureOptionsRoute
   '/api/settings/vendors': typeof ApiSettingsVendorsRouteWithChildren
   '/api/settings/voices': typeof ApiSettingsVoicesRoute
   '/api/skills/$slug': typeof ApiSkillsSlugRouteWithChildren
@@ -1192,6 +1208,7 @@ export interface FileRoutesByTo {
   '/api/bots/$bot/memory/profile': typeof ApiBotsBotMemoryProfileRoute
   '/api/bots/$bot/memory/proposals': typeof ApiBotsBotMemoryProposalsRouteWithChildren
   '/api/bots/$bot/missed-runs/$id': typeof ApiBotsBotMissedRunsIdRoute
+  '/api/bots/$bot/pictures/$id': typeof ApiBotsBotPicturesIdRoute
   '/api/bots/$bot/routines/$id': typeof ApiBotsBotRoutinesIdRouteWithChildren
   '/api/channels/$channel/threads/$thread': typeof ApiChannelsChannelThreadsThreadRouteWithChildren
   '/api/conversations/$kind/$id/read': typeof ApiConversationsKindIdReadRoute
@@ -1267,6 +1284,7 @@ export interface FileRoutesById {
   '/api/settings/models': typeof ApiSettingsModelsRouteWithChildren
   '/api/settings/notifications': typeof ApiSettingsNotificationsRoute
   '/api/settings/password': typeof ApiSettingsPasswordRoute
+  '/api/settings/picture-options': typeof ApiSettingsPictureOptionsRoute
   '/api/settings/vendors': typeof ApiSettingsVendorsRouteWithChildren
   '/api/settings/voices': typeof ApiSettingsVoicesRoute
   '/api/skills/$slug': typeof ApiSkillsSlugRouteWithChildren
@@ -1340,6 +1358,7 @@ export interface FileRoutesById {
   '/api/bots/$bot/memory/profile': typeof ApiBotsBotMemoryProfileRoute
   '/api/bots/$bot/memory/proposals': typeof ApiBotsBotMemoryProposalsRouteWithChildren
   '/api/bots/$bot/missed-runs/$id': typeof ApiBotsBotMissedRunsIdRoute
+  '/api/bots/$bot/pictures/$id': typeof ApiBotsBotPicturesIdRoute
   '/api/bots/$bot/routines/$id': typeof ApiBotsBotRoutinesIdRouteWithChildren
   '/api/channels/$channel/threads/$thread': typeof ApiChannelsChannelThreadsThreadRouteWithChildren
   '/api/conversations/$kind/$id/read': typeof ApiConversationsKindIdReadRoute
@@ -1416,6 +1435,7 @@ export interface FileRouteTypes {
     | '/api/settings/models'
     | '/api/settings/notifications'
     | '/api/settings/password'
+    | '/api/settings/picture-options'
     | '/api/settings/vendors'
     | '/api/settings/voices'
     | '/api/skills/$slug'
@@ -1489,6 +1509,7 @@ export interface FileRouteTypes {
     | '/api/bots/$bot/memory/profile'
     | '/api/bots/$bot/memory/proposals'
     | '/api/bots/$bot/missed-runs/$id'
+    | '/api/bots/$bot/pictures/$id'
     | '/api/bots/$bot/routines/$id'
     | '/api/channels/$channel/threads/$thread'
     | '/api/conversations/$kind/$id/read'
@@ -1563,6 +1584,7 @@ export interface FileRouteTypes {
     | '/api/settings/models'
     | '/api/settings/notifications'
     | '/api/settings/password'
+    | '/api/settings/picture-options'
     | '/api/settings/vendors'
     | '/api/settings/voices'
     | '/api/skills/$slug'
@@ -1636,6 +1658,7 @@ export interface FileRouteTypes {
     | '/api/bots/$bot/memory/profile'
     | '/api/bots/$bot/memory/proposals'
     | '/api/bots/$bot/missed-runs/$id'
+    | '/api/bots/$bot/pictures/$id'
     | '/api/bots/$bot/routines/$id'
     | '/api/channels/$channel/threads/$thread'
     | '/api/conversations/$kind/$id/read'
@@ -1710,6 +1733,7 @@ export interface FileRouteTypes {
     | '/api/settings/models'
     | '/api/settings/notifications'
     | '/api/settings/password'
+    | '/api/settings/picture-options'
     | '/api/settings/vendors'
     | '/api/settings/voices'
     | '/api/skills/$slug'
@@ -1783,6 +1807,7 @@ export interface FileRouteTypes {
     | '/api/bots/$bot/memory/profile'
     | '/api/bots/$bot/memory/proposals'
     | '/api/bots/$bot/missed-runs/$id'
+    | '/api/bots/$bot/pictures/$id'
     | '/api/bots/$bot/routines/$id'
     | '/api/channels/$channel/threads/$thread'
     | '/api/conversations/$kind/$id/read'
@@ -1844,6 +1869,7 @@ export interface RootRouteChildren {
   ApiSettingsModelsRoute: typeof ApiSettingsModelsRouteWithChildren
   ApiSettingsNotificationsRoute: typeof ApiSettingsNotificationsRoute
   ApiSettingsPasswordRoute: typeof ApiSettingsPasswordRoute
+  ApiSettingsPictureOptionsRoute: typeof ApiSettingsPictureOptionsRoute
   ApiSettingsVendorsRoute: typeof ApiSettingsVendorsRouteWithChildren
   ApiSettingsVoicesRoute: typeof ApiSettingsVoicesRoute
   ApiVaultDefaultRoute: typeof ApiVaultDefaultRoute
@@ -2216,6 +2242,13 @@ declare module '@tanstack/react-router' {
       path: '/api/settings/password'
       fullPath: '/api/settings/password'
       preLoaderRoute: typeof ApiSettingsPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/settings/picture-options': {
+      id: '/api/settings/picture-options'
+      path: '/api/settings/picture-options'
+      fullPath: '/api/settings/picture-options'
+      preLoaderRoute: typeof ApiSettingsPictureOptionsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/settings/vendors': {
@@ -2729,6 +2762,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiBotsBotMissedRunsIdRouteImport
       parentRoute: typeof ApiBotsBotRoute
     }
+    '/api/bots/$bot/pictures/$id': {
+      id: '/api/bots/$bot/pictures/$id'
+      path: '/pictures/$id'
+      fullPath: '/api/bots/$bot/pictures/$id'
+      preLoaderRoute: typeof ApiBotsBotPicturesIdRouteImport
+      parentRoute: typeof ApiBotsBotRoute
+    }
     '/api/bots/$bot/routines/$id': {
       id: '/api/bots/$bot/routines/$id'
       path: '/routines/$id'
@@ -3077,6 +3117,7 @@ interface ApiBotsBotRouteChildren {
   ApiBotsBotWorkRoute: typeof ApiBotsBotWorkRoute
   ApiBotsBotWsTicketRoute: typeof ApiBotsBotWsTicketRoute
   ApiBotsBotMissedRunsIdRoute: typeof ApiBotsBotMissedRunsIdRoute
+  ApiBotsBotPicturesIdRoute: typeof ApiBotsBotPicturesIdRoute
   ApiBotsBotRoutinesIdRoute: typeof ApiBotsBotRoutinesIdRouteWithChildren
 }
 
@@ -3099,6 +3140,7 @@ const ApiBotsBotRouteChildren: ApiBotsBotRouteChildren = {
   ApiBotsBotWorkRoute: ApiBotsBotWorkRoute,
   ApiBotsBotWsTicketRoute: ApiBotsBotWsTicketRoute,
   ApiBotsBotMissedRunsIdRoute: ApiBotsBotMissedRunsIdRoute,
+  ApiBotsBotPicturesIdRoute: ApiBotsBotPicturesIdRoute,
   ApiBotsBotRoutinesIdRoute: ApiBotsBotRoutinesIdRouteWithChildren,
 }
 
@@ -3534,6 +3576,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiSettingsModelsRoute: ApiSettingsModelsRouteWithChildren,
   ApiSettingsNotificationsRoute: ApiSettingsNotificationsRoute,
   ApiSettingsPasswordRoute: ApiSettingsPasswordRoute,
+  ApiSettingsPictureOptionsRoute: ApiSettingsPictureOptionsRoute,
   ApiSettingsVendorsRoute: ApiSettingsVendorsRouteWithChildren,
   ApiSettingsVoicesRoute: ApiSettingsVoicesRoute,
   ApiVaultDefaultRoute: ApiVaultDefaultRoute,
