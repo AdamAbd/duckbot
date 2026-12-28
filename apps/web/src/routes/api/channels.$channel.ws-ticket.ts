@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { json, preflight, withUser } from "#/server/http";
-import { findChannel, issueSurfaceTicket } from "#/server/surfaces";
+import { findChannel } from "#/server/surfaces";
+import { issueWsTicket } from "#/server/ws";
 
 export const Route = createFileRoute("/api/channels/$channel/ws-ticket")({
   server: {
@@ -9,7 +10,7 @@ export const Route = createFileRoute("/api/channels/$channel/ws-ticket")({
       POST: ({ request, params }) =>
         withUser(request, "/api/channels/:channel/ws-ticket", async (s) => {
           const channel = await findChannel(s.userId, params.channel);
-          return json(await issueSurfaceTicket(s.userId, "channel", channel.id));
+          return json(await issueWsTicket(s, `channel:${channel.id}`));
         }),
     },
   },

@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, it } from "vite-plus/test";
 import { openBrowser, type Browser } from "./f1-browser";
-import { startServers, type Servers } from "./servers";
+import { changeD1, startServers, type Servers } from "./servers";
 
 /**
  * The dialogs, menus and lists on Base UI, above and below each other and in the Drawer, which stays on Radix UI
@@ -420,6 +420,58 @@ it("works above the Bot Panel, which stays open", () => {
   expect(b.js(`!!${panel}`)).toBe(true);
   b.press("Escape");
   b.waitFor(`!${panel}`);
+});
+
+it.each([
+  [1440, 900, "wide", "password-e2e-1", "password-e2e-2"],
+  [390, 844, "phone", "password-e2e-2", "password-e2e-3"],
+])("confirms above the password form, and keeps its text (%i × %i)", (width, height, name, current, next) => {
+  b.viewport(width, height);
+  openSettings("settings=account&show=sign-in", "Every way must use");
+  clickOn('[aria-label="Email and password options"]');
+  b.waitFor(`!!${MENU}`);
+  settle();
+  clickOn('[role="menuitem"]');
+  b.waitFor(`!!document.querySelector("#new-password")`);
+  settle();
+  const valueOf = (id: string) => b.js<string>(`document.querySelector("#${id}").value`);
+  const press = (label: string) => {
+    const button = `[...document.querySelectorAll('[role="dialog"] button')].findLast((x) => x.textContent === ${JSON.stringify(label)})`;
+    b.waitFor(`!!${button} && !${button}.disabled`);
+    // `clickOn` uses the first match, so the mark of an earlier button must go.
+    b.js(`document.querySelectorAll('[data-e2e="press"]').forEach((x) => x.removeAttribute("data-e2e"))`);
+    b.js(`${button}.setAttribute("data-e2e", "press")`);
+    clickOn('[data-e2e="press"]');
+  };
+  // On a phone, the drawer takes the focus and not its field, so no keyboard opens.
+  const asked = `!!document.activeElement?.closest('[role="dialog"]')?.querySelector("#confirm-password")`;
+  b.fill("#current-password", "wrong-password");
+  b.fill("#new-password", next);
+  b.screenshot(join(SHOTS, `change-password-${name}.png`));
+  press("Change password");
+  b.waitText("This password is not correct.");
+  expect([valueOf("current-password"), valueOf("new-password")]).toEqual(["wrong-password", next]);
+  b.fill("#current-password", current);
+
+  // The sign-in becomes too old while the form is open.
+  changeD1(servers.stateDir, "UPDATE session SET created_at = created_at - 172800000");
+  press("Change password");
+  b.waitFor(asked);
+  settle();
+  b.screenshot(join(SHOTS, `confirm-identity-${name}.png`));
+  b.press("Escape");
+  b.waitFor(`!document.querySelector("#confirm-password")`);
+  expect([valueOf("current-password"), valueOf("new-password")]).toEqual([current, next]);
+
+  press("Change password");
+  b.waitFor(asked);
+  settle();
+  b.fill("#confirm-password", current);
+  press("Continue");
+  b.waitText("Password changed");
+  b.waitFor(`!document.querySelector("#new-password")`);
+  // This device stays logged in.
+  openSettings("settings=account&show=sign-in", "Every way must use");
 });
 
 it("stops the moving names of the App catalog on hover, on touch, and with Reduce Motion", () => {

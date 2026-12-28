@@ -10,7 +10,7 @@ export const Route = createFileRoute("/api/bots/$bot/ws-ticket")({
       POST: ({ request, params }) =>
         withUser(request, "/api/bots/:bot/ws-ticket", async (s) => {
           const bot = await findBot(s.userId, params.bot);
-          return json(await issueWsTicket(s.userId, bot.id));
+          return json(await issueWsTicket(s, bot.id));
         }),
     },
   },

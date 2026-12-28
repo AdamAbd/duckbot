@@ -87,6 +87,8 @@ export function useMaskedValue() {
       setReady(next.length >= MIN_SECRET);
       setTyped(next !== "");
     },
+    /** The value stays in the field, for a password that the User can correct. */
+    read: () => value.current,
     take(): string | null {
       const secret = value.current;
       if (secret.length < MIN_SECRET) return null;
@@ -171,6 +173,7 @@ export function MaskedField({
   id,
   label,
   placeholder = "Paste value",
+  autoComplete = "off",
   masked,
   autoFocus,
   disabled,
@@ -180,6 +183,8 @@ export function MaskedField({
   id: string;
   label: string;
   placeholder?: string;
+  /** For a password of the User. A Secret has none. */
+  autoComplete?: "off" | "current-password" | "new-password";
   masked: ReturnType<typeof useMaskedValue>;
   autoFocus?: boolean;
   disabled?: boolean;
@@ -197,7 +202,7 @@ export function MaskedField({
           key={masked.generation}
           id={id}
           type="password"
-          autoComplete="off"
+          autoComplete={autoComplete}
           autoCorrect="off"
           spellCheck={false}
           placeholder={placeholder}

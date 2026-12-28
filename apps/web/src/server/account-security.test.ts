@@ -32,6 +32,8 @@ h.env.DB = {
 const { consentedClient, rememberConsent, removeAgentAccess } = await import("./agent-access");
 const { removeSignInMethod } = await import("./sign-in-methods");
 const { auth } = await import("./auth");
+const { changePassword, checkPassword, startPasswordTry } = await import("./password");
+const { confirmSession } = await import("./confirm-session");
 
 /** The User approved the agent at this second. */
 const APPROVED = 1_798_000_000;
@@ -188,5 +190,132 @@ describe("access of a Coding Agent", () => {
     await undoNew();
     expect(scopes("other")).toBeUndefined();
     expect(count("oauth_consent")).toBe(3);
+  });
+});
+
+describe("password and Confirm it's you (#221)", () => {
+  const DAY = 86_400_000;
+  const session = (id: string, user: string, age = 0) =>
+    d1
+      .prepare("INSERT INTO session (id, token, user_id, expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1)")
+      .run(id, `token-${id}`, user, Date.now() + 7 * DAY, Date.now() - age);
+  const sessions = () => (d1.prepare("SELECT id FROM session ORDER BY id").all() as { id: string }[]).map((s) => s.id);
+  const passwordOf = (user: string) =>
+    (d1.prepare("SELECT password FROM account WHERE user_id = ?").get(user) as { password: string }).password;
+  const me = { userId: "user_1", sessionId: "s_mine" };
+  const reasonOf = async (answer: Response) =>
+    ((await answer.json()) as { error: { reason?: string } }).error.reason ?? answer.status;
+
+  beforeEach(async () => {
+    const { password } = await auth.$context;
+    for (const user of ["user_1", "user_2"])
+      d1.prepare(
+        "INSERT INTO account (id, account_id, provider_id, user_id, password, created_at, updated_at) VALUES (?, ?, 'credential', ?, ?, 1, 1)",
+      ).run(`p_${user}`, user, user, await password.hash("old-password"));
+    session("s_mine", "user_1");
+    session("s_phone", "user_1");
+    session("s_theirs", "user_2");
+  });
+
+  it("changes the password and ends only the other sessions of this User", async () => {
+    const account = await checkPassword(me, "old-password");
+    if (account instanceof Response) throw new Error("refused");
+    const theirs = passwordOf("user_2");
+    expect(await changePassword(me, account, "new-password", true)).toBe(true);
+    expect(sessions()).toEqual(["s_mine", "s_theirs"]);
+    expect(passwordOf("user_2")).toBe(theirs);
+    expect(await checkPassword(me, "old-password")).toBeInstanceOf(Response);
+    expect(await checkPassword(me, "new-password")).toMatchObject({ accountId: "p_user_1" });
+    // A second request that examined the old password before the change.
+    session("s_phone", "user_1");
+    expect(await changePassword(me, account, "other-password", true)).toBe(false);
+    expect(sessions()).toContain("s_phone");
+  });
+
+  it("keeps the other sessions when the User wants it", async () => {
+    const account = await checkPassword(me, "old-password");
+    if (account instanceof Response) throw new Error("refused");
+    expect(await changePassword(me, account, "new-password", false)).toBe(true);
+    expect(sessions()).toEqual(["s_mine", "s_phone", "s_theirs"]);
+  });
+
+  it("limits wrong passwords for each session, also at the same time, and starts again later", async () => {
+    const before = passwordOf("user_1");
+    const answers = await Promise.all(Array.from({ length: 7 }, () => checkPassword(me, "wrong-password")));
+    const reasons = await Promise.all(answers.map((a) => reasonOf(a as Response)));
+    expect(reasons.filter((r) => r === "wrong_password")).toHaveLength(5);
+    expect(reasons.filter((r) => r === 429)).toHaveLength(2);
+    // Also the correct password waits.
+    expect(await reasonOf((await checkPassword(me, "old-password")) as Response)).toBe(429);
+    expect(passwordOf("user_1")).toBe(before);
+    expect(await startPasswordTry(me, Date.now() + 16 * 60_000)).toBeNull();
+    // A stolen session does not stop the User on another device. A correct password starts the count again.
+    const phone = { userId: "user_1", sessionId: "s_phone" };
+    expect(await checkPassword(phone, "old-password")).not.toBeInstanceOf(Response);
+    expect(count("verification", "id LIKE '%:user:%' OR id LIKE '%s_phone'")).toBe(0);
+  });
+
+  it("limits the wrong passwords of all sessions of one User together", async () => {
+    const tries = async (sessionId: string, times: number) => {
+      const reasons = [];
+      for (let i = 0; i < times; i++)
+        reasons.push(
+          await reasonOf((await checkPassword({ userId: "user_1", sessionId }, "wrong-password")) as Response),
+        );
+      return reasons;
+    };
+    for (const id of ["a", "b", "c", "d"]) expect(new Set(await tries(id, 5))).toEqual(new Set(["wrong_password"]));
+    expect(await tries("e", 1)).toEqual([429]);
+    expect(await checkPassword({ userId: "user_2", sessionId: "s_theirs" }, "old-password")).not.toBeInstanceOf(
+      Response,
+    );
+  });
+
+  it("confirms only this session", async () => {
+    d1.exec(`UPDATE session SET created_at = ${Date.now() - 3 * DAY}`);
+    await confirmSession(me);
+    const fresh = d1.prepare("SELECT id FROM session WHERE created_at > ?").all(Date.now() - DAY);
+    expect(fresh).toEqual([{ id: "s_mine" }]);
+    await confirmSession({ userId: "user_2", sessionId: "s_phone" });
+    expect(count("session", `created_at > ${Date.now() - DAY}`)).toBe(1);
+  });
+
+  const post = (path: string, id: string, body: object = {}) =>
+    auth.handler(
+      new Request(`http://localhost:3000/api/auth${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer token-${id}` },
+        body: JSON.stringify(body),
+      }),
+    );
+
+  it("refuses a direct request with an old sign-in", async () => {
+    session("s_old", "user_1", DAY);
+    session("s_recent", "user_1", DAY - 60_000);
+    for (const [path, body] of [
+      ["/link-social", { provider: "google", callbackURL: "/" }],
+      ["/link-social", { provider: "google", idToken: { token: "x" }, additionalData: { confirmSessionId: "s_old" } }],
+      ["/unlink-account", { accountId: "p_user_1" }],
+    ] as const) {
+      const old = await post(path, "s_old", body);
+      expect([old.status, ((await old.json()) as { code: string }).code]).toEqual([403, "SESSION_NOT_FRESH"]);
+      expect((await post(path, "s_recent", body)).status).not.toBe(403);
+      expect((await post(path, "s_none", body)).status).toBe(401);
+    }
+  });
+
+  it.each([
+    "/change-password",
+    "/verify-password",
+    "/revoke-session",
+    "/revoke-sessions",
+    "/revoke-other-sessions",
+    "/get-access-token",
+    "/refresh-token",
+  ])("does not open %s of Better Auth", async (path) => {
+    const body = { currentPassword: "old-password", newPassword: "new-password", password: "old-password" };
+    expect((await post(path, "s_mine", body)).status).toBe(404);
+    expect((await post(`${path}/`, "s_mine", body)).status).toBe(404);
+    expect(sessions()).toHaveLength(3);
   });
 });

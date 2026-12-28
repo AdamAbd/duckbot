@@ -22,6 +22,7 @@ import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { useFeaturesConfig } from "../../../app/config";
 import { initials } from "../../../app/initials";
+import { useConfirmIdentity } from "../confirm-identity";
 import { useNotificationSettings } from "../notifications";
 import {
   ErrorState,
@@ -36,7 +37,8 @@ import {
 import type { SettingsPageProps } from "../settings-tab";
 import { FormDialog, useLogOut } from "../unsaved";
 import { EmailSection } from "./email";
-import { inSentence, useLinkMethod, useSignInMethods } from "./sign-in-methods";
+import { useLinkMethod } from "./sign-in-methods";
+import { inSentence, useSignInMethods } from "./use-sign-in-methods";
 
 const NameSchema = z.object({ name: z.string().trim().pipe(UpdateAccountInput.shape.name.unwrap()) });
 
@@ -256,7 +258,9 @@ function LoadFailed({ onRetry }: { onRetry: () => unknown }) {
 function SecondMethodNotice({ open }: Pick<SettingsPageProps, "open">) {
   const { openWebAccount } = useFeaturesConfig();
   const { accounts, methods, usable } = useSignInMethods();
-  const { link, linking, onWeb } = useLinkMethod();
+  const confirm = useConfirmIdentity({ page: "settings=account&show=sign-in" });
+  const { link, linking, onWeb } = useLinkMethod(confirm);
+  const setPassword = () => confirm.check("password", () => open({ show: "sign-in", edit: "password" }));
   const only = usable[0];
   if (!accounts.data || !only || usable.length > 1) return null;
   const provider = methods.find((m) => !m.linked && m.id !== "credential");
@@ -266,9 +270,9 @@ function SecondMethodNotice({ open }: Pick<SettingsPageProps, "open">) {
       <Button
         variant="outline"
         size="sm"
-        onClick={() =>
-          openWebAccount ? void openWebAccount().catch(showError) : open({ show: "sign-in", edit: "password" })
-        }
+        loading={confirm.checking !== null}
+        loadingLabel="Opening…"
+        onClick={() => void (openWebAccount ? openWebAccount().catch(showError) : setPassword())}
       >
         {onWeb ? "Set password on web" : "Set password"}
       </Button>
@@ -293,6 +297,7 @@ function SecondMethodNotice({ open }: Pick<SettingsPageProps, "open">) {
       <AlertTitle>Add a second way to sign in</AlertTitle>
       <AlertDescription>{`You only use ${inSentence(only.title)} now.`}</AlertDescription>
       <Box className="col-start-2 mt-2 flex flex-row">{action}</Box>
+      {confirm.dialog}
     </Alert>
   );
 }

@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
@@ -19,6 +20,21 @@ export interface Servers {
   /** Folder with the plain data of D1 and the Durable Objects. */
   stateDir: string;
   stop: () => void;
+}
+
+/** Changes rows in D1 of the dev server, for a state that needs time, such as an old sign-in. */
+export function changeD1(stateDir: string, statement: string, ...values: string[]): void {
+  let changed = 0;
+  for (const file of readdirSync(stateDir, { recursive: true, withFileTypes: true })) {
+    if (!file.isFile() || !file.name.endsWith(".sqlite")) continue;
+    const d1 = new DatabaseSync(join(file.parentPath, file.name));
+    d1.exec("PRAGMA busy_timeout = 5000");
+    // The Durable Objects have files too.
+    if (d1.prepare("SELECT 1 FROM sqlite_master WHERE name = 'session'").get())
+      changed += Number(d1.prepare(statement).run(...values).changes);
+    d1.close();
+  }
+  if (changed === 0) throw new Error("No row in D1 changed");
 }
 
 async function waitFor(url: string, timeoutMs: number): Promise<void> {

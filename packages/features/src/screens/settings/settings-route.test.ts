@@ -114,6 +114,8 @@ describe("the tab list", () => {
     expect(settingsParamNames().sort((a, b) => (a < b ? -1 : 1))).toEqual([
       "add",
       "app",
+      "confirmFailed",
+      "confirmed",
       "edit",
       "error",
       "error_description",
