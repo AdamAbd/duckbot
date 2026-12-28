@@ -51,7 +51,7 @@ export function isPublicIp(ip: string): boolean {
 }
 
 /** All A and AAAA records. Only "no such record" counts as empty: another DNS error stops the check. */
-const resolveWithDns: ResolveHost = async (host) => {
+export const resolveWithDns: ResolveHost = async (host) => {
   const records = (query: Promise<string[]>) =>
     query.catch((error: unknown) => {
       const code = String((error as { code?: unknown } | null)?.code);

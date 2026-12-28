@@ -20,7 +20,7 @@ Expo SDK 58 + Expo Router, Android first (`app.duckbot.mobile`). Follow the root
 - Metro (`metro.config.js`) forces one copy of React/RN/expo/uniwind/react-query, aliases `lucide-react` → `lucide-react-native`, and maps `sonner` → `packages/ui/src/lib/rn-sonner.ts`. Add new native singletons there.
 - Styling is Uniwind (Tailwind 4) with tokens only. `src/global.css` `@source`s `packages/ui`; class names must be static strings.
 - Platform APIs only through `src/platform/` (`createMobilePlatform`: SecureStore tokens, notifications, `openExternal`, `duckbot://` deep links).
-- Data only through `@duckbot/data` with bearer auth. Google/GitHub sign-in: `signInWithProvider` (system browser → `duckbot://auth/callback?code` → `desktopExchange`). Do not import `better-auth` (dependency test).
+- Data only through `@duckbot/data` with bearer auth. Google/GitHub sign-in: `signInWithProvider` (system browser → `duckbot://auth/callback?code` → `desktopExchange`). Sign-in to an MCP server returns to `duckbot://mcp/callback`. Do not import `better-auth` (dependency test).
 - Push uses the `needs_you` channel and the `approval` category. See `src/platform/push.ts` and `push-bridge.tsx`.
   - The User can select Approve or Deny in the notification.
   - The server checks the Approval. A second answer returns HTTP 409.

@@ -9,13 +9,14 @@ Tauri 2 Desktop for macOS, Windows, and Linux (M8). It bundles the static SPA of
 | `index.html`, `vite.config.ts`, `src/main.tsx`, `src/styles.css` | Static SPA entry (Vite, hash history, Tailwind v4 + `@duckbot/ui/styles.css`). Output: `dist/` |
 | `src/app.tsx` | Same providers as web: Query, API client (bearer, Keychain), `PlatformProvider` from `@duckbot/data` |
 | `src/router.tsx` | Router root: navigation, `FeaturesRoot`, `DesktopEffects`. Mounts every `appRoutes` path from `@duckbot/features` |
-| `src/desktop-effects.tsx` | OAuth deep link (`duckbot://auth/callback`) and tray `Pause all Runs` result toast |
+| `src/desktop-effects.tsx` | OAuth deep links (`duckbot://auth/callback`, `duckbot://mcp/callback`) and tray `Pause all Runs` result toast |
 | `src/platform/` | Tauri implementation of `Platform` (types from `@duckbot/data`): Keychain token store, notifications, deep links, open external, app info, launch at login, `bridge` |
 | `src/auth/desktop-oauth.ts` | OAuth callback parser and `OAuthStates` (accept a callback only for a state this app opened, once, 10 minutes) |
 | `src/config.ts` | API origin: `DUCKBOT_API_URL` (runtime) > `VITE_DUCKBOT_API_URL` (build) > default |
 | `src-tauri/src/commands.rs` | Every Tauri command the WebView can call |
 | `src-tauri/src/autostart.rs` | `Open at login`: the real state in the system (`on`, `off`, or `blocked`) and its settings page |
 | `src-tauri/src/microphone.rs` | Speak to type: permits only the microphone in the WebView, and its settings page |
+| `src-tauri/src/downloads.rs` | `save_file`: a file from the chat or an export goes to Downloads. A name is never a path, and no file is replaced |
 | `src-tauri/src/notify_actions.rs` | M8 native approval notifications: `NativeNotifier` trait, `MacNotifier` (macOS, `mac-notification-sys`), `dispatch` (validates ids, maps the click to `approve`/`deny`/`open`, emits `duckbot://notification-action`) |
 | `src-tauri/src/bridge/platform.rs` | M8 platform seams: `PATHEXT` lookup (`.exe` then `.cmd`), home and install folders, Windows env keys, own process group, `kill_tree` (`killpg` on Unix, `taskkill /T` on Windows) |
 | `src-tauri/tauri.windows.conf.json`, `src-tauri/tauri.linux.conf.json` | Per-platform bundle config (merged by Tauri): NSIS and MSI; deb, rpm, and AppImage |

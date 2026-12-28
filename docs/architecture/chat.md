@@ -153,6 +153,7 @@ An ongoing state stays on the tile. A one-time event shows as a Toast. The Compo
 | Upload failed | A red tile. Select it to try again. Send is off until the User retries or removes the file | Tile |
 | Offline | `Waiting`. The upload starts again when the connection returns | Tile |
 | Loading old messages | A placeholder with the same size as the tile | Tile |
+| Picture that does not come after it started to load | `Not available`, or `Couldn't load`. The tile keeps its size, so the chat does not move | Tile |
 | File that the Bot cannot read, for example because it is not in storage | `Not available` | Tile |
 | Text file above the character limit | `Read in part` | Tile |
 | File too large or type not supported | The file name and the reason. The other files stay | Toast |
@@ -161,7 +162,7 @@ An ongoing state stays on the tile. A one-time event shows as a Toast. The Compo
 
 Desktop Toasts show at the top right, below the Top Bar. Mobile Toasts show at the top of the screen. In Settings, Toasts show at the bottom, so that they do not cover Close.
 
-A Coding Agent gets only the text of a message. So a picture or a PDF shows `Not available` when a Coding Agent answers. If the message is too long for the Coding Agent, it gets no file, and each tile shows `Not available`.
+A Coding Agent gets only the text of a message. So a picture or a PDF shows `Not available` when a Coding Agent answers. The User can still see the picture: the text is on its lower part. If the message is too long for the Coding Agent, it gets no file, and each tile shows `Not available`.
 
 ### Upload
 
@@ -174,10 +175,24 @@ A Coding Agent gets only the text of a message. So a picture or a PDF shows `Not
 ### Preview
 
 - `GET /api/bots/:bot/attachments?id=` returns the bytes of a file of the signed-in User. Groups and Channels have the same route below `/api/groups/:group` and `/api/channels/:channel`. The response is a download with a CSP sandbox, so a browser never opens it as a page.
+- The answer is the same (`404`) for another User, another conversation, and a file that does not exist. No cache keeps the file, because another User can sign in on the same browser.
+- The download has the original name of the file. The name is in the header only in its encoded form.
+- The server reads the type and the size in pixels of a picture from its bytes (`pictureInfo()` in `packages/domain`). It corrects a wrong picture type, and it refuses other content. The file in the message has `width` and `height`. Older messages do not have them.
 - The preview runs no content of the file. An image is an image element. Text, also HTML and Markdown, shows as plain text. PDF.js draws a PDF on canvases, without its scripts, forms, and links.
 - The User can open a file that the Bot could not read, while the file is in storage.
 - The preview shows the first 200,000 characters of a text and the first 20 pages of a PDF.
 - `Esc`, Back on Android, and Close close the preview.
+
+### Large picture
+
+Figma reference: screen `B44` on page `21 · Images and voice`. A generated picture must use the same view.
+
+- A picture opens large on a dark page. `Copy`, `Download`, and Close are at the top right. A press on the dark page also closes it.
+- The frame has its final size before the picture loads. It uses `width` and `height`, and it is not larger than the page. Without them, the frame has a fixed size of 3:2.
+- **Copy:** The clipboard gets a PNG, also from a JPEG or a WebP picture. If the Surface has no clipboard for pictures, there is no `Copy`. If it refuses, a Toast tells the User to download the picture.
+- **Download:** The web uses the download of the browser. Desktop saves the file in Downloads with the command `save_file`, and a Toast says it. A file with the same name stays, and the new file gets a number. Android asks for a folder. iOS opens the share sheet.
+- A missing picture shows `This file isn't available anymore.`
+- **Mobile:** The picture fills a page with the colors of the application, and Close is at the left. The page has its full size before the picture loads.
 
 ### Send
 
@@ -216,7 +231,7 @@ The Composer of a Group, a Channel, and a Thread has the same files, limits, sta
 
 These parts are design only:
 
-- The preview of a PDF in the mobile application, and the download of a file there
+- The preview and the download of a PDF in the mobile application
 
 ## Message Actions
 

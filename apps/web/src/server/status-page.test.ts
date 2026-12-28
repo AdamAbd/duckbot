@@ -19,6 +19,11 @@ describe("Worker error pages", () => {
     }
   });
 
+  it.each(["/desktop/signed-in", "/mcp/signed-in"])("shows the page %s, which only the browser has", async (path) => {
+    const page = new Response("<p>page</p>", { headers: { "content-type": "text/html" } });
+    expect((await servePage(new Request(`https://duckbot.example${path}`), () => page)).status).toBe(200);
+  });
+
   it.each([
     ["duckbot-theme=dark", true],
     ["a=b; duckbot-theme=dark; c=d", true],

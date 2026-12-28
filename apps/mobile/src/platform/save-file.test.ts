@@ -6,6 +6,7 @@ const fs = vi.hoisted(() => ({
   createFileAsync: vi.fn(),
   writeAsStringAsync: vi.fn(),
   deleteAsync: vi.fn(),
+  cacheDirectory: "file:///cache/",
 }));
 const native = vi.hoisted(() => ({
   Platform: { OS: "android" },
@@ -35,6 +36,30 @@ it("removes an incomplete file after a write failure", async () => {
   fs.deleteAsync.mockResolvedValue(undefined);
   await expect(saveFile(file)).rejects.toThrow("Could not save");
   expect(fs.deleteAsync).toHaveBeenCalledWith("content://file", { idempotent: true });
+});
+
+it("writes the bytes of a picture, and shares it as a file on iOS", async () => {
+  vi.stubGlobal(
+    "FileReader",
+    class {
+      result = "data:image/png;base64,AQI=";
+      onload = () => {};
+      readAsDataURL() {
+        this.onload();
+      }
+    },
+  );
+  fs.deleteAsync.mockResolvedValue(undefined);
+  const picture = { filename: "a b.png", content: new Blob(["x"]), mimeType: "image/png" };
+  expect(await saveFile(picture)).toBe(true);
+  expect(fs.createFileAsync).toHaveBeenCalledWith("content://dir", "a b", "image/png");
+  expect(fs.writeAsStringAsync).toHaveBeenCalledWith("content://file", "AQI=", { encoding: "base64" });
+  native.Platform.OS = "ios";
+  native.Share.share.mockResolvedValue({ action: "sharedAction" });
+  expect(await saveFile(picture)).toBe(true);
+  expect(native.Share.share).toHaveBeenCalledWith({ url: "file:///cache/a%20b.png" });
+  expect(fs.deleteAsync).toHaveBeenCalledWith("file:///cache/a%20b.png", { idempotent: true });
+  vi.unstubAllGlobals();
 });
 
 it("shares text on iOS and keeps the export dialog open on dismissal", async () => {

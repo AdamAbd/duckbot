@@ -39,6 +39,7 @@ import {
 import { useState, type ReactNode } from "react";
 import { Loaded } from "../desk/load-failure";
 import { answerError, characterOf, dayKey, hm, shortDay, useBotIndex, useNow, useTimezone } from "../desk/shared";
+import { tellSaved } from "../../app/saved";
 import { ConfirmDialog, SearchField } from "../settings/parts";
 
 /**
@@ -412,7 +413,7 @@ export function ActivityView({ bot }: { bot: string }) {
 
 // ------------------------------------------------------------- D9 Export
 
-/** Save the export: a download on web and Desktop; mobile gets the file text (share sheet seam). */
+/** Save the export: a download on web. Desktop and mobile use `Platform.saveFile`. */
 export function saveExport(platform: Platform, file: MemoryExportFile): boolean {
   if (platform.kind === "mobile" || typeof document === "undefined" || typeof URL.createObjectURL !== "function") {
     return false;
@@ -453,6 +454,7 @@ export function MemoryExportDialog({
       const file = await exporter.mutateAsync(format);
       if (platform.saveFile) {
         if (!(await platform.saveFile(file))) return;
+        if (platform.kind === "desktop") tellSaved(platform.kind);
       } else if (!saveExport(platform, file)) {
         setFailed(true);
         return;

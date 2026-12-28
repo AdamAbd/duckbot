@@ -26,7 +26,7 @@ These rules apply to all groups today:
 
 [Gap brief](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2255-421545)
 
-- **Routes:** `/`, `/sign-in`, `/sign-up`, `/desktop/signed-in` (web only). Mobile also has `/auth/callback`.
+- **Routes:** `/`, `/sign-in`, `/sign-up`, `/desktop/signed-in` and `/mcp/signed-in` (web only). Mobile also has `/auth/callback` and `/mcp/callback`.
 - **Planned routes:** `/reset-password` with `?token=` (M41), `/setup` (M10), `/keep-account` (M42).
 - **Actions:** Sign up or sign in with Google, GitHub, or email and password. Open Desktop from the browser with `Open Duck Bot`. In the first chat, add a BYOK Key and connect email and calendar.
 - **Recovery today:**

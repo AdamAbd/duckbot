@@ -146,6 +146,10 @@ export const mcpServers = sqliteTable(
     url: text("url").notNull(),
     status: text("status", { enum: ["connected", "needs-sign-in", "error"] }).notNull(),
     authSecretName: text("auth_secret_name"),
+    /** OAuth tokens and client of this server, sealed (`SealedSecret`). Null: it has no sign-in (#199). */
+    oauth: text("oauth", { mode: "json" }),
+    /** The access token stops at this time. Null: the server gave no time. */
+    oauthExpiresAt: ms("oauth_expires_at"),
     /** Start of each tool name of this server. It never changes. Null only until the next start (#195). */
     toolPrefix: text("tool_prefix"),
     /** JSON `McpToolReview[]` plus input schemas. */
@@ -155,6 +159,23 @@ export const mcpServers = sqliteTable(
   },
   (t) => [uniqueIndex("mcp_servers_tool_prefix_uq").on(t.toolPrefix)],
 );
+
+/**
+ * MCP sign-ins that did not finish (#199). A row is not a connection: the server gets its row in
+ * `mcp_servers`, with the same id, only after the sign-in. An old row is deleted.
+ */
+export const mcpSignIns = sqliteTable("mcp_sign_ins", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  url: text("url").notNull(),
+  /** `finishing`: the one callback that counts is here. */
+  status: text("status", { enum: ["waiting", "finishing", "failed"] }).notNull(),
+  /** `state`, browser session, PKCE verifier and OAuth client, sealed (`SealedSecret`). Null after its one use. */
+  sealed: text("sealed", { mode: "json" }),
+  /** A fixed sentence for the User. */
+  problem: text("problem"),
+  expiresAt: ms("expires_at").notNull(),
+});
 
 /** Secrets stored in the User's Infisical. Metadata only: the value never touches this DO. */
 export const externalSecrets = sqliteTable(

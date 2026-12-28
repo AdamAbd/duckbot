@@ -1,0 +1,158 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vite-plus/test";
+import { SettingsHost } from "./settings-host";
+import { BOT, MemoryNavigation, NOW, Providers, USER, fakeClient, stubDom } from "./test-utils";
+
+const SIGN_IN = { id: "mcp_1", authorizationUrl: "https://auth.vendor.org/authorize?x=1", expiresAt: NOW };
+const SERVER = {
+  id: "mcp_1",
+  name: "Records",
+  url: "https://mcp.vendor.org/mcp",
+  status: "connected",
+  authSecretName: null,
+  signedIn: true,
+  tools: [
+    {
+      name: "lookup",
+      description: "Look up a record",
+      suggestedActionClass: "read",
+      actionClass: null,
+      schemaHash: "h",
+    },
+  ],
+  createdAt: NOW,
+  updatedAt: NOW,
+};
+const windowOpen = vi.fn();
+const href = { current: "" };
+
+beforeAll(stubDom);
+beforeEach(() => vi.stubGlobal("open", windowOpen.mockReset()));
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function open(methods: Parameters<typeof fakeClient>[0], page = "add=mcp") {
+  const cancelMcpSignIn = vi.fn(async () => ({ ok: true }));
+  const removeMcpServer = vi.fn(async () => ({ ok: true }));
+  const client = fakeClient({
+    me: async () => ({ user: USER, bots: [BOT], hasModelKey: true }),
+    listBots: async () => [BOT],
+    listSecrets: async () => [],
+    listSkills: async () => [],
+    listApps: async () => ({ configured: true, catalog: [], connections: [] }),
+    listMcpServers: async () => [],
+    addMcpServer: async () => SIGN_IN,
+    getMcpSignIn: async () => ({ id: "mcp_1", status: "waiting", problem: null }),
+    cancelMcpSignIn,
+    removeMcpServer,
+    ...methods,
+  });
+  render(
+    <Providers client={client}>
+      <MemoryNavigation initial={`/chat/chief-of-staff?settings=apps&${page}`} hrefRef={href}>
+        <SettingsHost />
+      </MemoryNavigation>
+    </Providers>,
+  );
+  return { cancelMcpSignIn, removeMcpServer };
+}
+const press = async (name: string) => fireEvent.click(await screen.findByRole("button", { name }));
+async function connect() {
+  fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Records" } });
+  fireEvent.change(screen.getByLabelText("Server URL"), { target: { value: SERVER.url } });
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Connect" }).disabled).toBe(false));
+  await press("Connect");
+}
+
+it("shows which page asks, opens it with a click, and then shows the tool review", async () => {
+  let finished = false;
+  const addMcpServer = vi.fn(async (_body: unknown) => SIGN_IN);
+  const { cancelMcpSignIn } = open({
+    addMcpServer,
+    getMcpSignIn: async () => ({ id: "mcp_1", status: finished ? "connected" : "waiting", problem: null }),
+    listMcpServers: async () => (finished ? [SERVER] : []),
+  });
+  await connect();
+  await screen.findByText("auth.vendor.org asks you to sign in. Duck Bot never sees your password.");
+  expect(addMcpServer).toHaveBeenCalledWith({ name: "Records", url: SERVER.url, signIn: "web" });
+  expect(windowOpen).not.toHaveBeenCalled();
+  await press("Sign in");
+  expect(windowOpen).toHaveBeenCalledWith(SIGN_IN.authorizationUrl, "_blank", "noopener,noreferrer");
+  await screen.findByRole("button", { name: "Connecting…" });
+  finished = true;
+  await screen.findByText("lookup", {}, { timeout: 5_000 });
+  expect(href.current).toContain("mcp=mcp_1");
+  expect(cancelMcpSignIn).not.toHaveBeenCalled();
+});
+
+it("`Back` during `Connecting` stops the sign-in and does not ask", async () => {
+  const { cancelMcpSignIn } = open({});
+  await connect();
+  await press("Sign in");
+  await screen.findByRole("button", { name: "Connecting…" });
+  await press("Back");
+  await waitFor(() => expect(cancelMcpSignIn).toHaveBeenCalledWith("mcp_1"));
+  expect(screen.queryByText("Discard your changes?")).toBeNull();
+  expect(href.current).not.toContain("add=mcp");
+});
+
+it("`Back` in the last moment, while the list of servers loads, also keeps nothing", async () => {
+  let slow = false;
+  let list: ((value: unknown) => void) | undefined;
+  const { cancelMcpSignIn } = open({
+    getMcpSignIn: async () => ({ id: "mcp_1", status: "connected", problem: null }),
+    listMcpServers: () => {
+      if (!slow) return Promise.resolve([]);
+      return new Promise((resolve) => (list = resolve));
+    },
+  });
+  await connect();
+  await screen.findByText("Sign in to Records");
+  slow = true;
+  await press("Sign in");
+  await waitFor(() => expect(list).toBeDefined());
+  await press("Back");
+  await waitFor(() => expect(cancelMcpSignIn).toHaveBeenCalledWith("mcp_1"));
+  list!([SERVER]);
+  await new Promise((r) => setTimeout(r, 50));
+  expect(href.current).not.toContain("mcp=mcp_1");
+});
+
+it.each([
+  ["a sign-in", SIGN_IN, "cancelMcpSignIn"],
+  ["a server", SERVER, "removeMcpServer"],
+] as const)("`Back` while Duck Bot looks for the server keeps nothing when %s comes later", async (_n, late, undo) => {
+  let answer: (value: unknown) => void = () => undefined;
+  const calls = open({ addMcpServer: () => new Promise((resolve) => (answer = resolve)) });
+  await connect();
+  await screen.findByRole("button", { name: "Connecting…" });
+  await press("Back");
+  await waitFor(() => expect(href.current).not.toContain("add=mcp"));
+  answer(late);
+  await waitFor(() => expect(calls[undo]).toHaveBeenCalledWith("mcp_1"));
+});
+
+it("shows why it stopped, and permits a new try", async () => {
+  const problem = "The sign-in was not finished. Try again.";
+  open({ getMcpSignIn: async () => ({ id: "mcp_1", status: "failed", problem }) });
+  await connect();
+  await press("Sign in");
+  await screen.findByText(problem);
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Connect" }).disabled).toBe(false));
+});
+
+it("says that the server needs a client ID", async () => {
+  const message = "This server needs a client ID. Duck Bot cannot register itself there.";
+  open({ addMcpServer: async () => Promise.reject(new Error(message)) });
+  await connect();
+  await screen.findByText(message);
+});
+
+it("does not show an ended sign-in as connected", async () => {
+  open({ listMcpServers: async () => [{ ...SERVER, status: "needs-sign-in" }] }, "mcp=mcp_1");
+  await screen.findByText("Sign in again");
+  expect(screen.queryByText("Connected")).toBeNull();
+});

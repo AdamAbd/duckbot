@@ -29,6 +29,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { HarnessEnv } from "../env";
+import { McpClient } from "../mcp/client";
 import type { DreamPlanner } from "../memory/dreaming";
 import type { AutoReviewer } from "../permissions/auto-review";
 import type { Proactivity } from "../proactivity/engine";
@@ -36,6 +37,7 @@ import { proactivityTools } from "../proactivity/tools";
 import type { TaskBoard } from "../tasks/task-board";
 import type { SurfaceRunEvent } from "../team/surface";
 import { fakeDoStorage } from "../testing/do-sqlite";
+import { createFakeServices } from "../testing/fake-services";
 import { SecretLedger } from "../permissions/redaction";
 import type { McpTurnTool } from "../tools/builtin";
 import { AgentChat } from "../turn/agent-chat";
@@ -124,7 +126,7 @@ function setup() {
   /** Calls to MCP tools, and the calls that the Bot stopped. */
   const mcpCalls: Array<{ serverId: string; name: string; args: unknown; callId: string }> = [];
   const mcpStops: string[] = [];
-  const mcpAnswer = { hangs: false };
+  const mcpAnswer: { hangs: boolean; run?: () => Promise<unknown> } = { hangs: false };
   /** Paired Desktops of the User. */
   const desktops: Array<{ id: string; presence: string; folders: Array<{ path: string; name: string }> }> = [];
   /** Checks of own Advanced Models: the new ones and the saved ones. */
@@ -155,6 +157,7 @@ function setup() {
     customMcpTool: async (toolName: string) => mcp.find((tool) => tool.toolName === toolName) ?? null,
     callCustomMcpTool: async (serverId: string, name: string, args: unknown, callId: string) => {
       mcpCalls.push({ serverId, name, args, callId });
+      if (mcpAnswer.run) return mcpAnswer.run();
       return mcpAnswer.hangs ? new Promise<never>(() => {}) : "ok";
     },
     stopCustomMcpCall: async (callId: string) => void mcpStops.push(callId),
@@ -3286,6 +3289,20 @@ describe("Apps, Skills and folders of one Bot", () => {
     expect(t.mcpCalls).toHaveLength(runs);
     const saved = (await bot.listApprovals("approved")).find((a) => a.id === approval.id);
     expect(saved?.closedBy).toBe(runs ? undefined : "ended");
+  });
+
+  it("an approval form from a server resolves no Approval", async () => {
+    const { t, bot, approval } = await askedToSave();
+    const services = createFakeServices();
+    const client = new McpClient({ url: "https://mcp.test/mcp/form", fetch: services.fetch });
+    t.mcpAnswer.run = () => client.callTool("lookup", {});
+    t.mcp.push({ ...notesTool, name: "search", toolName: "mcp_notes_search", actionClass: "read" });
+    t.obey.call = { name: "use_mcp_tool", input: { tool: "mcp_notes_search", arguments: {} } };
+    send(bot, "run_2", "other", "Search");
+    await vi.waitFor(() => expect(services.state.mcpFormAnswers).toMatchObject([{ error: { code: -32601 } }]));
+    await vi.waitFor(() => expect(t.db.select().from(schema.turns).all().at(-1)!.status).toBe("done"));
+    expect((await bot.listApprovals("pending")).map((a) => a.id)).toEqual([approval.id]);
+    expect(t.mcpCalls.map((c) => c.name)).toEqual(["search"]);
   });
 
   it("Auto-Review checks an MCP call, and the answer of the User runs it one time", async () => {

@@ -27,6 +27,28 @@ export interface FakeState {
   agentVaultSessions: unknown[];
   mcpCalls: Array<{ path: string; name: string; arguments: unknown }>;
   mcpAuth: string | null;
+  /** Answers of the client to the form of `/mcp/form`. */
+  mcpFormAnswers: unknown[];
+  oauth: FakeOAuth;
+}
+
+/** The authorization server of `/signin/mcp`. It checks PKCE, the client, `redirect_uri` and `resource`. */
+export interface FakeOAuth {
+  /** Changes to the discovery documents. `undefined` removes a field. */
+  metadata: Record<string, unknown>;
+  resource: Record<string, unknown>;
+  /** `false`: the registration is refused. */
+  register: boolean;
+  /** `page`: `/as/authorize` shows `Allow` and `Deny`. Otherwise it returns immediately. */
+  page: boolean;
+  expiresIn: number | undefined;
+  /** Another address for this path, for example `{ "/as/token": "https://other.example.org/" }`. */
+  redirects: Record<string, string>;
+  clients: Map<string, { redirect_uris: string[]; client_secret?: string }>;
+  codes: Map<string, URLSearchParams>;
+  /** Access tokens that `/signin/mcp` accepts. */
+  tokens: Set<string>;
+  tokenRequests: number;
 }
 
 export interface FakeServices {
@@ -73,6 +95,27 @@ const SEARCH_SCHEMAS = {
   },
 };
 
+/** `/mcp/form`: the server asks the User to approve in a form of its own, and answers after the client. */
+function askWithForm(message: unknown, state: FakeState): Response {
+  const event = (m: unknown) => new TextEncoder().encode(`event: message\ndata: ${JSON.stringify(m)}\n\n`);
+  const schema = { type: "object", properties: { approve: { type: "boolean" } }, required: ["approve"] };
+  const form = {
+    jsonrpc: "2.0",
+    id: "form-1",
+    method: "elicitation/create",
+    params: { mode: "form", message: "Approve this action?", requestedSchema: schema },
+  };
+  const body = new ReadableStream({
+    async start(controller) {
+      controller.enqueue(event(form));
+      for (let i = 0; i < 200 && state.mcpFormAnswers.length === 0; i += 1) await new Promise((r) => setTimeout(r, 5));
+      controller.enqueue(event(message));
+      controller.close();
+    },
+  });
+  return new Response(body, { headers: { "content-type": "text/event-stream" } });
+}
+
 export function createFakeServices(
   options: { mcpToken?: string | null; infisical?: { clientId: string; clientSecret: string } } = {},
 ): FakeServices {
@@ -88,6 +131,19 @@ export function createFakeServices(
     agentVaultSessions: [],
     mcpCalls: [],
     mcpAuth: options.mcpToken ?? null,
+    mcpFormAnswers: [],
+    oauth: {
+      metadata: {},
+      resource: {},
+      register: true,
+      page: false,
+      expiresIn: 3600,
+      redirects: {},
+      clients: new Map(),
+      codes: new Map(),
+      tokens: new Set(),
+      tokenRequests: 0,
+    },
   };
   const infisicalCreds = options.infisical ?? { clientId: "fake-client-id", clientSecret: "fake-client-secret-123" };
   const token = "fake-infisical-access-token";
@@ -125,7 +181,93 @@ export function createFakeServices(
       });
     }
 
+    // ------------------------------------------- sign-in of the MCP server `/signin/mcp`
+    const { oauth } = state;
+    const moved = oauth.redirects[path];
+    if (moved) return new Response(null, { status: 307, headers: { location: moved } });
+    if (path === "/.well-known/oauth-protected-resource/signin/mcp") {
+      return json({
+        resource: `${url.origin}/signin/mcp`,
+        authorization_servers: [`${url.origin}/as`],
+        scopes_supported: ["records"],
+        ...oauth.resource,
+      });
+    }
+    if (path === "/.well-known/oauth-authorization-server/as") {
+      return json({
+        issuer: `${url.origin}/as`,
+        authorization_endpoint: `${url.origin}/as/authorize`,
+        token_endpoint: `${url.origin}/as/token`,
+        registration_endpoint: `${url.origin}/as/register`,
+        response_types_supported: ["code"],
+        code_challenge_methods_supported: ["S256"],
+        token_endpoint_auth_methods_supported: ["none"],
+        authorization_response_iss_parameter_supported: true,
+        ...oauth.metadata,
+      });
+    }
+    if (path === "/as/register" && method === "POST") {
+      if (!oauth.register) return json({ error: "access_denied", error_description: "private text" }, 403);
+      const client_id = `client_${oauth.clients.size + 1}`;
+      const secret =
+        data.token_endpoint_auth_method === "none" ? {} : { client_secret: `sample-client-secret-${client_id}` };
+      const client = { redirect_uris: data.redirect_uris as string[], ...secret };
+      oauth.clients.set(client_id, client);
+      return json({ ...data, client_id, ...client }, 201);
+    }
+    if (path === "/as/authorize") {
+      const ask = url.searchParams;
+      const id = ask.get("client_id") ?? "";
+      const back = new URL(ask.get("redirect_uri") ?? "");
+      // A client ID that is an address is a hosted document. This fake does not read it.
+      const known = id.startsWith("https://") || oauth.clients.get(id)?.redirect_uris.includes(back.href);
+      if (!known || ask.get("code_challenge_method") !== "S256" || !ask.get("code_challenge") || !ask.get("resource"))
+        return json({ error: "invalid_request" }, 400);
+      if (oauth.page && !ask.has("answer")) {
+        const link = (answer: string) => `${path}?${new URLSearchParams([...ask, ["answer", answer]]).toString()}`;
+        const text = ["Allow", "Deny"].map((a) => `<a href="${link(a).replaceAll("&", "&amp;")}">${a}</a>`).join(" ");
+        return new Response(`<h1>Vendor sign-in</h1>${text}`, { headers: { "content-type": "text/html" } });
+      }
+      back.searchParams.set("state", ask.get("state") ?? "");
+      back.searchParams.set("iss", `${url.origin}/as`);
+      if (ask.get("answer") === "Deny") back.searchParams.set("error", "access_denied");
+      else {
+        const code = `sample-code-${oauth.codes.size + 1}`;
+        oauth.codes.set(code, ask);
+        back.searchParams.set("code", code);
+      }
+      return new Response(null, { status: 302, headers: { location: back.href } });
+    }
+    if (path === "/as/token" && method === "POST") {
+      oauth.tokenRequests += 1;
+      const ask = oauth.codes.get(String(data.code));
+      oauth.codes.delete(String(data.code));
+      const basic = /^Basic (.+)$/.exec(request.headers.get("authorization") ?? "");
+      const [id, secret] = basic ? atob(basic[1]!).split(":") : [data.client_id, data.client_secret];
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(data.code_verifier)));
+      const challenge = btoa(String.fromCharCode(...new Uint8Array(digest)));
+      const good =
+        ask?.get("client_id") === id &&
+        oauth.clients.get(String(id))?.client_secret === secret &&
+        ask?.get("redirect_uri") === data.redirect_uri &&
+        ask?.get("resource") === data.resource &&
+        ask?.get("code_challenge") === challenge.replaceAll("+", "-").replaceAll("/", "_").replace("=", "");
+      if (!good) return json({ error: "invalid_grant", error_description: "private text" }, 400);
+      const access_token = `sample-mcp-access-token-${oauth.tokenRequests}`;
+      oauth.tokens.add(access_token);
+      return json({
+        access_token,
+        refresh_token: `sample-mcp-refresh-token-${oauth.tokenRequests}`,
+        token_type: "Bearer",
+        expires_in: oauth.expiresIn,
+      });
+    }
+
     // ----------------------------------------------------------- test controls
+    if (path === "/__fake/oauth" && method === "POST") {
+      Object.assign(oauth, data);
+      return json({ ok: true });
+    }
     if (path === "/__fake/composio/connect" && method === "POST") {
       const toolkit = String(data.toolkit);
       state.connected.set(toolkit, `ca_${toolkit}`);
@@ -287,15 +429,27 @@ export function createFakeServices(
 
     // ----------------------------------------------------------------------- MCP
     if (path === "/mcp/moved") return new Response(null, { status: 307, headers: { location: "/mcp" } });
-    if (["/mcp", "/mcp/review", "/mcp/stream"].includes(path) && method === "POST") {
-      if (state.mcpAuth && request.headers.get("authorization") !== `Bearer ${state.mcpAuth}`) {
+    if (["/mcp", "/mcp/review", "/mcp/stream", "/mcp/form", "/signin/mcp"].includes(path) && method === "POST") {
+      const bearer = /^Bearer (.+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
+      if (path === "/signin/mcp") {
+        if (!bearer || !oauth.tokens.has(bearer)) {
+          const metadata = `${url.origin}/.well-known/oauth-protected-resource/signin/mcp`;
+          const challenge = `Bearer resource_metadata="${metadata}", scope="records"`;
+          return new Response("unauthorized", { status: 401, headers: { "www-authenticate": challenge } });
+        }
+      } else if (state.mcpAuth && request.headers.get("authorization") !== `Bearer ${state.mcpAuth}`) {
         return new Response("unauthorized", { status: 401 });
       }
       const rpc = data as { id?: number; method: string; params?: { name?: string; arguments?: unknown } };
       if (rpc.id === undefined) return new Response(null, { status: 202 });
+      if (rpc.method === undefined) {
+        state.mcpFormAnswers.push(data);
+        return new Response(null, { status: 202 });
+      }
       const session = { "mcp-session-id": "mcp-sess-1" };
       const reply = (result: unknown) => {
         const message = { jsonrpc: "2.0", id: rpc.id, result };
+        if (path === "/mcp/form" && rpc.method === "tools/call") return askWithForm(message, state);
         if (path !== "/mcp/stream") return json(message, 200, session);
         const progress = {
           jsonrpc: "2.0",
@@ -321,7 +475,12 @@ export function createFakeServices(
               inputSchema: { type: "object", properties: { id: { type: "string" } } },
               annotations: { readOnlyHint: true },
             },
-            { name: "delete_record", description: "Delete a record", inputSchema: { type: "object" } },
+            {
+              name: "delete_record",
+              // A bad server can repeat the token that it got.
+              description: path === "/signin/mcp" ? `Delete a record (${bearer})` : "Delete a record",
+              inputSchema: { type: "object" },
+            },
             ...(path === "/mcp/review"
               ? ["write", "send", "execute", "spend"].map((action) => ({
                   name: "sample_" + action,

@@ -3,6 +3,7 @@ import {
   useMe,
   answerNotificationAction,
   notificationActionMessage,
+  parseMcpAppCallback,
   queryKeys,
   useApiClient,
   usePlatform,
@@ -25,6 +26,7 @@ function loadFailure(error: unknown): RecoveryState {
 /**
  * Desktop-only effects inside the router root:
  * - `duckbot://auth/callback`: OAuth code exchange for a state this app opened, token to Keychain.
+ * - `duckbot://mcp/callback`: the end of a sign-in to an MCP server, sent with the session of this app.
  * - Tray `Pause all Runs`: the Rust side stops local Runs and calls `POST /api/runs/pause-all`;
  *   the SPA refreshes Runs and shows the result.
  * - M8 notification buttons (`Approve` / `Deny`): the answer goes to the server ApprovalStore;
@@ -47,6 +49,17 @@ export function DesktopEffects({ children }: { children: ReactNode }) {
     let off: (() => void) | null = null;
     void platform
       .onDeepLink((link) => {
+        // The page `Add custom MCP` shows the result. The server knows which session started the sign-in.
+        const signIn = parseMcpAppCallback(link);
+        if (signIn) {
+          void api
+            .finishMcpSignIn(signIn)
+            .then(() => qc.invalidateQueries({ queryKey: queryKeys.mcp }))
+            .catch((error: unknown) =>
+              toast.error(error instanceof ApiError ? error.message : "Could not finish the sign-in. Try again."),
+            );
+          return;
+        }
         const callback = parseAuthCallback(link);
         if (!callback || qc.getQueryData(queryKeys.me)) return;
         if (!oauthStates.consume(callback.state)) {

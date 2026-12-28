@@ -1,5 +1,6 @@
 import {
   Client,
+  extractWWWAuthenticateParams,
   InsufficientScopeError,
   isJSONRPCRequest,
   type JSONRPCMessage,
@@ -114,8 +115,13 @@ class Transport extends StreamableHTTPClientTransport {
   }
 }
 
+/** What a server says about its sign-in in a 401 answer. Untrusted. */
+export type McpChallenge = ReturnType<typeof extractWWWAuthenticateParams>;
+
 export class McpClient {
   private readonly url: URL;
+  /** From the last 401 answer. */
+  challenge: McpChallenge = {};
 
   constructor(private readonly options: McpClientOptions) {
     this.url = new URL(options.url);
@@ -145,6 +151,7 @@ export class McpClient {
         throw new McpError("The MCP server moved to a different address. Add it again with the new URL.", 502);
       }
       const res = await send(url.href, { ...init, signal, redirect: "manual" });
+      if (res.status === 401) this.challenge = extractWWWAuthenticateParams(res);
       const location = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
       if (!location && !(notification && res.ok)) return res;
       await res.body?.cancel();

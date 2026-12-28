@@ -22,6 +22,7 @@ Use `/404` and `/500` to check the pages.
 |---|---|---|
 | `/` | The [last conversation](#start-of-the-application) of a signed-in User. A guest goes to `/sign-in`; on mobile, to the Welcome entry screen | 1 (M1) |
 | `/desktop/signed-in` | The browser opens Desktop after social sign-in. The User can select `Open Duck Bot` to retry. | 1 (M1) |
+| `/mcp/signed-in` | The browser returns here after the sign-in to an MCP server. It opens Desktop or mobile, or shows that the sign-in did not finish. | 3 (M34) |
 | `/sign-up` | Sign up with Google, GitHub, or email | 1 (M1) |
 | `/sign-in` | Sign in with Google, GitHub, or email. During the request, all buttons are locked. A wrong password keeps the email. | 1 (M1) |
 | `/reset-password` | Ask for a reset link by email. With `?token=`, set a new password. | 3 (M41) |
@@ -188,7 +189,7 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `
 - `?settings=apps&app=<id>` — One App: its account, tools by Action Class, Bots, and source. With `&show=connected`, Back returns to the connected list
 - `?settings=apps&add=key` — Add the Composio BYOK Key (dialog on desktop, bottom sheet on mobile). Planned. In the current code, the dialog has no URL
 - `?settings=apps&q=<query>` — Filtered App catalog search results
-- `?settings=apps&add=mcp` — Add a custom HTTPS MCP server, with a Vault Secret if it needs one. OAuth sign-in is planned for [M34](../roadmap/phase-3-apps.md)
+- `?settings=apps&add=mcp` — Add a custom HTTPS MCP server, with a Vault Secret or an OAuth sign-in if it needs one
 - `?settings=apps&mcp=<id>` — One custom MCP server: status and per-tool Action Class review
 - `?settings=skills` — Skill catalog: topics and the most installed Skills. The button at the top opens installed Skills. The catalog and the four parameters `view=topics`, `topic`, `q`, and `add=upload` are planned for [M45](../roadmap/phase-3-skills.md)
 - `?settings=skills&view=topics` — All topics

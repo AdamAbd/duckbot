@@ -1,5 +1,5 @@
 import { createApiClient, type ApiClient } from "@duckbot/data";
-import type { TurnState } from "@duckbot/domain";
+import type { McpServerInfo, TurnState } from "@duckbot/domain";
 import WebSocket from "ws";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { startServers, type Servers } from "./servers";
@@ -237,11 +237,11 @@ describe("tools", () => {
     });
     // JSON answers, streamed answers, and a redirect at the same origin.
     for (const path of ["/mcp", "/mcp/stream", "/mcp/moved"]) {
-      const server = await api.addMcpServer({
+      const server = (await api.addMcpServer({
         name: "Fake",
         url: `${servers.fakeUrl}${path}`,
         authSecretName: "FAKE_MCP_TOKEN",
-      });
+      })) as McpServerInfo;
       expect(server.tools.map((t) => t.name).sort()).toEqual(["delete_record", "lookup"]);
       await api.confirmMcpTools(server.id, { tools: [{ name: "lookup", actionClass: "read" }] });
     }

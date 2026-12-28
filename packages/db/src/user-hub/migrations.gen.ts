@@ -33,5 +33,9 @@ export const migrations: DoMigration[] = [
   {
     "tag": "0007_mcp_tool_prefix",
     "sql": "ALTER TABLE `mcp_servers` ADD `tool_prefix` text;--> statement-breakpoint\nCREATE UNIQUE INDEX `mcp_servers_tool_prefix_uq` ON `mcp_servers` (`tool_prefix`);"
+  },
+  {
+    "tag": "0008_mcp_sign_in",
+    "sql": "CREATE TABLE `mcp_sign_ins` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`name` text NOT NULL,\n\t`url` text NOT NULL,\n\t`status` text NOT NULL,\n\t`sealed` text,\n\t`problem` text,\n\t`expires_at` integer NOT NULL\n);\n--> statement-breakpoint\nALTER TABLE `mcp_servers` ADD `oauth` text;--> statement-breakpoint\nALTER TABLE `mcp_servers` ADD `oauth_expires_at` integer;"
   }
 ];
