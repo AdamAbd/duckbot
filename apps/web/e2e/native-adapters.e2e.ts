@@ -10,7 +10,7 @@ import {
 import { strictVendors } from "@duckbot/harness/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import WebSocket from "ws";
-import { startServers, type Servers, type StartServersOptions } from "./servers";
+import { startServers, type StartServersOptions } from "./servers";
 
 /**
  * Effort in the request to the Model (EG-11, Effort-3), headless. First with `MODEL_BASE_URL`, as in development: a
@@ -19,7 +19,7 @@ import { startServers, type Servers, type StartServersOptions } from "./servers"
  */
 
 const BOT = "chief-of-staff";
-const VENDORS = ["openai", "anthropic", "google", "openrouter"] as const;
+const VENDORS = ["openai", "google", "openrouter", "vercel-ai-gateway"] as const;
 const GEMINI = { vendor: "google", model: "gemini-3-flash" } as const;
 const ROUTER = { vendor: "openrouter", model: "anthropic/claude-sonnet-5.5" } as const;
 const sampleKey = (vendor: string) => `sample-${vendor}-key-0201`;
@@ -97,14 +97,15 @@ async function send(
 
 const lastReply = async (api: ApiClient) =>
   (await api.listMessages(BOT))
-    .findLast((m) => m.role === "assistant")!
+    .filter((m) => m.role === "assistant")
+    .at(-1)!
     .parts.flatMap((p) => (p.type === "text" ? [p.content] : []))
     .join("");
 
 describe("with MODEL_BASE_URL", () => {
   const [WEB, EMULATE, FAKE, PROXY] = [3241, 4241, 4341, 4441];
   const bodies: Array<Record<string, unknown>> = [];
-  const refused: number[] = [];
+  const refused: string[] = [];
   let s: Awaited<ReturnType<typeof start>>;
 
   beforeAll(async () => {
@@ -129,7 +130,7 @@ describe("with MODEL_BASE_URL", () => {
             });
             if (pathname.endsWith("/chat/completions")) {
               bodies.push(JSON.parse(body) as Record<string, unknown>);
-              if (!res.ok) refused.push(res.status);
+              if (!res.ok) refused.push(await res.clone().text());
             }
             const type = res.headers.get("content-type") ?? "application/json";
             return new Response(await res.arrayBuffer(), { status: res.status, headers: { "content-type": type } });
@@ -145,7 +146,7 @@ describe("with MODEL_BASE_URL", () => {
 
   it.each<[ModelRef, Effort, Record<string, unknown>]>([
     [{ vendor: "openai", model: "gpt-5-mini" }, "low", { reasoning_effort: "low" }],
-    [{ vendor: "anthropic", model: "claude-sonnet-5-5" }, "high", { reasoning_effort: "high" }],
+    [{ vendor: "vercel-ai-gateway", model: "openai/gpt-5-mini" }, "high", { reasoning_effort: "high" }],
     [GEMINI, "medium", { reasoning_effort: "medium" }],
     [ROUTER, "low", { reasoning: { effort: "low" } }],
     // `max` is not a level of this Model.
@@ -153,9 +154,9 @@ describe("with MODEL_BASE_URL", () => {
   ])("sends the Effort of %o at %s to the local emulator (EG-11)", async (model, effort, fields) => {
     await s.api.setModelSlots({ main: slot(model, effort), background: null, backup: null });
     bodies.length = 0;
-    expect((await send(s.api, s.socket, "Hello duck")).status).toBe("done");
+    const { status } = await send(s.api, s.socket, "Hello duck");
+    expect({ status, refused }).toEqual({ status: "done", refused: [] });
     expect(bodies[0]).toMatchObject({ model: model.model, stream: true, ...fields });
-    expect(refused).toEqual([]);
   });
 });
 
