@@ -31,6 +31,7 @@ import {
   ChatMessage,
   ComposerSuggestion,
   ConfirmMcpToolsInput,
+  ConnectMcpAppInput,
   CreateSecretRequestInput,
   ActivityDayView,
   ActivityQuery,
@@ -960,7 +961,8 @@ export const API = {
     path: "/api/apps",
     body: undefined,
     response: AppsResponse,
-    summary: "Apps (Composio BYOK): catalog and connections.",
+    summary:
+      "The App catalog, and the connections through Composio. A server from `listMcpServers` with `app` is the MCP connection of an App.",
   }),
   refreshApps: route({
     method: "POST",
@@ -1014,10 +1016,10 @@ export const API = {
   addMcpServer: route({
     method: "POST",
     path: "/api/mcp",
-    body: AddMcpServerInput,
+    body: z.union([ConnectMcpAppInput, AddMcpServerInput]),
     response: z.union([McpServerInfo, McpSignIn]),
     summary:
-      "Add a server and discover tools. Tools stay unusable until their class is confirmed. With `signIn`, a server that needs OAuth answers with its sign-in page and saves nothing.",
+      "Add a server, or connect an App of the catalog (`app`), and discover tools. Tools stay unusable until their class is confirmed. With `signIn`, a server that needs OAuth answers with its sign-in page and saves nothing.",
   }),
   getMcpSignIn: route({
     method: "GET",
@@ -1060,7 +1062,8 @@ export const API = {
     path: "/api/mcp/:id/tools",
     body: ConfirmMcpToolsInput,
     response: McpServerInfo,
-    summary: "Confirm (or clear) the Action Class of each tool.",
+    summary:
+      "Confirm (or clear) the Action Class of each tool. 409 when a tool changed after the User saw its `version`.",
   }),
   refreshMcpServer: route({
     method: "POST",

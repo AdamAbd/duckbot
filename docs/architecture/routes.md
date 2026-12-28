@@ -190,7 +190,7 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `
 - `?settings=apps&add=key` — Add the Composio BYOK Key (dialog on desktop, bottom sheet on mobile). Planned. In the current code, the dialog has no URL
 - `?settings=apps&q=<query>` — Filtered App catalog search results
 - `?settings=apps&add=mcp` — Add a custom HTTPS MCP server, with a Vault Secret or an OAuth sign-in if it needs one
-- `?settings=apps&mcp=<id>` — One custom MCP server: status and per-tool Action Class review
+- `?settings=apps&mcp=<id>` — One MCP server, custom or from the catalog: status and per-tool Action Class review
 - `?settings=skills` — Skill catalog: topics and the most installed Skills. The button at the top opens installed Skills. The catalog and the four parameters `view=topics`, `topic`, `q`, and `add=upload` are planned for [M45](../roadmap/phase-3-skills.md)
 - `?settings=skills&view=topics` — All topics
 - `?settings=skills&topic=<topic>` — One topic, for example `official` or `writing`

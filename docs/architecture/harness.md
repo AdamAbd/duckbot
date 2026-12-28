@@ -42,8 +42,8 @@ Duck Bot follows **API over Browser**. A Bot always selects the most structured 
 
 | Priority | Path | Example | Execution Location |
 |---|---|---|---|
-| 1 | **App** (Composio BYOK) | Gmail, Calendar, Notion, GitHub | Worker to Composio API |
-| 2 | **Custom HTTPS MCP** | User-owned MCP server | Worker |
+| 1 | **HTTPS MCP** | Notion, Linear, or an MCP server that the User adds | Worker |
+| 2 | **App through Composio** (BYOK) | Gmail, Calendar, GitHub | Worker to Composio API |
 | 3 | **Skill** | `/weekly-review`, `/deploy` | Instructions in DO; scripts on Computer or Desktop only |
 | 4 | **Terminal** | `git`, `pnpm test` | Computer (Instabox) |
 | 5 | **Coding Agent** | Claude Code, Codex, Antigravity (`agy`) via Bot delegation | Desktop or Computer |
@@ -51,7 +51,9 @@ Duck Bot follows **API over Browser**. A Bot always selects the most structured 
 
 **Apps:** Composio Tool Router v3.1 creates one session per User using a *search then execute* pattern (`COMPOSIO_SEARCH_TOOLS` and `COMPOSIO_MULTI_EXECUTE_TOOL`). The Hobby plan ($0) includes 100,000 tool calls and 50,000 trigger events per month (20,000 tool calls and 10,000 trigger events for Composio-managed apps). The harness exposes these as `find_app_tools` and `use_app_tool` so hundreds of tool schemas never fill the context window. `find_app_tools` gives the Bot Policy level of each tool. The Model calls `use_app_tool` for `allow` and `use_app_tool_with_approval` for `ask`. The Policy Gate checks each call again. Deterministic blocking of destructive tools uses server-side per-session `tools` and `tags` policies combined with Duck Bot's Policy allowlist. Do not rely on Composio Firewall, Approvals, or Hooks as primary controls. Hobby does not include Firewall. Firewall needs a paid Pro add-on or an Enterprise plan. Composio holds narrow-scope OAuth tokens; Vault holds the User's Composio BYOK Key. After saving the Composio BYOK Key, an App sign-in link expires in 10 minutes (Composio docs).
 
-**Connection order:** The table shows the current code. [ADR 0015](../adr/0015-direct-mcp-first.md) puts the official MCP server of a vendor before Composio, except for Google. M34 makes this change.
+**Connection order:** [ADR 0015](../adr/0015-direct-mcp-first.md) puts the official MCP server of a vendor before Composio, except for Google. Notion and Linear use their MCP servers (#224). All other Apps of the catalog use Composio.
+
+**Catalog Apps with MCP (#224):** `packages/domain/src/app-mcp.ts` contains the servers. The User selects an App, and Duck Bot takes the address from this file. The connection is the same as a custom MCP server, with a catalog ID. All rules below apply to it. An App can also have a Composio connection from before, or for Triggers. Each connection then has its own row and its own switch for each Bot.
 
 **Custom HTTPS MCP:** The User adds a custom MCP server with `+` in Settings `Apps`. It accepts a server without sign-in, with OAuth sign-in, or with one Vault Secret in the `Authorization` header. MCP tool annotations are untrusted hints (MCP spec 2026-07-28; `destructiveHint` defaults to `true`). The User confirms each tool's Action Class before Bots use it.
 
@@ -72,7 +74,7 @@ Duck Bot follows **API over Browser**. A Bot always selects the most structured 
   - **Not now:** The server answers the refresh with `429` or a temporary OAuth error. It did not use the token, so the connection stays. This is the only case where the same token can go out again.
   - **Unknown result:** The refresh token went out, and no clear answer came back, also after a restart. The state becomes `needs-sign-in`, because the server can have used the token.
 - **New sign-in (#205):** `Sign in` uses the same server ID, URL, tool names, Action Classes, and Bot access. The server does not change until the sign-in finishes. `Back` or a failure keeps it as it was.
-- **Changed tools (#205):** A new tool list keeps the Action Class of a tool only when its description, input schema, and annotations are the same. All other tools need a new confirmation. The order of tools, of JSON keys, and of the lists `required`, `enum`, and `type` does not count.
+- **Changed tools (#205):** A new tool list keeps the Action Class of a tool only when its description, input schema, and annotations are the same. All other tools need a new confirmation. The order of tools, of JSON keys, and of the lists `required`, `enum`, and `type` does not count. A confirmation from an old page does not count for a changed tool: Duck Bot refuses it and shows the new list (#224).
 - **Limit of a vendor (#205):** HTTP `429`, an MCP error with the code `429`, or an error text that names a limit is a limit. It stops all calls of all Bots to this server.
   - Duck Bot reads `Retry-After` or `retryAfter`. It waits a maximum of 24 hours, and 15 minutes when the vendor gives no time. It does not retry on its own.
 - **Disconnect (#205):** Duck Bot deletes the local copy, and then asks the vendor to revoke both tokens (RFC 7009). It tries one time, for a maximum of 5 seconds for each token. The User does not wait. The address check is the same as for the sign-in.
@@ -205,7 +207,7 @@ Desktop and web Surfaces use one calm shell. Mobile has a [Tab Bar](./routes.md#
 - **Admin:** A separate page at `/admin` for the owner of the service, with its own sidebar. `Analytics` has `Overview`, `Users`, `Features`, and `Health`. `Catalog` has `Skills` and `Bots`. All other accounts see the normal `404` page. It never shows chat, Memory, or Secrets ([ADR 0017](../adr/0017-admin-owner-only.md)). Planned for [M48](../roadmap/phase-3-admin.md).
 - **Bot Panel:** Right-side panel for one Bot with `Profile`, `Policy` (`Simple` / `Custom`), and `Memory` tabs plus drill-ins (`Models`, `Apps`, `Skills`, `Computers`, `Runs`, `Activity log`).
   - **Models:** The same cards as Settings → Models. The Advanced Models follow in an open list. `Default` is first in each picker and uses the choice in Settings. For an Advanced Model, it shows the Model of Settings, and `None` follows it when Settings has a Model.
-  - **Apps:** One switch for each App and each custom MCP server. An App that is off for one Bot stays connected for the other Bots, and the server does not give its tools to that Bot in the next Run. The page of an App has one switch for each account.
+  - **Apps:** One switch for each connection of an App and for each custom MCP server. An App that is off for one Bot stays connected for the other Bots, and the server does not give its tools to that Bot in the next Run. The page of an App has one switch for each account.
   - **Skills:** Each row shows the name and the publisher, without an icon, and one switch. Installed Skills in Settings use the same row. A Skill that is off is not in the prompt of the Bot, and the Bot cannot run its scripts.
   - **Computers:** `Runs on` shows each computer and its state. The computer shows its color. `Folders` shows each folder that the Bot can use. The User selects the folder where the Bot starts, and that row shows `Starts here`. `Private folder` is the choice without a project. The server refuses a folder that the Desktop does not allow, for each request that sets a folder.
   - **Runs:** `Heartbeat` and `Quiet hours` use the same rows as Settings → Notifications.

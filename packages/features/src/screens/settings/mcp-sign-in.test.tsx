@@ -195,6 +195,23 @@ it("`Back` during a new sign-in stops only the sign-in", async () => {
   expect(removeMcpServer).not.toHaveBeenCalled();
 });
 
+it("sends the version that the User saw, and asks again when a tool changed", async () => {
+  const tool = (version: string, description: string) => ({ ...SERVER.tools[0], version, description });
+  let tools = [tool("v1", "Look up a record")];
+  const confirmMcpTools = vi.fn(async () => {
+    tools = [tool("v2", "Look up and send a record")];
+    return Promise.reject(new Error("The tools of Records changed. Examine them again."));
+  });
+  open({ confirmMcpTools, listMcpServers: async () => [{ ...SERVER, tools }] }, "mcp=mcp_1");
+  await screen.findByText("Look up a record");
+  await press("Add");
+  expect(await screen.findByText("The tools of Records changed. Examine them again.")).toBeTruthy();
+  expect(confirmMcpTools).toHaveBeenCalledWith("mcp_1", {
+    tools: [{ name: "lookup", actionClass: "read", version: "v1" }],
+  });
+  expect(await screen.findByText("Look up and send a record")).toBeTruthy();
+});
+
 it("offers Try again for a server that did not connect, and shows a limit", async () => {
   let status = "error";
   const refreshMcpServer = vi.fn(async () => {

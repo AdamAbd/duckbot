@@ -203,9 +203,12 @@ export function createFakeServices(
     const { oauth } = state;
     const moved = oauth.redirects[path];
     if (moved) return new Response(null, { status: 307, headers: { location: moved } });
-    if (path === "/.well-known/oauth-protected-resource/signin/mcp") {
+    // The Apps of the catalog are at these paths with `APP_MCP_BASE_URL`.
+    const signInPath = (p: string) => ["/signin/mcp", "/notion/mcp", "/linear/mcp"].includes(p);
+    const described = path.replace("/.well-known/oauth-protected-resource", "");
+    if (described !== path && signInPath(described)) {
       return json({
-        resource: `${url.origin}/signin/mcp`,
+        resource: url.origin + described,
         authorization_servers: [`${url.origin}/as`],
         scopes_supported: ["records"],
         ...oauth.resource,
@@ -476,11 +479,11 @@ export function createFakeServices(
 
     // ----------------------------------------------------------------------- MCP
     if (path === "/mcp/moved") return new Response(null, { status: 307, headers: { location: "/mcp" } });
-    if (["/mcp", "/mcp/review", "/mcp/stream", "/mcp/form", "/signin/mcp"].includes(path) && method === "POST") {
+    if ((["/mcp", "/mcp/review", "/mcp/stream", "/mcp/form"].includes(path) || signInPath(path)) && method === "POST") {
       const bearer = /^Bearer (.+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
-      if (path === "/signin/mcp") {
+      if (signInPath(path)) {
         if (!bearer || !oauth.tokens.has(bearer)) {
-          const metadata = `${url.origin}/.well-known/oauth-protected-resource/signin/mcp`;
+          const metadata = `${url.origin}/.well-known/oauth-protected-resource${path}`;
           const challenge = `Bearer resource_metadata="${metadata}", scope="records"`;
           return new Response("unauthorized", { status: 401, headers: { "www-authenticate": challenge } });
         }
@@ -514,7 +517,7 @@ export function createFakeServices(
         });
       }
       if (rpc.method === "tools/list") {
-        const changes = path === "/signin/mcp" ? oauth.tools : {};
+        const changes = signInPath(path) ? oauth.tools : {};
         const listed = ({ tools }: { tools: Array<{ name: string; [key: string]: unknown }> }) => {
           const added = Object.keys(changes).filter((name) => !tools.some((t) => t.name === name));
           const all = [...tools, ...added.map((name) => ({ name, inputSchema: { type: "object" } }))];
@@ -531,7 +534,7 @@ export function createFakeServices(
             {
               name: "delete_record",
               // A bad server can repeat the token that it got.
-              description: path === "/signin/mcp" ? `Delete a record (${bearer})` : "Delete a record",
+              description: signInPath(path) ? `Delete a record (${bearer})` : "Delete a record",
               inputSchema: { type: "object" },
             },
             ...(path === "/mcp/review"
@@ -546,8 +549,7 @@ export function createFakeServices(
       }
       if (rpc.method === "tools/call") {
         const { callAnswer } = oauth;
-        if (path === "/signin/mcp" && callAnswer)
-          return json(callAnswer.body ?? {}, callAnswer.status, callAnswer.headers);
+        if (signInPath(path) && callAnswer) return json(callAnswer.body ?? {}, callAnswer.status, callAnswer.headers);
         state.mcpCalls.push({ path, name: String(rpc.params?.name), arguments: rpc.params?.arguments });
         const echoed = request.headers.get("authorization") ?? "";
         return reply({ content: [{ type: "text", text: `record ok (auth ${echoed})` }] });

@@ -3,8 +3,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { createApiClient, type ApiClient } from "@duckbot/data";
-import type { McpSignIn } from "@duckbot/domain";
+import type { McpSignIn, TurnState } from "@duckbot/domain";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vite-plus/test";
+import WebSocket from "ws";
 import { openBrowser, type Browser } from "./f1-browser";
 import { startServers, type Servers } from "./servers";
 
@@ -39,6 +40,9 @@ function client(): ApiClient {
 async function agent<T = unknown>(...args: string[]): Promise<T> {
   const { stdout } = await promisify(execFile)("agent-browser", ["--session", SESSION, "--json", ...args], {
     timeout: 30_000,
+  }).catch((error: { stdout?: string }) => {
+    // The reason is in the output, not in the message.
+    throw new Error(`agent-browser ${args.join(" ")}: ${error.stdout}`, { cause: error });
   });
   return (JSON.parse(stdout) as { data: T }).data;
 }
@@ -65,7 +69,7 @@ async function press(name: string): Promise<void> {
   const mark = `(() => {
     document.querySelectorAll("[data-press]").forEach((e) => e.removeAttribute("data-press"));
     const name = (e) => (e.getAttribute("aria-label") || e.textContent || "").trim();
-    const x = [...document.querySelectorAll("button, a")].find((e) => e.getClientRects().length && !e.disabled && name(e) === ${JSON.stringify(name)});
+    const x = [...(document.querySelector("[role=alertdialog]") ?? document).querySelectorAll("button, a, [role=menuitem]")].find((e) => e.getClientRects().length && !e.disabled && name(e) === ${JSON.stringify(name)});
     x?.setAttribute("data-press", "");
     return !!x;
   })()`;
@@ -257,4 +261,97 @@ it("keeps a connection alive, signs in again without a new review, and ends the 
   await until(async () => tokens.every((t) => oauth.revoked.includes(t)), "revoked");
   expect(disk()).not.toMatch(TOKENS);
   expect(servers.logs()).not.toMatch(TOKENS);
+});
+
+/** Send a chat message to the Echo Model, and wait for this status of the Run. */
+async function run(text: string, status: TurnState["status"]): Promise<void> {
+  const { ticket } = await api.wsTicket(BOT);
+  const socket = new WebSocket(api.chatSocketUrl(BOT, ticket));
+  await new Promise<void>((resolve, reject) => {
+    socket.on("open", () => resolve());
+    socket.on("error", reject);
+  });
+  const id = crypto.randomUUID();
+  const runId = `run_${id}`;
+  const messages = [{ id: `msg_${id}`, role: "user", content: text, parts: [{ type: "text", content: text }] }];
+  socket.send(
+    JSON.stringify({ threadId: "main", runId, messages, tools: [], context: [], state: {}, forwardedProps: {} }),
+  );
+  await until(
+    async () => (await api.listTurns(BOT)).some((t) => t.runId === runId && t.status === status),
+    `${text} ${status}`,
+  );
+  socket.close();
+}
+
+it.each([
+  ["notion", "Notion"],
+  ["linear", "Linear"],
+])("connects %s from the catalog without a Composio Key: read, approved write, `Disconnect`", async (app, name) => {
+  for (const old of await api.listMcpServers()) await api.removeMcpServer(old.id);
+  const { oauth, mcpCalls } = servers.fake.state;
+  oauth.tools = { create_record: { description: "Create a record", annotations: { readOnlyHint: false } } };
+  expect((await api.listApps()).configured).toBe(false);
+
+  await agent("tab", "t1");
+  await agent("open", `${servers.webUrl}/chat/${BOT}?settings=apps&q=${app}`);
+  await press(`Connect ${name}`);
+  await shows(`${name} MCP server`);
+  await press(`Connect ${name}`);
+  await shows(`Sign in to ${name}`);
+  expect(await text()).not.toContain("Save and continue");
+  await press("Sign in");
+  await toTab("/as/authorize");
+  await shows("Vendor sign-in");
+  await press("Allow");
+  await shows("create_record");
+  await agent("tab", "t1");
+  await shows("create_record");
+
+  const [server] = await api.listMcpServers();
+  expect(server).toMatchObject({ app, name, status: "connected", url: `${servers.fakeUrl}/${app}/mcp` });
+  await api.confirmMcpTools(server!.id, {
+    tools: [
+      { name: "lookup", actionClass: "read" },
+      { name: "create_record", actionClass: "write" },
+    ],
+  });
+  await agent("open", `${servers.webUrl}/chat/${BOT}?settings=apps&app=${app}`);
+  await shows("What it can do");
+  await shows("create_record");
+  await shows("To review");
+
+  await api.updatePolicy(BOT, { preset: "ask-for-changes" });
+  const called = (tool: string) => mcpCalls.filter((c) => c.path === `/${app}/mcp` && c.name === tool).length;
+  const use = (tool: string) =>
+    `/tool use_mcp_tool ${JSON.stringify({ tool: `mcp_${app}_${server!.id.slice(4, 12)}_${tool}`, arguments: {} })}`;
+  await run(use("lookup"), "done");
+  expect(called("lookup")).toBe(1);
+  await run(use("create_record"), "waiting");
+  const [approval] = await api.listApprovals(BOT, "pending");
+  expect(approval).toMatchObject({ actionClass: "write", summary: `${name}: create_record` });
+  expect(called("create_record")).toBe(0);
+  await api.resolveApproval(BOT, approval!.id, { approved: true });
+  await until(async () => called("create_record") === 1, "approved write");
+
+  await press(`${name} options`);
+  await press("Disconnect");
+  await shows(`Disconnect ${name}?`);
+  await press("Disconnect");
+  await until(async () => (await api.listMcpServers()).length === 0, "Disconnect");
+  await until(async () => oauth.tokens.size + oauth.refreshTokens.size === 0, "revoked");
+  oauth.tools = {};
+  expect(servers.logs()).not.toMatch(TOKENS);
+  expect(disk()).not.toMatch(TOKENS);
+
+  // Desktop: the app finishes the sign-in that started in the system browser.
+  oauth.page = false;
+  const page = (await api.addMcpServer({ app, signIn: "app" })) as McpSignIn;
+  const back = await fetch(page.authorizationUrl, { redirect: "manual" });
+  const handover = await fetch(back.headers.get("location")!, { redirect: "manual" });
+  const answer = Object.fromEntries(new URLSearchParams(handover.headers.get("location")!.split("#")[1]));
+  expect(await api.finishMcpSignIn(answer as { state: string; code: string; iss: string })).toMatchObject({
+    status: "connected",
+  });
+  expect(await api.listMcpServers()).toMatchObject([{ app, status: "connected" }]);
 });

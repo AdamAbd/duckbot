@@ -117,6 +117,7 @@ const appDetails = (from: SettingsParams): SettingsPage => ({
       toolkit={params["app"]!}
       onBrowse={() => open({})}
       onOpenVault={() => open({}, { tab: "vault" })}
+      onReview={(mcp) => open({ mcp })}
     />
   ),
 });

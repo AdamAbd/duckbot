@@ -144,6 +144,8 @@ export const mcpServers = sqliteTable(
     id: text("id").primaryKey(),
     name: text("name").notNull(),
     url: text("url").notNull(),
+    /** App of the catalog (`app-mcp.ts`). Null: the User added the address (#224). */
+    catalogId: text("catalog_id"),
     status: text("status", { enum: ["connected", "needs-sign-in", "error"] }).notNull(),
     authSecretName: text("auth_secret_name"),
     /** OAuth tokens and client of this server, sealed (`SealedSecret`). Null: it has no sign-in (#199). */
@@ -177,6 +179,8 @@ export const mcpSignIns = sqliteTable("mcp_sign_ins", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
   url: text("url").notNull(),
+  /** The new server gets it. Null: not an App of the catalog. */
+  catalogId: text("catalog_id"),
   /** `finishing`: the one callback that counts is here. */
   status: text("status", { enum: ["waiting", "finishing", "failed"] }).notNull(),
   /** `state`, browser session, PKCE verifier and OAuth client, sealed (`SealedSecret`). Null after its one use. */
