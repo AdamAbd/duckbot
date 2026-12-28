@@ -165,7 +165,10 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   const settings = useBotSettings(bot);
   const onboarding = useOnboarding();
   const applyOnboarding = useApplyOnboarding();
-  const approvals = useApprovalActions(bot, { live: chat.status === "open" });
+  const { store } = chat;
+  const approvals = useApprovalActions(bot, {
+    heard: (id) => (store.getState().approvals[id] ?? "pending") !== "pending",
+  });
   const apps = useSuggestions(bot, "@");
   const skills = useSuggestions(bot, "/");
   // Skills and Apps change in Settings while this thread stays mounted: refresh both pickers

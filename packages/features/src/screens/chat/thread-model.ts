@@ -396,13 +396,19 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
       if (turns.has(p.runId)) itemFor(p.runId, p.createdAt);
     }
   };
+  /** This run, then the runs that it continues. */
+  const withParents = (runId: string): string[] => {
+    const ids: string[] = [];
+    for (let id: string | null | undefined = runId; id && ids.length < 16; id = turns.get(id)?.parentRunId)
+      ids.push(id);
+    return ids;
+  };
   /** The reply can come before the list has the User message that it answers: that message goes first. */
   const placeQuestionOf = (runId: string) => {
-    for (let id: string | null | undefined = runId, hops = 0; id && hops < 16; hops++) {
-      placePending(unsaved.findIndex((p) => p.runId === id) + 1);
-      id = turns.get(id)?.parentRunId;
-    }
+    for (const id of withParents(runId)) placePending(unsaved.findIndex((p) => p.runId === id) + 1);
   };
+  // The Bot read these steer messages, so its next text answers them.
+  placePending(unsaved.map((p) => input.readIds.has(userMessageId(p.runId))).lastIndexOf(true) + 1);
 
   // Live overlay: assistant messages still streaming, or done while the saved message still loads.
   const reactable = new Map<string, BotSegment>();
@@ -454,13 +460,7 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
   // Approvals of the turn first, then each Coding Agent Run it started, with that Run's own
   // permission Approvals (they carry the Coding Run id) right under its card.
   // A continuation turn with no message of its own is not placed: use its nearest placed parent.
-  const placedTurn = (runId: string): string | undefined => {
-    for (let id: string | null | undefined = runId, hops = 0; id && hops < 16; hops++) {
-      if (lineageOf.has(id)) return id;
-      id = turns.get(id)?.parentRunId;
-    }
-    return undefined;
-  };
+  const placedTurn = (runId: string) => withParents(runId).find((id) => lineageOf.has(id));
   const codingRunIds = new Set((input.codingRuns ?? []).map((r) => r.id));
   const sortedApprovals = [...input.approvals].sort((x, y) => time(x.createdAt) - time(y.createdAt));
   const placeApproval = (a: ApprovalView, runId: string) => {

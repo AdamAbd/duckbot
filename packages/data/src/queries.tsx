@@ -277,7 +277,12 @@ export function useMarkConversationRead(kind: ConversationKind, id: string | und
       const loading = qc.getQueryState(queryKeys.conversations)?.fetchStatus === "fetching";
       await qc.cancelQueries({ queryKey: queryKeys.conversations });
       qc.setQueryData<Array<typeof next>>(queryKeys.conversations, (list) =>
-        list?.map((c) => (c.kind === next.kind && c.id === next.id ? next : c)),
+        // A late answer must not hide a newer message.
+        list?.map((c) =>
+          c.kind === next.kind && c.id === next.id && (c.lastMessage?.at ?? "") <= (next.lastMessage?.at ?? "")
+            ? next
+            : c,
+        ),
       );
       if (loading) void qc.invalidateQueries({ queryKey: queryKeys.conversations });
     },
@@ -327,10 +332,10 @@ export function useApprovals(bot: string, status?: string, { pollId }: { pollId?
 }
 
 /**
- * `live`: the socket of this Bot is open. Its events load the lists again when each one has the answer, so the
- * lists do not load here too.
+ * `heard`: true when the socket of this Bot already sent the answer to this Approval. Then its events also load
+ * the lists, each one when it has the answer. A dead socket can still look open, so its status is no proof.
  */
-export function useResolveApproval(bot: string, { live = false }: { live?: boolean } = {}) {
+export function useResolveApproval(bot: string, { heard }: { heard?: (id: string) => boolean } = {}) {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
@@ -350,8 +355,8 @@ export function useResolveApproval(bot: string, { live = false }: { live?: boole
       ),
     // The card shows "Approved" only from this server-confirmed state. After an error the server can
     // have the answer too: another Surface was first, or the reply was lost.
-    onSettled: (_saved, error) => {
-      if (live && !error) return;
+    onSettled: (_saved, error, { id }) => {
+      if (!error && heard?.(id)) return;
       void qc.invalidateQueries({ queryKey: ["tasks"] });
       void qc.invalidateQueries({ queryKey: queryKeys.conversations });
       void qc.invalidateQueries({ queryKey: ["desk"] });
@@ -655,18 +660,24 @@ export function useActiveWork(bot: string, store: LiveStore, refreshMs: number) 
   const api = useApiClient();
   const qc = useQueryClient();
   const live = useLiveState(store);
-  const changes = [
+  // `useLiveInvalidation` of the chat loads the Activity Log after these changes.
+  const statuses = [
     live.approvalVersion ?? 0,
-    ...Object.values(live.turns).map((t) => `${t.runId}:${t.status}:${t.step}`),
+    ...Object.values(live.turns).map((t) => `${t.runId}:${t.status}`),
+  ].join();
+  const changes = [
+    statuses,
+    ...Object.values(live.turns).map((t) => t.step),
     ...Object.values(live.codingRuns ?? {}).map((r) => `${r.id}:${r.status}`),
   ].join();
-  const first = useRef(changes);
+  const seen = useRef({ changes, statuses });
   useEffect(() => {
-    if (first.current === changes) return;
-    first.current = changes;
+    const before = seen.current;
+    if (before.changes === changes) return;
+    seen.current = { changes, statuses };
     refreshLive(qc, { queryKey: queryKeys.work(bot) });
-    refreshLive(qc, { queryKey: ["bots", bot, "memory", "activity"] });
-  }, [qc, bot, changes]);
+    if (before.statuses === statuses) refreshLive(qc, { queryKey: ["bots", bot, "memory", "activity"] });
+  }, [qc, bot, changes, statuses]);
   return useAuthQuery({
     queryKey: queryKeys.work(bot),
     queryFn: () => api.activeWork(bot),
@@ -1126,7 +1137,7 @@ export function useLiveInvalidation(bot: string, store: LiveStore, threadId = "m
   const statusesOf = (turns: LiveTurn[]) => turns.map((t) => `${t.runId}:${t.status}`).join(",");
   const turns = Object.values(state.turns);
   const statuses = statusesOf(turns);
-  const settled = statusesOf(turns.filter((t) => t.status !== "working"));
+  const waitingOrEnded = statusesOf(turns.filter((t) => t.status !== "working"));
   const ended = statusesOf(turns.filter((t) => t.status !== "working" && t.status !== "waiting"));
   useEffect(() => {
     if (version > 0) refreshLive(qc, { queryKey: queryKeys.messages(bot, threadId) });
@@ -1140,10 +1151,10 @@ export function useLiveInvalidation(bot: string, store: LiveStore, threadId = "m
     refreshLive(qc, { queryKey: ["tasks"] });
   }, [qc, bot, approvalVersion]);
   useEffect(() => {
-    if (settled) refreshLive(qc, { queryKey: queryKeys.turns(bot, threadId) });
-  }, [qc, bot, threadId, settled]);
+    if (waitingOrEnded) refreshLive(qc, { queryKey: queryKeys.turns(bot, threadId) });
+  }, [qc, bot, threadId, waitingOrEnded]);
   useEffect(() => {
-    // The sidebar has its message, count, and status from the conversations. Names and `Paused` have no event.
+    // The Sidebar has its message, count, and status from the conversations. Names and `Paused` have no event.
     if (ended) refreshLive(qc, { queryKey: queryKeys.bots, exact: true });
   }, [qc, ended]);
   useEffect(() => {

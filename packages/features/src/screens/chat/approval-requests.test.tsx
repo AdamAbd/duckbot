@@ -123,6 +123,7 @@ async function openChat() {
     approvals: [] as object[],
     needsYou: [] as object[],
     conversation: summary(),
+    connected: true,
   };
   const calls: string[] = [];
   const methods = fakeClient({
@@ -150,8 +151,13 @@ async function openChat() {
       });
       return server.conversation;
     },
-    resolveApproval: async () => {
+    resolveApproval: async (_bot: string, id: string) => {
       server.approvals = server.approvals.map((a) => ({ ...a, status: "approved", resolvedAt: at(5) }));
+      // The event comes before the answer. A dead socket gets no event.
+      if (server.connected) {
+        const value = { approvalId: id, status: "approved", runId: null };
+        newest().onmessage?.({ data: JSON.stringify(event("approval-updated", value)) });
+      }
       return server.approvals[0];
     },
   } as never);
@@ -219,7 +225,7 @@ async function openChat() {
 }
 type Chat = Awaited<ReturnType<typeof openChat>>;
 const conversation = event("conversation-updated", { kind: "bot", id: BOT.id });
-/** The row of the chat in the sidebar. */
+/** The row of the chat in the Sidebar. */
 const sidebar = () => screen.getByRole("region", { name: "Pinned" }).textContent ?? "";
 const deskButton = (name: string) => screen.queryByRole("button", { name });
 
@@ -306,7 +312,6 @@ it("one message, its Approval, and the reply", async () => {
 
   await act(async () => void fireEvent.click(screen.getAllByRole("button", { name: "Approve" })[0]!));
   await settle();
-  await push(event("approval-updated", { approvalId: "apr_1", status: "approved", runId: run }));
   await waitFor(() => expect(screen.queryByRole("button", { name: "Approve" })).toBeNull());
   server.conversation = { ...server.conversation, needsApproval: false };
   await push(conversation);
@@ -356,10 +361,8 @@ it("without a connection, the answer and the reconnect load the lists, because n
     await push(event(name, value));
   expect(deskButton("Desk, 1 item needs you")).toBeTruthy();
 
-  await act(async () => {
-    newest().readyState = 3;
-    newest().onclose?.();
-  });
+  // The connection is lost, but the socket does not know it yet.
+  server.connected = false;
   server.needsYou = [];
   chat.counted();
   await act(async () => void fireEvent.click(screen.getAllByRole("button", { name: "Approve" })[0]!));
@@ -368,6 +371,10 @@ it("without a connection, the answer and the reconnect load the lists, because n
   expect(deskButton("Desk")).toBeTruthy();
 
   // Another Surface has a new Approval while the socket is down.
+  await act(async () => {
+    newest().readyState = 3;
+    newest().onclose?.();
+  });
   server.needsYou = [{ id: "desk_2" }];
   await waitFor(() => expect(FakeWebSocket.all).toHaveLength(2), { timeout: 5_000 });
   await act(async () => {

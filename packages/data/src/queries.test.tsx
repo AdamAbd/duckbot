@@ -451,6 +451,22 @@ describe("conversation events (#246)", () => {
     expect(screen.getByText("b1:0")).toBeTruthy();
   });
 
+  it("a late answer to the read mark does not hide a newer message", async () => {
+    let endMark: (row: unknown) => void = () => {};
+    let rows = [row("b1", 1)];
+    const { event, see } = open(async () => rows, {
+      readConversation: () => new Promise((resolve) => (endMark = resolve)),
+    });
+    await screen.findByText("b1:1");
+    see(READ_AT);
+    rows = [{ ...row("b1", 3, READ_AT), lastMessage: { text: "New", at: "2026-12-11T09:05:00.000Z" } as never }];
+    await event({ kind: "bot", id: "b1" });
+    await screen.findByText("b1:3");
+    await act(async () => endMark(row("b1", 0, READ_AT)));
+    await act(() => new Promise((done) => setTimeout(done, 30)));
+    expect(screen.getByText("b1:3")).toBeTruthy();
+  });
+
   it("keeps a change of another conversation that loads when the read mark ends", async () => {
     const answers: Array<(rows: unknown) => void> = [];
     let endMark: (row: unknown) => void = () => {};

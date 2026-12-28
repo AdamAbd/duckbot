@@ -1,4 +1,10 @@
-import { ChatMessage as ChatMessageSchema, type ChatMessage, type CodingRun, type TurnState } from "@duckbot/domain";
+import {
+  ChatMessage as ChatMessageSchema,
+  userMessageId,
+  type ChatMessage,
+  type CodingRun,
+  type TurnState,
+} from "@duckbot/domain";
 import { describe, expect, it } from "vite-plus/test";
 import {
   answersEmail,
@@ -1254,6 +1260,26 @@ describe("the order while the list of messages loads (#246)", () => {
     const over = { messages: old, turns, pending: [sent("r1", "Question", 9)] };
     expect(order({ ...over, overlay: [reply("r2", "Sent")] })).toEqual(["Before", "Old reply", "Question", "Sent"]);
     expect(order({ ...over, overlay: [] })).toEqual(["Before", "Old reply", "Question", ""]);
+  });
+
+  it("the answer to a steer message is below it, from the same Turn and from the next one", () => {
+    const messages = [msg("u1", "user", "Question", "r1", 1), msg("a1", "assistant", "First part", "r1", 2)];
+    const over = { messages, pending: [sent("r2", "And this", 9)] };
+    const same = { turns: [turn("r1", "working", 1)], overlay: [reply("r1", "Answer")] };
+    const next = {
+      turns: [turn("r1", "done", 1), turn("r3", "working", 10, { parentRunId: "r1" })],
+      overlay: [reply("r3", "Answer")],
+    };
+    const readIds = new Set([userMessageId("r2")]);
+    for (const run of [same, next])
+      expect(order({ ...over, ...run, readIds }).filter(Boolean)).toEqual([
+        "Question",
+        "First part",
+        "And this",
+        "Answer",
+      ]);
+    // The Bot did not read it yet.
+    expect(order({ ...over, ...same })).toEqual(["Question", "First part,Answer", "And this"]);
   });
 
   it("a newer message that waits stays below the reply to the older one", () => {

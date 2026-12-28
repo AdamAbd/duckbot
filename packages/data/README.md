@@ -251,7 +251,7 @@ M8: `useEmailSettings({ enabled? })`, `useUpdateEmailSettings`. Theme: `useUpdat
 
 Platform (M8 Desktop): `NotificationInput.approval?: { deskItemId, bot }` asks for a native notification with Approve and Deny (macOS). `Platform.onNotificationAction?(handler)` delivers `{ deskItemId, bot, action: "approve" | "deny" | "open" }`. The app calls `answerNotificationAction`, which resolves through `POST /api/bots/:bot/approvals/:id`; a second answer is `already-answered`.
 
-Live state: `useLiveState(store)`, `useActiveTurn(store, threadId)`, and `useLiveInvalidation` (refetches messages, turns, approvals, and Desk on `duckbot.*` events). Feed the store from `useChat({ onCustomEvent })`.
+Live state: `useLiveState(store)`, `useActiveTurn(store, threadId)`, and `useLiveInvalidation` (refetches messages, turns, approvals, conversations, and Desk on `duckbot.*` events, and uses the values that an event has). Feed the store from `useChat({ onCustomEvent })`.
 
 ## Chat WebSocket
 
