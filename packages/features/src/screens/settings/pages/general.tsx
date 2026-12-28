@@ -199,7 +199,7 @@ function OpenAtLogin({ launch }: { launch: LaunchAtLogin }) {
       }),
   });
   const openSettings = () =>
-    launch.openSettings().catch(() => toast.error("Could not open the system settings. Try again."));
+    launch.openSettings().catch(() => toast.error("Couldn’t open the system settings. Try again."));
   const blocked = status.data?.state === "blocked";
   const on = change.isPending ? change.variables : status.data?.state === "on";
   return (
@@ -212,7 +212,7 @@ function OpenAtLogin({ launch }: { launch: LaunchAtLogin }) {
           description: blocked ? (
             <Text as="span" className="text-destructive">{`${status.data?.system} turned this off`}</Text>
           ) : status.isError ? (
-            "Could not read the setting of this computer"
+            "Couldn’t read the setting of this desktop"
           ) : (
             "Bots can use this desktop after a restart"
           ),

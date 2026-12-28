@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { PlatformProvider, createBrowserPlatform, type LaunchAtLoginStatus } from "@duckbot/data";
+import { focusManager } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { FeaturesRoot } from "../../../app/config";
@@ -55,7 +56,7 @@ const launch = (l: { status: () => Promise<LaunchAtLoginStatus>; [k: string]: ()
 });
 const theme = (name: string) => screen.getByRole("radio", { name });
 const checked = (el: HTMLElement) => el.getAttribute("aria-checked") === "true";
-const focusApp = () => act(async () => void window.dispatchEvent(new Event("focus")));
+const focusApp = () => act(async () => focusManager.onFocus());
 
 describe("Theme", () => {
   it("shows three pictures, paints the choice at once, and saves it", async () => {

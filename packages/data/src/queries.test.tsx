@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, focusManager } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -28,6 +28,7 @@ import {
   useUpdateMe,
   useUpdatePolicy,
   useVendors,
+  useWindowFocus,
 } from "./queries";
 import { DUCKBOT_EVENTS } from "./ws";
 
@@ -530,6 +531,19 @@ describe("Task moves", () => {
     await act(async () => answers[1]!.resolve(null));
     await shows("a:todo b:done", "todo");
   });
+});
+
+it("counts a window that gets the focus as a return to the app", () => {
+  const onFocus = vi.fn();
+  const stop = focusManager.subscribe(onFocus);
+  const Page = () => (useWindowFocus(), null);
+  const { unmount } = render(<Page />);
+  window.dispatchEvent(new Event("focus"));
+  expect(onFocus).toHaveBeenCalledTimes(1);
+  unmount();
+  window.dispatchEvent(new Event("focus"));
+  expect(onFocus).toHaveBeenCalledTimes(1);
+  stop();
 });
 
 describe("useUpdateMe", () => {

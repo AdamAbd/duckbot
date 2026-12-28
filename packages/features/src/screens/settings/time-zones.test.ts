@@ -1,5 +1,7 @@
-import { expect, it } from "vite-plus/test";
+import { afterEach, expect, it, vi } from "vite-plus/test";
 import { cityOf, matchesCity, sameClock, timeZoneChoices, timeZoneLabel } from "./time-zones";
+
+afterEach(() => void vi.unstubAllGlobals());
 
 const NOW = new Date("2026-12-28T09:00:00Z");
 const find = (query: string) => timeZoneChoices("Asia/Jakarta").filter((zone) => matchesCity(zone, query));
@@ -36,6 +38,12 @@ it("finds the new and the old name of a city", () => {
   expect(find("kolkata")).toEqual(find("calcutta"));
   expect(find("kolkata")).toHaveLength(1);
   expect(find("no such place")).toEqual([]);
+});
+
+it("finds all cities when the system has no list, as in the mobile app", () => {
+  vi.stubGlobal("Intl", { DateTimeFormat: Intl.DateTimeFormat });
+  for (const city of ["Athens", "Dhaka", "Stockholm", "Lima", "Kathmandu", "New Delhi"])
+    expect(find(city), city).toHaveLength(1);
 });
 
 it("compares the clocks of two zones for a full year", () => {

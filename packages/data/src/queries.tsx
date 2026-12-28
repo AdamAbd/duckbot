@@ -203,6 +203,18 @@ export function useConversations() {
   });
 }
 
+/**
+ * Web and Desktop: a window that gets the focus counts as a return to the app. The browser event for
+ * a hidden tab does not cover a window that stays visible behind another one.
+ */
+export function useWindowFocus(): void {
+  useEffect(() => {
+    const onFocus = () => focusManager.onFocus();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, []);
+}
+
 /** False while the browser tab is hidden or the app is in the background. */
 export function usePageVisible(): boolean {
   return useSyncExternalStore(
@@ -385,12 +397,10 @@ export function useUpdateMe() {
       const old = saved?.before;
       if (!old) return;
       // A newer choice stays.
-      const restore = (user: Me["user"]) => ({
-        ...user,
-        ...(body.name !== undefined && user.name === body.name ? { name: old.name } : {}),
-        ...(body.theme !== undefined && user.theme === body.theme ? { theme: old.theme } : {}),
-        ...(body.timezone !== undefined && user.timezone === body.timezone ? { timezone: old.timezone } : {}),
-      });
+      const restore = (user: Me["user"]): Me["user"] => {
+        const failed = (Object.keys(body) as (keyof typeof body)[]).filter((key) => user[key] === body[key]);
+        return { ...user, ...Object.fromEntries(failed.map((key) => [key, old[key]])) };
+      };
       qc.setQueryData<Me>(queryKeys.me, (me) => me && { ...me, user: restore(me.user) });
       // A newer save that waits must not go back to the value that failed.
       for (const m of qc.getMutationCache().findAll({ mutationKey: UPDATE_ME, status: "pending" })) {

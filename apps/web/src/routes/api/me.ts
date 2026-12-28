@@ -40,9 +40,15 @@ export const Route = createFileRoute("/api/me")({
           // The UserHub keeps its own copy for local days (Usage, Run budget, Routines).
           if (input.timezone) {
             const previous = s.user.timezone ?? "UTC";
-            await (await hubStub(s.userId)).setTimezone(input.timezone);
+            const hub = await hubStub(s.userId);
+            await hub.setTimezone(input.timezone);
             // Heartbeat, Dreaming, and Routines in the old zone move to local times of the new one.
-            await forEachBot(s.userId, (stub) => Promise.resolve(stub.onTimezoneChanged(previous, input.timezone!)));
+            try {
+              await forEachBot(s.userId, (stub) => Promise.resolve(stub.onTimezoneChanged(previous, input.timezone!)));
+            } catch (error) {
+              await hub.setTimezone(previous);
+              throw error;
+            }
           }
           // Last: after a failure above, the old zone stays here and `Try again` moves every Routine.
           const row = await db

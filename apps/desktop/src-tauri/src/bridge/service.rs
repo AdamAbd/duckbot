@@ -92,8 +92,8 @@ struct Persisted {
 
 /// First wait before the next read of a Keychain that does not answer. Each wait is two times longer.
 const KEYCHAIN_RETRY: Duration = Duration::from_secs(1);
-/// About one minute in total. More reads could show the User the same Keychain question again and again.
-const KEYCHAIN_RETRIES: u32 = 6;
+/// Eight minutes in total. The longer waits keep the Keychain question of the system rare.
+const KEYCHAIN_RETRIES: u32 = 9;
 
 pub struct BridgeConfig {
     pub data_dir: PathBuf,

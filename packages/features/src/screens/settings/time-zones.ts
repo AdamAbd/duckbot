@@ -1,3 +1,5 @@
+import { ALL_ZONES } from "./zone-list";
+
 /** Names, search, and offsets for the Time zone picker. */
 
 /** The first cities of the list (Figma 09.05). */
@@ -23,10 +25,7 @@ const NEW_NAMES: Record<string, string> = {
   Faeroe: "Faroe",
 };
 
-/**
- * More cities to find for each zone. The last part of the zone is a search word already. The keys are
- * also the list when the system gives none.
- */
+/** More cities to find for each zone. The last part of the zone is a search word already. */
 const CITIES: Record<string, string> = {
   "Africa/Cairo": "Alexandria Giza",
   "Africa/Johannesburg": "Cape Town Durban Pretoria",
@@ -38,13 +37,13 @@ const CITIES: Record<string, string> = {
   "America/Denver": "Salt Lake City Boulder",
   "America/Los_Angeles": "San Francisco Seattle San Diego Las Vegas Portland San Jose",
   "America/Mexico_City": "Guadalajara Puebla",
-  "America/New_York": "Boston Washington Miami Atlanta Philadelphia",
+  "America/New_York": "Boston Washington DC Miami Atlanta Philadelphia",
   "America/Phoenix": "Tucson",
   "America/Sao_Paulo": "Rio de Janeiro Brasilia",
   "America/Toronto": "Montreal Ottawa Quebec",
   "America/Vancouver": "Victoria",
   "Asia/Bangkok": "Chiang Mai Phuket",
-  "Asia/Calcutta": "Mumbai Delhi Bengaluru Bangalore Chennai Hyderabad Pune",
+  "Asia/Calcutta": "Mumbai New Delhi Bengaluru Bangalore Chennai Hyderabad Pune",
   "Asia/Dubai": "Abu Dhabi",
   "Asia/Hong_Kong": "Kowloon",
   "Asia/Jakarta": "Surabaya Bandung Medan Yogyakarta Semarang Palembang",
@@ -58,10 +57,8 @@ const CITIES: Record<string, string> = {
   "Asia/Saigon": "Hanoi Da Nang",
   "Asia/Seoul": "Busan Incheon",
   "Asia/Shanghai": "Beijing Shenzhen Guangzhou Chengdu Hangzhou",
-  "Asia/Singapore": "",
   "Asia/Taipei": "Kaohsiung",
   "Asia/Tokyo": "Osaka Kyoto Nagoya Sapporo Fukuoka Yokohama",
-  "Australia/Perth": "",
   "Australia/Sydney": "Canberra Newcastle",
   "Europe/Amsterdam": "Rotterdam The Hague",
   "Europe/Berlin": "Munich Hamburg Frankfurt Cologne",
@@ -129,7 +126,7 @@ export function matchesCity(zone: string, query: string): boolean {
 export function timeZoneChoices(selected: string): string[] {
   const intl = Intl as unknown as { supportedValuesOf?: (key: string) => string[] };
   // The JavaScript engine of the mobile app can have no list.
-  const all = intl.supportedValuesOf?.("timeZone") ?? Object.keys(CITIES);
+  const all = intl.supportedValuesOf?.("timeZone") ?? ALL_ZONES;
   const byName = [...all, "UTC"].sort((a, b) => cityOf(a).localeCompare(cityOf(b)));
   const seen = new Set<string>();
   return [selected, ...POPULAR, ...byName].filter((zone) => {
