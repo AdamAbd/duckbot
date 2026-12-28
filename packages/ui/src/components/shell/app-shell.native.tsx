@@ -14,6 +14,7 @@ import { TopBar } from "./top-bar.native";
 
 /** The space between the tab bar and the system bar of Android or the home indicator of iOS. */
 const TAB_BAR_GAP = 6;
+/** `h-13` in `MobileTabBar`. */
 const TAB_BAR_HEIGHT = 52;
 
 /** The end of a page that scrolls: its last item stops above the tab bar. */

@@ -78,8 +78,8 @@ function Page({ ask }: { ask: LeaveGuard }) {
   );
 }
 
-function open(ask: LeaveGuard) {
-  phone.params = { settings: "vault" };
+function open(ask: LeaveGuard, params: typeof phone.params = { settings: "vault" }) {
+  phone.params = params;
   phone.push.mockClear();
   phone.goBack.mockClear();
   root = createRoot(document.body.appendChild(document.createElement("main")));
@@ -128,4 +128,23 @@ it("asks nothing when all text is saved", async () => {
   await press("Desk");
   expect(phone.push).toHaveBeenCalledWith("/desk");
   expect(ask).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["the search of Chats", { search: "1" }],
+  ["Approvals on Desk", { type: "approval" }],
+])("Android Back closes %s first, then goes to the previous page", async (_name, params) => {
+  open(async () => true, params);
+  let handled = false;
+  act(() => void (handled = phone.back()));
+  expect(handled).toBe(true);
+  expect(search()).toBe("{}");
+  // Android goes to the previous page when Duck Bot does not handle Back.
+  act(() => void (handled = phone.back()));
+  expect(handled).toBe(false);
+});
+
+it("Android Back from an item of a notification goes to the previous page", () => {
+  open(async () => true, { item: "d1" });
+  expect(phone.back()).toBe(false);
 });

@@ -80,7 +80,7 @@ Planned for [M48](../roadmap/phase-3-admin.md). Only the owner of the service ca
 
 `/desk?item=<id>` opens Desk at one item. The id is a Desk item id, or the id of an Approval from the Task detail. Notifications use this route from M43. Until then they open `/desk`.
 
-`?bot=` and `?type=` can be active together. A value that is not in the table shows all types. The `Desk` button of the sidebar and of the mobile tab bar adds the last filters that the User selected since the application started.
+`?bot=` and `?type=` can be active together. A value that is not in the table shows all types. The `Desk` button of the sidebar and of the mobile Tab Bar adds the last filters that the User selected since the application started.
 
 Trigger and Heartbeat results and Policy Gate skip notices use the `routine` type. Dreaming summaries use `dreaming`, never `routine`.
 
@@ -119,21 +119,21 @@ Web and Desktop have one 300 px Sidebar on each signed-in route. It has no route
 
 ## Mobile Tab Bar
 
-The mobile app has no Sidebar. The pages Desk, Chats, Tasks, and Routines have a raised tab bar at the bottom, in this order. Only the active tab shows its name.
+The mobile app has no Sidebar. The pages Desk, Chats, Tasks, and Routines have a raised Tab Bar at the bottom, in this order. Only the active tab shows its name.
 
 | Item | Opens |
 |---|---|
-| `Desk` | `/desk`, with the last filters. The badge shows the same number as the Sidebar |
+| `Desk` | `/desk`, with the last filters, but never Approvals. The badge shows the same number as the Sidebar |
 | `Chats` | `/chat`, with the lists `Pinned` and `Recent` |
 | `Tasks`, `Routines` | `/tasks`, `/routines` |
 | Search button beside the tabs | `/chat?search=1`. The field filters the conversations |
 | `+` on Chats | A menu with `New Bot`, `New group`, `New channel`, and `Connect apps`. They open `?new=bot`, `?new=group`, `?new=channel`, and `?settings=apps` |
 | Avatar at the left of the Top Bar | `?settings`: the Settings list with `Account`, `Usage`, all other tabs, and `Log out` |
 
-- **No tab bar:** Conversations and Approvals show Back in place of the avatar. Approvals are `/desk?type=approval` and `/desk?item=<id>`, which a notification or a Task opens.
+- **No Tab Bar:** Conversations and Approvals show Back in place of the avatar. Approvals are `/desk?type=approval` and `/desk?item=<id>`, which a notification or a Task opens.
 - **Back on Approvals:** From `?type=approval`, Back shows all of Desk. From `?item=<id>`, it opens the previous page.
 - **Android Back:** It closes an open menu first, then the search field, and then goes to the previous page.
-- **Safe areas:** The tab bar is above the system bar. The page scrolls behind the tab bar, and its last item stops above it. The keyboard covers the tab bar and does not lift it.
+- **Safe areas:** The Tab Bar is above the system bar. The page scrolls behind the Tab Bar, and its last item stops above it. The keyboard covers the Tab Bar and does not lift it.
 - **Text that is not saved:** A tab, the `+` menu, and the avatar ask first. See [Changes that are not saved](#changes-that-are-not-saved).
 
 ## Overlays and Panels
@@ -266,7 +266,7 @@ Select the User avatar and name at the bottom of the Sidebar. This opens the **U
 - **Group:** The pill shows two avatars, the name, and the number of Bots. The menu of the Group is at the right: `Rename`, `Who replies`, `Archive`, and `Delete`. The menu of a Channel has no `Who replies`. After `Delete`, the User goes to `/chat`.
 - **Channel:** The pill shows `#` and the name. The menu of the Channel is at the right.
 - **Other pages:** A centered title and the actions of the page. Tasks also shows `List` and `Board` at the left.
-- **Mobile:** Back is at the left of the pill and opens `/chat`. Pages with the [tab bar](#mobile-tab-bar) show the avatar there.
+- **Mobile:** Back is at the left of the pill and opens `/chat`. Pages with the [Tab Bar](#mobile-tab-bar) show the avatar there.
 - **Small width:** The pill shortens a long name. It does not cover an action.
 
 ### Work Panel

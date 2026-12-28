@@ -120,7 +120,7 @@ const CHAT_SEARCH = "/chat?search=1";
 /** The mobile tab bar. Each press goes through the navigation, so text that is not saved asks first. */
 function Tabs({ active }: { active?: SidebarDestination }) {
   const nav = useNavigation();
-  const openDesk = useOpenDesk();
+  const openDesk = useOpenDesk({ mobile: true });
   const desk = useDesk();
   return (
     <MobileTabBar

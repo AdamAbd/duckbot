@@ -1,4 +1,3 @@
-import type { AppLogoName } from "../../lib/types";
 import type { SidebarDestination, SidebarRowKind } from "./app-sidebar.types";
 
 /** The raised tab bar of the mobile app (Figma `Feature / Shell / Mobile Tab Bar`). The web part draws nothing. */
@@ -16,7 +15,6 @@ export interface MobileTabBarProps {
 export interface MobileCreateMenuProps {
   onNew?: (kind: SidebarRowKind) => void;
   onConnectApps?: () => void;
-  apps?: readonly AppLogoName[];
 }
 
 /** The avatar at the left of the mobile Top Bar. It opens Settings. The web part draws nothing. */

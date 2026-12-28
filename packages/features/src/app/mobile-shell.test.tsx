@@ -206,6 +206,18 @@ it("Approvals have Back and no tab bar", async () => {
   expect(tabBar()).toBeTruthy();
 });
 
+it("the Desk tab keeps the last filters, but does not open Approvals", async () => {
+  const app = openApp("/desk?bot=chief-of-staff&type=approval");
+  await screen.findByLabelText("Back");
+  await act(async () => app.nav.current.navigate("/tasks"));
+  await app.press("Desk");
+  expect(app.at()).toBe("/desk?bot=chief-of-staff");
+  await act(async () => app.nav.current.navigate("/desk?type=routine"));
+  await app.press("Tasks");
+  await app.press("Desk");
+  expect(app.at()).toBe("/desk?type=routine");
+});
+
 it("the draft stays after a visit to Desk", async () => {
   const app = openApp("/chat/chief-of-staff");
   fireEvent.change(await screen.findByLabelText("Message Chief of Staff"), { target: { value: "Ask Dana about" } });

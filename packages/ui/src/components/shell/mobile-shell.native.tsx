@@ -14,6 +14,7 @@ import { Pressable, View } from "react-native";
 import { Icon, Text, cn } from "../../lib/rn";
 import { AppLogo } from "../brand/app-logo.native";
 import { Button } from "../ui/button.native";
+import { CountBadge } from "../ui/count-badge.native";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu.native";
 import type { SidebarDestination, SidebarRowKind } from "./app-sidebar.types";
 import type { MobileAccountButtonProps, MobileCreateMenuProps, MobileTabBarProps } from "./mobile-shell.types";
@@ -54,13 +55,7 @@ export function MobileTabBar({ active, onNavigate, deskCount = 0, onSearch }: Mo
             >
               <View>
                 <Icon as={icon} className={cn("size-5", !selected && "text-muted-foreground")} />
-                {count ? (
-                  <View className="absolute -top-2 left-2.75 h-4 min-w-4 items-center justify-center rounded-full bg-count px-1">
-                    <Text className="text-[10px] leading-4 font-semibold text-count-foreground">
-                      {count > 99 ? "99+" : count}
-                    </Text>
-                  </View>
-                ) : null}
+                {count ? <CountBadge count={count} className="absolute -top-2 left-2.75 h-4 min-w-4 px-1" /> : null}
               </View>
               {selected ? (
                 <Text numberOfLines={1} adjustsFontSizeToFit className="shrink font-semibold">
@@ -89,14 +84,12 @@ const CREATE: ReadonlyArray<{ kind: SidebarRowKind; label: string; icon: LucideI
   { kind: "channel", label: "New channel", icon: Hash },
 ];
 
+const APPS = ["gmail", "google-calendar", "github"] as const;
+
 const CREATE_ROW = "h-13 gap-3 rounded-none px-0";
 
 /** Android Back and a tap outside close the menu, because it is a `Modal`. */
-export function MobileCreateMenu({
-  onNew,
-  onConnectApps,
-  apps = ["gmail", "google-calendar", "github"],
-}: MobileCreateMenuProps) {
+export function MobileCreateMenu({ onNew, onConnectApps }: MobileCreateMenuProps) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -118,7 +111,7 @@ export function MobileCreateMenu({
           <Icon as={Blocks} className="size-5" />
           <Text className="min-w-0 flex-1 font-semibold">Connect apps</Text>
           <View className="flex-row items-center gap-2.25">
-            {apps.map((app) => (
+            {APPS.map((app) => (
               <AppLogo key={app} app={app} />
             ))}
           </View>
