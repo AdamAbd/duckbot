@@ -108,15 +108,16 @@ export async function pauseBot(
 
 /**
  * Delete a specialist Bot and all its private data (`BotDeletions` in the `UserHub`). The same
- * request during the deletion finds the Bot too and reports the state.
+ * request during the deletion finds the Bot too and reports the state. `id`: a new Bot with the same
+ * name is not the Bot that the User selected.
  */
-export async function deleteBot(userId: string, slug: string): Promise<BotDeletion> {
+export async function deleteBot(userId: string, slug: string, id?: string): Promise<BotDeletion> {
   const bot = await db
     .select({ id: schema.bots.id, role: schema.bots.role })
     .from(schema.bots)
     .where(and(eq(schema.bots.userId, userId), eq(schema.bots.slug, slug)))
     .get();
-  if (!bot) throw new NotFoundError("Bot not found");
+  if (!bot || (id !== undefined && bot.id !== id)) throw new NotFoundError("Bot not found");
   if (bot.role === "chief-of-staff" || slug === CHIEF_OF_STAFF_SLUG) {
     throw codedError("conflict", "The Chief of Staff cannot be deleted");
   }

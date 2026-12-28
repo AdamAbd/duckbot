@@ -17,7 +17,7 @@ import {
   Textarea,
   useIsMobile,
 } from "@duckbot/ui";
-import { BookOpen, BrainCircuit, Calendar, Laptop, Link2 } from "lucide-react";
+import { BookOpen, BrainCircuit, Calendar, Laptop, Link2, Trash2 } from "lucide-react";
 import { LoadFailure } from "../../desk/load-failure";
 import { appLogo } from "../../settings/catalog";
 import { Logo, submitOnEnter } from "../../settings/parts";
@@ -109,10 +109,12 @@ function Identity({ profile }: { profile: ReturnType<typeof useBotProfile> }) {
 export function ProfileTab({
   bot,
   onDrill,
+  onDelete,
   onOpenRoutines,
 }: {
   bot: Bot;
   onDrill: (view: ProfileView) => void;
+  onDelete: () => void;
   onOpenRoutines: () => void;
 }) {
   const profile = useBotProfile(bot);
@@ -184,6 +186,17 @@ export function ProfileTab({
           />
         </ListCard>
       </Box>
+      {bot.role === "chief-of-staff" ? null : (
+        <ListCard>
+          <ListRow
+            media={<Icon as={Trash2} className="size-4" />}
+            title="Delete Bot"
+            description="Removes its chats and Memory"
+            chevron
+            onSelect={onDelete}
+          />
+        </ListCard>
+      )}
     </Box>
   );
 }

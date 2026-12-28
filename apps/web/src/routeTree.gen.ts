@@ -74,6 +74,7 @@ import { Route as ApiBotsBotAttachmentsRouteImport } from './routes/api/bots.$bo
 import { Route as ApiBotsBotBrainRouteImport } from './routes/api/bots.$bot.brain'
 import { Route as ApiBotsBotCodingRunsRouteImport } from './routes/api/bots.$bot.coding-runs'
 import { Route as ApiBotsBotDelegationsRouteImport } from './routes/api/bots.$bot.delegations'
+import { Route as ApiBotsBotExportRouteImport } from './routes/api/bots.$bot.export'
 import { Route as ApiBotsBotMemoryRouteImport } from './routes/api/bots.$bot.memory'
 import { Route as ApiBotsBotMessagesRouteImport } from './routes/api/bots.$bot.messages'
 import { Route as ApiBotsBotPauseRouteImport } from './routes/api/bots.$bot.pause'
@@ -467,6 +468,11 @@ const ApiBotsBotCodingRunsRoute = ApiBotsBotCodingRunsRouteImport.update({
 const ApiBotsBotDelegationsRoute = ApiBotsBotDelegationsRouteImport.update({
   id: '/delegations',
   path: '/delegations',
+  getParentRoute: () => ApiBotsBotRoute,
+} as any)
+const ApiBotsBotExportRoute = ApiBotsBotExportRouteImport.update({
+  id: '/export',
+  path: '/export',
   getParentRoute: () => ApiBotsBotRoute,
 } as any)
 const ApiBotsBotMemoryRoute = ApiBotsBotMemoryRouteImport.update({
@@ -896,6 +902,7 @@ export interface FileRoutesByFullPath {
   '/api/bots/$bot/brain': typeof ApiBotsBotBrainRoute
   '/api/bots/$bot/coding-runs': typeof ApiBotsBotCodingRunsRouteWithChildren
   '/api/bots/$bot/delegations': typeof ApiBotsBotDelegationsRouteWithChildren
+  '/api/bots/$bot/export': typeof ApiBotsBotExportRoute
   '/api/bots/$bot/memory': typeof ApiBotsBotMemoryRouteWithChildren
   '/api/bots/$bot/messages': typeof ApiBotsBotMessagesRouteWithChildren
   '/api/bots/$bot/pause': typeof ApiBotsBotPauseRoute
@@ -1029,6 +1036,7 @@ export interface FileRoutesByTo {
   '/api/bots/$bot/brain': typeof ApiBotsBotBrainRoute
   '/api/bots/$bot/coding-runs': typeof ApiBotsBotCodingRunsRouteWithChildren
   '/api/bots/$bot/delegations': typeof ApiBotsBotDelegationsRouteWithChildren
+  '/api/bots/$bot/export': typeof ApiBotsBotExportRoute
   '/api/bots/$bot/memory': typeof ApiBotsBotMemoryRouteWithChildren
   '/api/bots/$bot/messages': typeof ApiBotsBotMessagesRouteWithChildren
   '/api/bots/$bot/pause': typeof ApiBotsBotPauseRoute
@@ -1163,6 +1171,7 @@ export interface FileRoutesById {
   '/api/bots/$bot/brain': typeof ApiBotsBotBrainRoute
   '/api/bots/$bot/coding-runs': typeof ApiBotsBotCodingRunsRouteWithChildren
   '/api/bots/$bot/delegations': typeof ApiBotsBotDelegationsRouteWithChildren
+  '/api/bots/$bot/export': typeof ApiBotsBotExportRoute
   '/api/bots/$bot/memory': typeof ApiBotsBotMemoryRouteWithChildren
   '/api/bots/$bot/messages': typeof ApiBotsBotMessagesRouteWithChildren
   '/api/bots/$bot/pause': typeof ApiBotsBotPauseRoute
@@ -1298,6 +1307,7 @@ export interface FileRouteTypes {
     | '/api/bots/$bot/brain'
     | '/api/bots/$bot/coding-runs'
     | '/api/bots/$bot/delegations'
+    | '/api/bots/$bot/export'
     | '/api/bots/$bot/memory'
     | '/api/bots/$bot/messages'
     | '/api/bots/$bot/pause'
@@ -1431,6 +1441,7 @@ export interface FileRouteTypes {
     | '/api/bots/$bot/brain'
     | '/api/bots/$bot/coding-runs'
     | '/api/bots/$bot/delegations'
+    | '/api/bots/$bot/export'
     | '/api/bots/$bot/memory'
     | '/api/bots/$bot/messages'
     | '/api/bots/$bot/pause'
@@ -1564,6 +1575,7 @@ export interface FileRouteTypes {
     | '/api/bots/$bot/brain'
     | '/api/bots/$bot/coding-runs'
     | '/api/bots/$bot/delegations'
+    | '/api/bots/$bot/export'
     | '/api/bots/$bot/memory'
     | '/api/bots/$bot/messages'
     | '/api/bots/$bot/pause'
@@ -2137,6 +2149,13 @@ declare module '@tanstack/react-router' {
       path: '/delegations'
       fullPath: '/api/bots/$bot/delegations'
       preLoaderRoute: typeof ApiBotsBotDelegationsRouteImport
+      parentRoute: typeof ApiBotsBotRoute
+    }
+    '/api/bots/$bot/export': {
+      id: '/api/bots/$bot/export'
+      path: '/export'
+      fullPath: '/api/bots/$bot/export'
+      preLoaderRoute: typeof ApiBotsBotExportRouteImport
       parentRoute: typeof ApiBotsBotRoute
     }
     '/api/bots/$bot/memory': {
@@ -2787,6 +2806,7 @@ interface ApiBotsBotRouteChildren {
   ApiBotsBotBrainRoute: typeof ApiBotsBotBrainRoute
   ApiBotsBotCodingRunsRoute: typeof ApiBotsBotCodingRunsRouteWithChildren
   ApiBotsBotDelegationsRoute: typeof ApiBotsBotDelegationsRouteWithChildren
+  ApiBotsBotExportRoute: typeof ApiBotsBotExportRoute
   ApiBotsBotMemoryRoute: typeof ApiBotsBotMemoryRouteWithChildren
   ApiBotsBotMessagesRoute: typeof ApiBotsBotMessagesRouteWithChildren
   ApiBotsBotPauseRoute: typeof ApiBotsBotPauseRoute
@@ -2807,6 +2827,7 @@ const ApiBotsBotRouteChildren: ApiBotsBotRouteChildren = {
   ApiBotsBotBrainRoute: ApiBotsBotBrainRoute,
   ApiBotsBotCodingRunsRoute: ApiBotsBotCodingRunsRouteWithChildren,
   ApiBotsBotDelegationsRoute: ApiBotsBotDelegationsRouteWithChildren,
+  ApiBotsBotExportRoute: ApiBotsBotExportRoute,
   ApiBotsBotMemoryRoute: ApiBotsBotMemoryRouteWithChildren,
   ApiBotsBotMessagesRoute: ApiBotsBotMessagesRouteWithChildren,
   ApiBotsBotPauseRoute: ApiBotsBotPauseRoute,

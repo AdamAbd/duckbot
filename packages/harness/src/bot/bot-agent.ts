@@ -13,6 +13,7 @@ import {
   parseGroupRouting,
   slugify,
   localDayKey,
+  botExportFile,
   memoryExportFile,
   botAgentName,
   parseBotAgentName,
@@ -195,6 +196,14 @@ const userText = (content: string, quote: Quote | undefined): MessagePart => ({
   content,
   ...(quote ? { quote } : {}),
 });
+
+/** Change each text in a JSON value. The keys stay. */
+function cleanStrings<T>(value: T, clean: (text: string) => string): T {
+  if (typeof value === "string") return clean(value) as T;
+  if (Array.isArray(value)) return value.map((v) => cleanStrings(v, clean)) as T;
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, cleanStrings(v, clean)])) as T;
+}
 
 const DELETION_KEY = "deletion";
 /** Wait before Desk gets the state of an Approval again. */
@@ -3114,6 +3123,37 @@ export class BotAgent extends Agent<HarnessEnv> {
       redactLikelySecrets(redactSecrets(JSON.stringify(data), this.vaultValues)),
     ) as typeof data;
     return memoryExportFile(scrubbed, format, slug);
+  }
+
+  /**
+   * `Download first` of Delete Bot: the chats and the Memory in one file. Old messages can have a Secret value
+   * that the User typed, so each text loses the values of the Vault now. Without these values there is no file.
+   */
+  async exportBot(slug: string) {
+    return rpc(async () => {
+      if (this.deletion) throw codedError("not_found", "Bot not found");
+      const values = await (await this.hub()).secretValuesForRedaction({ complete: true });
+      // The longest first: a value can be a part of another value.
+      values.sort((a, b) => b.length - a.length);
+      const clean = (text: string) => redactLikelySecrets(redactSecrets(text, values));
+      await this.syncProfile().catch(() => undefined);
+      const messages = this.db
+        .select()
+        .from(schema.messages)
+        .orderBy(asc(schema.messages.createdAt), asc(schema.messages.seq))
+        .all()
+        // Messages in Groups and Channels stay there. Work for another Bot stays with that Bot.
+        .filter((m) => !/^(group|channel|delegation):/.test(m.threadId))
+        .map((m) => ({
+          role: m.role,
+          parts: m.parts as MessagePart[],
+          createdAt: new Date(m.createdAt).toISOString(),
+        }));
+      const memory = await this.memory().exportAll(this.botName());
+      // Before the file, because the file joins lines. And after it, because the file joins texts.
+      const file = botExportFile(cleanStrings({ memory, messages }, clean), slug);
+      return { ...file, content: clean(file.content) };
+    });
   }
 
   /** `Run now` for Dreaming (development and the Bot Panel). */

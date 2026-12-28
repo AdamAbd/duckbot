@@ -6,6 +6,7 @@ export * from "./app-catalog";
 export * from "./app-tool-class";
 export * from "./approval";
 export * from "./bot";
+export * from "./bot-export";
 export * from "./brain";
 export * from "./bridge";
 export * from "./capabilities";

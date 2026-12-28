@@ -46,6 +46,14 @@ export class UserText {
     if (this.isOpen) this.storage.set(textPrefix(this.userId) + name, value);
   }
 
+  /** Delete the text of one conversation: its draft and each key below it, for example `bot.code-bot.outbox`. */
+  forget(name: string): void {
+    const prefix = textPrefix(this.userId);
+    for (const key of this.storage.keys()) {
+      if (key === prefix + name || key.startsWith(`${prefix}${name}.`)) this.set(key.slice(prefix.length), "");
+    }
+  }
+
   onClose(listener: () => void): () => void {
     this.closeListeners.add(listener);
     return () => void this.closeListeners.delete(listener);

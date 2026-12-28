@@ -127,7 +127,7 @@ The color of the bubbles of one Bot in Groups and Channels. Duck Bot selects it 
 *Do not use*: Bot color, theme color
 
 **Bot Panel**
-The 400 px right-side panel for one Bot with `Profile`, `Policy`, and `Memory` tabs plus drill-ins (`Models`, `Apps`, `Skills`, `Computers`, `Runs`, `Activity log`). `Delete Bot` is the last row of `Profile`. On a phone, it is a drawer. The current code has no `Delete Bot` (planned for M23).
+The 400 px right-side panel for one Bot with `Profile`, `Policy`, and `Memory` tabs plus drill-ins (`Models`, `Apps`, `Skills`, `Computers`, `Runs`, `Activity log`). `Delete Bot` is the last row of `Profile`. On a phone, it is a drawer.
 *Do not use*: Bot drawer, Customize popover, Context Drawer
 
 **Group**

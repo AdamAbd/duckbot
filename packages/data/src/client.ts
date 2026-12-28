@@ -481,7 +481,8 @@ export function createApiClient(options: ApiClientOptions) {
     // ---- M5 Multi-Bot ----
     createBot: (body: RouteBody<"createBot">) => call("createBot", { body }),
     updateBot: (bot: string, body: RouteBody<"updateBot">) => call("updateBot", { params: { bot }, body }),
-    deleteBot: (bot: string) => call("deleteBot", { params: { bot } }),
+    exportBot: (bot: string) => call("exportBot", { params: { bot } }),
+    deleteBot: (bot: string, id?: string) => call("deleteBot", { params: { bot }, query: { id } }),
     pauseBot: (bot: string, paused: boolean) => call("pauseBot", { params: { bot }, body: { paused } }),
     listDelegations: (bot: string) => call("listDelegations", { params: { bot } }),
     delegationAction: (bot: string, id: string, body: RouteBody<"delegationAction">) =>

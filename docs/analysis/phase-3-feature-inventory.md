@@ -239,7 +239,7 @@ These rules apply to all groups today:
 
 - **Routes:** `/chat/<bot>?panel=profile`, `/chat/<bot>?panel=policy`, `/chat/<bot>?panel=policy&view=runs`, `/chat/<bot>?panel=profile&view=apps`, `/chat/<bot>?panel=profile&view=skills`, `/chat/<bot>?panel=profile&view=models`, `/chat/<bot>?panel=profile&view=computers`. The code also has `mode=advanced`. The old links `view=brain` and `view=computer` open `Models` and `Computers`.
 - **Planned routes:**
-  - M23: `/chat/<bot>?panel=policy&mode=custom` ([#82]), `/chat/<bot>?panel=profile&delete=1` ([#86]).
+  - M23: `/chat/<bot>?panel=policy&mode=custom` ([#82]). `/chat/<bot>?panel=profile&delete=1` is done ([#86]).
   - M35: `/chat/<bot>?panel=profile&view=apps&app=<id>`.
 - **Actions:** Change the name and the instructions. Select Models and Effort. Turn Apps and Skills on or off. Select the computer and the Working folder. Start a new coding task. Select a Policy preset or a level for each Action Class. Set the double-check, Heartbeat, quiet hours, Runs per day, and time limit. Open Routines.
 - **Recovery today:**
@@ -248,7 +248,7 @@ These rules apply to all groups today:
   - `Denied`: `Folder access removed. Choose another folder.` The Policy has no `Allow` for `spend`. A refused Policy change returns to the saved level.
 - **Missing states:**
   - Paused Bot. Today the switch is disabled: [#82].
-  - Delete Bot, with `Working` and `Deleting`: [#86]. [PR #96](https://github.com/AdamAbd/duckbot/pull/96) (open, [#85]) changes the server: it can answer `deleting` and continue later. No screen uses it yet.
+  - Delete Bot is done in `Profile`, with `Working`, `Deleting`, and a deletion that is not complete: [#86]. The row in `Your Bots` is for M28.
   - Accounts of one App: M35. Advanced Models of one Bot: M37 and M44.
 
 ### 13 · Notifications

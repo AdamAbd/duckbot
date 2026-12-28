@@ -131,6 +131,8 @@ Rules:
 - The `UserHub` stores the next step in `bot_deletions` and sets an alarm before each step. After a crash or a failed step, the work continues from that step. The wait between attempts starts at 5 seconds and doubles to a maximum of 1 hour.
 - Each step is safe to repeat. Each statement uses the exact Bot id and the User id, or an id from such a query.
 - The API answers `200 {"status":"deleted"}` when all steps are complete, and `202 {"status":"deleting"}` when a step failed. A second request reports the same state. After the deletion the answer is `404`.
+- The query `?id=<bot id>` is optional. If the address belongs to a different Bot now, the answer is `404`. Thus a second attempt cannot delete a new Bot with the same address.
+- `GET /api/bots/:bot/export` makes the file for `Download first`. `BotAgent.exportBot` removes each Secret value and each text that looks like a Secret. If the `UserHub` cannot read all Secret values, there is no file. A Bot that is being deleted gives no file.
 - The Worker refuses the Chief of Staff. `UserHub.deleteBot` does not, because account deletion ([M42](../roadmap/phase-3-account.md#m42-download-and-delete)) uses the same function for every Bot.
 - A new place for Bot data needs a line in this table, a step, and a test in `bot-deletion.test.ts`.
 

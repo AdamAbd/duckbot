@@ -1,7 +1,8 @@
+import { DeleteBotQuery } from "@duckbot/data";
 import { UpdateBotInput } from "@duckbot/domain";
 import { createFileRoute } from "@tanstack/react-router";
 import { findBot } from "#/server/bots";
-import { json, parseBody, preflight, withUser } from "#/server/http";
+import { json, parseBody, parseQuery, preflight, withUser } from "#/server/http";
 import { deleteBot, updateBot } from "#/server/team";
 
 export const Route = createFileRoute("/api/bots/$bot")({
@@ -18,7 +19,9 @@ export const Route = createFileRoute("/api/bots/$bot")({
         }),
       DELETE: ({ request, params }) =>
         withUser(request, "/api/bots/:bot", async (s) => {
-          const deletion = await deleteBot(s.userId, params.bot);
+          const query = parseQuery(request, DeleteBotQuery);
+          if (query instanceof Response) return query;
+          const deletion = await deleteBot(s.userId, params.bot, query.id);
           return json(deletion, deletion.status === "deleted" ? 200 : 202);
         }),
     },
