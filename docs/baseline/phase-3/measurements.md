@@ -138,8 +138,79 @@ Mobile needs a person and one physical Android device. Keep the device for M24. 
 - Web and Desktop both showed the text of a reply while it arrived. The median of `Text steps` was 26 on web and 25 on Desktop. An earlier version of this record said that web did not. That measurement used development React by mistake. PR #143 repairs the development build.
 - On Desktop, the median frame during a streamed reply was much longer than on a still page. The User sees fewer than 60 frames each second during a long reply.
 - At the baseline, a Bot creates a Routine without a question. Later versions ask the User first, so the Routine task has one more action.
-- WebKitGTK stopped the Desktop page two times when the script signed out after a chat: one time after a reload and one time after `Log out`. The script now starts the application again. A person must check `Log out` on Linux, because the test driver can be the cause.
-- `Approval` and `Reply` on Desktop are possibly slower on later commits of `main`, but this is not proved. `Approval` waited 751, 808, 629 ms in three valid runs of three commits, and `Reply` waited 203, 254, 203 ms. Each value is higher than all five baseline runs, but the last `Approval` is only 14 ms higher than the slowest one. Web shows no clear difference. Issue #142 has the next steps.
+- WebKitGTK stopped the Desktop page two times when the script signed out after a chat: one time after a reload and one time after `Log out`. The script now starts the application again. Without the test driver, `Log out` on `main` did not stop the page in [74 tries](#log-out-without-the-test-driver).
+- `Approval` on Desktop is slower on `main` than at the baseline. The cause is not known. `Reply` is possibly slower. See [Approval and Reply on Desktop](#approval-and-reply-on-desktop).
+
+## Checks on Desktop after the baseline
+
+These checks are for issue #142, on 2026-12-28, on the same box. `main` is commit `8adf502c`, if the text does not name a different commit.
+
+### Log out without the test driver
+
+A script used the real mouse and keyboard events of the X server. The application ran without WebDriver and without its automation flags. Two copies of the application ran at the same time, each with its own User, display, and Secret Service.
+
+One try is: sign in, open the chat, get a reply, and log out. A try is correct if the server gets the sign-out request and the process of the page stays the same. Then the same page must sign in again. This proves that the page is not empty or stopped.
+
+| Way to log out | Tries | Page stopped |
+|---|---|---|
+| User Menu, after a reply | 18 | 0 |
+| Settings, after a reply | 19 | 0 |
+| User Menu, while a long reply arrives | 19 | 0 |
+| User Menu, after a new start of the application | 18 | 0 |
+| **Total** | **74** | **0** |
+
+- With 0 stops in 74 tries, a stop in more than about 4% of the tries is not probable (95% confidence).
+- An earlier run of this script typed too fast, so many sign-ins failed. It is not in the table. Its 16 completed tries also had no stop.
+- With WebDriver, `main` had no stop in 35 tries: 18 with the User Menu and 17 with a reload.
+- With WebDriver, the baseline lost the page in 2 of 2 tries with a reload. The driver got no more answers, and the log had no crash message. The cause is not known. The application does not load the page again when the User logs out.
+
+### Text steps on Desktop
+
+In four runs of `main`, each streamed reply showed 24 to 30 different text lengths. The medians were 28, 25, 27, and 25. So Desktop shows the text while it arrives (#141).
+
+### Approval and Reply on Desktop
+
+The complete measurement ran four times for each commit, in the order baseline, `main`, baseline, `main`. The table shows the median of five rounds, with the lowest and the highest value.
+
+| Pair | Commit | Stolen CPU time | Approval, wait ms | Request shows | Result shows | Reply, wait ms |
+|---|---|---|---|---|---|---|
+| 1, not valid | Baseline | 67.3% | 1835 (1750 to 2084) | 776 | 1085 | 506 (425 to 593) |
+| 1, not valid | `main` | 35.9% | 846 (518 to 1248) | 342 | 521 | 354 (154 to 436) |
+| 2 | Baseline | 32.2% | 552 (505 to 612) | 233 | 323 | 178 (124 to 262) |
+| 2 | `main` | 18.4% | 749 (648 to 1194) | 379 | 374 | 223 (176 to 273) |
+| 3 | Baseline | 18.1% | 506 (409 to 566) | 192 | 314 | 130 (95 to 153) |
+| 3 | `main` | 26.8% | 734 (624 to 874) | 357 | 415 | 214 (123 to 257) |
+| 4 | Baseline | 22.5% | 563 (455 to 877) | 239 | 333 | 189 (136 to 250) |
+| 4 | `main` | 18.5% | 739 (652 to 795) | 380 | 357 | 235 (182 to 260) |
+
+- **`Approval` is slower.** The medians of the valid runs are 506 to 563 ms at the baseline and 734 to 749 ms on `main`. They do not overlap. The largest part is the time until the request shows.
+- **`Reply` is possibly slower.** The medians are 130 to 189 ms and 214 to 235 ms, but the rounds overlap. The shorter test below shows no clear difference.
+
+To find the commit, a shorter test measured 14 commits with 12 rounds of `Reply` and `Approval`. Its times are lower than in the complete measurement, so compare them only with each other. The table has only runs with a stolen CPU time of 35% or less.
+
+| Commit | Approval, median ms of each run | Reply, median ms of each run |
+|---|---|---|
+| Baseline | 470, 462 | 169, 136 |
+| `822845f0` (#95) | 509 | 164 |
+| `f76d9213` (#115) | 471 | 160 |
+| `fa9bbba3` (#127) | 523 | 140 |
+| `ec731db3` (#139) | 519 | 145 |
+| `f70b34a8` (#146) | 461 | 123 |
+| `35dc2939` (#152) | 502 | 141 |
+| `6f8081ee` (#156) | 492 | 97 |
+| `6e35e9cc` (#157) | 445, 513, 568 | 83, 142, 143 |
+| `88f81231` (#163) | 505, 563 | 129, 96 |
+| `c56e6765` (#167) | 610, 604, 638, 547 | 111, 138, 149, 99 |
+| `e8764892` (#176) | 565, 665 | 91, 119 |
+| `8adf502c` (#179) | 592, 630, 676 | 166, 172, 175 |
+| `985ffcc0` (#242) | 649 | 177 |
+
+- The increase is between `6f8081ee` and `8adf502c`. No single merge causes it clearly. `c56e6765` looked slower than `88f81231`, but the two runs directly after each other gave 563 and 547 ms.
+- Runs of the same commit differ by up to 123 ms. This is almost as large as the increase, so this box cannot show a small step.
+- The time on the server, without a window, shows no clear step.
+- One `Approval` makes 25 API requests at the baseline and 41 on `985ffcc0`. The new requests are for `/api/conversations`, `/api/desk`, and the read mark. This can be a part of the cause, but it is not proved: this count was not done for the commits between them.
+
+**Not repaired.** The cause is not known, so a repair is only a guess. The owner must decide if about 0.2 seconds more for each Approval is acceptable. If it is not, first count the requests for each commit in the range. The load of the box does not change that number.
 
 ## The same measurement on `main`
 
