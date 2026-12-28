@@ -334,7 +334,8 @@ export function SkillPage({
   const [removing, setRemoving] = useState(false);
   const skill = skills.data?.find((s) => s.slug === slug);
   const manifest = skill?.files.find((f) => isManifest(f.path));
-  const text = useSkillFile(slug, skill?.installedAt ?? "", manifest?.path ?? "", { enabled: !!manifest }).data?.content;
+  const text = useSkillFile(slug, skill?.installedAt ?? "", manifest?.path ?? "", { enabled: !!manifest }).data
+    ?.content;
 
   // After a failed refresh, the Skills that are on the page stay.
   if (failedToLoad(skills)) return <NotLoaded onRetry={() => skills.refetch()} />;

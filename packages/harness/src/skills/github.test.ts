@@ -89,7 +89,9 @@ it("tells a missing ref from a limit of GitHub, also in the archive", async () =
     {
       fetch: async (url) => {
         const { hostname } = new URL(url as string);
-        return new Response(null, { status: hostname === "github.com" ? 200 : hostname === "api.github.com" ? 403 : 404 });
+        return new Response(null, {
+          status: hostname === "github.com" ? 200 : hostname === "api.github.com" ? 403 : 404,
+        });
       },
     },
   );
