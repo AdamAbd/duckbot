@@ -49,6 +49,9 @@ export interface UploadOptions {
   signal?: AbortSignal;
 }
 
+/** `ApiError.details.reason` of a sensitive request with a sign-in that is more than one day old. */
+export const CONFIRM_SIGN_IN = "confirm_sign_in";
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -208,6 +211,7 @@ export function createApiClient(options: ApiClientOptions) {
         res.status,
         res.status === 401 ? "unauthorized" : "bad_request",
         data?.message ?? "Auth failed",
+        data?.code === "SESSION_NOT_FRESH" ? { reason: CONFIRM_SIGN_IN } : {},
       );
     }
     await storeToken(res, path === AUTH_PATHS.signInEmail || path === AUTH_PATHS.signUpEmail);
@@ -268,6 +272,12 @@ export function createApiClient(options: ApiClientOptions) {
     },
     unlinkAccount: (accountId: string) => authPost(AUTH_PATHS.unlinkAccount, { accountId }),
     setPassword: (newPassword: string) => call("setPassword", { body: { newPassword } }),
+    changePassword: (body: RouteBody<"changePassword">) => call("changePassword", { body }),
+    /** Rejects with the reason `CONFIRM_SIGN_IN` when the User must confirm first. */
+    checkSignIn: () => call("checkSignIn"),
+    confirmPassword: (password: string) => call("confirmPassword", { body: { password } }),
+    confirmProvider: (provider: "google" | "github", returnTo: string) =>
+      call("confirmProvider", { body: { provider, returnTo } }),
     linkSocial: (provider: "google" | "github", callbackURL: string) =>
       authPost(AUTH_PATHS.linkSocial, {
         provider,

@@ -1,6 +1,8 @@
 import { logEvent } from "@duckbot/harness";
-import { getSession } from "./auth";
+import { and, eq, gt } from "drizzle-orm";
+import { getSession, type SessionInfo } from "./auth";
 import { botStub, findBot, NotFoundError } from "./bots";
+import { db, schema } from "./db";
 import { env } from "./env";
 
 /** `GET /api/bots/:bot/ws` upgrade. Matched before TanStack: the DO must accept the socket. */
@@ -9,18 +11,38 @@ export const CHAT_SOCKET_PATTERN = /^\/api\/bots\/([a-z0-9-]{1,64})\/ws$/;
 const TICKET_TTL_SECONDS = 60;
 const ticketKey = (ticket: string) => `ws-ticket:${ticket}`;
 
-/** Single-use ticket for bearer clients (browsers cannot set headers on a WebSocket). */
-export async function issueWsTicket(userId: string, botId: string): Promise<{ ticket: string; expiresAt: string }> {
+/**
+ * Single-use ticket for bearer clients (browsers cannot set headers on a WebSocket). `target` is the ID of the Bot, or
+ * `group:<id>` or `channel:<id>`. The ticket ends with the session that asked for it.
+ */
+export async function issueWsTicket(
+  { userId, sessionId }: Pick<SessionInfo, "userId" | "sessionId">,
+  target: string,
+): Promise<{ ticket: string; expiresAt: string }> {
   const ticket = `${crypto.randomUUID()}${crypto.randomUUID()}`.replaceAll("-", "");
-  await env.KV.put(ticketKey(ticket), JSON.stringify({ userId, botId }), { expirationTtl: TICKET_TTL_SECONDS });
+  await env.KV.put(ticketKey(ticket), JSON.stringify({ userId, sessionId, target }), {
+    expirationTtl: TICKET_TTL_SECONDS,
+  });
   return { ticket, expiresAt: new Date(Date.now() + TICKET_TTL_SECONDS * 1000).toISOString() };
 }
 
-async function redeemTicket(ticket: string): Promise<{ userId: string; botId: string } | null> {
+export async function redeemTicket(ticket: string): Promise<{ userId: string; target: string } | null> {
   if (!/^[a-f0-9]{64}$/.test(ticket)) return null;
-  const value = await env.KV.get<{ userId: string; botId: string }>(ticketKey(ticket), "json");
-  if (value) await env.KV.delete(ticketKey(ticket));
-  return value;
+  const value = await env.KV.get<{ userId: string; sessionId?: string; target: string }>(ticketKey(ticket), "json");
+  if (!value) return null;
+  await env.KV.delete(ticketKey(ticket));
+  const session = await db
+    .select({ id: schema.session.id })
+    .from(schema.session)
+    .where(
+      and(
+        eq(schema.session.id, value.sessionId ?? ""),
+        eq(schema.session.userId, value.userId),
+        gt(schema.session.expiresAt, new Date()),
+      ),
+    )
+    .get();
+  return session ? value : null;
 }
 
 export async function handleChatSocket(request: Request, slug: string): Promise<Response> {
@@ -36,7 +58,7 @@ export async function handleChatSocket(request: Request, slug: string): Promise<
       const redeemed = await redeemTicket(ticket);
       if (!redeemed) return new Response("Unauthorized", { status: 401 });
       const bot = await findBot(redeemed.userId, slug);
-      if (bot.id !== redeemed.botId) return new Response("Unauthorized", { status: 401 });
+      if (bot.id !== redeemed.target) return new Response("Unauthorized", { status: 401 });
       ({ userId, botId } = { userId: redeemed.userId, botId: bot.id });
     } else {
       const session = await getSession(request.headers);

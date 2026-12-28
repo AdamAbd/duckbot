@@ -18,40 +18,14 @@ import { Ellipsis, Mail } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 import { useFeaturesConfig } from "../../../app/config";
 import { useOverlayNavigation } from "../navigation";
+import { useConfirmIdentity, type ConfirmIdentity } from "../confirm-identity";
 import { ConfirmDialog, NotReady, SecretInput, errorMessage, showError } from "../parts";
 import { useCached, type SettingsPageProps } from "../settings-tab";
-
-type Provider = "google" | "github";
-
-const METHODS = [
-  { id: "google", title: "Google" },
-  { id: "credential", title: "Email and password" },
-  { id: "github", title: "GitHub" },
-] as const;
-const titleOf = (id: string | undefined) => METHODS.find((m) => m.id === id)?.title;
-/** The name of the method in a sentence. */
-export const inSentence = (title: string) => (title === "Email and password" ? "your email and password" : title);
-
-/** The ways to sign in that this server has, and those that the User linked before. */
-export function useSignInMethods() {
-  const api = useApiClient();
-  const { socialProviders } = useFeaturesConfig();
-  const userId = useMe().data?.user.id;
-  const accounts = useQuery({
-    queryKey: ["sign-in-methods", userId],
-    queryFn: () => api.listAccounts(),
-    enabled: userId !== undefined,
-  });
-  const methods = METHODS.map((method) => ({
-    ...method,
-    linked: accounts.data?.find((a) => a.providerId === method.id),
-    available: method.id === "credential" || socialProviders.includes(method.id),
-  })).filter((m) => m.linked || m.available);
-  return { accounts, methods, usable: methods.filter((m) => m.linked && m.available) };
-}
+import { ChangePasswordDialog } from "./change-password";
+import { inSentence, METHODS, titleOf, useSignInMethods, type Provider } from "./use-sign-in-methods";
 
 /** Starts the sign-in at the provider. The mobile app and the Desktop open the web app, without a session token. */
-export function useLinkMethod() {
+export function useLinkMethod(confirm: ConfirmIdentity) {
   const api = useApiClient();
   const config = useFeaturesConfig();
   const { pathname } = useOverlayNavigation();
@@ -61,10 +35,13 @@ export function useLinkMethod() {
     try {
       if (config.openWebAccount) await config.openWebAccount();
       else {
-        const { url } = await api.linkSocial(provider, `${pathname}?settings=account&show=sign-in`);
-        if (!url || !config.openInPlace) throw new Error("");
+        const started = await confirm.run(`link:${provider}`, async () => {
+          const { url } = await api.linkSocial(provider, `${pathname}?settings=account&show=sign-in`);
+          if (!url || !config.openInPlace) throw new Error("");
+          config.openInPlace(url);
+        });
         // The button waits until the browser leaves the page.
-        return config.openInPlace(url);
+        if (started) return;
       }
     } catch (error) {
       toast.error(`Could not link ${titleOf(provider)}`, { description: errorMessage(error) });
@@ -125,15 +102,30 @@ export function SignInMethodsPage({ params, open }: Pick<SettingsPageProps, "par
   const me = useMe();
   const email = me.data?.user.email;
   const { accounts, methods, usable } = useSignInMethods();
-  const { link, linking, onWeb } = useLinkMethod();
+  const back = () => open({ show: "sign-in" }, { replace: true });
+  const confirm = useConfirmIdentity({
+    page: "settings=account&show=sign-in",
+    params,
+    ready: accounts.data !== undefined && email !== undefined,
+    clear: back,
+    resume: (action) => {
+      const [name, id] = action.split(":");
+      const method = methods.find((m) => m.id === id);
+      if (name === "password") openPassword();
+      else if (name === "unlink" && method?.linked) askUnlink(method.id);
+      else if (name === "link" && method && !method.linked && method.id !== "credential") void link(method.id);
+    },
+  });
+  const { link, linking, onWeb } = useLinkMethod(confirm);
   const gitHubApp = useCached<AppsResponse>(queryKeys.apps)?.connections.some(
     (c) => c.toolkit === "github" && c.status === "connected",
   );
   const [saving, setSaving] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
-  const [selected, select] = useState<{ id: string; title: string; description: string } | null>(null);
+  const [selected, select] = useState<{ id: string; action: string; title: string; description: string } | null>(null);
   const [unlinking, setUnlinking] = useState(false);
   const [unlinkError, setUnlinkError] = useState<string | null>(null);
+  const [changing, setChanging] = useState(false);
   const editing = params["edit"] === "password";
 
   // The provider sent the browser back without a link. The address keeps the reason only until the Toast shows it.
@@ -147,24 +139,47 @@ export function SignInMethodsPage({ params, open }: Pick<SettingsPageProps, "par
       duration: Infinity,
       ...(provider ? { action: { label: "Try again", onClick: () => void link(provider) } } : {}),
     });
-    open({ show: "sign-in" }, { replace: true });
+    back();
   });
   const ready = failed !== undefined && email !== undefined;
   useEffect(() => {
     if (ready) showProblem();
   }, [ready]);
 
-  if (!accounts.data || email === undefined) return <NotReady queries={[me, accounts]} rows={3} />;
-
   const edit = (on: boolean) => {
     setPasswordError(null);
     open({ show: "sign-in", ...(on ? { edit: "password" } : {}) }, { replace: true });
   };
+  const openPassword = () => {
+    if (methods.some((m) => m.id === "credential" && m.linked)) setChanging(true);
+    else edit(true);
+  };
+  const askUnlink = (id: string) => {
+    const method = methods.find((m) => m.id === id);
+    const others = usable.filter((m) => m.id !== id).map((m) => inSentence(m.title));
+    if (!method?.linked || others.length === 0) return;
+    setUnlinkError(null);
+    const stays = id === "github" && gitHubApp ? " GitHub stays connected in Apps." : "";
+    select({
+      id: method.linked.id,
+      action: `unlink:${id}`,
+      title: method.title,
+      description: `You can still sign in with ${others.join(" or ")}.${stays}`,
+    });
+  };
+  /** Opens a form or a question. The User confirms before it, and not after the text is there. */
+  const start = (action: string, show: () => void) =>
+    confirm
+      .run(action, async () => {
+        await api.checkSignIn();
+        show();
+      })
+      .catch(showError);
   const savePassword = async (value: string) => {
     setSaving(true);
     setPasswordError(null);
     try {
-      await api.setPassword(value);
+      if (!(await confirm.run("password", () => api.setPassword(value)))) return;
       await accounts.refetch();
       edit(false);
     } catch (error) {
@@ -178,13 +193,12 @@ export function SignInMethodsPage({ params, open }: Pick<SettingsPageProps, "par
     setUnlinking(true);
     setUnlinkError(null);
     try {
-      await api.unlinkAccount(selected.id);
+      if (!(await confirm.run(selected.action, () => api.unlinkAccount(selected.id)))) return;
       await accounts.refetch();
       select(null);
     } catch (error) {
       const status = error instanceof ApiError ? error.status : null;
-      if (status === 403) setUnlinkError("Log out and sign in again. Then unlink it.");
-      else if (status === 400) {
+      if (status === 400) {
         // Another device removed this method, or the other ones.
         const { data } = await accounts.refetch();
         if (data && !data.some((a) => a.id === selected.id)) select(null);
@@ -195,46 +209,50 @@ export function SignInMethodsPage({ params, open }: Pick<SettingsPageProps, "par
     }
   };
 
+  if (!accounts.data || email === undefined) return <NotReady queries={[me, accounts]} rows={3} />;
+
   return (
     <Box className="flex flex-col gap-3">
       <ListSection
         items={methods.map(({ id, title, linked, available }) => {
-          const others = usable.filter((m) => m.id !== id).map((m) => inSentence(m.title));
+          const canUnlink = usable.some((m) => m.id !== id);
           let actions;
           if (linked)
-            actions = others.length ? (
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={
-                    <Button variant="ghost" size="icon-sm" aria-label={`${title} options`}>
-                      <Icon as={Ellipsis} />
-                    </Button>
-                  }
-                />
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem
-                    onSelect={() => {
-                      setUnlinkError(null);
-                      const stays = id === "github" && gitHubApp ? " GitHub stays connected in Apps." : "";
-                      select({
-                        id: linked.id,
-                        title,
-                        description: `You can still sign in with ${others.join(" or ")}.${stays}`,
-                      });
-                    }}
-                  >
-                    Unlink
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            ) : undefined;
+            actions =
+              canUnlink || id === "credential" ? (
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    render={
+                      <Button variant="ghost" size="icon-sm" aria-label={`${title} options`}>
+                        <Icon as={Ellipsis} />
+                      </Button>
+                    }
+                  />
+                  <DropdownMenuContent align="end">
+                    {id === "credential" ? (
+                      <DropdownMenuItem onSelect={() => void start("password", openPassword)}>
+                        Change password
+                      </DropdownMenuItem>
+                    ) : null}
+                    {canUnlink ? (
+                      <DropdownMenuItem onSelect={() => void start(`unlink:${id}`, () => askUnlink(id))}>
+                        Unlink
+                      </DropdownMenuItem>
+                    ) : null}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : undefined;
           else if (id === "credential")
             actions = (
               <Button
                 variant="outline"
                 size="sm"
                 disabled={saving}
-                onClick={() => (config.openWebAccount ? config.openWebAccount().catch(showError) : edit(!editing))}
+                onClick={() => {
+                  if (config.openWebAccount) config.openWebAccount().catch(showError);
+                  else if (editing) edit(false);
+                  else void start("password", openPassword);
+                }}
               >
                 {onWeb ? "Set on web" : editing ? "Cancel" : "Set password"}
               </Button>
@@ -284,7 +302,7 @@ export function SignInMethodsPage({ params, open }: Pick<SettingsPageProps, "par
       <Text className="text-sm text-muted-foreground">{`Every way must use ${email}. Keep at least one.`}</Text>
       {selected ? (
         <ConfirmDialog
-          open
+          open={!confirm.asking}
           onOpenChange={(o) => (o || unlinking ? undefined : select(null))}
           title={`Unlink ${selected.title}?`}
           description={selected.description}
@@ -295,6 +313,7 @@ export function SignInMethodsPage({ params, open }: Pick<SettingsPageProps, "par
           onConfirm={() => void unlink()}
         />
       ) : null}
+      {changing ? <ChangePasswordDialog confirm={confirm} onClose={() => setChanging(false)} /> : confirm.dialog}
     </Box>
   );
 }
