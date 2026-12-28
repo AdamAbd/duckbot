@@ -32,8 +32,7 @@ function clickOn(selector: string) {
   );
   clickAt(x, y);
 }
-const typeText = (text: string) =>
-  execFileSync("agent-browser", ["--session", SESSION, "keyboard", "type", text]);
+const typeText = (text: string) => execFileSync("agent-browser", ["--session", SESSION, "keyboard", "type", text]);
 /** Wait for the open and close animations (at most 200 ms). */
 const settle = () => execFileSync("sleep", ["0.3"]);
 
@@ -317,7 +316,9 @@ it("finds a setting with `/`, and clears the search before it closes Settings", 
   b.waitFor(`${field}.value === "theme"`);
   b.screenshot(join(SHOTS, "settings-search.png"));
   clickOn('nav[aria-label="Search settings"] button');
-  b.waitFor(`location.search.includes("settings=general") && ${SETTINGS}.querySelector("h2").textContent === "General"`);
+  b.waitFor(
+    `location.search.includes("settings=general") && ${SETTINGS}.querySelector("h2").textContent === "General"`,
+  );
   b.press("Escape");
   b.waitFor(`${field}?.value === "" && document.activeElement === ${field}`);
   expect(settingsOpen()).toBe(true);
