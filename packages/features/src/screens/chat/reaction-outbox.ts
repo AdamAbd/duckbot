@@ -11,7 +11,7 @@ import {
   type ThreadDetail,
 } from "@duckbot/domain";
 import { toast, type MessageReaction, type ReactionPicker } from "@duckbot/ui";
-import { useQueryClient } from "@tanstack/react-query";
+import { notifyManager, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useUserText } from "../../app/config";
 import type { UserText } from "../../app/user-text";
@@ -93,7 +93,10 @@ export class ReactionOutbox {
     if (this.choices.find((c) => c.messageId === messageId)?.emoji !== choice.emoji) return this.run(messageId);
     if ("saved" in result) {
       transport.onSaved(result.saved);
-      this.update(this.others(messageId));
+      // React Query tells the page about the new list in a later task. The choice stays until then, so the
+      // reaction does not disappear for a moment. A newer choice of the User has its own request.
+      await new Promise<void>((done) => notifyManager.schedule(done));
+      this.update(this.choices.filter((c) => c !== choice));
     } else if (result.error instanceof ApiError) {
       this.update(this.others(messageId));
       // The message is gone, for example after Retry on another Surface.
