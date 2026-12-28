@@ -660,7 +660,8 @@ export class BotAgent extends Agent<HarnessEnv> {
           type: EventType.RUN_ERROR,
           message: frame.reason === "too_long" ? "This message is too long." : "Invalid frame.",
           code: "bad_request",
-          ...(frame.runId ? { runId: frame.runId } : {}),
+          // Not `runId`: AG-UI has no such field here, and the encoder removes it.
+          ...(frame.runId ? { metadata: { refusedRunId: frame.runId } } : {}),
           timestamp: Date.now(),
         }),
       );

@@ -331,7 +331,7 @@ describe("A message that the Surface sends again (#53)", () => {
       forwardedProps: {},
     });
   const connect = (id: string) => {
-    const sent: Array<{ type: string; name?: string; value?: unknown; runId?: string; code?: string }> = [];
+    const sent: Array<{ type: string; name?: string; value?: unknown; code?: string }> = [];
     const connection = { id, send: (raw: string) => void sent.push(JSON.parse(raw)) };
     stubs.connections = [connection];
     return { connection: connection as never, sent };
@@ -373,7 +373,7 @@ describe("A message that the Surface sends again (#53)", () => {
     const t = setup();
     const { connection, sent } = connect("c1");
     await t.boot().onMessage(connection, frame("run_1", "x".repeat(32_001)));
-    expect(sent).toMatchObject([{ type: "RUN_ERROR", code: "bad_request", runId: "run_1" }]);
+    expect(sent).toMatchObject([{ type: "RUN_ERROR", code: "bad_request", metadata: { refusedRunId: "run_1" } }]);
     expect(userMessages(t)).toEqual([]);
   });
 });

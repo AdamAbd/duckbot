@@ -242,7 +242,12 @@ describe("BotSocket", () => {
       const ws = await at(1);
       ws.open();
       const done = s.deliver({ runId: "r1", text: "Too long" });
-      ws.push({ type: "RUN_ERROR", runId: "r1", code: "bad_request", message: "This message is too long." });
+      ws.push({
+        type: "RUN_ERROR",
+        code: "bad_request",
+        message: "This message is too long.",
+        metadata: { refusedRunId: "r1" },
+      });
       await expect(done).rejects.toThrow("This message is too long.");
       s.stop();
     });

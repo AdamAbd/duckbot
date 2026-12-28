@@ -417,9 +417,10 @@ export class BotSocket {
   /** Looks for the answer to a User message in a chunk. */
   private readAnswer(chunk: Chunk): void {
     if (chunk.type === "RUN_STARTED" && typeof chunk.runId === "string") this.confirm(chunk.runId);
-    else if (chunk.type === "RUN_ERROR" && chunk.code === "bad_request" && typeof chunk.runId === "string") {
+    else if (chunk.type === "RUN_ERROR" && chunk.code === "bad_request") {
+      const { refusedRunId } = (chunk.metadata ?? {}) as { refusedRunId?: string };
       const message = typeof chunk.message === "string" ? chunk.message : "Invalid message.";
-      this.settle(chunk.runId)?.reject(new ApiError(400, "bad_request", message));
+      if (refusedRunId) this.settle(refusedRunId)?.reject(new ApiError(400, "bad_request", message));
     } else if (chunk.type === "CUSTOM" && chunk.name === DUCKBOT_EVENTS.threadUpdated) {
       const { messageId } = (chunk.value ?? {}) as { messageId?: string | null };
       for (const runId of this.unconfirmed.keys()) if (messageId === userMessageId(runId)) this.confirm(runId);
