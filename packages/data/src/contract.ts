@@ -1366,6 +1366,13 @@ export const API = {
     response: z.array(Report),
     summary: "Read-only reports the Bots published (`url` is null once revoked).",
   }),
+  getReport: route({
+    method: "GET",
+    path: "/api/reports/:id",
+    body: undefined,
+    response: Report,
+    summary: "One report of the User. 404 for an unknown report and for the report of another User.",
+  }),
   revokeReport: route({
     method: "DELETE",
     path: "/api/reports/:id",

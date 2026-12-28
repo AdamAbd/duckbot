@@ -1,15 +1,18 @@
 import {
   APP_APPROVAL_TOOL,
+  PUBLISH_REPORT_TOOL,
   CODING_AGENT_LABELS,
   codingApproval,
   describeSchedule,
   isRoutineChange,
   isTriggerChange,
   mustReadApproval,
+  publishedReport,
   routineCard,
   isNothingToReport,
   looksLikeEmoji,
   type Approval,
+  type PublishedReport,
   type ChatFileState,
   type ChatMessage,
   type CodingPlace,
@@ -112,7 +115,8 @@ export type BotSegment =
       react?: { messageId: string; reactions?: readonly Reaction[] | undefined };
     }
   | { kind: "approval"; approval: ApprovalView & { status: Approval["status"] } }
-  | { kind: "secret"; requestId: string };
+  | { kind: "secret"; requestId: string }
+  | ({ kind: "report" } & PublishedReport);
 
 export type TurnProblem =
   | { kind: "model-key" }
@@ -276,6 +280,12 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
     return turn.messages.map((m) => ({ kind: "text" as const, message: m }));
   };
 
+  // After an Approval, the result of `publish_report` is in a later message than its call.
+  const reportCalls = new Set(
+    input.messages.flatMap((m) =>
+      m.parts.flatMap((p) => (p.type === "tool-call" && p.name === PUBLISH_REPORT_TOOL ? [p.id] : [])),
+    ),
+  );
   /** Returns the bubble that got the reactions, so a later part of a streaming reply can take them over. */
   const addReactions = (segments: BotSegment[], messageId: string, reactions: readonly Reaction[] | undefined) => {
     const bubble = segments.filter(isBubble).at(-1);
@@ -303,14 +313,20 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
       continue;
     }
     if (m.role !== "assistant") continue;
-    if (isNothingToReportMessage(m.parts)) continue;
+    const reports = m.parts.flatMap((p) =>
+      p.type === "tool-result" && reportCalls.has(p.toolCallId) ? (publishedReport(p.content) ?? []) : [],
+    );
+    // A Bot that has nothing to say can still have published a Report: its link needs the card.
+    const silent = isNothingToReportMessage(m.parts);
+    if (silent && reports.length === 0) continue;
     const runId = m.runId ?? m.id;
     const item = replyItemFor(runId, created, m.id);
-    const segments = textOf(m as unknown as SourceMessage, false);
+    const segments = silent ? [] : textOf(m as unknown as SourceMessage, false);
     addReactions(segments, m.id, m.reactions);
     for (const p of m.parts) {
       if (p.type === "secret-request") segments.push({ kind: "secret", requestId: p.requestId });
     }
+    segments.push(...reports.map((report) => ({ kind: "report" as const, ...report })));
     pushSegments(item, runId, segments);
   }
 

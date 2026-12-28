@@ -5,10 +5,10 @@ import {
   type ChatFileSource,
   type PickedChatFile,
 } from "@duckbot/data";
-import { ChatFile, MAX_CHAT_BYTES, MAX_CHAT_FILES, withChatFiles } from "@duckbot/domain";
-import { toast, type ChatAttachmentData } from "@duckbot/ui";
+import { ChatFile, MAX_CHAT_BYTES, MAX_CHAT_FILES, withFileNames } from "@duckbot/domain";
+import { splitFileNames, toast, type ChatAttachmentData } from "@duckbot/ui";
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useUserText } from "../../app/config";
 import {
   ChatUploads,
@@ -70,13 +70,15 @@ function withType(source: PickedChatFile): PickedChatFile {
   return { ...source, type: (extension && TYPES[extension]) || "" };
 }
 
+const shortName = (name: string) => (name.length > 40 ? `${name.slice(0, 40)}…` : name);
+
 /** Why this file cannot go to a Bot. */
 function refusal({ name, size, type }: PickedChatFile): string | null {
   if (size > MAX_CHAT_BYTES) return `${name} is over 5 MB.`;
   if (size <= 0) return `${name} is empty.`;
   if (!ChatFile.shape.mime.safeParse(type).success) return `${name} isn't supported.`;
   if (ChatFile.shape.name.safeParse(name).success) return null;
-  return `${name.length > 40 ? `${name.slice(0, 40)}…` : name} has a name that is too long or isn't allowed.`;
+  return `${shortName(name)} has a name that is too long or isn't allowed.`;
 }
 
 const STATE = { waiting: "waiting", uploading: "uploading", failed: "error", ready: "idle" } as const;
@@ -123,6 +125,8 @@ export function useChatFiles(bot: string, { connected = true, open = true, draft
   );
   const live = useRef(onSend);
   live.current = onSend;
+  /** The Toasts with Undo, by file id. */
+  const undos = useRef(new Map<string, string | number>());
   const bearer = platform.tokens !== null;
   const items = useSyncExternalStore(uploads.subscribe, uploads.getItems, uploads.getItems);
   const sending = useSyncExternalStore(uploads.subscribe, uploads.isHeld, uploads.isHeld);
@@ -138,9 +142,15 @@ export function useChatFiles(bot: string, { connected = true, open = true, draft
     // A picture URL lives as long as its tile.
     let urls = new Set<string>();
     const release = () => {
-      const now = new Set(uploads.getItems().flatMap((i) => (i.previewUrl ? [i.previewUrl] : [])));
+      const now = new Set(uploads.allWithRemoved().flatMap((i) => (i.previewUrl ? [i.previewUrl] : [])));
       for (const url of urls) if (!now.has(url)) revokeObjectUrl(url);
       urls = now;
+      // Undo is not possible anymore, for example because the message went out.
+      for (const [id, shown] of undos.current) {
+        if (uploads.canRestore(id)) continue;
+        undos.current.delete(id);
+        toast.dismiss(shown);
+      }
     };
     release();
     const unsubscribe = uploads.subscribe(release);
@@ -152,7 +162,11 @@ export function useChatFiles(bot: string, { connected = true, open = true, draft
       // The sent tile shows the picture at once, without a download.
       for (const { id, raw, source } of before)
         if (raw && source.type.startsWith("image/")) qc.setQueryData(chatFileQueryKey(bot, id), raw);
-      return { text: withChatFiles(message.text, message.files), project: message.project, kept: message.kept };
+      return {
+        text: withFileNames(splitFileNames(message.text), message.files),
+        project: message.project,
+        kept: message.kept,
+      };
     };
     stopKeeping(userText, draftKey);
     uploads.onReady(() => {
@@ -162,6 +176,8 @@ export function useChatFiles(bot: string, { connected = true, open = true, draft
       if (message) live.current(message.text, message.project);
     });
     return () => {
+      uploads.forgetRemoved();
+      release();
       if (uploads.isHeld()) {
         keepSending({ uploads, userText, draftKey, api, bot, bearer, take, onEnd: unsubscribe });
         return;
@@ -199,6 +215,41 @@ export function useChatFiles(bot: string, { connected = true, open = true, draft
     });
   }
 
+  /** `named`: the text has the name of the file, which goes away too. Then the User gets Undo. */
+  function remove(id: string, named = false) {
+    const name = uploads.getItems().find((i) => i.id === id)?.source.name;
+    if (!named || name === undefined) return uploads.remove(id);
+    uploads.removeForNow(id);
+    // The message waited only for this file, and is out now.
+    if (!uploads.canRestore(id)) return;
+    const end = () => {
+      if (undos.current.get(id) !== shown) return;
+      undos.current.delete(id);
+      uploads.forgetRemoved(id);
+    };
+    const shown = toast(`${shortName(name)} removed`, {
+      action: {
+        label: "Undo",
+        onClick: () => {
+          if (undos.current.get(id) !== shown) return;
+          undos.current.delete(id);
+          uploads.restore(id);
+        },
+      },
+      onAutoClose: end,
+      onDismiss: end,
+    });
+    undos.current.set(id, shown);
+  }
+
+  /** The text left its Composer, which knows the position of a removed name: Undo is not possible anymore. */
+  const endUndo = useCallback(() => {
+    const shown = [...undos.current.values()];
+    undos.current.clear();
+    uploads.forgetRemoved();
+    for (const id of shown) toast.dismiss(id);
+  }, [uploads]);
+
   const pick = platform.pickChatFiles;
   return {
     uploads: items,
@@ -217,7 +268,8 @@ export function useChatFiles(bot: string, { connected = true, open = true, draft
             })
       : undefined,
     retry: (id: string) => uploads.retry(id),
-    remove: (id: string) => uploads.remove(id),
+    remove,
+    endUndo,
     /** A message waits for its files. */
     sending,
     /** Percent of all files together, for the wait. */
