@@ -35,7 +35,10 @@ export type SurfaceKind = "delegation" | "group" | "channel" | "email";
 
 export interface StartSurfaceRunInput {
   kind: SurfaceKind;
-  /** Run id chosen by the caller, so it can record the work before the Run starts. */
+  /**
+   * Run id chosen by the caller, so it can record the work before the Run starts. An `email` Run with the same
+   * id starts one time only.
+   */
   runId?: string;
   /** Delegation id, Group id, Channel id, or email thread id. */
   targetId: string;
@@ -57,6 +60,8 @@ export interface StartSurfaceRunInput {
 export interface StartSurfaceRunResult {
   status: "started" | "run-limit" | "paused";
   runId: string;
+  /** An earlier delivery of the same email started this Run. This call started nothing. */
+  repeated?: true;
 }
 
 export type SurfaceRunEvent =

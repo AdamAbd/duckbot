@@ -237,6 +237,8 @@ export class BotAgent extends Agent<HarnessEnv> {
   private readonly backgroundRequests = new Map<string, string>();
   /** In memory only: the stored tool result already has the answer for each later turn. */
   private unreadAnswers: UnreadSecretAnswer[] = [];
+  /** Email Runs that start now, by Run id. In memory only: two deliveries can come at the same time. */
+  private readonly emailStarts = new Map<string, Promise<StartSurfaceRunResult>>();
   private proactivityEngine: Proactivity | null = null;
   private codingManager: CodingRunManager | null = null;
   private delegationEngine: Delegations | null = null;
@@ -400,7 +402,9 @@ export class BotAgent extends Agent<HarnessEnv> {
             .run();
           const { email } = request.surface;
           const part: MessagePart = { type: "text", content: request.prompt, ...(email ? { email } : {}) };
-          const msg = this.appendMessage(threadId, "user", [part], runId);
+          const msg = this.appendMessage(threadId, "user", [part], runId, email && userMessageId(runId));
+          // The card can be there from a delivery that started no Run.
+          if (email) this.db.update(schema.messages).set({ runId }).where(eq(schema.messages.id, msg.id)).run();
           this.broadcast(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId, messageId: msg.id }));
         }
         this.startTurn({
@@ -3703,13 +3707,33 @@ export class BotAgent extends Agent<HarnessEnv> {
   /**
    * Start a Surface Run for a delegating Bot, a Group, or a Channel. It is a background Run of this
    * Bot: own Policy, own daily Run budget, Approvals in this Bot's store (and on Desk).
+   *
+   * A mail server can deliver one email many times. The first delivery that starts the Run is the only one, also
+   * when the Run failed or the User stopped it: it can already have sent something.
    */
   async startSurfaceRun(input: StartSurfaceRunInput): Promise<StartSurfaceRunResult> {
+    const { runId } = input;
+    if (!input.email || !runId || this.deletion) return this.beginSurfaceRun(input);
+    const starting = this.emailStarts.get(runId);
+    if (starting) {
+      const result = await starting;
+      return result.status === "started" ? { ...result, repeated: true } : result;
+    }
+    if (this.surfaceOf(runId)) return { status: "started", runId, repeated: true };
+    // A Run row without its Surface Run: the Bot stopped before the turn began, so nothing worked.
+    this.db.delete(schema.runs).where(eq(schema.runs.id, runId)).run();
+    const start = this.beginSurfaceRun(input).finally(() => this.emailStarts.delete(runId));
+    this.emailStarts.set(runId, start);
+    return start;
+  }
+
+  private async beginSurfaceRun(input: StartSurfaceRunInput): Promise<StartSurfaceRunResult> {
     // The chat shows an allowed email also when the Bot does not work on it.
     const showOnly = () => {
       if (!input.email || this.deletion) return;
       const part: MessagePart = { type: "text", content: input.prompt, email: input.email };
-      const { id } = this.appendMessage(DEFAULT_THREAD_ID, "user", [part], null);
+      const cardId = input.runId && userMessageId(input.runId);
+      const { id } = this.appendMessage(DEFAULT_THREAD_ID, "user", [part], null, cardId);
       this.broadcast(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId: DEFAULT_THREAD_ID, messageId: id }));
     };
     if (this.settings().paused) {

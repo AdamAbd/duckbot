@@ -341,8 +341,11 @@ An allowed email shows as a card in the chat of the Bot. The answer of the Bot a
 - The Run reads only its own email thread, because an allowed sender can be a different person. When the Bot writes to one more person from this Run, that answer shares the same context.
 - A message that the User sends during this Run starts its own Turn. The Run does not read it.
 - Other Turns in this chat read the email as marked text from outside.
-- A refused email leaves nothing in the chat. A second delivery of the same email adds nothing.
-- When the Bot is paused, or has no Runs left today, the card shows and no work starts. The Bot does not start it later.
+- A refused email leaves nothing in the chat. A second delivery of an email whose Run started adds nothing.
+- An email to two Bots starts one Run in each Bot. Each chat shows its own card.
+- When the Bot is paused, or has no Runs left today, the card shows and no work starts. The Bot does not start it later by itself.
+- If no Run started, the next delivery of the same email starts it on the same card. A Run that started never starts again, also after a failure or `Stop`.
+- After a server failure, the mail server of the sender gets a temporary error, so it can deliver the email again. Only a refused email gets a permanent error.
 - The card does not count as unread. The answer does.
 
 ## Sidebar Rows
