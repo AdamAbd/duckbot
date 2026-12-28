@@ -104,7 +104,7 @@ export const GROUPS = [
   {
     id: "10-models-and-providers",
     name: "Models and providers",
-    screens: ["models", "model-picker", "advanced-models", "decision-model-picker", "provider", "add-provider"],
+    screens: ["models", "model-picker", "advanced-models", "provider", "add-provider"],
   },
   {
     id: "11-apps-and-vault",

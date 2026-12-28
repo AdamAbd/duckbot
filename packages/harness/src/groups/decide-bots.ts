@@ -1,28 +1,37 @@
-import type { MemberBot } from "@duckbot/domain";
-import { type AnyEvaluateAdapter, boolean, decide, type TokenUsage } from "@tanstack/ai";
+import { groupRoutingPrompt, type MemberBot, parseGroupRouting } from "@duckbot/domain";
+import {
+  type AnyEvaluateAdapter,
+  type AnyTextAdapter,
+  boolean,
+  chat,
+  decide,
+  EventType,
+  fromSpecTokenUsage,
+  type StreamChunk,
+  type TokenUsage,
+} from "@tanstack/ai";
 
 /** The User waits for this answer, and the Background Model can still decide after it. */
 export const DECISION_TIMEOUT_MS = 5_000;
 /**
- * A probability between `1 - SURE` and `SURE` is not sure. The vendor does not promise that it is exact, so this
- * is a first value. Check it with Duck Bot test data before the release (phase-3-models.md).
+ * A probability between `1 - SURE` and `SURE` is not sure. This is a first value. The comparison with the Background
+ * Model on the labeled test set gives the final one (docs/roadmap/phase-3-models.md).
  */
 export const SURE = 0.7;
 
-/**
- * Asks a Decision Model one yes or no question for each Bot of a Group. Returns the slugs of the Bots that
- * reply, or `null` when the Model is not sure about one Bot or selects none. The keys of the questions come
- * from `members`, so an answer cannot name another Bot. An error or a timeout throws.
- */
-export async function decideGroupBots(
-  adapter: AnyEvaluateAdapter,
-  message: string,
-  members: ReadonlyArray<Pick<MemberBot, "slug" | "name" | "description">>,
-  options: { signal: AbortSignal; onUsage: (usage: TokenUsage) => void },
-): Promise<string[] | null> {
-  const bots = members.map(({ slug, name, description }, i) => ({ key: `bot_${i + 1}`, slug, name, description }));
-  const result = await decide({
-    adapter,
+type GroupBot = Pick<MemberBot, "slug" | "name" | "description">;
+/** The probability that one Bot must reply. */
+export interface BotAnswer {
+  slug: string;
+  yes: number;
+}
+
+const keyed = (members: ReadonlyArray<GroupBot>) => members.map((bot, i) => ({ ...bot, key: `bot_${i + 1}` }));
+
+/** What the Decision Model gets: one yes or no question for each Bot of a Group. */
+export function decisionRequest(message: string, members: ReadonlyArray<GroupBot>) {
+  const bots = keyed(members);
+  return {
     state: {
       message,
       bots: Object.fromEntries(bots.map(({ key, name, description }) => [key, { name, description }])),
@@ -39,13 +48,68 @@ export async function decideGroupBots(
         }),
       ]),
     ),
+  };
+}
+
+/**
+ * Asks a Decision Model about each Bot of a Group. The keys of the questions come from `members`, so an answer cannot
+ * name another Bot. An error or a timeout throws.
+ */
+export async function askDecisionModel(
+  adapter: AnyEvaluateAdapter,
+  message: string,
+  members: ReadonlyArray<GroupBot>,
+  options: { signal: AbortSignal; onUsage: (usage: TokenUsage) => void },
+): Promise<BotAnswer[]> {
+  const result = await decide({
+    adapter,
+    ...decisionRequest(message, members),
     timeout: DECISION_TIMEOUT_MS,
     abortSignal: options.signal,
     middleware: [{ onUsage: (_ctx, usage) => options.onUsage(usage) }],
     debug: false,
   });
-  const answers = bots.map(({ key, slug }) => ({ slug, yes: result[key]?.probability ?? 0.5 }));
-  if (answers.some(({ yes }) => yes > 1 - SURE && yes < SURE)) return null;
-  const picked = answers.filter(({ yes }) => yes >= SURE).map(({ slug }) => slug);
+  return keyed(members).map(({ key, slug }) => ({ slug, yes: result[key]?.probability ?? 0.5 }));
+}
+
+/** The Bots that reply, or `null` when the Model is not sure about one Bot or selects none. */
+export function pickBots(answers: ReadonlyArray<BotAnswer>, sure = SURE): string[] | null {
+  if (answers.some(({ yes }) => Math.max(yes, 1 - yes) < sure)) return null;
+  const picked = answers.filter(({ yes }) => yes >= sure).map(({ slug }) => slug);
   return picked.length > 0 ? picked : null;
+}
+
+/** The choice of the Decision Model: slugs of Bots, or `null` when the Background Model must decide. */
+export const decideGroupBots = async (...ask: Parameters<typeof askDecisionModel>): Promise<string[] | null> =>
+  pickBots(await askDecisionModel(...ask));
+
+export const ROUTING_SYSTEM_PROMPT = "You route messages in a group chat. Answer with JSON only.";
+
+/** The choice of the Background Model, or `null` when its answer names no Bot of the Group. */
+export async function selectInBackground(
+  adapter: AnyTextAdapter,
+  message: string,
+  members: ReadonlyArray<GroupBot>,
+  options: { abortController: AbortController; onUsage: (usage: TokenUsage) => void },
+): Promise<string[] | null> {
+  let answer = "";
+  const stream = chat({
+    adapter,
+    threadId: `route_${crypto.randomUUID()}`,
+    debug: false,
+    abortController: options.abortController,
+    systemPrompts: [ROUTING_SYSTEM_PROMPT],
+    messages: [{ role: "user", content: groupRoutingPrompt(message, members) }],
+  }) as AsyncIterable<StreamChunk>;
+  for await (const chunk of stream) {
+    if (chunk.type === EventType.TEXT_MESSAGE_CONTENT) answer += chunk.delta;
+    if (chunk.type === EventType.RUN_FINISHED && chunk.usage) {
+      const usage = Array.isArray(chunk.usage) ? fromSpecTokenUsage(chunk.usage) : chunk.usage;
+      if (usage) options.onUsage(usage);
+    }
+  }
+  return parseGroupRouting(
+    answer,
+    members.map((m) => m.slug),
+  );
 }

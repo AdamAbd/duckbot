@@ -558,25 +558,37 @@ describe("Advanced (#209)", () => {
   });
   const vendors = [OPENAI, OPENROUTER];
   const advanced = () => card(/^Advanced/);
+  const savedDecision = (model: string): ModelSlots => ({
+    ...SLOTS,
+    advanced: { decision: { model: { vendor: "openrouter", model } } },
+  });
 
   it("is closed, and has only the Models that Duck Bot uses", async () => {
     const { href } = open("", { vendors });
     expect((await advanced()).getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByText("Decision model")).toBeNull();
     fireEvent.click(await advanced());
-    expect((await card(/^Decision model/)).textContent).toMatch(/Picks who replies in a Group\..*None/);
     expect(href.current).toContain("show=advanced");
     expect((await card(/^Transcription model/)).textContent).toMatch(/Turns voice into text\..*None/);
     expect((await card(/^Speech model/)).textContent).toMatch(/Reads answers aloud\..*None/);
     expect((await card(/^Image model/)).textContent).toMatch(/Makes and edits pictures\..*None/);
   });
 
-  it("selects a Decision Model, and removes it again", async () => {
-    const { setModelSlots, href } = open("&show=advanced", { vendors });
+  // The comparison of #212 did not pass yet.
+  it("does not offer the Decision Model, also with a link to its picker", async () => {
+    open("&slot=decision", { vendors });
+    expect(await card(/^Image model/)).toBeTruthy();
+    expect(screen.queryByText("Decision model")).toBeNull();
+    expect((await advanced()).textContent).toContain("Image and voice models.");
+  });
+
+  it("keeps a saved Decision Model: the User can change and remove it", async () => {
+    const { setModelSlots, href } = open("&show=advanced", { vendors, slots: savedDecision("typesafe/jev-1.13") });
+    expect((await card(/^Decision model/)).textContent).toMatch(/Picks who replies in a Group\..*Jev 1\.13/);
     fireEvent.click(await card(/^Decision model/));
     const dialog = within(await picker("Decision model"));
     expect(dialog.queryByRole("radio", { name: "OpenAI" })).toBeNull();
-    expect(dialog.queryByRole("radio", { name: /chat|1\.13/ })).toBeNull();
+    expect(dialog.queryByRole("radio", { name: /chat/ })).toBeNull();
     expect(dialog.getByText("The Background model decides.")).toBeTruthy();
     fireEvent.click(dialog.getByRole("radio", { name: /Jev 1\.16/ }));
     await waitFor(() =>
@@ -584,9 +596,8 @@ describe("Advanced (#209)", () => {
     );
     fireEvent.click(await dialog.findByRole("radio", { name: "None" }));
     await waitFor(() => expect(setModelSlots).toHaveBeenLastCalledWith({ ...SLOTS, advanced: { decision: null } }));
-    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
-    await waitFor(() => expect(href.current).not.toContain("slot="));
-    // The part stays open after the picker closes.
+    await waitFor(() => expect(screen.queryByText("Decision model")).toBeNull());
+    expect(href.current).toContain("show=advanced");
     expect((await advanced()).getAttribute("aria-expanded")).toBe("true");
   });
 
@@ -709,7 +720,7 @@ describe("Advanced (#209)", () => {
 
   it("selects a Decision Model on a phone", async () => {
     width.phone = true;
-    const { setModelSlots } = open("&show=advanced", { vendors });
+    const { setModelSlots } = open("&show=advanced", { vendors, slots: savedDecision("typesafe/jev-1.13") });
     fireEvent.click(await card(/^Decision model/));
     fireEvent.click(await screen.findByRole("radio", { name: /Jev 1\.16/ }));
     await waitFor(() =>
@@ -729,7 +740,7 @@ describe("Advanced (#209)", () => {
   });
 
   it("asks for a provider when no provider has Decision Models", async () => {
-    open("&slot=decision");
+    open("&slot=decision", { slots: savedDecision(JEV.model) });
     const dialog = within(await picker("Decision model"));
     expect(dialog.getByText("Add OpenRouter with your own key.")).toBeTruthy();
   });

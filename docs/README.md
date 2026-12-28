@@ -37,7 +37,8 @@ The design follows the Agent Harness framework from Sarah (Composio), ["I revers
 | 25 | [analysis/phase-1-2-audit.md](./analysis/phase-1-2-audit.md) | Audit scores for Phase 1 and Phase 2, and the Entry Gate for Phase 3 |
 | 26 | [analysis/phase-3-feature-inventory.md](./analysis/phase-3-feature-inventory.md) | Routes, actions, recovery paths, and missing states of the 21 feature groups before the visual change |
 | 27 | [analysis/settings-dialog-base-ui.md](./analysis/settings-dialog-base-ui.md) | Comparison of the Settings Modal on Radix UI and Base UI, and the result for the migration |
-| 28 | [testing.md](./testing.md) | Test commands, mobile test environments, and browser runtime research |
+| 28 | [analysis/decision-model-cases.md](./analysis/decision-model-cases.md) | Labeled test set of the Decision Model, for the check of the owner |
+| 29 | [testing.md](./testing.md) | Test commands, mobile test environments, and browser runtime research |
 
 ## Core Principles
 

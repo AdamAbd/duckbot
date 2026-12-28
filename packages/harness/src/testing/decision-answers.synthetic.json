@@ -1,0 +1,399 @@
+{
+  "source": "synthetic",
+  "date": "2026-12-29",
+  "requests": "synthetic",
+  "decision": {
+    "model": "synthetic/decision",
+    "answers": {
+      "one-01": {
+        "chief-of-staff": 0.04,
+        "research-bot": 0.95,
+        "writer-bot": 0.04,
+        "editor-bot": 0.04
+      },
+      "one-02": {
+        "chief-of-staff": 0.04,
+        "research-bot": 0.04,
+        "writer-bot": 0.95,
+        "editor-bot": 0.04
+      },
+      "one-03": {
+        "chief-of-staff": 0.04,
+        "research-bot": 0.04,
+        "writer-bot": 0.04,
+        "editor-bot": 0.95
+      },
+      "one-04": {
+        "chief-of-staff": 0.04,
+        "research-bot": 0.04,
+        "writer-bot": 0.04,
+        "editor-bot": 0.95
+      },
+      "one-05": {
+        "chief-of-staff": 0.04,
+        "research-bot": 0.04,
+        "writer-bot": 0.95,
+        "editor-bot": 0.04
+      },
+      "one-06": {
+        "chief-of-staff": 0.04,
+        "research-bot": 0.95,
+        "writer-bot": 0.04,
+        "editor-bot": 0.04
+      },
+      "one-07": {
+        "chief-of-staff": 0.04,
+        "research-bot": 0.04,
+        "writer-bot": 0.04,
+        "editor-bot": 0.95
+      },
+      "one-08": {
+        "chief-of-staff": 0.04,
+        "code-bot": 0.95,
+        "review-bot": 0.04,
+        "support-bot": 0.04
+      },
+      "one-09": {
+        "chief-of-staff": 0.04,
+        "code-bot": 0.97,
+        "review-bot": 0.03,
+        "support-bot": 0.04
+      },
+      "one-10": {
+        "chief-of-staff": 0.04,
+        "code-bot": 0.04,
+        "review-bot": 0.04,
+        "support-bot": 0.95
+      },
+      "one-11": {
+        "chief-of-staff": 0.04,
+        "code-bot": 0.95,
+        "review-bot": 0.04,
+        "support-bot": 0.04
+      },
+      "one-12": {
+        "chief-of-staff": 0.04,
+        "code-bot": 0.04,
+        "review-bot": 0.95,
+        "support-bot": 0.04
+      },
+      "one-13": {
+        "chief-of-staff": 0.04,
+        "code-bot": 0.04,
+        "review-bot": 0.04,
+        "support-bot": 0.95
+      },
+      "one-14": {
+        "chief-of-staff": 0.04,
+        "finance-bot": 0.04,
+        "data-bot": 0.04,
+        "travel-bot": 0.95
+      },
+      "one-15": {
+        "chief-of-staff": 0.04,
+        "finance-bot": 0.95,
+        "data-bot": 0.04,
+        "travel-bot": 0.04
+      },
+      "one-16": {
+        "chief-of-staff": 0.04,
+        "finance-bot": 0.79,
+        "data-bot": 0.21,
+        "travel-bot": 0.04
+      },
+      "one-17": {
+        "chief-of-staff": 0.04,
+        "finance-bot": 0.95,
+        "data-bot": 0.04,
+        "travel-bot": 0.04
+      },
+      "one-18": {
+        "chief-of-staff": 0.04,
+        "finance-bot": 0.04,
+        "data-bot": 0.04,
+        "travel-bot": 0.95
+      },
+      "one-19": {
+        "chief-of-staff": 0.04,
+        "finance-bot": 0.04,
+        "data-bot": 0.95,
+        "travel-bot": 0.04
+      },
+      "one-20": {
+        "chief-of-staff": 0.95,
+        "finance-bot": 0.04,
+        "data-bot": 0.04,
+        "travel-bot": 0.04
+      },
+      "one-21": {
+        "chief-of-staff": 0.04,
+        "research-bot": 0.86,
+        "data-bot": 0.14,
+        "finance-bot": 0.04,
+        "code-bot": 0.04,
+        "writer-bot": 0.04,
+        "support-bot": 0.04
+      },
+      "one-22": {
+        "chief-of-staff": 0.04,
+        "research-bot": 0.04,
+        "data-bot": 0.95,
+        "finance-bot": 0.04,
+        "code-bot": 0.04,
+        "writer-bot": 0.04,
+        "support-bot": 0.04
+      },
+      "one-23": {
+        "chief-of-staff": 0.04,
+        "research-bot": 0.04,
+        "data-bot": 0.04,
+        "finance-bot": 0.95,
+        "code-bot": 0.04,
+        "writer-bot": 0.04,
+        "support-bot": 0.04
+      },
+      "one-24": {
+        "chief-of-staff": 0.95,
+        "research-bot": 0.04,
+        "data-bot": 0.04,
+        "finance-bot": 0.04,
+        "code-bot": 0.04,
+        "writer-bot": 0.04,
+        "support-bot": 0.04
+      },
+      "one-25": {
+        "chief-of-staff": 0.04,
+        "promo-bot": 0.04,
+        "editor-bot": 0.04,
+        "research-bot": 0.95
+      },
+      "one-26": {
+        "chief-of-staff": 0.04,
+        "promo-bot": 0.04,
+        "editor-bot": 0.95,
+        "research-bot": 0.04
+      },
+      "one-27": {
+        "chief-of-staff": 0.04,
+        "promo-bot": 0.95,
+        "editor-bot": 0.04,
+        "research-bot": 0.04
+      },
+      "one-28": {
+        "chief-of-staff": 0.04,
+        "finance-bot": 0.04,
+        "data-bot": 0.04,
+        "travel-bot": 0.95
+      },
+      "one-29": {
+        "chief-of-staff": 0.04,
+        "code-bot": 0.95,
+        "review-bot": 0.04,
+        "support-bot": 0.04
+      },
+      "several-01": {
+        "chief-of-staff": 0.04,
+        "research-bot": 0.95,
+        "writer-bot": 0.95,
+        "editor-bot": 0.04
+      },
+      "several-02": {
+        "chief-of-staff": 0.04,
+        "research-bot": 0.04,
+        "writer-bot": 0.95,
+        "editor-bot": 0.95
+      },
+      "several-03": {
+        "chief-of-staff": 0.04,
+        "research-bot": 0.95,
+        "writer-bot": 0.95,
+        "editor-bot": 0.04
+      },
+      "several-04": {
+        "chief-of-staff": 0.04,
+        "code-bot": 0.95,
+        "review-bot": 0.95,
+        "support-bot": 0.04
+      },
+      "several-05": {
+        "chief-of-staff": 0.04,
+        "code-bot": 0.95,
+        "review-bot": 0.04,
+        "support-bot": 0.95
+      },
+      "several-06": {
+        "chief-of-staff": 0.04,
+        "finance-bot": 0.95,
+        "data-bot": 0.04,
+        "travel-bot": 0.95
+      },
+      "several-07": null,
+      "several-08": {
+        "chief-of-staff": 0.04,
+        "research-bot": 0.95,
+        "data-bot": 0.04,
+        "finance-bot": 0.04,
+        "code-bot": 0.04,
+        "writer-bot": 0.95,
+        "support-bot": 0.04
+      },
+      "several-09": {
+        "chief-of-staff": 0.04,
+        "research-bot": 0.95,
+        "data-bot": 0.95,
+        "finance-bot": 0.04,
+        "code-bot": 0.04,
+        "writer-bot": 0.95,
+        "support-bot": 0.04
+      },
+      "several-10": {
+        "writer-bot": 0.95,
+        "editor-bot": 0.95
+      },
+      "several-11": {
+        "chief-of-staff": 0.04,
+        "research-bot": 0.04,
+        "data-bot": 0.04,
+        "finance-bot": 0.04,
+        "code-bot": 0.95,
+        "writer-bot": 0.04,
+        "support-bot": 0.95
+      },
+      "several-12": {
+        "chief-of-staff": 0.04,
+        "promo-bot": 0.04,
+        "editor-bot": 0.95,
+        "research-bot": 0.95
+      },
+      "none-01": {
+        "chief-of-staff": 0.4,
+        "research-bot": 0.4,
+        "writer-bot": 0.4,
+        "editor-bot": 0.4
+      },
+      "none-02": {
+        "chief-of-staff": 0.4,
+        "code-bot": 0.4,
+        "review-bot": 0.4,
+        "support-bot": 0.4
+      },
+      "none-03": {
+        "chief-of-staff": 0.4,
+        "finance-bot": 0.4,
+        "data-bot": 0.4,
+        "travel-bot": 0.4
+      },
+      "none-04": {
+        "chief-of-staff": 0.4,
+        "research-bot": 0.4,
+        "data-bot": 0.4,
+        "finance-bot": 0.4,
+        "code-bot": 0.4,
+        "writer-bot": 0.4,
+        "support-bot": 0.4
+      },
+      "none-05": {
+        "chief-of-staff": 0.4,
+        "research-bot": 0.4,
+        "writer-bot": 0.4,
+        "editor-bot": 0.4
+      },
+      "none-06": {
+        "chief-of-staff": 0.4,
+        "code-bot": 0.4,
+        "review-bot": 0.4,
+        "support-bot": 0.4
+      },
+      "none-07": {
+        "chief-of-staff": 0.4,
+        "finance-bot": 0.4,
+        "data-bot": 0.4,
+        "travel-bot": 0.4
+      },
+      "none-08": {
+        "chief-of-staff": 0.4,
+        "research-bot": 0.4,
+        "data-bot": 0.4,
+        "finance-bot": 0.4,
+        "code-bot": 0.4,
+        "writer-bot": 0.4,
+        "support-bot": 0.4
+      },
+      "none-09": {
+        "chief-of-staff": 0.4,
+        "promo-bot": 0.4,
+        "editor-bot": 0.4,
+        "research-bot": 0.4
+      },
+      "none-10": {
+        "chief-of-staff": 0.4,
+        "finance-bot": 0.4,
+        "data-bot": 0.4,
+        "travel-bot": 0.4
+      },
+      "none-11": {
+        "chief-of-staff": 0.4,
+        "code-bot": 0.4,
+        "review-bot": 0.4,
+        "support-bot": 0.4
+      }
+    }
+  },
+  "background": {
+    "model": "synthetic/background",
+    "answers": {
+      "one-01": ["research-bot"],
+      "one-02": ["writer-bot"],
+      "one-03": ["editor-bot"],
+      "one-04": ["editor-bot"],
+      "one-05": ["writer-bot"],
+      "one-06": ["research-bot"],
+      "one-07": ["editor-bot"],
+      "one-08": ["code-bot"],
+      "one-09": ["code-bot"],
+      "one-10": ["support-bot"],
+      "one-11": ["code-bot"],
+      "one-12": ["review-bot"],
+      "one-13": ["support-bot"],
+      "one-14": ["travel-bot"],
+      "one-15": ["finance-bot"],
+      "one-16": ["data-bot"],
+      "one-17": ["finance-bot"],
+      "one-18": ["travel-bot"],
+      "one-19": ["data-bot"],
+      "one-20": ["chief-of-staff"],
+      "one-21": ["research-bot"],
+      "one-22": ["data-bot"],
+      "one-23": ["finance-bot"],
+      "one-24": ["chief-of-staff"],
+      "one-25": ["research-bot"],
+      "one-26": ["editor-bot"],
+      "one-27": ["promo-bot"],
+      "one-28": ["travel-bot"],
+      "one-29": ["code-bot"],
+      "several-01": ["research-bot", "writer-bot"],
+      "several-02": ["writer-bot", "editor-bot"],
+      "several-03": ["research-bot", "writer-bot"],
+      "several-04": ["code-bot", "review-bot"],
+      "several-05": ["code-bot", "support-bot"],
+      "several-06": null,
+      "several-07": ["data-bot", "travel-bot"],
+      "several-08": ["research-bot", "writer-bot"],
+      "several-09": ["research-bot", "writer-bot"],
+      "several-10": ["writer-bot", "editor-bot"],
+      "several-11": ["code-bot", "support-bot"],
+      "several-12": ["research-bot", "editor-bot"],
+      "none-01": ["chief-of-staff"],
+      "none-02": ["support-bot"],
+      "none-03": ["chief-of-staff"],
+      "none-04": ["chief-of-staff"],
+      "none-05": ["chief-of-staff"],
+      "none-06": ["chief-of-staff"],
+      "none-07": ["chief-of-staff"],
+      "none-08": ["chief-of-staff"],
+      "none-09": ["chief-of-staff"],
+      "none-10": ["chief-of-staff"],
+      "none-11": ["chief-of-staff"]
+    }
+  }
+}
