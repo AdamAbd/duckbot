@@ -180,6 +180,8 @@ export function useMe() {
     // Without a network, the start fails at once and does not load forever.
     networkMode: "always",
     refetchOnReconnect: true,
+    // Theme and Time zone can change on another Surface.
+    refetchOnWindowFocus: true,
   });
 }
 
@@ -360,12 +362,41 @@ export function useSetModelSlots() {
   });
 }
 
+const UPDATE_ME = ["me", "update"] as const;
+
+/** Shows the new values at once. If the save fails, the old values come back. */
 export function useUpdateMe() {
   const api = useApiClient();
   const qc = useQueryClient();
+  type Me = Awaited<ReturnType<typeof api.me>>;
   return useMutation({
+    mutationKey: UPDATE_ME,
+    // One save at a time: the last choice of the User is the last write.
+    scope: { id: "me" },
+    // Without a network, the save fails at once and does not wait for the network.
+    networkMode: "always",
     mutationFn: (body: RouteBody<"updateMe">) => api.updateMe(body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.me }),
+    onMutate: async (body) => {
+      await qc.cancelQueries({ queryKey: queryKeys.me });
+      const before = qc.getQueryData<Me>(queryKeys.me)?.user;
+      qc.setQueryData<Me>(queryKeys.me, (me) => me && { ...me, user: { ...me.user, ...body } });
+      return before;
+    },
+    onError: (_error, body, before) => {
+      if (!before) return;
+      qc.setQueryData<Me>(queryKeys.me, (me) => {
+        if (!me) return me;
+        const user = { ...me.user };
+        // A newer choice stays.
+        if (body.name !== undefined && user.name === body.name) user.name = before.name;
+        if (body.theme !== undefined && user.theme === body.theme) user.theme = before.theme;
+        if (body.timezone !== undefined && user.timezone === body.timezone) user.timezone = before.timezone;
+        return { ...me, user };
+      });
+    },
+    // While a newer save waits, the answer of the server is older than the choice on the screen.
+    onSettled: () =>
+      qc.isMutating({ mutationKey: UPDATE_ME }) > 1 ? undefined : qc.invalidateQueries({ queryKey: queryKeys.me }),
   });
 }
 

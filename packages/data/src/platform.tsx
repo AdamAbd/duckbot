@@ -35,9 +35,18 @@ export interface NotificationAction {
   action: "approve" | "deny" | "open";
 }
 
+/** The real state in the system. `blocked`: the User or a rule of the system turned it off there. */
+export interface LaunchAtLoginStatus {
+  state: "on" | "off" | "blocked";
+  /** For the reason, for example `macOS`. */
+  system: string;
+}
+
 export interface LaunchAtLogin {
-  isEnabled(): Promise<boolean>;
+  status(): Promise<LaunchAtLoginStatus>;
   setEnabled(enabled: boolean): Promise<void>;
+  /** Open the page of the system settings that permits it again. */
+  openSettings(): Promise<void>;
 }
 
 export interface AppInfo {

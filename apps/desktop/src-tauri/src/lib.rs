@@ -1,6 +1,7 @@
 //! Duck Bot Desktop: Tauri 2 shell around the bundled SPA, tray, Keychain bearer auth,
 //! launch at login, notifications, `duckbot://` deep links, and Bridge seams (M3).
 
+mod autostart;
 pub mod bridge;
 mod commands;
 pub mod notify_actions;
@@ -59,8 +60,9 @@ pub fn run() {
             commands::notify,
             commands::open_external,
             commands::deep_link_take_pending,
-            commands::autostart_is_enabled,
+            commands::autostart_status,
             commands::autostart_set_enabled,
+            commands::autostart_open_settings,
             commands::runs_pause_all,
             commands::notify_approval,
             commands::app_set_theme,

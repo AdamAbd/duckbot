@@ -7,6 +7,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
+use crate::autostart::{self, AutostartStatus};
 use crate::bridge::folders::AllowedFolder;
 use crate::bridge::runner::SessionInfo;
 use crate::bridge::service::{BridgeStatus, PairMethod};
@@ -136,14 +137,21 @@ pub fn deep_link_take_pending(state: State<'_, AppState>) -> Vec<String> {
     state.take_links()
 }
 
+// Async: the system can answer slowly, and a sync command would freeze the window.
 #[tauri::command]
-pub fn autostart_is_enabled<R: Runtime>(app: AppHandle<R>) -> CmdResult<bool> {
-    use tauri_plugin_autostart::ManagerExt;
-    app.autolaunch().is_enabled().map_err(|e| format!("autostart: {e}"))
+pub async fn autostart_status<R: Runtime>(app: AppHandle<R>) -> CmdResult<AutostartStatus> {
+    autostart::status(&app)
+}
+
+/// Opens the system page where the User can permit the app again.
+#[tauri::command]
+pub fn autostart_open_settings<R: Runtime>(app: AppHandle<R>) -> CmdResult<()> {
+    let url = autostart::SETTINGS_URL.ok_or("no settings page on this system")?;
+    app.opener().open_url(url, None::<&str>).map_err(|e| format!("open failed: {e}"))
 }
 
 #[tauri::command]
-pub fn autostart_set_enabled<R: Runtime>(app: AppHandle<R>, enabled: bool) -> CmdResult<()> {
+pub async fn autostart_set_enabled<R: Runtime>(app: AppHandle<R>, enabled: bool) -> CmdResult<()> {
     use tauri_plugin_autostart::ManagerExt;
     let manager = app.autolaunch();
     let result = if enabled { manager.enable() } else { manager.disable() };
