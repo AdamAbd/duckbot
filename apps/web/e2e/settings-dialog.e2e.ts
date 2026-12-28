@@ -348,3 +348,27 @@ it("works above the Bot Panel, which stays open", () => {
   b.press("Escape");
   b.waitFor(`!${panel}`);
 });
+
+it("stops the moving names of the App catalog on hover, on touch, and with Reduce Motion", () => {
+  const names = '[data-slot="catalog-names"]';
+  const style = (property: string) =>
+    `getComputedStyle(document.querySelector('[data-slot="catalog-track"]')).${property}`;
+  b.viewport(1440, 900);
+  mouse("move", "2", "2");
+  openSettings("settings=apps", "Start here");
+  b.waitFor(`${style("animationPlayState")} === "running" && ${style("animationName")} === "catalog-names"`);
+
+  b.hover(names);
+  b.waitFor(`${style("animationPlayState")} === "paused"`);
+  mouse("move", "2", "2");
+  b.waitFor(`${style("animationPlayState")} === "running"`);
+
+  b.js(
+    `document.querySelector('${names}').dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }))`,
+  );
+  b.waitFor(`${style("animationPlayState")} === "paused"`);
+
+  // The last check of this file: the setting stays on in this browser.
+  execFileSync("agent-browser", ["--session", SESSION, "set", "media", "light", "reduced-motion"]);
+  b.waitFor(`${style("animationName")} === "none"`);
+});

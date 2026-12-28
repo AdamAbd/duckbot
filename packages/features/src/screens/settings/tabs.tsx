@@ -6,7 +6,7 @@ import { PairDesktop } from "../computer";
 import { vendorLabel } from "./catalog";
 import { AccountPage, NotificationsSection } from "./pages/account";
 import { AddProviderPage } from "./pages/add-provider";
-import { AppsPage } from "./pages/apps";
+import { AppsPage, ConnectedAppsPage } from "./pages/apps";
 import { ComputersPage } from "./pages/computers";
 import { AddMcpPage, McpReviewPage } from "./pages/mcp";
 import { ModelsPage } from "./pages/models";
@@ -79,6 +79,9 @@ const PairDescription = () =>
   usePlatform().kind === "desktop"
     ? "Connect this Desktop to your account."
     : "Enter the 8-character code shown in the Duck Bot Desktop app.";
+
+/** Not `view`: the Bot Panel and Tasks have a parameter with that name on the page below Settings. */
+const CONNECTED_APPS = { show: "connected" };
 
 /**
  * All Settings tabs, in the order of the design (Figma 09.01 G1 and 09.04 M1). A tab is here only
@@ -179,12 +182,28 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     pages: [
       {
         reads: ["q"],
+        fill: true,
         Page: ({ params, open }) => (
           <AppsPage
             q={params["q"] ?? ""}
             onQueryChange={(q) => open({ q }, { replace: true })}
             onAddCustom={() => open({ add: "mcp" })}
+            onOpenConnected={() => open(CONNECTED_APPS)}
+          />
+        ),
+      },
+      {
+        when: CONNECTED_APPS,
+        reads: ["q"],
+        title: "Connected Apps",
+        fill: true,
+        Page: ({ params, open }) => (
+          <ConnectedAppsPage
+            q={params["q"] ?? ""}
+            onQueryChange={(q) => open({ ...CONNECTED_APPS, q }, { replace: true })}
+            onAddCustom={() => open({ add: "mcp" })}
             onOpenMcp={(mcp) => open({ mcp })}
+            onBrowse={() => open({})}
           />
         ),
       },
@@ -198,10 +217,14 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
         when: { mcp: true },
         title: McpTitle,
         description: "Choose what each tool may do before Bots use it.",
-        Page: ({ params, open }) => <McpReviewPage id={params["mcp"]!} onDone={() => open({})} />,
+        back: CONNECTED_APPS,
+        Page: ({ params, open }) => (
+          <McpReviewPage id={params["mcp"]!} onDone={() => open(CONNECTED_APPS)} onMissing={() => open({})} />
+        ),
       },
     ],
     settings: [
+      { label: "Connected Apps", params: CONNECTED_APPS },
       { label: "Composio key" },
       { label: "Add custom MCP", words: ["server"], params: { add: "mcp" } },
       { label: "Agents with access", words: ["Coding Agent"] },

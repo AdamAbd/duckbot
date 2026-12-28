@@ -1,4 +1,3 @@
-import { KeyDialog } from "../key-guide";
 import {
   queryKeys,
   useApps,
@@ -9,49 +8,51 @@ import {
   useRefreshApps,
   useSaveSecret,
 } from "@duckbot/data";
-import { COMPOSIO_KEY_NAME, type AppCatalogItem, type AppConnection } from "@duckbot/domain";
 import {
+  COMPOSIO_KEY_NAME,
+  START_APPS,
+  type AppCatalogItem,
+  type AppConnection,
+  type McpServerInfo,
+} from "@duckbot/domain";
+import {
+  AppLogo,
   Box,
   Button,
+  Catalog,
+  CatalogCard,
+  CatalogSection,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
   Icon,
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemMedia,
-  ItemTitle,
-  ListSection,
+  InlineEmpty,
+  ListCard,
+  ListRow,
   Text,
-  SectionHeader,
 } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, Plus, Server } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Blocks, Check, ChevronRight, Globe, KeyRound, Plug, Search } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AgentsSection } from "../../control-plane/agents-section";
-import { APP_CATEGORIES, appCategory, appLogo, type AppCategory } from "../catalog";
-import { ConfirmDialog, ErrorState, LoadingRows, Logo, SearchField, errorMessage } from "../parts";
+import { APP_CATEGORIES, CATALOG_CATEGORIES, appLogo } from "../catalog";
+import { useHeaderAction } from "../header";
+import { KeyDialog } from "../key-guide";
+import { ConfirmDialog, Logo, RetryButton, errorMessage } from "../parts";
 
 /** Composio's API host: the Composio key is only ever sent there. */
 const COMPOSIO_BINDING = { host: "backend.composio.dev", header: "x-api-key", scheme: "" };
 const POLL_MS = 3_000;
 const LINK_TTL_MS = 10 * 60_000;
+/** Names that move at the top, and Apps in the list before `Show all`. */
+const MOVING_NAMES = 24;
+const FIRST_APPS = 20;
 
-interface Tile {
-  toolkit: string;
-  name: string;
-  description: string;
-  connection: AppConnection | undefined;
-}
+/** While the list loads, only gray shapes show. */
+const LOADING_NAMES = [{ label: "Apps" }];
 
-function connectionLine(c: AppConnection): { text: string; tone?: "destructive" } {
-  if (c.status === "needs-sign-in") return { text: "Sign-in expired", tone: "destructive" };
-  if (c.status === "error") return { text: "Not working", tone: "destructive" };
-  return { text: c.accountLabel ? `Connected · ${c.accountLabel}` : "Connected" };
-}
+const includes = (text: string, query: string) => text.toLowerCase().includes(query.trim().toLowerCase());
 
 /**
  * Connect one App: get the Composio sign-in link, open it in the system browser, then poll the
@@ -93,270 +94,398 @@ function useAppConnect() {
   return { start, waiting, connecting: connect.isPending ? connect.variables : null, error };
 }
 
-function ComposioKey() {
-  const [open, setOpen] = useState(false);
+/** Every way to connect an App: the sign-in, and the Composio key before it when there is none. */
+function useConnectFlow(configured: boolean) {
+  const { start, waiting, connecting, error } = useAppConnect();
   const save = useSaveSecret();
   const qc = useQueryClient();
-  return (
-    <ListSection legend="Composio key">
-      <Box className="flex flex-col gap-3 p-4">
-        <Text className="text-sm text-muted-foreground">
-          Apps connect through your own Composio key. It goes straight to the Vault.
-        </Text>
-        <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
-          Connect Composio
-        </Button>
-        {open ? (
-          <KeyDialog
-            service="composio"
-            onClose={() => setOpen(false)}
-            label="Composio key"
-            pending={save.isPending}
-            error={save.error ? errorMessage(save.error) : null}
-            onSubmit={(value) =>
-              save.mutate(
-                { name: COMPOSIO_KEY_NAME, kind: "composio-key", vendor: null, binding: COMPOSIO_BINDING, value },
-                {
-                  onSuccess: () => {
-                    setOpen(false);
-                    void qc.invalidateQueries({ queryKey: queryKeys.apps });
-                  },
-                },
-              )
-            }
-          />
-        ) : null}
-      </Box>
-    </ListSection>
-  );
+  const [keyDialog, setKeyDialog] = useState<{ then?: string } | null>(null);
+  return {
+    waiting,
+    connecting,
+    error,
+    addKey: () => setKeyDialog({}),
+    connect: (toolkit: string) => (configured ? void start(toolkit) : setKeyDialog({ then: toolkit })),
+    dialog: keyDialog ? (
+      <KeyDialog
+        service="composio"
+        onClose={() => setKeyDialog(null)}
+        label="Composio key"
+        pending={save.isPending}
+        error={save.error ? errorMessage(save.error) : null}
+        onSubmit={(value) =>
+          save.mutate(
+            { name: COMPOSIO_KEY_NAME, kind: "composio-key", vendor: null, binding: COMPOSIO_BINDING, value },
+            {
+              onSuccess: () => {
+                setKeyDialog(null);
+                void qc.invalidateQueries({ queryKey: queryKeys.apps });
+                if (keyDialog.then) void start(keyDialog.then);
+              },
+            },
+          )
+        }
+      />
+    ) : null,
+  };
 }
+type ConnectFlow = ReturnType<typeof useConnectFlow>;
 
-function AppTile({
-  tile,
-  waiting,
-  connecting,
-  busy,
-  onConnect,
-  onDisconnect,
+function ConnectButton({
+  label,
+  name,
+  toolkit,
+  flow,
 }: {
-  tile: Tile;
-  waiting: boolean;
-  connecting: boolean;
-  busy: boolean;
-  onConnect: () => void;
-  onDisconnect: () => void;
+  label: "Connect" | "Sign in";
+  name: string;
+  toolkit: string;
+  flow: ConnectFlow;
 }) {
-  const c = tile.connection;
-  const line = c ? connectionLine(c) : { text: tile.description };
-  let action;
-  if (waiting) {
-    action = (
-      <Button variant="outline" size="sm" loading loadingLabel="Waiting…">
-        Connect
-      </Button>
-    );
-  } else if (c && c.status !== "connected") {
-    action = (
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={busy}
-        loading={connecting}
-        loadingLabel="Connecting…"
-        aria-label={`Reconnect ${tile.name}`}
-        onClick={onConnect}
-      >
-        Reconnect
-      </Button>
-    );
-  } else if (c) {
-    action = (
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button variant="ghost" size="icon-sm" aria-label={`${tile.name} options`}>
-              <Icon as={ChevronRight} />
-            </Button>
-          }
-        />
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={onConnect}>Add another account</DropdownMenuItem>
-          <DropdownMenuItem variant="destructive" onSelect={onDisconnect}>
-            Disconnect
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    );
-  } else {
-    action = (
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={busy}
-        loading={connecting}
-        loadingLabel="Connecting…"
-        aria-label={`Connect ${tile.name}`}
-        onClick={onConnect}
-      >
-        <Icon as={Plus} />
-        Connect
-      </Button>
-    );
-  }
+  const waiting = flow.waiting === toolkit;
   return (
-    <Item size="sm" className="px-0 py-1.5" data-testid={`app-${tile.toolkit}`}>
-      <ItemMedia className="size-9 rounded-full border border-border">
-        <Logo app={appLogo(tile.toolkit)} name={tile.name} />
-      </ItemMedia>
-      <ItemContent className="min-w-0">
-        <ItemTitle>{tile.name}</ItemTitle>
-        <ItemDescription className={line.tone === "destructive" ? "truncate text-destructive" : "truncate"}>
-          {line.text}
-        </ItemDescription>
-      </ItemContent>
-      <ItemActions>{action}</ItemActions>
-    </Item>
+    <Button
+      variant="outline"
+      size="sm"
+      disabled={flow.connecting !== null}
+      loading={waiting || flow.connecting === toolkit}
+      loadingLabel={waiting ? "Waiting…" : "Connecting…"}
+      aria-label={label === "Connect" ? `Connect ${name}` : `Sign in to ${name}`}
+      onClick={() => flow.connect(toolkit)}
+    >
+      {label}
+    </Button>
   );
 }
 
-function Grid({ children }: { children: React.ReactNode }) {
-  return <Box className="grid grid-cols-2 gap-x-4">{children}</Box>;
+function NotLoaded({ onRetry }: { onRetry: () => unknown }) {
+  return (
+    <InlineEmpty
+      tile
+      icon={<Icon as={Plug} className="size-6" />}
+      title="Apps did not load"
+      description="Check your connection. Then try again."
+    >
+      <RetryButton onRetry={onRetry} />
+    </InlineEmpty>
+  );
 }
 
+function NoResults({ onAddCustom }: { onAddCustom: () => void }) {
+  return (
+    <InlineEmpty
+      tile
+      icon={<Icon as={Search} className="size-6" />}
+      title="No Apps found"
+      description="Add it as a custom MCP server."
+    >
+      <Button variant="outline" size="sm" onClick={onAddCustom}>
+        Add custom MCP
+      </Button>
+    </InlineEmpty>
+  );
+}
+
+/** `5 connected` with three logos. It opens the connected list. */
+function useConnectedButton(connections: AppConnection[], servers: McpServerInfo[], onOpen: () => void) {
+  // The User never finished the first sign-in of an App without this date.
+  const signedIn = connections.filter((c) => c.connectedAt !== null || c.status === "connected");
+  const logos = signedIn
+    .map((c) => appLogo(c.toolkit))
+    .filter((logo) => logo !== null)
+    .slice(0, 3)
+    .join(" ");
+  const media = useMemo(
+    () =>
+      logos ? (
+        <Box className="mr-1 flex flex-row items-center gap-1.5">
+          {logos.split(" ").map((logo) => (
+            <AppLogo key={logo} app={logo as NonNullable<ReturnType<typeof appLogo>>} />
+          ))}
+        </Box>
+      ) : null,
+    [logos],
+  );
+  useHeaderAction(
+    connections.length + servers.length > 0
+      ? { label: `${signedIn.length + servers.length} connected`, media, onAction: onOpen }
+      : null,
+  );
+}
+
+interface AppsPageProps {
+  q: string;
+  onQueryChange: (q: string) => void;
+  onAddCustom: () => void;
+}
+
+/** The App catalog. It comes from the catalog file, so it opens without a Composio key. */
 export function AppsPage({
   q,
   onQueryChange,
   onAddCustom,
+  onOpenConnected,
+}: AppsPageProps & { onOpenConnected: () => void }) {
+  const apps = useApps();
+  const mcp = useMcpServers();
+  const [category, setCategory] = useState<string | null>(null);
+  const [all, setAll] = useState(false);
+  const flow = useConnectFlow(apps.data?.configured ?? false);
+  const catalog = apps.data?.catalog ?? [];
+  const connections = new Map(apps.data?.connections.map((c) => [c.toolkit, c]));
+  useConnectedButton(apps.data?.connections ?? [], mcp.data ?? [], onOpenConnected);
+  if (apps.isError) return <NotLoaded onRetry={() => apps.refetch()} />;
+
+  const card = (app: AppCatalogItem) => {
+    const connection = connections.get(app.toolkit);
+    return (
+      <CatalogCard
+        key={app.toolkit}
+        data-testid={`app-${app.toolkit}`}
+        media={<Logo app={appLogo(app.toolkit)} name={app.name} />}
+        title={app.name}
+        description={app.description}
+        action={
+          connection?.status === "connected" ? (
+            <Box role="img" aria-label="Connected">
+              <Icon as={Check} className="text-muted-foreground" />
+            </Box>
+          ) : (
+            <ConnectButton
+              label={connection ? "Sign in" : "Connect"}
+              name={app.name}
+              toolkit={app.toolkit}
+              flow={flow}
+            />
+          )
+        }
+      />
+    );
+  };
+
+  const searching = q.trim() !== "";
+  let body;
+  if (searching || category) {
+    const found = catalog.filter((a) =>
+      searching ? includes(`${a.name} ${a.toolkit} ${a.description}`, q) : a.category === category,
+    );
+    const title = searching ? "Results" : CATALOG_CATEGORIES.find((c) => c.id === category)?.label;
+    body = found.length ? (
+      <CatalogSection title={title ?? ""}>{found.map(card)}</CatalogSection>
+    ) : (
+      <NoResults onAddCustom={onAddCustom} />
+    );
+  } else {
+    const start = START_APPS.flatMap((toolkit) => catalog.find((a) => a.toolkit === toolkit) ?? []);
+    const ranked = catalog.some((a) => typeof a.usageRank === "number");
+    const others = catalog
+      .filter((a) => !START_APPS.includes(a.toolkit))
+      .sort((a, b) => (a.usageRank ?? catalog.length) - (b.usageRank ?? catalog.length));
+    body = (
+      <>
+        {start.length ? <CatalogSection title="Start here">{start.map(card)}</CatalogSection> : null}
+        {others.length ? (
+          // Without the usage order of Composio, the list must not say that it is one.
+          <CatalogSection title={ranked ? "Most used" : "More Apps"}>
+            {(all ? others : others.slice(0, FIRST_APPS)).map(card)}
+          </CatalogSection>
+        ) : null}
+        {!all && others.length > FIRST_APPS ? (
+          <Button variant="ghost" size="sm" className="self-center" onClick={() => setAll(true)}>
+            {`Show all ${catalog.length} Apps`}
+          </Button>
+        ) : null}
+        {apps.data?.configured === false ? (
+          <ListCard>
+            <ListRow
+              media={<Icon as={KeyRound} />}
+              title="Add your Composio key"
+              description={`Opens Gmail, Slack and ${Math.max(catalog.length - 2, 0)} more Apps`}
+              actions={
+                <Button variant="outline" size="sm" onClick={flow.addKey}>
+                  Add key
+                </Button>
+              }
+            />
+          </ListCard>
+        ) : null}
+        <AgentsSection />
+      </>
+    );
+  }
+
+  return (
+    <>
+      <Catalog
+        search={q}
+        onSearchChange={onQueryChange}
+        searchLabel={apps.data ? `Search ${catalog.length} Apps` : "Search Apps"}
+        names={
+          apps.data
+            ? catalog.slice(0, MOVING_NAMES).map((a) => {
+                const logo = appLogo(a.toolkit);
+                return { label: a.name, media: logo ? <AppLogo app={logo} /> : null };
+              })
+            : LOADING_NAMES
+        }
+        categories={CATALOG_CATEGORIES}
+        category={category}
+        onCategoryChange={setCategory}
+        add={{ label: "Add custom MCP", onAction: onAddCustom }}
+        loading={apps.isPending}
+      >
+        {flow.error ? <Text className="text-sm text-destructive">{flow.error}</Text> : null}
+        {body}
+      </Catalog>
+      {flow.dialog}
+    </>
+  );
+}
+const CUSTOM = { id: "custom", label: "Custom" };
+
+/** One row of the connected list: an App or a custom MCP server. */
+interface ConnectedRow {
+  id: string;
+  name: string;
+  category: string | null;
+  needsUser: boolean;
+  card: React.ReactNode;
+}
+
+function serverLine(server: McpServerInfo): { text: string; needsUser: boolean } {
+  if (server.status === "needs-sign-in") return { text: "Sign in again", needsUser: true };
+  if (server.status === "error") return { text: "Not working", needsUser: true };
+  const review = server.tools.filter((t) => t.actionClass === null).length;
+  if (review > 0) return { text: `${review} ${review === 1 ? "tool" : "tools"} to review`, needsUser: true };
+  return { text: `Custom, ${server.tools.length} ${server.tools.length === 1 ? "tool" : "tools"}`, needsUser: false };
+}
+
+/** Every App and custom MCP server that the User has. One that needs the User is first. */
+export function ConnectedAppsPage({
+  q,
+  onQueryChange,
+  onAddCustom,
   onOpenMcp,
-}: {
-  q: string;
-  onQueryChange: (q: string) => void;
-  onAddCustom: () => void;
-  onOpenMcp: (id: string) => void;
-}) {
+  onBrowse,
+}: AppsPageProps & { onOpenMcp: (id: string) => void; onBrowse: () => void }) {
   const apps = useApps();
   const mcp = useMcpServers();
   const disconnect = useDisconnectApp();
-  const connector = useAppConnect();
-  const [category, setCategory] = useState<AppCategory | null>(null);
-  const [confirm, setConfirm] = useState<Tile | null>(null);
+  const flow = useConnectFlow(apps.data?.configured ?? false);
+  const [category, setCategory] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<AppConnection | null>(null);
+  if (apps.isError) return <NotLoaded onRetry={() => apps.refetch()} />;
 
-  if (apps.isPending) return <LoadingRows rows={5} />;
-  if (apps.isError) return <ErrorState error={apps.error} onRetry={() => apps.refetch()} />;
-
-  const byToolkit = new Map(apps.data.connections.map((c) => [c.toolkit, c]));
-  const toTile = (item: AppCatalogItem): Tile => ({
-    toolkit: item.toolkit,
-    name: item.name,
-    description: item.description,
-    connection: byToolkit.get(item.toolkit),
-  });
-  const query = q.trim().toLowerCase();
-  const catalog = apps.data.catalog
-    .map(toTile)
-    .filter((t) => !query || `${t.name} ${t.toolkit} ${t.description}`.toLowerCase().includes(query))
-    .filter((t) => !category || appCategory(t.toolkit) === category);
-  const connected = apps.data.connections.map((c) => ({
-    toolkit: c.toolkit,
-    name: c.name,
-    description: "",
-    connection: c,
-  }));
-
-  const tile = (t: Tile) => (
-    <AppTile
-      key={t.toolkit}
-      tile={t}
-      waiting={connector.waiting === t.toolkit}
-      connecting={connector.connecting === t.toolkit}
-      busy={connector.connecting !== null}
-      onConnect={() => void connector.start(t.toolkit)}
-      onDisconnect={() => setConfirm(t)}
-    />
-  );
-  const groups = [...APP_CATEGORIES, "More" as const]
-    .map((cat) => ({ cat, tiles: catalog.filter((t) => appCategory(t.toolkit) === cat) }))
-    .filter((g) => g.tiles.length > 0);
-
-  return (
-    <Box className="flex flex-col gap-4">
-      {apps.data.configured ? null : <ComposioKey />}
-      <Box className="flex flex-row items-center gap-2">
-        <SearchField
-          value={q}
-          onChange={onQueryChange}
-          placeholder="Search apps"
-          count={query ? `${catalog.length} ${catalog.length === 1 ? "result" : "results"}` : undefined}
-        />
-        <Button variant="outline" size="sm" onClick={onAddCustom}>
-          <Icon as={Plus} />
-          Add custom
+  const categoryOf = new Map(apps.data?.catalog.map((a) => [a.toolkit, a.category]));
+  const appCard = (c: AppConnection) => {
+    const connected = c.status === "connected";
+    const problem = c.status === "error" ? "Not working" : c.connectedAt ? "Sign in again" : "Sign-in not finished";
+    return (
+      <CatalogCard
+        key={c.toolkit}
+        data-testid={`app-${c.toolkit}`}
+        media={<Logo app={appLogo(c.toolkit)} name={c.name} />}
+        title={c.name}
+        description={connected ? (c.accountLabel ?? "1 account") : problem}
+        tone={connected ? "muted" : "destructive"}
+        action={
+          <>
+            {connected ? null : <ConnectButton label="Sign in" name={c.name} toolkit={c.toolkit} flow={flow} />}
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button variant="ghost" size="icon-sm" aria-label={`${c.name} options`}>
+                    <Icon as={ChevronRight} />
+                  </Button>
+                }
+              />
+              <DropdownMenuContent align="end">
+                {connected ? (
+                  <DropdownMenuItem onSelect={() => flow.connect(c.toolkit)}>Add another account</DropdownMenuItem>
+                ) : null}
+                <DropdownMenuItem variant="destructive" onSelect={() => setConfirm(c)}>
+                  Disconnect
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>
+        }
+      />
+    );
+  };
+  const rows: ConnectedRow[] = [
+    ...(apps.data?.connections ?? []).map((c) => ({
+      id: c.toolkit,
+      name: c.name,
+      category: categoryOf.get(c.toolkit) ?? null,
+      needsUser: c.status !== "connected",
+      card: appCard(c),
+    })),
+    ...(mcp.data ?? []).map((server) => {
+      const line = serverLine(server);
+      return {
+        id: `mcp-${server.id}`,
+        name: server.name,
+        category: CUSTOM.id,
+        needsUser: line.needsUser,
+        card: (
+          <CatalogCard
+            key={server.id}
+            media={<Icon as={Globe} />}
+            title={server.name}
+            description={line.text}
+            tone={line.needsUser ? "destructive" : "muted"}
+            onSelect={() => onOpenMcp(server.id)}
+          />
+        ),
+      };
+    }),
+  ];
+  const loading = apps.isPending || mcp.isPending;
+  if (!loading && !mcp.isError && rows.length === 0)
+    return (
+      <InlineEmpty
+        tile
+        icon={<Icon as={Blocks} className="size-6" />}
+        title="No connected Apps"
+        description="Connect one from the catalog."
+      >
+        <Button variant="outline" size="sm" onClick={onBrowse}>
+          Browse Apps
         </Button>
-      </Box>
-      <Box className="flex flex-row flex-wrap gap-2" role="group" aria-label="Categories">
-        {APP_CATEGORIES.map((cat) => (
-          <Button
-            key={cat}
-            variant="secondary"
-            size="sm"
-            aria-pressed={category === cat}
-            onClick={() => setCategory(category === cat ? null : cat)}
-          >
-            {cat}
-          </Button>
-        ))}
-      </Box>
-      {connector.error ? <Text className="text-sm text-destructive">{connector.error}</Text> : null}
-      {query || category ? (
-        catalog.length > 0 ? (
-          <Grid>{catalog.map(tile)}</Grid>
-        ) : (
-          <Text className="text-sm text-muted-foreground">
-            No apps match. Try another name or add a custom MCP server.
-          </Text>
-        )
-      ) : (
-        <>
-          {connected.length > 0 ? (
-            <Box className="flex flex-col gap-2">
-              <SectionHeader title="Connected" count={connected.length} />
-              <Grid>{connected.map(tile)}</Grid>
-            </Box>
-          ) : null}
-          {groups.map((g) => (
-            <Box key={g.cat} className="flex flex-col gap-2">
-              <SectionHeader title={g.cat} count={g.tiles.length} />
-              <Grid>{g.tiles.map(tile)}</Grid>
-            </Box>
-          ))}
-        </>
-      )}
-      {mcp.data && mcp.data.length > 0 ? (
-        <ListSection
-          legend="Custom"
-          items={mcp.data.map((s) => {
-            const unconfirmed = s.tools.filter((t) => t.actionClass === null).length;
-            return {
-              id: s.id,
-              media: <Icon as={Server} className="size-4" />,
-              title: s.name,
-              description:
-                s.status === "needs-sign-in" ? (
-                  <Text as="span" className="text-destructive">
-                    Sign-in needed
-                  </Text>
-                ) : unconfirmed > 0 ? (
-                  `${unconfirmed} tools to review`
-                ) : (
-                  `${s.tools.length} tools`
-                ),
-              chevron: true,
-              onSelect: () => onOpenMcp(s.id),
-            };
-          })}
-        />
-      ) : null}
-      <AgentsSection />
+      </InlineEmpty>
+    );
+
+  const searching = q.trim() !== "";
+  const categories = [...APP_CATEGORIES, CUSTOM].filter((c) => rows.some((row) => row.category === c.id));
+  // The User can disconnect the last App of the open category.
+  const open = categories.some((c) => c.id === category) ? category : null;
+  const shown = rows.filter((row) => (searching ? includes(row.name, q) : !open || row.category === open));
+  const needsUser = shown.filter((row) => row.needsUser);
+  const working = shown.filter((row) => !row.needsUser);
+  return (
+    <>
+      <Catalog
+        search={q}
+        onSearchChange={onQueryChange}
+        searchLabel="Search connected Apps"
+        categories={categories}
+        category={open}
+        onCategoryChange={setCategory}
+        add={{ label: "Add custom MCP", onAction: onAddCustom }}
+        loading={loading}
+      >
+        {flow.error ? <Text className="text-sm text-destructive">{flow.error}</Text> : null}
+        {needsUser.length ? <CatalogSection title="Needs you">{needsUser.map((r) => r.card)}</CatalogSection> : null}
+        {working.length ? <CatalogSection title="Connected">{working.map((r) => r.card)}</CatalogSection> : null}
+        {searching && shown.length === 0 ? <NoResults onAddCustom={onAddCustom} /> : null}
+        {mcp.isError ? (
+          <InlineEmpty title="Custom MCP servers did not load">
+            <RetryButton onRetry={() => mcp.refetch()} />
+          </InlineEmpty>
+        ) : null}
+      </Catalog>
+      {flow.dialog}
       <ConfirmDialog
         open={confirm !== null}
         onOpenChange={(o) => (o ? undefined : setConfirm(null))}
@@ -368,6 +497,6 @@ export function AppsPage({
         error={disconnect.error ? errorMessage(disconnect.error) : null}
         onConfirm={() => confirm && disconnect.mutate(confirm.toolkit, { onSuccess: () => setConfirm(null) })}
       />
-    </Box>
+    </>
   );
 }

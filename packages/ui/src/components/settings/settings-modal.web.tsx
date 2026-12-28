@@ -110,6 +110,7 @@ export function SettingsModal({
   action,
   actionVariant = "outline",
   children,
+  fill = false,
   showIndex = false,
   onShowIndex,
   onLogOut,
@@ -177,6 +178,7 @@ export function SettingsModal({
                   loading={action.loading}
                   loadingLabel={action.loadingLabel}
                 >
+                  {action.media}
                   {action.label}
                 </Button>
               ) : narrow ? (
@@ -189,7 +191,13 @@ export function SettingsModal({
               )}
             </header>
             {/* `relative` keeps hidden inputs and screen reader text in this scroll area. Else a link to a section scrolls the window. */}
-            <div key={pageKey} className="relative min-h-0 flex-1 overflow-y-auto px-4 pt-1 pb-6 md:px-6">
+            <div
+              key={pageKey}
+              className={cn(
+                "relative min-h-0 flex-1",
+                fill ? "flex flex-col" : "overflow-y-auto px-4 pt-1 pb-6 md:px-6",
+              )}
+            >
               <DialogDescription className={description ? "pb-4" : "sr-only"}>
                 {description ?? current?.description}
               </DialogDescription>
