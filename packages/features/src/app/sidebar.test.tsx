@@ -104,6 +104,8 @@ function openApp(href: string) {
       working: [],
     }),
     channelState: async () => ({ channel: CHANNEL, threads: [], working: [] }),
+    getThread: async () => new Promise(() => {}),
+    listDelegations: async () => [],
     listDesk: async () => ({ needsYou: server.needsYou, doneWhileAway: [] }),
     chatSocketUrl: () => "ws://test",
   });
@@ -456,4 +458,11 @@ it("marks the open conversation as read up to its newest message, but not from a
     hidden.mockRestore();
     await show();
   }
+});
+
+it("the Thread Panel and the Bot Panel never open together (#49)", async () => {
+  openApp("/channels/pricing-desk?thread=cthr_1&panel=profile");
+  expect(await screen.findByText("Thread")).toBeTruthy();
+  expect(document.querySelectorAll('[data-slot="right-panel"]')).toHaveLength(1);
+  expect(screen.queryByRole("tab", { name: "Policy" })).toBeNull();
 });

@@ -51,7 +51,7 @@ These rules apply to all groups today:
   - Copy and Retry the last Bot reply. Edit and Copy the last User message. Open the Worked Trace.
   - Attach up to four files of 5 MB each, and Retry or Remove each file. Drop files on the chat. Use `@`, `/`, and `/project`.
   - Select a project folder, `Read only`, `Remember for this Bot`, and `Continue without a project`.
-  - Answer a question card or a docked Approval. Pause or Reassign a handoff. Jump to the newest message.
+  - Answer a question card or a docked Approval. Pause or Reassign a handoff from the `…` menu of its progress row. Jump to the newest message.
   - [PR #97](https://github.com/AdamAbd/duckbot/pull/97) (merged later) removes `Approve` from the docked Approval of a Routine change.
   - Open Work (Work Panel) and More (Bot Panel). The Work Panel shows the current step, the time, and the computer. It stops work, and it shows the activity of one day ([#64]). The Bot Identity shows the active Model and also opens the Bot Panel. Each Bot keeps its own draft.
 - **Recovery today:**
@@ -157,7 +157,7 @@ These rules apply to all groups today:
 - **Missing states:**
   - Failed message that keeps the text, load error above saved messages, Not found page, loading, and offline: [#48].
   - Thread load error. Today each error shows `This thread is gone.`: [#48].
-  - Bot Tint and handoff progress: [#49]. Attached files: [#51]. Message actions: [#52].
+  - Bot Tint and handoff progress: done in [#49]. Attached files: [#51]. Message actions: [#52].
 
 ### 08 · Tasks
 

@@ -18,6 +18,8 @@ export interface TeamPort {
     runId: string;
     threadId: string;
   }): Promise<{ status: "started" | "refused"; message: string; delegationId?: string }>;
+  /** The name of a Bot for the step label, so the User sees where the work goes. */
+  nameOf?(ref: string): string;
   /** The Bots this Bot can reach (for the tool description and errors). */
   listBots(): Promise<Array<{ slug: string; name: string; description: string }>>;
   /** Post a new Thread (or a reply) in a Channel this Bot is a member of. */
@@ -54,6 +56,7 @@ const ReportInput = z.object({
 });
 
 export function teamTools(port: TeamPort): HarnessTool[] {
+  const nameOf = (ref: string) => port.nameOf?.(ref) ?? ref;
   const tools: Array<HarnessTool<any>> = [
     {
       name: "delegate_task",
@@ -62,7 +65,7 @@ export function teamTools(port: TeamPort): HarnessTool[] {
       source: "builtin",
       inputSchema: DelegateInput,
       actionClass: "read",
-      label: (i: z.infer<typeof DelegateInput>) => `Handing the task to ${i.bot}`,
+      label: (i: z.infer<typeof DelegateInput>) => `Handing the task to ${nameOf(i.bot)}`,
       execute: async (input: z.infer<typeof DelegateInput>, ctx) =>
         port.delegate({ kind: "task", bot: input.bot, text: input.task, runId: ctx.runId, threadId: ctx.threadId }),
     },
@@ -73,7 +76,7 @@ export function teamTools(port: TeamPort): HarnessTool[] {
       source: "builtin",
       inputSchema: MessageInput,
       actionClass: "read",
-      label: (i: z.infer<typeof MessageInput>) => `Asking ${i.bot}`,
+      label: (i: z.infer<typeof MessageInput>) => `Asking ${nameOf(i.bot)}`,
       execute: async (input: z.infer<typeof MessageInput>, ctx) =>
         port.delegate({
           kind: "message",

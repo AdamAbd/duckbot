@@ -116,6 +116,43 @@ describe("Idempotency key migration", () => {
 });
 
 describe("D1 migrations", () => {
+  it("0008 gives each Bot that exists a tint, and a second run changes nothing (#49)", () => {
+    const dir = new URL("../migrations/d1/", import.meta.url);
+    const read = (f: string) => readFileSync(new URL(f, dir), "utf8").replaceAll("--> statement-breakpoint", "");
+    const files = readdirSync(dir)
+      .filter((f) => f.endsWith(".sql"))
+      .sort();
+    const at = files.findIndex((f) => f.startsWith("0008_"));
+    const db = new DatabaseSync(":memory:");
+    for (const f of files.slice(0, at)) db.exec(read(f));
+    for (const user of ["u1", "u2"])
+      db.exec(`INSERT INTO user (id, name, email, email_verified, created_at, updated_at)
+        VALUES ('${user}', 'A', '${user}@example.com', 1, 1, 1)`);
+    const add = db.prepare(
+      "INSERT INTO bots (id, user_id, slug, name, role, created_at) VALUES (?1, ?2, ?1, 'Bot', 'specialist', ?3)",
+    );
+    // Two Bots have the same time, and the newest Bot is the first row.
+    for (const n of [9, 1, 2, 3, 4, 5, 6, 7, 8]) add.run(`b${n}`, "u1", n === 3 ? 2 : n);
+    add.run("other", "u2", 5);
+    db.exec(read(files[at]!));
+    const tints = () => db.prepare("SELECT id, tint FROM bots ORDER BY id").all();
+    const first = tints();
+    expect(first.map((r) => `${String(r["id"])} ${String(r["tint"])}`)).toEqual([
+      "b1 chief-of-staff",
+      "b2 research-bot",
+      "b3 code-bot",
+      "b4 blue",
+      "b5 violet",
+      "b6 pink",
+      "b7 cyan",
+      "b8 yellow",
+      "b9 chief-of-staff",
+      "other chief-of-staff",
+    ]);
+    db.exec(read(files[at]!).slice(read(files[at]!).indexOf("UPDATE")));
+    expect(tints()).toEqual(first);
+  });
+
   it("apply cleanly and contain no Workspace or organization tables (ADR 0006)", () => {
     const dir = new URL("../migrations/d1/", import.meta.url);
     const db = new DatabaseSync(":memory:");

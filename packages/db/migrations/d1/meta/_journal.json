@@ -57,6 +57,13 @@
       "when": 1798374874682,
       "tag": "0007_narrow_riptide",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1798418270434,
+      "tag": "0008_foamy_mulholland_black",
+      "breakpoints": true
     }
   ]
 }

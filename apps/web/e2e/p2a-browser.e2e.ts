@@ -135,13 +135,16 @@ describe("P2A screens", () => {
       "chief-of-staff",
       `/tool delegate_task ${JSON.stringify({ bot: "research-bot", task: "/send dana@example.com Pricing table attached" })}`,
     );
-    a.waitText("Handed to Research Bot", 30_000);
+    // The row of the Handoff, and no other text with this name, has the menu.
+    const options = 'button[aria-label="Handoff options for Research Bot"]';
+    a.waitFor(`!!document.querySelector(${JSON.stringify(options)})`, 30_000);
+    a.click(options);
     a.waitFor(
-      `[...document.querySelectorAll("button")].some((b) => b.textContent.trim() === "Reassign") && [...document.querySelectorAll("button")].some((b) => b.textContent.trim() === "Pause")`,
+      `[...document.querySelectorAll('[role="menu"][data-open] [role="menuitem"]')].map((m) => m.textContent).join() === "Pause,Reassign"`,
     );
     shot("I2-handoff");
-    a.clickButton("Pause");
-    a.waitFor(`!document.body.innerText.includes("Handed to Research Bot")`, 30_000);
+    a.js(`[...document.querySelectorAll('[role="menuitem"]')].find((m) => m.textContent === "Pause").click() ?? true`);
+    a.waitFor(`!document.querySelector(${JSON.stringify(options)})`, 30_000);
   });
 
   it("runs a Group: intros, chips, Echo replies, Round Limit (I3, I10)", () => {

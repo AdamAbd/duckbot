@@ -1,7 +1,7 @@
-import { botAgentName, userHubName, type Bot } from "@duckbot/domain";
+import { botAgentName, BotTint, userHubName, type Bot } from "@duckbot/domain";
 import type { BotAgent, UserHub } from "@duckbot/harness";
 import { getAgentByName } from "agents";
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { db, schema } from "./db";
 import { env } from "./env";
 
@@ -24,9 +24,24 @@ export function toBot(row: BotRow): Bot {
     description: row.description,
     status: row.status,
     character: row.character,
+    // Without a saved tint, each Surface still shows the same one.
+    tint: row.tint ?? BotTint.options[0],
     createdAt: row.createdAt.toISOString(),
     lastReplyPreview: row.lastMessageText,
   };
+}
+
+/**
+ * The Bot Tint that the Bots of this User use least, for the INSERT of a new Bot. It is a part of that
+ * statement: D1 runs one write at a time, so two new Bots at the same time also get two tints.
+ * A Bot without a saved tint shows the first tint, so it counts there.
+ */
+export function leastUsedTint(userId: string) {
+  return sql<BotTint>`(
+    SELECT palette.value FROM json_each(${JSON.stringify(BotTint.options)}) AS palette
+    LEFT JOIN bots AS own ON coalesce(own.tint, ${BotTint.options[0]}) = palette.value AND own.user_id = ${userId} AND own.deleting_at IS NULL
+    GROUP BY palette.key, palette.value ORDER BY count(own.id), palette.key LIMIT 1
+  )`;
 }
 
 /** Without Bots in deletion: for every request, Trigger, and Run they no longer exist. */

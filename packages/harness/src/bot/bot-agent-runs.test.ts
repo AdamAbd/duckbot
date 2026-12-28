@@ -376,6 +376,23 @@ it("stops a Surface Run that continued after an Approval, and no other Run (#50)
   await vi.waitFor(async () => expect(await waiting()).toEqual([]));
 });
 
+it("a stop while an Approval opens leaves nothing to approve (#49)", async () => {
+  const t = setup();
+  const bot = t.boot();
+  await bot.updatePolicy({ preset: "ask-for-changes" });
+  let open!: () => void;
+  const opening = new Promise<void>((resolve) => (open = resolve));
+  const schedule = vi.spyOn(bot as unknown as { scheduleExpiry: () => Promise<void> }, "scheduleExpiry");
+  schedule.mockReturnValue(opening);
+  await bot.startSurfaceRun(groupRun("run_1", "/send bob@example.com hi"));
+  await vi.waitFor(() => expect(schedule).toHaveBeenCalled());
+  expect(await bot.stopSurfaceRun("run_1")).toBe(true);
+  open();
+  await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("stopped"));
+  expect(await bot.listApprovals("pending")).toEqual([]);
+  await vi.waitFor(() => expect(t.groupEvents.filter((e) => e.type === "ended")).toHaveLength(1));
+});
+
 describe("Incoming email in the chat (#67)", () => {
   const email = (n: number, body: string, targetId = "eml_1") => ({
     kind: "email" as const,
