@@ -119,16 +119,16 @@ describe("Limit warnings migration", () => {
 });
 
 describe("App tool class migration (#187)", () => {
-  it("removes the saved classes, so an old `read` cannot permit a tool that is now `destructive`", () => {
+  it("removes only a saved `read`, because the tool can be `destructive` now", () => {
     const db = new DatabaseSync(":memory:");
     const storage = fakeStorage(db);
     const at = botAgentMigrations.findIndex((m) => m.tag === "0011_reclassify_app_tools");
     migrateDurableObject(storage, botAgentMigrations.slice(0, at));
     db.exec(
-      "INSERT INTO app_tool_classes (slug, toolkit, action_class, updated_at) VALUES ('GOOGLEBIGQUERY_APPROVE_QUERY_TEMPLATE', 'googlebigquery', 'read', 1)",
+      "INSERT INTO app_tool_classes (slug, toolkit, action_class, updated_at) VALUES ('GOOGLEBIGQUERY_APPROVE_QUERY_TEMPLATE', 'googlebigquery', 'read', 1), ('GMAIL_CREATE_DRAFT', 'gmail', 'destructive', 1)",
     );
     migrateDurableObject(storage, botAgentMigrations);
-    expect(db.prepare("SELECT slug FROM app_tool_classes").all()).toEqual([]);
+    expect(db.prepare("SELECT slug FROM app_tool_classes").all()).toEqual([{ slug: "GMAIL_CREATE_DRAFT" }]);
   });
 });
 

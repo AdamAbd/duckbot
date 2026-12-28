@@ -1,7 +1,6 @@
 import {
   APP_APPROVAL_TOOL,
   classifyAppTool,
-  toolkitOfSlug,
   decide,
   appName,
   SecretName,
@@ -126,8 +125,9 @@ export function appTools(
   policy: Policy,
   options?: AppToolsOptions,
 ): HarnessTool[] {
+  // Without a search the tags are not known. No App is given here, so the name alone never makes it a `read`.
   const classify = (input: z.infer<typeof UseAppToolInput>): ActionClass =>
-    classes.get(input.slug) ?? classifyAppTool(input.slug, [], toolkitOfSlug(input.slug, config.toolkits));
+    classes.get(input.slug) ?? classifyAppTool(input.slug);
   const label = (input: z.infer<typeof UseAppToolInput>) => `Using ${appName(toolkitOf(input.slug))}`;
   const execute = async (input: z.infer<typeof UseAppToolInput>) => {
     try {

@@ -41,6 +41,10 @@ describe("classifyAppTool (EG-02)", () => {
     ["posthog", "POSTHOG_LIST_AND_MANAGE_PROJECT_FEATURE_FLAGS", null],
     ["hlr_lookup", "HLR_LOOKUP_PAUSE_BATCH", null],
     ["acme", "ACME_FROBNICATE_GET_LIST", null],
+    ["kore_ai", "KORE_AI_SEARCH_AI_INGEST_DATA", null],
+    ["googlecalendar", "GOOGLECALENDAR_CALENDAR_LIST_WATCH", null],
+    ["monday", "MONDAY_GET_MUTATION_COMPLEXITY", null],
+    ["exa", "EXA_BATCH_SEARCH_MONITORS", null],
   ])("%s: %s is no read (#187)", (toolkit, slug, actionClass) => {
     expect(knownAppToolClass(slug, [], toolkit)).toBe(actionClass);
     expect(classifyAppTool(slug, [], toolkit)).toBe("destructive");

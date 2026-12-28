@@ -212,6 +212,8 @@ describe("tools", () => {
     const suggestions = await api.suggestions(BOT, "@", "gm");
     expect(suggestions.find((s) => s.id === "gmail")?.available).toBe(true);
 
+    // The Bot runs an App tool without a question only after a search gives it the class `read`.
+    await turn(send("/app read email"));
     const runId = send("/useapp GMAIL_FETCH_EMAILS {}");
     await turn(runId);
     const text = await lastAssistantText();

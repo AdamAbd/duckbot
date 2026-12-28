@@ -21,13 +21,24 @@ const AREAS = new RegExp(
   ].join("|")})(_+|$))*$`,
 );
 
+/** The name says that these tools read, but the vendor says that they change data. */
+const NOT_READ: ReadonlySet<string> = new Set([
+  "ASHBY_GET_REFERRAL_FORM", // makes the form when it is absent
+  "CANVAS_GET_UPLOADED_MEDIA_FOLDER_FOR_USER", // makes the folder when it is absent
+  "CLICKSEND_GET_LISTS_IMPORT", // imports contacts
+  "EXA_BATCH_SEARCH_MONITORS", // pauses or deletes monitors
+  "FLY_CHECK_JOBS", // runs any GraphQL
+  "MEMOCORE_MCP_READ_INBOX", // marks messages as read
+  "SHORT_IO_GET_LINK_TWEETBOT", // makes a link
+]);
+
 /**
  * True only when the name says that the tool reads and does nothing else. It needs the App, because
  * the name of an App can have a read verb too: `HLR_LOOKUP_PAUSE_BATCH` is `Pause batch` of `hlr_lookup`.
  */
 function namesRead(slug: string, toolkit: string | undefined): boolean {
   const prefix = `${toolkit?.toUpperCase()}_`;
-  if (!toolkit || !slug.startsWith(prefix)) return false;
+  if (!toolkit || !slug.startsWith(prefix) || NOT_READ.has(slug)) return false;
   const action = slug.slice(prefix.length);
   const at = action.search(READ_VERB);
   if (at < 0 || !AREAS.test(action.slice(0, at))) return false;
@@ -36,13 +47,17 @@ function namesRead(slug: string, toolkit: string | undefined): boolean {
   if (verb === "CHECK" && (next === "IN" || next === "OUT")) return false;
   // `GOOGLEBIGQUERY_QUERY` can do anything that the query says.
   if (verb === "QUERY" && ((at === 0 && !next) || /(^|_)(SQL|GRAPHQL|CYPHER)(_|$)/.test(action))) return false;
+  // `Search AI` is a product: `KORE_AI_SEARCH_AI_INITIATE_TRAINING`.
+  if (verb === "SEARCH" && next === "AI") return false;
+  // `CALENDAR_LIST_WATCH` makes a notification channel, and `GET_MUTATION_COMPLEXITY` runs the mutation.
+  if (/_(INITIATE|SUBMIT|MUTATION)(_|$)|_(WATCH|APPROVE|REJECT)$/.test(action)) return false;
   // `LIST_AND_MANAGE_FLAGS`: the second verb must also read.
   if (next === "AND" || next === "OR" || next === "THEN") return second !== undefined && READ_VERB.test(second);
   return true;
 }
 
-/** The App of a slug: the longest toolkit that the slug starts with. */
-export function toolkitOfSlug(slug: string, toolkits: ReadonlyArray<string> = []): string | undefined {
+/** The App of a slug: the longest of these names that the slug starts with. */
+export function toolkitOfSlug(slug: string, toolkits: ReadonlyArray<string>): string | undefined {
   return toolkits
     .filter((t) => t !== "" && slug.toUpperCase().startsWith(`${t.toUpperCase()}_`))
     .sort((a, b) => b.length - a.length)[0];
@@ -59,8 +74,8 @@ export function toolkitOfSlug(slug: string, toolkits: ReadonlyArray<string> = []
  *
  * `read` needs more, because Policy can permit it without a question. The read verb must be the first
  * word after the App, or come after known areas of the App. `APPROVE_QUERY_TEMPLATE` starts with an
- * unknown verb, so it is not a read. If you make a rule stricter, also empty `app_tool_classes` with a
- * `BotAgent` migration: each Bot keeps the classes that it found there.
+ * unknown verb, so it is not a read. If you make a rule stricter, also remove the less strict rows of
+ * `app_tool_classes` with a `BotAgent` migration: each Bot keeps the classes that it found there.
  */
 export function classifyAppTool(slug: string, tags: ReadonlyArray<string> = [], toolkit?: string): ActionClass {
   return knownAppToolClass(slug, tags, toolkit) ?? "destructive";

@@ -44,7 +44,7 @@ Run these steps only when you are told to deploy. `cf` must be logged in.
 
 M7 notes:
 
-- D1 migration `0003_mcp_oauth` adds the OAuth tables of the MCP Control Plane. The `BotAgent` migrations `0005_task_thread`, `0006_run_task`, `0008_approval_desk`, `0009_lovely_stryfe` (reactions), `0010_classy_scarecrow` (problem of a Turn), and `0011_reclassify_app_tools` (removes the saved Action Class of each App tool) run by themselves in each Durable Object.
+- D1 migration `0003_mcp_oauth` adds the OAuth tables of the MCP Control Plane. The `BotAgent` migrations `0005_task_thread`, `0006_run_task`, `0008_approval_desk`, `0009_lovely_stryfe` (reactions), and `0010_classy_scarecrow` (problem of a Turn) run by themselves in each Durable Object. The `BotAgent` migration `0011_reclassify_app_tools` does the same. It removes each saved `read` of an App tool.
 - `DUCKBOT_PUBLIC_URL` also sets the MCP Control Plane resource (`<origin>/mcp`) and token issuer (`<origin>/api/auth`). Access tokens are bound to these values. Do not change the origin after agents connect: they must connect again.
 - No new binding and no new secret. The token signing keys are in D1 (`jwks`), encrypted with `BETTER_AUTH_SECRET`.
 
