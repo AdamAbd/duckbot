@@ -117,7 +117,6 @@ async function archiveIndex(response: Response) {
 }
 
 type ReviewOptions = SkillSourceOptions & {
-  updatesCommitSha?: string | null;
   /** For an installed Skill: only this folder. Without it, a short name can find a folder below another one. */
   exactPath?: boolean;
   now?: () => number;
@@ -199,33 +198,33 @@ async function fetchSkillReview(
   let [owner, repo] = input.repo.split("/") as [string, string];
   if ([owner, repo, input.ref].some((part) => part === "." || part === ".."))
     throw new SkillSourceError("Invalid GitHub link", 400);
+  const request = (url: string) => f(url, { headers, signal: AbortSignal.timeout(15000) });
   const check = (res: Response) => {
     if (res.status === 403 || res.status === 429) throw new RateLimit("GitHub limited requests. Try again later.", 502);
     if (res.status === 404) throw new SkillSourceError("Skill repository or path not found", 404);
     if (!res.ok) throw new SkillSourceError(`GitHub request failed (${res.status})`, 502);
     return res;
   };
-  const get = async (url: string) => check(await f(url, { headers, signal: AbortSignal.timeout(15000) }));
+  const get = async (url: string) => check(await request(url));
+  // The User must see the repository that the files come from, also when it moved on GitHub.
+  const follow = (address: string | null | undefined) => {
+    const now = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)(?:\/|$)/.exec(address ?? "");
+    if (now && `${now[1]}/${now[2]}`.toLowerCase() !== input.repo.toLowerCase()) [owner, repo] = [now[1]!, now[2]!];
+  };
 
   const givenRef = input.ref && input.ref !== "HEAD" ? input.ref : null;
   const ref = encodeURIComponent(givenRef ?? "HEAD");
   let sha: string;
   let entries: TreeEntry[];
   try {
-    const response = await f(`${api}/repos/${owner}/${repo}/commits/${ref}`, {
-      headers,
-      signal: AbortSignal.timeout(15000),
-    });
+    const response = await request(`${api}/repos/${owner}/${repo}/commits/${ref}`);
     // GitHub answers 422 for a branch or tag that is not there. Never use another branch instead.
     if (response.status === 422 && givenRef)
       throw new SkillSourceMissingError(`GitHub has no branch or tag "${givenRef}" in ${input.repo}.`);
     if (response.status === 404) throw new SkillSourceMissingError();
     const commit = (await check(response).json()) as { sha: string; html_url?: string };
     sha = commit.sha;
-    // GitHub sends the request on when a repository moved. The User must see the repository that the files come from.
-    const moved = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/commit\//.exec(commit.html_url ?? "");
-    if (moved && `${moved[1]}/${moved[2]}`.toLowerCase() !== input.repo.toLowerCase())
-      [owner, repo] = [moved[1]!, moved[2]!];
+    follow(commit.html_url);
     if (!/^[0-9a-f]{40}$/.test(sha)) throw new SkillSourceError("GitHub returned no commit SHA", 502);
     if (options.known?.includes(sha)) return null;
     const tree = (await (await get(`${api}/repos/${owner}/${repo}/git/trees/${sha}?recursive=1`)).json()) as {
@@ -237,6 +236,15 @@ async function fetchSkillReview(
     entries = tree.tree;
   } catch (error) {
     if (!(error instanceof RateLimit) || options.token || options.apiUrl) throw error;
+    // The archive of a repository that moved comes from the old address. Only its page tells the new one.
+    const page = await f(`https://github.com/${owner}/${repo}`, {
+      method: "HEAD",
+      redirect: "manual",
+      signal: AbortSignal.timeout(15000),
+    });
+    if (page.status === 404) throw new SkillSourceMissingError();
+    if (page.status >= 300 && page.status < 400) follow(page.headers.get("location"));
+    else if (!page.ok) throw error;
     ({ sha, entries } = await archiveIndex(
       await f(`https://codeload.github.com/${owner}/${repo}/zip/${ref}`, {
         redirect: "error",
@@ -315,7 +323,7 @@ async function fetchSkillReview(
       commitSha: sha,
       files: reviewFiles,
       actionClasses: skillActionClasses(reviewFiles, declared.length > 0 ? declared : ["read"]),
-      updatesCommitSha: options.updatesCommitSha ?? null,
+      updatesCommitSha: null,
       replacesSource: null,
       changes: null,
       expiresAt: new Date(now() + SKILL_REVIEW_TTL_MS).toISOString(),
@@ -324,9 +332,9 @@ async function fetchSkillReview(
   };
 }
 
-/** R2 key prefix of one pinned Skill version. */
+/** A new R2 key prefix for one installation. The same commit can come from another folder or repository. */
 export function skillR2Prefix(userId: string, slug: string, sha: string): string {
-  return `skills/${userId}/${slug}/${sha}/`;
+  return `skills/${userId}/${slug}/${sha}-${crypto.randomUUID()}/`;
 }
 
 /** Leading `/slug` of a User message (Composer `/` Skill invocation), or null. */

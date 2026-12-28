@@ -86,7 +86,7 @@ export const queryKeys = {
   mcp: ["mcp"] as const,
   skills: ["skills"] as const,
   skillChecks: ["skills", "checks"] as const,
-  skillFile: (slug: string, commitSha: string, path: string) => ["skills", "file", slug, commitSha, path] as const,
+  skillFile: (slug: string, installedAt: string, path: string) => ["skills", "file", slug, installedAt, path] as const,
   memory: (bot: string) => ["bots", bot, "memory"] as const,
   profile: (bot: string) => ["bots", bot, "memory", "profile"] as const,
   proposals: (bot: string, status?: string) => ["bots", bot, "memory", "proposals", status ?? "all"] as const,
@@ -947,10 +947,11 @@ export function useSkillChecks() {
   });
 }
 
-export function useSkillFile(slug: string, commitSha: string, path: string, { enabled = true } = {}) {
+/** `installedAt`: the files change only with an installation. The same commit can come from another folder. */
+export function useSkillFile(slug: string, installedAt: string, path: string, { enabled = true } = {}) {
   const api = useApiClient();
   return useAuthQuery({
-    queryKey: queryKeys.skillFile(slug, commitSha, path),
+    queryKey: queryKeys.skillFile(slug, installedAt, path),
     queryFn: () => api.readSkillFile(slug, path),
     enabled,
     staleTime: Infinity,

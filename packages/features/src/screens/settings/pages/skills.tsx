@@ -295,7 +295,7 @@ const skillPrompts = (slug: string) => [
 const isManifest = (path: string) => path.toLowerCase() === "skill.md";
 
 function InstalledFile({ skill, path }: { skill: Skill; path: string }) {
-  const file = useSkillFile(skill.slug, skill.commitSha, path);
+  const file = useSkillFile(skill.slug, skill.installedAt, path);
   if (failedToLoad(file))
     return (
       <InlineEmpty title="The file did not load">
@@ -334,7 +334,7 @@ export function SkillPage({
   const [removing, setRemoving] = useState(false);
   const skill = skills.data?.find((s) => s.slug === slug);
   const manifest = skill?.files.find((f) => isManifest(f.path));
-  const text = useSkillFile(slug, skill?.commitSha ?? "", manifest?.path ?? "", { enabled: !!manifest }).data?.content;
+  const text = useSkillFile(slug, skill?.installedAt ?? "", manifest?.path ?? "", { enabled: !!manifest }).data?.content;
 
   // After a failed refresh, the Skills that are on the page stay.
   if (failedToLoad(skills)) return <NotLoaded onRetry={() => skills.refetch()} />;

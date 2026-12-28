@@ -282,6 +282,22 @@ describe("installed Skills", () => {
     expect(await installSkill("user_1", lastPayload(), true)).toMatchObject({ repo: input.repo, path: input.path });
   });
 
+  it("keeps the installed files until the new ones are complete, also at the same commit", async () => {
+    const files = { "demo/SKILL.md": manifest("one"), "more/demo/SKILL.md": manifest("two") };
+    fakeGitHub({ "acme/skills@HEAD": { sha: NEW, files } });
+    await reviewSkillUpdate("user_1", "demo");
+    await installSkill("user_1", lastPayload());
+    const installed = new Map(r2);
+    await reviewSkill("user_1", { source: "github", repo: "acme/skills", path: "more/demo" });
+    const put = vi.spyOn(R2, "put").mockRejectedValueOnce(new Error("offline"));
+    await expect(installSkill("user_1", lastPayload(), true)).rejects.toThrow("offline");
+    put.mockRestore();
+    expect(r2).toEqual(installed);
+    await installSkill("user_1", lastPayload(), true);
+    expect([...r2.values()]).toEqual([manifest("two")]);
+    expect([...r2.keys()]).not.toEqual([...installed.keys()]);
+  });
+
   it("refuses a review when the source of the installed Skill changed after it, also at the same commit", async () => {
     fakeGitHub({ "acme/skills@HEAD": { sha: NEW, files: other } });
     await reviewSkillUpdate("user_1", "demo");
