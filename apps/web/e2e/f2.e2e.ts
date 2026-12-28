@@ -414,7 +414,8 @@ describe("Settings (lanes G, H)", () => {
     fill("Composio key", "ck-e2e-fake-rejected-0001");
     click("button", "Save and continue");
     // The fake Composio runs in this process, so the checks must not wait in the page.
-    await until(() => snapshot().includes("Composio did not accept this key"), 30_000);
+    // `snapshot` has only controls, so it does not have this text.
+    await until(() => ab("get", "text", "body").includes("Composio did not accept this key"), 30_000);
     const names = () => (api("GET", "/api/vault/secrets").json as Array<{ name: string }>).map((secret) => secret.name);
     expect(names()).not.toContain("COMPOSIO_API_KEY");
     expect(ab("get", "html", "body")).not.toContain("ck-e2e-fake-rejected-0001");
