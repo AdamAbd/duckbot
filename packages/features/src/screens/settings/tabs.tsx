@@ -12,7 +12,7 @@ import { ComputersPage } from "./pages/computers";
 import { AddMcpPage, McpReviewPage } from "./pages/mcp";
 import { ModelsPage } from "./pages/models";
 import { ProviderPage } from "./pages/provider";
-import { AddSkillPage, SkillReviewPage, SkillsPage, skillReviewKey } from "./pages/skills";
+import { AddSkillPage, SkillPage, SkillReviewPage, SkillsPage, skillReviewKey } from "./pages/skills";
 import { UsagePage } from "./pages/usage";
 import { VaultPage } from "./pages/vault";
 import { useCached, type SettingsPage, type SettingsParams, type SettingsTab } from "./settings-tab";
@@ -73,7 +73,8 @@ function McpTitle({ params }: { params: SettingsParams }) {
 }
 
 function SkillReviewTitle({ params }: { params: SettingsParams }) {
-  return useQueryClient().getQueryData<SkillReview>(skillReviewKey(params["review"]!))?.name ?? "Review";
+  const slug = params["skill"] ?? params["review"]!;
+  return useQueryClient().getQueryData<SkillReview>(skillReviewKey(slug))?.name ?? "Review";
 }
 
 const PairDescription = () =>
@@ -258,8 +259,41 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     useStatus: useSkillsStatus,
     pages: [
       {
-        Page: ({ open }) => (
-          <SkillsPage onAdd={() => open({ add: "skill" })} onReview={(review) => open({ add: "skill", review })} />
+        reads: ["q"],
+        fill: true,
+        Page: ({ params, open }) => (
+          <SkillsPage
+            q={params["q"] ?? ""}
+            onQueryChange={(q) => open({ q }, { replace: true })}
+            onAdd={() => open({ add: "skill" })}
+            onOpen={(skill) => open({ skill })}
+            onReview={(review) => open({ add: "skill", review })}
+            onReviewUpdate={(skill) => open({ skill, review: "update" })}
+          />
+        ),
+      },
+      {
+        when: { skill: true, review: "update" },
+        title: SkillReviewTitle,
+        description: "Check what changed before you update it.",
+        back: ({ skill }) => ({ skill: skill! }),
+        Page: ({ params, open }) => (
+          <SkillReviewPage
+            slug={params["skill"]!}
+            onRestart={() => open({ add: "skill" }, { replace: true })}
+            onInstalled={() => open({ skill: params["skill"]! }, { replace: true })}
+          />
+        ),
+      },
+      {
+        when: { skill: true },
+        Page: ({ params, open }) => (
+          <SkillPage
+            key={params["skill"]}
+            slug={params["skill"]!}
+            onReview={(skill) => open({ skill, review: "update" })}
+            onLeave={() => open({}, { replace: true })}
+          />
         ),
       },
       {

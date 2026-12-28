@@ -419,6 +419,8 @@ export function createApiClient(options: ApiClientOptions) {
 
     // ---- Skills ----
     listSkills: () => call("listSkills"),
+    listSkillUpdates: () => call("listSkillUpdates"),
+    readSkillFile: (slug: string, path: string) => call("readSkillFile", { params: { slug }, query: { path } }),
     reviewSkill: (body: RouteBody<"reviewSkill">) => call("reviewSkill", { body }),
     installSkill: (body: RouteBody<"installSkill">) => call("installSkill", { body }),
     reviewSkillUpdate: (slug: string) => call("reviewSkillUpdate", { params: { slug } }),

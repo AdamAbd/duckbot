@@ -257,9 +257,11 @@ export function CatalogCard({
 }: CatalogCardProps) {
   const inner = (
     <>
-      <span className="flex size-10 shrink-0 items-center justify-center rounded-full border border-border bg-card shadow-solid-card">
-        {media}
-      </span>
+      {media === undefined ? null : (
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-full border border-border bg-card shadow-solid-card">
+          {media}
+        </span>
+      )}
       <span className="flex min-w-0 flex-1 flex-col text-left text-sm">
         <span className="truncate font-medium text-foreground">{title}</span>
         {description ? <span className={cn("line-clamp-2", TONE[tone])}>{description}</span> : null}

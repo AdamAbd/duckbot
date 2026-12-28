@@ -234,9 +234,11 @@ export function CatalogCard({
 }: CatalogCardProps) {
   const inner = (
     <>
-      <View className="size-10 shrink-0 items-center justify-center rounded-full border border-border bg-card">
-        {media}
-      </View>
+      {media === undefined ? null : (
+        <View className="size-10 shrink-0 items-center justify-center rounded-full border border-border bg-card">
+          {media}
+        </View>
+      )}
       <View className="min-w-0 flex-1">
         <Text numberOfLines={1} className="font-medium">
           {title}

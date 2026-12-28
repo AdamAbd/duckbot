@@ -1,20 +1,5 @@
-import {
-  useApp,
-  useApps,
-  useAppsWebhook,
-  useBots,
-  usePlatform,
-  useRoutines,
-  useSecrets,
-  useSettingsOfBots,
-} from "@duckbot/data";
-import {
-  COMPOSIO_WEBHOOK_SECRET_NAME,
-  type AppConnection,
-  type AppDetails,
-  type AppToolGroup,
-  type Bot,
-} from "@duckbot/domain";
+import { useApp, useApps, useAppsWebhook, usePlatform, useRoutines, useSecrets } from "@duckbot/data";
+import { COMPOSIO_WEBHOOK_SECRET_NAME, type AppConnection, type AppDetails, type AppToolGroup } from "@duckbot/domain";
 import {
   Box,
   Button,
@@ -26,8 +11,6 @@ import {
   DuckAvatar,
   Icon,
   InlineEmpty,
-  ListCard,
-  ListRow,
   ListSection,
   LogoTile,
   Text,
@@ -35,14 +18,11 @@ import {
   toast,
   type ListSectionItem,
 } from "@duckbot/ui";
-import { ArrowRight, Ellipsis, ExternalLink } from "lucide-react";
-import { useRef, useState } from "react";
+import { Ellipsis, ExternalLink } from "lucide-react";
+import { useState } from "react";
 import { ACTION_CLASS_LABELS } from "../../bot/policy-model";
-import { botCharacter } from "../../bots/contacts";
-import { useGiveFirstPrompt } from "../../chat/first-prompt";
 import { appPrompts } from "../app-prompts";
 import { appLogo, relativeDay } from "../catalog";
-import { useOverlayNavigation } from "../navigation";
 import { LoadingRows, RetryButton } from "../parts";
 import {
   COMPOSIO_HOST,
@@ -53,19 +33,7 @@ import {
   useConnectFlow,
   useSyncConnections,
 } from "./app-connect";
-
-/** The Bots that can use one App: it is on for a Bot until the User turns it off. */
-function useBotsWithApp(toolkit: string) {
-  const bots = useBots();
-  const list = bots.data ?? [];
-  const settings = useSettingsOfBots(list.map((b) => b.slug));
-  return {
-    bots: list.filter((_, i) => settings[i]?.data && !settings[i].data.disabledApps.includes(toolkit)),
-    isPending: bots.isPending || settings.some((s) => s.isPending),
-    isError: bots.isError || settings.some((s) => s.isError),
-    retry: () => Promise.all([bots.refetch(), ...settings.filter((s) => s.isError).map((s) => s.refetch())]),
-  };
-}
+import { Prompts, UsedBy, useBotsWith, usePromptChat } from "./detail-parts";
 
 const toolCount = (n: number) => `${n} ${n === 1 ? "tool" : "tools"}`;
 
@@ -128,59 +96,6 @@ function Example({ prompt }: { prompt: string }) {
         </Text>
       </Box>
     </Box>
-  );
-}
-
-function Prompts({ prompts, onStart }: { prompts: readonly string[]; onStart: (prompt: string) => void }) {
-  return (
-    <Box className="rounded-surface bg-muted p-4">
-      <ListCard>
-        {prompts.map((prompt) => (
-          <ListRow key={prompt} title={prompt} value={<Icon as={ArrowRight} />} onSelect={() => onStart(prompt)} />
-        ))}
-      </ListCard>
-    </Box>
-  );
-}
-
-function UsedBy({
-  legend,
-  used,
-  onOpen,
-}: {
-  legend: string;
-  used: ReturnType<typeof useBotsWithApp>;
-  onOpen: (bot: Bot) => void;
-}) {
-  if (used.isPending)
-    return (
-      <ListSection legend={legend}>
-        <LoadingRows rows={1} />
-      </ListSection>
-    );
-  if (used.isError)
-    return (
-      <InlineEmpty title="Bots did not load">
-        <RetryButton onRetry={used.retry} />
-      </InlineEmpty>
-    );
-  if (used.bots.length === 0)
-    return (
-      <ListSection legend={legend}>
-        <Text className="text-sm text-muted-foreground">No Bot uses it. Turn it on in the Apps page of a Bot.</Text>
-      </ListSection>
-    );
-  return (
-    <ListSection
-      legend={legend}
-      items={used.bots.map((bot) => ({
-        id: bot.id,
-        media: <DuckAvatar character={botCharacter(bot)} size={20} />,
-        title: bot.name,
-        chevron: true,
-        onSelect: () => onOpen(bot),
-      }))}
-    />
   );
 }
 
@@ -290,13 +205,11 @@ export function AppDetailsPage({
 }) {
   const apps = useApps();
   const details = useApp(toolkit);
-  const used = useBotsWithApp(toolkit);
-  const nav = useOverlayNavigation();
+  const used = useBotsWith((settings) => !settings.disabledApps.includes(toolkit));
+  const chat = usePromptChat(used);
   const platform = usePlatform();
-  const giveFirstPrompt = useGiveFirstPrompt();
   const flow = useConnectFlow(apps.data);
   const [disconnecting, setDisconnecting] = useState<AppConnection | null>(null);
-  const started = useRef(false);
   useSyncConnections(apps.data, flow.waiting !== null);
 
   if (apps.isPending) return <LoadingRows rows={4} />;
@@ -314,15 +227,7 @@ export function AppDetailsPage({
   const connection = apps.data.connections.find((c) => c.toolkit === toolkit);
   const connected = connection?.status === "connected";
   const prompts = appPrompts(app);
-  const chief = used.bots.find((b) => b.role === "chief-of-staff");
-  // Another Bot gets the prompt only when all settings say that the Chief of Staff cannot use the App.
-  const bot = chief ?? (used.isPending || used.isError ? undefined : used.bots[0]);
-  const openChat = (prompt?: string) => {
-    if (!bot || started.current) return;
-    started.current = true;
-    if (prompt) giveFirstPrompt(bot.slug, prompt);
-    nav.navigate(`/chat/${bot.slug}`);
-  };
+  const { bot, openChat } = chat;
   const waiting = flow.waiting;
   return (
     <Box className="flex flex-col gap-6">
@@ -383,11 +288,7 @@ export function AppDetailsPage({
       {!connected ? <Example prompt={prompts[0]} /> : bot ? <Prompts prompts={prompts} onStart={openChat} /> : null}
       {connection ? <ListSection legend="Account" items={[accountRow(connection)]} /> : null}
       <WhatItCanDo details={details} />
-      <UsedBy
-        legend={connection ? "Used by" : "Bots that can use it"}
-        used={used}
-        onOpen={(b) => nav.navigate(`/chat/${b.slug}?panel=profile&view=apps`)}
-      />
+      <UsedBy legend={connection ? "Used by" : "Bots that can use it"} used={used} view="apps" />
       <TriggerWebhook toolkit={toolkit} onOpenVault={onOpenVault} />
       <ListSection legend="Information" items={information(details.data)} />
       {flow.dialog}

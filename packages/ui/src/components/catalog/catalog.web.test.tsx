@@ -113,3 +113,8 @@ it("a card can open a page and have its own button", () => {
   expect(open).toHaveBeenCalledOnce();
   expect(connect).toHaveBeenCalledOnce();
 });
+
+it("shows a card without a picture", () => {
+  const { container } = render(<CatalogCard title="Weekly report" description="By acme" onSelect={() => {}} />);
+  expect(container.querySelector(".rounded-full")).toBeNull();
+});

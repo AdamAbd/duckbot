@@ -67,6 +67,8 @@ export const queryKeys = {
   appsWebhook: ["apps", "webhook"] as const,
   mcp: ["mcp"] as const,
   skills: ["skills"] as const,
+  skillUpdates: ["skills", "updates"] as const,
+  skillFile: (slug: string, commitSha: string, path: string) => ["skills", "file", slug, commitSha, path] as const,
   memory: (bot: string) => ["bots", bot, "memory"] as const,
   profile: (bot: string) => ["bots", bot, "memory", "profile"] as const,
   proposals: (bot: string, status?: string) => ["bots", bot, "memory", "proposals", status ?? "all"] as const,
@@ -757,6 +759,27 @@ export function useRemoveMcpServer() {
 export function useSkills() {
   const api = useApiClient();
   return useAuthQuery({ queryKey: queryKeys.skills, queryFn: () => api.listSkills() });
+}
+
+/** Newer versions. It is a second request, so a failed check never hides the installed Skills. */
+export function useSkillUpdates() {
+  const api = useApiClient();
+  return useAuthQuery({
+    queryKey: queryKeys.skillUpdates,
+    queryFn: () => api.listSkillUpdates(),
+    staleTime: 30 * 60_000,
+    retry: false,
+  });
+}
+
+export function useSkillFile(slug: string, commitSha: string, path: string, { enabled = true } = {}) {
+  const api = useApiClient();
+  return useAuthQuery({
+    queryKey: queryKeys.skillFile(slug, commitSha, path),
+    queryFn: () => api.readSkillFile(slug, path),
+    enabled,
+    staleTime: Infinity,
+  });
 }
 
 /** Step 1: fetch every file for review (nothing installs yet). */

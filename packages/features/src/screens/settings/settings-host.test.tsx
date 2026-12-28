@@ -138,7 +138,7 @@ describe("SettingsHost", () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(60_000);
       });
-      expect(screen.getByText("This review ended")).toBeTruthy();
+      expect(screen.getByText("Skill review expired")).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Install" })).toBeNull();
     } finally {
       vi.useRealTimers();
@@ -154,10 +154,10 @@ describe("SettingsHost", () => {
         </MemoryNavigation>
       </Providers>,
     );
-    expect(await screen.findByText("This review ended")).toBeTruthy();
+    expect(await screen.findByText("Skill review expired")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Install" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Add Skill" }));
-    await waitFor(() => expect(screen.queryByText("This review ended")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Skill review expired")).toBeNull());
   });
 
   it("opens Vault without a render loop and the header action still works (D13)", async () => {

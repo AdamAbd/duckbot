@@ -26,6 +26,7 @@ import { Route as ApiMeRouteImport } from './routes/api/me'
 import { Route as ApiOnboardingRouteImport } from './routes/api/onboarding'
 import { Route as ApiReportsRouteImport } from './routes/api/reports'
 import { Route as ApiRoutinesRouteImport } from './routes/api/routines'
+import { Route as ApiSkillUpdatesRouteImport } from './routes/api/skill-updates'
 import { Route as ApiSkillsRouteImport } from './routes/api/skills'
 import { Route as ApiTasksRouteImport } from './routes/api/tasks'
 import { Route as ApiUsageRouteImport } from './routes/api/usage'
@@ -99,6 +100,7 @@ import { Route as ApiGroupsGroupWsTicketRouteImport } from './routes/api/groups.
 import { Route as ApiMcpIdRefreshRouteImport } from './routes/api/mcp.$id.refresh'
 import { Route as ApiMcpIdToolsRouteImport } from './routes/api/mcp.$id.tools'
 import { Route as ApiSettingsVendorsVendorRouteImport } from './routes/api/settings.vendors.$vendor'
+import { Route as ApiSkillsSlugFileRouteImport } from './routes/api/skills.$slug.file'
 import { Route as ApiSkillsSlugReviewUpdateRouteImport } from './routes/api/skills.$slug.review-update'
 import { Route as ApiTasksTaskMoveRouteImport } from './routes/api/tasks.$task.move'
 import { Route as ApiTasksTaskReleaseRouteImport } from './routes/api/tasks.$task.release'
@@ -217,6 +219,11 @@ const ApiReportsRoute = ApiReportsRouteImport.update({
 const ApiRoutinesRoute = ApiRoutinesRouteImport.update({
   id: '/api/routines',
   path: '/api/routines',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiSkillUpdatesRoute = ApiSkillUpdatesRouteImport.update({
+  id: '/api/skill-updates',
+  path: '/api/skill-updates',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiSkillsRoute = ApiSkillsRouteImport.update({
@@ -594,6 +601,11 @@ const ApiSettingsVendorsVendorRoute =
     path: '/$vendor',
     getParentRoute: () => ApiSettingsVendorsRoute,
   } as any)
+const ApiSkillsSlugFileRoute = ApiSkillsSlugFileRouteImport.update({
+  id: '/file',
+  path: '/file',
+  getParentRoute: () => ApiSkillsSlugRoute,
+} as any)
 const ApiSkillsSlugReviewUpdateRoute =
   ApiSkillsSlugReviewUpdateRouteImport.update({
     id: '/review-update',
@@ -802,6 +814,7 @@ export interface FileRoutesByFullPath {
   '/api/onboarding': typeof ApiOnboardingRoute
   '/api/reports': typeof ApiReportsRouteWithChildren
   '/api/routines': typeof ApiRoutinesRoute
+  '/api/skill-updates': typeof ApiSkillUpdatesRoute
   '/api/skills': typeof ApiSkillsRouteWithChildren
   '/api/tasks': typeof ApiTasksRouteWithChildren
   '/api/usage': typeof ApiUsageRoute
@@ -875,6 +888,7 @@ export interface FileRoutesByFullPath {
   '/api/mcp/$id/refresh': typeof ApiMcpIdRefreshRoute
   '/api/mcp/$id/tools': typeof ApiMcpIdToolsRoute
   '/api/settings/vendors/$vendor': typeof ApiSettingsVendorsVendorRoute
+  '/api/skills/$slug/file': typeof ApiSkillsSlugFileRoute
   '/api/skills/$slug/review-update': typeof ApiSkillsSlugReviewUpdateRoute
   '/api/tasks/$task/move': typeof ApiTasksTaskMoveRoute
   '/api/tasks/$task/release': typeof ApiTasksTaskReleaseRoute
@@ -928,6 +942,7 @@ export interface FileRoutesByTo {
   '/api/onboarding': typeof ApiOnboardingRoute
   '/api/reports': typeof ApiReportsRouteWithChildren
   '/api/routines': typeof ApiRoutinesRoute
+  '/api/skill-updates': typeof ApiSkillUpdatesRoute
   '/api/skills': typeof ApiSkillsRouteWithChildren
   '/api/tasks': typeof ApiTasksRouteWithChildren
   '/api/usage': typeof ApiUsageRoute
@@ -1001,6 +1016,7 @@ export interface FileRoutesByTo {
   '/api/mcp/$id/refresh': typeof ApiMcpIdRefreshRoute
   '/api/mcp/$id/tools': typeof ApiMcpIdToolsRoute
   '/api/settings/vendors/$vendor': typeof ApiSettingsVendorsVendorRoute
+  '/api/skills/$slug/file': typeof ApiSkillsSlugFileRoute
   '/api/skills/$slug/review-update': typeof ApiSkillsSlugReviewUpdateRoute
   '/api/tasks/$task/move': typeof ApiTasksTaskMoveRoute
   '/api/tasks/$task/release': typeof ApiTasksTaskReleaseRoute
@@ -1055,6 +1071,7 @@ export interface FileRoutesById {
   '/api/onboarding': typeof ApiOnboardingRoute
   '/api/reports': typeof ApiReportsRouteWithChildren
   '/api/routines': typeof ApiRoutinesRoute
+  '/api/skill-updates': typeof ApiSkillUpdatesRoute
   '/api/skills': typeof ApiSkillsRouteWithChildren
   '/api/tasks': typeof ApiTasksRouteWithChildren
   '/api/usage': typeof ApiUsageRoute
@@ -1128,6 +1145,7 @@ export interface FileRoutesById {
   '/api/mcp/$id/refresh': typeof ApiMcpIdRefreshRoute
   '/api/mcp/$id/tools': typeof ApiMcpIdToolsRoute
   '/api/settings/vendors/$vendor': typeof ApiSettingsVendorsVendorRoute
+  '/api/skills/$slug/file': typeof ApiSkillsSlugFileRoute
   '/api/skills/$slug/review-update': typeof ApiSkillsSlugReviewUpdateRoute
   '/api/tasks/$task/move': typeof ApiTasksTaskMoveRoute
   '/api/tasks/$task/release': typeof ApiTasksTaskReleaseRoute
@@ -1183,6 +1201,7 @@ export interface FileRouteTypes {
     | '/api/onboarding'
     | '/api/reports'
     | '/api/routines'
+    | '/api/skill-updates'
     | '/api/skills'
     | '/api/tasks'
     | '/api/usage'
@@ -1256,6 +1275,7 @@ export interface FileRouteTypes {
     | '/api/mcp/$id/refresh'
     | '/api/mcp/$id/tools'
     | '/api/settings/vendors/$vendor'
+    | '/api/skills/$slug/file'
     | '/api/skills/$slug/review-update'
     | '/api/tasks/$task/move'
     | '/api/tasks/$task/release'
@@ -1309,6 +1329,7 @@ export interface FileRouteTypes {
     | '/api/onboarding'
     | '/api/reports'
     | '/api/routines'
+    | '/api/skill-updates'
     | '/api/skills'
     | '/api/tasks'
     | '/api/usage'
@@ -1382,6 +1403,7 @@ export interface FileRouteTypes {
     | '/api/mcp/$id/refresh'
     | '/api/mcp/$id/tools'
     | '/api/settings/vendors/$vendor'
+    | '/api/skills/$slug/file'
     | '/api/skills/$slug/review-update'
     | '/api/tasks/$task/move'
     | '/api/tasks/$task/release'
@@ -1435,6 +1457,7 @@ export interface FileRouteTypes {
     | '/api/onboarding'
     | '/api/reports'
     | '/api/routines'
+    | '/api/skill-updates'
     | '/api/skills'
     | '/api/tasks'
     | '/api/usage'
@@ -1508,6 +1531,7 @@ export interface FileRouteTypes {
     | '/api/mcp/$id/refresh'
     | '/api/mcp/$id/tools'
     | '/api/settings/vendors/$vendor'
+    | '/api/skills/$slug/file'
     | '/api/skills/$slug/review-update'
     | '/api/tasks/$task/move'
     | '/api/tasks/$task/release'
@@ -1562,6 +1586,7 @@ export interface RootRouteChildren {
   ApiOnboardingRoute: typeof ApiOnboardingRoute
   ApiReportsRoute: typeof ApiReportsRouteWithChildren
   ApiRoutinesRoute: typeof ApiRoutinesRoute
+  ApiSkillUpdatesRoute: typeof ApiSkillUpdatesRoute
   ApiSkillsRoute: typeof ApiSkillsRouteWithChildren
   ApiTasksRoute: typeof ApiTasksRouteWithChildren
   ApiUsageRoute: typeof ApiUsageRoute
@@ -1712,6 +1737,13 @@ declare module '@tanstack/react-router' {
       path: '/api/routines'
       fullPath: '/api/routines'
       preLoaderRoute: typeof ApiRoutinesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/skill-updates': {
+      id: '/api/skill-updates'
+      path: '/api/skill-updates'
+      fullPath: '/api/skill-updates'
+      preLoaderRoute: typeof ApiSkillUpdatesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/skills': {
@@ -2224,6 +2256,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/settings/vendors/$vendor'
       preLoaderRoute: typeof ApiSettingsVendorsVendorRouteImport
       parentRoute: typeof ApiSettingsVendorsRoute
+    }
+    '/api/skills/$slug/file': {
+      id: '/api/skills/$slug/file'
+      path: '/file'
+      fullPath: '/api/skills/$slug/file'
+      preLoaderRoute: typeof ApiSkillsSlugFileRouteImport
+      parentRoute: typeof ApiSkillsSlugRoute
     }
     '/api/skills/$slug/review-update': {
       id: '/api/skills/$slug/review-update'
@@ -2904,10 +2943,12 @@ const ApiReportsRouteWithChildren = ApiReportsRoute._addFileChildren(
 )
 
 interface ApiSkillsSlugRouteChildren {
+  ApiSkillsSlugFileRoute: typeof ApiSkillsSlugFileRoute
   ApiSkillsSlugReviewUpdateRoute: typeof ApiSkillsSlugReviewUpdateRoute
 }
 
 const ApiSkillsSlugRouteChildren: ApiSkillsSlugRouteChildren = {
+  ApiSkillsSlugFileRoute: ApiSkillsSlugFileRoute,
   ApiSkillsSlugReviewUpdateRoute: ApiSkillsSlugReviewUpdateRoute,
 }
 
@@ -3033,6 +3074,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiOnboardingRoute: ApiOnboardingRoute,
   ApiReportsRoute: ApiReportsRouteWithChildren,
   ApiRoutinesRoute: ApiRoutinesRoute,
+  ApiSkillUpdatesRoute: ApiSkillUpdatesRoute,
   ApiSkillsRoute: ApiSkillsRouteWithChildren,
   ApiTasksRoute: ApiTasksRouteWithChildren,
   ApiUsageRoute: ApiUsageRoute,

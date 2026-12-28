@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { classifyAppTool } from "./app-tool-class";
+import { skillVersion } from "./tools";
 
 describe("classifyAppTool (EG-02)", () => {
   it.each([
@@ -28,4 +29,14 @@ describe("classifyAppTool (EG-02)", () => {
   ])("%s is %s", (slug, actionClass) => {
     expect(classifyAppTool(slug)).toBe(actionClass);
   });
+});
+
+describe("skillVersion", () => {
+  it.each([
+    ["---\nname: a\nversion: 1.3\n---\nText", "1.3"],
+    ['---\nname: a\nmetadata:\n  version: "v2.0.1"\n---', "2.0.1"],
+    ["---\nname: a\n---\nversion: 9", null],
+    ["---\nversion: <b>x</b>\n---", null],
+    ["version: 1", null],
+  ])("reads only the frontmatter: %j", (text, version) => expect(skillVersion(text)).toBe(version));
 });

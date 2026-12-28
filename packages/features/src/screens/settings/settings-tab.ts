@@ -41,7 +41,7 @@ export interface SettingsPage {
   /** The page fills the modal and scrolls by itself. A page with `Catalog` needs it. */
   fill?: true;
   /** Where Back goes. Default: the first page of the tab. */
-  back?: SettingsParams;
+  back?: SettingsParams | ((params: SettingsParams) => SettingsParams);
   /** The page sets its header action with `useHeaderAction`. */
   Page: ComponentType<SettingsPageProps>;
 }

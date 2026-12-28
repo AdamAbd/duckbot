@@ -115,7 +115,11 @@ export const GROUPS = [
   },
   { id: "17-email-for-bots", name: "Email for Bots", screens: ["email-approval", "email-settings"] },
   { id: "18-usage", name: "Usage", screens: ["usage"] },
-  { id: "19-skills", name: "Skills", screens: ["skills-empty", "installed", "add-skill", "skill-review"] },
+  {
+    id: "19-skills",
+    name: "Skills",
+    screens: ["skills-empty", "installed", "skill-details", "add-skill", "skill-review"],
+  },
   {
     id: "20-bots-and-sharing",
     name: "Bots and sharing",

@@ -335,16 +335,14 @@ These rules apply to all groups today:
 
 [Gap brief](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2478-938501)
 
-- **Routes:** `?settings=skills`, `?settings=skills&add=skill`, `?settings=skills&add=skill&review=<skill>`.
+- **Routes:** `?settings=skills` with `&q=<query>`, `?settings=skills&skill=<skill>` with `&review=update`, `?settings=skills&add=skill`, `?settings=skills&add=skill&review=<skill>`.
 - **Planned routes:**
-  - M23: `?settings=skills&view=installed`, `?settings=skills&skill=<skill>` ([#79]).
-  - M45: `?settings=skills&view=topics`, `?settings=skills&topic=<topic>`, `?settings=skills&q=<query>`, `?settings=skills&add=upload` with `&review=<skill>`.
-- **Actions:** Search or paste a GitHub link. Read the files and the Action Classes, then add the Skill. Check for an update. Remove a Skill.
+  - M45: `?settings=skills&view=installed`, `?settings=skills&view=topics`, `?settings=skills&topic=<topic>`, `?settings=skills&q=<query>`, `?settings=skills&add=upload` with `&review=<skill>`.
+- **Actions:** Search or paste a GitHub link. Read the files and the Action Classes, then add the Skill. Open an installed Skill, start a chat with a prompt, review an update, and remove the Skill.
 - **Recovery today:**
   - `Retry`: the installed list. A wrong link shows its error in the form.
-  - `Expired`: after 1 hour, `This review ended` returns to Add Skill.
+  - `Expired`: after 1 hour, `Skill review expired` returns to Add Skill.
 - **Missing states:**
-  - Installed list and Skill page: [#79].
   - Catalog loading, error, and no result. Safety check in progress, warning, and blocked Skill. Upload errors: M45.
   - Skill that the owner stopped: M48.
 
@@ -488,7 +486,6 @@ When the inventory was made, these questions had no decision and no ticket. Open
 [#76]: https://github.com/AdamAbd/duckbot/issues/76
 [#77]: https://github.com/AdamAbd/duckbot/issues/77
 [#78]: https://github.com/AdamAbd/duckbot/issues/78
-[#79]: https://github.com/AdamAbd/duckbot/issues/79
 [#80]: https://github.com/AdamAbd/duckbot/issues/80
 [#81]: https://github.com/AdamAbd/duckbot/issues/81
 [#82]: https://github.com/AdamAbd/duckbot/issues/82

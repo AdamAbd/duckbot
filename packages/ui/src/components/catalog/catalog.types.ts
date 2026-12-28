@@ -46,7 +46,8 @@ export interface CatalogSectionProps {
 
 /** One card: a round picture, the name, a short text, and one control. */
 export interface CatalogCardProps {
-  media: ReactNode;
+  /** Without it, the card has no picture. A Skill never has one. */
+  media?: ReactNode;
   title: string;
   description?: string;
   /** `destructive` for something that the User must repair. Default `muted`. */

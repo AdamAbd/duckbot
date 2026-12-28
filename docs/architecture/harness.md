@@ -127,8 +127,14 @@ Desktop and web Surfaces use one calm shell:
   - **Own Skills:** `+` has `From GitHub`, `Upload files`, and `Make with a Bot`. On mobile, it opens a drawer.
   - **Details before the installation:** Installs, GitHub stars, safety checks, Action Classes, and files. One failed check removes `Install` and shows the reason.
   - **Installed Skills:** The button at the top right, for example `4 installed`, opens the list. A Skill update is first. The page of an installed Skill shows three prompts, its Bots, files, and version.
+    - **In the current code:** Until the catalog of M45 is available, the Skills tab opens this list.
+    - **Update check:** Duck Bot checks for a newer version when the list or the page of a Skill opens. GitHub gets at most one check for each Skill in 6 hours. After a failure, the next check is after 30 minutes. A failed check changes nothing for the installed Skill. A new commit is an update only if it changes the files of the Skill. The check reads the default branch.
+    - **Review of an update:** `Review` reads the newest version and shows the changed files first. `Update` installs exactly these files, also when a newer version comes in that time. If the installed Skill changed after the review, `Update` does nothing and the User starts a new review.
+    - **Files:** A file shows as plain text: no Markdown, no HTML, and no links. The page shows the first 64,000 characters. It says when a file is longer or is not text.
+    - **Version:** It comes from `version` or `metadata.version` in `SKILL.md`. Without it, the page shows only the commit.
+    - **Remove:** The dialog names the Skill. Bots that used it continue to work without it.
   - **Stopped by Duck Bot:** The owner can stop a dangerous Skill for all Users ([M48](../roadmap/phase-3-admin.md#stop-for-everyone)). The Skill is then first in the list. Its page shows the reason and `Remove`. No Bot loads it, and a reply that needed it says why.
-  - **Planned:** M23 adds the installed list and the details pages. [M45](../roadmap/phase-3-skills.md) adds the catalog, the safety checks, and own Skills. The current code has only a list of installed Skills and installation from GitHub.
+  - **Planned:** [M45](../roadmap/phase-3-skills.md) adds the catalog, the safety checks, and own Skills. The current code has the installed list, the page of each installed Skill, and installation from GitHub.
 - **Bots tab:** The tab opens the catalog of official Bots that Duck Bot makes and tests. The catalog shows no ranking and no number of installs.
   - **Your Bots:** The button at the top right, for example `Your 4 Bots`, opens the Bots and copies of the User. This page has Back.
   - **Catalog:** `Start here` has three picture cards. One section for each topic follows. On mobile, the cards scroll sideways and the search bar is at the bottom.

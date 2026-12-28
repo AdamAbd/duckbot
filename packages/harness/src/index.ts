@@ -55,6 +55,10 @@ export { InfisicalClient, InfisicalError } from "./vault/infisical";
 export { McpClient, McpError } from "./mcp/client";
 export {
   buildSkillReview,
+  readNewerSkill,
+  skillFileChanges,
+  skillFileText,
+  toBase64,
   skillInvocation,
   SkillSourceError,
   skillR2Prefix,

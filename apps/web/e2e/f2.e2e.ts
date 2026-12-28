@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { startF2Servers, type F2Servers } from "./f2-servers";
 
@@ -149,6 +149,24 @@ function api(method: string, path: string, body?: unknown): { status: number; js
     try { json = JSON.parse(text); } catch {}
     return JSON.stringify({ status: r.status, json });
   })().then((s) => JSON.parse(s))`);
+}
+
+/** As `api`, for a request that needs a fake service: the fakes run in this process, so it must not block. */
+async function apiWithFakes(method: string, path: string, body?: unknown): Promise<unknown> {
+  const script = `fetch(${JSON.stringify(path)}, {
+    method: ${JSON.stringify(method)},
+    headers: { "content-type": "application/json" },
+    body: ${body === undefined ? "undefined" : JSON.stringify(JSON.stringify(body))},
+  }).then(async (r) => ({ ok: r.ok, json: await r.json() }))`;
+  const out = await new Promise<string>((resolve, reject) => {
+    const args = ["--session", SESSION, "eval", script];
+    execFile("agent-browser", args, { encoding: "utf8", timeout: 60_000 }, (error, stdout) =>
+      error ? reject(error) : resolve(stdout),
+    );
+  });
+  const answer = JSON.parse(out.trim()) as { ok: boolean; json: unknown };
+  if (!answer.ok) throw new Error(`${method} ${path}: ${JSON.stringify(answer.json)}`);
+  return answer.json;
 }
 
 async function until(fn: () => boolean, timeoutMs = 20_000): Promise<void> {
@@ -443,7 +461,7 @@ describe("Settings (lanes G, H)", () => {
     await foldsWithKeys('[data-testid="skill-review"] [data-slot="collapsible-trigger"]');
     click("button", "Install");
     await until(() => url().endsWith("settings=skills"));
-    await until(() => snapshot().includes('button "Weekly Review options"'));
+    await until(() => /button "Weekly Review By acme/.test(snapshot()));
     const suggestions = api("GET", `/api/bots/${BOT}/suggestions?trigger=%2F`).json as Array<{ id: string }>;
     expect(suggestions.map((s) => s.id)).toContain("weekly-review");
     // The thread stayed mounted under Settings: `/` in the Composer now offers the new Skill.
@@ -458,6 +476,53 @@ describe("Settings (lanes G, H)", () => {
     ab("press", "Enter");
     await until(() => JSON.stringify(api("GET", `/api/bots/${BOT}/messages`).json).includes("/weekly-review plan"));
     await until(() => /"event":"skill\.invoked".*"skill":"weekly-review"/.test(servers.logs()), 30_000);
+  });
+
+  it("shows an update first, installs what its review shows, and removes the Skill", async () => {
+    const reinstall = async () => {
+      const review = await apiWithFakes("POST", "/api/skills/review", {
+        source: "github",
+        repo: "acme/skills",
+        path: "skills/weekly-review",
+      });
+      await apiWithFakes("POST", "/api/skills", { reviewId: (review as { reviewId: string }).reviewId });
+    };
+    const body = () => ab("get", "text", "body");
+    const installed = () => (api("GET", "/api/skills").json as unknown[]).length;
+    // A new installation has no saved answer of an earlier update check.
+    expect(api("DELETE", "/api/skills/weekly-review").status).toBe(200);
+    await reinstall();
+    await fetch(`${servers.fakeUrl}/__fake/skills/release`, { method: "POST" });
+
+    open(`/chat/${BOT}?settings=skills`);
+    await until(() => snapshot().includes('button "Review Weekly Review"'), 30_000);
+    expect(body()).toContain("By acme · Version 1.3");
+    click("button", "Review Weekly Review");
+    await until(() => url().includes("review=update"), 30_000);
+    await until(() => body().includes("Changes one script and one more file"));
+    click("button", "Update");
+    await until(() => url().endsWith("skill=weekly-review"), 30_000);
+    await until(() => body().includes("1.3, commit 89abcde"), 30_000);
+    expect(body()).not.toContain("Update 1.3 is ready");
+    // The file is text on the page.
+    expect(body()).toContain("# Weekly Review");
+
+    const askToRemove = async () => {
+      click("button", "Weekly Review options");
+      await until(() => snapshot().includes('menuitem "Remove"'));
+      click("menuitem", "Remove");
+      await until(() => body().includes("Remove Weekly Review?"));
+    };
+    await askToRemove();
+    click("button", "Cancel");
+    await until(() => !body().includes("Remove Weekly Review?"));
+    expect(installed()).toBe(1);
+    await askToRemove();
+    click("button", "Remove");
+    await until(() => url().endsWith("settings=skills"));
+    await until(() => body().includes("No Skills yet"));
+    expect(installed()).toBe(0);
+    await reinstall();
   });
 });
 
