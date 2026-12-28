@@ -1,7 +1,9 @@
+import { useModelCatalog } from "@duckbot/data";
 import {
   CODING_AGENT_LABELS,
   EFFORT_LABELS,
   nearestEffort,
+  type ModelCatalog,
   type ModelSlot,
   type ModelSlots,
   type SlotAssignment,
@@ -51,8 +53,8 @@ const CARDS: {
   },
 ];
 
-const effortLabel = (value: SlotAssignment) => {
-  const effort = nearestEffort(value.model, value.effort);
+const effortLabel = (value: SlotAssignment, catalog: ModelCatalog) => {
+  const effort = nearestEffort(value.model, value.effort, catalog);
   return effort ? EFFORT_LABELS[effort] : "No effort";
 };
 
@@ -63,7 +65,7 @@ interface Choice {
 }
 
 /** The Model of a card and its options. */
-function slotChoice(slot: ModelSlot, slots: ModelSlots, empty?: string): Choice {
+function slotChoice(slot: ModelSlot, slots: ModelSlots, catalog: ModelCatalog, empty?: string): Choice {
   const { agent, claude, codex } = slots;
   if (slot === "main" && agent) {
     const options =
@@ -83,12 +85,12 @@ function slotChoice(slot: ModelSlot, slots: ModelSlots, empty?: string): Choice 
     return {
       logo: { app: MODEL_LOGOS[value.model.vendor] ?? null, name: vendorLabel(value.model.vendor) },
       name: modelLabel(value.model.model),
-      options: effortLabel(value),
+      options: effortLabel(value, catalog),
     };
   // The Coding Agent never does background work: the Main Model below it does.
   if (slot === "background" && slots.main)
     return agent
-      ? slotChoice("main", { ...slots, agent: undefined })
+      ? slotChoice("main", { ...slots, agent: undefined }, catalog)
       : { name: empty!, options: modelLabel(slots.main.model.model) };
   return { name: slot === "backup" ? empty! : "Choose a model" };
 }
@@ -166,6 +168,7 @@ export interface SlotCardsProps extends Pick<
 /** The three Model Slot cards of Settings and of one Bot. A card opens its picker. */
 export function SlotCards({ slots, used, vendors, open, onOpen, ...picker }: SlotCardsProps) {
   const phone = useIsMobile();
+  const catalog = useModelCatalog();
   // The Bot Panel is narrow, so its cards are always below each other.
   const stacked = phone || used !== undefined;
   const main = slots.main?.model.model;
@@ -173,7 +176,7 @@ export function SlotCards({ slots, used, vendors, open, onOpen, ...picker }: Slo
     <Box className={stacked ? "flex flex-col gap-3" : "flex flex-row items-stretch gap-3"}>
       {CARDS.map((card) => {
         const own = slots[card.slot] ?? (card.slot === "main" ? slots.agent : undefined);
-        const choice = slotChoice(card.slot, used ?? slots, card.empty);
+        const choice = slotChoice(card.slot, used ?? slots, catalog, card.empty);
         const body = (
           <CardBody card={card} choice={used && !own ? { ...choice, options: "Default" } : choice} stacked={stacked} />
         );

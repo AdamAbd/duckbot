@@ -26,3 +26,5 @@ COMPOSIO_API_URL=
 GITHUB_API_URL=
 GITHUB_RAW_URL=
 DESKTOP_FAKE_OAUTH_URL=
+# Remote Model catalog file. Empty = only the snapshot in the build.
+MODEL_CATALOG_URL=

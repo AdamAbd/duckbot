@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { canonicalModelId, Effort, type ModelRef } from "./brain";
+import { canonicalModelId, Effort, type ModelRef, type ModelVendor } from "./brain";
 
 /** The Effort values that vendors accept in a request, from lowest to highest. */
 export const VendorEffortValue = z.enum(["minimal", "low", "medium", "high", "xhigh", "max"]);
@@ -14,11 +14,33 @@ export const EffortLevels = z.partialRecord(Effort, VendorEffortValue);
 export type EffortLevels = z.infer<typeof EffortLevels>;
 
 /** What one Model can do. `effort: null`: the Model takes no Effort. */
-export const ModelCapabilities = z.object({ effort: EffortLevels.nullable() });
+export const ModelCapabilities = z.object({
+  effort: EffortLevels.nullable(),
+  /** The picker offers this Model to each User of its vendor, until the User turns it off. */
+  suggested: z.boolean().optional(),
+});
 export type ModelCapabilities = z.infer<typeof ModelCapabilities>;
 
 /** Model capabilities by `<original vendor>/<Model ID>`, for example `anthropic/claude-sonnet-5-5`. */
-export type ModelCatalog = Readonly<Record<string, ModelCapabilities>>;
+export const ModelCatalog = z.record(
+  z
+    .string()
+    .max(200)
+    .regex(/^[a-z0-9-]+\/[\w@][\w@.:/-]*$/i),
+  ModelCapabilities,
+);
+export type ModelCatalog = Readonly<z.infer<typeof ModelCatalog>>;
+
+/**
+ * The remote file (`catalog/model-catalog.v1.json`). It has capabilities only: other fields, for
+ * example an address, are dropped. A server refuses the full file when one entry is not valid. A
+ * change that an old server cannot read needs a new version and a new file.
+ */
+export const ModelCatalogFile = z.object({
+  version: z.literal(1),
+  models: ModelCatalog.refine((models) => Object.keys(models).length <= 2000, { error: "Too many Models" }),
+});
+export type ModelCatalogFile = z.infer<typeof ModelCatalogFile>;
 
 const LOW_TO_MAX: EffortLevels = { low: "low", medium: "medium", high: "high", max: "max" };
 /** The vendor has no `max` for these Models. */
@@ -87,6 +109,17 @@ const SNAPSHOT: [vendor: "anthropic" | "openai" | "google", levels: EffortLevels
 export const MODEL_CATALOG: ModelCatalog = Object.fromEntries(
   SNAPSHOT.flatMap(([vendor, effort, ids]) => ids.split(/\s+/).map((id) => [`${vendor}/${id}`, { effort }])),
 );
+
+/** The remote file, then the snapshot. An entry of the file replaces the entry of the snapshot. */
+export const withRemoteModels = (file: ModelCatalogFile): ModelCatalog => ({ ...MODEL_CATALOG, ...file.models });
+
+/** The Model IDs of one vendor in the catalog. OpenRouter and Vercel AI Gateway have only their live list. */
+export function catalogModelIds(vendor: ModelVendor, catalog: ModelCatalog, only?: "suggested"): string[] {
+  if (vendor === "openrouter" || vendor === "vercel-ai-gateway") return [];
+  return Object.entries(catalog).flatMap(([key, model]) =>
+    key.startsWith(`${vendor}/`) && (!only || model.suggested) ? [key.slice(vendor.length + 1)] : [],
+  );
+}
 
 /** One form for `claude-sonnet-4.5`, `claude-sonnet-4-5`, and `Claude-Sonnet-4.5:free`. */
 const catalogKey = (id: string) => id.toLowerCase().replace(/:.*$/, "").replace(/[._]/g, "-");

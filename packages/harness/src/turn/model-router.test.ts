@@ -1,4 +1,4 @@
-import { bindingAllows, MODEL_KEY_BINDINGS, type Effort, type ModelRef } from "@duckbot/domain";
+import { bindingAllows, MODEL_KEY_BINDINGS, type Effort, type ModelCatalog, type ModelRef } from "@duckbot/domain";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { runTurn, type TurnDeps } from "./run-turn";
 import {
@@ -68,6 +68,7 @@ async function sentRequest(
   effort: Effort,
   config: Parameters<typeof resolveModelEndpoint>[0] = {},
   resume?: TurnDeps["resume"],
+  catalog?: ModelCatalog,
 ) {
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -80,6 +81,7 @@ async function sentRequest(
   const routed = createModelAdapter({ model, effort }, resolveModelEndpoint(config, model), {
     apiKey: "sk-ant-oat-fake",
     fetch: fake,
+    ...(catalog ? { catalog } : {}),
   });
   await runTurn(
     { userId: "u", botId: "b", threadId: "t", runId: "run_effort", botName: "Bot" },
@@ -139,6 +141,16 @@ describe("Effort in the vendor request (EG-11)", () => {
     const { body } = await sentRequest({ vendor, model }, "high");
     for (const key of ["reasoning_effort", "reasoning", "thinking", "output_config"])
       expect(body).not.toHaveProperty(key);
+  });
+
+  it("sends the Effort of a Model that only the remote catalog knows", async () => {
+    const effort = { low: "low", high: "xhigh" } as const;
+    const catalog = { "openai/nova-1": { effort }, "anthropic/nova-1": { effort } };
+    const openai = await sentRequest({ vendor: "openai", model: "nova-1" }, "max", {}, undefined, catalog);
+    expect(openai.body).toMatchObject({ reasoning_effort: "xhigh" });
+    const anthropic = await sentRequest({ vendor: "anthropic", model: "nova-1" }, "max", {}, undefined, catalog);
+    expect(anthropic.body).toMatchObject({ output_config: { effort: "xhigh" } });
+    expect(new URL(openai.url).host).toBe("api.openai.com");
   });
 
   it("sends the Effort to the dev Model server too", async () => {

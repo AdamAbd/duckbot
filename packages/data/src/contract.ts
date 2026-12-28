@@ -68,6 +68,7 @@ import {
   InfisicalConfigInput,
   InstallSkillInput,
   McpServerInfo,
+  ModelCatalog,
   ModelFavorites,
   ModelSlots,
   SetModelFavoriteInput,
@@ -883,6 +884,13 @@ export const API = {
     body: ModelSlots,
     response: ModelSlots,
     summary: "Replace global Model Slots. Main needs a saved Model BYOK Key for its vendor.",
+  }),
+  getModelCatalog: route({
+    method: "GET",
+    path: "/api/settings/models/catalog",
+    body: undefined,
+    response: ModelCatalog,
+    summary: "The Model catalog that the server uses now: what each Model supports.",
   }),
   getModelFavorites: route({
     method: "GET",

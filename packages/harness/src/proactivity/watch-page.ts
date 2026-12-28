@@ -102,7 +102,7 @@ export async function readWatchPage(
   }
 }
 
-async function readBody(res: Response, maxBytes: number): Promise<Uint8Array> {
+export async function readBody(res: Response, maxBytes: number): Promise<Uint8Array> {
   const reader = res.body?.getReader();
   if (!reader) return new Uint8Array();
   const chunks: Uint8Array[] = [];

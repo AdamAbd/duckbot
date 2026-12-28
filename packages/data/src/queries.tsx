@@ -22,12 +22,13 @@ import type {
   ConversationKind,
   Delegation,
   GroupView,
+  ModelCatalog,
   ModelFavorites,
   ModelSlots,
   TaskStatus,
   TaskView,
 } from "@duckbot/domain";
-import { isFavorite, isOpenDelegation, modelKey, withFavorite } from "@duckbot/domain";
+import { isFavorite, isOpenDelegation, MODEL_CATALOG, modelKey, withFavorite } from "@duckbot/domain";
 import { DUCKBOT_EVENTS, parseDuckbotEvent } from "./ws";
 import {
   createContext,
@@ -71,6 +72,7 @@ export const queryKeys = {
   secrets: ["vault", "secrets"] as const,
   secretRequest: (id: string) => ["vault", "requests", id] as const,
   modelSlots: ["settings", "models"] as const,
+  modelCatalog: ["settings", "model-catalog"] as const,
   modelFavorites: ["settings", "model-favorites"] as const,
   runTurns: (bot: string, run: string) => ["bots", bot, "turns", "run", run] as const,
   turns: (bot: string, thread = "main") => ["bots", bot, "turns", thread] as const,
@@ -404,6 +406,13 @@ export function useSetModelSlots() {
       void qc.invalidateQueries({ queryKey: queryKeys.me });
     },
   });
+}
+
+/** The Model catalog of the server. The snapshot of this app replaces it until the server answers. */
+export function useModelCatalog(): ModelCatalog {
+  const api = useApiClient();
+  const { data } = useAuthQuery({ queryKey: queryKeys.modelCatalog, queryFn: () => api.getModelCatalog() });
+  return data ?? MODEL_CATALOG;
 }
 
 export function useModelFavorites() {

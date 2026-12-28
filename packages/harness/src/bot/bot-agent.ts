@@ -137,6 +137,7 @@ import { ComputerExecutor } from "../computer/computer-executor";
 import { ComputerService } from "../computer/computer-service";
 import type { DesktopRelay } from "../relay/desktop-relay";
 import type { RelayRunEvent } from "../relay/relay-core";
+import { readModelCatalog } from "../turn/remote-catalog";
 import { createModelAdapter, resolveModelEndpoint } from "../turn/model-router";
 import { watchProvider } from "../turn/provider-problem";
 import { chiefOfStaffSystemPrompt, runTurn, type ResumeItem, type TurnModel, type TurnResult } from "../turn/run-turn";
@@ -2025,7 +2026,10 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (echoModelEnabled(this.env) && assignment.model.model === ECHO_MODEL_ID) {
       return { adapter: echoModel(), vendor: "echo", modelId: ECHO_MODEL_ID };
     }
-    const hub = await this.hub();
+    const [hub, catalog] = await Promise.all([
+      this.hub(),
+      readModelCatalog(this.env, (refresh) => this.ctx.waitUntil(refresh)),
+    ]);
     const vendor = assignment.model.vendor;
     const endpoint = resolveModelEndpoint(this.env, assignment.model, await hub.vendorBaseUrl(vendor));
     const keyReadAt = Date.now();
@@ -2034,6 +2038,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     return {
       ...createModelAdapter(assignment, endpoint, {
         apiKey,
+        catalog,
         fetch: watchProvider((code) => {
           void hub.reportModelRequest(vendor, code, keyReadAt).catch((error: unknown) => {
             logEvent("warn", "models.report_failed", { botId: this.ids.botId, vendor, ...errorFields(error) });

@@ -5,7 +5,7 @@
 export interface HarnessEnv {
   /** D1: auth tables and the `bots` directory (@duckbot/db/d1). */
   DB: D1Database;
-  /** KV: Coding Agent vendor policy, feature flags, WebSocket tickets. */
+  /** KV: Coding Agent vendor policy, remote Model catalog, feature flags, WebSocket tickets. */
   KV: KVNamespace;
   /** R2: Skill files, attachments, Activity Log archives. */
   R2: R2Bucket;
@@ -33,6 +33,8 @@ export interface HarnessEnv {
    */
   MODEL_BASE_URL?: string;
   AI_GATEWAY_URL?: string;
+  /** Address of the remote Model catalog file. Empty = only the snapshot in `@duckbot/domain`. */
+  MODEL_CATALOG_URL?: string;
 
   /** `on` enables the Echo Model (`duckbot-echo`) and dev echo tools. Never in production. */
   ECHO_MODEL?: string;

@@ -29,6 +29,13 @@ const PUBLIC_URL = process.env.DUCKBOT_PUBLIC_URL ?? "";
 const EMAIL_DOMAIN = (process.env.DUCKBOT_EMAIL_DOMAIN ?? "").trim().toLowerCase();
 /** `cloudflare` (default) or `resend` (BYOK key in Vault as RESEND_API_KEY). */
 const EMAIL_PROVIDER = process.env.DUCKBOT_EMAIL_PROVIDER ?? "cloudflare";
+/**
+ * Remote Model catalog: new Models and their Effort levels without a deploy. A self-hosted server can
+ * set its own address in MODEL_CATALOG_URL. Set but empty = only the snapshot in the build.
+ */
+const MODEL_CATALOG_URL =
+  process.env.MODEL_CATALOG_URL ??
+  "https://raw.githubusercontent.com/AdamAbd/duckbot/main/catalog/model-catalog.v1.json";
 /** Desktop (Tauri) webview origin and the Desktop/mobile OAuth callback scheme: trusted in every mode. */
 const NATIVE_ORIGINS = ["tauri://localhost", "duckbot://"];
 const DEV_ORIGINS = [
@@ -98,6 +105,8 @@ export default defineConfig(({ mode }) => {
         MODEL_BASE_URL: bindings.text(modelBaseUrl),
         // `https://gateway.ai.cloudflare.com/v1/<account>/<gateway>`; empty = not used.
         AI_GATEWAY_URL: bindings.text(process.env.AI_GATEWAY_URL ?? ""),
+        // Dev and E2E: empty = only the snapshot, so a test never needs the network.
+        MODEL_CATALOG_URL: bindings.text(isProduction ? MODEL_CATALOG_URL.trim() : local("MODEL_CATALOG_URL")),
         BETTER_AUTH_URL: bindings.text(isProduction ? publicUrl : ""),
         // Comma separated. Dev: override with TRUSTED_ORIGINS in the shell or `.dev.vars`.
         TRUSTED_ORIGINS: bindings.text(

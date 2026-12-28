@@ -1,4 +1,4 @@
-import type { ModelSlots, ModelVendor, VendorEntry } from "@duckbot/domain";
+import { canonicalModelId, type ModelSlots, type ModelVendor, type VendorEntry } from "@duckbot/domain";
 import { resolveModelEndpoint } from "../turn/model-router";
 
 export class CatalogError extends Error {
@@ -53,6 +53,20 @@ export async function discoverModels(
   }
   if (!ids.size) throw new Error("No chat models found");
   return [...ids];
+}
+
+/**
+ * A vendor's models plus the ones that the Model catalog suggests (on, at the end). A Model that
+ * the User has, on or off, does not change. `notOffered` is not in the last live list of the vendor.
+ */
+export function withSuggestedModels(
+  models: VendorEntry["models"],
+  vendor: ModelVendor,
+  suggested: string[],
+  notOffered: string[],
+): VendorEntry["models"] {
+  const known = new Set([...models.map((m) => canonicalModelId(vendor, m.id)), ...notOffered]);
+  return [...models, ...suggested.filter((id) => !known.has(id)).map((id) => ({ id, enabled: true }))];
 }
 
 /**
