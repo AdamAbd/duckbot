@@ -1,4 +1,4 @@
-import { ChatFile, chatFileKey, UploadChatFile, type SentChatFile } from "@duckbot/domain";
+import { ChatFile, chatFileKey, pictureInfo, UploadChatFile, type SentChatFile } from "@duckbot/domain";
 import { codedError } from "@duckbot/harness";
 import { env } from "./env";
 import { apiError, CORS_HEADERS, json, parseBody, parseQuery, preflight, withUser } from "./http";
@@ -7,6 +7,19 @@ interface Call<Params> {
   request: Request;
   params: Params;
 }
+
+/**
+ * The header that saves a file under its own name. `stored`: the name from `encodeName()`, or nothing for a file
+ * from before the server kept names. A name is content from a User, so it goes in only in its encoded form.
+ */
+function contentDisposition(stored: string | undefined): string {
+  if (!stored || !/^[\w.!~*'()%-]+$/.test(stored)) return "attachment";
+  const plain = stored.replace(/(%[0-9A-F]{2})+/gi, "_").replace(/[^\w.-]/g, "_");
+  const encoded = stored.replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `attachment; filename="${plain}"; filename*=UTF-8''${encoded}`;
+}
+/** Half of an emoji has no URL form. */
+const encodeName = (name: string) => encodeURIComponent(name.replace(/\p{Surrogate}/gu, "\ufffd"));
 
 /**
  * The files of one conversation: a Bot, a Group, or a Channel. `find` gets the conversation from the rows of
@@ -33,7 +46,7 @@ export function chatFileHandlers<Params>(
             ...CORS_HEADERS,
             "Content-Type": mime.data,
             "Content-Length": String(object.size),
-            "Content-Disposition": "attachment",
+            "Content-Disposition": contentDisposition(object.customMetadata?.["name"]),
             "Content-Security-Policy": "default-src 'none'; sandbox",
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "private, no-store",
@@ -48,7 +61,10 @@ export function chatFileHandlers<Params>(
         const { data, id = crypto.randomUUID(), ...meta } = input;
         const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
         if (bytes.length !== meta.size) return apiError("bad_request", "Incorrect file size.");
-        const file = { ...meta, id };
+        // The bytes say what a picture is, not the Surface.
+        const picture = meta.mime.startsWith("image/") ? pictureInfo(bytes) : undefined;
+        if (picture === null) return apiError("bad_request", "This picture can't be read.");
+        const file: ChatFile = { ...meta, ...picture, id };
         const key = chatFileKey(s.userId, owner.id, id);
         // The Surface did not get the answer to its first upload and sends the file again.
         const stored = await env.R2.head(key);
@@ -56,7 +72,10 @@ export function chatFileHandlers<Params>(
           const same = stored.size === file.size && stored.httpMetadata?.contentType === file.mime;
           return same ? json(file) : apiError("conflict", "This id has another file.");
         }
-        await env.R2.put(key, bytes, { httpMetadata: { contentType: file.mime } });
+        await env.R2.put(key, bytes, {
+          httpMetadata: { contentType: file.mime },
+          customMetadata: { name: encodeName(file.name) },
+        });
         // A deletion that started during the upload can already be past the files step.
         const now = await find(s.userId, params).catch(() => null);
         if (now?.id !== owner.id) {

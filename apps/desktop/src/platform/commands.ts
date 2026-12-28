@@ -9,6 +9,7 @@ export const COMMANDS = {
   appInfo: "app_info",
   notify: "notify",
   openExternal: "open_external",
+  saveFile: "save_file",
   deepLinkTakePending: "deep_link_take_pending",
   autostartStatus: "autostart_status",
   autostartSetEnabled: "autostart_set_enabled",

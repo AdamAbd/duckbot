@@ -12,6 +12,7 @@ use crate::bridge::folders::AllowedFolder;
 use crate::bridge::runner::SessionInfo;
 use crate::bridge::service::{BridgeStatus, PairMethod};
 use crate::bridge::BridgeState;
+use crate::downloads;
 use crate::microphone;
 use crate::notify_actions::{self, NOTIFICATION_ACTION_EVENT};
 use crate::runs::{self, PauseAllResult};
@@ -50,6 +51,20 @@ pub struct AppInfo {
 #[tauri::command]
 pub fn app_info<R: Runtime>(app: AppHandle<R>, state: State<'_, AppState>) -> AppInfo {
     AppInfo { version: app.package_info().version.to_string(), api_base_url: state.api_url_override.clone() }
+}
+
+/// Save a file from the chat or an export in Downloads. The WebView gives a name, never a path.
+/// `data` is base64. Async: a large file must not stop the window.
+#[tauri::command]
+pub async fn save_file<R: Runtime>(app: AppHandle<R>, name: String, data: String) -> CmdResult<()> {
+    let bytes = downloads::decode(&data)?;
+    let path = app.path();
+    // A small Linux system has no setting for this folder.
+    let dir = path
+        .download_dir()
+        .or_else(|_| path.home_dir().map(|home| home.join("Downloads")))
+        .map_err(|_| "no Downloads folder")?;
+    downloads::save(&dir, &name, &bytes).map_err(|_| "could not save the file".to_string())
 }
 
 /// Native notification. Phase 1: no action buttons. A click activates the app.
