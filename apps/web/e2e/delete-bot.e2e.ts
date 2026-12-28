@@ -38,6 +38,13 @@ const newUser = async (address: string) => {
   await client.signUpEmail({ name: "Alex Adams", email: address, password });
   const model = { vendor: "openai", model: "duckbot-echo" } as const;
   await client.setModelSlots({ main: { model, effort: "medium" }, background: null, backup: null });
+  await client.saveSecret({
+    name: "OPENAI_API_KEY",
+    kind: "model-key",
+    vendor: "openai",
+    binding: { host: "api.openai.com", header: "authorization", scheme: "Bearer " },
+    value: "sample-openai-key-0001",
+  });
   await client.applyOnboarding({ action: "skip" });
   return client;
 };
@@ -159,8 +166,9 @@ it("stops the active Run, deletes the Bot, and goes to a chat that exists", asyn
   expect(await status(api.listMessages(BOT))).toBe(404);
   expect(await status(api.deleteBot(BOT))).toBe(404);
 
-  // The old address goes to a chat that exists.
-  a.open(`${servers.webUrl}/chat/${BOT}`);
-  a.waitFor(`location.pathname === "/chat/${COS}"`);
   shot("after");
+
+  // An old link shows no chat of the Bot.
+  a.open(`${servers.webUrl}/chat/${BOT}`);
+  a.waitText("Page not found");
 });

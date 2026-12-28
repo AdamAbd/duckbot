@@ -116,28 +116,30 @@ it("locks the dialog while Duck Bot deletes, and says success only after the ser
 });
 
 it("an incomplete deletion shows no success, and Try again asks for the same Bot", async () => {
-  let bots = [BOT, CODE];
+  // A different name: the toast list keeps the texts of the tests before.
+  const slow = { ...CODE, name: "Slow Bot" };
+  let bots = [BOT, slow];
   const deleteBot = vi
     .fn<() => Promise<BotDeletion>>()
     .mockImplementationOnce(async () => {
       // A new Bot with the same name, from another Surface.
-      bots = [BOT, { ...CODE, id: "bot_new" }];
+      bots = [BOT, { ...slow, id: "bot_new" }];
       return { status: "deleting" };
     })
     // The server finished by itself.
     .mockRejectedValueOnce(new ApiError(404, "not_found", "Not found"));
-  mount(DELETE, { deleteBot, listBots: async () => bots });
-  const box = await dialog();
+  mount(DELETE, { deleteBot, listBots: async () => bots, me: async () => ({ user: USER, bots, hasModelKey: true }) });
+  const box = await dialog("Delete Slow Bot?");
   await press(box, "Delete Bot");
   expect((await within(box).findByRole("alert")).textContent).toContain("Some data is not deleted yet.");
-  expect(screen.queryByText("Code Bot is deleted")).toBeNull();
+  expect(screen.queryByText("Slow Bot is deleted")).toBeNull();
   expect(within(box).queryByRole("button", { name: "Download first" })).toBeNull();
   await press(box, "Try again");
   expect(deleteBot.mock.calls).toEqual([
     ["code-bot", "bot_2"],
     ["code-bot", "bot_2"],
   ]);
-  expect(await screen.findByText("Code Bot is deleted")).toBeTruthy();
+  expect(await screen.findByText("Slow Bot is deleted")).toBeTruthy();
 });
 
 it("a failed request stays visible with Try again", async () => {
