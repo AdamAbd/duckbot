@@ -133,6 +133,14 @@ export type TurnProblem =
   | { kind: "model-key"; vendor: string | null }
   /** The sign-in of an App expired. The Bot can have finished the rest of the work. */
   | { kind: "app"; app: string; name: string }
+  /** A custom MCP server gave no result. `server`: its id. */
+  | {
+      kind: "mcp";
+      server: string;
+      name: string;
+      reason: "sign-in" | "not-connected" | "limit";
+      resetsAt: string | null;
+    }
   | { kind: "model"; description: string }
   | { kind: "failed" }
   | { kind: "failover"; label: string };
@@ -524,9 +532,20 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
     const failover = steps.find((s) => s.kind === "failover");
     if (failover) item.problem = { kind: "failover", label: failover.label };
     const agents = agentsByItem.get(item);
-    const signIn = [...lineage].reverse().find((t) => t.problem?.code === "app_sign_in")?.problem;
-    if (signIn?.code === "app_sign_in" && (last.status === "done" || last.status === "failed")) {
-      item.problem = { kind: "app", app: signIn.app, name: signIn.name };
+    // The next Run of the same work can find the server well again. Only an ended sign-in stays.
+    const connection = [...lineage]
+      .reverse()
+      .find(
+        ({ problem }) =>
+          problem?.code === "app_sign_in" ||
+          (problem?.code === "mcp" && (problem.reason === "sign-in" || problem === last.problem)),
+      )?.problem;
+    const ended = last.status === "done" || last.status === "failed";
+    if (ended && connection?.code === "app_sign_in") {
+      item.problem = { kind: "app", app: connection.app, name: connection.name };
+    } else if (ended && connection?.code === "mcp") {
+      const { server, name, reason, resetsAt } = connection;
+      item.problem = { kind: "mcp", server, name, reason, resetsAt };
     } else if (last.status === "failed" && !agents?.some((r) => r.status === "failed" || r.status === "timed_out")) {
       // The card of a failed Coding Agent Run already shows its error.
       const code = input.runErrors[last.runId];

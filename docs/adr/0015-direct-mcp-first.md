@@ -56,7 +56,7 @@ MCPku can help a User who needs Midtrans, Xendit, or Moota. The User can add it 
 The code does not follow this order yet.
 
 - The catalog in Settings `Apps` uses Composio only.
-- A custom MCP server accepts no sign-in, OAuth sign-in, or one static Vault Secret. Duck Bot does not refresh or revoke OAuth tokens yet.
+- A custom MCP server accepts no sign-in, OAuth sign-in, or one static Vault Secret.
 - Duck Bot stores one connection for each App.
 
 [M34 and M35](../roadmap/phase-3-apps.md) contain the work.

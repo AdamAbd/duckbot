@@ -1,7 +1,8 @@
-import { useApps, useVendors } from "@duckbot/data";
+import { useApps, useMcpServers, useVendors } from "@duckbot/data";
 import { ErrorCard } from "@duckbot/ui";
 import { useEffect } from "react";
 import { useSearchUpdater } from "../../navigation";
+import { dayKey, hm, shortDay, useTimezone } from "../desk/shared";
 import { providerProblem } from "../settings/catalog";
 import { settingsParams } from "../settings/settings-route";
 import type { SettingsParams } from "../settings/settings-tab";
@@ -19,6 +20,8 @@ export function ProblemCard({ problem, onRetry }: { problem: TurnProblem; onRetr
       return <ModelKeyCard vendor={problem.vendor} onRetry={onRetry} />;
     case "app":
       return <AppSignInCard app={problem.app} name={problem.name} onRetry={onRetry} />;
+    case "mcp":
+      return <McpCard problem={problem} onRetry={onRetry} />;
     case "model":
       return <Failed description={problem.description} onRetry={onRetry} />;
     case "failed":
@@ -79,6 +82,59 @@ function AppSignInCard({ app, name, onRetry }: { app: string; name: string; onRe
       description={`Your ${name} sign-in expired.`}
       retryLabel={`Reconnect ${name}`}
       onRetry={() => openSettings("apps", { show: "connected", app })}
+    />
+  );
+}
+
+function McpCard({
+  problem: { server, name, reason, resetsAt },
+  onRetry,
+}: {
+  problem: Extract<TurnProblem, { kind: "mcp" }>;
+  onRetry?: (() => void) | undefined;
+}) {
+  const zone = useTimezone();
+  if (reason === "sign-in") return <McpSignInCard server={server} name={name} onRetry={onRetry} />;
+  if (reason === "not-connected")
+    return (
+      <ErrorCard
+        title={`${name} did not connect`}
+        description="The server did not answer correctly."
+        {...(onRetry ? { onRetry } : {})}
+      />
+    );
+  const key = resetsAt && dayKey(resetsAt, zone);
+  const day = key && key !== dayKey(new Date(), zone) ? `${shortDay(key)}, ` : "at ";
+  return (
+    <ErrorCard
+      title={`${name} reached its limit`}
+      description={
+        resetsAt ? `It works again ${day}${hm(resetsAt, zone)}.` : `${name} did not say when it works again.`
+      }
+    />
+  );
+}
+
+function McpSignInCard({
+  server,
+  name,
+  onRetry,
+}: {
+  server: string;
+  name: string;
+  onRetry?: (() => void) | undefined;
+}) {
+  const openSettings = useOpenSettings();
+  const servers = useMcpServers();
+  const fresh = useFresh(servers);
+  if (fresh && servers.data?.some((s) => s.id === server && s.status === "connected"))
+    return onRetry ? <Failed description={`${name} is connected again.`} onRetry={onRetry} /> : null;
+  return (
+    <ErrorCard
+      title={`${name} did not connect`}
+      description={`Your ${name} sign-in expired.`}
+      retryLabel={`Reconnect ${name}`}
+      onRetry={() => openSettings("apps", { mcp: server })}
     />
   );
 }

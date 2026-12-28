@@ -13,11 +13,14 @@ export function BotAppsView({
   bot,
   onMore,
   onApp,
+  onMcp,
 }: {
   bot: Bot;
   onMore: () => void;
   /** The page of one App in Settings. */
   onApp: (toolkit: string) => void;
+  /** The page of one custom MCP server in Settings. */
+  onMcp: (id: string) => void;
 }) {
   const settings = useBotSettings(bot.slug);
   const apps = useApps();
@@ -59,12 +62,27 @@ export function BotAppsView({
     }),
     ...(mcp.data ?? []).map((m) => {
       const on = !s.disabledMcpServers.includes(m.id);
+      const expired = m.signedIn && m.status === "needs-sign-in";
       return {
         id: `mcp-${m.id}`,
         media: <Icon as={Blocks} className="size-4" />,
         title: m.name,
-        description: on ? "Custom MCP" : "Off",
-        actions: <Switch aria-label={m.name} checked={on} onCheckedChange={toggle("disabledMcpServers", m.id)} />,
+        description: expired ? (
+          <Text as="span" className="text-destructive">
+            Sign in again
+          </Text>
+        ) : on ? (
+          "Custom MCP"
+        ) : (
+          "Off"
+        ),
+        actions: expired ? (
+          <Button variant="outline" size="sm" aria-label={`Sign in to ${m.name}`} onClick={() => onMcp(m.id)}>
+            Sign in
+          </Button>
+        ) : (
+          <Switch aria-label={m.name} checked={on} onCheckedChange={toggle("disabledMcpServers", m.id)} />
+        ),
       };
     }),
   ];

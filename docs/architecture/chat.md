@@ -311,7 +311,9 @@ These states have Figma screens. Each one uses the components in [ADR 0011](../a
 - **Scroll position:** Chat opens at the latest message. A short chat starts directly above the Composer, with the empty space at the top. New text stays above the Composer until the User scrolls up. After that, no new text and no `Stop` moves the messages.
 - **Stop:** The draft, the scroll position, and the part of the reply that the Bot wrote stay.
 - **Jump button:** The User scrolled up, and a reply comes or becomes longer. A button shows `New reply` and goes to the end. It has no text for an Approval, because the docked Approval card already asks the User.
-- **Error in the thread:** One error card with one button. A Model key error shows `Update key` and opens its provider. An App with an expired sign-in shows `Reconnect <App>`. All other errors show `Try again`.
+- **Error in the thread:** One error card. It has one button, but a vendor limit has none. A Model key error shows `Update key` and opens its provider. An App with an expired sign-in shows `Reconnect <App>`. All other errors show `Try again`.
+  - A custom MCP server shows `<App> did not connect`, with `Reconnect <App>` when its sign-in expired, or `Try again`.
+  - A vendor limit shows `<App> reached its limit`. The card shows when the App works again, if the vendor supplies the time.
   - The server saves the reason with the Turn (`problem` of `TurnState` in [work.ts](../../packages/domain/src/work.ts)), so the card stays after a reload.
   - After a failed App tool, the server asks Composio one time if the sign-in still works.
   - After the User repairs the key or the sign-in, the card shows `Try again`. An older reply has no `Try again`, because a new try repeats only the newest message.

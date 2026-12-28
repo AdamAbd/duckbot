@@ -1052,6 +1052,13 @@ export function useRefreshMcpServer() {
   return useMcpMutation((api, id: string) => api.refreshMcpServer(id));
 }
 
+/** Starts a new sign-in. The server does not change until the User finishes it. */
+export function useSignInMcpServer() {
+  return useMcpMutation((api, args: { id: string } & RouteBody<"signInMcpServer">) =>
+    api.signInMcpServer(args.id, { signIn: args.signIn }),
+  );
+}
+
 export function useRemoveMcpServer() {
   return useMcpMutation((api, id: string) => api.removeMcpServer(id));
 }

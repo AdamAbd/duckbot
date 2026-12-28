@@ -206,3 +206,55 @@ it("gives the client document without a session", async () => {
     redirect_uris: [`${servers.webUrl}/api/mcp/callback`],
   });
 });
+
+it("keeps a connection alive, signs in again without a new review, and ends the sign-in at the vendor", async () => {
+  for (const old of await api.listMcpServers()) await api.removeMcpServer(old.id);
+  const { oauth } = servers.fake.state;
+  await openVendorPage("Ledger");
+  await press("Allow");
+  await shows("delete_record");
+  const { id } = (await api.listMcpServers())[0]!;
+  await api.confirmMcpTools(id, { tools: [{ name: "lookup", actionClass: "read" }] });
+  const lookup = async () => {
+    const [server] = await api.listMcpServers();
+    return {
+      id: server?.id,
+      status: server?.status,
+      lookup: server?.tools.find((t) => t.name === "lookup")?.actionClass,
+    };
+  };
+
+  // The vendor ends the access token: Duck Bot gets a new one, and the User sees nothing.
+  oauth.tokens.clear();
+  expect(await api.refreshMcpServer(id)).toMatchObject({ status: "connected" });
+  expect(oauth.refreshes).toBe(1);
+
+  // The vendor ends the sign-in.
+  oauth.tokens.clear();
+  oauth.refreshTokens.clear();
+  expect(await api.refreshMcpServer(id)).toMatchObject({ status: "needs-sign-in" });
+  await agent("tab", "t1");
+  await agent("open", `${servers.webUrl}/chat/${BOT}?settings=apps&show=connected`);
+  await press("Sign in to Ledger");
+  await shows("Sign in again");
+  await press("Sign in");
+  await shows("Sign in to Ledger");
+  await press("Sign in");
+  await toTab("/as/authorize");
+  await shows("Vendor sign-in");
+  await press("Allow");
+  await until(async () => (await lookup()).status === "connected", "connected again");
+  expect(await lookup()).toEqual({ id, status: "connected", lookup: "read" });
+
+  const tokens = [...oauth.tokens, ...oauth.refreshTokens];
+  expect(tokens).toHaveLength(2);
+  await agent("tab", "t1");
+  await until(async () => /\bConnected\b/.test(await text()) && !(await text()).includes("Sign in again"), "Connected");
+  await press("Disconnect");
+  await shows("Remove Ledger?");
+  await press("Remove");
+  await until(async () => (await api.listMcpServers()).length === 0, "Disconnect");
+  await until(async () => tokens.every((t) => oauth.revoked.includes(t)), "revoked");
+  expect(disk()).not.toMatch(TOKENS);
+  expect(servers.logs()).not.toMatch(TOKENS);
+});

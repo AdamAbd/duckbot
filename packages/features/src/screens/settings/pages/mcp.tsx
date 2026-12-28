@@ -5,6 +5,8 @@ import {
   useConfirmMcpTools,
   useMcpServers,
   useMcpSignIn,
+  useRefreshMcpServer,
+  useSignInMcpServer,
   usePlatform,
   useRemoveMcpServer,
   useSecrets,
@@ -40,7 +42,7 @@ import { ExternalLink, Globe } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useUnsaved } from "../unsaved";
 import { z } from "zod";
-import { hostOf } from "../catalog";
+import { hostOf, mcpServerProblem } from "../catalog";
 import { useHeaderAction } from "../header";
 import { ConfirmDialog, NotReady, TextField, errorMessage } from "../parts";
 
@@ -300,6 +302,12 @@ export function McpReviewPage({
   const servers = useMcpServers();
   const confirm = useConfirmMcpTools();
   const remove = useRemoveMcpServer();
+  const refresh = useRefreshMcpServer();
+  const signIn = useSignInMcpServer();
+  const platform = usePlatform();
+  // The list is new when the sign-in ends, so this page shows the result.
+  const flow = useSignIn(() => setDraft({}));
+  const { start } = flow;
   const [draft, setDraft] = useState<Record<string, ActionClass>>({});
   const [all, setAll] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -350,6 +358,15 @@ export function McpReviewPage({
   const host = hostOf(server.url);
   const tools = all ? server.tools : server.tools.slice(0, FIRST);
   const connected = server.status === "connected";
+  const expired = server.signedIn === true && server.status === "needs-sign-in";
+  const failed = server.status === "error";
+  const signInAgain = () =>
+    signIn.mutate(
+      { id: server.id, signIn: platform.kind === "web" ? "web" : "app" },
+      {
+        onSuccess: start,
+      },
+    );
   return (
     <Box className="flex flex-col gap-6">
       <ListSection
@@ -357,24 +374,37 @@ export function McpReviewPage({
         items={[
           {
             id: "server",
-            title: connected
-              ? "Connected"
-              : server.status !== "needs-sign-in"
-                ? "Not working"
-                : server.signedIn
-                  ? "Sign in again"
-                  : "Needs a key",
-            description: connected
-              ? host
-              : `${host} · ${server.signedIn ? "disconnect it and add it again" : "pick a Header Secret and add it again"}`,
+            title: mcpServerProblem(server) ?? "Connected",
+            description: connected || failed || expired ? host : `${host} · pick a Header Secret and add it again`,
             actions: (
-              <Button variant="ghost" size="sm" onClick={() => setConfirmRemove(true)}>
-                Disconnect
-              </Button>
+              <>
+                {expired && !flow.signIn ? (
+                  <Button variant="outline" size="sm" disabled={signIn.isPending} onClick={signInAgain}>
+                    Sign in
+                  </Button>
+                ) : null}
+                {failed ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={refresh.isPending}
+                    onClick={() => refresh.mutate(server.id)}
+                  >
+                    Try again
+                  </Button>
+                ) : null}
+                <Button variant="ghost" size="sm" onClick={() => setConfirmRemove(true)}>
+                  Disconnect
+                </Button>
+              </>
             ),
           },
         ]}
       />
+      <SignInCard name={server.name} flow={flow} />
+      {flow.error || signIn.error || refresh.error ? (
+        <Text className="text-sm text-destructive">{flow.error ?? errorMessage(signIn.error ?? refresh.error)}</Text>
+      ) : null}
       <Box className="flex flex-col gap-1.5">
         <ListSection
           legend={`${server.tools.length} tools`}

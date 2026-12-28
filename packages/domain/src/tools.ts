@@ -138,6 +138,8 @@ export const McpServerInfo = z.object({
   authSecretName: z.string().nullable(),
   /** The User signed in on the page of the vendor (OAuth). */
   signedIn: z.boolean().optional(),
+  /** The vendor reported a limit. Duck Bot sends no call until it ends. `resetsAt`: null when the vendor gave no time. */
+  limit: z.object({ resetsAt: Timestamp.nullable() }).nullish(),
   tools: z.array(McpToolReview),
   createdAt: Timestamp,
   updatedAt: Timestamp,
@@ -160,6 +162,10 @@ export const AddMcpServerInput = z.object({
   signIn: z.enum(["web", "app"]).optional(),
 });
 export type AddMcpServerInput = z.infer<typeof AddMcpServerInput>;
+
+/** A new sign-in to a server that the User has. The server keeps its id and its confirmed tools. */
+export const McpSignInAgainInput = z.object({ signIn: z.enum(["web", "app"]) });
+export type McpSignInAgainInput = z.infer<typeof McpSignInAgainInput>;
 
 /** The server needs a sign-in (OAuth). Nothing is saved. The connection gets the same `id` after the sign-in. */
 export const McpSignIn = z.object({
