@@ -126,9 +126,9 @@ In a window below 1024 px, the right panel covers the page until the User closes
 
 Open the Settings Modal on any route using `?settings=<tab>` (full-screen on mobile; `?settings` opens the mobile settings list). The text in `Search settings` is not in the URL.
 
-The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `add=skill`, `add=cloud`, `q` (Apps), `mcp`, `review`, and `pair`. It has no `general` tab. The other parameters below are planned for M11, M23, M27, M28, and M35 to M47:
+The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `add=skill`, `add=cloud`, `q` (Apps), `mcp`, `review`, and `pair`. It has no `general`, `bots`, or `email` tab. An unknown value of `settings` opens Account, and an unknown parameter opens the first page of the tab. The other parameters below are planned for M11, M23, M27, M28, and M35 to M47:
 
-- `?settings` — Mobile settings index list
+- `?settings` — The list of tabs, on mobile and in a web window below 768 px. A wider window shows Account beside the list
 - `?settings=account` — Account: name, picture, and email, then one row for each part, and log out
 - `?settings=account&edit=name` — Name and picture. The picture is planned for [M41](../roadmap/phase-3-account.md)
 - `?settings=account&view=sign-in` — Ways to sign in: link and unlink. `&edit=password` changes the password (M41)
@@ -137,7 +137,7 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `
 - `?settings=account&data=download` — Download the User data. `&data=delete` deletes the account in two steps ([M42](../roadmap/phase-3-account.md))
 - `?settings=account&view=server` — The User's own server: version, backups, and commands. Hidden on the Duck Bot server ([M11](../roadmap/phase-3.md))
 - `?settings=general` — General (Theme, Send with, Advanced Mode, Time zone, and Open at login). Planned for M23. The current code has Theme and Time zone in `Account`
-- `?settings=notifications` — Notifications: what to hear about, devices, and quiet hours. `&edit=quiet-hours` opens the time range ([M43](../roadmap/phase-3-notifications.md)). The current code uses `?settings=account#notifications` on web and Desktop
+- `?settings=notifications` — Notifications: what to hear about, devices, and quiet hours. `&edit=quiet-hours` opens the time range ([M43](../roadmap/phase-3-notifications.md)). In the current code, this link and `?settings=account#notifications` open the section in `Account` on web and Desktop, and the page `Notifications` in the mobile app
 - `?settings=notifications&view=telegram` — Telegram: account, Bot, and what it sends ([M27](../roadmap/phase-3-expansion.md))
 - `?settings=bots` — Bots: the catalog of ready-made Bots. `&q=<query>` searches it. The button at the top opens `Your Bots`. Planned for [M46](../roadmap/phase-3-ready-made-bots.md)
 - `?settings=bots&ready=<bot>` — One ready-made Bot. `&add=1` opens the dialog that adds it (M46)
@@ -188,6 +188,18 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `
 - `?settings=computers&desktop=<id>&add=folder` — Request a folder. `&allow=folder` confirms it on a trusted phone, and `&remove=folder` removes it ([M39](../roadmap/phase-3-cli.md))
 - `?settings=computers&desktop=<id>&add=agent` — Add a Coding Agent. `&agent=<agent>` shows its details, and `&remove=1` removes it ([M40](../roadmap/phase-3-cli.md))
 - `?settings=usage` — Two tabs: `Limits` (official vendor snapshots for each Coding Agent, opens first) and `Bots` (Duck Bot BYOK data)
+
+#### Add a Settings tab
+
+[`tabs.tsx`](../../packages/features/src/screens/settings/tabs.tsx) has the one list of tabs, and [`settings-tab.ts`](../../packages/features/src/screens/settings/settings-tab.ts) has its type. The address, the header, Back, the desktop tabs, and the mobile list all read this list. To add a tab, add one entry. Do not change `settings-host.tsx`, `settings-route.ts`, or `SettingsModal`.
+
+- **Tab:** `id` (the value of `?settings=`), `group`, `label`, `icon`, and `description` for a screen reader. The order in the list is the order on the screen.
+- **`pages`:** the first page, then the detail pages. `when` has the parameters that open a detail page, and the first match opens. `reads` has more parameters, for example `q`. A page gets them in `params` and opens another page with `open({ provider: "openai" })`. `back` is necessary only when Back does not go to the first page.
+- **Header action:** the page calls `useHeaderAction`.
+- **`useStatus`:** the short value and the text of the amber dot. Read data that the app has already, with `useCached`. `Apps` and `Models` read their list one time when Settings opens, because their dot must show before the User opens the tab. Do not add a poll. The text says what the User must do, because a color alone is not sufficient.
+- **`settings`:** the names that `Search settings` finds (#69).
+- **Notifications:** remove `mobileOnly` from its entry to show the tab on each Surface, and remove `NotificationsSection` from the Account page. Both current links then open it.
+- **Parameter names:** Settings clears each parameter of its pages when it opens or closes. Planned names such as `view`, `bot`, and `app` also belong to the Bot Panel and to Tasks. The first ticket that adds one of them must keep the value of the page below.
 
 ### New Bot, Group, or Channel
 

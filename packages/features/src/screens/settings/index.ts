@@ -1,10 +1,10 @@
 export { SettingsHost, type SettingsHostProps } from "./settings-host";
 export { OverlayNavigationProvider, useOverlayNavigation, applyParams, type OverlayNavigation } from "./navigation";
 export {
-  resolveSettingsView,
+  resolveSettings,
   settingsParams,
   closedSettingsParams,
   isSettingsOpen,
-  SETTINGS_PARAMS,
+  settingsParamNames,
   type SettingsView,
 } from "./settings-route";

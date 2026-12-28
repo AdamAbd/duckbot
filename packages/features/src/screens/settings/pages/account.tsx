@@ -3,9 +3,12 @@ import { useFeaturesConfig } from "../../../app/config";
 import { useOverlayNavigation } from "../navigation";
 import { useApiClient, useMe, usePlatform, useSignOut, useUpdateMe } from "@duckbot/data";
 import { ThemeChoice, UpdateAccountInput } from "@duckbot/domain";
-import { Mail } from "lucide-react";
+import { BellOff, Mail } from "lucide-react";
 import {
   ActionDialog,
+  Alert,
+  AlertDescription,
+  AlertTitle,
   AppLogo,
   Box,
   Button,
@@ -142,7 +145,12 @@ function ThemeSelect({ value }: { value: ThemeChoice }) {
 
 export function NotificationsSection({ focus, standalone = false }: { focus: boolean; standalone?: boolean }) {
   const n = useNotificationSettings();
+  const openSettings = usePlatform().openNotificationSettings;
   const ref = useRef<HTMLDivElement>(null);
+  const unblock = async () => {
+    if (openSettings) await openSettings().catch(() => toast.error("Could not open the phone settings. Try again."));
+    else if (!n.checkPermission()) toast.error("Notifications are still blocked in this browser.");
+  };
   useEffect(() => {
     // Web: bring the section into view (native lists start at the top).
     if (focus && (PLATFORM as string) === "web") ref.current?.scrollIntoView?.({ block: "start" });
@@ -151,21 +159,33 @@ export function NotificationsSection({ focus, standalone = false }: { focus: boo
   if (!n.preferences.data) return <ErrorState error={n.preferences.error} onRetry={() => n.preferences.refetch()} />;
   return (
     <Box ref={ref} id="notifications" className="flex scroll-mt-4 flex-col gap-3">
+      {n.blocked ? (
+        <Alert variant="warning">
+          <Icon as={BellOff} />
+          <AlertTitle>Notifications are blocked</AlertTitle>
+          <AlertDescription>
+            {n.mobile
+              ? "Allow notifications in your phone settings."
+              : "Allow notifications for this site in the browser site settings."}
+          </AlertDescription>
+          <Box className="col-start-2 mt-2 flex flex-row">
+            <Button variant="outline" size="sm" onClick={() => void unblock()}>
+              {openSettings ? "Open settings" : "Check again"}
+            </Button>
+          </Box>
+        </Alert>
+      ) : null}
       <ListSection
         legend={standalone ? undefined : "Notifications"}
         items={[
           {
             id: "device",
             title: n.device.title,
-            description: n.blocked
+            description: n.unsupported
               ? n.mobile
-                ? "Allow notifications in your phone settings."
-                : "Blocked in your browser. Allow notifications for this site in the browser site settings."
-              : n.unsupported
-                ? n.mobile
-                  ? "Push notifications are unavailable on this phone."
-                  : "This browser does not support notifications."
-                : n.device.description,
+                ? "Push notifications are unavailable on this phone."
+                : "This browser does not support notifications."
+              : n.device.description,
             actions: (
               <Switch
                 aria-label={n.device.title}
@@ -256,7 +276,7 @@ export function NotificationsSection({ focus, standalone = false }: { focus: boo
   );
 }
 
-export function AccountPage({ section, onSignedOut }: { section?: "notifications"; onSignedOut: () => void }) {
+export function AccountPage({ section, onSignedOut }: { section?: string; onSignedOut: () => void }) {
   const me = useMe();
   const signOut = useSignOut();
   const [editName, setEditName] = useState(false);

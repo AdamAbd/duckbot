@@ -105,18 +105,14 @@ function OpenPanel({ slug, renderMemory }: { slug: string; renderMemory?: BotPan
         body = <BrainView bot={bot} onComputer={() => set(botPanelParams("profile", { view: "computer" }))} />;
         break;
       case "apps":
-        body = <BotAppsView bot={bot} onMore={() => set(settingsParams({ page: "apps", q: "" }))} />;
+        body = <BotAppsView bot={bot} onMore={() => set(settingsParams("apps"))} />;
         break;
       case "skills":
-        body = <BotSkillsView bot={bot} onMore={() => set(settingsParams({ page: "skills" }))} />;
+        body = <BotSkillsView bot={bot} onMore={() => set(settingsParams("skills"))} />;
         break;
       case "computer":
         body = (
-          <BotComputer
-            bot={bot.slug}
-            botName={bot.name}
-            onConnectComputer={() => set(settingsParams({ page: "computers", pair: false }))}
-          />
+          <BotComputer bot={bot.slug} botName={bot.name} onConnectComputer={() => set(settingsParams("computers"))} />
         );
         break;
       default:

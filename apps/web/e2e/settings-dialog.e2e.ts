@@ -35,7 +35,7 @@ function clickOn(selector: string) {
 /** Wait for the open and close animations (at most 200 ms). */
 const settle = () => execFileSync("sleep", ["0.3"]);
 
-const SETTINGS = `document.querySelector('nav[aria-label="Settings"]')?.closest('[role="dialog"]')`;
+const SETTINGS = `document.querySelector('[data-testid="settings"]')`;
 /** Base UI keeps a closed list in the page. */
 const MENU = `document.querySelector('[data-slot="select-content"][data-open],[role="menu"][data-open]')`;
 const settingsOpen = () => b.js<boolean>(`!!${SETTINGS}`);
@@ -223,6 +223,59 @@ it("gives the focus back after the window becomes narrow while the dialog is ope
   b.resize(1440, 900);
 });
 
+it("fills a narrow window with the list or one page, and moves the focus with them", () => {
+  const heading = `${SETTINGS}?.querySelector("h2")?.textContent`;
+  const seen = (title: string, focus: string) =>
+    b.waitFor(
+      `${heading} === ${JSON.stringify(title)} && (document.activeElement.getAttribute("aria-label") ?? document.activeElement.textContent).startsWith(${JSON.stringify(focus)})`,
+    );
+  b.viewport(390, 844);
+  b.open(`${servers.webUrl}${CHAT}?settings`);
+  seen("Settings", "Close");
+  settle();
+  expect(
+    b.js(`(() => { const r = ${SETTINGS}.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()`),
+  ).toEqual([0, 0, 390, 844]);
+  b.screenshot(join(SHOTS, "settings-list.png"));
+  clickOn('[data-tab="vault"] button');
+  seen("Vault", "Back");
+  b.waitText("SAMPLE_TOKEN");
+  b.press("Enter");
+  seen("Settings", "Vault");
+  b.press("Escape");
+  b.waitFor(`!${SETTINGS} && !location.search.includes("settings")`);
+  // A detail page goes back to its tab, then to the list.
+  b.open(`${servers.webUrl}${CHAT}?settings=skills&add=skill`);
+  seen("Add a skill", "Back");
+  b.press("Enter");
+  b.waitFor(`${heading} === "Skills"`);
+  b.clickButton("Back");
+  b.waitFor(`${heading} === "Settings"`);
+  b.viewport(1440, 900);
+});
+
+it.each([
+  [1440, 900, "Close"],
+  [390, 844, "Back"],
+])("keeps the header in view for a link to a section at %i px", (width, height, control) => {
+  b.viewport(width, height);
+  b.open(`${servers.webUrl}${CHAT}?settings=account#notifications`);
+  // The page scrolls to the section. The window itself must not scroll.
+  b.waitFor(`(() => {
+    const section = document.getElementById("notifications")?.getBoundingClientRect();
+    return !!section && section.top >= 0 && section.bottom <= innerHeight;
+  })()`);
+  settle();
+  expect(
+    b.js(`(() => {
+      const top = ${SETTINGS}.getBoundingClientRect().top;
+      const button = ${SETTINGS}.querySelector('[aria-label="${control}"]').getBoundingClientRect();
+      return [${SETTINGS}.scrollTop, button.top >= top];
+    })()`),
+  ).toEqual([0, true]);
+  b.viewport(1440, 900);
+});
+
 it("chooses from a list in a drawer with the mouse, and closes only the list", () => {
   b.viewport(390, 844);
   b.open(`${servers.webUrl}/tasks`);
@@ -268,7 +321,7 @@ it("works above the Bot Panel, which stays open", () => {
   };
   openFromPanel();
   // The mouse, the keyboard and the wheel reach Settings, not the panel below.
-  clickOn('nav[aria-label="Settings"] button:nth-of-type(1)');
+  clickOn('nav[aria-label="Settings"] [aria-label="You"] button');
   b.waitText("Time zone");
   pressInside("Tab");
   // The scroll lock of the panel cancels the wheel. `agent-browser mouse wheel` ignores the position of the mouse.
