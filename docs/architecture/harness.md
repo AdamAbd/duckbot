@@ -225,6 +225,14 @@ Desktop and web Surfaces use one calm shell. Mobile has a [Tab Bar](./routes.md#
   - Nothing saves or logs the text or the audio. The call starts no Run, and it counts for the Bot. A failed call never starts again by itself.
   - `GET /api/settings/voices?vendor=&model=` gives the voices of one Speech Model.
   - ElevenLabs is a vendor with only Speech Models, so a chat picker does not show it. An app that knows it sends `?vendors=2`. Without this, the server leaves ElevenLabs out of its lists, because an earlier app refuses a vendor that it does not know.
+- **Image Model:** The tool `make_pictures` makes or edits 1 to 4 pictures in one answer. The server counts them for the full answer, also after an Approval. The tool has the Action Class `read`.
+  - **Where:** The chat of a Bot, Groups, Channels, and Routines. Handoffs, Heartbeats, Triggers, and Runs from an email do not have the tool.
+  - **No second payment:** The Bot saves a row in the table `pictures` before each call. The same tool call never makes a second request. A restart changes a row that was not ready to `failed`. `attempt` in `POST /api/bots/:bot/pictures/:id` makes two presses of one button one call.
+  - **Stop:** A stop, a pause, `Pause all Runs`, and `DELETE /api/bots/:bot/pictures/:id` stop the call.
+  - **Data:** `turn/pictures.ts` calls `generateImage()` of `@tanstack/ai`. The bytes go to R2 with the key of an attachment. The database, the messages, and the result of the tool have only IDs, states, and sizes. The limit is 20 MB for a made picture and 10 MB for the picture of an edit.
+  - **Edit:** The Bot gives a file ID. The server accepts only a picture of the same conversation of the signed-in User.
+  - **Errors:** The chat gets a sentence of Duck Bot. Nothing logs the description, the picture, or the text of the vendor. A refusal is final. Each call has one row in Usage.
+  - `GET /api/settings/picture-options?vendor=&model=` gives the quality and the shape options of one Image Model. An older app does not know the slot and does not send it, so the server keeps the saved choice with its options.
 - **Decision Model:** In a Group in `Auto` mode, `BotAgent.routeGroup` of the lead Bot asks the Decision Model first. The own choice of the lead Bot replaces the global one. The choices of the other Bots do not count in this Group.
   - `groups/decide-bots.ts` calls `decide()` of `@tanstack/ai` with one yes or no question for each Bot of the Group. The answer can only select these Bots. It starts no tool, and it never answers an Approval or changes a Policy. Auto-Review does not use it.
   - The Model is sure when each probability is 0.3 or less, or 0.7 or more, and it selects one Bot or more. If not, or after an error or 5 seconds, the Background Model decides.

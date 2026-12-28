@@ -101,6 +101,22 @@ Figma reference: screens `B47` to `B50` on lane 21.03. Web and Desktop only. Mob
 - A browser can refuse to play sound after a slow answer. The player then waits with `Play`.
 - The code is `read-aloud.ts` and `use-read-aloud.tsx` in `packages/features/src/screens/chat`, and `speech-player.web.tsx` in `packages/ui`.
 
+### Made pictures
+
+Figma reference: screens `B41` to `B47` on lane 21.03, and `L58` to `L60` on mobile.
+
+- The User asks a Bot for a picture, or for a change to a picture of the conversation. One answer has a maximum of 4 pictures. The pictures are above the text of the answer.
+- The empty frame has its final size and shows `Making the image…`. The picture replaces it, and the chat does not move. A picture with a different shape is complete in the frame.
+- `Download`, `Copy`, and `Make again` are below each picture. A press on the picture opens the [large picture](#large-picture).
+- The line below the frame tells which vendor gets the description, and the picture of an edit.
+- A failure shows `Try again`. A refusal shows the reason without `Try again`. No call starts by itself, because the User pays.
+- Without an Image Model, the Bot makes no request. One card has `Choose Model`, which opens Settings → Models, and `Not now`, which closes the card.
+- `Stop` in the Composer stops the pictures of the answer. After `Try again` or `Make again`, the frame has its own `Stop`.
+- `Make again` keeps the earlier picture until the new one is saved.
+- In a Group, Channel, or Thread, the message comes with its finished pictures.
+- When the Bot is archived, its pictures keep only `Download` and `Copy`.
+- The code is `made-pictures.tsx` in `packages/features/src/screens/chat`, and `chat-picture.web.tsx` and `chat-picture.native.tsx` in `packages/ui`. For the server, see [harness.md](./harness.md).
+
 ## Attachments
 
 Approved on 2026-12-23. Figma reference: screens `B24`, `B25`, `B29` to `B34`, `L35`, `L36`, and `L44` to `L49` on page `02 · Chat and replies`.
@@ -185,7 +201,7 @@ A Coding Agent gets only the text of a message. So a picture or a PDF shows `Not
 
 ### Large picture
 
-Figma reference: screen `B44` on page `21 · Images and voice`. A generated picture must use the same view.
+Figma reference: screen `B44` on page `21 · Images and voice`. A [made picture](#made-pictures) uses the same view.
 
 - A picture opens large on a dark page. `Copy`, `Download`, and Close are at the top right. A press on the dark page also closes it.
 - The frame has its final size before the picture loads. It uses `width` and `height`, and it is not larger than the page. Without them, the frame has a fixed size of 3:2.

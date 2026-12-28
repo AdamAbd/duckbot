@@ -2,7 +2,7 @@
 
 [Models flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180814) · Code and vendor check 24 December 2026
 
-**Status:** The owner approved the Settings layout on 24 December 2026. It is in the Figma library and in lanes 10.01 to 10.08. The Models page of each Bot is in lanes 12.10 and 12.13 of the [Bot settings flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180828). The owner also made the four decisions below. The owner approved the chat screens for M37 and M44 on the same day. The milestones M36, M37, and M44 are still a proposal. No Development Plan board exists yet. The Models of a provider are in groups by type ([#204](https://github.com/AdamAbd/duckbot/issues/204)). The global Decision Model selects the Bots in a Group ([#209](https://github.com/AdamAbd/duckbot/issues/209)). Each Bot can have its own Advanced Models ([#211](https://github.com/AdamAbd/duckbot/issues/211)). The User can speak a message on web and Desktop ([#213](https://github.com/AdamAbd/duckbot/issues/213)). The User can open, copy, and download a sent picture ([#214](https://github.com/AdamAbd/duckbot/issues/214)). The other work of M37 and M44 has not started.
+**Status:** The owner approved the Settings layout on 24 December 2026. It is in the Figma library and in lanes 10.01 to 10.08. The Models page of each Bot is in lanes 12.10 and 12.13 of the [Bot settings flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180828). The owner also made the four decisions below. The owner approved the chat screens for M37 and M44 on the same day. The milestones M36, M37, and M44 are still a proposal. No Development Plan board exists yet. The Models of a provider are in groups by type ([#204](https://github.com/AdamAbd/duckbot/issues/204)). The global Decision Model selects the Bots in a Group ([#209](https://github.com/AdamAbd/duckbot/issues/209)). Each Bot can have its own Advanced Models ([#211](https://github.com/AdamAbd/duckbot/issues/211)). The User can speak a message on web and Desktop ([#213](https://github.com/AdamAbd/duckbot/issues/213)). The User can open, copy, and download a sent picture ([#214](https://github.com/AdamAbd/duckbot/issues/214)). A Bot can make and edit pictures ([#220](https://github.com/AdamAbd/duckbot/issues/220)). The other work of M37 and M44 has not started.
 
 **Goal:** The User sees only the options that each Model supports. The User can also select Models for decisions, images, and voice.
 
@@ -111,7 +111,8 @@ The owner made these decisions on 24 December 2026.
 - `modelType()` gives the type of each Model ([harness.md](../architecture/harness.md)). Use it to fill the picker of an Advanced Model.
 - The Transcription Model writes a spoken message in the Composer on web and Desktop ([chat.md](../architecture/chat.md#speak-to-type)). Mobile does not have this yet.
 - The Speech Model reads a Bot reply aloud on web and Desktop ([chat.md](../architecture/chat.md#read-aloud)). Mobile does not have this yet.
-- The code has no image or live voice function.
+- The Image Model makes and edits pictures ([chat.md](../architecture/chat.md#made-pictures)). The mobile code is not verified on a device yet.
+- The code has no live voice function.
 
 ### Delivery order
 
@@ -198,6 +199,36 @@ Decisions for [#216](https://github.com/AdamAbd/duckbot/issues/216) (29 December
 - Figma does not show the text about the vendor or the long text. It has a button that plays a sample of a voice. This button is not in the code, because each sample costs money.
 - **OpenAI stops all its Speech Models on 2027-01-06.** This includes `gpt-4o-mini-tts`, `tts-1`, and `tts-1-hd`. It recommends `gpt-realtime-2.1-mini`, which uses the Realtime API and not this one ([OpenAI](https://developers.openai.com/api/docs/deprecations), read on 2026-12-29). After this date, only ElevenLabs works.
 - **The default voices of ElevenLabs end on 2026-12-31.** So the code has no voice ID of ElevenLabs.
+
+### Rules for the Image Model
+
+Decisions for [#220](https://github.com/AdamAbd/duckbot/issues/220) (29 December 2026). The owner decided the limit of 20 MB. The owner can change the other decisions.
+
+- The providers are OpenAI, Google, and OpenRouter. The server refuses an Image Model of a different provider.
+- A made picture has a maximum of 20 MB. Duck Bot does not save a larger one, and the chat shows a message. The limit of 5 MB for files that the User attaches does not change.
+- Quality and shape are part of the choice. `Auto` sends no option, so the vendor decides. Duck Bot does not send a saved option that the Model does not have.
+- OpenAI and Google have no list of options, so the options are in `packages/domain/src/pictures.ts`. OpenRouter gives a list for each Model.
+- A Bot can make pictures in its own chat, in a Group, in a Channel, and in a Routine. It cannot make them in a Handoff, because the result of a Handoff is text. It also cannot make them in a Heartbeat, a Trigger, or a Run from an email, because text from outside must not spend money.
+- A Coding Agent as the Main Model has no tools of Duck Bot, so it makes no pictures.
+- A picture needs no Approval, because the User asks for it and it changes nothing outside Duck Bot.
+- Each picture is one paid call. No call starts again by itself. After a restart, a picture that was not ready shows `Try again`.
+- After a failure or a refusal, the Bot makes no more pictures in that answer.
+- `Make again` replaces the picture. The earlier picture stays until the new one is saved, and it also stays when the new call fails.
+- An edit uses a PNG, JPEG, or WebP picture of the same conversation, up to 10 MB.
+- In a Group, Channel, or Thread, the message comes when its pictures are finished. The empty frame shows only in the chat of one Bot.
+- A refusal shows a reason that Duck Bot writes. It never shows or logs the text of the vendor.
+- Usage has one row for each call, also for a call that fails.
+- Figma does not show the text about the vendor, and it has no text for a picture that is too large.
+
+Options and stop dates, read on 29 December 2026:
+
+| Provider | Quality | Shape | Models that stop | Source |
+|---|---|---|---|---|
+| OpenAI | `low`, `medium`, `high`. The 2.6 Models also have `xhigh` and `max` | `1:1`, `3:2`, `2:3` | **`gpt-image-2` on 2027-02-10.** Use `gpt-image-2.6-sunburst` or `gpt-image-2.6-flare`. `gpt-image-1`, `gpt-image-1-mini`, `gpt-image-1.5`, and DALL·E stopped in 2026 | [Guide](https://developers.openai.com/api/docs/guides/image-generation), [stop dates](https://developers.openai.com/api/docs/deprecations) |
+| Google | A size from `512` to `8K`. The sizes are different for each Model | From 10 to 14 shapes, for example `16:9` | **`gemini-2.5-flash-image` on 2027-03-15.** `gemini-3.1-flash-image` is in the list without a date. Use `gemini-nano-banana-3`. All Imagen Models stopped | [Guide](https://ai.google.dev/gemini-api/docs/image-generation), [stop dates](https://ai.google.dev/gemini-api/docs/deprecations) |
+| OpenRouter | From the list of the Model: quality levels, or sizes | From the list of the Model | Not in its documentation | [Guide](https://openrouter.ai/docs/guides/overview/multimodal/image-generation), [errors](https://openrouter.ai/docs/api/reference/errors-and-debugging) |
+
+Not verified: OpenRouter does not document the error text of its image service. AI Gateway does not document the Google image service that Duck Bot calls.
 
 ### Rules for the Decision Model
 
