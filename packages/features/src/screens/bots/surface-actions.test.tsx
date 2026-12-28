@@ -71,13 +71,19 @@ const TURN = {
       kind: "tool",
       label: "Read the price list",
       status: "done",
+      input: '{"file":"prices.csv"}',
       startedAt: NOW,
       endedAt: NOW,
     },
   ],
 } as unknown as TurnState;
 
-function setup(place: "group" | "channel", { archived = false, thread }: { archived?: boolean; thread?: string } = {}) {
+interface Setup {
+  archived?: boolean;
+  thread?: string;
+  advancedMode?: boolean;
+}
+function setup(place: "group" | "channel", { archived = false, thread, advancedMode = false }: Setup = {}) {
   const group = {
     id: "grp_1",
     name: "Launch team",
@@ -140,7 +146,7 @@ function setup(place: "group" | "channel", { archived = false, thread }: { archi
     return { messageId, reactions: saved.reactions };
   });
   const methods = {
-    me: async () => ({ user: { ...USER, timezone: "UTC" }, bots: [BOT] }),
+    me: async () => ({ user: { ...USER, timezone: "UTC", advancedMode }, bots: [BOT] }),
     listBots: async () => [BOT],
     listGroups: async () => [group],
     listChannels: async () => [channel],
@@ -234,7 +240,7 @@ const PLACES = [
 ] as const;
 
 describe.each(PLACES)("Message Actions in a %s (#52)", (_name, place, thread) => {
-  const open = (more: { archived?: boolean } = {}) => setup(place, { ...more, ...(thread ? { thread } : {}) });
+  const open = (more: Setup = {}) => setup(place, { ...more, ...(thread ? { thread } : {}) });
 
   it("has the bar and the menu, without Retry and Edit", async () => {
     const t = open();
@@ -299,6 +305,14 @@ describe.each(PLACES)("Message Actions in a %s (#52)", (_name, place, thread) =>
     expect((await t.menu("The price is 12.")).rows).toContain("Hide steps");
     fireEvent.click(screen.getByRole("menuitem", { name: "Hide steps" }));
     await waitFor(() => expect(within(t.area()).queryByText("Read the price list")).toBeNull());
+  });
+
+  it.each([false, true])("Advanced Mode of the account decides if a step opens (%s)", async (advancedMode) => {
+    const t = open({ advancedMode });
+    await t.menu("The price is 12.");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Show steps" }));
+    const step = await within(t.area()).findByText("Read the price list");
+    expect(step.closest("button") !== null).toBe(advancedMode);
   });
 
   it("the arrow up in an empty Composer opens no old message", async () => {
