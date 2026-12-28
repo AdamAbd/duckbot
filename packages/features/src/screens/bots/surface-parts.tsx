@@ -1,4 +1,4 @@
-import { useApprovals, useBotSettings, useBots, useRunTurns, type ChatFilePlace } from "@duckbot/data";
+import { useApprovals, useBots, useMe, useRunTurns, type ChatFilePlace } from "@duckbot/data";
 import { useNavigation } from "../../navigation";
 import {
   quoteOf,
@@ -166,8 +166,7 @@ export function SurfaceMessage({
 /** `Show steps`: the steps of one ended Run. They load only on request. */
 function RunSteps({ bot, run }: { bot: string; run: string }) {
   const turns = useRunTurns(bot, run);
-  const settings = useBotSettings(bot);
-  const mode = settings.data?.mode ?? "simple";
+  const mode = useMe().data?.user.advancedMode ? "advanced" : "simple";
   if (turns.isError)
     return (
       <ErrorCard
