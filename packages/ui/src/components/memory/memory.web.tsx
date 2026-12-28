@@ -1,10 +1,26 @@
 import { cn } from "../../lib/cn";
-import { Minus, Pencil, Plus, RotateCcw } from "lucide-react";
+import {
+  BedSingle,
+  Bookmark,
+  Clock,
+  MessageCircle,
+  Minus,
+  Pencil,
+  Play,
+  Plus,
+  Repeat,
+  RotateCcw,
+  ShieldCheck,
+  Wrench,
+  Zap,
+} from "lucide-react";
 import { ThreadCard } from "../card/thread-card";
+import { ListRow } from "../list/list";
 import { ChoiceSection } from "../page/page";
 import { Button } from "../ui/button";
 import { Separator } from "../ui/separator";
 import type {
+  ActivityLogKind,
   ActivityLogRowProps,
   DreamingChangeKind,
   DreamingDiffCardProps,
@@ -12,15 +28,30 @@ import type {
   ExportFormatValue,
 } from "./memory.types";
 
-export function ActivityLogRow({ time, title, detail, waiting = false, className }: ActivityLogRowProps) {
+const ACTIVITY = {
+  message: [MessageCircle, "Message"],
+  run: [Play, "Run"],
+  tool: [Wrench, "Tool"],
+  approval: [ShieldCheck, "Approval"],
+  memory: [Bookmark, "Memory"],
+  routine: [Repeat, "Routine"],
+  trigger: [Zap, "Trigger"],
+  heartbeat: [Clock, "Heartbeat"],
+  dreaming: [BedSingle, "Dreaming"],
+} as const satisfies Record<ActivityLogKind, readonly [typeof Clock, string]>;
+
+export function ActivityLogRow({ kind, time, title, detail, waiting = false, className }: ActivityLogRowProps) {
+  const [Icon, label] = ACTIVITY[kind];
   return (
-    <div data-slot="activity-log-row" className={cn("flex items-baseline gap-3 py-2 text-sm", className)}>
-      <span className="w-10 shrink-0 text-muted-foreground tabular-nums">{time}</span>
-      <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="text-foreground">{title}</span>
-        {detail ? <span className={waiting ? "text-warning" : "text-muted-foreground"}>{detail}</span> : null}
-      </span>
-    </div>
+    <ListRow
+      className={className}
+      media={<Icon className="size-4" aria-label={label} />}
+      title={<span className="min-w-0 wrap-anywhere">{title}</span>}
+      description={
+        detail ? <span className={cn("line-clamp-1 wrap-anywhere", waiting && "text-warning")}>{detail}</span> : null
+      }
+      value={<span className="text-xs text-muted-foreground tabular-nums">{time}</span>}
+    />
   );
 }
 

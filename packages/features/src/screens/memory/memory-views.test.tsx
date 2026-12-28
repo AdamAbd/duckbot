@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { ApiError } from "@duckbot/data";
+import { localDayKey, type ActivityLogEntry } from "@duckbot/domain";
 import { onlineManager, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -138,6 +139,155 @@ it("shows Try again when the Bot does not load", async () => {
   expect(await screen.findByRole("button", { name: "Try again" })).toBeTruthy();
 });
 
+describe("the Memory tab", () => {
+  const summary = (profileCount: number, longTermCount: number, activityToday: number) => ({
+    profileCount,
+    longTermCount,
+    activityToday,
+    pendingProposals: 0,
+    dreaming: { enabled: true, time: "04:30" },
+    lastDreamAt: null,
+  });
+
+  it("shows the current counts, also after a change", async () => {
+    const memorySummary = vi.fn(async () => summary(12, 1, 9));
+    mount("", { memorySummary });
+    expect(await screen.findByText("12 facts it always knows")).toBeTruthy();
+    expect(screen.getByText("1 thing it learned")).toBeTruthy();
+    expect(screen.getByText("9 things today")).toBeTruthy();
+    memorySummary.mockResolvedValue(summary(12, 2, 10));
+    await act(() => queries.current!.invalidateQueries({ queryKey: ["bots", BOT.slug, "memory"] }));
+    expect(await screen.findByText("2 things it learned")).toBeTruthy();
+    expect(screen.getByText("10 things today")).toBeTruthy();
+  });
+
+  it("shows no number when the counts do not load", async () => {
+    mount("", { memorySummary: down });
+    expect(await screen.findByText("Facts it always knows")).toBeTruthy();
+    expect(screen.queryByText(/^0 /)).toBeNull();
+  });
+
+  it("saves Dreaming of this Bot with its time, and goes back after a failure", async () => {
+    let dreaming = { enabled: true, time: "04:30" };
+    const updateBotSettings = vi.fn(async (_bot: string, body: { dreaming: typeof dreaming }) => {
+      dreaming = body.dreaming;
+      return { dreaming };
+    });
+    mount("", { getBotSettings: async () => ({ dreaming }), updateBotSettings });
+    const control = await screen.findByRole("switch", { name: "Dreaming" });
+    expect(control.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(control);
+    await waitFor(() =>
+      expect(updateBotSettings).toHaveBeenCalledWith(BOT.slug, { dreaming: { enabled: false, time: "04:30" } }),
+    );
+    await waitFor(() => expect(control.getAttribute("aria-checked")).toBe("false"));
+
+    updateBotSettings.mockImplementation(down);
+    fireEvent.click(control);
+    expect((await screen.findByRole("alert")).textContent).toBe("Could not save. Try again.");
+    await waitFor(() => expect(control.getAttribute("aria-checked")).toBe("false"));
+  });
+
+  it("shows no Dreaming switch when the setting does not load", async () => {
+    mount("", { getBotSettings: down });
+    expect(await screen.findByText("Could not load the Dreaming setting")).toBeTruthy();
+    expect(screen.queryByRole("switch")).toBeNull();
+  });
+});
+
+describe("the Activity log", () => {
+  // The test User is in Asia/Jakarta (UTC+7).
+  const today = localDayKey(new Date(), USER.timezone);
+  const event = (id: string, more: Partial<ActivityLogEntry>): ActivityLogEntry => ({
+    id,
+    botId: BOT.id,
+    day: today,
+    kind: "message",
+    summary: id,
+    detail: "",
+    waiting: false,
+    createdAt: `${today}T02:12:00.000Z`,
+    ...more,
+  });
+  const asked = event("Asked to send a reply", { kind: "approval", detail: "Needs your Approval", waiting: true });
+  const old = event("Morning brief", {
+    kind: "routine",
+    detail: "Routine Run · sent to Desk",
+    day: "2026-12-10",
+    // 01:05 of the next day in Jakarta.
+    createdAt: "2026-12-09T18:05:00.000Z",
+  });
+  const item = async (text: string) =>
+    within((await screen.findByText(text)).closest<HTMLElement>('[role="listitem"]')!);
+
+  it("shows the type, the title, the detail and the time of each event, and orange only while it waits", async () => {
+    let entries = [asked, old];
+    mount("&view=activity", { activityLog: async () => ({ day: today, days: [today], entries }) });
+    const row = await item("Asked to send a reply");
+    expect(row.getByLabelText("Approval")).toBeTruthy();
+    expect(row.getByText("09:12")).toBeTruthy();
+    expect(row.getByText("Needs your Approval").className).toContain("text-warning");
+    const other = await item("Morning brief");
+    expect(other.getByLabelText("Routine")).toBeTruthy();
+    expect(other.getByText("01:05")).toBeTruthy();
+    expect(other.getByText("Routine Run · sent to Desk").className).not.toContain("text-warning");
+
+    entries = [{ ...asked, detail: "Approved", waiting: false }, old];
+    await act(() => queries.current!.invalidateQueries({ queryKey: ["bots", BOT.slug, "memory", "activity"] }));
+    expect((await (await item("Asked to send a reply")).findByText("Approved")).className).not.toContain(
+      "text-warning",
+    );
+  });
+
+  it("finds an answer from another Surface on a past day, without an event on the socket", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const activityLog = vi.fn(async () => ({ day: today, days: [today], entries: [asked] }));
+      mount("&view=activity", { activityLog });
+      fireEvent.change(await screen.findByRole("searchbox"), { target: { value: "reply" } });
+      await waitFor(() => expect(activityLog).toHaveBeenLastCalledWith(BOT.slug, { q: "reply" }));
+      await screen.findByText("Needs your Approval");
+      activityLog.mockResolvedValue({
+        day: today,
+        days: [today],
+        entries: [{ ...asked, detail: "You denied", waiting: false }],
+      });
+      await act(() => vi.advanceTimersByTimeAsync(16_000));
+      expect((await screen.findByText("You denied")).className).not.toContain("text-warning");
+      // Nothing waits, so the search does not load again.
+      const calls = activityLog.mock.calls.length;
+      await act(() => vi.advanceTimersByTimeAsync(40_000));
+      expect(activityLog.mock.calls.length).toBe(calls);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("searches all days with the day of each hit, and a selected day ends the search", async () => {
+    const activityLog = vi.fn(async (_bot: string, { q }: { day?: string; q?: string }) => ({
+      day: today,
+      days: [today, "2026-12-10"],
+      entries: q === "brief" ? [old] : q ? [] : [asked],
+    }));
+    mount("&view=activity", { activityLog });
+    await screen.findByText("Asked to send a reply");
+    expect(activityLog).toHaveBeenLastCalledWith(BOT.slug, { day: today });
+    const search = screen.getByRole<HTMLInputElement>("searchbox", { name: "Search past days" });
+    fireEvent.change(search, { target: { value: "brief" } });
+    expect(await screen.findByText("Thu 10 Dec 01:05")).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: "Day" }).textContent).toContain("All days");
+    fireEvent.change(search, { target: { value: "nothing" } });
+    expect(await screen.findByText("No matches")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("combobox", { name: "Day" }));
+    const option = await screen.findByRole("option", { name: "Thu 10 Dec" });
+    fireEvent.mouseMove(option);
+    fireEvent.click(option);
+    await waitFor(() => expect(activityLog).toHaveBeenLastCalledWith(BOT.slug, { day: "2026-12-10" }));
+    expect(search.value).toBe("");
+  });
+});
+
 describe("Forget and Remove", () => {
   it("asks first, keeps the row after a failure, and never offers Edit", async () => {
     let list = [memory("m1", "Prefers short replies")];
@@ -223,6 +373,18 @@ it("keeps the export dialog open after a failure, with the Bot, the format and R
   fireEvent.keyDown(dialog, { key: "Escape" });
   await waitFor(() => expect(href.current).toBe(MEMORY));
   expect(screen.getByTestId("bot-panel")).toBeTruthy();
+});
+
+it("keeps the export format after Cancel", async () => {
+  const href = mount("&export=memory", {});
+  const dialog = await screen.findByRole("dialog", { name: "Export memory" });
+  fireEvent.click(within(dialog).getByRole("radio", { name: /JSON/ }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(href.current).toBe(MEMORY));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Export memory" })).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "Export Memory" }));
+  const again = await screen.findByRole("dialog", { name: "Export memory" });
+  expect(within(again).getByRole("radio", { name: /JSON/ }).getAttribute("aria-checked")).toBe("true");
 });
 
 describe("on a phone", () => {

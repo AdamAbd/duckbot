@@ -26,18 +26,20 @@ import {
   ListCard,
   ListRow,
   ListSection,
+  PLATFORM,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
   Text,
+  useIsMobile,
   type ExportFormatValue,
 } from "@duckbot/ui";
 import { useState, type ReactNode } from "react";
 import { Loaded } from "../desk/load-failure";
-import { answerError, characterOf, dayKey, hm, shortDay, useBotIndex, useTimezone } from "../desk/shared";
-import { ConfirmDialog } from "../settings/parts";
+import { answerError, characterOf, dayKey, hm, shortDay, useBotIndex, useNow, useTimezone } from "../desk/shared";
+import { ConfirmDialog, SearchField } from "../settings/parts";
 
 /**
  * Memory screens (lane D: D5 drills, D9, D10, D11). Self-contained bodies that the Bot Panel host
@@ -79,13 +81,11 @@ export function MemoryDrillView({
 
 /** Counts for the Memory tab cards (`12 facts it always knows`, `48 things it learned`, `9 things today`). */
 export function useMemoryCounts(bot: string) {
-  const summary = useMemorySummary(bot);
-  const s = summary.data;
+  const s = useMemorySummary(bot).data;
   return {
     profile: s ? `${s.profileCount} ${s.profileCount === 1 ? "fact" : "facts"} it always knows` : undefined,
     longTerm: s ? `${s.longTermCount} ${s.longTermCount === 1 ? "thing" : "things"} it learned` : undefined,
     activity: s ? `${s.activityToday} ${s.activityToday === 1 ? "thing" : "things"} today` : undefined,
-    dreaming: s?.dreaming,
   };
 }
 
@@ -327,29 +327,50 @@ export function ChangesView({ bot }: { bot: string }) {
 
 // ------------------------------------------------------------ D10 Activity log
 
+/** Finds changes that no socket sent, for example an answer on another Surface. */
+const ACTIVITY_REFRESH_MS = 15_000;
+
 export function ActivityView({ bot }: { bot: string }) {
   const tz = useTimezone();
-  const [day, setDay] = useState<string | undefined>(undefined);
+  const phone = useIsMobile() && (PLATFORM as string) === "web";
+  const [picked, setPicked] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const search = q.trim();
-  const log = useActivityLog(bot, search ? { q: search } : day ? { day } : {});
-  const today = dayKey(new Date(), tz);
+  const today = dayKey(new Date(useNow(30_000)), tz);
+  const day = picked ?? today;
+  const log = useActivityLog(
+    bot,
+    search ? { q: search } : { day },
+    !search && day === today ? { refreshMs: ACTIVITY_REFRESH_MS } : {},
+  );
   const name = useBotName(bot);
-  const current = day ?? today;
-  // The selected day stays in the menu when its log does not load.
-  const days = [...new Set([today, current, ...(log.data?.days ?? [])])].sort().reverse();
+  // The menu keeps its days while another day loads.
+  const [known, setKnown] = useState<readonly string[]>([]);
+  if (log.data && log.data.days !== known) setKnown(log.data.days);
+  const days = [...new Set([today, day, ...known])].sort().reverse();
   const entries = log.data?.entries ?? [];
+  const time = (createdAt: string) => {
+    const on = dayKey(createdAt, tz);
+    return search && on !== today ? `${shortDay(on)} ${hm(createdAt, tz)}` : hm(createdAt, tz);
+  };
+  const field = <SearchField value={q} onChange={setQ} placeholder="Search past days" />;
   return (
     <Box className="flex flex-col gap-4">
-      <Intro>
-        {current === today ? `What ${name} did and saw today.` : `What ${name} did and saw on ${shortDay(current)}.`}
-      </Intro>
+      <Intro>{`What ${name} did and saw.`}</Intro>
       <Box className="flex flex-row items-center gap-2">
-        <Select value={current} onValueChange={(v: string) => setDay(v === today ? undefined : v)}>
+        <Select
+          value={search ? "all" : day}
+          onValueChange={(v: string) => {
+            if (v === "all") return;
+            setQ("");
+            setPicked(v === today ? null : v);
+          }}
+        >
           <SelectTrigger size="sm" aria-label="Day">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
+            {search ? <SelectItem value="all">All days</SelectItem> : null}
             {days.map((d) => (
               <SelectItem key={d} value={d}>
                 {d === today ? "Today" : shortDay(d)}
@@ -357,13 +378,7 @@ export function ActivityView({ bot }: { bot: string }) {
             ))}
           </SelectContent>
         </Select>
-        <Input
-          className="flex-1"
-          value={q}
-          onChange={(e: { target: { value: string } }) => setQ(e.target.value)}
-          placeholder="Search past days"
-          aria-label="Search past days"
-        />
+        {phone ? null : field}
       </Box>
       <Loaded
         queries={[log]}
@@ -372,26 +387,27 @@ export function ActivityView({ bot }: { bot: string }) {
           entries.length === 0 ? (
             <InlineEmpty
               title={search ? "No matches" : "Nothing yet"}
-              description={search ? "Try other words." : "What your Bot does shows here."}
+              description={search ? "Try other words." : `What ${name} does shows here.`}
             />
           ) : null
         }
       >
         {entries.length > 0 ? (
-          <Box className="flex flex-col">
+          <ListCard>
             {entries.map((e) => (
               <ActivityLogRow
                 key={e.id}
-                time={search && e.day !== today ? `${shortDay(e.day)} ${hm(e.createdAt, tz)}` : hm(e.createdAt, tz)}
+                kind={e.kind}
+                time={time(e.createdAt)}
                 title={e.summary}
-                {...(e.detail ? { detail: e.detail } : {})}
+                detail={e.detail}
                 waiting={e.waiting}
               />
             ))}
-          </Box>
+          </ListCard>
         ) : null}
       </Loaded>
-      <Text className="text-xs text-muted-foreground">Older days are archived and still searchable.</Text>
+      {phone ? <Box className="sticky bottom-0 flex flex-row bg-popover py-2">{field}</Box> : null}
     </Box>
   );
 }

@@ -584,6 +584,48 @@ describe("F3 screens (headless Chrome)", () => {
     b.waitFor(`!document.body.innerText.includes("Forget me in the browser")`);
   });
 
+  it("shows the Memory counts, saves Dreaming, and reads the Activity Log as a timeline (#84)", async () => {
+    const b = browser!;
+    const memory = `${servers.webUrl}/chat/${BOT}?panel=memory`;
+    const panel = `document.querySelector('[data-testid="bot-panel"]')`;
+    const learned = (await api.memorySummary(BOT)).longTermCount;
+    b.open(memory);
+    b.waitFor(`${panel}?.textContent.includes("${learned} ${learned === 1 ? "thing" : "things"} it learned")`);
+    b.waitFor(`/\\d+ things? today/.test(${panel}.textContent)`);
+    await api.addLongTerm(BOT, "A fact from another Surface");
+    b.waitFor(`${panel}.textContent.includes("${learned + 1} things it learned")`, 30_000);
+    shot("J4-memory");
+
+    const before = (await api.getBotSettings(BOT)).dreaming;
+    b.waitFor(`${panel}.querySelector('[role="switch"][aria-label="Dreaming"]') !== null`);
+    b.js(`${panel}.querySelector('[role="switch"][aria-label="Dreaming"]').click()`);
+    await until(async () => ((await api.getBotSettings(BOT)).dreaming.enabled === before.enabled ? undefined : true));
+    expect((await api.getBotSettings(BOT)).dreaming.time).toBe(before.time);
+    await api.updateBotSettings(BOT, { dreaming: before });
+
+    const runId = send("/send sam@example.com The log shows this event");
+    const approval = await until(async () => (await api.listApprovals(BOT, "pending")).find((a) => a.runId === runId));
+    const event = await until(async () => (await api.activityLog(BOT)).entries.find((e) => e.waiting));
+    const time = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Jakarta",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).format(new Date(event.createdAt));
+    b.open(`${memory}&view=activity`);
+    const row = `[...document.querySelectorAll('[data-testid="bot-panel"] [role="listitem"]')].find((r) => r.textContent.includes(${JSON.stringify(event.summary)}))`;
+    b.waitFor(`${row}?.querySelector(".text-warning")?.textContent === "Needs your Approval"`);
+    expect(b.js<string>(`${row}.textContent`)).toContain(time);
+    shot("N10-activity-log");
+    // The answer comes from another Surface.
+    await api.resolveApproval(BOT, approval.id, { approved: false });
+    b.waitFor(`${row}?.textContent.includes("You denied") && !${row}.querySelector(".text-warning")`, 30_000);
+    await until(async () => ((await api.listTurns(BOT)).every((t) => t.status !== "working") ? true : undefined));
+
+    b.fill('input[aria-label="Search past days"]', "no event has this text");
+    b.waitFor(`${panel}.textContent.includes("No matches")`);
+  });
+
   it("shows the empty states", async () => {
     const b = browser!;
     b.open(`${servers.webUrl}/tasks?bot=chief-of-staff&view=board`);

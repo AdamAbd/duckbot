@@ -46,6 +46,7 @@ import {
   GroupBar,
   GroupHeader,
   JumpButton,
+  ListCard,
   ListSection,
   Marker,
   MarkerContent,
@@ -529,8 +530,16 @@ export const featureSections: GallerySection[] = [
           ]}
           pendingIds={["3"]}
         />
-        <ActivityLogRow time="09:12" title="Read 3 emails" detail="Inbox · Chief of Staff" />
-        <ActivityLogRow time="09:14" title="Drafted a reply" />
+        <ListCard>
+          <ActivityLogRow
+            kind="approval"
+            time="09:14"
+            title="Asked to send a reply"
+            detail="Needs your Approval"
+            waiting
+          />
+          <ActivityLogRow kind="trigger" time="09:12" title="Email" detail="Email Run · sent to Desk" />
+        </ListCard>
         <ExportFormat />
         <ListSection
           legend="You"

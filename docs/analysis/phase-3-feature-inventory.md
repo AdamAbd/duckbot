@@ -97,7 +97,6 @@ These rules apply to all groups today:
 - **Missing states:**
   - Load error for the Profile, Long-term Memory, Changes, Activity Log, and the Dreaming card. Today they look empty: [#56].
   - Error after a failed Remove, Forget, or Dreaming Undo: [#56].
-  - Memory counts, the Dreaming row, and the Activity Log timeline: [#84].
   - Web and Desktop alerts that open one item: M43. The route already works.
 
 ### 05 · Routines

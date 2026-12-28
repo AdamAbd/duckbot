@@ -1,11 +1,27 @@
-import { Minus, Pencil, Plus, RotateCcw } from "lucide-react-native";
+import {
+  BedSingle,
+  Bookmark,
+  Clock,
+  MessageCircle,
+  Minus,
+  Pencil,
+  Play,
+  Plus,
+  Repeat,
+  RotateCcw,
+  ShieldCheck,
+  Wrench,
+  Zap,
+} from "lucide-react-native";
 import { View } from "react-native";
 import { Icon, Text, cn } from "../../lib/rn";
 import { ThreadCard } from "../card/thread-card.native";
+import { ListRow } from "../list/list.native";
 import { ChoiceSection } from "../page/page.native";
 import { Button } from "../ui/button.native";
 import { Separator } from "../ui/separator.native";
 import type {
+  ActivityLogKind,
   ActivityLogRowProps,
   DreamingChangeKind,
   DreamingDiffCardProps,
@@ -13,15 +29,34 @@ import type {
   ExportFormatValue,
 } from "./memory.types";
 
-export function ActivityLogRow({ time, title, detail, waiting = false, className }: ActivityLogRowProps) {
+const ACTIVITY = {
+  message: [MessageCircle, "Message"],
+  run: [Play, "Run"],
+  tool: [Wrench, "Tool"],
+  approval: [ShieldCheck, "Approval"],
+  memory: [Bookmark, "Memory"],
+  routine: [Repeat, "Routine"],
+  trigger: [Zap, "Trigger"],
+  heartbeat: [Clock, "Heartbeat"],
+  dreaming: [BedSingle, "Dreaming"],
+} as const satisfies Record<ActivityLogKind, readonly [typeof Clock, string]>;
+
+export function ActivityLogRow({ kind, time, title, detail, waiting = false, className }: ActivityLogRowProps) {
+  const [icon, label] = ACTIVITY[kind];
   return (
-    <View className={cn("flex-row items-baseline gap-3 py-2", className)}>
-      <Text className="w-10 shrink-0 text-muted-foreground">{time}</Text>
-      <View className="min-w-0 flex-1 flex-col gap-0.5">
-        <Text>{title}</Text>
-        {detail ? <Text className={waiting ? "text-warning" : "text-muted-foreground"}>{detail}</Text> : null}
-      </View>
-    </View>
+    <ListRow
+      className={className}
+      media={<Icon as={icon} aria-label={label} />}
+      title={title}
+      description={
+        detail ? (
+          <Text numberOfLines={1} className={waiting ? "text-warning" : "text-muted-foreground"}>
+            {detail}
+          </Text>
+        ) : null
+      }
+      value={<Text className="text-xs text-muted-foreground">{time}</Text>}
+    />
   );
 }
 

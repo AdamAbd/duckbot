@@ -254,7 +254,9 @@ The Composer uses Tiptap (ProseMirror, `@tiptap/react` 3.x) and serializes to Ma
 | **Activity Log** | Chronological record of the day: messages, Runs, tool outputs, Approvals | Today loaded in summary; older days searched on demand | SQLite in `BotAgent` DO, archived to R2 |
 | **Long-term Memory** | Durable facts and insights | Vector recall per work turn | SQLite in `BotAgent` DO plus Vectorize |
 
-The User reads the Activity Log in Bot Panel `Memory` -> `Activity log`, one day at a time, with search across archived days. Each event is one row in a card: an icon for its type, a title, one line of detail, and the time. An event that waits for an Approval is orange. The Work Panel shows the same rows without the search. The new layout is planned for M23.
+The User reads the Activity Log in Bot Panel `Memory` -> `Activity log`, one day at a time, with search across archived days. Each event is one row in a card: an icon for its type, a title, one line of detail, and the time. An event that waits for an Approval is orange until the User answers, also on another Surface. The day and the time follow the Time zone of the account. After a change of the Time zone, old events move to their new day. The Work Panel shows the same rows without the search.
+
+The `Memory` tab shows how many facts, learned things, and events of today the Bot has. It also has the Dreaming switch of this Bot.
 
 A Memory list that does not load shows `Try again`, never an empty list. The Dreaming card on Desk uses the same rule. `Remove` and `Forget` ask the User first. If a change fails, a message shows and the entry stays.
 

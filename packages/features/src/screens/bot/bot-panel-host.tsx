@@ -115,7 +115,14 @@ function OpenPanel({ slug, renderMemory }: { slug: string; renderMemory?: BotPan
     body = memoryView(state.drill);
   } else {
     body = (
-      <MemoryPages drill={memory} phone={phone} onBack={back} open={set} view={renderMemory ? memoryView : null} />
+      <MemoryPages
+        bot={bot.slug}
+        drill={memory}
+        phone={phone}
+        onBack={back}
+        open={set}
+        view={renderMemory ? memoryView : null}
+      />
     );
   }
 
@@ -158,12 +165,14 @@ function OpenPanel({ slug, renderMemory }: { slug: string; renderMemory?: BotPan
 
 /** The tab `Memory`, with the pages that open above it. */
 function MemoryPages({
+  bot,
   drill,
   phone,
   onBack,
   open,
   view,
 }: {
+  bot: string;
   drill: MemoryDrill | null;
   phone: boolean;
   onBack: () => void;
@@ -177,6 +186,7 @@ function MemoryPages({
   return (
     <>
       <MemoryTab
+        bot={bot}
         onOpen={(to) =>
           open(
             to === "export" ? botPanelParams("memory", { export: "memory" }) : botPanelParams("memory", { view: to }),
