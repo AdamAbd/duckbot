@@ -6,7 +6,7 @@ import {
   useReviewSkill,
   useReviewSkillUpdate,
   useSkillFile,
-  useSkillUpdates,
+  useSkillChecks,
   useSkills,
 } from "@duckbot/data";
 import {
@@ -17,10 +17,15 @@ import {
   type ActionClass,
   type Skill,
   type SkillFileChange,
+  type SkillOrigin,
   type SkillReview,
   type SkillUpdate,
 } from "@duckbot/domain";
 import {
+  ActionDialog,
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Box,
   Button,
   Catalog,
@@ -47,7 +52,7 @@ import {
 } from "@duckbot/ui";
 import { useForm, useSelector } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpen, ChevronDown, Ellipsis } from "lucide-react";
+import { BookOpen, ChevronDown, Ellipsis, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useHeaderAction } from "../header";
 import {
@@ -152,7 +157,7 @@ export function SkillsPage({
   onReviewUpdate: (slug: string) => void;
 }) {
   const skills = useSkills();
-  const updates = useSkillUpdates();
+  const checks = useSkillChecks();
   const bots = useBotsAndSettings();
   const start = useStartReview(onReview);
   const update = useStartReview(onReviewUpdate);
@@ -184,7 +189,7 @@ export function SkillsPage({
     (s) => !query || isLink || `${s.name} ${s.description} ${s.repo}`.toLowerCase().includes(query),
   );
   const ready = shown.flatMap((skill) => {
-    const found = updateFor(skill, updates.data);
+    const found = updateFor(skill, checks.data?.updates);
     return found ? [{ skill, update: found }] : [];
   });
   const others = shown.filter((s) => !ready.some((r) => r.skill === s));
@@ -321,7 +326,7 @@ export function SkillPage({
   onLeave: () => void;
 }) {
   const skills = useSkills();
-  const updates = useSkillUpdates();
+  const checks = useSkillChecks();
   const used = useBotsWith((settings) => !settings.disabledSkills.includes(slug));
   const { bot, openChat } = usePromptChat(used);
   const start = useStartReview(onReview);
@@ -343,7 +348,8 @@ export function SkillPage({
       </InlineEmpty>
     );
 
-  const update = updateFor(skill, updates.data);
+  const update = updateFor(skill, checks.data?.updates);
+  const missing = checks.data?.missing.some((m) => m.slug === slug && m.fromCommitSha === skill.commitSha);
   const commit = `commit ${skill.commitSha.slice(0, 7)}`;
   const version = text ? skillVersion(text) : null;
   const files = [...skill.files].sort((a, b) => Number(isManifest(b.path)) - Number(isManifest(a.path)));
@@ -399,6 +405,11 @@ export function SkillPage({
           />
         </ListCard>
       ) : null}
+      {missing ? (
+        <SourceAlert title="Duck Bot cannot find the source">
+          {`${originText(skill)} is not on GitHub now. The installed Skill still works, but it gets no updates.`}
+        </SourceAlert>
+      ) : null}
       {start.error ? <ReviewError error={start.error} /> : null}
       <Capabilities actionClasses={skill.actionClasses} />
       <Box className="flex flex-col gap-1.5">
@@ -417,6 +428,7 @@ export function SkillPage({
         items={[
           { id: "publisher", title: "Publisher", value: skill.repo.split("/")[0] },
           { id: "source", title: "Source", value: sourceAddress(skill) },
+          { id: "ref", title: "Branch or tag", value: refText(skill) },
           { id: "version", title: "Version", value: version ? `${version}, ${commit}` : `Commit ${commit.slice(7)}` },
           { id: "installed", title: "Installed", value: day(skill.installedAt) },
         ]}
@@ -535,6 +547,24 @@ function fileNote(f: { path: string; isScript: boolean; content?: string | null 
 const sourceAddress = ({ source, repo, path }: Pick<Skill, "source" | "repo" | "path">) =>
   `${source === "github" ? "github.com" : "skills.sh"}/${repo}${path ? `/${path}` : ""}`;
 
+/** A link with a commit gets no updates. */
+const refText = ({ ref, commitSha }: Pick<Skill, "ref" | "commitSha">) =>
+  ref === null
+    ? "Default branch"
+    : /^[0-9a-f]{7,40}$/.test(ref) && commitSha.startsWith(ref)
+      ? "Fixed commit, no updates"
+      : ref;
+
+const originText = (origin: SkillOrigin) => `${sourceAddress(origin)} (${origin.ref ?? "default branch"})`;
+
+const SourceAlert = ({ title, children }: { title: string; children: string }) => (
+  <Alert variant="warning">
+    <Icon as={TriangleAlert} />
+    <AlertTitle>{title}</AlertTitle>
+    <AlertDescription className="[overflow-wrap:anywhere]">{children}</AlertDescription>
+  </Alert>
+);
+
 /** `added`: the Action Classes that the installed version does not have. */
 function Capabilities({ actionClasses, added = [] }: { actionClasses: ActionClass[]; added?: ActionClass[] }) {
   return (
@@ -646,9 +676,13 @@ export function SkillReviewPage({
   const installed = useSkills().data?.find((s) => s.slug === slug);
   const gone = install.error instanceof ApiError && [404, 409].includes(install.error.status);
   const expired = gone || !review || ended === review.reviewId || !(expiresAt > Date.now());
+  // Another source never installs from the header: the User confirms it in a dialog.
+  const [confirming, setConfirming] = useState(false);
   const submit = useCallback(() => {
     if (!review || !(expiresAt > Date.now())) return;
-    install.mutate(review.reviewId, {
+    if (review.replacesSource && !confirming) return setConfirming(true);
+    const body = { reviewId: review.reviewId, ...(review.replacesSource ? { confirmSourceChange: true } : {}) };
+    install.mutate(body, {
       onSuccess: () => {
         qc.removeQueries({ queryKey: skillReviewKey(slug) });
         onInstalled();
@@ -658,7 +692,7 @@ export function SkillReviewPage({
         if (isConflict(error)) void qc.invalidateQueries({ queryKey: queryKeys.skills });
       },
     });
-  }, [review, expiresAt, install, qc, slug, onInstalled]);
+  }, [review, expiresAt, confirming, install, qc, slug, onInstalled]);
   useHeaderAction(
     review && !expired
       ? {
@@ -693,13 +727,18 @@ export function SkillReviewPage({
       : [];
   return (
     <Box className="flex flex-col gap-6" data-testid="skill-review">
+      {review.replacesSource ? (
+        <SourceAlert title="This is a different source">
+          {`The installed ${installed?.name ?? review.name} comes from ${originText(review.replacesSource)}.`}
+        </SourceAlert>
+      ) : null}
       <ListSection
         legend="Source"
         items={[
           {
             id: "source",
             title: review.name,
-            description: `${sourceAddress(review)} · pinned to commit ${review.commitSha.slice(0, 7)}`,
+            description: `${originText(review)} · pinned to commit ${review.commitSha.slice(0, 7)}`,
           },
         ]}
       />
@@ -729,7 +768,24 @@ export function SkillReviewPage({
         </FileList>
       </Box>
       <Capabilities actionClasses={review.actionClasses} added={added} />
-      {install.error ? <Text className="text-sm text-destructive">{errorMessage(install.error)}</Text> : null}
+      {install.error && !confirming ? (
+        <Text className="text-sm text-destructive">{errorMessage(install.error)}</Text>
+      ) : null}
+      {review.replacesSource ? (
+        <ActionDialog
+          open={confirming}
+          onOpenChange={setConfirming}
+          title={`Change the source of ${installed?.name ?? review.name}?`}
+          description={`It comes from ${originText(review.replacesSource)} now. These files and later updates come from ${originText(review)}.`}
+          error={install.error ? errorMessage(install.error) : null}
+          primaryAction={{
+            label: "Change source",
+            loading: install.isPending,
+            loadingLabel: "Updating…",
+            onAction: submit,
+          }}
+        />
+      ) : null}
     </Box>
   );
 }

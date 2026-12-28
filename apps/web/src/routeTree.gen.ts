@@ -26,6 +26,7 @@ import { Route as ApiMeRouteImport } from './routes/api/me'
 import { Route as ApiOnboardingRouteImport } from './routes/api/onboarding'
 import { Route as ApiReportsRouteImport } from './routes/api/reports'
 import { Route as ApiRoutinesRouteImport } from './routes/api/routines'
+import { Route as ApiSkillChecksRouteImport } from './routes/api/skill-checks'
 import { Route as ApiSkillUpdatesRouteImport } from './routes/api/skill-updates'
 import { Route as ApiSkillsRouteImport } from './routes/api/skills'
 import { Route as ApiTasksRouteImport } from './routes/api/tasks'
@@ -225,6 +226,11 @@ const ApiReportsRoute = ApiReportsRouteImport.update({
 const ApiRoutinesRoute = ApiRoutinesRouteImport.update({
   id: '/api/routines',
   path: '/api/routines',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiSkillChecksRoute = ApiSkillChecksRouteImport.update({
+  id: '/api/skill-checks',
+  path: '/api/skill-checks',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiSkillUpdatesRoute = ApiSkillUpdatesRouteImport.update({
@@ -854,6 +860,7 @@ export interface FileRoutesByFullPath {
   '/api/onboarding': typeof ApiOnboardingRoute
   '/api/reports': typeof ApiReportsRouteWithChildren
   '/api/routines': typeof ApiRoutinesRoute
+  '/api/skill-checks': typeof ApiSkillChecksRoute
   '/api/skill-updates': typeof ApiSkillUpdatesRoute
   '/api/skills': typeof ApiSkillsRouteWithChildren
   '/api/tasks': typeof ApiTasksRouteWithChildren
@@ -988,6 +995,7 @@ export interface FileRoutesByTo {
   '/api/onboarding': typeof ApiOnboardingRoute
   '/api/reports': typeof ApiReportsRouteWithChildren
   '/api/routines': typeof ApiRoutinesRoute
+  '/api/skill-checks': typeof ApiSkillChecksRoute
   '/api/skill-updates': typeof ApiSkillUpdatesRoute
   '/api/skills': typeof ApiSkillsRouteWithChildren
   '/api/tasks': typeof ApiTasksRouteWithChildren
@@ -1123,6 +1131,7 @@ export interface FileRoutesById {
   '/api/onboarding': typeof ApiOnboardingRoute
   '/api/reports': typeof ApiReportsRouteWithChildren
   '/api/routines': typeof ApiRoutinesRoute
+  '/api/skill-checks': typeof ApiSkillChecksRoute
   '/api/skill-updates': typeof ApiSkillUpdatesRoute
   '/api/skills': typeof ApiSkillsRouteWithChildren
   '/api/tasks': typeof ApiTasksRouteWithChildren
@@ -1259,6 +1268,7 @@ export interface FileRouteTypes {
     | '/api/onboarding'
     | '/api/reports'
     | '/api/routines'
+    | '/api/skill-checks'
     | '/api/skill-updates'
     | '/api/skills'
     | '/api/tasks'
@@ -1393,6 +1403,7 @@ export interface FileRouteTypes {
     | '/api/onboarding'
     | '/api/reports'
     | '/api/routines'
+    | '/api/skill-checks'
     | '/api/skill-updates'
     | '/api/skills'
     | '/api/tasks'
@@ -1527,6 +1538,7 @@ export interface FileRouteTypes {
     | '/api/onboarding'
     | '/api/reports'
     | '/api/routines'
+    | '/api/skill-checks'
     | '/api/skill-updates'
     | '/api/skills'
     | '/api/tasks'
@@ -1662,6 +1674,7 @@ export interface RootRouteChildren {
   ApiOnboardingRoute: typeof ApiOnboardingRoute
   ApiReportsRoute: typeof ApiReportsRouteWithChildren
   ApiRoutinesRoute: typeof ApiRoutinesRoute
+  ApiSkillChecksRoute: typeof ApiSkillChecksRoute
   ApiSkillUpdatesRoute: typeof ApiSkillUpdatesRoute
   ApiSkillsRoute: typeof ApiSkillsRouteWithChildren
   ApiTasksRoute: typeof ApiTasksRouteWithChildren
@@ -1813,6 +1826,13 @@ declare module '@tanstack/react-router' {
       path: '/api/routines'
       fullPath: '/api/routines'
       preLoaderRoute: typeof ApiRoutinesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/skill-checks': {
+      id: '/api/skill-checks'
+      path: '/api/skill-checks'
+      fullPath: '/api/skill-checks'
+      preLoaderRoute: typeof ApiSkillChecksRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/skill-updates': {
@@ -3218,6 +3238,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiOnboardingRoute: ApiOnboardingRoute,
   ApiReportsRoute: ApiReportsRouteWithChildren,
   ApiRoutinesRoute: ApiRoutinesRoute,
+  ApiSkillChecksRoute: ApiSkillChecksRoute,
   ApiSkillUpdatesRoute: ApiSkillUpdatesRoute,
   ApiSkillsRoute: ApiSkillsRouteWithChildren,
   ApiTasksRoute: ApiTasksRouteWithChildren,

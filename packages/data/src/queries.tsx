@@ -85,7 +85,7 @@ export const queryKeys = {
   appsWebhook: ["apps", "webhook"] as const,
   mcp: ["mcp"] as const,
   skills: ["skills"] as const,
-  skillUpdates: ["skills", "updates"] as const,
+  skillChecks: ["skills", "checks"] as const,
   skillFile: (slug: string, commitSha: string, path: string) => ["skills", "file", slug, commitSha, path] as const,
   memory: (bot: string) => ["bots", bot, "memory"] as const,
   profile: (bot: string) => ["bots", bot, "memory", "profile"] as const,
@@ -936,12 +936,12 @@ export function useSkills() {
   return useAuthQuery({ queryKey: queryKeys.skills, queryFn: () => api.listSkills() });
 }
 
-/** Newer versions. It is a second request, so a failed check never hides the installed Skills. */
-export function useSkillUpdates() {
+/** Newer versions and missing sources. It is a second request, so a failed check never hides the installed Skills. */
+export function useSkillChecks() {
   const api = useApiClient();
   return useAuthQuery({
-    queryKey: queryKeys.skillUpdates,
-    queryFn: () => api.listSkillUpdates(),
+    queryKey: queryKeys.skillChecks,
+    queryFn: () => api.checkSkills(),
     staleTime: 30 * 60_000,
     retry: false,
   });
@@ -973,7 +973,7 @@ export function useInstallSkill() {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (reviewId: string) => api.installSkill({ reviewId }),
+    mutationFn: (body: RouteBody<"installSkill">) => api.installSkill(body),
     networkMode: "always",
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.skills }),
   });

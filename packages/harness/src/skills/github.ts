@@ -28,6 +28,13 @@ export class SkillSourceError extends Error {
   }
 }
 
+/** The repository, the branch or tag, or the folder is not on GitHub. */
+export class SkillSourceMissingError extends SkillSourceError {
+  constructor(message = "Skill repository or path not found") {
+    super(message, 404);
+  }
+}
+
 export interface SkillSourceOptions {
   apiUrl?: string;
   rawUrl?: string;
@@ -53,8 +60,10 @@ export function slugify(text: string): string {
     text
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 64) || "skill"
+      .slice(0, 65)
+      .replace(/^-+/, "")
+      .slice(0, 64)
+      .replace(/-+$/, "") || "skill"
   );
 }
 
@@ -68,6 +77,7 @@ class RateLimit extends SkillSourceError {}
 // GitHub stores the commit SHA in the archive comment. Read only the directory and fetch pinned files separately.
 async function archiveIndex(response: Response) {
   const failed = new SkillSourceError("GitHub limited requests. Try again later.", 502);
+  if (response.status === 404) throw new SkillSourceMissingError();
   if (!response.ok || !response.body) throw failed;
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -106,7 +116,12 @@ async function archiveIndex(response: Response) {
   return { sha, entries };
 }
 
-type ReviewOptions = SkillSourceOptions & { updatesCommitSha?: string | null; now?: () => number };
+type ReviewOptions = SkillSourceOptions & {
+  updatesCommitSha?: string | null;
+  /** For an installed Skill: only this folder. Without it, a short name can find a folder below another one. */
+  exactPath?: boolean;
+  now?: () => number;
+};
 
 export async function buildSkillReview(
   input: SkillReviewInput,
@@ -120,7 +135,7 @@ export function readNewerSkill(
   input: SkillReviewInput,
   options: SkillSourceOptions & { known: readonly string[] },
 ): Promise<SkillReviewPayload | null> {
-  return readSkill(input, options);
+  return readSkill(input, { ...options, exactPath: true });
 }
 
 /** Compares base64 file bytes by path. */
@@ -181,23 +196,36 @@ async function fetchSkillReview(
     "user-agent": "duckbot",
     ...(options.token ? { authorization: `Bearer ${options.token}` } : {}),
   };
-  const [owner, repo] = input.repo.split("/") as [string, string];
+  let [owner, repo] = input.repo.split("/") as [string, string];
   if ([owner, repo, input.ref].some((part) => part === "." || part === ".."))
     throw new SkillSourceError("Invalid GitHub link", 400);
-  const get = async (url: string) => {
-    const res = await f(url, { headers, signal: AbortSignal.timeout(15000) });
+  const check = (res: Response) => {
     if (res.status === 403 || res.status === 429) throw new RateLimit("GitHub limited requests. Try again later.", 502);
     if (res.status === 404) throw new SkillSourceError("Skill repository or path not found", 404);
     if (!res.ok) throw new SkillSourceError(`GitHub request failed (${res.status})`, 502);
     return res;
   };
+  const get = async (url: string) => check(await f(url, { headers, signal: AbortSignal.timeout(15000) }));
 
-  const ref = encodeURIComponent(input.ref ?? "HEAD");
+  const givenRef = input.ref && input.ref !== "HEAD" ? input.ref : null;
+  const ref = encodeURIComponent(givenRef ?? "HEAD");
   let sha: string;
   let entries: TreeEntry[];
   try {
-    const commit = (await (await get(`${api}/repos/${owner}/${repo}/commits/${ref}`)).json()) as { sha: string };
+    const response = await f(`${api}/repos/${owner}/${repo}/commits/${ref}`, {
+      headers,
+      signal: AbortSignal.timeout(15000),
+    });
+    // GitHub answers 422 for a branch or tag that is not there. Never use another branch instead.
+    if (response.status === 422 && givenRef)
+      throw new SkillSourceMissingError(`GitHub has no branch or tag "${givenRef}" in ${input.repo}.`);
+    if (response.status === 404) throw new SkillSourceMissingError();
+    const commit = (await check(response).json()) as { sha: string; html_url?: string };
     sha = commit.sha;
+    // GitHub sends the request on when a repository moved. The User must see the repository that the files come from.
+    const moved = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/commit\//.exec(commit.html_url ?? "");
+    if (moved && `${moved[1]}/${moved[2]}`.toLowerCase() !== input.repo.toLowerCase())
+      [owner, repo] = [moved[1]!, moved[2]!];
     if (!/^[0-9a-f]{40}$/.test(sha)) throw new SkillSourceError("GitHub returned no commit SHA", 502);
     if (options.known?.includes(sha)) return null;
     const tree = (await (await get(`${api}/repos/${owner}/${repo}/git/trees/${sha}?recursive=1`)).json()) as {
@@ -222,7 +250,7 @@ async function fetchSkillReview(
   const manifests = entries
     .filter((e) => e.type === "blob" && e.path.endsWith("/SKILL.md"))
     .map((e) => e.path.slice(0, -8));
-  if (!entries.some((e) => e.path === prefix + "SKILL.md") && (!path || !path.includes("/"))) {
+  if (!options.exactPath && !entries.some((e) => e.path === prefix + "SKILL.md") && (!path || !path.includes("/"))) {
     const name = (path || repo).toLowerCase();
     const matches = manifests.filter((p) => p.toLowerCase().endsWith("/" + name + "/"));
     const standard = matches.find((p) => p.toLowerCase() === "skills/" + name + "/");
@@ -237,6 +265,7 @@ async function fetchSkillReview(
   }
   const blobs = entries.filter((e) => e.type === "blob" && e.path.startsWith(prefix));
   if (!blobs.some((b) => b.path === `${prefix}SKILL.md`)) {
+    if (options.exactPath) throw new SkillSourceMissingError();
     throw new SkillSourceError("No SKILL.md in this folder", 400);
   }
   if (blobs.length > SKILL_LIMITS.maxFiles) throw new SkillSourceError("This Skill has too many files", 400);
@@ -280,12 +309,14 @@ async function fetchSkillReview(
       name,
       description: (meta.description ?? "").slice(0, 500),
       source: input.source,
-      repo: input.repo,
+      repo: `${owner}/${repo}`,
       path: prefix.slice(0, -1),
+      ref: givenRef,
       commitSha: sha,
       files: reviewFiles,
       actionClasses: skillActionClasses(reviewFiles, declared.length > 0 ? declared : ["read"]),
       updatesCommitSha: options.updatesCommitSha ?? null,
+      replacesSource: null,
       changes: null,
       expiresAt: new Date(now() + SKILL_REVIEW_TTL_MS).toISOString(),
     },

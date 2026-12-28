@@ -1,6 +1,7 @@
 import { zipSync, strToU8 } from "fflate";
 import { it, expect } from "vite-plus/test";
-import { buildSkillReview, readNewerSkill, skillFileChanges, skillFileText } from "./github";
+import { Slug } from "@duckbot/domain";
+import { buildSkillReview, readNewerSkill, skillFileChanges, skillFileText, slugify } from "./github";
 it.each([
   ["ponytail", "", "skills/ponytail"],
   ["skills", "grill-me", "skills/productivity/grill-me"],
@@ -75,4 +76,19 @@ it("gives no text for a binary file and limits a long one", () => {
   expect(skillFileText(strToU8("a\0b"))).toEqual({ content: null, truncated: false });
   const long = skillFileText(strToU8("x".repeat(70_000)));
   expect([long.content?.length, long.truncated]).toEqual([64_000, true]);
+});
+
+it.each(["review", "Über Skill!", "日本語", "a".repeat(63) + " long name", "-x-"])("gives %j a valid slug", (name) => {
+  expect(Slug.safeParse(slugify(name)).success).toBe(true);
+});
+
+it("tells a missing ref from a limit of GitHub, also in the archive", async () => {
+  const review = buildSkillReview(
+    { source: "github", repo: "acme/skills", path: "demo", ref: "v9" },
+    {
+      fetch: async (url) =>
+        new Response(null, { status: (url as string).startsWith("https://api.github.com/") ? 403 : 404 }),
+    },
+  );
+  await expect(review).rejects.toMatchObject({ name: "SkillSourceError", status: 404 });
 });

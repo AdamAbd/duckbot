@@ -661,7 +661,10 @@ describe("BotPanelHost · Skills", () => {
         skill("weekly-report", "Weekly report", "acme/skills"),
         skill("pr-review", "Pull request review", "northwind/tools"),
       ],
-      listSkillUpdates: async () => [{ slug: "weekly-report", fromCommitSha: "a", toCommitSha: "b", version: null }],
+      checkSkills: async () => ({
+        updates: [{ slug: "weekly-report", fromCommitSha: "a", toCommitSha: "b", version: null }],
+        missing: [],
+      }),
     });
     return server;
   }

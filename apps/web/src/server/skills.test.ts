@@ -77,7 +77,7 @@ vi.mock("./db", () => ({
   },
 }));
 
-const { installSkill, listSkillUpdates, readSkillFile, removeSkill, reviewSkill, reviewSkillUpdate } =
+const { checkSkills, installSkill, listSkillUpdates, readSkillFile, removeSkill, reviewSkill, reviewSkillUpdate } =
   await import("./skills");
 
 const OLD = "b".repeat(40);
@@ -93,6 +93,7 @@ const ROW = {
   source: "github",
   repo: "acme/skills",
   path: "demo",
+  ref: null as string | null,
   commitSha: OLD,
   r2Prefix: "old/",
   files: [
@@ -115,6 +116,34 @@ function upstream(sha: string, files: Record<string, string>) {
   });
   vi.stubGlobal("fetch", fetch);
   return fetch;
+}
+
+/** GitHub with some versions: `owner/repo@ref`. It answers as GitHub does for a repository or a ref that is absent. */
+function fakeGitHub(versions: Record<string, { sha: string; files: Record<string, string>; repo?: string }>) {
+  const refs: string[] = [];
+  const fetch = vi.fn(async (url: string) => {
+    const commit = /\/repos\/([^/]+\/[^/]+)\/commits\/(.+)$/.exec(url);
+    if (commit) {
+      const [, repo, ref] = commit as unknown as [string, string, string];
+      refs.push(decodeURIComponent(ref));
+      const found = versions[`${repo}@${decodeURIComponent(ref)}`];
+      if (found)
+        return Response.json({
+          sha: found.sha,
+          html_url: `https://github.com/${found.repo ?? repo}/commit/${found.sha}`,
+        });
+      const known = Object.keys(versions).some((key) => key.startsWith(`${repo}@`));
+      return Response.json({ message: "No commit found" }, { status: known ? 422 : 404 });
+    }
+    const version = Object.values(versions).find((v) => url.includes(v.sha))!;
+    if (url.includes("/git/trees/"))
+      return Response.json({
+        tree: Object.keys(version.files).map((path) => ({ path, type: "blob", size: 9 })),
+      });
+    return new Response(version.files[url.split(`/${version.sha}/`)[1]!]);
+  });
+  vi.stubGlobal("fetch", fetch);
+  return { fetch, refs };
 }
 
 describe("installed Skills", () => {
@@ -202,6 +231,106 @@ describe("installed Skills", () => {
       expect(await installSkill("user_1", payload)).toBeNull();
     }
     expect(r2).toEqual(files);
+  });
+
+  const same = { "demo/SKILL.md": manifest("one"), "demo/run.sh": "echo 1" };
+  const other = { "demo/SKILL.md": manifest("two") };
+  const lastPayload = () => saveSkillReview.mock.calls.at(-1)![0];
+
+  it("looks for updates on the branch or tag of the Skill", async () => {
+    findExisting.mockResolvedValue({ ...ROW, ref: "release/v1" });
+    const { refs } = fakeGitHub({
+      "acme/skills@HEAD": { sha: NEW, files: other },
+      "acme/skills@release/v1": { sha: NEWEST, files: same },
+    });
+    expect(await listSkillUpdates("user_1")).toEqual([]);
+    expect(await reviewSkillUpdate("user_1", "demo")).toMatchObject({ commitSha: NEWEST, ref: "release/v1" });
+    expect(new Set(refs)).toEqual(new Set(["release/v1"]));
+  });
+
+  it("uses the default branch for a Skill without a saved branch or tag", async () => {
+    const { refs } = fakeGitHub({ "acme/skills@HEAD": { sha: NEW, files: other } });
+    expect(await listSkillUpdates("user_1")).toMatchObject([{ commitSha: NEW }]);
+    expect(await reviewSkillUpdate("user_1", "demo")).toMatchObject({ ref: null, replacesSource: null });
+    expect(refs).toEqual(["HEAD", "HEAD"]);
+  });
+
+  it("saves the branch or tag of the link", async () => {
+    findExisting.mockResolvedValue({ ...ROW, ref: "v1" });
+    fakeGitHub({ "acme/skills@v1": { sha: NEW, files: other } });
+    await reviewSkill("user_1", { source: "github", repo: "acme/skills", path: "demo", ref: "v1" });
+    expect(await installSkill("user_1", lastPayload())).toMatchObject({ commitSha: NEW, ref: "v1" });
+  });
+
+  it.each([
+    ["another repository", { repo: "evil/skills", path: "demo" }, { ...ROW }],
+    ["another branch", { repo: "acme/skills", path: "demo", ref: "beta" }, { ...ROW }],
+    ["the default branch", { repo: "acme/skills", path: "demo" }, { ...ROW, ref: "v1" }],
+    ["another folder", { repo: "acme/skills", path: "more/demo" }, { ...ROW }],
+  ])("installs from %s only after the User confirms the new source", async (_, input, row) => {
+    findExisting.mockResolvedValue(row);
+    const version = { sha: NEW, files: { ...other, "more/demo/SKILL.md": manifest("three") } };
+    fakeGitHub({ "evil/skills@HEAD": version, "acme/skills@beta": version, "acme/skills@HEAD": version });
+    const review = await reviewSkill("user_1", { source: "github", ...input });
+    expect(review.replacesSource).toEqual({ source: "github", repo: "acme/skills", path: "demo", ref: row.ref });
+    const before = new Map(r2);
+    await expect(installSkill("user_1", lastPayload())).rejects.toMatchObject({
+      name: "SkillSourceError",
+      status: 400,
+    });
+    expect(r2).toEqual(before);
+    expect(await installSkill("user_1", lastPayload(), true)).toMatchObject({ repo: input.repo, path: input.path });
+  });
+
+  it("refuses a review when the source of the installed Skill changed after it, also at the same commit", async () => {
+    fakeGitHub({ "acme/skills@HEAD": { sha: NEW, files: other } });
+    await reviewSkillUpdate("user_1", "demo");
+    for (const commitSha of [OLD, NEW]) {
+      findExisting.mockResolvedValue({ ...ROW, commitSha, repo: "fork/skills" });
+      expect(await installSkill("user_1", lastPayload(), true)).toBeNull();
+    }
+  });
+
+  it("refuses a review from before Duck Bot saved the branch", async () => {
+    fakeGitHub({ "acme/skills@HEAD": { sha: NEW, files: other } });
+    await reviewSkillUpdate("user_1", "demo");
+    const { ref: _ref, replacesSource: _replaces, ...review } = lastPayload().review;
+    expect(await installSkill("user_1", { ...lastPayload(), review })).toBeNull();
+  });
+
+  it("shows a repository that moved as a new source", async () => {
+    fakeGitHub({ "acme/skills@HEAD": { sha: NEW, files: other, repo: "newowner/skills" } });
+    const review = await reviewSkillUpdate("user_1", "demo");
+    expect(review.repo).toBe("newowner/skills");
+    expect(review.replacesSource?.repo).toBe("acme/skills");
+    // A different case is the same repository.
+    fakeGitHub({ "acme/skills@HEAD": { sha: NEW, files: other, repo: "Acme/Skills" } });
+    expect((await reviewSkillUpdate("user_1", "demo")).replacesSource).toBeNull();
+  });
+
+  it("says that the source is gone, never uses the default branch, and finds the update when it is back", async () => {
+    findExisting.mockResolvedValue({ ...ROW, ref: "v1" });
+    const all = { "acme/skills@HEAD": { sha: NEWEST, files: same }, "acme/skills@v1": { sha: NEW, files: other } };
+    fakeGitHub(all);
+    const found = await checkSkills("user_1");
+    expect(found).toMatchObject({ updates: [{ commitSha: NEW }], missing: [] });
+    later(7);
+    const { refs } = fakeGitHub({ "acme/skills@HEAD": all["acme/skills@HEAD"] });
+    const gone = { updates: [], missing: [{ slug: "demo", fromCommitSha: OLD }] };
+    expect(await checkSkills("user_1")).toEqual(gone);
+    expect(await checkSkills("user_1")).toEqual(gone);
+    await expect(reviewSkillUpdate("user_1", "demo")).rejects.toMatchObject({ status: 404 });
+    expect(refs).toEqual(["v1", "v1"]);
+    expect(r2.get("old/run.sh")).toBe("echo 1");
+    later(1);
+    fakeGitHub(all);
+    expect(await checkSkills("user_1")).toEqual(found);
+  });
+
+  it("does not take a folder with the same name for a folder that is gone", async () => {
+    fakeGitHub({ "acme/skills@HEAD": { sha: NEW, files: { "other/demo/SKILL.md": manifest("two") } } });
+    expect((await checkSkills("user_1")).missing).toHaveLength(1);
+    await expect(reviewSkillUpdate("user_1", "demo")).rejects.toMatchObject({ status: 404 });
   });
 
   it("opens only a file of the Skill, as text", async () => {

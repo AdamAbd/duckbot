@@ -1,7 +1,10 @@
 import {
+  sameSkillOrigin,
   skillVersion,
   type Skill,
+  type SkillChecks,
   type SkillFileText,
+  type SkillOrigin,
   type SkillReview,
   type SkillReviewInput,
   type SkillUpdate,
@@ -14,6 +17,8 @@ import {
   skillFileChanges,
   skillFileText,
   skillR2Prefix,
+  SkillSourceError,
+  SkillSourceMissingError,
   toBase64,
   type SkillReviewPayload,
 } from "@duckbot/harness";
@@ -24,7 +29,8 @@ import { env } from "./env";
 
 /**
  * Skills: review (every file shown before install), install (pinned commit SHA, files in R2,
- * row in D1), update (review the newest commit first), remove. Scripts stay inert until M3.
+ * row in D1), update (review the newest commit of the same source first), remove. A different source
+ * needs a confirmation of the User. Scripts stay inert until M3.
  */
 
 type SkillRow = typeof schema.skills.$inferSelect;
@@ -38,12 +44,23 @@ function toSkill(row: SkillRow): Skill {
     source: row.source,
     repo: row.repo,
     path: row.path,
+    ref: row.ref,
     commitSha: row.commitSha,
     files: row.files as Skill["files"],
     actionClasses: row.actionClasses as Skill["actionClasses"],
     installedAt: row.installedAt.toISOString(),
   };
 }
+
+const originOf = ({ source, repo, path, ref }: SkillOrigin): SkillOrigin => ({ source, repo, path, ref });
+
+/** The installed source as the input of a review. */
+const inputOf = ({ source, repo, path, ref }: SkillRow): SkillReviewInput => ({
+  source,
+  repo,
+  path,
+  ...(ref === null ? {} : { ref }),
+});
 
 const sourceOptions = () => ({
   apiUrl: env.GITHUB_API_URL || undefined,
@@ -95,24 +112,24 @@ interface UpdateCheck {
   /** The newest commit that Duck Bot compared with the installed files. */
   seenSha: string | null;
   update: SkillUpdate | null;
+  /** The source is not on GitHub. */
+  missing: boolean;
 }
 
-async function checkUpdate(row: SkillRow): Promise<SkillUpdate | null> {
-  // An installed version has its own key, so an update or a new installation starts again.
-  const key = `skill-update:${row.id}:${row.commitSha}`;
+async function checkUpdate(row: SkillRow): Promise<UpdateCheck> {
+  // Each installation has its own key. The same commit can come from another branch or repository.
+  const key = `skill-check:${row.id}:${row.installedAt.getTime()}`;
   const last = await env.KV.get<UpdateCheck>(key, "json");
-  if (last && Date.now() < last.nextAt) return last.update;
+  if (last && Date.now() < last.nextAt) return last;
   const next: UpdateCheck = {
     nextAt: Date.now() + UPDATE_CHECK_MS,
     seenSha: last?.seenSha ?? null,
     update: last?.update ?? null,
+    missing: false,
   };
   try {
     const known = [row.commitSha, ...(last?.seenSha ? [last.seenSha] : [])];
-    const newest = await readNewerSkill(
-      { source: row.source, repo: row.repo, path: row.path },
-      { ...sourceOptions(), known },
-    );
+    const newest = await readNewerSkill(inputOf(row), { ...sourceOptions(), known });
     if (newest) {
       // Other files of the repository can change without a change in this Skill.
       const changes = skillFileChanges(await installedFiles(row), newest.files);
@@ -126,33 +143,49 @@ async function checkUpdate(row: SkillRow): Promise<SkillUpdate | null> {
   } catch (error) {
     // Keep what the last check found. The installed Skill does not change.
     next.nextAt = Date.now() + UPDATE_RETRY_MS;
+    next.missing = last?.missing ?? false;
+    if (error instanceof SkillSourceMissingError) {
+      // When the source is back, the next check must compare its files again.
+      next.missing = true;
+      next.update = next.seenSha = null;
+    }
     logEvent("warn", "skills.update_check_failed", { userId: row.userId, skill: row.slug, ...errorFields(error) });
   }
   await env.KV.put(key, JSON.stringify(next), { expirationTtl: 7 * 24 * 3600 });
-  return next.update;
+  return next;
 }
 
-/** Updates of the installed Skills. A Skill whose check fails has no update in the list. */
-export async function listSkillUpdates(userId: string): Promise<SkillUpdate[]> {
+/** Updates and missing sources of the installed Skills. A Skill whose check fails is in no list. */
+export async function checkSkills(userId: string): Promise<SkillChecks> {
   const rows = await db.select().from(schema.skills).where(eq(schema.skills.userId, userId)).all();
-  const updates: SkillUpdate[] = [];
+  const checks: SkillChecks = { updates: [], missing: [] };
   const work = async () => {
     for (let row = rows.shift(); row; row = rows.shift()) {
-      const update = await checkUpdate(row).catch(() => null);
-      if (update) updates.push(update);
+      const check = await checkUpdate(row).catch(() => null);
+      if (check?.update) checks.updates.push(check.update);
+      if (check?.missing) checks.missing.push({ slug: row.slug, fromCommitSha: row.commitSha });
     }
   };
   await Promise.all(Array.from({ length: UPDATE_CHECKS }, work));
-  return updates;
+  return checks;
+}
+
+/** For the apps that do not know `missing`. */
+export async function listSkillUpdates(userId: string): Promise<SkillUpdate[]> {
+  return (await checkSkills(userId)).updates;
+}
+
+/** Adds what changes in the installed Skill, also when the files come from another source. */
+async function compare({ review, files }: SkillReviewPayload, existing: SkillRow): Promise<void> {
+  review.updatesCommitSha = existing.commitSha;
+  review.replacesSource = sameSkillOrigin(existing, review) ? null : originOf(existing);
+  review.changes = skillFileChanges(await installedFiles(existing), files);
 }
 
 export async function reviewSkill(userId: string, input: SkillReviewInput): Promise<SkillReview> {
   const payload = await buildSkillReview(input, sourceOptions());
   const existing = await findSkill(userId, payload.review.slug);
-  if (existing) {
-    payload.review.updatesCommitSha = existing.commitSha;
-    payload.review.changes = skillFileChanges(await installedFiles(existing), payload.files);
-  }
+  if (existing) await compare(payload, existing);
   await (await hubStub(userId)).saveSkillReview(payload);
   logEvent("info", "skills.reviewed", { userId, skill: payload.review.slug, sha: payload.review.commitSha });
   return payload.review;
@@ -161,12 +194,9 @@ export async function reviewSkill(userId: string, input: SkillReviewInput): Prom
 export async function reviewSkillUpdate(userId: string, slug: string): Promise<SkillReview> {
   const existing = await findSkill(userId, slug);
   if (!existing) throw new NotFoundError("Skill not found");
-  const payload = await buildSkillReview(
-    { source: existing.source, repo: existing.repo, path: existing.path },
-    { ...sourceOptions(), updatesCommitSha: existing.commitSha },
-  );
+  const payload = await buildSkillReview(inputOf(existing), { ...sourceOptions(), exactPath: true });
   payload.review.slug = existing.slug;
-  payload.review.changes = skillFileChanges(await installedFiles(existing), payload.files);
+  await compare(payload, existing);
   await (await hubStub(userId)).saveSkillReview(payload);
   return payload.review;
 }
@@ -187,12 +217,30 @@ async function deletePrefix(prefix: string): Promise<void> {
   } while (cursor);
 }
 
-/** Null when the installed Skill changed after the review: an old review must not replace a newer version. */
-export async function installSkill(userId: string, payload: SkillReviewPayload): Promise<Skill | null> {
+/**
+ * Null when the installed Skill changed after the review: an old review must not replace a newer version.
+ * `confirmSourceChange`: the User saw `replacesSource` and confirmed it.
+ */
+export async function installSkill(
+  userId: string,
+  payload: SkillReviewPayload,
+  confirmSourceChange = false,
+): Promise<Skill | null> {
   const { review } = payload;
+  // A review from before Duck Bot saved the branch does not say which one it read.
+  if (review.ref === undefined) return null;
   const existing = await findSkill(userId, review.slug);
   const installed = existing?.commitSha ?? null;
   if (installed !== review.updatesCommitSha && installed !== review.commitSha) return null;
+  if (existing && !sameSkillOrigin(existing, review)) {
+    // The User must confirm the source that is installed now, not an earlier one.
+    if (!review.replacesSource || !sameSkillOrigin(existing, review.replacesSource)) return null;
+    if (!confirmSourceChange)
+      throw new SkillSourceError(
+        "This Skill has a different source than the installed one. Update the app to confirm it, or remove the installed Skill first.",
+        400,
+      );
+  }
   const prefix = skillR2Prefix(userId, review.slug, review.commitSha);
   for (const [path, data] of Object.entries(payload.files)) {
     await env.R2.put(`${prefix}${path}`, fromBase64(data));
@@ -204,6 +252,7 @@ export async function installSkill(userId: string, payload: SkillReviewPayload):
     source: review.source,
     repo: review.repo,
     path: review.path,
+    ref: review.ref,
     commitSha: review.commitSha,
     r2Prefix: prefix,
     files,

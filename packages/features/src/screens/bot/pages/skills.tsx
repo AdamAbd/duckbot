@@ -1,4 +1,4 @@
-import { useBotSettings, useSkillUpdates, useSkills } from "@duckbot/data";
+import { useBotSettings, useSkillChecks, useSkills } from "@duckbot/data";
 import type { Bot } from "@duckbot/domain";
 import { Box, Icon, ListSection, Switch, Text } from "@duckbot/ui";
 import { Plus } from "lucide-react";
@@ -10,7 +10,7 @@ import { Lead, useOptimisticSettings } from "./parts";
 export function BotSkillsView({ bot, onMore }: { bot: Bot; onMore: () => void }) {
   const settings = useBotSettings(bot.slug);
   const skills = useSkills();
-  const updates = useSkillUpdates();
+  const checks = useSkillChecks();
   const optimistic = useOptimisticSettings(bot.slug);
   if (!settings.data || !skills.data) return <NotReady queries={[settings, skills]} rows={3} />;
   const s = settings.data;
@@ -27,7 +27,7 @@ export function BotSkillsView({ bot, onMore }: { bot: Bot; onMore: () => void })
           items={skills.data.map((skill) => ({
             id: skill.slug,
             title: skill.name,
-            description: `${publisher(skill)}${updateFor(skill, updates.data) ? " · Update ready" : ""}`,
+            description: `${publisher(skill)}${updateFor(skill, checks.data?.updates) ? " · Update ready" : ""}`,
             actions: (
               <Switch
                 aria-label={skill.name}

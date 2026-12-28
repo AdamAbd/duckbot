@@ -177,6 +177,21 @@ export const SkillReviewInput = z.object({
 });
 export type SkillReviewInput = z.infer<typeof SkillReviewInput>;
 
+/** Where a Skill comes from. Updates come from the same place. */
+export const SkillOrigin = z.object({
+  source: z.enum(["github", "skills.sh"]),
+  repo: z.string(),
+  path: z.string(),
+  /** Branch, tag, or commit. `null`: the default branch. */
+  ref: z.string().nullable().default(null),
+});
+export type SkillOrigin = z.infer<typeof SkillOrigin>;
+
+/** `skills.sh` lists GitHub repositories, and GitHub ignores the case of a repository name. */
+export function sameSkillOrigin(a: SkillOrigin, b: SkillOrigin): boolean {
+  return a.repo.toLowerCase() === b.repo.toLowerCase() && a.path === b.path && a.ref === b.ref;
+}
+
 export const SkillReviewFile = z.object({
   path: z.string(),
   size: z.number().int().min(0),
@@ -198,11 +213,15 @@ export const SkillReview = z.object({
   source: z.enum(["github", "skills.sh"]),
   repo: z.string(),
   path: z.string(),
+  /** Branch, tag, or commit that the User gave. `null`: the default branch. */
+  ref: z.string().nullable().default(null),
   commitSha: z.string().regex(/^[0-9a-f]{40}$/),
   files: z.array(SkillReviewFile),
   actionClasses: z.array(ActionClass),
   /** Set when this review updates an installed Skill. */
   updatesCommitSha: z.string().nullable(),
+  /** The source of the installed Skill, only when this review has a different one. The User must confirm it. */
+  replacesSource: SkillOrigin.nullable().default(null),
   /** The files that are different from the installed version. Null for a new Skill. */
   changes: z.array(SkillFileChange).nullable().default(null),
   expiresAt: Timestamp,
@@ -221,6 +240,14 @@ export const SkillUpdate = z.object({
 });
 export type SkillUpdate = z.infer<typeof SkillUpdate>;
 
+/** The answer of the update check. */
+export const SkillChecks = z.object({
+  updates: z.array(SkillUpdate),
+  /** Skills whose repository, branch, tag or folder is not on GitHub now. The installed files stay. */
+  missing: z.array(SkillUpdate.pick({ slug: true, fromCommitSha: true })),
+});
+export type SkillChecks = z.infer<typeof SkillChecks>;
+
 /** One file of an installed Skill, as plain text. */
 export const SkillFileText = z.object({
   path: z.string(),
@@ -231,7 +258,11 @@ export const SkillFileText = z.object({
 });
 export type SkillFileText = z.infer<typeof SkillFileText>;
 
-export const InstallSkillInput = z.object({ reviewId: Id });
+export const InstallSkillInput = z.object({
+  reviewId: Id,
+  /** The User confirmed `replacesSource` of the review. Without it, a different source does not install. */
+  confirmSourceChange: z.boolean().optional(),
+});
 
 /** Skill scripts stay inert until M3 (Computer or Desktop only, Action Class `execute`). */
 export const SKILL_SCRIPT_EXTENSIONS = [

@@ -43,6 +43,8 @@ const SKILL_FILES: Record<string, string> = {
     "---\nname: Weekly Review\ndescription: Review the week and plan the next one.\naction-classes: read\n---\n\n# Weekly Review\n\nList what happened this week, then three priorities.\n",
   "skills/weekly-review/scripts/collect.sh": "#!/bin/sh\necho collect\n",
   "skills/other/SKILL.md": "# Other",
+  // The name is also a part of an API address (`/api/skills/review`).
+  "skills/review/SKILL.md": "---\nname: review\ndescription: Review a text.\n---\n\n# Review\n",
   "README.md": "repo readme",
 };
 const NEXT_SKILL_FILES: Record<string, string> = {
@@ -265,7 +267,8 @@ export function createFakeServices(
     // -------------------------------------------------------------------- GitHub
     const commit = /^\/repos\/([^/]+)\/([^/]+)\/commits\/([^/]+)$/.exec(path);
     if (commit) {
-      if (commit[1] !== "acme" || commit[2] !== "skills") return json({ message: "Not Found" }, 404);
+      if (!["acme", "fork"].includes(commit[1]!) || commit[2] !== "skills") return json({ message: "Not Found" }, 404);
+      if (!["HEAD", "main", "v1"].includes(commit[3]!)) return json({ message: "No commit found for SHA" }, 422);
       return json({ sha: state.skillSha });
     }
     const tree = /^\/repos\/([^/]+)\/([^/]+)\/git\/trees\/([^/]+)$/.exec(path);

@@ -76,6 +76,7 @@ import {
   SecretMetadata,
   SecretRequest,
   Skill,
+  SkillChecks,
   SkillFileText,
   SkillReview,
   SkillReviewInput,
@@ -1013,7 +1014,15 @@ export const API = {
     path: "/api/skill-updates",
     body: undefined,
     response: z.array(SkillUpdate),
-    summary: "Newer versions of installed Skills. GitHub gets at most one check for each Skill in 6 hours.",
+    summary: "`updates` of `/api/skill-checks`, for installed apps from before it.",
+  }),
+  checkSkills: route({
+    method: "GET",
+    path: "/api/skill-checks",
+    body: undefined,
+    response: SkillChecks,
+    summary:
+      "Newer versions of installed Skills, and Skills whose source is not on GitHub. GitHub gets at most one check for each Skill in 6 hours.",
   }),
   readSkillFile: route({
     method: "GET",
@@ -1034,14 +1043,15 @@ export const API = {
     path: "/api/skills",
     body: InstallSkillInput,
     response: Skill,
-    summary: "Install exactly the reviewed files (R2) at the pinned SHA. Scripts stay inert until M3.",
+    summary:
+      "Install exactly the reviewed files (R2) at the pinned SHA. A different source needs `confirmSourceChange`.",
   }),
   reviewSkillUpdate: route({
     method: "POST",
     path: "/api/skills/:slug/review-update",
     body: undefined,
     response: SkillReview,
-    summary: "Review the newest commit of an installed Skill before updating it.",
+    summary: "Review the newest commit of the same branch or tag of an installed Skill before updating it.",
   }),
   removeSkill: route({
     method: "DELETE",

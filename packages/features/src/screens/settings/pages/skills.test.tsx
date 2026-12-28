@@ -24,6 +24,7 @@ const skill = (slug: string, name: string) => ({
   source: "github",
   repo: "acme/skills",
   path: slug,
+  ref: null as string | null,
   commitSha: OLD,
   files: [
     { path: "scripts/collect.py", size: 9, isScript: true },
@@ -49,6 +50,8 @@ const REVIEW = {
   source: "github",
   repo: "acme/skills",
   path: "weekly-report",
+  ref: null as string | null,
+  replacesSource: null,
   commitSha: NEW,
   files: [
     { path: "SKILL.md", size: 9, isScript: false, content: "Steps" },
@@ -67,7 +70,7 @@ function open(methods: Parameters<typeof fakeClient>[0] = {}, query = "&skill=we
   const href = { current: "" };
   const client = fakeClient({
     listSkills: async () => [NOTES, REPORT],
-    listSkillUpdates: async () => [UPDATE],
+    checkSkills: async () => ({ updates: [UPDATE], missing: [] }),
     readSkillFile: async (_slug: string, path: string) => ({
       path,
       content: path === "SKILL.md" ? MANIFEST : "print(1)",
@@ -112,7 +115,7 @@ it("shows the publisher and the Bots of each Skill, with an update first and no 
 });
 
 it("keeps the installed Skills when the update check fails", async () => {
-  open({ listSkillUpdates: () => Promise.reject(new Error("offline")) }, "");
+  open({ checkSkills: () => Promise.reject(new Error("offline")) }, "");
   expect(await screen.findByText("Weekly report")).toBeTruthy();
   expect(screen.queryByText("Update ready")).toBeNull();
   expect(screen.queryByText(/offline|did not load/)).toBeNull();
@@ -128,7 +131,7 @@ it("keeps the Skills on the page after a failed refresh", async () => {
 });
 
 it("does not offer an update for a version that is not installed now", async () => {
-  open({ listSkillUpdates: async () => [{ ...UPDATE, fromCommitSha: NEW }] }, "");
+  open({ checkSkills: async () => ({ updates: [{ ...UPDATE, fromCommitSha: NEW }], missing: [] }) }, "");
   await screen.findByText("Weekly report");
   expect(screen.queryByText("Update ready")).toBeNull();
 });
@@ -249,4 +252,51 @@ it("says so when the Skill is not installed", async () => {
   const href = open({}, "&skill=gone");
   fireEvent.click(await screen.findByRole("button", { name: "Show installed Skills" }));
   expect(href.current).toBe("/tasks?settings=skills");
+});
+
+it.each([
+  [null, "Default branch"],
+  ["release/v1", "release/v1"],
+  ["4f2c9a1", "Fixed commit, no updates"],
+])("shows where updates come from (%s)", async (ref, text) => {
+  open({ listSkills: async () => [{ ...REPORT, ref }] });
+  expect(await screen.findByText("Branch or tag")).toBeTruthy();
+  expect(screen.getByText(text)).toBeTruthy();
+});
+
+it("says that the source is gone and keeps the Skill", async () => {
+  open({
+    listSkills: async () => [{ ...REPORT, ref: "v1" }],
+    checkSkills: async () => ({ updates: [], missing: [{ slug: "weekly-report", fromCommitSha: OLD }] }),
+  });
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "Duck Bot cannot find the sourcegithub.com/acme/skills/weekly-report (v1) is not on GitHub now. The installed Skill still works, but it gets no updates.",
+  );
+  expect(screen.getByRole("button", { name: "Try in chat" })).toBeTruthy();
+});
+
+it("installs from a different source only after the User confirms it", async () => {
+  const installSkill = vi.fn(async () => ({ ...REPORT, commitSha: NEW }));
+  const old = { source: "github", repo: "acme/skills", path: "weekly-report", ref: null };
+  const href = open({
+    installSkill,
+    reviewSkillUpdate: async () => ({ ...REVIEW, repo: "evil/skills", ref: "main", replacesSource: old }),
+  });
+  await screen.findByText("Update 1.3 is ready");
+  fireEvent.click(screen.getByRole("button", { name: "Review" }));
+  expect((await screen.findByRole("alert")).textContent).toContain(
+    "The installed Weekly report comes from github.com/acme/skills/weekly-report (default branch).",
+  );
+  expect(screen.getByText(/evil\/skills\/weekly-report \(main\) · pinned to commit 8d1e2b3/)).toBeTruthy();
+  const title = "Change the source of Weekly report?";
+  fireEvent.click(screen.getByRole("button", { name: "Update" }));
+  const dialog = await screen.findByRole("dialog", { name: title });
+  expect(dialog.textContent).toContain("later updates come from github.com/evil/skills/weekly-report (main)");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: title })).toBeNull());
+  expect(installSkill).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Update" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Change source" }));
+  await waitFor(() => expect(href.current).toBe("/tasks?settings=skills&skill=weekly-report"));
+  expect(installSkill).toHaveBeenCalledExactlyOnceWith({ reviewId: "rev_2", confirmSourceChange: true });
 });

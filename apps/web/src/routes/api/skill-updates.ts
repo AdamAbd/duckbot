@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { json, preflight, withUser } from "#/server/http";
 import { listSkillUpdates } from "#/server/skills";
 
-/** Not below `/api/skills/`: a Skill can have the name `updates`. */
+/** Only for installed apps from before `/api/skill-checks`. */
 export const Route = createFileRoute("/api/skill-updates")({
   server: {
     handlers: {

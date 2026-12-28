@@ -19,6 +19,8 @@ export const Skill = z.object({
   /** `owner/repo` or skills.sh identifier. */
   repo: z.string().min(1),
   path: z.string().default(""),
+  /** Branch, tag, or commit for updates. `null`: the default branch. */
+  ref: z.string().nullable().default(null),
   /** Skills are pinned to a full commit SHA (files stored in R2). */
   commitSha: z.string().regex(/^[0-9a-f]{40}$/),
   files: z.array(z.object({ path: z.string(), size: z.number().int().min(0), isScript: z.boolean() })),
