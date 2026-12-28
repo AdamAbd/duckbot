@@ -1,5 +1,6 @@
 import {
   applyPolicyUpdate,
+  followsPreset,
   BotSettings,
   BrainOverrides,
   canonicalJson,
@@ -2643,7 +2644,8 @@ export class BotAgent extends Agent<HarnessEnv> {
       } else delete projectFolders[desktopId];
     }
     const saved = this.saveSettings({
-      ...current,
+      // Read again: the User can pause the Bot or change its Policy while the computer answers.
+      ...this.settings(),
       ...Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)),
       projectFolders,
       sandboxFolders,
@@ -2681,7 +2683,8 @@ export class BotAgent extends Agent<HarnessEnv> {
   /** Connecting an App ends the read-only first look: the Bot moves to "Ask for changes". */
   async elevateFromReadOnly(): Promise<BotSettings> {
     const current = this.settings();
-    if (current.policy.preset !== "read-only") return current;
+    // A level that the User set in `Custom` stays.
+    if (current.policy.preset !== "read-only" || !followsPreset(current.policy)) return current;
     logEvent("info", "policy.elevated", { botId: this.ids.botId });
     return this.saveSettings({ ...current, policy: presetPolicy("ask-for-changes") });
   }
@@ -3574,7 +3577,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         ...(input.email ? { email: input.email } : {}),
       },
     });
-    if (result.status === "run-limit") showOnly();
+    if (result.status !== "started") showOnly();
     // A deletion that began meanwhile refused the turn: the caller must not wait for its end.
     if (this.deletion) return { status: "paused", runId: result.runId };
     return { status: result.status, runId: result.runId };
@@ -3618,13 +3621,16 @@ export class BotAgent extends Agent<HarnessEnv> {
     });
   }
 
-  /** `Pause this Bot`: no new turns or Runs until resumed; running work stops now. */
-  async setPaused(paused: boolean) {
+  /**
+   * `Pause this Bot`: no new turns or Runs until resumed; running work stops now. `Pause all Runs` never
+   * changes this setting. `unanswered`: computers where a Run can still be active.
+   */
+  async setPaused(paused: boolean): Promise<{ unanswered: string[] }> {
     return rpc(async () => {
-      const saved = this.saveSettings({ ...this.settings(), paused });
-      if (paused) await this.pauseAll();
+      // First the setting, so that nothing starts while the work stops.
+      this.saveSettings({ ...this.settings(), paused });
       logEvent("info", "bot.paused", { botId: this.ids.botId, paused });
-      return saved;
+      return { unanswered: paused ? (await this.pauseAll()).unanswered : [] };
     });
   }
 

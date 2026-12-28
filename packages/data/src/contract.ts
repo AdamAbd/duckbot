@@ -1191,8 +1191,9 @@ export const API = {
     method: "POST",
     path: "/api/bots/:bot/pause",
     body: PauseBotInput,
-    response: Bot,
-    summary: "`Pause this Bot` (`paused: true`) or resume it. Running work stops now.",
+    response: Bot.extend({ computersNotAnswered: z.array(z.string()).optional() }),
+    summary:
+      "`Pause this Bot` (`paused: true`) or resume it. Running work stops now. `computersNotAnswered`: a Run there can still be active.",
   }),
   listDelegations: route({
     method: "GET",

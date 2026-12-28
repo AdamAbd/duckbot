@@ -236,6 +236,7 @@ export class Proactivity {
   ): Promise<BackgroundRunResult> {
     const runId = request.runId ?? `run_${crypto.randomUUID()}`;
     const settings = this.p.settings();
+    if (settings.paused) return { runId, status: "paused" };
     const today = localDayKey(this.now(), timezone);
     const count = this.runsToday(timezone);
     if (!canStartRun(count, settings.runLimit)) {
@@ -260,6 +261,11 @@ export class Proactivity {
     onSaved?.();
     logEvent("info", "run.started", { botId: this.p.botId, runId, origin: request.origin });
     await this.maybeWarnUsage(count + 1, settings, today);
+    // The User paused the Bot during the `await`: `pauseAll` did not see this Run, because it had no turn.
+    if (this.p.settings().paused) {
+      this.finishRun(runId, "stopped");
+      return { runId, status: "paused" };
+    }
     if (request.origin !== "dreaming") this.p.startTurn(runId, request);
     return { runId, status: "started" };
   }
@@ -607,6 +613,7 @@ export class Proactivity {
       routineId: row.id,
       execution,
     });
+    if (result.status === "paused") return "skipped";
     if (result.status === "run-limit") {
       await this.recordMissed(row.id, scheduledFor, "run-limit");
       return "missed";
@@ -635,6 +642,7 @@ export class Proactivity {
   ): Promise<RunNowResult> {
     const row = this.routineRow(id);
     if (!row) throw new Error("[not_found] Routine not found");
+    if (this.p.settings().paused) return { runId: "", status: "paused" };
     const execution = await this.pickExecution(row);
     if (!execution) return { runId: "", status: noExecutorReason(row.execution) };
     const timezone = await this.p.timezone();
@@ -775,6 +783,7 @@ export class Proactivity {
     }
     if (action === "run") {
       const result = await this.startRoutine(row.routineId, { missedId: id });
+      if (result.status === "paused") throw new Error("[conflict] This Bot is paused. Resume it in the Bot Panel.");
       if (result.status === "run-limit") throw new Error("[conflict] Today's Run limit is reached");
       if (result.status !== "started") throw new Error("[conflict] No Desktop or Computer is available");
     } else this.saveMissed([id], "skipped");
@@ -787,6 +796,8 @@ export class Proactivity {
    * inside the 12-hour window, when `catchUp` is `run-once`) and skip the rest.
    */
   async catchUp(): Promise<{ caughtUp: string[]; skipped: string[] }> {
+    // The Missed Runs of a paused Bot stay on Desk, and the User answers them.
+    if (this.p.settings().paused) return { caughtUp: [], skipped: [] };
     const pending = this.db.select().from(schema.missedRuns).where(eq(schema.missedRuns.resolution, "pending")).all();
     const byRoutine = new Map<string, typeof pending>();
     for (const m of pending) byRoutine.set(m.routineId, [...(byRoutine.get(m.routineId) ?? []), m]);
@@ -843,7 +854,7 @@ export class Proactivity {
     if (isInQuietHours(this.now(), timezone, settings.heartbeat.quietHours)) return "quiet";
     const apps = this.p.connectedApps ? await this.p.connectedApps().catch(() => []) : [];
     const result = await this.startRun({ origin: "heartbeat", prompt: heartbeatPrompt(apps) });
-    return result.status === "started" ? "started" : "run-limit";
+    return result.status === "paused" ? "off" : result.status;
   }
 
   // --------------------------------------------------------------- Dreaming
@@ -871,7 +882,7 @@ export class Proactivity {
   ): Promise<"done" | "skipped-empty" | "off" | "already" | "run-limit"> {
     if (options.reschedule !== false) await this.scheduleDream();
     const settings = this.p.settings();
-    if (!settings.dreaming.enabled) return "off";
+    if (!settings.dreaming.enabled || settings.paused) return "off";
     const timezone = await this.p.timezone();
     const today = localDayKey(this.now(), timezone);
     const state = this.getState<Record<string, unknown>>(STATE.dream) ?? {};
@@ -879,7 +890,7 @@ export class Proactivity {
     const empty = this.p.memory.activitySince(this.now().getTime() - 86_400_000).every((a) => a.kind === "dreaming");
     if (empty) return "skipped-empty";
     const started = await this.startRun({ origin: "dreaming", prompt: "Dreaming" });
-    if (started.status === "run-limit") return "run-limit";
+    if (started.status !== "started") return started.status === "paused" ? "off" : "run-limit";
     this.setState(STATE.dream, {
       ...this.getState<Record<string, unknown>>(STATE.dream),
       lastDay: today,
@@ -1071,6 +1082,7 @@ export class Proactivity {
 
   /** A verified Composio event: start one Run per matching active Trigger (debounced per source). */
   async onTriggerEvent(event: TriggerEventInput): Promise<string[]> {
+    if (this.p.settings().paused) return [];
     const app = event.app.toLowerCase();
     const matches = this.db
       .select()

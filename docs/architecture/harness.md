@@ -166,6 +166,10 @@ Desktop and web Surfaces use one calm shell:
   - **Computers:** The computer shows its color. `Folders` shows each folder that the Bot can use. The User selects the folder where the Bot starts.
   - **Runs:** `Heartbeat` and `Quiet hours` use the same rows as Settings → Notifications.
   - **Policy:** `Simple` has the presets. `Custom` has one level for each Action Class. Advanced Mode does not hide or show these tabs.
+    - After each saved change, a toast names the Bot. After an error, the panel shows the level that the server has.
+    - `Simple` shows no selected preset for a new Bot that only reads, or when a level in `Custom` is different from the preset.
+    - A Policy change never answers an Approval that waits.
+  - **Pause this Bot:** The server saves `paused`, and then it stops the active work. A paused Bot starts no chat turn, Routine, Heartbeat, Trigger, Dreaming, or Catch-up until the User turns it on. `Pause all Runs` stops the active work of all Bots, and does not change `paused`.
   - **Delete Bot:** The last row of `Profile`, and also on the page of the Bot in Settings → `Bots` → `Your Bots`. The Chief of Staff does not have it.
     - The dialog shows what goes away: the chats and Memory, the Routines, and the place in Groups and Channels. Messages in Groups and Channels stay. Work in Apps and on computers also stays.
     - The avatar and the name of the Bot are at the top, with `You can't undo this.` The delete button is red. While Duck Bot deletes, it shows `Deleting…` and the other buttons are locked.
@@ -296,7 +300,7 @@ This improves on `twibbot/app`, which only kept append-only `memory_revisions` w
 |---|---|---|
 | **Routine** | Schedule expression plus IANA timezone (defaults to User timezone; overridable per Routine) | Minimum hourly cadence, maximum 20 Routines per Bot |
 | **Trigger** | External App update (signed Composio Triggers); Phase 2 adds inbound email and internal Channel Triggers (`new Thread`, `label change`, `Task ready`) | Debounce per source |
-| **Heartbeat** | Periodic Bot review of calendar, email, Tasks, and Desk to decide if action is needed | Every 4 hours; paused during quiet hours (22:00–07:00). The User can change quiet hours in Bot Panel `Policy` -> `Runs`. These hours are separate from the quiet hours for notifications. The 4-hour interval is fixed. |
+| **Heartbeat** | Periodic Bot review of calendar, email, Tasks, and Desk to decide if action is needed | Every 4 hours; paused during quiet hours (22:00–07:00). The User can change quiet hours, or turn them off, in Bot Panel `Policy` -> `Runs`. These hours are separate from the quiet hours for notifications. The 4-hour interval is fixed. |
 | **Dreaming** | Daily Memory review | Once per day |
 
 Every trigger produces a **Run** counted against a daily per-Bot budget because the User pays BYOK Model usage. Each Bot has a daily Run limit (default 50) and a Coding Agent time limit (default 30 minutes). Limits use counts and time, never money. The User changes both in Bot Panel `Policy` -> `Runs`. A Heartbeat with nothing to report ends silently with no notification.
@@ -309,7 +313,7 @@ If the week does not load, or the User is offline, the page says that the Routin
 
 - `Run now` counts against the daily Run Limit and does not move the schedule.
 - The server answers with a `status`. Only `started` means that a Run started, and only then the details close.
-- Each refusal has a stable code: `already-running`, `run-limit`, `desktop-offline`, `computer-unavailable`, or `no-executor`. The Surface turns the code into text. A refusal records no Missed Run.
+- Each refusal has a stable code: `already-running`, `run-limit`, `desktop-offline`, `computer-unavailable`, `no-executor`, or `paused`. The Surface turns the code into text. A refusal records no Missed Run.
 - While a Run of the Routine works, a second `Run now` starts no second Run. A Run that waits for an Approval does not block `Run now`.
 - A link to a removed Routine opens a page with `Back to routines`. This button opens the current week.
 
@@ -421,7 +425,7 @@ Users manage notifications in Settings -> `Notifications`. This tab is in the `Y
 | `spend` | Purchase, billing top-up | `Ask` (default) or `Deny` | **No** |
 | `destructive` | Delete data, force-push, cancel subscription | `Ask` | **No** |
 
-- The UI labels are `Read`, `Write`, `Send`, `Run code` (`execute`), `Spend`, and `Delete` (`destructive`). Planned for M23.
+- The UI labels are `Read`, `Write`, `Send`, `Run code` (`execute`), `Spend`, and `Delete` (`destructive`). All screens use `ACTION_CLASS_LABELS` from `packages/domain`. No screen has its own copy.
 - Every tool must register an Action Class. Unregistered tools fail closed by default (the `twibbot/app` allowlist rule).
 - Policy (UI tab label `Policy`) offers three presets: *Ask for changes* (default), *Act freely* (with optional Background Model Auto-Review for `write`, `send`, and `execute`; a tool that always asks, for example `send_email`, goes to the User), and *Ask everything*. Each Bot can also override individual Action Classes. Every new Bot starts in read-only first look until the User connects an App or elevates Policy.
 - When any tool fails during a work turn, the harness adds a deterministic error badge to the `Worked` trace row. The badge shows the number of failed steps, for example `1 failed`. Bot prose never masks tool failures, and the Bot reply must name the failure.

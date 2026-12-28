@@ -509,11 +509,16 @@ describe("Settings (lanes G, H)", () => {
     click("button", "Show 2 more");
     const review = snapshot();
     expect(review).toContain('combobox "lookup action class"');
-    expect(review).toMatch(/combobox "delete_record action class".*Destructive/);
+    expect(review).toMatch(/combobox "delete_record action class".*Delete/);
     const classes = () =>
       (api("GET", "/api/mcp").json as { tools: { name: string; actionClass: string | null }[] }[])[0]!.tools;
-    for (const label of ["Write", "Send", "Execute", "Spend"]) {
-      choose("sample_" + label.toLowerCase() + " action class", label);
+    for (const [name, label] of [
+      ["write", "Write"],
+      ["send", "Send"],
+      ["execute", "Run code"],
+      ["spend", "Spend"],
+    ] as const) {
+      choose(`sample_${name} action class`, label);
     }
     expect(classes().map((t) => t.actionClass)).toEqual(Array(6).fill(null));
     click("button", "Add");
@@ -619,8 +624,8 @@ describe("Bot Panel (lane J)", () => {
       "act-freely",
     );
 
-    click("radio", "Advanced");
-    await until(() => url().includes("mode=advanced"));
+    click("radio", "Custom");
+    await until(() => url().includes("mode=custom"));
     openSelect("Spend level");
     const options = snapshot();
     expect(options).toMatch(/option "Ask"/);
@@ -632,6 +637,18 @@ describe("Bot Panel (lane J)", () => {
     expect(refused.status).toBe(409);
   });
 
+  it("pauses the Bot and shows the saved state after a reload", async () => {
+    const paused = () => (api("GET", `/api/bots/${BOT}/settings`).json as { paused: boolean }).paused;
+    open(`/chat/${BOT}?panel=policy`);
+    waitText("Pause this Bot");
+    click("switch", "Pause this Bot");
+    await until(paused);
+    open(`/chat/${BOT}?panel=policy`);
+    await until(() => /switch "Pause this Bot" \[checked=true/.test(snapshot()));
+    click("switch", "Pause this Bot");
+    await until(() => !paused());
+  });
+
   it("works with the keyboard: Toggle Group, Radio Group and Tabs", async () => {
     open(`/chat/${BOT}?panel=policy`);
     waitText("Before it acts");
@@ -640,10 +657,10 @@ describe("Bot Panel (lane J)", () => {
 
     // The arrows only move in a Toggle Group. Space chooses.
     await focus('[aria-label="Policy mode"] [aria-checked="true"]');
-    await pressTo("ArrowRight", "Advanced");
+    await pressTo("ArrowRight", "Custom");
     expect(evalJs(`document.activeElement.getAttribute("aria-checked")`)).toBe("false");
     await pressTo("Home", "Simple");
-    await pressTo("End", "Advanced");
+    await pressTo("End", "Custom");
     ab("press", "Space");
     await until(() => evalJs(`document.activeElement.getAttribute("aria-checked")`) === "true");
     await pressTo("ArrowLeft", "Simple");
@@ -717,7 +734,7 @@ describe.skipIf(!process.env["F2_SCREENS"])("Proof screenshots (F2_SCREENS)", ()
       ["H9-review-mcp-tools", `?settings=apps&mcp=${mcp.id}`, "delete_record"],
       ["J1-profile", "?panel=profile", "Works with"],
       ["J2-policy-simple", "?panel=policy", "Before it acts"],
-      ["J3-policy-advanced", "?panel=policy&mode=advanced", "Destructive"],
+      ["J3-policy-custom", "?panel=policy&mode=custom", "Run code"],
       ["J4-memory", "?panel=memory", "Long-term memory"],
       ["J5-models", "?panel=profile&view=models", "Main model"],
       ["J6-apps", "?panel=profile&view=apps", "GitHub"],

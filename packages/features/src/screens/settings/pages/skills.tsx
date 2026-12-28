@@ -10,6 +10,8 @@ import {
   useSkills,
 } from "@duckbot/data";
 import {
+  ACTION_CLASS_LABELS,
+  DELETE_DESCRIPTION,
   isSkillScript,
   skillVersion,
   type ActionClass,
@@ -499,13 +501,13 @@ export function AddSkillPage({ onReview }: { onReview: (slug: string) => void })
   );
 }
 
-const CAPABILITY_COPY: Record<ActionClass, { title: string; description: string }> = {
-  read: { title: "Reads data", description: "Looks things up in your Apps and files." },
-  write: { title: "Changes things", description: "Creates and edits. Your Policy decides if it asks." },
-  send: { title: "Sends messages", description: "Email, chat and posts. Your Policy decides if it asks." },
-  execute: { title: "Runs a script", description: "Needs a Desktop or Computer. Asks you first." },
-  spend: { title: "Spends money", description: "Requires your Approval unless your Policy blocks spending." },
-  destructive: { title: "Deletes things", description: "Always asks you first." },
+const CAPABILITY_COPY: Record<ActionClass, string> = {
+  read: "Looks things up in your Apps and files.",
+  write: "Creates and edits. Your Policy decides if it asks.",
+  send: "Email, chat and posts. Your Policy decides if it asks.",
+  execute: "Runs a script. Needs a Desktop or Computer.",
+  spend: "Requires your Approval unless your Policy blocks spending.",
+  destructive: `${DELETE_DESCRIPTION} Requires your Approval.`,
 };
 
 function fileNote(f: { path: string; isScript: boolean; content?: string | null }): string {
@@ -527,7 +529,8 @@ function Capabilities({ actionClasses, added = [] }: { actionClasses: ActionClas
         actionClasses.length > 0
           ? actionClasses.map((c) => ({
               id: c,
-              ...CAPABILITY_COPY[c],
+              title: ACTION_CLASS_LABELS[c],
+              description: CAPABILITY_COPY[c],
               ...(added.includes(c) ? { value: "New", valueTone: "warning" as const } : {}),
             }))
           : [{ id: "none", title: "Only instructions", description: "No tools or scripts." }]

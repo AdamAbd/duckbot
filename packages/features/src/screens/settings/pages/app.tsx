@@ -1,5 +1,11 @@
 import { useApp, useApps, useAppsWebhook, usePlatform, useRoutines, useSecrets } from "@duckbot/data";
-import { COMPOSIO_WEBHOOK_SECRET_NAME, type AppConnection, type AppDetails, type AppToolGroup } from "@duckbot/domain";
+import {
+  ACTION_CLASS_LABELS,
+  COMPOSIO_WEBHOOK_SECRET_NAME,
+  type AppConnection,
+  type AppDetails,
+  type AppToolGroup,
+} from "@duckbot/domain";
 import {
   Box,
   Button,
@@ -20,7 +26,6 @@ import {
 } from "@duckbot/ui";
 import { Ellipsis, ExternalLink } from "lucide-react";
 import { useState } from "react";
-import { ACTION_CLASS_LABELS } from "../../bot/policy-model";
 import { appPrompts } from "../app-prompts";
 import { appLogo, relativeDay } from "../catalog";
 import { LoadingRows, RetryButton } from "../parts";

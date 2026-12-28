@@ -257,7 +257,7 @@ Use `?panel=<tab>` on `/chat/<bot>` to open the panel. Escape goes back from a p
 The User changes the name and the instructions in `Profile`. `Save` and `Cancel` show when there is a change. Text that is not saved stays until the User closes the app, reloads, or signs out.
 To add a page, add its name to `bot-route.ts` and an entry to `panel-pages.tsx` in `packages/features/src/screens/bot`.
 
-The earlier names `view=brain` and `view=computer` open `Models` and `Computers`. `mode=custom` and `delete=1` are planned for M23. The current code uses `mode=advanced`. M35 adds `app=<id>`.
+The earlier names `view=brain` and `view=computer` open `Models` and `Computers`. The earlier name `mode=advanced` opens `Custom`. `delete=1` is planned for M23. M35 adds `app=<id>`.
 
 - `/chat/<bot>?panel=profile` — Name, instructions, the links `Models`, `Apps`, `Skills`, `Computers`, and `Routines`, and `Delete Bot`
 - `/chat/<bot>?panel=policy` — Policy (`Simple` presets, `Runs` link for Heartbeat and limits, Pause this Bot)

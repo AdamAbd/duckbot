@@ -328,11 +328,11 @@ A chronological list of notable outcomes produced by a Routine or Task, suppress
 ## Permissions
 
 **Action Class**
-The risk category of a Bot action: `read`, `write`, `send`, `spend`, `destructive`, or `execute`. The User sees `destructive` as `Delete` and `execute` as `Run code` (planned for M23).
+The risk category of a Bot action: `read`, `write`, `send`, `spend`, `destructive`, or `execute`. The User sees `destructive` as `Delete` and `execute` as `Run code`.
 *Do not use*: Scope, permission level
 
 **Policy**
-An `Allow`, `Ask`, or `Deny` level for each Action Class on one Bot. Policy offers three presets: *Ask for changes* (default), *Act freely*, and *Ask everything*. In Bot Panel, the tab `Simple` has the presets, and the tab `Custom` has one level for each Action Class (planned for M23).
+An `Allow`, `Ask`, or `Deny` level for each Action Class on one Bot. Policy offers three presets: *Ask for changes* (default), *Act freely*, and *Ask everything*. In Bot Panel, the tab `Simple` has the presets, and the tab `Custom` has one level for each Action Class.
 *Do not use*: Rule, Rules
 
 **Auto-Review**
